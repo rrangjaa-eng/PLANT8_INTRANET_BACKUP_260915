@@ -2,11 +2,13 @@
  * 시험 방법 검사.
  *  - DB 를 쓰는 시험 파일은 모두 공통 도우미(tests/dbUp.ts)로 「DB에 닿는가」를 묻는다. 파일마다 확인 코드를 베끼지 않는다.
  *  - 단언이 하나도 돌지 않은 시험은 실패로 본다(vitest 설정 expect.requireAssertions). 설정이 빠지지 않게 여기서 본다.
+ *  - 옛 화면 거절 안내(lib/ver.ts)는 시험에 손으로 적지 않고 그 상수와 견준다. 손으로 적으면 글을 고친 갈래와 시험이 어긋나 배포가 멈춘다.
  *  - DB 가 없을 때 시험 안에서 그냥 return 하면 DB 없는 곳에서는 「실패」로 보인다. 건너뛰기는 vitest 의 건너뛰기 함수 한 가지로 한다.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { OFF_WHY, STALE_DELETE, STALE_ROW, STALE_SAVE } from "@/lib/ver";
 
 const dir = path.join(process.cwd(), "tests");
 const files = fs.readdirSync(dir).filter((f) => f.endsWith(".test.ts"));
@@ -45,6 +47,10 @@ describe("DB 시험 공통 도우미", () => {
   it("DB 가 없을 때 시험은 건너뛰기 함수로 건너뛴다(그냥 return 하지 않는다)", () => {
     const bad = files.filter((f) => /\bit\([^\n]*=> \{\n\s*if \(!up\) return;/.test(code(f)));
     expect(bad).toEqual([]);
+  });
+  it("옛 화면 거절 안내는 손으로 적지 않고 lib/ver.ts 의 상수와 견준다", () => {
+    const said = [...[STALE_SAVE, STALE_DELETE, STALE_ROW].flatMap((m) => m.split(/(?<=\.) /)), ...Object.values(OFF_WHY)];
+    expect(files.flatMap((f) => said.filter((x) => code(f).includes(x.replace(/\.$/, ""))).map((x) => `${f}: ${x}`))).toEqual([]);
   });
   it("단언이 돌지 않은 시험은 실패로 본다(설정)", () => {
     expect(fs.readFileSync(path.join(process.cwd(), "vitest.config.ts"), "utf8")).toMatch(/requireAssertions:\s*true/);

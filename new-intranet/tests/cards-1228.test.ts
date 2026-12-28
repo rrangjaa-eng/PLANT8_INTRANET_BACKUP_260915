@@ -25,7 +25,7 @@ import { exec, one, pool, rows, tx } from "@/lib/db";
 import { newOnceToken } from "@/lib/onceToken";
 import type { Member } from "@/lib/roles";
 import { LINE_STATUS } from "@/lib/rules";
-import { verOf } from "@/lib/ver";
+import { STALE_DELETE, STALE_SAVE, verOf } from "@/lib/ver";
 import { CARD_VER, cardDeleteSeen, countReturned, deleteCardUse, getCardUse, insertCardUses, listCardUses, returnCardUse, updateCardUse, type CardUseInput } from "@/lib/repo/cards";
 import { getLine, LINE_DELETE_VER, LINE_VER, listLines, type LineRow } from "@/lib/repo/lines";
 import { pickableCates } from "@/lib/repo/masters";
@@ -235,7 +235,7 @@ describe("등록·수정 화면에서 보낸 것", () => {
     const [n] = await insertCardUses(v, [item], staff);
     const seen = await ver(n);
     await updateCardUse(n, seen, v, { ...item, money: 7 }, admin);
-    expect(await say(saveCardUse, staff, cardForm({ num: n, _ver: seen, card_gbn: "없는카드" }))).toContain("이 화면을 연 뒤에 내용이 바뀌었습니다");
+    expect(await say(saveCardUse, staff, cardForm({ num: n, _ver: seen, card_gbn: "없는카드" }))).toContain(STALE_SAVE);
   });
 
   it("그사이 사용 중지한 카드로는 새로 등록하지 못하고, 그 카드로 적힌 내역은 그대로 고칠 수 있다", async (ctx) => {
@@ -287,8 +287,8 @@ describe("견적 항목", () => {
     const seen = verOf(await getLine(n), LINE_DELETE_VER);
     await exec("UPDATE QUOTATION_LINE SET quo_price = 200 WHERE num = ?", [n]);
     const del = async (s: string) => say(removeLine, owner, { pro_num: pro, num: n, _ver: s });
-    expect(await del(seen)).toContain("그래서 지우지 않았습니다");
-    expect(await del("")).toContain("그래서 지우지 않았습니다");
+    expect(await del(seen)).toContain(STALE_DELETE);
+    expect(await del("")).toContain(STALE_DELETE);
     expect(await getLine(n)).toBeDefined();
     expect(await del(verOf(await getLine(n), LINE_DELETE_VER))).toContain("삭제했습니다");
   });

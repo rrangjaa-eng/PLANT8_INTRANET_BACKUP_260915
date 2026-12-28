@@ -449,19 +449,21 @@ describe("저장한 뒤의 일이 실패했을 때의 답", () => {
   it("아무것도 저장하지 않은 트랜잭션 뒤의 오류는 저장됐다고 하지 않는다: 읽기만, 바뀐 것 없음, 잠그기만, 되돌려짐", async (ctx) => {
     if (!up) return ctx.skip();
     const { holdTeams, keepTeams } = await import("@/lib/repo/teamGate");
+    const undone: string[] = [];
     const nothing: (() => Promise<unknown>)[] = [
       async () => undefined,
-      () => tx((c) => one("SELECT 1", [], c)),
+      () => tx((c) => one(`SELECT COUNT(*) n FROM ${HIT}`, [], c)),
       () => tx((c) => exec(`DELETE FROM ${HIT} WHERE token = 'none'`, [], c)),
       () => tx(holdTeams),
       () => tx(keepTeams),
-      () => tx(async (c) => { await exec(`INSERT INTO ${HIT} (token) VALUES ('back')`, [], c); throw new Error("되돌림"); }).catch(() => undefined),
+      () => tx(async (c) => { await exec(`INSERT INTO ${HIT} (token) VALUES ('back')`, [], c); throw new Error("되돌림"); }).catch((e: Error) => { undone.push(e.message); }),
     ];
     for (const [i, no] of nothing.entries())
       for (const r of await both(async () => { await no(); boom(); })) {
         expect(r.ok, `${i}`).toBe(false);
         expect(r.msg, `${i}`).not.toMatch(/저장했습니다|일부만/);
       }
+    expect(undone).toEqual(["되돌림", "되돌림"]);
   });
   it("앞의 것만 저장되고 뒤의 저장이 되돌려졌으면 저장했다고도 저장되지 않았다고도 하지 않고, 일부만 저장됐을 수 있다고 알린다", async (ctx) => {
     if (!up) return ctx.skip();

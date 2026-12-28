@@ -157,7 +157,7 @@ async function enter(): Promise<() => Promise<void>> {
 function savedBut(e: unknown): { ok: boolean; msg: string } | null {
   const state = savedState();
   if (!state) return null;
-  const why = e instanceof FormError ? ` 까닭: ${e.message}` : "";
+  const why = e instanceof FormError ? ` 원인: ${e.message}` : "";
   if (state === "part") return { ok: false, msg: `일부만 저장되었을 수 있습니다. 이어서 저장하다 오류가 났습니다. 화면을 새로 불러와 어디까지 저장됐는지 확인하고, 저장되지 않은 것만 다시 해 주세요.${why}` };
   const made = keptResult()?.msg;
   const look = writtenToken() ? "다시 등록하지 말고 목록에서 확인해 주세요." : "화면을 새로 불러와 저장된 내용을 확인해 주세요.";

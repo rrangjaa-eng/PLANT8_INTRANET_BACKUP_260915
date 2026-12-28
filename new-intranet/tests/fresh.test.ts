@@ -305,7 +305,7 @@ describe("잠그고 다시 확인 — 화면을 연 뒤 남이 고치면 저장�
     // 메모에 | 가 있어도 다른 값과 지문이 겹치지 않는다
     expect(ledgerSig({ sales: 100, cost: 50, memo: "a|b" })).not.toBe(ledgerSig({ sales: 100, cost: null, memo: "50|a|b" }));
     await exec("UPDATE app_ledger SET memo = '남이 고침' WHERE year = 2098 AND pro_num = ?", [pro]);
-    await expect(tx((c) => lockLedger(2098, pro, was, "[시험]", c))).rejects.toThrow("이 화면을 연 뒤에 내용이 바뀌었습니다");
+    await expect(tx((c) => lockLedger(2098, pro, was, "[시험]", c))).rejects.toThrow(STALE_SAVE);
   });
 });
 

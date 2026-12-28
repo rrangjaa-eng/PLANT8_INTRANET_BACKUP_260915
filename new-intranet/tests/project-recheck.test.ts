@@ -39,7 +39,7 @@ import { ROUND_FIELD, roundSql } from "@/lib/round";
 import { approvalLog, approvalStepLabel, deleteProject, getProject, insertProject, listProjects, logApproval, projectDeleteSeen, projectSeen, setProjectFlag } from "@/lib/repo/projects";
 import { insertLine } from "@/lib/repo/lines";
 import { CARD_VER, cardDeleteSeen, deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
-import { verOf } from "@/lib/ver";
+import { STALE_DELETE, verOf } from "@/lib/ver";
 import { PROJECT_VER } from "@/lib/repo/projects";
 import { projectApprove, removeProject, saveProject } from "@/app/(app)/projects/actions";
 import { likeStart } from "./likeStart";
@@ -354,13 +354,13 @@ describe("프로젝트 삭제는 목록에서 본 내용일 때만", () => {
     const old = await delSeen();
     await insertLine(n, { ...cat, price: 1000, qty: 1, days: 1, execute: 1000, company: "__r업체" } as never, staff.neo_id, pool());
     const del = (seen: string) => call(removeProject, staff, { pro_num: String(n), back: "/projects", _ver: seen });
-    expect((await del(old)).error).toMatch(/그래서 지우지 않았습니다/);
-    expect((await del("")).error).toMatch(/그래서 지우지 않았습니다/);
+    expect((await del(old)).error).toContain(STALE_DELETE);
+    expect((await del("")).error).toContain(STALE_DELETE);
     expect(await getProject(n)).toBeTruthy();
     // 함께 지워지는 이월 표시·대조표 값도 본 것과 같아야 한다
     let was = await delSeen();
     await exec("INSERT INTO app_project_carry (pro_num, to_year, kept_year, by_id, by_name, updated_at) VALUES (?, 2027, NULL, 'x', 'x', '2026-01-01 00:00:00')", [n]);
-    expect((await del(was)).error).toMatch(/그래서 지우지 않았습니다/);
+    expect((await del(was)).error).toContain(STALE_DELETE);
     await exec("INSERT INTO app_ledger (pro_num, year, sales, cost, memo, by_id, by_name, updated_at) VALUES (?, 2026, 1, 1, '', 'x', 'x', '2026-01-01 00:00:00')", [n]);
     was = await delSeen();
     await exec("UPDATE app_ledger SET sales = 2 WHERE pro_num = ?", [n]);
@@ -368,7 +368,7 @@ describe("프로젝트 삭제는 목록에서 본 내용일 때만", () => {
     const role = (m: Member) => exec("UPDATE fone_member SET neo_team = ?, neo_subteam = ?, neo_manager = ? WHERE neo_id = ?", [m.neo_team, m.neo_subteam, m.neo_manager, staff.neo_id]);
     await role(admin);
     try {
-      expect((await call(removeProject, { ...admin, neo_id: staff.neo_id }, { pro_num: String(n), back: "/projects", _ver: was })).error).toMatch(/그래서 지우지 않았습니다/);
+      expect((await call(removeProject, { ...admin, neo_id: staff.neo_id }, { pro_num: String(n), back: "/projects", _ver: was })).error).toContain(STALE_DELETE);
     } finally {
       await role(staff);
     }
