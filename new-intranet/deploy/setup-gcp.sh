@@ -7,7 +7,7 @@
 # (예전의 REIMPORT=1 다시 올리기는 이 정리를 건너뛰어 없앴다. , 사용자 결정 12-17)
 #
 #   bash deploy/setup-gcp.sh <PROJECT_ID>                          EC2에서 바로 올린 최신 덤프 사용(prepare-ec2-upload.sh)
-#   bash deploy/setup-gcp.sh <PROJECT_ID> <덤프.sql.gz> <지문.txt>  내려받은 파일이나 gs:// 경로 사용
+#   bash deploy/setup-gcp.sh <PROJECT_ID> <덤프.sql.gz> <지문.txt>  내려받은 파일이나 gs:// 경로 사용(덤프 이름에 뜬 한국 시각 YYMMDD_HHMM 이 있어야 한다)
 #   bash deploy/setup-gcp.sh <PROJECT_ID> --deploy-only            DB는 그대로 두고 권한·배포(7~8단계)만 다시
 #
 # 지역·이름 등은 deploy/config.env 한 곳. 바꿀 수 있는 값(환경 변수): TIER(처음 만들 때 DB 크기, 기본 db-g1-small)
@@ -41,20 +41,25 @@ if [ -z "$DUMP" ]; then
   # shellcheck disable=SC1091
   . "$HOME/.intranet-upload"
 fi
+# 가져오기 작업이 이 덤프를 가리킬 이름(UTC 시각, src/lib/syncDump.ts). 뜬 때는 덤프 파일 이름의 한국 시각에서만 얻는다.
+# 파일 수정 시각이나 지금 시각으로 짐작하면 실제보다 늦게 적혀, 그사이 올라온 덤프를 「이미 반영한 것보다 오래됨」으로 보고 받지 않는다
+DUMP_STAMP=""
+if [[ "$(basename "$DUMP")" =~ ([0-9]{2})([0-9]{2})([0-9]{2})_([0-9]{2})([0-9]{2}) ]]; then
+  DUMP_STAMP="$(date -u -d "20${BASH_REMATCH[1]}-${BASH_REMATCH[2]}-${BASH_REMATCH[3]} ${BASH_REMATCH[4]}:${BASH_REMATCH[5]} +0900" +%Y%m%dT%H%M%SZ 2>/dev/null)" || DUMP_STAMP=""
+fi
+[ -n "$DUMP_STAMP" ] || { echo "덤프 파일 이름에서 뜬 때를 알 수 없습니다: $DUMP"
+  echo "  이름을 intranet_YYMMDD_HHMM.sql.gz 꼴(덤프를 뜬 한국 시각)로 바꾼 뒤 다시 실행하세요. 아무것도 바꾸지 않았습니다."; exit 1; }
 if [[ "$DUMP" == gs://* ]]; then
   gcloud storage ls "$DUMP" >/dev/null 2>&1 || { echo "버킷에 덤프가 아직 없습니다: $DUMP (EC2에서 '완료'가 나왔는지 확인하세요)"; exit 1; }
   gcloud storage cp "$FP" /tmp/source.fingerprint.txt >/dev/null && FP=/tmp/source.fingerprint.txt
 else
   [ -f "$DUMP" ] && gzip -t "$DUMP" || { echo "덤프 파일이 없거나 깨졌습니다: $DUMP"; exit 1; }
+  # 뒤에서 앱 폴더로 옮겨 간 뒤에도 여기서 확인한 그 파일을 쓰게 절대 경로로 고정한다
+  DUMP="$(realpath "$DUMP")"
 fi
 [ -f "$FP" ] || { echo "지문 파일이 없습니다: $FP"; exit 1; }
+FP="$(realpath "$FP")"
 echo "덤프: $DUMP"
-# 가져오기 작업이 이 덤프를 가리킬 이름(UTC 시각, src/lib/syncDump.ts). 덤프 파일 이름의 한국 시각에서 얻고, 없으면 파일 시각(그것도 모르면 지금)
-if [[ "$(basename "$DUMP")" =~ ([0-9]{2})([0-9]{2})([0-9]{2})_([0-9]{2})([0-9]{2}) ]]; then
-  DUMP_STAMP="$(date -u -d "20${BASH_REMATCH[1]}-${BASH_REMATCH[2]}-${BASH_REMATCH[3]} ${BASH_REMATCH[4]}:${BASH_REMATCH[5]} +0900" +%Y%m%dT%H%M%SZ)"
-else
-  DUMP_STAMP="$(date -u -r "$DUMP" +%Y%m%dT%H%M%SZ 2>/dev/null || date -u +%Y%m%dT%H%M%SZ)"
-fi
 
 step "1/8 프로젝트·결제 확인"
 gcloud config set project "$PROJECT_ID" >/dev/null

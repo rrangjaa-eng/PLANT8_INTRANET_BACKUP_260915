@@ -118,7 +118,7 @@ npm run db:verify            # (1회 이관 검증용) 분석산출물/프로젝
    처음 설치할 때 한 번만 씁니다. 새 인트라넷이나 DB가 이미 있으면 자료를 덮지 않고 멈춥니다(앱만 다시 올릴 때는 `--deploy-only`, 예전 인트라넷 자료로 다시 바꿀 때는 화면의 「전환 예약」 또는 `deploy/cutover.sh`). 이미 돌고 있는 DB를 덤프로 다시 덮는 길은 전환 하나뿐입니다(예전의 `REIMPORT=1`은 전환 정리를 건너뛰어 없앴습니다, 2026-12-17 사용자 결정).
    배포 스크립트는 Google Cloud에 무엇이 있는지 물을 때 「정말 없음」과 「묻지 못함(권한·네트워크)」을 가립니다(`deploy/common.sh`의 `gexists`). 묻지 못하면 새로 만들지 않고 멈춥니다.
 
-SSH 키가 있으면 PC에서 `deploy/dump-from-ec2.sh`(덤프 방법은 같은 `deploy/ec2-dump-lib.sh`)로 덤프를 받아 `setup-gcp.sh <PROJECT_ID> 덤프.sql.gz 지문.txt`로 써도 됩니다.
+SSH 키가 있으면 PC에서 `deploy/dump-from-ec2.sh`(덤프 방법은 같은 `deploy/ec2-dump-lib.sh`)로 덤프를 받아 `setup-gcp.sh <PROJECT_ID> 덤프.sql.gz 지문.txt`로 써도 됩니다. 덤프 이름에는 뜬 한국 시각(`intranet_YYMMDD_HHMM.sql.gz`)이 있어야 합니다. 없으면 아무것도 바꾸지 않고 멈춥니다.
 
 - 옮기는 DB는 인트라넷 DB(`PLANT8_INTRANET`) 하나입니다. 같은 RDS의 다른 DB(행사 사이트용)는 이 인트라넷이 쓰지 않아 옮기지 않습니다.
 - 위 1~4는 처음 옮길 때만 씁니다. 실제로 넘어가는 날은 아래 「넘어가는 날(전환)」 절차를 따릅니다(다시 돌리면 전환 정리가 빠집니다). 도메인·운영 DB 변경은 담당자 승인 뒤에 합니다.
