@@ -19,6 +19,7 @@ import { shrinkSize } from "@/lib/fileClient";
 import { bodyWithin, disposition } from "@/lib/fileHttp";
 import { uniqueNames, zipFits, zipStream, type ZipEntry } from "@/lib/zip";
 import { addFile, attachDrafts, checkFilesSeen, draftKey, filesOfDraft, filesOfPayment, projectFiles, pruneFiles, setFileKind, takeOffFile, viewPayment, visibleFile } from "@/lib/repo/paymentFiles";
+import { CUTOVER_CONSTRAINTS } from "@/lib/constraints";
 import { CUTOVER_WIPE, wipeSql } from "@/lib/cutover";
 import { applyPaymentAction, deletePayment, getPayment, lockLines, lockPayment, PAYMENT_BODY, PAYMENT_LOCK_TX, PAYMENT_VER } from "@/lib/repo/payments";
 import { getProject } from "@/lib/repo/projects";
@@ -407,6 +408,36 @@ describe("페이먼트에 붙이고 빼기", () => {
     expect(await applyPaymentAction(pay, "adminReject", mgmt, "시험", "")).not.toBeNull();
     expect((await filesOfPayment(pay))[0].late).toBe(false);
     expect(await deletePayment(pay, mgmt)).toMatchObject({ file_names: "견적서 견적서.pdf" });
+  });
+
+  it("전환 뒤 연결 제약(페이먼트와 함께 지워짐)이 걸려 있어도 삭제 기록에 증빙 이름과 떨어진 때가 남는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const [l] = await addLines(1), pay = await newPay(l);
+    const [f] = await put(me, pay);
+    const rule = CUTOVER_CONSTRAINTS.find((r) => r.kind === "fk" && r.table === "app_payment_file")!;
+    const had = !!(await one("SELECT 1 x FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'app_payment_file' AND CONSTRAINT_NAME = ?", [rule.name]));
+    if (!had) {
+      await exec("DELETE FROM app_payment_file WHERE pay_num NOT IN (SELECT num FROM QUOTATION_PAYMENT)");
+      await exec(`ALTER TABLE app_payment_file ADD CONSTRAINT \`${rule.name}\` FOREIGN KEY (pay_num) REFERENCES QUOTATION_PAYMENT (num) ON DELETE CASCADE`);
+    }
+    try {
+      expect(await deletePayment(pay, mgmt)).toMatchObject({ file_names: "견적서 견적서.pdf" });
+      expect(await col(f.id, "unlinked_at")).toBeTruthy();
+    } finally {
+      if (!had) await exec(`ALTER TABLE app_payment_file DROP FOREIGN KEY \`${rule.name}\``);
+    }
+  });
+
+  it("전환하면 떨어진 증빙의 옛 P.NO를 지워, 같은 번호를 새로 받은 페이먼트에 기록이 붙지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const [l] = await addLines(1), pay = await newPay(l);
+    const [f] = await put(me, pay);
+    expect(Number(await col(f.id, "last_pay"))).toBe(pay);
+    await expect(tx(async (c) => {
+      for (const w of CUTOVER_WIPE.filter((x) => x.table === "app_file")) await exec(wipeSql(w), [], c);
+      expect(await one("SELECT last_pay, draft_key FROM app_file WHERE id = ?", [f.id], c)).toEqual({ last_pay: null, draft_key: null });
+      throw new Error("되돌림");
+    })).rejects.toThrow("되돌림");
   });
 
   it("가져오기로 페이먼트가 없어져 떨어진 증빙도 기록에 남는다", async (ctx) => {

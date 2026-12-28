@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, type ComponentProps, type RefObject } from "react";
 import { useFormStatus } from "react-dom";
+import { UNSAVED_RECHECK } from "@/lib/unsaved";
 
 /** 저장 폼의 전송이 끝났다는 알림(폼을 함께 보낸다) */
 export const SENT = "p8:sent";
@@ -38,5 +39,7 @@ function Busy({ form }: { form: RefObject<HTMLFormElement | null> }) {
     }
     was.current = pending;
   }, [pending, form]);
+  // 저장이 끝나며 폼이 통째로 새로 그려지면(key 가 바뀜) 위의 알림이 나가지 못한다. 떠난 폼의 「적던 중」 표시가 남아 인쇄가 막히지 않게 다시 세게 한다
+  useEffect(() => () => void window.dispatchEvent(new Event(UNSAVED_RECHECK)), []);
   return null;
 }

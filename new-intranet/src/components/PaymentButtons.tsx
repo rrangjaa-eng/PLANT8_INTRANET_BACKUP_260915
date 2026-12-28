@@ -41,6 +41,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
           <ActionForm key={a} action={removePayment}>
             <input type="hidden" name="num" value={p.num} />
             <input type="hidden" name="back" value={back} />
+            {!compact && <FilesHold free />}
             <DelButton message={`페이먼트를 삭제하시겠습니까?${files ? ` 첨부한 증빙 ${files}개도 함께 제외됩니다.` : ""}`} label={!compact} what={compact ? `P.NO ${p.num} 페이먼트` : undefined} />
           </ActionForm>
         ) : isRejectAction(a) ? (
@@ -51,6 +52,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
               <input type="hidden" name="action" value={a} />
               <input type="hidden" name="back" value={back} />
               <ReasonPick name="reason_pick" textName="reason" options={reasons} required label="반려 사유" textLabel="사유 직접 입력" maxLength={1000} />
+              {!compact && <FilesHold free />}
               <button className="btn small danger" type="submit">{full(a)} 보내기</button>
             </ActionForm>
           </RejectBox>

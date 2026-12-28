@@ -609,9 +609,10 @@ export async function deletePayment(num: number, actor: Member): Promise<(Paymen
   return tx(async (c) => {
     const p = await lockPaymentWithLines(num, c);
     if (!p || !paymentActions(actor, p).includes("delete")) return null;
-    await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [p.num], c);
+    // 붙은 기록은 페이먼트보다 먼저 읽고 적는다: 전환 뒤에는 페이먼트를 지우는 순간 DB가 연결 기록도 함께 지운다(constraints.ts)
     const file_names = await fileNames(p.num, c);
     await exec("UPDATE app_file F JOIN app_payment_file L ON L.file_id = F.id SET F.unlinked_at = ? WHERE L.pay_num = ?", [nowKst(), p.num], c);
+    await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [p.num], c);
     // 이 번호에 붙여 둔 기록도 함께 지운다 (남으면 나중에 같은 번호의 다른 건에 붙는다)
     for (const { table } of PAYMENT_TABLES) await exec(`DELETE FROM ${table} WHERE pay_num = ?`, [p.num], c);
     // 묶였던 줄을 다시 「페이먼트등록」으로 (법인카드 줄은 setLineStatus 가 늘 뺀다)

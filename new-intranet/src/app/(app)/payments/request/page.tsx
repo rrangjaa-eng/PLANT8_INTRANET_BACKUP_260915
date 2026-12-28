@@ -36,6 +36,7 @@ import { notePaymentPrint, savePayDue, savePaymentAction } from "../actions";
 import { josa } from "@/lib/josa";
 import { ACCOUNT_DIFF } from "@/components/AccountDiff";
 import { ListLink } from "@/components/ListLink";
+import { FilesHold } from "@/components/FilesHold";
 import { PayFiles } from "@/components/PayFiles";
 import { canWritePayment, filesOfDraft, filesOfPayment } from "@/lib/repo/paymentFiles";
 import { ActionForm } from "@/components/ActionForm";
@@ -291,6 +292,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
                 <input type="hidden" name="num" value={existing.num} />
                 <input type="hidden" name="back" value={back} />
                 <label>지급예정일 <DateInput name="due_date" defaultValue={due} {...DATE_RANGE} /></label>
+                <FilesHold free />
                 <button className="btn small" type="submit">지급예정일 저장</button>
               </ActionForm>
             )}

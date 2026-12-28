@@ -23,6 +23,12 @@ type Job = {
   /** 지우기 전에 목록을 다시 읽는 중 */ checking?: boolean;
 };
 type Props = { /** 올릴 곳: "pay=12" 또는 "pro=3&line=4&line=5" */ target: string; pay?: number; files: FileView[]; canAdd: boolean; /** 제외·종류 바꾸기 */ canEdit: boolean; /** 이 화면에 승인 단추가 있는가 */ approving?: boolean };
+/** 어느 양식이든 저장하는 중이면 증빙을 바꾸지 않는다: 저장이 끝나면 화면이 다시 그려져, 그사이 고른 파일이 말없이 사라진다(data-busy 는 FormKeeper 가 단다) */
+const sending = () => {
+  if (!document.querySelector("form[data-busy]")) return false;
+  window.alert("저장하는 중이라 증빙을 바꾸지 않았습니다. 저장이 끝난 뒤 다시 해 주세요.");
+  return true;
+};
 const pasted = (i: number) => {
   const d = new Date(), z = (n: number) => String(n).padStart(2, "0");
   return `붙여넣은 그림 ${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}${i ? `-${i + 1}` : ""}.png`;
@@ -94,7 +100,7 @@ function Box({ target, pay, files, canAdd, canEdit, approving }: Props) {
   // 올리거나 제외·종류를 바꾸는 중이거나 못 올린 파일이 있으면 페이먼트를 저장하지 않는다(증빙이 빠진 채 올라가지 않게). 브라우저가 이 말을 단추 곁에 띄운다
   const why = busy ? "증빙을 올리는 중입니다. 다 올라간 뒤 다시 눌러 주세요." : saving ? "증빙을 바꾸는 중입니다. 잠시 뒤 다시 눌러 주세요." : failed ? "올리지 못한 증빙이 있습니다. 다시 올리거나 지운 뒤 눌러 주세요." : "";
   const lose = busy ? "증빙을 올리는 중입니다. 이 화면을 떠나면 올리던 파일이 첨부되지 않습니다." : saving ? "증빙을 바꾸는 중입니다. 이 화면을 떠나면 바뀌지 않을 수 있습니다." : failed ? "올리지 못한 증빙이 있습니다. 이 화면을 떠나면 그 파일은 첨부되지 않습니다." : "";
-  useLayoutEffect(() => filesHold.set(why || (touched ? STALE : "")), [why, touched]);
+  useLayoutEffect(() => filesHold.set(why || (touched ? STALE : ""), !!why), [why, touched]);
   useEffect(() => () => filesHold.set(""), []);
   useEffect(() => (lose ? holdLeave(lose) : undefined), [lose]);
 
@@ -128,7 +134,7 @@ function Box({ target, pay, files, canAdd, canEdit, approving }: Props) {
   }, [jobs, target, inTurn, read]);
 
   const retry = (j: Job) => {
-    if (j.checking) return;
+    if (j.checking || sending()) return;
     // 이미 올라간 파일일 수 있으면 자리가 없어도 보낸다(서버가 같은 번호를 알아본다)
     if (full && !j.unknown) return setErr(FULL);
     setErr("");
@@ -149,7 +155,7 @@ function Box({ target, pay, files, canAdd, canEdit, approving }: Props) {
 
   /** how: 고르기는 바로, 끌어다 놓기·붙여넣기는 제외할 수 없는 화면이면 물어보고 넣는다 */
   const add = (all: File[], how: "pick" | "drop" | "paste") => {
-    if (!all.length) return;
+    if (!all.length || sending()) return;
     setErr(roomMsg(!!pay, canEdit, room, all.length));
     const put = all.slice(0, Math.max(0, room)).map((file, i) => ({ file, name: how === "paste" && /^image\.\w+$/.test(file.name) ? pasted(i) : file.name }));
     if (!put.length || (how !== "pick" && !canEdit && !window.confirm(askAdd(put.map((f) => f.name))))) return;
@@ -206,30 +212,36 @@ function Box({ target, pay, files, canAdd, canEdit, approving }: Props) {
     };
   }, [canAdd]);
 
-  // 제외한 파일의 단추는 사라진다: 초점을 다음 파일의 「제외」로, 없으면 「파일 첨부」로 옮긴다(그사이 다른 곳을 눌렀으면 두지 않는다)
-  const off = useRef<{ id: number; next?: number }>(null);
+  // 누른 단추(제외·취소·다시 올리기·지우기)가 화면에서 사라지면 초점을 다음 자리로, 없으면 「파일 첨부」로 옮긴다(그사이 다른 곳을 눌렀으면 두지 않는다)
+  const left = useRef<{ from: Element; next: string }>(null);
   useEffect(() => {
-    const o = off.current;
-    if (!o || list.some((f) => f.id === o.id)) return;
-    off.current = null;
+    const o = left.current;
+    if (!o || o.from.isConnected) return;
+    left.current = null;
     if (document.activeElement && document.activeElement !== document.body) return;
-    (box.current?.querySelector<HTMLElement>(`[data-off="${o.next}"]`) ?? addBtn.current)?.focus();
-  }, [list]);
+    const to = box.current?.querySelector<HTMLElement>(o.next);
+    (to ?? addBtn.current)?.focus({ preventScroll: true });
+    if (to) left.current = { from: to, next: o.next }; // 옮겨 간 단추도 곧 사라질 수 있다(다시 올리기 → 취소 → 다 올라감)
+  });
+  const jobClick = (e: React.MouseEvent, j: Job, fn: () => unknown) => {
+    left.current = { from: e.currentTarget, next: `[data-job="${j.key}"] button` };
+    fn();
+  };
 
   /** kind 가 있으면 종류 바꾸기, 없으면 제외 */
-  const edit = async (f: FileView, kind?: string) => {
-    if (saving || kind === f.kind) return;
+  const edit = async (f: FileView, kind?: string, from?: Element) => {
+    if (saving || kind === f.kind || sending()) return;
     if (!kind && !window.confirm(`「${f.name}」${josa(f.name, "을를")} 증빙에서 제외하시겠습니까?`)) return;
     setErr("");
     setSaving({ id: f.id, kind });
-    off.current = kind ? null : { id: f.id, next: list[list.findIndex((x) => x.id === f.id) + 1]?.id };
+    if (from) left.current = { from, next: `[data-off="${list[list.findIndex((x) => x.id === f.id) + 1]?.id}"]` };
     const r = await inTurn(() => callFiles(`/files/${f.id}?${target}${kind ? `&kind=${encodeURIComponent(kind)}` : ""}`, { method: kind ? "PATCH" : "DELETE" }));
-    // 실패했으면 지금 목록을 다시 읽어, 답만 못 받고 바뀐 것인지 본다
+    // 실패했으면 지금 목록을 다시 읽는다. 답을 못 받은 것이면 목록을 보고 바뀌었는지 안다. 서버가 안 된다고 한 것은 그 말을 그대로 보인다
     const at = r.ok ? r.files : alive.current ? (await read()).files : undefined;
     if (!alive.current) return;
     setSaving(undefined);
     const x = at?.find((y) => y.id === f.id);
-    if (at && (kind ? x?.kind === kind : !x)) setSay(kind ? `${f.name}의 증빙 종류를 ${kind}${josa(kind, "으로")} 바꿨습니다.` : `${f.name}${josa(f.name, "을를")} 증빙에서 제외했습니다.`);
+    if (at && (r.ok || r.unknown) && (kind ? x?.kind === kind : !x)) setSay(kind ? `${f.name}의 증빙 종류를 ${kind}${josa(kind, "으로")} 바꿨습니다.` : `${f.name}${josa(f.name, "을를")} 증빙에서 제외했습니다.`);
     else setErr(r.msg || "저장하지 못했습니다. 다시 눌러 주세요.");
   };
   const pick = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -280,14 +292,14 @@ function Box({ target, pay, files, canAdd, canEdit, approving }: Props) {
                     </select>
                   ) : <span>{f.kind}</span>}
                   {canEdit && (
-                    <button type="button" className="btn mini" data-off={f.id} aria-disabled={!!saving || undefined} aria-label={`${f.name} 제외`} onClick={() => edit(f)}>제외</button>
+                    <button type="button" className="btn mini" data-off={f.id} aria-disabled={!!saving || undefined} aria-label={`${f.name} 제외`} onClick={(e) => edit(f, undefined, e.currentTarget)}>제외</button>
                   )}
                 </span>
               </div>
             </li>
           ))}
           {jobs.map((j) => (
-            <li key={`j${j.key}`} className={j.error ? "bad" : "up"}>
+            <li key={`j${j.key}`} data-job={j.key} className={j.error ? "bad" : "up"}>
               <span className="pf-thumb"><span>{j.error ? "실패" : j.key === now ? "올리는 중" : "대기 중"}</span></span>
               <div className="pf-info">
                 <span>{j.name}</span>
@@ -295,11 +307,11 @@ function Box({ target, pay, files, canAdd, canEdit, approving }: Props) {
                 <span className="pf-tools">
                   {j.error ? (
                     <>
-                      {j.again && <button type="button" className="btn mini" aria-disabled={j.checking || undefined} aria-label={`${j.name} 다시 올리기`} onClick={() => retry(j)}>다시 올리기</button>}
-                      <button type="button" className="btn mini" aria-disabled={j.checking || undefined} aria-label={`${j.name} 지우기`} onClick={() => forget(j)}>{j.checking ? "확인 중" : "지우기"}</button>
+                      {j.again && <button type="button" className="btn mini" aria-disabled={j.checking || undefined} aria-label={`${j.name} 다시 올리기`} onClick={(e) => jobClick(e, j, () => retry(j))}>다시 올리기</button>}
+                      <button type="button" className="btn mini" aria-disabled={j.checking || undefined} aria-label={`${j.name} 지우기`} onClick={(e) => jobClick(e, j, () => forget(j))}>{j.checking ? "확인 중" : "지우기"}</button>
                     </>
                   ) : (
-                    <button type="button" className="btn mini" aria-label={`${j.name} 올리기 취소`} onClick={() => (j.key === now ? ctl.current?.abort() : setJobs((x) => x.filter((y) => y.key !== j.key)))}>취소</button>
+                    <button type="button" className="btn mini" aria-label={`${j.name} 올리기 취소`} onClick={(e) => jobClick(e, j, () => (j.key === now ? ctl.current?.abort() : setJobs((x) => x.filter((y) => y.key !== j.key))))}>취소</button>
                   )}
                 </span>
               </div>
