@@ -34,8 +34,8 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   const thisYear = kstYear();
   const f: CardFilter = {
     // 연도(사용일 기준): 처음 열면 올해, 「전체」는 all.
-    // 돌아온 내역·한 행사의 내역만 보거나 기간을 넣었으면 연도 칸과 상관없이 모든 해에서 찾는다 (프로젝트·페이먼트 목록과 같게)
-    year: q.returned === "1" || idOf(q.event_num) || toIso(q.start_date) || toIso(q.end_date) ? "all" : q.year === undefined ? String(thisYear) : /^\d{4}$/.test(q.year) ? q.year : "all",
+    // 기간을 넣었으면 연도 칸과 상관없이 모든 해에서 찾는다. 돌아온 내역·한 행사의 내역은 처음 열 때만 모든 해이고, 연도를 고르면 그 해만 본다 (프로젝트·페이먼트 목록과 같게)
+    year: toIso(q.start_date) || toIso(q.end_date) ? "all" : q.year === undefined ? (q.returned === "1" || idOf(q.event_num) ? "all" : String(thisYear)) : /^\d{4}$/.test(q.year) ? q.year : "all",
     event_num: idOf(q.event_num) ? String(idOf(q.event_num)) : undefined,
     team: q.team,
     date_type: q.date_type,

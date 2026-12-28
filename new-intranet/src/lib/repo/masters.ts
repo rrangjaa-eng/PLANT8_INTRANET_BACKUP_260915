@@ -308,6 +308,12 @@ export async function stoppedPartnerNote(company: string, keep?: string | null):
   if (!Number(r?.n) || Number(r?.off) < Number(r?.n)) return "";
   return `「${name}」${josa(name, "은는")} 사용 중지한 업체입니다. 다른 업체를 적거나, 업체등록에서 「다시 사용」을 눌러 주세요.`;
 }
+/**
+ * 한 업체의 다른 계좌로 등록된 것: 업체명과 사업자등록번호가 모두 같은 다른 등록. 번호가 없으면 같은 업체인지 알 수 없어 빈 목록.
+ * 업체명은 사업자마다 하나여야 하므로 이름을 바꾸면 이것들도 함께 바꾼다
+ */
+export const sameBizPartners = async (p: Pick<Partner, "num" | "company" | "biz_no">, db: Db = pool()) =>
+  p.biz_no ? (await partnersByCompany(p.company ?? "", db)).filter((x) => x.num !== p.num && x.biz_no === p.biz_no) : [];
 /** 이 이름과 비슷한 이름으로 등록된 업체 (똑같은 이름은 빼고: 똑같은 이름은 계좌를 더하는 등록이라 따로 본다) */
 export const similarPartners = async (company: string, exceptNum = 0, db: Db = pool()) =>
   (await partnerNames(db)).filter((p) => p.num !== exceptNum && teamName(p.company) !== teamName(company) && similarName(p.company, company));
@@ -332,9 +338,10 @@ async function bizNoTaken(bizNo: string, company: string, exceptNum: number, db:
   return dup ? `사업자등록번호 ${showBizNo(bizNo)}${josa(showBizNo(bizNo), "은는")} 이미 「${dup.company}」${josa(dup.company, "으로")} 등록되어 있습니다. 업체 목록에서 그 업체를 찾아 써 주세요.` : "";
 }
 /** 사업자등록번호·「사업자 아님」 저장 (업체 저장과 같은 트랜잭션) */
-async function savePartnerBiz(num: number, v: PartnerInput, was: Pick<Partner, "biz_no"> | undefined, c: Db) {
+async function savePartnerBiz(num: number, v: PartnerInput, was: Pick<Partner, "biz_no" | "company"> | undefined, c: Db) {
   if (v.biz_no === undefined) return;
-  if (v.biz_no && v.biz_no !== was?.biz_no) {
+  // 번호가 그대로여도 업체명이 바뀌면 다시 본다: 한 번호가 두 업체명에 남지 않게
+  if (v.biz_no && (v.biz_no !== was?.biz_no || teamName(v.company) !== teamName(was?.company))) {
     const note = await bizNoTaken(v.biz_no, v.company ?? "", num, c);
     if (note) throw new FormError(note);
   }
@@ -362,10 +369,14 @@ export async function setPartnerOff(num: number, on: boolean, by: string, alsoDo
 const PARTNER_COPIES: CopyAt[] = [{ table: "QUOTATION_LINE", col: "quo_company", pro: "pro_num", where: lineFreeSql("QUOTATION_LINE.") }];
 const otherSameName = async (company: string, num: number, db: Db) =>
   Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM fone_partners WHERE ${copyIsSql("company")} AND num <> ?`, [teamName(company), num], db))?.n ?? 0);
-/** 업체명을 바꾸면 함께 바뀔 견적 항목 수(moved)·승인이 끝나 그대로 둘 수(locked)·같은 이름의 다른 등록 수(twins: 있으면 항목은 하나도 바꾸지 않는다). 저장 전에 보여 준다 */
-export async function partnerRenamePreview(p: Pick<Partner, "num" | "company">, db: Db = pool()) {
-  const twins = await otherSameName(p.company ?? "", p.num, db);
-  return { twins, ...(twins ? { moved: 0, locked: 0 } : await countCopies(p.company ?? "", PARTNER_COPIES, db)) };
+/**
+ * 업체명을 바꾸면 함께 바뀔 견적 항목 수(moved)·승인이 끝나 그대로 둘 수(locked)·이름이 함께 바뀔 같은 사업자의 다른 계좌 등록(accounts)·
+ * 그 밖의 같은 이름의 다른 등록 수(twins: 있으면 항목은 하나도 바꾸지 않는다). 저장 전에 보여 준다
+ */
+export async function partnerRenamePreview(p: Pick<Partner, "num" | "company" | "biz_no">, db: Db = pool()) {
+  const accounts = (await sameBizPartners(p, db)).map((x) => x.num);
+  const twins = (await otherSameName(p.company ?? "", p.num, db)) - accounts.length;
+  return { twins, accounts, ...(twins ? { moved: 0, locked: 0 } : await countCopies(p.company ?? "", PARTNER_COPIES, db)) };
 }
 
 /**
@@ -400,10 +411,10 @@ export async function updatePartner(
   /** 계좌 세 칸: 업체 저장과 같은 트랜잭션에서 적는다 */
   acc: Account,
   /** 같은 트랜잭션에서 할 일(변경 기록). before = 잠가 읽은 저장 전 값 */
-  alsoDo?: (c: PoolConnection, r: { before: Partner; moved: number; locked: number }) => Promise<unknown>,
+  alsoDo?: (c: PoolConnection, r: { before: Partner; moved: number; locked: number; accounts: Partner[] }) => Promise<unknown>,
   /** 차례를 잡은 뒤 다시 볼 것(바꾼 이름의 업체가 이미 있는지) */
   check?: (c: Db) => Promise<unknown>,
-): Promise<{ moved: number; locked: number }> {
+): Promise<{ moved: number; locked: number; accounts: Partner[] }> {
   return tx(async (c) => {
     const cur = await lockFresh<Partner>(c, { table: "fone_partners", key: "num", id: num, seen, keys: PARTNER_VER, gone: "그사이 삭제된 업체입니다.", cols: partnerCols("fone_partners") });
     if (check) await check(c);
@@ -413,15 +424,18 @@ export async function updatePartner(
       c,
     );
     await savePartnerAccount(num, acc, c);
-    await savePartnerBiz(num, v, cur, c);
     const old = (cur.company ?? "").trim();
     const neo = (v.company ?? "").trim();
+    // 같은 사업자의 다른 계좌 등록도 같은 이름으로(사업자등록번호를 함께 바꿨으면 다른 업체가 된 것이라 두고 간다)
+    const accounts = old !== neo && (v.biz_no === undefined || v.biz_no === cur.biz_no) ? await sameBizPartners(cur, c) : [];
+    for (const x of accounts) await exec("UPDATE fone_partners SET company = ? WHERE num = ?", [v.company, x.num], c);
+    await savePartnerBiz(num, v, cur, c);
     let out = { moved: 0, locked: 0 };
     // 아직 아무 페이먼트에도 묶이지 않은 줄만(rules.isFreeLine 의 SQL 짝 lineFreeSql: 줄 상태 칸이 '페이먼트등록'으로 남은 묶인 옛 줄은 뺀다).
     // 잠긴 프로젝트의 줄은 renameCopies 가 그대로 둔다. 묶인 줄·잠긴 줄은 경영관리가 페이먼트 화면에서 업체명을 고친다
     if (old && neo && old !== neo && !(await otherSameName(old, num, c))) out = await renameCopies(old, neo, PARTNER_COPIES, c);
-    if (alsoDo) await alsoDo(c, { before: cur, ...out });
-    return out;
+    if (alsoDo) await alsoDo(c, { before: cur, ...out, accounts });
+    return { ...out, accounts };
   }, PARTNER_LOCK, RENAME_TX);
 }
 /** 이 업체명을 쓰는 견적 줄 수 (이름 비교는 renameCopies 와 같은 copyIsSql: 앞뒤 빈칸을 JS trim 과 같게 지운다) */

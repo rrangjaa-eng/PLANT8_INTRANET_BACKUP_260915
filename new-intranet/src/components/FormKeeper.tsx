@@ -243,7 +243,8 @@ function restoreOnce(rec: Rec, decided: Decided): { missing: number } {
     seen.add(key);
     if (el.disabled) return;
     const mine: string | boolean = isBox(type) ? !!f[3] : f[2];
-    if (isBox(type) && f[3] === null) return;
+    // 체크 칸의 값(value)은 「무엇에 체크했나」다. 그사이 대상이 바뀌었으면(비슷한 업체가 더 생김 등) 본 적 없는 것에 체크하지 않는다
+    if (isBox(type) && (f[3] === null || f[2] !== el.value)) return;
     const now = valueOf(el, type);
     let d = decided.get(key);
     if (!d) {

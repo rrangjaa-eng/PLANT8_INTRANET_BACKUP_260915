@@ -2,7 +2,7 @@
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { deletePartner, getPartner, insertPartner, partnersByCompany, setPartnerOff, similarPartners, updatePartner } from "@/lib/repo/masters";
+import { deletePartner, getPartner, insertPartner, partnersByCompany, sameBizPartners, setPartnerOff, similarPartners, updatePartner } from "@/lib/repo/masters";
 import { FormError, num, safePath, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
@@ -38,7 +38,10 @@ async function checkSameName(company: string, acc: { bank: string; account: stri
 
 /** 이름이 비슷한 업체가 있는데 저장하는 사람이 아직 보지 않았으면 멈추고 알린다 */
 async function checkSimilar(company: string, selfNum: number, ok: string, db: Db) {
-  const left = similarLeft(await similarPartners(company, selfNum, db), ok);
+  // 같은 사업자의 다른 계좌 등록은 이름이 함께 바뀌므로 묻지 않는다
+  const self = selfNum ? await getPartner(selfNum, db) : undefined;
+  const own = new Set(self ? (await sameBizPartners(self, db)).map((p) => p.num) : []);
+  const left = similarLeft((await similarPartners(company, selfNum, db)).filter((p) => !own.has(p.num)), ok);
   if (left.length) throw new FormError(similarNote(left.map((p) => p.company), "업체"));
 }
 
@@ -95,10 +98,13 @@ export async function savePartner(fd: FormData) {
       const check = v.company !== (cur.company ?? "").trim() ? checkName(id) : undefined;
       const biz = readBiz(fd, cur);
       // 업체·계좌·변경 기록을 한 트랜잭션으로, 잠근 뒤 지문을 견주고 저장한다
-      const { moved, locked } = await updatePartner(id, str(fd, "_ver", 40), { ...v, ...biz }, acc, async (c, r) =>
-        audit(me, { kind: "partner", action: "수정", num: id, title: v.company, before: r.before, after: await getPartner(id, c), note: r.moved || r.locked ? `견적 항목 ${r.moved}건의 업체명도 함께 바꿈` + (r.locked ? `, 승인이 끝난 프로젝트의 항목 ${r.locked}건은 그대로 둠` : "") : undefined }, c), check);
+      const { moved, locked, accounts } = await updatePartner(id, str(fd, "_ver", 40), { ...v, ...biz }, acc, async (c, r) => {
+        for (const x of r.accounts) await audit(me, { kind: "partner", action: "수정", num: x.num, title: v.company, before: x, after: await getPartner(x.num, c), note: "같은 사업자등록번호의 다른 계좌 등록이라 업체명을 함께 바꿈" }, c);
+        await audit(me, { kind: "partner", action: "수정", num: id, title: v.company, before: r.before, after: await getPartner(id, c), note: r.moved || r.locked ? `견적 항목 ${r.moved}건의 업체명도 함께 바꿈` + (r.locked ? `, 승인이 끝난 프로젝트의 항목 ${r.locked}건은 그대로 둠` : "") : undefined }, c);
+      }, check);
+      const accNote = accounts.length ? ` 같은 사업자등록번호의 다른 계좌 등록 ${accounts.length}건의 업체명도 함께 바꿨습니다.` : "";
       const lockedNote = locked ? ` 승인이 끝난 프로젝트의 항목 ${locked}건은 예전 업체명 그대로 두었습니다. 그 항목의 페이먼트를 올리려면 관리팀·대표가 실행가·페이먼트 등록 화면에서 업체명을 고쳐야 합니다.` : "";
-      redirect(withMsg(back, (moved ? `저장했습니다. 페이먼트를 올리기 전인 견적 항목 ${moved}건의 업체명도 새 이름으로 바꿨습니다.` : "저장했습니다.") + lockedNote + long));
+      redirect(withMsg(back, (moved ? `저장했습니다. 페이먼트를 올리기 전인 견적 항목 ${moved}건의 업체명도 새 이름으로 바꿨습니다.` : "저장했습니다.") + accNote + lockedNote + long));
     }
     checkPhone(v.contact_phone, "전화");
     checkPhone(v.contact_hphone, "휴대폰");

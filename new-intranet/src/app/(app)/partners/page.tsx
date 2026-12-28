@@ -72,11 +72,11 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
           {!edit && <Once />}
           <fieldset className="fields">
             <SimilarNameInput label="업체명" name="company" defaultValue={edit?.company ?? ""} maxLength={100} what="업체"
-              others={names.filter((n) => n.num !== edit?.num).map((n) => ({ num: n.num, name: n.company, note: Number(n.stopped) ? "사용 중지" : undefined }))} />
-            {rename && (rename.twins || rename.moved || rename.locked) ? (
-              <small className="muted wide">{rename.twins
+              others={names.filter((n) => n.num !== edit?.num && !rename?.accounts.includes(n.num)).map((n) => ({ num: n.num, name: n.company, note: Number(n.stopped) ? "사용 중지" : undefined }))} />
+            {rename && (rename.twins || rename.moved || rename.locked || rename.accounts.length) ? (
+              <small className="muted wide">{rename.accounts.length ? `업체명을 바꾸면 같은 사업자등록번호의 다른 계좌 등록 ${rename.accounts.length}건의 업체명도 함께 바뀝니다. ` : ""}{rename.twins
                 ? `같은 업체명의 다른 등록이 ${rename.twins}곳 더 있어, 업체명을 바꿔도 견적 항목의 업체명은 바뀌지 않습니다.`
-                : `업체명을 바꾸면 페이먼트를 올리기 전인 견적 항목 ${rename.moved}건의 업체명도 함께 바뀝니다.${rename.locked ? ` 승인이 끝난 프로젝트의 항목 ${rename.locked}건은 예전 업체명 그대로 둡니다.` : ""}`}</small>
+                : !rename.moved && !rename.locked ? "" : `업체명을 바꾸면 페이먼트를 올리기 전인 견적 항목 ${rename.moved}건의 업체명도 함께 바뀝니다.${rename.locked ? ` 승인이 끝난 프로젝트의 항목 ${rename.locked}건은 예전 업체명 그대로 둡니다.` : ""}`}</small>
             ) : null}
             <label>사업자등록번호<input name="biz_no" defaultValue={showBizNo(edit?.biz_no)} maxLength={20} inputMode="numeric" placeholder="예: 123-45-67891" /></label>
             <label className="inline"><input type="checkbox" name="no_biz" value="1" defaultChecked={!!Number(edit?.no_biz)} /> 사업자 아님 (프리랜서 등)</label>

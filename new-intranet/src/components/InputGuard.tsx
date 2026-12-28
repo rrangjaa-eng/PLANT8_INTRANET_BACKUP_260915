@@ -162,17 +162,19 @@ export function InputGuard() {
       const resetLink = !sortLink && isFilter(a.closest("form")) && url.pathname === location.pathname;
       // 검색 칸 밖에서 같은 목록의 조건을 바꾸는 링크(「전체 보기」·「돌아온 내역 보기」)
       const condLink = !sortLink && !resetLink && url.pathname === location.pathname && listCond(url.search) !== listCond(location.search) && [...document.forms].some(isFilter);
+      // 적던 것을 버리고 같은 화면을 다시 그리는 링크(정렬·페이지): 화면만 갈아 끼우면 버린 값이 칸에 남고 「저장 전」 표시만 사라진다
+      const dropped = isDirty() && url.pathname === location.pathname;
       if (!leaveOk()) {
         e.preventDefault();
         e.stopImmediatePropagation();
         return;
       }
-      if (url.origin !== location.origin || !(sortLink || resetLink || condLink)) return;
+      if (url.origin !== location.origin || !(sortLink || resetLink || condLink || dropped)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       // 조건이 바뀌면 화면을 새로 연다: 화면만 갈아 끼우면 검색 칸(특히 고르는 칸)에 앞 조건이 남아 목록과 어긋난다
-      if (condLink) location.assign(url.pathname + url.search);
-      else if (sortLink) router.replace(url.pathname + url.search, { scroll: false });
+      if (condLink || (dropped && !sortLink && !resetLink)) location.assign(url.pathname + url.search);
+      else if (sortLink && !dropped) router.replace(url.pathname + url.search, { scroll: false });
       else location.replace(url.pathname + url.search);
     };
     // 뒤로·앞으로 가기: 화면이 바뀌기 전에 브라우저가 먼저 알려 주는 navigate 에서 묻는다.

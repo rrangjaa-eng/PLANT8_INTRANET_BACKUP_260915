@@ -17,7 +17,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/session", () => ({ requireUser: async () => who.me, requireMgmt: async () => who.me, requireAdminTeam: async () => who.me, currentUser: async () => who.me }));
 
-import { exec, one, pool } from "@/lib/db";
+import { exec, one, pool, rows } from "@/lib/db";
 import { dbUp } from "./dbUp";
 import type { Member } from "@/lib/roles";
 import { verOf } from "@/lib/ver";
@@ -92,6 +92,18 @@ describe("업체 등록", () => {
     expect((await send(savePartner, { company: "__pc전혀다른곳", biz_no: BIZ })).error).toContain(`이미 「${CO}」`);
     expect((await send(savePartner, { company: CO, biz_no: BIZ, ...acc("110-999-111222") })).msg).toContain("등록했습니다");
     await deletePartner(await numOf(CO));
+  });
+  it("같은 사업자의 다른 계좌 등록은 이름이 함께 바뀌고, 한 번호가 두 업체명에 남지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const ko = "__pc쌍둥이", neo = "__pc쌍둥이새이름", no = BIZ2;
+    expect((await send(savePartner, { company: ko, biz_no: no, ...acc("110-777-000001") })).msg).toContain("등록했습니다");
+    expect((await send(savePartner, { company: ko, biz_no: no, ...acc("110-777-000002") })).msg).toContain("등록했습니다");
+    const n = await numOf(ko);
+    const r = await send(savePartner, { num: String(n), company: neo, biz_no: no, ...acc("110-777-000002"), _ver: verOf((await getPartner(n))!, PARTNER_VER) });
+    expect(r.msg).toContain("다른 계좌 등록 1건의 업체명도 함께");
+    const left = await rows<{ num: number; company: string }>("SELECT P.num, P.company FROM fone_partners P JOIN app_partner_info I ON I.partner_num = P.num WHERE I.biz_no = ?", [no]);
+    expect(left.map((x) => x.company)).toEqual([neo, neo]);
+    for (const x of left) await deletePartner(x.num);
   });
   it("비슷한 이름이 있으면 멈추고, 그 업체를 보고 확인했을 때만 등록한다", async (ctx) => {
     if (!up) return ctx.skip();
