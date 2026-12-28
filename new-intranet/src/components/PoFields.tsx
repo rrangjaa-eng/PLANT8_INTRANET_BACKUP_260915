@@ -1,11 +1,10 @@
 "use client";
 import { useRef } from "react";
 import { yes } from "@/lib/flags";
-import { poOf, type Po } from "@/lib/po";
+import { poOf, samePo, type Po } from "@/lib/po";
 import { ClashNote } from "./ClashNote";
 import { useKeptValue } from "./keepGroup";
 
-const same = (a: Po, b: Po) => a.po_gbn === b.po_gbn && a.po_number.trim() === b.po_number.trim();
 const say = (v: Po) => (yes(v.po_gbn) ? `있음 ${v.po_number}`.trim() : "없음");
 
 /**
@@ -14,7 +13,7 @@ const say = (v: Po) => (yes(v.po_gbn) ? `있음 ${v.po_number}`.trim() : "없음
  * 두 칸은 서로를 바꾸므로 한 덩어리로 쥔다: 저장이 거절된 뒤 한 칸씩 되채우면 여부를 넣는 순간 번호가 지워졌다.
  */
 export function PoFields({ saved }: { saved: Po }) {
-  const { box, val, setVal, clash, take } = useKeptValue<Po>("po", saved, same, (v) => v);
+  const { box, val, setVal, clash, take } = useKeptValue<Po>("po", saved, samePo, (v) => v);
   const last = useRef(saved.po_number);
   return (
     <div className="keep-own" data-keep-own="" data-clash={clash ? "1" : undefined} ref={box as React.Ref<HTMLDivElement>}>

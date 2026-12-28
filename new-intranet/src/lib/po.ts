@@ -12,3 +12,6 @@ export const poOf = (gbn: string, number: string): Po => {
   const no = number.trim();
   return { po_gbn: no || yes(gbn) ? "Y" : "N", po_number: no };
 };
+
+/** 두 칸이 같은 PO 인가 */
+export const samePo = (a: Po, b: Po) => yes(a.po_gbn) === yes(b.po_gbn) && a.po_number.trim() === b.po_number.trim();
