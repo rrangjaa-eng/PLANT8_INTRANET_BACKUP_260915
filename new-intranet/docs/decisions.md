@@ -472,3 +472,6 @@
 | 2026-12-28 | 검토 반영 | 사유(비고) 없는 옛 조정 항목은 복사하지 않는다: 복사도 새 항목을 만드는 일이라 사유를 꼭 적는 규칙이 같다. 항목 복사는 먼저 사유를 적으라고 막고, 프로젝트 복사는 그 항목만 빼고 몇 건을 뺐는지 알린다(잠긴 원본은 담당자가 고칠 수 없어 막으면 복사할 길이 없다) | src/lib/rules.ts, src/lib/repo/lines.ts, (app)/projects/actions.ts, (app)/projects/lineActions.ts, tests/line-order.test.ts |
 | 2026-12-28 | 검토 반영 | 프로젝트 번호의 해가 0으로 시작하면(2000~2009·2100년) 숫자로 적힌 최댓값에 앞자리 0이 없다. 다음 번호는 해에서도 그 0을 떼고 견준다. 예전엔 못 알아보고 001을 다시 냈다 | src/lib/projectCode.ts, tests/rules.test.ts |
 | 2026-12-28 | 검토 반영 | 만드는 저장은 이미 저장한 전송인지(firstTime)를 권한·잠금 검사보다 먼저 본다. 첫 저장 뒤 원본이 지워지거나 잠기면 저장됐는데도 안 된 것처럼 알렸다. 새 저장의 권한 검사는 그대로 한다 | (app)/projects/actions.ts, (app)/projects/lineActions.ts, tests/action-checks.test.ts |
+| 2026-12-28 | 검토 반영 | 두 번 눌림 방지 표에 첫 저장의 안내 글(made_msg)도 적어, 같은 전송이 다시 오면 「이미 저장」 뒤에 첫 저장 결과를 이어 알린다. 예전엔 주소만 남아, 응답이 끊겨 다시 누른 사람은 새 번호나 복사에서 빠진 항목을 몰랐다 | sql/089_submit_token_msg.sql, src/lib/action.ts, tests/once-token.test.ts |
+| 2026-12-28 | 검토 반영 | 번호부여 기록에서 예전 번호가 있었는지는 oldCode 로만 본다. 겹친 상대(holder)가 없다고 「번호 없음」으로 적으면 여섯 자리로 적힌 옛 번호가 사라진다 | src/lib/renumber.ts, tests/renumber.test.ts |
+| 2026-12-28 | 검토 반영 | 견적 항목 순서·업체명 고치기·삭제와 프로젝트 복사·삭제의 변경 기록은 저장과 같은 트랜잭션에서, 잠근 뒤 읽은 내용으로 적는다. 잠그기 전에 읽은 이름을 적으면 그사이 고친 내용과 어긋난다 | (app)/projects/lineActions.ts, (app)/projects/actions.ts, src/lib/repo/projects.ts, src/lib/repo/lineLock.ts, tests/action-checks.test.ts |

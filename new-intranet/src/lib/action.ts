@@ -99,7 +99,8 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       if (isRedirectError(e)) {
         onceLeftover();
         // 만든 뒤 옮겨 가는 주소를 표에 적어 둔다: 같은 표가 다시 오면 그 화면으로 보낸다(firstTime)
-        await noteMade(getURLFromRedirectError(e));
+        const url = getURLFromRedirectError(e), q = new URLSearchParams(url.split("#")[0].split("?")[1] ?? "");
+        await noteMade(url, q.get("msg") ?? q.get("error") ?? "");
       }
       unstable_rethrow(e);
       if (e instanceof OnceMisuse) throw e;
@@ -133,12 +134,12 @@ export async function reply(values: unknown[], fn: () => Promise<Reply>): Promis
         throw new FormError("이모지 같은 그림 글자(😀 등)는 저장할 수 없습니다. 지우고 다시 저장해 주세요.");
       const out = await fn();
       onceLeftover();
-      if (out.href) await noteMade(out.href);
+      if (out.ok) await noteMade(out.href, out.msg);
       return out;
     } catch (e) {
       unstable_rethrow(e);
       if (e instanceof OnceMisuse) throw e;
-      if (e instanceof DuplicateSubmit) return { ok: true, msg: AGAIN, href: await againHref(e.token) };
+      if (e instanceof DuplicateSubmit) return againReply(e.token);
       if (e instanceof FormError) return { ok: false, msg: e.message };
       logError("action", "항목 저장 실패", e);
       return { ok: false, msg: dbMessage(e, false) };
@@ -176,29 +177,35 @@ function onceLeftover() {
   logError("once", msg);
 }
 
-/** 이번 요청에서 적힌 표에 만든 자료로 가는 주소를 적는다(안내 문구는 뗀다) */
-async function noteMade(url: string) {
+/** 이번 요청에서 적힌 표에 첫 저장의 결과를 적는다: 만든 자료로 가는 주소와 안내 글(번호·빠진 것 등은 다시 보낸 사람에게도 알려야 한다) */
+async function noteMade(url: string | undefined, msg: string) {
   const t = writtenToken();
-  if (!t || !url.startsWith("/")) return;
+  if (!t || (url && !url.startsWith("/"))) return;
   try {
-    await exec("UPDATE app_submit_token SET made_url = ? WHERE token = ?", [stripMsg(url).slice(0, 500), t]);
+    await exec("UPDATE app_submit_token SET made_url = ?, made_msg = ? WHERE token = ?", [url ? stripMsg(url).slice(0, 500) : null, msg.slice(0, 500) || null, t]);
   } catch (e) {
-    logError("once", "만든 화면 주소를 적지 못함", e);
+    logError("once", "첫 저장의 결과를 적지 못함", e);
   }
 }
+type Made = { made_url: string | null; made_msg: string | null };
+const madeOf = (token: string) => one<Made>("SELECT made_url, made_msg FROM app_submit_token WHERE token = ?", [token]);
+/** 같은 표가 다시 왔을 때의 안내. 첫 저장의 안내 글을 알면 이어 붙인다 */
+const againMsg = (m: Made | undefined) => (m?.made_msg ? `${AGAIN} 첫 저장 결과: ${m.made_msg}` : AGAIN);
 
 /** 같은 표가 다시 왔을 때 보낼 곳: 첫 전송이 만든 화면, 아직 모르면(첫 전송이 끝나는 중) 폼이 있던 화면 */
 async function againTo(token: string, back: string) {
-  return (await againHref(token)) ?? withMsg(back, AGAIN);
+  const m = await madeOf(token);
+  return withMsg(m?.made_url ?? back, againMsg(m));
 }
-async function againHref(token: string) {
-  const r = await one<{ made_url: string | null }>("SELECT made_url FROM app_submit_token WHERE token = ?", [token]);
-  return r?.made_url ? withMsg(r.made_url, AGAIN) : undefined;
+/** againTo 의 그 자리 저장(reply) 판 */
+async function againReply(token: string): Promise<Reply> {
+  const m = await madeOf(token), msg = againMsg(m);
+  return { ok: true, msg, href: m?.made_url ? withMsg(m.made_url, msg) : undefined };
 }
 
 /**
  * 이 폼 전송을 처음 처리하는 것이면 true. 같은 표가 이미 저장에 쓰였으면 false(두 번째 전송).
- * 첫 전송이 만든 화면을 알면 false 대신 그리로 보낸다: run 은 바로 옮기고 reply 는 답의 href 로(아직 모르면 false).
+ * 첫 저장의 결과(만든 화면·안내 글)를 알면 false 대신 그것을 돌려준다: run 은 그 화면으로 옮기고 reply 는 답의 href·msg 로(아직 모르면 false).
  * 화면에는 <Once />를 넣고, 만드는 저장 바로 앞에서 부른다. 표는 그 요청의 첫 db.tx 가 저장과 함께 적는다(once.ts):
  * 저장이 실패하면 표도 되돌아가고, 동시에 두 번 오면 늦은 쪽이 멈춘다.
  */
@@ -207,10 +214,10 @@ export async function firstTime(fd: FormData): Promise<boolean> {
   if (!t) return true; // 표를 넣지 않는 폼(고치는 저장 등)
   // 모양이 틀린 표를 없는 것으로 치면 두 번 저장이 말없이 뚫린다: 저장하지 않고 알린다
   if (!isOnceToken(t)) throw new FormError("화면 정보가 맞지 않아 저장하지 않았습니다. 화면을 새로 불러와 다시 저장해 주세요.");
-  const hit = await one<{ made_url: string | null }>("SELECT made_url FROM app_submit_token WHERE token = ?", [t]);
+  const hit = await madeOf(t);
   if (hit) {
-    if (hit.made_url && onceMode() === "run") redirect(withMsg(hit.made_url, AGAIN));
-    if (hit.made_url) throw new DuplicateSubmit(t); // reply 가 첫 전송이 만든 화면의 주소를 답에 담는다
+    if (hit.made_url && onceMode() === "run") redirect(withMsg(hit.made_url, againMsg(hit)));
+    if (hit.made_url || hit.made_msg) throw new DuplicateSubmit(t); // reply 가 첫 저장의 결과(주소·안내)를 답에 담는다
     return false;
   }
   await pruneOnceTokens();

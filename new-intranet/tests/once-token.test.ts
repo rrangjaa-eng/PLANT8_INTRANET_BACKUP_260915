@@ -70,7 +70,7 @@ describe("두 번 눌림 방지 표", () => {
     expect(await addRow(t)).toEqual({ ok: true, msg: "등록" });
     expect(await rows("SELECT token FROM app_submit_token WHERE token = ?", [OLD])).toHaveLength(0);
     expect(await rows("SELECT token FROM app_submit_token WHERE token = ?", [t])).toHaveLength(1);
-    expect(await addRow(t)).toEqual({ ok: true, msg: "이미" });
+    expect(await addRow(t)).toMatchObject({ ok: true, msg: expect.stringMatching(/^이미 저장되었습니다.*첫 저장 결과: 등록$/) });
     expect(await hits(t)).toBe(1);
   });
 
@@ -104,6 +104,9 @@ describe("두 번 눌림 방지 표", () => {
     const again = await send();
     expect(again.ok).toBe(true);
     expect(again.href).toMatch(/^\/things\/9\?msg=/);
+    // 첫 저장의 안내(번호·빠진 것)도 다시 알린다: 응답을 못 받은 사람이다
+    expect(decodeURIComponent(again.href!)).toContain("첫 저장 결과: 복사했습니다.");
+    expect(again.msg).toContain("첫 저장 결과: 복사했습니다.");
     expect(await hits(t)).toBe(1);
   });
   it("폼 저장(run)은 다시 온 같은 표를 첫 전송이 만든 화면으로 보낸다", async (ctx) => {
@@ -120,6 +123,7 @@ describe("두 번 눌림 방지 표", () => {
     const again = await urlOf(save());
     expect(again).toContain("/things/7?msg=");
     expect(decodeURIComponent(again)).toContain("이미 저장되었습니다");
+    expect(decodeURIComponent(again)).toContain("첫 저장 결과: 등록했습니다.");
     expect(await hits(t)).toBe(1);
   });
 

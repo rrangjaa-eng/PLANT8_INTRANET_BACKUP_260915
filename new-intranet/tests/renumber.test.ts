@@ -11,6 +11,8 @@ describe("번호부여 기록 글", () => {
   it("쓴 글에서 예전·새 번호를 그대로 읽는다", () => {
     expect(readRenumber(renumberDetail({ oldCode: "27003", newCode: "27015", holder: 12, name: "가 행사" }))).toEqual({ oldCode: "27003", newCode: "27015" });
     expect(readRenumber(renumberDetail({ oldCode: "", newCode: "27016", holder: null, name: "나 → 새 번호 1" }))).toEqual({ oldCode: "", newCode: "27016" });
+    // 여섯 자리로 적힌 옛 번호: 겹친 상대는 없지만 번호는 있었다
+    expect(readRenumber(renumberDetail({ oldCode: "270002", newCode: "27017", holder: null, name: "다" }))).toEqual({ oldCode: "270002", newCode: "27017" });
     expect(readRenumber("다른 글")).toBeNull();
   });
 });

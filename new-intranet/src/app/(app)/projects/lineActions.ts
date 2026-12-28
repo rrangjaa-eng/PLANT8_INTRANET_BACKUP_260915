@@ -151,6 +151,7 @@ async function auditNew(me: Awaited<ReturnType<typeof requireUser>>, proNum: num
 
 /** 새 줄이 조정 줄로 저장되는가 (고른 「조정」 또는 마이너스 실행가) */
 const isAdjustInput = (v: LineInput) => adjustStatusOf(!!v.adjust, Number(v.execute ?? 0)) === LINE_STATUS.adjust;
+const GONE_LINE = "그사이 지워진 항목입니다. 화면을 새로 불러와 확인해 주세요.";
 const LOCKED_ADD = "관리팀·대표 승인이 끝난 프로젝트에는 항목을 더할 수 없습니다. 이미 끝난 지급을 바로잡는 조정 항목은 관리팀이 넣을 수 있습니다.";
 
 /**
@@ -348,7 +349,7 @@ export async function saveLineRow(input: { pro_num: number; num: number; ver: st
     const p = await projectFor(me, idOf(input?.pro_num));
     const lineNum = idOf(input?.num);
     const line = lineNum ? await getLine(lineNum) : undefined;
-    if (!line || line.pro_num !== p.pro_num) throw new FormError("그사이 지워진 항목입니다. 화면을 새로 불러와 확인해 주세요.");
+    if (!line || line.pro_num !== p.pro_num) throw new FormError(GONE_LINE);
     const now = verOf(line, LINE_VER);
     const pay = (await paymentForLine(p.pro_num, line.num)) ?? null;
     const ch = await readRow(line, raw, pay);
@@ -388,12 +389,15 @@ export async function moveLine(input: { pro_num: number; num: number; by: number
     const p = await projectFor(me, idOf(input?.pro_num));
     if (projectLocked(p)) throw new FormError(LOCKED_ORDER);
     const line = await getLine(idOf(input?.num));
-    if (!line || line.pro_num !== p.pro_num) throw new FormError("그사이 지워진 항목입니다. 화면을 새로 불러와 확인해 주세요.");
+    if (!line || line.pro_num !== p.pro_num) throw new FormError(GONE_LINE);
     const by = Number(input?.by) < 0 ? -1 : 1;
     const moved = await tx(async (c) => {
       await lockOpenProject(p.pro_num, me, c);
+      // 기록에는 잠근 뒤의 항목 이름을 적는다: 잠금을 기다리는 사이 다른 사람이 고쳤을 수 있다
+      const now = await getLine(line.num, c);
+      if (!now || now.pro_num !== p.pro_num) throw new FormError(GONE_LINE);
       const ok = await shiftLine(p.pro_num, line.num, by, c);
-      if (ok) await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(line), note: `항목 순서를 한 칸 ${by < 0 ? "위로" : "아래로"} 옮김` }, c);
+      if (ok) await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(now), note: `항목 순서를 한 칸 ${by < 0 ? "위로" : "아래로"} 옮김` }, c);
       return ok;
     });
     return { ok: true, msg: moved ? "" : `이미 맨 ${by < 0 ? "위" : "아래"} 항목입니다.` };
@@ -410,14 +414,14 @@ export async function copyLine(input: { pro_num: number; num: number; once: stri
     const p = await projectFor(me, idOf(input?.pro_num));
     if (projectLocked(p)) throw new FormError(LOCKED_ORDER);
     const line = await getLine(idOf(input?.num));
-    if (!line || line.pro_num !== p.pro_num) throw new FormError("그사이 지워진 항목입니다. 화면을 새로 불러와 확인해 주세요.");
+    if (!line || line.pro_num !== p.pro_num) throw new FormError(GONE_LINE);
     if (isCardLine(line)) throw new FormError("법인카드 항목은 복사할 수 없습니다. 법인카드 사용 내역에서 등록해 주세요.");
     const reopened = await tx(async (c) => {
       await lockOpenProject(p.pro_num, me, c);
       const made = await copyLines({ pro: p.pro_num, num: line.num }, p.pro_num, me.neo_id, nowKst(), c);
       const why = adjustReasonProblem(made.noReason > 0, "");
       if (why) throw new FormError(`${why} 사유를 저장한 뒤 복사해 주세요.`);
-      if (!made.count) throw new FormError("그사이 지워진 항목입니다. 화면을 새로 불러와 확인해 주세요.");
+      if (!made.count) throw new FormError(GONE_LINE);
       await placeAfter(p.pro_num, line.num, made.firstId, c);
       const neo = await getLine(made.firstId, c);
       const re = await reopenLeaderReview(p.pro_num, me, "견적 항목 복사", c);
@@ -439,8 +443,8 @@ export async function fixCompany(fd: FormData) {
     const company = checkLen(String(fd.get("company") ?? "").trim(), 45, "업체명");
     if (!company) throw new FormError("업체명을 적어 주세요.");
     if (company === (line.quo_company ?? "").trim()) redirect(withMsg(back, "바뀐 내용이 없습니다."));
-    const r = await fixLineCompany(me, p.pro_num, line.num, String(fd.get("was") ?? ""), company, async (c) => {
-      await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(line), before: line, after: await getLine(line.num, c), note: "승인이 끝난 프로젝트의 업체명만 고침" }, c);
+    const r = await fixLineCompany(me, p.pro_num, line.num, String(fd.get("was") ?? ""), company, async (c, before) => {
+      await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(before), before, after: await getLine(line.num, c), note: "승인이 끝난 프로젝트의 업체명만 고침" }, c);
     });
     if (r === "changed") redirect(withMsg(back, "그사이 다른 사람이 업체명을 고쳤습니다. 화면을 새로 불러왔습니다."));
     redirect(withMsg(back, "업체명을 저장했습니다."));
@@ -462,10 +466,12 @@ export async function removeLine(fd: FormData) {
     if (pay) throw new FormError(`페이먼트(P.NO ${pay.num})에 묶인 항목입니다. 페이먼트를 먼저 지워 주세요.`);
     const reopened = await tx(async (c) => {
       await lockOpenProject(p.pro_num, me, c);
-      await deleteLine(await lockLineForEdit(line, c, { forDelete: true, mayDropOrphanCard: isMgmt(me) }), c);
+      const held = await lockLineForEdit(line, c, { forDelete: true, mayDropOrphanCard: isMgmt(me) });
+      const gone = await getLine(line.num, c);
+      await deleteLine(held, c);
+      await audit(me, { kind: "line", action: "삭제", num: line.num, pro: p.pro_num, title: lineTitle(gone), before: gone }, c);
       return reopenLeaderReview(p.pro_num, me, "견적 항목 삭제", c);
     });
-    await audit(me, { kind: "line", action: "삭제", num: line.num, pro: p.pro_num, title: lineTitle(line), before: line });
     redirect(withMsg(back, "삭제했습니다." + (reopened ? REOPEN_NOTE : "")));
   }, "/projects");
 }

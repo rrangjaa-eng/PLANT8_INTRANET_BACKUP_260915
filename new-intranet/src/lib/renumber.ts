@@ -6,11 +6,10 @@ export const RENUMBER_KIND = "번호부여";
 /** 바뀐 번호를 프로젝트 목록 위에 알리는 날수 (사용자 결정 2026-12-28) */
 export const RENUMBER_DAYS = 30;
 
-/** 예전 번호가 없던 프로젝트는 oldCode 를 비운다 */
+/** 예전 번호가 있었는지는 oldCode 로만 본다(없으면 비운다). holder 는 그 번호를 그대로 쓰는 다른 프로젝트: 번호는 있었지만 다섯 자리가 아니라서 새로 받은 프로젝트는 null */
 export function renumberDetail(x: { oldCode: string; newCode: string; holder: number | null; name: string }): string {
-  return x.holder === null
-    ? `번호 없음 → 새 번호 ${x.newCode}: ${x.name}`
-    : `예전 번호 ${x.oldCode} → 새 번호 ${x.newCode} (${x.oldCode}번은 다른 프로젝트가 그대로 씀, 안에서 쓰는 번호 ${x.holder}): ${x.name}`;
+  const why = x.oldCode && x.holder !== null ? ` (${x.oldCode}번은 다른 프로젝트가 그대로 씀, 안에서 쓰는 번호 ${x.holder})` : "";
+  return `${x.oldCode ? `예전 번호 ${x.oldCode}` : "번호 없음"} → 새 번호 ${x.newCode}${why}: ${x.name}`;
 }
 
 export function readRenumber(detail: string): { oldCode: string; newCode: string } | null {

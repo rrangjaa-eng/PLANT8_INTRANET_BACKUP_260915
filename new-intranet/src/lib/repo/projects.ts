@@ -516,15 +516,20 @@ export async function childCounts(proNum: number, db?: Db): Promise<ProjectChild
  * 삭제. 번호가 있던 프로젝트면 발번 기록에 남겨 그 번호가 다시 나오지 않게 한다.
  * 지급요청·법인카드가 하나도 없는 프로젝트의 견적 줄은 함께 지운다 (잘못 만든 복사본을 줄 하나씩 지우지 않게).
  */
-export const deleteProject = async (proNum: number, guard?: (p: Project, n: ProjectChildren) => string | null) => {
+/** alsoDo: 같은 트랜잭션에서 할 일(변경 기록). gone·n 은 잠근 뒤 읽은, 지운 바로 그 내용 */
+export const deleteProject = async (
+  proNum: number, guard?: (p: Project, n: ProjectChildren) => string | null, alsoDo?: (c: Db, gone: Project, n: ProjectChildren) => Promise<unknown>,
+) => {
   return tx(async (c) => {
     if (guard) await one("SELECT pro_num FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
     const cur = await getProject(proNum, c);
     if (guard) {
       // 화면에서 확인한 뒤 지우기 전 사이에 승인요청·페이먼트·법카·대조표 값이 생겼으면 멈춘다(잠가서 다시 세고 같은 규칙으로 본다)
       if (!cur) throw new FormError("이미 삭제된 프로젝트입니다.");
-      const why = guard(cur, await childCounts(proNum, c));
+      const n = await childCounts(proNum, c);
+      const why = guard(cur, n);
       if (why) throw new FormError(`그사이 바뀌어 삭제하지 않았습니다. ${why}`);
+      if (alsoDo) await alsoDo(c, cur, n);
     }
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum], c);
     await exec("DELETE FROM app_line_order WHERE pro_num = ?", [proNum], c);

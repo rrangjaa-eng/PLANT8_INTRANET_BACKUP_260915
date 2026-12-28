@@ -54,8 +54,8 @@ export async function lockLinesForEdit(lines: LineRow[], c: Db): Promise<Map<num
  */
 export async function fixLineCompany(
   me: Member, proNum: number, num: number, was: string, company: string,
-  /** 같은 트랜잭션 안에서 함께 할 일(변경 기록) */
-  alsoDo?: (c: Db) => Promise<void>,
+  /** 같은 트랜잭션 안에서 함께 할 일(변경 기록). before: 잠근 뒤 읽은 고치기 전 항목 */
+  alsoDo?: (c: Db, before: LineRow) => Promise<void>,
 ): Promise<"ok" | "changed"> {
   return tx(async (c) => {
     const p = await one<ProjectState>("SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
@@ -66,7 +66,7 @@ export async function fixLineCompany(
       throw new FormError("승인이 끝난 프로젝트의 업체명은 아직 페이먼트를 올리지 않은 항목에서만 관리팀·대표가 고칠 수 있습니다.");
     if ((line.quo_company ?? "").trim() !== was.trim()) return "changed";
     await exec("UPDATE QUOTATION_LINE SET quo_company = ?, writeID = ? WHERE num = ?", [company, me.neo_id, num], c);
-    if (alsoDo) await alsoDo(c);
+    if (alsoDo) await alsoDo(c, line);
     return "ok";
   });
 }

@@ -63,7 +63,7 @@ export function shownName(name: string | null | undefined): string {
  *   - 2027년 번호부터만 손댄다. 해는 손으로 적은 번호의 앞 두 자리, 번호가 없으면 행사 시작일의 해, 그것도 없으면 등록한 해.
  */
 export type ImportedRow = { pro_num: number; name: string | null; /** 행사 시작일의 해. 없으면 0 */ year: number; /** 등록한 해. 없으면 0 */ regYear: number };
-export type CodePlan = { pro_num: number; oldCode: string; newCode: string; name: string; /** 같은 번호를 지킨 프로젝트. 번호가 없던 경우 null */ holder: number | null };
+export type CodePlan = { pro_num: number; oldCode: string; newCode: string; name: string; /** 같은 번호를 지킨 프로젝트. 겹친 것이 아니면(번호가 없었거나 다섯 자리가 아님) null */ holder: number | null };
 
 const FIVE_RE = /^\s*\[(\d{5})\]/;
 const ANY_CODE_RE = /^\s*\[(\d+)\]\s*/;
