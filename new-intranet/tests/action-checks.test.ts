@@ -903,3 +903,52 @@ describe("이월 단추", () => {
     }
   });
 });
+
+describe("손대지 않은 읽을 수 없는 날짜는 원문을 지킨다(점검 21)", () => {
+  it("계산서 발행일: 다른 칸만 고치면 그대로, 날짜를 고르면 바뀌고, 저장된 값이 아닌 글은 받지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { saveProject } = await import("@/app/(app)/projects/actions");
+    const { PROJECT_VER } = await import("@/lib/repo/projects");
+    who.me = admin;
+    const send = async (rows: [string, string, string][]) => {
+      const p = (await getProject(proNum))!;
+      const fd = new FormData();
+      const v = { pro_num: String(proNum), _ver: verOf(p, PROJECT_VER), client: "__a", subteam: p.subteam ?? "", projectname: "__서버검사", start_date: "2026-12-20", end_date: "", quotation: "0", po_gbn: "N", common_project: "team", _once: crypto.randomUUID() };
+      for (const [k, x] of Object.entries(v)) fd.set(k, x);
+      for (const [m, d, raw] of rows) { fd.append("invoice_money", m); fd.append("invoice_date", d); fd.append("invoice_raw", raw); }
+      const r = await moved(saveProject(fd));
+      const n = (await getProject(proNum))!;
+      return { ...r, money: n.invoice_money, date: n.invoice_date };
+    };
+    try {
+      await exec(`UPDATE fone_project SET invoice_money = '["1,000","",""]', invoice_date = '["2026년 5월말","6월 중","2026.07.01"]', invoice_price = 1000 WHERE pro_num = ?`, [proNum]);
+      const kept = await send([["2,000", "", "2026년 5월말"], ["", "", "6월 중"], ["", "2026-07-01", ""]]);
+      expect(kept.error).toBeUndefined();
+      expect([kept.money, kept.date]).toEqual(['["2,000","",""]', '["2026년 5월말","6월 중","2026.07.01"]']);
+      expect((await send([["2,000", "", "아무 글"], ["", "", "6월 중"]])).error).toMatch(/발행일/);
+      const picked = await send([["2,000", "2026-05-31", ""], ["", "", "6월 중"]]);
+      expect([picked.money, picked.date]).toEqual(['["2,000",""]', '["2026.05.31","6월 중"]']);
+    } finally {
+      await exec("UPDATE fone_project SET invoice_money = NULL, invoice_date = NULL, invoice_price = 0 WHERE pro_num = ?", [proNum]);
+    }
+  });
+  it("지급희망일: 다른 칸만 고치면 날짜 원문과 사유가 그대로, 날짜를 고르면 바뀌고, 저장된 값이 아닌 글은 받지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { savePaymentAction } = await import("@/app/(app)/payments/actions");
+    const { PAYMENT_VER } = await import("@/lib/repo/payments");
+    const { dateReasonOf, saveDateReason } = await import("@/lib/repo/paymentNotes");
+    const l = await insertLine(proNum, { ...cat, price: 100000, qty: 1, days: 1, execute: 100000, company: CO }, staff.neo_id, pool());
+    await moved(savePaymentAction(payForm(l)));
+    const num = Number((await one<{ num: number }>("SELECT num FROM QUOTATION_PAYMENT WHERE pro_num = ? ORDER BY num DESC LIMIT 1", [proNum]))!.num);
+    await exec("UPDATE QUOTATION_PAYMENT SET pay_date = '11월 말' WHERE num = ?", [num]);
+    await saveDateReason(num, "업체 요청", pool());
+    const send = async (o: Record<string, string>) => {
+      const r = await moved(savePaymentAction(payForm(l, { num: String(num), _ver: verOf(await getPayment(num), PAYMENT_VER), ...o })));
+      const n = (await getPayment(num))!;
+      return { error: r.error, date: n.pay_date, reason: await dateReasonOf(num), remark: n.remark };
+    };
+    expect(await send({ pay_date: "", pay_date_raw: "11월 말", pay_remark: "고친 글" })).toEqual({ error: undefined, date: "11월 말", reason: "업체 요청", remark: "고친 글" });
+    expect((await send({ pay_date: "", pay_date_raw: "아무 글" })).error).toMatch(/지급희망일/);
+    expect(await send({ pay_date: "2026-11-30", pay_date_raw: "", date_reason_pick: "기타(직접 입력)", date_reason_text: "고름" })).toMatchObject({ date: "2026.11.30" });
+  });
+});

@@ -8,6 +8,7 @@ import { firstTime, reply, run, type Reply } from "@/lib/action";
 import { keepResult } from "@/lib/once";
 import { cmpYmd, dotOf, parseYmd, splitProjectDate, yearOfDate } from "@/lib/dates";
 import { MAX_INVOICE, MAX_QUOTATION, splitInvoiceAmount } from "@/lib/money";
+import { invoiceItems } from "@/lib/invoices";
 import { canSeeProject, commonValue, isAdminTeam, isMgmt, sameName, teamName, teamOfSubteam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { audit } from "@/lib/audit";
@@ -102,17 +103,21 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
 /**
  * 계산서 줄. 금액 칸에는 옛 자료처럼 "22,629,017(카결 28,999,000)" 같은 메모를 뒤에 붙일 수 있고,
  * 합계에는 맨 앞 숫자만 더한다. 발행일은 옛 형식(2026.06.16)으로 저장한다.
+ * 날짜로 읽을 수 없는 옛 발행일(invoice_raw)은 날짜 칸을 건드리지 않은 줄이면 원문 그대로 둔다. 저장된 글과 같을 때만 받는다.
  */
-function readInvoices(fd: FormData): InvoiceItem[] {
+function readInvoices(fd: FormData, cur?: Project): InvoiceItem[] {
   const money = all(fd, "invoice_money");
   const dates = all(fd, "invoice_date");
+  const raws = all(fd, "invoice_raw");
+  const odd = new Set(cur ? invoiceItems(cur).map((x) => x.date).filter((d) => d && !parseYmd(d)) : []);
   // 칸 수가 어긋난 전송은 발행일이 다른 줄에 붙으므로 저장하지 않는다
-  if (dates.length !== money.length) throw new FormError("계산서 입력 칸이 어긋났습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.");
+  if (dates.length !== money.length || (raws.length && raws.length !== money.length)) throw new FormError("계산서 입력 칸이 어긋났습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.");
   const out: InvoiceItem[] = [];
   let total = 0;
   money.forEach((m, i) => {
     const d = dates[i] ?? "";
-    if (!m && !d) return;
+    const raw = d ? "" : raws[i] ?? "";
+    if (!m && !d && !raw) return;
     const label = `계산서 ${i + 1}번째 항목`;
     let amount = "";
     if (m) {
@@ -125,7 +130,8 @@ function readInvoices(fd: FormData): InvoiceItem[] {
     }
     const p = parseYmd(d);
     if (d && !p) throw new FormError(`${label}: 발행일이 달력에 없는 날짜입니다.`);
-    out.push({ money: amount, date: p ? dotOf(p) : "" });
+    if (raw && !odd.has(raw)) throw new FormError(`${label}: 저장된 발행일이 바뀌었습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.`);
+    out.push({ money: amount, date: p ? dotOf(p) : raw });
   });
   if (Math.abs(total) > MAX_INVOICE) throw new FormError(`계산서 합계가 너무 큽니다. ${MAX_INVOICE.toLocaleString("ko-KR")}원까지 넣을 수 있습니다.`);
   if (JSON.stringify(out.map((x) => x.money)).length > 500 || JSON.stringify(out.map((x) => x.date)).length > 1000)
@@ -143,7 +149,7 @@ export async function saveProject(fd: FormData) {
     if (cur && !canEditProject(me, cur))
       throw new FormError("관리팀·대표 승인이 끝난 프로젝트는 관리팀·대표만 고칠 수 있습니다. 고쳐야 하면 관리팀에 요청해 주세요.");
     const v = await readProject(fd, me, cur);
-    const invoices = isMgmt(me) && fd.has("invoice_money") ? readInvoices(fd) : null;
+    const invoices = isMgmt(me) && fd.has("invoice_money") ? readInvoices(fd, cur) : null;
     const year = String(yearOfDate(v.start_date) ?? "all");
     // 등록·수정한 프로젝트가 바로 보이도록 그 행사 연도의 목록으로 돌아간다
     const list = "/projects" + qs({ gyear: year });

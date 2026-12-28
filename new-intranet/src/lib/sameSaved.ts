@@ -46,20 +46,24 @@ export type Money = { supply: string; tax: string; amount: string };
 export const sameMoney = (a: Money, b: Money, taxed: (tax: string) => boolean) =>
   sameAmount(a.supply, b.supply) && a.tax === b.tax && (!taxed(a.tax) || sameAmount(a.amount, b.amount));
 
-export type PayAsk = { date: string } & Reason;
+/** raw: 날짜로 읽을 수 없는 옛 글. 날짜 칸을 건드리지 않으면 그대로 저장한다 */
+export type PayAsk = { date: string; raw?: string } & Reason;
 /** 날짜가 없으면 사유는 저장되지 않는다. 직접 적은 글은 「기타」를 골랐을 때만 저장된다 */
-export const samePayAsk = (a: PayAsk, b: PayAsk) => a.date === b.date && (!a.date || sameText(reasonShown(a), reasonShown(b)));
+export const samePayAsk = (a: PayAsk, b: PayAsk) => a.date === b.date && (a.raw ?? "") === (b.raw ?? "") && (!a.date || sameText(reasonShown(a), reasonShown(b)));
 
 /** 행사 시작·종료일 */
 export type DatePair = { start: string; end: string };
 export const sameDates = (a: DatePair, b: DatePair) => a.start === b.start && a.end === b.end;
 
-export type InvoiceRow = { money: string; date: string };
+/** raw: 날짜로 읽을 수 없는 옛 발행일. alone: 저장된 줄에 금액 없이 그 글만 있었다 */
+export type InvoiceRow = { money: string; date: string; raw?: string; alone?: boolean };
+/** 이 줄에 그대로 남길 옛 발행일. 날짜를 골랐거나 있던 금액을 비웠으면(줄 지우기) 없다 */
+export const keptRaw = (r: InvoiceRow) => (!r.date && (r.money.trim() || r.alone) && r.raw) || "";
 /** 계산서 줄: 저장되는 줄만(금액·발행일을 모두 비운 줄은 저장하지 않는다). 금액은 쉼표를 맞추고 뒤에 붙인 메모는 그대로 둔다. 저장(projects/actions)과 같은 규칙 */
 export const savedInvoices = (rows: InvoiceRow[]): InvoiceRow[] =>
-  rows.filter((r) => r.money.trim() || r.date).map((r) => {
-    const hit = splitInvoiceAmount(r.money);
-    return { money: hit ? fmtInvoice(hit.amount) + hit.memo : r.money.trim(), date: r.date };
+  rows.filter((r) => r.money.trim() || r.date || keptRaw(r)).map((r) => {
+    const hit = splitInvoiceAmount(r.money), raw = keptRaw(r);
+    return { money: hit ? fmtInvoice(hit.amount) + hit.memo : r.money.trim(), date: r.date, ...(raw && { raw }) };
   });
 const fmtInvoice = (s: string) => Number(s.replace(/,/g, "")).toLocaleString("ko-KR");
 export const sameInvoices = (a: InvoiceRow[], b: InvoiceRow[]) => JSON.stringify(savedInvoices(a)) === JSON.stringify(savedInvoices(b));
