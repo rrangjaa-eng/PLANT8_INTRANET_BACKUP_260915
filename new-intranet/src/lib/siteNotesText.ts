@@ -75,6 +75,8 @@ export function sourceNote(
   const head = `예전 인트라넷 자료 ${day}${at.slice(11, 16)}까지`;
   // 전환하는 동안은 다음 회차가 건너뛰어 checked_at 이 묵는다. 멈춘 것이 아니다
   if (syncPace({ checkedAt: s.checked_at, cut }, now).state === "running") return { text: `${head} · 예전 인트라넷 자료로 바꾸는 전환이 진행 중입니다.`, bad: false };
+  // 전환이 멈춘 동안에는 회차가 버킷만 보고 가져오지 않는다: 「15분쯤 뒤에 보입니다」라고 하면 틀린 말이 된다
+  if (cut?.status === "broken") return { text: `${head} · 전환이 멈춰 있어 그 뒤 예전 인트라넷에 입력한 것은 전환을 끝낼 때까지 보이지 않습니다.`, bad: true };
   const late = syncLate(s.checked_at, now);
   if (failing || late || sourceSilent(s.pending_ref ?? s.imported_ref, now))
     return { text: `${head} · 가져오기가 멈췄습니다. 그 뒤 예전 인트라넷에 입력한 것은 아직 여기에 없으니 다시 입력하지 말고 관리팀에 알려 주세요.`, bad: true };
