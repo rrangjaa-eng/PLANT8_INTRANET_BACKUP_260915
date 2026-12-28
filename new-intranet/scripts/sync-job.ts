@@ -116,7 +116,8 @@ async function waitOperation(project: string, op: string, what: string, minutes:
   let unsure = "";
   const until = Date.now() + minutes * 60_000;
   for (;;) {
-    await new Promise((res) => setTimeout(res, Number(process.env.POLL_MS || 5000)));
+    // 다시 묻기 전에 쉬는 시간도 남은 시간까지만
+    await new Promise((res) => setTimeout(res, Math.max(0, Math.min(until - Date.now(), Number(process.env.POLL_MS || 5000)))));
     const left = until - Date.now();
     if (left <= 0) break;
     let j: { status: string; error?: { errors?: { message: string }[] } };
