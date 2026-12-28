@@ -12,7 +12,7 @@ import { rowLabel } from "@/lib/form";
 import { previewAmounts, typed as n } from "./AmountFields";
 import { AmountInput } from "./AmountInput";
 import { CATE1_ETC as ETC1, isFreeCate2 } from "@/lib/cateRules";
-import { cate1Of, isAdjust, KEYS, mergeRow, openClash, sameVals, takeOther, tellRow, type Clash, type Key, type Vals } from "@/lib/lineMerge";
+import { adjClash, cate1Of, isAdjust, KEYS, mergeRow, openClash, sameVals, takeOther, tellRow, type Clash, type Key, type Vals } from "@/lib/lineMerge";
 
 
 type C1 = { cate_num: number; cate_title: string };
@@ -102,8 +102,8 @@ export function WhenShown({ children }: { children: React.ReactNode }) {
 export function AdjustRemark(props: {
   form: string; prefix: "l" | "n"; label: string; remark: string; onRemark: (s: string) => void;
   adj: boolean; onAdj: (b: boolean) => void; negative: boolean; fixed?: boolean; can?: boolean;
-  /** 두 사람이 다르게 고친 비고, 실행가·조정 표시 (LineCells) */
-  mark?: (k: "remark" | "exe") => { "data-clash"?: string }; note?: (k: "remark") => React.ReactNode;
+  /** 두 사람이 다르게 고친 비고, 조정 표시 (LineCells) */
+  mark?: (k: "remark" | "adj") => { "data-clash"?: string }; note?: (k: "remark") => React.ReactNode;
 }) {
   const on = props.adj || props.negative || !!props.fixed;
   const can = props.can !== false;
@@ -111,7 +111,7 @@ export function AdjustRemark(props: {
     <span className="adjust-remark">
       <input type="hidden" form={props.form} name={`${props.prefix}_adjust`} value={can && on ? "Y" : ""} />
       {can && (
-        <label className="adjust-pick" {...props.mark?.("exe")} title={props.negative ? "실행가가 마이너스인 항목은 조정 항목입니다" : props.fixed ? "승인이 끝난 프로젝트에는 조정 항목만 더할 수 있습니다" : "지급 없이 합계만 바로잡는 항목 (페이먼트로 올리지 않습니다)"}>
+        <label className="adjust-pick" {...props.mark?.("adj")} title={props.negative ? "실행가가 마이너스인 항목은 조정 항목입니다" : props.fixed ? "승인이 끝난 프로젝트에는 조정 항목만 더할 수 있습니다" : "지급 없이 합계만 바로잡는 항목 (페이먼트로 올리지 않습니다)"}>
           <input type="checkbox" form={props.form} checked={on} disabled={props.negative || props.fixed} onChange={(e) => props.onAdj(e.target.checked)} aria-label={rowLabel(props.label, "조정 항목으로")} />
           조정
         </label>
@@ -263,7 +263,7 @@ export function LineCells(props: Props) {
 
   // 겹친 칸: 노랗게 칠하고 칸 아래에 다른 사람 값과 「그 값으로」. 안내 글(note)을 닫거나 화면을 다시 불러와도 정할 때까지 남는다
   const open = openClash(clash, v, base.vals);
-  const mark = (k: Key) => (open.includes(k) ? { "data-clash": "1" } : {});
+  const mark = (k: Key | "adj") => ((k === "adj" ? adjClash(open, v, base.vals) : open.includes(k)) ? { "data-clash": "1" } : {});
   const clashNote = (k: Key) => {
     if (!open.includes(k)) return null;
     const x = KEYS.find((y) => y.k === k)!;
