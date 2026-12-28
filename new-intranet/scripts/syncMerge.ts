@@ -32,7 +32,7 @@ import { nowKst, projectDateKeySql, toIso, yearOfDateSql } from "../src/lib/date
 import { invoiceEmptySql, invoiceTotalEmptySql } from "../src/lib/invoices";
 import { carryReleasedSql } from "../src/lib/carryRules";
 import { RESERVE_CLIENT_REFS, RESERVE_PROJECT_REFS } from "../src/lib/reserveRules";
-import { CEO_OWN_REQUEST, OLD_INTRANET_ACTION, parseQuoNums, paymentDueKeptSql, payStatusKind, payStatusKindSql, projectChildBlockSql, quoNumHasSql, REQUEST_AGAIN } from "../src/lib/rules";
+import { CEO_OWN_REQUEST, LINE_STATUS, lineStatusSql, OLD_INTRANET_ACTION, parseQuoNums, paymentDueKeptSql, payStatusKind, payStatusKindSql, projectChildBlockSql, quoNumHasSql, REQUEST_AGAIN } from "../src/lib/rules";
 import { yes, yesSql } from "../src/lib/flags";
 import { showBizNo } from "../src/lib/partnerRules";
 import { samePoSql } from "../src/lib/po";
@@ -42,7 +42,7 @@ import { nameLocksOf, withNameLocks } from "./syncNameLock";
 import { CUTOVER_CONSTRAINTS } from "../src/lib/constraints";
 import { logWarn } from "../src/lib/log";
 import { lockWarning } from "../src/lib/slow";
-import { HELD_BY_CARD, HELD_BY_EVENT, HELD_BY_LINE, HELD_BY_PAY } from "../src/lib/syncDrop";
+import { ADJUST_UNIT, HELD_BY_ADJUST, HELD_BY_CARD, HELD_BY_EVENT, HELD_BY_EXECUTE, HELD_BY_LINE, HELD_BY_PAY } from "../src/lib/syncDrop";
 import { nameKey } from "../src/lib/roles";
 import { diffRows, valuesOf } from "../src/lib/audit";
 import { LINE_BODY } from "../src/lib/repo/lines";
@@ -291,8 +291,26 @@ const sameRow = (p: PlanRow, a: string, b: string) => partsOf(p).map((u) => same
 const bothSql = (table: string, u: Unit, b = "b", n = "n", l = "l") =>
   `(NOT ${sameUnit(table, u, b, n)} AND NOT ${sameUnit(table, u, l, b)} AND NOT ${sameUnit(table, u, l, n)})`;
 /** 예전 인트라넷 값을 받는가: 예전 쪽만 고쳤다. 뜻은 같고 모양만 바뀐 값은 새 DB 가 지난 모양 그대로일 때만 받는다(새 인트라넷이 다듬은 모양을 되돌리지 않게) */
-const takeSql = (table: string, u: Unit) =>
-  `(NOT ${sameText(u, "b", "n")} AND NOT ${sameText(u, "l", "n")} AND ${sameUnit(table, u, "l", "b")} AND (NOT ${sameUnit(table, u, "b", "n")} OR ${sameText(u, "l", "b")}))`;
+const takeSql = (table: string, u: Unit, b = "b", n = "n", l = "l") =>
+  `(NOT ${sameText(u, b, n)} AND NOT ${sameText(u, l, n)} AND ${sameUnit(table, u, l, b)} AND (NOT ${sameUnit(table, u, b, n)} OR ${sameText(u, l, b)}))`;
+/**
+ * 견적 항목의 실행가(금액 칸)와 조정 여부. 화면 병합(lib/lineMerge.ts 「실행가」)처럼 한 묶음으로 본다: 실행가를 받은 쪽의 조정 여부여야 한다.
+ * 조정 여부는 상태 칸과 실행가 두 칸에서 나와(rules.lineStatusOf) UNITS 의 칸 묶음으로는 적을 수 없다(상태 칸에는 결재 단계도 있다).
+ * 별칭 b = 지난 기준, n = 이번 덤프, l = 새 DB. 볼 칸이 없으면 null.
+ *   status: 금액은 새 DB 것을 두는데 예전 상태를 받으면 조정 여부가 새 DB 와 달라지는 줄
+ *   money(kept): 상태는 새 DB 것을 두는데(kept = 짝 때문에 두는 줄) 예전 금액을 받으면 조정 여부가 예전 인트라넷과 달라지는 줄
+ */
+function adjustPairing(line: PlanRow | undefined) {
+  const money = line && unitsOf(line).find((u) => u.cols.includes("quo_execute"));
+  if (!line?.hasBase || !money || ![LINE_STATUS_COL, "card_num"].every((k) => cmpOf(line).includes(k))) return null;
+  const T = line.table, st: Unit = { name: LINE_STATUS_COL, cols: [LINE_STATUS_COL] };
+  const adj = (s: string, m = s) => `(${lineStatusSql(`${s}.`, `${m}.`)} = '${LINE_STATUS.adjust}')`;
+  return {
+    status: (b = "b", n = "n", l = "l") =>
+      `(${takeSql(T, st, b, n, l)} AND NOT ${takeSql(T, money, b, n, l)} AND NOT ${sameUnit(T, money, l, n)} AND ${adj(n, l)} <> ${adj(l)})`,
+    money: (kept: string) => `((NOT ${takeSql(T, st)} OR ${kept}) AND ${adj("l", "n")} <> ${adj("n")})`,
+  };
+}
 /** 쉼표로 이은 번호 목록(페이먼트의 quo_num)에 그 번호가 있는가 */
 const inList = (num: string, list: string) => quoNumHasSql(num, list); // 화면과 같은 읽기 규칙(rules.parseQuoNums 의 SQL 짝)
 
@@ -314,9 +332,10 @@ function pairing(plan: PlanRow[], names: MergeNames) {
   const payKept = () => {
     return `((pn.num IS NOT NULL AND ${bothSql(PY, payUnit!, "pb", "pn", "pl")}) OR (pn.num IS NULL AND NOT (${sameRow(pay!, "pl", "pb")})))`;
   };
-  // 새 인트라넷 값을 두는 견적 줄 상태(별칭 lb·ln·ll)
+  const adjust = adjustPairing(line);
+  // 새 인트라넷 값을 두는 견적 줄 상태(별칭 lb·ln·ll). 실행가를 두느라 상태를 받지 않는 줄(adjustPairing)도 같다
   const lineKept = () =>
-    `((ln.num IS NOT NULL AND ${bothSql(LN, { name: LINE_STATUS_COL, cols: [LINE_STATUS_COL] }, "lb", "ln", "ll")}) OR (ln.num IS NULL AND NOT ${same(`ll.${q(LINE_STATUS_COL)}`, `lb.${q(LINE_STATUS_COL)}`)}))`;
+    `((ln.num IS NOT NULL AND (${bothSql(LN, { name: LINE_STATUS_COL, cols: [LINE_STATUS_COL] }, "lb", "ln", "ll")}${adjust ? ` OR ${adjust.status("lb", "ln", "ll")}` : ""})) OR (ln.num IS NULL AND NOT ${same(`ll.${q(LINE_STATUS_COL)}`, `lb.${q(LINE_STATUS_COL)}`)}))`;
   // 페이먼트(별칭 pb·pn·pl)와 줄(lb·ln·ll)이 한 덩어리인가: 같은 프로젝트이고 어느 쪽 번호 목록에든 그 줄이 있음
   const linked = `COALESCE(pn.pro_num, pl.pro_num) = COALESCE(ln.pro_num, ll.pro_num) AND (${inList("lb.num", "pn.quo_num")} OR ${inList("lb.num", "pl.quo_num")})`;
   const pays = `${B(PY)} pb JOIN ${L(PY)} pl ON pl.num = pb.num LEFT JOIN ${N(PY)} pn ON pn.num = pb.num`;
@@ -595,7 +614,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
   // 프로젝트 표는 맨 끝: 예전 인트라넷에서 지운 프로젝트를 지울지는 이번 회차에 줄·페이먼트를 반영한 뒤 남은 것으로 판단한다
   const rank = (x: string) => (x === "fone_project" ? PAIRED_ORDER.length + 1 : PAIRED_ORDER.indexOf(x as (typeof PAIRED_ORDER)[number]) + 1);
   plan.sort((a, b) => rank(a.table) - rank(b.table) || (a.table < b.table ? -1 : a.table > b.table ? 1 : 0));
-  const pair = pairing(plan, names), cards = cardPairing(plan, names);
+  const pair = pairing(plan, names), cards = cardPairing(plan, names), adjust = adjustPairing(plan.find((p) => p.table === "QUOTATION_LINE"));
   // 예전 인트라넷에서 고친 묶음을 받지 않을 까닭들
   const holds = (table: string, u: Unit): Stay[] => {
     const h = pair.hold(table, u.cols);
@@ -607,6 +626,10 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
     }];
     if (cards && table === "QUOTATION_LINE")
       out.push({ when: cards.update, why: `${u.name}: ${HELD_BY_CARD} 항목도 받지 않음 (카드 금액과 실행가가 어긋나지 않게)` });
+    if (adjust && table === "QUOTATION_LINE" && u.cols.includes("quo_execute"))
+      out.push({ when: adjust.money(pair.hold(table, [LINE_STATUS_COL])), why: `${u.name}: ${HELD_BY_ADJUST} 금액 칸도 받지 않음 (실행가와 조정 여부가 어긋나지 않게)` });
+    if (adjust && table === "QUOTATION_LINE" && u.cols.includes(LINE_STATUS_COL))
+      out.push({ when: adjust.status(), why: `${ADJUST_UNIT}: ${HELD_BY_EXECUTE} 조정 여부·항목 상태도 받지 않음 (실행가와 조정 여부가 어긋나지 않게)` });
     if (cards && table === "CARD_USED" && CARD_EVENT_COLS.includes(u.cols[0]))
       out.push({ when: cards.title, why: `${u.name}: ${HELD_BY_EVENT} 행사 이름·날짜도 받지 않음` });
     return out;

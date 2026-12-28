@@ -331,11 +331,11 @@ export function lineStatusOf(l: LineState): string {
 }
 /** 줄 상태 칸의 앞뒤 빈칸을 JS trim 과 같은 글자 모음으로 지운 값 (SQL TRIM 은 빈칸만 지워 「조정\t」을 JS 와 다르게 읽었다) */
 const lineStatusRawSql = (a: string) => teamNameSql(`${a}pay_status`);
-/** lineStatusOf 의 SQL 짝 (a: 표 별칭, 예 "l."). 목록 정렬·페이먼트 목록의 줄 상태가 쓴다 */
-export const lineStatusSql = (a = "") => {
+/** lineStatusOf 의 SQL 짝 (a: 표 별칭, 예 "l."). 목록 정렬·페이먼트 목록의 줄 상태가 쓴다. money: 실행가를 다른 줄에서 읽을 때 그 별칭(가져오기가 합쳐 볼 때) */
+export const lineStatusSql = (a = "", money = a) => {
   const st = lineStatusRawSql(a);
   return `(CASE WHEN ${st} IN ('', '페이먼트', '${LINE_STATUS.registered}') THEN ` +
-    `(CASE WHEN ${a}card_num IS NULL AND COALESCE(${a}quo_execute, 0) < 0 THEN '${LINE_STATUS.adjust}' ELSE '${LINE_STATUS.registered}' END) ELSE ${st} END)`;
+    `(CASE WHEN ${a}card_num IS NULL AND COALESCE(${money}quo_execute, 0) < 0 THEN '${LINE_STATUS.adjust}' ELSE '${LINE_STATUS.registered}' END) ELSE ${st} END)`;
 };
 /** 법인카드 사용 줄: 상태가 '법카사용'이거나 카드 사용 내역과 이어진 줄 (사용 내역이 지워진 옛 줄도 상태로 안다) */
 export const isCardLine = (l: LineState) => l.card_num != null || lineStatusOf(l) === LINE_STATUS.card;

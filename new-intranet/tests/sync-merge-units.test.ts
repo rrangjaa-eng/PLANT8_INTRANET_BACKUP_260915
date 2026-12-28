@@ -9,7 +9,9 @@ import { dbUp } from "./dbUp";
 import { pool, tx } from "@/lib/db";
 import { projectDateKeySql } from "@/lib/dates";
 import { canonicalProjectDate } from "@/lib/legacyNormalize";
+import { LINE_STATUS, lineStatusOf } from "@/lib/rules";
 import { createTableSql } from "@/lib/schema";
+import { dropFixes, dropLines, FIX_HERE } from "@/lib/syncDrop";
 import { mergeAws } from "../scripts/syncMerge";
 
 const names = { live: "__t_syncu_live", base: "__t_syncu_base", stage: "__t_syncu_new" };
@@ -86,6 +88,74 @@ describe("묶음마다 지난 기준·예전 인트라넷·새 인트라넷 값�
     const noted = new Set((await logs()).filter((x) => x.kind === "양쪽수정").map((x) => Number(x.pk)));
     expect(got).toHaveLength(u.values.length ** 3);
     expect(got.map((g, i) => ({ ...cases[i], want: u.cols.map((k) => g[k]), note: noted.has(i + 1) }))).toEqual(cases);
+  });
+});
+
+describe("견적 항목의 실행가와 「조정」(화면 병합과 같은 한 묶음)", () => {
+  const LINE_DDL = "(num INT PRIMARY KEY, pro_num INT, card_num INT, quo_price INT, quo_execute INT, pay_status VARCHAR(45))";
+  type L = { x: number; s: string | null };
+  const adj = (v: L) => lineStatusOf({ pay_status: v.s, quo_execute: v.x, card_num: null }) === LINE_STATUS.adjust;
+  const put = (d: keyof typeof names, rows: V[]) => run(`INSERT INTO ${T(d, "QUOTATION_LINE")} VALUES ?`, [rows]);
+  const details = () => all<{ pk: string; detail: string }>(`SELECT pk, detail FROM ${T("live", "app_sync_log")} WHERE tbl = 'QUOTATION_LINE' AND kind = '양쪽수정' ORDER BY pk + 0, id`);
+
+  it("어느 쪽이 무엇을 고쳤든, 실행가를 받은 쪽의 조정 여부와 같다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup({ QUOTATION_LINE: LINE_DDL });
+    const vals: L[] = [100, 200, -100].flatMap((x) => [null, "조정", "임시저장"].map((st) => ({ x, s: st })));
+    const cases: { b: L; n: L; l: L }[] = [];
+    for (const b of vals) for (const n of vals) for (const l of vals) cases.push({ b, n, l });
+    const row = (v: L, i: number): V => [i + 1, 1, null, 10, v.x, v.s];
+    await put("base", cases.map((k, i) => row(k.b, i)));
+    await put("stage", cases.map((k, i) => row(k.n, i)));
+    await put("live", cases.map((k, i) => row(k.l, i)));
+    await merge();
+    const got = await all<{ x: number; s: string | null }>(`SELECT quo_execute x, pay_status s FROM ${T("live", "QUOTATION_LINE")} ORDER BY num`);
+    const noted = new Set((await details()).map((x) => Number(x.pk)));
+    const bad = cases.map((k, i) => ({ i: i + 1, ...k, got: got[i] })).filter(({ i, b, n, l, got: g }) => {
+      const mixed = ![n, l].some((v) => v.x === g.x && adj(v) === adj(g));
+      const lost = (n.x !== b.x && g.x !== n.x) || (n.s !== b.s && g.s !== n.s); // 예전 쪽 수정을 버렸으면 기록이 있어야 한다
+      const onlyOld = l.x === b.x && l.s === b.s && (g.x !== n.x || g.s !== n.s); // 예전 쪽만 고쳤으면 그대로 받는다
+      return mixed || onlyOld || (lost && !noted.has(i));
+    });
+    expect(bad).toEqual([]);
+  });
+
+  it("양쪽이 다른 칸을 고치면 새 인트라넷 값을 두고, 그 항목 화면에 까닭을 알린다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup({ QUOTATION_LINE: LINE_DDL });
+    const same: V[] = [[1, 1, null, 10, 100, ""], [2, 1, null, 10, 100, ""], [3, 1, null, 10, 100, ""]];
+    await put("base", same);
+    // 1: 예전은 실행가를 200, 새 인트라넷은 「조정」을 켬. 2: 그 반대. 3: 예전은 조정, 새 인트라넷은 비고 같은 상관없는 일
+    await put("stage", [[1, 1, null, 10, 200, ""], [2, 1, null, 10, 100, "조정"], [3, 1, null, 10, 100, "조정"]]);
+    await put("live", [[1, 1, null, 10, 100, "조정"], [2, 1, null, 10, 200, ""], [3, 1, null, 10, 100, ""]]);
+    await merge();
+    expect(await all(`SELECT num, quo_execute x, pay_status s FROM ${T("live", "QUOTATION_LINE")} ORDER BY num`)).toEqual([
+      { num: 1, x: 100, s: "조정" }, { num: 2, x: 200, s: "" }, { num: 3, x: 100, s: "조정" },
+    ]);
+    const d = await details();
+    expect(d.map((x) => x.pk)).toEqual(["1", "2"]);
+    const drops = d.map((x) => ({ run_at: "2026-12-29 10:05", tbl: "QUOTATION_LINE", ...x }));
+    const refs = d.map((x) => ({ tbl: "QUOTATION_LINE", pk: x.pk, what: "이 항목", fix: FIX_HERE }));
+    expect(dropLines(drops, refs)).toEqual([
+      "2026.12.29 10:05 예전 인트라넷에서 이 항목의 「금액 칸」을 고쳤지만, 이 항목의 조정 여부를 새 인트라넷 값으로 두어 함께 받지 않았습니다.",
+      "2026.12.29 10:05 예전 인트라넷에서 이 항목의 「조정·항목 상태」를 고쳤지만, 이 항목의 실행가를 새 인트라넷 값으로 두어 함께 받지 않았습니다.",
+    ]);
+    expect(dropFixes(drops, refs)).toEqual([FIX_HERE]);
+  });
+
+  it("조정이 되어 상태를 받지 않은 항목의 페이먼트 결재도 함께 받지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup({ QUOTATION_LINE: LINE_DDL, QUOTATION_PAYMENT: "(num INT PRIMARY KEY, pro_num INT, quo_num VARCHAR(45), REQ_MANAGER VARCHAR(2), PAY_STATUS VARCHAR(2), com_name VARCHAR(45), pay_money VARCHAR(45), pay_date VARCHAR(45))" });
+    const pay = (d: keyof typeof names, rows: V[]) => run(`INSERT INTO ${T(d, "QUOTATION_PAYMENT")} (num, pro_num, quo_num, REQ_MANAGER, PAY_STATUS) VALUES ?`, [rows]);
+    for (const d of ["base", "live"] as const) await pay(d, [[1, 1, "1", "N", "R"], [2, 1, "2", "N", "R"]]);
+    await pay("stage", [[1, 1, "1", "N", "N"], [2, 1, "2", "N", "N"]]);
+    // 예전: 반려된 두 건을 다시 올림. 새 인트라넷: 1 항목의 실행가를 마이너스로(조정)
+    await put("base", [[1, 1, null, 10, 100, ""], [2, 1, null, 10, 100, ""]]);
+    await put("stage", [[1, 1, null, 10, 100, "임시저장"], [2, 1, null, 10, 100, "임시저장"]]);
+    await put("live", [[1, 1, null, 10, -100, ""], [2, 1, null, 10, 100, ""]]);
+    await merge();
+    expect(await all(`SELECT num, quo_execute x, pay_status s FROM ${T("live", "QUOTATION_LINE")} ORDER BY num`)).toEqual([{ num: 1, x: -100, s: "" }, { num: 2, x: 100, s: "임시저장" }]);
+    expect(await all(`SELECT num, PAY_STATUS s FROM ${T("live", "QUOTATION_PAYMENT")} ORDER BY num`)).toEqual([{ num: 1, s: "R" }, { num: 2, s: "N" }]);
   });
 });
 
