@@ -5,7 +5,7 @@ import { pool } from "../../src/lib/db";
 import { insertMember } from "../../src/lib/repo/members";
 import guard from "../../tests/guard";
 async function main() {
-  await guard();
+  await guard({ provide: () => {} });
   const db = pool();
   const [t]: any = await db.query("SELECT table_name t FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name LIKE 'app\\_%' AND table_name <> 'app_migration'");
   const wipe: string[] = ["fone_project","QUOTATION_LINE","QUOTATION_PAYMENT","CARD_USED","fone_partners","fone_client","fone_member","fone_card","ci_sessions","tb_admin_member", ...t.map((x: any) => x.t)];
