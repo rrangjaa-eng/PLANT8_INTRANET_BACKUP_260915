@@ -12,6 +12,7 @@ from pathlib import Path
 STATE = Path(os.environ.get("RULE_GUARD_HOME") or Path.home() / ".claude" / "rule-guard")
 MIN_CONTEXT = 80  # 카드 설명의 최소 글자 수(빈칸 빼고)
 REVIEW = r"(?:검토|(?<!프)리뷰|(?<![a-z])(?:re-?)?review)"
+REPO_LINE = re.compile(r"^[ \t>*-]*검토 저장소:[ \t*`\"']*([^\s`\"'*,]+)", re.M)
 SAME_CAUSE = re.compile(r"^[ \t]*같은 원인:[ \t]*(?!<근원>)\S.{4,}", re.M)
 
 
@@ -77,7 +78,7 @@ def codex_runs(command):
                 said = [arg for arg, last in zip(before, ["", *before]) if arg[:1] != "-" and last not in PLACES] + args[len(before) :] + given
                 said = [restore(part) for part in said]  # "$(cat <<끝 …)" 속 본문
                 review = not moved and any(re.search(REVIEW, part, re.I) for part in said)
-                runs.append((args, os.path.join(folder, full(option(args, "-C", "--cd", "cd") or "")), " ".join(said) if review else None))
+                runs.append((args, os.path.join(folder, full(option(args, "-C", "--cd", "cd") or "")), "\n".join(said) if review else None))
             given = args + given if token == "|" and words[:1] and words[0] in {"echo", "printf", "cat"} else []  # 파이프로 넘긴 글
             words = []
             for mark in token:  # 괄호 안에서 옮긴 폴더는 밖에 남지 않는다
@@ -155,48 +156,24 @@ def repos_in(folder):
     return [path.parent for path in Path(folder).glob("[!.]*/.git")]
 
 
-def named_repo(text, near, folder, default):
-    """글에 적힌 저장소. 여럿이면 지금 저장소, 그다음 먼저 적힌 것.
-
-    글을 낱말·경로 단위로 끊어 하나마다 저장소 하나만 찾는다(경로 속 하위 폴더 이름을 저장소로 보지 않게).
-    """
-    names, found = {repo.name.lower(): repo for repo in near}, []
-    for word in dict.fromkeys(re.findall(r"[\w.+/~${}-]+", text, re.A)):
-        path = full(word)
-        if path.startswith(("../", "./")) or path.startswith("/") and not path.startswith("//"):
-            repo = root_of(os.path.join(folder, path))
-        else:  # 이름, 이름으로 시작하는 경로, 주소(//github.com/주인/이름), 주인/이름. src/app 처럼 저장소 속 폴더면 이름이 아니다
-            parts = re.split(r"/+", word.lower().rstrip(".").removesuffix(".git"))
-            owned = len(parts) == 2 and parts[1] in names and not any(os.path.exists(known / word) for known in near)
-            repo = next((names[part] for part in (parts if word.startswith("//") or owned else parts[:1]) if part in names), None)
-        found += [repo] if repo else []
-    return default if default in found else next(iter(found), None)
-
-
-def find_repo(folder, texts):
-    """(검토할 저장소, 멈출 까닭). texts는 에이전트의 (설명, 지시문)이나 코덱스의 (글,).
-
-    글에 적힌 저장소가 먼저고, 없으면 작업 폴더의 저장소나 그 바로 아래 하나뿐인 저장소.
-    저장소 안에 있을 때는 참고로 적은 이름에 속지 않게 덜 본다: 코덱스는 그 폴더를 보므로 글을 보지 않고, 지시문은 경로만 본다.
-    """
+def find_repos(folder, text, agent):
+    """(검토할 저장소들, 멈출 까닭). 글의 말뜻은 짐작하지 않고 「검토 저장소: 이름」 줄만 읽는다."""
     if not os.path.isdir(folder):
-        return None, None
+        return [], None
     here = root_of(folder)
-    near = repos_in(here.parent if here else folder)
-    default = here or (near[0] if len(near) == 1 else None)
-    text = " ".join(texts)
-    if "저장소 없음" in text:
-        return None, None
-    if here and len(texts) == 1:
-        return here, None
-    names = (near, [here] if here else near)
-    repo = next(filter(None, (named_repo(part, known, folder, default) for part, known in zip(texts, names))), None) or default
-    outside = any(os.path.exists(top) for top in re.findall(r"(?<![\w/:.])/\w[\w.-]*(?=/\w)", text))  # /tmp/글.md 는 맞고 GET /orders, /home 은 아니다
-    if repo or len(near) < 2 or outside or re.search(r"\$[A-Za-z_{(]|<< ", text):
-        return repo, None  # 변수·파일로 넘긴 글이나 저장소 밖 경로면 알 수 없으니 통과
-    return None, (
-        f"검토를 멈췄습니다. 이 폴더에 저장소가 여럿이라({', '.join(sorted(path.name for path in near)[:5])}) 어느 저장소의 검토인지 알 수 없습니다. "
-        "설명이나 지시문에 검토할 저장소의 폴더 이름을 적고 다시 실행하세요. 저장소와 상관없는 검토면 「저장소 없음」이라고 적으세요."
+    near = {path.name.lower(): path for path in repos_in(here.parent if here else folder)}
+    written = [name.rstrip(".,") for name in REPO_LINE.findall(text)]
+    if written:
+        found = [near.get(name.lower()) or (root_of(full(name)) if name[0] in "/~$" else None) for name in written if name != "없음"]
+        if all(found):
+            return found, None
+    elif here and (len(near) < 2 or not agent):  # 코덱스는 그 폴더를 검토하지만, 에이전트는 어디에 서 있든 다른 저장소를 볼 수 있다
+        return [here], None
+    elif len(near) < 2 or not agent and re.search(r"\$[A-Za-z_{(]|<< ", text):  # 변수·파일로 넘긴 글은 읽을 수 없다
+        return list(near.values()), None
+    return [], (
+        f"검토를 멈췄습니다. 저장소가 여럿이라({', '.join(sorted(path.name for path in near.values())[:5])}) 어느 저장소의 검토인지 알 수 없습니다. "
+        "지시문에 아래 줄을 넣고 다시 실행하세요(여러 저장소면 한 줄씩, 저장소와 상관없으면 「검토 저장소: 없음」).\n검토 저장소: <폴더 이름>"
     )
 
 
@@ -207,12 +184,9 @@ def new_messages(repo, branch, before, *only):
     return git(repo, "log", *only, "--cherry-pick", "--right-only", "--format=%B", f"{before}...HEAD", *known, "--")
 
 
-def check_review(folder, *texts):
+def check_review(repo):
     """(막을 까닭, 통과하면 적어 둘 (파일, 커밋))"""
-    repo, unclear = find_repo(folder, texts)
-    if unclear:
-        return unclear, None
-    head, branch = (git(repo, "rev-parse", "HEAD"), git(repo, "branch", "--show-current")) if repo else (None, None)
+    head, branch = git(repo, "rev-parse", "HEAD"), git(repo, "branch", "--show-current")
     if not head or not branch:
         return None, None
     common = Path(repo, git(repo, "rev-parse", "--git-common-dir")).resolve()
@@ -230,7 +204,10 @@ def check_review(folder, *texts):
 
 
 def check_reviews(reviews):
-    done = [check_review(*review) for review in reviews]
+    done = []
+    for review in reviews:
+        repos, unclear = find_repos(*review)
+        done += [(unclear, None)] if unclear else [check_review(repo) for repo in repos]
     reason = next((reason for reason, _ in done if reason), None)
     if not reason:  # 명령 전체가 통과할 때만 검토한 것으로 적는다
         STATE.mkdir(parents=True, exist_ok=True)
@@ -245,13 +222,13 @@ def decide(event):
     if re.search(r"(ask|request)_decision$", tool):
         return check_card(given)
     if tool in {"Agent", "Task"}:
-        said = given.get("description") or "", given.get("prompt") or ""
-        named = re.search(REVIEW + r"\s*$", said[0], re.I)
-        return check_reviews([(here, *said)]) if named or "reviewer" in (given.get("subagent_type") or "") else None
+        said = given.get("description") or ""
+        named = re.search(REVIEW + r"\s*$", said, re.I)
+        return check_reviews([(here, f"{said}\n{given.get('prompt') or ''}", True)]) if named or "reviewer" in (given.get("subagent_type") or "") else None
     if tool == "Bash" and "codex" in given["command"]:
         runs = codex_runs(given["command"])
         wrong = next(filter(None, (check_codex(args) for args, _, _ in runs)), None)
-        return wrong or check_reviews([(os.path.join(here, moved), text) for _, moved, text in runs if text])
+        return wrong or check_reviews([(os.path.join(here, moved), text, False) for _, moved, text in runs if text])
     return None
 
 
