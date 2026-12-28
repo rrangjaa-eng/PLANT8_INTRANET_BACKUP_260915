@@ -17,6 +17,12 @@ export class DuplicateSubmit extends Error {
   }
 }
 
+/** 표의 모양(UUID). 모양이 아니면 두 번 전송을 가를 수 없다 */
+export const isOnce = (t: string) => /^[0-9a-f-]{36}$/.test(t);
+/** 화면이 결과를 물어 취소로 적은 표(action.closeToken)가 늦게 저장하러 왔다. 그 화면은 이미 「저장되지 않았다」고 알렸다 */
+export const VOIDED = "이 저장은 화면에서 결과를 확인하면서 취소되었습니다. 저장되지 않았으니 내용을 확인하고 다시 저장해 주세요.";
+export const BAD_ONCE = "두 번 저장을 막는 표가 없어 저장하지 않았습니다. 화면을 새로고침한 뒤 다시 저장해 주세요.";
+
 /** 코드 실수(시험에서만 던짐): run·reply 가 안내로 바꾸지 않고 그대로 올린다 */
 export class OnceMisuse extends Error {}
 

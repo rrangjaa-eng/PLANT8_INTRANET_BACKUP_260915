@@ -5,7 +5,7 @@ import { projectFor } from "@/lib/guards";
 import { idOf, qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { adjustOnlyAdd, adjustPicked, canFixCompany, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineEditable, lineStateOf, lineTotals, projectLocked, rateText } from "@/lib/rules";
+import { adjustOnlyAdd, canFixCompany, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineEditable, lineStateOf, lineTotals, projectLocked, rateText } from "@/lib/rules";
 import { LINE_SORT, LINE_VER, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -16,9 +16,10 @@ import { Flash } from "@/components/Flash";
 import { CarryNote } from "@/components/CarryNote";
 import { AddRowButton, NewLineRows } from "@/components/NewLineRows";
 import { KeptRowsNote } from "@/components/KeptRowsNote";
-import { LineCates, LineCells } from "@/components/LineCells";
+import { CompanyCell, LineCates, LineCells } from "@/components/LineCells";
+import { rowVals } from "@/lib/lineMerge";
 import { Once } from "@/components/Once";
-import { fixCompany, removeLine, saveLinesBulk } from "../../lineActions";
+import { removeLine, saveLinesBulk } from "../../lineActions";
 import { DelButton } from "@/components/DelButton";
 import { isMgmt } from "@/lib/roles";
 import { cardNumsForProject } from "@/lib/repo/cards";
@@ -139,7 +140,7 @@ export default async function LinesPage(props: {
                   </>
                 );
                 return (
-                  <tr key={l.num} className={done ? "done" : undefined} data-keep-own={inline ? "" : undefined}>
+                  <tr key={l.num} className={done ? "done" : undefined} data-keep-own={inline || fill ? "" : undefined}>
                     <td className="c">{free && <input type="checkbox" name="line" value={l.num} data-co={(l.quo_company ?? "").trim()} aria-label={`${l.cate2_name ?? ""} 항목 선택`} />}</td>
                     {inline ? (
                       <LineCells
@@ -148,16 +149,8 @@ export default async function LinesPage(props: {
                         pro={p.pro_num}
                         num={l.num}
                         ver={verOf(l, LINE_VER)}
-                        cate1={l.cate1_num}
+                        vals={rowVals(l)}
                         cate1Name={l.cate1_name ?? ""}
-                        cate2Name={l.cate2_name ?? ""}
-                        price={l.quo_price}
-                        qty={l.quo_soo}
-                        days={l.quo_day}
-                        execute={l.quo_execute}
-                        company={l.quo_company ?? ""}
-                        remark={l.quo_remark ?? ""}
-                        adjust={adjustPicked(l)}
                         canAdjust={open || adjust}
                       >
                         {rowBtns}
@@ -174,10 +167,7 @@ export default async function LinesPage(props: {
                         <td><span className="cell n calc">{won(lineBenefit(l))}</span></td>
                         <td>
                           {fill ? (
-                            <span className="inline">
-                              <input className="cell in" form={`co-${l.num}`} name="company" defaultValue={l.quo_company ?? ""} list="partner-names" maxLength={45} required placeholder="업체명" title="승인이 끝난 프로젝트라 관리팀·대표만 업체명을 고칠 수 있습니다" aria-label={`${l.cate2_name ?? ""} 항목 업체명`} />
-                              <button className="btn small" type="submit" form={`co-${l.num}`} aria-label={`${l.cate2_name ?? ""} 항목 업체명 저장`}>저장</button>
-                            </span>
+                            <CompanyCell form="bulk" pro={p.pro_num} num={l.num} name={[l.cate1_name, l.cate2_name].map((x) => (x ?? "").trim()).filter(Boolean).join(" · ")} company={l.quo_company ?? ""} />
                           ) : (
                             <span className="cell ro co" title={l.company_text || undefined}>{l.company_text}</span>
                           )}
@@ -211,7 +201,7 @@ export default async function LinesPage(props: {
                   {filtered ? "검색 조건에 맞는 항목이 없습니다. 「초기화」를 눌러 보세요." : locked ? "등록된 항목이 없습니다." : "등록된 항목이 없습니다. 「항목 추가」를 눌러 등록하세요."}
                 </td></tr>
               )}
-              {canAdd && <NewLineRows form="bulk" pro={p.pro_num} adjustOnly={adjustOnly} />}
+              {canAdd && <NewLineRows key={adjustOnly ? "adjust" : "any"} form="bulk" pro={p.pro_num} adjustOnly={adjustOnly} />}
             </tbody>
             <tfoot>
               <tr className="total">
@@ -223,7 +213,7 @@ export default async function LinesPage(props: {
         </div>
         </LineCates>
       </form>
-      <KeptRowsNote filtered={filtered} canAdd={canAdd} adjustOnly={adjustOnly} />
+      <KeptRowsNote form="bulk" filtered={filtered} canAdd={canAdd} adjustOnly={adjustOnly} />
 
       {/* 표 안의 흰 칸은 이 폼에 속한다 (form 속성). 되살리기는 rowKeep 이 맡으므로 FormKeeper 는 적지 않는다: 앞서 보낸 표(Once)까지 되돌리면 다음 저장이 「이미 저장됨」으로 버려진다 */}
       <ActionForm id="bulk" action={saveLinesBulk} data-nokeep>
@@ -237,10 +227,11 @@ export default async function LinesPage(props: {
       <div className="btnbar">
         {(anyEditable || canAdd) && <button className="btn primary" type="submit" form="bulk" data-table-lock="" title="표에서 고친 항목과 새로 적은 항목을 모두 저장합니다">일괄 저장</button>}
         {canAdd && <AddRowButton>{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
-        <button className="btn primary" type="submit" form="group" title="체크한 항목을 한 페이먼트로 묶습니다">그룹페이먼트</button>
+        <button className="btn primary" type="submit" form="group" data-table-lock="" title="체크한 항목을 한 페이먼트로 묶습니다">그룹페이먼트</button>
         <span className="sp" />
         <ListLink className="btn" base="/projects">프로젝트 목록보기</ListLink>
-        <PopLink kind="report" className="btn" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
+        {/* 저장하는 도중에 열면 저장 전 자료가 나온다 */}
+        <span data-table-lock="" style={{ display: "contents" }}><PopLink kind="report" className="btn" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink></span>
         <Link className="btn" href={`/projects/${p.pro_num}/quotation`}>견적서 작성</Link>
         <Link className="btn" href={`/payments?pro_num=${p.pro_num}`}>요청된 페이먼트</Link>
         <Link className="btn" href={`/cards?event_num=${p.pro_num}`}>등록된 법인카드</Link>
@@ -251,14 +242,7 @@ export default async function LinesPage(props: {
         <ActionForm key={l.num} id={`del-${l.num}`} action={removeLine} hidden data-nokeep>
           <input type="hidden" name="pro_num" value={p.pro_num} />
           <input type="hidden" name="num" value={l.num} />
-          <input type="hidden" name="back" value={back} />
-        </ActionForm>
-      ))}
-      {lines.filter((l) => !payOf.has(l.num) && canFixCompany(me, l, p)).map((l) => (
-        <ActionForm key={`co${l.num}`} id={`co-${l.num}`} action={fixCompany} hidden>
-          <input type="hidden" name="pro_num" value={p.pro_num} />
-          <input type="hidden" name="num" value={l.num} />
-          <input type="hidden" name="was" value={l.quo_company ?? ""} />
+          <input type="hidden" name="_ver" value={verOf(l, LINE_VER)} />
           <input type="hidden" name="back" value={back} />
         </ActionForm>
       ))}
@@ -266,7 +250,7 @@ export default async function LinesPage(props: {
         const linked = !!l.card_num && cardNums.has(Number(l.card_num));
         return (
           <ActionForm key={`c${l.num}`} id={`delc-${l.num}`} action={linked ? removeCardUse : removeLine} hidden data-nokeep>
-            {linked ? <input type="hidden" name="num" value={l.card_num ?? ""} /> : <><input type="hidden" name="pro_num" value={p.pro_num} /><input type="hidden" name="num" value={l.num} /></>}
+            {linked ? <input type="hidden" name="num" value={l.card_num ?? ""} /> : <><input type="hidden" name="pro_num" value={p.pro_num} /><input type="hidden" name="num" value={l.num} /><input type="hidden" name="_ver" value={verOf(l, LINE_VER)} /></>}
             <input type="hidden" name="back" value={back} />
           </ActionForm>
         );

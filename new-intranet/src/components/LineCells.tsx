@@ -1,18 +1,21 @@
 "use client";
 import { createContext, useContext, useEffect, useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
-import { saveLineRow } from "@/app/(app)/projects/lineActions";
+import { saveCompany, saveLineRow } from "@/app/(app)/projects/lineActions";
 import { fmtAmount } from "@/lib/money";
 import { rowLabel } from "@/lib/form";
 import { previewAmounts, typed as n } from "./AmountFields";
 import { AmountInput } from "./AmountInput";
 import { CATE1_ETC as ETC1, isFreeCate2 } from "@/lib/cateRules";
-import { KEYS, mergeRow, openClash, sameVals, takeOther, type Clash, type Key, type Vals } from "@/lib/lineMerge";
-import { STALE_MSG, isStaleVersion } from "@/lib/staleVersion";
-import { lockTable, markStaleRows, takeLine, watchLeft, watchRow, type KeptLine, type KeptNew } from "@/lib/rowKeep";
+import { BLANK, KEYS, mergeRow, openClash, sameVals, takeOther, type Clash, type Key, type Vals } from "@/lib/lineMerge";
+import { mergeMine } from "@/lib/mergeMine";
+import { STALE_MSG, isNotRun, isStaleVersion } from "@/lib/staleVersion";
+import { markStaleRows, newUuid, refreshTable, sendRow, takeLine, watchLeft, watchRow, type KeptLine, type KeptNew, type Outcome, type Sending } from "@/lib/rowKeep";
+import { notify } from "@/lib/rowNotice";
 import { ClashNote } from "./ClashNote";
 import { REFILLED } from "./ActionForm";
 
+/** 겹친 칸 표시와, 그 칸을 설명하는 안내(ClashNote)의 id */
+type Mark = { "data-clash"?: string; "aria-describedby"?: string };
 type C1 = { cate_num: number; cate_title: string };
 type C2 = { NUM: number; CATE_NUM: string; SUBCATE_TIT: string };
 export const Cates = createContext<{ c1: C1[]; c2: C2[] }>({ c1: [], c2: [] });
@@ -40,7 +43,7 @@ export function AdjustRemark(props: {
   form: string; prefix: "l" | "n"; label: string; remark: string; onRemark: (s: string) => void;
   adj: boolean; onAdj: (b: boolean) => void; negative: boolean; fixed?: boolean; can?: boolean;
   /** 두 사람이 다르게 고친 비고·조정 표시 (LineCells) */
-  mark?: (k: "remark" | "adj") => { "data-clash"?: string }; note?: (k: "remark" | "adj") => React.ReactNode;
+  mark?: (k: "remark" | "adj") => Mark; note?: (k: "remark" | "adj") => React.ReactNode;
 }) {
   const on = props.adj || props.negative || !!props.fixed;
   const can = props.can !== false;
@@ -48,8 +51,9 @@ export function AdjustRemark(props: {
     <span className="adjust-remark">
       <input type="hidden" form={props.form} name={`${props.prefix}_adjust`} value={can && on ? "Y" : ""} />
       {can && (
-        <label className="adjust-pick" {...props.mark?.("adj")} title={props.negative ? "실행가가 마이너스인 항목은 조정 항목입니다" : props.fixed ? "승인이 끝난 프로젝트에는 조정 항목만 더할 수 있습니다" : "지급 없이 합계만 바로잡는 항목 (페이먼트로 올리지 않습니다)"}>
-          <input type="checkbox" checked={on} disabled={props.negative || props.fixed} onChange={(e) => props.onAdj(e.target.checked)} aria-label={rowLabel(props.label, "조정 항목으로")} />
+        <label className="adjust-pick" data-clash={props.mark?.("adj")["data-clash"]} title={props.negative ? "실행가가 마이너스인 항목은 조정 항목입니다" : props.fixed ? "승인이 끝난 프로젝트에는 조정 항목만 더할 수 있습니다" : "지급 없이 합계만 바로잡는 항목 (페이먼트로 올리지 않습니다)"}>
+          {/* form: 표를 감싼 묶음 폼(GET)이 아니라 저장 폼에 속해야 「조정」만 바꿔도 적던 중으로 센다 */}
+          <input type="checkbox" form={props.form} aria-describedby={props.mark?.("adj")["aria-describedby"]} checked={on} disabled={props.negative || props.fixed} onChange={(e) => props.onAdj(e.target.checked)} aria-label={rowLabel(props.label, "조정 항목으로")} />
           조정
         </label>
       )}
@@ -79,24 +83,30 @@ export function useRowKeep(form: string, now: () => { line?: KeptLine; fresh?: K
   const cur = useRef(now);
   cur.current = now;
   const [refilled, setRefilled] = useState(false);
-  useEffect(() => watchRow(() => {
+  const get = useRef(() => {
     const r = cur.current();
     return r && { form, ...r };
-  }), [form]);
+  });
+  useEffect(() => watchRow(get.current), []);
   const fill = useRef(refill);
   fill.current = refill;
+  // 꺼내 가면 다시 알림이 온다(rowKeep took): 두 번 채우지 않게 막는다
+  const on = useRef(false);
+  const run = useRef((first?: boolean) => {
+    if (on.current || (first !== true && cur.current())) return;
+    on.current = true;
+    if (fill.current()) setRefilled(true);
+    on.current = false;
+  });
   useEffect(() => {
-    // 꺼내 가면 다시 알림이 온다(rowKeep took): 두 번 채우지 않게 막는다
-    let on = false;
-    const run = (first?: boolean) => {
-      if (on || (first !== true && cur.current())) return;
-      on = true;
-      if (fill.current()) setRefilled(true);
-      on = false;
-    };
-    run(true);
-    return watchLeft(() => run());
+    run.current(true);
+    return watchLeft(() => run.current());
   }, []);
+  // 다른 내용을 적고 있어 채우지 못했던 것은, 그 내용을 저장하거나 되돌리면 채운다
+  const idle = now() === null;
+  useEffect(() => {
+    if (idle) run.current();
+  }, [idle]);
   // 되살린 내용은 아직 저장되지 않았다: 떠날까요 물음(InputGuard)이 이 폼을 적던 중으로 센다
   useEffect(() => {
     const el = refilled ? document.getElementById(form) : null;
@@ -104,32 +114,40 @@ export function useRowKeep(form: string, now: () => { line?: KeptLine; fresh?: K
   }, [refilled, form]);
 }
 
+type Told = { ok: boolean; msg: string; unknown?: true; how?: Outcome };
+/**
+ * 항목 하나 저장(수정·등록·업체명 저장)을 보내고 결과를 안다. 셋이 이 함수 하나를 쓴다.
+ * 답을 못 받았으면 실패로 짐작하지 않고 서버에 물어 정한다(Sending.outcome). 서버가 이 저장을 돌리지 않은 것이 확실할 때만 묻지 않는다.
+ * null: 로그인이 풀려 로그인 화면으로 옮겨 가는 중
+ */
+export async function sendOne<R extends Told>(s: Sending, button: string, call: () => Promise<R | undefined>): Promise<R | Told | null> {
+  let r: R | Told | undefined;
+  try {
+    r = await call();
+    if (!r) return s.away(), null;
+  } catch (e) {
+    if (isStaleVersion(e)) markStaleRows(); // 새로고침 뒤 이 화면의 항목에 적던 내용을 다시 채운다
+    r = isNotRun(e) ? { ok: false, msg: STALE_MSG } : undefined;
+  }
+  if (r && !r.unknown) return r;
+  const how = await s.outcome();
+  return how === "saved" ? { ok: true, how, msg: "저장했습니다. 답이 끊겨 서버에 저장된 것을 확인했습니다." }
+    : { ok: false, how, msg: how === "not" ? `연결이 끊겨 저장되지 않았습니다. 「${button}」을 다시 눌러 주세요.` : "저장을 누른 지 하루가 지나 저장됐는지 알 수 없습니다. 표를 확인해 주세요." };
+}
+
 type Props = {
   form: string;
   pro: number;
   num: number;
   ver: string;
-  cate1: number | null;
+  /** 저장된 내용(lineMerge.rowVals). cate1Name: 저장된 대분류 이름(분류 목록에 없을 때 보인다) */
+  vals: Vals;
   cate1Name: string;
-  cate2Name: string;
-  price: number | null;
-  qty: number | null;
-  days: number | null;
-  execute: number | null;
-  company: string;
-  remark: string;
-  /** 「조정」으로 저장된 줄인가 (마이너스라서 조정 줄인 것은 execute 로 안다) */
-  adjust: boolean;
   /** 조정 줄로 바꿀 수 있는 줄인가 (페이먼트에 묶인 줄은 못 바꾼다) */
   canAdjust: boolean;
   /** 줄 왼쪽 칸(선택 체크) 뒤, 분류 칸 앞에는 아무것도 없다. 저장 칸에 함께 놓을 단추(삭제) */
   children?: React.ReactNode;
 };
-
-const valsOf = (p: Props): Vals => ({
-  c1: Number(p.cate1 ?? 0), t1: p.cate1 === ETC1 ? p.cate1Name : "", t2: p.cate2Name,
-  price: fmtAmount(p.price), qty: fmtAmount(p.qty), days: fmtAmount(p.days), exe: fmtAmount(p.execute), company: p.company, remark: p.remark, adj: p.adjust,
-});
 
 /**
  * 페이먼트 표에서 줄을 바로 고치는 칸들 (옛 화면처럼 표 안에서 분류·금액·업체명·비고를 고친다).
@@ -138,88 +156,80 @@ const valsOf = (p: Props): Vals => ({
  * 소분류는 한 칸: 목록에서 고르거나 이름을 직접 적는다(서버가 목록의 이름과 같으면 그 소분류로 읽는다).
  */
 export function LineCells(props: Props) {
-  const router = useRouter();
   const cates = useContext(Cates);
-  // base: 마지막으로 저장된(화면이 알고 있는) 내용과 그 지문. 적은 값이 base 와 다르면 아직 저장하지 않은 줄이다.
-  const [base, setBase] = useState(() => ({ ver: props.ver, vals: valsOf(props) }));
+  // base: 화면이 알고 있는 저장된 내용(vals)과 그 지문(latest). 적은 값이 base 와 다르면 아직 저장하지 않은 줄이다.
+  // ver: 겹친 칸을 정하기 전에 보낼 지문. 옛 지문이면 서버가 한 번 더 겹침으로 알린다
+  const [base, setBase] = useState(() => ({ ver: props.ver, latest: props.ver, vals: props.vals }));
   const [seen, setSeen] = useState(props.ver);
   const [v, setV] = useState<Vals>(base.vals);
-  const [note, setNote] = useState<{ ok: boolean; msg: string } | null>(null);
   const [busy, start] = useTransition();
   const dirty = !sameVals(v, base.vals);
-  // 되살리는 사이 다른 사람도 고쳐 아직 어느 쪽으로 할지 정하지 않은 칸들. 다른 사람 값은 base.vals(지금 저장된 내용)다
+  // 다른 사람도 고쳐 아직 어느 쪽으로 할지 정하지 않은 칸들. 다른 사람 값은 base.vals(지금 저장된 내용)다
   const [clash, setClash] = useState<Clash>([]);
   const open = openClash(clash, v, base.vals);
+  /** 겹친 칸을 모두 정했으면 지금 저장된 내용의 지문을 보낸다 */
+  const ver = open.length ? base.ver : base.latest;
 
-  // 화면을 다시 불러와 줄 내용이 바뀌어 왔을 때: 적던 것이 없으면 새 내용을 받고, 적던 것이 있으면 그대로 둔다(저장할 때 겹침을 알려 준다)
+  /**
+   * 저장된 내용이 now 로 바뀌었다(다른 사람이 고침·저장이 거절됨·되살림): 내가 고친 칸만 남기고 나머지는 새 값으로 바꾼다. 지문만 바꾸면 남이 고친 칸을 옛 값으로 덮는다.
+   * told: 겹침을 이미 알렸다(한 번 더 누르면 저장된다). 아니면 옛 지문을 두어 저장할 때 알린다
+   */
+  const rebase = (from: { ver: string; vals: Vals }, mine: Vals, before: Clash, now: Vals, latest: string, told: boolean) => {
+    const m = mergeRow(from.vals, mine, now, before);
+    setBase({ ver: m.clash.length && !told ? from.ver : latest, latest, vals: now });
+    setV(m.vals);
+    setClash(m.clash);
+    return !sameVals(m.vals, now);
+  };
+
+  // 화면을 다시 불러와 줄 내용이 바뀌어 왔을 때
   if (props.ver !== seen) {
     setSeen(props.ver);
-    if (!dirty) {
-      const next = { ver: props.ver, vals: valsOf(props) };
-      setBase(next);
-      setV(next.vals);
-    }
+    if (props.ver !== base.latest || !dirty) rebase({ ver, vals: base.vals }, v, open, props.vals, props.ver, false);
   }
-
-  useEffect(() => {
-    if (!note?.ok) return;
-    const t = setTimeout(() => setNote(null), note.msg.length > 20 ? 12000 : 2500);
-    return () => clearTimeout(t);
-  }, [note]);
 
   // 저장하지 않은 줄이 없어지면 「떠날까요?」 물음(InputGuard)을 푼다
   useEffect(() => {
     if (!dirty) window.dispatchEvent(new CustomEvent("p8:rowclean", { detail: props.form }));
   }, [dirty, props.form]);
 
-  useRowKeep(props.form, () => (dirty ? { line: { num: props.num, ver: base.ver, base: base.vals, vals: v, ...(open.length ? { open } : {}) } } : null), () => {
-    const now = valsOf(props);
-    // 그사이 페이먼트에 묶여 「조정」을 바꿀 수 없게 됐으면 채우지 않는다: 저장해도 조정이 말없이 빠진다
-    const k = takeLine(props.num, (x) => props.canAdjust || x.vals.adj === now.adj);
-    if (!k || sameVals(k.vals, now)) return false;
-    // 내가 고친 칸만 채운다. 그사이 다른 사람도 같은 칸을 고쳤으면 그 값을 칸 아래에 보이고, 처음 지문을 그대로 두어 저장할 때 한 번 더 겹침으로 알린다.
-    // 저장이 거절되어 돌아온 것(told)은 이미 알렸으니 새 지문을 쓴다: 처음 지문이면 몇 번을 눌러도 저장되지 않는다
-    const m = mergeRow(k.base, k.vals, now, k.open);
-    setBase({ ver: m.clash.length && !k.told ? k.ver : props.ver, vals: now });
-    setV(m.vals);
-    setClash(m.clash);
-    return !sameVals(m.vals, now);
+  const cateName = (c: number) => cates.c1.find((x) => x.cate_num === c)?.cate_title ?? props.cate1Name;
+  useRowKeep(props.form, () => (dirty ? { line: { num: props.num, ver, name: KEYS[0].show(base.vals, cateName), base: base.vals, vals: v, ...(open.length ? { open } : {}) } } : null), () => {
+    // 그사이 페이먼트에 묶여 「조정」을 바꿀 수 없게 됐으면 채우지 않는다: 저장해도 조정이 말없이 빠진다. 고치지 않은 조정이 달라진 것은 새 값을 따른다
+    const k = takeLine(props.num, (x) => props.canAdjust || x.vals.adj === x.base.adj || x.vals.adj === props.vals.adj);
+    return !!k && !sameVals(k.vals, props.vals) && rebase(k, k.vals, k.open ?? [], props.vals, props.ver, !!k.told);
   });
 
   const set = (k: Exclude<keyof Vals, "c1">) => (s: string) => setV((o) => ({ ...o, [k]: s }));
   const text = (k: "t1" | "t2" | "company" | "remark") => (e: React.ChangeEvent<HTMLInputElement>) => set(k)(e.target.value);
 
   const save = () => {
-    const free = lockTable(); // 이 화면에서 저장은 한 번에 하나만 보낸다
-    if (!free) return;
-    const sent = v;
+    const once = newUuid();
+    const s = sendRow(once, { num: props.num }); // 이 화면에서 저장은 한 번에 하나만 보낸다
+    if (!s) return;
+    notify(null);
     start(async () => {
-      let r;
-      try {
-        r = await saveLineRow({
-          pro_num: props.pro, num: props.num, ver: base.ver,
-          cate1: String(sent.c1), cate1_text: sent.t1, cate2_text: sent.t2,
-          price: sent.price, qty: sent.qty, days: sent.days, execute: sent.exe, company: sent.company, remark: sent.remark,
-          adjust: props.canAdjust && (sent.adj || n(sent.exe, true) < 0) ? "Y" : "",
-        });
-      } catch (e) {
-        if (isStaleVersion(e)) markStaleRows(); // 새로고침 뒤 이 화면의 줄에 적던 내용을 다시 채운다
-        r = { ok: false, msg: isStaleVersion(e) ? STALE_MSG : "저장하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요." };
-      } finally {
-        free();
-      }
-      if (!r) return; // 로그인이 풀려 로그인 화면으로 옮겨 가는 중
-      setNote({ ok: r.ok, msg: r.msg });
+      const r: (Told & { ver?: string; now?: Vals }) | null = await sendOne(s, "수정", () => saveLineRow({
+        pro_num: props.pro, num: props.num, ver, once,
+        cate1: String(v.c1), cate1_text: v.t1, cate2_text: v.t2,
+        price: v.price, qty: v.qty, days: v.days, execute: v.exe, company: v.company, remark: v.remark,
+        adjust: props.canAdjust && (v.adj || n(v.exe, true) < 0) ? "Y" : "",
+      }));
+      if (!r) return;
       if (r.ok) {
+        const vals = r.now ?? v, latest = r.ver ?? base.latest;
+        setBase({ ver: latest, latest, vals });
+        setV(vals);
+        setClash([]);
         // 화면에 남아 있던 이전 안내(「삭제했습니다」·빨간 오류)를 치운다
         window.dispatchEvent(new Event("p8:saved"));
-        setBase({ ver: r.ver ?? base.ver, vals: sent });
-        setClash([]);
-        router.refresh(); // 합계·수익률을 다시 계산해 보여 준다. 다른 항목에 적던 내용은 남는다
-      } else if (r.ver) {
-        const ver = r.ver;
-        setBase((b) => ({ ...b, ver })); // 다른 사람이 고친 항목: 한 번 더 누르면 내 내용으로 저장
-      }
+        notify({ ok: true, msg: r.msg, name: L });
+      } else if (r.now && r.ver) {
+        const left = rebase({ ver, vals: base.vals }, v, open, r.now, r.ver, true);
+        notify(left ? { ok: false, msg: r.msg, name: L } : { ok: true, msg: "다른 사람이 이미 같은 내용으로 고쳐 두었습니다.", name: L });
+      } else notify({ ok: false, msg: r.msg, name: L });
+      s.done();
+      if (r.ok) refreshTable(); // 합계·수익률을 다시 계산해 보여 준다. 다른 항목에 적던 내용은 남는다
     });
   };
 
@@ -227,22 +237,22 @@ export function LineCells(props: Props) {
   const f = props.form;
   const etc1 = v.c1 === ETC1;
   const known = cates.c1.some((c) => c.cate_num === v.c1);
-  const kept1 = Number(props.cate1 ?? 0);
+  const kept1 = props.vals.c1;
   const keptGone = kept1 > 0 && !cates.c1.some((c) => c.cate_num === kept1);
   const name1 = etc1 ? v.t1 : cates.c1.find((c) => c.cate_num === v.c1)?.cate_title ?? props.cate1Name;
   const L = `${name1} ${v.t2}`.trim() || "이";
-  const mark = (k: Key) => (open.includes(k) ? { "data-clash": "1" } : {});
-  const cateName = (c: number) => cates.c1.find((x) => x.cate_num === c)?.cate_title ?? props.cate1Name;
+  const noteId = (k: Key) => `clash-${props.num}-${k}`;
+  const mark = (k: Key): Mark => (open.includes(k) ? { "data-clash": "1", "aria-describedby": noteId(k) } : {});
   const clashNote = (k: Key) => {
     if (!open.includes(k)) return null;
     const x = KEYS.find((y) => y.k === k)!;
-    return <ClashNote label={rowLabel(L, x.label)} other={x.show(base.vals, cateName)} onTake={() => setV((o) => takeOther(k, o, base.vals))} />;
+    return <ClashNote id={noteId(k)} label={rowLabel(L, x.label)} other={x.show(base.vals, cateName)} onTake={() => (setV((o) => takeOther(k, o, base.vals)), setClash((c) => c.filter((y) => y !== k)))} />;
   };
   return (
     <>
       <td className="pick">
         <input type="hidden" form={f} name="l_num" value={props.num} />
-        <input type="hidden" form={f} name="l_ver" value={base.ver} />
+        <input type="hidden" form={f} name="l_ver" value={ver} />
         <select
           className="cell in"
           form={f}
@@ -260,7 +270,7 @@ export function LineCells(props: Props) {
           {cates.c1.map((c) => <option key={c.cate_num} value={c.cate_num}>{c.cate_title}</option>)}
         </select>
         {etc1 ? (
-          <input className="cell in" form={f} name="l_cate1_text" value={v.t1} onChange={text("t1")} maxLength={45} placeholder="대분류 이름" aria-label={rowLabel(L, "대분류 이름")} />
+          <input className="cell in" form={f} name="l_cate1_text" value={v.t1} onChange={text("t1")} maxLength={45} placeholder="대분류 이름" aria-label={rowLabel(L, "대분류 이름")} {...mark("cate")} />
         ) : (
           <input type="hidden" form={f} name="l_cate1_text" value="" />
         )}
@@ -297,7 +307,6 @@ export function LineCells(props: Props) {
           type="button"
           className={`btn small row-save${dirty ? " primary" : ""}`}
           onClick={save}
-          disabled={busy}
           data-unsaved={dirty ? f : undefined}
           title={dirty ? "이 항목에 고친 내용을 바로 저장합니다" : "이 항목만 바로 저장합니다 (고친 내용이 있으면 단추가 남색으로 바뀝니다)"}
           aria-label={rowLabel(L, "수정 저장")}
@@ -305,13 +314,70 @@ export function LineCells(props: Props) {
           {busy ? "저장 중" : "수정"}
         </button>
         {props.children}
-        {note && (
-          <span className={`row-toast flash ${note.ok ? "msg" : "error"}`} role={note.ok ? "status" : "alert"}>
-            {note.msg}
-            {!note.ok && <button type="button" className="row-toast-x" onClick={() => setNote(null)} aria-label="안내 닫기">×</button>}
-          </span>
-        )}
       </td>
     </>
+  );
+}
+
+/**
+ * 승인이 끝난 프로젝트의 줄에서 관리팀·대표가 업체명만 고치는 칸. 다른 칸은 고칠 수 없다.
+ * LineCells 와 같은 길(rowKeep)로 적어 두고 그 자리에서 저장한다: 폼으로 보내면 화면이 새로 그려져 다른 항목에 적던 업체명이 사라졌다.
+ * 칸에 name 이 없어 「일괄 저장」이 보내는 값에는 들지 않는다(KeptLine.own)
+ */
+export function CompanyCell({ form, pro, num, name, company }: { form: string; pro: number; num: number; name: string; company: string }) {
+  const [base, setBase] = useState(company);
+  const [seen, setSeen] = useState(company);
+  const [v, setV] = useState(company);
+  const [clash, setClash] = useState(false);
+  const [busy, start] = useTransition();
+  const same = (a: string, b: string) => a.trim() === b.trim();
+  const dirty = !same(v, base);
+  const open = clash && dirty;
+  /** 저장된 업체명이 now 로 바뀌었다: 내가 고치지 않았으면 새 값을, 둘 다 고쳤으면 내 값을 두고 다른 사람 값을 보인다 */
+  const rebase = (from: string, mine: string, before: boolean, now: string) => {
+    const m = mergeMine(from, mine, now, same, before);
+    setBase(now);
+    setV(m.value);
+    setClash(m.clash !== undefined);
+    return !same(m.value, now);
+  };
+  if (company !== seen) {
+    setSeen(company);
+    rebase(base, v, open, company);
+  }
+  useEffect(() => {
+    if (!dirty) window.dispatchEvent(new CustomEvent("p8:rowclean", { detail: form }));
+  }, [dirty, form]);
+  useRowKeep(form, () => (dirty ? { line: { num, ver: "", name, own: true, base: { ...BLANK, company: base }, vals: { ...BLANK, company: v }, ...(open ? { open: ["company"] } : {}) } } : null), () => {
+    // 승인 전에 다른 칸까지 고치던 것이면 채우지 않는다: 업체명만 저장되고 나머지가 말없이 빠진다
+    const k = takeLine(num, (x) => KEYS.every((y) => y.k === "company" || y.same(x.base, x.vals)));
+    return !!k && rebase(k.base.company, k.vals.company, !!k.open?.length, company);
+  });
+  const L = name || "이";
+  const save = () => {
+    const once = newUuid();
+    const s = sendRow(once, { num });
+    if (!s) return;
+    notify(null);
+    start(async () => {
+      const r: (Told & { now?: string }) | null = await sendOne(s, "저장", () => saveCompany({ pro_num: pro, num, was: base, company: v, once }));
+      if (!r) return;
+      if (r.ok) {
+        setBase(v);
+        setClash(false);
+        window.dispatchEvent(new Event("p8:saved"));
+      } else if (r.now !== undefined) rebase(base, v, open, r.now);
+      notify({ ok: r.ok, msg: r.msg, name: L });
+      s.done();
+      if (r.ok) refreshTable();
+    });
+  };
+  const id = `clash-${num}-co`;
+  return (
+    <span className="inline">
+      <input className="cell in" form={form} value={v} onChange={(e) => setV(e.target.value)} list="partner-names" maxLength={45} placeholder="업체명" title="승인이 끝난 프로젝트라 관리팀·대표만 업체명을 고칠 수 있습니다" aria-label={rowLabel(L, "업체명")} {...(open ? { "data-clash": "1", "aria-describedby": id } : {})} />
+      <button className={`btn small${dirty ? " primary" : ""}`} type="button" onClick={save} data-unsaved={dirty ? form : undefined} aria-label={rowLabel(L, "업체명 저장")}>{busy ? "저장 중" : "저장"}</button>
+      {open && <ClashNote id={id} label={rowLabel(L, "업체명")} other={base} onTake={() => (setV(base), setClash(false))} />}
+    </span>
   );
 }
