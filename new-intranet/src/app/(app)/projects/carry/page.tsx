@@ -166,7 +166,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
         </table>
       </div>
       <p className="muted">{year}년 말 선수금 합계: 이월 확정 {won(sumOf("carried"))}원 · 미확인 후보를 모두 이월하면 {won(sumOf("carried") + sumOf("wait"))}원</p>
-      {canCarry && <p className="muted">계산서는 모두 발행했고 비용만 다음 해에 나오는 프로젝트는 여기에 자동으로 나오지 않습니다. 그 프로젝트의 수정 화면 「계산서 발행」 칸에서 「{year + 1}년으로 이월」을 눌러 주세요. 이미 한 번 이월한 프로젝트의 수정 화면에는 이 단추가 없습니다.</p>}
+      {canCarry && <p className="muted">계산서는 모두 발행했고 비용만 다음 해에 나오는 프로젝트는 여기에 자동으로 나오지 않습니다. 그 프로젝트의 수정 화면 「계산서 발행」 칸에서 「{year + 1}년으로 이월」을 눌러 주세요. 이미 이월한 프로젝트도 같은 단추로 한 해 더 이월할 수 있습니다.</p>}
       <p className="muted">이월 확정을 되돌리려면 상태를 「이월 확정」으로 바꿔 찾은 뒤 「이월 되돌리기」를 눌러 주세요. 프로젝트 수정 화면의 「계산서 발행」 칸에도 같은 단추가 있습니다.</p>
     </div>
   );
