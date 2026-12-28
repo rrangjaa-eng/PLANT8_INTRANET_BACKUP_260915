@@ -132,6 +132,16 @@ describe("가져오기 한 회차 — 갈래마다 실제로", () => {
     expect(fake.calls).toEqual([]);
   });
 
+  it("배포하는 사이 옛 작업이 「-」로 남긴 가져오기 기록은 다음 회차가 자동 작업 아이디로 맞춘다. 다른 기록은 그대로", async (ctx) => {
+    if (!up) return ctx.skip();
+    const ids = [];
+    for (const name of ["예전 인트라넷", "사람"])
+      ids.push((await pool().query("INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, title) VALUES (NOW(), '-', ?, 'project', '수정', '시험')", [name]).then(([r]) => (r as { insertId: number }).insertId)));
+    await work();
+    expect((await q<{ a: string }>("SELECT actor_id a FROM app_audit_log WHERE id IN (?) ORDER BY id", [ids])).map((x) => x.a)).toEqual(["system", "-"]);
+    await q("DELETE FROM app_audit_log WHERE id IN (?)", [ids]);
+  });
+
   it("이미 반영한 것보다 오래된 덤프로는 되돌리지 않고 멈춘다", async (ctx) => {
     if (!up) return ctx.skip();
     await setImported(ref(E));

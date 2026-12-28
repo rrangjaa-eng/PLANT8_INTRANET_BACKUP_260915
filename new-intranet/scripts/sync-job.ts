@@ -29,7 +29,7 @@ import { normalizeLegacyValues, normalizeSummary } from "../src/lib/legacyNormal
 import { teamNameSql } from "../src/lib/roleSql";
 import { getSettings } from "../src/lib/settings";
 import { allSubteamsOf } from "../src/lib/settingsRules";
-import { cateOffOrphanSql, clearFalseDuplicates, ensureIdBands, mergeAws, moveDb, promoteStage, settleImportedProjects, splitBizNames, zeroDatesToNull, decodeOldEntities } from "./syncMerge";
+import { cateOffOrphanSql, clearFalseDuplicates, ensureIdBands, mergeAws, moveDb, OLD_INTRANET_NAME, promoteStage, settleImportedProjects, splitBizNames, zeroDatesToNull, decodeOldEntities } from "./syncMerge";
 import { applyCafe24, cafe24Recorded, CAFE24_OBJECT, checkCafe24, type Cafe24Result } from "./cafe24";
 import {
   AFTER_CUTOVER_DAYS, CUTOVER_KEEP, CUTOVER_WIPE, daysSinceCutover, finishCutover, getCutover, getSyncState, markCutoverRunning, settleSaves, noteCutoverClosed, noteCutoverResult, noteOldInput, noteOldInputTold,
@@ -902,6 +902,8 @@ export async function checkDeployLag(now = new Date(), get: typeof fetch = fetch
 export async function work(project: string, bucket: string, instance: string, database: string) {
   // 새 표(app_*)를 먼저 맞춘다. 아래에서 읽고 쓰는 전환 상태·가져오기 기록 표가 늘 있게 한다
   await applyAppTables(log, { job: true });
+  // sql/105 는 웹이 새로 뜰 때 한 번 돈다. 작업은 그 뒤에 배포되어 그 사이 옛 작업이 '-' 기록을 다시 남길 수 있으므로 회차마다 맞춘다(색인으로 찾아 없으면 바로 끝난다)
+  await pool().query("UPDATE app_audit_log SET actor_id = ? WHERE actor_id = '-' AND actor_name = ?", [SYSTEM_ACTOR, OLD_INTRANET_NAME]);
   // 전환이 끝났으면 더는 가져오지 않는다. 예약이 있으면 이번 회차가 전환을 실행한다
   const cut = await getCutover();
   const forced = process.env.FULL_REPLACE === "1";

@@ -986,7 +986,7 @@ async function dropDateReasons(c: PoolConnection, live: string, snaps: Snaps, au
 }
 
 /** 결재 기록·변경 기록에 사람 이름 대신 적는 이름 */
-const OLD_INTRANET_NAME = "예전 인트라넷";
+export const OLD_INTRANET_NAME = "예전 인트라넷";
 /** 결재 칸: 가져오기가 이 칸을 바꾸면 결재 기록(app_approval_log)에 「예전 인트라넷에서 바뀜」을 남긴다. 첫 칸이 승인요청이다 */
 const APPROVAL_TABLES = [
   { table: "QUOTATION_PAYMENT", target: "payment", cols: ["PAY_STATUS", "REQ_MANAGER", "REQ_ADMIN", "REQ_CEO"] },
