@@ -67,7 +67,7 @@ describe("잠그고 다시 확인 — 코드 검사", () => {
 
   it.each(SAVES)("$fn 은 줄을 잠근 뒤 지문을 견주고(lockFresh), 저장하는 칸은 모두 지문 칸이다", ({ file, fn, table, ver, derived, ...x }) => {
     const b = body(file, fn);
-    expect(b).toMatch(/lockFresh/);
+    expect(b).toMatch(/lockFresh\(|lockFresh<|checkSeen\(/);
     const listed = "listed" in x ? (x.listed as readonly string[]) : undefined;
     if (listed) expect(b).toMatch(/UPDATE fone_project SET \$\{UPDATE_COLS\.map/);
     const cols = listed ? [...listed] : setCols(b, table);

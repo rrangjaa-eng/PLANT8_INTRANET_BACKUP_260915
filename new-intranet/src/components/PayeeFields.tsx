@@ -1,12 +1,11 @@
 "use client";
 import type { Ref } from "react";
-import { AccountFields, sameAccount, useKeptAccount } from "./AccountFields";
+import { AccountFields, useKeptAccount } from "./AccountFields";
 import { ClashNote } from "./ClashNote";
 import { useKeptValue } from "./keepGroup";
+import { sameAccount, sameContact, type Contact } from "@/lib/sameSaved";
 
 type Payee = { num: number; name: string; phone: string; bank: string; account: string; holder: string };
-type Contact = { name: string; phone: string };
-const sameContact = (a: Contact, b: Contact) => a.name === b.name && a.phone === b.phone;
 
 /**
  * 지급요청서의 업체 담당자·연락처와 은행·계좌번호·예금주 칸 (옛 지급요청서의 「업체 담당자」「입금 구좌번호」).

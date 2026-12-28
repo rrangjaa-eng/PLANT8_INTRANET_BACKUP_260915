@@ -17,15 +17,18 @@ export function checkSeen(sent: string, now: object | null | undefined, keys: re
 
 /**
  * 고칠 행 하나를 잠가 읽고 지문을 견준다. 없으면 gone 으로 멈춘다.
+ * open: 지금 고칠 수 있는 자료인지(승인으로 잠겼는지 등) 보고 아니면 던진다. 지문보다 먼저 본다: 승인도 지문을 바꾸므로 지문을 먼저 보면
+ * 더는 고칠 수 없는 자료에 「다시 채웠으니 한 번 더 저장해 주세요」라고 알렸다(3차 검토 4와 같은 원인).
  * table·key 는 코드에 적힌 이름만 받는다(화면 값으로 만들지 않는다).
  */
 export async function lockFresh<T extends object>(
   c: PoolConnection,
   /** cols: 읽을 칸(기본 전부). 비밀번호 같은 칸이 있는 표는 보여 줄 칸만 읽는다(돌려준 행이 변경 기록에 남는다) */
-  q: { table: string; key: string; id: number; seen: string; keys: readonly string[]; gone: string; cols?: string },
+  q: { table: string; key: string; id: number; seen: string; keys: readonly string[]; gone: string; cols?: string; open?: (row: T) => void },
 ): Promise<T> {
   const row = await one<T>(`SELECT ${q.cols ?? "*"} FROM ${q.table} WHERE ${q.key} = ? FOR UPDATE`, [q.id], c);
   if (!row) throw new FormError(q.gone);
+  q.open?.(row);
   checkSeen(q.seen, row, q.keys);
   return row;
 }

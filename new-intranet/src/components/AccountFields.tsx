@@ -3,8 +3,7 @@ import type { Ref } from "react";
 import { BANK_NAMES, joinAccount, type Account } from "@/lib/bankAccount";
 import { ClashNote } from "./ClashNote";
 import { useKeptValue } from "./keepGroup";
-
-export const sameAccount = (a: Account, b: Account) => a.bank === b.bank && a.account === b.account && a.holder === b.holder;
+import { sameAccount } from "@/lib/sameSaved";
 
 /** 은행·계좌번호·예금주를 한 덩어리로 쥔다. now: 지금 저장된 계좌 */
 export const useKeptAccount = (now: Account) => useKeptValue<Account>("account", now, sameAccount, (v) => v);

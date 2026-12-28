@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useContext, useEffect, useLayoutEffect, useState, useTransition } from "react";
 import { ClashNote } from "./ClashNote";
-import { useKeepGroup } from "./keepGroup";
+import { useKeepGroup, useSettled } from "./keepGroup";
 import { useRouter } from "next/navigation";
 import { saveLineRow } from "@/app/(app)/projects/lineActions";
 import { fmtAmount } from "@/lib/money";
@@ -50,13 +50,22 @@ export function LineBody({ form, children }: { form: string; children: React.Rea
 }
 
 const Hold = createContext<(on: boolean) => void>(() => {});
+const Hidden = createContext(false);
 /**
  * 표에서 바로 고치는 줄. out: 지금 검색 조건에 맞지 않는 줄이다. 화면에서 숨기되, 적던 내용이나 안내가 있으면 보인다.
  * 예전엔 서버가 조건에 맞는 줄만 그려, 고치던 줄의 업체명·분류를 다른 사람이 바꾸면 줄째로 없어지며 적던 내용이 말없이 사라졌다(2차 검토 5).
  */
 export function LineRow({ out, className, children }: { out: boolean; className?: string; children: React.ReactNode }) {
   const [held, hold] = useState(false);
-  return <Hold.Provider value={hold}><tr className={className} hidden={out && !held} data-keep-own="">{children}</tr></Hold.Provider>;
+  const off = out && !held;
+  return <Hold.Provider value={hold}><Hidden.Provider value={off}><tr className={className} hidden={off} data-keep-own="">{children}</tr></Hidden.Provider></Hold.Provider>;
+}
+/**
+ * LineRow 안에서 고르거나 누르는 것은 이 안에 둔다: 줄이 숨으면 함께 없앤다.
+ * 숨긴 줄의 체크 상자를 그대로 두면 보이지 않는 항목이 「그룹페이먼트」에 섞여 갔다(3차 검토 3).
+ */
+export function WhenShown({ children }: { children: React.ReactNode }) {
+  return useContext(Hidden) ? null : <>{children}</>;
 }
 
 /**
@@ -171,6 +180,12 @@ export function LineCells(props: Props) {
       merge(orig as Vals, mine as Vals, base.vals, (before as Clash) ?? []);
       return true;
     },
+  });
+
+  // 다른 사람 값과 같게 적은 칸은 정한 것이다
+  useSettled(clash.length > 0, () => {
+    const rest = openClash(clash, v, base.vals);
+    if (rest.length < clash.length) setClash(rest);
   });
 
   useEffect(() => {

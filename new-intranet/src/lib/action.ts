@@ -1,6 +1,5 @@
 import "server-only";
 import { savesBlocked } from "./cutover";
-import { randomUUID } from "node:crypto";
 import { headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { DB_LIMITS, exec, nowKst, one, type Db } from "./db";
@@ -9,6 +8,7 @@ import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { DuplicateSubmit, OnceMisuse, holdToken, onceMode, unusedToken, withOnceSlot, writtenToken } from "./once";
 import { FormError, stripMsg, withMsg } from "./form";
 import { logError } from "./log";
+import { isToken, newToken } from "./onceToken";
 import { anyFieldLabel } from "./auditLabels";
 
 /** 저장 동작이 실패했을 때 돌아갈 곳: 폼이 있던 화면(주소 그대로) */
@@ -146,8 +146,9 @@ export async function reply(values: unknown[], fn: () => Promise<Reply>): Promis
 /* ───── 같은 등록이 두 번 들어오는 것 막기 (연타·두 번 전송) ───── */
 
 /** 폼에 숨겨 넣는 한 번용 표 */
-export const newOnce = () => randomUUID();
-const ONCE = /^[0-9a-f-]{36}$/;
+export const newOnce = newToken;
+/** 표가 없거나 모양이 다른 요청: 처음 온 것인지 알 수 없으므로 저장하지 않는다(지문이 빈 저장을 받지 않는 ver.sameVer 와 같은 규칙) */
+const NO_TOKEN = "저장 확인 표시가 빠져 저장하지 않았습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.";
 
 /** 같은 표가 두 번 왔을 때의 안내(첫 전송은 저장됨) */
 const AGAIN = "이미 저장되었습니다. 저장이 두 번 전송되어 한 번만 저장했습니다.";
@@ -199,7 +200,7 @@ async function againTo(token: string, back: string) {
  */
 export async function firstTime(fd: FormData): Promise<boolean> {
   const t = String(fd.get("_once") ?? "");
-  if (!ONCE.test(t)) return true;
+  if (!isToken(t)) throw new FormError(NO_TOKEN);
   const hit = await one<{ made_url: string | null }>("SELECT made_url FROM app_submit_token WHERE token = ?", [t]);
   if (hit) {
     if (hit.made_url && onceMode() === "run") redirect(withMsg(hit.made_url, AGAIN));
@@ -217,7 +218,7 @@ export async function firstTime(fd: FormData): Promise<boolean> {
  * 프로젝트처럼 두 저장이 함께 잠그는 행을 먼저 잠근 뒤 부른다(표를 기다리다 서로 막히지 않게).
  */
 export async function claimRow(token: string, c: Db): Promise<boolean> {
-  if (!ONCE.test(token)) return true;
+  if (!isToken(token)) throw new FormError(NO_TOKEN);
   const r = await exec("INSERT IGNORE INTO app_submit_token (token, created_at) VALUES (?, ?)", [token, nowKst()], c);
   return r.affectedRows > 0;
 }

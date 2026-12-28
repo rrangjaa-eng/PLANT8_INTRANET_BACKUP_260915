@@ -398,10 +398,10 @@ export async function updateProject(
 ): Promise<{ reopened: boolean; before: Project }> {
   const d = projectDates(v.start_date, v.end_date);
   return tx(async (c) => {
-    const cur = await lockFresh<Project>(c, { table: "fone_project", key: "pro_num", id: proNum, seen, keys: PROJECT_VER, gone: "그사이 지워진 프로젝트입니다." });
-    // 화면에서 확인한 뒤 저장 전에 관리팀·대표 승인이 났으면 경영관리가 아닌 사람의 수정은 받지 않는다
-    if (actor && !isMgmt(actor) && projectLocked(cur))
-      throw new FormError("그사이 관리팀·대표 승인이 나서 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+    const cur = await lockFresh<Project>(c, { table: "fone_project", key: "pro_num", id: proNum, seen, keys: PROJECT_VER, gone: "그사이 지워진 프로젝트입니다.", open: (p) => {
+      // 화면에서 확인한 뒤 저장 전에 관리팀·대표 승인이 났으면 경영관리가 아닌 사람의 수정은 받지 않는다
+      if (actor && !isMgmt(actor) && projectLocked(p)) throw new FormError("그사이 관리팀·대표 승인이 나서 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+    } });
     // 옛 3자리 번호([131])도 번호로 보고 그대로 둔다
     const code = listCode(cur?.project_name).code;
     const name = composeName(code, listCode(v.project_name).rest);
@@ -419,10 +419,12 @@ export async function updateProject(
     // 카드 사용 내역의 행사명·행사일 복사본도 같은 트랜잭션에서 (값은 cardKinds.cardEventOf 한 곳)
     const ev = cardEventOf(after);
     await exec("UPDATE CARD_USED SET event_tit = ?, event_date = ? WHERE event_num = ?", [ev.event_tit, ev.event_date, proNum], c);
-    if (alsoDo) await alsoDo(c, { before: cur, after });
     // 팀장이 본 내용(계산서 말고)이 바뀌었으면 팀장 승인을 푼다
     const changed = !!cur && !!after && CONTENT_COLS.some((k) => String(cur[k] ?? "").trim() !== String(after[k] ?? "").trim());
-    return { reopened: changed && !!actor && (await reopenLeaderReview(proNum, actor, "프로젝트 내용 수정", c)), before: cur };
+    const reopened = changed && !!actor && (await reopenLeaderReview(proNum, actor, "프로젝트 내용 수정", c));
+    // 저장이 바꾸는 것을 모두 끝낸 뒤의 모습으로 부른다: 예전엔 팀장 승인을 풀기 전에 불러, 저절로 풀린 승인이 변경 기록에 빠졌다(3차 검토 10)
+    if (alsoDo) await alsoDo(c, { before: cur, after: reopened ? await getProject(proNum, c) : after });
+    return { reopened, before: cur };
   });
 }
 

@@ -12,10 +12,10 @@ import type { Vals } from "@/lib/lineMerge";
 import { NEW_LINE_MAX as MAX } from "@/lib/rules";
 import { CATE1_ETC as ETC1 } from "@/lib/cateRules";
 import { rowLabel, rowName } from "@/lib/form";
+import { newToken as uuid } from "@/lib/onceToken";
 
 const ADD = "p8:addrow";
 const FULL = `새 항목은 한 번에 ${MAX}개까지 추가할 수 있습니다. 「일괄 저장」으로 등록한 뒤 다시 추가해 주세요.`;
-const uuid = () => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
 /** 「줄 추가」 단추: 페이먼트 표 맨 아래에 빈 줄을 하나 더한다 (표 밖 어디에 두어도 된다) */
 export function AddRowButton({ children = "항목 추가" }: { children?: React.ReactNode }) {
@@ -144,6 +144,11 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone, ch
   const set = (k: Exclude<keyof Vals, "c1">) => (s: string) => setV((o) => ({ ...o, [k]: s }));
   const text = (k: "t1" | "t2" | "company" | "remark") => (e: React.ChangeEvent<HTMLInputElement>) => set(k)(e.target.value);
 
+  /**
+   * 이 줄만 바로 등록한다. 가 있는 동안은 이 줄의 칸을 만지지 못하게 한다(tr 의 inert. 「일괄 저장」 때 LineBody 와 같은 까닭):
+   * 그때 고친 값은 보낸 등록에 들지 않았는데 등록이 끝나면 줄이 빠지며 사라졌고, 값이 바뀌면 표도 바뀌어 그사이 누른 「일괄 저장」이 같은 줄을 한 번 더 등록했다(3차 검토 1).
+   * 값이 그대로면 「일괄 저장」도 같은 표를 보내므로 서버가 한 번만 받는다.
+   */
   const save = () => {
     if (busy) return;
     const tok = tokenOf(kept);
@@ -177,7 +182,7 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone, ch
   const { expect, benefit } = previewAmounts({ price: v.price, qty: v.qty, days: v.days, execute: v.exe });
   const etc1 = v.c1 === ETC1;
   return (
-    <tr ref={trRef} className="new-row" data-keep-own="">
+    <tr ref={trRef} className="new-row" data-keep-own="" aria-busy={busy || undefined} inert={busy}>
       <td className="c"><input type="hidden" form={f} name="n_once" value={tokenOf(kept)} /></td>
       <td className="pick">
         <select className="cell in" form={f} name="n_cate1" value={v.c1} aria-label={rowLabel(row, "대분류")} onChange={(e) => setV((o) => ({ ...o, c1: Number(e.target.value), t1: "", t2: "" }))}>

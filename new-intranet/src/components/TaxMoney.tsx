@@ -6,15 +6,13 @@ import { amountInput, fmtAmount as fmt, isAmountText, tidyAmount, typedAmount } 
 import { AmountInput } from "./AmountInput";
 import { ClashNote } from "./ClashNote";
 import { useKeptValue } from "./keepGroup";
+import { sameMoney, type Money } from "@/lib/sameSaved";
 
 // 페이먼트는 실제로 나가는 돈이라 공급가·세액·지급 금액 모두 0 이상이다. 돌려받거나 바로잡는 금액은 견적 줄의 조정 줄로 적는다
 // (예전엔 공급가·세액만 마이너스를 받아, 지급 금액(0 이상만)과 어긋난 값을 적으면 저장에서만 막혔다)
 const num = (s: string) => typedAmount(s, false);
 const tidy = (raw: string) => tidyAmount(raw, false);
 const PLAIN = amountInput(false);
-
-type Money = { supply: string; tax: string; amount: string };
-const sameMoney = (a: Money, b: Money) => a.supply === b.supply && a.tax === b.tax && a.amount === b.amount;
 
 /**
  * 지급요청서 금액 칸: 공급가 · 세금 구분 · 세액 · 지급 금액.
@@ -30,7 +28,7 @@ export function TaxMoney(props: { supply: number; /** 저장해 둔 세액(있�
   const savedPay = props.pay;
   // 세액을 따로 저장하지 않은 옛 요청서는 저장된 지급 금액에서 세액을 거꾸로 낸다 (그래야 처음 화면의 지급 금액이 저장값과 같다)
   const firstAmount = props.amount ?? (savedPay !== null && first.kind !== "none" ? taxAmountOf(first.kind, props.supply, savedPay) : first.amount);
-  const { box, val, setVal, clash, take } = useKeptValue<Money>("money", { supply: blank0(props.supply), tax: props.tax, amount: blank0(firstAmount) }, sameMoney, (v) => v);
+  const { box, val, setVal, clash, take } = useKeptValue<Money>("money", { supply: blank0(props.supply), tax: props.tax, amount: blank0(firstAmount) }, (a, b) => sameMoney(a, b, (t) => taxCalcBy(props.rules, t, 0).kind !== "none"), (v) => v);
   const { supply, tax, amount } = val;
   const rule = findRule(props.rules, tax);
   const kind = taxCalcBy(props.rules, tax, 0).kind;

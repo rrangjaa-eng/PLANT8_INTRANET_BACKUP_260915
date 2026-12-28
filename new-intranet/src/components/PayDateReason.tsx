@@ -4,10 +4,9 @@ import { DateInput } from "@/components/DateInput";
 import { DATE_RANGE, showDate } from "@/lib/dates";
 import { ClashNote } from "./ClashNote";
 import { useKeptValue } from "./keepGroup";
-import { reasonOf, ReasonPick, reasonShown, type Reason } from "./ReasonPick";
-
-type Ask = { date: string } & Reason;
-const sameAsk = (a: Ask, b: Ask) => a.date === b.date && a.pick === b.pick && a.typed === b.typed;
+import { ReasonPick } from "./ReasonPick";
+import { reasonOf, reasonShown } from "@/lib/reasons";
+import { samePayAsk, type PayAsk } from "@/lib/sameSaved";
 
 /**
  * 지급요청서의 지급희망일과 그 사유.
@@ -16,7 +15,7 @@ const sameAsk = (a: Ask, b: Ask) => a.date === b.date && a.pick === b.pick && a.
  * 날짜와 사유는 한 덩어리로 합친다: 따로 합치면 한 사람의 날짜에 다른 사람이 적은 사유가 붙는다(2차 검토 3).
  */
 export function PayDateReason(props: { date: string; reason: string; options: readonly string[]; lenient: boolean; oddNote?: string }) {
-  const { box, val, setVal, clash, take } = useKeptValue<Ask>("pay-date", { date: props.date, ...reasonOf(props.reason, props.options) }, sameAsk, (v) => v);
+  const { box, val, setVal, clash, take } = useKeptValue<PayAsk>("pay-date", { date: props.date, ...reasonOf(props.reason, props.options) }, samePayAsk, (v) => v);
   const must = !(props.lenient && val.date === props.date);
   return (
     <span className="keep-own" data-keep-own="" data-clash={clash ? "1" : undefined} ref={box as Ref<HTMLSpanElement>}>

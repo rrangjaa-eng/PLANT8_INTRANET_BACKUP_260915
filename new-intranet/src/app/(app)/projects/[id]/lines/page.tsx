@@ -16,7 +16,7 @@ import { Flash } from "@/components/Flash";
 import { SyncDropNote } from "@/components/SyncDropNote";
 import { CarryNote } from "@/components/CarryNote";
 import { AddRowButton, NewLineRows } from "@/components/NewLineRows";
-import { LineBody, LineCates, LineCells, LineRow } from "@/components/LineCells";
+import { LineBody, LineCates, LineCells, LineRow, WhenShown } from "@/components/LineCells";
 import { fixCompany, removeLine, saveLinesBulk } from "../../lineActions";
 import { DelButton } from "@/components/DelButton";
 import { isMgmt } from "@/lib/roles";
@@ -145,7 +145,7 @@ export default async function LinesPage(props: {
                 if (out && !inline) return null;
                 const cells = (
                   <>
-                    <td className="c">{free && <input type="checkbox" name="line" value={l.num} data-co={(l.quo_company ?? "").trim()} aria-label={`${l.cate2_name ?? ""} 항목 선택`} />}</td>
+                    <td className="c">{free && <WhenShown><input type="checkbox" name="line" value={l.num} data-co={(l.quo_company ?? "").trim()} aria-label={`${l.cate2_name ?? ""} 항목 선택`} /></WhenShown>}</td>
                     {inline ? (
                       <LineCells
                         key={l.num}

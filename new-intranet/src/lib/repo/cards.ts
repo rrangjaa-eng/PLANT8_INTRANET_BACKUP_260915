@@ -1,7 +1,7 @@
 import { exec, nowKst, one, pool, rows, tx, type Db } from "../db";
 import type { PoolConnection } from "mysql2/promise";
 import { FormError } from "../form";
-import { lockFresh } from "../fresh";
+import { checkSeen } from "../fresh";
 import { isMgmt, teamOfSubteam, type Member } from "../roles";
 import { roleTeamSql, seeCardWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { CARD_GENERAL, KIND_ALIAS } from "../cardKinds";
@@ -260,7 +260,7 @@ export async function insertCardUses(v: CardUseInput, items: CardItem[], writerI
 const cardLineBenefit = (money: number) => lineAmounts({ price: 0, qty: 0, days: 0, execute: money }).benefit;
 
 /**
- * seen: 화면을 열 때의 지문(verOf(c, CARD_VER)). 잠근 뒤 지금 내용과 같을 때만 저장하고, 저장 전 행을 돌려준다 (fresh.lockFresh)
+ * seen: 화면을 열 때의 지문(verOf(c, CARD_VER)). 잠근 뒤 지금 내용과 같을 때만 저장하고, 저장 전 행을 돌려준다 (fresh.checkSeen)
  * alsoDo: 같은 트랜잭션에서 할 일(변경 기록, 동시-16). before 는 잠근 뒤 읽은 저장 전 모습
  */
 export async function updateCardUse(num: number, seen: string, v: CardUseInput, it: CardItem, me?: Member, alsoDo?: (c: PoolConnection, before: CardUse) => Promise<unknown>): Promise<CardUse> {
@@ -269,12 +269,18 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
   return tx(async (conn) => {
     const peek = await peekCardEvent(num, conn);
     if (peek === undefined) throw new FormError("그사이 삭제된 내역입니다.");
-    const lockCard = () => lockFresh<CardUse>(conn, { table: "CARD_USED", key: "num", id: num, seen, keys: CARD_VER, gone: "그사이 삭제된 내역입니다." });
+    const lockCard = async () => {
+      const r = await one<CardUse>("SELECT * FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
+      if (!r) throw new FormError("그사이 삭제된 내역입니다.");
+      return r;
+    };
     // me 가 없으면(관리 쪽 호출) 같은 차례로 잠그되 등록자 검사만 건너뛴다
     const old = (await lockCardProjects([peek, general ? null : v.event_num], conn, {
       target: general || Number(v.event_num) === Number(peek) ? null : v.event_num,
       owner: { me, lockCard },
     }))!;
+    // 고칠 수 있는 내역인지(lockCardProjects) 본 뒤에 지문을 본다(fresh.lockFresh 의 open 과 같은 차례)
+    checkSeen(seen, old, CARD_VER);
     const c = general ? NO_CATE : await resolveCategory(v.cate1, v.cate2, v.cate1_text, v.cate2_text, conn, { cate1: old.cate1_num, cate2: old.cate2_num });
     await holdCard(v.card_gbn, conn, old.card_gbn);
     await exec(

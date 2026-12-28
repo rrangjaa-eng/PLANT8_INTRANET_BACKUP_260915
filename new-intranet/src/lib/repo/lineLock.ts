@@ -32,7 +32,6 @@ async function holdLine(line: LineRow, c: Db, opts: LockOpts): Promise<{ held: L
   if (!p) throw new FormError("그사이 지워진 프로젝트입니다.");
   const now = await one<LineRow>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [line.num], c);
   if (!now || now.pro_num !== line.pro_num) return { why: "gone", msg: "그사이 지워진 항목입니다. 화면을 새로 불러와 확인해 주세요." };
-  if (verOf(now, LINE_VER) !== verOf(line, LINE_VER)) return { why: "stale", msg: STALE_SAVE };
   const pay = (await paymentForLine(line.pro_num, line.num, c)) ?? null;
   // 카드 사용 내역이 없어진 옛 카드 줄은 경영관리가 지운다(lineEditable 은 카드 줄을 늘 막는다). 그래도 잠긴 프로젝트는 안 된다
   const orphanCard =
@@ -41,6 +40,8 @@ async function holdLine(line: LineRow, c: Db, opts: LockOpts): Promise<{ held: L
     !(now.card_num && (await one("SELECT num FROM CARD_USED WHERE num = ? FOR SHARE", [now.card_num], c)));
   if (orphanCard ? projectLocked(p) : !lineEditable(now, p, pay)) return { why: "stuck", msg: "그사이 페이먼트 결재가 진행되었거나 관리팀·대표 승인이 나서 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요." };
   if (opts.forDelete && pay) return { why: "stuck", msg: `그사이 페이먼트(P.NO ${pay.num})에 묶였습니다. 페이먼트를 먼저 지워 주세요.` };
+  // 고칠 수 있는 줄인지 먼저 본 뒤에 지문을 본다: 승인요청도 지문(상태)을 바꾸므로, 지문을 먼저 보면 더는 고칠 수 없는 줄에 「다시 채웠으니 한 번 더 저장」이라고 알렸다(3차 검토 4)
+  if (verOf(now, LINE_VER) !== verOf(line, LINE_VER)) return { why: "stale", msg: STALE_SAVE };
   return { held: now as LockedLine };
 }
 

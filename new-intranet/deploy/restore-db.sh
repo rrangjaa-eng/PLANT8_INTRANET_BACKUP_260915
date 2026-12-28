@@ -47,15 +47,18 @@ release_hold() {
 # 새로 켜는 명령이 끝났다고 표 바꾸기까지 끝난 것은 아니다(서버는 켜졌는데 표 바꾸기는 아직 돌거나, 예전 서버가 답하고 있을 수 있다).
 # 그래서 이번에만 쓰는 표시를 넣어 켜고, 표를 다 맞춘 새 서버만 그 표시를 답하는 주소(src/app/api/ready/route.ts)가 그 값을 줄 때까지 기다린다.
 # 끝내 그 답이 없으면 실패로 끝나고 저장 막기를 풀지 않는다
+READY_WAIT_SEC="${READY_WAIT_SEC:-300}"
 refresh_schema() {
-  local token url
+  local token url end
   token="$(date +%s)-$RANDOM$RANDOM"
   gcloud run services update "$SERVICE" --region="$REGION" --update-env-vars="SCHEMA_REFRESHED_AT=$token" --quiet >/dev/null \
     || { echo "웹을 새로 켜지 못했습니다(되살린 자료의 표를 지금 코드에 맞추지 못함). 콘솔 Cloud Run 기록의 [schema] 줄을 보세요. 저장 막기는 풀지 않았습니다."; return 1; }
   url="$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')" && [ -n "$url" ] \
     || { echo "웹 주소를 읽지 못해 표가 맞았는지 확인하지 못했습니다. 저장 막기는 풀지 않았습니다. 잠시 뒤 다시: bash deploy/restore-db.sh $PROJECT_ID --release"; return 1; }
-  echo "새로 켠 웹이 표를 다 맞추기를 기다립니다(5분쯤까지)."
-  for _ in $(seq 1 60); do
+  # 횟수가 아니라 시간으로 센다: 답이 늦으면 한 번 묻는 데 10초가 걸려, 60번이면 안내한 5분이 아니라 15분이 됐다(3차 검토 11)
+  echo "새로 켠 웹이 표를 다 맞추기를 기다립니다(${READY_WAIT_SEC}초까지)."
+  end=$((SECONDS + READY_WAIT_SEC))
+  while [ "$SECONDS" -lt "$end" ]; do
     if [ "$(curl -fsS --max-time 10 "$url/api/ready" 2>/dev/null || true)" = "$token" ]; then
       echo "웹을 새로 켜서 표를 지금 코드에 맞췄습니다."
       return 0

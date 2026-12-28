@@ -2,15 +2,14 @@
  * 페이먼트 표 줄(components/LineCells)의 칸 묶음과 다시 저장 충돌 때 합치기 (결정 2026-12-28 동시-12, lib/mergeMine 과 같은 규칙).
  * 화면 부품과 떼어 두어 시험(tests/merge-mine.test.ts)이 바로 부른다.
  */
-import { typedAmount } from "@/lib/money";
 import { CATE1_ETC as ETC1 } from "@/lib/cateRules";
 import { mergeMine } from "@/lib/mergeMine";
 import { countInput } from "@/lib/rules";
+import { sameAmount as numEq } from "@/lib/sameSaved";
 
 /** 줄 한 개의 화면 칸 값 */
 export type Vals = { c1: number; t1: string; t2: string; price: string; qty: string; days: string; exe: string; company: string; remark: string; adj: boolean };
 
-const numEq = (a: string, b: string, neg = false) => typedAmount(a, neg) === typedAmount(b, neg); // 읽을 수 없는 글자(NaN)는 늘 다르다
 /** 수량·일수: 빈칸은 1로 저장된다(rules.countInput). 저장과 같은 규칙으로 견준다(2차 검토 7) */
 const countEq = (a: string, b: string) => numEq(String(countInput(a)), String(countInput(b)));
 

@@ -1,15 +1,6 @@
 "use client";
 import { useState } from "react";
-import { REASON_ETC } from "@/lib/reasons";
-
-export type Reason = { pick: string; typed: string };
-/** 저장된 사유 한 줄 → 고르는 칸·적는 칸. 목록에 없는 글은 기타로 */
-export function reasonOf(saved: string, options: readonly string[]): Reason {
-  const s = saved.trim();
-  return options.includes(s) ? { pick: s, typed: "" } : { pick: s ? REASON_ETC : "", typed: s };
-}
-/** 고른 것을 사람이 읽는 한 줄로 */
-export const reasonShown = (r: Reason) => (r.pick === REASON_ETC ? r.typed : r.pick);
+import { REASON_ETC, reasonOf, type Reason } from "@/lib/reasons";
 
 /**
  * 등록된 사유에서 고르는 칸. 「기타(직접 입력)」을 고르면 적는 칸이 나온다.

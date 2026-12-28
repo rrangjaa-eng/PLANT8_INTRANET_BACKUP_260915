@@ -6,6 +6,7 @@ import { REFILLED } from "./ActionForm";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { FORM_SAVED, groupsOf } from "./keepGroup";
 import { clashText, mergeMine, savedNow } from "@/lib/mergeMine";
+import { sameField } from "@/lib/sameSaved";
 import { baseAfter, findForm, identOf, ordOf, type FormMark } from "@/lib/keepForm";
 
 /**
@@ -25,7 +26,13 @@ import { baseAfter, findForm, identOf, ordOf, type FormMark } from "@/lib/keepFo
  */
 /** orig: 화면을 열 때(또는 마지막으로 서버가 그려 준) 값. 체크 칸은 체크 여부, 하나만 고르는 칸(라디오)은 고른 값. 모르면 없음(그냥 채운다). open: 겹친 표시가 붙어 있고 아직 정하지 않았다 */
 type Field = [name: string, index: number, value: string, checked: boolean | null, orig?: string | boolean, open?: boolean];
+/**
+ * 적어 두는 꼴의 판 번호. Rec·Field 나 부품이 맡기는 값(keepGroup 의 orig·mine·open)의 꼴을 바꾸면 하나 올린다.
+ * 배포 전 화면이 적어 둔 것을 새 화면이 읽으면 꼴이 달라 되채우기 전체가 멈췄다(3차 검토 8). 판이 다르면 채우지 않는다.
+ */
+const FMT = 3;
 type Rec = {
+  fmt: number;
   path: string; fields: Field[]; at: number; viaLogin?: boolean;
   /** 어느 폼이었나 (lib/keepForm) */ mark: FormMark & { ord: number };
   /** 부품이 덩어리째 맡긴 값 (keepGroup) */ groups: { key: string; orig: unknown; mine: unknown; open?: unknown }[];
@@ -46,8 +53,7 @@ const MAX_AGE = 2 * 60 * 60 * 1000;
 const load = (k: string): Rec | null => {
   try {
     const r = JSON.parse(sessionStorage.getItem(k) ?? "null") as Rec | null;
-    // mark 가 없으면 이 배포 전 화면이 적어 둔 것이다(꼴이 다르다)
-    if (!r || !r.mark || Date.now() - r.at > MAX_AGE) return null;
+    if (!r || r.fmt !== FMT || Date.now() - r.at > MAX_AGE) return null;
     return r;
   } catch {
     return null;
@@ -141,7 +147,7 @@ function snapshot(form: HTMLFormElement): Rec {
   const at = forms.indexOf(form);
   const once = onceInput(form)?.value || undefined;
   const who = whoNow() || undefined;
-  return { path: location.pathname, mark: { ...marks[at], ord: ordOf(marks, at) }, fields, groups, at: Date.now(), once, who };
+  return { fmt: FMT, path: location.pathname, mark: { ...marks[at], ord: ordOf(marks, at) }, fields, groups, at: Date.now(), once, who };
 }
 
 const onceInput = (form: HTMLFormElement) => {
@@ -186,7 +192,11 @@ function markClash(el: El, type: string, other: string | boolean) {
   btn.type = "button";
   btn.className = "btn small";
   btn.textContent = "그 값으로";
+  // 다른 사람 값과 같게 적고 칸을 떠났으면 정한 것이다(keepGroup.useSettled 와 같은 규칙)
+  const settled = () => { if (sameField(valueOf(el, type), other)) off(); };
+  const unlisten = listen((type === "radio" ? radios(el) : [el]).flatMap((x) => [[x, "focusout", settled], [x, "change", settled]] as [EventTarget, string, () => void][]));
   const off = () => {
+    unlisten();
     delete at.dataset.clash;
     note.remove();
     clashes.delete(el);
@@ -228,7 +238,7 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
     let d = decided.get(key);
     if (!d) {
       const server = savedNow(now, mine, base.get(el));
-      const m = f[4] === undefined ? { value: mine } : mergeMine<string | boolean>(f[4], mine, server, Object.is, f[5]);
+      const m = f[4] === undefined ? { value: mine } : mergeMine<string | boolean>(f[4], mine, server, sameField, f[5]);
       d = { fill: Object.is(m.value, now) && m.clash === undefined ? null : m.value };
       decided.set(key, d);
       base.set(el, server); // 다음 저장의 기준값
@@ -248,7 +258,13 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
     if (!hit) missing++; // 그 줄이 지워졌거나 아직 안 그려졌다. 다른 줄에는 채우지 않는다
     else {
       decided.set(key, { fill: null });
-      if (!other?.own.has(hit.it) && hit.g.put(x.orig, x.mine, x.open)) changed = true;
+      if (other?.own.has(hit.it)) continue;
+      try {
+        if (hit.g.put(x.orig, x.mine, x.open)) changed = true;
+      } catch (e) {
+        // 한 덩어리가 잘못돼도 나머지 칸은 채운다
+        reportError(e);
+      }
     }
   }
   if (!other || changed) touched.add(form);
