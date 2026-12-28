@@ -214,7 +214,7 @@ bash deploy/setup-files.sh "$PROJECT_ID"
    START TRANSACTION;
    INSERT INTO app_payment_file (pay_num, file_id, late)
      SELECT num, <id>, COALESCE(REQ_MANAGER = 'Y' OR REQ_ADMIN = 'Y' OR REQ_CEO = 'Y', 0) FROM QUOTATION_PAYMENT WHERE num = <P.NO>;
-   UPDATE app_file SET unlinked_at = NULL, draft_key = NULL, purged_at = NULL, wiped_at = NULL WHERE id = <id>;
+   UPDATE app_file SET last_pay = <P.NO>, unlinked_at = NULL, draft_key = NULL, purged_at = NULL, wiped_at = NULL WHERE id = <id>;
    ```
 
    두 문장 모두 `1 row affected` 면 `COMMIT;`, 하나라도 아니면 `ROLLBACK;` 을 적는다. 앞 문장이 `0 rows` 면 그 페이먼트가 없는 것이다(삭제됨). 새 페이먼트를 만들어 그 P.NO에 붙인다.

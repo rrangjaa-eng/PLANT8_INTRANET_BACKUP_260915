@@ -22,9 +22,9 @@ describe("callFiles: 됐는지 모르는 것과 안 된 것", () => {
     answer(Response.json({ ok: false, msg: "형식" }, { status: 400 }));
     expect(await callFiles("/files")).toEqual({ ok: false, msg: "형식" });
   });
-  it("서버가 바쁘면 다시 해 볼 만하다", async () => {
+  it("서버가 바쁘거나 DB가 끊겼으면 다시 해 볼 만하고, 됐는지는 모른다", async () => {
     answer(Response.json({ ok: false, msg: "바쁨" }, { status: 503 }));
-    expect(await callFiles("/files")).toEqual({ ok: false, msg: "바쁨", again: true });
+    expect(await callFiles("/files")).toEqual({ ok: false, msg: "바쁨", unknown: true, again: true });
   });
   it.each([
     ["연결 끊김", () => { throw new TypeError("net"); }],

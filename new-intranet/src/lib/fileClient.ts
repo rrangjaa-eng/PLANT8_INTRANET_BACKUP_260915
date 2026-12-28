@@ -50,7 +50,7 @@ const LATE = "서버의 답이 너무 늦어 멈췄습니다. 잠시 뒤 다시 
 export const CANCELLED = "올리기를 취소했습니다.";
 export const UNREADABLE = "폴더이거나 읽을 수 없는 파일입니다. 파일을 다시 골라 첨부해 주세요.";
 
-/** 우리 서버가 보낸 답인가를 보고 정한다. 믿을 답이 없으면(끊김·시간 넘김·취소·서버 앞단의 오류 화면) unknown: 됐을 수도 있다 */
+/** 우리 서버가 보낸 답인가를 보고 정한다. 믿을 답이 없으면(끊김·시간 넘김·취소·서버 오류 5xx) unknown: 됐을 수도 있다 */
 export async function callFiles(url: string, init?: RequestInit, ms = CALL_MS): Promise<CallReply> {
   const ctl = new AbortController();
   const stop = () => ctl.abort();
@@ -70,7 +70,8 @@ export async function callFiles(url: string, init?: RequestInit, ms = CALL_MS): 
         ? { ok: false, msg: "서버가 응답하지 않습니다. 잠시 뒤 다시 눌러 주세요.", unknown: true, again: true }
         : { ok: false, msg: "서버가 요청을 받지 않았습니다. 화면을 새로 불러와 다시 해 주세요." };
     const got = (await r.json()) as FilesReply;
-    return got.ok || !busy ? got : { ...got, again: true };
+    // 우리 서버의 5xx 도 모름이다: DB가 저장을 마치고 답하려는 순간 끊겨도 「연결이 끊겼습니다」로 온다. 안 된 것이 확실한 것은 4xx 거절뿐
+    return got.ok || !busy ? got : { ...got, unknown: true, again: true };
   } catch {
     return { ok: false, msg: init?.signal?.aborted ? CANCELLED : ctl.signal.aborted ? LATE : OFFLINE, unknown: true, again: true };
   } finally {

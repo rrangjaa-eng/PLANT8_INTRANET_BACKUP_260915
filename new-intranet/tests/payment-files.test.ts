@@ -556,6 +556,19 @@ describe("페이먼트에 붙이고 빼기", () => {
     expect(await deletePayment(pay2, mgmt, (await getPayment(pay2))!.body_files!)).not.toBeNull();
   });
 
+  it("운영 안내서의 「다시 붙이기」 문장대로 하면 새 페이먼트의 증빙으로 온전히 돌아온다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const [l1, l2] = await addLines(2), old = await newPay(l1);
+    const [f] = await put(me, old);
+    await deletePayment(old, mgmt);
+    await exec("UPDATE app_file SET purged_at = ?, wiped_at = ? WHERE id = ?", [nowKst(), nowKst(), f.id]);
+    const pay = await newPay(l2);
+    const sql = /START TRANSACTION;([\s\S]*?)```/.exec(fs.readFileSync("docs/operations.md", "utf8"))![1].replaceAll("<P.NO>", String(pay)).replaceAll("<id>", String(f.id));
+    for (const q of sql.split(";").map((x) => x.trim()).filter(Boolean)) expect((await exec(q)).affectedRows).toBe(1);
+    expect(await filesOfPayment(pay)).toMatchObject([{ id: f.id, gone: false, late: false }]);
+    expect(await one("SELECT last_pay, unlinked_at, purged_at, wiped_at FROM app_file WHERE id = ?", [f.id])).toEqual({ last_pay: pay, unlinked_at: null, purged_at: null, wiped_at: null });
+  });
+
   it("화면을 연 뒤 승인이 났으면 묻기 전에는 붙이지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const [l1] = await addLines(1), pay = await newPay(l1);
