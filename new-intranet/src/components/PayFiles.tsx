@@ -6,7 +6,7 @@
  *   - 고칠 수 있는 화면에서는 화면을 새로 부르지 않는다(router.refresh 금지). 저장 충돌을 가리는 숨은 값(_ver)만 새로워져 남이 고친 것을 덮게 된다.
  *     승인이 난 뒤 추가할 때만 새로 부른다(결재 단추가 지금 증빙을 본 것으로 맞춰지게).
  */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { callFiles, shrinkImage } from "@/lib/fileClient";
 import { FILE_ACCEPT, FILE_KEEP_YEARS, FILE_KINDS, MAX_FILE_BYTES, MAX_FILE_MB, maxFiles, showBytes, TOO_BIG, tooMany, type FileView, type FilesReply } from "@/lib/fileKinds";
@@ -29,6 +29,13 @@ export function PayFiles({ target, pay, files, canAdd, canEdit }: { /** 올릴 �
   const [saving, setSaving] = useState(false);
   const max = maxFiles(!!pay);
   const running = useRef(false);
+  // 올리기·제외·종류 바꾸기는 하나씩 차례로 한다: 답(목록 전체)이 뒤바뀐 차례로 와서 옛 목록이 새 목록을 덮지 않게
+  const turn = useRef<Promise<unknown>>(Promise.resolve());
+  const inTurn = useCallback((fn: () => Promise<FilesReply>) => {
+    const p = turn.current.then(fn);
+    turn.current = p.catch(() => {});
+    return p;
+  }, []);
   const seq = useRef(0);
   const hold = useRef<HTMLInputElement>(null);
   const picks = useRef<HTMLInputElement>(null);
@@ -58,11 +65,11 @@ export function PayFiles({ target, pay, files, canAdd, canEdit }: { /** 올릴 �
     const job = jobs.find((j) => !j.error);
     if (!job || running.current) return;
     running.current = true;
-    (async (): Promise<FilesReply> => {
+    inTurn(async () => {
       const blob = await shrinkImage(job.file);
       if (blob.size > MAX_FILE_BYTES) return { ok: false, msg: TOO_BIG };
       return callFiles(`/files?${target}&name=${encodeURIComponent(job.name)}`, { method: "POST", body: blob, headers: { "Content-Type": "application/octet-stream" } });
-    })().catch(() => ({ ok: false, msg: "사진을 읽지 못했습니다. 다시 골라 주세요." }) as FilesReply).then((r) => {
+    }).catch(() => ({ ok: false, msg: "사진을 읽지 못했습니다. 다시 골라 주세요." }) as FilesReply).then((r) => {
       running.current = false;
       if (r.ok && r.files) {
         setList(r.files);
@@ -71,7 +78,7 @@ export function PayFiles({ target, pay, files, canAdd, canEdit }: { /** 올릴 �
         if (!canEdit) router.refresh();
       } else setJobs((x) => x.map((j) => (j.key === job.key ? { ...j, error: r.msg || "첨부하지 못했습니다." } : j)));
     });
-  }, [jobs, target, canEdit, router]);
+  }, [jobs, target, canEdit, router, inTurn]);
 
   const add = (all: File[], paste = false) => {
     setErr("");
@@ -123,7 +130,7 @@ export function PayFiles({ target, pay, files, canAdd, canEdit }: { /** 올릴 �
   const edit = async (id: number, method: "PATCH" | "DELETE", q: string, done: string) => {
     setErr("");
     setSaving(true);
-    const r = await callFiles(`/files/${id}${q}`, { method });
+    const r = await inTurn(() => callFiles(`/files/${id}${q}`, { method }));
     setSaving(false);
     if (r.ok && r.files) (setList(r.files), setSay(done));
     else setErr(r.msg || "저장하지 못했습니다. 다시 눌러 주세요.");

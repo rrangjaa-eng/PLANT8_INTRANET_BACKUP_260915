@@ -234,21 +234,26 @@ export async function attachDrafts(me: Member, pro: number, lines: number[], pay
 
 /**
  * 붙어 있지 않은 파일 하나를 내용까지 지운다. before 를 주면 그때보다 먼저 떨어진 것만. 돌려주는 값 = 지웠는가.
- * 줄을 잠근 채 내용을 지우고 줄을 지운다: 그사이 페이먼트에 붙는 파일을 지우지 않고, 내용을 못 지우면 줄이 남아 다음에 다시 한다.
+ * 먼저 「지우는 중」(purged_at)으로 적어 다시 붙지 못하게 하고, DB 연결을 놓은 뒤 내용을 지운다: 보관 공간이 느려도 연결을 붙잡지 않는다.
+ * 내용을 못 지우면 줄이 떨어진 파일로 남아 다음에 다시 한다.
  */
-const dropObject = (id: number, before?: string) =>
-  tx(async (c) => {
+async function dropObject(id: number, before?: string): Promise<boolean> {
+  const key = await tx(async (c) => {
     const f = await one<{ obj_key: string }>(`SELECT obj_key FROM app_file WHERE id = ?${before ? " AND unlinked_at <= ?" : ""} FOR UPDATE`, before ? [id, before] : [id], c);
-    if (!f || (await one("SELECT 1 FROM app_payment_file WHERE file_id = ?", [id], c))) return false;
-    await removeFile(f.obj_key);
-    await exec("DELETE FROM app_file WHERE id = ?", [id], c);
-    return true;
+    if (!f || (await one("SELECT 1 FROM app_payment_file WHERE file_id = ?", [id], c))) return null;
+    await exec("UPDATE app_file SET purged_at = COALESCE(purged_at, ?), draft_key = NULL WHERE id = ?", [nowKst(), id], c);
+    return f.obj_key;
   }, undefined, PAYMENT_LOCK_TX);
+  if (!key) return false;
+  await removeFile(key);
+  await exec("DELETE FROM app_file WHERE id = ?", [id]);
+  return true;
+}
 
-/** 한 번에 지우는 수. 로그인이 늦어지지 않게 조금씩 */
+/** 한 번에 지우는 수 */
 const PRUNE_AT_ONCE = 5;
 /**
- * 지난 파일을 치운다(로그인할 때 pruneAudit 곁에서 부른다). 돌려주는 값 = 지운 수.
+ * 지난 파일을 치운다(로그인 응답을 보낸 뒤 pruneSoon 으로 부른다). 돌려주는 값 = 지운 수.
  *   - 페이먼트가 지워져(직접 삭제·예전 인트라넷 자료 가져오기·전환) 떨어진 파일은 떨어진 때를 적어 두고, 그때부터 UNLINKED_KEEP_DAYS 일 뒤에 지운다.
  *   - 올린 지 FILE_KEEP_YEARS 년이 지난 파일은 내용만 지운다. 이름은 페이먼트에 남아 「무엇이 있었는지」는 알 수 있다.
  */
@@ -269,4 +274,12 @@ export async function pruneFiles(): Promise<number> {
     n++;
   }
   return n;
+}
+
+let pruning = false;
+/** 응답과 따로 치운다. 이 서버에서 이미 치우는 중이면 넘긴다(여러 명이 함께 로그인해도 한 번에 하나) */
+export async function pruneSoon(): Promise<void> {
+  if (pruning) return;
+  pruning = true;
+  await pruneFiles().catch((e) => logError("files", "지난 첨부 파일을 지우지 못함", e)).finally(() => { pruning = false; });
 }

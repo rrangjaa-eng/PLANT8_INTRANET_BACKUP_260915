@@ -19,12 +19,12 @@ export const PAYMENT_TABLES: PaymentTable[] = [
   { table: "app_payment_calc", label: "세금 식을 바꾸기 전 금액" },
   // 묶은 견적 줄. 만든 뒤에는 바뀌지 않아 결재 내용(body)에 넣지 않는다. 전환 때 비워도 옛 칸(quo_num)에서 다시 만든다(paymentLines.rebuildPaymentLines)
   { table: "app_payment_line", label: "페이먼트에 묶은 견적 항목" },
-  // 증빙 파일. 결재자가 본 뒤 파일이 더해지거나 빠지거나 종류가 바뀌면 승인을 받지 않는다. 파일 자체(app_file)는 연결이 없어지면 며칠 뒤 정리된다(repo/paymentFiles.pruneFiles)
+  // 증빙 파일. 결재자가 본 뒤 파일이 더해지거나 빠지거나 종류가 바뀌거나 보관 기간이 지나 내용이 지워지면 승인을 받지 않는다. 파일 자체(app_file)는 연결이 없어지면 며칠 뒤 정리된다(repo/paymentFiles.pruneFiles)
   {
     table: "app_payment_file", label: "증빙 파일",
     body: {
       as: "body_files", cols: ["file_id"], savedApart: true,
-      sql: `(SELECT CONCAT(COUNT(*), ':', COALESCE(BIT_XOR(CAST(CONV(LEFT(SHA1(CONCAT(BF.id, ':', BF.kind)), 15), 16, 10) AS UNSIGNED)), 0))
+      sql: `(SELECT CONCAT(COUNT(*), ':', COALESCE(BIT_XOR(CAST(CONV(LEFT(SHA1(CONCAT(BF.id, ':', BF.kind, IF(BF.purged_at IS NULL, '', ':x'))), 15), 16, 10) AS UNSIGNED)), 0))
         FROM app_payment_file BPF JOIN app_file BF ON BF.id = BPF.file_id WHERE BPF.pay_num = A.num)`,
     },
   },

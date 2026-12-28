@@ -273,6 +273,7 @@ describe("페이먼트에 붙이고 빼기", () => {
     expect(await deletePayment(pay, mgmt)).not.toBeNull();
     await pruneFiles(); // 떨어진 때를 적어 둔다
     expect(await openFile(a)).not.toBeNull();
+    const seen = verOf((await getPayment(keep))!, PAYMENT_BODY);
     const row = await one<{ u: string | null }>("SELECT unlinked_at u FROM app_file WHERE id = ?", [gone.id]);
     expect(row!.u).not.toBeNull();
     await exec(`UPDATE app_file SET unlinked_at = DATE_SUB(unlinked_at, INTERVAL ${UNLINKED_KEEP_DAYS + 1} DAY) WHERE id = ?`, [gone.id]);
@@ -280,6 +281,7 @@ describe("페이먼트에 붙이고 빼기", () => {
     expect(await pruneFiles()).toBe(2);
     expect(await openFile(a)).toBeNull();
     expect(await openFile(b)).toBeNull();
+    expect(verOf((await getPayment(keep))!, PAYMENT_BODY)).not.toBe(seen); // 내용이 지워진 증빙을 본 것으로 치고 승인하지 않는다
     expect(await one("SELECT 1 FROM app_file WHERE id = ?", [gone.id])).toBeUndefined();
     expect((await filesOfPayment(keep))[0]).toMatchObject({ id: old.id, gone: true });
     await expect(visibleFile(me, old.id)).rejects.toThrow("보관 기간");
