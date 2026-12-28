@@ -12,7 +12,7 @@ from pathlib import Path
 STATE = Path(os.environ.get("RULE_GUARD_HOME") or Path.home() / ".claude" / "rule-guard")
 MIN_CONTEXT = 80  # 카드 설명의 최소 글자 수(빈칸 빼고)
 REVIEW = r"(?:검토|(?<!프)리뷰|(?<![a-z])(?:re-?)?review)"
-SAME_CAUSE = re.compile(r"^[ \t]*같은 원인:[ \t]*(?!<)\S.{4,}", re.M)
+SAME_CAUSE = re.compile(r"^[ \t]*같은 원인:[ \t]*(?!<근원>)\S.{4,}", re.M)
 
 
 # ── 1. 설명 없는 질문 카드 ──────────────────────────────────────
@@ -29,34 +29,56 @@ def check_card(card):
 
 
 # ── 2. 코덱스 모델·강도 ─────────────────────────────────────────
+COMMENT = re.compile(r"""('[^']*'|"(?:\\.|[^"\\])*"|\\.)|(?<![^\s;&|(])#[^\n]*""", re.S)
+BEFORE = re.compile(r"\w+=.*|do|then|else|if|while|!|\{|time|env|nohup|command|timeout|-\w+|--[\w-]+=\S+|\d+[smh]?", re.S)
+MOVES_HEAD = {"commit", "merge", "rebase", "pull", "checkout", "switch", "reset", "cherry-pick", "revert", "am"}
+PLACES = {"-C", "--cd", "-o", "--output-last-message", "--add-dir"}
+
+
 def codex_runs(command):
-    """명령에 바로 적힌 codex exec·review 의 (인자들, 폴더). 여러 줄 입력의 본문·따옴표 안·스크립트 속은 보지 않는다."""
+    """명령에 바로 적힌 codex exec·review 마다 (인자, 폴더, 검토인지). 따옴표 안·스크립트 속은 보지 않는다."""
     lines = command.replace("\\\n", " ").split("\n")
     last = next((i for i, line in enumerate(lines) if "<<" in line), len(lines))
-    lexer = shlex.shlex("\n".join(lines[: last + 1]), posix=True, punctuation_chars="();<>|&\n")
+    text, body = "\n".join(lines[: last + 1]), "\n".join(lines[last + 1 :])
+    lexer = shlex.shlex(COMMENT.sub(lambda found: found[1] or "", text), posix=True, punctuation_chars="();<>|&\n")
     lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r", True, ""
-    runs, words, folder, skip = [], [], "", False
+    runs, words, given, folder, outer, redirect, moved = [], [], [], "", [], "", False
     for token in [*lexer, "\n"]:
-        if skip:  # > 파일
-            skip = False
-        elif not set(token) <= set("();<>|&\n") or not token:
+        if redirect:  # > 파일, < 파일, << 끝표시
+            given += [body] if "<<" in redirect else [token] if "<" in redirect else []
+            redirect = ""
+        elif not token or not set(token) <= set("();<>|&\n"):
             words.append(token)
         elif set(token) & set("<>") and "(" not in token:
-            skip = True
+            redirect = token
         else:
-            while words and re.fullmatch(r"\w+=.*|do|then|else|if|while|!|\{|time|env|nohup|command|timeout|-\w+|--[\w-]+=\S+|\d+[smh]?", words[0], re.S):
+            while words and BEFORE.fullmatch(words[0]):
                 words.pop(0)
-            if words[:1] == ["cd"] and len(words) == 2:
-                folder = os.path.join(folder, words[1])
-            elif words and words[0].split("/")[-1] == "codex" and "(" not in token:
-                runs.append((words[1:], folder))
-            words = []
-    return [(args, folder) for args, folder in runs if args and is_run(args)]
+            args = words[1:]
+            if words[:1] == ["cd"] and len(args) == 1:
+                folder = os.path.join(folder, args[0])
+            elif words[:1] == ["git"] and MOVES_HEAD & set(args):
+                moved = True  # 앞에서 커밋이 바뀌면 지금은 재검토인지 알 수 없다
+            elif words and words[0].split("/")[-1] == "codex" and "(" not in token and is_run(args):
+                said = [arg for arg, before in zip(args, ["", *args]) if before not in PLACES] + given
+                review = not moved and any(re.search(REVIEW, part, re.I) for part in said)
+                runs.append((args, os.path.join(folder, option(args, "-C", "--cd", "cd") or ""), review))
+            words, given = [], []
+            for mark in token:  # 괄호 안에서 옮긴 폴더는 밖에 남지 않는다
+                if mark == "(":
+                    outer.append(folder)
+                elif mark == ")" and outer:
+                    folder = outer.pop()
+    return runs
+
+
+def options(args):
+    return args[: args.index("--")] if "--" in args else args
 
 
 def is_run(args):
     first = next((i for i, arg in enumerate(args) if arg in {"exec", "e", "review"}), None)
-    if first is None or any(arg in {"-h", "--help", "help"} for arg in args[: first + 2]):
+    if first is None or {"-h", "--help"} & set(options(args)) or args[first + 1 : first + 2] == ["help"]:
         return False
     return all(arg.startswith("-") or args[i - 1].startswith("-") for i, arg in enumerate(args[:first]))
 
@@ -64,9 +86,8 @@ def is_run(args):
 def option(args, short, long, key):
     """옵션 값. 없으면 None"""
     value = None
+    args = options(args)
     for arg, after in zip(args, [*args[1:], ""]):
-        if arg == "--":
-            break
         if arg in {short, long}:
             value = after
         elif arg.startswith(long + "="):
@@ -82,7 +103,7 @@ def option(args, short, long, key):
 
 def check_codex(args):
     model, effort = option(args, "-m", "--model", "model"), option(args, None, "--effort", "model_reasoning_effort")
-    unknown = any(re.match(r"\$[\w{@*]", arg) for arg in args)  # $OPTS 안에 옵션이 있을 수 있다
+    unknown = any(re.match(r"\$[\w{@*]", arg) for arg in options(args))  # $OPTS 안에 옵션이 있을 수 있다
     wrong = []
     if not model and not unknown:
         wrong.append("모델이 적혀 있지 않습니다")
@@ -112,6 +133,12 @@ def find_repo(folder):
     return below[0] if len(below) == 1 else None
 
 
+def new_messages(repo, branch, before):
+    """지난 검토 뒤 이 브랜치에 더해진 커밋의 메시지. 기본 브랜치에서 온 것과, 리베이스로 옮겨 적힌 지난 커밋은 뺀다."""
+    mains = [f"^origin/{name}" for name in ("main", "master") if name != branch and git(repo, "rev-parse", "-q", "--verify", f"origin/{name}")]
+    return git(repo, "log", "--no-merges", "--cherry-pick", "--right-only", "--format=%B", f"{before}...HEAD", *mains)
+
+
 def check_review(folder):
     repo = find_repo(folder)
     head, branch = (git(repo, "rev-parse", "HEAD"), git(repo, "branch", "--show-current")) if repo else (None, None)
@@ -120,11 +147,11 @@ def check_review(folder):
     common = Path(repo, git(repo, "rev-parse", "--git-common-dir")).resolve()
     seen = STATE / hashlib.sha256(f"{common}\n{branch}".encode()).hexdigest()  # 이 브랜치에서 마지막으로 검토한 커밋
     before = seen.read_text().strip() if seen.exists() else ""
-    said = git(repo, "log", "--first-parent", "--format=%B", f"{before}..HEAD") if before else None
+    said = new_messages(repo, branch, before) if before else None
     if said and not SAME_CAUSE.search(said):  # 새 커밋이 없거나 알 수 없으면 통과
         return (
             f"재검토를 멈췄습니다. 지난 검토({before[:7]}) 뒤 커밋에 「같은 원인:」 줄이 없습니다. "
-            "고친 것마다 원인이 같은 곳을 더 찾아보고, 커밋 메시지에 아래 줄을 넣은 뒤 다시 실행하세요"
+            "고친 것마다 원인이 같은 곳을 더 찾아보고, 커밋 메시지에 아래 줄을 넣어 커밋한 다음 검토를 따로 실행하세요"
             "(이미 커밋했으면 git commit --allow-empty 로 더해도 됩니다).\n"
             "같은 원인: <근원> / 찾아본 곳 <화면·파일> / 더 찾은 곳 <함께 고친 곳, 없으면 없음> / 시험 <더한 시험, 없으면 까닭>"
         )
@@ -143,11 +170,10 @@ def decide(event):
         return check_review(here) if named or "reviewer" in (given.get("subagent_type") or "") else None
     if tool == "Bash" and "codex" in given["command"]:
         runs = codex_runs(given["command"])
-        wrong = next(filter(None, (check_codex(args) for args, _ in runs)), None)
-        if wrong or not runs or not re.search(REVIEW, given["command"], re.I):
-            return wrong
-        args, moved = runs[0]
-        return check_review(os.path.join(here, moved, option(args, "-C", "--cd", "cd") or ""))
+        for args, moved, review in runs:
+            reason = check_codex(args) or (check_review(os.path.join(here, moved)) if review else None)
+            if reason:
+                return reason
     return None
 
 
