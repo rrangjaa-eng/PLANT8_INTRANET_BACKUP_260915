@@ -186,7 +186,7 @@ export async function returnCard(fd: FormData) {
     const me = await requireUser();
     const back = backOf(fd, "/cards");
     // 같은 전송이 늦게 다시 오면, 그사이 등록자가 이 프로젝트에 다시 붙인 내역을 또 빼지 않게 한 번만 받는다
-    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 프로젝트에서 뺐습니다."));
+    if (!(await firstTime(fd, { single: true }))) redirect(withMsg(back, "이미 프로젝트에서 뺐습니다."));
     const pro = num(fd, "pro_num");
     let note = "";
     const { before: c, cut, received } = await returnCardUse(num(fd, "num"), pro, me, async (conn, before, r) => {

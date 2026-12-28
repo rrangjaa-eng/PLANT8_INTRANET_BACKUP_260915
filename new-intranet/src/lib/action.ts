@@ -193,7 +193,7 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       const back = await comingFrom(fallback);
       if (e instanceof DuplicateSubmit || e instanceof FormError) done("거절");
       if (e instanceof DuplicateSubmit) {
-        const to = await againTo(e.token, back).catch((err) => {
+        const to = await againTo(e.token, back, !!fd && singles.has(fd)).catch((err) => {
           logError("once", "첫 저장의 결과를 읽지 못함", err, { path: back });
           return withMsg(back, AGAIN_UNREAD, "error");
         });
@@ -231,6 +231,8 @@ export type Reply = {
    * 답이 끊긴 앞 전송이 저장됐는지·아직 처리 중인지는 모르므로 같은 표로 다시 보내야 한다. reply 한 곳이 단다
    */
   settled?: boolean;
+  /** 처음 것은 저장됐고 이번 내용은 그것과 달라 저장하지 않았다. 화면이 하나 더 등록할지 묻는다(useAsk) */
+  changed?: boolean;
   /** 만든 자료의 번호(복사한 항목으로 가는 링크). 다시 온 전송에도 첫 저장의 것을 돌려준다 */
   num?: number;
   /** 항목의 순서를 옮긴 저장: 옮기기 전·후 몇 번째인가(1부터). 같으면 이미 그쪽에 있어 옮기지 않았다 */
@@ -285,6 +287,8 @@ const AGAIN_UNREAD = "서버 연결이 잠깐 끊겼습니다. 앞서 보낸 저
 
 /** 같은 표가 왔는데 보낸 내용이 첫 전송과 다를 때: 다시 저장하면 두 번 등록되므로 받지 않되, 저장된 것처럼 알리지 않는다 */
 export const CHANGED = "처음 보낸 내용은 이미 저장되었습니다. 이번에 보낸 내용은 처음 것과 달라, 두 번 등록되지 않게 저장하지 않았습니다. 저장된 내용을 열어 필요한 곳만 고쳐 주세요.";
+/** 하나 더 등록할지 묻는 폼에서 「취소」한 뒤에도 할 수 있는 일을 알린다 */
+const ONE_MORE = " 이것을 따로 하나 더 등록하려면 다시 눌러 주세요.";
 
 /**
  * 두 번 눌림 방지 표의 지난 줄 정리. 한 화면을 열어 둘 수 있는 가장 긴 때보다 길게 90일 둔다:
@@ -324,20 +328,26 @@ const madeOf = (token: string) => one<Made>("SELECT made_url, made_msg, body_sig
 /** 첫 전송과 보낸 내용이 다른가. 예전 줄(지문 없음)은 모르므로 같다고 본다: 그때의 안내(AGAIN)가 「고친 내용이 있으면 다시 고쳐 달라」고 함께 적는다 */
 const isChanged = (m: Made | undefined) => !!m?.body_sig && !!heldSig() && m.body_sig !== heldSig();
 /** 같은 표가 다시 왔을 때의 안내. 첫 저장의 안내 글을 알면 이어 붙인다 */
-const againMsg = (m: Made | undefined) => {
-  const head = isChanged(m) ? CHANGED : AGAIN;
+const againMsg = (m: Made | undefined, single = false) => {
+  const head = isChanged(m) ? CHANGED + (single ? "" : ONE_MORE) : AGAIN;
   return m?.made_msg ? `${head} 첫 저장 결과: ${m.made_msg}` : head;
 };
 
-/** 같은 표가 다시 왔을 때 보낼 곳: 첫 전송이 만든 화면, 아직 모르면(첫 전송이 끝나는 중) 폼이 있던 화면 */
-async function againTo(token: string, back: string) {
+/** 한 번만 할 수 있는 저장의 폼(firstTime 의 single) */
+const singles = new WeakSet<FormData>();
+/**
+ * 같은 표가 다시 왔을 때 보낼 곳: 첫 전송이 만든 화면, 아직 모르면(첫 전송이 끝나는 중) 폼이 있던 화면.
+ * 고쳐서 다시 보낸 것이면 폼이 있던 화면으로 돌아가 하나 더 등록할지 묻게 한다(again, FormKeeper). 예전엔 처음 것의 화면으로 보내, 고친 것을 등록할 길이 없었다
+ */
+async function againTo(token: string, back: string, single: boolean) {
   const m = await madeOf(token);
-  return withMsg(m?.made_url ?? back, againMsg(m), isChanged(m) ? "error" : "msg");
+  if (isChanged(m) && !single) return withMsg(back, againMsg(m), "error") + "&again=1";
+  return withMsg(m?.made_url ?? back, againMsg(m, single), isChanged(m) ? "error" : "msg");
 }
 /** againTo 의 그 자리 저장(reply) 판 */
 async function againReply(token: string): Promise<Reply> {
   const m = await madeOf(token), msg = againMsg(m), changed = isChanged(m);
-  return { ok: !changed, msg, settled: true, href: m?.made_url ? withMsg(m.made_url, msg, changed ? "error" : "msg") : undefined, num: Number(m?.made_ref) || undefined };
+  return { ok: !changed, msg, settled: true, ...(changed ? { changed } : {}), href: m?.made_url ? withMsg(m.made_url, msg, changed ? "error" : "msg") : undefined, num: Number(m?.made_ref) || undefined };
 }
 
 /**
@@ -347,9 +357,11 @@ async function againReply(token: string): Promise<Reply> {
  * rows: 이미 있는 줄까지 함께 보내는 표(「일괄 저장」). 첫 저장으로 화면의 줄이 늘고 바뀌어, 사람이 고치지 않아도 다시 보낸 내용이 첫 전송과 다르다.
  *   그래서 다르면 거절하지 않고 새 저장으로 본다. 두 번 저장은 줄마다 막는다(고친 줄은 지문, 새 줄은 claimRow).
  * kept: 전환 때 비우지 않는 자료(리저브 장부)를 만드는 저장이면 준다. 전환이 그 표도 남겨, 전환 전에 연 화면을 다시 보내도 두 번 등록되지 않는다.
+ * single: 하나 더 만들 수 없는 저장(이미 페이먼트로 묶인 항목, 이미 뺀 내역)이면 준다. 고쳐서 다시 와도 하나 더 할지 묻지 않고 처음 것의 화면으로 보낸다.
  * 표는 그 요청의 첫 db.tx 가 저장과 함께 적는다(once.ts): 저장이 실패하면 표도 되돌아가고, 동시에 두 번 오면 늦은 쪽이 멈춘다.
  */
-export async function firstTime(fd: FormData, opts: { rows?: boolean; kept?: boolean } = {}): Promise<boolean> {
+export async function firstTime(fd: FormData, opts: { rows?: boolean; kept?: boolean; single?: boolean } = {}): Promise<boolean> {
+  if (opts.single) singles.add(fd);
   const t = String(fd.get("_once") ?? "");
   if (!isOnceToken(t)) throw new FormError(NO_TOKEN);
   const sig = bodySig([...fd.entries()].filter(([k]) => !k.startsWith("_") && !k.startsWith("$")).map(([k, v]) => [k, typeof v === "string" ? v : v.name]));

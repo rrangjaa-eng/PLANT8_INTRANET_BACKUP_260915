@@ -66,7 +66,7 @@ export async function savePaymentAction(fd: FormData) {
     const payNum = num(fd, "num");
     const picked = [...new Set(all(fd, "line").map(idOf).filter((n) => n > 0))];
     // 같은 등록이 다시 온 것인지는 다른 검사보다 먼저 본다: 방금 내가 올린 것 때문에 막혔다고 알리지 않게
-    if (!payNum && !(await firstTime(fd))) {
+    if (!payNum && !(await firstTime(fd, { single: true }))) {
       const pro = num(fd, "pro_num");
       const made = picked.length ? await paymentForLine(pro, picked[0]) : undefined;
       redirect(withMsg(made ? `/payments/request?num=${made.num}` : `/projects/${pro}/lines`, "이미 저장되었습니다. 저장이 두 번 전송되어 한 장만 만들었습니다."));

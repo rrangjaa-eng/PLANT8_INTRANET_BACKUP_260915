@@ -201,7 +201,7 @@ describe("답이 끊긴 뒤 다시 보내기: 첫 전송이 어떻게 됐든, �
     const { t: t2, r } = await second.finally(() => (again === "저장 막힘" ? blocked(false) : undefined));
     expect(t2).toBe(t);
     const saved = first !== "되돌려짐";
-    if (again === "고친 내용" && saved) expect(r).toMatchObject({ ok: false, settled: true, msg: expect.stringContaining("두 번 등록되지 않게") });
+    if (again === "고친 내용" && saved) expect(r).toMatchObject({ ok: false, settled: true, changed: true, msg: expect.stringContaining("두 번 등록되지 않게") });
     else if (again === "같은 내용" || again === "고친 내용") expect(r).toMatchObject({ ok: true, settled: true, num: 7 });
     else if (again === "거절" && first === "저장됨") expect(r).toMatchObject({ ok: true, settled: true, num: 7 }); // 이미 저장됐으면 검사보다 먼저 안다
     else {
@@ -370,10 +370,31 @@ describe("두 번 눌림 방지 표", () => {
     };
     await urlOf(save("가"));
     const changed = decodeURIComponent(await urlOf(save("나")));
-    expect(changed).toContain("/things/8?error=");
+    // 처음 것의 화면이 아니라 고친 내용이 있는 폼으로 돌아가, 따로 하나 더 등록할지 묻는다(again)
+    expect(changed).toMatch(/;\/form\?error=.*첫 저장 결과: ok.*&again=1;/);
     expect(changed).toContain("처음 것과 달라, 두 번 등록되지 않게 저장하지 않았습니다");
     expect(decodeURIComponent(await urlOf(save("가")))).toContain("/things/8?msg=이미 저장되었습니다");
     expect(await hits(t)).toBe(1);
+  });
+
+  it("고쳐서 다시 보낸 것은 묻고 「예」면 새 표로 하나 더 등록된다. 묻지 않고는 몇 번을 눌러도 등록되지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const t = fresh(), other = fresh();
+    const save = (token: string, name: string, single = false) => {
+      const fd = form(token);
+      fd.set("name", name);
+      return run(fd, async () => {
+        if (!(await firstTime(fd, { single }))) redirect("/form?msg=x");
+        await tx((c) => exec(`INSERT INTO ${HIT} (token) VALUES (?)`, [token], c));
+        redirect("/things/8?msg=ok");
+      });
+    };
+    await urlOf(save(t, "가"));
+    for (let i = 0; i < 2; i++) expect(await urlOf(save(t, "나"))).toContain("again=1");
+    expect(await urlOf(save(other, "나"))).toContain(";/things/8?msg=ok;");
+    expect([await hits(t), await hits(other)]).toEqual([1, 1]);
+    // 하나 더 만들 수 없는 저장(이미 페이먼트로 묶인 항목 등)은 묻지 않고 처음 것의 화면으로 보낸다
+    expect(decodeURIComponent(await urlOf(save(t, "나", true)))).toMatch(/;\/things\/8\?error=(?!.*again=)/);
   });
 
   it("표를 맡기고 트랜잭션 없이 저장하면 시험에서 멈춘다(표가 적히지 않아 두 번 저장을 못 막는 실수)", async (ctx) => {
@@ -393,10 +414,10 @@ describe("새로 등록하는 저장은 겹침·사용 중지 검사보다 먼�
   const APP = path.resolve(__dirname, "../src/app/(app)");
   for (const f of ["partners", "clients", "cards", "cards/master", "settings/categories", "ledger", "members"])
     it(f, () => {
-      const fns = fs.readFileSync(path.join(APP, f, "actions.ts"), "utf8").split(/^export async function /m).filter((x) => x.includes("firstTime(fd)"));
+      const fns = fs.readFileSync(path.join(APP, f, "actions.ts"), "utf8").split(/^export async function /m).filter((x) => x.includes("firstTime(fd"));
       expect(fns.length).toBeGreaterThan(0);
       for (const x of fns) {
-        const before = x.slice(0, x.indexOf("firstTime(fd)"));
+        const before = x.slice(0, x.indexOf("firstTime(fd"));
         expect([x.slice(0, 20), before.match(/await (\w+Taken|stoppedCardNote|cateChoiceNote|stoppedPartnerNote|getMemberById)\(/)?.[1]]).toEqual([x.slice(0, 20), undefined]);
       }
     });

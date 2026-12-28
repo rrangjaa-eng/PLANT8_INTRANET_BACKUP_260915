@@ -112,7 +112,7 @@ describe("저장됐는지 모르는 채로 새로고침", () => {
     expect(fk).toMatch(/lastSent = sentRec = null;\s*waiting = false;/); // 답을 받아 화면이 바뀌면 푼다
     expect(fk).toMatch(/if \(moved\) cuts\.clear\(\);/); // 끊긴 줄은 그 화면을 떠날 때 잊는다
     expect(src("components/RowToasts.tsx")).toMatch(/r = await asking\(act, o\.job\);/);
-    expect(src("components/useAsk.ts")).toMatch(/r = await asking\(\(\) => action\(fd\), kind\);/);
+    expect(src("components/useAsk.ts")).toMatch(/await asking\(\(\) => action\(fd\), kind\)/);
     expect(src("components/NewLineRows.tsx")).toMatch(/once: /); // 새 항목은 표까지 넘긴다(두 번 등록은 tests/item-once 가 본다)
   });
 });

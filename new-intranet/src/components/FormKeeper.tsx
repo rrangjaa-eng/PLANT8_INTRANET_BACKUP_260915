@@ -8,6 +8,7 @@ import { fieldKeys } from "@/lib/formMatch";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { EDITED, FORM_SAVED, groupsOf, isLive, keptOf, type KeepItem, type KeptGroup } from "./keepGroup";
 import { goneText } from "./GoneOption";
+import { askOneMore } from "./oneMore";
 import { giveOnce } from "./OnceField";
 import { because, dropLeft, forgetLeft, hasLeft, leave, LeftOver, ownLeft, type Left, type Why } from "./leftOver";
 import { forgetValues } from "./sendOnce";
@@ -16,6 +17,7 @@ import { clashNoteName, clashText, mergeMine, savedNow, takeName } from "@/lib/m
 import { showDate } from "@/lib/dates";
 import { sameField } from "@/lib/sameSaved";
 import { isStaleVersion, STALE_MSG } from "@/lib/staleVersion";
+import { newOnceToken } from "@/lib/onceToken";
 import { withoutFlash } from "@/lib/flashParams";
 import { baseAfter, findForm, identOf, oldTexts, ordOf, type FormMark } from "@/lib/keepForm";
 
@@ -62,6 +64,7 @@ type Rec = {
    * 첫 전송이 실패했으면 그 표는 저장과 함께 되돌아가 다시 쓸 수 있다(lib/once.ts).
    */
   once?: string;
+  /** 누른 저장 단추의 이름·값·글자: 하나 더 등록하겠다고 하면 같은 단추로 다시 보낸다 */ by?: [name: string, value: string, text: string];
 };
 /** 이 창에 보관하는 한 벌. fmt·at·path·who·texts 의 꼴은 판이 바뀌어도 그대로 둔다: 다른 판이 읽어 글이라도 알린다(lib/keepForm.oldTexts) */
 type Pack = {
@@ -624,8 +627,9 @@ const stops = new Set<() => void>();
  * 적던 내용을 다시 채운다. 대분류를 고르면 소분류·직접 입력 칸이 뒤따라 생기고, 줄 수를 되살리는 표는 칸이 늦게 생기므로
  * 화면이 바뀔 때마다(MutationObserver) 다시 채운다. 시간 간격으로 짐작하지 않는다(느린 기기에서 늦게 생긴 줄이 빠졌다).
  * 멈추는 때: 저장해 둔 칸이 모두 생겼다 · 사용자가 직접 누르거나 쓰기 시작했다 · 다른 화면으로 옮겼다.
+ * full: 적던 것이 빠짐없이 채워져 화면에 보인 뒤 한 번 부른다
  */
-function restore(rec: Rec, other?: Other) {
+function restore(rec: Rec, other?: Other, full?: () => void) {
   const decided: Decided = new Map();
   let off = () => {};
   const observer = new MutationObserver(() => run());
@@ -647,7 +651,14 @@ function restore(rec: Rec, other?: Other) {
     const { missing, left } = restoreOnce(rec, decided, other);
     // 이어서 생기는 칸이 다 선 뒤에 알린다(생기는 동안 깜빡이지 않게 두 번 그린 다음)
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => location.pathname === rec.path && standing() && leave(decided, left)); });
+    frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => {
+      if (location.pathname !== rec.path || !standing()) return;
+      leave(decided, left);
+      if (left.length || !full) return;
+      const then = full;
+      full = undefined;
+      then();
+    }); });
     if (missing === 0) stop();
   }
   const byUser = (e: Event) => {
@@ -660,6 +671,16 @@ function restore(rec: Rec, other?: Other) {
   stops.add(stop);
   observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
   run();
+}
+
+/** 처음 것은 이미 등록됐고 고친 내용이 다시 채워졌다: 물어보고 「확인」이면 새 표로 바꿔 누른 단추로 다시 보낸다. 「취소」면 옛 표 그대로라, 다시 눌러도 또 묻는다 */
+function oneMore(rec: Rec) {
+  const form = formOf(rec);
+  if (!form || !onceInput(form) || !askOneMore()) return;
+  giveOnce(form, newOnceToken());
+  const same = (x: Element): x is HTMLButtonElement =>
+    x instanceof HTMLButtonElement && x.type === "submit" && !!rec.by && [x.name, x.value, x.textContent].every((v, i) => v === rec.by![i]);
+  form.requestSubmit(Array.from(form.elements).find(same));
 }
 
 /** 오류 화면(app/error.tsx)이 부른다: 저장하던 중 연결이 끊겼거나 화면을 다시 읽지 못했으면 「다시 시도」로 폼이 돌아올 때 채우도록 표시한다 */
@@ -734,6 +755,8 @@ export function FormKeeper() {
       waiting = true;
       // data-nokeep(줄 삭제 등)은 「이 폼의 칸은 되채우지 않는다」는 뜻이다. 함께 적던 다른 폼은 똑같이 지킨다
       sentRec = snapshot(form);
+      const by = (e as SubmitEvent).submitter;
+      if (by instanceof HTMLButtonElement) sentRec.by = [by.name, by.value, by.textContent];
       store(location.pathname === "/login" ? KEY_LOGIN : KEY, null);
       keep();
     };
@@ -867,7 +890,7 @@ export function FormKeeper() {
           else {
             restoring = true;
             markBase();
-            restore(r);
+            restore(r, undefined, r === p.main && q.has("again") ? () => oneMore(r) : undefined);
           }
         }
       }
