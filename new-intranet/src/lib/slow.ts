@@ -11,15 +11,18 @@ export const SLOW = {
   saveMs: 5_000,
   /** DB 연결 하나를 이보다 오래 기다리면 남긴다(db.takeConn. 기다리는 한도는 db.DB_LIMITS.acquireMs) */
   acquireMs: 2_000,
-  /** 15분 가져오기 합치기가 직원 저장과 겹치는 표를 이보다 오래 잠그면 남긴다(그동안 저장이 기다린다. 잠금 대기 한도는 db.DB_LIMITS.lockWaitSec) */
+  /** 15분 가져오기 합치기의 반영이 이보다 오래 걸리면 남긴다(예전 인트라넷에서 바뀐 자료를 그동안 잠근다. 잠금 대기 한도는 db.DB_LIMITS.lockWaitSec) */
   syncLockSec: 5,
 } as const;
 
 /** 걸린 시간을 사람이 읽는 글자로 (예: 6.2초) */
 export const secText = (ms: number) => `${Math.round(ms / 100) / 10}초`;
 
-/** 합치기가 표를 한도보다 오래 잠갔으면 경고할 글. 반올림하지 않은 시간으로 견준다(5.04초가 「5초」로 줄어 지나가지 않게) */
-export const lockWarning = (ms: number) =>
-  ms > SLOW.syncLockSec * 1000
-    ? `합치기가 표를 ${(ms / 1000).toFixed(2)}초 잠가 그동안 직원 저장이 기다렸습니다(한도 ${SLOW.syncLockSec}초). 계속되면 근무 시간 화면이 느려집니다`
+/**
+ * 합치기 반영이 한도보다 오래 걸렸으면 경고할 글. 잰 것은 반영 전체 시간이고, 잠근 것은 예전 인트라넷에서 바뀐 자료뿐이라 잠근 것이 없으면 경고하지 않는다.
+ * 반올림하지 않은 시간으로 견준다(5.04초가 「5초」로 줄어 지나가지 않게)
+ */
+export const lockWarning = (ms: number, rows: number) =>
+  rows > 0 && ms > SLOW.syncLockSec * 1000
+    ? `합치기 반영에 ${(ms / 1000).toFixed(2)}초 걸림(한도 ${SLOW.syncLockSec}초). 그동안 예전 인트라넷에서 바뀐 자료 ${rows}건을 잠가, 같은 자료를 저장하던 직원은 기다렸을 수 있습니다`
     : null;

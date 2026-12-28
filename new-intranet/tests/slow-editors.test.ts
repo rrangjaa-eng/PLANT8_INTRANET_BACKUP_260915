@@ -15,8 +15,9 @@ vi.mock("server-only", () => ({}));
 describe("합치기가 표를 오래 잠그면 경고한다", () => {
   it("반올림하지 않은 시간으로 견준다: 5.04초도 한도 5초를 넘은 것이다", () => {
     const max = SLOW.syncLockSec * 1000;
-    expect(lockWarning(max)).toBeNull();
-    expect(lockWarning(max + 40)).toMatch(/5\.04초 잠가.*한도 5초/);
+    expect(lockWarning(max, 3)).toBeNull();
+    expect(lockWarning(max + 40, 3)).toMatch(/반영에 5\.04초 걸림\(한도 5초\).*3건을 잠가/);
+    expect(lockWarning(max + 40, 0)).toBeNull(); // 잠근 자료가 없으면 기다린 저장도 없다
   });
 });
 
