@@ -189,6 +189,12 @@ bash deploy/setup-sync.sh <PROJECT_ID> --role-only  # 작업 계정 권한만 �
 장애 때 볼 것, DB 되살리기(`deploy/restore-db.sh`), 경보·안전장치 켜기(`deploy/setup-safety.sh`), 비밀 바꾸기, 계정 메모는 `docs/operations.md` 한 곳에 있다.
 서버 오류 기록은 `src/lib/log.ts` 의 `logError` 하나로 남긴다(값 빼기, 다른 분야 O-03). 모든 화면은 검색 엔진에서 빠진다(`src/lib/noindex.ts`, 다른 분야 S-06).
 
+## 사용설명서
+
+메뉴 「사용설명서」는 `manuals/` 폴더의 PDF를 연다: `staff.pdf`(기획팀용), `ceo.pdf`(대표용), `admin.pdf`(관리팀용).
+새 판이 나오면 같은 이름으로 파일만 바꿔 PR을 올린다. 합쳐져 배포되면 모두 새 판을 본다. 화면 이름·단추가 바뀌는 수정에는 설명서도 함께 확인한다.
+표본 화면에 실제 직원·업체·계좌가 들어가지 않게 한다(저장소가 공개다).
+
 ## 넘어가는 날(전환)
 
 전환 절차는 여기 한 곳에만 적는다(화면 안내와 `deploy/cutover.sh`도 이 순서를 따른다). 방식은 한 가지이고 고르는 값이 없다.

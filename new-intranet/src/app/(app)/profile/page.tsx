@@ -6,7 +6,7 @@ import { getSettings } from "@/lib/settings";
 import { saveProfile } from "./actions";
 import { ActionForm } from "@/components/ActionForm";
 import { verOf } from "@/lib/action";
-import { PROFILE_VER, teamLeaders } from "@/lib/repo/members";
+import { leadersByKey, PROFILE_VER } from "@/lib/repo/members";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "내 정보" };
@@ -40,8 +40,8 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
 /** 보기만 하는 「내 정보」: 내 팀, 내 팀장, 메일 주소 */
 async function MyInfo({ me, q }: { me: Member; q: Record<string, string> }) {
   const { team, leader, level } = roleOf(me);
-  // 팀장은 직원 저장·확인 창과 같은 목록(teamLeaders)에서 찾는다
-  const lead = team && level !== "ceo" ? (await teamLeaders())[nameKey(leaderKeyForSubteam(team))]?.map((l) => l.name).join(", ") : "";
+  // 팀장은 결재가 실제로 가는 사람과 같은 곳(leadersByKey)에서 찾는다. 팀장이 둘이면 번호가 빠른 사람이 결재한다
+  const lead = team && level !== "ceo" ? (await leadersByKey()).get(nameKey(leaderKeyForSubteam(team)))?.[0]?.name : "";
   return (
     <>
       <div className="head"><h1>내 정보</h1></div>

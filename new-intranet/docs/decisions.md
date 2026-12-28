@@ -462,3 +462,22 @@
 | 2026-12-28 | 불편-58 | 로그인 쿠키는 로그인 유지 시간보다 30일 더 남긴다. 로그인이 풀렸는지는 토큰의 만료 시각이 정한다. 쿠키가 토큰과 같은 때 지워져 「로그인한 지 24시간이 지나…」 안내를 띄울 근거가 없었다 | src/lib/session.ts, src/lib/sessionEnd.ts |
 | 2026-12-28 | 불편-120, 불편-121 | 로그인 화면에 물어볼 곳(관리팀)과 비밀번호 「보기」. 로그인할 때는 다시 가린 뒤 보낸다 | src/app/login/page.tsx, src/components/PasswordInput.tsx |
 | 2026-12-28 | 불편-124 | 같은 것은 한 이름: 수익률(이익률 아님), 규모(대상 아님), 부가세 별도(Vat 아님), 합계(Total 아님). 용어집에 더하고 검사로 막음 | src/lib/glossary.ts, src/components/ReportPrint.tsx |
+| 2026-12-28 | 불편-125 | 메뉴·화면 이름은 띄어 쓴다: 업체 등록·직원 현황·내 정보(12-24 「예전 이름 그대로」를 바꿈). 저장 단추는 새로 만들 때 「등록」, 고칠 때 「저장」. 표의 항목마다 있는 「수정」은 그대로. 용어집 검사로 막음 | src/lib/glossary.ts, docs/glossary.md, tests/glossary.test.ts |
+| 2026-12-28 | 불편-54 | 막혔을 때 물어볼 곳은 「관리팀」 하나. 관리팀만 보는 화면은 할 일을 먼저 적고, 시스템을 고쳐야 할 때만 「시스템 담당」. 오류 화면에 한국 시각과 오류 번호를 보이고, 같은 번호를 서버 기록(digest)에 한 줄로 남긴다 | src/components/ErrorRef.tsx, src/app/error.tsx, src/app/global-error.tsx, src/instrumentation.ts, src/lib/log.ts, src/lib/glossary.ts |
+| 2026-12-28 | 불편-54 | DB 오류는 나는 곳(db.ts)에서 바로 값을 뗀다: SQL 문과 드라이버가 만든 글에는 이름·계좌번호가 들어 있고, 화면을 그리다 난 오류는 Next.js 가 그대로 서버 기록에 적기 때문이다. 오류 이름·번호·칸 이름은 남아 중복·교착 판단은 그대로다 | src/lib/log.ts, src/lib/db.ts, tests/log-error.test.ts |
+| 2026-12-28 | 불편-59 | 변경 기록 화면 위에 예전 인트라넷에서 바꾼 것은 이 기록에 없다고 적는다 | src/app/(app)/settings/audit/page.tsx |
+| 2026-12-28 | 불편-50, 불편-60 | 전환 점검표의 글자를 실제 화면에 맞추고 직원 공지 글 견본·30일 동안 날마다 할 일을 넣음. 문서의 「」 인용이 화면에 없으면 시험이 실패 | docs/cutover-day.md, README.md, tests/cutover-day.test.ts |
+| 2026-12-28 | 불편-82 | 전체 찾기 /search: 찾는 말 하나로 프로젝트·페이먼트·업체·법인카드를 모든 연도에서 찾아 묶음별 10건과 총 건수, 「모두 보기」를 보인다. 목록 함수의 조건에 any(하나라도 맞으면)를 더해 열람 범위와 건수가 목록과 같다. 두 글자 미만은 찾지 않고, 업체 결과에 계좌를 보이지 않는다 | src/lib/repo/search.ts, src/app/(app)/search/page.tsx, src/lib/sort.ts, src/components/SearchBox.tsx |
+| 2026-12-28 | 불편-37 | 프로젝트 수정·실행가·페이먼트 화면에 「마지막으로 고침: 누구 · 언제 · 무엇」 한 줄. 변경 기록의 마지막 한 건이며 바뀐 값은 보이지 않는다. 로그인·열람, 회계 원장 대조표 저장, 전환 앞 시험 기간의 기록은 세지 않고, 기록이 없으면 보이지 않는다 | src/lib/repo/lastEdit.ts, src/components/LastEdit.tsx |
+| 2026-12-28 | 불편-30 | 기록이 있는 직원은 삭제하지 않고 로그인만 막는다. 로그인·열람은 기록으로 세지 않는다. 한 번이라도 쓴 아이디는 새 직원에게 다시 주지 않는다: 옛 표가 「누가」를 아이디로만 적어, 새 직원이 앞 직원의 페이먼트를 자기 것으로 보게 된다. 이미 없어진 직원의 이름은 변경 기록·결재 기록에서 찾는다 | src/lib/repo/members.ts, tests/member-records.test.ts |
+| 2026-12-28 | 불편-31 | 팀장이 자리를 비우는 저장(로그인 차단·팀 옮김·팀장아님)은 「다음 팀장」을 같은 저장에서 정한다. 「나중에 정하기」도 고를 수 있다. 로그인이 막힌 직원은 팀장으로 남기지 않는다(풀 때 팀장이 둘이 되던 것) | src/lib/repo/members.ts, src/app/(app)/members/actions.ts, tests/member-records.test.ts |
+| 2026-12-28 | 불편-35 | 이름이 같은 직원이 있을 때만 고르는 칸에 팀을, 팀까지 같으면 아이디를 붙인다 | src/lib/repo/members.ts, tests/member-records.test.ts |
+| 2026-12-28 | 불편-79, 불편-80 | 목록 위에 「전체·내 것·내 차례」. 내 차례는 결재 대기와 같은 조건이고, 페이먼트는 반려되어 내가 다시 올릴 건을 더한다. 금액 칸은 똑같은 금액만 찾는다 | src/components/ListTabs.tsx, src/lib/repo/payments.ts, src/lib/money.ts, tests/payment-scope.test.ts |
+| 2026-12-28 | 불편-7, 불편-48, 불편-119 | 모든 화면의 안내(저장 막힘·시험 기간·관리팀 공지·예전 인트라넷 자료 시각)는 한 곳에서 정한다. 열어 둔 화면은 1분마다·화면을 옮길 때 다시 묻는다. 시험 기간 글과 자료 시각은 전환이 끝나면 저절로 사라지고, 자료가 50분 넘게 늦으면 빨갛게 알린다. 공지는 시스템 설정에서 관리팀이 300자까지, 종료일을 정할 수 있다 | src/lib/siteNotesText.ts, src/lib/siteNotes.ts, src/components/SiteNotes.tsx, src/lib/settingsRules.ts, tests/site-notes.test.ts |
+| 2026-12-28 | 불편-34 | 「내 정보」는 직원 누구나 자기 팀·팀장·메일 주소만 보고, 고치는 것은 관리팀만(사용자 카드 「내 것만 보게 하기」, 12-24의 관리팀 전용 메뉴를 바꿈). 팀장은 결재가 실제로 가는 사람이다 | src/app/(app)/profile/page.tsx, src/app/(app)/layout.tsx, tests/member-records.test.ts |
+| 2026-12-28 | 불편-122 | 위 띠의 자격은 쉼표로 띄운다: 「김하나, 기획1팀, 팀장」. 휴대폰은 이름만 보이고 자격은 「전체」 메뉴 맨 위에 둔다. 「모든 기기에서 로그아웃」도 휴대폰은 「전체」 메뉴 맨 아래(위 띠에 두면 이름이 잘린다) | src/lib/roles.ts, src/app/(app)/layout.tsx, src/components/TabBar.tsx |
+| 2026-12-28 | 불편-123 | 로그인 기록에 기기 종류를 남긴다(「윈도우 PC · 엣지」). 브라우저가 보낸 긴 글자는 저장하지 않는다 | src/lib/deviceName.ts, src/app/login/actions.ts |
+| 2026-12-28 | 불편-57 | 사용설명서는 메뉴에서 새 탭으로 연다. 파일은 manuals 폴더 한 곳, 보는 사람의 자격에 맞는 판(기획팀용·대표용·관리팀용) | src/app/(app)/manual/route.ts, Dockerfile, README.md |
+| 2026-12-28 | 불편-55 | 누른 메뉴·탭·쪽 번호 옆에 「불러오는 중」 표시. 화면을 통째로 바꾸는 표시는 쓰지 않는다(보던 표가 사라진다) | src/components/LinkWait.tsx, src/components/NavLinks.tsx, src/components/Pager.tsx |
+| 2026-12-28 | 불편-56 | 위 띠의 「크게 보기」는 화면 전체를 1.17배로(글자 12px → 14px). 이 기기에만 기억한다. 휴대폰은 이미 커서 없다 | src/components/BigToggle.tsx, src/app/globals.css |
+| 2026-12-28 | 불편-85 | 표를 내려도 머리글이 위에 붙는다. 옆으로 넘치지 않는 표는 창 위에, 넘치는 표는 표 틀을 창 높이로 줄여 틀 안에서 붙인다. 어느 쪽인지는 표 폭을 재서 정한다 | src/components/ScrollCue.tsx, src/app/globals.css |

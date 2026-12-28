@@ -165,6 +165,41 @@ describe("법인카드 열람 범위 (사용자 결정 2026-11-25, 로컬 DB)", 
   });
 });
 
+describe("금액으로 찾기·내가 등록하거나 쓴 법인카드(불편-80, 로컬 DB)", () => {
+  const MARK = "__t_money80";
+  let up = false;
+  const clean = async () => {
+    await exec("DELETE FROM CARD_USED WHERE used_reason = ?", [MARK]);
+    await exec("DELETE FROM QUOTATION_PAYMENT WHERE com_name = ?", [MARK]);
+    await exec("DELETE FROM fone_project WHERE project_name = ?", [MARK]);
+  };
+  beforeAll(async () => { up = await dbUp(); if (up) await clean(); });
+  afterAll(async () => { if (up) await clean(); });
+  const admin = m({ neo_id: "manage", neo_team: "경영관리", neo_subteam: "관리팀" });
+  it("쉼표·원이 있어도 똑같은 금액만 찾고, 숫자가 아닌 금액은 0건이다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pro = (await exec("INSERT INTO fone_project (project_name, subteam, common_project) VALUES (?, '기획1팀', 'team')", [MARK])).insertId;
+    for (const v of ["1,234,567", "11,234,567"]) await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, pay_wirteid) VALUES (?, '', ?, ?, 'zz')", [pro, MARK, v]);
+    for (const v of [1234567, 11234567]) await exec("INSERT INTO CARD_USED (neo_subteam, writeID, used_name, gubun, used_reason, used_money, used_date) VALUES ('기획1팀', 'zz', '__t남', '일반관리비', ?, ?, '2026.11.01')", [MARK, v]);
+    for (const money of ["1234567", "1,234,567", "1,234,567원"]) {
+      expect((await listPayments({ partner: MARK, money }, admin, 0, 100)).list.map((x) => String(x.pay_money)), money).toEqual(["1,234,567"]);
+      expect((await listCardUses({ text: MARK, money }, admin, 0, 100)).list.map((x) => Number(x.used_money)), money).toEqual([1234567]);
+    }
+    expect((await listPayments({ partner: MARK, money: "백만원" }, admin, 0, 100)).total).toBe(0);
+  });
+  it("법인카드 「내 것」은 내가 등록했거나 내가 쓴 것", async (ctx) => {
+    if (!up) return ctx.skip();
+    const add = (writer: string, used: string, money: number) =>
+      exec("INSERT INTO CARD_USED (neo_subteam, writeID, used_name, gubun, used_reason, used_money, used_date) VALUES ('기획1팀', ?, ?, '일반관리비', ?, ?, '2026.11.01')", [writer, used, MARK, money]);
+    await add("__t_me80", "__t남", 1);
+    await add("zz", " __t나", 2);
+    await add("zz", "__t남", 3);
+    const me = m({ neo_id: "__t_me80", neo_name: "__t나" });
+    const got = (await listCardUses({ text: MARK, mine: true }, me, 0, 100)).list.map((x) => Number(x.used_money)).sort();
+    expect(got).toEqual([1, 2]);
+  });
+});
+
 describe("결재 대기 목록(mine)과 결재 단추가 같은 규칙 (로컬 DB)", () => {
   let up = false;
   const made: number[] = [];
@@ -228,6 +263,11 @@ describe("결재 대기 목록(mine)과 결재 단추가 같은 규칙 (로컬 D
       expect(new Set(list.map((p) => p.num)).size).toBe(list.length);
       expect(list.map((p) => p.num).sort((a, b) => a - b), `${me.neo_id} awaitsMe`).toEqual([...union].sort((a, b) => a - b));
       expect(list.map((p) => p.num).sort((a, b) => a - b), `${me.neo_id} awaitsMe=규칙`).toEqual(fromAll);
+      // 페이먼트 목록의 「내 차례」(불편-79) = 결재 대기 + 반려되어 내가 다시 올릴 건
+      const back = (await listPayments({ confirm: "R", writer: me.neo_id, gyear: "all" }, me, 0, 100000)).list.map((p) => p.num);
+      const turn = (await listPayments({ myTurn: true, gyear: "all" }, me, 0, 100000)).list.map((p) => p.num);
+      expect(turn.sort((a, b) => a - b), `${me.neo_id} 내 차례`).toEqual([...new Set([...fromAll, ...back])].sort((a, b) => a - b));
+      if (["kelly", "helen", "manage", "bear"].includes(me.neo_id)) expect(back.length).toBeGreaterThan(0);
     }
     // 관리팀 결재 대기의 「팀장 없음」: SQL로 고른 건 = paymentStuckNoLeader 로 고른 건
     const { paymentStuckNoLeader } = await import("@/lib/rules");
