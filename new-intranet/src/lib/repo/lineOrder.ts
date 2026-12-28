@@ -8,34 +8,57 @@ import { exec, rows, type Db } from "../db";
 export const lineOrderSql = (a: string) =>
   `COALESCE((SELECT lo.pos FROM app_line_order lo WHERE lo.num = ${a}num AND lo.pro_num = ${a}pro_num), 2147483647), ${a}num`;
 
-/** 지금 보이는 차례의 항목 번호들. 부르는 쪽이 프로젝트를 잠근 트랜잭션(lockOpenProject) 안이어야 한다 */
-const orderedNums = async (proNum: number, c: Db) =>
-  (await rows<{ num: number }>(`SELECT l.num FROM QUOTATION_LINE l WHERE l.pro_num = ? ORDER BY ${lineOrderSql("l.")}`, [proNum], c)).map((r) => Number(r.num));
+/**
+ * 지금 보이는 차례의 항목 번호들. 부르는 쪽이 프로젝트를 잠근 트랜잭션(lockOpenProject) 안이어야 한다.
+ * 항목을 번호 순으로 먼저 잠근다(잠그는 차례: 프로젝트 → 항목 번호 순). 순서를 적는 사이 페이먼트·법인카드 쪽이 같은 항목을 바꾸거나 지우면
+ * 없는 항목의 순서가 남거나, 서로 상대가 쥔 항목을 기다리다 교착이 났다.
+ */
+async function orderedNums(proNum: number, c: Db) {
+  await rows("SELECT num FROM QUOTATION_LINE WHERE pro_num = ? ORDER BY num FOR UPDATE", [proNum], c);
+  return (await rows<{ num: number }>(`SELECT l.num FROM QUOTATION_LINE l WHERE l.pro_num = ? ORDER BY ${lineOrderSql("l.")}`, [proNum], c)).map((r) => Number(r.num));
+}
 
+/** 순서를 적는다. 줄은 번호 순으로 넣고(두 저장이 같은 차례로 잠그게), 이 프로젝트에 없는 항목의 순서만 지운다 */
 async function writeOrder(proNum: number, nums: number[], c: Db) {
-  await exec("DELETE FROM app_line_order WHERE pro_num = ?", [proNum], c);
-  if (!nums.length) return;
+  if (!nums.length) return void (await exec("DELETE FROM app_line_order WHERE pro_num = ?", [proNum], c));
+  await exec("DELETE FROM app_line_order WHERE pro_num = ? AND num NOT IN (?)", [proNum, nums], c);
+  const list = nums.map((num, i) => ({ num, pos: i + 1 })).sort((a, b) => a.num - b.num);
   await exec(
-    `INSERT INTO app_line_order (num, pro_num, pos) VALUES ${nums.map(() => "(?,?,?)").join(",")} ON DUPLICATE KEY UPDATE pro_num = VALUES(pro_num), pos = VALUES(pos)`,
-    nums.flatMap((n, i) => [n, proNum, i + 1]), c,
+    `INSERT INTO app_line_order (num, pro_num, pos) VALUES ${list.map(() => "(?,?,?)").join(",")} ON DUPLICATE KEY UPDATE pro_num = VALUES(pro_num), pos = VALUES(pos)`,
+    list.flatMap((x) => [x.num, proNum, x.pos]), c,
   );
 }
 
-/** 항목을 한 칸 위(-1)나 아래(1)로. 이미 끝이거나 없는 항목이면 false */
-export async function shiftLine(proNum: number, num: number, by: -1 | 1, c: Db): Promise<boolean> {
+/** 항목이 지금 몇 번째인가(1부터, 없으면 0). 삭제 기록에 적는다 */
+export const linePos = async (proNum: number, num: number, c: Db) => (await orderedNums(proNum, c)).indexOf(num) + 1;
+
+/** 항목이 없어졌거나 다른 프로젝트로 옮겨졌다: 정해 둔 순서도 지운다. 남기면 같은 번호가 다시 쓰일 때 엉뚱한 자리에 놓인다 */
+export const dropOrder = (num: number, c: Db) => exec("DELETE FROM app_line_order WHERE num = ?", [num], c);
+
+/** 옮긴 결과. from·to: 옮기기 전·후 몇 번째인가(1부터). 같으면 이미 그 자리였다 */
+export type Moved = { from: number; to: number };
+
+/**
+ * 항목을 beside 바로 위(-1)나 아래(1)에 놓는다. 화면에서 맞붙어 보이던 항목을 함께 받으므로,
+ * 저장됐는데 응답만 끊겨 같은 전송이 다시 와도 한 칸만 옮겨진다(이미 그쪽에 있으면 그대로 둔다). 항목이나 beside 가 없으면 null
+ */
+export async function moveBeside(proNum: number, num: number, by: -1 | 1, beside: number, c: Db): Promise<Moved | null> {
   const nums = await orderedNums(proNum, c);
-  const i = nums.indexOf(num);
-  const j = i + by;
-  if (i < 0 || j < 0 || j >= nums.length) return false;
-  [nums[i], nums[j]] = [nums[j], nums[i]];
+  const i = nums.indexOf(num), k = nums.indexOf(beside);
+  if (i < 0 || k < 0 || i === k) return null;
+  if (by < 0 ? i < k : i > k) return { from: i + 1, to: i + 1 };
+  nums.splice(i, 1);
+  nums.splice(k, 0, num);
   await writeOrder(proNum, nums, c);
-  return true;
+  return { from: i + 1, to: k + 1 };
 }
 
-/** 새 항목(made)을 다른 항목(num) 바로 아래에 놓는다 */
-export async function placeAfter(proNum: number, num: number, made: number, c: Db) {
+/** 새 항목(made)을 다른 항목(num) 바로 아래에 놓는다. 돌려주는 값: 놓은 자리(1부터) */
+export async function placeAfter(proNum: number, num: number, made: number, c: Db): Promise<number> {
   const nums = (await orderedNums(proNum, c)).filter((n) => n !== made);
   const i = nums.indexOf(num);
-  nums.splice(i < 0 ? nums.length : i + 1, 0, made);
+  const at = i < 0 ? nums.length : i + 1;
+  nums.splice(at, 0, made);
   await writeOrder(proNum, nums, c);
+  return at + 1;
 }

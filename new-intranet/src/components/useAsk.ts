@@ -21,7 +21,7 @@ function draftOf(kind: string): Values | null {
 /**
  * 작은 창(AskDialog)에서 서버 동작을 부르고 답을 기다리는 일. 값은 칸 이름 → 글자, 한 번용 표(_once)는 여기서 붙인다.
  * kind: 어떤 일인가(원본이 있으면 그 번호까지). 답을 못 받은 전송은 창을 닫거나 화면을 떠났다 와도 kind 로 이어진다:
- * 같은 내용이면 같은 표를 쓰고(sendOnce), show 가 적었던 값을 돌려준다.
+ * 같은 표를 쓰고(sendOnce), show 가 적었던 값을 돌려준다.
  */
 export function useAsk<R extends Reply>(kind: string, action: (fd: FormData) => Promise<R>, done: (r: R) => void, refused?: (r: R) => void) {
   const [open, setOpen] = useState(false);
@@ -36,7 +36,7 @@ export function useAsk<R extends Reply>(kind: string, action: (fd: FormData) => 
       if (busy) return;
       const fd = new FormData();
       for (const [k, v] of Object.entries(values)) fd.set(k, v);
-      fd.set("_once", sendToken(kind, JSON.stringify(values)));
+      fd.set("_once", sendToken(kind));
       setError(null);
       writeTab(DRAFT, { kind, values, who: whoNow(), at: Date.now() } satisfies Draft);
       const answered = keepBefore();
@@ -51,12 +51,12 @@ export function useAsk<R extends Reply>(kind: string, action: (fd: FormData) => 
         }
         if (!r) return;
         answered();
-        writeTab(DRAFT, null);
+        sendDone(kind, r);
+        if (!r.unsure) writeTab(DRAFT, null);
         if (!r.ok) {
           setError(r.msg);
           return refused?.(r);
         }
-        sendDone(kind);
         setOpen(false);
         done(r);
       });

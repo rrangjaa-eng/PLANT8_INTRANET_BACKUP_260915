@@ -11,7 +11,7 @@
  */
 import { HOLD_EXISTS_SQL, RESTORE_HOLD_MSG } from "./restoreHold";
 import { exec, one, rows, type Db, pool, nowKst } from "./db";
-import { SYNC_DROP_DAYS, SYNC_DROP_KIND } from "./syncDrop";
+import { SYNC_DROP_DAYS, type SyncDrop, SYNC_DROP_KIND } from "./syncDrop";
 import { nativeSql } from "./origin";
 import { KEEP_OLD_ON_CUTOVER, PAYMENT_TABLES } from "./paymentTables";
 import { dumpWhen } from "./syncDump";
@@ -56,7 +56,8 @@ export const CUTOVER_WIPE: { table: string; label: string; where?: string }[] = 
   { table: "app_mail_log", label: "반려 메일 기록" },
   { table: "app_sync_log", label: "자료 가져오기 기록" },
   { table: "app_project_code_seq", label: "프로젝트 번호 발급 기록" },
-  { table: "app_submit_token", label: "두 번 눌림 방지 표" },
+  // 리저브는 전환 뒤에도 남으므로 그 표도 남긴다: 지우면 전환 앞뒤로 같은 리저브 등록이 두 번 들어간다(5차 검토 58)
+  { table: "app_submit_token", label: "두 번 눌림 방지 표", where: "made_url IS NULL OR made_url NOT LIKE '/reserve%'" },
 ];
 /** 전환하면 비워질 건수 (예약 화면에 보여 준다) */
 export async function cutoverWipeCounts(): Promise<{ label: string; n: number }[]> {
@@ -321,7 +322,6 @@ export function daysSinceCutover(cut: Pick<Cutover, "status" | "finished_at"> | 
 export const AFTER_CUTOVER_DAYS = 30;
 
 /* ───── 버린 예전 인트라넷 수정 (동시-17, lib/syncDrop) ───── */
-export type SyncDrop = { run_at: string; tbl: string; pk: string; detail: string };
 /** 이 건들(표·번호)에 최근 SYNC_DROP_DAYS 일 동안 남은 「양쪽수정」 기록. 건·칸마다 가장 최근 것 하나, 새것부터.
  * 건수로 자르지 않는다: 예전엔 새것 50줄만 읽어, 한 칸이 회차마다 되풀이되면 다른 칸의 알림이 밀려나 보이지 않았다(1차 검토 19). 칸은 detail 의 첫 「:」 앞(syncDrop.dropField) */
 export async function syncDropsFor(refs: { tbl: string; pk: string | number }[], db: Db = pool()): Promise<SyncDrop[]> {

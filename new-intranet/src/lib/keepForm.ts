@@ -8,16 +8,24 @@ import { withoutFlash } from "./flashParams";
 export const IDENT_FIELDS = ["num", "pro_num", "id", "neo_no", "bill_id", "reserve_id", "c1", "level", "action", "section", "year", "line"] as const;
 
 export type FormMark = {
-  /** 어느 자료의 폼인가: 폼 id 가 있으면 그것, 없으면 식별 숨은 칸들의 값 */ ident: string;
+  /** 어느 자료의 폼인가: data-keep, 없으면 폼 id, 없으면 식별 숨은 칸들의 값 */ ident: string;
   /** 보이는 칸 이름(정렬) */ names: string[];
 };
 
-/** hidden: 폼의 숨은 칸 [이름, 값] */
-export function identOf(id: string, hidden: [string, string][]): string {
+/**
+ * id: 폼의 html id, hidden: 폼의 숨은 칸 [이름, 값], keep: 폼에 단 data-keep.
+ * 같은 일을 하는 폼이 결재 단계나 화면에 따라 id·숨은 칸이 달라지면(지급예정일은 승인 단추가 있으면 승인 폼, 없으면 날짜만 저장하는 폼에 들어간다)
+ * data-keep 으로 「무엇을 고치는 폼인가」를 바로 적는다. 있으면 이것만 본다(2차 검토 11).
+ */
+export function identOf(id: string, hidden: [string, string][], keep = ""): string {
+  if (keep) return `@${keep}`;
   if (id) return `#${id}`;
   const known = new Set<string>(IDENT_FIELDS);
   return JSON.stringify(hidden.filter(([n]) => known.has(n)));
 }
+
+/** 지급예정일을 고치는 폼의 data-keep: 승인 폼에 함께 있든 날짜만 저장하는 폼이든, 목록이든 요청서든 같은 이름이다 */
+export const dueKeep = (num: number) => `pay-due:${num}`;
 
 const sameNames = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
@@ -48,26 +56,3 @@ export function baseAfter(prev: { path: string; query: string } | null, now: { p
   if (prev && prev.path === now.path && withoutFlash(prev.query) === withoutFlash(now.query)) return "keep";
   return "moved";
 }
-
-/**
- * 보관한 칸 하나. orig: 화면을 열 때(또는 마지막으로 서버가 그려 준) 값. 체크 칸은 체크 여부, 하나만 고르는 칸(라디오)은 고른 값. 모르면 없음(그냥 채운다).
- * open: 겹친 표시가 붙어 있고 아직 정하지 않았다
- */
-export type Field = [name: string, index: number, value: string, checked: boolean | null, orig?: string | boolean, open?: boolean];
-
-/** 내가 고쳤고 아직 저장하지 않은 칸인가 */
-export const isEdited = ([, , value, checked, orig, open]: Field) => !!open || (orig !== undefined && !Object.is(checked ?? value, orig));
-
-/** 칸 여럿을 한 덩어리로 묶은 입력: 칸 이름들과, 칸 값에서 덩어리를 만드는 법 */
-export type Flat = { names: readonly string[]; make: (v: Record<string, string>) => unknown };
-
-/** 묶기 전 화면이 칸마다 적어 둔 것을 덩어리로. 칸이 모두 있어야 한다 */
-export function fromFields(flat: Flat, fields: Field[]): { orig: unknown; mine: unknown; open: boolean } | null {
-  const own = flat.names.map((n) => fields.find((f) => f[0] === n && f[1] === 0));
-  if (own.some((f) => !f)) return null;
-  const pick = (get: (f: Field) => string) => flat.make(Object.fromEntries(own.map((f) => [f![0], get(f!)])));
-  return { orig: pick((f) => String(f[4] ?? "")), mine: pick((f) => f[2]), open: own.some((f) => !!f![5]) };
-}
-
-/** 폼으로 보내는 내용을 한 글자로(같은 내용인지 견줄 때). 한 번용 표·지문처럼 화면이 붙이는 칸($·_ 로 시작)은 뺀다 */
-export const contentOf = (entries: [string, string][]) => JSON.stringify(entries.filter(([k]) => !k.startsWith("$") && !k.startsWith("_")));

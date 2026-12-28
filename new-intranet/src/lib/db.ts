@@ -1,6 +1,6 @@
 import mysql, { type ConnectionOptions, type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { nowKst } from "./dates";
-import { DuplicateSubmit, giveBack, keptResult, MADE_SQL, madeParams, takeToken, tokenWritten } from "./once";
+import { DuplicateSubmit, giveBack, heldSig, keptResult, MADE_SQL, madeParams, takeToken, tokenWritten } from "./once";
 import { logWarn } from "./log";
 
 declare global {
@@ -237,7 +237,7 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
       // 두 번 눌림 방지 표는 만드는 저장과 같은 트랜잭션에 적는다(once.ts). 같은 표가 먼저 커밋됐으면 멈춘다
       if (once) {
         try {
-          await conn.query("INSERT INTO app_submit_token (token, created_at) VALUES (?, ?)", [once, nowKst()]);
+          await conn.query("INSERT INTO app_submit_token (token, created_at, body_sig) VALUES (?, ?, ?)", [once, nowKst(), heldSig() ?? null]);
         } catch (e) {
           if ((e as { errno?: number }).errno === 1062) throw new DuplicateSubmit(once);
           throw e;
@@ -246,7 +246,10 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
       const out = await fn(conn);
       const made = once && keptResult();
       if (made) await conn.query(MADE_SQL, [...madeParams(made), once]);
-      await conn.commit();
+      if (!(await commit(conn, once))) {
+        broken = true;
+        conn.destroy();
+      }
       if (once) tokenWritten(once);
       return out;
     } catch (e) {
@@ -269,6 +272,42 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
     if (!broken) conn.release();
   }
 }
+
+/** 커밋하는 순간 연결이 끊겨 저장됐는지 알 수 없다. 안내(action.dbMessage)는 저장되지 않았다고 단정하지 않는다 */
+export class CommitUnknown extends Error {
+  code = "COMMIT_UNKNOWN";
+  constructor() {
+    super("커밋하는 순간 연결이 끊겨 저장됐는지 알 수 없음");
+  }
+}
+
+/**
+ * 커밋한다. 연결이 살아 있으면 true. 커밋을 보낸 뒤 답만 끊기면 DB 는 저장했을 수 있다: 예전엔 저장되지 않았다고 알려, 다시 누른 등록이 두 건이 됐다.
+ * 같은 트랜잭션에 적은 한 번용 표(once)를 새 연결로 찾아 있으면 저장된 것(false: 이 연결은 버린다), 없으면 저장되지 않은 것이다
+ * (끊긴 트랜잭션이 아직 끝나지 않았으면 FOR SHARE 가 끝날 때까지 기다린다). 표가 없는 저장이거나 확인도 못 하면 CommitUnknown
+ */
+async function commit(conn: PoolConnection, once: string | undefined): Promise<boolean> {
+  try {
+    await conn.commit();
+    return true;
+  } catch (e) {
+    if ((e as { fatal?: boolean }).fatal !== true) throw e;
+    if (!once) throw new CommitUnknown();
+    const hit = await rows("SELECT 1 FROM app_submit_token WHERE token = ? FOR SHARE", [once]).catch(() => null);
+    if (!hit) throw new CommitUnknown();
+    if (!hit.length) throw e;
+    return false;
+  }
+}
+
+/**
+ * DB 가 트랜잭션을 이미 통째로 되돌린 오류인가(교착, 연결 끊김). 이런 오류를 삼키고 이어 가면 앞의 저장은 사라졌는데 저장됐다고 알린다(5차 검토 49).
+ * 트랜잭션 안에서 오류를 삼키는 곳(변경 기록 등)은 이것이면 다시 던진다.
+ */
+export const txGone = (e: unknown) => {
+  const d = (e ?? {}) as { errno?: number; fatal?: boolean };
+  return d.errno === 1213 || d.fatal === true;
+};
 
 /** 한국 시간 "YYYY-MM-DD HH:MM:SS" — 계산은 dates.ts 한 곳 */
 export { nowKst } from "./dates";

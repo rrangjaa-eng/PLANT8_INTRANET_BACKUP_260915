@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { exec, one, pool, rows, tx } from "@/lib/db";
 import { copyLines, getLine, getLines, listLines } from "@/lib/repo/lines";
-import { placeAfter, shiftLine } from "@/lib/repo/lineOrder";
+import { dropOrder, linePos, moveBeside, placeAfter } from "@/lib/repo/lineOrder";
 import { copyProject, getProject, listProjects, projectTotals, withCompanyMatch } from "@/lib/repo/projects";
 import { partnerNames, partnersByCompany, unknownPartners } from "@/lib/repo/masters";
 import { payeesOf } from "@/lib/repo/accounts";
@@ -48,9 +48,13 @@ describe("항목 순서", () => {
   it("한 칸씩 옮긴 순서가 모든 읽기에 나온다. 끝에서는 움직이지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     expect(await names()).toEqual(["가", "나", "다"]);
-    expect(await tx(async (c) => shiftLine(pro, await id("다"), -1, c))).toBe(true);
+    const up1 = () => tx(async (c) => moveBeside(pro, await id("다"), -1, await id("나"), c));
+    expect(await up1()).toEqual({ from: 3, to: 2 });
+    // 저장됐는데 응답만 끊겨 같은 전송이 다시 와도 한 칸만 옮겨진다
+    expect(await up1()).toEqual({ from: 2, to: 2 });
     expect(await names()).toEqual(["가", "다", "나"]);
-    expect(await tx(async (c) => shiftLine(pro, await id("가"), -1, c))).toBe(false);
+    // 화면에서 본 옆 항목이 그사이 지워졌으면 옮기지 않는다
+    expect(await tx(async (c) => moveBeside(pro, await id("가"), 1, 999_999_999, c))).toBeNull();
     const nums = await Promise.all(["나", "다", "가"].map(id));
     expect((await getLines(pro, nums)).map((l) => l.cate2_name)).toEqual(["가", "다", "나"]);
   });
@@ -85,12 +89,12 @@ describe("항목 순서", () => {
     const bad = [await add("사유없음", { pay_status: "조정" }), await add("마이너스", { quo_execute: -100, quo_remark: " \u3000" })];
     const good = await add("사유있음", { quo_execute: -100, quo_remark: "환불" });
     const copy = (num: number) => tx((c) => copyLines({ pro, num }, pro, "__t", "2026-12-28 00:00:00", c));
-    for (const n of bad) expect(await copy(n)).toMatchObject({ count: 0, noReason: 1 });
+    for (const n of bad) expect(await copy(n)).toMatchObject({ count: 0, noReason: [n] });
     const r = await copy(good);
-    expect(r).toMatchObject({ count: 1, noReason: 0 });
+    expect(r).toMatchObject({ count: 1, noReason: [] });
     await exec("DELETE FROM QUOTATION_LINE WHERE num IN (?)", [[good, r.firstId]]);
     const all = await tx((c) => copyLines({ pro }, pro, "__copy", "2026-12-28 00:00:00", c));
-    expect(all).toMatchObject({ count: 4, noReason: 2 });
+    expect(all).toMatchObject({ count: 4, noReason: bad });
     await exec("DELETE FROM QUOTATION_LINE WHERE num IN (?) OR (pro_num = ? AND writeID = '__copy')", [bad, pro]);
   });
   it("프로젝트를 복사하면 바꾼 순서대로, 새 행사일의 해로 번호가 붙고 PO는 빈다", async (ctx) => {

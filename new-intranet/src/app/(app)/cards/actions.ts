@@ -26,6 +26,9 @@ export async function saveCardUse(fd: FormData) {
     const cardNum = num(fd, "num");
     const c = cardNum ? await getCardUse(cardNum) : undefined;
     if (cardNum && !c) redirect(withMsg("/cards", "사용 내역이 이미 삭제되었습니다.", "error"));
+    // 고칠 수 있는지를 적은 값보다 먼저 본다: 그사이 승인된 내역에 「금액을 적어 주세요」라고 하면 고쳐도 저장되지 않는 칸을 고치게 된다(4차 검토 7)
+    if (c && !canEditCardUse(me, c, (c.event_num ? await getProject(c.event_num) : undefined) ?? null))
+      throw new FormError("등록자는 프로젝트 승인요청 전까지, 관리팀·대표는 관리팀 승인 전까지 고칠 수 있습니다.");
     // 구분: 새로 쓸 때는 고른 값, 고칠 때는 처음 등록한 구분 그대로 (구분을 바꾸면 행사 실행가에 붙은 줄이 어긋난다)
     const rawKind = str(fd, "gubun", 45);
     if (!c && rawKind && kindOf(rawKind) !== rawKind) throw new FormError("구분을 다시 골라 주세요.");
@@ -102,8 +105,6 @@ export async function saveCardUse(fd: FormData) {
     if (!items.length) throw new FormError("사용 내역을 한 건 이상 적어 주세요.");
 
     if (c) {
-      const old = c.event_num ? await getProject(c.event_num) : undefined;
-      if (!canEditCardUse(me, c, old ?? null)) throw new FormError("등록자는 프로젝트 승인요청 전까지, 관리팀·대표는 관리팀 승인 전까지 고칠 수 있습니다.");
       if (p && c.event_num !== p.pro_num && projectLocked(p)) throw new FormError("관리팀 승인이 끝난 프로젝트로는 옮길 수 없습니다.");
       // 변경 기록은 저장과 같은 트랜잭션에서, 저장한 바로 그 모습으로(동시-16: 예전엔 트랜잭션 밖에서 다시 읽어 그사이 남이 고친 값이 적힐 수 있었다)
       await updateCardUse(c.num, str(fd, "_ver", 40), v, items[0], me, async (conn, before) =>
@@ -144,8 +145,9 @@ export async function removeCardUse(fd: FormData) {
     if (!c) redirect(withMsg(back, "이미 삭제된 내역입니다."));
     const p = c.event_num ? await getProject(c.event_num) : undefined;
     if (!canDeleteCardUse(me, c, p ?? null)) throw new FormError("등록자는 프로젝트 승인요청 전까지, 관리팀·대표는 관리팀 승인 전까지 지울 수 있습니다.");
-    if (!(await deleteCardUse(c.num, me))) redirect(withMsg(back, "그사이 다른 사람이 이미 삭제한 내역입니다."));
-    await audit(me, { kind: "card", action: "삭제", num: c.num, pro: c.event_num, title: `${c.card_gbn ?? ""} · ${c.used_reason ?? ""}`, before: c });
+    const done = await deleteCardUse(c.num, me, (db, now) =>
+      audit(me, { kind: "card", action: "삭제", num: now.num, pro: now.event_num, title: `${now.card_gbn ?? ""} · ${now.used_reason ?? ""}`, before: now }, db));
+    if (!done) redirect(withMsg(back, "그사이 다른 사람이 이미 삭제한 내역입니다."));
     redirect(withMsg(back, c.event_num ? "삭제했습니다. 프로젝트 실행가에서도 뺐습니다." : "삭제했습니다."));
   }, "/cards");
 }

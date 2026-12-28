@@ -1,6 +1,4 @@
-/** 실행가 화면의 결과 안내를 합치는 규칙과, 화면에서 빠진 줄에 적던 내용의 글. 화면(components/RowToasts)과 떼어 두어 시험이 바로 부른다 */
-import { KEYS, type Vals } from "@/lib/lineMerge";
-
+/** 실행가 화면의 결과 안내를 합치는 규칙. 화면(components/RowToasts)과 떼어 두어 시험이 바로 부른다 */
 /** notes: 꼭 볼 안내(팀장 승인을 풂 등). 사람이 닫을 때까지 남는다. quiet: 눈에는 안 보이고 화면 읽기에만 알리는 결과(순서 옮김) */
 export type Toast = { ok: boolean; msg: string; notes: string[]; href?: string; quiet?: boolean };
 export const NO_TOAST: Toast = { ok: true, msg: "", notes: [] };
@@ -27,7 +25,3 @@ export function nextToast(prev: Toast, r: { ok: boolean; msg: string; href?: str
   }
   return { ok: r.ok, msg, notes, href: r.href, quiet: r.quiet };
 }
-
-/** 줄에 적던 내용을 옮겨 적을 수 있는 한 줄 글로 (열 때와 달라진 칸만) */
-export const typedText = (orig: Vals, mine: Vals, cateName: (n: number) => string): string =>
-  KEYS.filter((x) => !x.same(orig, mine)).map((x) => `${x.label} ${x.show(mine, cateName).trim() || "(비움)"}`).join(" · ");

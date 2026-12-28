@@ -47,13 +47,13 @@ export function LineMove({ pro, num, label, pos, above, below }: { pro: number; 
 /** 저장된 내용 그대로 바로 아래에 복사. sorted: 표를 정렬해 보는 중(복사본이 바로 아래에 보이지 않을 수 있다) */
 export function LineCopy({ pro, num, label, sorted }: { pro: number; num: number; label: string; sorted: boolean }) {
   const { busy, run } = useRowAct();
-  // 성공이 확인될 때까지 같은 표로 보낸다: 저장됐는데 응답만 끊긴 뒤 다시 누르거나, 화면을 떠났다 와서 눌러도 두 번 복사되지 않는다
+  // 확실한 답을 받을 때까지 같은 표로 보낸다: 저장됐는데 응답만 끊긴 뒤 다시 누르거나, 화면을 떠났다 와서 눌러도 두 번 복사되지 않는다
   const kind = `line-copy:${pro}:${num}`;
   return (
     <button type="button" className="btn small" disabled={busy} aria-label={`${label} 항목 복사`}
       title={sorted ? "저장된 내용 그대로 복사합니다. 기본 순서에서는 원본 바로 아래에 놓입니다" : "저장된 내용 그대로 바로 아래에 복사합니다"}
-      onClick={() => run(() => copyLine({ pro_num: pro, num, once: sendToken(kind, ""), sorted }), {
-        done: (r) => { if (r.ok) sendDone(kind); },
+      onClick={() => run(() => copyLine({ pro_num: pro, num, once: sendToken(kind), sorted }), {
+        done: (r) => sendDone(kind, r),
         say: (r) => (r.ok && r.num ? { ...r, href: `#${lineAnchor(r.num)}` } : { ok: r.ok, msg: r.msg }),
       })}>
       {busy ? "복사 중" : "복사"}

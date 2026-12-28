@@ -1,5 +1,6 @@
+import { won } from "../money";
 import { exec, nowKst, one, rows, type Db, pool } from "../db";
-import { lineOrderSql } from "./lineOrder";
+import { dropOrder, lineOrderSql } from "./lineOrder";
 import { adjustNoReasonSql, adjustPickedSql, adjustStatusOf, cardLineSql, LINE_STATUS, lineExpectSql, lineAmounts, lineCompanySql, lineFreeSql, lineRemarkSql, lineStatusSql, lineSumSql } from "../rules";
 import { resolveCategory } from "./masters";
 import { looseOf, looseSql, orderSql, sqlText, type Sort } from "../sort";
@@ -36,6 +37,16 @@ export type Line = LineRow & { company_text: string; remark_text: string };
 export const lineTitle = (l: Pick<Line, "cate1_name" | "cate2_name" | "quo_company"> | undefined) =>
   [l?.cate1_name, l?.cate2_name, l?.quo_company].map((x) => (x ?? "").trim()).filter(Boolean).join(" / ") || "견적 항목";
 
+/**
+ * 여러 줄을 한꺼번에 가리킬 때의 이름: 이름이 같은 줄이 둘 이상이면 견적가를 붙여 가린다. 견적가까지 같으면 몇 번째 항목인지 붙인다.
+ */
+export function lineTitles(list: readonly Line[]): Map<number, string> {
+  const again = (names: readonly string[]) => new Set(names.filter((t, i) => names.indexOf(t) !== i));
+  const plain = list.map(lineTitle), twice = again(plain);
+  const priced = plain.map((t, i) => (twice.has(t) ? `${t} · 견적가 ${won(list[i].quo_expect)}` : t)), still = again(priced);
+  return new Map(list.map((l, i) => [l.num, still.has(priced[i]) ? `${priced[i]} · ${i + 1}번째 항목` : priced[i]]));
+}
+
 export type LineFilter = { cate1?: string; cate2?: string; company?: string };
 
 /** 페이먼트·견적 표 머리글 정렬 */
@@ -58,7 +69,7 @@ export const LINE_SORT: Record<string, string> = {
 /** 줄을 읽는 칸: 저장된 칸 + 보이는 업체·비고 글자. 비고의 하위 질의는 별칭 cu 라 WHERE·ORDER 의 칸 이름은 그대로 줄 표를 가리킨다 */
 const LINE_COLS = `l.*, ${lineCompanySql("l.")} AS company_text, ${lineRemarkSql("l.")} AS remark_text`;
 
-export async function listLines(proNum: number, f: LineFilter = {}, sort?: Sort) {
+export async function listLines(proNum: number, f: LineFilter = {}, sort?: Sort, db: Db = pool()) {
   const w = ["pro_num = ?"];
   const p: unknown[] = [proNum];
   if (f.cate1) {
@@ -70,7 +81,7 @@ export async function listLines(proNum: number, f: LineFilter = {}, sort?: Sort)
     else (w.push("cate2_name = ?"), p.push(f.cate2));
   }
   if (f.company) (w.push(looseSql(lineCompanySql())), p.push(looseOf(f.company)));
-  return rows<Line>(`SELECT ${LINE_COLS} FROM QUOTATION_LINE l WHERE ${w.join(" AND ")} ORDER BY ${orderSql(sort, LINE_SORT, lineOrderSql("l."))}`, p);
+  return rows<Line>(`SELECT ${LINE_COLS} FROM QUOTATION_LINE l WHERE ${w.join(" AND ")} ORDER BY ${orderSql(sort, LINE_SORT, lineOrderSql("l."))}`, p, db);
 }
 
 export const getLine = (num: number, db: Db = pool()) => one<Line>(`SELECT ${LINE_COLS} FROM QUOTATION_LINE l WHERE num = ?`, [num], db);
@@ -137,19 +148,23 @@ export async function insertLine(proNum: number, v: LineInput, writer: string, d
  * 저장된 항목을 그대로 베껴 새 항목으로 넣는다(프로젝트 복사 = 법인카드 항목을 뺀 전부, 항목 복사 = 한 항목). 넣은 수와 첫 번호를 돌려준다.
  * 결재·페이먼트는 베끼지 않는다: 「조정」으로 저장된 것만 조정, 나머지는 페이먼트등록 상태로 시작한다. 견적가·매출이익은 다시 계산한다.
  * 넣는 차례가 새 항목의 등록 차례가 되므로, 바꿔 둔 순서대로 넣는다.
- * 조정 항목은 비고에 사유가 있어야 새로 만들 수 있다(rules.adjustReasonProblem). 사유 없는 옛 조정 항목은 복사하지 않고 그 수를 noReason 으로 알린다: 부른 곳이 사용자에게 알린다.
+ * 조정 항목은 비고에 사유가 있어야 새로 만들 수 있다(rules.adjustReasonProblem). 사유 없는 옛 조정 항목은 복사하지 않고 그 번호를 noReason 으로 알린다: 부른 곳이 사용자에게 알린다.
+ * 원본을 번호 순으로 잠근 뒤 세고 베낀다: 세는 것과 베끼는 것 사이에 원본이 바뀌면 알린 수와 들어간 항목이 어긋난다.
+ * 수량·일수가 빈 옛 항목은 1로 적는다(rules.countInput: 견적가를 그렇게 계산했다).
  */
-export async function copyLines(from: { pro: number; num?: number }, toPro: number, writer: string, at: string, db: Db): Promise<{ count: number; firstId: number; noReason: number }> {
-  const pick = `l.pro_num = ? AND NOT ${cardLineSql("l.")}${from.num ? " AND l.num = ?" : ""}`;
-  const srcArgs = [from.pro, ...(from.num ? [from.num] : [])];
-  const noReason = Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM QUOTATION_LINE l WHERE ${pick} AND ${adjustNoReasonSql("l.")}`, srcArgs, db))?.n ?? 0);
+export async function copyLines(from: { pro: number; num?: number }, toPro: number, writer: string, at: string, db: Db): Promise<{ count: number; firstId: number; noReason: number[] }> {
+  const single = from.num !== undefined;
+  const pick = `l.pro_num = ?${single ? " AND l.num = ?" : ""}`;
+  const srcArgs = single ? [from.pro, from.num] : [from.pro];
+  await rows(`SELECT l.num FROM QUOTATION_LINE l WHERE ${pick} ORDER BY l.num FOR UPDATE`, srcArgs, db);
+  const noReason = (await rows<{ num: number }>(`SELECT l.num FROM QUOTATION_LINE l WHERE ${pick} AND NOT ${cardLineSql("l.")} AND ${adjustNoReasonSql("l.")} ORDER BY l.num`, srcArgs, db)).map((r) => Number(r.num));
   const r = await exec(
     `INSERT INTO QUOTATION_LINE (pro_num, cate1_num, cate1_name, cate1_align, cate2_num, cate2_name, cate2_align, quo_price, quo_soo, quo_day,
        quo_expect, quo_execute, quo_benefit, quo_company, quo_remark, writeID, app_date, pay_status)
-     SELECT ?, l.cate1_num, l.cate1_name, l.cate1_align, l.cate2_num, l.cate2_name, l.cate2_align, l.quo_price, l.quo_soo, l.quo_day,
+     SELECT ?, l.cate1_num, l.cate1_name, l.cate1_align, l.cate2_num, l.cate2_name, l.cate2_align, l.quo_price, COALESCE(l.quo_soo, 1), COALESCE(l.quo_day, 1),
        ${lineExpectSql("l.")}, l.quo_execute, ${lineExpectSql("l.")} - COALESCE(l.quo_execute, 0), l.quo_company, l.quo_remark, ?, ?,
        CASE WHEN ${adjustPickedSql("l.")} THEN '${LINE_STATUS.adjust}' ELSE ? END
-     FROM QUOTATION_LINE l WHERE ${pick} AND NOT ${adjustNoReasonSql("l.")} ORDER BY ${lineOrderSql("l.")}`,
+     FROM QUOTATION_LINE l WHERE ${pick} AND NOT ${cardLineSql("l.")} AND NOT ${adjustNoReasonSql("l.")} ORDER BY ${lineOrderSql("l.")}`,
     [toPro, writer, at, LINE_STATUS.registered, ...srcArgs],
     db,
   );
@@ -204,7 +219,10 @@ export const LINE_VER = ["cate1_num", "cate1_name", "cate2_num", "cate2_name", "
  */
 export const LINE_BODY = ["num", "quo_expect", ...LINE_VER.filter((k) => k !== "pay_status")];
 
-export const deleteLine = (line: LockedLine, db: Db) => exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [line.num], db);
+export async function deleteLine(line: LockedLine, db: Db) {
+  await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [line.num], db);
+  await dropOrder(line.num, db);
+}
 
 export async function setLineStatus(proNum: number, nums: number[], status: string, db: Db = pool()) {
   if (!nums.length) return;

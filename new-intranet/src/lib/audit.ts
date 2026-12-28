@@ -9,7 +9,7 @@
  *   - 계좌가 보이는 화면(업체 목록·업체 수정)을 열거나 페이먼트를 인쇄하면 「열람」으로 남긴다(auditView).
  *   - 보관: 열람은 1년, 그 밖의 기록은 5년. 지난 것은 로그인할 때 지운다(pruneAudit, KEEP).
  */
-import { exec, nowKst, one, rows, type Db, pool } from "./db";
+import { exec, nowKst, one, rows, txGone, type Db, pool } from "./db";
 import { likeOf, orderSql, sqlText, type Sort } from "./sort";
 import { errorSummary, logError } from "./log";
 import { maskAccountNo } from "./bankAccount";
@@ -22,6 +22,8 @@ type RowLike = object | null | undefined;
 const SECRET = new Set(["neo_pass", "pass_hash", "smtpPass", "pass"]);
 /** 전후 비교에서 빼는 칸: 저장할 때마다 바뀌는 시각 등 */
 const NOISE = new Set(["app_date", "modi_date", "enter_date", "updated_at", "write_date", "wdate"]);
+/** 저장된 칸이 아니라 화면에 보이려고 읽을 때 만든 글자(repo/lines LINE_COLS). 업체를 고치면 한 번 고친 것이 두 칸 바뀐 것으로 남았다 */
+const SHOWN = new Set(["company_text", "remark_text"]);
 const MAX_VALUE = 500;
 /** 계좌 칸: 업체 account_number, 페이먼트 pay_account·body_account, 나눈 계좌 account_no 등. 새 칸도 이름에 account 가 있으면 저절로 가린다 */
 export const isAccountKey = (k: string) => /account/i.test(k);
@@ -41,7 +43,7 @@ export function diffRows(before: RowLike, after: RowLike): Record<string, [strin
   const a = (after ?? {}) as Record<string, unknown>;
   const out: Record<string, [string, string]> = {};
   for (const k of new Set([...Object.keys(b), ...Object.keys(a)])) {
-    if (NOISE.has(k)) continue;
+    if (NOISE.has(k) || SHOWN.has(k)) continue;
     // 비교는 전체 글자로 한다 (보여 줄 때만 줄인다). 줄인 앞부분이 같으면 뒤쪽이 바뀐 것이다
     if (full(b[k]) === full(a[k])) continue;
     if (SECRET.has(k)) {
@@ -58,7 +60,7 @@ export function diffRows(before: RowLike, after: RowLike): Record<string, [strin
 export function valuesOf(row: RowLike, whole = false): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries((row ?? {}) as Record<string, unknown>)) {
-    if (SECRET.has(k) || NOISE.has(k)) continue;
+    if (SECRET.has(k) || NOISE.has(k) || SHOWN.has(k)) continue;
     const s = safe(k, full(v));
     if (s) out[k] = whole ? s : cut(s);
   }
@@ -144,6 +146,8 @@ export async function audit(actor: Actor, e: AuditEntry, db: Db = pool()): Promi
     );
     return true;
   } catch (err) {
+    // 본 저장의 트랜잭션까지 되돌려진 오류를 삼키면 저장이 사라졌는데 저장됐다고 알린다: 다시 던져 db.tx 가 다시 하거나 알리게 한다
+    if (db !== pool() && txGone(err)) throw err;
     logError("audit", "변경 기록을 남기지 못함", err);
     // 기록을 남기지 못한 사실만이라도 남긴다 (관리팀이 변경 기록 화면에서 「기록 실패」로 본다)
     try {
@@ -155,7 +159,8 @@ export async function audit(actor: Actor, e: AuditEntry, db: Db = pool()): Promi
         ],
         db,
       );
-    } catch {
+    } catch (e) {
+      if (db !== pool() && txGone(e)) throw e;
       /* DB가 아예 닿지 않는 경우: 서버 로그에만 남는다 */
     }
     return false;

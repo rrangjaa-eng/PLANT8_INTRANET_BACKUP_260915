@@ -1,5 +1,5 @@
 # 여러 명이 함께 고칠 때 문제(12-28, 동시-12·13·14·16~20·22) — 점검표
-화면: src/app/(app)/cards/CardForm.tsx, src/app/(app)/cards/master/page.tsx, src/app/(app)/clients/page.tsx, src/app/(app)/layout.tsx, src/app/(app)/members/page.tsx, src/app/(app)/partners/page.tsx, src/app/(app)/payments/request/page.tsx, src/app/(app)/profile/page.tsx, src/app/(app)/projects/ProjectForm.tsx, src/app/(app)/projects/[id]/edit/page.tsx, src/app/(app)/projects/[id]/lines/page.tsx, src/app/(app)/reserve/[id]/page.tsx, src/app/(app)/reserve/bill/[id]/page.tsx, src/app/(app)/settings/audit/page.tsx, src/app/(app)/settings/categories/page.tsx, src/app/(app)/settings/page.tsx, src/app/globals.css, src/components/ActionForm.tsx, src/components/FormKeeper.tsx, src/components/LineCells.tsx, src/components/Pop.tsx, src/components/SyncDropNote.tsx, src/app/(app)/ledger/page.tsx, src/components/PayDueField.tsx, src/components/PayCells.tsx, src/components/PaymentButtons.tsx, src/components/InvoiceRows.tsx, src/components/CategoryPicker.tsx, src/components/TaxRulesEditor.tsx, src/components/NewLineRows.tsx, src/components/ClashNote.tsx, src/components/keepGroup.ts
+화면: src/app/(app)/cards/CardForm.tsx, src/app/(app)/cards/master/page.tsx, src/app/(app)/clients/page.tsx, src/app/(app)/layout.tsx, src/app/(app)/members/page.tsx, src/app/(app)/partners/page.tsx, src/app/(app)/payments/request/page.tsx, src/app/(app)/profile/page.tsx, src/app/(app)/projects/ProjectForm.tsx, src/app/(app)/projects/[id]/edit/page.tsx, src/app/(app)/projects/[id]/lines/page.tsx, src/app/(app)/reserve/[id]/page.tsx, src/app/(app)/reserve/bill/[id]/page.tsx, src/app/(app)/settings/audit/page.tsx, src/app/(app)/settings/categories/page.tsx, src/app/(app)/settings/page.tsx, src/app/globals.css, src/components/ActionForm.tsx, src/components/FormKeeper.tsx, src/components/LineCells.tsx, src/components/Pop.tsx, src/components/SyncDropNote.tsx, src/app/(app)/ledger/page.tsx, src/components/PayDueField.tsx, src/components/PayCells.tsx, src/components/PaymentButtons.tsx, src/components/InvoiceRows.tsx, src/components/CategoryPicker.tsx, src/components/TaxRulesEditor.tsx, src/components/NewLineRows.tsx, src/components/ClashNote.tsx, src/components/keepGroup.ts, src/components/AccountFields.tsx, src/components/PayeeFields.tsx, src/components/TaxMoney.tsx, src/components/PayDateReason.tsx, src/components/ReasonPick.tsx, src/components/QuoteRows.tsx, src/app/(app)/projects/carry/page.tsx
 기준: 10명 동시 이용 점검 보고서 https://claude.ai/artifact/RFGzdJYrui9LxWCWcDxC92 , 사용자 카드 결정(12-28): 내가 고친 칸만 채우기 / 계정 잠금(관리팀이 풀기) / 단추만 더하기 / 그 건 화면에 띠로 알리기.
 있던 모양(.flash, .btn.mini, 위쪽 막대 단추, 경고 색)만 씀. 새 색·글꼴 없음.
 확인: 로컬 앱(MySQL 8.0)에서 두 사람으로 나눠 로그인해 실제로 누름. 캡처 /mnt/project-files/new-intranet/concurrency-edit-1228/
@@ -29,3 +29,12 @@
 - [x] 지급예정일(목록·지급요청서): 먼저 바꾼 날짜를 알리고, 내가 고른 날짜를 남김. 한 번 더 누르면 저장 — 근거: P.NO 1389 로 실제로 누름.
 - [x] 팝업: 새 페이먼트를 저장한 창에서, 목록의 같은 페이먼트를 누르면 창이 하나 더 열리지 않음 — 근거: 새로 열린 창 0개.
 - [x] 휴대폰 폭 360px: 실행가·페이먼트 등록, 설정, 법인카드 수정, 프로젝트 수정, 페이먼트, 결재 대기, 분류 관리에서 가로 밀림 없음 — 근거: 화면 너비 360/360 실측.
+
+## 2차·3차 검토 뒤 다시 확인한 것
+- [x] 지급예정일: 다른 사람이 날짜를 지운 뒤 내가 고친 날짜를 저장하면 덮지 않고 「다른 사람이 저장한 값: (빈칸)」을 보임 — 근거: 페이먼트 목록 P.NO 2190, 결재 대기 P.NO 1388 로 누름, clash-due-deleted-payments.png.
+- [x] 새 항목 「등록」을 누르면 답이 올 때까지 그 줄에 적을 수 없고, 한 번만 등록됨 — 근거: 답을 1.5초 늦춰 확인, 등록 1건.
+- [x] 겹친 칸에 다른 사람 값과 같게 적으면 표시가 사라지고, 그 뒤 다시 고쳐도 뜨지 않음 — 근거: 실행가 700/900 으로 누름.
+- [x] 묶어서 올리려고 고른 줄이 거르기로 숨으면 고른 칸도 함께 없어짐 — 근거: 업체명으로 거른 뒤 고른 칸 0개.
+- [x] 지급 정보: 계좌·담당자를 덩어리로 견주고 「그 값으로」를 누르면 계좌 셋이 함께 바뀜 — 근거: P.NO 2190.
+- [x] 견적 작성: 로그인이 끊긴 뒤 다시 들어오면 늘린 줄까지 적던 내용이 돌아옴 — 근거: 10줄, 첫 줄과 끝 줄 확인.
+- [x] 이월 후보: 다른 창에서 먼저 정했으면 바꾸지 않고 알림 — 근거: 두 창으로 누름.

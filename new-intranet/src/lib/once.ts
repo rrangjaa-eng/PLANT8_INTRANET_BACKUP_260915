@@ -11,7 +11,7 @@ import { stripMsg } from "./form";
 
 /** 첫 저장의 결과: 안내 글과 만든 화면 주소 */
 export type Made = { msg: string; url?: string };
-type Slot = { mode: "run" | "reply"; token?: string; written?: string; made?: Made };
+type Slot = { mode: "run" | "reply"; token?: string; sig?: string; written?: string; made?: Made };
 const slots = new AsyncLocalStorage<Slot>();
 
 export class DuplicateSubmit extends Error {
@@ -27,10 +27,18 @@ export const withOnceSlot = <T>(mode: Slot["mode"], fn: () => Promise<T>) => slo
 export const onceMode = () => slots.getStore()?.mode;
 
 /** firstTime 이 표를 맡긴다. run·reply 밖에서 부르면 표가 어디에도 적히지 않으므로 멈춘다 */
-export function holdToken(token: string) {
+export function holdToken(token: string, sig: string) {
   const s = slots.getStore();
   if (!s) throw new Error("[once] firstTime 은 run·reply 안에서만 부른다");
   s.token = token;
+  s.sig = sig;
+}
+/** 이번에 보낸 내용의 지문(action.bodySig). 표와 함께 적고, 같은 표가 다시 왔을 때 견준다 */
+export const heldSig = () => slots.getStore()?.sig;
+/** 이미 쓴 표였다: 맡긴 것을 거둔다 */
+export function dropToken() {
+  const s = slots.getStore();
+  if (s) s.token = undefined;
 }
 
 /** db.tx 가 트랜잭션을 열 때 한 번 가져간다. 되돌려지면 giveBack 으로 다시 맡긴다 */

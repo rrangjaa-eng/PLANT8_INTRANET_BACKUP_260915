@@ -1,3 +1,4 @@
+import type { PoolConnection } from "mysql2/promise";
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { amountMatchSql, PAYMENT_TABLES } from "../paymentTables";
 import { looseOf, looseSql, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
@@ -433,6 +434,11 @@ export async function savePayment(opts: {
   /** 같은 트랜잭션 안에서 함께 저장할 것(계좌·확정 금액·사유 등). 승인요청 전에 부른다 */
   alsoSave?: (id: number, c: Db) => Promise<void>;
   /**
+   * 저장·승인요청을 마친 뒤 같은 트랜잭션에서 할 일(변경 기록). before 는 잠근 뒤 읽은 고치기 전, after 는 방금 저장한 것.
+   * 트랜잭션이 끝난 뒤 다시 읽으면 그사이 결재자가 누른 승인까지 이 사람이 고친 것으로 적힌다(2차 검토 16).
+   */
+  onSaved?: (r: { before: Payment | undefined; after: Payment }, c: Db) => Promise<unknown>;
+  /**
    * 화면이 입금 계좌(담당자·계좌)를 고른 업체. 줄을 잠근 뒤 줄의 업체와 같을 때만 저장한다(다르면 LinesChanged(PAYEE_CHANGED)).
    * 새 페이먼트와 업체가 바뀐 페이먼트는 그 업체에 입금 계좌(확인된 등록 계좌)가 있어야 한다(accounts.payeesOf, 화면과 같은 규칙).
    */
@@ -497,6 +503,7 @@ export async function savePayment(opts: {
       if (!paymentRequestable(fresh)) throw new FormError("이미 승인요청한 페이먼트입니다.");
       await applyRequest(fresh, opts.request(fresh), actor, c);
     }
+    if (opts.onSaved) await opts.onSaved({ before: cur, after: (await getPayment(id, c))! }, c);
     return id;
   }, undefined, PAYMENT_LOCK_TX);
 }
@@ -528,18 +535,24 @@ async function applyRequest(p: Payment, t: RequestStep, actor: Member, c: Db) {
   if (yes(t.REQ_CEO)) await logApproval("payment", p.num, p.pro_num, AUTO_PASS_ACTION.ceo, auto, "", c);
 }
 
+/** 지급예정일이 바뀔 때 같은 트랜잭션에서 할 일(변경 기록) */
+type DueDo = (c: PoolConnection, r: { p: Payment; before: string; after: string }) => Promise<unknown>;
+
 /**
  * 지급예정일만 따로 저장. 지급요청서를 잠근 뒤 지금도 저장할 수 있는 상태인지 다시 본다
  * (그사이 반려·삭제됐으면 저장하지 않는다. 반려는 날짜를 지우므로 뒤늦은 저장이 날짜를 되살리면 안 된다).
  * 돌려주는 값: 바꾸기 전 날짜. 저장할 수 없으면 null.
  */
-export async function saveDueChecked(num: number, ask: DueAsk, actor: Member): Promise<{ before: string; after: string; kept: boolean } | null> {
+export async function saveDueChecked(num: number, ask: DueAsk, actor: Member, alsoDo?: DueDo): Promise<{ before: string; after: string; kept: boolean } | null> {
   return tx(async (c) => {
     const p = await lockPayment(num, c);
     if (!p || !paymentDueEditable(actor, p)) return null;
     const before = (await one<{ d: string }>("SELECT DATE_FORMAT(due_date, '%Y-%m-%d') d FROM app_payment_due WHERE pay_num = ?", [num], c))?.d ?? "";
     const to = decideDue(before, ask);
-    if (before !== to.iso) await saveDue(num, to.iso, actor, c);
+    if (before !== to.iso) {
+      await saveDue(num, to.iso, actor, c);
+      if (alsoDo) await alsoDo(c, { p, before, after: to.iso });
+    }
     return { before, after: to.iso, kept: to.kept };
   }, undefined, PAYMENT_LOCK_TX);
 }
@@ -557,6 +570,7 @@ export async function applyPaymentAction(
   seen: string,
   /** 관리팀 승인과 함께 적는 지급예정일. undefined면 건드리지 않는다. 승인과 같은 트랜잭션에서 저장하고, 그사이 다른 사람이 바꾼 날짜는 덮지 않는다(payDue.decideDue) */
   due?: DueAsk,
+  dueDo?: DueDo,
 ): Promise<(Payment & { dueBefore?: string; dueAfter?: string }) | null> {
   return tx(async (c) => {
     const p = await lockPaymentWithLines(num, c);
@@ -582,14 +596,22 @@ export async function applyPaymentAction(
     if (action === "adminApprove" && due !== undefined) {
       const dueBefore = (await one<{ d: string }>("SELECT DATE_FORMAT(due_date, '%Y-%m-%d') d FROM app_payment_due WHERE pay_num = ?", [p.num], c))?.d ?? "";
       const to = decideDue(dueBefore, due);
-      if (dueBefore !== to.iso) await saveDue(p.num, to.iso, actor, c);
+      if (dueBefore !== to.iso) {
+        await saveDue(p.num, to.iso, actor, c);
+        if (dueDo) await dueDo(c, { p, before: dueBefore, after: to.iso });
+      }
       return { ...p, dueBefore, dueAfter: to.iso };
     }
     return p;
   }, undefined, PAYMENT_LOCK_TX);
 }
 
-export async function deletePayment(num: number, actor: Member): Promise<Payment | null> {
+export async function deletePayment(
+  num: number,
+  actor: Member,
+  /** 같은 트랜잭션에서 할 일(변경 기록) */
+  alsoDo?: (c: PoolConnection, before: Payment) => Promise<unknown>,
+): Promise<Payment | null> {
   return tx(async (c) => {
     const p = await lockPaymentWithLines(num, c);
     if (!p || !paymentActions(actor, p).includes("delete")) return null;
@@ -599,6 +621,7 @@ export async function deletePayment(num: number, actor: Member): Promise<Payment
     // 묶였던 줄을 다시 「페이먼트등록」으로 (법인카드 줄은 setLineStatus 가 늘 뺀다)
     await setLineStatus(p.pro_num, p.line_nums, LINE_STATUS.registered, c);
     await logApproval("payment", p.num, p.pro_num, "delete", actor, "", c);
+    if (alsoDo) await alsoDo(c, p);
     return p;
   }, undefined, PAYMENT_LOCK_TX);
 }

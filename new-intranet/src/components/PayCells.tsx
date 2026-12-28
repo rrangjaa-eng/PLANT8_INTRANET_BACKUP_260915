@@ -1,5 +1,6 @@
 import { Why } from "@/components/Why";
 import { PayDueField } from "./PayDueField";
+import { dueKeep } from "@/lib/keepForm";
 import Link from "next/link";
 import { signedAmount, won } from "@/lib/money";
 import { projectDateLines, showDate, showDates, toIso } from "@/lib/dates";
@@ -68,7 +69,7 @@ export function PayDueCell({ p, editable, approveForm, back }: { p: PaymentRow; 
     <td className="due" data-l="지급예정일">
       <span className="due-edit">
         {!approveForm && (
-          <ActionForm id={form} action={savePayDue}>
+          <ActionForm id={form} action={savePayDue} data-keep={dueKeep(p.num)}>
             <input type="hidden" name="num" value={p.num} />
             <input type="hidden" name="back" value={back} />
           </ActionForm>

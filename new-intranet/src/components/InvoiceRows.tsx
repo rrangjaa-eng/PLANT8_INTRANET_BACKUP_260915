@@ -3,12 +3,11 @@ import { DateInput } from "@/components/DateInput";
 import { DATE_RANGE, showDate } from "@/lib/dates";
 import { ClashNote } from "./ClashNote";
 import { useKeptValue } from "./keepGroup";
+import { sameInvoices, savedInvoices, type InvoiceRow } from "@/lib/sameSaved";
 
-type Row = { money: string; date: string };
+type Row = InvoiceRow;
 const EMPTY: Row = { money: "", date: "" };
-/** 적힌 줄만(빈 줄은 저장되지 않는다) */
-const filled = (rows: Row[]) => rows.map((r) => ({ money: r.money.trim(), date: r.date })).filter((r) => r.money || r.date);
-const same = (a: Row[], b: Row[]) => JSON.stringify(filled(a)) === JSON.stringify(filled(b));
+const say = (l: Row[]) => savedInvoices(l).map((r) => `${r.money || "금액 없음"} (${showDate(r.date) || "발행일 없음"})`).join(", ");
 /** 끝의 빈 줄을 정리하고 적을 자리를 남긴다(앞쪽 줄의 차례는 그대로: 줄마다 붙는 표시가 차례로 맞춰진다) */
 const pad = (rows: Row[]) => {
   let n = rows.length;
@@ -29,11 +28,10 @@ export function InvoiceRows({ rows, advance = [] }: {
   advance?: boolean[];
 }) {
   const now: Row[] = rows.map((r) => ({ money: r.money, date: r.date }));
-  const { box, val: list, setVal: setList, clash, take } = useKeptValue<Row[]>("invoices", now, same, pad);
+  const { box, val: list, setVal: setList, clash, take } = useKeptValue<Row[]>({ key: "invoices", now, same: sameInvoices, load: pad, tell: (v) => `계산서: ${say(v) || "(모두 지움)"}` });
   const set = (i: number, patch: Partial<Row>) => setList((l) => l.map((r, k) => (k === i ? { ...r, ...patch } : r)));
   // 저장된 줄의 표시(선수금·읽을 수 없는 날짜)는 그 줄 내용이 저장된 그대로일 때만 맞다
   const kept = (i: number) => !!rows[i] && !!list[i] && rows[i].money === list[i].money && rows[i].date === list[i].date;
-  const say = (l: Row[]) => filled(l).map((r) => `${r.money || "금액 없음"} (${showDate(r.date) || "발행일 없음"})`).join(", ");
   return (
     <div className="keep-own" data-keep-own="" data-clash={clash ? "1" : undefined} ref={box as React.Ref<HTMLDivElement>}>
       {list.map((r, i) => (

@@ -55,6 +55,7 @@ vi.mock("@/lib/settings", async (orig) => {
   return { ...real, getSettings: async () => ({ ...DEFAULTS, ...who.over }) };
 });
 
+import { newOnceToken as newToken } from "@/lib/onceToken";
 import { exec, one, pool, rows } from "@/lib/db";
 import { dbUp } from "./dbUp";
 import { dropClient, makeClient } from "./clientFixture";
@@ -179,7 +180,8 @@ describe("비밀번호 바꾸기 (내정보수정)", () => {
 describe("직원 추가·수정·삭제", () => {
   const save = async (v: Record<string, string>) => {
     const { saveMember } = await import("@/app/(app)/members/actions");
-    return moved(saveMember(form({ neo_leader: "N", neo_auth: "1", neo_mail: "", ...v })));
+    // 새 직원 폼에는 두 번 등록 막기 표가 있다(화면의 <Once />)
+    return moved(saveMember(form({ neo_leader: "N", neo_auth: "1", neo_mail: "", ...(v.neo_no ? {} : { _once: newToken() }), ...v })));
   };
   const remove = async (no: number) => {
     const { removeMember } = await import("@/app/(app)/members/actions");

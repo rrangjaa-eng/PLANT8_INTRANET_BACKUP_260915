@@ -1,7 +1,7 @@
 import { exec, nowKst, one, pool, rows, tx, type Db } from "../db";
 import type { PoolConnection } from "mysql2/promise";
 import { FormError } from "../form";
-import { lockFresh } from "../fresh";
+import { checkSeen } from "../fresh";
 import { isMgmt, teamOfSubteam, type Member } from "../roles";
 import { roleTeamSql, seeCardWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { CARD_GENERAL, KIND_ALIAS } from "../cardKinds";
@@ -276,12 +276,18 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
   return tx(async (conn) => {
     const peek = await peekCardEvent(num, conn);
     if (peek === undefined) throw new FormError("그사이 삭제된 내역입니다.");
-    const lockCard = () => lockFresh<CardUse>(conn, { table: "CARD_USED", key: "num", id: num, seen, keys: CARD_VER, gone: "그사이 삭제된 내역입니다." });
+    const lockCard = async () => {
+      const r = await one<CardUse>("SELECT * FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
+      if (!r) throw new FormError("그사이 삭제된 내역입니다.");
+      return r;
+    };
     // me 가 없으면(관리 쪽 호출) 같은 차례로 잠그되 등록자 검사만 건너뛴다
     const old = (await lockCardProjects([peek, general ? null : v.event_num], conn, {
       target: general || Number(v.event_num) === Number(peek) ? null : v.event_num,
       owner: { me, lockCard },
     }))!;
+    // 고칠 수 있는 내역인지(lockCardProjects) 본 뒤에 지문을 본다(fresh.lockFresh 의 open 과 같은 차례)
+    checkSeen(seen, old, CARD_VER);
     const c = general ? NO_CATE : await resolveCategory(v.cate1, v.cate2, v.cate1_text, v.cate2_text, conn, { cate1: old.cate1_num, cate2: old.cate2_num });
     await holdCard(v.card_gbn, conn, old.card_gbn);
     await exec(
@@ -310,7 +316,7 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
  * 돌려주는 값: 이번에 지웠으면 true, 그사이 다른 사람이 먼저 지웠으면 false.
  * 두 사람이 같은 내역을 함께 지우면 늦은 쪽은 지운 것이 없으므로 「삭제했습니다」·변경 기록을 남기지 않게 알린다.
  */
-export async function deleteCardUse(num: number, me?: Member): Promise<boolean> {
+export async function deleteCardUse(num: number, me?: Member, /** 같은 트랜잭션에서 할 일(변경 기록): 잠근 뒤 읽은 지우기 전 내용 */ gone?: (c: Db, before: CardUse) => Promise<unknown>): Promise<boolean> {
   return tx(async (conn) => {
     const peek = await peekCardEvent(num, conn);
     if (peek === undefined) return false; // 이미 지워짐
@@ -321,8 +327,11 @@ export async function deleteCardUse(num: number, me?: Member): Promise<boolean> 
     };
     await lockCardProjects([peek], conn, { owner: { me, lockCard } });
     await dropCardOrder(num, 0, conn);
+    const before = await getCardUse(num, conn);
     await exec("DELETE FROM QUOTATION_LINE WHERE card_num = ?", [num], conn);
-    return (await exec("DELETE FROM CARD_USED WHERE num = ?", [num], conn)).affectedRows > 0;
+    const done = (await exec("DELETE FROM CARD_USED WHERE num = ?", [num], conn)).affectedRows > 0;
+    if (done && gone && before) await gone(conn, before);
+    return done;
   }, undefined, { readCommitted: true });
 }
 

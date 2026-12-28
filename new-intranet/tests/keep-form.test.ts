@@ -1,7 +1,7 @@
 /** 되돌아온 화면에서 적던 폼을 찾는 규칙과 칸 기준값을 새로 적는 때(lib/keepForm, 결정 2026-12-28 동시-12) */
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { baseAfter, contentOf, findForm, fromFields, identOf, isEdited, ordOf, type Field, type FormMark } from "@/lib/keepForm";
-import { poOf } from "@/lib/po";
+import { baseAfter, dueKeep, findForm, identOf, ordOf, type FormMark } from "@/lib/keepForm";
 
 const F = (ident: string, ...names: string[]): FormMark => ({ ident, names });
 
@@ -17,6 +17,9 @@ describe("적던 폼 찾기", () => {
   it("식별 칸이 아닌 숨은 칸(back·_ver 등)이 달라도 같은 폼", () => {
     expect(identOf("", [["num", "1"], ["_ver", "aa"]])).toBe(identOf("", [["num", "1"], ["_ver", "bb"]]));
     expect(identOf("due-1", [["num", "1"]])).toBe("#due-1");
+    // 지급예정일은 승인 단추가 있으면 승인 폼, 없으면 날짜만 저장하는 폼에 있다: data-keep 이 같으면 같은 폼
+    expect(identOf("approve-7", [["num", "7"], ["action", "mgr"]], dueKeep(7))).toBe(identOf("", [["num", "7"]], dueKeep(7)));
+    expect(identOf("", [], dueKeep(7))).not.toBe(identOf("", [], dueKeep(8)));
   });
   it("표식이 같은 폼이 여럿이면 차례로 가리고, 칸이 더 생긴 폼은 하나뿐일 때만 같은 폼으로 본다", () => {
     const two = [F("x", "a"), F("x", "a")];
@@ -42,28 +45,29 @@ describe("기준값을 새로 적는 때", () => {
   });
 });
 
-describe("덩어리로 묶기 전 화면이 적어 둔 칸", () => {
-  const po = { names: ["po_gbn", "po_number"], make: (v: Record<string, string>) => poOf(v.po_gbn, v.po_number) };
-  it("두 칸을 한 덩어리로 읽는다(번호가 있으면 「있음」)", () => {
-    const f: Field[] = [["projectname", 0, "행사", null, ""], ["po_gbn", 0, "N", null, "N"], ["po_number", 0, " KA-1 ", null, ""]];
-    expect(fromFields(po, f)).toEqual({ orig: { po_gbn: "N", po_number: "" }, mine: { po_gbn: "Y", po_number: "KA-1" }, open: false });
+describe("다시 채우기 — 코드 검사", () => {
+  const src = (p: string) => readFileSync(p, "utf8");
+  it("보관한 모양의 판(fmt)이 지금과 다르면 되채우지 않는다: 새 버전이 배포된 뒤 옛 모양이 그대로 들어가지 않게", () => {
+    expect(src("src/components/FormKeeper.tsx")).toMatch(/fmt !== FMT/);
   });
-  it("칸이 하나라도 없으면 읽지 않는다", () => {
-    expect(fromFields(po, [["po_gbn", 0, "Y", null, "N"]])).toBeNull();
+  it("보이지 않는 줄의 체크 상자는 그리지 않는다: 거른 뒤 숨은 줄까지 묶어 승인요청되지 않게", () => {
+    expect(src("src/app/(app)/projects/[id]/lines/page.tsx")).toMatch(/<WhenShown>\s*<input[^>]*type="checkbox"/);
   });
-});
-
-describe("보관할 칸과 보낸 내용", () => {
-  it("연 때와 다르거나 겹친 것을 정하지 않은 칸만 고친 칸이다", () => {
-    expect(isEdited(["a", 0, "1", null, "1"])).toBe(false);
-    expect(isEdited(["a", 0, "2", null, "1"])).toBe(true);
-    expect(isEdited(["a", 0, "1", null, "1", true])).toBe(true);
-    expect(isEdited(["a", 0, "on", true, true])).toBe(false);
-    expect(isEdited(["a", 0, "on", false, true])).toBe(true);
-    expect(isEdited(["a", 0, "1", null])).toBe(false);
+  it("새 줄을 등록하는 동안 그 줄의 칸을 잠근다: 등록 중에 고친 것이 말없이 사라지지 않게", () => {
+    expect(src("src/components/NewLineRows.tsx")).toMatch(/inert=\{busy/);
   });
-  it("화면이 붙이는 칸은 견주지 않는다", () => {
-    expect(contentOf([["_once", "a"], ["$ACTION", "1"], ["name", "가"]])).toBe(contentOf([["_once", "b"], ["name", "가"], ["_ver", "z"]]));
-    expect(contentOf([["name", "가"]])).not.toBe(contentOf([["name", "나"]]));
+  it("잠긴 칸(fieldset disabled 안까지)에는 채우지 않고, 채우지 못한 내용은 화면에 남긴다", () => {
+    const k = src("src/components/FormKeeper.tsx");
+    expect(k).toMatch(/matches\(":disabled"\)/);
+    expect(k).not.toMatch(/\bel\.disabled\b/);
+    expect(k).toMatch(/<LeftOver \/>/);
+  });
+  it("덩어리를 쥔 부품은 모두 채우지 못할 때 보일 글(tell)을 준다", () => {
+    const users = readdirSync("src/components").filter((f) => /\.tsx$/.test(f) && /useKeptValue[<(]/.test(src(`src/components/${f}`)));
+    expect(users.length).toBeGreaterThan(5);
+    expect(users.filter((f) => !/\btell\b/.test(src(`src/components/${f}`)))).toEqual([]);
+  });
+  it("쥔 값을 고르는 칸은 목록에서 빠진 값도 선택지로 둔다(GoneOption): 첫 선택지가 말없이 저장되지 않게", () => {
+    for (const f of ["CategoryPicker", "ReasonPick", "TaxMoney", "ProjectPairs"]) expect(src(`src/components/${f}.tsx`), f).toMatch(/<GoneOption /);
   });
 });

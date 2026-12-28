@@ -20,7 +20,7 @@ import {
   paymentActions, payStatusKind, payStatusKindSql, rejectedStepOf, requestTransition, type LinePay,
 } from "@/lib/rules";
 import { deleteProject, insertProject } from "@/lib/repo/projects";
-import { getLine, insertLine } from "@/lib/repo/lines";
+import { getLine, insertLine, LINE_VER } from "@/lib/repo/lines";
 import { lockLineForEdit } from "@/lib/repo/lineLock";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
 import { deletePartner, getPartner, insertPartner, partnerLineCount, PARTNER_VER, updatePartner } from "@/lib/repo/masters";
@@ -133,10 +133,12 @@ describe("줄 쓰기는 잠근 줄만", () => {
     try {
       await exec("UPDATE QUOTATION_LINE SET card_num = ?, pay_status = '법카사용' WHERE num = ?", [use.insertId, n]);
       const seen = (await getLine(n))!;
-      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, mayDropOrphanCard: true }))).rejects.toThrow(/고칠 수 없습니다/);
+      const ver = verOf(seen, LINE_VER);
+      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, seen: ver, mayDropOrphanCard: true }))).rejects.toThrow(/고칠 수 없습니다/);
       await exec("DELETE FROM CARD_USED WHERE num = ?", [use.insertId]);
-      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, mayDropOrphanCard: true }))).resolves.toMatchObject({ num: n });
-      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true }))).rejects.toThrow(/고칠 수 없습니다/);
+      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, seen: "옛 화면", mayDropOrphanCard: true }))).rejects.toThrow(/지우지 않았습니다/);
+      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, seen: ver, mayDropOrphanCard: true }))).resolves.toMatchObject({ num: n });
+      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, seen: ver }))).rejects.toThrow(/고칠 수 없습니다/);
     } finally {
       await exec("DELETE FROM CARD_USED WHERE num = ?", [use.insertId]);
       await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [n]);

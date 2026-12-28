@@ -1,7 +1,7 @@
-/** 실행가 화면의 결과 안내 합치기와, 화면에서 빠진 줄에 적던 내용의 글 (lib/lineNotes) */
+/** 실행가 화면의 결과 안내 합치기와, 화면에서 빠진 줄에 적던 내용의 글 (lib/lineNotes, lib/lineMerge) */
 import { describe, expect, it } from "vitest";
-import { nextToast, NO_TOAST, typedText } from "@/lib/lineNotes";
-import type { Vals } from "@/lib/lineMerge";
+import { nextToast, NO_TOAST } from "@/lib/lineNotes";
+import { tellRow, type Vals } from "@/lib/lineMerge";
 
 const FREE = " 팀장 승인을 풀었습니다. 팀장이 다시 승인해야 합니다.";
 const BOUND = "이 항목이 묶인 페이먼트(P.NO 3)를 열면 금액 칸이 다시 채워집니다. 확인하고 저장해야 합니다.";
@@ -30,8 +30,8 @@ describe("결과 안내 합치기", () => {
 
 describe("빠진 줄에 적던 내용", () => {
   const was: Vals = { c1: 1, t1: "", t2: "운송비", price: "1,000", qty: "1", days: "1", exe: "500", company: "가", remark: "", adj: false };
-  it("고친 칸만, 지운 칸은 비움으로", () => {
-    expect(typedText(was, { ...was, exe: "700", company: "", remark: "오후 배차" }, () => "운영")).toBe("실행가 700 · 업체명 (비움) · 비고 오후 배차");
-    expect(typedText(was, { ...was, price: "1000" }, () => "운영")).toBe("");
+  it("고친 칸만, 지운 칸은 빈칸으로", () => {
+    expect(tellRow("3번째 운송비", was, { ...was, exe: "700", company: "", remark: "오후 배차" }, () => "운영")).toBe("「3번째 운송비」 항목: 실행가 700, 업체명 (빈칸), 비고 오후 배차");
+    expect(tellRow("3번째 운송비", was, { ...was, price: "1000" }, () => "운영")).toBe("");
   });
 });

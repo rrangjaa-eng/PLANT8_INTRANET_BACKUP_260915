@@ -1,4 +1,3 @@
-import { DateInput } from "@/components/DateInput";
 import { choiceOf, COMMON, commonValue, deptLabel, isAdminTeam, isMgmt, seesInvoices, TEAM_ONLY, teamChoices, teamName, teamOfSubteam, type Member } from "@/lib/roles";
 import { poOf } from "@/lib/po";
 import { getSettings } from "@/lib/settings";
@@ -7,17 +6,16 @@ import { canEditProject } from "@/lib/rules";
 import { PROJECT_VER, type Project } from "@/lib/repo/projects";
 import { activeSubteams } from "@/lib/repo/members";
 import { listCode } from "@/lib/projectCode";
-import { DATE_RANGE, splitProjectDate, toIso } from "@/lib/dates";
+import { splitProjectDate, toIso } from "@/lib/dates";
 import { verOf } from "@/lib/action";
 import { listClients } from "@/lib/repo/masters";
 import { MoneyInput } from "@/components/AmountInput";
 import { InvoiceRows } from "@/components/InvoiceRows";
-import { ClientPick } from "@/components/ClientPick";
-import { PoFields } from "@/components/PoFields";
+import { ClientFields, EventDates, PoFields } from "@/components/ProjectPairs";
 import { Once } from "@/components/Once";
 import { saveProject } from "./actions";
 import { carryDecide } from "./carryActions";
-import { advanceFlags, baseYearOf, carryAllowed, carryGap } from "@/lib/carryRules";
+import { advanceFlags, baseYearOf, carryAllowed, carryGap, carrySeen } from "@/lib/carryRules";
 import { getCarry } from "@/lib/repo/carry";
 import { lineSums } from "@/lib/repo/lines";
 import { won } from "@/lib/money";
@@ -63,6 +61,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
       <ActionForm id="carry-form" action={carryDecide} hidden>
         <input type="hidden" name="pro_num" value={p.pro_num} />
         <input type="hidden" name="from_year" value={projYear ?? ""} />
+        <input type="hidden" name="_carry_seen" value={carrySeen(carry)} />
       </ActionForm>
     )}
     <ActionForm ver={p ? verOf(p, PROJECT_VER) : undefined} action={saveProject} className="panel form-grid">
@@ -70,8 +69,8 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
       {!p && <Once />}
       {!can && <p className="wide flash error">관리팀·대표 승인이 끝난 프로젝트입니다. 내용은 관리팀·대표만 고칠 수 있습니다.</p>}
       <fieldset disabled={!can} className="wide fields">
-        <ClientPick clients={clients.map((c) => ({ code: c.partner_id ?? "", name: c.partner_name ?? "" }))} value={clientGone ? "" : p?.client ?? ""} gone={clientGone ? p?.client_kor ?? "" : undefined} locked={!can} />
-        <label>클라이언트 담당자<input name="client_name" defaultValue={p?.client_name ?? ""} maxLength={45} /></label>
+        <ClientFields client={clientGone ? "" : p?.client ?? ""} name={p?.client_name ?? ""} gone={clientGone ? p?.client_kor ?? "" : undefined} locked={!can}
+          clients={clients.map((c) => ({ code: c.partner_id ?? "", name: c.partner_name ?? "" }))} />
         {mgmt ? (
           <label>담당 팀 *
             <select name="subteam" defaultValue={choiceOf(teams, p ? p.subteam : me.neo_subteam)} required>
@@ -95,11 +94,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         {p && <label>프로젝트 번호<input value={code || "없음"} readOnly disabled /></label>}
         <label className={p ? "span3" : "wide"}>행사명 *<input name="projectname" defaultValue={rest} maxLength={480} required /></label>
         <small className="wide muted hint">{p ? "프로젝트 번호는 한 번 정해지면 바꿀 수 없습니다." : "프로젝트 번호는 저장할 때 자동으로 매깁니다. 앞 두 자리는 행사 시작일의 해입니다(내년 행사는 내년 번호)."}</small>
-        <label>행사 시작일 {oddDate ? "" : "*"}
-          <DateInput name="start_date" defaultValue={start} required={!oddDate} {...DATE_RANGE} />
-          {oddDate && <small className="muted">저장된 행사일: {p?.project_date ? `「${p.project_date}」` : "없음"}. 날짜를 고르면 바뀌고, 비워 두면 그대로 둡니다.</small>}
-        </label>
-        <label>행사 종료일<DateInput name="end_date" defaultValue={end} {...DATE_RANGE} /></label>
+        <EventDates start={start} end={end} odd={oddDate ? p?.project_date ?? "" : undefined} />
         <label className="span2">장소<input name="place" defaultValue={p?.project_place ?? ""} maxLength={500} /></label>
         <label>규모<input name="targetsize" defaultValue={p?.project_target ?? ""} maxLength={500} /></label>
         <label>사전견적<MoneyInput name="quotation" defaultValue={p?.project_quotation ?? ""} /></label>

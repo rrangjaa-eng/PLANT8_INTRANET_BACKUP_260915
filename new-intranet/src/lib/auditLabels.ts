@@ -31,7 +31,7 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
     project_edate: "행사 시작일", project_quotation: "사전견적", project_date: "행사일", project_place: "장소", project_target: "규모",
     project_name: "행사명", invoice_money: "계산서 금액", invoice_date: "계산서 발행일", invoice_price: "계산서 합계",
     confirm_manager: "승인요청", confirm_kuckjang: "팀장 승인", confirm_admin: "관리팀 승인", confirm_ceo: "대표 승인",
-    carry_year: "이월된 해", ledger_sales: "회계 원장 매출", ledger_cost: "회계 원장 비용", ledger_memo: "대조표 비용 메모", project_appdate: "등록일", po_gbn: "PO 구분", po_number: "PO 번호", description: "비고", common_project: "공통 프로젝트",
+    carry_year: "이월된 해", kept_year: "이월 안 함으로 정한 해", ledger_rows: "회계 원장 대조표", ledger_sales: "회계 원장 매출", ledger_cost: "회계 원장 비용", ledger_memo: "대조표 비용 메모", project_appdate: "등록일", po_gbn: "PO 구분", po_number: "PO 번호", description: "비고", common_project: "공통 프로젝트",
   },
   line: {
     quo_price: "단가", quo_soo: "수량", quo_day: "일수", quo_expect: "견적가", quo_execute: "실행가", quo_benefit: "매출이익",
@@ -50,7 +50,7 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
     used_name: "사용자", used_date: "사용일", used_reason: "사용 내역", used_remark: "비고", used_money: "금액", used_use: "용도", sep_date: "정산일",
   },
   client: { partner_name: "클라이언트 이름", partner_id: "클라이언트 코드" },
-  partner: { company: "업체명", contact_name: "담당자", contact_phone: "전화", contact_hphone: "휴대전화", account_number: "계좌" },
+  partner: { company: "업체명", contact_name: "담당자", contact_phone: "전화", contact_hphone: "휴대전화", account_number: "계좌", bank: "은행", account_no: "계좌번호", holder: "예금주" },
   member: {
     neo_no: "직원 번호", neo_id: "아이디", neo_name: "이름", neo_mail: "메일", neo_group: "그룹", neo_position: "직위",
     neo_auth: "로그인 허용(1)/차단(0)", neo_manager: "결재 역할",

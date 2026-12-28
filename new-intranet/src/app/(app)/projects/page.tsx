@@ -15,7 +15,7 @@ import { deptLabel, isAdminTeam, isCommon, isMgmt, sameId, teamName, teamOfSubte
 import { getSettings } from "@/lib/settings";
 import { noLeaderText, projectDeleteBlock, projectRequested, projectActions, projectRequestWaitFor, projectStepNow, PROJECT_STEP_LABEL, stuckNoLeader, type ProjectAction, type ProjectStep } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
-import { childrenOf, listProjects, PROJECT_SORT, projectSeen, projectFilterOptions, projectTotals, projectYears, withCompanyMatch, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
+import { childrenOf, listProjects, PROJECT_SORT, projectDeleteSeen, projectSeen, projectFilterOptions, projectTotals, projectYears, withCompanyMatch, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
 import { listClients } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { RenumberNote } from "@/components/RenumberNote";
@@ -114,8 +114,11 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   ]);
   // 승인 단추가 보낼 「본 내용」 지문 (프로젝트 + 견적 줄). 승인할 때 지금 내용과 같아야 받는다
   const seen = await projectSeen(list);
+  const canDel = list.filter((p) => !projectDeleteBlock(me, p, childrenOf(p)));
+  // 삭제 단추가 보낼 지문: 함께 지워지는 계산서·견적·이월·대조표까지
+  const delVer = await projectDeleteSeen(canDel);
   // 지울 수 있는 줄이 하나도 없으면 「삭제」 칸째 그리지 않는다(균형-06)
-  const delCol = list.some((p) => !projectDeleteBlock(me, p, childrenOf(p)));
+  const delCol = canDel.length > 0;
   // 검색 칸의 국·팀·등록자는 내가 볼 수 있는 프로젝트에 있는 값만 (주소로 들어온 값은 고른 채로 보이게 더한다)
   const withPicked = (xs: string[], v?: string) => (v && !xs.includes(v) ? [...xs, v] : xs);
   const writerOpts = f.writer && !opt.writers.some((w) => sameId(w.neo_id, f.writer)) ? [...opt.writers, { neo_id: f.writer, neo_name: writers.find((w) => sameId(w.neo_id, f.writer))?.neo_name ?? f.writer }] : opt.writers;
@@ -255,8 +258,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                     </div>
                   </td>
                   {delCol && <td className="m-del print-drop">
-                    {!projectDeleteBlock(me, p, childrenOf(p)) && (
-                      <ActionForm action={removeProject}>
+                    {delVer.has(p.pro_num) && (
+                      <ActionForm action={removeProject} ver={delVer.get(p.pro_num) ?? ""}>
                         <input type="hidden" name="pro_num" value={p.pro_num} />
                         <input type="hidden" name="back" value={back} />
                         <DelButton message={deleteMessage(p)} what={p.project_name ?? "프로젝트"} />

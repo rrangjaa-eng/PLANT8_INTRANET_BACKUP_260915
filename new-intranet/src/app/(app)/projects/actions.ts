@@ -1,4 +1,5 @@
 "use server";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
@@ -18,6 +19,7 @@ import {
   type InvoiceItem, type Project, type ProjectInput,
 } from "@/lib/repo/projects";
 import { clientByCode } from "@/lib/repo/masters";
+import { lineTitle } from "@/lib/repo/lines";
 import { listCode, splitCode } from "@/lib/projectCode";
 import { getCarry, setCarry, type Carry } from "@/lib/repo/carry";
 import { baseYearOf, carryReleased } from "@/lib/carryRules";
@@ -129,6 +131,8 @@ export async function saveProject(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
     const proNum = num(fd, "pro_num");
+    // 새 등록은 이미 저장한 전송인지부터 본다: 첫 저장 뒤 클라이언트가 지워지거나 팀이 바뀌었다고 등록 안 된 것처럼 알리지 않게
+    if (!proNum && !(await firstTime(fd))) redirect(withMsg("/projects", "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const cur = proNum ? await projectFor(me, proNum) : undefined;
     if (cur && !canEditProject(me, cur))
       throw new FormError("관리팀·대표 승인이 끝난 프로젝트는 관리팀·대표만 고칠 수 있습니다. 고쳐야 하면 관리팀에 요청해 주세요.");
@@ -169,7 +173,6 @@ export async function saveProject(fd: FormData) {
         ? `프로젝트를 수정했습니다. 행사일이 ${eventYear}년으로 바뀌어 ${eventYear}년 목록에 나옵니다.${code ? ` 프로젝트 번호 [${code}]는 그대로입니다.` : ""} (${cur.project_name ?? ""})${note}`
         : `프로젝트를 수정했습니다. (${cur.project_name ?? ""})${note}`));
     }
-    if (!(await firstTime(fd))) redirect(withMsg(list, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const done = (code: string) => `프로젝트를 등록했습니다. 번호 [${code}]`;
     const made = await insertProject(v, me.neo_id, invoices, undefined, async (c, neo) => {
       await audit(me, { kind: "project", action: "추가", num: neo?.pro_num ?? 0, pro: neo?.pro_num, title: neo?.project_name ?? v.project_name, after: neo }, c);
@@ -227,15 +230,21 @@ export async function removeProject(fd: FormData) {
     const proNum = num(fd, "pro_num");
     const back = safePath(str(fd, "back", 1000), "/projects");
     const p = await projectFor(me, proNum);
-    const c = await childCounts(proNum);
-    const why = projectDeleteBlock(me, p, c);
+    const why = projectDeleteBlock(me, p, await childCounts(proNum));
     if (why) throw new FormError(why);
     // 잠근 최신 행과 다시 센 수에 같은 규칙을 적용한다: 그사이 승인요청·페이먼트가 생기면 견적 줄까지 지우지 않게
-    // 변경 기록도 그 트랜잭션에서, 지운 바로 그 내용으로 적는다
     let lines = 0;
-    await deleteProject(proNum, (now, n) => projectDeleteBlock(me, now, n), (db, gone, n) => {
-      lines = n.lines;
-      return audit(me, { kind: "project", action: "삭제", num: proNum, pro: proNum, title: gone.project_name ?? "", before: gone, note: lines ? `견적 항목 ${lines}건도 함께 지움` : undefined }, db);
+    await deleteProject(proNum, { guard: (now, n) => projectDeleteBlock(me, now, n), seen: str(fd, "_ver", 40) }, async (c, b) => {
+      lines = b.lines.length;
+      // 함께 지운 것도 하나하나 남긴다: 예전엔 건수만 적어, 잘못 지운 견적·이월·대조표 값을 기록에서 되살릴 수 없었다
+      const { carry, ledger } = b.side;
+      await audit(me, {
+        kind: "project", action: "삭제", num: proNum, pro: proNum, title: b.project.project_name ?? "",
+        before: { ...b.project, carry_year: carry?.to_year, kept_year: carry?.kept_year, ...(ledger.length ? { ledger_rows: ledger } : {}) },
+        note: lines ? `견적 항목 ${lines}건도 함께 지움` : undefined,
+      }, c);
+      for (const [i, l] of b.lines.entries())
+        await audit(me, { kind: "line", action: "삭제", num: l.num, pro: proNum, title: lineTitle(l), before: l, note: `프로젝트 삭제로 함께 지움 (${i + 1}번째 항목)` }, c);
     });
     redirect(withMsg(back, lines ? `삭제했습니다. 견적 항목 ${lines}건도 함께 지웠습니다.` : "삭제했습니다."));
   }, "/projects");
@@ -253,10 +262,16 @@ export async function copyProjectAction(fd: FormData): Promise<Reply> {
     const p = await projectFor(me, num(fd, "pro_num"));
     let msg = "";
     const made = await copyProject(p.pro_num, me, readDates(fd), undefined, async (c, r) => {
-      await audit(me, { kind: "project", action: "복사", num: r.id, pro: r.id, title: r.name, note: `원본: ${r.from} (번호 ${p.pro_num}), 견적 항목 ${r.lines}건 복사` + (r.noReason ? `, 사유 없는 조정 항목 ${r.noReason}건은 뺌` : "") }, c);
-      const left = r.noReason ? ` 비고에 사유가 없는 조정 항목 ${r.noReason}건은 복사하지 않았습니다.` : "";
-      msg = keepResult(`복사했습니다. 새 번호 [${r.code}], 견적 항목 ${r.lines}건(금액·실행가·업체명 포함).${left} 행사명을 확인하고, 고쳤으면 저장해 주세요. 잘못 복사했으면 목록에서 바로 삭제할 수 있습니다.`, `/projects/${r.id}/edit`);
+      const left = r.noReason.length;
+      await audit(me, {
+        kind: "project", action: "복사", num: r.id, pro: r.id, title: r.name, after: r.after,
+        note: `원본: ${r.from} (번호 ${p.pro_num}), 견적 항목 ${r.lines}건 복사` + (left ? `, 사유 없는 조정 항목 ${left}건 제외 (항목 번호 ${r.noReason.join(", ")})` : ""),
+      }, c);
+      const skipped = left ? ` 비고에 사유가 없는 조정 항목 ${left}건은 제외했습니다.` : "";
+      msg = keepResult(`복사했습니다. 새 번호 [${r.code}], 견적 항목 ${r.lines}건(금액·실행가·업체명 포함).${skipped} 행사명을 확인하고, 고쳤으면 저장해 주세요. 잘못 복사했으면 목록에서 바로 삭제할 수 있습니다.`, `/projects/${r.id}/edit`);
     });
+    // 목록에서 복사한 뒤 뒤로 가면 새 프로젝트가 빠진 옛 목록이 보이지 않게
+    revalidatePath("/projects");
     return { ok: true, msg, href: withMsg(`/projects/${made.id}/edit`, msg) };
   });
 }

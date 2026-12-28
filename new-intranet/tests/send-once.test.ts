@@ -14,27 +14,30 @@ describe.each([["보관함이 있는 브라우저", false], ["보관함을 못 �
   beforeEach(() => { vi.stubGlobal("sessionStorage", fakeStorage(broken)); as("1"); });
   afterEach(() => { for (const k of ["copy:1", "copy:2"]) sendDone(k); vi.unstubAllGlobals(); });
 
-  it("성공이 확인될 때까지 같은 내용은 같은 표, 확인된 뒤에는 새 표", () => {
-    const a = sendToken("copy:1", "x");
+  it("확실한 답을 받을 때까지 같은 일은 같은 표, 받은 뒤에는 새 표", () => {
+    const a = sendToken("copy:1");
     expect(isOnceToken(a)).toBe(true);
-    expect(sendToken("copy:1", "x")).toBe(a);
+    expect(sendToken("copy:1")).toBe(a);
     sendDone("copy:1");
-    expect(sendToken("copy:1", "x")).not.toBe(a);
+    expect(sendToken("copy:1")).not.toBe(a);
   });
-  it("내용이나 일이 다르면 다른 표이고, 처음 내용으로 돌아오면 처음 표다", () => {
-    const a = sendToken("copy:1", "x"), b = sendToken("copy:1", "y");
-    expect(b).not.toBe(a);
-    expect(sendToken("copy:2", "x")).not.toBe(a);
-    expect(sendToken("copy:1", "x")).toBe(a);
+  it("저장됐는지 모르는 답이면 표를 남긴다", () => {
+    const a = sendToken("copy:1");
+    sendDone("copy:1", { unsure: true });
+    expect(sendToken("copy:1")).toBe(a);
+  });
+  it("일이 다르면 다른 표이고, 한 일의 답이 다른 일의 표를 지우지 않는다", () => {
+    const a = sendToken("copy:1");
+    expect(sendToken("copy:2")).not.toBe(a);
     sendDone("copy:2");
-    expect(sendToken("copy:1", "y")).toBe(b);
+    expect(sendToken("copy:1")).toBe(a);
   });
   it("다른 사람이 로그인했으면 앞사람의 표를 쓰지 않는다", () => {
-    const a = sendToken("copy:1", "x");
+    const a = sendToken("copy:1");
     as("2");
-    expect(sendToken("copy:1", "x")).not.toBe(a);
+    expect(sendToken("copy:1")).not.toBe(a);
     sendDone("copy:1");
     as("1");
-    expect(sendToken("copy:1", "x")).toBe(a);
+    expect(sendToken("copy:1")).toBe(a);
   });
 });

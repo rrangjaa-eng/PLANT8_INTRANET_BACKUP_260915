@@ -846,25 +846,32 @@ td.n.plus { color: #1e7a12; }
 .lines-tbl td.row-actions { white-space: nowrap; }
 .lines-tbl .row-save[disabled] { opacity: .55; cursor: default; }
 /* 줄 저장 결과 안내: 표를 밀지 않게 화면 아래 가운데에 잠깐 띄운다 */
-/* 실행가 화면의 아래 자리(RowToasts): 결과 안내·적던 내용·선택 합계를 한 자리에 세로로 쌓는다. 화면에서는 아래에 붙어 다니고(sticky) 문서 안에 자리를 차지하므로,
+/* 아래쪽 안내(components/Toast): 띄우는 곳이 여럿이어도 한 자리에 쌓는다. 실행가 화면의 아래 자리(.line-dock)가 있으면 그 위로 올린다 */
+.toasts { position: fixed; left: 50%; bottom: calc(24px + var(--dock-h, 0px)); transform: translateX(-50%); z-index: 50; display: flex; flex-direction: column; gap: 8px; width: max-content; max-width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 48px - var(--dock-h, 0px)); overflow: auto; pointer-events: none; }
+.toasts > .row-toast { pointer-events: auto; }
+.row-toast { display: block; margin: 0; white-space: normal; border: 1px solid currentColor; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); font-size: 13px; line-height: 19px; }
+/* 다시 채우지 못한 내용 (components/leftOver): 옮겨 적을 때까지 닫지 않으므로 길면 안에서 넘겨 본다 */
+.left-over { max-height: 45vh; overflow: auto; user-select: text; }
+.left-over ul { margin: 6px 0; padding-left: 18px; }
+.left-over li { overflow-wrap: break-word; }
+/* 실행가 화면의 아래 자리(RowToasts): 결과 안내와 선택 합계를 한 자리에 세로로 쌓는다. 화면에서는 아래에 붙어 다니고(sticky) 문서 안에 자리를 차지하므로,
    끝까지 내리면 그 아래 단추 줄이 가려지지 않는다. 예전엔 저마다 화면 아래에 고정해 서로 가리고 마지막 단추를 덮었다 */
 .line-dock { position: sticky; bottom: 0; z-index: 20; display: flex; flex-direction: column; gap: 6px; }
-.line-dock:has(> .pick-sum, > .lost-rows, .row-toast) { padding: 6px 0; }
-.row-toast { display: flex; align-items: flex-start; width: fit-content; max-width: min(640px, 100%); margin: 0 auto; border: 1px solid currentColor; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); font-size: 13px; line-height: 19px; }
-.row-toast > span { min-width: 0; }
+.line-dock:has(> .pick-sum, .row-toast) { padding: 6px 0; }
+.line-dock .row-toast { display: flex; align-items: flex-start; width: fit-content; max-width: min(640px, 100%); margin: 0 auto; }
+.line-dock .row-toast > span { min-width: 0; }
 .row-toast-note { display: block; font-weight: 700; }
-.lost-rows { border: 1px solid #aaa; max-height: 40vh; overflow-y: auto; font-size: 13px; line-height: 19px; }
-.lost-rows ul { margin: 4px 0 0; padding-left: 18px; user-select: text; }
 /* 아래 자리 높이만큼, 키보드로 옮겨 간 칸이 그 뒤에 숨지 않게 */
 html { scroll-padding-bottom: var(--dock-h, 0px); }
-.new-row[inert], #group[inert] { opacity: .6; }
+.new-row[inert], .lines-tbl tbody[inert] { opacity: .6; }
 /* 눈에는 보이지 않고 화면 읽기만 읽는 글 */
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .row-toast-x { margin-left: 10px; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; cursor: pointer; padding: 0 2px; }
 /* 실행가 화면을 찍을 때: 아래 자리·순서 단추·선택 칸·단추 줄은 화면 조작용이라 뺀다 */
-@media print { .line-dock, .line-move, .lines-bar, .lines-tbl .pick-cell > *, .lines-tbl .new-row, .adjust-pick:not(:has(:checked)) { display: none !important; } }
-/* 휴대폰 폭: 아래쪽 메뉴에 가리지 않게 그 위에 */
+@media print { .toasts, .line-dock, .line-move, .lines-bar, .lines-tbl .pick-cell > *, .lines-tbl .new-row, .adjust-pick:not(:has(:checked)) { display: none !important; } }
+/* 휴대폰 폭: 아래쪽 메뉴에 가리지 않게 그 위에, 화면 폭에 맞춰 띄운다 */
 @media (max-width: 760px) {
+  .toasts { left: 16px; right: 16px; transform: none; width: auto; max-width: none; bottom: calc(var(--dock-h, 0px) + var(--tab-h) + 12px + env(safe-area-inset-bottom)); }
   .line-dock { bottom: calc(var(--tab-h) + env(safe-area-inset-bottom)); }
   html { scroll-padding-bottom: calc(var(--dock-h, 0px) + var(--tab-h) + env(safe-area-inset-bottom)); }
   /* 페이먼트 화면 위 거르기의 업체명 칸이 화면보다 5px 넓어 쪽이 가로로 밀리던 것 */

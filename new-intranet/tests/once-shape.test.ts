@@ -30,7 +30,7 @@ describe("실행가 화면의 결과 안내", () => {
     for (const f of ["LineCells", "LineOrder", "NewLineRows"]) {
       const s = fs.readFileSync(path.join(__dirname, `../src/components/${f}.tsx`), "utf8");
       expect(s, f).toMatch(/useRowAct\(\)/);
-      expect(s, f).not.toMatch(/row-toast|router\.refresh|newOnceToken/);
+      expect(s, f).not.toMatch(/row-toast|router\.refresh/);
     }
   });
 });

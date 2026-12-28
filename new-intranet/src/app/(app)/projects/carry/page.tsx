@@ -4,7 +4,7 @@ import { requireAdminTeam } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { kstYear, showDate, showDates } from "@/lib/dates";
-import { advanceOf, baseYearOf, CARRY_FROM, carryGap } from "@/lib/carryRules";
+import { advanceOf, baseYearOf, CARRY_FROM, carryGap, carrySeen } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
 import { listCarry, type CarryRow } from "@/lib/repo/carry";
 import { projectYears } from "@/lib/repo/projects";
@@ -52,6 +52,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
       <input type="hidden" name="pro_num" value={x.r.pro_num} />
       <input type="hidden" name="carry_act" value={a} />
       <input type="hidden" name="from_year" value={year} />
+      <input type="hidden" name="_carry_seen" value={carrySeen(x.r)} />
       <input type="hidden" name="back" value={back} />
       <ConfirmButton message={message} className={cls}>{label}</ConfirmButton>
     </ActionForm>
