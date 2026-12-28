@@ -478,20 +478,21 @@ let lastSent: HTMLFormElement | null = null;
 let sentRec: Rec | null = null;
 /** 보낸 저장의 답을 기다리는 중: 그동안 화면에서 빠진 것은 저장돼 빠진 것인지 아직 모른다(5차 검토 62) */
 let waiting = false;
-/** 폼을 보내지 않는 저장(줄의 「수정」「등록」·작은 창) 가운데 답을 기다리는 수와, 마지막 답이 끊겼는가 */
+/** 폼을 보내지 않는 저장(줄의 「수정」「등록」·작은 창) 가운데 답을 기다리는 수와, 답이 끊긴 일들. 끊긴 일은 바로 그 일의 답을 받아야 풀린다: 예전엔 다른 줄이 저장되면 앞 줄도 된 것으로 봤다 */
 let asked = 0;
-let cut = false;
+const cuts = new Set<string>();
 /** 저장됐는지 모르는 것이 있는가: 이때 새로고침하면 적던 것을 넘겨 다시 채운다(keptForReload) */
-export const unsure = () => waiting || asked > 0 || cut;
-/** 폼을 보내지 않는 저장은 이것을 거쳐 보낸다: 답이 오기 전이나 답이 끊긴 뒤 새로고침해도 적던 것이 남는다 */
-export async function asking<T>(act: () => Promise<T>): Promise<T> {
+export const unsure = () => waiting || asked > 0 || cuts.size > 0;
+/** 폼을 보내지 않는 저장은 이것을 거쳐 보낸다: 답이 오기 전이나 답이 끊긴 뒤 새로고침해도 적던 것이 남는다. job: 어느 일인가(줄 번호·한 번용 표 등). 다시 누르면 같은 이름이다 */
+export async function asking<T>(act: () => Promise<T>, job: string): Promise<T> {
   asked++;
   try {
     const r = await act();
-    cut = false;
+    cuts.delete(job);
     return r;
   } catch (e) {
-    cut = !movedAway(e);
+    if (movedAway(e)) cuts.delete(job);
+    else cuts.add(job);
     throw e;
   } finally {
     asked--;
@@ -775,8 +776,9 @@ export function FormKeeper() {
     if (how !== "keep" || hasErr) {
       [...stops].forEach((stop) => stop());
       lastSent = sentRec = null;
-      waiting = cut = false;
+      waiting = false;
     }
+    if (moved) cuts.clear();
     if (sent) {
       // 오류로 돌아왔으면 보낸 폼은 아래에서 보관한 것으로 채우거나 글로 남긴다
       if (!hasErr || !moved) held.delete(sent);

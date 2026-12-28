@@ -35,20 +35,21 @@ export const renameToast = (from: string, to: string | null) => {
 /**
  * 줄에서 바로 하는 저장(이동·복사·수정·등록) 하나를 보낸다. 화면을 옮기지 않으므로 다른 줄에 적던 내용이 남는다.
  * 로그인이 풀렸거나 프로젝트가 지워졌으면 다른 화면으로 옮겨 간다: 적던 것은 FormKeeper 가 되채우거나 글로 남긴다.
+ * job: 어느 일인가. 답이 끊긴 뒤 같은 일의 답을 받아야 저장된 것을 안다(FormKeeper.asking).
  * who: 응답이 끊겼을 때 어느 항목인지 안내 앞에 적을 이름(등록된 항목의 거절에는 서버가 이름을 적는다. 새 항목의 거절에는 say 로 적는다).
  * 거절만으로는 화면을 새로 받지 않는다. 새로 받아야 하는 거절은 서버가 stale 로 알린다.
  */
 export function useRowAct() {
   const router = useRouter();
   const [busy, start] = useTransition();
-  const run = (act: () => Promise<Reply>, o: { done?: (r: Reply) => void; say?: (r: Reply) => Parameters<typeof tell>[0]; rest?: boolean; who?: string } = {}) => {
+  const run = (act: () => Promise<Reply>, o: { job: string; done?: (r: Reply) => void; say?: (r: Reply) => Parameters<typeof tell>[0]; rest?: boolean; who?: string }) => {
     if (busy) return;
     hush();
     set({ flying: state.flying + 1 });
     start(async () => {
       let r: Reply | undefined;
       try {
-        r = await asking(act);
+        r = await asking(act, o.job);
       } catch (e) {
         if (movedAway(e)) return;
         return tell({ ok: false, msg: staleNotice(e) || (o.who ?? "") + "응답을 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요. 이미 저장됐어도 두 번 저장되지 않습니다." });

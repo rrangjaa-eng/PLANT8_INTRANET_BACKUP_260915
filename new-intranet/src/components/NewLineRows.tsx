@@ -176,6 +176,7 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone }: 
       price: v.price, qty: v.qty, days: v.days, execute: v.exe, company: v.company, remark: v.remark,
       adjust: isAdjust(v) ? "Y" : "",
     }), {
+      job: `line-new:${tok}`,
       who,
       say: (r) => (r.ok ? r : { ...r, msg: who + r.msg }),
       done: (r) => {

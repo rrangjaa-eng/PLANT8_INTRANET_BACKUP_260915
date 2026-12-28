@@ -31,7 +31,7 @@ export function useAsk<R extends Reply>(kind: string, action: (fd: FormData) => 
       start(async () => {
         let r: R | undefined;
         try {
-          r = await asking(() => action(fd));
+          r = await asking(() => action(fd), kind);
         } catch (e) {
           if (movedAway(e)) return; // 로그인 화면이나 목록으로 옮겨 가는 중: 함께 적던 폼은 FormKeeper 가 되채우거나 알린다
           return setError(staleNotice(e) || LOST);

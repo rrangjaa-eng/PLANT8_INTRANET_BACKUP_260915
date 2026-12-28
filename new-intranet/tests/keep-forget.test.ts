@@ -58,24 +58,37 @@ describe("저장됐는지 모르는 채로 새로고침", () => {
     const { asking, unsure } = await import("@/components/FormKeeper");
     expect(unsure()).toBe(false);
     let answer = (_: string) => {};
-    const one = asking(() => new Promise<string>((go) => (answer = go)));
+    const one = asking(() => new Promise<string>((go) => (answer = go)), "line:1");
     expect(unsure()).toBe(true);
     answer("됨");
     expect([await one, unsure()]).toEqual(["됨", false]);
-    await expect(asking(() => Promise.reject(new Error("Failed to fetch")))).rejects.toThrow("Failed to fetch");
+    await expect(asking(() => Promise.reject(new Error("Failed to fetch")), "line:1")).rejects.toThrow("Failed to fetch");
     expect(unsure()).toBe(true);
-    await asking(async () => "다시 눌러 됨");
+    await asking(async () => "다시 눌러 됨", "line:1");
     expect(unsure()).toBe(false);
-    await expect(asking(() => Promise.reject(Object.assign(new Error("x"), { digest: "NEXT_REDIRECT;replace;/login;307;" })))).rejects.toThrow();
+    await expect(asking(() => Promise.reject(Object.assign(new Error("x"), { digest: "NEXT_REDIRECT;replace;/login;307;" })), "line:1")).rejects.toThrow();
+    expect(unsure()).toBe(false);
+  });
+  it("끊긴 저장은 바로 그 일의 답이 와야 풀린다: 다른 줄이 저장됐다고 앞 줄도 된 것으로 보지 않는다", async () => {
+    const { asking, unsure } = await import("@/components/FormKeeper");
+    const fail = (job: string) => expect(asking(() => Promise.reject(new Error("Failed to fetch")), job)).rejects.toThrow();
+    await fail("line:1");
+    await asking(async () => "됨", "line:2");
+    expect(unsure()).toBe(true);
+    await fail("line:2");
+    await asking(async () => "됨", "line:1");
+    expect(unsure()).toBe(true);
+    await asking(async () => "됨", "line:2");
     expect(unsure()).toBe(false);
   });
   it("보낸 폼은 보낸 때의 내용과 표로, 함께 적던 것은 지금 내용으로 넘긴다. 폼을 보내지 않는 저장도 모두 asking 을 거친다", () => {
     const fk = src("components/FormKeeper.tsx");
-    expect(fk).toMatch(/unsure = \(\) => waiting \|\| asked > 0 \|\| cut/);
+    expect(fk).toMatch(/unsure = \(\) => waiting \|\| asked > 0 \|\| cuts\.size > 0/);
     expect(fk).toMatch(/const p = pack\(waiting \? sentRec : null\);\s*return !!p && store\(KEY, \{ \.\.\.p, retry: true \}\);/);
-    expect(fk).toMatch(/lastSent = sentRec = null;\s*waiting = cut = false;/); // 답을 받아 화면이 바뀌면 푼다
-    expect(src("components/RowToasts.tsx")).toMatch(/r = await asking\(act\);/);
-    expect(src("components/useAsk.ts")).toMatch(/r = await asking\(\(\) => action\(fd\)\);/);
+    expect(fk).toMatch(/lastSent = sentRec = null;\s*waiting = false;/); // 답을 받아 화면이 바뀌면 푼다
+    expect(fk).toMatch(/if \(moved\) cuts\.clear\(\);/); // 끊긴 줄은 그 화면을 떠날 때 잊는다
+    expect(src("components/RowToasts.tsx")).toMatch(/r = await asking\(act, o\.job\);/);
+    expect(src("components/useAsk.ts")).toMatch(/r = await asking\(\(\) => action\(fd\), kind\);/);
     expect(src("components/NewLineRows.tsx")).toMatch(/once: /); // 새 항목은 표까지 넘긴다(두 번 등록은 tests/item-once 가 본다)
   });
 });

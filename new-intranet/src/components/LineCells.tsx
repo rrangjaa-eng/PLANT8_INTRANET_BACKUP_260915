@@ -252,6 +252,7 @@ export function LineCells(props: Props) {
       price: sent.price, qty: sent.qty, days: sent.days, execute: sent.exe, company: sent.company, remark: sent.remark,
       adjust: props.canAdjust && isAdjust(sent) ? "Y" : "",
     }), {
+      job: `line:${props.num}`,
       rest: true,
       who: `「${title}」 항목: `,
       // 거절이 stale(다른 사람이 고친 항목)이면 화면을 새로 받아 내가 고친 칸만 남긴다(위 props.ver 바뀜). 예전처럼 한 번 더 누르면 남의 것을 덮던 길은 없다

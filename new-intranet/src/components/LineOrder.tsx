@@ -34,7 +34,7 @@ export function LineMove({ pro, num, label, pos, above, below }: { pro: number; 
   const go = (by: -1 | 1, beside?: number) => () => {
     if (beside === undefined) return;
     back.current = by;
-    run(() => moveLine({ pro_num: pro, num, by, beside }), { say: (r) => moveNote(label, by, r) });
+    run(() => moveLine({ pro_num: pro, num, by, beside }), { job: `line-move:${num}`, say: (r) => moveNote(label, by, r) });
   };
   return (
     <span className="line-move">
@@ -57,6 +57,7 @@ export function LineCopy({ pro, num, label, sorted }: { pro: number; num: number
       onClick={() => {
         const once = sendToken(kind);
         run(() => copyLine({ pro_num: pro, num, once, sorted }), {
+          job: kind,
           done: (r) => { sendDone(once, r); if (r.num) show(r.num); },
           say: (r) => (r.ok && r.num ? { ...r, href: `#${lineAnchor(r.num)}` } : { ok: r.ok, msg: r.msg }),
         });
