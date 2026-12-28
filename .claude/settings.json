@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|Agent|Task|SendMessage)$|(ask|request)_decision$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/rule-guard/rule_guard.py\" || true",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}
