@@ -31,6 +31,8 @@ import { yes } from "@/lib/flags";
 import { sameVer } from "@/lib/ver";
 import { findRule, payAmountProblem, taxNameOf } from "@/lib/taxFormula";
 import { logError } from "@/lib/log";
+import { ROUND_FIELD } from "@/lib/round";
+import type { Db } from "@/lib/db";
 
 const canWrite = (me: Member, p: Payment) => sameId(p.pay_wirteid, me.neo_id) || isMgmt(me);
 
@@ -41,10 +43,12 @@ const canWrite = (me: Member, p: Payment) => sameId(p.pay_wirteid, me.neo_id) ||
  * 등록자 계정이 없어졌거나 다른 팀으로 옮겨 프로젝트를 볼 수 없으면 프로젝트 담당 팀 (2026-12-17 결정).
  * 결재할 팀장이 없으면 승인요청을 막는다. 다른 팀 팀장에게 보내지 않는다(프로젝트 승인요청과 같은 규칙, 2026-12-17 결정).
  */
-async function stepFor(writerId: string | null, p: Project, actor: Member): Promise<RequestStep> {
-  const writer = writerId ? await getMemberById(writerId.trim()) : undefined;
+async function stepFor(writerId: string | null, p: Project, me: Member, c: Db): Promise<RequestStep> {
+  // 화면을 연 때나 저장을 누른 때가 아니라, 잠근 뒤(c)의 직원·팀장으로 정한다: 그사이 팀장이 바뀌었으면 옛 팀장의 건이 팀장 단계를 저절로 통과했다
+  const writer = writerId ? await getMemberById(writerId.trim(), c) : undefined;
+  const actor = (await getMemberById(me.neo_id, c)) ?? me;
   const team = approverSubteam(writer, p);
-  const leaderId = await leaderIdForSubteam(team);
+  const leaderId = await leaderIdForSubteam(team, c);
   const t = { ...requestTransition(writer, leaderId, actor), managerName: writer?.neo_name };
   if (!t.REQ_MANAGER_ID) {
     throw new FormError(noLeaderText(team, "request"));
@@ -126,7 +130,6 @@ export async function savePaymentAction(fd: FormData) {
     if (!sameVer(seenSum, String(lineSum))) await reopen(LINES_CHANGED);
 
     const wantRequest = str(fd, "intent") === "request";
-    const step = wantRequest ? await stepFor(existing ? existing.pay_wirteid : me.neo_id, p, me) : undefined;
     if (!existing && !(await firstTime(fd))) {
       const made = await paymentForLine(proNum, lineNums[0]);
       redirect(withMsg(made ? `/payments/request?num=${made.num}` : linesPage, "이미 저장되었습니다. 저장이 두 번 전송되어 한 장만 만들었습니다."));
@@ -138,7 +141,8 @@ export async function savePaymentAction(fd: FormData) {
       input,
       writer: me,
       leaderId: await leaderIdForSubteam(approverSubteam(me, p)),
-      request: step ? () => step : undefined,
+      request: wantRequest ? (pay, project, c) => stepFor(pay.pay_wirteid, project, me, c) : undefined,
+      taxRules: st.taxRules,
       actor: me,
       lineSum,
       // 입금 계좌를 고른 업체·화면을 열 때의 지문: 줄을 잠근 뒤 확인한다(업체가 바뀌었으면 화면을 다시 열어 새 업체 것으로 채운다)
@@ -228,7 +232,7 @@ export async function decidePayment(fd: FormData) {
     if (!paymentActions(me, p).includes(action)) await refuse(p);
     const after = withDue ? (due ? isoOf(due) : "") : undefined;
     // 결재자가 본 내용의 지문. 비어 있으면 승인을 받지 않는다(applyPaymentAction 이 잠근 뒤 지금 내용과 견준다)
-    const done = await applyPaymentAction(p.num, action, me, reason, str(fd, "_seen", 40), after, str(fd, "_due_seen", 20));
+    const done = await applyPaymentAction(p.num, action, me, reason, str(fd, "_seen", 40), after, str(fd, "_due_seen", 20), str(fd, ROUND_FIELD, 20));
     if (!done) {
       const now = await getPayment(p.num);
       if (now) await refuse(now);

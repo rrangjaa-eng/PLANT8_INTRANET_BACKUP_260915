@@ -188,7 +188,7 @@ describe("지급요청", () => {
     // 대표는 승인하지 않고 바로 반려할 수도 있다. 대표 승인은 팀장·관리팀 승인이 둘 다 난 뒤에만
     expect(paymentActions(ceo, pay({ REQ_MANAGER: "Y", REQ_ADMIN: "Y" }))).toEqual(["ceoApprove", "ceoReset", "delete"]);
     expect(paymentActions(ceo, pay({ REQ_ADMIN: "Y" }))).toEqual(["ceoReset", "delete"]);
-    expect(paymentActions(ceo, pay({ REQ_ADMIN: "Y", REQ_CEO: "Y" }))).toEqual(["ceoReset"]);
+    expect(paymentActions(ceo, pay({ REQ_ADMIN: "Y", REQ_CEO: "Y", due_date: "2099-12-31" }))).toEqual(["ceoReset"]);
     expect(paymentActions(staff, pay({}))).toEqual(["requestCancel", "delete"]);
     expect(paymentActions(staff, pay({ REQ_MANAGER: "Y" }))).toEqual([]);
   });

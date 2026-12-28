@@ -17,10 +17,9 @@ import { getPayment, lockPaymentWithLines, PAYMENT_LOCK_TX } from "@/lib/repo/pa
 import { CLIENT_VER, getClient, holdCard, holdClient, insertCard, insertCate1, renameCate1, updateCard, updateClient } from "@/lib/repo/masters";
 
 const T = "__t_breadth";
-const PRO = 990917;
 const admin = { neo_id: `${T}_a`, neo_name: "관리", neo_team: "경영관리", neo_subteam: "경영관리", neo_manager: "팀장아님" } as Member;
 let up = false;
-let pay = 0, l1 = 0, l2 = 0, cardA = 0, cardB = 0, clientB = 0, cate = 0;
+let PRO = 0, pay = 0, l1 = 0, l2 = 0, cardA = 0, cardB = 0, clientB = 0, cate = 0;
 
 /** 열린 채로 둔 트랜잭션: release() 를 부를 때까지 커밋하지 않는다 */
 function holdOpen(fn: (c: PoolConnection) => Promise<unknown>) {
@@ -42,7 +41,8 @@ beforeAll(async () => {
   up = await dbUp();
   if (!up) return;
   await applySchema(pool());
-  await exec("INSERT INTO fone_project (pro_num, project_name) VALUES (?, ?) ON DUPLICATE KEY UPDATE project_name = VALUES(project_name)", [PRO, T]);
+  // 번호는 자동 발급: 고정 번호를 쓰면 이미 있는 프로젝트를 덮어쓰고 정리할 때 지울 수 있다
+  PRO = (await exec("INSERT INTO fone_project (project_name) VALUES (?)", [T])).insertId;
   const line = async () =>
     (await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_remark, quo_company, cate1_name, app_date) VALUES (?, ?, '업체', '다른 분류', '2026-12-17 00:00:00')", [PRO, T])).insertId;
   l1 = await line();
@@ -59,9 +59,9 @@ beforeAll(async () => {
 afterAll(async () => {
   if (!up) return;
   await exec("DELETE FROM app_payment_line WHERE pay_num = ?", [pay]);
-  await exec("DELETE FROM QUOTATION_PAYMENT WHERE remark = ?", [T]);
-  await exec("DELETE FROM QUOTATION_LINE WHERE quo_remark = ?", [T]);
-  await exec("DELETE FROM fone_project WHERE pro_num = ? AND project_name = ?", [PRO, T]);
+  await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [pay]);
+  await exec("DELETE FROM QUOTATION_LINE WHERE num IN (?, ?)", [l1, l2]);
+  await exec("DELETE FROM fone_project WHERE pro_num = ?", [PRO]);
   await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [`${T}%`]);
   await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [`${T}%`]);
   await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_num = ?", [cate]);

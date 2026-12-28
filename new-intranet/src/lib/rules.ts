@@ -649,13 +649,20 @@ export function paymentDueEditable(m: Member, p: PayStepFlags) {
 }
 
 /**
+ * 대표가 반려(승인 취소)할 수 없는 페이먼트. 단추(paymentActions)·서버·까닭(payoutPassedText)이 모두 이 하나를 본다.
+ *  - 지급예정일이 비어 있으면(2026-12-28 결정) 이미 보냈는지 알 수 없다. 관리팀이 날짜(이미 보냈으면 보낸 날)를 적은 다음에만 반려한다.
+ *  - 돈을 보낸 것으로 보는 페이먼트(paidOut).
+ */
+export const payoutPassed = (p: Pick<PaymentFlags, "REQ_CEO" | "due_date">, today = kstTodayIso()): boolean =>
+  (yes(p.REQ_CEO) && !p.due_date) || paidOut(p, today);
+/**
  * 돈을 보낸 것으로 보는 페이먼트(2026-12-28 결정): 대표 승인까지 끝났고 지급예정일이 오늘이거나 지났다. 「지급 완료」 칸을 따로 두지 않고 지급예정일을 지급한 날로 본다.
  * 이때는 대표가 반려(승인 취소)할 수 없다. 반려하면 새 건처럼 다시 올라와 같은 돈을 두 번 보낼 수 있다.
  * 아직 안 보냈다면 관리팀이 지급예정일을 뒤로 고친 다음 반려한다. 대표 승인 전에는 날짜가 지났어도 돈이 나가지 않았으므로 반려할 수 있다.
  */
-export const payoutPassed = (p: Pick<PaymentFlags, "REQ_CEO" | "due_date">, today = kstTodayIso()): boolean =>
+export const paidOut = (p: Pick<PaymentFlags, "REQ_CEO" | "due_date">, today = kstTodayIso()): boolean =>
   yes(p.REQ_CEO) && !!p.due_date && p.due_date <= today;
-/** 지급예정일 칸에 미리 넣을 날짜: 저장해 둔 것, 없으면 지급희망일. 지난 지급희망일은 넣지 않는다(그대로 승인하면 지급한 것으로 본다: payoutPassed) */
+/** 지급예정일 칸에 미리 넣을 날짜: 저장해 둔 것, 없으면 지급희망일. 지난 지급희망일은 넣지 않는다(그대로 승인하면 지급한 것으로 본다: paidOut) */
 export function duePrefill(p: { due_date: string | null; pay_date: string | null }, today = kstTodayIso()): string {
   if (p.due_date) return p.due_date;
   const wish = toIso(p.pay_date);
@@ -664,14 +671,14 @@ export function duePrefill(p: { due_date: string | null; pay_date: string | null
 /** 이 승인으로 결재가 모두 끝나는가: 대표 승인, 또는 대표가 직접 올린 건의 관리팀 승인(ownPaymentRule.ceoAfterAdmin) */
 export const finishesPayment = (a: PaymentAction, p: Pick<PaymentFlags, "REQ_MANAGER" | "last_action">): boolean =>
   a === "ceoApprove" || (a === "adminApprove" && p.last_action === CEO_OWN_REQUEST && yes(p.REQ_MANAGER));
-/** 결재를 끝내는 승인을 물을 때 덧붙이는 말: 지급예정일이 이미 되었으면 승인하는 순간 지급한 것으로 본다(payoutPassed). 막지는 않는다 */
+/** 결재를 끝내는 승인을 물을 때 덧붙이는 말: 지급예정일이 이미 되었으면 승인하는 순간 지급한 것으로 본다(paidOut). 막지는 않는다 */
 export const paidOnApproveText = (due: string | null, today = kstTodayIso()): string =>
-  payoutPassed({ REQ_CEO: "Y", due_date: due }, today)
+  paidOut({ REQ_CEO: "Y", due_date: due }, today)
     ? `\n지급예정일(${showDate(due)})이 이미 되어, 승인하면 지급한 것으로 보고 대표가 반려할 수 없습니다. 아직 지급하지 않았다면 관리팀이 지급예정일을 뒤로 고칠 수 있습니다.`
     : "";
 /** 반려를 막은 까닭(결재 칸 안내와 서버 막음이 함께 쓴다) */
 export const payoutPassedText = (due: string | null) =>
-  `지급예정일(${showDate(due)})이 되어 지급한 것으로 보므로 반려할 수 없습니다. 아직 지급하지 않았다면 관리팀이 지급예정일을 뒤로 고친 뒤 반려합니다.`;
+  !due ? "지급예정일이 비어 있어 반려할 수 없습니다. 관리팀이 지급예정일을 먼저 적어야 합니다(이미 보냈으면 보낸 날)." : `지급예정일(${showDate(due)})이 되어 지급한 것으로 보므로 반려할 수 없습니다. 아직 지급하지 않았다면 관리팀이 지급예정일을 뒤로 고친 뒤 반려합니다.`;
 
 /**
  * 등록자가 올린 승인요청을 스스로 거둘 수 있는가(「요청 취소」, 2026-12-28 결정): 결재 중이고 다른 사람이 아직 승인하지 않았을 때.
@@ -754,7 +761,7 @@ export const rejectLabel = (step: PayStep | null | undefined) => (step ? PAYMENT
 export const OLD_INTRANET_ACTION = "oldIntranet";
 /** 가져오기가 남긴 기록 가운데 예전 인트라넷에서 (다시) 승인요청한 것의 사유 글자. 며칠째 기다리는지는 이것도 요청으로 센다 */
 export const REQUEST_AGAIN = "승인요청";
-export const OLD_INTRANET_LABEL = "예전 인트라넷에서 결재 상태가 바뀜";
+export const OLD_INTRANET_LABEL = "예전 인트라넷에서 결재 상태나 내용이 바뀜";
 /** 반려 안내에 보일 마지막 반려 기록(사유 있는 것). 그 뒤에 예전 인트라넷에서 바뀐 기록이 있으면 없음 */
 export function lastRejectOf<T extends { action: string; reason: string | null }>(log: readonly T[]): T | undefined {
   for (let i = log.length - 1; i >= 0; i--) {

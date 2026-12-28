@@ -18,6 +18,7 @@ import {
 } from "@/lib/repo/projects";
 import { clientByCode } from "@/lib/repo/masters";
 import { listCode, splitCode } from "@/lib/projectCode";
+import { ROUND_FIELD } from "@/lib/round";
 import { getCarry, setCarry } from "@/lib/repo/carry";
 import { baseYearOf, carryReleased } from "@/lib/carryRules";
 import { yes } from "@/lib/flags";
@@ -195,8 +196,8 @@ export async function projectApprove(fd: FormData) {
       const pick = str(fd, "reason_pick", 80);
       const reason = resolveReason(pick, text(fd, "reason", 1000, what), (await getSettings()).rejectReasons);
       if (!reason) throw new FormError(pick ? `${what}를 적어 주세요.` : `${what}를 골라 주세요.`);
-      ok = await rejectProject(proNum, action, me, reason);
-    } else ok = await setProjectFlag(proNum, STEP[action], me, str(fd, "_seen", 40));
+      ok = await rejectProject(proNum, action, me, reason, str(fd, ROUND_FIELD, 20));
+    } else ok = await setProjectFlag(proNum, STEP[action], me, str(fd, "_seen", 40), str(fd, ROUND_FIELD, 20));
     if (!ok) {
       const now = await projectFor(me, proNum);
       if (action === "admin" && stuckNoLeader(now, await leaderIdForSubteam(now.subteam))) throw new FormError(noLeaderText(now.subteam, "stuck"));
@@ -222,7 +223,7 @@ export async function removeProject(fd: FormData) {
     // 목록에서 본 내용·견적(확인 창에 보인 건수)과 다르면 지우지 않는다
     const seen = str(fd, "_seen", 40);
     await deleteProject(proNum, (now, n, seenNow) =>
-      !canSeeProject(me, now) ? NOT_SEEN : projectDeleteBlock(me, now, n) ?? (sameVer(seen, seenNow) ? null : "목록을 연 뒤에 프로젝트 내용이나 견적이 바뀌었습니다. 바뀐 내용을 확인하고 다시 삭제해 주세요."));
+      !canSeeProject(me, now) ? NOT_SEEN : projectDeleteBlock(me, now, n) ?? (sameVer(seen, seenNow) ? null : "목록을 연 뒤에 프로젝트 내용이나 견적, 이월 표시, 회계 원장 대조표 값이 바뀌었습니다. 바뀐 내용을 확인하고 다시 삭제해 주세요."));
     await audit(me, { kind: "project", action: "삭제", num: proNum, pro: proNum, title: p.project_name ?? "", before: p, note: c.lines ? `견적 항목 ${c.lines}건도 함께 지움` : undefined });
     redirect(withMsg(back, c.lines ? `삭제했습니다. 견적 항목 ${c.lines}건도 함께 지웠습니다.` : "삭제했습니다."));
   }, "/projects");

@@ -81,9 +81,9 @@ export function InputGuard() {
     };
 
     const onKey = (e: KeyboardEvent) => {
-      // Esc: 열려 있는 반려 사유 창을 닫고 「반려」 단추로 돌아간다
+      // Esc: 표에 떠 있는 창(반려 사유, 「대기」의 지금 차례)을 닫고 연 단추로 돌아간다
       if (e.key === "Escape") {
-        const open = document.querySelector<HTMLDetailsElement>("details.reject[open]");
+        const open = document.querySelector<HTMLDetailsElement>("details:is(.reject, .turn)[open]");
         if (open) {
           open.open = false;
           open.querySelector("summary")?.focus();

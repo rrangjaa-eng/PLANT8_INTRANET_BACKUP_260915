@@ -1,6 +1,7 @@
 import { projectApprove } from "@/app/(app)/projects/actions";
 import { josa } from "@/lib/josa";
 import { isProjectReject, PROJECT_REJECT_LABEL, type ProjectAction } from "@/lib/rules";
+import { ROUND_FIELD } from "@/lib/round";
 import { projectReasonName } from "@/lib/repo/projects";
 import { ActionForm } from "./ActionForm";
 import { projectTone } from "./btnTone";
@@ -17,7 +18,7 @@ const SHORT = (a: ProjectAction) => (a === "manager" ? "요청" : a === "ceoCanc
  * seen: 승인 단추가 보낼 「본 내용」 지문(repo/projects.projectSeen). proxy: 등록자가 요청할 수 없어 대신 요청하는 것
  */
 export function ProjectApprove({ p, a, seen, back, reasons, proxy }: {
-  p: { pro_num: number; project_name: string | null }; a: ProjectAction; seen: string; back: string; reasons: readonly string[]; proxy?: boolean;
+  p: { pro_num: number; project_name: string | null; round: number }; a: ProjectAction; seen: string; back: string; reasons: readonly string[]; proxy?: boolean;
 }) {
   const label = PROJECT_ACTION_LABEL[a], name = (p.project_name ?? "").trim();
   const what = `「${name}」${josa(name, "을를")} `;
@@ -25,6 +26,7 @@ export function ProjectApprove({ p, a, seen, back, reasons, proxy }: {
     <>
       <input type="hidden" name="pro_num" value={p.pro_num} />
       <input type="hidden" name="action" value={a} />
+      <input type="hidden" name={ROUND_FIELD} value={p.round} />
       <input type="hidden" name="back" value={back} />
     </>
   );

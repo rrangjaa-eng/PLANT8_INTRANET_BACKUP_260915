@@ -132,7 +132,7 @@ export async function audit(actor: Actor, e: AuditEntry, db: Db = pool()): Promi
       detail = { changes };
     } else if (e.after) detail = { values: valuesOf(e.after) };
     else if (e.before) detail = { values: valuesOf(e.before, true) };
-    if (e.note) detail = { ...(detail ?? {}), note: e.note.slice(0, 1000) };
+    if (e.note) detail = { ...(detail ?? {}), note: e.note };
     await exec(
       `INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail)
        VALUES (?,?,?,?,?,?,?,?,?)`,

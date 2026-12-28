@@ -4,20 +4,22 @@ import { amountMatchSql, PAYMENT_TABLES } from "../paymentTables";
 import { looseOf, looseSql, orderRange, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
 import { canSeeProject, isAdminTeam, isCeo, isMgmt, nameKey, roleOf, roleTeam, sameId, sameName, teamName, type Member } from "../roles";
 import { deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
-import { AUTO_PASS_ACTION, CEO_OWN_REQUEST, finishesPayment, PAYMENT_ACTION_LABEL, REQUEST_AGAIN, lineStatusSql, OLD_INTRANET_ACTION, groupPickProblem, ownPaymentRule, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, paymentActions, paymentDueEditable, paymentEditable, paymentStage, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
+import { AUTO_PASS_ACTION, CEO_OWN_REQUEST, finishesPayment, PAYMENT_ACTION_LABEL, lineStatusSql, OLD_INTRANET_ACTION, groupPickProblem, ownPaymentRule, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, paymentActions, paymentDueEditable, paymentEditable, paymentStage, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
 import { yes, yesSql } from "../flags";
 import { LINE_BODY, setLineStatus, type LineRow } from "./lines";
 import { PAYMENT_LINES_SQL, payHasLineSql, setPaymentLines } from "./paymentLines";
-import { lockSeenProject, logApproval, toFilterOptions, type FilterOptions } from "./projects";
+import { lockSeenProject, logApproval, toFilterOptions, type FilterOptions, type Project } from "./projects";
 import { yearSql } from "./extraTables";
 import { saveDue } from "./paymentDue";
-import { taxCalcBy, type TaxRule } from "../taxFormula";
+import { taxCalcBy, taxCalcChanged, type TaxRule } from "../taxFormula";
 import { sameVer, STALE_SAVE, verOf } from "../ver";
 import { payeesOf } from "./accounts";
 import { auditDue, auditPayment } from "./paymentAudit";
 import { dropRejected, keepRejected } from "./paymentReject";
 import { getMemberById } from "./members";
+import { checkRound, isRequestSql, roundSql } from "../round";
+import { lockTaxRules } from "../settings";
 
 export type Payment = {
   num: number;
@@ -62,6 +64,8 @@ export type Payment = {
   body_lines: string | null;
   /** 결재 기록의 마지막 동작 (뜻은 rules.ts PaymentFlags.last_action) */
   last_action: string | null;
+  /** 승인요청 차례 (lib/round.ts) */
+  round: number;
 };
 
 /**
@@ -104,7 +108,8 @@ const DUE_DATE = "(SELECT DATE_FORMAT(DU.due_date, '%Y-%m-%d') FROM app_payment_
 const BODY_KEYS = [...BODY_TABLES.map((t) => t.body!.as), "body_lines"] as const;
 /** 결재 기록의 마지막 동작 */
 const LAST_ACTION = "(SELECT LG.action FROM app_approval_log LG WHERE LG.target = 'payment' AND LG.target_num = A.num ORDER BY LG.id DESC LIMIT 1) AS last_action";
-const PAYMENT_SELECT = `SELECT A.*, ${LEADER_NOW}, ${LAST_ACTION}, ${DUE_DATE} AS due_date, ${BODY_EXTRA}, ${PAYMENT_LINES_SQL} FROM QUOTATION_PAYMENT A`;
+const ROUND = `${roundSql("payment", "A.num")} AS round`;
+const PAYMENT_SELECT = `SELECT A.*, ${LEADER_NOW}, ${LAST_ACTION}, ${ROUND}, ${DUE_DATE} AS due_date, ${BODY_EXTRA}, ${PAYMENT_LINES_SQL} FROM QUOTATION_PAYMENT A`;
 
 export const getPayment = (num: number, db: Db = pool()) => one<Payment>(`${PAYMENT_SELECT} WHERE A.num = ?`, [num], db);
 export const getPayments = async (nums: number[], db: Db = pool()) =>
@@ -210,17 +215,19 @@ export type PaymentFilter = {
 
 /**
  * 결재나 지급이 안 끝난 페이먼트: 대표 승인 전이거나, 승인은 끝났는데 지급예정일이 오늘 이후이거나,
- * 지급예정일을 아직 안 적은 채 최근(NO_DUE_DAYS)에 결재된 것. 결재 기록이 없는 예전 인트라넷 건은 등록일로 본다.
+ * 지급예정일을 아직 안 적은 것. 새 인트라넷에서 승인한 건은 날짜를 적을 때까지 보이고, 예전 인트라넷에서 승인한 건(마지막 결재 기록이
+ * 「예전 인트라넷에서 바뀜」이거나 기록 없음)은 이미 보낸 옛 건이 대부분이라 최근(NO_DUE_DAYS) 것만 본다. 기록이 없으면 등록일로 센다.
  * JS 짝: paymentUnfinished
  */
 const NO_DUE_DAYS = 60;
 const unfinishedSql = () => `(NOT ${paymentStageSql("A.").done}
   OR EXISTS (SELECT 1 FROM app_payment_due DU2 WHERE DU2.pay_num = A.num AND DU2.due_date >= ?)
   OR (NOT EXISTS (SELECT 1 FROM app_payment_due DU3 WHERE DU3.pay_num = A.num)
-      AND COALESCE((SELECT MAX(LU.created_at) FROM app_approval_log LU WHERE LU.target = 'payment' AND LU.target_num = A.num), A.app_date) >= ?))`;
+      AND (COALESCE((SELECT LV.action FROM app_approval_log LV WHERE LV.target = 'payment' AND LV.target_num = A.num ORDER BY LV.id DESC LIMIT 1), '${OLD_INTRANET_ACTION}') <> '${OLD_INTRANET_ACTION}'
+        OR COALESCE((SELECT MAX(LU.created_at) FROM app_approval_log LU WHERE LU.target = 'payment' AND LU.target_num = A.num), A.app_date) >= ?)))`;
 const unfinishedParams = (today = kstTodayIso()) => [today, addDaysIso(today, -NO_DUE_DAYS)];
-export const paymentUnfinished = (p: Pick<PaymentRow, "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "PAY_STATUS" | "due_date" | "last_at" | "app_date">, today = kstTodayIso()) =>
-  paymentStage(p) !== "done" || (p.due_date ? p.due_date >= today : (p.last_at ?? p.app_date ?? "") >= addDaysIso(today, -NO_DUE_DAYS));
+export const paymentUnfinished = (p: Pick<PaymentRow, "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "PAY_STATUS" | "due_date" | "last_action" | "last_at" | "app_date">, today = kstTodayIso()) =>
+  paymentStage(p) !== "done" || (p.due_date ? p.due_date >= today : (p.last_action ?? OLD_INTRANET_ACTION) !== OLD_INTRANET_ACTION || (p.last_at ?? p.app_date ?? "") >= addDaysIso(today, -NO_DUE_DAYS));
 
 function where(f: PaymentFilter, m: Member) {
   const w = ["1=1"];
@@ -230,7 +237,9 @@ function where(f: PaymentFilter, m: Member) {
   if (year?.[2]) (w.push(`(${yearSql("B.")} = ? OR ${unfinishedSql()})`), p.push(year[1], ...unfinishedParams()));
   else if (year) (w.push(`${yearSql("B.")} = ?`), p.push(year[1]));
   const [from, to] = orderRange(parseYmd(f.due_from), parseYmd(f.due_to), cmpYmd);
-  if (from || to) {
+  // 읽을 수 없는 날짜(달력에 없는 날 등)는 조건이 빠진 것처럼 모두 보이지 않게 한다. 화면이 까닭을 알린다(P.NO 칸과 같다)
+  if ((f.due_from && !parseYmd(f.due_from)) || (f.due_to && !parseYmd(f.due_to))) w.push("1=0");
+  else if (from || to) {
     w.push(`EXISTS (SELECT 1 FROM app_payment_due DF WHERE DF.pay_num = A.num${from ? " AND DF.due_date >= ?" : ""}${to ? " AND DF.due_date <= ?" : ""})`);
     for (const d of [from, to]) if (d) p.push(isoOf(d));
   }
@@ -402,7 +411,7 @@ export async function signers(
 }
 
 /** 마지막으로 승인요청한 때. 결재 기록이 없는 옛 건은 등록일 */
-const REQUEST_LOG = "(SELECT MAX(LQ.created_at) FROM app_approval_log LQ WHERE LQ.target = 'payment' AND LQ.target_num = A.num AND (LQ.action = 'request' OR (LQ.action = '" + OLD_INTRANET_ACTION + "' AND LQ.reason = '" + REQUEST_AGAIN + "')))";
+const REQUEST_LOG = "(SELECT MAX(LQ.created_at) FROM app_approval_log LQ WHERE LQ.target = 'payment' AND LQ.target_num = A.num AND " + isRequestSql("payment", "LQ.") + ")";
 const REQUESTED_SQL = `COALESCE(${REQUEST_LOG}, A.app_date)`;
 export const requestedAt = (p: Pick<PaymentRow, "requested_at" | "app_date">) => p.requested_at ?? p.app_date;
 /** 결재 대기의 처음 차례: 팀장 승인이 끝난 것을 위로 모으고, 그 안에서 오래 기다린 것부터 (여러 명이 쓸 때 보고서 9·18번) */
@@ -431,7 +440,7 @@ export async function listPayments(f: PaymentFilter, m: Member, offset: number, 
     `SELECT A.*, ${LEADER_NOW}, ${PAYMENT_LINES_SQL},
        (SELECT ${lineStatusSql("QL.")} FROM app_payment_line PL JOIN QUOTATION_LINE QL ON QL.num = PL.line_num
          WHERE PL.pay_num = A.num AND QL.pro_num = A.pro_num ORDER BY PL.pos LIMIT 1) AS line_status,
-       ${LAST_ACTION},
+       ${LAST_ACTION}, ${ROUND},
        ${REQUEST_LOG} AS requested_at,
        (SELECT MAX(LL.created_at) FROM app_approval_log LL WHERE LL.target = 'payment' AND LL.target_num = A.num) AS last_at,
        B.project_name, B.project_date, M.neo_name AS writer_name, M.neo_subteam AS writer_team, DATE_FORMAT(D.due_date, '%Y-%m-%d') AS due_date
@@ -491,6 +500,7 @@ export async function nextAwaiting(num: number, m: Member): Promise<{ num: numbe
  */
 export class LinesChanged extends FormError {}
 export const LINES_CHANGED = "이 화면을 연 뒤에 항목의 실행가가 바뀌었습니다. 새 실행가로 금액을 다시 채웠으니 확인하고 다시 저장해 주세요.";
+export const TAX_CHANGED = "그사이 시스템 설정에서 세금 구분의 계산이 바뀌었습니다. 새 계산으로 금액을 다시 확인하고 저장해 주세요.";
 export const PAYEE_CHANGED = "이 화면을 연 뒤에 항목의 업체가 바뀌었습니다. 담당자·입금 계좌(은행·계좌번호·예금주)를 새 업체 것으로 다시 채웠으니 확인하고 다시 저장해 주세요.";
 
 export type PaymentInput = {
@@ -524,7 +534,8 @@ export async function savePayment(opts: {
   input: PaymentInput;
   writer: Member;
   leaderId: string | null;
-  request?: (p: Payment) => RequestStep;
+  /** 승인요청까지 할 때: 결재 단계를 정한다. 팀장·등록자·담당 팀은 잠근 뒤에 이 연결(c)로 읽는다. project 는 잠근 프로젝트 */
+  request?: (p: Payment, project: Project, c: Db) => RequestStep | Promise<RequestStep>;
   actor: Member;
   /** 금액을 정할 때 본 줄 실행가 합계. 주면 줄을 잠근 뒤 지금 합계와 같을 때만 저장한다 (옛 금액으로 올라가는 것을 막는다) */
   lineSum?: number;
@@ -537,9 +548,13 @@ export async function savePayment(opts: {
   payeeCompany: string;
   /** 고칠 때: 화면을 열 때의 지문(verOf(p, PAYMENT_VER)). 잠근 뒤 지금 내용과 같을 때만 저장한다 */
   ver?: string;
+  /** 공급가·세액을 확인한 세금 구분 설정. 그사이 이 구분의 계산이 바뀌었으면 저장하지 않는다(LinesChanged) */
+  taxRules?: readonly TaxRule[];
 }): Promise<number> {
   const { existing, proNum, lineNums, input, writer, leaderId, actor } = opts;
   return tx(async (c) => {
+    // 세금 구분 설정을 가장 먼저 잡는다(설정 저장은 설정 → 페이먼트 차례로 잠근다)
+    if (opts.taxRules && taxCalcChanged(opts.taxRules, await lockTaxRules(c, "SHARE"), [input.tax])) throw new LinesChanged(TAX_CHANGED);
     const project = await lockSeenProject(proNum, actor, c);
     const lines = await lockLines(proNum, lineNums, c);
     if (!lines.length || lines.length !== lineNums.length)
@@ -597,7 +612,7 @@ export async function savePayment(opts: {
     await auditPayment(actor, cur, fresh, c, project.project_name);
     if (opts.request) {
       if (!paymentRequestable(fresh)) throw new FormError("이미 승인요청한 페이먼트입니다.");
-      await applyRequest(fresh, opts.request(fresh), actor, c);
+      await applyRequest(fresh, await opts.request(fresh, project, c), actor, c);
     }
     return id;
   }, undefined, PAYMENT_LOCK_TX);
@@ -708,9 +723,12 @@ export async function applyPaymentAction(
   due?: string,
   /** 화면이 본 저장된 지급예정일 (putDue) */
   dueSeen?: string,
+  /** 화면이 본 승인요청 차례 (round.checkRound). 반려·요청 취소·승인 모두 견준다 */
+  round?: string,
 ): Promise<(Payment & { dueBefore?: string; ceoPassed?: boolean }) | null> {
   return withLockedPayment(num, actor, async (p, c) => {
     if (!paymentActions(actor, p).includes(action)) return null;
+    checkRound(round, p.round);
     const t = paymentTransition(action, p);
     const undo = t.needsReason || action === "requestCancel";
     // 승인: 결재자가 화면에서 본 내용 그대로일 때만 받는다
@@ -826,10 +844,11 @@ export const paymentTaxNames = async (db: Db = pool()) => (await rows<{ tax: str
  * 세금 구분의 계산(방식·식)을 바꾸기 직전에 부른다: 모든 페이먼트의 「실행가 기준 지급 금액」을 바꾸기 전 식으로 적어 둔다.
  * 이미 적어 둔 건은 줄의 실행가 합계가 그대로이면 건드리지 않는다(더 예전 식으로 적은 값이 맞다).
  * 설정 저장과 같은 트랜잭션(db)으로 부른다: 하나가 실패하면 둘 다 바뀌지 않는다(반쪽 저장 없음).
+ * 페이먼트를 모두 잠근 뒤 읽는다: 읽고 적는 사이 다시 저장된 페이먼트(dropFrozenCalc)에 옛 세금 구분의 금액을 붙이지 않게.
  * 돌려주는 값: 새로 적은 건수
  */
 export async function freezePayCalcs(rules: readonly TaxRule[], db: Db = pool()): Promise<number> {
-  const pays = await rows<{ num: number; pro_num: number; tax: string | null }>("SELECT num, pro_num, tax FROM QUOTATION_PAYMENT", [], db);
+  const pays = await rows<{ num: number; pro_num: number; tax: string | null }>("SELECT num, pro_num, tax FROM QUOTATION_PAYMENT ORDER BY num FOR UPDATE", [], db);
   const linesOf = new Map<number, number[]>();
   for (const r of await rows<{ pay_num: number; line_num: number }>("SELECT pay_num, line_num FROM app_payment_line ORDER BY pay_num, pos", [], db)) {
     const k = Number(r.pay_num);

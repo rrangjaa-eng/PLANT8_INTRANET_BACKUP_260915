@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DateInput } from "@/components/DateInput";
 import type { Member } from "@/lib/roles";
-import { CEO_OWN_REQUEST, duePrefill, finishesPayment, paidOnApproveText, paymentStateReason, payoutPassed, projectActions, projectStateReason } from "@/lib/rules";
+import { CEO_OWN_REQUEST, duePrefill, finishesPayment, paidOnApproveText, paidOut, paymentStateReason, payoutPassed, payoutPassedText, projectActions, projectStateReason } from "@/lib/rules";
 
 const today = "2026-12-28";
 
@@ -19,7 +19,7 @@ describe("지급예정일을 미리 넣기", () => {
   });
   it("결재를 끝내는 승인인데 날짜가 되었으면 지급한 것으로 본다고 알린다 (반려를 막는 규칙과 같은 날)", () => {
     for (const d of [null, "", "2026-12-27", "2026-12-28", "2026-12-29"])
-      expect(!!paidOnApproveText(d, today), String(d)).toBe(payoutPassed({ REQ_CEO: "Y", due_date: d }, today));
+      expect(!!paidOnApproveText(d, today), String(d)).toBe(paidOut({ REQ_CEO: "Y", due_date: d }, today));
     expect(paidOnApproveText("2026-12-28", today)).toMatch(/2026\.12\.28.*지급한 것으로.*반려할 수 없/);
     const own = { REQ_MANAGER: "Y", last_action: CEO_OWN_REQUEST };
     expect(finishesPayment("ceoApprove", { REQ_MANAGER: "Y", last_action: "adminApprove" })).toBe(true);
@@ -27,6 +27,15 @@ describe("지급예정일을 미리 넣기", () => {
     expect(finishesPayment("adminApprove", { ...own, REQ_MANAGER: "N" })).toBe(false);
     expect(finishesPayment("adminApprove", { ...own, last_action: "request" })).toBe(false);
     expect(finishesPayment("leaderApprove", own)).toBe(false);
+  });
+});
+
+describe("대표 반려를 막는 규칙", () => {
+  it("승인이 끝났고 지급예정일이 비었거나 되었으면 막고, 까닭이 서로 다르다", () => {
+    const f = (due_date: string | null, REQ_CEO = "Y") => payoutPassed({ REQ_CEO, due_date }, today);
+    expect([f(null), f(""), f("2026-12-28"), f("2026-12-29"), f(null, "N"), f("2026-12-01", "N")]).toEqual([true, true, true, false, false, false]);
+    expect(payoutPassedText(null)).toBe("지급예정일이 비어 있어 반려할 수 없습니다. 관리팀이 지급예정일을 먼저 적어야 합니다(이미 보냈으면 보낸 날).");
+    expect(payoutPassedText("2026-12-28")).toMatch(/2026\.12\.28.*지급한 것으로/);
   });
 });
 

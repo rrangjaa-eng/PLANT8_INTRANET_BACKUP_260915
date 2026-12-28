@@ -3,7 +3,7 @@ import { showStamp } from "@/lib/dates";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { idOf, sp } from "@/lib/form";
-import { approvalLog } from "@/lib/repo/projects";
+import { approvalLog, approvalStepLabel } from "@/lib/repo/projects";
 import { PROJECT_REJECT_LABEL, projectReturned, type ProjectRejectAction } from "@/lib/rules";
 import { Flash } from "@/components/Flash";
 import { ProjectForm } from "../../ProjectForm";
@@ -12,8 +12,6 @@ import { listCode } from "@/lib/projectCode";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "프로젝트 수정" };
-
-const STEP: Record<string, string> = { manager: "담당 승인요청", leader: "팀장 승인", admin: "관리팀 승인", ceo: "대표 승인", ...PROJECT_REJECT_LABEL, reopen: "내용이 바뀌어 팀장 승인 풀림" };
 
 export default async function EditProjectPage(props: {
   params: Promise<{ id: string }>;
@@ -44,7 +42,7 @@ export default async function EditProjectPage(props: {
         <div className="panel">
           <h2>승인 기록</h2>
           <ul className="log">
-            {log.map((l, i) => <li key={i}>{showStamp(l.created_at)} · {l.actor_name} · {STEP[l.action] ?? l.action}{l.reason ? (l.action in PROJECT_REJECT_LABEL ? ` · 사유: ${l.reason}` : ` · ${l.reason}`) : ""}</li>)}
+            {log.map((l, i) => <li key={i}>{showStamp(l.created_at)} · {l.actor_name} · {approvalStepLabel(l.action)}{l.reason ? (l.action in PROJECT_REJECT_LABEL ? ` · 사유: ${l.reason}` : ` · ${l.reason}`) : ""}</li>)}
           </ul>
         </div>
       )}

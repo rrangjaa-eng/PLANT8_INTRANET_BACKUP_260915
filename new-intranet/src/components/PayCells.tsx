@@ -3,7 +3,7 @@ import Link from "next/link";
 import { signedAmount, won } from "@/lib/money";
 import { DATE_RANGE, projectDateLines, showDate, showDates } from "@/lib/dates";
 import type { AccountMatch } from "@/lib/bankAccount";
-import { duePrefill, rejectLabel, rejectedStepOf } from "@/lib/rules";
+import { duePrefill, paidOut, rejectLabel, rejectedStepOf } from "@/lib/rules";
 import { shownName } from "@/lib/projectCode";
 import { requestedAt, type PaymentRow } from "@/lib/repo/payments";
 import type { DueChange } from "@/lib/repo/paymentSigns";
@@ -75,7 +75,7 @@ export function PayDueCell({ p, editable, approveForm, back, moved, pickForm }: 
   return (
     <td className="due" data-l="지급예정일">
       <span className="due-edit">
-        {pickForm ? <input type="checkbox" id={pick} name="pick" value={p.num} form={pickForm} aria-label={`P.NO ${p.num} 고르기`} title="여러 건을 골라 지급예정일을 한 번에 저장" /> : null}
+        {pickForm ? <label className="pick"><input type="checkbox" id={pick} name="pick" value={p.num} form={pickForm} aria-label={`P.NO ${p.num} 고르기`} title="여러 건을 골라 지급예정일을 한 번에 저장" data-paid={paidOut(p) ? "" : undefined} /></label> : null}
         {!approveForm && (
           <ActionForm id={form} action={savePayDue}>
             <input type="hidden" name="num" value={p.num} />

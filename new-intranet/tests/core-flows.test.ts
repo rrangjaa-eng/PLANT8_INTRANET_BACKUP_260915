@@ -65,7 +65,7 @@ import { verOf } from "@/lib/ver";
 import { deleteProject, insertProject } from "@/lib/repo/projects";
 import { insertLine } from "@/lib/repo/lines";
 import { savePartnerAccount } from "@/lib/repo/accounts";
-import { savePayment } from "@/lib/repo/payments";
+import { getPayment, savePayment } from "@/lib/repo/payments";
 import { requestTransition } from "@/lib/rules";
 import { DEFAULT_REJECT_REASONS } from "@/lib/reasons";
 
@@ -333,7 +333,7 @@ describe("반려 메일 (팀장 반려 서버 동작)", () => {
     });
     const { decidePayment } = await import("@/app/(app)/payments/actions");
     who.me = lead;
-    const r = await moved(decidePayment(form({ num: String(num), action: "leaderReject", reason_pick: DEFAULT_REJECT_REASONS[0], back: "/payments" })));
+    const r = await moved(decidePayment(form({ num: String(num), action: "leaderReject", _round: String((await getPayment(num))!.round), reason_pick: DEFAULT_REJECT_REASONS[0], back: "/payments" })));
     expect(await one("SELECT num FROM QUOTATION_PAYMENT WHERE num = ? AND PAY_STATUS = 'R'", [num])).toBeTruthy();
     return { ...r, num };
   }

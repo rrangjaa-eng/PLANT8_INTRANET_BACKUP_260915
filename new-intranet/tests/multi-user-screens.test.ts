@@ -6,15 +6,20 @@ import fs from "node:fs";
 import path from "node:path";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { rulesOf } from "./css-dup.test";
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }), usePathname: () => "/inbox", useSearchParams: () => new URLSearchParams(), redirect: () => {} }));
 
-import { InFlightSection, PaySection, ProSection } from "@/app/(app)/inbox/parts";
+import { exec } from "@/lib/db";
+import { dbUp } from "./dbUp";
+import { loadInbox } from "@/app/(app)/inbox/load";
+import * as parts from "@/app/(app)/inbox/parts";
+import { projectTurnText } from "@/components/Turn";
 import type { Member } from "@/lib/roles";
 
+const { InFlightSection, PaySection, ProSection } = parts;
 const ROOT = path.resolve(__dirname, "..");
 const read = (p: string) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const rules = rulesOf(read("src/app/globals.css"));
@@ -28,11 +33,13 @@ const me = { neo_no: 1, neo_id: "ceo1", neo_name: "대표", neo_subteam: "대표
 const pay = { num: 7, pro_num: 3, project_name: "[26001]행사", com_name: "업체", app_date: "2026.12.01", project_date: "2026.12.05", pay_money: "1000", pay_wirteid: "ceo1", REQ_WRITER: "Y", REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "N" };
 const pro = { pro_num: 3, project_name: "[26001]행사", project_date: "2026.12.05", client_kor: "가", writeid: "a", subteam: "", confirm_manager: "Y", confirm_kuckjang: "Y", confirm_admin: "Y", confirm_ceo: "N" };
 const box = {
-  pays: [{ p: pay, show: ["ceoApprove"] }], payCount: 130, payMore: true, paySum: 1000, accDiff: new Map(), why: new Map(), writerName: new Map(), dueMoved: new Map(),
-  pros: [{ p: pro, acts: ["ceo", "ceoReject"], seen: "" }], proCount: 130, proMore: true, inFlight: { list: [pay], total: 1 },
+  pays: [{ p: pay, show: ["ceoApprove"] }], payCount: 130, paySum: 1000, accDiff: new Map(), why: new Map(), writerName: new Map(), dueMoved: new Map(),
+  pros: [{ p: pro, acts: ["ceo", "ceoReject"], seen: "" }], proCount: 130, inFlight: { list: [pay], total: 130 },
+  returned: { list: [pay], total: 130 }, returnedPros: { list: [pro], total: 130 }, inFlightPros: { list: [pro], total: 130 }, leaders: new Map(),
+  stuck: { list: [pro], total: 130 }, stuckPays: { list: [pay], total: 130 },
 };
-const html = (S: (c: never) => ReactElement | null, sort?: { key: string; dir: "asc" }) =>
-  renderToStaticMarkup(createElement(S as never, { me, st: { taxRules: [], rejectReasons: ["사유"] }, box, sc: { base: "/inbox", params: {}, sort } } as never));
+const html = (S: (c: never) => ReactElement | null, sort?: { key: string; dir: "asc" }, more: object = {}) =>
+  renderToStaticMarkup(createElement(S as never, { me, st: { taxRules: [], rejectReasons: ["사유"] }, box, sc: { base: "/inbox", params: {}, sort }, ...more } as never));
 
 describe("반려 사유 창", () => {
   it("표의 어느 칸에서 열어도 떠 있는 창이다(칸 이름으로 고르지 않는다)", () => {
@@ -45,6 +52,10 @@ describe("반려 사유 창", () => {
   it("목록의 「대기」도 같은 부품으로 띄워 칸을 넓히지 않는다", () => {
     expect(read("src/components/Turn.tsx")).toMatch(/<FloatDetails className="turn">/);
     expect(decl("td details.turn[open] > .sub", PC).position).toBe("fixed");
+  });
+  it("Esc 는 떠 있는 창 두 가지를 모두 닫는다", () => {
+    const sel = read("src/components/InputGuard.tsx").match(/querySelector<HTMLDetailsElement>\("([^"]+)"\)/)?.[1];
+    expect(sel).toBe("details:is(.reject, .turn)[open]");
   });
 });
 
@@ -88,7 +99,7 @@ describe("결재 대기 휴대폰 카드", () => {
 
 describe("결재 대기 안내", () => {
   it("「오래 기다린 것부터」는 그 표를 따로 정렬하지 않았을 때만 적는다", () => {
-    const old = "오래 기다린 것부터 한 번에";
+    const old = "모두 130건 가운데 오래 기다린 것부터 1건만";
     expect(html(PaySection as never)).toContain(old);
     expect(html(PaySection as never, { key: "money", dir: "asc" })).not.toContain(old);
     expect(html(PaySection as never, { key: "pro-code", dir: "asc" })).toContain(old);
@@ -100,10 +111,73 @@ describe("결재 대기 안내", () => {
     expect(html(PaySection as never)).toContain('href="/payments?gyear=all&amp;confirm=Y"');
     expect(html(ProSection as never)).toContain('href="/projects?gyear=all&amp;confirm=Y"');
   });
+  it("모든 묶음이 전체 건수를 적고, 다 못 보이면 보이는 건수와 나머지를 볼 곳을 알린다", () => {
+    const all = Object.entries(parts).filter(([k]) => k.endsWith("Section"));
+    expect(all).toHaveLength(8);
+    for (const [k, S] of all) {
+      const h = html(S as never);
+      expect(h, k).toMatch(/<span class="count">130건/);
+      expect(h, k).toMatch(/모두 130건 가운데 (오래 기다린 것부터 )?1건만 보입니다\. 나머지는 [^<]*<a href="\/(payments|projects)\?gyear=all&amp;confirm=/);
+    }
+    expect(html(parts.StuckSection as never, undefined, { box: { ...box, stuck: { list: [pro], total: 1 } } })).not.toContain("나머지는");
+  });
   it("맨 위 바로가기가 화면의 모든 묶음을 담는다", () => {
     const ids = [...read("src/app/(app)/inbox/parts.tsx").matchAll(/<h2 id="([^"]+)"/g)].map((m) => m[1]);
-    expect(ids).toHaveLength(7);
+    expect(ids).toHaveLength(8);
     for (const id of ids) expect(read("src/app/(app)/inbox/page.tsx")).toContain(`id: "${id}"`);
+  });
+});
+
+describe("한 건에서 두 단계를 결재하는 사람", () => {
+  const boss = { ...me, neo_id: "a1", neo_subteam: "관리팀", neo_leader: "Y" };
+  const both = { ...pay, pay_wirteid: "x", leader_now: "a1", PAY_STATUS: "Y", REQ_MANAGER: "N", REQ_ADMIN: "N" };
+  const draw = (show: string[]) => html(PaySection as never, undefined, { me: boss, box: { ...box, pays: [{ p: both, show }] } });
+  it("승인·반려 한 벌마다 앞에 단계 이름을 적는다", () => {
+    const h = draw(["leaderApprove", "leaderReject", "adminApprove", "adminReject"]);
+    const cell = h.slice(h.indexOf('data-l="결재"'));
+    const at = ['<span class="sub">팀장</span>', 'value="leaderApprove"', 'value="leaderReject"', '<span class="sub">관리팀 · 팀장 승인 전</span>', 'value="adminApprove"', 'value="adminReject"'].map((x) => cell.indexOf(x));
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(cell.match(/class="step-set"/g)).toHaveLength(2);
+    expect(cell.match(/id="adm-7"/g)).toHaveLength(1);
+  });
+  it("한 단계뿐이면 적지 않는다", () => expect(draw(["leaderApprove", "leaderReject"])).not.toContain('<span class="sub">팀장</span>'));
+});
+
+describe("결재 중인 내 프로젝트", () => {
+  const names = new Map([["l1", "김팀장"]]);
+  it("지금 누구 차례인지 말한다", () => {
+    const at = (kj: string, adm: string) => ({ ...pro, confirm_kuckjang: kj, confirm_admin: adm }) as never;
+    expect(projectTurnText(at("N", "N"), "l1", names)).toBe("김팀장 팀장 차례");
+    expect(projectTurnText(at("N", "N"), null, names)).toBe("결재할 팀장 없음");
+    expect(projectTurnText(at("Y", "N"), "l1", names)).toBe("관리팀 차례");
+    expect(projectTurnText(at("Y", "Y"), "l1", names)).toBe("대표 차례");
+    expect(html(parts.InFlightProSection as never)).toContain('data-l="지금 차례">대표 차례</td>');
+  });
+});
+
+describe("결재 중인 내 프로젝트(로컬 DB)", async () => {
+  const up = await dbUp();
+  const nums: number[] = [];
+  afterAll(async () => { if (nums.length) await exec(`DELETE FROM fone_project WHERE pro_num IN (${nums.map(() => "?").join(",")})`, nums); });
+  it.skipIf(!up)("팀장·관리팀·대표 차례인 것이 모두 한 번씩 나오고, 요청 전·완료·남의 것은 나오지 않는다", async () => {
+    const add = async (writer: string, f: string) =>
+      nums.push((await exec("INSERT INTO fone_project (project_name, project_date, writeid, subteam, confirm_manager, confirm_kuckjang, confirm_admin, confirm_ceo) VALUES ('__s행사', '2026.12.01', ?, '__s팀', ?, ?, ?, ?)", [writer, ...f])).insertId);
+    for (const f of ["YNNN", "YYNN", "YYYN", "NNNN", "YYYY"]) await add("__s_me", f);
+    await add("__s_other", "YNNN");
+    const who = { ...me, neo_id: "__s_me", neo_name: "나", neo_team: "", neo_subteam: "__s팀", neo_manager: "" } as Member;
+    const { inFlightPros } = await loadInbox(who);
+    expect(inFlightPros.total).toBe(3);
+    expect(inFlightPros.list.map((p) => p.pro_num)).toEqual(nums.slice(0, 3));
+  });
+});
+
+describe("열 수 없는 페이먼트", () => {
+  it("올린 사람을 눈에 보이는 글자로 적고, 이름은 madeBy 한 곳에서 가져온다", () => {
+    const s = read("src/app/(app)/projects/[id]/lines/page.tsx");
+    expect(s).not.toContain("다른 사람");
+    expect(s).toMatch(/await madeBy\(x\)/);
+    expect(s).toMatch(/<span className="sub">\{madeByOf\.get\(payNum\)\}<\/span>/);
   });
 });
 

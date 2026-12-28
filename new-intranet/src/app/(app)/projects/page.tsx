@@ -14,7 +14,7 @@ import { deptLabel, isAdminTeam, isMgmt, sameId, teamName, teamOfSubteam } from 
 import { getSettings } from "@/lib/settings";
 import { noLeaderText, projectDeleteBlock, projectRequested, projectActions, projectRequestWaitFor, projectStepNow, PROJECT_REJECT_LABEL, PROJECT_STEP_LABEL, projectReturned, stuckNoLeader, type ProjectAction, type ProjectRejectAction, type ProjectStep } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
-import { childrenOf, listProjects, PROJECT_SORT, projectSeen, projectFilterOptions, projectTotals, projectYears, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
+import { childrenOf, listProjects, PROJECT_SORT, projectDeleteSeen, projectSeen, projectFilterOptions, projectTotals, projectYears, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
 import { listClients } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
@@ -99,6 +99,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   ]);
   // 승인 단추가 보낼 「본 내용」 지문 (프로젝트 + 견적 줄). 승인할 때 지금 내용과 같아야 받는다
   const seen = await projectSeen(list);
+  const delSeen = await projectDeleteSeen(list, seen);
   // 지울 수 있는 줄이 하나도 없으면 「삭제」 칸째 그리지 않는다(균형-06)
   const delCol = list.some((p) => !projectDeleteBlock(me, p, childrenOf(p)));
   // 검색 칸의 국·팀·등록자는 내가 볼 수 있는 프로젝트에 있는 값만 (주소로 들어온 값은 고른 채로 보이게 더한다)
@@ -193,7 +194,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
               const proxy = gone && !sameId(p.writeid, me.neo_id);
               const btn = (...as: ProjectAction[]) => {
                 const show = as.filter((a) => acts.includes(a));
-                return show.length ? <div className="row-actions tight">{show.map((a) => <ProjectApprove key={a} p={p} a={a} seen={seen.get(p.pro_num) ?? ""} back={back} reasons={st.rejectReasons} proxy={a === "manager" && proxy} />)}</div> : null;
+                /* 인쇄에는 단추가 빠지므로 지금 상태를 글자로 */
+                return show.length ? <><div className="row-actions tight">{show.map((a) => <ProjectApprove key={a} p={p} a={a} seen={seen.get(p.pro_num) ?? ""} back={back} reasons={st.rejectReasons} proxy={a === "manager" && proxy} />)}</div><span className="printonly">{show.includes("manager") ? "요청 전" : show.includes("ceoCancel") ? "승인" : "대기"}</span></> : null;
               };
               /* 반려되어 돌아왔으면 담당자 칸에 누가 왜 돌려보냈는지 */
               const returned = projectReturned(p) ? <span className="chip danger" title={`${p.last_actor ?? ""} · ${p.last_reason ?? ""}`}>{PROJECT_REJECT_LABEL[p.last_action as ProjectRejectAction]}</span> : null;
@@ -244,7 +246,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                       <ActionForm action={removeProject}>
                         <input type="hidden" name="pro_num" value={p.pro_num} />
                         <input type="hidden" name="back" value={back} />
-                        <input type="hidden" name="_seen" value={seen.get(p.pro_num) ?? ""} />
+                        <input type="hidden" name="_seen" value={delSeen.get(p.pro_num) ?? ""} />
                         <DelButton message={deleteMessage(p)} what={p.project_name ?? "프로젝트"} />
                       </ActionForm>
                     )}

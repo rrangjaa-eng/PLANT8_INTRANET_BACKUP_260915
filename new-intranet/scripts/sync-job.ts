@@ -524,7 +524,7 @@ async function fullReplace(
 
 /**
  * 전환 본체: 덤프로 옛 표를 바꾸고 지문이 맞은 뒤의 DB 일 전부 (에서 떼어 냄).
- * 빈 날짜·바꿔 적은 기호 → 비밀번호 맞추기 → 시험 자료 비우기 → 구버전 자료 → 지웠던 프로젝트·번호 → 업체 계좌 → 옛 값 정리 →
+ * 빈 날짜·바꿔 적은 기호 → 비밀번호 맞추기 → 시험 자료 비우기 → 구버전 자료 → 새 번호 시작 → 지웠던 프로젝트·번호 → 업체 계좌 → 옛 값 정리 →
  * 연결 표·전환 뒤 장치 → 평문 비밀번호 비우기 → 전환 사진·대조표 → 변경 기록. 클라우드(버킷·Cloud SQL) 일은 steps 로만 받아
  * tests/cutover-body.test.ts 가 로컬 DB 에서 이 순서 그대로 돌려 본다.
  */
@@ -566,6 +566,14 @@ export async function cutoverBody(
   const c24 = await steps.cafe24();
   if (c24.state !== "ok") throw new Error("cafe24 인트라넷(2025·2026) 자료를 넣지 못했습니다");
   if (c24.mismatch) throw new Error(c24.mismatch);
+  // 덤프가 되돌린 다음 번호를 다시 올린다. 남는 변경 기록이 번호로 이어지므로, 거기 나온 번호는 새 자료에 다시 쓰지 않는다
+  const bands = await pool().getConnection();
+  try {
+    const [m] = await bands.query("SELECT COALESCE(MAX(target_num), 0) n FROM app_audit_log");
+    await ensureIdBands(bands, a.database, log, Number((m as { n: number }[])[0].n));
+  } finally {
+    bands.release();
+  }
   // 새 인트라넷에서 지웠던 예전·구버전 프로젝트를 다시 지우고, 번호가 겹치거나 없는 프로젝트(2027년 번호부터)에 새 번호를 붙인다.
   // 가져오기 기록을 비운 뒤에 해야 「예전 번호 → 새 번호」 기록이 남는다. 구버전 자료를 넣은 뒤에 해야 지웠던 구버전 프로젝트도 다시 지운다
   const settle = await pool().getConnection();

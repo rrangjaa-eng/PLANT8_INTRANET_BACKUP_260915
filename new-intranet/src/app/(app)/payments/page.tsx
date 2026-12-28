@@ -24,9 +24,10 @@ import { won } from "@/lib/money";
 import { WaitingChip } from "@/components/Turn";
 import { ActionForm } from "@/components/ActionForm";
 import { DateInput } from "@/components/DateInput";
-import { DATE_RANGE } from "@/lib/dates";
+import { DATE_RANGE, parseYmd } from "@/lib/dates";
 import { PickAll } from "@/components/PickAll";
 import { savePayDues } from "./actions";
+import { DuesButton } from "./DuesButton";
 import { PayDueCell, PayLeadCells, PayMoneyCell, PayWishCell, PayWriterCell } from "@/components/PayCells";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
@@ -115,6 +116,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
     <div className="m-page">
       <div className="head"><h1>페이먼트</h1></div>
       <Flash q={q} />
+      {[f.due_from, f.due_to].some((d) => d && !parseYmd(d)) && <p className="flash error" role="alert">지급예정일이 달력에 없는 날짜라 찾지 않았습니다. 날짜를 다시 골라 주세요.</p>}
       <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== firstYear : k !== "pro_num" && !!v))}>
       <form className="panel filters one" method="get">
         <label>연도
@@ -166,7 +168,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           <input type="hidden" name="back" value={back} />
           <PickAll form={DUES} name="pick" rows={list.map((p) => p.num).join()} />
           <label>지급예정일 <DateInput name="due_date" required {...DATE_RANGE} /></label>
-          <button className="btn small" type="submit">선택 건 일괄 저장</button>
+          <DuesButton />
         </ActionForm>
       )}
       <div className="tbl-wrap m-cards m-payments">

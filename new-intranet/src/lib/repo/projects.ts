@@ -1,7 +1,7 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { canSeeProject, commonValue, isAdminTeam, isCeo, isMgmt, sameId, teamName, teamOfSubteam, type Member } from "../roles";
 import { RESERVE_PROJECT_REFS } from "../reserveRules";
-import { adjustPickedSql, AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, cardLineSql, lineExpectSql, lineStatusSql, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, noLeaderText, projectActions, REQUEST_AGAIN, LINE_STATUS, PAYMENT_ACTION_LABEL, PROJECT_REJECT_LABEL, projectLocked, projectNotYetSql, projectRequestedSql, projectRequestWaitFor, projectWaitsSql, PROJECT_REJECT_ACTIONS, type PaymentAction, type ProjectChildren, type ProjectRejectAction } from "../rules";
+import { adjustPickedSql, AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, cardLineSql, lineExpectSql, lineStatusSql, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, noLeaderText, projectActions, LINE_STATUS, PAYMENT_ACTION_LABEL, PROJECT_REJECT_LABEL, projectLocked, projectNotYetSql, projectRequestedSql, projectRequestWait, projectRequestWaitFor, projectWaitsSql, PROJECT_REJECT_ACTIONS, type PaymentAction, type ProjectChildren, type ProjectRejectAction } from "../rules";
 import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
@@ -16,6 +16,7 @@ import { invoiceRecord, invoiceTotalSql, type InvoiceItem } from "../invoices";
 import { yearSql } from "./extraTables";
 import { originOf } from "../origin";
 import { sameVer, verJoin, verOf } from "../ver";
+import { checkRound, isRequestSql, roundSql } from "../round";
 import { lockFresh } from "../fresh";
 import { LINE_BODY, LINE_VER } from "./lines";
 import { holdClient } from "./masters";
@@ -136,7 +137,8 @@ function where(f: ProjectFilter, m: Member, alias = "") {
 export type ProjectRow = Project & { expect_total: number; execute_total: number; carry_year: number | null; /** 등록자가 승인요청할 수 없게 됨(0/1) */ writer_gone: number; /** 회계 원장 대조표에 적힌 건수 */ ledger_n: number; /** 견적 줄 수 (삭제 확인 창에 보여 준다) */ line_n: number;
   /** 페이먼트·법인카드 사용 건수, 리저브 장부 기록 수 (삭제 단추를 서버와 같은 규칙으로 보이게) */ pay_n: number; card_n: number; reserve_n: number;
   /** 결재 기록의 마지막 동작·사유·한 사람 (반려되어 돌아온 까닭을 보일 때) */ last_action: string | null; last_reason: string | null; last_actor: string | null;
-  /** 마지막으로 승인요청한 때. 기록이 없는 옛 건은 null */ requested_at: string | null };
+  /** 마지막으로 승인요청한 때. 기록이 없는 옛 건은 null */ requested_at: string | null;
+  /** 승인요청 차례 (lib/round.ts) */ round: number };
 
 /** 목록 줄의 딸린 것 수를 삭제 규칙(rules.projectDeleteBlock)이 받는 모양으로 */
 export const childrenOf = (r: Pick<ProjectRow, "line_n" | "pay_n" | "card_n" | "ledger_n" | "reserve_n">): ProjectChildren =>
@@ -175,7 +177,7 @@ export const PROJECT_SORT: Record<string, string> = {
   ceo: `CASE WHEN ${yesSql("p.confirm_ceo")} THEN 1 ELSE 0 END`,
 };
 
-const PROJECT_REQUESTED_SQL = "(SELECT MAX(LQ.created_at) FROM app_approval_log LQ WHERE LQ.target = 'project' AND LQ.target_num = p.pro_num AND (LQ.action = 'manager' OR (LQ.action = '" + OLD_INTRANET_ACTION + "' AND LQ.reason = '" + REQUEST_AGAIN + "')))";
+const PROJECT_REQUESTED_SQL = `(SELECT MAX(LQ.created_at) FROM app_approval_log LQ WHERE LQ.target = 'project' AND LQ.target_num = p.pro_num AND ${isRequestSql("project", "LQ.")})`;
 PROJECT_SORT.req = PROJECT_REQUESTED_SQL;
 /** 결재 대기의 처음 차례: 오래 기다린 것부터. 요청한 때를 모르는 옛 건은 그보다 앞이다 */
 export const PROJECT_QUEUE_ORDER = `${PROJECT_REQUESTED_SQL} ASC, p.pro_num ASC`;
@@ -192,7 +194,7 @@ export async function listProjects(f: ProjectFilter, m: Member, offset: number, 
     `SELECT p.*, COALESCE(s.expect_total, 0) AS expect_total, COALESCE(s.execute_total, 0) AS execute_total, c.to_year AS carry_year,
        ${WRITER_GONE} AS writer_gone, (SELECT COUNT(*) FROM app_ledger g WHERE g.pro_num = p.pro_num) AS ledger_n, COALESCE(s.line_n, 0) AS line_n,
        COALESCE(pq.n, 0) AS pay_n, COALESCE(cu.n, 0) AS card_n, ${reserveRefSql("p")} AS reserve_n,
-       ${lastLog("p.", "action")} AS last_action, ${lastLog("p.", "reason")} AS last_reason, ${lastLog("p.", "actor_name")} AS last_actor, ${PROJECT_REQUESTED_SQL} AS requested_at
+       ${lastLog("p.", "action")} AS last_action, ${lastLog("p.", "reason")} AS last_reason, ${lastLog("p.", "actor_name")} AS last_actor, ${PROJECT_REQUESTED_SQL} AS requested_at, ${roundSql("project", "p.pro_num")} AS round
      FROM fone_project p
      LEFT JOIN (SELECT pro_num, ${lineSumSql("quo_expect")} expect_total, ${lineSumSql("quo_execute")} execute_total, COUNT(*) line_n
                 FROM QUOTATION_LINE GROUP BY pro_num) s ON s.pro_num = p.pro_num
@@ -256,12 +258,12 @@ export const PROJECT_VER = [...PROJECT_SAVE_COLS.filter((k) => !DERIVED_COLS.inc
 const PROJECT_BODY = PROJECT_VER.filter((k) => !k.startsWith("confirm_"));
 /** 프로젝트 결재자가 보는 줄 내용: 줄 칸(LINE_BODY) + 조정 줄인가(페이먼트로 올릴 줄인지가 바뀌면 다시 보게) */
 const SEEN_LINE = [...LINE_BODY, "line_adjust"];
-export async function projectSeen(projects: ({ pro_num: number; expect_total?: number | string; execute_total?: number | string } & object)[], db: Db = pool()): Promise<Map<number, string>> {
+export async function projectSeen(projects: ({ pro_num: number; expect_total?: number | string; execute_total?: number | string } & object)[], db: Db = pool(), lock = false): Promise<Map<number, string>> {
   const out = new Map<number, string>();
   if (!projects.length) return out;
   const nums = projects.map((p) => Number(p.pro_num));
   const lines = await rows<Record<string, unknown> & { pro_num: number }>(
-    `SELECT pro_num, ${LINE_BODY.join(", ")}, (${lineStatusSql()} = '${LINE_STATUS.adjust}') AS line_adjust FROM QUOTATION_LINE WHERE pro_num IN (${nums.map(() => "?").join(",")}) ORDER BY pro_num, num`, nums, db);
+    `SELECT pro_num, ${LINE_BODY.join(", ")}, (${lineStatusSql()} = '${LINE_STATUS.adjust}') AS line_adjust FROM QUOTATION_LINE WHERE pro_num IN (${nums.map(() => "?").join(",")}) ORDER BY pro_num, num${lock ? " FOR UPDATE" : ""}`, nums, db);
   for (const p of projects) {
     const own = lines.filter((l) => Number(l.pro_num) === Number(p.pro_num));
     // 목록 행이 보여 준 견적·실행 합계(listProjects 가 따로 읽음)가 지문을 만든 줄과 다르면, 그사이 줄이 바뀐 것이다.
@@ -510,8 +512,30 @@ export async function childCounts(proNum: number, db?: Db): Promise<ProjectChild
 }
 
 /**
+ * 삭제 단추가 보낼 「본 내용」 지문: 승인 지문(projectSeen)에 함께 지워지는 이월 표시와 대조표 값을 더한 것. 승인 지문이 비면 이것도 비운다.
+ * 목록 행(carry_year·ledger_n)이 확인 창에 보일 값과 지금 값이 다르면 비운다(projectSeen 의 합계와 같은 까닭).
+ */
+export async function projectDeleteSeen(projects: { pro_num: number; carry_year?: number | null; ledger_n?: number }[], seen: Map<number, string>, db: Db = pool()): Promise<Map<number, string>> {
+  const out = new Map<number, string>();
+  if (!projects.length) return out;
+  const nums = projects.map((p) => Number(p.pro_num));
+  const read = (cols: string, table: string, order: string) =>
+    rows<Record<string, unknown>>(`SELECT pro_num, ${cols} FROM ${table} WHERE pro_num IN (${nums.map(() => "?").join(",")}) ORDER BY ${order}`, nums, db);
+  const carry = await read("to_year, kept_year", "app_project_carry", "pro_num");
+  const ledger = await read("year, sales, cost, memo", "app_ledger", "pro_num, year");
+  for (const p of projects) {
+    const n = Number(p.pro_num);
+    const own = (r: Record<string, unknown>) => Number(r.pro_num) === n;
+    const c = carry.find(own), g = ledger.filter(own), base = seen.get(n) ?? "";
+    const moved = p.ledger_n !== undefined && (Number(p.ledger_n) !== g.length || (p.carry_year ?? null) !== (c?.to_year ?? null));
+    out.set(n, !base || moved ? "" : verJoin([base, verOf(c, ["to_year", "kept_year"]), ...g.map((r) => verOf(r, ["year", "sales", "cost", "memo"]))]));
+  }
+  return out;
+}
+
+/**
  * 삭제. 번호가 있던 프로젝트면 발번 기록에 남겨 그 번호가 다시 나오지 않게 한다.
- * guard: 잠근 지금 값·딸린 것 수·지금 내용 지문(projectSeen)을 받아 지우면 안 되는 까닭을 돌려준다.
+ * guard: 잠근 지금 값·딸린 것 수·지금 내용 지문(projectDeleteSeen)을 받아 지우면 안 되는 까닭을 돌려준다.
  * 지급요청·법인카드가 하나도 없는 프로젝트의 견적 줄은 함께 지운다 (잘못 만든 복사본을 줄 하나씩 지우지 않게).
  */
 export const deleteProject = async (proNum: number, guard?: (p: Project, n: ProjectChildren, seenNow: string) => string | null) => {
@@ -521,7 +545,7 @@ export const deleteProject = async (proNum: number, guard?: (p: Project, n: Proj
     if (guard) {
       // 화면에서 확인한 뒤 지우기 전 사이에 승인요청·페이먼트·법카·대조표 값이 생겼으면 멈춘다(잠가서 다시 세고 같은 규칙으로 본다)
       if (!cur) throw new FormError("이미 삭제된 프로젝트입니다.");
-      const why = guard(cur, await childCounts(proNum, c), (await projectSeen([cur], c)).get(proNum) ?? "");
+      const why = guard(cur, await childCounts(proNum, c), (await projectDeleteSeen([cur], await projectSeen([cur], c), c)).get(proNum) ?? "");
       if (why) throw new FormError(`그사이 바뀌어 삭제하지 않았습니다. ${why}`);
     }
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum], c);
@@ -554,14 +578,21 @@ export const NOT_SEEN = "그사이 프로젝트의 담당 팀이나 공통 여�
 const FLAG = { manager: "confirm_manager", leader: "confirm_kuckjang", admin: "confirm_admin", ceo: "confirm_ceo" } as const;
 const WAITS = projectWaitsSql();
 
+/** 마지막 승인요청 기록. id 가 승인요청 차례(목록의 round 와 같은 조건 isRequestSql) */
+const lastRequest = (proNum: number, c: Db) =>
+  one<{ id: number; action: string }>(`SELECT RQ.id, RQ.action FROM app_approval_log RQ WHERE RQ.target = 'project' AND RQ.target_num = ? AND ${isRequestSql("project", "RQ.")} ORDER BY RQ.id DESC LIMIT 1`, [proNum], c);
+
 /**
  * 프로젝트 승인 한 단계. 프로젝트 행을 잠근 뒤 지금 담당 팀의 팀장·등록자로 승인 단추와 같은 규칙(rules.projectActions)을 다시 본다(rejectProject 와 같다).
  * 그사이 차례가 바뀌었거나 이미 처리됐으면 false (두 번 눌러도 기록이 두 번 남지 않는다).
  * 승인요청한 사람이 지금 그 팀 팀장이면 팀장 승인까지 한 번에 끝낸다.
  * seen: 승인 단추가 보낸 지문(projectSeen). 팀장·관리팀·대표 승인은(견적 줄을 고칠 때도 이 행을 잠근다) 지금 내용이 결재자가 본 것과 같을 때만 받는다.
  * 승인요청은 담당자 자신의 내용이라 보지 않지만, 팀장 승인까지 함께 하는 때는 팀장 승인이므로 본다.
+ * 그 지문은 견적 줄도 번호순으로 잠그고 만든다: 업체·카드·분류 이름 바꾸기(masters.renameCopies)는 프로젝트 행을 잠그지 않아,
+ * 평범하게 읽으면 아직 커밋되지 않은 이름 바꾸기를 못 보고 승인한 뒤 줄이 바뀌었다.
+ * round: 화면이 본 승인요청 차례(lib/round.ts). 승인요청 단추는 앞 차례를 볼 일이 없어 견주지 않는다.
  */
-export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, actor: Member, seen = ""): Promise<boolean> {
+export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, actor: Member, seen = "", round?: string): Promise<boolean> {
   return tx(async (c) => {
     const cur = await lockSeenProject(proNum, actor, c);
     const leader = await leaderIdForSubteam(cur.subteam, c);
@@ -572,10 +603,18 @@ export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, ac
       if (wait) throw new FormError(wait.text);
     }
     if (!projectActions(actor, cur, leader, gone).includes(step)) return false;
+    if (step !== "manager") {
+      const req = await lastRequest(proNum, c);
+      checkRound(round, req?.id ?? 0);
+      // 완료 승인요청 뒤 행사일을 미래로(또는 빈 값으로) 고쳤으면 아직 끝나지 않은 행사다. 요청 때 행사일을 본 건(새 인트라넷에서 요청)만 본다:
+      // 예전 인트라넷에서 올라온 건은 행사 전에도 요청할 수 있었고 행사일을 읽을 수 없는 것도 있어, 막으면 결재가 멈춘다
+      if (req?.action === "manager" && projectRequestWait(cur))
+        throw new FormError("승인요청 뒤에 행사일이 바뀌어 아직 끝나지 않은 행사이거나 행사일이 비어 있습니다. 행사가 끝난 다음 날부터 승인할 수 있습니다. 행사일이 잘못되었으면 프로젝트 수정에서 고쳐 주세요.");
+    }
     // 팀장이 없는 팀은 승인요청부터 막는다 (페이먼트와 같게)
     if (step === "manager" && !leader) throw new FormError(noLeaderText(cur.subteam, "request"));
     const alsoLeader = step === "manager" && sameId(leader, actor.neo_id);
-    if ((step !== "manager" || alsoLeader) && !sameVer(seen, (await projectSeen([cur], c)).get(proNum) ?? ""))
+    if ((step !== "manager" || alsoLeader) && !sameVer(seen, (await projectSeen([cur], c, true)).get(proNum) ?? ""))
       throw new FormError("이 화면을 연 뒤에 프로젝트 내용이나 견적이 바뀌었습니다. 화면을 새로 불러왔으니 바뀐 내용을 확인하고 다시 승인해 주세요.");
     await exec(`UPDATE fone_project SET ${FLAG[step]} = 'Y' WHERE pro_num = ?`, [proNum], c);
     await logApproval("project", proNum, proNum, step, actor, "", c);
@@ -629,13 +668,15 @@ export const projectRejectedText = (a: ProjectRejectAction, writerGone: boolean)
 
 /**
  * 프로젝트 반려·대표 승인 취소: 승인 칸을 모두 풀어 담당자 승인요청부터 다시 하게 한다. 사유는 결재 기록에 남아 목록·수정 화면·결재 대기에 보인다.
- * 그사이 차례가 바뀌었으면 아무것도 바꾸지 않고 false. 승인과 달리 본 내용이 그대로인지는 보지 않는다(페이먼트 반려와 같다).
+ * 그사이 차례가 바뀌었으면 아무것도 바꾸지 않고 false. 승인과 달리 본 내용이 그대로인지는 보지 않고(페이먼트 반려와 같다),
+ * 화면이 본 그 승인요청인지(round, lib/round.ts)만 본다.
  */
-export async function rejectProject(proNum: number, action: ProjectRejectAction, actor: Member, reason: string): Promise<boolean> {
+export async function rejectProject(proNum: number, action: ProjectRejectAction, actor: Member, reason: string, round?: string): Promise<boolean> {
   return tx(async (c) => {
     // 담당 팀이 그사이 바뀌었으면 팀장도 바뀐다: 잠근 값으로 팀장을 다시 찾아 같은 규칙으로 본다
     const p = await lockSeenProject(proNum, actor, c);
     if (!projectActions(actor, p, await leaderIdForSubteam(p.subteam, c)).includes(action)) return false;
+    checkRound(round, (await lastRequest(proNum, c))?.id ?? 0);
     await exec("UPDATE fone_project SET confirm_manager='N', confirm_kuckjang='N', confirm_admin='N', confirm_ceo='N' WHERE pro_num = ?", [proNum], c);
     await logApproval("project", proNum, proNum, action, actor, reason, c);
     return true;
@@ -669,7 +710,8 @@ export async function logApproval(
     db,
   );
   // 변경 기록 화면에도 남긴다. 삭제는 지운 내용과 함께 저장 동작 쪽에서 남긴다.
-  if (action === "delete") return;
+  // 삭제는 삭제 기록이 따로 있고, 대표 본인 건 표시는 바로 앞 승인요청 기록과 같은 일이라 변경 기록에 두 번 적지 않는다
+  if (action === "delete" || action === CEO_OWN_REQUEST) return;
   const step = APPROVAL_STEP[action] ?? { action, label: action };
   const name = proNum ? (await one<{ project_name: string | null }>("SELECT project_name FROM fone_project WHERE pro_num = ?", [proNum], db))?.project_name ?? "" : "";
   await audit(
@@ -708,6 +750,9 @@ const APPROVAL_STEP: Record<string, { action: string; label: string }> = {
       .map((a) => [a, { action: isRejectAction(a) ? "반려" : a === "requestCancel" ? "요청 취소" : "승인", label: PAYMENT_ACTION_LABEL[a] }]),
   ),
 };
+
+/** 결재 기록에 보일 동작 이름. 이름표에 없는 동작도 안쪽 이름(영문)은 내보내지 않는다 */
+export const approvalStepLabel = (action: string) => (Object.hasOwn(APPROVAL_STEP, action) ? APPROVAL_STEP[action].label : "결재 상태 바뀜");
 
 export const approvalLog = (target: "project" | "payment", num: number) =>
   rows<{ action: string; actor_id: string; actor_name: string; reason: string | null; created_at: string }>(

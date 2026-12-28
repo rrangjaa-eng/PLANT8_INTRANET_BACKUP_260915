@@ -31,11 +31,12 @@ vi.mock("@/lib/settings", async (orig) => {
 import fs from "node:fs";
 import { dbUp } from "./dbUp";
 import { dropClient, makeClient } from "./clientFixture";
-import { exec, one, pool } from "@/lib/db";
+import { exec, one, pool, tx } from "@/lib/db";
 import type { Member } from "@/lib/roles";
 import { DEFAULT_REJECT_REASONS, REASON_ETC } from "@/lib/reasons";
-import { projectActions, type ProjectAction } from "@/lib/rules";
-import { approvalLog, deleteProject, getProject, insertProject, projectSeen, setProjectFlag } from "@/lib/repo/projects";
+import { OLD_INTRANET_ACTION, projectActions, REQUEST_AGAIN, type ProjectAction } from "@/lib/rules";
+import { ROUND_FIELD, roundSql } from "@/lib/round";
+import { approvalLog, approvalStepLabel, deleteProject, getProject, insertProject, listProjects, logApproval, projectDeleteSeen, projectSeen, setProjectFlag } from "@/lib/repo/projects";
 import { insertLine } from "@/lib/repo/lines";
 import { CARD_VER, deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
 import { verOf } from "@/lib/ver";
@@ -62,6 +63,7 @@ const flagsOf = async (n: number) => {
   const p = (await getProject(n))!;
   return [p.confirm_manager, p.confirm_kuckjang, p.confirm_admin, p.confirm_ceo].map((v) => (v === "Y" ? "Y" : "N")).join("");
 };
+const roundOf = async (n: number) => String((await one<{ r: number }>(`SELECT ${roundSql("project", "?")} AS r`, [n]))!.r);
 const seenOf = async (n: number) => (await projectSeen([(await getProject(n))!])).get(n)!;
 
 beforeAll(async () => {
@@ -93,7 +95,8 @@ afterAll(async () => {
 beforeEach(async () => {
   if (!up) return;
   await flags(pro, "NNNN");
-  await exec("UPDATE fone_project SET subteam = ?, writeid = ? WHERE pro_num IN (?, ?)", [T, staff.neo_id, pro, other]);
+  await exec("DELETE FROM app_approval_log WHERE target = 'project' AND target_num = ?", [pro]);
+  await exec("UPDATE fone_project SET project_date = '2026.01.05', subteam = ?, writeid = ? WHERE pro_num IN (?, ?)", [T, staff.neo_id, pro, other]);
 });
 
 /** 서버 동작이 화면을 옮긴 주소의 안내(error/msg) */
@@ -111,7 +114,7 @@ async function call(action: (fd: FormData) => Promise<unknown>, me: Member, v: R
   throw new Error("화면을 옮기지 않았다");
 }
 const approve = async (me: Member, action: ProjectAction, v: Record<string, string> = {}) =>
-  call(projectApprove, me, { pro_num: String(pro), action, back: "/projects", _seen: await seenOf(pro), ...v });
+  call(projectApprove, me, { pro_num: String(pro), action, back: "/projects", _seen: await seenOf(pro), [ROUND_FIELD]: await roundOf(pro), ...v });
 const why = { reason_pick: DEFAULT_REJECT_REASONS[0] };
 
 describe("프로젝트 승인은 잠근 뒤 지금 규칙으로 다시 본다", () => {
@@ -157,7 +160,91 @@ describe("프로젝트 승인은 잠근 뒤 지금 규칙으로 다시 본다", 
   });
 });
 
+describe("프로젝트 승인요청 차례(round)", () => {
+  const moved = /취소되었다가 다시 올라왔습니다/;
+  it("옛 화면의 승인·반려·승인 취소는 거둬졌다가 다시 올라온 요청에 들어가지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    expect((await approve(staff, "manager")).msg).toMatch(/승인요청했습니다/);
+    const old = { [ROUND_FIELD]: await roundOf(pro) };
+    expect((await approve(lead, "leaderReject", why)).msg).toMatch(/반려했습니다/);
+    expect((await approve(staff, "manager")).msg).toMatch(/승인요청했습니다/);
+    expect((await approve(lead, "leader", old)).error).toMatch(moved);
+    expect((await approve(lead, "leaderReject", { ...why, ...old })).error).toMatch(moved);
+    expect((await approve(lead, "leader", { [ROUND_FIELD]: "" })).error).toMatch(moved);
+    expect(await flagsOf(pro)).toBe("YNNN");
+    await flags(pro, "YYYY");
+    expect((await approve(ceo, "ceoCancel", { ...why, ...old })).error).toMatch(moved);
+    expect(await flagsOf(pro)).toBe("YYYY");
+    expect((await approve(ceo, "ceoCancel", why)).msg).toMatch(/승인을 취소했습니다/);
+  });
+  it("목록이 주는 차례가 저장이 보는 차례와 같고, 단추 두 가지가 모두 보낸다", async (ctx) => {
+    const form = fs.readFileSync("src/components/ProjectApprove.tsx", "utf8");
+    expect(form.split("const fields")[1].split(");")[0]).toMatch(/name=\{ROUND_FIELD\} value=\{p\.round\}/);
+    if (!up) return ctx.skip();
+    const row = async () => String((await listProjects({ gyear: "all", client: "__r" }, admin, 0, 50)).list.find((p) => p.pro_num === pro)?.round);
+    expect(await row()).toBe("0");
+    await approve(staff, "manager");
+    expect(await row()).toBe(await roundOf(pro));
+    expect(await row()).not.toBe("0");
+  });
+});
+
+describe("승인요청 뒤 행사일이 미래로 바뀐 프로젝트", () => {
+  const future = () => exec("UPDATE fone_project SET project_date = '2099.01.05' WHERE pro_num = ?", [pro]);
+  it("승인은 까닭을 알리고 막고, 반려는 된다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await approve(staff, "manager");
+    await future();
+    for (const [f, m, a] of [["YNNN", lead, "leader"], ["YYNN", admin, "admin"], ["YYYN", ceo, "ceo"]] as const) {
+      await flags(pro, f);
+      expect((await approve(m, a)).error).toMatch(/행사일이 바뀌어/);
+      expect(await flagsOf(pro)).toBe(f);
+    }
+    expect((await approve(ceo, "ceoReject", why)).msg).toMatch(/반려했습니다/);
+  });
+  it("예전 인트라넷에서 요청했거나 요청 기록이 없는 옛 건은 그대로 승인한다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await future();
+    await flags(pro, "YNNN");
+    expect((await approve(lead, "leader")).msg).toMatch(/승인했습니다/);
+    await logApproval("project", pro, pro, OLD_INTRANET_ACTION, staff, REQUEST_AGAIN);
+    expect((await approve(admin, "admin")).msg).toMatch(/승인했습니다/);
+  });
+});
+
+describe("승인은 견적 줄을 잠그고 본 내용과 견준다", () => {
+  it("업체 이름 바꾸기가 아직 끝나지 않았으면 기다렸다가, 바뀐 줄을 보고 승인하지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await insertLine(pro, { ...cat, price: 1000, qty: 1, days: 1, execute: 1000, company: "__r업체" } as never, staff.neo_id, pool());
+    try {
+      await flags(pro, "YYNN");
+      const seen = await seenOf(pro);
+      let going: Promise<unknown> | undefined;
+      await tx(async (c) => {
+        // masters.renameCopies 처럼 프로젝트 행은 잠그지 않고 줄만 바꾼다
+        await exec("UPDATE QUOTATION_LINE SET quo_company = '__r업체기획' WHERE pro_num = ?", [pro], c);
+        going = setProjectFlag(pro, "admin", admin, seen, await roundOf(pro)).then((v) => v, (e: Error) => e.message);
+        const first = await Promise.race([going, new Promise((r) => setTimeout(() => r("기다림"), 700))]);
+        expect(first).toBe("기다림");
+      }, undefined, { readCommitted: true });
+      expect(await going).toMatch(/견적이 바뀌었습니다/);
+      expect(await flagsOf(pro)).toBe("YYNN");
+    } finally {
+      await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [pro]);
+    }
+  });
+});
+
 describe("프로젝트 결재 안내", () => {
+  it("승인 기록은 변경 기록과 같은 이름표로 보이고 안쪽 동작 이름을 내보내지 않는다", () => {
+    expect(approvalStepLabel(OLD_INTRANET_ACTION)).toBe("예전 인트라넷에서 결재 상태나 내용이 바뀜");
+    for (const a of ["manager", "leader", "admin", "ceo", "leaderReject", "ceoCancel", "reopen", "모르는것", "toString"]) expect(approvalStepLabel(a)).toMatch(/^[가-힣 ]+$/);
+    expect(fs.readFileSync("src/app/(app)/projects/[id]/edit/page.tsx", "utf8")).toMatch(/approvalStepLabel\(l\.action\)/);
+  });
+  it("단추가 있는 승인 칸은 인쇄할 글자를 함께 낸다", () => {
+    const btn = fs.readFileSync("src/app/(app)/projects/page.tsx", "utf8").split("const btn =")[1].split("const returned")[0];
+    expect(btn).toMatch(/<span className="printonly">\{show\.includes\("manager"\) \? "요청 전" : show\.includes\("ceoCancel"\) \? "승인" : "대기"\}/);
+  });
   it("승인 취소는 「취소 사유」, 반려는 「반려 사유」로 묻는다", async (ctx) => {
     if (!up) return ctx.skip();
     await flags(pro, "YYYY");
@@ -195,18 +282,28 @@ describe("프로젝트 결재 안내", () => {
 describe("프로젝트 삭제는 목록에서 본 내용일 때만", () => {
   it("목록의 삭제 칸이 본 내용 지문을 보낸다", () => {
     const form = fs.readFileSync("src/app/(app)/projects/page.tsx", "utf8").split("action={removeProject}")[1].split("</ActionForm>")[0];
-    expect(form).toMatch(/name="_seen" value=\{seen\.get\(p\.pro_num\)/);
+    expect(form).toMatch(/name="_seen" value=\{delSeen\.get\(p\.pro_num\)/);
   });
   it("화면을 연 뒤 견적 항목이 늘었으면 지우지 않고, 지문이 비어도 지우지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const n = await make();
-    const old = await seenOf(n);
+    const delSeen = async () => (await projectDeleteSeen([{ pro_num: n }], await projectSeen([(await getProject(n))!]))).get(n)!;
+    const old = await delSeen();
     await insertLine(n, { ...cat, price: 1000, qty: 1, days: 1, execute: 1000, company: "__r업체" } as never, staff.neo_id, pool());
     const del = (seen: string) => call(removeProject, staff, { pro_num: String(n), back: "/projects", _seen: seen });
-    expect((await del(old)).error).toMatch(/내용이나 견적이 바뀌었습니다/);
-    expect((await del("")).error).toMatch(/내용이나 견적이 바뀌었습니다/);
+    expect((await del(old)).error).toMatch(/대조표 값이 바뀌었습니다/);
+    expect((await del("")).error).toMatch(/대조표 값이 바뀌었습니다/);
     expect(await getProject(n)).toBeTruthy();
-    expect((await del(await seenOf(n))).msg).toMatch(/견적 항목 1건도 함께/);
+    // 함께 지워지는 이월 표시·대조표 값도 본 것과 같아야 한다
+    let was = await delSeen();
+    await exec("INSERT INTO app_project_carry (pro_num, to_year, kept_year, by_id, by_name, updated_at) VALUES (?, 2027, NULL, 'x', 'x', '2026-01-01 00:00:00')", [n]);
+    expect((await del(was)).error).toMatch(/이월 표시/);
+    await exec("INSERT INTO app_ledger (pro_num, year, sales, cost, memo, by_id, by_name, updated_at) VALUES (?, 2026, 1, 1, '', 'x', 'x', '2026-01-01 00:00:00')", [n]);
+    was = await delSeen();
+    await exec("UPDATE app_ledger SET sales = 2 WHERE pro_num = ?", [n]);
+    expect((await call(removeProject, { ...admin, neo_id: staff.neo_id }, { pro_num: String(n), back: "/projects", _seen: was })).error).toMatch(/대조표 값이 바뀌었습니다/);
+    await exec("DELETE FROM app_ledger WHERE pro_num = ?", [n]);
+    expect((await del(await delSeen())).msg).toMatch(/견적 항목 1건도 함께/);
     expect(await getProject(n)).toBeUndefined();
     await exec("DELETE FROM app_audit_log WHERE pro_num = ?", [n]);
   });
