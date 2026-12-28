@@ -10,13 +10,14 @@ import { requireUser } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { invoiceTotalOf } from "@/lib/invoices";
-import { deptLabel, isAdminTeam, isMgmt, sameId, teamName, teamOfSubteam } from "@/lib/roles";
+import { COMMON, commonValue, deptLabel, isAdminTeam, isMgmt, sameId, teamName, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { noLeaderText, projectDeleteBlock, projectRequested, projectActions, projectRequestWaitFor, projectStepNow, PROJECT_STEP_LABEL, stuckNoLeader, type ProjectAction, type ProjectStep } from "@/lib/rules";
 import { leaderMap, leaderOf, writerOptions } from "@/lib/repo/members";
 import { childrenOf, listProjects, PROJECT_SORT, projectSeen, projectFilterOptions, projectTotals, projectYears, type ProjectFilter, type ProjectRow, type Totals } from "@/lib/repo/projects";
 import { listClients } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
+import { RenumberNote } from "@/components/RenumberNote";
 import { Pager } from "@/components/Pager";
 import { ProjectFigureCells } from "@/components/ProjectFigures";
 import { ConfirmButton } from "@/components/Confirm";
@@ -132,6 +133,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         <Link className="btn primary" href="/projects/new">프로젝트 등록</Link>
       </div>
       <Flash q={q} />
+      <RenumberNote me={me} />
       <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== thisYear : !!v))}>
       <form className="panel filters one" method="get">
         <label>연도
@@ -227,6 +229,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   <td className="wrap name m-title">
                     <Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link>
                     {p.carry_year ? <> <span className="chip info" title={`${p.carry_year}년으로 이월된 프로젝트`}>이월</span></> : null}
+                    {commonValue(p.common_project) === COMMON ? <> <span className="chip info" title="모든 팀이 보는 공통 프로젝트">공통</span></> : null}
                     {p.po_number ? <span className="sub">PO {p.po_number}</span> : null}
                   </td>
                   <td className="nowrap" data-l="국 · 팀">{teamName(p.subteam)}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>

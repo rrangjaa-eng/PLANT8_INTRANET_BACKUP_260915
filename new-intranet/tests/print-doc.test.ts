@@ -11,6 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { PaymentPrint } from "@/components/PaymentPrint";
 import { ReportPrint } from "@/components/ReportPrint";
+import { reportInfo, reportRate } from "@/lib/reportInfo";
 import { PrintButton } from "@/components/PrintButton";
 
 const ROOT = path.resolve(__dirname, "..");
@@ -77,9 +78,9 @@ describe("입력 양식이 위아래 표와 같은 폭을 쓴다", () => {
 
 const src = (f: string) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const report = {
-  site: "PLANT8", printed: "2026.12.24", code: "[26048]", project: "행사", target: "", eventDate: "2026.07.01", place: "", client: "가",
+  site: "PLANT8", printed: "2026.12.24", code: "[26048]", info: reportInfo({ project_name: "행사", client_kor: "가", project_date: "2026-07-01", project_place: "", project_target: "300명" }),
   lines: [{ num: 1, cate1: "DECORATION(Graphic)", cate2: "현수막", price: "1,000", qty: "1", day: "1", expect: "1,000", execute: "800", benefit: "200", company: "법인카드 7564", remark: "" }],
-  sumExpect: "1,000", sumExecute: "800", sumBenefit: "200", rate: "20.00%",
+  sumExpect: "1,000", sumExecute: "800", sumBenefit: "200", rate: reportRate(1000, 800),
 };
 
 describe("출력물 서식 한 벌", () => {
@@ -158,7 +159,7 @@ describe("견적서 인쇄 (전용 양식 없이 화면 인쇄만 깔끔히)", (
   });
   it("「상태」 칸은 머리·칸·합계 칸이 함께 빠지고, 합계 줄에 빠지는 칸을 걸친 칸이 없다", () => {
     expect(q).toMatch(/className="print-drop">상태</);
-    expect(q).toMatch(/<td className="print-drop">\{lineStateOf/);
+    expect(q).toMatch(/<td className="print-drop">\s*\{lineStateOf/);
     const foot = /<tfoot>([\s\S]*?)<\/tfoot>/.exec(q)?.[1] ?? "";
     expect(foot).toContain('<td className="print-drop" />');
     expect(foot).not.toMatch(/colSpan=\{2\} \/>/);
@@ -188,4 +189,24 @@ describe("대조표 0건 출력", () => {
     expect(renderToStaticMarkup(createElement(PrintButton, { label: "출력" }))).not.toMatch(/disabled/);
     expect(ledger).toMatch(/<PrintButton label="출력" off=\{lines\.length \? undefined : /);
   });
+});
+
+describe("완료보고서 화면과 인쇄본의 정보", () => {
+  const html = text(renderToStaticMarkup(createElement(ReportPrint, report)));
+  const page = src("src/app/(app)/projects/[id]/preview/page.tsx");
+  it("인쇄본에 머리 정보가 모두 있고 수익률을 목록과 같은 이름으로 적는다", () => {
+    for (const s of ["행사명 행사", "클라이언트 가", "행사일 2026.07.01", "장소 -", "규모 300명", "총합계 (부가세 별도)", "수익률 20.00%"]) expect(html).toContain(s);
+  });
+  it("화면도 같은 한 곳(reportInfo)에서 받고 이름표를 따로 적지 않는다", () => {
+    expect(page).toContain("info.map(");
+    expect(page).toContain("{rate}</td>");
+    expect(page).not.toMatch(/<dt>[가-힣]/);
+    expect(src("src/components/ReportPrint.tsx")).not.toMatch(/<th>(행사명|클라이언트|행사일|장소|규모|대상)</);
+  });
+});
+
+describe("견적서 화면", () => {
+  const page = src("src/app/(app)/projects/[id]/quotation/page.tsx");
+  it("인쇄 단추가 있고, 항목이 없으면 까닭과 함께 막는다", () => expect(page).toMatch(/<PrintButton off=\{lines\.length \?/));
+  it("고칠 수 있는 항목만 실행가 화면의 그 항목으로 가는 링크를 둔다", () => expect(page).toMatch(/lineEditable\(l, p, pay\) &&[\s\S]*lineHref\(p\.pro_num, l\.num\)/));
 });

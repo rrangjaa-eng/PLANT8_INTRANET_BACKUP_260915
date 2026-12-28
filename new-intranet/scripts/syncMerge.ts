@@ -20,6 +20,7 @@
  */
 import { rebuildPaymentLines } from "../src/lib/repo/paymentLines";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
+import { RENUMBER_KIND, renumberDetail } from "../src/lib/renumber";
 import { ANY_CODE_SQL, fiveCode, planImportedCodes, withoutAnyCode, type ImportedRow } from "../src/lib/projectCode";
 import { amountMatchSql, NATIVE_ID_START, PAYMENT_TABLES } from "../src/lib/paymentTables";
 import { awsSql, cafe24Sql, nativeSql } from "../src/lib/origin";
@@ -744,8 +745,8 @@ export async function settleImportedProjects(c: PoolConnection, db: string, log:
       await seq(p.newCode);
       const rest = withoutAnyCode(p.name);
       await note(
-        "번호부여", p.pro_num,
-        p.holder === null ? `번호 없음 → 새 번호 ${p.newCode}: ${rest}` : `예전 번호 ${p.oldCode} → 새 번호 ${p.newCode} (${p.oldCode}번은 다른 프로젝트가 그대로 씀, 안에서 쓰는 번호 ${p.holder}): ${rest}`,
+        RENUMBER_KIND, p.pro_num,
+        renumberDetail({ oldCode: p.oldCode, newCode: p.newCode, holder: p.holder, name: rest }),
   );
       out.renumbered++;
     }
