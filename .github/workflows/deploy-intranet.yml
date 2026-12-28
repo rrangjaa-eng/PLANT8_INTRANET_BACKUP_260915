@@ -247,7 +247,9 @@ jobs:
 
       - name: 직원 접속을 새 버전으로 넘기기
         if: steps.turn.outputs.go == 'true'
-        run: gcloud run services update-traffic "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --to-latest --quiet
+        run: |
+          . new-intranet/deploy/common.sh
+          shift_traffic
 
       # 가져오기 작업이 배포 뒤처짐을 볼 때 쓰는 「직원 접속을 받는 웹의 커밋」(common.sh note_web_commit). 접속을 넘긴 뒤에만 바꾼다
       - name: 넘긴 버전을 가져오기 작업에 적기

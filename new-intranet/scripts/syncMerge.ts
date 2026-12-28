@@ -30,6 +30,8 @@ import { RESERVE_CLIENT_REFS, RESERVE_PROJECT_REFS } from "../src/lib/reserveRul
 import { OLD_INTRANET_ACTION, parseQuoNums, paymentDueKeptSql, payStatusKindSql, projectChildBlockSql, quoNumHasSql } from "../src/lib/rules";
 import { yesSql } from "../src/lib/flags";
 import { cardEventOf } from "../src/lib/cardKinds";
+import { logWarn } from "../src/lib/log";
+import { lockWarning } from "../src/lib/slow";
 import { teamNameSql } from "../src/lib/roleSql";
 import { ENTITY_TABLES, isHiddenCol, isLegacyTable, isLocalOnlyCol, OLD_ENTITIES } from "../src/lib/legacyTables";
 
@@ -577,8 +579,13 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
   } catch (e) {
     await c.rollback();
     throw e;
+  } finally {
+    // 직원 저장과 겹치는 표를 오래 잠갔으면 경고(가져오기 경고 경보가 온다). 한도는 src/lib/slow.ts 한 곳.
+    // 되돌린 때도 남긴다: 실패해도 그동안 저장은 똑같이 기다렸다
+    out.lockedMs = Date.now() - lockedFrom;
+    const locked = lockWarning(out.lockedMs);
+    if (locked) logWarn("sync", locked);
   }
-  out.lockedMs = Date.now() - lockedFrom;
   return out;
 }
 

@@ -21,7 +21,11 @@ read -r -s -p "한 번 더: " P2; echo
 [ "${#P1}" -ge 8 ] || { echo "비밀번호는 8자 이상으로 해 주세요. 바뀐 것은 없습니다."; exit 1; }
 
 gcloud config set project "$PROJECT_ID" >/dev/null
-DB_PASS="$(gcloud secrets versions access latest --secret="$SECRET_DB_PASS")"
+# 비밀 바꾸기·되살리기가 도는 사이에 하지 않는다. 비밀번호는 가장 새 판이 아니라 지금 운영 웹이 쓰는 판을 읽는다(바꾸기가 도중에 멈췄으면 새 판은 아직 DB 에 없다)
+PROXY_PID=
+trap '[ -z "$PROXY_PID" ] || kill $PROXY_PID 2>/dev/null || true; lock_drop' EXIT
+lock_take setup || exit 1
+DB_PASS="$(db_pass)" || { echo "운영 웹이 쓰는 DB 비밀번호를 읽지 못했습니다. 바뀐 것은 없습니다."; exit 1; }
 PROXY="$(command -v cloud-sql-proxy || true)"
 if [ -z "$PROXY" ]; then
   curl -fsSL -o /tmp/cloud-sql-proxy https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.14.1/cloud-sql-proxy.linux.amd64
@@ -29,7 +33,6 @@ if [ -z "$PROXY" ]; then
 fi
 "$PROXY" --gcloud-auth --port 3307 "$CONN" >/tmp/cloud-sql-proxy.log 2>&1 &
 PROXY_PID=$!
-trap 'kill $PROXY_PID 2>/dev/null || true' EXIT
 UP=0
 for _ in $(seq 1 30); do if (echo > /dev/tcp/127.0.0.1/3307) 2>/dev/null; then UP=1; break; fi; sleep 1; done
 [ "$UP" = 1 ] || { echo "DB에 연결하지 못했습니다. 바뀐 것은 없습니다. (/tmp/cloud-sql-proxy.log 확인)"; exit 1; }

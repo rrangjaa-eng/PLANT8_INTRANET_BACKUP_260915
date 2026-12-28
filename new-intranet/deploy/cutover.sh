@@ -20,6 +20,9 @@ echo "예전 인트라넷과 새 인트라넷 입력을 모두 멈추고, 옛 EC
 read -r -p "계속하려면 '전환'이라고 입력하세요: " ANSWER
 [ "$ANSWER" = "전환" ] || { echo "멈췄습니다. 아무것도 바꾸지 않았습니다."; exit 1; }
 
+# 배포·되살리기·비밀 바꾸기와 겹치지 않게 운영 잠금을 쥔다(되살리는 중이면 가져오기 작업이 아무것도 하지 않고 끝나 「끝났습니다」로 보인다)
+trap lock_drop EXIT
+lock_take setup || exit 1
 step "백업 → 예전 인트라넷 자료로 통째로 바꾸고 구버전 자료 다시 넣기"
 gcloud run jobs execute "$JOB" --region="$REGION" --wait \
   --update-env-vars="FULL_REPLACE=1" \

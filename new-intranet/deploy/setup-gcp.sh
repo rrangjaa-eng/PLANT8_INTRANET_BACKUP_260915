@@ -78,7 +78,7 @@ gcloud sql databases create "$DB" --instance="$INSTANCE" --charset=utf8mb4 --col
 if ! gexists gcloud secrets describe "$SECRET_DB_PASS"; then
   openssl rand -base64 24 | tr -d '\n' | gcloud secrets create "$SECRET_DB_PASS" --data-file=- --replication-policy=automatic
 fi
-DB_PASS="$(gcloud secrets versions access latest --secret="$SECRET_DB_PASS")"
+DB_PASS="$(db_pass)"
 if gcloud sql users list --instance="$INSTANCE" --format='value(name)' | grep -qx "$DB_USER"; then
   gcloud sql users set-password "$DB_USER" --host=% --instance="$INSTANCE" --password="$DB_PASS" >/dev/null
 else
@@ -163,7 +163,7 @@ if ! deploy; then
   deploy
 fi
 # 자동 배포(.github/workflows/deploy-intranet.yml)가 시험 접속에서 멈추면 접속이 이전 버전에 묶여 있다. 손으로 배포할 때는 바로 새 버전으로 넘긴다
-gcloud run services update-traffic "$SERVICE" --region="$REGION" --to-latest --quiet >/dev/null
+shift_traffic >/dev/null
 note_web_commit
 URL="$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')"
 echo; echo "완료: $URL"

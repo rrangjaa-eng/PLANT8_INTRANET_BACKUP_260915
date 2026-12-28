@@ -16,6 +16,8 @@ fi
 echo "$(_lock_name "${NOW%% *}")가 $(TZ=Asia/Seoul date -d "${NOW#* }" '+%m월 %d일 %H:%M' 2>/dev/null || echo "${NOW#* }")부터 잡고 있습니다."
 echo "다른 Cloud Shell 창이나 GitHub Actions 「새 인트라넷 검사·운영 배포」가 정말 돌고 있지 않나요? 풀려면 풀기 라고 적고 Enter:"
 read -r OK; [ "$OK" = "풀기" ] || { echo "멈췄습니다. 풀지 않았습니다."; exit 1; }
-LOCK_ID="${NOW%% *}"; lock_drop
-[ -z "$(lock_read)" ] || exit 1
+# 위에서 본 바로 그 잠금일 때만 지운다. 답을 기다리는 사이 새 작업이 얻었으면 건드리지 않는다
+RC=0; _lock_delete "${NOW%% *}" || RC=$?
+[ "$RC" != 2 ] || { echo "그사이 잠금이 풀렸거나 다른 작업이 새로 얻었습니다. 아무것도 풀지 않았습니다. 필요하면 다시 돌려 확인하세요."; exit 1; }
+[ "$RC" = 0 ] || { echo "잠금을 풀지 못했습니다. 잠시 뒤 다시 돌리세요."; exit 1; }
 echo "풀었습니다. 멈췄던 명령을 다시 돌리세요."

@@ -31,7 +31,7 @@ import { allSubteamsOf } from "../src/lib/settingsRules";
 import { cateOffOrphanSql, clearFalseDuplicates, dbExists, ensureIdBands, mergeAws, promoteStage, settleImportedProjects, zeroDatesToNull, decodeOldEntities } from "./syncMerge";
 import { applyCafe24, cafe24Recorded, CAFE24_OBJECT, checkCafe24, type Cafe24Result } from "./cafe24";
 import {
-  AFTER_CUTOVER_DAYS, CUTOVER_WIPE, daysSinceCutover, finishCutover, getCutover, getSyncState, markCutoverRunning, noteCutoverClosed, noteCutoverResult, noteOldInput,
+  AFTER_CUTOVER_DAYS, CUTOVER_WIPE, daysSinceCutover, finishCutover, getCutover, getSyncState, markCutoverRunning, settleSaves, noteCutoverClosed, noteCutoverResult, noteOldInput,
   noteSyncCheck, noteSyncFail, noteSyncRun, noteSyncState, oldInputOpen, recordCutoverDone, takeCutover, type Cutover,
 } from "../src/lib/cutover";
 import { dumpWhen, sourceSilent } from "../src/lib/syncDump";
@@ -41,7 +41,6 @@ import { errorSummary, logError, logWarn } from "../src/lib/log";
 import { rebuildPaymentLines } from "../src/lib/repo/paymentLines";
 import { dropCutoverConstraints, ensureCutoverConstraints } from "../src/lib/constraints";
 import { restoreHeld } from "../src/lib/restoreHold";
-import { lockWarning } from "../src/lib/slow";
 import bucketFolders from "../deploy/bucket-folders.json";
 import { URGENT_LABEL } from "../src/lib/deployWindow";
 import { deployLag, PR_FILES, type ChangedFile, type Compare } from "../src/lib/deployLag";
@@ -759,6 +758,7 @@ export async function work(project: string, bucket: string, instance: string, da
   if (forced || taken) {
     try {
       if (forced) await markCutoverRunning(); // 그동안 화면이 저장을 받지 않게
+      await settleSaves();
       const msg = await fullReplace({ project, bucket, instance, database, ref, files: d.all.get(ref)!, dumps: d, names, resuming: halfway });
       if (taken) await finishCutover(true, msg);
       else await recordCutoverDone(msg);
@@ -847,10 +847,6 @@ export async function work(project: string, bucket: string, instance: string, da
     await ensureIdBands(conn, names.live, log);
     // 구버전 자료 기록을 갖추지 못했으면(파일 없음) 출처를 보는 일은 건너뛴다. 기록이 비면 구버전 자료를 모두 새 입력으로 본다
     const r = await mergeAws(conn, names, { originKnown: c24.state === "ok" && (await cafe24Recorded()) }, log);
-    // 합치기가 직원 저장과 겹치는 표를 오래 잠갔으면 경고(가져오기 경고 경보가 온다). 한도는 src/lib/slow.ts 한 곳.
-    // 합치기 바로 뒤에 남긴다: 뒤의 일(비밀번호 옮기기 등)이 실패해도 이 경고는 남아야 한다
-    const locked = lockWarning(r.lockedMs);
-    if (locked) logWarn("sync", locked);
     for (const id of r.passwordChanged) {
       const [m] = await conn.query("SELECT neo_pass FROM fone_member WHERE neo_id = ? LIMIT 1", [id]);
       const pass = (m as { neo_pass: string | null }[])[0]?.neo_pass;

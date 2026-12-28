@@ -17,9 +17,11 @@ export async function requestCutoverAction(fd: FormData) {
     const shown = str(fd, "dump_ref");
     // 화면을 연 뒤 저장을 시작한 사람이 있으면 알지 못한 채 막게 된다. 지금 명단으로 다시 보고, 화면에 없던 사람이 있으면 새 명단을 보이고 다시 묻는다
     const seen = all(fd, "editor");
-    const fresh = (await recentEditors(CUTOVER_QUIET_MIN)).filter((e) => !seen.includes(e.id));
-    if (fresh.length) redirect(withMsg(PAGE, `이 화면을 연 뒤 ${fresh.map((e) => e.name).join(", ")}님이 새 인트라넷에서 저장했습니다. 예약하지 않았습니다. 아래 새 명단을 확인하고, 그대로 예약하려면 다시 눌러 주세요.`, "error"));
-    const bad = await requestCutover(me, shown);
+    // 이미 시작한 저장이 모두 끝난 뒤, 새 저장이 들어올 수 없는 상태에서 본다(requestCutover)
+    const bad = await requestCutover(me, shown, async () => {
+      const fresh = (await recentEditors(CUTOVER_QUIET_MIN)).filter((e) => !seen.includes(e.id));
+      return fresh.length ? `이 화면을 연 뒤 ${fresh.map((e) => e.name).join(", ")}님이 새 인트라넷에서 저장했습니다. 예약하지 않았습니다. 아래 새 명단을 확인하고, 그대로 예약하려면 다시 눌러 주세요.` : null;
+    });
     if (bad) redirect(withMsg(PAGE, bad, "error"));
     await audit(me, { kind: "setting", action: "수정", title: "전환 예약", note: `${dumpWhen(shown)} 예전 인트라넷 자료로. 설정·비밀번호·변경 기록·업체 계좌는 남기고 시험 자료는 비움` });
     redirect(withMsg(PAGE, `전환을 예약했습니다. ${dumpWhen(shown)} 예전 인트라넷 자료로 다음 자동 가져오기 때(최대 15분 안) 실행됩니다. 이 화면을 새로 고치면 진행 상태가 보입니다.`));

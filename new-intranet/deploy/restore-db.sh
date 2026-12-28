@@ -54,9 +54,13 @@ if [ "$RELEASE" = 1 ]; then
   PAUSED=1
   NOW="$(lock_read)" || { echo "운영 잠금을 확인하지 못했습니다. 아무것도 바꾸지 않았습니다. 잠시 뒤 다시 돌리세요."; exit 1; }
   case "$NOW" in ""|restore-*) ;; *) echo "$(_lock_name "${NOW%% *}")가 도는 중입니다. 끝난 뒤 다시 돌리세요. 아무것도 바꾸지 않았습니다."; exit 1 ;; esac
-  release_hold
-  # 도중에 멈춘 되살리기가 쥔 채 남긴 운영 잠금도 푼다
-  LOCK_ID="${NOW%% *}"; lock_drop
+  # 도중에 멈춘 되살리기가 쥔 채 남긴 운영 잠금을 이어받아(새 이름표) 풀 때까지 쥔다. 표를 못 맞추면 저장 막기도 잠금도 그대로 둔다
+  if [ -n "$NOW" ]; then lock_swap "${NOW%% *}" restore || exit 1; else lock_take restore || exit 1; fi
+  if gexists gcloud sql databases describe "$HOLD_DB" --instance="$INSTANCE"; then
+    migrate_db || { echo "되살린 자료의 표를 지금 버전에 맞추지 못해 저장 막기를 풀지 않았습니다. 잠시 뒤 다시 돌리고, 계속되면 개발 담당에게 위 오류를 보내 주세요."; exit 1; }
+  fi
+  release_hold || exit 1
+  lock_drop
   exit 0
 fi
 WHEN_KST="${1:?되살릴 시각(한국 시간), 예: \"2026-12-20 15:00\"}"
@@ -204,7 +208,7 @@ step "4 운영 DB를 비운 뒤 들여오기"
 TOUCHED=1
 # 내보낸 파일은 복제본에 있던 표만 다시 만든다. 그 시각 뒤에 생긴 표·실행 기록이 섞여 남지 않게 DB를 통째 비우고 새로 만든다
 # (만드는 방식은 setup-gcp.sh와 같다. 사용자 권한은 DB를 지워도 남는다)
-gcloud sql databases delete "$DB" --instance="$INSTANCE" --quiet   # 짧은 작업이라 --async 없음(gcloud가 받지 않음)
+locked gcloud sql databases delete "$DB" --instance="$INSTANCE" --quiet   # 짧은 작업이라 --async 없음(gcloud가 받지 않음)
 sqlop gcloud sql databases create "$DB" --instance="$INSTANCE" --charset=utf8mb4 --collation=utf8mb4_0900_ai_ci
 sqlop gcloud sql import sql "$INSTANCE" "$OBJ" --database="$DB"
 
@@ -240,6 +244,9 @@ if put_back; then
 else
   echo "변경 기록에 다시 넣지 못했습니다. 사라진 입력 목록 파일: $LOST (일주일 뒤 저절로 지워짐, 되살린 시각 한 시간 전 기록부터 들어 있음)"
 fi
+
+step "6 되살린 자료의 표를 지금 버전에 맞추기"
+migrate_db || { echo "표를 맞추지 못했습니다. 자료는 되살렸습니다."; exit 1; }
 
 echo
 echo "완료: 운영 DB 자료를 $WHEN_KST 시점으로 되살렸습니다. 그 시각 뒤 입력은 위 5단계 안내대로 변경 기록에서 찾아 다시 넣습니다. 저장 막기는 곧 풀립니다. 인트라넷에 로그인해 그 시각 자료가 보이는지 확인하세요."

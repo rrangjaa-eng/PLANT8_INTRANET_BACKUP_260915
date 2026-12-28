@@ -28,7 +28,7 @@ latest_ver() { gcloud secrets versions describe latest --secret="$1" --project="
 add_ver() { gcloud secrets versions add "$1" --project="$PROJECT_ID" --data-file=- --format='value(name)' | sed 's#.*/##'; }
 job_exists() { gexists gcloud run jobs describe "$JOB" --project="$PROJECT_ID" --region="$REGION"; }
 job_ver() { gcloud run jobs describe "$JOB" --project="$PROJECT_ID" --region="$REGION" --format=json | jq -r '[.. | objects | select(.name? == "DB_PASSWORD") | .valueFrom.secretKeyRef.key // empty][0] // empty'; }
-job_db_ver() { gcloud run jobs update "$JOB" --project="$PROJECT_ID" --region="$REGION" --quiet --update-secrets="DB_PASSWORD=${SECRET_DB_PASS}:$1" >/dev/null; }
+job_db_ver() { locked gcloud run jobs update "$JOB" --project="$PROJECT_ID" --region="$REGION" --quiet --update-secrets="DB_PASSWORD=${SECRET_DB_PASS}:$1" >/dev/null; }
 confirm() { local ok; read -r -p "계속하려면 yes 를 적고 Enter: " ok; [ "$ok" = yes ] || { echo "그만둡니다. 바뀐 것은 없습니다."; exit 1; }; }
 
 # 지금 웹을 읽어 WEB(전체)·REV(직원 접속을 받는 버전)를 채운다. 접속이 가장 새 버전으로 가고 있지 않으면 실패:
@@ -53,7 +53,7 @@ running_ver() {
 # (서버는 켤 때 DB 접속·표 맞추기·비밀 다시 잠그기를 마친 뒤에야 화면을 내준다)
 web_update() {
   local before="$REV"
-  gcloud run services update "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --quiet "$@" >/dev/null || return 1
+  locked gcloud run services update "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --quiet "$@" >/dev/null || return 1
   read_web || return 1
   [ "$REV" != "$before" ] || { echo "새 버전이 만들어지지 않았습니다."; return 1; }
   web_opens
@@ -90,7 +90,7 @@ pin_now() {
 drop_tags() {
   local q='[.status.traffic[]? | .tag // empty] | join(",")'
   [ -n "$(jq -r "$q" <<<"$WEB")" ] || return 0
-  gcloud run services update-traffic "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --clear-tags --quiet >/dev/null || return 1
+  locked gcloud run services update-traffic "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --clear-tags --quiet >/dev/null || return 1
   read_web || return 1
   [ -z "$(jq -r "$q" <<<"$WEB")" ]
 }
@@ -160,14 +160,14 @@ db)
   # 하던 바꾸기는 비밀의 꼬리표(db-rotate = 예전 판-새 판)에 적어 두고, 예전 비밀번호를 막는 데까지 끝나야 지운다.
   # 웹의 판만 보면 「웹은 옮겼고 가져오기는 아직」인 상태를 끝난 것으로 잘못 보고, 또 새로 바꿔 가져오기가 쓰는 비밀번호를 밀어낸다
   MARK="$(gcloud secrets describe "$SECRET_DB_PASS" --project="$PROJECT_ID" --format='value(labels.db-rotate)')"
-  set_pass() { gcloud sql users set-password "$DB_USER" --host=% --instance="$INSTANCE" --project="$PROJECT_ID" --password="$1" --retain-password >/dev/null; }
+  set_pass() { locked gcloud sql users set-password "$DB_USER" --host=% --instance="$INSTANCE" --project="$PROJECT_ID" --password="$1" --retain-password >/dev/null; }
   read_pass() { gcloud secrets versions access "$1" --secret="$SECRET_DB_PASS" --project="$PROJECT_ID"; }
   # 꼬리표: 「예전-새」 = 둘 다 통하는 채 옮기는 중, 「예전-새-close」 = 모두 옮긴 것을 확인했고 예전 것을 막는 중
   CLOSING=0
   case "$MARK" in *-close) CLOSING=1; MARK="${MARK%-close}" ;; esac
   # 마지막 단계: 예전 것을 막고 끝났다고 적는다. 막는 명령은 막을 것이 없어도 되는 명령이라 몇 번 다시 해도 된다
   close_old() {
-    gcloud sql users set-password "$DB_USER" --host=% --instance="$INSTANCE" --project="$PROJECT_ID" --discard-dual-password >/dev/null \
+    locked gcloud sql users set-password "$DB_USER" --host=% --instance="$INSTANCE" --project="$PROJECT_ID" --discard-dual-password >/dev/null \
       && gcloud secrets update "$SECRET_DB_PASS" --project="$PROJECT_ID" --remove-labels=db-rotate >/dev/null \
       || { echo "예전 비밀번호를 막고 끝났다고 적지 못했습니다. 같은 명령을 다시 돌리세요."; exit 1; }
     echo "끝. DB 비밀번호 $1판."

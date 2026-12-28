@@ -136,7 +136,7 @@ note_web_commit() {
   local c
   if ! gexists gcloud run jobs describe "$JOB" --project="$PROJECT_ID" --region="$REGION"; then echo "자동 가져오기 작업($JOB)이 없어 건너뜁니다."; return 0; fi
   c="$(tryread serving_commit)" || { echo "직원 접속을 받는 버전을 확인하지 못했습니다." >&2; return 1; }
-  gcloud run jobs update "$JOB" --project="$PROJECT_ID" --region="$REGION" --quiet --update-env-vars="WEB_COMMIT=${c:-unknown}" >/dev/null
+  locked gcloud run jobs update "$JOB" --project="$PROJECT_ID" --region="$REGION" --quiet --update-env-vars="WEB_COMMIT=${c:-unknown}" >/dev/null
 }
 # ── 운영 잠금 ──
 # 배포·비밀 바꾸기·되살리기는 서로의 도중 상태를 읽으면 안 된다(예: 빌드가 도는 사이 비밀이 바뀌면 막힌 비밀번호로 새 버전이 뜬다).
@@ -145,7 +145,9 @@ note_web_commit() {
 # 자동 배포 계정도 이미 가진 권한(run.developer)으로 만들고 지울 수 있다. 실행하지 않으므로 요금은 없다.
 # 누가 언제 잡았는지는 작업의 꼬리표(p8-lock)와 만든 시각에 있다. 창이 닫혀 잠금만 남았으면 deploy/unlock.sh 로 푼다.
 #   lock_take <deploy|github|rotate|restore|setup>  → 0 이면 얻음(LOCK_ID 에 내 이름표). 못 얻으면 누가 잡았는지 적고 1
-#   lock_mine  → 아직 내가 잡고 있으면 0    lock_drop  → 내가 잡은 것만 푼다(여러 번 불러도 됨. 끝날 때 정리에서 부른다)
+#   lock_mine  → 아직 내가 잡고 있으면 0    locked <명령>  → 아직 내가 잡고 있을 때만 그 명령을 돌린다(운영을 바꾸는 gcloud 는 모두 이것으로 부른다)
+#   lock_swap <이름표> <종류>  → 끝난 작업이 남긴 그 잠금을 지우고 새 이름표로 다시 얻는다
+#   lock_drop  → 내가 잡은 것만 푼다(여러 번 불러도 됨. 끝날 때 정리에서 부른다)
 _lock_name() {
   case "$1" in deploy-*) echo "손 배포" ;; github-*) echo "GitHub 자동 배포" ;; rotate-*) echo "비밀 바꾸기(rotate-secret.sh)" ;; restore-*) echo "DB 되살리기(restore-db.sh)" ;; setup-*) echo "운영 설정 스크립트" ;; *) echo "알 수 없는 작업($1)" ;; esac
 }
@@ -163,6 +165,38 @@ lock_read() {
   done
   return 1
 }
+# 그 이름표의 잠금일 때만 지운다. 읽은 뒤 지우기 전에 다른 작업이 새로 얻었으면(상태 표시 etag 가 달라짐) Cloud Run 이 거절한다.
+# gcloud 명령에는 이 조건이 없어 Cloud Run 주소를 바로 부른다.  0 = 지움, 2 = 그 이름표의 잠금이 없음(이미 풀렸거나 남의 것), 1 = 실패
+_lock_delete() {
+  local want="$1" url="https://run.googleapis.com/v2/projects/${PROJECT_ID}/locations/${REGION}/jobs/${LOCK_JOB}" tok body code etag
+  [ -n "$want" ] || return 2
+  tok="$(gcloud auth print-access-token)" || return 1
+  # 접속 표는 명령줄(다른 사람이 볼 수 있음)이 아니라 입력으로 준다
+  _run_api() { printf 'header = "Authorization: Bearer %s"\n' "$tok" | curl -sS --max-time 60 -K - -w '\n%{http_code}' "$@"; }
+  body="$(_run_api "$url")" || return 1
+  code="${body##*$'\n'}"; body="${body%$'\n'*}"
+  [ "$code" != 404 ] || return 2
+  [ "$code" = 200 ] || { echo "운영 잠금을 읽지 못했습니다(응답 $code)." >&2; return 1; }
+  [ "$(jq -r '.labels["p8-lock"] // "unknown"' <<<"$body")" = "$want" ] || return 2
+  etag="$(jq -er '.etag | @uri' <<<"$body")" || return 1
+  body="$(_run_api -X DELETE "${url}?etag=${etag}")" || return 1
+  code="${body##*$'\n'}"
+  case "$code" in 200) ;; 404|409|412) return 2 ;; *) echo "운영 잠금을 지우지 못했습니다(응답 $code)." >&2; return 1 ;; esac
+  # 지우기는 접수된 뒤 몇 초 걸린다. 곧바로 새로 얻을 수 있게 없어질 때까지 본다
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    body="$(lock_read)" || return 1
+    [ "${body%% *}" = "$want" ] || return 0
+    sleep "${LOCK_WAIT_SEC:-5}"
+  done
+  return 1
+}
+lock_swap() {
+  local rc=0
+  _lock_delete "$1" || rc=$?
+  [ "$rc" != 1 ] || { echo "남아 있던 운영 잠금을 지우지 못해 멈춥니다. 아무것도 바꾸지 않았습니다." >&2; return 1; }
+  lock_take "$2" new
+}
+locked() { lock_mine && "$@"; }
 lock_take() {
   local who="$1" id now holder at
   id="${who}-$(date +%s)-${RANDOM}"
@@ -173,8 +207,11 @@ lock_take() {
   now="$(lock_read)" || now=""
   [ -n "$now" ] || { echo "운영 잠금을 얻지 못했습니다. 아무것도 바꾸지 않고 멈춥니다. 잠시 뒤 다시 돌리세요." >&2; cat /tmp/p8-lock.err >&2; return 1; }
   holder="${now%% *}"; at="${now#* }"
-  # 만들어졌는데 답만 끊겼으면 내 이름표가 붙어 있다. 자동 배포는 GitHub 가 한 번에 하나만 돌리므로(concurrency) 남아 있는 자동 배포 잠금은 끝난 실행의 것이다
-  if [ "$holder" = "$id" ] || [ "$who/${holder%%-*}" = github/github ]; then LOCK_ID="$holder"; return 0; fi
+  # 만들어졌는데 답만 끊겼으면 내 이름표가 붙어 있다
+  if [ "$holder" = "$id" ]; then LOCK_ID="$id"; return 0; fi
+  # 자동 배포는 GitHub 가 한 번에 하나만 돌리므로(concurrency) 남아 있는 자동 배포 잠금은 끝난 실행의 것이다. 이름표를 그대로 물려받지 않고
+  # 새로 얻는다: 그대로면 unlock.sh 가 「남은 잠금」으로 읽어 둔 것과 구별되지 않아, 지금 도는 배포의 잠금을 풀어 버린다
+  if [ "$who/${holder%%-*}" = github/github ] && [ "${2:-}" != new ]; then lock_swap "$holder" github; return; fi
   echo "$(_lock_name "$holder")가 도는 중이라 시작하지 않습니다($(TZ=Asia/Seoul date -d "$at" '+%m월 %d일 %H:%M' 2>/dev/null || echo "$at")부터). 아무것도 바꾸지 않았습니다. 끝난 뒤 다시 돌리세요." >&2
   echo "도는 창이나 실행이 없으면(도중에 닫힘) Cloud Shell 에서 bash deploy/unlock.sh $PROJECT_ID 로 잠금을 푼 뒤 다시 돌리세요." >&2
   return 1
@@ -186,13 +223,9 @@ lock_mine() {
   [ "${now%% *}" = "$LOCK_ID" ] || { echo "운영 잠금이 풀렸거나 다른 작업으로 넘어가 멈춥니다." >&2; return 1; }
 }
 lock_drop() {
-  local now rc=0
+  local rc=0
   [ -n "$LOCK_ID" ] || return 0
-  if now="$(lock_read)"; then
-    if [ "${now%% *}" = "$LOCK_ID" ]; then
-      gtry gcloud run jobs delete "$LOCK_JOB" --project="$PROJECT_ID" --region="$REGION" --quiet || rc=$?
-    fi
-  else rc=1; fi
+  _lock_delete "$LOCK_ID" || rc=$?
   LOCK_ID=""
   [ "$rc" != 1 ] || echo "운영 잠금을 풀지 못했습니다. 풀 때까지 배포·비밀 바꾸기·되살리기가 멈춥니다: bash deploy/unlock.sh $PROJECT_ID"
   return 0
@@ -285,6 +318,9 @@ secret_ver() {
   printf '%s' "$v"
 }
 
+# 지금 운영 웹이 쓰는 판의 DB 비밀번호. 운영 DB 에 붙는 스크립트는 이것만 쓴다(가장 새 판은 아직 DB 에 넣지 않은 것일 수 있다)
+db_pass() { local v; v="$(secret_ver DB_PASSWORD "$SECRET_DB_PASS")" && gcloud secrets versions access "$v" --secret="$SECRET_DB_PASS" --project="$PROJECT_ID"; }
+
 # 웹 서비스 배포. 뒤에 붙인 인자로 소스·이미지와 그때만 다른 것(--no-traffic 등)을 준다.
 # --update-* 를 쓴다: 나중에 따로 넣은 설정(메일 SMTP_* 등)이 재배포 때 지워지지 않게
 # 실행 계정은 웹 전용 계정 하나. 프로젝트 기본 계정으로 돌면 프로젝트의 모든 비밀(업로드 열쇠 포함)을 읽을 수 있었다
@@ -317,15 +353,35 @@ deploy_job() {
   lock_mine
 }
 
+# 직원 접속을 가장 새 버전으로 넘긴다. 넘기기 바로 앞에 잠금을 다시 본다(시험 접속·빌드 사이 잠금이 풀렸으면 넘기지 않는다)
+shift_traffic() { locked gcloud run services update-traffic "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --to-latest --quiet; }
+
+# 운영 DB 의 표를 지금 직원 접속을 받는 버전에 맞춘다(scripts/migrate.ts). 되살린 자료는 그 시각의 표 모양이라, 그 뒤 배포가 더한 표·칸이 없다.
+# 이미 켜져 있는 웹 서버는 표를 다시 맞추지 않으므로 저장 막기를 풀기 전에 여기서 맞춘다. 웹과 같은 이미지로 한 번 도는 작업을 만들어 돌리고 지운다
+migrate_db() {
+  local json rev img d job="${SERVICE}-migrate" rc=0
+  json="$(web_json)" && rev="$(_serving_rev "$json")" && [ -n "$rev" ] || { echo "운영 웹 버전을 읽지 못해 표를 맞추지 못했습니다." >&2; return 1; }
+  img="$(gcloud run revisions describe "$rev" --project="$PROJECT_ID" --region="$REGION" --format=json | jq -er '.spec.containers[0].image')" \
+    && d="$(secret_ver DB_PASSWORD "$SECRET_DB_PASS")" || return 1
+  # 이 기능이 생기기 전 버전으로 되돌려 둔 때는 맞추는 파일이 없다: 그 버전은 켤 때 스스로 맞춘다
+  locked gcloud run jobs deploy "$job" --project="$PROJECT_ID" --region="$REGION" --image="$img" \
+    --command=sh --args='^@^-c@if [ -f dist/migrate.cjs ]; then exec node dist/migrate.cjs; fi' \
+    --set-cloudsql-instances="$CONN" --set-env-vars="DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB}" \
+    --set-secrets="DB_PASSWORD=${SECRET_DB_PASS}:${d}" --service-account="$WEB_SA" --max-retries=0 --task-timeout=30m --memory=512Mi \
+    --quiet --execute-now --wait >/dev/null || rc=1
+  gtry gcloud run jobs delete "$job" --project="$PROJECT_ID" --region="$REGION" --quiet || true
+  return "$rc"
+}
+
 # 예전 서버 덤프 받는 곳(업로드 통로) 배포. 처음 만들 때·토큰을 바꿀 때는 setup-sync.sh 가 뒤에 --set-env-vars·--set-secrets 등을 더해 부르고,
 # 자동 배포는 이미지와 커밋만 바꾼다(update_upload). 코드가 바뀌어도 받는 곳만 옛 버전으로 남지 않게 둘 다 여기 한 곳을 쓴다
 deploy_upload() {
-  gcloud run deploy "$UPLOAD_SVC" --project="$PROJECT_ID" --region="$REGION" \
+  locked gcloud run deploy "$UPLOAD_SVC" --project="$PROJECT_ID" --region="$REGION" \
     --command=node --args=dist/sync-upload.cjs \
     --service-account="$EC2_SA" --allow-unauthenticated --min-instances=0 --max-instances=1 --memory=512Mi --quiet "$@"
 }
 update_upload() {
-  gcloud run services update "$UPLOAD_SVC" --project="$PROJECT_ID" --region="$REGION" --update-env-vars="APP_COMMIT=${APP_COMMIT}" --quiet "$@"
+  locked gcloud run services update "$UPLOAD_SVC" --project="$PROJECT_ID" --region="$REGION" --update-env-vars="APP_COMMIT=${APP_COMMIT}" --quiet "$@"
 }
 
 # 있는가 묻기: `gcloud ... describe` 를 돌려 있으면 0, 정말 없으면(NOT_FOUND) 1을 돌려준다.

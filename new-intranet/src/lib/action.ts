@@ -1,5 +1,6 @@
 import "server-only";
 import { savesBlocked } from "./cutover";
+import { enterSave } from "./saveGate";
 import { randomUUID } from "node:crypto";
 import { headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
@@ -95,13 +96,28 @@ export async function timed<T>(what: string, fn: () => Promise<T>): Promise<T> {
   }
 }
 
+/** 저장 관문(saveGate.ts)을 지난다. 막혀 있으면 까닭을 안내한다. 돌려준 함수는 저장이 어떻게 끝나든 부른다 */
+async function enter(): Promise<() => Promise<void>> {
+  // 물어보는 사이 막힘이 풀렸으면 까닭이 없다: 한 번 더 들어가 본다
+  for (let i = 0; i < 2; i++) {
+    const leave = await enterSave();
+    if (leave) return leave;
+    const blocked = await savesBlocked();
+    if (blocked) throw new FormError(blocked);
+  }
+  throw new FormError("지금 저장할 수 없습니다. 잠시 뒤 다시 저장해 주세요.");
+}
+
+/** 등록은 끝났는데(한 번용 표가 확정됨) 뒤이은 일(변경 기록·안내 만들기)이 실패했다. 「저장 안 됨」으로 알리면 다시 저장해 두 번 등록된다 */
+const SAVED_BUT = "저장했습니다. 다만 저장한 뒤 처리(변경 기록 등)에서 오류가 났습니다. 다시 등록하지 말고 목록에서 확인해 주세요.";
+
 export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback = "/projects", opts: { duringCutover?: boolean } = {}): Promise<T> {
   return timed("저장", () => withOnceSlot("run", async () => {
+    let leave: (() => Promise<void>) | undefined;
     try {
       // 전환이 예약됐거나 진행 중이면 저장을 받지 않는다(저장해도 전환 때 사라진다). 로그인·예약 취소만 예외
       if (!opts.duringCutover) {
-        const blocked = await savesBlocked();
-        if (blocked) throw new FormError(blocked);
+        leave = await enter();
       }
       if (fd)
         for (const [k, v] of fd.entries())
@@ -122,8 +138,11 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       const back = await comingFrom(fallback);
       if (e instanceof DuplicateSubmit) redirect(await againTo(e.token, back));
       if (e instanceof FormError) redirect(withMsg(back, e.message, "error"));
-      logError("action", "저장 실패", e, { path: back });
-      redirect(withMsg(back, dbMessage(e), "error"));
+      const saved = !!writtenToken();
+      logError("action", saved ? "저장한 뒤 처리 실패" : "저장 실패", e, { path: back });
+      redirect(saved ? withMsg(back, SAVED_BUT) : withMsg(back, dbMessage(e), "error"));
+    } finally {
+      await leave?.();
     }
   }));
 }
@@ -135,9 +154,9 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
 export type Reply = { ok: boolean; msg: string; ver?: string };
 export async function reply(values: unknown[], fn: () => Promise<Reply>): Promise<Reply> {
   return timed("항목 저장", () => withOnceSlot("reply", async () => {
+    let leave: (() => Promise<void>) | undefined;
     try {
-      const blocked = await savesBlocked();
-      if (blocked) throw new FormError(blocked);
+      leave = await enter();
       if (values.some((v) => typeof v === "string" && ASTRAL.test(v)))
         throw new FormError("이모지 같은 그림 글자(😀 등)는 저장할 수 없습니다. 지우고 다시 저장해 주세요.");
       const out = await fn();
@@ -148,8 +167,11 @@ export async function reply(values: unknown[], fn: () => Promise<Reply>): Promis
       if (e instanceof OnceMisuse) throw e;
       if (e instanceof DuplicateSubmit) return { ok: true, msg: AGAIN };
       if (e instanceof FormError) return { ok: false, msg: e.message };
-      logError("action", "항목 저장 실패", e);
-      return { ok: false, msg: dbMessage(e, false) };
+      const saved = !!writtenToken();
+      logError("action", saved ? "항목을 저장한 뒤 처리 실패" : "항목 저장 실패", e);
+      return saved ? { ok: true, msg: SAVED_BUT } : { ok: false, msg: dbMessage(e, false) };
+    } finally {
+      await leave?.();
     }
   }));
 }

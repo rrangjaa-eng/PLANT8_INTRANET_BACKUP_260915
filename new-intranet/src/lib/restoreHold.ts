@@ -5,7 +5,8 @@
  * 표시를 운영 DB 안의 표에 두지 않는 까닭: 되살리기는 운영 DB 를 통째로 지우고 그 시각 자료로 다시 들여오므로 표에 적은 표시도 함께 사라진다.
  * 이름 규칙은 여기와 deploy/common.sh HOLD_DB 두 곳이고, tests/restore-hold.test.ts 가 둘이 같은지 본다.
  */
-import { one, pool, type Db } from "./db";
+import mysql from "mysql2/promise";
+import { connectionOptions, one, pool, type Db } from "./db";
 
 export const HOLD_SUFFIX = "_restoring";
 /**
@@ -18,6 +19,21 @@ export const RESTORE_LOST_MARK = "[되살리기로 사라짐] ";
 export const RESTORE_HOLD_MSG = "자료를 예전 시각으로 되살리는 중이라 지금은 보기만 되고 저장할 수 없습니다. 끝나면 저절로 풀립니다. 잠시 뒤 다시 저장해 주세요.";
 /** 지금 접속한 DB(DATABASE())의 되살리기 표시가 있는지 묻는 식. savesBlocked 가 전환 상태와 한 번에 묻는다 */
 export const HOLD_EXISTS_SQL = `EXISTS(SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = CONCAT(DATABASE(), '${HOLD_SUFFIX}'))`;
+
+/**
+ * 되살리는 중인가(서버가 켜질 때). 되살리는 동안에는 운영 DB 가 잠깐 없어 보통 연결(DB 이름을 정해 접속)로는 물을 수도 없다 → 이름 없이 접속해 본다.
+ * 묻지 못하면 오류를 올린다: 모르는 채 표를 만들면 반쯤 들어온 자료와 부딪힌다
+ */
+export async function restoreHeldNoDb(): Promise<boolean> {
+  const { database, ...rest } = connectionOptions();
+  const c = await mysql.createConnection(rest);
+  try {
+    const [r] = await c.query("SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?", [`${database}${HOLD_SUFFIX}`]);
+    return (r as unknown[]).length > 0;
+  } finally {
+    await c.end().catch(() => undefined);
+  }
+}
 
 /** 되살리는 중인가. database 를 주면 그 DB 의 표시를 본다(가져오기 작업) */
 export async function restoreHeld(database?: string, db: Db = pool()): Promise<boolean> {

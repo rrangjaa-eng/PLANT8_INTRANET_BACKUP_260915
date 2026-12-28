@@ -10,7 +10,8 @@
  *            (그 뒤 새 인트라넷에서 지웠던 예전 프로젝트를 다시 지우고, 2027년 번호부터 겹치거나 없는 번호에 새 번호를 붙인다)
  */
 import { HOLD_EXISTS_SQL, RESTORE_HOLD_MSG } from "./restoreHold";
-import { exec, one, rows, type Db, pool, nowKst } from "./db";
+import { DB_LIMITS, exec, one, rows, tx, type Db, pool, nowKst } from "./db";
+import { SAVE_MAX_MIN, waitSavesDone } from "./saveGate";
 import { nativeSql } from "./origin";
 import { KEEP_OLD_ON_CUTOVER, PAYMENT_TABLES } from "./paymentTables";
 import { dumpWhen } from "./syncDump";
@@ -91,12 +92,12 @@ export async function cutoverDone(db: Db = pool()): Promise<boolean> {
  * 상태 옮기기: 읽은 상태(from)일 때만 바꾼다. 그 사이 다른 곳이 상태를 바꿨으면 0을 돌려준다.
  * 다음 상태를 정하는 판단은 모두 읽은 값으로 코드에서 한다(UPDATE 안에서 다른 칸을 읽어 정하지 않는다).
  */
-async function moveCutover(from: CutoverStatus, set: Record<string, unknown>): Promise<number> {
+async function moveCutover(from: CutoverStatus, set: Record<string, unknown>, db: Db = pool()): Promise<number> {
   const keys = Object.keys(set);
   const r = await exec(`UPDATE app_cutover SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = 1 AND status = ?`, [
     ...keys.map((k) => set[k] as never),
     from,
-  ]);
+  ], db);
   return r.affectedRows;
 }
 const ensureRow = () => exec("INSERT IGNORE INTO app_cutover (id, status) VALUES (1, 'canceled')");
@@ -118,11 +119,18 @@ export function cutoverRef(status: CutoverStatus | undefined, st: Pick<SyncState
   return { ref: st.imported_ref };
 }
 
+/** 예약이 이미 시작한 저장을 기다리는 시간. 그동안 새 저장은 관문에서 기다리므로 잠금 대기 한도(15초)보다 짧아야 한다 */
+const SETTLE_MS = (DB_LIMITS.lockWaitSec * 1000) / 2;
+/** 예약하지 않기로 해 트랜잭션을 되돌린다 */
+class NotNow extends Error {}
+
 /**
  * 예약. 이미 예약·진행 중이거나 끝났으면 거절한다. 두 사람이 동시에 눌러도 한 사람만 예약된다.
+ * 확정하기 전에 이미 시작한 저장이 끝나기를 기다려 최근 저장한 사람을 다시 본다(saveGate.ts). 새 저장은 그동안 관문에서 기다린다.
+ * check: 그때 부른다. 까닭을 돌려주면 예약하지 않은 것으로 되돌리고 그 까닭을 돌려준다.
  * shownRef: 예약 화면에 보여 준 덤프(cutoverRef). 전환은 이 덤프로만 한다. 화면을 연 뒤 그 값이 바뀌었으면 예약하지 않는다.
  */
-export async function requestCutover(by: { neo_id: string; neo_name?: string | null }, shownRef: string): Promise<string | null> {
+export async function requestCutover(by: { neo_id: string; neo_name?: string | null }, shownRef: string, check: () => Promise<string | null> = async () => null): Promise<string | null> {
   await ensureRow();
   const cur = (await getCutover())!;
   if (cur.status === "done") return "이미 전환이 끝났습니다.";
@@ -134,7 +142,7 @@ export async function requestCutover(by: { neo_id: string; neo_name?: string | n
     return `화면을 연 뒤 예전 인트라넷 자료가 바뀌었습니다(${dumpWhen(target.ref)}). 화면을 새로 고쳐 시각을 확인하고 다시 예약하세요.`;
   // 멈춤(broken)에서 다시 예약하면 from_broken 칸에 적는다: 취소하거나 바꾸기 전에 실패해도 다시 멈춤으로 돌아가 저장을 계속 막는다
   const fromBroken = cur.status === "broken";
-  const n = await moveCutover(cur.status, {
+  const set = {
     status: "requested",
     from_broken: fromBroken ? 1 : 0,
     dump_ref: target.ref,
@@ -144,7 +152,20 @@ export async function requestCutover(by: { neo_id: string; neo_name?: string | n
     requested_at: now(),
     started_at: null,
     finished_at: null,
+  };
+  let why: string | null = null;
+  const n = await tx(async (c) => {
+    why = null;
+    const moved = await moveCutover(cur.status, set, c);
+    if (!moved) return 0;
+    why = (await waitSavesDone(SETTLE_MS)) ? await check() : "지금 저장 중인 직원이 있어 예약하지 않았습니다. 저장이 끝난 뒤(몇 분 안) 다시 눌러 주세요.";
+    if (why) throw new NotNow();
+    return moved;
+  }).catch((e) => {
+    if (e instanceof NotNow) return 0;
+    throw e;
   });
+  if (why) return why;
   if (n > 0) return null;
   const again = await getCutover();
   if (again?.status === "done") return "이미 전환이 끝났습니다.";
@@ -190,6 +211,10 @@ export async function finishCutover(ok: boolean, message: string, broken = false
     now(),
     msg.slice(0, 1000),
   ]);
+}
+/** 막기 전에 시작한 저장이 끝나기를 기다린 뒤 전환을 시작한다(가져오기 작업이 표를 바꾸기 전에 부른다) */
+export async function settleSaves() {
+  if (!(await waitSavesDone((SAVE_MAX_MIN + 1) * 60_000))) throw new Error("진행 중인 직원 저장이 끝나지 않아 전환을 시작하지 않았습니다. 잠시 뒤 다시 하세요");
 }
 /** 명령줄(deploy/cutover.sh)로 전환을 시작할 때도 '진행 중'으로 적어, 그동안 화면이 저장을 받지 않게 한다 */
 export async function markCutoverRunning() {

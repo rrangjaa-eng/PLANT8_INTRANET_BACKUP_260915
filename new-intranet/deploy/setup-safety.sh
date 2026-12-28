@@ -35,10 +35,10 @@ URL="$(gcloud run services describe "$SERVICE" --region="$REGION" --format='valu
 NOW_SA="$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(spec.template.spec.serviceAccountName)')"
 if [ "$NOW_SA" != "$WEB_SA" ]; then
   # 같은 이미지·설정 그대로 실행 계정만 바꾼 새 버전을 띄운다. 로그인 화면이 안 뜨면 앞 계정으로 되돌리고 멈춘다
-  gcloud run services update "$SERVICE" --region="$REGION" --service-account="$WEB_SA" --quiet >/dev/null
+  locked gcloud run services update "$SERVICE" --region="$REGION" --service-account="$WEB_SA" --quiet >/dev/null
   if ! curl -fsS --retry 5 --retry-delay 5 --retry-all-errors --max-time 30 "$URL/login" | grep -q "로그인 하기"; then
     echo "웹 전용 계정으로 바꾼 뒤 로그인 화면이 뜨지 않아 되돌립니다(기본 계정 권한은 떼지 않았습니다)."
-    gcloud run services update "$SERVICE" --region="$REGION" --service-account="${NOW_SA:-$(run_default_sa)}" --quiet >/dev/null
+    locked gcloud run services update "$SERVICE" --region="$REGION" --service-account="${NOW_SA:-$(run_default_sa)}" --quiet >/dev/null
     exit 1
   fi
 fi
