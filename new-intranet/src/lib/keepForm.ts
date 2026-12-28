@@ -8,6 +8,7 @@ import { FORM_KEYS } from "./formMatch";
 export type FormMark = {
   /** 어느 자료의 폼인가: data-keep, 없으면 폼 id, 없으면 식별 숨은 칸들(formMatch.FORM_KEYS)의 값 */ ident: string;
   /** 보이는 칸 이름(정렬) */ names: string[];
+  /** 지금 화면에 보이는가. 보관할 때는 적지 않는다: 돌아온 화면에서 다시 본다 */ shown?: boolean;
 };
 
 /**
@@ -32,9 +33,15 @@ const covers = (a: string[], b: string[]) => {
   return both > 0 && both === Math.min(a.length, b.length);
 };
 
-/** 같은 표식의 폼이 여럿일 때 그 가운데 몇 번째인가 */
+/** 같은 표식의 폼이 여럿일 때 그 가운데 몇 번째인가. 숨은 짝(seenOf)은 세지 않는다 */
 export const ordOf = (forms: FormMark[], at: number) =>
-  forms.slice(0, at).filter((f) => f.ident === forms[at].ident && sameNames(f.names, forms[at].names)).length;
+  forms.slice(0, at).filter((f) => f.ident === forms[at].ident && sameNames(f.names, forms[at].names) && !f.shown === !forms[at].shown).length;
+
+/**
+ * 같은 폼을 화면 폭에 따라 두 벌 그려 하나만 보이게 하는 화면이 있다(프로젝트 목록의 승인 네 칸과 「결재 차례」 한 칸). 보이는 것이 있으면 그것만 본다:
+ * 예전엔 숨은 쪽에 채워, 적던 반려 사유가 말없이 사라진 것처럼 보였다.
+ */
+const seenOf = <T extends { f: FormMark }>(list: T[]) => (list.some(({ f }) => f.shown) ? list.filter(({ f }) => f.shown) : list);
 
 /**
  * 적던 폼의 자리(없으면 -1). 같은 자료의 폼이 화면에서 사라졌으면 다른 폼에 채우지 않는다.
@@ -42,10 +49,10 @@ export const ordOf = (forms: FormMark[], at: number) =>
  */
 export function findForm(want: FormMark & { ord: number }, forms: FormMark[]): number {
   const own = forms.map((f, i) => ({ f, i })).filter(({ f }) => f.ident === want.ident);
-  const same = own.filter(({ f }) => sameNames(f.names, want.names));
+  const same = seenOf(own.filter(({ f }) => sameNames(f.names, want.names)));
   if (same.length) return same[want.ord]?.i ?? -1;
   if (own.length === 1) return own[0].f.names.some((n) => want.names.includes(n)) ? own[0].i : -1;
-  const near = own.filter(({ f }) => covers(f.names, want.names));
+  const near = seenOf(own.filter(({ f }) => covers(f.names, want.names)));
   return near.length === 1 ? near[0].i : -1;
 }
 

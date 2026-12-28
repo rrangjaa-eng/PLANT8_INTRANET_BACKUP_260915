@@ -142,13 +142,19 @@ function each(form: HTMLFormElement, fn: (el: El, key: string, type: string) => 
     fn(el, keyOf(el.name, type, el.value), type);
   }
 }
+/** 지금 보이는 폼인가. 접힌 창(details) 안의 폼은 그 창의 단추가 보이면 보이는 것으로 친다 */
+function visible(form: Element): boolean {
+  let at = form;
+  for (let d = form.closest("details"); d; d = d.parentElement?.closest("details") ?? null) at = d;
+  return at.getClientRects().length > 0;
+}
 const posts = () => Array.from(document.forms).filter((f) => !isGet(f));
 function markOf(form: HTMLFormElement): FormMark {
   const names = new Set<string>();
   const hidden: [string, string][] = [];
   each(form, (el, _i, type) => (type === "hidden" ? hidden.push([el.name, el.value]) : names.add(el.name)));
   // form.id 로 읽으면 name="id" 인 칸이 있는 폼에서 그 칸이 나온다
-  return { ident: identOf(form.getAttribute("id") ?? "", hidden, form.dataset.keep), names: [...names].sort() };
+  return { ident: identOf(form.getAttribute("id") ?? "", hidden, form.dataset.keep), names: [...names].sort(), shown: visible(form) };
 }
 function formOf(rec: Rec): HTMLFormElement | null {
   const forms = posts();
@@ -181,9 +187,10 @@ function snapshot(form: HTMLFormElement): Rec {
   const forms = posts();
   const marks = forms.map(markOf);
   const at = forms.indexOf(form);
+  const { ident, names } = marks[at];
   const once = onceInput(form)?.value || undefined;
   const who = whoNow() || undefined;
-  return { path: location.pathname, mark: { ...marks[at], ord: ordOf(marks, at) }, fields, groups, pass, once, who };
+  return { path: location.pathname, mark: { ident, names, ord: ordOf(marks, at) }, fields, groups, pass, once, who };
 }
 
 const onceInput = (form: HTMLFormElement) => {

@@ -30,6 +30,17 @@ describe("적던 폼 찾기", () => {
     expect(findForm({ ...F("x", "pick", "reason"), ord: 0 }, [F("x", "pick")])).toBe(0);
     expect(findForm({ ...F("x", "pick"), ord: 0 }, [F("x", "other")])).toBe(-1);
   });
+  it("같은 폼이 화면 폭에 따라 두 벌이면(넓은 화면 네 칸·좁은 화면 한 칸) 보이는 쪽에 채운다", () => {
+    const V = (ident: string, shown: boolean, ...names: string[]): FormMark => ({ ident, names, shown });
+    const narrow = [V("x", false, "a"), V("x", true, "a")], wide = [V("x", true, "a"), V("x", false, "a")];
+    expect(findForm({ ...F("x", "a"), ord: ordOf(narrow, 1) }, narrow)).toBe(1);
+    expect(findForm({ ...F("x", "a"), ord: ordOf(narrow, 1) }, wide)).toBe(0); // 그사이 창 폭이 바뀌었다
+    // 「기타」를 골라 칸이 더 생긴 뒤 보냈다
+    expect(findForm({ ...F("x", "a", "more"), ord: 0 }, narrow)).toBe(1);
+    // 보이는 것이 없거나(닫힌 창) 칸이 꼭 맞는 폼이 숨은 쪽뿐이면 그대로 찾는다
+    expect(findForm({ ...F("x", "a"), ord: 0 }, [V("x", false, "a")])).toBe(0);
+    expect(findForm({ ...F("x", "a"), ord: 0 }, [V("x", true, "a", "b"), V("x", false, "a")])).toBe(1);
+  });
 });
 
 describe("기준값을 새로 적는 때", () => {
