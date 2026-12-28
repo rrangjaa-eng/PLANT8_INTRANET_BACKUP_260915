@@ -8,7 +8,7 @@ import { getSettings, holdReserveSwitch, saveSettings } from "@/lib/settings";
 import { allSubteamsOf, checkTeams, isMailPort, linesOf, MAIL_PORTS, SECTION_KEYS, TEAM_RENAME_WAIT, type Settings, type SettingsPatch, type SettingsSection } from "@/lib/settingsRules";
 import { checkTaxRules, mergeTaxRules, taxCalcChanged, taxInputsOf } from "@/lib/taxFormula";
 import { checkReasons } from "@/lib/reasons";
-import { memberCountBySubteam, renameSubteam } from "@/lib/repo/members";
+import { lockTeamList, memberCountBySubteam, renameSubteam } from "@/lib/repo/members";
 import { nameKey, sameName } from "@/lib/roles";
 import { audit } from "@/lib/audit";
 import { cutoverDone } from "@/lib/cutover";
@@ -47,6 +47,15 @@ function intOrDefault(fd: FormData, k: string, label: string, min: number, max: 
   return v ? intOf(v, label, { min, max }) : null;
 }
 
+/** 목록에서 빼는 팀에 직원이 없어야 한다. 팀 목록을 잠근 뒤 센다: 세고 나서 저장하기 전에 다른 관리팀이 그 팀에 직원을 넣으면 없는 팀의 직원이 남았다 */
+async function assertTeamsEmpty(c: Db, was: string[], teams: string[]) {
+  await lockTeamList(c);
+  const counts = await memberCountBySubteam(c);
+  const gone = was.filter((t) => !teams.some((x) => sameName(x, t)) && (counts.get(nameKey(t)) ?? 0) > 0);
+  if (gone.length)
+    throw new FormError(`「${gone.join("」, 「")}」에는 아직 직원(또는 그 팀 팀장 역할인 직원)이 있어 뺄 수 없습니다. 「직원 현황」에서 먼저 다른 팀으로 옮겨 주세요.`);
+}
+
 async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<SettingsPatch> {
   switch (sec) {
     case "notice": {
@@ -66,11 +75,7 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<S
       const teams = linesOf(str(fd, "teams", 2000));
       const bad = checkTeams(teams);
       if (bad) throw new FormError(bad);
-      const counts = await memberCountBySubteam();
-      const gone = cur.teams.filter((t) => !teams.some((x) => sameName(x, t)) && (counts.get(nameKey(t)) ?? 0) > 0);
-      if (gone.length)
-        throw new FormError(`「${gone.join("」, 「")}」에는 아직 직원(또는 그 팀 팀장 역할인 직원)이 있어 뺄 수 없습니다. 「직원 현황」에서 먼저 다른 팀으로 옮겨 주세요.`);
-      return { teams };
+      return { teams }; // 빼는 팀에 직원이 남아 있는지는 팀 목록을 잠근 뒤 센다(assertTeamsEmpty)
     }
     case "payment": {
       let inputs = null;
@@ -153,6 +158,7 @@ export async function saveSettingsAction(fd: FormData) {
     await inSection(sec, async () => {
       // 잠근 뒤 다시 읽은 지금 설정으로 묶음을 읽고, 화면을 열 때의 지문(_ver)과 견준다
       const changed = await saveSettings((cur) => readSection(sec, fd, cur), me, async (c, cur, patch) => {
+        if (patch.teams) await assertTeamsEmpty(c, cur.teams, patch.teams);
         // 세금 구분의 계산이 바뀌면, 바꾸기 전 식으로 계산한 금액을 먼저 적어 둔다 (이미 올린 페이먼트의 표시·금액이 달라지지 않게).
         // 설정 저장과 한 트랜잭션: 적어 두기만 되고 설정이 안 바뀌거나, 설정만 바뀌고 적어 두기가 빠지는 반쪽 저장이 없다.
         // 바뀌었는지는 페이먼트에 실제로 적힌 세금 구분 이름마다 바꾸기 전·후 계산을 견줘 정한다(이름만 바뀌면 예전 이름으로 같은 식을 찾으므로 적어 두지 않는다.)

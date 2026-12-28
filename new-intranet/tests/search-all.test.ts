@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
-import { exec, pool } from "@/lib/db";
+import { exec, one, pool } from "@/lib/db";
 import type { Member } from "@/lib/roles";
 import { anyOf } from "@/lib/sort";
 import { listCardUses } from "@/lib/repo/cards";
@@ -71,6 +71,15 @@ describe("찾기 결과 (로컬 DB)", () => {
     if (!up) return ctx.skip();
     await exec("UPDATE fone_partners SET account_number = '신한 110-987-654321 예금주찾기82' WHERE company = ?", [`${MARK} 업체`]);
     for (const q of ["110-987", "987-654321", "신한 110-987", "110"]) expect((await find(q, admin)).partners.list.map((p) => p.company), q).not.toContain(`${MARK} 업체`);
+    // 저절로 나눈 예금주 칸에 못 나눈 계좌번호가 섞여 있어도 같다. 사람이 확인한 예금주면 숫자로도 찾는다
+    const num = (await one<{ num: number }>("SELECT num FROM fone_partners WHERE company = ?", [`${MARK} 업체`]))!.num;
+    const hold = (sure: number) => exec("REPLACE INTO app_partner_account (partner_num, bank, account_no, holder, sure, updated_at) VALUES (?, '', '', '3333-01-7654321 카카오', ?, '2026-12-28 00:00:00')", [num, sure]);
+    const hit = async (q: string) => (await find(q, admin)).partners.list.some((p) => p.company === `${MARK} 업체`);
+    await hold(0);
+    expect([await hit("3333-01"), await hit("카카오")]).toEqual([false, true]);
+    await hold(1);
+    expect(await hit("3333-01")).toBe(true);
+    await exec("DELETE FROM app_partner_account WHERE partner_num = ?", [num]);
     // 숫자 없는 말이면 옛 한 줄에서도 예금주를 찾는다
     await exec("UPDATE fone_partners SET account_number = '신한 110-987-654321 홍길동찾기' WHERE company = ?", [`${MARK} 업체`]);
     expect((await find("홍길동찾기", admin)).partners.list.map((p) => p.company)).toContain(`${MARK} 업체`);

@@ -1,0 +1,128 @@
+/**
+ * 저장하는 순간의 자격(actorRole)은 db.tx 한 곳에서 본다: 로그인 확인 뒤 관리팀이 팀·결재 역할·로그인 허용을 바꾸면 어떤 저장도 옛 자격으로 되지 않는다.
+ * 팀 목록·직원·프로젝트를 함께 잡는 저장들이 정한 차례를 지키는가도 여기서 겹쳐 본다. 로컬 DB 에 닿지 않으면 건너뛴다.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import type { PoolConnection } from "mysql2/promise";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { dbUp } from "./dbUp";
+import { dropPayments } from "./dropPayments";
+import { exec, one, pool, tx } from "@/lib/db";
+import { ACTOR_CHANGED, ACTOR_GONE } from "@/lib/actorRole";
+import { noteActing, withOnceSlot } from "@/lib/once";
+import type { Member } from "@/lib/roles";
+import { verOf } from "@/lib/ver";
+import { holdTeams, renameSubteam } from "@/lib/repo/members";
+import { getProject, PROJECT_VER, setProjectFlag, projectSeen, updateProject } from "@/lib/repo/projects";
+
+const [ME, LEAD] = ["__t_act_me", "__t_act_lead"];
+const [A, B] = ["__t자격A", "__t자격B"];
+let up = false;
+let pro = 0;
+const who = async (id: string) => (await one<Member>("SELECT * FROM fone_member WHERE neo_id = ?", [id]))!;
+/** 화면에서 한 저장처럼: 로그인을 확인한 사람을 적고 저장한다 */
+const as = <T>(m: Member, fn: () => Promise<T>) => withOnceSlot("run", async () => { noteActing(m); return fn(); });
+const clean = async () => {
+  await exec("DELETE FROM app_approval_log WHERE actor_id IN (?)", [[ME, LEAD]]);
+  await exec("DELETE FROM app_audit_log WHERE actor_id IN (?)", [[ME, LEAD]]);
+  await dropPayments("pay_wirteid = ?", [ME]);
+  await exec("DELETE FROM fone_project WHERE writeid = ?", [ME]);
+  await exec("DELETE FROM fone_member WHERE neo_id IN (?)", [[ME, LEAD]]);
+};
+
+beforeAll(async () => { up = await dbUp(); });
+beforeEach(async () => {
+  if (!up) return;
+  await clean();
+  const add = (id: string, team: string, mgr: string) =>
+    exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?, '시험', '기획실', ?, ?, 1)", [id, team, mgr]);
+  await add(ME, A, "");
+  await add(LEAD, A, A);
+  pro = (await exec("INSERT INTO fone_project (writeid, project_name, subteam, project_date, project_edate) VALUES (?, '__t자격', ?, '2026.12.01', '2026-12-01')", [ME, A])).insertId;
+});
+afterAll(async () => {
+  if (up) await clean();
+  await pool().end();
+});
+
+describe("저장하는 순간의 자격은 db.tx 가 본다", () => {
+  for (const [how, sql, msg] of [
+    ["다른 팀으로 옮김", `UPDATE fone_member SET neo_subteam = '${B}' WHERE neo_id = '${ME}'`, ACTOR_CHANGED],
+    ["로그인을 막음", `UPDATE fone_member SET neo_auth = 0 WHERE neo_id = '${ME}'`, ACTOR_CHANGED],
+    ["삭제함", `DELETE FROM fone_member WHERE neo_id = '${ME}'`, ACTOR_GONE],
+  ] as const)
+    it(`관리팀이 그사이 ${how} → 아무 저장이나 시작도 못 한다`, async (ctx) => {
+      if (!up) return ctx.skip();
+      const me = await who(ME);
+      let ran = false;
+      await exec(sql);
+      await expect(as(me, () => tx(async () => { ran = true; }))).rejects.toThrow(msg);
+      expect(ran).toBe(false);
+    });
+  it("자격이 그대로면 저장되고, 사람이 없는 작업(가져오기)은 묻지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const me = await who(ME);
+    expect(await as(me, () => tx(async () => 1))).toBe(1);
+    expect(await tx(async () => 2)).toBe(2);
+  });
+  it("차례 때문에 뒤로 미루는 저장(actorLater)은 모두 안에서 직접 본다. 트랜잭션은 db.tx 로만 연다", () => {
+    const files = (fs.readdirSync("src", { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f)).map((f) => path.join("src", f));
+    const opens = files.filter((f) => /\bbeginTransaction\(/.test(fs.readFileSync(f, "utf8")));
+    expect(opens.sort()).toEqual(["src/lib/db.ts", "src/lib/repo/paymentLines.ts"]); // 뒤의 것은 가져오기 작업
+    for (const f of files) {
+      const s = fs.readFileSync(f, "utf8");
+      if (f.endsWith("lib/db.ts")) continue;
+      const later = s.match(/actorLater: true/g)?.length ?? 0;
+      const holds = s.match(/\bawait (holdActing|holdActorRole)\(/g)?.length ?? 0;
+      expect(holds, f).toBeGreaterThanOrEqual(later);
+    }
+  });
+});
+
+describe("팀 목록 → 직원 → 프로젝트 차례", () => {
+  const values = async () => {
+    const p = (await getProject(pro))!;
+    return { p, seen: verOf(p, PROJECT_VER) };
+  };
+  it("프로젝트를 고치는 사이 그 팀이 목록에서 빠지면 없는 팀으로 저장되지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const me = await who(ME);
+    const { p, seen } = await values();
+    await expect(as(me, () => updateProject(pro, seen, { ...p, subteam: "__t없는팀" } as never, null, me))).rejects.toThrow(/팀/);
+    expect((await getProject(pro))!.subteam).toBe(A);
+  });
+  it("팀 이름 바꾸기와 프로젝트 수정이 겹쳐도 교착 없이 차례로 끝난다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const me = await who(ME);
+    const { p, seen } = await values();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let ready!: () => void;
+    const started = new Promise<void>((r) => (ready = r));
+    const rename = tx(async (c: PoolConnection) => {
+      await holdTeams(c);
+      await renameSubteam(A, B, c);
+      ready();
+      await gate;
+    });
+    await started;
+    const save = as(me, () => updateProject(pro, seen, { ...p, project_name: "__t자격2" } as never, null, me)).then(() => "저장", (e: Error) => e.message);
+    await new Promise((r) => setTimeout(r, 300));
+    release();
+    await rename;
+    expect(await save).toBe(ACTOR_CHANGED); // 이름이 바뀐 팀은 화면을 새로 불러와야 한다
+    expect((await getProject(pro))!.subteam).toBe(B);
+  });
+});
+
+describe("프로젝트 승인요청은 지금 담당 팀의 팀장을 본다", () => {
+  it("화면을 연 뒤 팀장이 없어지면 승인요청이 서지 않는다(결재할 사람 없이 멈추지 않게)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const me = await who(ME);
+    const seen = (await projectSeen([(await getProject(pro))!])).get(pro) ?? "";
+    await exec("UPDATE fone_member SET neo_manager = '' WHERE neo_id = ?", [LEAD]);
+    await expect(as(me, () => setProjectFlag(pro, "manager", me, false, seen))).rejects.toThrow(/팀장/);
+    expect((await getProject(pro))!.confirm_manager).not.toBe("Y");
+  });
+});

@@ -10,7 +10,7 @@ import {
   noLeaderText, isRejectAction, paymentActions, paymentDueEditable, paymentEditable, payStatusKind, requestTransition,
   type PaymentAction,
 } from "@/lib/rules";
-import { getMemberById, leaderIdForSubteam } from "@/lib/repo/members";
+import { getMemberById, holdMemberById, leaderIdForSubteam } from "@/lib/repo/members";
 import {
   applyPaymentAction, canSeePayment, deletePayment, dropFrozenCalc, execSum, getPayment, LINES_CHANGED, LinesChanged, paymentForLine, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
 } from "@/lib/repo/payments";
@@ -44,7 +44,7 @@ const canWrite = (me: Member, p: Payment) => sameId(p.pay_wirteid, me.neo_id) ||
  */
 async function stepFor(writerId: string | null, proNum: number, actor: Member, c: Db): Promise<RequestStep> {
   // 저장 트랜잭션 안에서, 등록자 줄을 잡고 읽는다: 저장을 누른 뒤 등록자의 팀·역할이나 프로젝트 담당 팀이 바뀌어도 옛 자격으로 자동 통과하지 않게
-  const writer = writerId ? await getMemberById(writerId.trim(), c, true) : undefined;
+  const writer = writerId ? await holdMemberById(writerId.trim(), c) : undefined;
   const p = await getProject(proNum, c);
   if (!p) throw new FormError("그사이 지워진 프로젝트입니다.");
   const team = approverSubteam(writer, p);

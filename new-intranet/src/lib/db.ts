@@ -1,5 +1,6 @@
 import mysql, { type ConnectionOptions, type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { nowKst } from "./dates";
+import { holdActing } from "./actorRole";
 import { DuplicateSubmit, giveBack, takeToken, tokenWritten } from "./once";
 import { logSlow, logWarn, scrubDbError } from "./log";
 import { SLOW, secText } from "./slow";
@@ -192,7 +193,12 @@ async function localTurn(name: string, limitMs: number, busy: () => Error): Prom
 }
 
 /**
- * 여러 표를 함께 바꾸는 작업은 한 트랜잭션으로 묶는다.
+ * actorLater: 저장하는 사람의 자격을 여는 순간 보지 않고 fn 안에서 직접 본다(actorRole.holdActing·holdRole).
+ * 직원 줄을 고치거나 팀 목록을 잡는 저장만 쓴다: 그 저장은 잠그는 차례(팀 목록 → 직원)를 지켜야 서로 기다리다 막히지 않는다
+ */
+type TxOpt = { readCommitted?: boolean; actorLater?: boolean };
+/**
+ * 여러 표를 함께 바꾸는 작업은 한 트랜잭션으로 묶는다. 시작할 때 저장하는 사람의 자격이 그대로인지 먼저 본다(actorRole.holdActing).
  * lock 을 주면 그 이름의 잠금을 잡은 채로 한다 — 두 사람이 동시에 해도 차례로 돈다. 같은 서버 안에서는 연결 없이 줄을 서고(localTurn),
  * 차례가 오면 GET_LOCK 으로 다른 서버와도 차례를 지킨다. 합쳐 DB_LIMITS.nameLockSec 초 안에 못 잡으면 busy()가 만든 오류를 던진다
  * (그 사이 연결 받기는 따로 DB_LIMITS.acquireMs 까지 기다린다).
@@ -202,7 +208,7 @@ async function localTurn(name: string, limitMs: number, busy: () => Error): Prom
  * 교착(1213)으로 DB가 되돌린 트랜잭션은 한 번 다시 한다. 그래서 fn 은 DB 일만 하고(메일 보내기 같은 바깥 일은 tx 밖에서), 두 번 돌아도 같은 결과여야 한다
  * (fn 밖의 변수에 쌓는 값은 fn 처음에 비운다. 예: settings.saveSettings 의 changed).
  */
-export async function tx<T>(fn: (conn: PoolConnection) => Promise<T>, lock?: { name: string; busy: () => Error }, opt: { readCommitted?: boolean } = {}): Promise<T> {
+export async function tx<T>(fn: (conn: PoolConnection) => Promise<T>, lock?: { name: string; busy: () => Error }, opt: TxOpt = {}): Promise<T> {
   const deadline = Date.now() + DB_LIMITS.nameLockSec * 1000;
   const leave = lock ? await localTurn(lock.name, DB_LIMITS.nameLockSec * 1000, lock.busy) : undefined;
   try {
@@ -220,7 +226,7 @@ export async function tx<T>(fn: (conn: PoolConnection) => Promise<T>, lock?: { n
   }
 }
 
-async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: string; busy: () => Error } | undefined, opt: { readCommitted?: boolean }, deadline: number): Promise<T> {
+async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: string; busy: () => Error } | undefined, opt: TxOpt, deadline: number): Promise<T> {
   const conn = await takeConn();
   let broken = false;
   let locked = false;
@@ -244,6 +250,7 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
           throw e;
         }
       }
+      if (!opt.actorLater) await holdActing(conn);
       const out = await fn(conn);
       await conn.commit();
       if (once) tokenWritten(once);

@@ -2,6 +2,7 @@
  * 시스템 설정 읽기·저장. 값은 app_setting 표에 글자로 두고, 없는 키는 기본값을 쓴다.
  * 화면마다 읽으므로 몇 초 동안은 기억해 둔 값을 쓴다(저장하면 바로 지운다).
  */
+import { holdActing } from "./actorRole";
 import type { PoolConnection } from "mysql2/promise";
 import { exec, nowKst, one, rows, tx, type Db, pool } from "./db";
 import type { Member } from "./roles";
@@ -113,6 +114,7 @@ export async function saveSettings(
     const outside = seen ? Object.keys(p).filter((k) => !(seen.keys as readonly string[]).includes(k)) : [];
     if (outside.length) throw new Error(`설정 묶음 밖의 칸을 저장하려 함: ${outside.join(", ")}`);
     if (also) await also(c, cur, p);
+    await holdActing(c); // 팀 목록 저장이 팀 목록 → 직원 차례로 잠그므로 그 뒤에 본다(db.tx 의 actorLater)
     for (const [k, val] of Object.entries(p) as [keyof Settings, Settings[keyof Settings] | null][]) {
       if (val === undefined) continue;
       if (val === null && NUMBER_DEFAULT_KEYS.has(k)) {
@@ -143,7 +145,7 @@ export async function saveSettings(
       Object.fromEntries(changed.map((k) => [k, showOf(k as keyof Settings, src[k as keyof Settings])]));
     const afterAll = parseSettings(await readRaw(c));
     await audit(actor, { kind: "setting", action: "수정", title: "시스템 설정", before: pick(cur), after: pick(afterAll), note: changed.includes("smtpPass") ? "메일 비밀번호를 바꿨습니다(값은 남기지 않음)." : undefined }, c);
-  }, SETTINGS_LOCK, { readCommitted: true });
+  }, SETTINGS_LOCK, { readCommitted: true, actorLater: true });
   forgetSettings();
   return changed;
 }

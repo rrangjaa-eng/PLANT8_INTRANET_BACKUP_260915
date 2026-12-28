@@ -3,7 +3,6 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { idOf, qs, sp } from "@/lib/form";
-import { personNames } from "@/lib/repo/members";
 import { canSeeProject, isAdminTeam, isMgmt, nameKey, sameId } from "@/lib/roles";
 import { noLeaderText, rejectLabel, paymentActions, paymentDueEditable, paymentStepShow, type PayStep } from "@/lib/rules";
 import { getSettings } from "@/lib/settings";
@@ -76,9 +75,9 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   ]);
   // 「프로젝트 #362만 보는 중」의 362는 안에서 쓰는 번호라 프로젝트 번호([26234])와 헷갈린다. 볼 수 있는 프로젝트면 행사명을 보여 준다
   const onlyName = onlyRaw && canSeeProject(me, onlyRaw) ? (onlyRaw.project_name ?? "").trim() : "";
-  // 검색 칸의 국·팀·등록자는 내가 볼 수 있는 지급요청에 있는 값만 (주소로 들어온 값은 고른 채로 보이게 더한다)
+  // 검색 칸의 국·팀·등록자는 내가 볼 수 있는 지급요청에 있는 값만 (주소로 들어온 값은 고른 채로 보이게 더한다. 등록자는 아이디 그대로: 이름을 찾아 주면 볼 수 없는 직원의 이름을 알려 주게 된다)
   const withPicked = (xs: string[], v?: string) => (v && !xs.includes(v) ? [...xs, v] : xs);
-  const writerOpts = f.writer && !opt.writers.some((w) => sameId(w.neo_id, f.writer)) ? [...opt.writers, { neo_id: f.writer, neo_name: (await personNames([f.writer])).get(nameKey(f.writer))?.label ?? f.writer }] : opt.writers;
+  const writerOpts = f.writer && !opt.writers.some((w) => sameId(w.neo_id, f.writer)) ? [...opt.writers, { neo_id: f.writer, neo_name: f.writer }] : opt.writers;
   const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, view: turn ? "turn" : "", ...sortParams(sort) }).map(([k, v]) => [k, typeof v === "string" ? v : ""]));
   const sc: SortCtx = { base: "/payments", params, sort };
   // 삭제·검색으로 쪽 수가 줄었으면 마지막 쪽으로 (빈 쪽이 보이지 않게)
@@ -100,7 +99,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
     <div className="m-page">
       <div className="head"><h1>페이먼트</h1></div>
       <Flash q={q} />
-      <ListTabs base="/payments" view={turn ? "turn" : sameId(f.writer, me.neo_id) ? "mine" : "all"} year={{ gyear: q.gyear && f.gyear !== thisYear ? f.gyear : undefined }} mine={{ writer: me.neo_id }} turn />
+      <ListTabs base="/payments" view={turn ? "turn" : sameId(f.writer, me.neo_id) ? "mine" : "all"} year={{ gyear: f.gyear !== thisYear ? f.gyear : undefined }} mine={{ writer: me.neo_id }} turn />
       <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== (turn ? "all" : thisYear) : k !== "myTurn" && k !== "pro_num" && !!v))}>
       <form className="panel filters one" method="get">
         <label>연도

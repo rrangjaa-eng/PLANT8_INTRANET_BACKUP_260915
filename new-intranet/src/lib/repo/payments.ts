@@ -11,7 +11,7 @@ import { audit, holdActorRole } from "../audit";
 import { yes, yesSql } from "../flags";
 import { LINE_BODY, setLineStatus, type LineRow } from "./lines";
 import { PAYMENT_LINES_SQL, payHasLineSql, setPaymentLines } from "./paymentLines";
-import { personNames } from "./members";
+import { holdMemberById, personNames } from "./members";
 import { logApproval, toFilterOptions, type FilterOptions } from "./projects";
 import { yearSql } from "./extraTables";
 import { saveDue } from "./paymentDue";
@@ -480,6 +480,10 @@ export async function savePayment(opts: {
   const { existing, proNum, lineNums, input, writer, leaderId, actor } = opts;
   return tx(async (c) => {
     await holdActorRole(actor, c);
+    // 승인요청이면 등록자 줄도 앞에서 잡는다. 결재할 팀은 등록자의 지금 팀에서 나오는데, 뒤에서 잡으면 옮기는 중인 등록자의
+    // 옛 팀을 읽고 단계는 새 팀으로 정해 결재와 무관한 팀이 적혔고, 직원 저장과 잠그는 차례(직원 → 프로젝트)도 엇갈렸다
+    const writerId = existing ? existing.pay_wirteid : writer.neo_id;
+    if (opts.request && writerId) await holdMemberById(writerId.trim(), c);
     const lines = await lockLines(proNum, lineNums, c);
     if (!lines.length || lines.length !== lineNums.length)
       throw new FormError("페이먼트로 올릴 항목을 찾을 수 없습니다. 그사이 항목이 지워졌을 수 있습니다. 실행가·페이먼트 등록 화면에서 다시 골라 주세요.");

@@ -4,6 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
+import { dropPayments } from "./dropPayments";
 import { dropClient, makeClient } from "./clientFixture";
 
 import { exec, one, pool, rows, tx } from "@/lib/db";
@@ -52,7 +53,7 @@ afterAll(async () => {
   if (up) await dropClient("__t");
   if (up) await exec("DELETE FROM fone_card WHERE card_num = '__t0000'");
   if (up && proNum) {
-    await exec("DELETE FROM QUOTATION_PAYMENT WHERE pro_num = ?", [proNum]);
+    await dropPayments("pro_num = ?", [proNum]);
     await exec("DELETE FROM CARD_USED WHERE event_num = ?", [proNum]);
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum]);
     await exec("DELETE FROM app_approval_log WHERE pro_num = ?", [proNum]);

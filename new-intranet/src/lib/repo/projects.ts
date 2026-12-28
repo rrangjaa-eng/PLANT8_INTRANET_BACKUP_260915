@@ -1,7 +1,7 @@
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
-import { commonValue, isAdminTeam, isCeo, isMgmt, nameKey, teamName, teamOfSubteam, type Member } from "../roles";
+import { commonValue, isAdminTeam, isCeo, isMgmt, nameKey, sameId, teamName, teamOfSubteam, type Member } from "../roles";
 import { RESERVE_PROJECT_REFS } from "../reserveRules";
-import { adjustPickedSql, AUTO_PASS_LABEL, cardLineSql, lineExpectSql, lineStatusSql, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, LINE_STATUS, PAYMENT_ACTION_LABEL, projectLocked, projectNotYetSql, projectRequestWait, projectWaitsSql, type PaymentAction, type ProjectChildren } from "../rules";
+import { adjustPickedSql, AUTO_PASS_LABEL, cardLineSql, lineExpectSql, lineStatusSql, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, LINE_STATUS, noLeaderText, PAYMENT_ACTION_LABEL, projectLocked, projectNotYetSql, projectRequestWait, projectWaitsSql, type PaymentAction, type ProjectChildren } from "../rules";
 import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
@@ -15,11 +15,12 @@ import { anyOf, likeOf, looseIs, looseOf, looseSql, orderRange, orderSql, sqlDat
 import { invoiceRecord, invoiceTotalSql, type InvoiceItem } from "../invoices";
 import { yearSql } from "./extraTables";
 import { originOf } from "../origin";
-import { sameVer, verJoin, verOf } from "../ver";
+import { holdActing } from "../actorRole";
+import { sameVer, STALE_SAVE, verJoin, verOf } from "../ver";
 import { lockFresh } from "../fresh";
 import { LINE_BODY, LINE_VER } from "./lines";
 import { holdClient } from "./masters";
-import { personNames } from "./members";
+import { holdTeams, leaderIdForSubteam, personNames } from "./members";
 
 
 export type Project = {
@@ -355,7 +356,7 @@ const CODE_LOCK = {
   name: "plant8_project_code",
   busy: () => new FormError("다른 사람이 프로젝트를 등록하는 중이라 번호를 정하지 못했습니다. 잠시 뒤 다시 저장해 주세요."),
 };
-const withCodeLock = <T>(fn: (conn: import("mysql2/promise").PoolConnection) => Promise<T>) => tx(fn, CODE_LOCK);
+const withCodeLock = <T>(fn: (conn: import("mysql2/promise").PoolConnection) => Promise<T>, opt?: { actorLater?: boolean }) => tx(fn, CODE_LOCK, opt);
 
 export type { InvoiceItem };
 
@@ -370,6 +371,9 @@ export async function insertProject(
 ): Promise<{ id: number; code: string }> {
   const d = projectDates(v.start_date, v.end_date);
   return withCodeLock(async (conn) => {
+    const listed = await holdTeams(conn);
+    await holdActing(conn);
+    await listed(v.subteam);
     // 번호의 해는 행사 시작일 기준: 내년에 시작하는 행사는 내년 번호를 받는다
     const prefix = codePrefixFor(d?.project_edate, at);
     const code = nextCode(prefix, await issuedMax(prefix, conn));
@@ -387,7 +391,7 @@ export async function insertProject(
     if (invoices) await updateInvoices(r.insertId, invoices, conn);
     if (alsoDo) await alsoDo(conn, await getProject(r.insertId, conn));
     return { id: r.insertId, code };
-  });
+  }, { actorLater: true });
 }
 
 /**
@@ -406,7 +410,10 @@ export async function updateProject(
 ): Promise<{ reopened: boolean; before: Project }> {
   const d = projectDates(v.start_date, v.end_date);
   return tx(async (c) => {
+    const listed = await holdTeams(c);
+    await holdActing(c);
     const cur = await lockFresh<Project>(c, { table: "fone_project", key: "pro_num", id: proNum, seen, keys: PROJECT_VER, gone: "그사이 지워진 프로젝트입니다." });
+    await listed(v.subteam, cur.subteam);
     // 화면에서 확인한 뒤 저장 전에 관리팀·대표 승인이 났으면 경영관리가 아닌 사람의 수정은 받지 않는다
     if (actor && !isMgmt(actor) && projectLocked(cur))
       throw new FormError("그사이 관리팀·대표 승인이 나서 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
@@ -431,7 +438,7 @@ export async function updateProject(
     // 팀장이 본 내용(계산서 말고)이 바뀌었으면 팀장 승인을 푼다
     const changed = !!cur && !!after && CONTENT_COLS.some((k) => String(cur[k] ?? "").trim() !== String(after[k] ?? "").trim());
     return { reopened: changed && !!actor && (await reopenLeaderReview(proNum, actor, "프로젝트 내용 수정", c)), before: cur };
-  });
+  }, undefined, { actorLater: true });
 }
 
 /** 바뀌면 팀장 승인을 푸는 내용 칸: 저장 칸에서 계산서(경영관리가 승인 뒤에도 고침)와 다시 적히는 칸을 뺀 것 */
@@ -563,6 +570,10 @@ export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, ac
     if (step === "manager") {
       const wait = projectRequestWait(cur);
       if (wait) throw new FormError(wait.text);
+      // 결재할 팀장도 잠근 행의 지금 담당 팀으로 다시 본다: 그사이 담당 팀이 팀장 없는 팀으로 바뀌면 승인요청이 서고 결재가 멈췄다
+      const leader = await leaderIdForSubteam(cur.subteam, c);
+      if (!leader) throw new FormError(noLeaderText(cur.subteam, "request"));
+      if (alsoLeader && !sameId(leader, actor.neo_id)) throw new FormError(STALE_SAVE);
     }
     if ((step !== "manager" || alsoLeader) && !sameVer(seen, (await projectSeen([cur], c)).get(proNum) ?? ""))
       throw new FormError("이 화면을 연 뒤에 프로젝트 내용이나 견적이 바뀌었습니다. 화면을 새로 불러왔으니 바뀐 내용을 확인하고 다시 승인해 주세요.");

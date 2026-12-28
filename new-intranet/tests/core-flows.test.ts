@@ -57,6 +57,7 @@ vi.mock("@/lib/settings", async (orig) => {
 
 import { exec, one, pool, rows } from "@/lib/db";
 import { dbUp } from "./dbUp";
+import { dropPayments } from "./dropPayments";
 import { dropClient, makeClient } from "./clientFixture";
 import { ACTOR_CHANGED } from "@/lib/audit";
 import { ADMIN_SUBTEAM, type Member } from "@/lib/roles";
@@ -339,7 +340,7 @@ describe("반려 메일 (팀장 반려 서버 동작)", () => {
     if (!up) return;
     if (proNum) {
       await exec("DELETE FROM app_mail_log WHERE payment_num IN (SELECT num FROM QUOTATION_PAYMENT WHERE pro_num = ?)", [proNum]);
-      await exec("DELETE FROM QUOTATION_PAYMENT WHERE pro_num = ?", [proNum]);
+      await dropPayments("pro_num = ?", [proNum]);
       await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum]);
       await exec("DELETE FROM app_approval_log WHERE pro_num = ?", [proNum]);
       await deleteProject(proNum);

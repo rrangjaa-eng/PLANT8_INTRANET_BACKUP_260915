@@ -10,8 +10,8 @@
  *   - 보관: 열람은 1년, 그 밖의 기록은 5년. 지난 것은 로그인할 때 지운다(pruneAudit, KEEP).
  */
 import { exec, nowKst, one, rows, type Db, pool } from "./db";
-import { roleOf, type Member } from "./roles";
-import { FormError } from "./form";
+import type { Member } from "./roles";
+import { holdMemberRow, holdRole } from "./actorRole";
 import { likeOf, orderSql, sqlText, type Sort } from "./sort";
 import { errorSummary, logError } from "./log";
 import { maskAccountNo } from "./bankAccount";
@@ -130,8 +130,7 @@ export type AuditEntry = {
   note?: string;
 };
 
-/** 저장하는 사이 관리팀이 이 직원을 삭제했을 때 */
-export const ACTOR_GONE = "그사이 삭제된 계정이라 저장하지 않았습니다. 관리팀에 문의해 주세요.";
+export { ACTOR_CHANGED, ACTOR_GONE } from "./actorRole";
 /**
  * 저장하는 사람의 직원 줄을 저장이 끝날 때까지 잡아 둔다(다른 저장과는 함께 잡을 수 있고, 직원 삭제만 기다린다).
  * 로그인 확인은 저장을 시작하기 전에 한 번뿐이라, 그 뒤 직원이 삭제되면 없는 직원의 기록이 남을 수 있었다.
@@ -139,27 +138,15 @@ export const ACTOR_GONE = "그사이 삭제된 계정이라 저장하지 않았�
  * 트랜잭션 밖(pool)이나 직원이 아닌 작업(가져오기)은 잡지 않는다.
  */
 export async function holdActor(actor: Actor, db: Db) {
-  await actorNow(actor, db);
+  if (actor.neo_no && !("getConnection" in db)) await holdMemberRow(actor.neo_no, db);
 }
-async function actorNow(actor: Actor, db: Db) {
-  if (!actor.neo_no || "getConnection" in db) return undefined;
-  const now = await one<Pick<Member, "neo_subteam" | "neo_manager" | "neo_auth">>("SELECT neo_subteam, neo_manager, neo_auth FROM fone_member WHERE neo_no = ? FOR SHARE", [actor.neo_no], db);
-  if (!now) throw new FormError(ACTOR_GONE);
-  return now;
-}
-
-/** 저장하는 사이 관리팀이 이 직원의 팀·결재 역할을 바꾸거나 로그인을 막았을 때 */
-export const ACTOR_CHANGED = "그사이 내 팀이나 결재 역할이 바뀌어 저장하지 않았습니다. 화면을 새로 불러와 확인한 뒤 다시 해 주세요.";
 /**
- * 결재·승인요청처럼 「누구인가」로 할 수 있는 일이 갈리는 저장의 시작에서 부른다. 줄을 잡아 두는 것(holdActor)에 더해,
- * 화면을 열 때 읽은 자격(팀·결재 역할·로그인 허용)이 지금도 같은지 본다: 권한 판단은 로그인할 때가 아니라 저장하는 순간의 자격으로 한다.
+ * 넘겨받은 사람(actor)의 자격이 지금도 같은지 본다. 화면의 저장은 db.tx 가 시작할 때 이미 보지만(actorRole.holdActing),
+ * 결재·직원처럼 「누구인가」로 할 수 있는 일이 갈리는 저장은 화면 밖에서 불러도 지키도록 함수 안에서도 부른다
  */
-export async function holdActorRole(actor: Member, db: Db) {
-  const now = await actorNow(actor, db);
-  if (!now) return;
-  const [a, b] = [roleOf(actor), roleOf(now)];
-  if (a.team !== b.team || a.level !== b.level || Number(now.neo_auth ?? 1) === 0) throw new FormError(ACTOR_CHANGED);
-}
+export const holdActorRole = async (actor: Member, db: Db) => {
+  if (!("getConnection" in db)) await holdRole(actor, db);
+};
 
 /**
  * 기록 한 건. 수정인데 바뀐 칸이 없으면 남기지 않는다(false).

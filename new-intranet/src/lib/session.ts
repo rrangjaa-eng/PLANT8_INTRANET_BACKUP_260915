@@ -8,6 +8,7 @@ import type { Member } from "./roles";
 import { isAdminTeam, isMgmt } from "./roles";
 import { qs, safePath, stripMsg } from "./form";
 import { getSettings } from "./settings";
+import { noteActing } from "./once";
 import { SESSION_COOKIE_EXTRA, sessionEnd } from "./sessionEnd";
 
 const COOKIE = "p8_session";
@@ -75,6 +76,7 @@ export async function requireUser(): Promise<Member> {
     const here = safePath(stripMsg((await headers()).get("x-p8-path") ?? ""), "");
     redirect("/login" + qs({ next: here === "/projects" ? "" : here, expired: token ? await sessionEnd(token, secret()) : "" }));
   }
+  noteActing(m); // 저장이면, 저장하는 순간의 자격을 db.tx 가 다시 본다
   return m;
 }
 

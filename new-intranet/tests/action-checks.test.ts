@@ -37,6 +37,7 @@ vi.mock("@/lib/settings", async (orig) => {
 
 import { exec, one, pool } from "@/lib/db";
 import { dbUp } from "./dbUp";
+import { dropPayments } from "./dropPayments";
 import { dropClient, makeClient } from "./clientFixture";
 import type { Member } from "@/lib/roles";
 import { deleteProject, insertProject } from "@/lib/repo/projects";
@@ -73,7 +74,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (up) await dropClient("__a");
   if (up && proNum) {
-    await exec("DELETE FROM QUOTATION_PAYMENT WHERE pro_num = ?", [proNum]);
+    await dropPayments("pro_num = ?", [proNum]);
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum]);
     await exec("DELETE FROM app_audit_log WHERE pro_num = ?", [proNum]);
     await deleteProject(proNum);

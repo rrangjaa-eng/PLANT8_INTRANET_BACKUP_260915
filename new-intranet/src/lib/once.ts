@@ -7,8 +7,9 @@
  * db.ts 와 action.ts 가 함께 쓰므로 DB 를 부르지 않는다.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { Member } from "./roles";
 
-type Slot = { mode: "run" | "reply"; token?: string; written?: string };
+type Slot = { mode: "run" | "reply"; token?: string; written?: string; actor?: Member };
 const slots = new AsyncLocalStorage<Slot>();
 
 export class DuplicateSubmit extends Error {
@@ -21,6 +22,12 @@ export class DuplicateSubmit extends Error {
 export class OnceMisuse extends Error {}
 
 export const withOnceSlot = <T>(mode: Slot["mode"], fn: () => Promise<T>) => slots.run({ mode }, fn);
+/** 이 요청에서 로그인을 확인한 사람. session.requireUser 가 적고, 저장 트랜잭션(db.tx)이 시작할 때 지금 자격과 견준다(actorRole.ts) */
+export const noteActing = (m: Member) => {
+  const s = slots.getStore();
+  if (s) s.actor = m;
+};
+export const actingMember = () => slots.getStore()?.actor;
 export const onceMode = () => slots.getStore()?.mode;
 
 /** firstTime 이 표를 맡긴다. run·reply 밖에서 부르면 표가 어디에도 적히지 않으므로 멈춘다 */

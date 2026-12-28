@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { exec, nowKst, one, rows, tx, type Db, pool } from "../db";
 import { FormError } from "../form";
 import { holdActorRole, LOGIN_FAIL, LOGIN_LOCKED } from "../audit";
-import { ADMIN_SUBTEAM, CEO_SUBTEAM, isCeo, keepsSeat, leaderKeyForSubteam, nameKey, roleOf, ROLE_ADMIN, ROLE_CEO, roleTeam, sameName, teamName, teamOfSubteam, type Member } from "../roles";
+import { ADMIN_SUBTEAM, CEO_SUBTEAM, isCeo, keepsSeat, leaderKeyForSubteam, nameKey, roleOf, ROLE_ADMIN, ROLE_CEO, roleTeam, sameId, sameName, teamName, teamOfSubteam, type Member } from "../roles";
 import { activeSql, adminTeamSql, deptSql, idIsSql, roleTeamSql, teamNameSql } from "../roleSql";
 import { orderSql, sqlText, type Sort } from "../sort";
 import { lockFresh } from "../fresh";
@@ -15,8 +15,16 @@ const COLS ="neo_no, neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_a
 export const getMemberByNo = (no: number, db: Db = pool()) => one<Member>(`SELECT ${COLS} FROM fone_member WHERE neo_no = ?`, [no], db);
 /** 직원 지문에 쓰는 칸: 수정 화면이 보여 주고 저장하는 칸 전부 */
 export const MEMBER_VER = ["neo_name", "neo_id", "neo_team", "neo_subteam", "neo_manager", "neo_auth", "neo_mail"];
-/** hold: 저장이 끝날 때까지 그 직원 줄을 잡아 둔다(트랜잭션 연결일 때만). 읽은 팀·역할이 저장하는 사이 바뀌지 않게 */
-export const getMemberById = (id: string, db: Db = pool(), hold = false) => one<Member>(`SELECT ${COLS} FROM fone_member WHERE neo_id = ?${hold ? " FOR SHARE" : ""}`, [id], db);
+export const getMemberById = (id: string, db: Db = pool()) => one<Member>(`SELECT ${COLS} FROM fone_member WHERE neo_id = ?`, [id], db);
+/**
+ * 그 직원 줄을 저장이 끝날 때까지 잡고 읽는다. 읽은 팀·역할이 저장하는 사이 바뀌지 않게.
+ * 아이디에는 색인이 없어 아이디로 바로 잡으면 직원 표를 훑어 다른 직원 저장과 서로 기다린다: 번호를 먼저 찾고 그 줄만 잡는다(masters.holdByNum 과 같은 방법)
+ */
+export async function holdMemberById(id: string, c: Db): Promise<Member | undefined> {
+  const at = await getMemberById(id, c);
+  const now = at && (await one<Member>(`SELECT ${COLS} FROM fone_member WHERE neo_no = ? FOR SHARE`, [at.neo_no], c));
+  return now && sameId(now.neo_id, id) ? now : undefined;
+}
 
 export const MEMBER_SORT: Record<string, string> = {
   name: sqlText("neo_name"),
@@ -251,6 +259,18 @@ export async function lockTeamList(c: Db) {
   await exec("INSERT INTO app_setting (k, v, updated_at) VALUES ('teams', '', ?)", [nowKst()], c);
   await exec("DELETE FROM app_setting WHERE k = 'teams'", [], c);
 }
+/**
+ * 팀 목록을 잡고, 고른 팀이 있는지 보는 함수를 돌려준다(보는 것은 고칠 줄을 잠근 뒤에).
+ * 프로젝트에 적는 담당 팀도 팀 목록에 있어야 한다: 저장하는 사이 팀 이름이 바뀌면 옛 이름으로 남아 그 팀 직원·팀장에게 안 보인다
+ */
+export async function holdTeams(c: Db): Promise<(team: string, was?: string | null) => Promise<void>> {
+  const list = await holdTeamList(c);
+  return async (team, was) => {
+    // 지금 직원이 있는 팀도 고를 수 있다(프로젝트 화면의 고르는 칸과 같은 규칙)
+    if (await one(`SELECT 1 FROM fone_member WHERE ${activeSql("")} AND ${teamNameSql("neo_subteam")} = ? LIMIT 1`, [teamName(team)], c)) return;
+    assertTeamListed(list, team, was);
+  };
+}
 /** was: 고치는 직원의 지금 팀. 목록에서 뺀 팀이어도 그대로 두는 것은 된다 */
 function assertTeamListed(list: string[], team: string, was?: string | null) {
   if (list.some((t) => sameName(t, team)) || (teamName(was) && sameName(was, team))) return;
@@ -445,7 +465,7 @@ export async function insertMember(v: MemberInput, password: string, alsoDo?: Me
     const demoted = w.neo_auth === 0 ? [] : await demoteOtherLeaders(w.neo_manager, { no: r.insertId, name: w.neo_name }, c, shown);
     if (alsoDo) await alsoDo(c, { no: r.insertId, demoted });
     return { no: r.insertId, demoted };
-  }, NEW_ID_LOCK);
+  }, NEW_ID_LOCK, { actorLater: true });
 }
 
 /**
@@ -494,7 +514,7 @@ export async function updateMember(
     }
     if (opts.alsoDo) await opts.alsoDo(c, { no, before, demoted, next });
     return { demoted, before, next };
-  });
+  }, undefined, { actorLater: true });
 }
 
 /**
@@ -519,7 +539,7 @@ export async function deleteMember(no: number, alsoDo?: (c: PoolConnection, befo
     await assertAdminLeft(c);
     if (alsoDo) await alsoDo(c, m);
     return m;
-  }, undefined, { readCommitted: true }); // 직원 줄을 기다려 잠근 뒤, 그사이 끝난 저장의 기록까지 센다(audit.holdActor)
+  }, undefined, { readCommitted: true, actorLater: true }); // 직원 줄을 기다려 잠근 뒤, 그사이 끝난 저장의 기록까지 센다(audit.holdActor)
 }
 
 /** 내 정보에서 고치는 칸 (화면 지문) */
@@ -545,7 +565,7 @@ export async function saveOwnProfile(
     if (opts.pass) await setPassword(before.neo_id, opts.pass.next, c);
     if (opts.alsoDo) await opts.alsoDo(c, before);
     return before;
-  });
+  }, undefined, { actorLater: true });
 }
 
 /**
@@ -559,11 +579,10 @@ export async function renameSubteam(from: string, to: string, c: Db): Promise<{ 
   const n = async (table: string, col: string) =>
     (await exec(`UPDATE ${table} SET ${col} = ? WHERE ${teamNameSql(col)} = ?`, [to, teamName(from)], c)).affectedRows;
   await lockTeamList(c);
+  // 차례: 팀 목록 → 직원 → 프로젝트 → 페이먼트 → 법인카드. 결재 저장이 직원 줄을 먼저 잡으므로 여기서도 직원이 앞이다
+  const members = await n("fone_member", "neo_subteam");
+  const leaders = await n("fone_member", "neo_manager");
+  const projects = await n("fone_project", "subteam");
   await n("app_payment_team", "team");
-  return {
-    members: await n("fone_member", "neo_subteam"),
-    leaders: await n("fone_member", "neo_manager"),
-    projects: await n("fone_project", "subteam"),
-    cards: await n("CARD_USED", "neo_subteam"),
-  };
+  return { members, leaders, projects, cards: await n("CARD_USED", "neo_subteam") };
 }

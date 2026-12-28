@@ -49,8 +49,7 @@ describe("모든 화면의 안내", () => {
     let j = await (await GET()).json();
     expect(j.trial).toBe(TRIAL_NOTE);
     expect(j.source.text).toContain("14:15까지");
-    state.done = true;
-    forgetSiteNotes();
+    state.done = true; // 보관한 자료 시각이 남아 있어도(30초) 바로 사라진다
     j = await (await GET()).json();
     expect([j.trial, j.source]).toEqual([null, null]);
   });

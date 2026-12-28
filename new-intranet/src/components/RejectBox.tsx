@@ -16,13 +16,16 @@ export function RejectBox({ children }: { children: ReactNode }) {
       const s = d.querySelector("summary");
       const box = d.querySelector<HTMLElement>(":scope > form");
       if (!s || !box || getComputedStyle(box).position !== "fixed") return;
-      const r = s.getBoundingClientRect();
-      const w = box.offsetWidth, h = box.offsetHeight, gap = 2, pad = 8;
+      // 「크게 보기」는 화면 틀을 통째로 확대한다(zoom): getBoundingClientRect·innerWidth 는 확대된 화면 좌표, top·left 는 확대 전 좌표라
+      // 재는 것은 모두 화면 좌표로 하고 적을 때만 확대율로 나눈다
+      const r = s.getBoundingClientRect(), b = box.getBoundingClientRect();
+      const zoom = b.width / box.offsetWidth || 1;
+      const w = b.width, h = b.height, gap = 2, pad = 8;
       const below = r.bottom + gap;
       const top = below + h > innerHeight - pad && r.top - gap - h >= pad ? r.top - gap - h : below;
       const left = Math.min(Math.max(pad, r.right - w), innerWidth - w - pad);
-      d.style.setProperty("--pop-top", `${Math.round(top)}px`);
-      d.style.setProperty("--pop-left", `${Math.round(left)}px`);
+      d.style.setProperty("--pop-top", `${Math.round(top / zoom)}px`);
+      d.style.setProperty("--pop-left", `${Math.round(left / zoom)}px`);
     };
     place();
     const ro = new ResizeObserver(place);

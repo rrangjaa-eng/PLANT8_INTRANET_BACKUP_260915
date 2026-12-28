@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { keepsSeat, leaderKeyForSubteam, nameKey } from "@/lib/roles";
+import { CEO_SUBTEAM, keepsSeat, leaderKeyForSubteam, nameKey, ROLE_CEO, sameName } from "@/lib/roles";
 
 /**
  * 직원 현황의 「저장」 단추. 팀장으로 지정하려는 팀에 이미 다른 팀장이 있으면 바꿀지 먼저 묻는다.
@@ -41,12 +41,17 @@ export function LeaderSave({ leaders, selfNo, edit }: { edit: boolean; leaders: 
 export function LeaderGap({ seat, waits }: { seat: { key: string; team: string; next: { no: number; label: string }[] }; waits: { pays: number; projects: number } }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [leaving, setLeaving] = useState(false);
+  /** 대표가 자리는 지키면서 「팀장아님」이 됨: 대표 승인은 그대로지만 대표 팀 건의 팀장 결재를 할 사람이 없다 */
+  const [noLead, setNoLead] = useState(false);
   useEffect(() => {
     const f = ref.current?.closest("form");
     if (!f) return;
     const look = () => {
       const fd = new FormData(f);
-      setLeaving(!keepsSeat(seat.key, { subteam: String(fd.get("neo_subteam") ?? ""), leader: fd.get("neo_leader") === "Y", allowed: fd.get("neo_auth") !== "0" }));
+      const leader = fd.get("neo_leader") === "Y";
+      const stays = keepsSeat(seat.key, { subteam: String(fd.get("neo_subteam") ?? ""), leader, allowed: fd.get("neo_auth") !== "0" });
+      setLeaving(!stays);
+      setNoLead(stays && !leader && sameName(seat.key, ROLE_CEO));
     };
     look();
     f.addEventListener("change", look);
@@ -56,6 +61,11 @@ export function LeaderGap({ seat, waits }: { seat: { key: string; team: string; 
   return (
     <>
       <span ref={ref} hidden />
+      {noLead && (
+        <div className="full flash block-note" role="status">
+          <p className="m0">대표 승인은 그대로 할 수 있습니다. 다만 「{CEO_SUBTEAM}」 팀에 팀장 결재를 할 사람이 없어져, 담당 팀이 「{CEO_SUBTEAM}」인 프로젝트와 그 페이먼트는 승인요청할 수 없게 됩니다.</p>
+        </div>
+      )}
       {leaving && (
         <div className="full flash block-note" role="status">
           {/* 이 안내를 보고 누른 저장이라는 표시. 이어받을 직원이 없는 자리는 이것이 있을 때만 비운다(updateMember 의 gapSeen) */}

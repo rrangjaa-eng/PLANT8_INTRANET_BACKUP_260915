@@ -483,3 +483,6 @@
 | 2026-12-28 | 불편-85 | 표를 내려도 머리글이 위에 붙는다. 옆으로 넘치지 않는 표는 창 위에, 넘치는 표는 표 틀을 창 높이로 줄여 틀 안에서 붙인다. 어느 쪽인지는 표 폭을 재서 정한다 | src/components/ScrollCue.tsx, src/app/globals.css |
 | 2026-12-28 | 불편-29 | 페이먼트를 볼 수 있는 팀장은 「그때 결재한 팀」의 팀장이다. 팀장 승인 때 결재한 팀을 따로 적어 두고(app_payment_team), 담당 직원이 팀을 옮겨도 바뀌지 않는다. 적어 두기 전의 옛 건은 승인한 팀장이 지금도 이끄는 팀으로 본다 | sql/091_payment_team.sql, src/lib/repo/payments.ts, tests/payment-scope.test.ts |
 | 2026-12-28 | 불편-30, 불편-31 | 한 번이라도 로그인한 아이디는 지운 뒤 다시 쓸 수 없고, 한 번도 안 쓴 아이디는 다시 등록할 수 있다. 저장하는 동안 그 직원 줄을 잡아 삭제와 겹치지 않게 하고, 삭제는 줄을 잡은 뒤 기록을 다시 센다 | src/lib/audit.ts, src/lib/repo/members.ts, tests/member-records.test.ts |
+| 2026-12-28 | 불편-29, 불편-31 | 저장하는 사람의 팀·결재 역할·로그인 허용은 「저장하는 순간」 다시 본다. 저장마다 부르지 않고 트랜잭션을 여는 한 곳(db.tx)에서 본다. 바뀌었으면 저장하지 않고 화면을 새로 불러오게 한다 | src/lib/actorRole.ts, src/lib/db.ts, tests/acting-role.test.ts |
+| 2026-12-28 | 불편-29 | 잠그는 차례는 팀 목록 → 직원 → 프로젝트 → 견적 줄 → 페이먼트(결재한 팀) → 법인카드 → 업체·클라이언트·분류. 앞선 차례(I-09)에 팀 목록과 직원이 없어 저장이 서로 기다리다 되돌려졌다 | src/lib/repo/members.ts, src/lib/repo/projects.ts, src/lib/repo/payments.ts |
+| 2026-12-28 | 불편-48 | 전환 뒤 예전 인트라넷 입력 감시는 줄 내용의 지문으로 견준다. 「확인함」은 그때 본 지문에만 듣고 그 뒤 새로 입력된 것은 다시 알린다. 비교를 마치지 못했으면 「없음」이 아니라 「확인 중」·「비교 실패」로 보이고, 한 달 뒤 정리도 멈춘다 | sql/092_old_input_fp.sql, src/lib/afterCutover.ts, src/lib/cutover.ts |
