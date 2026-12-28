@@ -10,8 +10,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
 import { exec, one } from "@/lib/db";
 import { nowKst } from "@/lib/dates";
-import { isSealed, needsReseal, seal, unseal } from "@/lib/secretBox";
-import { forgetSettings, readSettingsNow, saveSettings, sealStoredSecrets } from "@/lib/settings";
+import { isSealed, needsReseal, opensNow, seal, unseal } from "@/lib/secretBox";
+import { forgetSettings, lockedOutSecrets, readSettingsNow, saveSettings, sealStoredSecrets } from "@/lib/settings";
 
 const KEY_A = "a".repeat(40);
 const KEY_B = "b".repeat(40);
@@ -57,7 +57,48 @@ describe("암호 상자", () => {
   });
 });
 
+describe("열쇠가 없는 곳(가져오기 작업)", () => {
+  it("암호로 잠긴 값을 만나도 오류 없이 「없음」으로 읽는다(전환 도중 설정을 읽다 멈추지 않게). 잠그기는 오류", async (ctx) => {
+    process.env.SESSION_SECRET = KEY_A;
+    const a = seal("메일");
+    try {
+      delete process.env.SESSION_SECRET;
+      expect(unseal(a)).toBeNull();
+      expect(needsReseal(a)).toBe(false);
+      expect(() => seal("x")).toThrow(/SESSION_SECRET/);
+      if (!up) return ctx.skip();
+      await exec("DELETE FROM app_setting WHERE k = 'smtpPass'");
+      await exec("INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES ('smtpPass', ?, ?, NULL)", [a, nowKst()]);
+      expect((await readSettingsNow()).smtpPass).toBe("");
+    } finally {
+      process.env.SESSION_SECRET = KEY_A;
+    }
+  });
+});
+
 describe("열쇠 바꾸기(예전 열쇠 함께)", () => {
+  it("예전 열쇠를 빼도 되는지는 지금 열쇠 하나로 풀리는지로 본다", async (ctx) => {
+    process.env.SESSION_SECRET = KEY_A;
+    const a = seal("메일");
+    process.env.SESSION_SECRET = KEY_B;
+    process.env.SESSION_SECRET_PREV = KEY_A;
+    try {
+      expect(opensNow(a)).toBe(false);
+      expect(opensNow("평문")).toBe(false);
+      expect(opensNow("")).toBe(true);
+      expect(opensNow(seal("새"))).toBe(true);
+      if (!up) return ctx.skip();
+      await exec("DELETE FROM app_setting WHERE k = 'smtpPass'");
+      await exec("INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES ('smtpPass', ?, ?, NULL)", [a, nowKst()]);
+      expect(await lockedOutSecrets()).toEqual(["smtpPass"]);
+      await sealStoredSecrets();
+      expect(await lockedOutSecrets()).toEqual([]);
+    } finally {
+      delete process.env.SESSION_SECRET_PREV;
+      process.env.SESSION_SECRET = KEY_A;
+    }
+  });
+
   it("예전 열쇠가 있으면 예전 값을 풀고 다시 잠글 값으로 본다. 없으면 못 푼다", () => {
     process.env.SESSION_SECRET = KEY_A;
     const a = seal("메일");

@@ -79,7 +79,8 @@ fi
 # 오래 걸리는 Cloud SQL 작업은 gcloud가 기다리다 먼저 그만둬도 작업은 계속 돈다 → 작업 번호를 받아 끝까지 기다린다
 sqlop() {
   local op
-  op="$("$@" --async --quiet --format='value(name)')"
+  # if·&& 안에서 부르면 set -e 가 꺼지므로 실패를 스스로 돌려준다
+  op="$("$@" --async --quiet --format='value(name)')" || return 1
   gcloud sql operations wait "$op" --timeout=unlimited >/dev/null
 }
 
@@ -161,26 +162,26 @@ sqlop gcloud sql backups create --instance="$INSTANCE" --description="되살리�
 BACKUP_NOTE="되살리기 전으로 되돌리려면: gcloud sql backups list --instance=$INSTANCE 에서 「되살리기 전 ${STAMP}」 백업 번호로 gcloud sql backups restore <번호> --restore-instance=$INSTANCE"
 echo "$BACKUP_NOTE"
 
-step "3-2 그 시각 뒤 변경 기록 따로 받기(되살리면 사라질 입력 목록)"
+step "3-2 변경 기록 따로 받기(되살리면 사라질 입력 목록)"
 # 운영 DB 를 비우면 그 시각 뒤의 입력과 함께 그 입력의 변경 기록도 사라진다. 비우기 전에 기록만 파일로 받아 두고, 되살린 뒤 변경 기록에 다시 넣는다.
-# 로그인·열람 기록은 제목을 그대로, 저장한 일은 제목 앞에 「[되살리기로 사라짐]」을 붙인다(변경 기록 화면에서 그대로 보인다)
-WHEN_DB="$(TZ=Asia/Seoul date -d "@$WHEN_SEC" '+%Y-%m-%d %H:%M:%S')"
+# 어느 기록이 사라지는지는 시각으로 가르지 않는다: 같은 초에 적힌 것, 그 시각 전에 적었지만 저장은 뒤에 끝난 것이 빠진다.
+# 넉넉히 한 시간 앞의 기록부터 받아, 5단계에서 되살린 DB 에 없는 것만 넣는다.
+# 맨 끝의 표시 줄(action = 표시)은 기록이 하나도 없어도 파일이 늘 생기게 한다: 파일이 없으면 「기록 없음」이 아니라 「받지 못함」이다
+LOST_FROM="$(TZ=Asia/Seoul date -d "@$((WHEN_SEC - 3600))" '+%Y-%m-%d %H:%M:%S')"
 LOST="$BUCKET/restore/${CLONE}-lost.csv"
 LOST_COLS="created_at,actor_id,actor_name,kind,action,target_num,pro_num,title,detail"
-LOST_TITLE="CASE WHEN kind = 'login' OR action = '열람' THEN title ELSE LEFT(CONCAT('${LOST_MARK}', title), 255) END"
 # 칸 구분·따옴표·역슬래시 규칙을 내보내기·들여오기가 같게 쓴다. 역슬래시(5C)로 해야 빈 값(NULL)이 \N 으로 되돌아온다(기본 큰따옴표는 NULL 을 못 되돌림)
 CSV_OPTS=(--escape=5C --quote=22 --fields-terminated-by=2C --lines-terminated-by=0A)
 LIVE_SA="$(gcloud sql instances describe "$INSTANCE" --format='value(serviceAccountEmailAddress)')"
 retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${LIVE_SA}" --role=roles/storage.objectAdmin --condition=None >/dev/null
 sqlop gcloud sql export csv "$INSTANCE" "$LOST" --database="$DB" "${CSV_OPTS[@]}" \
-  --query="SELECT ${LOST_COLS/,title,/,${LOST_TITLE},} FROM app_audit_log WHERE created_at > '${WHEN_DB}' ORDER BY id"
-LOST_WHO="$BUCKET/restore/${CLONE}-lost-who.csv"
-sqlop gcloud sql export csv "$INSTANCE" "$LOST_WHO" --database="$DB" "${CSV_OPTS[@]}" \
-  --query="SELECT COALESCE(MAX(actor_name), actor_id), COUNT(*) FROM app_audit_log WHERE created_at > '${WHEN_DB}' AND kind <> 'login' AND action <> '열람' AND actor_id <> 'system' GROUP BY actor_id ORDER BY 1"
-# 기록이 한 줄도 없으면 빈 파일이 생기거나 파일이 없을 수 있다: 둘 다 「사라진 입력 없음」으로 본다(5단계)
-LOST_SIZE="$(gcloud storage objects describe "$LOST" --format='value(size)' 2>/dev/null || echo 0)"
-echo "그 시각 뒤 저장한 사람과 건수(되살리면 사라지는 입력):"
-gcloud storage cat "$LOST_WHO" | tr -d '"' | sed 's/^/  /; s/,/: /' || true
+  --query="SELECT ${LOST_COLS} FROM app_audit_log WHERE created_at >= '${LOST_FROM}' UNION ALL SELECT '${LOST_FROM}','system',NULL,'login','표시',NULL,NULL,'',NULL"
+# 운영 DB 를 지우기 전에 파일이 정말 있는지 본다. 없거나 볼 수 없으면 여기서 멈춘다(운영 DB 는 아직 그대로)
+gcloud storage objects describe "$LOST" >/dev/null || { echo "변경 기록 파일을 확인하지 못해 되살리지 않습니다: $LOST"; exit 1; }
+# 다시 넣는 SQL 도 지금 만들어 올려 둔다. 되살린 DB 에 똑같은 기록이 없는 것만 넣고, 로그인·열람이 아닌 일은 제목 앞에 표시를 붙인다
+LOST_TABLE_SQL="$BUCKET/restore/${CLONE}-lost-table.sql"; LOST_SQL="$BUCKET/restore/${CLONE}-lost.sql"
+lost_table_sql | gcloud storage cp - "$LOST_TABLE_SQL" >/dev/null
+lost_sql | gcloud storage cp - "$LOST_SQL" >/dev/null
 
 step "4 운영 DB를 비운 뒤 들여오기"
 # 여기부터 실패하면 저장 막기·가져오기 멈춤을 풀지 않는다(cleanup)
@@ -193,12 +194,24 @@ sqlop gcloud sql import sql "$INSTANCE" "$OBJ" --database="$DB"
 
 step "5 사라진 입력의 변경 기록 다시 넣기"
 # 자료는 이미 되살렸다. 여기서 실패해도 되살리기는 끝난 것으로 보고(저장 막기는 푼다) 파일 위치만 알린다
-if [ "${LOST_SIZE:-0}" = 0 ]; then
-  echo "그 시각 뒤 변경 기록이 없습니다(사라진 입력 없음)."
-elif sqlop gcloud sql import csv "$INSTANCE" "$LOST" --database="$DB" --table=app_audit_log --columns="$LOST_COLS" "${CSV_OPTS[@]}"; then
+LOST_WHO="$BUCKET/restore/${CLONE}-lost-who.csv"
+put_back() {
+  sqlop gcloud sql import sql "$INSTANCE" "$LOST_TABLE_SQL" --database="$DB" &&
+  sqlop gcloud sql import csv "$INSTANCE" "$LOST" --database="$DB" --table="$LOST_TABLE" --columns="$LOST_COLS" "${CSV_OPTS[@]}" &&
+  sqlop gcloud sql import sql "$INSTANCE" "$LOST_SQL" --database="$DB"
+}
+if put_back; then
   echo "변경 기록에 다시 넣었습니다. 인트라넷 → 변경 기록에서 기간을 $(TZ=Asia/Seoul date -d "@$WHEN_SEC" +%Y-%m-%d)부터로 두고 「${LOST_MARK}」 줄을 보면 누가 무엇을 다시 넣어야 하는지 압니다."
+  if sqlop gcloud sql export csv "$INSTANCE" "$LOST_WHO" --database="$DB" "${CSV_OPTS[@]}" \
+      --query="SELECT COALESCE(MAX(actor_name), actor_id), COUNT(*) FROM app_audit_log WHERE created_at >= '${LOST_FROM}' AND title LIKE '${LOST_MARK}%' AND actor_id <> 'system' GROUP BY actor_id UNION ALL SELECT '(끝)', 0" \
+    && WHO="$(gcloud storage cat "$LOST_WHO")"; then
+    echo "사라진 입력을 한 사람과 건수:"
+    printf '%s\n' "$WHO" | tr -d '"' | grep -v '^(끝),' | sed 's/^/  /; s/,/: /' || echo "  없음"
+  else
+    echo "사람별 건수는 보이지 못했습니다. 변경 기록 화면에서 보세요."
+  fi
 else
-  echo "변경 기록에 다시 넣지 못했습니다. 사라진 입력 목록 파일: $LOST (일주일 뒤 저절로 지워짐)"
+  echo "변경 기록에 다시 넣지 못했습니다. 사라진 입력 목록 파일: $LOST (일주일 뒤 저절로 지워짐, 되살린 시각 한 시간 전 기록부터 들어 있음)"
 fi
 
 echo

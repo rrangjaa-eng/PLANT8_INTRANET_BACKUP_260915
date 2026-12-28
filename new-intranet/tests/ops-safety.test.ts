@@ -10,6 +10,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { SECRETS_OK } from "@/lib/settings";
 import { describe, expect, it } from "vitest";
 
 const root = process.cwd();
@@ -190,7 +191,7 @@ describe("DB 되살리기 스크립트", () => {
     const r = runRestore(["2026-12-20 15:00"], "되살리기\n");
     expect(r.status, r.stderr).toBe(0);
     const waits = r.calls.split("\n").filter((l) => l.startsWith("sql operations wait")).length;
-    expect(waits).toBe(9); // 저장 막기 표시·복제·내보내기·백업·사라질 변경 기록 내보내기 둘·DB 만들기·들여오기·변경 기록 다시 넣기
+    expect(waits).toBe(11); // 저장 막기 표시·복제·내보내기·백업·변경 기록 내보내기·DB 만들기·들여오기·다시 넣기 셋(임시 표·받은 기록·넣기)·사람별 건수
   });
   it("맨 먼저 저장을 막고 가져오기를 멈춘 뒤 도는 회차를 기다리고, 끝나면 둘 다 푼다(사용자 결정 「되살리는 동안 보기만」)", () => {
     const r = runRestore(["2026-12-20 15:00"], "되살리기\n");
@@ -256,6 +257,19 @@ describe("DB 되살리기 스크립트", () => {
     expect(gone.holdLeft).toBe(true);
     expect(gone.calls).not.toContain("scheduler jobs resume");
   });
+  it("변경 기록 파일을 확인하지 못하면 「사라진 입력 없음」으로 넘기지 않고 운영 DB 를 지우기 전에 멈춘다", () => {
+    const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "storage objects describe");
+    expect(r.status).not.toBe(0);
+    expect(r.calls).not.toContain(`sql databases delete ${DB} `);
+    expect(r.holdLeft).toBe(false);
+    expect(r.stdout).toContain("변경 기록 파일을 확인하지 못해");
+  });
+  it("변경 기록을 다시 넣다 실패해도 되살리기는 끝나고 파일 위치를 알린다", () => {
+    const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "sql import csv");
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/다시 넣지 못했습니다.*-lost\.csv/);
+    expect(r.holdLeft).toBe(false);
+  });
   it("확인 글자를 안 적으면 아무것도 바꾸지 않는다", () => {
     const r = runRestore(["2026-12-20 15:00"], "아니\n");
     expect(r.status).toBe(1);
@@ -285,7 +299,8 @@ describe("비밀 판 고정", () => {
     for (const name of ["deploy_service", "deploy_job"]) {
       const fn = sh.match(new RegExp(`${name}\\(\\) \\{[\\s\\S]*?\\n\\}`))![0];
       expect(fn).not.toMatch(/:latest/);
-      expect(fn).toMatch(/\$\(secret_ver DB_PASSWORD "\$SECRET_DB_PASS"\)/);
+      expect(fn).toMatch(/d="\$\(secret_ver DB_PASSWORD "\$SECRET_DB_PASS"\)"/);
+      expect(fn).toContain("DB_PASSWORD=${SECRET_DB_PASS}:${d}");
     }
   });
   it("운영 웹이 쓰는 판을 그대로 이어 쓴다", () => {
@@ -302,15 +317,108 @@ describe("비밀 판 고정", () => {
     expect(r.stdout).toBe("latest");
     expect(r.stderr).toContain("rotate-secret.sh");
   });
-  it("판 바꾸기 스크립트는 예전 키를 SESSION_SECRET_PREV 로 함께 넣었다가 확인 뒤 뺀다(이름은 secretBox 와 같음)", () => {
-    const sh = read("deploy/rotate-secret.sh");
+  it("운영 웹이 있는데 상태를 읽지 못하면 최신 판으로 넘겨짚지 않고 배포를 멈춘다", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "secver-"));
+    fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash\necho "$*" >> "${dir}/log"\ncase "$*" in "run services describe"*) echo UNAVAILABLE >&2; exit 1;; esac\necho 9\n`, { mode: 0o755 });
+    const r = spawnSync("bash", ["-c", `. "${common}"; deploy_service --image=x`], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, PROJECT_ID: "" }, encoding: "utf8" });
+    expect(r.status).not.toBe(0);
+    expect(fs.readFileSync(path.join(dir, "log"), "utf8")).not.toContain("run deploy");
+  });
+});
+
+/**
+ * 가짜 gcloud 로 rotate-secret.sh 를 실제로 돌린다. 운영 웹(버전·접속·비밀 판)과 비밀·DB 상태를 파일(state)에 두고 명령마다 바꾼다.
+ * noLog: 서버가 「모두 지금 열쇠로 풀림」을 남기지 않음, pinned: 접속이 이전 버전에 묶여 있음, failOn: 그 글자가 든 명령은 실패
+ */
+type Web = { env: Record<string, string>; secrets: Record<string, number>; label?: string; pinned?: boolean };
+function rotate(what: string, web: Web, opt: { noLog?: boolean; failOn?: string } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rotate-"));
+  const st = path.join(dir, "state.json");
+  fs.writeFileSync(st, JSON.stringify({ rev: 1, env: web.env, secrets: web.secrets, label: web.label ?? "", pinned: !!web.pinned }));
+  fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env node
+const fs = require("fs"); const a = process.argv.slice(2); const cmd = a.join(" ");
+fs.appendFileSync(${JSON.stringify(path.join(dir, "log"))}, cmd + "\\n");
+const s = JSON.parse(fs.readFileSync(${JSON.stringify(st)})); const save = () => fs.writeFileSync(${JSON.stringify(st)}, JSON.stringify(s));
+const flag = (n) => { const x = a.find((v) => v.startsWith("--" + n + "=")); return x && x.slice(n.length + 3); };
+const bad = ${JSON.stringify(opt.failOn ?? "")}; if (bad && cmd.includes(bad)) { console.error("실패"); process.exit(1); }
+if (cmd.startsWith("run services describe")) {
+  const envs = Object.entries(s.env).map(([name, key]) => ({ name, valueFrom: { secretKeyRef: { name: "x", key } } }));
+  const rev = "r-" + s.rev;
+  console.log(JSON.stringify({ spec: { template: { spec: { containers: [{ env: envs }] } } }, status: { url: "http://web", latestCreatedRevisionName: rev, latestReadyRevisionName: rev, traffic: [s.pinned ? { revisionName: "r-0", percent: 100 } : { revisionName: rev, latestRevision: true, percent: 100 }] } }));
+} else if (cmd.startsWith("run services update")) {
+  for (const p of (flag("update-secrets") || "").split(",").filter(Boolean)) { const [k, v] = p.split("="); s.env[k] = v.split(":")[1]; }
+  if (flag("remove-secrets")) delete s.env[flag("remove-secrets")];
+  s.rev++; save();
+} else if (cmd.startsWith("secrets versions describe latest")) console.log("projects/1/secrets/x/versions/" + s.secrets[flag("secret")]);
+else if (cmd.startsWith("secrets versions add")) { fs.readFileSync(0); s.secrets[a[3]]++; save(); console.log("projects/1/secrets/x/versions/" + s.secrets[a[3]]); }
+else if (cmd.startsWith("secrets versions access")) console.log("pw" + a[3]);
+else if (cmd.startsWith("secrets describe")) console.log(s.label);
+else if (cmd.startsWith("secrets update")) { s.label = flag("update-labels").split("=")[1]; save(); }
+else if (cmd.startsWith("logging read")) { if (!${!!opt.noLog}) console.log("ok"); }
+`, { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, "curl"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const r = spawnSync("bash", [path.join(root, "deploy/rotate-secret.sh"), PROJECT, what], {
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ROTATE_STEP_SEC: "0" }, input: "yes\n", encoding: "utf8",
+  });
+  const now = JSON.parse(fs.readFileSync(st, "utf8")) as { env: Record<string, string>; secrets: Record<string, number>; label: string };
+  return { ...r, now, calls: fs.readFileSync(path.join(dir, "log"), "utf8") };
+}
+
+describe("비밀 바꾸기 스크립트(rotate-secret.sh)를 가짜 gcloud 로 돌림", () => {
+  const S = /^SECRET_SESSION=(.+)$/m.exec(read("deploy/config.env"))![1], D = /^SECRET_DB_PASS=(.+)$/m.exec(read("deploy/config.env"))![1];
+  const base = (over: Partial<Web> = {}): Web => ({ env: { SESSION_SECRET: "3", DB_PASSWORD: "5" }, secrets: { [S]: 3, [D]: 5 }, ...over });
+
+  it("session: 새 키와 예전 키를 함께 넣고, 서버의 확인 글을 본 뒤 예전 키를 뺀다", () => {
+    const r = rotate("session", base());
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.now.env).toEqual({ SESSION_SECRET: "4", DB_PASSWORD: "5" });
+    const c = r.calls;
+    expect(c.indexOf(`SESSION_SECRET=${S}:4,SESSION_SECRET_PREV=${S}:3`)).toBeGreaterThan(0);
+    expect(c.indexOf("logging read")).toBeLessThan(c.indexOf("--remove-secrets=SESSION_SECRET_PREV"));
+    expect(c).toContain("revision_name=r-2");
+    expect(read("deploy/rotate-secret.sh")).toContain(`SECRETS_OK="${SECRETS_OK}"`);
     expect(read("src/lib/secretBox.ts")).toContain("SESSION_SECRET_PREV");
-    const add = sh.indexOf("SESSION_SECRET_PREV=${SECRET_SESSION}:${OLD}");
-    const check = sh.indexOf('jsonPayload.message:\\"[settings]\\"');
-    const remove = sh.indexOf("--remove-secrets=SESSION_SECRET_PREV");
-    expect(add).toBeGreaterThan(0);
-    expect(check).toBeGreaterThan(add);
-    expect(remove).toBeGreaterThan(check);
-    expect(spawnSync("bash", ["-n", "deploy/rotate-secret.sh"]).status).toBe(0);
+  });
+  it("session: 확인 글이 없으면 예전 키를 남기고 멈추고, 다시 돌리면 새 키를 또 만들지 않고 이어서 한다", () => {
+    const stop = rotate("session", base(), { noLog: true });
+    expect(stop.status).toBe(1);
+    expect(stop.now.env).toEqual({ SESSION_SECRET: "4", DB_PASSWORD: "5", SESSION_SECRET_PREV: "3" });
+    const again = rotate("session", { env: stop.now.env, secrets: stop.now.secrets });
+    expect(again.status, again.stdout + again.stderr).toBe(0);
+    expect(again.calls).not.toContain("versions add");
+    expect(again.now.env).toEqual({ SESSION_SECRET: "4", DB_PASSWORD: "5" });
+  });
+  it("접속이 가장 새 버전으로 가고 있지 않으면(배포 실패·되돌림) 아무것도 바꾸지 않는다", () => {
+    for (const what of ["session", "db", "pin"]) {
+      const r = rotate(what, base({ pinned: true }));
+      expect(r.status).toBe(1);
+      expect(r.calls).not.toMatch(/versions add|set-password|services update|jobs update/);
+    }
+  });
+  it("db: 예전 비밀번호도 함께 통하게 넣고, 웹과 가져오기를 옮긴 뒤 막는다", () => {
+    const r = rotate("db", base());
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.now.env.DB_PASSWORD).toBe("6");
+    const order = ["--retain-password", "services update", "jobs update", "executions list", "--discard-dual-password"].map((x) => r.calls.indexOf(x));
+    expect(order.every((x, i) => x > (order[i - 1] ?? -1))).toBe(true);
+  });
+  it("db: 웹을 옮기다 실패하면 예전 비밀번호를 막지 않고, 다시 돌리면 같은 새 비밀번호로 이어서 한다(DB 에 또 넣지 않음)", () => {
+    const stop = rotate("db", base(), { failOn: "services update" });
+    expect(stop.status).toBe(1);
+    expect(stop.calls).not.toContain("--discard-dual-password");
+    const again = rotate("db", { env: stop.now.env, secrets: stop.now.secrets, label: stop.now.label });
+    expect(again.status, again.stdout + again.stderr).toBe(0);
+    expect(again.calls).not.toMatch(/versions add|--retain-password/);
+    expect(again.now.env.DB_PASSWORD).toBe("6");
+  });
+  it("pin: 이미 번호면 더 새 판이 있어도 그대로, latest 면 지금 최신 번호, 못 읽으면 멈춘다", () => {
+    const kept = rotate("pin", base({ secrets: { [S]: 9, [D]: 9 } }));
+    expect(kept.status, kept.stderr).toBe(0);
+    expect(kept.now.env).toEqual({ SESSION_SECRET: "3", DB_PASSWORD: "5" });
+    expect(kept.calls).toMatch(new RegExp(`jobs update .*${D}:5`));
+    expect(rotate("pin", base({ env: { SESSION_SECRET: "latest", DB_PASSWORD: "5" } })).now.env).toEqual({ SESSION_SECRET: "3", DB_PASSWORD: "5" });
+    const none = rotate("pin", base({ env: { SESSION_SECRET: "3" } }));
+    expect(none.status).not.toBe(0);
+    expect(none.calls).not.toMatch(/services update|jobs update/);
   });
 });

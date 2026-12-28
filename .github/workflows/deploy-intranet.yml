@@ -65,11 +65,8 @@ jobs:
           mapfile -t R < <(deploy_window "$GITHUB_EVENT_NAME" "$(date +%s)" "$LABELS")
           GO="${R[0]}"; WHY="${R[1]}"
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            RUN="$(serving_commit)"
-            if [ -n "$RUN" ] && git cat-file -e "${RUN}^{commit}" 2>/dev/null \
-              && git diff --quiet "$RUN" "$GITHUB_SHA" -- new-intranet .github/workflows/deploy-intranet.yml; then
-              GO=wait; WHY="운영 버전(${RUN:0:7})에 배포 대상 변경이 이미 다 들어 있어 건너뜁니다."
-            fi
+            SKIP="$(deploy_skip "$GITHUB_EVENT_NAME" "$GITHUB_SHA")"
+            if [ -n "$SKIP" ]; then GO=wait; WHY="$SKIP"; fi
           fi
           echo "$WHY"
           printf '### 배포 시각 확인\n%s\n' "$WHY" >> "$GITHUB_STEP_SUMMARY"
@@ -161,15 +158,20 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.gate.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # 배포는 한 번에 하나만. 도는 중에 또 합쳐지면 끝난 뒤 가장 마지막 것만 이어서 배포한다
+    # 배포는 한 번에 하나만, 기다리는 것은 차례대로 모두(queue: max). 하나만 기다리게 하면(기본값) 검사가 늦게 끝난 옛 커밋이
+    # 기다리던 새 커밋을 밀어낼 수 있다. 차례가 온 뒤 아래 「차례가 온 뒤 다시 확인」이 이미 더 새 것이 올라갔으면 건너뛴다
     concurrency:
       group: deploy-intranet
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       id-token: write
     steps:
+      # 커밋 기록은 모두 받는다: 운영 커밋과 앞뒤를 견준다(common.sh deploy_skip)
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       # 배포 설정 한 곳(deploy/config.env)을 다음 단계들의 환경 변수로 읽는다
       - name: 배포 설정 읽기
@@ -182,7 +184,16 @@ jobs:
           service_account: ${{ env.DEPLOY_SA_NAME }}@${{ env.PROJECT_ID }}.iam.gserviceaccount.com
       - uses: google-github-actions/setup-gcloud@v2
 
+      - name: 차례가 온 뒤 다시 확인(더 새 버전을 덮지 않게)
+        id: turn
+        run: |
+          . new-intranet/deploy/common.sh
+          SKIP="$(deploy_skip "$GITHUB_EVENT_NAME" "$GITHUB_SHA")"
+          echo "${SKIP:-배포합니다.}"
+          if [ -n "$SKIP" ]; then printf '### 배포 건너뜀\n%s\n' "$SKIP" >> "$GITHUB_STEP_SUMMARY"; echo "go=false" >> "$GITHUB_OUTPUT"; else echo "go=true" >> "$GITHUB_OUTPUT"; fi
+
       - name: 이미지 빌드·올리기
+        if: steps.turn.outputs.go == 'true'
         run: |
           IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPO}/${SERVICE}:${GITHUB_SHA}"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
@@ -193,6 +204,7 @@ jobs:
       # 운영 DB의 삭제 보호·자동 백업·보관 개수가 켜져 있는지 본다(다른 분야 B-01). 꺼져 있으면 새 버전을 올리지 않는다.
       # 새 버전은 켜질 때 표를 바꾸므로(src/lib/schema.ts) 되살릴 백업이 있는지부터 확인한다
       - name: 운영 DB 보호 설정 확인
+        if: steps.turn.outputs.go == 'true'
         run: |
           . new-intranet/deploy/common.sh
           check_db_protection
@@ -200,12 +212,14 @@ jobs:
       # 새 버전을 올리되 직원 접속은 아직 넘기지 않는다(candidate 라는 시험 주소만 붙인다)
       # 웹은 웹 전용 계정으로 뜬다(다른 분야 S-02). 그 계정이 없거나 이 배포 계정이 쓸 수 없으면 여기서 멈춘다
       - name: 새 버전 올리기(접속은 아직 기존 버전)
+        if: steps.turn.outputs.go == 'true'
         run: |
           . new-intranet/deploy/common.sh
           deploy_service --image="$IMAGE" --no-traffic --tag=candidate \
             || { echo "새 버전을 올리지 못했습니다. 웹 전용 계정이 없으면 Cloud Shell에서 bash deploy/setup-safety.sh <PROJECT_ID> <메일> 을 먼저 돌리세요."; exit 1; }
 
       - name: 시험 접속(로그인 화면이 열리는지)
+        if: steps.turn.outputs.go == 'true'
         run: |
           URL="$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format=json \
             | jq -r '.status.traffic[] | select(.tag == "candidate") | .url')"
@@ -218,6 +232,7 @@ jobs:
       # 작업 갱신이 실패하면 접속은 기존 버전 그대로라 웹과 가져오기가 같은 버전으로 남는다(DB 표는 위 시험 접속 때 새 버전이 이미 맞춰 둠).
       # 전환이 끝나 작업을 지운 뒤에는 건너뛴다. 있는지는 deploy/common.sh gexists 한 규칙(권한·일시 오류는 「없음」으로 보지 않고 멈춤)
       - name: 자동 가져오기 작업 갱신
+        if: steps.turn.outputs.go == 'true'
         run: |
           . new-intranet/deploy/common.sh
           if gexists gcloud run jobs describe "$JOB" --project="$PROJECT_ID" --region="$REGION"; then
@@ -227,12 +242,14 @@ jobs:
           fi
 
       - name: 직원 접속을 새 버전으로 넘기기
+        if: steps.turn.outputs.go == 'true'
         run: gcloud run services update-traffic "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --to-latest --quiet
 
       # 예전 서버 덤프 받는 곳도 같은 이미지로 맞춘다(웹·가져오기·받는 곳이 늘 같은 버전, 받는 곳만 옛 코드로 남지 않게).
       # 이미지·버전 표시만 바꾸고 토큰·버킷 설정은 그대로다(deploy/common.sh update_upload). 전환 한 달 뒤 지운 뒤에는 건너뛴다.
       # 이 배포 계정이 받는 곳 계정을 쓸 권한이 없으면 실패한다: Cloud Shell 에서 bash deploy/setup-github-deploy.sh <PROJECT_ID> 를 다시 한 번
       - name: 예전 서버 덤프 받는 곳 갱신
+        if: steps.turn.outputs.go == 'true'
         run: |
           . new-intranet/deploy/common.sh
           if gexists gcloud run services describe "$UPLOAD_SVC" --project="$PROJECT_ID" --region="$REGION"; then
@@ -243,6 +260,7 @@ jobs:
           fi
 
       - name: 결과
+        if: steps.turn.outputs.go == 'true'
         run: |
           URL="$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format='value(status.url)')"
           echo "운영 배포 완료: $URL (커밋 ${GITHUB_SHA::7})" >> "$GITHUB_STEP_SUMMARY"

@@ -11,7 +11,7 @@ import { checkSeen } from "./fresh";
 import { verOf } from "./ver";
 import { FormError } from "./form";
 import { TAX_MODE_LABEL } from "./taxFormula";
-import { needsReseal, seal, unseal } from "./secretBox";
+import { needsReseal, seal, opensNow, unseal } from "./secretBox";
 import { logError } from "./log";
 
 const TTL_MS = 5000;
@@ -53,6 +53,15 @@ export async function sealStoredSecrets(db: Db = pool()): Promise<number> {
     }
   if (n) forgetSettings();
   return n;
+}
+
+/** 비밀 칸이 모두 지금 열쇠로 풀릴 때 서버가 켜지며 남기는 글. deploy/rotate-secret.sh 가 이 글을 보고 나서만 예전 열쇠를 뺀다(오류가 안 보이는 것만으로는 확인이 아니다) */
+export const SECRETS_OK = "[settings] 비밀 칸 확인: 모두 지금 열쇠로 풀림";
+/** 지금 열쇠로 풀리지 않는 비밀 칸 이름 */
+export async function lockedOutSecrets(db: Db = pool()): Promise<string[]> {
+  const keys = [...SECRET_KEYS];
+  const list = await rows<{ k: string; v: string }>(`SELECT k, v FROM app_setting WHERE k IN (${keys.map(() => "?").join(",")})`, keys, db);
+  return list.filter((r) => !opensNow(r.v)).map((r) => r.k);
 }
 
 /** db: 트랜잭션 안에서 부를 때 그 연결을 넘긴다(연결을 하나 더 기다리다 연결 묶음이 바닥나지 않게) */

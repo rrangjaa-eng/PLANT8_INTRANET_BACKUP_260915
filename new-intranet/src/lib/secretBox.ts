@@ -14,10 +14,10 @@ const PREFIX = "enc1:";
 // 로그인 서명과 같은 값을 그대로 쓰지 않고, 쓰임새 이름을 붙여 따로 만든 열쇠
 const derive = (s: string) => Buffer.from(crypto.hkdfSync("sha256", s, "plant8", "app_setting secret v1", 32));
 
-function key(): Buffer {
+/** 지금 열쇠. 없으면 null: 가져오기 작업에는 일부러 주지 않는다(deploy/common.sh deploy_job). 그곳에서도 설정은 읽으므로 푸는 쪽은 오류를 내지 않는다 */
+function key(): Buffer | null {
   const s = process.env.SESSION_SECRET;
-  if (!s || s.length < 32) throw new Error("SESSION_SECRET 환경변수(32자 이상)가 필요합니다.");
-  return derive(s);
+  return s && s.length >= 32 ? derive(s) : null;
 }
 /** 열쇠를 바꾸는 동안만 있는 예전 열쇠(deploy/rotate-secret.sh). 없으면 null */
 function oldKey(): Buffer | null {
@@ -25,7 +25,8 @@ function oldKey(): Buffer | null {
   return s && s.length >= 32 && s !== process.env.SESSION_SECRET ? derive(s) : null;
 }
 
-function open(stored: string, k: Buffer): string | null {
+function open(stored: string, k: Buffer | null): string | null {
+  if (!k) return null;
   try {
     const raw = Buffer.from(stored.slice(PREFIX.length), "base64");
     const d = crypto.createDecipheriv("aes-256-gcm", k, raw.subarray(0, 12));
@@ -40,24 +41,26 @@ export const isSealed = (v: string) => v.startsWith(PREFIX);
 
 export function seal(plain: string): string {
   if (!plain) return "";
+  const k = key();
+  if (!k) throw new Error("SESSION_SECRET 환경변수(32자 이상)가 필요합니다.");
   const iv = crypto.randomBytes(12);
-  const c = crypto.createCipheriv("aes-256-gcm", key(), iv);
+  const c = crypto.createCipheriv("aes-256-gcm", k, iv);
   const body = Buffer.concat([c.update(plain, "utf8"), c.final()]);
   return PREFIX + Buffer.concat([iv, c.getAuthTag(), body]).toString("base64");
 }
 
-/** 풀지 못하면 null (열쇠가 바뀜·값이 상함). 지금 열쇠로 안 풀리면 예전 열쇠(있을 때)로 */
+/** 풀지 못하면 null (열쇠가 없음·바뀜·값이 상함). 지금 열쇠로 안 풀리면 예전 열쇠(있을 때)로 */
 export function unseal(stored: string): string | null {
   if (!isSealed(stored)) return stored;
-  const k = key();
-  const old = oldKey();
-  return open(stored, k) ?? (old ? open(stored, old) : null);
+  return open(stored, key()) ?? open(stored, oldKey());
 }
 
 /** 새 열쇠로 다시 잠가야 하는 값인가: 규칙 전 평문이거나, 지금 열쇠로는 안 풀리고 예전 열쇠로만 풀리는 값 */
 export function needsReseal(stored: string): boolean {
   if (!stored) return false;
   if (!isSealed(stored)) return true;
-  const old = oldKey();
-  return !!old && open(stored, key()) === null && open(stored, old) !== null;
+  return open(stored, key()) === null && open(stored, oldKey()) !== null;
 }
+
+/** 지금 열쇠 하나로 풀리는가(예전 열쇠를 빼도 되는가). 빈 값은 풀 것이 없어 참, 평문은 아직 잠그지 않은 것이라 거짓 */
+export const opensNow = (stored: string): boolean => !stored || (isSealed(stored) && open(stored, key()) !== null);

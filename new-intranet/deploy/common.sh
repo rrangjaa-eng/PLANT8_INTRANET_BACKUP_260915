@@ -21,6 +21,30 @@ WEB_SA="$(sa_email "$WEB_SA_NAME")"
 HOLD_DB="${DB}_restoring"
 # 되살리기로 사라진 입력의 변경 기록을 되살린 DB 에 다시 넣을 때 제목 앞에 붙이는 표시(restore-db.sh). 글자는 src/lib/restoreHold.ts RESTORE_LOST_MARK 와 같다
 LOST_MARK="[되살리기로 사라짐] "
+# 그 기록을 받아 두는 임시 표와 다시 넣는 SQL(restore-db.sh 5단계가 되살린 DB 에서 돌린다). 두 번 돌려도 같은 기록이 두 번 들어가지 않는다
+LOST_TABLE=app_audit_restore_tmp
+lost_table_sql() {
+  cat <<SQL
+DROP TABLE IF EXISTS ${LOST_TABLE};
+CREATE TABLE ${LOST_TABLE} LIKE app_audit_log;
+SQL
+}
+lost_sql() {
+  cat <<SQL
+INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail)
+SELECT t.created_at, t.actor_id, t.actor_name, t.kind, t.action, t.target_num, t.pro_num,
+       CASE WHEN t.kind = 'login' OR t.action = '열람' OR t.title LIKE '${LOST_MARK}%' THEN t.title ELSE LEFT(CONCAT('${LOST_MARK}', t.title), 255) END, t.detail
+  FROM ${LOST_TABLE} t
+ WHERE t.action <> '표시'
+   AND NOT EXISTS (
+     SELECT 1 FROM app_audit_log a
+      WHERE a.created_at = t.created_at AND a.actor_id = t.actor_id AND a.kind = t.kind AND a.action = t.action
+        AND a.target_num <=> t.target_num AND a.pro_num <=> t.pro_num AND a.detail <=> t.detail
+        AND (a.title = t.title OR a.title = LEFT(CONCAT('${LOST_MARK}', t.title), 255)))
+ ORDER BY t.created_at, t.id;
+DROP TABLE ${LOST_TABLE};
+SQL
+}
 # 올리는 코드의 커밋. 웹·가져오기 작업·받는 곳에 APP_COMMIT 으로 넣어 화면과 「운영이 main 보다 뒤처졌나」 확인이 쓴다.
 # 자동 배포는 GitHub 가 받은 커밋, Cloud Shell 손 배포는 받아 둔 코드의 커밋이다
 APP_COMMIT="${APP_COMMIT:-$(git -C "$_COMMON_DIR" rev-parse HEAD 2>/dev/null || echo unknown)}"
@@ -48,9 +72,40 @@ serving_commit() {
   local rev
   rev="$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format=json \
     | jq -r '[.status.traffic[]? | select((.percent // 0) > 0) | .revisionName][0] // empty')" || return 0
-  [ -n "$rev" ] || return 0
-  gcloud run revisions describe "$rev" --project="$PROJECT_ID" --region="$REGION" --format=json \
+  rev_commit "$rev"
+}
+# 가장 새로 만든 버전의 커밋(직원 접속을 받는지는 상관없음)
+latest_commit() {
+  rev_commit "$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format='value(status.latestCreatedRevisionName)' || true)"
+}
+# 그 버전에 든 커밋(APP_COMMIT). 못 읽으면 빈 값
+rev_commit() {
+  [ -n "$1" ] || return 0
+  gcloud run revisions describe "$1" --project="$PROJECT_ID" --region="$REGION" --format=json \
     | jq -r '[.spec.containers[].env[]? | select(.name == "APP_COMMIT") | .value][0] // empty' || return 0
+}
+
+# 이 커밋을 운영에 올리지 않아도 되는 까닭(한 줄). 올려야 하면 빈 값. 관문(배포 시각 확인)과 배포 작업이 차례를 얻은 바로 뒤, 두 번 부른다:
+# 배포는 한 번에 하나씩 돌지만 먼저 시작한 쪽이 먼저 끝난다는 보장이 없어, 기다리는 사이 더 새 커밋이 올라갔을 수 있다.
+#   deploy_skip <이벤트> <올리려는 커밋>   (저장소 커밋 기록이 있는 폴더에서)
+deploy_skip() {
+  local ev="$1" sha="$2" run new root paths=(new-intranet .github/workflows/deploy-intranet.yml)
+  root="$(git -C "$_COMMON_DIR" rev-parse --show-toplevel)"
+  git -C "$root" fetch --quiet origin main 2>/dev/null || true
+  run="$(serving_commit)"
+  _known() { [ -n "$1" ] && git -C "$root" cat-file -e "$1^{commit}" 2>/dev/null; }
+  if _known "$run" && [ "$run" != "$sha" ] && git -C "$root" merge-base --is-ancestor "$sha" "$run"; then
+    printf '운영에 이미 더 새 버전(%s)이 있어 건너뜁니다.' "${run:0:7}"; return
+  fi
+  [ "$ev" = schedule ] || return 0
+  if _known "$run" && git -C "$root" diff --quiet "$run" "$sha" -- "${paths[@]}"; then
+    printf '운영 버전(%s)에 배포 대상 변경이 이미 다 들어 있어 건너뜁니다.' "${run:0:7}"; return
+  fi
+  # 이미 올려 본 코드인데 접속을 받지 않는다 = 시험 접속에서 멈췄거나 손으로 이전 버전으로 되돌렸다. 정해진 배포가 문제 있는 버전을 저절로 다시 올리지 않는다
+  new="$(latest_commit)"
+  if _known "$new" && [ "$new" != "$run" ] && git -C "$root" diff --quiet "$new" "$sha" -- "${paths[@]}"; then
+    printf '이미 올려 본 버전(%s)인데 직원 접속을 받고 있지 않습니다(시험 접속 실패 또는 이전 버전으로 되돌림). 저절로 다시 올리지 않습니다. 다시 올리려면 Run workflow.' "${new:0:7}"
+  fi
 }
 
 # 버킷 보관 기간. 옛 비밀번호·계좌가 든 파일이 기한 없이 남지 않게 한다. 그 폴더에 파일을 만드는 스크립트(setup-sync.sh·restore-db.sh)가 만들기 전에 부른다. 폴더마다 날수는 deploy/bucket-folders.json 한 곳에서 읽는다.
@@ -86,11 +141,13 @@ web_account() {
 # 비밀 판(버전) 고정. 「:latest」는 서버 한 대가 켜질 때마다 그때의 최신 판을 읽는다. 그래서 비밀에 새 판을 넣은 뒤로는
 # 새로 켜진 서버와 이미 켜져 있던 서버가 서로 다른 값을 쓸 수 있다(로그인 서명 키면 요청이 어느 서버로 가느냐에 따라 로그아웃).
 # 배포는 지금 운영 웹이 쓰는 판을 그대로 이어 쓰고, 판을 바꾸는 일은 deploy/rotate-secret.sh 한 곳에서만 한다.
+# 운영 웹이 있는데 상태를 읽지 못하면 넘겨짚지 않고 실패한다(아직 DB 에 넣지 않은 최신 비밀번호로 배포하지 않게).
 # 운영 웹이 아직 없거나 「latest」로 돌고 있으면 지금 최신 판 번호로 정한다. 그 번호를 읽을 권한이 없으면(자동 배포 계정) 예전처럼 latest 로 두고 알린다
 #   secret_ver <웹 환경 변수 이름> <비밀 이름>  → 판 번호(또는 latest)
 secret_ver() {
   local v="" json
-  if json="$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format=json 2>/dev/null)"; then
+  if gexists gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION"; then
+    json="$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format=json)" || return 1
     v="$(printf '%s' "$json" | jq -r --arg n "$1" '[.spec.template.spec.containers[].env[]? | select(.name == $n) | .valueFrom.secretKeyRef.key // empty][0] // empty')"
   fi
   if [ -z "$v" ] || [ "$v" = latest ]; then
@@ -107,21 +164,25 @@ secret_ver() {
 # --update-* 를 쓴다: 나중에 따로 넣은 설정(메일 SMTP_* 등)이 재배포 때 지워지지 않게
 # 실행 계정은 웹 전용 계정 하나. 프로젝트 기본 계정으로 돌면 프로젝트의 모든 비밀(업로드 열쇠 포함)을 읽을 수 있었다
 deploy_service() {
+  local s d
+  s="$(secret_ver SESSION_SECRET "$SECRET_SESSION")" && d="$(secret_ver DB_PASSWORD "$SECRET_DB_PASS")" || return 1
   gcloud run deploy "$SERVICE" --project="$PROJECT_ID" --region="$REGION" \
     --service-account="$WEB_SA" \
     --add-cloudsql-instances="$CONN" \
     --update-env-vars="DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB},APP_COMMIT=${APP_COMMIT}" \
-    --update-secrets="SESSION_SECRET=${SECRET_SESSION}:$(secret_ver SESSION_SECRET "$SECRET_SESSION"),DB_PASSWORD=${SECRET_DB_PASS}:$(secret_ver DB_PASSWORD "$SECRET_DB_PASS")" \
+    --update-secrets="SESSION_SECRET=${SECRET_SESSION}:${s},DB_PASSWORD=${SECRET_DB_PASS}:${d}" \
     --min-instances=0 --max-instances=2 --memory=512Mi --quiet "$@"
 }
 # 15분 자동 가져오기 작업 배포. 뒤에 --source 또는 --image
 # DB 비밀번호 판은 웹과 같은 판(secret_ver 가 운영 웹에서 읽음): 웹과 가져오기가 서로 다른 비밀번호를 쓰지 않게
 deploy_job() {
+  local d
+  d="$(secret_ver DB_PASSWORD "$SECRET_DB_PASS")" || return 1
   gcloud run jobs deploy "$JOB" --project="$PROJECT_ID" --region="$REGION" \
     --command=node --args=dist/sync-job.cjs \
     --set-cloudsql-instances="$CONN" \
     --set-env-vars="PROJECT_ID=${PROJECT_ID},BUCKET=${BUCKET_NAME},INSTANCE=${INSTANCE},DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB},PITR_DAYS=${PITR_DAYS},CODE_REPO=${CODE_REPO},APP_COMMIT=${APP_COMMIT}" \
-    --set-secrets="DB_PASSWORD=${SECRET_DB_PASS}:$(secret_ver DB_PASSWORD "$SECRET_DB_PASS")" \
+    --set-secrets="DB_PASSWORD=${SECRET_DB_PASS}:${d}" \
     --service-account="$JOB_SA" --max-retries=0 --task-timeout=60m --memory=512Mi --quiet "$@"
 }
 
