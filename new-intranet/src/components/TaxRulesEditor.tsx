@@ -24,7 +24,7 @@ const same = (a: TaxRule[], b: TaxRule[]) => JSON.stringify(cleanOf(a)) === JSON
 export function TaxRulesEditor(props: { rules: TaxRule[] }) {
   const next = useRef(0);
   const keyed = (list: TaxRule[]): Row[] => list.map((r) => ({ ...r, key: next.current++ }));
-  const { box, val: rows, setVal: setRows, clash, take } = useKeptValue<TaxRule[], Row[]>("taxRules", props.rules, same, keyed);
+  const { box, val: rows, setVal: setRows, clash, take } = useKeptValue<TaxRule[], Row[]>({ key: "taxRules", now: props.rules, same, load: keyed, tell: (v) => `세금 구분: ${cleanOf(v).map((r) => (r.formula ? `${r.name} (${r.formula})` : r.name)).join(", ")}` });
   const set = (key: number, patch: Partial<TaxRule>) => setRows((list) => list.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const move = (i: number, d: number) =>
     setRows((list) => {

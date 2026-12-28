@@ -1,4 +1,5 @@
 import { PayDueField } from "./PayDueField";
+import { dueKeep } from "@/lib/keepForm";
 import { PAY_APPROVE_TONE } from "./btnTone";
 import { isRejectAction, PAYMENT_ACTION_LABEL, paymentActions, type PaymentAction } from "@/lib/rules";
 import type { Member } from "@/lib/roles";
@@ -52,7 +53,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
             </ActionForm>
           </RejectBox>
         ) : (
-          <ActionForm key={a} action={decidePayment} id={a === "adminApprove" ? approveFormId : undefined} className={a === "adminApprove" && dueDefault !== undefined ? "due-approve" : undefined}>
+          <ActionForm key={a} action={decidePayment} data-keep={a === "adminApprove" ? dueKeep(p.num) : undefined} id={a === "adminApprove" ? approveFormId : undefined} className={a === "adminApprove" && dueDefault !== undefined ? "due-approve" : undefined}>
             <input type="hidden" name="num" value={p.num} />
             <input type="hidden" name="action" value={a} />
             <input type="hidden" name="back" value={back} />

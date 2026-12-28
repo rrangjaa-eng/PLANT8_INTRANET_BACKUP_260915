@@ -1,9 +1,9 @@
 import { exec, one, pool, tx, type Db } from "../db";
 import { FormError } from "../form";
-import { STALE_SAVE, verOf } from "../ver";
+import { bulkProblem, STALE_SAVE, verOf } from "../ver";
 import { canFixCompany, isCardLine, lineEditable, projectLocked } from "../rules";
 import type { Member } from "../roles";
-import { LINE_VER, type LineRow, type LockedLine } from "./lines";
+import { LINE_VER, lineTitle, type LineRow, type LockedLine } from "./lines";
 import { holdPartner } from "./masters";
 import { paymentForLine } from "./payments";
 
@@ -27,30 +27,47 @@ type ProjectState = Parameters<typeof lineEditable>[1];
  * opts.mayDropOrphanCard: 부른 사람이 「사용 내역과 짝이 끊긴 옛 카드 줄」(isOrphanCardLine)을 지울 권한이 있음(경영관리). 그 줄이 정말 그런 줄인지는
  * 여기서 잠근 줄의 카드 번호와 카드 사용 내역으로 다시 본다(예전엔 부른 쪽이 잠그기 전에 판단한 값을 믿었다).
  */
-export async function lockLineForEdit(line: LineRow, c: Db, opts: { forDelete?: boolean; mayDropOrphanCard?: boolean } = {}): Promise<LockedLine> {
+export async function lockLineForEdit(line: LineRow, c: Db, opts: LockOpts = {}): Promise<LockedLine> {
+  const r = await holdLine(line, c, opts);
+  if ("held" in r) return r.held;
+  throw new FormError(r.msg);
+}
+
+type LockOpts = { forDelete?: boolean; mayDropOrphanCard?: boolean };
+/** 줄을 잠그고 고쳐도 되는지 본다. 안 되면 까닭을 돌려준다: 여러 줄을 함께 저장할 때는 하나에서 멈추지 않고 모두 모아 알려야 한다 */
+async function holdLine(line: LineRow, c: Db, opts: LockOpts): Promise<{ held: LockedLine } | { why: "gone" | "stuck" | "stale"; msg: string }> {
   const p = await one<ProjectState>("SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE", [line.pro_num], c);
   if (!p) throw new FormError("그사이 지워진 프로젝트입니다.");
   const now = await one<LineRow>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [line.num], c);
-  if (!now || now.pro_num !== line.pro_num) throw new FormError("그사이 지워진 항목입니다. 화면을 새로 불러와 확인해 주세요.");
-  if (verOf(now, LINE_VER) !== verOf(line, LINE_VER)) throw new FormError(STALE_SAVE);
+  if (!now || now.pro_num !== line.pro_num) return { why: "gone", msg: "그사이 지워진 항목입니다. 화면을 새로 불러와 확인해 주세요." };
   const pay = (await paymentForLine(line.pro_num, line.num, c)) ?? null;
   // 카드 사용 내역과 짝이 끊긴 옛 카드 줄은 경영관리가 지운다(lineEditable 은 카드 줄을 늘 막는다). 그래도 잠긴 프로젝트는 안 된다
   const orphanCard =
     !!opts.mayDropOrphanCard &&
     (await isOrphanCardLine(now, c, true));
-  if (orphanCard ? projectLocked(p) : !lineEditable(now, p, pay)) throw new FormError("그사이 페이먼트 결재가 진행되었거나 관리팀·대표 승인이 나서 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
-  if (opts.forDelete && pay) throw new FormError(`그사이 페이먼트(P.NO ${pay.num})에 묶였습니다. 페이먼트를 먼저 지워 주세요.`);
-  return now as LockedLine;
+  if (orphanCard ? projectLocked(p) : !lineEditable(now, p, pay)) return { why: "stuck", msg: "그사이 페이먼트 결재가 진행되었거나 관리팀·대표 승인이 나서 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요." };
+  if (opts.forDelete && pay) return { why: "stuck", msg: `그사이 페이먼트(P.NO ${pay.num})에 묶였습니다. 페이먼트를 먼저 지워 주세요.` };
+  // 고칠 수 있는 줄인지 먼저 본 뒤에 지문을 본다: 승인요청도 지문(상태)을 바꾸므로, 지문을 먼저 보면 더는 고칠 수 없는 줄에 「다시 채웠으니 한 번 더 저장」이라고 알렸다(3차 검토 4)
+  if (verOf(now, LINE_VER) !== verOf(line, LINE_VER)) return { why: "stale", msg: STALE_SAVE };
+  return { held: now as LockedLine };
 }
 
 /**
  * 여러 줄을 한 트랜잭션에서 잠글 때는 이것만 쓴다: 줄 번호 순으로 잠근다(decisions.md 「잠그는 차례」의 「같은 종류는 번호 순」).
  * 화면에 보이는 순서로 잠그면, 같은 줄을 번호 순으로 잠그는 페이먼트 저장(payments.lockLines)과 서로 상대가 쥔 줄을 기다리다
  * 교착이 났다. 돌려주는 값은 줄 번호 → 잠가 읽은 줄.
+ * 못 고치는 줄이 있으면 전부 확인한 뒤 모아서 알린다(ver.bulkProblem): 첫 줄에서 멈추면 함께 지워진 다른 줄에 적은 내용이 말없이 사라진다(2차 검토 12).
  */
 export async function lockLinesForEdit(lines: LineRow[], c: Db): Promise<Map<number, LockedLine>> {
   const held = new Map<number, LockedLine>();
-  for (const line of [...lines].sort((a, b) => Number(a.num) - Number(b.num))) held.set(Number(line.num), await lockLineForEdit(line, c));
+  const off = { gone: [] as string[], stuck: [] as string[], stale: [] as string[] };
+  for (const line of [...lines].sort((a, b) => Number(a.num) - Number(b.num))) {
+    const r = await holdLine(line, c, {});
+    if ("held" in r) held.set(Number(line.num), r.held);
+    else off[r.why].push(`「${lineTitle(line)}」`);
+  }
+  const problem = bulkProblem({ ...off, bad: [] });
+  if (problem) throw new FormError(problem);
   return held;
 }
 

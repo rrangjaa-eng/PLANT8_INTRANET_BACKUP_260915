@@ -353,7 +353,10 @@ describe("업무 흐름 (로컬 DB)", () => {
       expect(r.after?.invoice_money).toBe(JSON.stringify(["1"]));
     })).reopened).toBe(false);
     expect((await getProject(proNum))?.confirm_kuckjang).toBe("Y");
-    expect((await updateProject(proNum, await pver(proNum), { ...input, project_place: "코엑스" }, null, staff)).reopened).toBe(true);
+    expect((await updateProject(proNum, await pver(proNum), { ...input, project_place: "코엑스" }, null, staff, async (_c, r) => {
+      // 저절로 풀린 팀장 승인도 변경 기록에 남는다 (3차 검토 10)
+      expect([r.before.confirm_kuckjang, r.after?.confirm_kuckjang]).toEqual(["Y", "N"]);
+    })).reopened).toBe(true);
     expect((await getProject(proNum))?.confirm_kuckjang).toBe("N");
     expect((await getProject(proNum))?.confirm_manager).toBe("Y");
     expect(await setProjectFlag(proNum, "admin", admin, false, await proSeen())).toBe(false);

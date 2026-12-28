@@ -8,6 +8,11 @@ import { applySchema } from "./lib/schema";
 import { logError } from "./lib/log";
 import { sealStoredSecrets } from "./lib/settings";
 
+declare global {
+  // eslint-disable-next-line no-var
+  var __plant8SchemaReady: boolean | undefined;
+}
+
 export async function applySchemaOnStart() {
   try {
     await applySchema(pool(), (m) => console.log(`[schema] ${m}`));
@@ -22,4 +27,6 @@ export async function applySchemaOnStart() {
   } catch (e) {
     logError("settings", "비밀 칸을 암호로 바꾸지 못함", e);
   }
+  // 여기까지 와야 준비된 서버다. /api/ready 가 이 표시를 본다(묶음이 나뉘어도 같은 값을 보게 globalThis 에 둔다)
+  globalThis.__plant8SchemaReady = true;
 }

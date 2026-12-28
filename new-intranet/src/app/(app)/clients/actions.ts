@@ -65,7 +65,7 @@ export async function removeClient(fd: FormData) {
       // 리저브 장부는 클라이언트를 번호로 가리키고 전환 때도 비우지 않는다: 지우면 그 클라이언트의 잔액을 볼 곳이 없어진다
       const bills = await reserveBillsOfClient(c.num, db);
       return bills ? `「${c.partner_name ?? ""}」${josa(String(c.partner_name ?? ""), "은는")} 리저브 장부 계산서 ${bills}장에 적혀 있어 삭제할 수 없습니다.` : "";
-    }, (conn, before) => audit(me, { kind: "client", action: "삭제", num: before.num, title: before.partner_name ?? "", before }, conn)));
+    }, (db, c) => audit(me, { kind: "client", action: "삭제", num: c.num, title: c.partner_name ?? "", before: c }, db)));
     if (gone) redirect(withMsg(back, "이미 삭제된 클라이언트입니다."));
     redirect(withMsg(back, "삭제했습니다."));
   }, "/clients");

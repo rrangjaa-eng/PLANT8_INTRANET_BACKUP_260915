@@ -50,7 +50,7 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
     used_name: "사용자", used_date: "사용일", used_reason: "사용 내역", used_remark: "비고", used_money: "금액", used_use: "용도", sep_date: "정산일",
   },
   client: { partner_name: "클라이언트 이름", partner_id: "클라이언트 코드" },
-  partner: { company: "업체명", contact_name: "담당자", contact_phone: "전화", contact_hphone: "휴대전화", account_number: "계좌", biz_no: "사업자등록번호", no_biz: "사업자 아님", stopped: "사용 중지" },
+  partner: { company: "업체명", contact_name: "담당자", contact_phone: "전화", contact_hphone: "휴대전화", account_number: "계좌", bank: "은행", account_no: "계좌번호", holder: "예금주", biz_no: "사업자등록번호", no_biz: "사업자 아님", stopped: "사용 중지" },
   member: {
     neo_no: "직원 번호", neo_id: "아이디", neo_name: "이름", neo_mail: "메일", neo_group: "그룹", neo_position: "직위",
     neo_auth: "로그인 허용(1)/차단(0)", neo_manager: "결재 역할",

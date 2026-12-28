@@ -10,8 +10,9 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
 import { exec, one, pool } from "@/lib/db";
+import { diffRows } from "@/lib/audit";
 import { STALE_SAVE, verOf } from "@/lib/ver";
-import { CARD_MASTER_VER, CATE1_VER, CATE2_VER, CLIENT_VER, getCard, getCate1, getCate2, getClient, getPartner, insertCard, insertCate1, insertCate2, insertPartner, PARTNER_VER, renameCate1, updateCard, updateCate2, updateClient, updatePartner } from "@/lib/repo/masters";
+import { CARD_MASTER_VER, CATE1_VER, CATE2_VER, CLIENT_VER, getCard, getCate1, getCate2, getClient, getPartner, insertCard, insertCate1, insertCate2, insertPartner, PARTNER_VER, renameCate1, setCateOff, updateCard, updateCate2, updateClient, updatePartner } from "@/lib/repo/masters";
 import { PROJECT_SAVE_COLS, PROJECT_VER } from "@/lib/repo/projects";
 import { CARD_VER } from "@/lib/repo/cards";
 import { BILL_VER, RESERVE_VER } from "@/lib/repo/reserve";
@@ -67,7 +68,7 @@ describe("잠그고 다시 확인 — 코드 검사", () => {
 
   it.each(SAVES)("$fn 은 줄을 잠근 뒤 지문을 견주고(lockFresh), 저장하는 칸은 모두 지문 칸이다", ({ file, fn, table, ver, derived, ...x }) => {
     const b = body(file, fn);
-    expect(b).toMatch(/lockFresh/);
+    expect(b).toMatch(/lockFresh\(|lockFresh<|checkSeen\(/);
     const listed = "listed" in x ? (x.listed as readonly string[]) : undefined;
     if (listed) expect(b).toMatch(/UPDATE fone_project SET \$\{UPDATE_COLS\.map/);
     const cols = listed ? [...listed] : setCols(b, table);
@@ -170,6 +171,39 @@ describe("잠그고 다시 확인 — 화면을 연 뒤 남이 고치면 저장�
     expect((await getPartner(id))?.contact_phone).toBe("02-999-9999");
     // 빈 지문은 「같음」이 아니다
     await expect(updatePartner(id, "", pIn(`${T}업체`), acc)).rejects.toThrow(STALE_SAVE);
+  });
+
+  it("업체: 합치면 100자를 넘는 계좌의 예금주 뒷부분만 남이 바꿔도 막힌다. 변경 기록에도 남는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const long = { bank: "KB국민은행", account: "111-22-333", holder: "가".repeat(90) + "나" };
+    const id = await insertPartner(pIn(`${T}긴계좌`), long);
+    const seen = verOf(await getPartner(id), PARTNER_VER);
+    let changes: Record<string, unknown> = {};
+    await updatePartner(id, seen, pIn(`${T}긴계좌`), { ...long, holder: "가".repeat(90) + "다" }, async (c, r) => { changes = diffRows(r.before, await getPartner(id, c)); });
+    expect(Object.keys(changes)).toEqual(["holder"]);
+    await expect(updatePartner(id, seen, pIn(`${T}긴계좌`, "02-5"), long)).rejects.toThrow(STALE_SAVE);
+  });
+
+  it("바꾸지 않은 칸은 변경 기록에 남지 않는다: 저장 전후를 같은 모습으로 읽는다(보유 법인카드의 사용 중지 등)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const got: string[][] = [];
+    const id = (await insertCard(`${T}기록카드`, `${T}-0909`)).insertId;
+    const card = (await getCard(id))!;
+    await updateCard(id, verOf(card, CARD_MASTER_VER), `${T}기록카드2`, `${T}-0909`, async (c, r) => { got.push(Object.keys(diffRows(r.before, await getCard(id, c)))); });
+    const p = await insertPartner(pIn(`${T}기록업체`), acc);
+    await updatePartner(p, verOf(await getPartner(p), PARTNER_VER), { ...pIn(`${T}기록업체`), contact_name: "바꿈" }, acc, async (c, r) => { got.push(Object.keys(diffRows(r.before, await getPartner(p, c)))); });
+    expect(got).toEqual([["card_name"], ["contact_name"]]);
+  });
+
+  it("소분류 추가·사용 중지의 변경 기록에는 잠근 뒤 읽은 지금 이름이 들어간다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const c1 = (await insertCate1(`${T}지금이름`)).insertId;
+    let parent = "", off = "";
+    await insertCate2({ ...(await getCate1(c1))!, cate_title: "옛 이름" }, `${T}기록소`, 1, async (_c, r) => { parent = r.parent; });
+    expect(await setCateOff(1, c1, true, "t", async (_c, n) => { off = n; })).toBe(true);
+    await setCateOff(1, c1, false, "t");
+    expect([parent, off]).toEqual([`${T}지금이름`, `${T}지금이름`]);
+    await expect(setCateOff(2, 999999999, true, "t")).rejects.toThrow(/삭제된 분류/);
   });
 
   it("업체: 같은 화면 지문으로 둘이 동시에 저장하면 하나만 된다", async (ctx) => {

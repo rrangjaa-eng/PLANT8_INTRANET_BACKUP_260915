@@ -8,6 +8,14 @@
  * - 회계 원장 매출은 계산서 발행일 기준. 대조표의 인트라넷 매출은 계산서 합계, 인트라넷 비용은 실행가.
  */
 
+/**
+ * 화면이 본 이월 상태의 지문(이월된 해|그 해에 둔 해|정한 사람|정한 때: 되돌렸다가 다시 정한 것도 다른 결정이다). 단추와 함께 보내고, 프로젝트를 잠근 뒤 지금 상태와 견준다.
+ * 해만 견주면, 이월했다가 되돌린 것과 「이월 안 함」으로 정해 둔 것이 모두 「2026년」으로 같아 보여
+ * 먼저 열어 둔 화면의 단추가 다른 사람이 막 정한 것을 말없이 뒤집었다(2차 검토 10).
+ */
+export const carrySeen = (c: { to_year: number | null; kept_year: number | null; by_name: string | null; updated_at: string | null } | null | undefined): string =>
+  [c?.to_year, c?.kept_year, c?.by_name, c?.updated_at].map((x) => x || "").join("|");
+
 /** 이월을 쓰기 시작하는 해: 이 해의 프로젝트부터 다음 해로 넘길 수 있다 */
 export const CARRY_FROM = 2026;
 

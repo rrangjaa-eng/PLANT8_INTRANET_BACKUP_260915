@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, checkLen, FormError, idOf, INT_MAX, intOf, num, rowName, safePath, str, withMsg } from "@/lib/form";
-import { firstTime, reply, run, sameVer, STALE_ROW, STALE_SAVE, verOf, type Reply } from "@/lib/action";
+import { claimRow, firstTime, pruneOnceTokens, reply, run, sameVer, STALE_ROW, STALE_SAVE, usedRows, verOf, type Reply } from "@/lib/action";
 import { bulkProblem } from "@/lib/ver";
 import { tx, type Db } from "@/lib/db";
 import { adjustPicked, adjustReasonProblem, adjustStatusOf, canAddLine, countInput, isCardLine, lineAmounts, LINE_STATUS, lineEditable, lineStateOf, NEW_LINE_MAX, projectLocked, type LinePay } from "@/lib/rules";
@@ -153,30 +153,41 @@ async function auditNew(me: Awaited<ReturnType<typeof requireUser>>, proNum: num
 const isAdjustInput = (v: LineInput) => adjustStatusOf(!!v.adjust, Number(v.execute ?? 0)) === LINE_STATUS.adjust;
 const LOCKED_ADD = "관리팀·대표 승인이 끝난 프로젝트에는 항목을 더할 수 없습니다. 이미 끝난 지급을 바로잡는 조정 항목은 관리팀이 넣을 수 있습니다.";
 
+/** 잠긴 프로젝트에 이 사람이 조정 줄조차 더할 수 없으면 적은 값을 검사하기 전에 알린다: 고쳐도 저장할 수 없는 값을 고치라고 하지 않는다(4차 검토 7) */
+const mustAdd = (me: Awaited<ReturnType<typeof requireUser>>, p: Parameters<typeof canAddLine>[1]) => {
+  if (!canAddLine(me, p, true)) throw new FormError(LOCKED_ADD);
+};
+/** 앞서 보낸 등록이 이미 들어갔는데(응답만 끊김) 그 뒤에 고쳐 다시 보냈다: 고친 값을 말없이 버리지도, 한 줄 더 만들지도 않는다(4차 검토 2) */
+const ODD_ADD = "이 항목은 앞서 보낸 내용으로 이미 등록되어 있습니다. 위 표에서 그 항목을 고치고, 이 새 항목은 「빼기」로 지워 주세요.";
+
 /**
  * 페이먼트 표 안의 새 줄 하나를 바로 등록한다 (옛 payment_ok. 등록된 줄들이 있는 표에서 「줄 추가」).
  * 화면을 옮기지 않고 답만 돌려주므로 다른 줄에 적던 내용이 남는다. 줄 수정은 saveLineRow·saveLinesBulk (옛 payment_modi)
  */
-export async function addLineRow(input: { pro_num: number; once: string } & Record<keyof RawNew, string>): Promise<Reply> {
+export async function addLineRow(input: { pro_num: number; once: string; odd?: string } & Record<keyof RawNew, string>): Promise<Reply> {
   const s = (k: keyof RawNew) => String(input?.[k] ?? "");
   const raw = { cate1: s("cate1"), cate1_text: s("cate1_text"), cate2_text: s("cate2_text"), price: s("price"), qty: s("qty"), days: s("days"), execute: s("execute"), company: s("company"), remark: s("remark"), adjust: s("adjust") };
   return reply(Object.values(raw), async () => {
     const me = await requireUser();
-    const fd = new FormData();
-    fd.set("_once", String(input?.once ?? ""));
-    if (!(await firstTime(fd))) return { ok: true, msg: "이미 등록되었습니다." };
+    const once = String(input?.once ?? "");
+    const again = (): Reply => (picked(input?.odd) ? { ok: false, msg: ODD_ADD, stale: true } : { ok: true, msg: "이미 등록되었습니다." });
     const p = await projectFor(me, idOf(input?.pro_num));
+    if ((await usedRows([once])).has(once)) return again();
+    mustAdd(me, p);
     const v = await readNew(raw, "");
     const locked = projectLocked(p);
     if (!canAddLine(me, p, isAdjustInput(v))) throw new FormError(LOCKED_ADD);
-    const { reopened } = await tx(async (c) => {
+    await pruneOnceTokens();
+    const done = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c, locked);
+      if (!(await claimRow(once, c))) return null;
       const id = await insertLine(p.pro_num, v, me.neo_id, c);
       const reopened = await reopenLeaderReview(p.pro_num, me, "견적 항목 추가", c);
       await auditNew(me, p.pro_num, [id], locked, c);
       return { reopened };
     });
-    return { ok: true, msg: "등록했습니다." + (reopened ? REOPEN_NOTE : "") };
+    if (!done) return again();
+    return { ok: true, msg: "등록했습니다." + (done.reopened ? REOPEN_NOTE : "") };
   });
 }
 
@@ -267,13 +278,11 @@ export async function saveLinesBulk(fd: FormData) {
     const p = await projectFor(me, num(fd, "pro_num"));
     const back = safePath(str(fd, "back", 1000), `/projects/${p.pro_num}/lines`);
     const nc1 = all(fd, "n_cate1"), nt1 = all(fd, "n_cate1_text"), nt2 = all(fd, "n_cate2_text"), nprice = all(fd, "n_price"), nqty = all(fd, "n_qty");
-    const ndays = all(fd, "n_days"), nexe = all(fd, "n_execute"), nco = all(fd, "n_company"), nrm = all(fd, "n_remark"), nadj = all(fd, "n_adjust");
-    if ([nt1, nt2, nprice, nqty, ndays, nexe, nco, nrm, nadj].some((a) => a.length !== nc1.length))
+    const ndays = all(fd, "n_days"), nexe = all(fd, "n_execute"), nco = all(fd, "n_company"), nrm = all(fd, "n_remark"), nadj = all(fd, "n_adjust"), nonce = all(fd, "n_once"), nodd = all(fd, "n_odd");
+    if ([nt1, nt2, nprice, nqty, ndays, nexe, nco, nrm, nadj, nonce, nodd].some((a) => a.length !== nc1.length))
       throw new FormError("새 항목의 입력 칸이 어긋났습니다. 화면을 새로 불러온 뒤 다시 등록해 주세요.");
     if (nc1.length > NEW_LINE_MAX) throw new FormError(`새 항목은 한 번에 ${NEW_LINE_MAX}개까지 등록할 수 있습니다.`);
     const news = nc1.map((c, i): RawNew => ({ cate1: c, cate1_text: nt1[i], cate2_text: nt2[i], price: nprice[i], qty: nqty[i], days: ndays[i], execute: nexe[i], company: nco[i], remark: nrm[i], adjust: nadj[i] }));
-    // 새 항목이 있으면 이미 저장한 전송인지부터 본다: 첫 저장 뒤 업체·분류가 중지됐거나 줄이 달라졌다고 저장 안 된 것처럼 알리지 않게
-    if (news.some(newTouched) && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const nums = all(fd, "l_num").map(idOf);
     const ver = all(fd, "l_ver"), price = all(fd, "l_price"), qty = all(fd, "l_qty"), days = all(fd, "l_days");
     const exe = all(fd, "l_execute"), company = all(fd, "l_company"), remark = all(fd, "l_remark");
@@ -282,16 +291,22 @@ export async function saveLinesBulk(fd: FormData) {
     const withCate = c1.length === nums.length && t1.length === nums.length && t2.length === nums.length;
     // 「조정」 칸도 줄마다 하나씩 왔을 때만 읽는다 (어긋나면 다른 줄이 조정 줄이 된다)
     const withAdjust = adj.length === nums.length;
+    // 화면이 「고친 줄」 표시를 줄마다 보냈으면 고친 줄만 본다. 손대지 않은 줄까지 견주면 남이 고치거나 지운 줄마다 내가 고친 것처럼 막혔다
+    const dirty = all(fd, "l_dirty");
+    const untouched = (i: number) => dirty.length === nums.length && dirty[i] !== "Y";
     const changes: Change[] = [];
     const payOf = await linePayments(p.pro_num);
     // 그사이 달라진 항목은 하나만 찾고 멈추지 않고 모두 모아 알린다: 지워진 항목은 돌아온 표에서 사라지므로, 다른 항목 이야기만 하면 거기 적은 내용이 말없이 없어진다
     const gone: string[] = [], stuck: string[] = [], stale: string[] = [], bad: string[] = [];
     for (let i = 0; i < nums.length; i++) {
+      if (untouched(i)) continue;
       const line = nums[i] ? await getLine(nums[i]) : undefined;
       if (!line || line.pro_num !== p.pro_num) {
         gone.push(`「${t2[i]?.trim() || company[i]?.trim() || "이름 없는 항목"}」`);
         continue;
       }
+      // 고칠 수 있는 항목인지, 남이 고쳤는지는 적은 값이 맞는지와 따로 본다. 적은 값부터 보면 이미 결재가 진행된 항목에 「금액을 확인해 주세요」라고만 알렸다(4차 검토 7)
+      const off = !lineEditable(line, p, payOf.get(line.num) ?? null) ? stuck : !sameVer(ver[i] ?? "", verOf(line, LINE_VER)) ? stale : null;
       let ch: Change | null = null;
       try {
         ch = await readRow(line, {
@@ -301,36 +316,54 @@ export async function saveLinesBulk(fd: FormData) {
         }, payOf.get(line.num) ?? null);
       } catch (e) {
         if (!(e instanceof FormError)) throw e;
-        bad.push(e.message);
+        if (off !== stuck) bad.push(e.message);
+        off?.push(`「${lineTitle(line)}」`);
         continue;
       }
       if (!ch) continue;
-      if (!lineEditable(line, p, payOf.get(line.num) ?? null)) stuck.push(`「${lineTitle(line)}」`);
-      else if (!sameVer(ver[i] ?? "", verOf(line, LINE_VER))) stale.push(`「${lineTitle(line)}」`);
+      off?.push(`「${lineTitle(line)}」`);
       changes.push(ch);
     }
     const problem = bulkProblem({ gone, stuck, stale, bad });
     if (problem) throw new FormError(problem);
     // 표 안에서 「줄 추가」로 적은 새 줄: 아무것도 적지 않은 줄은 건너뛴다. 한 줄이라도 잘못되면 하나도 저장·등록하지 않는다
-    const fresh: LineInput[] = [];
-    for (const [i, raw] of news.entries()) if (newTouched(raw)) fresh.push(await readNew(raw, `${rowName(i, "새 ")} 항목: `));
+    const fresh: { v: LineInput; once: string; odd: boolean; where: string }[] = [];
+    // 앞서 등록된 새 항목은 적은 값을 다시 검사하지 않는다(usedRows)
+    const used = await usedRows(nonce);
+    let again = 0;
+    for (const [i, raw] of news.entries()) {
+      if (!newTouched(raw)) continue;
+      const where = `${rowName(i, "새 ")} 항목: `;
+      if (used.has(nonce[i])) {
+        if (picked(nodd[i])) throw new FormError(where + ODD_ADD);
+        again++;
+        continue;
+      }
+      mustAdd(me, p);
+      fresh.push({ v: await readNew(raw, where), once: nonce[i], odd: picked(nodd[i]), where });
+    }
     const locked = projectLocked(p);
-    if (fresh.some((v) => !canAddLine(me, p, isAdjustInput(v)))) throw new FormError(LOCKED_ADD);
-    if (!changes.length && !fresh.length) redirect(withMsg(back, "바뀐 내용이 없습니다."));
-    const { reopened } = await tx(async (c) => {
+    if (fresh.some(({ v }) => !canAddLine(me, p, isAdjustInput(v)))) throw new FormError(LOCKED_ADD);
+    if (!changes.length && !fresh.length && !again) redirect(withMsg(back, "바뀐 내용이 없습니다."));
+    if (fresh.length) await pruneOnceTokens();
+    const { reopened, added } = await tx(async (c) => {
       // 잠긴 프로젝트는 고칠 줄이 없고(lineEditable) 관리팀의 조정 줄만 들어온다(canAddLine)
       await lockOpenProject(p.pro_num, c, locked && !changes.length);
       const held = await lockLinesForEdit(changes.map((ch) => ch.line), c);
       for (const ch of changes) await writeRow(ch, held.get(Number(ch.line.num))!, me.neo_id, c);
       const out: number[] = [];
-      for (const v of fresh) out.push(await insertLine(p.pro_num, v, me.neo_id, c));
-      const reopened = await reopenLeaderReview(p.pro_num, me, "견적 항목 수정", c);
+      for (const { v, once, odd, where } of fresh) {
+        if (await claimRow(once, c)) out.push(await insertLine(p.pro_num, v, me.neo_id, c));
+        else if (odd) throw new FormError(where + ODD_ADD);
+      }
+      const reopened = changes.length || out.length ? await reopenLeaderReview(p.pro_num, me, "견적 항목 수정", c) : false;
       for (const ch of changes)
         await audit(me, { kind: "line", action: "수정", num: ch.line.num, pro: p.pro_num, title: lineTitle(ch.line), before: ch.line, after: await getLine(ch.line.num, c) }, c);
       await auditNew(me, p.pro_num, out, locked, c);
-      return { reopened };
+      return { reopened, added: out.length };
     });
-    const done = [changes.length ? `${changes.length}건을 저장했습니다.` : "", fresh.length ? `새 항목 ${fresh.length}건을 등록했습니다.` : ""].filter(Boolean).join(" ");
+    again += fresh.length - added;
+    const done = [changes.length ? `${changes.length}건을 저장했습니다.` : "", added ? `새 항목 ${added}건을 등록했습니다.` : "", again ? `새 항목 ${again}건은 이미 등록되어 있어 두 번 넣지 않았습니다.` : ""].filter(Boolean).join(" ");
     redirect(withMsg(back, done + (reopened ? REOPEN_NOTE : "") + (await boundNote(p.pro_num, changes.map((c) => c.line.num)))));
   }, "/projects");
 }
@@ -353,12 +386,20 @@ export async function saveLineRow(input: { pro_num: number; num: number; ver: st
     if (!line || line.pro_num !== p.pro_num) throw new FormError("그사이 지워진 항목입니다. 화면을 새로 불러와 확인해 주세요.");
     const now = verOf(line, LINE_VER);
     const pay = (await paymentForLine(p.pro_num, line.num)) ?? null;
-    const ch = await readRow(line, raw, pay);
-    if (!ch) return { ok: true, msg: "바뀐 내용이 없습니다.", ver: now };
+    // 고칠 수 있는 항목인지 먼저 보고, 그다음 적은 값을 본다(4차 검토 7)
     if (!lineEditable(line, p, pay)) throw new FormError("그사이 페이먼트 결재가 진행되어 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
     const sent = String(input?.ver ?? "");
-    if (!sameVer(sent, now))
-      return staleRow;
+    const old = !sameVer(sent, now);
+    let ch: Change | null;
+    try {
+      ch = await readRow(line, raw, pay);
+    } catch (e) {
+      // 남이 고친 항목이면 새 값부터 받아 온다. 적은 값의 잘못은 다시 누를 때 알린다
+      if (old && e instanceof FormError) return staleRow;
+      throw e;
+    }
+    if (!ch) return { ok: true, msg: "바뀐 내용이 없습니다.", ver: now };
+    if (old) return staleRow;
     const done = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c);
       const held = await lockLineForEdit(line, c);
@@ -414,10 +455,12 @@ export async function removeLine(fd: FormData) {
     if (pay) throw new FormError(`페이먼트(P.NO ${pay.num})에 묶인 항목입니다. 페이먼트를 먼저 지워 주세요.`);
     const reopened = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c);
-      await deleteLine(await lockLineForEdit(line, c, { forDelete: true, mayDropOrphanCard: isMgmt(me) }), c);
+      const now = await lockLineForEdit(line, c, { forDelete: true, mayDropOrphanCard: isMgmt(me) });
+      await deleteLine(now, c);
+      // 지운 내용은 잠근 뒤 읽은 줄로 남긴다 (화면을 열 때 읽은 줄로 남기면 그사이 고친 금액이 기록에서 사라진다)
+      await audit(me, { kind: "line", action: "삭제", num: now.num, pro: p.pro_num, title: lineTitle(now), before: now }, c);
       return reopenLeaderReview(p.pro_num, me, "견적 항목 삭제", c);
     });
-    await audit(me, { kind: "line", action: "삭제", num: line.num, pro: p.pro_num, title: lineTitle(line), before: line });
     redirect(withMsg(back, "삭제했습니다." + (reopened ? REOPEN_NOTE : "")));
   }, "/projects");
 }

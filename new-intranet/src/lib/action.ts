@@ -1,14 +1,14 @@
 import "server-only";
 import { savesBlocked } from "./cutover";
-import { randomUUID } from "node:crypto";
 import { headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
-import { DB_LIMITS, exec, nowKst, one } from "./db";
+import { DB_LIMITS, exec, nowKst, one, rows, type Db } from "./db";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { DuplicateSubmit, OnceMisuse, holdToken, onceMode, unusedToken, withOnceSlot, writtenToken } from "./once";
 import { FormError, stripMsg, withMsg } from "./form";
 import { logError } from "./log";
+import { isToken, newToken } from "./onceToken";
 import { anyFieldLabel } from "./auditLabels";
 
 /** 저장 동작이 실패했을 때 돌아갈 곳: 폼이 있던 화면(주소 그대로) */
@@ -146,17 +146,19 @@ export async function reply(values: unknown[], fn: () => Promise<Reply>): Promis
 /* ───── 같은 등록이 두 번 들어오는 것 막기 (연타·두 번 전송) ───── */
 
 /** 폼에 숨겨 넣는 한 번용 표 */
-export const newOnce = () => randomUUID();
+export const newOnce = newToken;
+/** 표가 없거나 모양이 다른 요청: 처음 온 것인지 알 수 없으므로 저장하지 않는다(지문이 빈 저장을 받지 않는 ver.sameVer 와 같은 규칙) */
+const NO_TOKEN = "저장 확인 표시가 빠져 저장하지 않았습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.";
 
 /** 같은 표가 두 번 왔을 때의 안내(첫 전송은 저장됨) */
-const AGAIN = "이미 저장되었습니다. 저장이 두 번 전송되어 한 번만 저장했습니다.";
+const AGAIN = "이미 저장되었습니다. 저장이 두 번 전송되어 한 번만 저장했습니다. 그 뒤에 고친 내용이 있으면 이 화면에서 다시 고쳐 주세요.";
 
 /**
  * 두 번 눌림 방지 표의 지난 줄 정리. 표는 화면을 연 뒤 저장할 때까지만 쓰이므로 이틀 지난 것은 지운다.
  * 새 표를 맡길 때마다 같이 지운다: 확률로 가끔 지우지 않고, 가져오기 작업에 맡기지도 않는다(전환 뒤 작업을 멈춰도 표가 쌓이지 않게).
  * 지난 줄은 created_at 색인으로 찾으므로 보통 0줄이고 가볍다. 정리가 실패해도 저장은 막지 않는다(기록만 남김).
  */
-async function pruneOnceTokens() {
+export async function pruneOnceTokens() {
   try {
     await exec("DELETE FROM app_submit_token WHERE created_at < DATE_SUB(?, INTERVAL 2 DAY)", [nowKst()]);
   } catch (e) {
@@ -198,7 +200,7 @@ async function againTo(token: string, back: string) {
  */
 export async function firstTime(fd: FormData): Promise<boolean> {
   const t = String(fd.get("_once") ?? "");
-  if (!/^[0-9a-f-]{36}$/.test(t)) return true;
+  if (!isToken(t)) throw new FormError(NO_TOKEN);
   const hit = await one<{ made_url: string | null }>("SELECT made_url FROM app_submit_token WHERE token = ?", [t]);
   if (hit) {
     if (hit.made_url && onceMode() === "run") redirect(withMsg(hit.made_url, AGAIN));
@@ -207,6 +209,28 @@ export async function firstTime(fd: FormData): Promise<boolean> {
   await pruneOnceTokens();
   holdToken(t);
   return true;
+}
+
+/**
+ * 한 번 저장에 새 자료가 여럿 들어올 때(페이먼트 표의 새 줄): 새 줄마다 제 표를 갖고, 저장하는 트랜잭션 안에서 줄마다 표를 적는다.
+ * 줄의 「등록」과 표 전체의 「일괄 저장」이 같은 줄의 같은 표를 쓰므로, 어느 단추로 몇 번 와도 한 번만 등록된다(예전엔 두 단추의 표가 달라 두 번 들어갔다).
+ * 이미 쓴 표면 false: 그 줄만 건너뛴다. 저장이 되돌려지면 표도 함께 되돌아간다. 같은 표가 동시에 오면 앞의 저장이 끝날 때까지 기다렸다 안다.
+ * 프로젝트처럼 두 저장이 함께 잠그는 행을 먼저 잠근 뒤 부른다(표를 기다리다 서로 막히지 않게).
+ */
+export async function claimRow(token: string, c: Db): Promise<boolean> {
+  if (!isToken(token)) throw new FormError(NO_TOKEN);
+  const r = await exec("INSERT IGNORE INTO app_submit_token (token, created_at) VALUES (?, ?)", [token, nowKst()], c);
+  return r.affectedRows > 0;
+}
+
+/**
+ * 이미 쓴 줄 표들. 적은 값을 검사하기 전에 본다: 첫 전송은 저장됐는데 답만 끊긴 뒤 업체·분류가 사용 중지되면,
+ * 다시 보낸 줄에 「사용 중지한 업체입니다」라고 알려 등록되지 않은 것처럼 보였다. 두 번 등록을 막는 것은 그대로 claimRow 다.
+ */
+export async function usedRows(tokens: string[]): Promise<Set<string>> {
+  const t = tokens.filter(isToken);
+  if (!t.length) return new Set();
+  return new Set((await rows<{ token: string }>(`SELECT token FROM app_submit_token WHERE token IN (${t.map(() => "?").join(",")})`, t)).map((r) => r.token));
 }
 
 /* ───── 두 사람이 같은 자료를 고칠 때 나중 저장이 앞사람 것을 말없이 덮는 것 막기 ───── */

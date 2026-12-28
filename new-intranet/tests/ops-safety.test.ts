@@ -11,6 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { fakeReady, READY_URL_CASE } from "./fakeReady";
 
 const root = process.cwd();
 const read = (p: string) => fs.readFileSync(path.join(root, p), "utf8");
@@ -150,9 +151,11 @@ esac
 case "$*" in
   *"executions list"*) exit 0;;
   *"scheduler jobs describe"*"value(state)"*) echo ENABLED; exit 0;;
+  ${READY_URL_CASE}
 esac
 echo op-1
 `, { mode: 0o755 });
+  fakeReady(dir, log);
   const r = spawnSync("bash", [path.join(root, "deploy/restore-db.sh"), PROJECT, ...args], {
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, input: answer, encoding: "utf8",
   });

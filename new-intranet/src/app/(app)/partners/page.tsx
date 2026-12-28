@@ -20,6 +20,7 @@ import { parseSort, sortParams } from "@/lib/sort";
 import { partnerAccounts } from "@/lib/repo/accounts";
 import { BANK_NAMES } from "@/lib/bankAccount";
 import { ActionForm } from "@/components/ActionForm";
+import { PartnerAccount } from "@/components/AccountFields";
 import { auditView } from "@/lib/audit";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
@@ -88,12 +89,10 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
             <label>담당자<input name="contact_name" defaultValue={edit?.contact_name ?? ""} maxLength={100} /></label>
             <label>전화<input name="contact_phone" defaultValue={edit?.contact_phone ?? ""} maxLength={100} /></label>
             <label>휴대폰<input name="contact_hphone" defaultValue={edit?.contact_hphone ?? ""} maxLength={100} /></label>
-            <label>은행<input name="bank" list="bank-names" defaultValue={ea?.bank ?? ""} maxLength={30} placeholder="예: 신한은행" /></label>
-            <label>계좌번호<input name="account_no" defaultValue={ea?.account ?? ""} maxLength={40} inputMode="numeric" pattern="\s*[0-9][0-9\s\-]*\s*" title="숫자와 - 만 적어 주세요." placeholder="숫자와 - 만" /></label>
-            <label>예금주<input name="holder" defaultValue={ea?.holder ?? ""} maxLength={100} /></label>
+            {/* 지문(PARTNER_VER)과 같은 때 읽은 값을 보여 준다 */}
+            <PartnerAccount bank={edit?.bank ?? ""} account={edit?.account_no ?? ""} holder={edit?.holder ?? ""} />
             {edit && ea && !ea.sure && ea.raw && <small className="error wide">예전 계좌 칸 「{ea.raw}」을 자동으로 나눴습니다. 맞는지 확인해 주세요. ({ea.note})</small>}
           </fieldset>
-          <datalist id="bank-names">{BANK_NAMES.map((b) => <option key={b} value={b} />)}</datalist>
           <div className="actions">
             <button className="btn primary" type="submit">저장</button>
             <a className="btn" href={back}>취소</a>

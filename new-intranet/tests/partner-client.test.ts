@@ -17,6 +17,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/session", () => ({ requireUser: async () => who.me, requireMgmt: async () => who.me, requireAdminTeam: async () => who.me, currentUser: async () => who.me }));
 
+import { newToken } from "@/lib/onceToken";
 import { exec, one, pool, rows } from "@/lib/db";
 import { dbUp } from "./dbUp";
 import type { Member } from "@/lib/roles";
@@ -39,6 +40,7 @@ const BIZ2 = "2208162517";
 /** 저장하고 돌아온 안내 글 */
 async function send(act: (fd: FormData) => Promise<unknown>, v: Record<string, string>): Promise<{ msg: string; error: string }> {
   const fd = new FormData();
+  fd.set("_once", newToken());
   for (const [k, x] of Object.entries(v)) fd.set(k, x);
   try { await act(fd); } catch (e) {
     if (!(e instanceof Moved)) throw e;
@@ -50,6 +52,7 @@ async function send(act: (fd: FormData) => Promise<unknown>, v: Record<string, s
 const numOf = async (company: string) => Number((await one<{ num: number }>("SELECT num FROM fone_partners WHERE company = ? ORDER BY num DESC LIMIT 1", [company]))?.num ?? 0);
 const acc = (no: string) => ({ bank: "신한은행", account_no: no, holder: "예금" });
 const clean = async () => {
+  await exec("DELETE FROM QUOTATION_PAYMENT WHERE pay_wirteid = '__pc_admin'");
   await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE '\\_\\_pc%'");
   await exec("DELETE A FROM app_partner_info A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE '\\_\\_pc%'");
   await exec("DELETE FROM fone_partners WHERE company LIKE '\\_\\_pc%'");

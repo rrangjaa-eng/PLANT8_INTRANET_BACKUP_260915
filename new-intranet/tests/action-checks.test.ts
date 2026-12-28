@@ -220,3 +220,139 @@ describe("조정 줄 서버 검사", () => {
     }
   });
 });
+
+describe("페이먼트 표 저장 — 여러 명이 함께 고칠 때", () => {
+  const NEW = ["cate1", "cate1_text", "cate2_text", "price", "qty", "days", "execute", "company", "remark", "adjust", "once", "odd"] as const;
+  const bulk = async (add: { l?: Record<string, string>[]; n?: Record<string, string>[] }) => {
+    const { saveLinesBulk } = await import("@/app/(app)/projects/lineActions");
+    const fd = new FormData();
+    fd.set("pro_num", String(proNum));
+    for (const r of add.l ?? []) for (const [k, v] of Object.entries(r)) fd.append(`l_${k}`, v);
+    for (const r of add.n ?? []) for (const k of NEW) fd.append(`n_${k}`, r[k] ?? "");
+    return moved(saveLinesBulk(fd));
+  };
+  const count = async (remark: string) => Number((await one<{ n: number }>("SELECT COUNT(*) n FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = ?", [proNum, remark]))?.n);
+  const line = async (remark: string) => {
+    const { getLine, LINE_VER } = await import("@/lib/repo/lines");
+    const { verOf } = await import("@/lib/ver");
+    const l = (await getLine(await insertLine(proNum, { ...cat, price: 1000, qty: 1, days: 1, execute: 1000, company: CO, remark }, staff.neo_id, pool())))!;
+    return { l, row: (o: Record<string, string> = {}) => ({ num: String(l.num), ver: verOf(l, LINE_VER), price: "1000", qty: "1", days: "1", execute: "1000", company: CO, remark, dirty: "Y", ...o }) };
+  };
+
+  it("같은 새 줄이 줄 「등록」과 「일괄 저장」으로 함께 와도 한 번만 등록된다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { addLineRow } = await import("@/app/(app)/projects/lineActions");
+    const row = rowIn({ remark: "__한번만", execute: "100" });
+    const [a, b] = await Promise.all([addLineRow(row), bulk({ n: [row as unknown as Record<string, string>] })]);
+    expect(a.ok && !b.error, JSON.stringify([a, b])).toBe(true);
+    expect(await count("__한번만")).toBe(1);
+    expect((await bulk({ n: [row as unknown as Record<string, string>] })).msg).toMatch(/두 번 넣지 않았습니다/);
+    expect(await count("__한번만")).toBe(1);
+  });
+  it("응답이 끊긴 뒤 고쳐서 다시 보낸 새 줄(odd): 버리지도 두 번 넣지도 않고 이미 등록됐다고 알린다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { addLineRow } = await import("@/app/(app)/projects/lineActions");
+    const row = rowIn({ remark: "__끊긴뒤", execute: "100" });
+    expect((await addLineRow(row)).ok).toBe(true);
+    const again = { ...row, execute: "200", odd: "Y" };
+    expect(await addLineRow(again)).toMatchObject({ ok: false, stale: true, msg: expect.stringMatching(/이미 등록되어/) });
+    const other = rowIn({ remark: "__함께온줄", execute: "100" });
+    expect((await bulk({ n: [other, again] as unknown as Record<string, string>[] })).error).toMatch(/이미 등록되어/);
+    // 함께 온 다른 줄도 넣지 않았으므로, 알려 준 대로 그 줄을 빼고 다시 누르면 들어간다
+    expect([await count("__끊긴뒤"), await count("__함께온줄")]).toEqual([1, 0]);
+    expect((await bulk({ n: [other] as unknown as Record<string, string>[] })).error).toBeFalsy();
+    expect(await count("__함께온줄")).toBe(1);
+  });
+  it("결재가 진행된 항목은 적은 값이 잘못돼도 「고칠 수 없다」를 알린다(값을 고치라고 하지 않는다)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { saveLineRow } = await import("@/app/(app)/projects/lineActions");
+    const a = await line("__진행됨");
+    const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, pay_money, pay_wirteid, REQ_MANAGER) VALUES (?, '1,000', ?, 'Y')", [proNum, staff.neo_id])).insertId;
+    await setPaymentLines(pay, [a.l.num], pool());
+    await exec("UPDATE QUOTATION_LINE SET pay_status = ? WHERE num = ?", [LINE_STATUS.requested, a.l.num]);
+    const bad = a.row({ execute: "글자" });
+    const b = await bulk({ l: [bad] });
+    expect(b.error).toMatch(/결재가 진행되어/);
+    expect(b.error).not.toMatch(/실행가/);
+    expect(await saveLineRow({ ...bad, pro_num: proNum, num: a.l.num } as never)).toMatchObject({ ok: false, msg: expect.stringMatching(/결재가 진행되어/) });
+  });
+  it("모르는 모양의 표로 온 새 줄은 등록하지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { addLineRow } = await import("@/app/(app)/projects/lineActions");
+    expect(await addLineRow(rowIn({ remark: "__모르는표", once: "row-1" }))).toMatchObject({ ok: false, msg: expect.stringMatching(/저장 확인 표시/) });
+    expect(await count("__모르는표")).toBe(0);
+  });
+  it("손대지 않은 줄은 남이 고쳤거나 지웠어도 내 저장을 막지 않고, 손댄 줄은 모두 모아 알린다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const a = await line("__묶음가"), b = await line("__묶음나"), d = await line("__묶음다");
+    await exec("UPDATE QUOTATION_LINE SET quo_company = '남이고침' WHERE num = ?", [b.l.num]);
+    await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [d.l.num]);
+    const mine = a.row({ remark: "__묶음가2" });
+    const both = await bulk({ l: [mine, b.row({ execute: "2000" }), d.row({ execute: "2000" })] });
+    expect(both.error).toMatch(/지웠습니다/);
+    expect(both.error).toMatch(/한 번 더 저장|다시 채/);
+    expect(await count("__묶음가2")).toBe(0);
+    expect((await bulk({ l: [mine, b.row({ dirty: "N" }), d.row({ dirty: "N" })] })).msg).toMatch(/1건을 저장/);
+    expect(await count("__묶음가2")).toBe(1);
+  });
+  it("잠근 뒤에도 못 고치는 줄을 모두 모아 알리고, 고칠 수 없는 줄에는 「한 번 더 저장」이라고 하지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { tx } = await import("@/lib/db");
+    const { lockLineForEdit, lockLinesForEdit } = await import("@/lib/repo/lineLock");
+    const a = await line("__잠금가"), b = await line("__잠금나");
+    await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [a.l.num]);
+    await exec("UPDATE QUOTATION_LINE SET pay_status = ?, quo_company = '바뀜' WHERE num = ?", [LINE_STATUS.requested, b.l.num]);
+    const err = await tx((c) => lockLinesForEdit([a.l, b.l], c)).then(() => "", (e) => String(e.message));
+    expect(err).toMatch(/지웠습니다.*결재가 진행되어/);
+    await expect(tx((c) => lockLineForEdit(b.l, c))).rejects.toThrow(/결재가 진행/);
+    await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [b.l.num]);
+  });
+});
+
+describe("승인으로 잠긴 자료는 「다시 저장」이 아니라 잠겼다고 알린다", () => {
+  it("프로젝트", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { getProject, PROJECT_VER, updateProject } = await import("@/lib/repo/projects");
+    const { verOf } = await import("@/lib/ver");
+    const p = (await getProject(proNum))!;
+    const v = { client: "__a", client_kor: "검사고객", client_name: "", team: "기획실", subteam: "__a검사팀", project_quotation: 0, start_date: "2026.12.20", end_date: "",
+      project_place: "딴곳", project_target: "", project_name: p.project_name ?? "", po_gbn: "N", po_number: "", description: "", common_project: "team" };
+    await exec("UPDATE fone_project SET confirm_admin = 'Y', project_place = '남이' WHERE pro_num = ?", [proNum]);
+    try {
+      await expect(updateProject(proNum, verOf(p, PROJECT_VER), v, null, staff)).rejects.toThrow(/승인이 나서 고칠 수 없습니다/);
+    } finally {
+      await exec("UPDATE fone_project SET confirm_admin = 'N', project_place = '' WHERE pro_num = ?", [proNum]);
+    }
+  });
+});
+
+describe("이월 단추", () => {
+  it("그사이 다른 사람이 정했으면(해가 같아 보여도) 바꾸지 않고 알린다. 표시가 빠져도 받지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { carryDecide } = await import("@/app/(app)/projects/carryActions");
+    const { carrySeen } = await import("@/lib/carryRules");
+    const { getCarry } = await import("@/lib/repo/carry");
+    who.me = admin;
+    const press = (act: string, seen: string | null) => {
+      const fd = new FormData();
+      fd.set("pro_num", String(proNum));
+      fd.set("carry_act", act);
+      fd.set("from_year", "2026");
+      if (seen !== null) fd.set("_carry_seen", seen);
+      return moved(carryDecide(fd));
+    };
+    const none = carrySeen(null);
+    try {
+      expect((await press("carry", null)).error).toMatch(/화면 정보가 빠져/);
+      expect(await getCarry(proNum)).toBeFalsy();
+      await press("keep", none);
+      // 「이월 안 함」으로 정해진 뒤 먼저 열어 둔 화면에서 이월을 누름
+      expect((await press("carry", none)).error).toMatch(/「이월 안 함」으로 정한/);
+      expect((await getCarry(proNum))?.to_year ?? null).toBeNull();
+      await press("unkeep", carrySeen(await getCarry(proNum)));
+      expect((await press("carry", carrySeen(await getCarry(proNum)))).msg).toMatch(/2027년으로 이월했습니다/);
+    } finally {
+      await exec("DELETE FROM app_project_carry WHERE pro_num = ?", [proNum]);
+    }
+  });
+});

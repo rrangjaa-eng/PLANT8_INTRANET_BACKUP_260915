@@ -3,7 +3,6 @@ import { FormError } from "../form";
 import type { Member } from "../roles";
 import { baseYearSql, yearSql } from "./extraTables";
 import { lineSumSql } from "../rules";
-import { verOf } from "../ver";
 import { showDate } from "../dates";
 
 /** 프로젝트 이월. 규칙은 lib/carryRules.ts */
@@ -13,13 +12,7 @@ export async function getCarry(proNum: number, db: Db = pool()): Promise<Carry |
   return one<Carry>("SELECT pro_num, to_year, kept_year, by_name, updated_at FROM app_project_carry WHERE pro_num = ?", [proNum], db);
 }
 
-/**
- * 이월 결정의 지문: 화면이 보여 준 결정과 지금 결정이 같은지 본다. 누가 언제 정했는지까지 넣는다
- * (되돌렸다가 다시 정한 것도 다른 결정이다). 아직 아무도 정하지 않은 프로젝트(줄이 없음)도 빈 글자가 아닌 지문이 있다.
- */
-const CARRY_VER = ["to_year", "kept_year", "by_name", "updated_at"];
 type Decision = { to_year: number | null; kept_year: number | null; by_name: string | null; updated_at: string | null };
-export const carryVer = (c: Decision | undefined): string => verOf(c ?? {}, CARRY_VER);
 
 /** 지금 결정을 안내에 적는 말: 무엇으로, 누가, 언제 */
 export function carryNow(c: Decision | undefined, year: number | null): string {

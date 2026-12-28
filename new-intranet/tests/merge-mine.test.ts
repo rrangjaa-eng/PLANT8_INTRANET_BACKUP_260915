@@ -3,7 +3,7 @@
  * 폼(FormKeeper)과 페이먼트 표 줄(LineCells)이 같은 규칙(lib/mergeMine)을 쓴다.
  */
 import { describe, expect, it } from "vitest";
-import { clashText, mergeMine } from "@/lib/mergeMine";
+import { clashText, mergeMine, savedNow } from "@/lib/mergeMine";
 import { mergeRow, openClash, takeOther } from "@/lib/lineMerge";
 import { readFileSync } from "node:fs";
 import { bulkProblem } from "@/lib/ver";
@@ -75,6 +75,14 @@ describe("아직 정하지 않은 겹침(open)", () => {
   });
   it("그 값으로 정했으면 겹친 것이 아니다", () => {
     expect(mergeMine("B", "B", "B", Object.is, true)).toEqual({ value: "B" });
+  });
+});
+
+describe("되돌아온 화면에서 지금 저장된 값(savedNow)", () => {
+  it("화면이 내가 적은 글자를 그대로 들고 있으면 서버가 그려 준 값을 쓴다", () => {
+    expect(savedNow("내", "내", "서버")).toBe("서버");
+    expect(savedNow("새값", "내", "서버")).toBe("새값");
+    expect(savedNow("내", "내", undefined)).toBe("내");
   });
 });
 

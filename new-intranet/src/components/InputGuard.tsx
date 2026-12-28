@@ -3,7 +3,6 @@ import { useEffect } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { listCond, withoutFlash } from "@/lib/flashParams";
 import { REFILLED, SENT } from "./ActionForm";
-import { EDITED } from "./keepGroup";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { pageHeld, UNSAVED_ATTR, UNSAVED_EVENT, UNSAVED_RECHECK } from "@/lib/unsaved";
 
@@ -205,7 +204,6 @@ export function InputGuard() {
       [window, "p8:saved", onSaved],
       [window, SENT, onSent],
       [window, REFILLED, onRefilled],
-      [window, EDITED, onRefilled],
       [window, UNSAVED_RECHECK, () => dirty.sync()],
       [document, "click", onClick, true],
       [window, "beforeunload", onUnload],

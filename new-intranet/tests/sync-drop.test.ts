@@ -5,9 +5,17 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
 import { exec, pool } from "@/lib/db";
 import { syncDropsFor } from "@/lib/cutover";
-import { dropField, dropLine } from "@/lib/syncDrop";
+import { dropField, dropLine, dropLines } from "@/lib/syncDrop";
 
 describe("띠 글", () => {
+  it("글이 같은 기록은 하나로 줄이되 몇 건인지 적는다", () => {
+    const d = (pk: string) => ({ run_at: "2026-12-28 14:15", tbl: "L", pk, detail: "금액 칸: …" });
+    const refs = ["1", "2", "3"].map((pk) => ({ tbl: "L", pk, what: pk === "3" ? "「나」 항목" : "「가」 항목" }));
+    const out = dropLines([d("1"), d("2"), d("3")], refs);
+    expect(out).toHaveLength(2);
+    expect(out[0]).toMatch(/「가」 항목.*\(2건\)$/);
+    expect(out[1]).not.toMatch(/건\)$/);
+  });
   it("DB 칸 이름은 화면 이름으로, 묶음 이름은 그대로, 모르는 칸 이름은 내보내지 않는다", () => {
     expect(dropField("금액 칸: 양쪽에서 다르게 고쳐 새 인트라넷 값을 둠 (…)")).toBe("금액 칸");
     expect(dropField("quo_company: 양쪽에서 다르게 고쳐 새 인트라넷 값을 둠")).not.toMatch(/quo_company/);

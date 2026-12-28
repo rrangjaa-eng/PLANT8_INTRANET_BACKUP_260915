@@ -4,8 +4,10 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { rememberList } from "./ListLink";
 import { REFILLED, SENT } from "./ActionForm";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
-import { EDITED, FORM_SAVED, groupsOf } from "./keepGroup";
-import { clashText, mergeMine } from "@/lib/mergeMine";
+import { FORM_SAVED, groupsOf } from "./keepGroup";
+import { clearLeft, isDropping, leave, LeftOver, setDropping } from "./leftOver";
+import { clashText, mergeMine, savedNow } from "@/lib/mergeMine";
+import { sameField } from "@/lib/sameSaved";
 import { baseAfter, findForm, identOf, ordOf, type FormMark } from "@/lib/keepForm";
 
 /**
@@ -15,22 +17,32 @@ import { baseAfter, findForm, identOf, ordOf, type FormMark } from "@/lib/keepFo
  *     (두 번 전송을 막는 곳은 셋이고 맡은 길이 다르다: 폼 전송은 여기, 표의 줄 「수정」「등록」은 그 단추가 저장 중에 잠기고,
  *      그래도 두 번 도착한 등록은 서버가 한 번용 표(Once)로 한 번만 받는다.)
  *  3) 검색 상자의 선택 칸을 바꾸면 바로 검색한다.
- *  4) 한 폼을 보내고 돌아올 때, 같은 화면의 다른 폼에 적던 내용도 지킨다(아래 others).
- *  5) 한 폼이 저장 중이면 같은 화면의 다른 저장 폼은 끝날 때까지 기다린다(아래 sendingOf).
  *
  * 다시 채울 때는 내가 고친 칸만 채운다(사용자 결정 2026-12-28, 동시-12). 칸마다 화면을 열 때의 값(orig)을 함께 적어 두었다가,
  * 돌아온 화면의 지금 값과 견준다(lib/mergeMine). 여러 칸이 한 덩어리인 입력은 그 부품이 덩어리째 합친다(keepGroup). 예전엔 모든 칸을 내 화면 값으로 되돌려, 남이 먼저 고쳐 거절된 저장을
  * 그대로 다시 누르면 남이 고친 칸이 옛 값으로 돌아갔다. 둘이 같은 칸을 고쳤으면 내 값을 채우고 노랗게 칠해 다른 사람 값을 칸 아래에 보인다.
+ * 한 화면에 저장 폼이 여럿이면, 하나를 저장하고 돌아올 때 다른 폼도 그 자료를 남이 고쳤으면 새로 그려진다. 거기 적던 내용도 보낼 때 함께 적어 두었다가(others)
+ * 새로 선 칸에만 같은 규칙으로 채운다(2차 검토 2와 같은 원인).
+ * 한 폼이 저장 중이면 같은 화면의 다른 저장 폼은 끝날 때까지 기다린다(아래 sendingOf).
  * 적던 사람(who, 로그인한 직원 번호)도 함께 적어, 공용 PC에서 다른 사람이 로그인하면 채우지 않고 버린다(동시-19).
  */
+/**
+ * 적던 자료가 지워졌거나 승인으로 잠겨 채울 칸이 없으면, 적던 것을 글(text)로 남겨 보인다(leftOver, 4차 검토 6·8).
+ * text: 내가 고친 칸만 「라벨: 값」. 고치지 않은 칸은 없음
+ */
 /** orig: 화면을 열 때(또는 마지막으로 서버가 그려 준) 값. 체크 칸은 체크 여부, 하나만 고르는 칸(라디오)은 고른 값. 모르면 없음(그냥 채운다). open: 겹친 표시가 붙어 있고 아직 정하지 않았다 */
-type Field = [name: string, index: number, value: string, checked: boolean | null, orig?: string | boolean, open?: boolean];
+type Field = [name: string, index: number, value: string, checked: boolean | null, orig?: string | boolean, open?: boolean, text?: string];
+/**
+ * 적어 두는 꼴의 판 번호. Rec·Field 나 부품이 맡기는 값(keepGroup 의 orig·mine·open)의 꼴을 바꾸면 하나 올린다.
+ * 배포 전 화면이 적어 둔 것을 새 화면이 읽으면 꼴이 달라 되채우기 전체가 멈췄다(3차 검토 8). 판이 다르면 채우지 않는다.
+ */
+const FMT = 5;
 type Rec = {
+  fmt: number;
   path: string; fields: Field[]; at: number; viaLogin?: boolean;
   /** 어느 폼이었나 (lib/keepForm) */ mark: FormMark & { ord: number };
-  /** 부품이 덩어리째 맡긴 값 (keepGroup) */ groups: { key: string; orig: unknown; mine: unknown; open?: unknown }[];
+  /** 부품이 덩어리째 맡긴 값 (keepGroup) */ groups: { key: string; orig: unknown; mine: unknown; open?: unknown; text: string }[];
   /** 적던 사람(로그인한 직원 번호). 로그인 화면처럼 모르는 화면에서는 없음 */ who?: string;
-  /** 함께 있던 다른 폼에 적던 내용: 로그인 화면이나 오류 화면을 거쳐 돌아올 때 채운다 */ others?: Rec[];
   /** 저장 중 연결이 끊겨 오류 화면이 떴다: 「다시 시도」로 화면이 돌아오면 채운다 */ retry?: boolean;
   /**
    * 보낼 때의 두 번 눌림 방지 표(Once). 화면을 다시 그리면 표가 새로 생기므로, 다시 채울 때 보낸 표로 되돌린다:
@@ -38,6 +50,7 @@ type Rec = {
    * 첫 전송이 실패했으면 그 표는 저장과 함께 되돌아가 다시 쓸 수 있다(lib/once.ts).
    */
   once?: string;
+  /** 함께 있던 다른 폼에 적던 내용: 로그인 화면이나 오류 화면을 거쳐 돌아올 때 채운다(바로 돌아오면 아래 others) */ others?: Rec[];
 };
 
 const KEY = "p8keep";
@@ -47,8 +60,7 @@ const MAX_AGE = 2 * 60 * 60 * 1000;
 const load = (k: string): Rec | null => {
   try {
     const r = JSON.parse(sessionStorage.getItem(k) ?? "null") as Rec | null;
-    // mark 가 없으면 이 배포 전 화면이 적어 둔 것이다(꼴이 다르다)
-    if (!r || !r.mark || Date.now() - r.at > MAX_AGE) return null;
+    if (!r || r.fmt !== FMT || Date.now() - r.at > MAX_AGE) return null;
     return r;
   } catch {
     return null;
@@ -88,6 +100,16 @@ const clashes = new Map<El, () => void>();
 const clearClash = (form?: HTMLFormElement) => clashes.forEach((off, el) => (!form || el.form === form || !el.isConnected) && off());
 /** 사람이 손댔고 아직 저장되지 않은 폼. 다른 폼을 저장하고 돌아와도 이 폼의 기준값은 그대로 둔다 */
 const touched = new WeakSet<HTMLFormElement>();
+/** fresh: 이미 적은 칸도 지금 값으로 새로 적는다(손댄 폼은 빼고) */
+function markBase(fresh = false) {
+  for (const form of posts()) {
+    const again = fresh && !touched.has(form);
+    each(form, (el, _i, type) => {
+      if (!SKIP.has(type) && (again || !base.has(el))) base.set(el, valueOf(el, type));
+    });
+  }
+}
+
 /**
  * 서버가 그려 보낸 값(HTML 에 적힌 값). 첫 화면에서만 쓴다: 화면이 다 켜지기 전에(느린 휴대폰) 적은 글자가 있으면
  * 지금 값은 이미 내 값이라, 그것을 기준값으로 적으면 저장이 거절돼 돌아왔을 때 「내가 안 고친 칸」으로 보여 적은 내용이 사라진다.
@@ -107,15 +129,6 @@ function markServed() {
       const served = servedOf(el, type);
       base.set(el, served);
       if (!Object.is(served, valueOf(el, type))) touched.add(form);
-    });
-  }
-}
-/** fresh: 이미 적은 칸도 지금 값으로 새로 적는다(손댄 폼은 빼고) */
-function markBase(fresh = false) {
-  for (const form of posts()) {
-    const again = fresh && !touched.has(form);
-    each(form, (el, _i, type) => {
-      if (!SKIP.has(type) && (again || !base.has(el))) base.set(el, valueOf(el, type));
     });
   }
 }
@@ -141,30 +154,38 @@ function markOf(form: HTMLFormElement): FormMark {
   const hidden: [string, string][] = [];
   each(form, (el, _i, type) => (type === "hidden" ? hidden.push([el.name, el.value]) : names.add(el.name)));
   // form.id 로 읽으면 name="id" 인 칸이 있는 폼에서 그 칸이 나온다
-  return { ident: identOf(form.getAttribute("id") ?? "", hidden), names: [...names].sort() };
+  return { ident: identOf(form.getAttribute("id") ?? "", hidden, form.dataset.keep), names: [...names].sort() };
 }
 function formOf(rec: Rec): HTMLFormElement | null {
   const forms = posts();
   return forms[findForm(rec.mark, forms.map(markOf))] ?? null;
 }
 
+/** 사람이 읽는 칸 이름 */
+const labelOf = (el: El) =>
+  (el.getAttribute("aria-label") ?? Array.from(el.closest("label")?.childNodes ?? []).filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join(" ")).replace(/\*/g, "").trim() || "이름 없는 칸";
+/** 지금 채울 수 없는 칸인가. 묶음(fieldset)째 잠긴 것까지 본다(disabled 속성은 그 칸에 직접 단 것만 안다) */
+const locked = (el: El) => el.matches(":disabled");
+
 function snapshot(form: HTMLFormElement): Rec {
   const fields: Field[] = [];
   each(form, (el, i, type) => {
     if (SKIP.has(type)) return;
     const v = valueOf(el, type);
-    fields.push([el.name, i, typeof v === "string" ? v : el.value, typeof v === "boolean" ? v : null, base.get(el), clashes.has(el)]);
+    const orig = base.get(el);
+    const text = locked(el) || (orig !== undefined && sameField(orig, v)) ? undefined : `${labelOf(el)}: ${shown(el, type, v) || "(빈칸)"}`;
+    fields.push([el.name, i, typeof v === "string" ? v : el.value, typeof v === "boolean" ? v : null, orig, clashes.has(el), text]);
   });
-  const groups = groupsOf(form).flatMap((g) => {
-    const x = g.get();
-    return x ? [{ key: g.key, ...x }] : [];
+  const groups = groupsOf(form).flatMap(({ g }) => {
+    const x = isDropping(g.key) ? null : g.get();
+    return x ? [{ key: g.key, ...x, text: g.tell() }] : [];
   });
   const forms = posts();
   const marks = forms.map(markOf);
   const at = forms.indexOf(form);
   const once = onceInput(form)?.value || undefined;
   const who = whoNow() || undefined;
-  return { path: location.pathname, mark: { ...marks[at], ord: ordOf(marks, at) }, fields, groups, at: Date.now(), once, who };
+  return { fmt: FMT, path: location.pathname, mark: { ...marks[at], ord: ordOf(marks, at) }, fields, groups, at: Date.now(), once, who };
 }
 
 const onceInput = (form: HTMLFormElement) => {
@@ -209,7 +230,11 @@ function markClash(el: El, type: string, other: string | boolean) {
   btn.type = "button";
   btn.className = "btn small";
   btn.textContent = "그 값으로";
+  // 다른 사람 값과 같게 적고 칸을 떠났으면 정한 것이다(keepGroup.useSettled 와 같은 규칙)
+  const settled = () => { if (sameField(valueOf(el, type), other)) off(); };
+  const unlisten = listen((type === "radio" ? radios(el) : [el]).flatMap((x) => [[x, "focusout", settled], [x, "change", settled]] as [EventTarget, string, () => void][]));
   const off = () => {
+    unlisten();
     delete at.dataset.clash;
     note.remove();
     clashes.delete(el);
@@ -223,17 +248,23 @@ function markClash(el: El, type: string, other: string | boolean) {
   at.insertAdjacentElement("afterend", note);
 }
 
-type Decided = Map<string, { fill: string | boolean | null }>;
+/** lost: 이제 다른 자료라 넣을 수 없다고 정해진 덩어리 */
+type Decided = Map<string, { fill: string | boolean | null; lost?: boolean }>;
+/** 고르는 칸에 그 값의 선택지가 있는가. 없는 값을 넣으면 고른 것이 없어진다 */
+const canHold = (el: El, type: string, v: string | boolean) =>
+  type === "radio" ? v === "" || radios(el).some((r) => r.value === v) : !(el instanceof HTMLSelectElement) || Array.from(el.options).some((o) => o.value === v);
 
 /**
  * 한 번 채운다. missing: 아직 못 채운 것의 수. 칸·덩어리가 아직 안 생겼거나, 고르는 칸에 그 값의 선택지가 아직 없어 값이 들어가지 않은 것(폼이 없으면 전부).
+ * left: 못 채운 것 가운데 내가 적던 것(글로). 칸이 늦게 생겨 채우면 다음 번에 빠진다.
  * decided: 칸마다 처음 본 때 정한 것(채울 값, 또는 null = 지금 값 그대로). 늦게 생긴 칸 때문에 여러 번 불려도 처음 판단을 지킨다.
  */
-function restoreOnce(rec: Rec, decided: Decided): { missing: number } {
-  const form = formOf(rec);
-  if (!form) return { missing: rec.fields.length + rec.groups.length };
+function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: number; left: string[] } {
+  const form = targetOf(rec, other);
+  if (!form) return { missing: rec.fields.length + rec.groups.length, left: textsOf(rec) };
+  const left: string[] = [];
   const once = onceInput(form);
-  if (once && rec.once) once.value = rec.once;
+  if (once && rec.once && !other) once.value = rec.once;
   let changed = false;
   let missing = 0;
   const saved = new Map(rec.fields.map((f) => [`${f[0]}#${f[1]}`, f]));
@@ -244,41 +275,69 @@ function restoreOnce(rec: Rec, decided: Decided): { missing: number } {
     // 숨은 칸은 보관하지 않는다: 같은 이름의 보이는 칸이 나중에 생기는 자리(직접 적는 분류 이름)이므로 아직 안 생긴 것으로 센다
     if (!f || SKIP.has(type)) return;
     seen.add(key);
-    if (el.disabled) return;
+    if (other?.own.has(el)) return;
+    if (locked(el)) {
+      if (f[6]) left.push(f[6]);
+      missing++; // 고르면 열리는 칸이면 열린 뒤 채운다
+      return;
+    }
     const mine: string | boolean = isBox(type) ? !!f[3] : f[2];
     // 체크 칸의 값(value)은 「무엇에 체크했나」다. 그사이 대상이 바뀌었으면(비슷한 업체가 더 생김 등) 본 적 없는 것에 체크하지 않는다
     if (isBox(type) && (f[3] === null || f[2] !== el.value)) return;
     const now = valueOf(el, type);
     let d = decided.get(key);
     if (!d) {
-      const m = f[4] === undefined ? { value: mine } : mergeMine<string | boolean>(f[4], mine, now, Object.is, f[5]);
+      const server = savedNow(now, mine, base.get(el));
+      const m = f[4] === undefined ? { value: mine } : mergeMine<string | boolean>(f[4], mine, server, sameField, f[5]);
       d = { fill: Object.is(m.value, now) && m.clash === undefined ? null : m.value };
       decided.set(key, d);
-      // 다음 저장의 기준값은 지금 서버 값이다. 다만 지금 값이 내 값과 같으면(React 가 쥔 칸이 내 값을 그대로 들고 있음) 열 때 값을 둔다
-      base.set(el, Object.is(now, mine) && f[4] !== undefined ? f[4] : now);
+      base.set(el, server); // 다음 저장의 기준값
       if (m.clash !== undefined) markClash(el, type, m.clash);
     }
     if (d.fill === null || now === d.fill) return;
+    if (!canHold(el, type, d.fill)) {
+      if (f[6]) left.push(f[6]);
+      missing++;
+      return;
+    }
     put(el, type, d.fill);
     changed = true;
     if (valueOf(el, type) !== d.fill) missing++;
   });
   missing += saved.size - seen.size;
-  const groups = new Map(groupsOf(form).map((g) => [g.key, g]));
+  for (const [key, f] of saved) if (!seen.has(key) && f[6]) left.push(f[6]);
+  const groups = new Map(groupsOf(form).map((x) => [x.g.key, x]));
   for (const x of rec.groups) {
     const key = `group:${x.key}`;
-    if (decided.has(key)) continue;
-    const g = groups.get(x.key);
-    if (!g) missing++; // 그 줄이 지워졌거나 아직 안 그려졌다. 다른 줄에는 채우지 않는다
-    else {
-      decided.set(key, { fill: null });
-      if (g.put(x.orig, x.mine, x.open)) changed = true;
+    const was = decided.get(key);
+    if (was?.lost) left.push(x.text);
+    if (was) continue;
+    const hit = groups.get(x.key);
+    // 그 줄이 지워졌거나 아직 안 그려졌다(다른 줄에는 채우지 않는다). 또는 승인으로 잠겼다
+    if (!hit || hit.g.locked?.()) {
+      left.push(x.text);
+      missing++;
+    } else {
+      const d: { fill: null; lost?: boolean } = { fill: null };
+      decided.set(key, d);
+      if (other?.own.has(hit.it)) continue;
+      try {
+        const r = hit.g.put(x.orig, x.mine, x.open);
+        if (r) changed = true;
+        if (r === null) {
+          d.lost = true;
+          left.push(x.text);
+        }
+      } catch (e) {
+        // 한 덩어리가 잘못돼도 나머지 칸은 채운다
+        reportError(e);
+      }
     }
   }
-  touched.add(form);
+  if (!other || changed) touched.add(form);
   // 되살린 값은 아직 저장되지 않은 내용이다: 떠날까요 보호가 이 폼을 적던 중으로 센다
   if (changed) window.dispatchEvent(new CustomEvent<HTMLFormElement>(REFILLED, { detail: form }));
-  return { missing };
+  return { missing, left };
 }
 
 type Marked = Pick<HTMLElement, "dataset">;
@@ -302,51 +361,70 @@ export function freeWaiting(forms: Marked[]) {
   for (const f of forms) if (f.dataset.busy === "wait") delete f.dataset.busy;
 }
 
+/** 적던 것 전부(고친 것만)를 글로 */
+const textsOf = (rec: Rec): string[] => [...rec.fields.flatMap((f) => f[6] ?? []), ...rec.groups.map((g) => g.text)];
+/** 채우지 못한 것을 남긴다. 같은 폼을 다시 보내면 앞서 남긴 글을 바꿔 적는다 */
+const leaveOf = (rec: Rec, texts: string[]) => leave(`form:${rec.mark.ident}#${rec.mark.ord}`, texts.filter(Boolean));
+
 /** 마지막으로 보낸 저장 폼: 완료 안내로 돌아오면 이 폼이 저장된 것이다 */
 let lastSent: HTMLFormElement | null = null;
+/** 그때 그 폼에 있던 덩어리들 */
+let lastGroups: string[] = [];
 
 /**
- * 보낸 폼 말고 같은 화면에서 적던 폼들과 그 내용. 저장·삭제가 끝나 화면을 옮기면(redirect) Next 는 화면(page)을 통째로 떼었다 새로 붙인다
- * (RedirectBoundary). 주소가 같아도 그렇다. 그래서 목록 줄의 「사용 중지」 하나에 위 등록 양식에 적던 내용이, 설정 한 묶음 저장에 다른 묶음에 적던 내용이 사라졌다.
- * 적던 폼이 떨어지고 같은 폼이 새로 붙으면 채운다. 떨어지지 않았으면(그대로 남았으면) 건드리지 않는다.
+ * 보낸 폼 말고 이 화면에서 적고 있던 다른 폼. own: 보낼 때 있던 칸·덩어리(돌아온 뒤에도 그대로면 값이 남아 있으니 건드리지 않는다).
+ * 저장·삭제가 끝나 화면을 옮기면(redirect) Next 는 주소가 같아도 화면(page)을 통째로 떼었다 새로 붙인다(RedirectBoundary).
+ * 그래서 지키지 않으면 목록 줄의 「사용 중지」 하나에 위 등록 양식에 적던 내용이 사라진다. 폼이 그대로 남는 화면도 있어 own 으로 가른다.
+ * 로그인·오류 화면을 거치면 칸이 모두 새로 서므로 보관한 것(Rec.others)으로 채운다. 그때는 form 이 없다.
  */
-const others = new Map<HTMLFormElement, Rec>();
-/** 보낸 폼이 돌아왔다: 이 뒤로 사용자가 누르거나 쓰기 시작하면 others 를 비운다(버리고 떠난 내용을 나중에 되살리지 않게) */
-let returned = false;
-/** 보내는 순간(form)의 다른 폼들을 적어 둔다 */
-function holdOthers(form: HTMLFormElement) {
-  others.clear();
-  returned = false;
-  for (const f of posts()) if (f !== form && touched.has(f) && f.dataset.nokeep === undefined) others.set(f, snapshot(f));
+type Other = { form?: HTMLFormElement; own: WeakSet<object> };
+const others = new Map<HTMLFormElement, { rec: Rec; other: Other }>();
+function keepOther(form: HTMLFormElement) {
+  if (form.dataset.nokeep !== undefined || !form.isConnected) return;
+  const own = new WeakSet<object>();
+  each(form, (el) => own.add(el));
+  groupsOf(form).forEach(({ it }) => own.add(it));
+  others.set(form, { rec: snapshot(form), other: { form, own } });
 }
-function reviveOthers() {
-  for (const [form, rec] of [...others]) {
-    if (form.isConnected || location.pathname !== rec.path || !formOf(rec)) continue;
-    others.delete(form);
-    restore(rec, true);
-  }
+/** 저장이 끝나기를 기다리며 다른 폼에 더 적은 것: 로그인·오류 화면을 거쳐 올 때를 위해 보관한 것에도 더한다 */
+function keepMore(form: HTMLFormElement) {
+  if (!lastSent) return;
+  keepOther(form);
+  const key = location.pathname === "/login" ? KEY_LOGIN : KEY;
+  if (others.size) store(key, { ...(load(key) ?? { ...snapshot(lastSent), fields: [], groups: [] }), others: [...others.values()].map((x) => x.rec) });
 }
+const targetOf = (rec: Rec, other?: Other) => (other?.form?.isConnected ? other.form : formOf(rec));
 
-let stopRestore: (() => void) | null = null;
+const stops = new Set<() => void>();
 /**
  * 적던 내용을 다시 채운다. 대분류를 고르면 소분류·직접 입력 칸이 뒤따라 생기고, 줄 수를 되살리는 표는 칸이 늦게 생기므로
  * 화면이 바뀔 때마다(MutationObserver) 다시 채운다. 시간 간격으로 짐작하지 않는다(느린 기기에서 늦게 생긴 줄이 빠졌다).
  * 멈추는 때: 저장해 둔 칸이 모두 생겼다 · 사용자가 직접 누르거나 쓰기 시작했다 · 다른 화면으로 옮겼다.
- * also: 보낸 폼이 아니라 함께 있던 폼(others). 보낸 폼을 채우는 일과 따로 돈다
  */
-function restore(rec: Rec, also = false) {
-  if (!also) stopRestore?.();
-  clearClash(formOf(rec) ?? undefined);
+function restore(rec: Rec, other?: Other) {
   const decided: Decided = new Map();
   let off = () => {};
   const observer = new MutationObserver(() => run());
   const stop = () => {
     observer.disconnect();
     off();
-    if (stopRestore === stop) stopRestore = null;
+    stops.delete(stop);
   };
+  let cleared = false;
+  let frame = 0;
   function run() {
-    if (location.pathname !== rec.path || restoreOnce(rec, decided).missing === 0) stop();
+    if (location.pathname !== rec.path) return stop();
+    // 채울 폼에 붙어 있던 겹친 표시만 떼고 새로 단다. 다른 폼에서 아직 정하지 않은 표시는 그대로 둔다(2차 검토 2)
+    const form = other ? null : formOf(rec);
+    if (form && !cleared) {
+      cleared = true;
+      clearClash(form);
+    }
+    const { missing, left } = restoreOnce(rec, decided, other);
+    // 이어서 생기는 칸이 다 선 뒤에 알린다(생기는 동안 깜빡이지 않게 두 번 그린 다음)
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => location.pathname === rec.path && leaveOf(rec, left)); });
+    if (missing === 0) stop();
   }
   const byUser = (e: Event) => {
     if (e.isTrusted) stop();
@@ -355,8 +433,8 @@ function restore(rec: Rec, also = false) {
     [window, "pointerdown", byUser, true],
     [window, "keydown", byUser, true],
   ]);
-  if (!also) stopRestore = stop;
-  observer.observe(document.body, { childList: true, subtree: true });
+  stops.add(stop);
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
   run();
 }
 
@@ -385,32 +463,33 @@ export function FormKeeper() {
       // 전송이 끝나면 ActionForm 이 실제 전송 상태(useFormStatus)를 보고 뗀다. 화면이 바뀌면 아래에서 모두 뗀다
       markSending(form, posts());
       lastSent = form;
+      lastGroups = groupsOf(form).map(({ g }) => g.key);
+      setDropping(form.dataset.drops ?? "");
+      others.clear();
+      for (const f of posts()) if (f !== form && touched.has(f)) keepOther(f);
       // data-nokeep(줄 삭제 등)은 「이 폼의 칸은 되채우지 않는다」는 뜻이다. 함께 있던 다른 폼은 똑같이 지킨다
-      holdOthers(form);
       const own = snapshot(form);
       if (form.dataset.nokeep !== undefined) own.fields = own.groups = [];
-      const rec: Rec = { ...own, others: others.size ? [...others.values()] : undefined };
+      const rec: Rec = { ...own, others: others.size ? [...others.values()].map((x) => x.rec) : undefined };
       if (!rec.fields.length && !rec.groups.length && !rec.others) return;
       store(location.pathname === "/login" ? KEY_LOGIN : KEY, rec);
     };
     const onTouch = (e: Event) => {
-      if (!e.isTrusted || !isEl(e.target) || !e.target.form || isGet(e.target.form)) return;
-      // 글자 칸은 적을 때마다 input 이 온다. change 는 칸을 떠날 때 오는데, 적던 채로 화면이 새로 붙으면 폼이 떼어지는 도중에 와서
-      // 이미 사라진 부품(keepGroup)의 값을 빈 것으로 덮어썼다
-      if (e.type === "change" && !(e.target instanceof HTMLSelectElement || e.target.type === "checkbox" || e.target.type === "radio")) return;
-      onEdit(e.target.form);
-    };
-    const onEdit = (form: HTMLFormElement) => {
+      const form = e.isTrusted && isEl(e.target) ? e.target.form : null;
+      if (!form || isGet(form)) return;
       touched.add(form);
-      // 저장이 끝나기를 기다리며 다른 폼에 더 적은 것까지 지킨다. 로그인·오류 화면을 거쳐 올 때를 위해 보관한 것에도 더한다
-      if (returned || !lastSent || lastSent === form || form.dataset.nokeep !== undefined) return;
-      others.set(form, snapshot(form));
-      const key = location.pathname === "/login" ? KEY_LOGIN : KEY;
-      const rec = load(key) ?? { ...snapshot(lastSent), fields: [], groups: [] };
-      store(key, { ...rec, others: [...others.values()] });
     };
-    const onHand = (e: Event) => {
-      if (e.isTrusted && returned) others.clear();
+    // 다른 폼을 저장하는 동안 더 적었으면 그것까지 담는다. 부품이 값을 받아 다시 그린 뒤(React 다음 차례)에 읽는다
+    const onMore = (e: Event) => {
+      const form = e.isTrusted && isEl(e.target) ? e.target.form : null;
+      if (form && !isGet(form) && lastSent && lastSent !== form) queueMicrotask(() => keepMore(form));
+    };
+    // 단추로만 바꾼 것(순서 바꾸기·「그 값으로」)과 되채운 것도 손댄 폼이다(4차 검토 11)
+    const onEdited = (e: Event) => {
+      const form = (e as CustomEvent<HTMLFormElement>).detail;
+      if (isGet(form)) return;
+      touched.add(form);
+      if (lastSent && lastSent !== form) queueMicrotask(() => keepMore(form));
     };
     const onChange = (e: Event) => {
       const el = e.target;
@@ -421,24 +500,18 @@ export function FormKeeper() {
     const seenObs = new MutationObserver(() => {
       freeWaiting(posts()); // 저장 중이던 폼이 화면에서 떨어졌다(화면 이동·오류 화면)
       markBase();
-      reviveOthers();
     });
     seenObs.observe(document.body, { childList: true, subtree: true });
     markServed();
     const off = listen([
       [window, "submit", onSubmit, true],
-      [window, "pointerdown", onHand, true],
-      [window, "keydown", onHand, true],
-      [window, SENT, () => {
-        returned = true;
-        freeWaiting(posts());
-      }],
-      // 값을 쥔 부품이 새 값을 받은 뒤에 적도록 마지막(bubble)에 듣는다. 먼저 들으면 마지막 한 번 고친 것이 빠진다
-      [window, "input", onTouch],
-      [window, "change", onTouch],
-      // 줄 삭제·순서 바꾸기처럼 단추로 고친 것(input 이벤트가 없다)
-      [window, EDITED, (e: CustomEvent<HTMLFormElement>) => onEdit(e.detail)],
+      [window, "input", onTouch, true],
+      [window, "change", onTouch, true],
+      [window, "input", onMore],
+      [window, "change", onMore],
       [window, "change", onChange],
+      [window, SENT, () => freeWaiting(posts())],
+      [window, REFILLED, onEdited],
       // 기준값을 아직 못 적은 칸을 사용자가 처음 건드리기 직전에 적는다(감시가 놓친 칸 대비)
       [window, "focusin", () => markBase(), true],
     ]);
@@ -454,21 +527,26 @@ export function FormKeeper() {
     const hasErr = q.has("error");
     const hasMsg = q.has("msg");
 
+    if (was.current && was.current.path !== pathname) clearLeft();
     const how = baseAfter(was.current, { path: pathname, query });
     was.current = { path: pathname, query };
     // 앞 저장의 안내를 주소에서 떼는 사이(FlashUrl) 다음 저장을 눌렀다: 저장의 답이 온 것이 아니므로 저장 중 표시와 방금 적어 둔 것을 지우지 않는다
     if (how === "keep" && !hasErr && sendingOf(posts())) return;
     document.querySelectorAll<HTMLFormElement>("form[data-busy]").forEach((f) => delete f.dataset.busy);
+    if (how !== "keep") [...stops].forEach((stop) => stop());
+    // 칸이 화면에서 빠졌으면 거기 붙은 겹친 표시도 잊는다
+    clashes.forEach((off, el) => !el.isConnected && off());
     const sent = lastSent;
     if (how !== "keep") {
       lastSent = null;
-      returned = true;
+      setDropping("");
     }
-    for (const [f, r] of [...others]) if (r.path !== pathname) others.delete(f);
     const saved = how === "saved" && sent?.isConnected ? sent : null;
     if (saved) {
       touched.delete(saved);
       clearClash(saved);
+      // 저장된 줄이 저장과 함께 화면에서 빠졌으면(승인 등) 적던 것을 잃은 것이 아니다
+      lastGroups.forEach((k) => leave(k, []));
       window.dispatchEvent(new CustomEvent<HTMLFormElement>(FORM_SAVED, { detail: saved }));
     }
 
@@ -495,17 +573,26 @@ export function FormKeeper() {
           restoring = pathname === rec.path && !hasMsg && (hasErr || !!rec.viaLogin || !!rec.retry);
           if (restoring) {
             markBase();
-            restore(rec);
-            // 로그인·오류 화면을 거쳤으면 적어 둔 것으로, 바로 돌아왔으면 위 reviveOthers 가 채운다
-            if (rec.viaLogin || rec.retry) for (const r of rec.others ?? []) if (formOf(r)) restore(r, true);
-          }
+            if (rec.fields.length || rec.groups.length) restore(rec);
+            // 로그인·오류 화면을 거쳤으면 함께 적던 폼도 보관한 것으로 채운다. 바로 돌아왔으면 아래에서 채운다
+            if (rec.viaLogin || rec.retry) {
+              others.clear();
+              for (const r of rec.others ?? []) restore(r, { own: new WeakSet() });
+            }
+          } else if (pathname !== rec.path && (hasErr || rec.viaLogin)) leaveOf(rec, [rec, ...(rec.others ?? [])].flatMap(textsOf)); // 그 자료가 지워져 다른 화면으로 돌아왔다
           store(KEY, null);
         }
       }
+      // 함께 적고 있던 다른 폼: 새로 그려진 칸에만 다시 채운다
+      const rest = [...others.values()];
+      others.clear();
+      const back = rest.filter((x) => x.rec.path === pathname && (!x.rec.who || !who || x.rec.who === who));
+      if (back.length) markBase();
+      back.forEach((x) => restore(x.rec, x.other));
       // 저장이 끝났거나 다른 화면이면 지금 값을 새 기준값으로 적는다. 안내만 주소에서 뗀 것이면 두고, 새로 생긴 칸만 적는다(lib/keepForm)
       if (!restoring) markBase(how !== "keep");
     }
   }, [pathname, query]);
 
-  return null;
+  return <LeftOver />;
 }

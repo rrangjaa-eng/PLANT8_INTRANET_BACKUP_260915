@@ -405,10 +405,10 @@ export async function updateProject(
 ): Promise<{ reopened: boolean; before: Project }> {
   const d = projectDates(v.start_date, v.end_date);
   return tx(async (c) => {
-    const cur = await lockFresh<Project>(c, { table: "fone_project", key: "pro_num", id: proNum, seen, keys: PROJECT_VER, gone: "그사이 지워진 프로젝트입니다." });
-    // 화면에서 확인한 뒤 저장 전에 관리팀·대표 승인이 났으면 경영관리가 아닌 사람의 수정은 받지 않는다
-    if (actor && !isMgmt(actor) && projectLocked(cur))
-      throw new FormError("그사이 관리팀·대표 승인이 나서 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+    const cur = await lockFresh<Project>(c, { table: "fone_project", key: "pro_num", id: proNum, seen, keys: PROJECT_VER, gone: "그사이 지워진 프로젝트입니다.", open: (p) => {
+      // 화면에서 확인한 뒤 저장 전에 관리팀·대표 승인이 났으면 경영관리가 아닌 사람의 수정은 받지 않는다
+      if (actor && !isMgmt(actor) && projectLocked(p)) throw new FormError("그사이 관리팀·대표 승인이 나서 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+    } });
     // 옛 3자리 번호([131])도 번호로 보고 그대로 둔다
     const code = listCode(cur?.project_name).code;
     const name = composeName(code, listCode(v.project_name).rest);
@@ -426,10 +426,12 @@ export async function updateProject(
     // 카드 사용 내역의 행사명·행사일 복사본도 같은 트랜잭션에서 (값은 cardKinds.cardEventOf 한 곳)
     const ev = cardEventOf(after);
     await exec("UPDATE CARD_USED SET event_tit = ?, event_date = ? WHERE event_num = ?", [ev.event_tit, ev.event_date, proNum], c);
-    if (alsoDo) await alsoDo(c, { before: cur, after });
     // 팀장이 본 내용(계산서 말고)이 바뀌었으면 팀장 승인을 푼다
     const changed = !!cur && !!after && CONTENT_COLS.some((k) => String(cur[k] ?? "").trim() !== String(after[k] ?? "").trim());
-    return { reopened: changed && !!actor && (await reopenLeaderReview(proNum, actor, "프로젝트 내용 수정", c)), before: cur };
+    const reopened = changed && !!actor && (await reopenLeaderReview(proNum, actor, "프로젝트 내용 수정", c));
+    // 저장이 바꾸는 것을 모두 끝낸 뒤의 모습으로 부른다: 예전엔 팀장 승인을 풀기 전에 불러, 저절로 풀린 승인이 변경 기록에 빠졌다(3차 검토 10)
+    if (alsoDo) await alsoDo(c, { before: cur, after: reopened ? await getProject(proNum, c) : after });
+    return { reopened, before: cur };
   });
 }
 
@@ -518,14 +520,20 @@ export async function childCounts(proNum: number, db?: Db): Promise<ProjectChild
  * 삭제. 번호가 있던 프로젝트면 발번 기록에 남겨 그 번호가 다시 나오지 않게 한다.
  * 지급요청·법인카드가 하나도 없는 프로젝트의 견적 줄은 함께 지운다 (잘못 만든 복사본을 줄 하나씩 지우지 않게).
  */
-export const deleteProject = async (proNum: number, guard?: (p: Project, n: ProjectChildren) => string | null) => {
+export const deleteProject = async (
+  proNum: number,
+  guard?: (p: Project, n: ProjectChildren) => string | null,
+  /** 같은 트랜잭션에서 할 일(변경 기록): 잠근 뒤 읽은 지우기 전 내용과 함께 지운 딸린 수를 받는다 */
+  gone?: (c: Db, before: Project, n: ProjectChildren) => Promise<unknown>,
+) => {
   return tx(async (c) => {
     if (guard) await one("SELECT pro_num FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
     const cur = await getProject(proNum, c);
+    const kids = guard || gone ? await childCounts(proNum, c) : undefined;
     if (guard) {
       // 화면에서 확인한 뒤 지우기 전 사이에 승인요청·페이먼트·법카·대조표 값이 생겼으면 멈춘다(잠가서 다시 세고 같은 규칙으로 본다)
       if (!cur) throw new FormError("이미 삭제된 프로젝트입니다.");
-      const why = guard(cur, await childCounts(proNum, c));
+      const why = guard(cur, kids!);
       if (why) throw new FormError(`그사이 바뀌어 삭제하지 않았습니다. ${why}`);
     }
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum], c);
@@ -539,7 +547,9 @@ export const deleteProject = async (proNum: number, guard?: (p: Project, n: Proj
     // 예전 인트라넷·구버전 자료의 프로젝트는 지웠다고 여기서 적는다(적는 곳은 여기 한 곳). 전환 때 통째로 다시 들어와도 다시 지운다
     if (cur && (await originOf("fone_project", proNum, c)) !== "native")
       await exec("INSERT IGNORE INTO app_project_gone (pro_num, project_name, noted_at) VALUES (?, LEFT(?, 500), ?)", [proNum, cur.project_name ?? "", nowKst()], c);
-    return exec("DELETE FROM fone_project WHERE pro_num = ?", [proNum], c);
+    const r = await exec("DELETE FROM fone_project WHERE pro_num = ?", [proNum], c);
+    if (gone && cur) await gone(c, cur, kids!);
+    return r;
   });
 };
 

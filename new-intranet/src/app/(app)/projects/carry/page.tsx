@@ -4,9 +4,9 @@ import { requireAdminTeam } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { eventDateOf, kstYear, showDate, showDates } from "@/lib/dates";
-import { advanceOf, baseYearOf, CARRY_FROM, carryGap, carryUndoTo } from "@/lib/carryRules";
+import { advanceOf, baseYearOf, CARRY_FROM, carryGap, carrySeen, carryUndoTo } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
-import { carryVer, listCarry, type CarryRow } from "@/lib/repo/carry";
+import { listCarry, type CarryRow } from "@/lib/repo/carry";
 import { projectYears } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { ConfirmButton } from "@/components/Confirm";
@@ -72,10 +72,11 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
   const back = "/projects/carry" + qs(params);
   const act = (x: (typeof all)[number], a: string, label: string, message: string, cls = "btn mini", from = year) => (
     // 지문: 이 화면이 보여 준 결정. 그사이 다른 사람이 정했으면 저장이 멈춘다(carryActions)
-    <ActionForm action={carryDecide} ver={carryVer(x.r)}>
+    <ActionForm action={carryDecide}>
       <input type="hidden" name="pro_num" value={x.r.pro_num} />
       <input type="hidden" name="carry_act" value={a} />
       <input type="hidden" name="from_year" value={from} />
+      <input type="hidden" name="_carry_seen" value={carrySeen(x.r)} />
       <input type="hidden" name="back" value={back} />
       <ConfirmButton message={message} className={cls}>{label}</ConfirmButton>
     </ActionForm>

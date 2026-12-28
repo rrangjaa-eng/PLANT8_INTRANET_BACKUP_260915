@@ -1,7 +1,7 @@
 import { exec, nowKst, one, pool, rows, tx, type Db } from "../db";
 import type { PoolConnection } from "mysql2/promise";
 import { FormError } from "../form";
-import { lockFresh } from "../fresh";
+import { checkSeen } from "../fresh";
 import { sameVer, verOf } from "../ver";
 import { canSeeProject, isMgmt, teamOfSubteam, type Member } from "../roles";
 import { activeSql, idIsSql, roleTeamSql, seeCardWhere, subteamIsSql, teamNameSql } from "../roleSql";
@@ -331,7 +331,7 @@ const insertCardLine = (cardUseNum: number, writerId: string | null, v: CardUseI
 const cardLineBenefit = (money: number) => lineAmounts({ price: 0, qty: 0, days: 0, execute: money }).benefit;
 
 /**
- * seen: 화면을 열 때의 지문(verOf(c, CARD_VER)). 잠근 뒤 지금 내용과 같을 때만 저장하고, 저장 전 행을 돌려준다 (fresh.lockFresh)
+ * seen: 화면을 열 때의 지문(verOf(c, CARD_VER)). 잠근 뒤 지금 내용과 같을 때만 저장하고, 저장 전 행을 돌려준다 (fresh.checkSeen)
  * alsoDo: 같은 트랜잭션에서 할 일(변경 기록, 동시-16). before 는 잠근 뒤 읽은 저장 전 모습
  */
 export async function updateCardUse(num: number, seen: string, v: CardUseInput, it: CardItem, me?: Member, alsoDo?: (c: PoolConnection, before: CardUse, reopened: boolean) => Promise<unknown>): Promise<CardUse> {
@@ -340,13 +340,19 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
   return tx(async (conn) => {
     const peek = await peekCardEvent(num, conn);
     if (peek === undefined) throw new FormError("그사이 삭제된 내역입니다.");
-    const lockCard = () => lockFresh<CardUse>(conn, { table: "CARD_USED", key: "num", id: num, seen, keys: CARD_VER, gone: "그사이 삭제된 내역입니다." });
+    const lockCard = async () => {
+      const r = await one<CardUse>("SELECT * FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
+      if (!r) throw new FormError("그사이 삭제된 내역입니다.");
+      return r;
+    };
     // me 가 없으면(관리 쪽 호출) 같은 차례로 잠그되 등록자 검사만 건너뛴다
     const { card, target } = await lockCardProjects([peek, general ? null : v.event_num], conn, {
       target: { num: general ? null : v.event_num, me },
       owner: { me, lockCard },
     });
     const old = card!;
+    // 고칠 수 있는 내역인지(lockCardProjects) 본 뒤에 지문을 본다(fresh.lockFresh 의 open 과 같은 차례)
+    checkSeen(seen, old, CARD_VER);
     const ev = cardEventOf(target);
     const c = general ? NO_CATE : await resolveCategory(v.cate1, v.cate2, v.cate1_text, v.cate2_text, conn, { cate1: old.cate1_num, cate2: old.cate2_num });
     await holdCard(v.card_gbn, conn, old.card_gbn);
@@ -399,12 +405,12 @@ export async function deleteCardUse(num: number, seen: string, me?: Member, also
     const lockCard = async () => {
       const r = await one<CardUse>("SELECT * FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
       if (!r) throw new FormError("그사이 삭제된 내역입니다.");
-      // 고치는 저장의 안내(STALE_SAVE)는 「내가 고친 칸을 다시 채웠다」는 말이라 지우기에는 따로 적는다
-      if (!sameVer(seen, verOf(r, CARD_VER)))
-        throw new FormError("이 화면을 연 뒤에 이 법인카드 사용 내역이 바뀌어 삭제하지 않았습니다. 화면을 새로 불러와 지금 내용과 프로젝트를 확인한 뒤 다시 삭제해 주세요.");
       return r;
     };
     const before = (await lockCardProjects([peek], conn, { owner: { me, lockCard } })).card!;
+    // 지울 수 있는 내역인지 본 뒤에 지문을 본다. 고치는 저장의 안내(STALE_SAVE)는 「내가 고친 칸을 다시 채웠다」는 말이라 지우기에는 따로 적는다
+    if (!sameVer(seen, verOf(before, CARD_VER)))
+      throw new FormError("이 화면을 연 뒤에 이 법인카드 사용 내역이 바뀌어 삭제하지 않았습니다. 화면을 새로 불러와 지금 내용과 프로젝트를 확인한 뒤 다시 삭제해 주세요.");
     const cut = await dropCardLines(num, before.event_num, conn);
     await exec("DELETE FROM app_card_return WHERE card_use_num = ?", [num], conn);
     await exec("DELETE FROM CARD_USED WHERE num = ?", [num], conn);

@@ -12,10 +12,11 @@ import { verOf } from "@/lib/action";
 import { clientChoices } from "@/lib/repo/masters";
 import { MoneyInput } from "@/components/AmountInput";
 import { InvoiceRows } from "@/components/InvoiceRows";
+import { ClientFields, PoFields } from "@/components/ProjectPairs";
 import { Once } from "@/components/Once";
 import { saveProject } from "./actions";
 import { carryDecide } from "./carryActions";
-import { advanceFlags, baseYearOf, carryAllowed, carryGap } from "@/lib/carryRules";
+import { advanceFlags, baseYearOf, carryAllowed, carryGap, carrySeen } from "@/lib/carryRules";
 import { getCarry } from "@/lib/repo/carry";
 import { lineSums } from "@/lib/repo/lines";
 import { won } from "@/lib/money";
@@ -60,6 +61,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
       <ActionForm id="carry-form" action={carryDecide} hidden>
         <input type="hidden" name="pro_num" value={p.pro_num} />
         <input type="hidden" name="from_year" value={projYear ?? ""} />
+        <input type="hidden" name="_carry_seen" value={carrySeen(carry)} />
       </ActionForm>
     )}
     <ActionForm ver={p ? verOf(p, PROJECT_VER) : undefined} action={saveProject} className="panel form-grid">
@@ -67,14 +69,8 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
       {!p && <Once />}
       {!can && <p className="wide flash error">관리팀·대표 승인이 끝난 프로젝트입니다. 내용은 관리팀·대표만 고칠 수 있습니다.</p>}
       <fieldset disabled={!can} className="wide fields">
-        <label>클라이언트 *
-          <select name="client" defaultValue={clientGone ? "" : p?.client ?? ""} required>
-            <option value="">선택</option>
-            {clients.map((c) => <option key={c.num} value={c.partner_id ?? ""}>{c.partner_name}</option>)}
-          </select>
-          {clientGone && <small className="muted">저장된 클라이언트 「{p?.client_kor}」가 목록에서 지워졌습니다. 다시 골라 주세요.</small>}
-        </label>
-        <label>클라이언트 담당자<input name="client_name" defaultValue={p?.client_name ?? ""} maxLength={45} /></label>
+        <ClientFields client={clientGone ? "" : p?.client ?? ""} name={p?.client_name ?? ""} gone={clientGone ? p?.client_kor ?? "" : undefined}
+          clients={clients.map((c) => ({ code: c.partner_id ?? "", label: c.partner_name ?? "" }))} />
         {mgmt ? (
           <label>담당 팀 *
             <select name="subteam" defaultValue={choiceOf(teams, p ? p.subteam : me.neo_subteam)} required>
@@ -106,13 +102,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         <label className="span2">장소<input name="place" defaultValue={p?.project_place ?? ""} maxLength={500} /></label>
         <label>규모<input name="targetsize" defaultValue={p?.project_target ?? ""} maxLength={500} /></label>
         <label>사전견적<MoneyInput name="quotation" defaultValue={p?.project_quotation ?? ""} /></label>
-        <label>PO 여부
-          <select name="po_gbn" defaultValue={yes(p?.po_gbn) ? "Y" : "N"}>
-            <option value="N">없음</option>
-            <option value="Y">있음</option>
-          </select>
-        </label>
-        <label>PO 번호<input name="po_number" defaultValue={p?.po_number ?? ""} maxLength={45} placeholder="PO 여부가 「있음」일 때만 저장" /></label>
+        <PoFields gbn={yes(p?.po_gbn) ? "Y" : "N"} no={p?.po_number ?? ""} />
         <label className="wide">설명<textarea name="description" defaultValue={p?.description ?? ""} rows={4} maxLength={5000} /></label>
         {mgmt && (
           <fieldset className="wide">

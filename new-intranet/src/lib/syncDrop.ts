@@ -17,6 +17,23 @@ export function dropField(detail: string): string {
   return anyFieldLabel(head) ?? (/^[\w]+$/.test(head) ? "한 칸" : head);
 }
 
+export type SyncDrop = { run_at: string; tbl: string; pk: string; detail: string };
+export type DropRef = { tbl: string; pk: string | number; what: string };
+
+/**
+ * 띠에 보일 줄들. 글이 같은 기록이 여럿이면 하나로 줄이되 몇 건인지 적는다: 예전엔 이름이 같은 견적 항목 두 줄이 버려져도
+ * 한 줄로만 보여, 하나를 다시 고치고 나면 다 고친 줄 알았다(2차 검토 17).
+ */
+export function dropLines(drops: readonly SyncDrop[], refs: readonly DropRef[]): string[] {
+  const whatOf = new Map(refs.map((r) => [`${r.tbl}:${r.pk}`, r.what]));
+  const n = new Map<string, number>();
+  for (const d of drops) {
+    const l = dropLine(d.run_at, whatOf.get(`${d.tbl}:${d.pk}`) ?? "이 건", d.detail);
+    n.set(l, (n.get(l) ?? 0) + 1);
+  }
+  return [...n].map(([l, k]) => (k > 1 ? `${l} (${k}건)` : l));
+}
+
 /** 띠에 쓰는 한 줄: 「2026.12.28 14:15 예전 인트라넷에서 이 프로젝트의 「장소」를 고쳤지만 새 인트라넷 값을 두었습니다」 */
 export function dropLine(runAt: string, what: string, detail: string): string {
   const f = dropField(detail);

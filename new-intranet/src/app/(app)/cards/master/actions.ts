@@ -44,10 +44,10 @@ export async function removeCard(fd: FormData) {
     const c = await getCard(num(fd, "num"));
     if (!c) redirect(withMsg(back, "이미 삭제된 카드입니다."));
     // 사용 내역은 지우는 트랜잭션 안에서 카드 행을 잠근 뒤 센다 (masters.deleteUnused)
-    const gone = !(await deleteCard(c.num, async (db, c) => {
-      const used = c.card_num ? await cardUseCount(c.card_num, db) : 0;
+    const gone = !(await deleteCard(c.num, async (db, now) => {
+      const used = now.card_num ? await cardUseCount(now.card_num, db) : 0;
       return used ? `「${c.card_name ?? ""}」${josa(String(c.card_name ?? ""), "은는")} 사용 내역 ${used}건에 쓰이고 있어 삭제할 수 없습니다.${c.stopped ? " 이미 사용 중지한 카드라 사용 등록 화면의 카드 선택에는 나오지 않습니다." : " 더 쓰지 않는 카드면 「사용 중지」를 눌러 주세요. 사용 내역은 그대로 남고 사용 등록 화면의 카드 선택에서만 빠집니다."}` : "";
-    }, (conn, was) => audit(me, { kind: "cardMaster", action: "삭제", num: was.num, title: was.card_name ?? "", before: { card_name: was.card_name, card_num: was.card_num } }, conn)));
+    }, (db, now) => audit(me, { kind: "cardMaster", action: "삭제", num: now.num, title: now.card_name ?? "", before: { card_name: now.card_name, card_num: now.card_num } }, db)));
     if (gone) redirect(withMsg(back, "이미 삭제된 카드입니다."));
     redirect(withMsg(back, "삭제했습니다."));
   }, "/cards/master");
@@ -62,8 +62,8 @@ export async function toggleCard(fd: FormData) {
     if (!c) redirect(withMsg(back, "이미 삭제된 카드입니다.", "error"));
     const on = fd.get("stop") === "1";
     const name = c.card_name ?? "";
-    const done = await setCardOff(c.num, on, me.neo_id, (conn) =>
-      audit(me, { kind: "cardMaster", action: on ? "사용 중지" : "다시 사용", num: c.num, title: name, note: on ? "사용 등록 화면의 카드 선택에서 제외(사용 내역은 그대로)" : "사용 등록 화면의 카드 선택에 다시 넣음" }, conn));
+    const done = await setCardOff(c.num, on, me.neo_id, (db, title) =>
+      audit(me, { kind: "cardMaster", action: on ? "사용 중지" : "다시 사용", num: c.num, title, note: on ? "사용 등록 화면의 카드 선택에서 제외(사용 내역은 그대로)" : "사용 등록 화면의 카드 선택에 다시 넣음" }, db));
     if (!done) redirect(withMsg(back, on ? `「${name}」${josa(String(name), "은는")} 이미 사용 중지되어 있습니다.` : `「${name}」${josa(String(name), "은는")} 이미 사용 중입니다.`));
     redirect(withMsg(back, on ? `「${name}」${josa(String(name), "을를")} 사용 중지했습니다. 사용 내역은 그대로 남고, 사용 등록 화면의 카드 선택에서만 빠집니다.` : `「${name}」${josa(String(name), "을를")} 다시 사용할 수 있게 했습니다.`));
   }, "/cards/master");

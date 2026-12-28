@@ -68,7 +68,7 @@ export async function removeCate1(fd: FormData) {
       if (subs) return `「${cur.cate_title}」에 소분류 ${subs}개가 남아 있어 지울 수 없습니다. 소분류를 먼저 지워 주세요.`;
       const used = await usageOfCate(1, cur.cate_num, c);
       return used ? `「${cur.cate_title}」${josa(String(cur.cate_title), "은는")} 견적 항목·법인카드 내역 ${used}건에 쓰이고 있어 지울 수 없습니다.${cur.stopped ? " 이미 사용 중지한 분류라 새로 고르는 칸에는 나오지 않습니다." : ` 더 쓰지 않는 분류면 「사용 중지」를 눌러 주세요. ${KEPT}`}` : "";
-    }, (c, before) => audit(me, { kind: "category", action: "삭제", num: before.cate_num, title: `대분류 ${before.cate_title}`, before }, c)));
+    }, (c, now) => audit(me, { kind: "category", action: "삭제", num: now.cate_num, title: `대분류 ${now.cate_title}`, before: now }, c)));
     if (gone) redirect(withMsg(BASE, "이미 삭제된 대분류입니다."));
     redirect(withMsg(BASE, `대분류 「${cur.cate_title}」${josa(String(cur.cate_title), "을를")} 지웠습니다.`));
   }, BASE);
@@ -84,8 +84,8 @@ export async function addCate2(fd: FormData) {
     const align = orderOf(fd);
     if (!(await firstTime(fd))) redirect(withMsg(at(c1.cate_num), "이미 추가되었습니다."));
     if (await cate2NameTaken(c1.cate_num, title)) throw new FormError(`「${c1.cate_title}」에 소분류 「${title}」${josa(String(title), "이가")} 이미 있습니다.`);
-    await insertCate2(c1, title, align, (c, id, cate1) =>
-      audit(me, { kind: "category", action: "추가", num: id, title: `소분류 ${cate1} > ${title}`, after: { SUBCATE_TIT: title, SUBCATE_ALIGN: align } }, c));
+    await insertCate2(c1, title, align, (c, r) =>
+      audit(me, { kind: "category", action: "추가", num: r.id, title: `소분류 ${r.parent} > ${title}`, after: { SUBCATE_TIT: title, SUBCATE_ALIGN: align } }, c));
     redirect(withMsg(at(c1.cate_num), `소분류 「${title}」${josa(String(title), "을를")} 추가했습니다.`));
   }, BASE);
 }
@@ -118,7 +118,7 @@ export async function removeCate2(fd: FormData) {
     const gone = !(await deleteCate2(cur.NUM, async (c, cur) => {
       const used = await usageOfCate(2, cur.NUM, c);
       return used ? `「${cur.SUBCATE_TIT}」${josa(String(cur.SUBCATE_TIT), "은는")} 견적 항목·법인카드 내역 ${used}건에 쓰이고 있어 지울 수 없습니다.${cur.stopped ? " 이미 사용 중지한 분류라 새로 고르는 칸에는 나오지 않습니다." : ` 더 쓰지 않는 분류면 「사용 중지」를 눌러 주세요. ${KEPT}`}` : "";
-    }, (c, before) => audit(me, { kind: "category", action: "삭제", num: before.NUM, title: `소분류 ${before.SUBCATE_TIT}`, before }, c)));
+    }, (c, now) => audit(me, { kind: "category", action: "삭제", num: now.NUM, title: `소분류 ${now.SUBCATE_TIT}`, before: now }, c)));
     if (gone) redirect(withMsg(at(c1), "이미 삭제된 소분류입니다."));
     redirect(withMsg(at(c1), `소분류 「${cur.SUBCATE_TIT}」${josa(String(cur.SUBCATE_TIT), "을를")} 지웠습니다.`));
   }, BASE);
@@ -137,8 +137,8 @@ export async function toggleCate(fd: FormData) {
     const name = String(c1 ? c1.cate_title : c2!.SUBCATE_TIT);
     const back = c1 ? BASE : at(Number(c2!.CATE_NUM));
     const on = fd.get("stop") === "1";
-    const done = await setCateOff(level, n, on, me.neo_id, (conn) =>
-      audit(me, { kind: "category", action: on ? "사용 중지" : "다시 사용", num: n, title: `${level === 1 ? "대분류" : "소분류"} ${name}`, note: on ? "새로 고르는 칸에서 제외(이미 적은 항목은 그대로)" : "새로 고르는 칸에 다시 넣음" }, conn));
+    const done = await setCateOff(level, n, on, me.neo_id, (c, title) =>
+      audit(me, { kind: "category", action: on ? "사용 중지" : "다시 사용", num: n, title: `${level === 1 ? "대분류" : "소분류"} ${title}`, note: on ? "새로 고르는 칸에서 제외(이미 적은 항목은 그대로)" : "새로 고르는 칸에 다시 넣음" }, c));
     if (!done) redirect(withMsg(back, on ? `「${name}」${josa(name, "은는")} 이미 사용 중지되어 있습니다.` : `「${name}」${josa(name, "은는")} 이미 사용 중입니다.`));
     const sub = level === 1 ? " 그 아래 소분류도 함께 고를 수 없습니다." : "";
     redirect(withMsg(back, on ? `「${name}」${josa(name, "을를")} 사용 중지했습니다.${sub} ${KEPT}` : `「${name}」${josa(name, "을를")} 다시 사용할 수 있게 했습니다.`));

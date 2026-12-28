@@ -29,6 +29,7 @@ export function CardItems({ first, names, add }: { first: CardRowVals; names: st
       if (list.length) setRows(list.map((v) => ({ id: next.current++, v })));
       return list.some(written);
     },
+    tell: () => rows.filter((r) => written(r.v)).map(({ v }) => `법인카드 사용: ${[v.date, v.pick === CARD_USER_ETC ? v.typed : v.pick, v.reason, v.money, v.remark].filter((x) => x.trim()).join(" · ")}`).join(" / "),
   });
   const set = (id: number, part: Partial<CardRowVals>) => setRows((all) => all.map((r) => (r.id === id ? { ...r, v: { ...r.v, ...part } } : r)));
   const more = () => setRows((all) => (all.length >= CARD_ITEM_MAX ? all : [...all, { id: next.current++, v: { ...all[all.length - 1].v, reason: "", money: "", remark: "" } }]));

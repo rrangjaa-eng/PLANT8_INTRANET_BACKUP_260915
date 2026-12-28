@@ -2,14 +2,16 @@
  * 페이먼트 표 줄(components/LineCells)의 칸 묶음과 다시 저장 충돌 때 합치기 (결정 2026-12-28 동시-12, lib/mergeMine 과 같은 규칙).
  * 화면 부품과 떼어 두어 시험(tests/merge-mine.test.ts)이 바로 부른다.
  */
-import { typedAmount } from "@/lib/money";
 import { CATE1_ETC as ETC1 } from "@/lib/cateRules";
 import { mergeMine } from "@/lib/mergeMine";
+import { countInput } from "@/lib/rules";
+import { sameAmount as numEq } from "@/lib/sameSaved";
 
 /** 줄 한 개의 화면 칸 값 */
 export type Vals = { c1: number; t1: string; t2: string; price: string; qty: string; days: string; exe: string; company: string; remark: string; adj: boolean };
 
-const numEq = (a: string, b: string, neg = false) => typedAmount(a, neg) === typedAmount(b, neg); // 읽을 수 없는 글자(NaN)는 늘 다르다
+/** 수량·일수: 빈칸은 1로 저장된다(rules.countInput). 저장과 같은 규칙으로 견준다(2차 검토 7) */
+const countEq = (a: string, b: string) => numEq(String(countInput(a)), String(countInput(b)));
 
 /**
  * 줄 칸 묶음마다 같음 비교. 대분류·소분류(와 직접 적는 이름)는 한 묶음이다: 따로 합치면 한 사람의 대분류에 다른 사람의 소분류가 붙어
@@ -24,8 +26,8 @@ export const KEYS: { k: Key; label: string; same: (a: Vals, b: Vals) => boolean;
     show: (x, name) => [x.c1 === ETC1 ? x.t1 : name?.(x.c1) ?? String(x.c1), x.t2].map((v) => v.trim()).filter(Boolean).join(" · "),
   },
   { k: "price", label: "단가", same: (a, b) => numEq(a.price, b.price, true), take: (t, f) => ({ ...t, price: f.price }), show: (x) => x.price },
-  { k: "qty", label: "수량", same: (a, b) => numEq(a.qty, b.qty), take: (t, f) => ({ ...t, qty: f.qty }), show: (x) => x.qty },
-  { k: "days", label: "일수", same: (a, b) => numEq(a.days, b.days), take: (t, f) => ({ ...t, days: f.days }), show: (x) => x.days },
+  { k: "qty", label: "수량", same: (a, b) => countEq(a.qty, b.qty), take: (t, f) => ({ ...t, qty: f.qty }), show: (x) => x.qty },
+  { k: "days", label: "일수", same: (a, b) => countEq(a.days, b.days), take: (t, f) => ({ ...t, days: f.days }), show: (x) => x.days },
   { k: "exe", label: "실행가", same: (a, b) => numEq(a.exe, b.exe, true), take: (t, f) => ({ ...t, exe: f.exe }), show: (x) => x.exe },
   { k: "company", label: "업체명", same: (a, b) => a.company.trim() === b.company.trim(), take: (t, f) => ({ ...t, company: f.company }), show: (x) => x.company },
   { k: "remark", label: "비고", same: (a, b) => a.remark.trim() === b.remark.trim(), take: (t, f) => ({ ...t, remark: f.remark }), show: (x) => x.remark },
@@ -59,3 +61,11 @@ export const openClash = (clash: Clash, mine: Vals, now: Vals): Clash => clash.f
 
 /** 줄의 모든 칸이 같은가 (칸 묶음 비교를 그대로 모아 쓴다 — 고친 칸 판단과 합치기가 다른 기준을 쓰지 않게) */
 export const sameVals = (a: Vals, b: Vals) => KEYS.every((x) => x.same(a, b));
+
+/** 빈 새 줄 (수량·일수의 1은 적은 것으로 치지 않는다) */
+export const BLANK: Vals = { c1: 0, t1: "", t2: "", price: "", qty: "1", days: "1", exe: "", company: "", remark: "", adj: false };
+/** 줄에 적던 것을 사람이 읽는 글로: 다시 넣지 못할 때 남긴다(components/leftOver). 연 때와 달라진 칸만. 없으면 빈 글 */
+export function tellRow(name: string, orig: Vals, mine: Vals, cateName: (n: number) => string): string {
+  const parts = KEYS.filter((x) => !x.same(orig, mine)).map((x) => `${x.label} ${x.show(mine, cateName) || "(빈칸)"}`);
+  return parts.length ? `「${name}」 항목: ${parts.join(", ")}` : "";
+}

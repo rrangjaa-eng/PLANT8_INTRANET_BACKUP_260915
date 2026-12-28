@@ -1,4 +1,5 @@
 "use server";
+import type { PoolConnection } from "mysql2/promise";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
@@ -152,16 +153,15 @@ export async function savePaymentAction(fd: FormData) {
         await dropFrozenCalc(id, c);
         if (dateReason !== prevReason) await saveDateReason(id, dateReason, c);
       },
+      onSaved: ({ before, after }, c) => audit(me, {
+        kind: "payment", action: before ? "수정" : "추가", num: after.num, pro: proNum,
+        title: `P.NO ${after.num} · ${after.com_name ?? ""} · ${p.project_name ?? ""}`,
+        before, after,
+        note: dateReason !== prevReason ? `지급희망일 사유: ${dateReason || "(없음)"}` : undefined,
+      }, c),
     }).catch(async (e) => {
       if (e instanceof LinesChanged) await reopen(e.message);
       throw e;
-    });
-    const saved = await getPayment(id);
-    await audit(me, {
-      kind: "payment", action: existing ? "수정" : "추가", num: id, pro: proNum,
-      title: `P.NO ${id} · ${saved?.com_name ?? ""} · ${p.project_name ?? ""}`,
-      ...(existing ? { before: existing, after: saved } : { after: saved }),
-      note: dateReason !== prevReason ? `지급희망일 사유: ${dateReason || "(없음)"}` : undefined,
     });
     const waiting = !!existing && yes(existing.PAY_STATUS);
     redirect(withMsg(`/payments/request?num=${id}`, wantRequest ? "저장하고 승인요청했습니다." : waiting ? "저장했습니다. 결재 대기 중인 페이먼트라 결재자는 고친 내용을 보게 됩니다." : "저장했습니다. 아직 승인요청 전입니다. 「저장하고 승인요청」을 눌러야 결재가 시작됩니다."));
@@ -194,6 +194,10 @@ function readDue(fd: FormData): DueAsk {
   return { iso: due ? isoOf(due) : "", seen: str(fd, "_due_seen", 20), shown: fd.has("_due_shown") ? str(fd, "_due_shown", 20) : undefined };
 }
 
+/** 지급예정일 변경 기록: 승인과 함께 적을 때와 날짜만 저장할 때 모두 저장과 같은 트랜잭션에서 남긴다(동시-16) */
+const auditDue = (me: Member) => (c: PoolConnection, r: { p: Payment; before: string; after: string }) =>
+  audit(me, { kind: "payment", action: "수정", num: r.p.num, pro: r.p.pro_num, title: `P.NO ${r.p.num} · ${r.p.com_name ?? ""}`, before: { pay_due: showDate(r.before) }, after: { pay_due: showDate(r.after) } }, c);
+
 export async function decidePayment(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
@@ -218,15 +222,11 @@ export async function decidePayment(fd: FormData) {
       throw new FormError("지금은 이 결재를 할 수 없습니다. 앞 단계 결재가 끝났는지 확인해 주세요.");
     }
     // 결재자가 본 내용의 지문. 비어 있으면 승인을 받지 않는다(applyPaymentAction 이 잠근 뒤 지금 내용과 견준다)
-    const done = await applyPaymentAction(p.num, action, me, reason, str(fd, "_seen", 40), due);
+    const done = await applyPaymentAction(p.num, action, me, reason, str(fd, "_seen", 40), due, auditDue(me));
     if (!done) redirect(withMsg(back, stale));
     let dueMsg = "";
     if (due) {
-      const before = done.dueBefore ?? "";
       const after = done.dueAfter ?? "";
-      if (before !== after) {
-        await audit(me, { kind: "payment", action: "수정", num: done.num, pro: done.pro_num, title: `P.NO ${done.num} · ${done.com_name ?? ""}`, before: { pay_due: showDate(before) }, after: { pay_due: showDate(after) } });
-      }
       if (after) dueMsg = ` 지급예정일 ${showDate(after)}.`;
     }
     let mail = "";
@@ -252,9 +252,9 @@ export async function removePayment(fd: FormData) {
     if (!(await paymentVisible(me, p))) throw new FormError("볼 수 없는 페이먼트입니다. 본인이 올린 것과 팀장은 자기 팀 것만 볼 수 있습니다.");
     await projectFor(me, p.pro_num);
     if (!paymentActions(me, p).includes("delete")) throw new FormError("삭제할 수 없습니다. 등록자는 어느 단계든 승인이 나기 전까지, 관리팀·대표는 대표 승인 전까지 지울 수 있습니다.");
-    const done = await deletePayment(p.num, me);
+    const done = await deletePayment(p.num, me, (c, x) =>
+      audit(me, { kind: "payment", action: "삭제", num: x.num, pro: x.pro_num, title: `P.NO ${x.num} · ${x.com_name ?? ""}`, before: x }, c));
     if (!done) redirect(withMsg(after(p.pro_num), "이미 삭제되었거나 그사이 승인이 나서 지울 수 없습니다.", "error"));
-    await audit(me, { kind: "payment", action: "삭제", num: done.num, pro: done.pro_num, title: `P.NO ${done.num} · ${done.com_name ?? ""}`, before: done });
     redirect(withMsg(after(p.pro_num), "페이먼트를 삭제했습니다. 항목은 다시 '페이먼트등록' 상태가 됐습니다."));
   }, "/payments");
 }
@@ -273,12 +273,11 @@ export async function savePayDue(fd: FormData) {
     const ask = readDue(fd);
     const no = "지급예정일은 승인요청이 올라온 뒤부터 저장할 수 있습니다. 화면을 새로 불러왔습니다.";
     if (!paymentDueEditable(me, p)) throw new FormError(no);
-    const saved = await saveDueChecked(p.num, ask, me);
+    const saved = await saveDueChecked(p.num, ask, me, auditDue(me));
     if (!saved) throw new FormError(no);
     const { after } = saved;
     if (saved.kept) redirect(withMsg(back, `그사이 다른 사람이 지급예정일을 ${after ? `${showDate(after)}(으)로 저장해` : "지워"} 그대로 두었습니다. (P.NO ${p.num})`));
     if (saved.before === after) redirect(withMsg(back, after ? `지급예정일이 그대로입니다: ${showDate(after)} (P.NO ${p.num})` : "지급예정일이 그대로입니다."));
-    await audit(me, { kind: "payment", action: "수정", num: p.num, pro: p.pro_num, title: `P.NO ${p.num} · ${p.com_name ?? ""}`, before: { pay_due: showDate(saved.before) }, after: { pay_due: showDate(after) } });
     redirect(withMsg(back, after ? `지급예정일을 저장했습니다: ${showDate(after)} (P.NO ${p.num})` : `지급예정일을 지웠습니다. (P.NO ${p.num})`));
   }, "/payments");
 }

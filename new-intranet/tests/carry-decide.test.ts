@@ -20,9 +20,11 @@ vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/session", () => ({ requireUser: async () => who.me, requireAdminTeam: async () => who.me, currentUser: async () => who.me }));
 
 import { dbUp } from "./dbUp";
+import { newToken } from "@/lib/onceToken";
 import { exec, one, pool, rows, tx, type Db } from "@/lib/db";
 import type { Member } from "@/lib/roles";
-import { carryVer, getCarry, listCarry, setCarry } from "@/lib/repo/carry";
+import { carrySeen } from "@/lib/carryRules";
+import { getCarry, listCarry, setCarry } from "@/lib/repo/carry";
 import { getLedger, ledgerSig, saveLedger } from "@/lib/repo/ledger";
 import { carryDecide } from "@/app/(app)/projects/carryActions";
 import { addLedger, removeLedger, saveLedgerAll } from "@/app/(app)/ledger/actions";
@@ -61,15 +63,16 @@ afterAll(async () => {
 async function call(me: Member, action: (fd: FormData) => Promise<unknown>, f: Record<string, string | number>) {
   who.me = me;
   const fd = new FormData();
+  fd.set("_once", newToken());
   for (const [k, v] of Object.entries(f)) fd.set(k, String(v));
   const e = await action(fd).then(() => null, (x: unknown) => x);
   if (!(e instanceof Moved)) throw e ?? new Error("화면 이동이 없다");
   const q = new URL(e.url, "http://x").searchParams;
   return { msg: q.get("msg") ?? "", error: q.get("error") ?? "" };
 }
-const see = async () => carryVer(await getCarry(pro));
+const see = async () => carrySeen(await getCarry(pro));
 const press = (me: Member, act: string, from: number, ver?: string) =>
-  call(me, carryDecide, { pro_num: pro, carry_act: act, from_year: from, back: "/projects/carry", ...(ver === undefined ? {} : { _ver: ver }) });
+  call(me, carryDecide, { pro_num: pro, carry_act: act, from_year: from, back: "/projects/carry", ...(ver === undefined ? {} : { _carry_seen: ver }) });
 const logs = async () => Number((await one<{ n: number }>("SELECT COUNT(*) n FROM app_audit_log WHERE pro_num = ? AND actor_id IN (?, ?)", [pro, first.neo_id, second.neo_id]))?.n);
 /** 첫 결정의 시각을 옛날로 돌려, 뒤 사람이 덮으면(시각까지) 드러나게 한다 */
 const old = () => exec("UPDATE app_project_carry SET updated_at = '2026-06-01 09:00:00' WHERE pro_num = ?", [pro]);
@@ -86,15 +89,15 @@ describe("이월 결정: 낡은 화면이 남의 결정을 덮지 않는다 (로
     expect(await logs()).toBe(1);
   });
 
-  it("지문을 보내지 않는 프로젝트 수정 화면의 「이월」도 「이월 안 함」 결정을 지우지 않는다", async (ctx) => {
+  it("프로젝트 수정 화면의 「이월」도 「이월 안 함」 결정을 지우지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     await press(first, "keep", 2026, await see());
-    expect((await press(second, "carry", 2026)).error).toContain("관리하나");
+    expect((await press(second, "carry", 2026, await see())).error).toContain("관리하나");
     expect((await getCarry(pro))?.kept_year).toBe(2026);
     // 미확인으로 되돌린 뒤에는 수정 화면에서 이월·되돌리기가 된다
     expect((await press(second, "unkeep", 2026, await see())).msg).toContain("미확인으로 되돌렸습니다");
-    expect((await press(second, "carry", 2026)).msg).toContain("2027년으로 이월했습니다");
-    expect((await press(second, "undo", 2027)).msg).toContain("이월을 되돌렸습니다");
+    expect((await press(second, "carry", 2026, await see())).msg).toContain("2027년으로 이월했습니다");
+    expect((await press(second, "undo", 2027, await see())).msg).toContain("이월을 되돌렸습니다");
   });
 
   it("먼저 이월한 것을 옛 화면의 「이월 안 함」이 덮지 않는다", async (ctx) => {
@@ -160,11 +163,11 @@ describe("이월 결정: 낡은 화면이 남의 결정을 덮지 않는다 (로
   it("「이월 안 함」인 프로젝트는 견적 항목이 없어져도 후보 화면 자료에 남아 되돌릴 수 있고, 화면 지문이 잠근 뒤 지문과 같다", async (ctx) => {
     if (!up) return ctx.skip();
     const row = async () => (await listCarry(2026)).find((r) => r.pro_num === pro);
-    expect(carryVer(await row())).toBe(await see());
+    expect(carrySeen(await row())).toBe(await see());
     await press(first, "keep", 2026, await see());
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [pro]);
     expect((await row())?.kept_year).toBe(2026);
-    expect(carryVer(await row())).toBe(await see());
+    expect(carrySeen(await row())).toBe(await see());
   });
 });
 

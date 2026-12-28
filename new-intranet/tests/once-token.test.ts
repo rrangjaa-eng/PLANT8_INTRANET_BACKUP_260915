@@ -12,7 +12,8 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-p8-path": "/form" }) }));
 import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
-import { firstTime, reply, run } from "@/lib/action";
+import { claimRow, firstTime, newOnce, reply, run } from "@/lib/action";
+import { isToken, newToken } from "@/lib/onceToken";
 import { FormError } from "@/lib/form";
 import { exec, one, pool, rows, tx } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
@@ -134,4 +135,20 @@ describe("새로 등록하는 저장은 겹침·사용 중지 검사보다 먼�
         expect([x.slice(0, 20), before.match(/await (\w+Taken|stoppedCardNote|cateChoiceNote|stoppedPartnerNote|getMemberById)\(/)?.[1]]).toEqual([x.slice(0, 20), undefined]);
       }
     });
+});
+
+describe("표의 모양", () => {
+  it("화면과 서버가 만드는 표는 받는 쪽이 아는 모양이다", () => {
+    for (const t of [newToken(), newOnce(), randomUUID()]) expect(isToken(t), t).toBe(true);
+    for (const t of ["", "row-1", "a".repeat(36), `${randomUUID()}x`]) expect(isToken(t), t).toBe(false);
+  });
+  it("표가 없거나 모르는 모양이면 「처음 온 것」으로 보지 않고 거절한다(예전엔 받아서 두 번 등록됐다)", async (ctx) => {
+    await expect(firstTime(new FormData())).rejects.toThrow(/저장 확인 표시/);
+    await expect(firstTime(form("row-1"))).rejects.toThrow(/저장 확인 표시/);
+    if (!up) return ctx.skip();
+    await expect(tx((c) => claimRow("row-1", c))).rejects.toThrow(/저장 확인 표시/);
+    const t = fresh();
+    expect(await tx((c) => claimRow(t, c))).toBe(true);
+    expect(await tx((c) => claimRow(t, c))).toBe(false);
+  });
 });

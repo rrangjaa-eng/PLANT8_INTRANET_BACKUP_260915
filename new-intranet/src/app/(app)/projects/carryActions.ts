@@ -6,8 +6,8 @@ import { FormError, num, safePath, str, withMsg } from "@/lib/form";
 import { run, sameVer } from "@/lib/action";
 import { isAdminTeam } from "@/lib/roles";
 import { audit } from "@/lib/audit";
-import { baseYearOf, CARRY_FROM, carryAllowed, carryUndoTo } from "@/lib/carryRules";
-import { carryNow, carryVer, setCarry, setKept, withCarry } from "@/lib/repo/carry";
+import { baseYearOf, CARRY_FROM, carryAllowed, carrySeen, carryUndoTo } from "@/lib/carryRules";
+import { carryNow, setCarry, setKept, withCarry } from "@/lib/repo/carry";
 
 /**
  * 이월 확정·되돌리기, 그 해에 둠·다시 후보로 (관리팀만).
@@ -40,15 +40,12 @@ async function decide(fd: FormData, act: string) {
       const seen = num(fd, "from_year");
       const MISSING = "화면 정보가 빠져 처리하지 않았습니다. 화면을 새로 불러와 다시 눌러 주세요.";
       /**
-       * 본 해가 지금과 같고, 화면이 보여 준 결정(_ver)이 지금 결정 그대로일 때만 바꾼다.
+       * 본 해가 지금과 같고, 화면이 본 이월 상태(_carry_seen)가 지금 상태 그대로일 때만 바꾼다(빈 값은 「같음」이 아니다).
        * 해만 견주던 때는 「이월 안 함」이 해를 바꾸지 않아, 옛 화면의 이월 확정이 그 결정을 말없이 지웠다.
-       * 프로젝트 수정 화면(ProjectForm)은 지문을 보내지 않을 수 있다: 그때도 해와 아래 「이월 안 함」 검사로 남의 결정을 지키고,
-       * 이월 후보 화면에만 있는 단추(이월 안 함·미확인으로 되돌리기)는 지문이 없으면 받지 않는다.
        */
       const fresh = (year: number | null | undefined) => {
-        const sent = fd.has("_ver");
-        if (!sent && (act === "keep" || act === "unkeep")) throw new FormError(MISSING);
-        if (seen !== year || (sent && !sameVer(str(fd, "_ver", 40), carryVer(cur))))
+        if (!str(fd, "_carry_seen", 200)) throw new FormError(MISSING);
+        if (seen !== year || !sameVer(str(fd, "_carry_seen", 200), carrySeen(cur)))
           stop("이 화면을 연 뒤에 이월 상태가 바뀌었습니다.", "지금 상태를 확인하고 다시 눌러 주세요.");
       };
       // 「이월 안 함」 결정은 그 결정을 되돌리는 단추로만 바뀐다. 수정 화면은 이 결정을 보여 주지 않으므로 거기서 눌러도 지우지 않는다
