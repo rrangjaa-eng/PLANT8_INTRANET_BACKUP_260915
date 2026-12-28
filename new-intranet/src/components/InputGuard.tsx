@@ -4,6 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { withoutFlash } from "@/lib/flashParams";
 import { REFILLED, SENT } from "./ActionForm";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
+import { dropRows, keepOnLeave, rememberSent, rowsKept } from "@/lib/rowKeep";
 import { pageHeld, UNSAVED_ATTR, UNSAVED_EVENT, UNSAVED_RECHECK } from "@/lib/unsaved";
 
 /**
@@ -68,6 +69,11 @@ export function InputGuard() {
 
   useEffect(() => {
     const dirty = new DirtyForms();
+    // 이 감시보다 먼저 되살아난 표의 줄(lib/rowKeep.ts)도 적던 중으로 센다
+    document.querySelectorAll<HTMLElement>("[data-unsaved]").forEach((el) => {
+      const form = el.dataset.unsaved ? document.getElementById(el.dataset.unsaved) : null;
+      if (form instanceof HTMLFormElement) dirty.add(form);
+    });
     dirty.sync();
     // 뒤로 가기로 새로 읽힌 화면은 브라우저가 옛 글자를 되살려 놓으므로 검색 칸을 주소에 맞춘다
     const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
@@ -113,12 +119,14 @@ export function InputGuard() {
     const leaveOk = () => {
       if (!isDirty()) return true;
       if (!window.confirm(LEAVE)) return false;
+      dropRows();
       dirty.clear();
       return true;
     };
     const onSubmit = (e: SubmitEvent) => {
       const form = e.target;
       if (!(form instanceof HTMLFormElement)) return;
+      if (!isGet(form)) rememberSent(); // 새 버전 탓에 저장이 안 되면 오류 화면이 표에 적던 줄을 되살리게 한다(lib/rowKeep.ts)
       // 검색(목록 위 조건 칸)은 지금 기록을 바꿔치기해 뒤로가기에 남기지 않는다
       if (e.defaultPrevented || !isFilter(form) || form.hasAttribute("action")) return;
       e.preventDefault();
@@ -170,8 +178,10 @@ export function InputGuard() {
     const onTraverse = (e: NavEvent) => {
       if (e.navigationType !== "traverse" || !e.destination.sameDocument) return; // 다른 문서로 가는 경우는 beforeunload 가 묻는다
       if (!isDirty()) return;
-      if (window.confirm(LEAVE)) dirty.clear();
-      else if (e.cancelable) e.preventDefault();
+      if (window.confirm(LEAVE)) {
+        dropRows();
+        dirty.clear();
+      } else if (e.cancelable) e.preventDefault();
     };
     const nv = (window as unknown as { navigation?: EventTarget }).navigation;
     const onShow = (e: PageTransitionEvent) => {
@@ -180,6 +190,8 @@ export function InputGuard() {
 
     const onUnload = (e: BeforeUnloadEvent) => {
       if (!isDirty()) return;
+      // 새 버전이 나와 새로고침하는 것: 표의 줄에 적던 내용은 적어 두었다가 다시 채우므로 묻지 않는다(다른 폼에 적던 것이 있으면 묻는다)
+      if ([...dirty].every((f) => rowsKept(f.id))) return;
       e.preventDefault();
       e.returnValue = "";
     };
@@ -196,6 +208,7 @@ export function InputGuard() {
       [window, UNSAVED_RECHECK, () => dirty.sync()],
       [document, "click", onClick, true],
       [window, "beforeunload", onUnload],
+      [window, "pagehide", keepOnLeave],
       [nv, "navigate", onTraverse],
       [window, "pageshow", onShow],
     ]);

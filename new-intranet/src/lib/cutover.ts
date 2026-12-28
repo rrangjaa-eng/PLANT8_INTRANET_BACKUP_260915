@@ -21,6 +21,12 @@ import { dumpWhen } from "./syncDump";
  */
 export const CUTOVER_KEEP = "시스템 설정, 새 인트라넷에서 바꾼 비밀번호, 변경 기록, 업체에 나눠 채운 은행·계좌번호·예금주, 리저브 장부";
 
+/**
+ * 예약 전에 입력을 멈추고 기다릴 시간(분): 마지막 입력이 예전 서버 덤프로 넘어와 15분 가져오기에 반영되는 시간.
+ * 예약 화면의 안내와 「최근 이 시간 안에 저장한 사람」(audit.recentEditors)이 같은 값을 쓴다
+ */
+export const CUTOVER_QUIET_MIN = 20;
+
 /** broken = 자료를 바꾸기 시작한 뒤 멈춤. 자료가 일부만 바뀌었을 수 있어 다시 예약해 끝낼 때까지 저장을 막는다 */
 export type CutoverStatus = "requested" | "running" | "done" | "failed" | "broken" | "canceled";
 export type Cutover = {

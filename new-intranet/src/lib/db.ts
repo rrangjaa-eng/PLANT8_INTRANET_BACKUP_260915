@@ -1,7 +1,8 @@
 import mysql, { type ConnectionOptions, type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { nowKst } from "./dates";
 import { DuplicateSubmit, giveBack, takeToken, tokenWritten } from "./once";
-import { logWarn } from "./log";
+import { logSlow, logWarn } from "./log";
+import { SLOW, secText } from "./slow";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -70,8 +71,6 @@ export const DB_LIMITS = { connectMs: 10_000, queryMs: 30_000, lockWaitSec: 15, 
  * 함께 열면 5개로는 모자랐다. 2대 × 10 + 가져오기 작업 10 = 30개로 운영 DB 연결 한도보다 훨씬 작다.
  */
 export const POOL_SIZE = 10;
-/** 연결을 이만큼 넘게 기다렸으면 기록한다(느려짐을 경보·기록으로 알아채게) */
-export const SLOW_ACQUIRE_MS = 2_000;
 
 /** 연결을 기다리다 한도(DB_LIMITS.acquireMs)를 넘긴 때. 화면 문구는 action.dbMessage 가 code 로 고른다 */
 export class PoolBusy extends Error {
@@ -125,10 +124,10 @@ export async function takeConn(p: Pool = pool(), limitMs: number = DB_LIMITS.acq
       }),
     ]);
     const waited = Date.now() - started;
-    if (waited >= SLOW_ACQUIRE_MS) logWarn("db", `DB 연결을 ${waited}ms 기다림(연결 ${POOL_SIZE}개가 모두 쓰이는 중이었음)`);
+    if (waited >= SLOW.acquireMs) logSlow("db", `DB 연결을 ${secText(waited)} 기다림(연결 ${POOL_SIZE}개가 모두 쓰이는 중이었음)`);
     return c;
   } catch (e) {
-    if (e instanceof PoolBusy) logWarn("db", `DB 연결을 ${limitMs}ms 기다리다 멈춤(연결 ${POOL_SIZE}개가 모두 쓰이는 중)`);
+    if (e instanceof PoolBusy) logSlow("db", `DB 연결을 ${secText(limitMs)} 기다리다 멈춤(연결 ${POOL_SIZE}개가 모두 쓰이는 중)`);
     got.catch(() => undefined); // 늦게 실패한 연결 받기가 처리 안 된 오류로 남지 않게
     throw e;
   } finally {

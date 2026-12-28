@@ -14,6 +14,8 @@
 # 운영 DB 를 비우기 전에 실패하면 표시를 지우고 가져오기를 다시 켠다(운영 DB 는 그대로). 비운 뒤에 실패하면 반쯤 바뀐 DB 에
 # 저장·가져오기가 들어가지 않게 막은 채 두고, 백업으로 되돌리는 명령과 --release 를 안내한다(docs/operations.md 「DB 되살리기가 도중에 멈췄을 때」).
 # 운영 DB 이름·주소가 그대로라 웹·가져오기 설정을 바꿀 일이 없다. 그 시각 뒤에 들어온 입력은 사라진다(백업에는 남는다).
+# 무엇이 사라졌는지는 비우기 전에 그 시각 뒤 변경 기록(app_audit_log)을 따로 받아 두었다가, 되살린 DB 의 변경 기록에 제목 앞
+# 「[되살리기로 사라짐]」을 붙여 다시 넣는다. 관리팀은 변경 기록 화면에서 그 시각부터 보면 누가 무엇을 다시 넣어야 하는지 안다(지운 자료·추가한 값이 기록에 있다).
 # 가져오기 기준(「어디까지 반영했나」)은 운영 DB 안(app_sync_state)에 있어 DB 와 함께 그 시각으로 돌아간다. 가져오기 작업이 그때 반영한
 # 덤프(버킷 keep/ 에 PITR_DAYS+1일 남김)로 견줄 기준을 다시 만들어 그 뒤 예전 인트라넷 변경을 다시 가져온다(scripts/sync-job.ts).
 set -euo pipefail
@@ -77,14 +79,15 @@ fi
 # 오래 걸리는 Cloud SQL 작업은 gcloud가 기다리다 먼저 그만둬도 작업은 계속 돈다 → 작업 번호를 받아 끝까지 기다린다
 sqlop() {
   local op
-  op="$("$@" --async --quiet --format='value(name)')"
+  # if·&& 안에서 부르면 set -e 가 꺼지므로 실패를 스스로 돌려준다
+  op="$("$@" --async --quiet --format='value(name)')" || return 1
   gcloud sql operations wait "$op" --timeout=unlimited >/dev/null
 }
 
 # 끝날 때(성공·실패·중단 모두) 할 일: 복제본에 준 버킷 권한 떼기, 복제본 지우기.
 # 저장 막기·자동 가져오기 멈춤은 운영 DB 를 비우기 전(TOUCHED=0)이거나 끝까지 됐을 때만 푼다.
 # 비운 뒤 실패하면 반쯤 바뀐 DB 에 직원 저장·가져오기가 들어가지 않게 막은 채 두고 할 일을 안내한다
-HELD=0; TOUCHED=0; CLONED=0; CLONE_SA=""; BACKUP_NOTE=""
+HELD=0; TOUCHED=0; CLONED=0; CLONE_SA=""; LIVE_SA=""; BACKUP_NOTE=""
 cleanup() {
   local rc=$?
   if [ "$HELD" = 1 ]; then
@@ -98,9 +101,11 @@ cleanup() {
       echo "  2) 자료를 확인한 뒤: bash deploy/restore-db.sh $PROJECT_ID --release"
     fi
   fi
-  if [ -n "$CLONE_SA" ]; then
-    gcloud storage buckets remove-iam-policy-binding "$BUCKET" --member="serviceAccount:${CLONE_SA}" --role=roles/storage.objectAdmin --all >/dev/null 2>&1 || true
-  fi
+  local sa
+  for sa in "$CLONE_SA" "$LIVE_SA"; do
+    [ -n "$sa" ] || continue
+    gcloud storage buckets remove-iam-policy-binding "$BUCKET" --member="serviceAccount:${sa}" --role=roles/storage.objectAdmin --all >/dev/null 2>&1 || true
+  done
   if [ "$CLONED" = 1 ]; then
     gcloud sql instances patch "$CLONE" --no-deletion-protection --quiet >/dev/null 2>&1 || true
     local crc=0
@@ -157,6 +162,33 @@ sqlop gcloud sql backups create --instance="$INSTANCE" --description="되살리�
 BACKUP_NOTE="되살리기 전으로 되돌리려면: gcloud sql backups list --instance=$INSTANCE 에서 「되살리기 전 ${STAMP}」 백업 번호로 gcloud sql backups restore <번호> --restore-instance=$INSTANCE"
 echo "$BACKUP_NOTE"
 
+step "3-2 변경 기록 따로 받기(되살리면 사라질 입력 목록)"
+# 운영 DB 를 비우면 그 시각 뒤의 입력과 함께 그 입력의 변경 기록도 사라진다. 비우기 전에 기록만 파일로 받아 두고, 되살린 뒤 변경 기록에 다시 넣는다.
+# 어느 기록이 사라지는지는 시각으로 가르지 않는다: 같은 초에 적힌 것, 그 시각 전에 적었지만 저장은 뒤에 끝난 것이 빠진다.
+# 넉넉히 한 시간 앞의 기록부터 받아, 5단계에서 되살린 DB 에 없는 것만 넣는다.
+# 맨 끝의 표시 줄(action = 표시)은 기록이 하나도 없어도 파일이 늘 생기게 한다: 파일이 없으면 「기록 없음」이 아니라 「받지 못함」이다
+LOST_FROM="$(TZ=Asia/Seoul date -d "@$((WHEN_SEC - 3600))" '+%Y-%m-%d %H:%M:%S')"
+LOST="$BUCKET/restore/${CLONE}-lost.csv"
+LOST_COLS="created_at,actor_id,actor_name,kind,action,target_num,pro_num,title,detail"
+# 칸 구분·따옴표·역슬래시 규칙을 내보내기·들여오기가 같게 쓴다. 역슬래시(5C)로 해야 빈 값(NULL)이 \N 으로 되돌아온다(기본 큰따옴표는 NULL 을 못 되돌림)
+CSV_OPTS=(--escape=5C --quote=22 --fields-terminated-by=2C --lines-terminated-by=0A)
+LIVE_SA="$(gcloud sql instances describe "$INSTANCE" --format='value(serviceAccountEmailAddress)')"
+retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${LIVE_SA}" --role=roles/storage.objectAdmin --condition=None >/dev/null
+sqlop gcloud sql export csv "$INSTANCE" "$LOST" --database="$DB" "${CSV_OPTS[@]}" \
+  --query="SELECT ${LOST_COLS} FROM app_audit_log WHERE created_at >= '${LOST_FROM}' UNION ALL SELECT '${LOST_FROM}','system',NULL,'login','표시',NULL,NULL,'',NULL"
+# 운영 DB 를 지우기 전에 파일이 정말 있는지 본다. 없거나 볼 수 없으면 여기서 멈춘다(운영 DB 는 아직 그대로)
+gcloud storage objects describe "$LOST" >/dev/null || { echo "변경 기록 파일을 확인하지 못해 되살리지 않습니다: $LOST"; exit 1; }
+# 다시 넣는 SQL 도 지금 만들어 올려 둔다. 되살린 DB 에 똑같은 기록이 없는 것만 넣고, 로그인·열람이 아닌 일은 제목 앞에 표시를 붙인다
+LOST_TABLE_SQL="$BUCKET/restore/${CLONE}-lost-table.sql"; LOST_SQL="$BUCKET/restore/${CLONE}-lost.sql"
+lost_table_sql | gcloud storage cp - "$LOST_TABLE_SQL" >/dev/null
+lost_sql | gcloud storage cp - "$LOST_SQL" >/dev/null
+# 메일 비밀번호도 지금 것을 받아 둔다(잠긴 글자 그대로). 되살릴 시각 뒤에 로그인 서명 키를 바꿨으면 그때 것은 풀 수 없다(common.sh SECRET_SETTINGS)
+SEC="$BUCKET/restore/${CLONE}-secret.csv"; SEC_TABLE_SQL="$BUCKET/restore/${CLONE}-secret-table.sql"; SEC_SQL="$BUCKET/restore/${CLONE}-secret.sql"
+sqlop gcloud sql export csv "$INSTANCE" "$SEC" --database="$DB" "${CSV_OPTS[@]}" --query="$(secret_query)"
+gcloud storage objects describe "$SEC" >/dev/null || { echo "메일 비밀번호 파일을 확인하지 못해 되살리지 않습니다: $SEC"; exit 1; }
+secret_table_sql | gcloud storage cp - "$SEC_TABLE_SQL" >/dev/null
+secret_sql | gcloud storage cp - "$SEC_SQL" >/dev/null
+
 step "4 운영 DB를 비운 뒤 들여오기"
 # 여기부터 실패하면 저장 막기·가져오기 멈춤을 풀지 않는다(cleanup)
 TOUCHED=1
@@ -166,6 +198,40 @@ gcloud sql databases delete "$DB" --instance="$INSTANCE" --quiet   # 짧은 작�
 sqlop gcloud sql databases create "$DB" --instance="$INSTANCE" --charset=utf8mb4 --collation=utf8mb4_0900_ai_ci
 sqlop gcloud sql import sql "$INSTANCE" "$OBJ" --database="$DB"
 
+step "4-2 메일 비밀번호는 지금 것 그대로"
+# 여기서 실패해도 자료는 이미 되살렸다: 다시 적을 곳을 알리고 계속한다
+if sqlop gcloud sql import sql "$INSTANCE" "$SEC_TABLE_SQL" --database="$DB" &&
+  sqlop gcloud sql import csv "$INSTANCE" "$SEC" --database="$DB" --table="$SECRET_TABLE" --columns="$SECRET_COLS" "${CSV_OPTS[@]}" &&
+  sqlop gcloud sql import sql "$INSTANCE" "$SEC_SQL" --database="$DB"; then
+  echo "시스템 설정의 메일 비밀번호를 되살리기 전 것 그대로 두었습니다."
+else
+  SEC_NOTE="반려 메일 비밀번호를 지금 것으로 되돌리지 못했습니다. 인트라넷 → 시스템 설정 → 반려 메일에서 비밀번호를 다시 저장하고 시험 발송으로 확인하세요."
+  echo "$SEC_NOTE"
+fi
+
+step "5 사라진 입력의 변경 기록 다시 넣기"
+# 자료는 이미 되살렸다. 여기서 실패해도 되살리기는 끝난 것으로 보고(저장 막기는 푼다) 파일 위치만 알린다
+LOST_WHO="$BUCKET/restore/${CLONE}-lost-who.csv"
+put_back() {
+  sqlop gcloud sql import sql "$INSTANCE" "$LOST_TABLE_SQL" --database="$DB" &&
+  sqlop gcloud sql import csv "$INSTANCE" "$LOST" --database="$DB" --table="$LOST_TABLE" --columns="$LOST_COLS" "${CSV_OPTS[@]}" &&
+  sqlop gcloud sql import sql "$INSTANCE" "$LOST_SQL" --database="$DB"
+}
+if put_back; then
+  echo "변경 기록에 다시 넣었습니다. 인트라넷 → 변경 기록에서 기간을 $(TZ=Asia/Seoul date -d "@$WHEN_SEC" +%Y-%m-%d)부터로 두고 「${LOST_MARK}」 줄을 보면 누가 무엇을 다시 넣어야 하는지 압니다."
+  if sqlop gcloud sql export csv "$INSTANCE" "$LOST_WHO" --database="$DB" "${CSV_OPTS[@]}" \
+      --query="SELECT COALESCE(MAX(actor_name), actor_id), COUNT(*) FROM app_audit_log WHERE created_at >= '${LOST_FROM}' AND title LIKE '${LOST_MARK}%' AND actor_id <> 'system' GROUP BY actor_id UNION ALL SELECT '(끝)', 0" \
+    && WHO="$(gcloud storage cat "$LOST_WHO")"; then
+    echo "사라진 입력을 한 사람과 건수:"
+    printf '%s\n' "$WHO" | tr -d '"' | grep -v '^(끝),' | sed 's/^/  /; s/,/: /' || echo "  없음"
+  else
+    echo "사람별 건수는 보이지 못했습니다. 변경 기록 화면에서 보세요."
+  fi
+else
+  echo "변경 기록에 다시 넣지 못했습니다. 사라진 입력 목록 파일: $LOST (일주일 뒤 저절로 지워짐, 되살린 시각 한 시간 전 기록부터 들어 있음)"
+fi
+
 echo
-echo "완료: 운영 DB 자료를 $WHEN_KST 시점으로 되살렸습니다. 저장 막기는 곧 풀립니다. 인트라넷에 로그인해 그 시각 자료가 보이는지 확인하세요."
+echo "완료: 운영 DB 자료를 $WHEN_KST 시점으로 되살렸습니다. 그 시각 뒤 입력은 위 5단계 안내대로 변경 기록에서 찾아 다시 넣습니다. 저장 막기는 곧 풀립니다. 인트라넷에 로그인해 그 시각 자료가 보이는지 확인하세요."
+[ -z "${SEC_NOTE:-}" ] || echo "할 일: $SEC_NOTE"
 echo "다음 가져오기 회차가 그때 반영한 예전 인트라넷 자료로 기준을 다시 만들고 그 뒤 변경을 다시 가져옵니다(시스템 설정 > 자료 가져오기·전환에서 확인)."

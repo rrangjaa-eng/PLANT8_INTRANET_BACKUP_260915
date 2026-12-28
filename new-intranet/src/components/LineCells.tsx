@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useContext, useEffect, useState, useTransition } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { saveLineRow } from "@/app/(app)/projects/lineActions";
 import { typedAmount, fmtAmount } from "@/lib/money";
@@ -7,7 +7,9 @@ import { rowLabel } from "@/lib/form";
 import { previewAmounts, typed as n } from "./AmountFields";
 import { AmountInput } from "./AmountInput";
 import { CATE1_ETC as ETC1, isFreeCate2 } from "@/lib/cateRules";
-
+import { STALE_MSG, isStaleVersion } from "@/lib/staleVersion";
+import { markStaleRows, takeLine, watchRow, type KeptLine, type KeptNew, type Vals } from "@/lib/rowKeep";
+import { REFILLED } from "./ActionForm";
 
 type C1 = { cate_num: number; cate_title: string };
 type C2 = { NUM: number; CATE_NUM: string; SUBCATE_TIT: string };
@@ -26,8 +28,6 @@ export function LineCates({ cate1, cate2, children }: { cate1: C1[]; cate2: C2[]
     </Cates.Provider>
   );
 }
-
-type Vals = { c1: number; t1: string; t2: string; price: string; qty: string; days: string; exe: string; company: string; remark: string; adj: boolean };
 
 /**
  * 비고 칸과 「조정」 고르기 (조정 줄: 지급 없이 합계만 바로잡는 줄). 기존 줄 표(LineCells)와 새 줄(NewLineRows)이 함께 쓴다.
@@ -61,6 +61,29 @@ export function AdjustRemark(props: {
       />
     </span>
   );
+}
+
+/**
+ * 줄에 적던 내용을 새로고침 너머로 넘기기(lib/rowKeep.ts). 기존 줄과 새 줄이 함께 쓴다.
+ * now: 지금 적힌 것(적던 것이 없으면 null). refill: 화면이 열릴 때 한 번, 적어 둔 것이 있으면 채우고 true
+ */
+export function useRowKeep(form: string, now: () => { line?: KeptLine; fresh?: KeptNew } | null, refill: () => boolean) {
+  const cur = useRef(now);
+  cur.current = now;
+  const [refilled, setRefilled] = useState(false);
+  useEffect(() => watchRow(() => {
+    const r = cur.current();
+    return r && { form, ...r };
+  }), [form]);
+  const first = useRef(refill);
+  useEffect(() => {
+    if (first.current()) setRefilled(true);
+  }, []);
+  // 되살린 내용은 아직 저장되지 않았다: 떠날까요 물음(InputGuard)이 이 폼을 적던 중으로 센다
+  useEffect(() => {
+    const el = refilled ? document.getElementById(form) : null;
+    if (el instanceof HTMLFormElement) window.dispatchEvent(new CustomEvent<HTMLFormElement>(REFILLED, { detail: el }));
+  }, [refilled, form]);
 }
 
 type Props = {
@@ -133,6 +156,15 @@ export function LineCells(props: Props) {
     if (!dirty) window.dispatchEvent(new CustomEvent("p8:rowclean", { detail: props.form }));
   }, [dirty, props.form]);
 
+  useRowKeep(props.form, () => (dirty ? { line: { num: props.num, ver: base.ver, base: base.vals, vals: v } } : null), () => {
+    const k = takeLine(props.num);
+    if (!k || sameVals(k.vals, valsOf(props))) return false;
+    // 고치기 전 내용·지문까지 되돌린다: 그사이 다른 사람이 고쳤으면 저장할 때 겹침으로 알려 준다
+    setBase({ ver: k.ver, vals: k.base });
+    setV(k.vals);
+    return true;
+  });
+
   const set = (k: Exclude<keyof Vals, "c1">) => (s: string) => setV((o) => ({ ...o, [k]: s }));
   const text = (k: "t1" | "t2" | "company" | "remark") => (e: React.ChangeEvent<HTMLInputElement>) => set(k)(e.target.value);
 
@@ -148,8 +180,9 @@ export function LineCells(props: Props) {
           price: sent.price, qty: sent.qty, days: sent.days, execute: sent.exe, company: sent.company, remark: sent.remark,
           adjust: props.canAdjust && (sent.adj || n(sent.exe, true) < 0) ? "Y" : "",
         });
-      } catch {
-        r = { ok: false, msg: "저장하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요." };
+      } catch (e) {
+        if (isStaleVersion(e)) markStaleRows(); // 새로고침 뒤 이 화면의 줄에 적던 내용을 다시 채운다
+        r = { ok: false, msg: isStaleVersion(e) ? STALE_MSG : "저장하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요." };
       }
       if (!r) return; // 로그인이 풀려 로그인 화면으로 옮겨 가는 중
       setNote({ ok: r.ok, msg: r.msg });

@@ -5,10 +5,12 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { addLineRow } from "@/app/(app)/projects/lineActions";
 import { previewAmounts, typed as n } from "./AmountFields";
 import { AmountInput } from "./AmountInput";
-import { AdjustRemark, Cates } from "./LineCells";
+import { AdjustRemark, Cates, useRowKeep } from "./LineCells";
 import { NEW_LINE_MAX as MAX } from "@/lib/rules";
 import { CATE1_ETC as ETC1 } from "@/lib/cateRules";
 import { rowLabel, rowName } from "@/lib/form";
+import { STALE_MSG, isStaleVersion } from "@/lib/staleVersion";
+import { markStaleRows, takeNews, type KeptNew, type Vals } from "@/lib/rowKeep";
 
 const KEEP = "p8newrows";
 const ADD = "p8:addrow";
@@ -20,7 +22,6 @@ export function AddRowButton({ children = "항목 추가" }: { children?: React.
   return <button type="button" className="btn" onClick={() => window.dispatchEvent(new Event(ADD))}>{children}</button>;
 }
 
-type Vals = { c1: number; t1: string; t2: string; price: string; qty: string; days: string; exe: string; company: string; remark: string; adj: boolean };
 const BLANK: Vals = { c1: 0, t1: "", t2: "", price: "", qty: "1", days: "1", exe: "", company: "", remark: "", adj: false };
 const touchedOf = (v: Vals) => !!(v.c1 || v.t1.trim() || v.t2.trim() || v.price.trim() || v.exe.trim() || v.company.trim() || v.remark.trim());
 
@@ -70,6 +71,24 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
     }
   }, [query]);
 
+  // 새 버전이 나와 새로고침했으면 적던 새 줄을 내용까지 다시 만든다(lib/rowKeep.ts). 위 효과보다 뒤에 있어야 주소에 남은 안내(msg)가 지우지 않는다
+  const refill = useRef(new Map<number, KeptNew>());
+  useEffect(() => {
+    const news = takeNews().slice(0, MAX);
+    if (!news.length) return;
+    try {
+      sessionStorage.removeItem(KEEP);
+    } catch {
+      /* 위와 같다 */
+    }
+    const ids = news.map((k) => {
+      const id = next.current++;
+      refill.current.set(id, k);
+      return id;
+    });
+    setRows((r) => [...r, ...ids]);
+  }, []);
+
   // 「일괄 저장」을 누를 때 새 줄 수를 적어 둔다
   useEffect(() => {
     const onSubmit = (e: Event) => {
@@ -107,7 +126,7 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
   return (
     <>
       {rows.map((id, i) => (
-        <NewRow key={id} row={rowName(i, "새 ")} form={form} pro={pro} adjustOnly={adjustOnly} trRef={i === rows.length - 1 ? last : undefined} onGone={() => setRows((r) => r.filter((x) => x !== id))}>
+        <NewRow key={id} init={refill.current.get(id)} row={rowName(i, "새 ")} form={form} pro={pro} adjustOnly={adjustOnly} trRef={i === rows.length - 1 ? last : undefined} onGone={() => setRows((r) => r.filter((x) => x !== id))}>
           {/* 줄 저장 안내와 같은 자리(화면 아래 가운데)에 띄운다. 30줄이 찼을 때만 나오므로 마지막 새 줄은 언제나 있다 */}
           {full > 0 && i === rows.length - 1 && (
             <span className="row-toast flash error" role="alert">
@@ -121,16 +140,17 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
   );
 }
 
-function NewRow({ row, form: f, pro, adjustOnly, trRef, onGone, children }: { row: string; form: string; pro: number; adjustOnly: boolean; trRef?: React.Ref<HTMLTableRowElement>; onGone: () => void; children?: React.ReactNode }) {
+function NewRow({ init, row, form: f, pro, adjustOnly, trRef, onGone, children }: { init?: KeptNew; row: string; form: string; pro: number; adjustOnly: boolean; trRef?: React.Ref<HTMLTableRowElement>; onGone: () => void; children?: React.ReactNode }) {
   const router = useRouter();
   const cates = useContext(Cates);
-  const [v, setV] = useState<Vals>(BLANK);
-  const [once, setOnce] = useState(uuid);
+  const [v, setV] = useState<Vals>(init?.vals ?? BLANK);
+  const [once, setOnce] = useState(() => init?.once ?? uuid());
   /** 이 표(once)로 마지막에 보낸 값. 응답이 끊긴 뒤 값을 고쳐 다시 보내면 새 표를 쓴다(같은 표면 고친 값이 「이미 등록」으로 버려진다) */
   const [sent, setSent] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, start] = useTransition();
   const touched = touchedOf(v);
+  useRowKeep(f, () => (touched ? { fresh: { vals: v, once } } : null), () => !!init);
 
   const set = (k: Exclude<keyof Vals, "c1">) => (s: string) => setV((o) => ({ ...o, [k]: s }));
   const text = (k: "t1" | "t2" | "company" | "remark") => (e: React.ChangeEvent<HTMLInputElement>) => set(k)(e.target.value);
@@ -150,9 +170,11 @@ function NewRow({ row, form: f, pro, adjustOnly, trRef, onGone, children }: { ro
           price: v.price, qty: v.qty, days: v.days, execute: v.exe, company: v.company, remark: v.remark,
           adjust: adjustOnly || v.adj || n(v.exe, true) < 0 ? "Y" : "",
         });
-      } catch {
-        // 응답만 끊겼을 수 있다(서버는 이미 등록). 같은 표를 그대로 두어 다시 눌러도 두 번 등록되지 않게 한다
-        setNote("응답을 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요. 이미 등록됐으면 한 번만 들어갑니다.");
+      } catch (e) {
+        // 응답만 끊겼을 수 있다(서버는 이미 등록). 같은 표를 그대로 두어 다시 눌러도 두 번 등록되지 않게 한다.
+        // 새 버전이 나와 옛 화면의 등록 함수를 서버가 모르면 등록되지 않았다(lib/staleVersion.ts)
+        if (isStaleVersion(e)) markStaleRows();
+        setNote(isStaleVersion(e) ? STALE_MSG : "응답을 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요. 이미 등록됐으면 한 번만 들어갑니다.");
         return;
       }
       if (!r) return; // 로그인이 풀려 로그인 화면으로 옮겨 가는 중

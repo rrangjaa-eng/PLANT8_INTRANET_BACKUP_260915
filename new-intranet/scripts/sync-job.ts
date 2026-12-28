@@ -41,7 +41,9 @@ import { errorSummary, logError, logWarn } from "../src/lib/log";
 import { rebuildPaymentLines } from "../src/lib/repo/paymentLines";
 import { dropCutoverConstraints, ensureCutoverConstraints } from "../src/lib/constraints";
 import { restoreHeld } from "../src/lib/restoreHold";
+import { SLOW } from "../src/lib/slow";
 import bucketFolders from "../deploy/bucket-folders.json";
+import { URGENT_LABEL } from "../src/lib/deployWindow";
 import { deployLag, type Compare } from "../src/lib/deployLag";
 
 const env = (k: string) => {
@@ -668,16 +670,29 @@ export async function checkDeployLag(now = new Date(), get: typeof fetch = fetch
   const repo = process.env.CODE_REPO;
   const commit = process.env.APP_COMMIT;
   if (!repo || !commit || commit === "unknown") return log("운영 커밋(APP_COMMIT)·저장소(CODE_REPO)를 몰라 배포 뒤처짐을 보지 않았습니다");
-  const url = `${process.env.GITHUB_API_BASE || "https://api.github.com"}/repos/${repo}/compare/${commit}...main`;
+  const base = `${process.env.GITHUB_API_BASE || "https://api.github.com"}/repos/${repo}`;
+  const headers = { Accept: "application/vnd.github+json", "User-Agent": "intranet-sync" };
   let r: Response;
   try {
-    r = await get(url, { headers: { Accept: "application/vnd.github+json", "User-Agent": "intranet-sync" }, signal: AbortSignal.timeout(15_000) });
+    r = await get(`${base}/compare/${commit}...main`, { headers, signal: AbortSignal.timeout(15_000) });
   } catch (e) {
     return log(`배포 뒤처짐을 보지 못했습니다(GitHub 접속 실패: ${e instanceof Error ? e.message : e})`);
   }
   if (r.status === 404) return warn(`배포 뒤처짐을 볼 수 없습니다: GitHub 에 저장소(${repo}) 또는 운영 커밋(${commit.slice(0, 7)})이 없습니다. deploy/config.env CODE_REPO 를 확인하세요`);
   if (!r.ok) return log(`배포 뒤처짐을 보지 못했습니다(GitHub 답 ${r.status})`);
-  const lag = deployLag((await r.json()) as Compare, commit, now);
+  // 더 묻다가 실패하면(한도 등) 이번 시간은 기록만 남기고 넘어간다(runOnce 가 받는다)
+  const more = async <T>(p: string) => {
+    const x = await get(p, { headers, signal: AbortSignal.timeout(15_000) });
+    if (!x.ok) throw new Error(`GitHub 답 ${x.status}`);
+    return (await x.json()) as T;
+  };
+  const names = (x: { files?: { filename: string }[] }) => (x.files ?? []).map((f) => f.filename);
+  const lag = await deployLag((await r.json()) as Compare, commit, now, {
+    until: async (sha) => names(await more(`${base}/compare/${commit}...${sha}`)),
+    files: async (sha) => names(await more(`${base}/commits/${sha}`)),
+    urgent: async () => new Set((await more<{ merge_commit_sha?: string | null; merged_at?: string | null; labels?: { name: string }[] }[]>(`${base}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100`))
+      .flatMap((p) => (p.merged_at && p.merge_commit_sha && p.labels?.some((l) => l.name === URGENT_LABEL) ? [p.merge_commit_sha] : []))),
+  });
   if (lag) warn(lag);
 }
 
@@ -844,6 +859,9 @@ export async function work(project: string, bucket: string, instance: string, da
         (r.tidied ? `, 딸린 기록 정리 ${r.tidied}` : "") + (r.codeDup ? `, 번호 겹침·없음 ${r.codeDup}` : "") +
         (r.differing || r.missing ? ` · 새 인트라넷에서 고쳐 예전과 다른 줄 ${r.differing}, 지운 줄 ${r.missing}` : " · 예전 인트라넷과 같은 내용"),
     );
+    // 합치기가 직원 저장과 겹치는 표를 오래 잠갔으면 경고(가져오기 경고 경보가 온다). 한도는 src/lib/slow.ts 한 곳
+    if (r.lockedSec > SLOW.syncLockSec)
+      logWarn("sync", `합치기가 표를 ${r.lockedSec}초 잠가 그동안 직원 저장이 기다렸습니다(한도 ${SLOW.syncLockSec}초). 계속되면 근무 시간 화면이 느려집니다`);
     log(
       `반영: 추가 ${r.inserted}, 수정 ${r.updated}, 삭제 ${r.deleted}, 비밀번호 ${r.passwordChanged.length}명, 잠근 시간 ${r.lockedSec}초` +
         (r.conflicts ? `, 확인 필요 ${r.conflicts}건(app_sync_log)` : "") +

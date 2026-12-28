@@ -253,7 +253,7 @@ export default async function LinesPage(props: {
         </ActionForm>
       ))}
       {lines.filter((l) => !payOf.has(l.num) && canFixCompany(me, l, p)).map((l) => (
-        <ActionForm key={`co${l.num}`} id={`co-${l.num}`} action={fixCompany} hidden data-nokeep>
+        <ActionForm key={`co${l.num}`} id={`co-${l.num}`} action={fixCompany} hidden>
           <input type="hidden" name="pro_num" value={p.pro_num} />
           <input type="hidden" name="num" value={l.num} />
           <input type="hidden" name="was" value={l.quo_company ?? ""} />

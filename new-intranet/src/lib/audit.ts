@@ -215,11 +215,14 @@ export type AuditRow = {
 
 export type AuditFilter = { kind?: string; action?: string; actor?: string; q?: string; from?: string; to?: string; pro?: number; num?: number; /** 로그인 기록과 열람 기록을 뺀다(변경 기록 화면의 「전체」) */ routineOff?: boolean };
 
+/** 로그인·열람이 아닌 기록(저장한 일)만 고르는 조건과 값. 변경 기록 화면의 「전체」와 recentEditors 가 함께 쓴다 */
+const SAVES_ONLY = { sql: "kind <> 'login' AND action <> ?", params: [VIEW_ACTION] } as const;
+
 function where(f: AuditFilter) {
   const w: string[] = ["1=1"];
   const p: unknown[] = [];
   if (f.kind) (w.push("kind = ?"), p.push(f.kind));
-  else if (f.routineOff) (w.push("kind <> 'login' AND action <> ?"), p.push(VIEW_ACTION));
+  else if (f.routineOff) (w.push(SAVES_ONLY.sql), p.push(...SAVES_ONLY.params));
   if (f.action) (w.push("action = ?"), p.push(f.action));
   if (f.actor) (w.push("actor_id = ?"), p.push(f.actor));
   if (f.pro) (w.push("pro_num = ?"), p.push(f.pro));
@@ -247,6 +250,20 @@ export async function listAudit(f: AuditFilter, offset: number, limit: number, s
   const list = await rows<AuditRow>(`SELECT a.*, (SELECT p.project_name FROM fone_project p WHERE p.pro_num = a.pro_num) project_name FROM app_audit_log a WHERE ${w.sql} ORDER BY ${orderSql(sort, cols, "id DESC")} LIMIT ?, ?`, [...w.params, offset, limit]);
   const total = Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM app_audit_log WHERE ${w.sql}`, w.params))?.n ?? 0);
   return { list, total };
+}
+
+/**
+ * 최근 몇 분 안에 무언가를 저장한 사람(이름 차례). 로그인·열람과 가져오기 작업(system)은 빼고 저장(추가·수정·삭제·결재 등)만 센다.
+ * 전환 예약 화면이 「지금 예약하면 이 사람들의 저장이 막힌다」를 보이는 데 쓴다(예약 전 「입력 멈추고 20분 기다리기」를 지켰는지).
+ */
+export async function recentEditors(minutes: number): Promise<string[]> {
+  const list = await rows<{ name: string }>(
+    `SELECT COALESCE(MAX(actor_name), actor_id) name FROM app_audit_log
+      WHERE created_at >= DATE_SUB(?, INTERVAL ? MINUTE) AND ${SAVES_ONLY.sql} AND actor_id <> 'system'
+      GROUP BY actor_id ORDER BY name`,
+    [nowKst(), minutes, ...SAVES_ONLY.params],
+  );
+  return list.map((r) => r.name);
 }
 
 /** 기록에 나온 사람 (검색 칸) */
