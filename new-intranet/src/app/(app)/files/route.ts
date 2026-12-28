@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/session";
 import { FormError } from "@/lib/form";
 import { bodyWithin, change, nameOf, read, targetOf } from "@/lib/fileHttp";
 import { FILE_TOKEN, type FilesReply, guessKind, isFileKind } from "@/lib/fileKinds";
-import { addFile, cancelUpload, checkTarget, filesAt, LateAsk } from "@/lib/repo/paymentFiles";
+import { addFile, cancelUpload, checkTarget, ClosedAsk, filesAt, LateAsk } from "@/lib/repo/paymentFiles";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +31,7 @@ export async function POST(req: Request) {
     try {
       return { ok: true, msg: "", files: await addFile(me, t, { name, kind, data: await bodyWithin(req), token, lateOk: q.get("late") === "1" }) };
     } catch (e) {
+      if (e instanceof ClosedAsk) return { ok: false, msg: e.message, closed: true };
       if (e instanceof LateAsk) return { ok: false, msg: e.message, late: true };
       throw e;
     }
@@ -39,8 +40,6 @@ export async function POST(req: Request) {
 
 export async function DELETE(req: Request) {
   const me = await requireUser();
-  return change(req, async () => {
-    await cancelUpload(me, tokenOf(req));
-    return { ok: true, msg: "", ...(await filesAt(me, targetOf(new URL(req.url).searchParams))) };
-  });
+  // 목록은 함께 돌려주지 않는다: 그사이 페이먼트가 삭제되어 목록을 읽지 못해도 취소는 된 것이다
+  return change(req, async () => ({ ok: true, msg: "", attached: await cancelUpload(me, tokenOf(req)) }));
 }

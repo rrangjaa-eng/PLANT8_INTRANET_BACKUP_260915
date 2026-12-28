@@ -136,43 +136,64 @@ export const filesAt = async (me: Member, t: Target): Promise<{ files: FileView[
 const TOKEN_WAIT_SEC = 90;
 const TOKEN_BUSY = "먼저 보낸 같은 파일을 아직 처리하고 있습니다. 잠시 뒤 다시 눌러 주세요.";
 /**
- * 올리기 번호가 이미 왔던 것인가(답이 끊겨 다시 올린 때). 붙어 있으면 true: 또 붙이지 않는다.
- * 처리 중이면 기다리라고 하고, 처리하다 멈춘 것이면 닫고 새로 받는다(닫힌 것은 뒤늦게 깨어나도 붙지 않는다).
+ * 올리기 번호 하나가 지금 어디까지 갔는가. 다시 올리기(landed)와 취소(cancelUpload)는 이 상태만 보고 정한다. 화면이 짐작한 것은 쓰지 않는다.
+ *
+ *   상태                                          같은 번호가 또 옴              취소가 옴
+ *   (없음) 온 적 없음·실패해 비움·제외함           받는다                         닫힌 줄을 적어 뒤늦게 와도 막는다
+ *   open   받았고 아직 붙지 않음                   기다리라고 한다(오래됐으면 닫고 새로 받음)   닫는다
+ *   draft  저장 전 칸에 붙음                       그 칸이면 됐다고, 아니면 알린다    그대로 두고 붙었다고 한다
+ *   pay    페이먼트에 붙음                         그 페이먼트면 됐다고, 아니면 알린다  그대로 두고 붙었다고 한다
+ *   left   붙었던 페이먼트가 없어짐                 알린다                         그대로 둔다(며칠 동안 되살릴 수 있어야 한다)
+ *   closed 취소함                                 취소한 것이라고 되묻는다         그대로
+ *
+ * 붙이기(addFile 의 link)는 닫히지 않은 줄에만 되므로, 무엇이 먼저 와도 둘 가운데 하나만 된다.
  */
-async function landed(me: Member, t: Target, token: string): Promise<boolean> {
-  const f = await one<{ id: number; draft_key: string | null; purged_at: string | null; pay_num: number | null; old: number }>(
-    `SELECT F.id, F.draft_key, F.purged_at, L.pay_num, F.uploaded_at < DATE_SUB(?, INTERVAL ${TOKEN_WAIT_SEC} SECOND) old FROM app_file F LEFT JOIN app_payment_file L ON L.file_id = F.id WHERE F.by_no = ? AND F.token = ?`,
-    [nowKst(), me.neo_no, token]);
-  if (!f) return false;
-  if (f.purged_at) throw new FormError(CANCELED);
-  if ("pay" in t ? Number(f.pay_num) === t.pay : !f.pay_num && f.draft_key === draftKey(t.pro, t.lines)) return true;
-  if (f.pay_num || f.draft_key) throw new FormError("이미 다른 페이먼트에 첨부한 파일입니다. 화면을 새로 불러와 확인해 주세요.");
-  if (!Number(f.old)) throw new BusyError(TOKEN_BUSY);
-  await closeLoose(Number(f.id));
-  return false;
+type Upload = { id: number; at: "open" | "draft" | "pay" | "left" | "closed"; pay_num: number | null; draft_key: string | null; old: boolean };
+async function uploadOf(me: Member, token: string, db?: Db, lock = false): Promise<Upload | undefined> {
+  const f = await one<{ id: number; draft_key: string | null; purged_at: string | null; last_pay: number | null; pay_num: number | null; old: number }>(
+    `SELECT F.id, F.draft_key, F.purged_at, F.last_pay, L.pay_num, F.uploaded_at < DATE_SUB(?, INTERVAL ${TOKEN_WAIT_SEC} SECOND) old
+     FROM app_file F LEFT JOIN app_payment_file L ON L.file_id = F.id WHERE F.by_no = ? AND F.token = ?${lock ? " FOR UPDATE" : ""}`,
+    [nowKst(), me.neo_no, token], db);
+  // 붙은 것을 먼저 본다: 보관 기간이 지나 내용을 지운 것(purged_at)도 페이먼트에는 붙어 있다
+  return f && { id: Number(f.id), at: f.pay_num ? "pay" : f.purged_at ? "closed" : f.draft_key ? "draft" : f.last_pay ? "left" : "open", pay_num: f.pay_num, draft_key: f.draft_key, old: !!Number(f.old) };
 }
 
-const CANCELED = "취소한 파일입니다. 첨부하려면 파일을 다시 골라 주세요.";
+/** 같은 번호가 또 왔을 때: 여기 붙어 있으면 true(또 붙이지 않는다), 새로 받아도 되면 false, 나머지는 알린다 */
+async function landed(me: Member, t: Target, token: string): Promise<boolean> {
+  const f = await uploadOf(me, token);
+  if (!f) return false;
+  if (f.at === "closed") throw new ClosedAsk(CANCELED);
+  if (f.at === "open") {
+    if (!f.old) throw new BusyError(TOKEN_BUSY);
+    // 닫지 못했으면 읽은 뒤에 먼저 온 올리기가 끝난 것이다: 처음부터 다시 본다
+    return (await closeLoose(f.id)) ? false : landed(me, t, token);
+  }
+  if ("pay" in t ? Number(f.pay_num) === t.pay : f.at === "draft" && f.draft_key === draftKey(t.pro, t.lines)) return true;
+  throw new FormError("이미 다른 페이먼트에 첨부한 파일입니다. 화면을 새로 불러와 확인해 주세요.");
+}
+
+/** 취소한 번호로 다시 왔다(취소의 답만 못 받은 때, 떠났다가 뒤로 가기로 돌아온 때). 그래도 올리려면 화면이 새 번호로 보낸다 */
+export class ClosedAsk extends FormError {}
+const CANCELED = "취소한 파일입니다. 그래도 첨부하려면 「다시 올리기」를 눌러 주세요.";
 /**
- * 올리기를 취소한다. 브라우저가 연결을 끊어도 서버가 이미 받은 파일은 뒤늦게 붙을 수 있어, 그 번호를 닫아 다시는 붙지 않게 한다.
+ * 올리기를 취소한다. 브라우저가 연결을 끊어도 서버가 이미 받은 파일은 뒤늦게 붙을 수 있어, 그 번호를 닫아 다시는 붙지 않게 한다(위 표).
  * 올리기보다 취소가 먼저 와도 되게, 아직 온 적 없는 번호는 닫힌 줄을 먼저 적어 둔다(정리가 RESTORE_DAYS 일 뒤 지운다).
- * 이미 붙었으면 그대로 둔다: 화면이 목록에서 보고 제외한다.
+ * 돌려주는 값 = 이미 붙어 있어 취소하지 못했는가. 그때는 화면이 목록에서 보고 제외한다.
  */
-export async function cancelUpload(me: Member, token: string): Promise<void> {
+export async function cancelUpload(me: Member, token: string): Promise<boolean> {
   // 그사이 올리기가 스스로 실패해 번호를 비웠으면 한 번 더
   for (let i = 0; i < 3; i++) {
     const now = nowKst();
     const made = await exec(
       `INSERT IGNORE INTO app_file (obj_key, name, mime, bytes, crc32, kind, token, by_no, by_id, by_name, uploaded_at, unlinked_at, purged_at, wiped_at) VALUES (?,'','',0,0,'',?,?,?,?,?,?,?,?)`,
       [`cancel/${randomUUID()}`, token, me.neo_no, me.neo_id, me.neo_name ?? "", now, now, now, now]);
-    if (made.affectedRows) return;
-    const seen = await tx(async (c) => {
-      const f = await one<{ id: number; draft_key: string | null }>("SELECT id, draft_key FROM app_file WHERE by_no = ? AND token = ? FOR UPDATE", [me.neo_no, token], c);
-      if (!f) return false;
-      if (!f.draft_key && !(await one("SELECT 1 FROM app_payment_file WHERE file_id = ?", [f.id], c))) await exec("UPDATE app_file SET purged_at = ? WHERE id = ? AND purged_at IS NULL", [now, f.id], c);
-      return true;
+    if (made.affectedRows) return false;
+    const at = await tx(async (c) => {
+      const f = await uploadOf(me, token, c, true);
+      if (f?.at === "open") await exec("UPDATE app_file SET purged_at = ? WHERE id = ?", [now, f.id], c);
+      return f?.at;
     }, undefined, PAYMENT_LOCK_TX);
-    if (seen) return;
+    if (at) return at === "pay" || at === "draft";
   }
   throw new BusyError(TOKEN_BUSY);
 }
@@ -352,10 +373,10 @@ const noteGone = async (f: Closed, why: string) => {
   await audit(SYSTEM, { kind: "payment", action: "삭제", num: f.last_pay, pro, title: f.last_pay ? `P.NO ${f.last_pay}` : "저장하지 않은 페이먼트", note: `${why}: ${f.kind} ${f.name} (올린 사람 ${f.by_name})` });
 };
 
-/** ① 붙어 있지 않은 파일. before 를 주면 그때보다 먼저 떨어진 것만. 돌려주는 값 = 이번에 닫은 파일 */
+/** ① 붙어 있지 않은 파일. before 를 주면 그때보다 먼저 떨어진 것(저장 전 파일 포함), 없으면 아직 어디에도 붙지 못한 것만: 저장 전 칸에 이미 붙었으면 닫지 않는다. 돌려주는 값 = 이번에 닫은 파일 */
 const closeLoose = (id: number, before?: string) =>
   tx(async (c) => {
-    const f = await one<Closed>(`SELECT name, kind, by_name, draft_key, last_pay FROM app_file WHERE id = ? AND purged_at IS NULL${before ? " AND unlinked_at <= ?" : ""} FOR UPDATE`, before ? [id, before] : [id], c);
+    const f = await one<Closed>(`SELECT name, kind, by_name, draft_key, last_pay FROM app_file WHERE id = ? AND purged_at IS NULL${before ? " AND unlinked_at <= ?" : " AND draft_key IS NULL"} FOR UPDATE`, before ? [id, before] : [id], c);
     if (!f || (await one("SELECT 1 FROM app_payment_file WHERE file_id = ?", [id], c))) return undefined;
     await exec("UPDATE app_file SET purged_at = ?, draft_key = NULL, token = NULL WHERE id = ?", [nowKst(), id], c);
     return f;

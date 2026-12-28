@@ -13,6 +13,7 @@ import { yearSql } from "./extraTables";
 import { saveDue } from "./paymentDue";
 import { taxCalcBy, type TaxRule } from "../taxFormula";
 import { sameVer, STALE_SAVE, verOf } from "../ver";
+import { filesSeen } from "../fileKinds";
 import { payeesOf } from "./accounts";
 
 export type Payment = {
@@ -600,15 +601,20 @@ export async function applyPaymentAction(
   }, undefined, PAYMENT_LOCK_TX);
 }
 
+const FILES_GREW = "이 화면을 연 뒤에 증빙이 바뀌어 삭제하지 않았습니다. 화면을 새로 불러와 지금 첨부된 증빙을 확인하고 다시 삭제해 주세요.";
 /** 붙어 있는 증빙의 종류와 이름(변경 기록용) */
 export const fileNames = async (num: number, db: Db = pool()): Promise<string> =>
   (await rows<{ kind: string; name: string }>("SELECT F.kind, F.name FROM app_file F JOIN app_payment_file L ON L.file_id = F.id WHERE L.pay_num = ? ORDER BY F.id", [num], db)).map((f) => `${f.kind} ${f.name}`).join(", ");
 
-/** file_names: 함께 떨어진 증빙(변경 기록에 남긴다) */
-export async function deletePayment(num: number, actor: Member): Promise<(Payment & { file_names: string }) | null> {
+/** file_names: 함께 떨어진 증빙(변경 기록에 남긴다). seen: 지우는 사람이 본 증빙의 지문(PayDelButton). 증빙 칸의 filesSeen 이거나 목록의 body_files 다 */
+export async function deletePayment(num: number, actor: Member, seen?: string): Promise<(Payment & { file_names: string }) | null> {
   return tx(async (c) => {
     const p = await lockPaymentWithLines(num, c);
     if (!p || !paymentActions(actor, p).includes("delete")) return null;
+    if (seen !== undefined && !sameVer(seen, p.body_files ?? "")) {
+      const now = await rows<{ id: number; kind: string; purged_at: string | null }>("SELECT F.id, F.kind, F.purged_at FROM app_file F JOIN app_payment_file L ON L.file_id = F.id WHERE L.pay_num = ?", [p.num], c);
+      if (!sameVer(seen, filesSeen(now.map((f) => ({ id: Number(f.id), kind: f.kind, gone: !!f.purged_at }))))) throw new FormError(FILES_GREW);
+    }
     // 붙은 기록은 페이먼트보다 먼저 읽고 적는다: 전환 뒤에는 페이먼트를 지우는 순간 DB가 연결 기록도 함께 지운다(constraints.ts)
     const file_names = await fileNames(p.num, c);
     await exec("UPDATE app_file F JOIN app_payment_file L ON L.file_id = F.id SET F.unlinked_at = ? WHERE L.pay_num = ?", [nowKst(), p.num], c);

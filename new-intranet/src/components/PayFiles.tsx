@@ -55,6 +55,8 @@ function Box({ target, pay, files, canAdd, canEdit: could, approving }: Props) {
   const [saving, setSaving] = useState<{ id: number; kind?: string }>();
   const alive = useRef(true);
   const running = useRef(false);
+  /** 「취소」를 누른 파일 */
+  const dropped = useRef(new Set<number>());
   const ctl = useRef<AbortController>(null);
   // 올리기·제외·종류 바꾸기·다시 읽기는 하나씩 차례로 한다: 답(목록 전체)이 뒤바뀐 차례로 와서 옛 목록이 새 목록을 덮지 않게
   const turn = useRef<Promise<unknown>>(Promise.resolve());
@@ -82,7 +84,7 @@ function Box({ target, pay, files, canAdd, canEdit: could, approving }: Props) {
     alive.current = true;
     const drop = () => {
       ctl.current?.abort();
-      for (const j of sent.current) void cancelFile(target, j.token);
+      for (const j of sent.current) void cancelFile(j.token);
       sent.current = [];
     };
     window.addEventListener("pagehide", drop);
@@ -117,10 +119,37 @@ function Box({ target, pay, files, canAdd, canEdit: could, approving }: Props) {
   useLayoutEffect(() => filesHold.set(why || (touched ? STALE : ""), !!why), [why, touched]);
   useEffect(() => () => filesHold.set(""), []);
   useLayoutEffect(() => {
-    filesHold.setCount(list.length);
-    return () => filesHold.setCount();
-  }, [list.length]);
+    filesHold.setSeen(filesSeen(list));
+    return () => filesHold.setSeen();
+  }, [list]);
   useEffect(() => (lose ? holdLeave(lose) : undefined), [lose]);
+
+  const tooLate = (name: string) => `${name}${josa(name, "은는")} 이미 첨부되어 취소하지 못했습니다. 증빙 목록에서 확인해 주세요.`;
+  /**
+   * 올리지 못한 파일을 지운다. 됐는지 모르는 것은 서버에서도 취소해 뒤늦게 붙지 않게 한다. 앞 파일이 올라가는 동안에도 기다리지 않고 바로 보낸다.
+   * 이미 붙었으면 목록에 보인 뒤에 지운다: 붙은 줄 모르고 저장하지 않게
+   */
+  const forget = async (j: Job) => {
+    if (j.checking) return;
+    if (j.unknown) {
+      const mark = (m: Partial<Job>) => setJobs((x) => x.map((y) => (y.key === j.key ? { ...y, ...m } : y)));
+      mark({ checking: true });
+      const r = await cancelFile(j.token);
+      const at = r.attached && alive.current ? await read() : r;
+      if (!alive.current) return;
+      if (!at.ok && (at.again || r.attached)) return mark({ checking: false, error: `취소되었는지 확인하지 못해 지우지 않았습니다. ${at.msg ?? ""}`.trim() });
+      if (r.attached) setErr(tooLate(j.name));
+      else setSay(`${j.name}${josa(j.name, "을를")} 취소했습니다.`);
+    }
+    setJobs((x) => x.filter((y) => y.key !== j.key));
+  };
+  /** 올리기를 멈춘 파일: 다시 올리지 않게 적어 두고 바로 지운다 */
+  const stop = (j: Job) => {
+    setJobs((x) => x.map((y) => (y.key === j.key ? { ...y, ...failedJob(j, { ok: false, msg: CANCELLED, again: true }) } : y)));
+    return forget(j);
+  };
+  const stopRef = useRef(stop);
+  stopRef.current = stop;
 
   // 하나씩 차례로 올린다
   const done = useRef("");
@@ -140,11 +169,14 @@ function Box({ target, pay, files, canAdd, canEdit: could, approving }: Props) {
       ctl.current = null;
       if (!alive.current) return;
       setNow(undefined);
+      const drop = dropped.current.delete(job.key);
       if (r.ok && r.files) {
+        if (drop) setErr(tooLate(job.name));
         done.current = `${job.name}${josa(job.name, "을를")} 첨부했습니다.`;
         setSay(done.current);
         setJobs((x) => x.filter((j) => j.key !== job.key));
-      } else {
+      } else if (drop) void stopRef.current({ ...job, unknown: job.unknown || r.unknown });
+      else {
         setJobs((x) => x.map((j) => (j.key === job.key ? { ...j, ...failedJob(j, r) } : j)));
         if (r.late) setLocked(true);
         void read(); // 답만 못 받고 올라갔을 수 있다. 개수 한도에 걸렸으면 다른 창에서 올린 것이 보인다
@@ -160,22 +192,11 @@ function Box({ target, pay, files, canAdd, canEdit: could, approving }: Props) {
     setErr("");
     setJobs((x) => x.map((y) => (y.key === j.key ? { ...y, error: undefined, again: undefined, late: undefined, lateOk: y.lateOk || j.late } : y)));
   };
-  /** 올리기 취소. 지금 올리는 것은 멈추고, 차례를 기다리던 것은 뺀다. 앞서 됐는지 모르게 끝난 파일은 남겨 「지우기」가 목록으로 확인하게 한다 */
+  /** 올리기 취소. 지금 올리는 것은 연결부터 끊고 끝난 뒤 지운다(서버에도 바로 알린다). 차례를 기다리던 것은 바로 지운다 */
   const cancel = (j: Job) => {
-    if (j.key === now) ctl.current?.abort();
-    else setJobs((x) => (j.unknown ? x.map((y) => (y.key === j.key ? { ...y, ...failedJob(y, { ok: false, msg: CANCELLED, again: true }) } : y)) : x.filter((y) => y.key !== j.key)));
-  };
-  /** 올리지 못한 파일을 지운다. 됐는지 모르는 것은 서버에서도 취소해 뒤늦게 붙지 않게 하고, 이미 붙었으면 목록에 보이게 한다 */
-  const forget = async (j: Job) => {
-    if (j.checking) return;
-    if (j.unknown) {
-      setJobs((x) => x.map((y) => (y.key === j.key ? { ...y, checking: true } : y)));
-      const r = await inTurn(() => cancelFile(target, j.token));
-      if (!alive.current) return;
-      if (!r.ok && r.again) return setJobs((x) => x.map((y) => (y.key === j.key ? { ...y, checking: false, error: `취소되었는지 확인하지 못해 지우지 않았습니다. ${r.msg}` } : y)));
-      setSay("증빙 목록을 다시 읽었습니다.");
-    }
-    setJobs((x) => x.filter((y) => y.key !== j.key));
+    if (j.key !== now) return void stop(j);
+    dropped.current.add(j.key);
+    ctl.current?.abort();
   };
 
   /** how: 고르기는 바로, 끌어다 놓기·붙여넣기는 제외할 수 없는 화면이면 물어보고 넣는다 */

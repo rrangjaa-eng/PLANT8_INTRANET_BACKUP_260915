@@ -414,8 +414,8 @@ describe("페이먼트에 붙이고 빼기", () => {
     const send = (token: string) => addFile(me, { pay }, { name: "a.pdf", kind: "기타", data: PDF, token });
     // 취소가 먼저
     const early = randomUUID();
-    await cancelUpload(me, early);
-    await cancelUpload(me, early);
+    expect(await cancelUpload(me, early)).toBe(false);
+    expect(await cancelUpload(me, early)).toBe(false);
     await expect(send(early)).rejects.toThrow("취소한 파일");
     // 서버가 내용까지 받고 붙이려는 순간(페이먼트 자물쇠를 기다리는 중)에 취소
     const mid = randomUUID();
@@ -433,11 +433,98 @@ describe("페이먼트에 붙이고 빼기", () => {
     // 이미 붙은 뒤
     const done = randomUUID();
     await send(done);
-    await cancelUpload(me, done);
+    expect(await cancelUpload(me, done)).toBe(true);
     expect((await filesOfPayment(pay)).map((x) => x.gone)).toEqual([false]);
     // 다른 사람의 번호는 건드리지 않는다
     await cancelUpload(team, done);
     expect(await filesOfPayment(pay)).toHaveLength(1);
+  });
+
+  it("올리기 번호의 상태마다 다시 올리기와 취소가 정해진 대로 된다(uploadOf 의 표)", async (ctx) => {
+    if (!up) return ctx.skip();
+    type Case = [state: string, again: string, cancel: boolean, after: string];
+    const cases: Case[] = [
+      ["없음", "받음", false, "닫힘"],
+      ["형식이 틀려 거절됨", "받음", false, "닫힘"],
+      ["받는 중", BusyError.name, false, "닫힘"],
+      ["받다 멈춤", "받음", false, "닫힘"],
+      ["저장 전 칸", "그대로", true, "붙음"],
+      ["저장 전 칸에서 제외", "받음", false, "닫힘"],
+      ["페이먼트", "그대로", true, "붙음"],
+      ["다른 페이먼트", "FormError", true, "붙음"],
+      ["보관 기간 지남", "그대로", true, "붙음"],
+      ["페이먼트에서 제외", "받음", false, "닫힘"],
+      ["페이먼트 삭제됨", "FormError", false, "남음"],
+      ["취소함", "ClosedAsk", false, "닫힘"],
+    ];
+    const setUp = async (state: string) => {
+      const [l1] = await addLines(1), token = randomUUID(), draft = state.startsWith("저장 전");
+      const t = draft ? { pro, lines: [l1] } : { pay: await newPay(l1) };
+      const send = (to: Parameters<typeof addFile>[1] = t) => addFile(me, to, { name: "a.pdf", kind: "기타", data: PDF, token });
+      const raw = (min: number) => exec("INSERT INTO app_file (obj_key, name, mime, bytes, crc32, kind, token, by_no, by_id, uploaded_at, unlinked_at) VALUES (?, 'a.pdf', 'application/pdf', 1, 1, '기타', ?, ?, ?, DATE_SUB(?, INTERVAL ? MINUTE), ?)", [`pay/2026/${randomUUID()}`, token, me.neo_no, me.neo_id, nowKst(), min, nowKst()]);
+      if (state === "형식이 틀려 거절됨") await expect(addFile(me, t, { name: "a.txt", kind: "기타", data: Buffer.from("x"), token })).rejects.toThrow();
+      else if (state === "받는 중") await raw(0);
+      else if (state === "받다 멈춤") await raw(5);
+      else if (state === "취소함") await cancelUpload(me, token);
+      else if (state === "다른 페이먼트" || state === "페이먼트 삭제됨") {
+        const other = await newPay((await addLines(1))[0]);
+        await send({ pay: other });
+        if (state === "페이먼트 삭제됨") await deletePayment(other, mgmt);
+      } else if (state !== "없음") {
+        const [f] = await send();
+        if (state.endsWith("제외")) await takeOffFile(me, t, f.id);
+        if (state === "보관 기간 지남") await exec("UPDATE app_file SET purged_at = ? WHERE id = ?", [nowKst(), f.id]);
+      }
+      const count = async () => ("pay" in t ? await filesOfPayment(t.pay!) : await filesOfDraft(me, pro, [l1])).length;
+      return { token, send, count };
+    };
+    for (const [state, again, cancel, after] of cases) {
+      const a = await setUp(state), n = await a.count();
+      const got = await a.send().then(async (l) => (l.length > n ? "받음" : "그대로"), (e: Error) => e.constructor.name);
+      expect([state, got]).toEqual([state, again]);
+      expect([state, await a.count()]).toEqual([state, again === "받음" ? n + 1 : n]);
+      const b = await setUp(state), m = await b.count();
+      expect([state, await cancelUpload(me, b.token)]).toEqual([state, cancel]);
+      const f = await one<{ p: number; l: number | null; d: string | null }>("SELECT F.purged_at IS NOT NULL p, L.pay_num l, F.draft_key d FROM app_file F LEFT JOIN app_payment_file L ON L.file_id = F.id WHERE F.token = ?", [b.token]);
+      expect([state, f!.l || f!.d ? "붙음" : Number(f!.p) ? "닫힘" : "남음"]).toEqual([state, after]);
+      // 취소한 뒤에는 뒤늦게 온 올리기가 늘리지 못한다
+      await Promise.allSettled([b.send()]);
+      expect([state, await b.count()]).toEqual([state, m]);
+    }
+  }, 60_000);
+
+  it("오래 걸린 올리기가 끝나는 순간 다시 올려도 이미 붙은 저장 전 파일을 닫지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const [l1] = await addLines(1), t = { pro, lines: [l1] }, token = randomUUID();
+    const id = (await exec("INSERT INTO app_file (obj_key, name, mime, bytes, crc32, kind, token, by_no, by_id, uploaded_at, unlinked_at) VALUES (?, 'a.pdf', 'application/pdf', 1, 1, '기타', ?, ?, ?, DATE_SUB(?, INTERVAL 5 MINUTE), ?)", [`pay/2026/${randomUUID()}`, token, me.neo_no, me.neo_id, nowKst(), nowKst()])).insertId;
+    let run!: Promise<{ id: number }[]>;
+    await tx(async (c) => {
+      // 첫 올리기가 붙이는 중(아직 확정 전)
+      await exec("UPDATE app_file SET draft_key = ? WHERE id = ?", [draftKey(pro, [l1]), id], c);
+      run = addFile(me, t, { name: "a.pdf", kind: "기타", data: PDF, token });
+      await new Promise((r) => setTimeout(r, 400));
+    }, undefined, PAYMENT_LOCK_TX);
+    expect((await run).map((x) => x.id)).toEqual([id]);
+    expect(await col(id, "purged_at")).toBeNull();
+  });
+
+  it("지우는 사람이 본 증빙과 지금 증빙이 다르면 페이먼트를 지우지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const [l1] = await addLines(1), pay = await newPay(l1);
+    const body = async () => (await getPayment(pay))!.body_files!;
+    const none = await body();
+    await put(me, pay);
+    await expect(deletePayment(pay, mgmt, none)).rejects.toThrow("증빙이 바뀌어");
+    await expect(deletePayment(pay, mgmt, "0:")).rejects.toThrow("증빙이 바뀌어");
+    await expect(deletePayment(pay, mgmt, "")).rejects.toThrow("증빙이 바뀌어");
+    const seen = filesSeen(await filesOfPayment(pay)), listed = await body();
+    await put(me, pay, "b.pdf");
+    await expect(deletePayment(pay, mgmt, seen)).rejects.toThrow("증빙이 바뀌어");
+    await expect(deletePayment(pay, mgmt, listed)).rejects.toThrow("증빙이 바뀌어");
+    expect(await deletePayment(pay, mgmt, filesSeen(await filesOfPayment(pay)))).not.toBeNull();
+    const [l2] = await addLines(1), pay2 = await newPay(l2);
+    await put(me, pay2);
+    expect(await deletePayment(pay2, mgmt, (await getPayment(pay2))!.body_files!)).not.toBeNull();
   });
 
   it("화면을 연 뒤 승인이 났으면 묻기 전에는 붙이지 않는다", async (ctx) => {

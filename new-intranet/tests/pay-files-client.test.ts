@@ -75,8 +75,13 @@ describe("올리지 못한 파일", () => {
   });
   it("올리기 취소는 번호로 알리고 화면을 떠나도 간다", async () => {
     const f = answer(Response.json({ ok: true, files: [] }));
-    expect(await cancelFile("pay=1", "t1")).toEqual({ ok: true, files: [] });
+    expect(await cancelFile("t1")).toEqual({ ok: true, files: [] });
     expect(f.mock.calls[0][1]).toMatchObject({ method: "DELETE", keepalive: true, headers: { [FILE_TOKEN]: "t1" } });
+  });
+  it("이미 취소한 번호면 새 번호로 다시 올리고, 더는 모름이 아니다", () => {
+    const r = failedJob({ unknown: true }, { ok: false, msg: "취소", closed: true });
+    expect(r).toMatchObject({ again: true, unknown: false, token: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+    expect(failedJob({}, { ok: false, msg: "x" })).not.toHaveProperty("token");
   });
   it("처음부터 안 된 것이 확실하면 모름이 아니다", () => {
     expect(failedJob({}, { ok: false, msg: "형식" }).unknown).toBeFalsy();
@@ -84,13 +89,13 @@ describe("올리지 못한 파일", () => {
 });
 
 describe("페이먼트 삭제 확인", () => {
-  afterEach(() => filesHold.setCount());
+  afterEach(() => filesHold.setSeen());
   it("증빙 칸이 있으면 지금 개수, 없으면 서버가 그린 개수로 묻는다", () => {
-    expect(delAsk(2)).toContain("증빙 2개도");
-    filesHold.setCount(3);
-    expect(delAsk(0)).toContain("증빙 3개도");
-    filesHold.setCount(0);
-    expect(delAsk(1)).toBe("페이먼트를 삭제하시겠습니까?");
+    expect(delAsk("2:55")).toContain("증빙 2개도");
+    filesHold.setSeen("3:1-0,2-0,3-0");
+    expect(delAsk("0:0")).toContain("증빙 3개도");
+    filesHold.setSeen("0:");
+    expect(delAsk("1:9")).toBe("페이먼트를 삭제하시겠습니까?");
   });
 });
 
