@@ -43,14 +43,19 @@ STATE="$BUCKET/state/restore.txt"
 S_stage=""; S_sched=""; S_stopped=0; S_run=""; S_files=""; S_backup=""; S_what=""
 # 되살린 뒤 사람이 할 일. 기록과 함께 적고 함께 읽는다(state_write·state_read)
 TODO=()
-# 기록을 읽는다. 0 = 읽음(S_ 값에 담음), 2 = 기록이 없음, 1 = 읽지 못함
-state_read() {
-  local out k v err; err="$(mktemp)"
-  if ! out="$(gcloud storage cat "$STATE" 2>"$err")"; then
+# 버킷 파일의 내용. 0 = 읽음, 2 = 파일이 없음, 1 = 읽지 못함(권한·네트워크)
+obj_read() {
+  local err; err="$(mktemp)"
+  if ! gcloud storage cat "$1" 2>"$err"; then
     if grep -qiE "matched no objects|not.found|404" "$err" && ! grep -qiE "permission|forbidden" "$err"; then rm -f "$err"; return 2; fi
     cat "$err" >&2; rm -f "$err"; return 1
   fi
   rm -f "$err"
+}
+# 기록을 읽는다. 0 = 읽음(S_ 값에 담음), 2 = 기록이 없음, 1 = 읽지 못함
+state_read() {
+  local out k v
+  out="$(obj_read "$STATE")" || return
   S_stage=""; TODO=()
   while IFS='=' read -r k v; do
     case "$k" in stage|sched|stopped|run|files|backup|what) printf -v "S_$k" '%s' "$v" ;; todo) TODO+=("$v") ;; esac
@@ -162,7 +167,7 @@ guide() {
     echo "  - 원인을 고친 뒤 같은 되살리기를 다시: ${S_what:+$ME $S_what}"
     echo "  - 되살리기 전으로 되돌리기: $undo"
   else
-    echo "자료는 다 들어왔고 뒷일(표 맞추기·풀기)이 남았습니다. 인트라넷은 아직 보기만 됩니다. 이어서 끝내려면: $ME --release"
+    echo "자료는 다 들어왔고 뒷일(표 맞추기·한 달 정리 결과 적기·풀기)이 남았습니다. 인트라넷은 아직 보기만 됩니다. 이어서 끝내려면: $ME --release"
     echo "  - 되살리기 전으로 되돌리려면: $undo"
   fi
 }
@@ -179,21 +184,29 @@ export_csv() { sqlop gcloud sql export csv "$INSTANCE" "$1" --database="$DB" "${
 import_csv() { sqlop gcloud sql import csv "$INSTANCE" "$1" --database="$DB" --table="$2" --columns="$3" "${CSV_OPTS[@]}"; }
 
 put_keep() { keep_table_sql | run_sql mail-table && import_csv "$S_files-mail.csv" "$KEEP_TABLE" "$KEEP_COLS" && keep_sql | run_sql mail; }
-# 한 달 뒤 정리를 마친 뒤였으면 그 결과를 되살린 DB 에도 적는다(까닭은 common.sh closed_query). 받아 둔 파일을 읽지 못하면 실패
+# 한 달 뒤 정리를 마친 뒤였으면 그 결과를 되살린 DB 에도 적는다(까닭은 common.sh closed_query). 여러 번 돌려도 된다.
+# 0 = 됨, 2 = 받아 둔 파일이 없거나 온전하지 않아 다시 해도 알 수 없음, 1 = 읽거나 적다가 실패함(다시 하면 된다)
 put_closed() {
-  local got at
-  got="$(gcloud storage cat "$S_files-closed.csv" | tr -d '"')" || return 1
+  local got at now
+  got="$(obj_read "$S_files-closed.csv")" || return
+  got="${got//\"/}"
   [ "$got" != 끝 ] || return 0
   at="${got%%$'\n'*}"
-  [ "$got" = "$at"$'\n끝' ] && [[ "$at" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9:]{8}$ ]] || return 1
+  [ "$got" = "$at"$'\n끝' ] && [[ "$at" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9:]{8}$ ]] || return 2
   closed_sql "$at" | run_sql closed || return 1
+  # 전환이 끝난 자료에만 적힌다(closed_sql). 정말 적혔는지 되살린 DB 에서 다시 읽어 알린다
+  export_csv "$S_files-closed-now.csv" "$(closed_query)" && now="$(obj_read "$S_files-closed-now.csv")" || return 1
+  if [ "${now//\"/}" = 끝 ]; then
+    TODO+=("되살린 자료는 전환이 끝나기 전의 것이라, 다시 전환할 때 쓰는 예전 비밀번호 지문과 떠 둔 업체 계좌를 남겨 두었습니다. 가져오기 작업은 한 달 정리 때 지웠으므로, 다시 전환하려면 먼저 시스템 담당에게 알려 주세요.")
+    return 0
+  fi
   echo "전환 뒤 한 달 정리를 마친 상태(${at})를 되살린 자료에도 적고, 함께 돌아온 예전 비밀번호 지문과 떠 둔 업체 계좌를 비웠습니다."
 }
 put_lost() { lost_table_sql | run_sql lost-table && import_csv "$S_files-lost.csv" "$LOST_TABLE" "$LOST_COLS" && lost_sql "$1" | run_sql lost; }
 
 # 자료가 다 들어온 뒤의 일. 처음 되살리기와 --release 가 같은 이 함수를 쓴다. 여러 번 돌려도 된다
 finish() {
-  local kept=1 who first
+  local kept=1 who first rc=0
   TODO=()
   step "5 표를 지금 버전에 맞추고 되살린 DB 의 하던 일 끊기"
   # 받아 둔 것을 넣기 전에 한다: 되살린 표가 그 시각의 모양이라 지금 표의 칸이 없을 수 있다
@@ -201,8 +214,11 @@ finish() {
   echo "지금까지의 로그인을 모두 끊었습니다(모두 다시 로그인). 그때 예약돼 있던 전환이 있었으면 취소했습니다. 가져오기의 견줄 기준도 비워 다음 회차가 다시 만듭니다."
   echo "전환이 자료를 바꾸던 도중의 시각으로 되살렸으면 저장이 계속 막히고, 화면 맨 위에 까닭이 보입니다. 다른 시각으로 다시 되살리세요."
 
+  # 적다가 실패했으면 저장 막기를 풀지 않고 멈춘다: 풀고 나면 기록이 지워져 다시 적을 길이 없고, 정리 작업도 이미 지워 예전 비밀번호 지문이 남는다
+  put_closed || rc=$?
+  [ "$rc" != 1 ] || { echo "전환 뒤 한 달 정리를 마친 상태를 되살린 자료에 적지 못했습니다(위 오류 참고)."; exit 1; }
   # 여기부터 실패해도 자료는 이미 되살렸다: 할 일을 적어 두고 계속한다
-  put_closed || TODO+=("전환 뒤 한 달 정리(stop-sync.sh)를 이미 마쳤었는지 확인하지 못했거나 그 결과를 되살린 자료에 적지 못했습니다. 정리를 마친 적이 있으면 예전 비밀번호 지문이 되살아났을 수 있으니 시스템 담당에게 알려 주세요.")
+  [ "$rc" = 0 ] || TODO+=("전환 뒤 한 달 정리(stop-sync.sh)를 이미 마쳤었는지 확인하지 못했습니다(받아 둔 파일이 없거나 온전하지 않음). 정리를 마친 적이 있으면 예전 비밀번호 지문이 되살아났을 수 있으니 시스템 담당에게 알려 주세요.")
 
   step "6 메일 보내는 곳은 지금 것 그대로"
   if put_keep; then echo "시스템 설정의 메일 서버·계정·비밀번호·보내는 주소를 되살리기 전 것 그대로 두었습니다."
@@ -458,5 +474,5 @@ finish
 step "8 저장 막기 풀기"
 RC=0; open_up || RC=$?
 [ "$RC" != 1 ] || exit 1
-echo "예전 인트라넷 자료: 되살린 시각이 전환 전이면 다음 가져오기 회차가 그 뒤 변경을 다시 가져옵니다. 전환 뒤면 가져오지 않고 비교만 다시 합니다. 한 달 뒤 정리까지 끝났으면 자동 가져오기가 없어 할 일이 없습니다(시스템 설정 > 자료 가져오기·전환에서 확인)."
+echo "예전 인트라넷 자료: 되살린 시각이 전환 전이면 다음 가져오기 회차가 그 뒤 변경을 다시 가져옵니다. 전환 뒤면 가져오지 않고 비교만 다시 합니다. 전환 뒤이고 한 달 뒤 정리까지 끝났으면 자동 가져오기가 없어 할 일이 없습니다(시스템 설정 > 자료 가져오기·전환에서 확인)."
 last_words "$RC"

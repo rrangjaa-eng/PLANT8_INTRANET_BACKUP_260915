@@ -343,6 +343,25 @@ describe("DB 되살리기 스크립트", () => {
       expect(x.stdout).toMatch(/할 일: 전환 뒤 한 달 정리/);
     }
   });
+  it.each(["-closed.sql --database", "-closed-now.csv", "-closed.csv"])("한 달 정리 결과를 되살린 자료에 적다가 실패하면(%s) 저장 막기를 풀지 않고 멈추고, --release 가 이어서 적는다", (failOn) => {
+    // 셋째는 받아 둔 파일이 있는데 읽지 못한 것(권한·네트워크)
+    const T = "2027-02-01 10:00:00";
+    const bad = runRestore(["--release"], "풀기\n", failOn, { hold: true, lock: "restore-1-1", state: restoreState("data-in"), closed: T });
+    expect([bad.status, bad.holdLeft], bad.stdout).toEqual([1, true]);
+    expect(bad.state).toMatch(/^stage=data-in$/m);
+    expect(bad.stdout).toMatch(/이어서 끝내려면: \S.* --release/);
+    expect(bad.stdout).not.toMatch(/완료:|비웠습니다/);
+    const ok = runRestore(["--release"], "풀기\n", "", { hold: true, lock: bad.lock, state: bad.state, closed: T });
+    expect([ok.status, ok.holdLeft], ok.stdout).toEqual([0, false]);
+    expect(ok.calls).toContain(`closed_at = '${T}'`);
+    expect(ok.stdout).toContain("한 달 정리를 마친 상태");
+  });
+  it("전환이 끝나기 전 시각으로 되살려 지문·떠 둔 계좌가 남았으면 비웠다고 하지 않고 남겼다고 알린다", () => {
+    const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "", { closed: "2027-02-01 10:00:00", notDone: true });
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).not.toMatch(/비웠습니다|한 달 정리를 마친 상태/);
+    expect(r.stdout).toMatch(/할 일: 되살린 자료는 전환이 끝나기 전의 것이라[^\n]*남겨 두었습니다/);
+  });
   it("확인 글자를 안 적으면 아무것도 바꾸지 않는다", () => {
     const r = runRestore(["2026-12-20 15:00"], "아니\n");
     expect(r.status).toBe(1);
