@@ -113,13 +113,46 @@ hold() {
 gexists gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" \
   || { echo "운영 웹($SERVICE)이 없습니다. 먼저 배포하세요. 바뀐 것은 없습니다."; exit 1; }
 hold
-for K in session db; do
-  R="$(rotation_read "$K")" || exit 1
-  if [ -n "$R" ] && [ "$K" != "$WHAT" ]; then echo "앞서 하던 비밀 바꾸기($K)가 끝나지 않았습니다. 먼저 끝내세요: bash deploy/rotate-secret.sh $PROJECT_ID $K. 이번에 바뀐 것은 없습니다."; exit 1; fi
-done
 read_web || { echo "이번에 바뀐 것은 없습니다. 먼저 main 을 다시 배포해(Actions 「Run workflow」) 새 버전이 접속을 받게 한 뒤 다시 돌리세요."; exit 1; }
 RUN_S="$(running_ver SESSION_SECRET "$SECRET_SESSION")"
 RUN_D="$(running_ver DB_PASSWORD "$SECRET_DB_PASS")"
+
+# 비밀 바꾸기 기록이 생기기 전의 이 스크립트가 적던 꼬리표: DB 비밀번호 비밀의 db-rotate = 「예전 판-새 판」, 막는 중이면 뒤에 -close
+old_mark() { local j; j="$(gcloud secrets describe "$SECRET_DB_PASS" --project="$PROJECT_ID" --format=json)" || return 1; jq -r '.labels["db-rotate"] // empty' <<<"$j"; }
+# 하던 바꾸기를 기록 한 줄로 답한다. 없으면 빈 값, 읽지 못하거나 뜻을 모르면 실패.
+# 기록이 없으면 예전 스크립트가 하다 멈춘 것인지 본다. 아래 말고는 처음부터 해도 된다: 웹이 지금 쓰는 판을 「예전 판」으로 끝까지 함께 두므로 잃는 것이 없다
+# (새 판만 만들고 멈췄거나, DB 에 새 비밀번호만 들어간 상태. DB 에는 예전 것부터 다시 넣는다)
+progress() {
+  local r prev last job=""
+  r="$(rotation_read "$1")" || return 1
+  [ -z "$r" ] || { printf '%s' "$r"; return 0; }
+  if [ "$1" = session ]; then
+    prev="$(web_ver SESSION_SECRET_PREV)"
+    [ -n "$prev" ] || return 0
+    last="$(latest_ver "$SECRET_SESSION")" && [[ "$prev-$last" =~ ^[0-9]+-[0-9]+$ ]] || { echo "로그인 서명 키의 판을 읽지 못했습니다. 바뀐 것은 없습니다." >&2; return 1; }
+    # 웹이 두 키를 쥐고 있다 = 메일 비밀번호를 다시 잠그는 중. 두 키가 같으면 새 키(마지막 판)로 뜨지 못한 채 다시 배포된 것이고, 그 서버가 새 키로 이미 다시 잠갔을 수 있다
+    if [ "$prev" -lt "$RUN_S" ]; then printf '%s-%s-move' "$prev" "$RUN_S"
+    elif [ "$prev" = "$RUN_S" ]; then [ "$last" -le "$RUN_S" ] || printf '%s-%s-move' "$RUN_S" "$last"
+    else echo "웹이 함께 쥔 예전 로그인 서명 키(${prev}판)가 지금 키(${RUN_S}판)보다 새것입니다. 아무것도 바꾸지 않고 멈춥니다. 개발 담당에게 이 화면을 보내 주세요." >&2; return 1; fi
+    return 0
+  fi
+  r="$(tryread old_mark)" || { echo "DB 비밀번호 비밀의 꼬리표를 읽지 못했습니다. 바뀐 것은 없습니다." >&2; return 1; }
+  if job_exists; then job="$(job_ver)" || return 1; fi
+  if [ -z "$r" ]; then
+    # 웹은 옮겼는데 가져오기가 예전 판에 남아 있다
+    if [[ "$job" =~ ^[0-9]+$ ]] && [ "$job" -lt "$RUN_D" ]; then printf '%s-%s-move' "$job" "$RUN_D"; fi
+  elif [[ "$r" =~ ^[0-9]+-[0-9]+-close$ ]]; then printf '%s' "$r"
+  elif [[ "$r" =~ ^[0-9]+-[0-9]+$ ]]; then
+    # 새 판을 쓰는 곳이 있으면 DB 에 이미 들어간 것이라 다시 넣지 않는다
+    if [ "${r#*-}" = "$RUN_D" ] || [ "${r#*-}" = "$job" ]; then printf '%s-move' "$r"; else printf '%s-set' "$r"; fi
+  else echo "DB 비밀번호 비밀의 꼬리표(db-rotate=$r)를 알 수 없습니다. 아무것도 바꾸지 않고 멈춥니다. 개발 담당에게 이 화면을 보내 주세요." >&2; return 1; fi
+}
+REC=""
+for K in session db; do
+  R="$(progress "$K")" || exit 1
+  if [ "$K" = "$WHAT" ]; then REC="$R"
+  elif [ -n "$R" ]; then echo "앞서 하던 비밀 바꾸기($K)가 끝나지 않았습니다. 먼저 끝내세요: bash deploy/rotate-secret.sh $PROJECT_ID $K. 이번에 바뀐 것은 없습니다."; exit 1; fi
+done
 
 # 기록을 적는다: record <단계>  /  지운다: record_done
 record() {
@@ -130,15 +163,24 @@ record() {
   locked gcloud run jobs "${verb[0]}" "$ROTATE_JOB" --project="$PROJECT_ID" --region="$REGION" --quiet "${verb[@]:1}" >/dev/null \
     || { echo "어디까지 했는지 적지 못해 멈춥니다. 같은 명령을 다시 돌리세요."; exit 1; }
 }
+# 지우는 명령이 실패로 나와도 답만 끊긴 것일 수 있어 다시 읽어 정한다: 지워졌는데 다시 돌리라고 하면 비밀을 한 번 더 바꾼다.
+# 예전 꼬리표(db-rotate)를 먼저 지운다: 기록이 남아 있는 동안 멈춰야 다시 돌릴 때 이어진다
 record_done() {
-  locked gcloud run jobs update "$ROTATE_JOB" --project="$PROJECT_ID" --region="$REGION" --quiet --remove-labels="p8-${WHAT}" >/dev/null \
-    || { echo "다 바꿨지만 끝났다고 적지 못했습니다. 같은 명령을 다시 돌리세요."; exit 1; }
+  local left again="다 바꿨지만 끝났다고 적지 못했습니다. 같은 명령을 다시 돌리면 이어서 끝냅니다."
+  if [ "$WHAT" = db ]; then
+    left="$(tryread old_mark)" || { echo "$again"; exit 1; }
+    if [ -n "$left" ] && ! locked gcloud secrets update "$SECRET_DB_PASS" --project="$PROJECT_ID" --remove-labels=db-rotate >/dev/null; then
+      left="$(tryread old_mark)" && [ -z "$left" ] || { echo "$again"; exit 1; }
+    fi
+  fi
+  locked gcloud run jobs update "$ROTATE_JOB" --project="$PROJECT_ID" --region="$REGION" --quiet --remove-labels="p8-${WHAT}" >/dev/null && return 0
+  left="$(rotation_read "$WHAT")" || { echo "비밀은 ${NEW}판으로 다 바꿨습니다. 끝났다고 적혔는지만 확인하지 못했습니다. 잠시 뒤 같은 명령을 다시 돌려, 「이어서 합니다」가 나오면 yes 를 적고, 「새로 만듭니다」가 나오면 이미 끝난 것이니 yes 를 적지 말고 그만두세요."; exit 1; }
+  [ -z "$left" ] || { echo "$again"; exit 1; }
 }
 # 하던 것이 있으면 그 기록에서, 없으면 처음부터 시작해 OLD·NEW·STAGE 를 정하고 새 판까지 만든다
 #   begin <비밀 이름> <지금 웹이 쓰는 판> <새 판을 만든 다음 단계> <안내>
 begin() {
-  local secret="$1" run="$2" next="$3" rec now
-  rec="$(rotation_read "$WHAT")" || exit 1
+  local secret="$1" run="$2" next="$3" rec="$REC" now
   if [ -n "$rec" ]; then
     IFS=- read -r OLD NEW STAGE <<<"$rec"
     if [ "$run" != "$OLD" ] && { [ "$STAGE" = add ] || [ "$run" != "$NEW" ]; }; then
@@ -146,6 +188,9 @@ begin() {
     fi
     echo "앞서 하던 바꾸기를 이어서 합니다(기록: ${rec})."
     confirm
+    # 예전 스크립트가 하던 것이면 기록부터 옮겨 적는다: 여기서부터 멈춰도, 그사이 배포해도 이 기록을 따른다
+    now="$(rotation_read "$WHAT")" || exit 1
+    [ -n "$now" ] || record "$STAGE"
     drop_tags || { echo "시험 주소를 없애지 못해 멈춥니다. 같은 명령을 다시 돌리세요."; exit 1; }
   else
     echo "$4"

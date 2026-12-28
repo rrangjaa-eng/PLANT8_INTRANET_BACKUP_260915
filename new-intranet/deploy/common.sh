@@ -536,10 +536,16 @@ rotating_ver() {
 # 직원 접속을 그 버전으로 넘겨도 비밀이 통하는가(이전 버전으로 되돌리기 전에 부른다). 비밀을 바꾼 뒤의 옛 버전은 막힌 DB 비밀번호나 버린 로그인 서명 키를 쥐고 있다
 #   rev_secrets_ok <버전 이름>  → 0 이면 됨, 아니면 까닭을 적고 1
 rev_secrets_ok() {
-  local json now to n want have r old new secret
+  local json now to n want have r old new secret prev need
   json="$(web_json)" && now="$(gcloud run revisions describe "$(_serving_rev "$json")" --project="$PROJECT_ID" --region="$REGION" --format=json)" \
     && to="$(gcloud run revisions describe "$1" --project="$PROJECT_ID" --region="$REGION" --format=json)" || { echo "버전이 쓰는 비밀을 읽지 못했습니다." >&2; return 1; }
   _env_ver() { jq -r --arg n "$1" '[.spec.containers[].env[]? | select(.name == $n) | .valueFrom.secretKeyRef.key // empty][0] // empty' <<<"$2"; }
+  # 예전 로그인 서명 키(SESSION_SECRET_PREV)는 없는 것까지 같아야 한다: 바꾸는 중에는 있어야 메일 비밀번호가 풀리고, 다 바꾼 뒤에는 뺀 키가 운영에 다시 들어오면 안 된다.
+  # 지금 키와 같은 판이면 서버가 없는 것으로 본다(secretBox.ts)
+  _prev_ver() { local p; p="$(_env_ver SESSION_SECRET_PREV "$1")"; [ "$p" = "$(_env_ver SESSION_SECRET "$1")" ] || printf '%s' "$p"; }
+  need="$(rotating_ver SESSION_SECRET_PREV)" || return 1
+  [ -n "$need" ] || need="$(_prev_ver "$now")"
+  prev="$(_prev_ver "$to")"
   for n in SESSION_SECRET DB_PASSWORD; do
     secret="$SECRET_SESSION"; [ "$n" != DB_PASSWORD ] || secret="$SECRET_DB_PASS"
     have="$(_env_ver "$n" "$to")"; want="$(rotating_ver "$n")" || return 1
@@ -555,6 +561,7 @@ rev_secrets_ok() {
     fi
     echo "$1 버전은 비밀을 바꾸기 전 버전이라($n ${have:-없음}판, 지금은 ${want}판) 접속을 넘기지 않습니다. 고친 코드를 새로 배포하세요." >&2; return 1
   done
+  [ "$prev" = "$need" ] || { echo "$1 버전은 로그인 서명 키를 바꾸는 단계가 지금과 다릅니다(함께 넣은 예전 키 ${prev:-없음}, 지금은 ${need:-없음}). 접속을 넘기지 않습니다. 고친 코드를 새로 배포하세요." >&2; return 1; }
 }
 
 # 비밀 판(버전) 고정. 「:latest」는 서버 한 대가 켜질 때마다 그때의 최신 판을 읽는다. 그래서 비밀에 새 판을 넣은 뒤로는

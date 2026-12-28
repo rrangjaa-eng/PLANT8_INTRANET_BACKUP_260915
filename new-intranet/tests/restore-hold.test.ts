@@ -13,6 +13,7 @@ import { exec, one, pool, rows } from "@/lib/db";
 import { savesBlocked } from "@/lib/cutover";
 import { HOLD_SUFFIX, RESTORE_HOLD_MSG, RESTORE_LOST_MARK, restoreHeld } from "@/lib/restoreHold";
 import { VIEW_ACTION } from "@/lib/audit";
+import { withOnceSlot } from "@/lib/once";
 import { SAVE_MAX_MIN, enterSave } from "@/lib/saveGate";
 import { MAIL_LINK_KEYS, SECRET_KEYS, SECTION_KEYS } from "@/lib/settingsRules";
 
@@ -186,7 +187,7 @@ describe("되살리기 변경 기록 내보내기·들여오기 (로컬 DB)", ()
     expect(read("deploy/common.sh")).toContain(`-d '-${SAVE_MAX_MIN} min'`);
     const n = async () => Number(Object.values((await one<Record<string, unknown>>(out("saves_query")))!)[0]);
     const before = await n();
-    const leave = await enterSave();
+    const leave = await withOnceSlot("run", () => enterSave());
     expect(await n()).toBe(before + 1);
     await leave!();
     expect(await n()).toBe(before);

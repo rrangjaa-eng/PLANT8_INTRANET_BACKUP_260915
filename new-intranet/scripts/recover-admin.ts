@@ -15,6 +15,7 @@ import { getMemberById, insertMember, MEMBER_VER, updateMember } from "../src/li
 import { verOf } from "../src/lib/ver";
 import { ADMIN_SUBTEAM, leaderKeyForSubteam, teamOfSubteam } from "../src/lib/roles";
 import { savesBlocked } from "../src/lib/cutover";
+import { withOnceSlot } from "../src/lib/once";
 import { enterSave } from "../src/lib/saveGate";
 
 // 팀·국·결재 역할 값은 roles.ts 규칙에서 만든다(글자를 따로 적으면 규칙이 바뀔 때 복구 계정만 옛 값이 된다)
@@ -49,8 +50,9 @@ export async function recoverAdmin(id: string, pass: string): Promise<{ created:
 /**
  * 직원 저장과 같은 저장 관문을 지나 복구한다: 전환이 예약·진행 중이거나 DB 를 되살리는 중이면 하지 않고, 복구하는 동안에는 전환이 시작되지 않고 기다린다.
  * 표는 맞추지 않는다: 운영 DB 의 표는 배포된 웹이 맞춰 두었고, 여기서 맞추면 아직 배포하지 않은 표 바꾸기가 운영에 먼저 들어간다.
+ * 오래 멈췄다 이어져 그사이 전환이 시작됐을 수 있으면 확정하지 않는다(db.keepGate). 그 표시를 withOnceSlot 의 자리가 기억한다.
  */
-export async function recoverInGate(id: string, pass: string) {
+export const recoverInGate = (id: string, pass: string) => withOnceSlot("run", async () => {
   const leave = await enterSave().catch((e) => {
     if ((e as { errno?: number }).errno === 1146) throw new Error("이 코드에 필요한 표가 운영 DB 에 아직 없습니다. 먼저 배포한 뒤 다시 돌리세요. 바뀐 것은 없습니다.");
     throw e;
@@ -62,7 +64,7 @@ export async function recoverInGate(id: string, pass: string) {
   } finally {
     await leave();
   }
-}
+});
 
 async function main() {
   const id = (process.argv[2] ?? "").trim();
