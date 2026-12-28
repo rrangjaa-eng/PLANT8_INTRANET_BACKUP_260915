@@ -34,7 +34,7 @@ export function LeaderSave({ leaders, selfNo, edit }: { edit: boolean; leaders: 
  * 지금 팀장인 직원을 차단·팀 옮김·팀장아님으로 바꾸려 하면, 저장하기 전에 멈출 결재 건수를 보이고 다음 팀장을 고르게 한다(불편-31).
  * 예전에는 저장한 뒤에야 결재 대기에 「팀장 없음」 건이 쌓였다. 서버도 같은 것을 지킨다(repo/members.updateMember 의 NEEDS_NEXT).
  */
-export function LeaderGap({ seat, waits }: { seat: { key: string; team: string; next: { no: number; name: string }[] }; waits: { pays: number; projects: number } }) {
+export function LeaderGap({ seat, waits }: { seat: { key: string; team: string; next: { no: number; label: string }[] }; waits: { pays: number; projects: number } }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [leaving, setLeaving] = useState(false);
   useEffect(() => {
@@ -64,7 +64,7 @@ export function LeaderGap({ seat, waits }: { seat: { key: string; team: string; 
               다음 {seat.team} 팀장
               <select name="neo_next" required defaultValue="">
                 <option value="" disabled>선택</option>
-                {seat.next.map((x) => <option key={x.no} value={x.no}>{x.name}</option>)}
+                {seat.next.map((x) => <option key={x.no} value={x.no}>{x.label}</option>)}
                 <option value="later">나중에 정함 (그때까지 결재가 멈춤)</option>
               </select>
             </label>

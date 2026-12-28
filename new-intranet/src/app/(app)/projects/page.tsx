@@ -276,7 +276,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             })}
             {!list.length && (
               <tr><td colSpan={delCol ? 18 : 17} className="c muted m-full">
-                {turn && Object.entries(f).every(([k, v]) => !v || k === "gyear" || k === "awaitsMe") ? "지금 내 차례인 프로젝트가 없습니다." : filtered ? f.gyear === "all" ? "검색 조건에 맞는 프로젝트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "검색 조건에 맞는 프로젝트가 없습니다. 연도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 프로젝트가 없습니다. 「프로젝트 등록」으로 시작하세요."}
+                {turn && f.gyear === "all" && Object.entries(f).every(([k, v]) => !v || k === "gyear" || k === "awaitsMe") ? "지금 내 차례인 프로젝트가 없습니다." : filtered ? f.gyear === "all" ? "검색 조건에 맞는 프로젝트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "검색 조건에 맞는 프로젝트가 없습니다. 연도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 프로젝트가 없습니다. 「프로젝트 등록」으로 시작하세요."}
               </td></tr>
             )}
           </tbody>

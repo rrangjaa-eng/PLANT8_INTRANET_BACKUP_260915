@@ -10,12 +10,13 @@
  *   - 보관: 열람은 1년, 그 밖의 기록은 5년. 지난 것은 로그인할 때 지운다(pruneAudit, KEEP).
  */
 import { exec, nowKst, one, rows, type Db, pool } from "./db";
+import { FormError } from "./form";
 import { likeOf, orderSql, sqlText, type Sort } from "./sort";
 import { errorSummary, logError } from "./log";
 import { maskAccountNo } from "./bankAccount";
 
 export type AuditKind = "project" | "line" | "payment" | "card" | "cardMaster" | "client" | "partner" | "member" | "setting" | "category" | "reserve" | "login";
-type Actor = { neo_id: string; neo_name?: string | null };
+type Actor = { neo_id: string; neo_name?: string | null; neo_no?: number };
 type RowLike = object | null | undefined;
 
 /** 값을 남기지 않는 칸 (비밀번호) */
@@ -125,11 +126,26 @@ export type AuditEntry = {
   note?: string;
 };
 
+/** 저장하는 사이 관리팀이 이 직원을 삭제했을 때 */
+export const ACTOR_GONE = "그사이 삭제된 계정이라 저장하지 않았습니다. 관리팀에 문의해 주세요.";
+/**
+ * 저장하는 사람의 직원 줄을 저장이 끝날 때까지 잡아 둔다(다른 저장과는 함께 잡을 수 있고, 직원 삭제만 기다린다).
+ * 로그인 확인은 저장을 시작하기 전에 한 번뿐이라, 그 뒤 직원이 삭제되면 없는 직원의 기록이 남을 수 있었다.
+ * 삭제(repo/members.deleteMember)는 이 잠금이 풀린 뒤 남은 기록을 다시 세므로, 저장이 먼저면 삭제가 막히고 삭제가 먼저면 저장이 취소된다.
+ * 트랜잭션 밖(pool)이나 직원이 아닌 작업(가져오기)은 잡지 않는다.
+ */
+export async function holdActor(actor: Actor, db: Db) {
+  if (!actor.neo_no || "getConnection" in db) return;
+  if (!(await one("SELECT 1 FROM fone_member WHERE neo_no = ? FOR SHARE", [actor.neo_no], db))) throw new FormError(ACTOR_GONE);
+}
+
 /**
  * 기록 한 건. 수정인데 바뀐 칸이 없으면 남기지 않는다(false).
  * db 를 넘기면 그 트랜잭션 안에서 쓴다(본 작업이 취소되면 기록도 함께 취소).
  */
 export async function audit(actor: Actor, e: AuditEntry, db: Db = pool()): Promise<boolean> {
+  // 아래 try 는 기록 오류를 삼키므로, 저장을 취소해야 하는 확인은 그 앞에서 한다
+  await holdActor(actor, db);
   try {
     let detail: Record<string, unknown> | null = null;
     if (e.before && e.after) {

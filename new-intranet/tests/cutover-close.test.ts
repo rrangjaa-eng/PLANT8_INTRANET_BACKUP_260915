@@ -65,4 +65,7 @@ describe("정리 스크립트 — 차례 검사", () => {
     expect(stop).toMatch(/trap on_exit EXIT/);
     expect(stop.slice(stop.indexOf("on_exit() {"))).toContain("gcloud scheduler jobs resume");
   });
+  it("예전 서버(EC2)에 붙여 넣을 명령을 안내하지 않는다 (예전 서버는 바꾸지 않는다, 사용자 결정 2026-12-17)", () => {
+    for (const f of ["deploy/stop-sync.sh", "docs/cutover-day.md", "README.md"]) expect(read(f), f).not.toMatch(/sudo rm|cron\s?을 지우|EC2\) 브라우저 터미널에 붙여/);
+  });
 });

@@ -1,7 +1,7 @@
 "use client";
 import { PHONE_QUERY } from "@/lib/breakpoints";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ICON } from "@/lib/icons";
 import { LinkWait } from "./LinkWait";
@@ -25,8 +25,10 @@ export function TabBar({ tabs, more, who, children }: {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const dlg = useRef<HTMLDialogElement>(null);
-  // 다른 화면으로 넘어가면 「전체」 창을 닫는다
-  useEffect(() => setOpen(false), [path]);
+  // 다른 화면으로 넘어가면 「전체」 창을 닫는다. 같은 화면에서 조건만 바뀌는 메뉴(「내 차례」 등)는 경로가 그대로라,
+  // 넘어가기가 끝나면(주소의 조건이 바뀌면) 닫는다
+  const query = useSearchParams().toString();
+  useEffect(() => setOpen(false), [path, query]);
   // 창을 여닫는 것은 브라우저 대화창에 맡긴다(초점 옮기기·뒤 화면 막기·Esc·초점 돌려주기)
   useEffect(() => {
     const d = dlg.current;

@@ -43,13 +43,12 @@ function checkPass(pass: string, min: number) {
 /**
  * 한 팀에 팀장은 한 명: 저장과 같은 트랜잭션에서 「팀장아님」으로 바뀐 앞 팀장(demoted)을 변경 기록에 남기고 안내 문구를 돌려준다.
  */
-async function auditDemoted(me: Member, v: { neo_name: string; neo_manager: string }, demoted: Demoted[], c: Db) {
+async function auditDemoted(me: Member, demoted: Demoted[], c: Db) {
   for (const o of demoted)
-    await audit(me, { kind: "member", action: "수정", num: o.neo_no, title: `${o.neo_name} (${o.neo_id})`, before: { neo_manager: v.neo_manager }, after: { neo_manager: "" }, note: `${v.neo_manager} 팀장을 ${v.neo_name} 님으로 바꾸면서 팀장아님으로 바꿈` }, c);
+    await audit(me, { kind: "member", action: "수정", num: o.neo_no, title: `${o.neo_name} (${o.neo_id})`, before: { neo_manager: o.key }, after: { neo_manager: "" }, note: `${o.key} 팀장을 ${o.to} 님으로 바꾸면서 팀장아님으로 바꿈` }, c);
 }
-function noteDemoted(v: { neo_name: string; neo_manager: string }, demoted: Demoted[]): string {
-  return demoted.length ? ` ${v.neo_manager} 팀장이 ${v.neo_name} 님으로 바뀌어, ${demoted.map((o) => o.neo_name).join(", ")} 님은 「팀장아님」이 됐습니다.` : "";
-}
+const noteDemoted = (demoted: Demoted[]): string =>
+  demoted.map((o) => ` ${o.key} 팀장이 ${o.to} 님으로 바뀌어, ${o.neo_name} 님은 「팀장아님」이 됐습니다.`).join("");
 
 export async function saveMember(fd: FormData) {
   return run(fd, async () => {
@@ -76,13 +75,13 @@ export async function saveMember(fd: FormData) {
         pass: pass || undefined,
         alsoDo: async (c, r) => {
           await audit(me, { kind: "member", action: "수정", num: no, title: `${v.neo_name} (${cur.neo_id})`, before: r.before, after: await getMemberByNo(no, c), note: pass ? "비밀번호를 바꿨습니다(값은 남기지 않음)." : undefined }, c);
-          await auditDemoted(me, r.next ? { neo_name: r.next.neo_name, neo_manager: r.next.key } : v, r.demoted, c);
+          await auditDemoted(me, r.demoted, c);
           if (r.next) await audit(me, { kind: "member", action: "수정", num: r.next.neo_no, title: `${r.next.neo_name} (${r.next.neo_id})`, before: { neo_manager: "" }, after: { neo_manager: r.next.key }, note: `${v.neo_name} 님이 맡던 ${r.next.key} 팀장을 이어받음` }, c);
         },
       });
       // 내 비밀번호를 바꿨으면 다른 기기의 로그인은 끊기고, 지금 이 기기는 이어 준다
       if (pass && no === me.neo_no) await startSession(me.neo_no);
-      const was = next ? ` ${next.key} 팀장은 ${next.neo_name} 님이 이어받았습니다.` : noteDemoted(v, demoted);
+      const was = (next ? ` ${next.key} 팀장은 ${next.neo_name} 님이 이어받았습니다.` : "") + noteDemoted(demoted);
       redirect(withMsg(back, `${v.neo_name} 직원 정보를 저장했습니다.${pass ? " 비밀번호도 바꿨습니다." : ""}${was}`));
     }
     if (!v.neo_id || !pass) throw new FormError("새 직원은 아이디와 비밀번호가 필요합니다.");
@@ -91,9 +90,9 @@ export async function saveMember(fd: FormData) {
     if (await getMemberById(v.neo_id)) throw new FormError("이미 있는 아이디입니다. 다른 아이디를 적어 주세요.");
     const { demoted } = await insertMember(v, pass, async (c, r) => {
       await audit(me, { kind: "member", action: "추가", num: r.no, title: `${v.neo_name} (${v.neo_id})`, after: v }, c);
-      await auditDemoted(me, v, r.demoted, c);
+      await auditDemoted(me, r.demoted, c);
     });
-    const was = noteDemoted(v, demoted);
+    const was = noteDemoted(demoted);
     redirect(withMsg(back, `${v.neo_name} 직원을 등록했습니다.${was}`));
   }, "/members");
 }

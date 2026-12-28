@@ -3,10 +3,11 @@ import { amountMatchSql, PAYMENT_TABLES } from "../paymentTables";
 import { amountIs } from "../money";
 import { anyOf, looseIs, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
 import { canSeeProject, isAdminTeam, isCeo, isMgmt, nameKey, roleOf, roleTeam, sameId, sameName, type Member } from "../roles";
-import { deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
+import { activeSql, deptIsSql, deptSql, idIsSql, isLeaderSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { AUTO_PASS_ACTION, lineStatusSql, OLD_INTRANET_ACTION, groupPickProblem, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, paymentActions, paymentDueEditable, paymentEditable, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError } from "../form";
-import { yes } from "../flags";
+import { holdActor } from "../audit";
+import { yes, yesSql } from "../flags";
 import { LINE_BODY, setLineStatus, type LineRow } from "./lines";
 import { PAYMENT_LINES_SQL, payHasLineSql, setPaymentLines } from "./paymentLines";
 import { personNames } from "./members";
@@ -45,6 +46,8 @@ export type Payment = {
   leader_now: string | null;
   /** 결재할 팀 이름 (APPROVER_TEAM_SQL, = roles.approverSubteam). 「팀장 없음」 안내가 이 팀을 말한다 */
   approver_team: string | null;
+  /** 결재한 팀으로서 이 건을 보는 팀 (SEE_TEAM_SQL). 팀장 승인 전이면 approver_team, 승인이 났으면 그때 결재한 팀 */
+  see_team: string | null;
   /** 프로젝트 담당 팀 (열람 범위: 팀장은 자기 팀이 맡은 프로젝트의 페이먼트를 본다) */
   pro_team: string | null;
   /**
@@ -76,7 +79,16 @@ const APPROVER_TEAM_SQL = `(CASE WHEN EXISTS (SELECT 1 FROM fone_member W0 WHERE
         WHERE ${sameIdSql("W.neo_id", "A.pay_wirteid")} ORDER BY W.neo_no ASC LIMIT 1)
   ELSE (SELECT WP.subteam FROM fone_project WP WHERE WP.pro_num = A.pro_num LIMIT 1) END)`;
 const LEADER_NOW_SQL = leaderIdSql(APPROVER_TEAM_SQL);
-const LEADER_NOW = `${LEADER_NOW_SQL} AS leader_now, ${APPROVER_TEAM_SQL} AS approver_team,
+/**
+ * 결재한 팀으로서 이 건을 볼 수 있는 팀. 결재할 팀(APPROVER_TEAM_SQL)은 등록자가 「지금」 속한 팀이라 등록자가 옮기면 바뀐다.
+ * 그래서 팀장 승인이 난 건은 그때 적어 둔 팀(app_payment_team)으로 본다. 적어 둔 것이 없는 건(예전 인트라넷에서 승인)은
+ * 승인한 팀장(REQ_MANAGER_ID)이 지금도 이끄는 팀이고, 그마저 없으면 없음(프로젝트 담당 팀장·관리팀·대표·본인만 본다).
+ */
+const SEE_TEAM_SQL = `(CASE WHEN ${yesSql("A.REQ_MANAGER")} THEN COALESCE(
+    (SELECT PT.team FROM app_payment_team PT WHERE PT.pay_num = A.num),
+    (SELECT LM.neo_subteam FROM fone_member LM WHERE ${sameIdSql("LM.neo_id", "A.REQ_MANAGER_ID")} AND ${activeSql("LM.")} AND ${isLeaderSql("LM.")} ORDER BY LM.neo_no ASC LIMIT 1))
+  ELSE ${APPROVER_TEAM_SQL} END)`;
+const LEADER_NOW = `${LEADER_NOW_SQL} AS leader_now, ${APPROVER_TEAM_SQL} AS approver_team, ${SEE_TEAM_SQL} AS see_team,
   (SELECT TP.subteam FROM fone_project TP WHERE TP.pro_num = A.pro_num LIMIT 1) AS pro_team`;
 /**
  * 따로 둔 페이먼트 내용(paymentTables 의 body). 페이먼트를 읽을 때 늘 함께 읽어 결재 지문에 넣는다.
@@ -259,7 +271,7 @@ function where(f: PaymentFilter, m: Member) {
     const others = [AWAITS_ME];
     const othersP: unknown[] = [m.neo_id];
     const team = leaderTeam(m);
-    if (team) (others.push(`${roleTeamSql("B.subteam")} = ?`, `${roleTeamSql(APPROVER_TEAM_SQL)} = ?`), othersP.push(team, team));
+    if (team) (others.push(`${roleTeamSql("B.subteam")} = ?`, `${roleTeamSql(SEE_TEAM_SQL)} = ?`), othersP.push(team, team));
     w.push(`(B.pro_num IS NOT NULL AND (${own.sql} OR (${see.sql} AND (${others.join(" OR ")}))))`);
     p.push(...own.params, ...see.params, ...othersP);
   }
@@ -279,7 +291,7 @@ function leaderTeam(m: Member) {
   return r.level === "leader" ? r.team : "";
 }
 
-type Seen = Pick<Payment, "pay_wirteid" | "REQ_MANAGER_ID" | "PAY_STATUS" | "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "leader_now" | "approver_team" | "pro_team">;
+type Seen = Pick<Payment, "pay_wirteid" | "REQ_MANAGER_ID" | "PAY_STATUS" | "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO" | "leader_now" | "see_team" | "pro_team">;
 
 /** 볼 수 없는 페이먼트를 열었을 때의 안내 (canSeePayment 의 규칙을 말로) */
 export const PAYMENT_HIDDEN = "볼 수 없는 페이먼트입니다. 본인이 올린 것과, 팀장은 자기 팀 프로젝트의 것만 볼 수 있습니다.";
@@ -287,7 +299,7 @@ export const PAYMENT_HIDDEN = "볼 수 없는 페이먼트입니다. 본인이 �
 /**
  * 이 사람이 이 페이먼트를 볼 수 있는가 (목록 where 와 같은 규칙, 한 건 판단은 이 함수 하나).
  *  - 본인이 올린 것은 늘 보인다. 다른 팀으로 옮겨 그 프로젝트를 볼 수 없게 된 뒤에도 반려를 확인하고 고칠 수 있어야 한다.
- *  - 팀장은 자기 팀이 맡은 프로젝트의 것과, 자기 팀이 결재할 것(approver_team: 전사 공통 프로젝트에 팀원이 올린 것).
+ *  - 팀장은 자기 팀이 맡은 프로젝트의 것과, 자기 팀이 결재할 것·결재한 것(see_team: 전사 공통 프로젝트에 팀원이 올린 것).
  *    등록자가 「지금 속한」 팀으로 가르지 않는다: 직원이 팀을 옮기면 지난 건이 새 팀장에게 보이고 원래 팀장에게서 사라졌다(2026-12-28).
  *  - 지금 내가 팀장 결재(승인·반려)를 할 수 있는 것.
  */
@@ -296,7 +308,7 @@ export function canSeePayment(m: Member, pay: Seen) {
   if (sameId(pay.pay_wirteid, m.neo_id.trim())) return true;
   if (paymentActions(m, pay).some((a) => a === "leaderApprove" || a === "leaderReject")) return true;
   const team = leaderTeam(m);
-  return !!team && [pay.pro_team, pay.approver_team].some((t) => sameName(roleTeam(t), team));
+  return !!team && [pay.pro_team, pay.see_team].some((t) => sameName(roleTeam(t), team));
 }
 
 /** 여러 페이먼트 가운데 이 사람이 열어 볼 수 있는 번호 */
@@ -465,6 +477,7 @@ export async function savePayment(opts: {
 }): Promise<number> {
   const { existing, proNum, lineNums, input, writer, leaderId, actor } = opts;
   return tx(async (c) => {
+    await holdActor(actor, c); // 변경 기록을 저장 뒤에 따로 남기므로 여기서 잡는다
     const lines = await lockLines(proNum, lineNums, c);
     if (!lines.length || lines.length !== lineNums.length)
       throw new FormError("페이먼트로 올릴 항목을 찾을 수 없습니다. 그사이 항목이 지워졌을 수 있습니다. 실행가·페이먼트 등록 화면에서 다시 골라 주세요.");
@@ -534,12 +547,25 @@ export type RequestStep = {
   managerName?: string;
 };
 
+/** 팀장 결재를 할(한) 팀을 적는다. p 는 이 트랜잭션에서 잠가 읽은 건이다 */
+async function savePaymentTeam(p: Payment, c: Db) {
+  const team = (p.approver_team ?? "").trim();
+  if (!team) return void (await exec("DELETE FROM app_payment_team WHERE pay_num = ?", [p.num], c));
+  await exec(
+    `INSERT INTO app_payment_team (pay_num, team, updated_at) VALUES (?,?,?) AS new_row
+     ON DUPLICATE KEY UPDATE team = new_row.team, updated_at = new_row.updated_at`,
+    [p.num, team, nowKst()],
+    c,
+  );
+}
+
 async function applyRequest(p: Payment, t: RequestStep, actor: Member, c: Db) {
   await exec(
     "UPDATE QUOTATION_PAYMENT SET PAY_STATUS='Y', REQ_MANAGER=?, REQ_MANAGER_ID=?, REQ_ADMIN=?, REQ_CEO=? WHERE num = ?",
     [t.REQ_MANAGER, t.REQ_MANAGER_ID, t.REQ_ADMIN, t.REQ_CEO, p.num],
     c,
   );
+  await savePaymentTeam(p, c);
   if (yes(t.REQ_MANAGER))
     await exec("UPDATE QUOTATION_PAYMENT SET REQ_MANAGER_NAME = ? WHERE num = ?", [t.managerName ?? actor.neo_name, p.num], c);
   await setLineStatus(p.pro_num, p.line_nums, t.lineStatus, c);
@@ -596,8 +622,10 @@ export async function applyPaymentAction(
         c,
       );
     }
-    if (action === "leaderApprove")
+    if (action === "leaderApprove") {
       await exec("UPDATE QUOTATION_PAYMENT SET REQ_MANAGER_NAME = ?, REQ_MANAGER_ID = ? WHERE num = ?", [actor.neo_name, actor.neo_id, p.num], c);
+      await savePaymentTeam(p, c);
+    }
     await setLineStatus(p.pro_num, p.line_nums, t.lineStatus, c);
     // 반려되면 결재가 처음부터 다시 시작되므로 관리팀이 적어 둔 지급예정일도 지운다
     if (t.needsReason) await exec("DELETE FROM app_payment_due WHERE pay_num = ?", [p.num], c);

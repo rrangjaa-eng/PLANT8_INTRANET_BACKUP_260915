@@ -481,3 +481,5 @@
 | 2026-12-28 | 불편-55 | 누른 메뉴·탭·쪽 번호 옆에 「불러오는 중」 표시. 화면을 통째로 바꾸는 표시는 쓰지 않는다(보던 표가 사라진다) | src/components/LinkWait.tsx, src/components/NavLinks.tsx, src/components/Pager.tsx |
 | 2026-12-28 | 불편-56 | 위 띠의 「크게 보기」는 화면 전체를 1.17배로(글자 12px → 14px). 이 기기에만 기억한다. 휴대폰은 이미 커서 없다 | src/components/BigToggle.tsx, src/app/globals.css |
 | 2026-12-28 | 불편-85 | 표를 내려도 머리글이 위에 붙는다. 옆으로 넘치지 않는 표는 창 위에, 넘치는 표는 표 틀을 창 높이로 줄여 틀 안에서 붙인다. 어느 쪽인지는 표 폭을 재서 정한다 | src/components/ScrollCue.tsx, src/app/globals.css |
+| 2026-12-28 | 불편-29 | 페이먼트를 볼 수 있는 팀장은 「그때 결재한 팀」의 팀장이다. 팀장 승인 때 결재한 팀을 따로 적어 두고(app_payment_team), 담당 직원이 팀을 옮겨도 바뀌지 않는다. 적어 두기 전의 옛 건은 승인한 팀장이 지금도 이끄는 팀으로 본다 | sql/091_payment_team.sql, src/lib/repo/payments.ts, tests/payment-scope.test.ts |
+| 2026-12-28 | 불편-30, 불편-31 | 한 번이라도 로그인한 아이디는 지운 뒤 다시 쓸 수 없고, 한 번도 안 쓴 아이디는 다시 등록할 수 있다. 저장하는 동안 그 직원 줄을 잡아 삭제와 겹치지 않게 하고, 삭제는 줄을 잡은 뒤 기록을 다시 센다 | src/lib/audit.ts, src/lib/repo/members.ts, tests/member-records.test.ts |

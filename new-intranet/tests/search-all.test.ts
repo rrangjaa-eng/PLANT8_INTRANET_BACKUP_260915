@@ -67,6 +67,28 @@ describe("찾기 결과 (로컬 DB)", () => {
     expect(r.cards.list.length).toBe(SEARCH_EACH);
     expect(JSON.stringify(r.partners.list)).not.toContain("110-000"); // 업체 결과에 계좌를 싣지 않는다
   });
+  it("계좌번호 일부로는 업체를 찾을 수 없다(아직 나누지 못한 옛 계좌 한 줄도). 예금주로는 찾는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await exec("UPDATE fone_partners SET account_number = '신한 110-987-654321 예금주찾기82' WHERE company = ?", [`${MARK} 업체`]);
+    for (const q of ["110-987", "987-654321", "신한 110-987", "110"]) expect((await find(q, admin)).partners.list.map((p) => p.company), q).not.toContain(`${MARK} 업체`);
+    // 숫자 없는 말이면 옛 한 줄에서도 예금주를 찾는다
+    await exec("UPDATE fone_partners SET account_number = '신한 110-987-654321 홍길동찾기' WHERE company = ?", [`${MARK} 업체`]);
+    expect((await find("홍길동찾기", admin)).partners.list.map((p) => p.company)).toContain(`${MARK} 업체`);
+  });
+  it("「내 것」 법인카드: 이름이 같은 다른 직원이 있으면 내가 등록한 것만 내 것이다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const name = "홍길동82";
+    const me = m({ neo_id: "__t82me", neo_name: name });
+    const count = async () => (await listCardUses({ year: "all", mine: true, any: MARK }, me, 0, 1)).total;
+    await exec("DELETE FROM fone_member WHERE neo_id LIKE '\\_\\_t82%'");
+    try {
+      expect(await count()).toBe(SEARCH_EACH + 2); // 사용자 이름이 나
+      await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES ('__t82twin', ?, '기획실', '__t팀A', '', 1)", [name]);
+      expect(await count()).toBe(0);
+    } finally {
+      await exec("DELETE FROM fone_member WHERE neo_id LIKE '\\_\\_t82%'");
+    }
+  });
   it("프로젝트 번호·금액·P.NO·사용자로", async (ctx) => {
     if (!up) return ctx.skip();
     expect((await find("98765", mine)).projects.list.map((p) => p.pro_num)).toEqual([pro]);

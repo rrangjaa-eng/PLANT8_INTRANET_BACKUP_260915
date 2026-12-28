@@ -5,7 +5,7 @@
 #    전환 직후 사진·예전 인트라넷 자료 사본 DB·예전 비밀번호 지문과 버킷의 예전 인트라넷 덤프(평문 비밀번호가 들어 있다)를 지운다.
 #    정리 회차가 다른 회차와 겹치면 건너뛰지 않고 실패로 끝난다. 30일이 안 됐거나 확인하지 않은 예전 쪽 입력 경고가 있으면 작업이 멈추고,
 #    그래도 정리하려면 확인 글자를 적어야 한다. 중간에 멈추면 자동 실행을 다시 켠다.
-# 2) 스케줄러·작업·받는 곳·토큰·계정을 지운다. 3) 옛 EC2 의 cron 을 지우는 한 줄을 보인다.
+# 2) 스케줄러·작업·받는 곳·토큰·계정을 지운다. 3) 예전 서버(EC2)는 바꾸지 않는다(사용자 결정 2026-12-17). 받는 곳과 토큰이 없으면 서버의 보내기는 닿지 않는다.
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
 # shellcheck source=common.sh
@@ -109,8 +109,6 @@ if [ "$FAIL" = 1 ]; then
   exit 1
 fi
 
-echo "■ 3/3 옛 EC2 브라우저 터미널에 아래 한 줄을 붙여 넣어 cron을 지우세요"
-echo "-----"
-echo "sudo rm -rf /etc/cron.d/plant8-intranet-sync /usr/local/sbin/plant8-intranet-sync /etc/plant8-intranet-sync /var/lib/plant8-intranet-sync && echo 삭제완료"
-echo "-----"
+echo "■ 3/3 끝. 예전 서버(EC2)에서는 할 일이 없습니다(예전 서버는 바꾸지 않습니다)."
+echo "예전 서버의 15분 보내기는 그대로 돌지만, 받는 곳과 토큰이 없어져 아무것도 들어오지 않습니다."
 echo "버킷의 예전 인트라넷 덤프($(jq -r '[.folders[] | select(.close) | .prefix] | join("·")' "$(dirname "$0")/bucket-folders.json"))는 0단계에서 지웠습니다. 0단계와 2단계 사이에 예전 서버가 하나 더 올렸으면 sync/ 보관 규칙이 이틀 뒤 지웁니다. 구버전 자료 파일(cafe24/)은 남깁니다."

@@ -58,7 +58,7 @@ export type CardFilter = {
   card?: string;
   /** 사용 금액(적은 그대로, 쉼표 있어도 됨)이 똑같은 내역 */
   money?: string;
-  /** 내 것: 내가 등록했거나 사용자가 나인 내역 */
+  /** 내 것: 내가 등록했거나 사용자가 나인 내역 (이름이 같은 직원이 있으면 등록한 것만) */
   mine?: boolean;
   /** 찾는 말 하나로: 사용자·업체·사용 내용·금액 가운데 하나라도 맞는 내역 (전체 찾기 /search) */
   any?: string;
@@ -118,7 +118,9 @@ function where(f: CardFilter, me: Member) {
   if (f.card) (w.push("A.card_gbn = ?"), p.push(f.card));
   if (f.mine) {
     const own = idIsSql("A.writeID", me.neo_id);
-    (w.push(`(${own.sql} OR ${teamNameSql("A.used_name")} = ?)`), p.push(...own.params, me.neo_name.trim()));
+    // 사용자는 이름으로만 적혀 있다. 같은 이름의 다른 직원이 있으면 누구 것인지 모르므로 등록한 것만 내 것으로 본다
+    (w.push(`(${own.sql} OR (${teamNameSql("A.used_name")} = ? AND NOT EXISTS (SELECT 1 FROM fone_member S WHERE ${teamNameSql("S.neo_name")} = ? AND S.neo_no <> ?)))`),
+      p.push(...own.params, me.neo_name.trim(), me.neo_name.trim(), me.neo_no));
   }
   if (f.kind === "event") w.push(`${kindSql("A.gubun")} = ''`);
   else if (f.kind && (CARD_GENERAL as readonly string[]).includes(f.kind)) (w.push(`${kindSql("A.gubun")} = ?`), p.push(f.kind));

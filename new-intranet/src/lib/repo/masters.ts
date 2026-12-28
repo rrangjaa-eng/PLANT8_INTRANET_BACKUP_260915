@@ -180,11 +180,12 @@ export const PARTNER_SORT: Record<string, string> = {
   holder: `(SELECT ${sqlText("X.holder")} FROM app_partner_account X WHERE X.partner_num = P.num)`,
 };
 
-/** 업체 찾기: 업체명·담당자·예금주 일부 (예금주는 나눠 둔 표의 값, 아직 못 나눈 옛 자료는 계좌 한 줄에서 찾는다) */
+/** 업체 찾기: 업체명·담당자·예금주 일부 (예금주는 나눠 둔 표의 값, 아직 못 나눈 옛 자료는 계좌 한 줄에서 찾는다).
+ *  그 한 줄에는 계좌번호도 있으므로 숫자가 든 말로는 찾지 않는다: 계좌번호 일부로 어느 업체 계좌인지 알아낼 수 있었다 */
 const PARTNER_FIND = `(? = '' OR ${looseSql("P.company")} OR ${looseSql("P.contact_name")}
   OR EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = P.num AND ${looseSql("X.holder")})
-  OR (NOT EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = P.num) AND ${looseSql("P.account_number")}))`;
-const partnerFind = (q: string) => [q, looseOf(q), looseOf(q), looseOf(q), looseOf(q)];
+  OR (? = 0 AND NOT EXISTS (SELECT 1 FROM app_partner_account X WHERE X.partner_num = P.num) AND ${looseSql("P.account_number")}))`;
+const partnerFind = (q: string) => [q, looseOf(q), looseOf(q), looseOf(q), /\p{Nd}/u.test(q) ? 1 : 0, looseOf(q)];
 
 export const listPartners = (q = "", offset = 0, limit = 30, sort?: Sort) =>
   rows<Partner>(`SELECT P.* FROM fone_partners P WHERE ${PARTNER_FIND} ORDER BY ${orderSql(sort, PARTNER_SORT, "P.num DESC")} LIMIT ?, ?`, [

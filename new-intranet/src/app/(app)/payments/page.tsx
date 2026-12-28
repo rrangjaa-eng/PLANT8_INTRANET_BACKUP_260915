@@ -176,7 +176,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
               </tr>
               );
             })}
-            {!list.length && <tr><td colSpan={delCol ? 13 : 12} className="c muted m-full">{turn && Object.entries(f).every(([k, v]) => !v || k === "gyear" || k === "myTurn") ? "지금 내 차례인 페이먼트가 없습니다." : filtered ? f.gyear === "all" ? "조건에 맞는 페이먼트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "조건에 맞는 페이먼트가 없습니다. 연도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 페이먼트가 없습니다."}</td></tr>}
+            {!list.length && <tr><td colSpan={delCol ? 13 : 12} className="c muted m-full">{turn && f.gyear === "all" && Object.entries(f).every(([k, v]) => !v || k === "gyear" || k === "myTurn") ? "지금 내 차례인 페이먼트가 없습니다." : filtered ? f.gyear === "all" ? "조건에 맞는 페이먼트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "조건에 맞는 페이먼트가 없습니다. 연도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 페이먼트가 없습니다."}</td></tr>}
           </tbody>
         </table>
       </div>

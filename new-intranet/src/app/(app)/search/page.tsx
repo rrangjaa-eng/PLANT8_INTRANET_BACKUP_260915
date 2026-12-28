@@ -10,6 +10,7 @@ import { canEditCardUse } from "@/lib/rules";
 import { cardProjectOf, kindOf } from "@/lib/repo/cards";
 import { SEARCH_MIN, searchAll } from "@/lib/repo/search";
 import { orDash } from "@/components/Dash";
+import { Flash } from "@/components/Flash";
 import { PayLeadCells, PayMoneyCell, PayWriterCell } from "@/components/PayCells";
 import { SearchBox } from "@/components/SearchBox";
 
@@ -35,13 +36,15 @@ function Group({ name, total, href, head, children }: { name: string; total: num
 /** 전체 찾기(불편-82): 프로젝트·페이먼트·업체·법인카드를 한 번에. 볼 수 있는 자료만 나온다(repo/search) */
 export default async function SearchPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const me = await requireUser();
-  const q = (sp(await searchParams).q ?? "").slice(0, 100).trim();
+  const params = sp(await searchParams);
+  const q = (params.q ?? "").slice(0, 100).trim();
   const found = await searchAll(q, me);
   const none = found && !found.projects.total && !found.payments.total && !found.partners.total && !found.cards.total;
   const back = "/search" + qs({ q });
   return (
     <div className="m-page inbox">
       <div className="head"><h1>전체 찾기</h1></div>
+      <Flash q={params} />
       <SearchBox q={q} label="찾는 말" />
       <p className="muted">프로젝트(행사명·번호·클라이언트), 페이먼트(업체·행사명·P.NO·금액), 업체(업체명·담당자·예금주), 법인카드(사용자·업체·사용 내용·금액)를 모든 연도에서 찾습니다. 금액은 똑같은 것만 찾습니다.</p>
       {!found && <p role="status">{q ? `${SEARCH_MIN}글자 이상 적어 주세요.` : "찾는 말을 적고 「검색」을 눌러 주세요."}</p>}

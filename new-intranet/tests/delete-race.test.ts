@@ -51,6 +51,7 @@ afterAll(async () => {
   await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_title LIKE ?", [`${T}%`]);
   await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [`${T}%`]);
   await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [`${T}%`]);
+  for (const i of ["a", "b"]) await exec("DELETE FROM app_session_cut WHERE neo_id = ?", [`${T}${i}`]);
   for (const n of madeMembers) await exec("DELETE FROM fone_member WHERE neo_no = ?", [n]);
   await pool().end();
 });

@@ -133,6 +133,7 @@ async function cleanup() {
   await exec("DELETE FROM REPORT_CATEGORY2 WHERE SUBCATE_TIT LIKE ? OR CATE_TIT LIKE ?", [`${T}%`, `${T}%`]);
   await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_title LIKE ?", [`${T}%`]);
   await exec("DELETE FROM app_member_auth WHERE neo_id LIKE ?", [`${T}%`]);
+  await exec("DELETE FROM app_session_cut WHERE neo_id LIKE ?", [`${T}%`]);
   await exec("DELETE FROM fone_member WHERE neo_id LIKE ?", [`${T}%`]);
   await exec("DELETE FROM app_ledger WHERE year = 2098 AND pro_num = 987654");
 }

@@ -13,14 +13,15 @@ vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) }));
 vi.mock("@/lib/session", () => ({ currentUser: async () => user.now, requireUser: async () => user.now, requireAdminTeam: async () => user.now }));
 
-import { audit, type AuditKind } from "@/lib/audit";
-import { exec, one, pool } from "@/lib/db";
+import { ACTOR_GONE, audit, type AuditKind } from "@/lib/audit";
+import { exec, one, pool, tx } from "@/lib/db";
+import { rows } from "@/lib/db";
 import { dbUp } from "./dbUp";
 import type { Member } from "@/lib/roles";
 import { verOf } from "@/lib/ver";
 import {
   deleteMember, getMemberById, HAS_RECORDS, idsWithRecords, insertMember, leaderIdForSubteam, leaderSeat, MEMBER_VER, NEEDS_NEXT, NEXT_LATER,
-  personLabels, personNames, updateMember, USED_ID, type MemberInput,
+  personLabels, personNames, updateMember, USED_ID, WORK_BY_ID, type MemberInput,
 } from "@/lib/repo/members";
 import { GET as manual } from "@/app/(app)/manual/route";
 import ProfilePage from "@/app/(app)/profile/page";
@@ -73,6 +74,64 @@ describe.skipIf(!up)("직원 기록과 팀장 자리 (DB)", () => {
     // 한 번이라도 로그인한 아이디는 다른 사람이 다시 쓸 수 없다
     await expect(insertMember(v("idle", { neo_name: "새사람" }), "Passw0rd!")).rejects.toThrow(USED_ID);
     expect(await one("SELECT 1 FROM app_member_auth WHERE neo_id = ?", [`${P}idle`])).toBeFalsy();
+  });
+  it("로그인한 적 있는 아이디는 로그인 기록이 지워진 뒤에도 다시 쓸 수 없고, 한 번도 쓰지 않은 아이디는 다시 등록할 수 있다", async () => {
+    await insertMember(v("used"), "Passw0rd!");
+    await exec("UPDATE fone_member SET enter_date = NOW() WHERE neo_id = ?", [`${P}used`]); // 로그인하면 남는 시각. 변경 기록은 보관 기간이 지나 없다
+    await deleteMember((await get("used")).neo_no);
+    await expect(insertMember(v("used"), "Passw0rd!")).rejects.toThrow(USED_ID);
+    await insertMember(v("typo"), "Passw0rd!");
+    await deleteMember((await get("typo")).neo_no);
+    await insertMember(v("typo", { neo_name: "바른이름" }), "Passw0rd!");
+    expect((await get("typo")).neo_name).toBe("바른이름");
+  });
+  it("저장하는 사이 삭제하면: 저장이 먼저면 삭제가 기다렸다 막히고, 삭제가 먼저면 저장이 취소된다", async () => {
+    await insertMember(v("race"), "Passw0rd!");
+    const me = await get("race");
+    let del!: Promise<unknown>;
+    let done = false;
+    await tx(async (c) => {
+      await audit(me, { kind: "client", action: "추가", num: 1, title: "시험" }, c);
+      del = deleteMember(me.neo_no).then(() => null, (e: Error) => e).finally(() => (done = true));
+      await new Promise((r) => setTimeout(r, 300));
+      expect(done).toBe(false); // 저장이 끝날 때까지 기다린다
+    });
+    expect(((await del) as Error)?.message).toBe(HAS_RECORDS);
+    await insertMember(v("late"), "Passw0rd!");
+    const late = await get("late");
+    await deleteMember(late.neo_no);
+    await expect(tx(async (c) => {
+      await exec("INSERT INTO app_session_cut (neo_id, cut_at) VALUES (?, 1)", [`${P}mark`], c);
+      await audit(late, { kind: "client", action: "추가", num: 1, title: "시험" }, c);
+    })).rejects.toThrow(ACTOR_GONE);
+    expect(await one("SELECT 1 FROM app_session_cut WHERE neo_id = ?", [`${P}mark`])).toBeFalsy(); // 앞서 쓴 것도 함께 취소
+  });
+  it("직원 아이디를 적는 새 표의 칸은 모두 「남긴 기록」으로 센다", async () => {
+    const cols = await rows<{ t: string; c: string }>(
+      "SELECT TABLE_NAME t, COLUMN_NAME c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND LEFT(TABLE_NAME, 4) = 'app_' AND COLUMN_NAME REGEXP '^(by_id|actor_id|updated_by|requested_by|.*_by|.*_by_id|writer_id)$'");
+    const listed = new Set(WORK_BY_ID.map(([t, c]) => `${t}.${c}`));
+    // 변경 기록은 로그인·열람을 가려 세느라 따로 본다(DID_SQL). 가져오기 경고 「확인함」 칸은 아이디가 아니라 「이름 (아이디)」 글이고, 누른 일은 변경 기록에 남는다
+    const apart = ["app_audit_log.actor_id", "app_sync_state.old_input_ack_by"];
+    expect(cols.map((x) => `${x.t}.${x.c}`).filter((x) => !listed.has(x) && !apart.includes(x))).toEqual([]);
+    await insertMember(v("due"), "Passw0rd!");
+    await exec("INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES ('__mr_k', '1', NOW(), ?)", [`${P}due`]);
+    try {
+      await expect(deleteMember((await get("due")).neo_no)).rejects.toThrow(HAS_RECORDS);
+    } finally {
+      await exec("DELETE FROM app_setting WHERE k = '__mr_k'");
+    }
+  });
+  it("팀장이 다른 팀 팀장으로 가고 후임도 정하면, 두 팀의 바뀐 사람이 각각 맞게 돌아온다", async () => {
+    const T2 = "__mr시험2팀";
+    await insertMember(v("lead", { neo_manager: TEAM }), "Passw0rd!");
+    await insertMember(v("a", { neo_name: "같은이름" }), "Passw0rd!");
+    await insertMember(v("b", { neo_name: "같은이름" }), "Passw0rd!");
+    await insertMember(v("old2", { neo_subteam: T2, neo_manager: T2 }), "Passw0rd!");
+    // 이름이 같은 후보는 아이디로 가른다
+    expect((await leaderSeat(await get("lead")))?.next.map((n) => n.label)).toEqual([`같은이름 (${TEAM}, ${P}a)`, `같은이름 (${TEAM}, ${P}b)`]);
+    const r = await save("lead", { neo_subteam: T2, neo_manager: T2 }, (await get("a")).neo_no);
+    expect(r.demoted.map((d) => [d.neo_id, d.key, d.to])).toEqual([[`${P}old2`, T2, "이름lead"]]);
+    expect([r.next?.neo_id, r.next?.key]).toEqual([`${P}a`, TEAM]);
   });
   it("이미 없어진 직원은 그때 이름으로 보인다", async () => {
     await did("gone", "client", "수정", "떠난사람");
