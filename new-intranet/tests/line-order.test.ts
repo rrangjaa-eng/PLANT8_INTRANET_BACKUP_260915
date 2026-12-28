@@ -9,8 +9,10 @@ import { placeAfter, shiftLine } from "@/lib/repo/lineOrder";
 import { copyProject, getProject, listProjects } from "@/lib/repo/projects";
 import { partnerNames, unknownPartners } from "@/lib/repo/masters";
 import { dbUp } from "./dbUp";
+import { tidyAfterMerge } from "../scripts/syncMerge";
 
 const T = "__순서시험";
+const admin = { neo_id: "__t", neo_name: "시험", neo_subteam: "관리팀", neo_manager: "경영관리" } as never;
 let up = false, pro = 0;
 const made: number[] = [];
 const names = async (p = pro) => (await listLines(p)).map((l) => l.cate2_name);
@@ -86,12 +88,35 @@ describe("항목 순서", () => {
   });
 });
 
+describe("없어진 항목의 순서", () => {
+  it("가져온 뒤 정리가 지워진 항목의 순서만 치우고, 있는 항목의 순서는 둔다 (본뜬 시험용 DB)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const D = "__t_line_order";
+    const c = await pool().getConnection();
+    try {
+      await c.query(`DROP DATABASE IF EXISTS ${D}`);
+      await c.query(`CREATE DATABASE ${D}`);
+      for (const t of ["fone_project", "QUOTATION_PAYMENT", "QUOTATION_LINE", "app_line_order"]) await c.query(`CREATE TABLE ${D}.${t} LIKE ${t}`);
+      await c.query(`INSERT INTO ${D}.QUOTATION_LINE (num, pro_num) VALUES (1, 5)`);
+      await c.query(`INSERT INTO ${D}.app_line_order (num, pro_num, pos) VALUES (1, 5, 1), (2, 5, 2)`);
+      expect(await tidyAfterMerge(c, D)).toBe(1);
+      expect((await c.query(`SELECT num FROM ${D}.app_line_order`))[0]).toEqual([{ num: 1 }]);
+    } finally {
+      await c.query(`DROP DATABASE IF EXISTS ${D}`);
+      c.release();
+    }
+  });
+});
+
 describe("프로젝트·업체 찾기", () => {
   it("행사명 칸으로 장소와 항목의 업체명도 찾는다", async (ctx) => {
     if (!up) return ctx.skip();
-    expect(listProjects).toBeTypeOf("function");
-    const { countProjects } = await import("@/lib/repo/projects") as unknown as { countProjects: (m: unknown, f: unknown) => Promise<unknown> };
-    void countProjects;
+    const find = async (search: string) => (await listProjects({ gyear: "all", search }, admin, 0, 50)).list.map((p) => p.pro_num);
+    expect(await find("코엑스시험홀")).toContain(pro);
+    expect(await find(`${T}`)).toContain(pro);
+    await exec("UPDATE QUOTATION_LINE SET quo_company = '별난이름기획' WHERE num = ?", [await id("나")]);
+    expect(await find("별난 이름")).toContain(pro);
+    expect(await find("별난 이름 없음")).not.toContain(pro);
   });
   it("업체 이름은 적은 글자가 든 것만, 빈 글자면 아무것도 주지 않는다", async (ctx) => {
     if (!up) return ctx.skip();

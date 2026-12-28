@@ -17,6 +17,7 @@
 - **다른 분야 S·I·B·O·P·A·T·X·V·C-xx**: 2026-12-17 다른 분야 빈틈 전수조사(S 보안·I 자료 무결성·B 백업·O 운영·P 성능·A 접근성·T 날짜·X 출력물·V 개인정보·C 전환·인수인계). 앞 점검과 글자가 같으므로 코드·시험에는 늘 「다른 분야」를 붙여 적는다.
 - **판정 N-xx**: 2026-12-23 AI 슬롭 전 분야 판정(N-01~08).
 - **동시-xx**: 2026-12-28 직원 10명 동시 이용 점검(동시-01~26). 화면·코드 설명글에 적을 땐 「동시-12」처럼 붙여 적는다.
+- **합본-xx**: 2026-12-28 여러 명이 쓸 때 문제·작은 불편 합친 보고서(합본-1~127). 결정 카드는 2026-12-28 22:15~22:27.
 - **다시 찾기 N·G-xx**: 2026-12-24 증상만 가린 코드 다시 찾기(12-17 G 70건 재판정 + 새 N-01~15). 12-23 「판정 N-xx」와 다른 번호이므로 늘 「다시 찾기」를 붙인다.
 - 시험 이름과 코드 주석에 적는 번호는 이 표에 있는 번호만 쓴다(tests/decision-numbers.test.ts가 본다). 바뀐 결정은 옛 줄을 지우지 않고 ~~취소선~~과 새 번호를 단다.
 - 2026-11-26에 있었던 권한 전수조사와 검색 전수조사는 시험 머리 주석에만 이름이 남아 있었다. 번호는 없었다.
@@ -449,3 +450,18 @@
 | 2026-12-28 | 동시-22, 1차 검토 16 | 한 파일에서 같은 표에 칸을 더할 때는 한 ALTER 로 한다. 칸 더하기는 됐는데 기록 전에 끊긴 문장은 다음에 켤 때 끝난 것으로 본다(그 칸이 모두 있을 때만) | src/lib/schema.ts, tests/schema-resume.test.ts |
 | 2026-12-28 | 동시-22, 1차 검토 17 | DB 되살리기는 저장 막기를 풀기 전에 웹을 새로 켜서 표를 지금 코드에 맞춘다(되살린 표에는 그 뒤 배포가 더한 칸이 없다). 새로 켜지지 못하면 막은 채로 멈춘다. --release 도 같다 | deploy/restore-db.sh, docs/operations.md, tests/restore-schema.test.ts |
 | 2026-12-28 | 동시-17·18, 1차 검토 18·19 | 팝업에서 새 페이먼트를 저장하면 창 이름을 그 페이먼트의 것으로 바꾼다. 버린 수정 띠는 건·칸마다 가장 최근 것 하나를 모두 보인다(50줄에서 자르지 않음) | src/components/Pop.tsx, src/lib/cutover.ts |
+| 2026-12-28 | 합본-49, 결정 | 전환 때 번호가 바뀐 프로젝트를 프로젝트 목록 위 띠로 30일 동안 모든 직원에게 알린다(사용자 결정 「목록 위 띠로 30일」). 근원: 바뀐 기록이 관리팀만 여는 가져오기 화면에만 있었다 | src/lib/repo/renumber.ts, src/lib/renumber.ts, src/components/RenumberNote.tsx, tests/renumber.test.ts |
+| 2026-12-28 | 합본-39 | 프로젝트 복사는 새 행사일을 먼저 묻고 그 해로 번호를 매긴다. PO 번호는 복사하지 않는다(다른 행사의 발주 번호다). 원본 날짜로 복사해 올해 행사가 지난해 번호를 받고도 번호를 바꿀 수 없었다 | src/components/CopyProject.tsx, (app)/projects/actions.ts, src/lib/repo/projects.ts |
+| 2026-12-28 | 합본-90 | 프로젝트 등록·수정 화면의 「새로 등록」으로 클라이언트를 바로 등록하고 고른다. 검사는 클라이언트 화면과 같은 checkClient 하나 | src/components/ClientPick.tsx, (app)/clients/actions.ts, src/components/AskDialog.tsx, src/components/useAsk.ts |
+| 2026-12-28 | 합본-91 | PO 번호가 있으면 PO 여부는 「있음」이다(po.poOf). 화면과 저장이 이 규칙을 함께 쓴다. 예전엔 「없음」인 채 적은 번호를 서버가 말없이 버렸다 | src/lib/po.ts, src/components/PoFields.tsx, tests/po.test.ts |
+| 2026-12-28 | 합본-99, 결정 | 계산서 발행일·금액은 관리팀·대표와 담당 팀에게만 보인다(사용자 결정 「담당 팀에게만 보이기」). 공통 프로젝트라도 다른 팀에는 안 보인다. 적는 것은 그대로 관리팀·대표만 | src/lib/roles.ts, (app)/projects/ProjectForm.tsx, tests/po.test.ts |
+| 2026-12-28 | 합본-93, 결정 | 실행가 화면에서 항목을 위·아래로 옮기고 바로 아래에 복사한다. 바꾼 순서는 견적서·완료보고서와 인쇄에도 쓴다(사용자 결정 「모든 화면과 인쇄에」). 순서는 새 표 app_line_order, 읽는 규칙은 lineOrder.lineOrderSql 하나. 순서만 바꾸는 것은 금액이 그대로라 팀장 승인을 풀지 않고, 찾기를 건 동안에는 옆 항목이 보이지 않으므로 옮기는 단추를 숨긴다. 항목 복사와 프로젝트 복사는 lines.copyLines 하나 | sql/088_line_order.sql, src/lib/repo/lineOrder.ts, src/lib/repo/lines.ts, src/components/LineOrder.tsx, tests/line-order.test.ts |
+| 2026-12-28 | 합본-95·96 | 실행가 화면: 고른 항목 수·실행가 합계와 「같은 업체 모두 고르기」를 화면 아래에 붙여 보이고, 「안 올린 것만」으로 페이먼트를 안 올린 항목만 본다 | src/components/PickSum.tsx, (app)/projects/[id]/lines/page.tsx |
+| 2026-12-28 | 합본-92 | 실행가 화면에 적힌 업체명이 업체등록에 없으면 표 위에 알리고 그 이름이 채워진 등록 화면을 연다. 예전엔 페이먼트를 올릴 때에야 알았다 | src/lib/repo/masters.ts, (app)/projects/[id]/lines/page.tsx, (app)/partners/page.tsx |
+| 2026-12-28 | 합본-66, 결정 | 업체명 고르기 목록은 적은 글자가 든 업체만 서버에서 받는다(사용자가 고치기로 더함). 예전엔 화면을 열 때마다 모두 받았다 | src/components/PartnerNames.tsx, (app)/partners/names/route.ts, src/lib/repo/masters.ts |
+| 2026-12-28 | 합본-97·98·126 | 견적서에 「인쇄」와, 고칠 수 있는 항목마다 실행가 화면의 그 항목으로 가는 「수정」을 둔다. 간 항목은 노랗게 보인다. 실행가 화면 위쪽 길 표시는 「프로젝트 목록」 | (app)/projects/[id]/quotation/page.tsx, src/lib/lineAnchor.ts, src/components/HashRow.tsx |
+| 2026-12-28 | 합본-127 | 완료보고서 화면과 인쇄본의 머리 정보·합계 이름·수익률은 reportInfo 한 곳에서 만든다. 두 곳에 따로 적혀 이름과 칸이 달랐다 | src/lib/reportInfo.ts, src/components/ReportPrint.tsx, tests/print-doc.test.ts |
+| 2026-12-28 | 합본-88 | 원인이 딸린 표시(「등록 계좌와 다름」·「팀장 없음」 등)는 누르면 원인을 펼치는 Why 하나로 그린다. 풍선 글(title)은 휴대폰에서 볼 수 없었다. 시험이 title 만 쓴 표시를 찾는다 | src/components/Why.tsx, tests/why.test.ts |
+| 2026-12-28 | 합본-81 | 프로젝트 목록의 행사명 칸으로 장소와 견적 항목의 업체명도 찾는다 | src/lib/repo/projects.ts, tests/line-order.test.ts, tests/search.test.ts |
+| 2026-12-28 | 합본-62 | 출력물 머리의 출력일에 시각과 출력한 사람을 함께 찍는다(「2026.12.24 15:30 · 홍길동」). 인쇄하는 순간의 시각이다 | src/components/PrintedAt.tsx, src/components/PrintHead.tsx, tests/print-doc.test.ts |
+| 2026-12-28 | 합본-87 | 모든 팀이 보는 공통 프로젝트는 목록의 행사명 옆에 「공통」을 붙인다 | (app)/projects/page.tsx |

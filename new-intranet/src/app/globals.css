@@ -1000,7 +1000,7 @@ label > .date-in, .fields .date-in, .form-grid .date-in { display: flex; }
 .ask-dialog::backdrop { background: rgba(0,0,0,.35); }
 .ask-body { padding: 16px 18px; }
 .ask-body h2 { margin: 0 0 10px; }
-.ask-body p { margin: 8px 0; line-height: 1.6; overflow-wrap: anywhere; }
+.ask-body p { margin: 8px 0; line-height: 1.6; overflow-wrap: break-word; }
 .ask-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
 .ask-fields label { display: flex; flex-direction: column; gap: 4px; font-weight: 700; }
 .ask-fields input { width: 100%; height: 29px; font-weight: 400; }
@@ -1024,7 +1024,14 @@ td.pick-cell { white-space: nowrap; }
 .line-move > button { width: 22px; height: 14px; padding: 0; border: 1px solid #aaa; background: #fff; color: #444; font-size: 9px; line-height: 1; cursor: pointer; }
 .line-move > button + button { border-top: 0; }
 .line-move > button[disabled] { color: #ccc; cursor: default; }
+.line-move ~ input[type="checkbox"] { vertical-align: middle; }
 .pick-sum { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 13px; }
+/* 항목을 고르는 동안에는 합계와 「그룹페이먼트」가 화면 아래에 붙어 따라온다(표가 길면 맨 아래까지 내려가야 보였다) */
+.btnbar:has(> .pick-sum) { position: sticky; bottom: 0; z-index: 20; background: #fff; padding: 8px 0; border-top: 1px solid var(--line); }
 .warn-text { color: var(--warn); }
 tr.arrived > td { background: #fffbe6; }
-@media (max-width: 760px) { .line-move > button { width: 40px; height: 28px; font-size: 12px; } }
+@media (max-width: 760px) {
+  .line-move > button { width: 40px; height: 28px; font-size: 12px; }
+  .btnbar:has(> .pick-sum) { position: static; border-top: 0; }
+  .pick-sum { position: fixed; left: 10px; right: 10px; bottom: calc(var(--tab-h) + 8px + env(safe-area-inset-bottom)); z-index: 30; justify-content: center; padding: 8px; background: #fff; border: 1px solid #aaa; border-radius: 6px; }
+}

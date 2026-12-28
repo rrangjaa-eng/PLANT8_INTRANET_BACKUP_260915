@@ -50,10 +50,10 @@ beforeAll(async () => {
 const n = async (sql: string, params: unknown[] = []) => Number((await one<{ n: number }>(sql, params))?.n ?? 0);
 
 describe("실제 목록에서", () => {
-  it("프로젝트: _ 나 % 만 적으면 그 글자가 든 이름만 나온다 (전부 나오지 않는다)", async (ctx) => {
+  it("프로젝트: _ 나 % 만 적으면 그 글자가 든 행사명·장소·업체명만 나온다 (전부 나오지 않는다)", async (ctx) => {
     if (!up) return ctx.skip();
     for (const ch of ["_", "%"]) {
-      const want = await n("SELECT COUNT(*) n FROM fone_project WHERE INSTR(project_name, ?) > 0", [ch]);
+      const want = await n("SELECT COUNT(*) n FROM fone_project p WHERE INSTR(project_name, ?) > 0 OR INSTR(project_place, ?) > 0 OR EXISTS (SELECT 1 FROM QUOTATION_LINE l WHERE l.pro_num = p.pro_num AND INSTR(l.quo_company, ?) > 0)", [ch, ch, ch]);
       expect((await listProjects({ gyear: "all", search: ch }, admin, 0, 1)).total).toBe(want);
     }
   });

@@ -220,3 +220,25 @@ describe("조정 줄 서버 검사", () => {
     }
   });
 });
+
+describe("프로젝트 화면에서 클라이언트 등록", () => {
+  const send = async (name: string, code: string, once: string) => {
+    const { registerClient } = await import("@/app/(app)/clients/actions");
+    const fd = new FormData();
+    for (const [k, v] of Object.entries({ partner_name: name, partner_id: code, _once: once })) fd.set(k, v);
+    return registerClient(fd);
+  };
+  it("겹치는 코드·이름은 거절하고 그 표로 고쳐 다시 보내면 등록된다. 같은 표가 또 오면 한 번만 등록된다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const once = crypto.randomUUID();
+    try {
+      expect(await send("새고객", "__a", once)).toMatchObject({ ok: false });
+      expect(await send("검사고객", "__a2", once)).toMatchObject({ ok: false });
+      expect(await send("새고객", "__a2", once)).toMatchObject({ ok: true, msg: "등록했습니다." });
+      expect(await send("새고객", "__a2", once)).toMatchObject({ ok: true, msg: "이미 등록되었습니다." });
+      expect(await one("SELECT COUNT(*) n FROM fone_client WHERE partner_id = '__a2'")).toEqual({ n: 1 });
+    } finally {
+      await dropClient("__a2");
+    }
+  });
+});

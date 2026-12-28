@@ -21,7 +21,7 @@ export function PrintButton({ label = "인쇄", off }: { label?: string; off?: s
       <button type="button" className="btn" disabled={!!why} title={why || undefined} onClick={() => window.print()}>
         {blocked ? "저장 뒤 인쇄" : label}
       </button>
-      {why && <Why className="muted" text={why}>인쇄 안 되는 까닭</Why>}
+      {why && <Why className="muted" text={why}>인쇄 안 되는 원인</Why>}
     </>
   );
 }
