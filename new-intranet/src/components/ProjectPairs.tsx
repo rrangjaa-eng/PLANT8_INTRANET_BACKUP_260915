@@ -49,7 +49,7 @@ export function PoFields({ saved }: { saved: Po }) {
             setVal({ po_gbn: poOf(val.po_gbn, e.target.value).po_gbn, po_number: e.target.value });
           }} />
       </label>
-      {clash && <div className="wide"><ClashNote label="PO 여부·번호" other={sayPo(clash)} onTake={take} /></div>}
+      {clash && <div className="wide"><ClashNote box={box} label="PO 여부·번호" other={sayPo(clash)} onTake={take} /></div>}
     </>
   );
 }
@@ -67,7 +67,7 @@ export function EventDates({ start, end, odd }: DatePair & { odd?: string }) {
         {odd !== undefined && <small className="muted">저장된 행사일: {odd ? `「${odd}」` : "없음"}. 날짜를 고르면 바뀌고, 비워 두면 그대로 둡니다.</small>}
       </label>
       <label {...own(clash)}>행사 종료일<DateInput name="end_date" value={val.end} onChange={(e) => setVal({ ...val, end: e.target.value })} {...DATE_RANGE} /></label>
-      {clash && <div className="wide"><ClashNote label="행사일" other={sayDates(clash)} onTake={take} /></div>}
+      {clash && <div className="wide"><ClashNote box={box} label="행사일" other={sayDates(clash)} onTake={take} /></div>}
     </>
   );
 }
@@ -116,7 +116,7 @@ export function ClientFields(props: ClientPick & { clients: Item[]; gone?: strin
         </label>
       )}
       <label {...own(clash)}>클라이언트 담당자<input name="client_name" value={val.name} onChange={(e) => setVal({ ...val, name: e.target.value })} maxLength={45} /></label>
-      {clash && <div className="wide"><ClashNote label="클라이언트·담당자" other={say(clash)} onTake={take} /></div>}
+      {clash && <div className="wide"><ClashNote box={box} label="클라이언트·담당자" other={say(clash)} onTake={take} /></div>}
       {ask.open && (
         <AskDialog title="클라이언트 등록" busy={ask.busy} error={ask.error} onClose={ask.close}
           actions={<button type="button" className="btn primary" disabled={ask.busy || !name.trim() || !code.trim()} onClick={() => ask.send({ partner_name: name, partner_id: code })}>{ask.busy ? "등록 중" : "등록"}</button>}>

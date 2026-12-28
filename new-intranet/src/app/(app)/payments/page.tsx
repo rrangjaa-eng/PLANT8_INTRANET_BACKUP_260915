@@ -12,6 +12,7 @@ import type { Settings } from "@/lib/settingsRules";
 import { payGap } from "@/lib/payAmount";
 import { dateReasons } from "@/lib/repo/paymentNotes";
 import { accountMismatch } from "@/lib/repo/accounts";
+import { dueSeenOf } from "@/lib/round";
 import { listPayments, PAYMENT_SORT, paymentFilterOptions, type PaymentFilter, type PaymentRow } from "@/lib/repo/payments";
 import { getProject, projectYears } from "@/lib/repo/projects";
 import { dueChanges, listSigns } from "@/lib/repo/paymentSigns";
@@ -192,7 +193,7 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
       {duesOn && (
         <ActionForm action={savePayDues} id={DUES} className="due-many noprint">
           <input type="hidden" name="back" value={back} />
-          <PickAll form={DUES} name="pick" rows={list.map((p) => p.num).join()} />
+          <PickAll form={DUES} name="pick" rows={list.map((p) => `${p.num}:${dueSeenOf(p)}`).join()} />
           <label>지급예정일 <PayDueManyField /></label>
           <DuesButton />
         </ActionForm>

@@ -7,7 +7,7 @@ import { duePrefill, finishesPayment, isRejectAction, PAYMENT_ACTION_LABEL, paym
 import type { Member } from "@/lib/roles";
 import { PAYMENT_BODY, PAYMENT_DELETE_VER, type Payment } from "@/lib/repo/payments";
 import { verOf } from "@/lib/action";
-import { dueSeenOf, ROUND_FIELD } from "@/lib/round";
+import { dueSeenOf } from "@/lib/round";
 import { ConfirmButton } from "./Confirm";
 import { decidePayment, removePayment, savePayDue } from "@/app/(app)/payments/actions";
 import { ApproveButton } from "@/app/(app)/payments/ApproveButton";
@@ -49,10 +49,9 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
         ) : isRejectAction(a) ? (
           <RejectBox key={a}>
             <summary className={`${size} danger`} title={full(a)}>{name(a)}</summary>
-            <ActionForm action={decidePayment}>
+            <ActionForm round={p.round} action={decidePayment}>
               <input type="hidden" name="num" value={p.num} />
               <input type="hidden" name="action" value={a} />
-              <input type="hidden" name={ROUND_FIELD} value={p.round} />
               <input type="hidden" name="back" value={back} />
               <p className="reject-what">{payCompany(p)} {won(p.pay_money) || p.pay_money}원</p>
               {p.due_date ? <p className="error">반려하면 지급예정일 {showDate(p.due_date)}도 지워집니다.</p> : null}
@@ -61,18 +60,16 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
             </ActionForm>
           </RejectBox>
         ) : a === "requestCancel" ? (
-          <ActionForm key={a} action={decidePayment}>
+          <ActionForm key={a} round={p.round} action={decidePayment}>
             <input type="hidden" name="num" value={p.num} />
             <input type="hidden" name="action" value={a} />
-            <input type="hidden" name={ROUND_FIELD} value={p.round} />
             <input type="hidden" name="back" value={back} />
             <ConfirmButton message={`${what} 승인요청을 취소하시겠습니까?\n승인요청 전으로 돌아가고, 고친 뒤 다시 승인요청할 수 있습니다.${p.due_date ? `\n지급예정일 ${showDate(p.due_date)}도 지워집니다.` : ""}`} className={size} title={LABEL[a]}>{name(a)}</ConfirmButton>
           </ActionForm>
         ) : (
-          <ActionForm key={a} action={decidePayment} data-keep={a === "adminApprove" ? dueKeep(p.num) : undefined} id={a === "adminApprove" ? approveFormId : undefined} className={a === "adminApprove" && dueSaved !== undefined ? "due-approve" : undefined}>
+          <ActionForm key={a} round={p.round} action={decidePayment} data-keep={a === "adminApprove" ? dueKeep(p.num) : undefined} id={a === "adminApprove" ? approveFormId : undefined} className={a === "adminApprove" && dueSaved !== undefined ? "due-approve" : undefined}>
             <input type="hidden" name="num" value={p.num} />
             <input type="hidden" name="action" value={a} />
-            <input type="hidden" name={ROUND_FIELD} value={p.round} />
             <input type="hidden" name="back" value={back} />
             <input type="hidden" name="_seen" value={verOf(p, PAYMENT_BODY)} />
             {a === "adminApprove" && dueSaved !== undefined ? (

@@ -242,7 +242,10 @@ describe("프로젝트 승인요청 차례(round)", () => {
   });
   it("목록이 주는 차례가 저장이 보는 차례와 같고, 단추 두 가지가 모두 보낸다", async (ctx) => {
     const form = fs.readFileSync("src/components/ProjectApprove.tsx", "utf8");
-    expect(form.split("const fields")[1].split(");")[0]).toMatch(/name=\{ROUND_FIELD\} value=\{p\.round\}/);
+    // 차례는 ActionForm 의 round 로 보낸다(숨은 칸은 ActionForm 이 그린다): 승인·반려 폼이 하나도 빠지지 않게
+    const forms = form.match(/<ActionForm [^\n]*/g) ?? [];
+    expect(forms).toHaveLength(2);
+    for (const f of forms) expect(f).toMatch(/round=\{p\.round\}/);
     if (!up) return ctx.skip();
     const row = async () => String((await listProjects({ gyear: "all", client: "__r" }, admin, 0, 50)).list.find((p) => p.pro_num === pro)?.round);
     expect(await row()).toBe("0");

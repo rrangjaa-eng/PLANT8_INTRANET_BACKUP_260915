@@ -94,7 +94,8 @@ describe("새 버전이 나와 저장이 안 됐을 때 적던 내용", () => {
     expect(fk).toMatch(/KEY_LOGIN : KEY, null\);\s*keep\(\);/); // 보낼 때마다 새로 적는다
     expect(fk).toMatch(/how !== "saved" && \(hasErr \|\| back\)/);
     expect(fk).toMatch(/\[window, DROPPED, \(\) => held\.clear\(\)\]/);
-    expect(fk).toMatch(/MAX_AGE = 2 \* 60 \* 60 \* 1000/);
+    expect(fs.readFileSync("src/lib/keepForm.ts", "utf8")).toMatch(/MAX_AGE = 2 \* 60 \* 60 \* 1000/);
+    expect(fk).toMatch(/inTime\(/);
     expect(fk).toMatch(/if \(elsewhere\(r\)\) leaveOf\(r, /);
   });
 });

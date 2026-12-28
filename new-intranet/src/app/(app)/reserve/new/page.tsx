@@ -32,7 +32,7 @@ export default async function NewReserveBill({ searchParams }: { searchParams: P
     <>
       <div className="head"><h1>리저브 계산서 등록</h1></div>
       <Flash q={q} />
-      <ActionForm action={saveBill} className="panel form-grid">
+      <ActionForm data-keep={`bill-new:${moved || ""}`} action={saveBill} className="panel form-grid">
         <Once />
         <input type="hidden" name="back" value="/reserve/new" />
         <fieldset className="fields">

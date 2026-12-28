@@ -11,7 +11,7 @@ import { connLost, DB_LIMITS, exec, isUndone, nowKst, one, type Db } from "./db"
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { DuplicateSubmit, MADE_SQL, OnceMisuse, dropToken, heldSig, holdToken, keptResult, madeParams, savedState, tokenUsed, unusedToken, withOnceSlot, writtenToken } from "./once";
-import { FormError, GoneForm, StaleForm, stripMsg, withMsg } from "./form";
+import { autoField, FormError, GoneForm, StaleForm, stripMsg, withMsg } from "./form";
 import { logError, logSlow } from "./log";
 import { isOnceToken, newOnceToken } from "./onceToken";
 import { SLOW, secText } from "./slow";
@@ -379,7 +379,7 @@ export async function firstTime(fd: FormData, opts: { rows?: boolean; kept?: boo
   if (opts.single) singles.add(fd);
   const t = String(fd.get("_once") ?? "");
   if (!isOnceToken(t)) throw new FormError(NO_TOKEN);
-  const sig = bodySig([...fd.entries()].filter(([k]) => !k.startsWith("_") && !k.startsWith("$")).map(([k, v]) => [k, typeof v === "string" ? v : v.name]));
+  const sig = bodySig(typedOf(fd));
   await pruneOnceTokens();
   holdToken(t, sig, opts.kept);
   const hit = await madeOf(t);
@@ -392,6 +392,13 @@ export async function firstTime(fd: FormData, opts: { rows?: boolean; kept?: boo
   dropToken();
   return false;
 }
+
+/**
+ * 등록 폼에서 사람이 적고 고른 것. 첫 전송과 같은지는 이것으로 견준다: 사람이 고치지 않았는데 화면이 바꾼 값까지 견주면 「하나 더 등록할까요?」를 물어 두 번 등록하게 된다.
+ * 빼는 것: 숨은 확인값(_·$ 로 시작), 돌아갈 주소(back). 화면이 세어 넣은 값(form.autoField)은 넣은 그대로면 값 대신 「그대로」로 본다. 사람이 고쳤으면 그 값을 본다.
+ */
+const typedOf = (fd: FormData) =>
+  [...fd.entries()].filter(([k]) => !/^[_$]/.test(k) && k !== "back").map(([k, v]) => [k, typeof v !== "string" ? v.name : v === fd.get(autoField(k)) ? null : v]);
 
 /** 보낸 내용의 지문. 비밀번호가 든 폼도 있으므로 서버 열쇠로 만든다(지문만 보고 맞혀 볼 수 없게) */
 export const bodySig = (v: unknown) => createHmac("sha256", process.env.SESSION_SECRET ?? "").update(JSON.stringify(v)).digest("hex").slice(0, 16);

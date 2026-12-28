@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const src = (f: string) => readFileSync(`src/${f}`, "utf8");
 const PAGE = "/projects/1/lines";
-const pack = (o: object = {}) => ({ fmt: 6, at: Date.now(), path: PAGE, who: "10", texts: ["비고: 가"], main: null, others: [], ...o });
+const pack = (o: object = {}) => ({ fmt: 7, at: Date.now(), path: PAGE, who: "10", texts: ["비고: 가"], main: null, others: [], ...o });
 let box: Record<string, string>;
 let full = false;
 beforeEach(() => {
@@ -61,6 +61,17 @@ describe("적어 둔 것을 버린다", () => {
 
 describe("다른 화면에서 적던 것이라는 안내", () => {
   const note = (slot: string, text: string) => ({ why: "away" as const, text, slot });
+  it("닫힌 팝업이 넘긴 글과 기한이 지난 글에는 「다시 열면 채웁니다」라고 하지 않는다", async () => {
+    const lo = await import("@/components/leftOver");
+    lo.leaveFromPop([note("a", "비고: 가"), { why: "gone", text: "비고: 나" }]);
+    expect(lo.leftNow()).toEqual([{ why: "pop", text: "비고: 가" }, { why: "gone", text: "비고: 나" }]);
+    lo.clearLeft();
+    lo.leave("x", [note("a", "가"), note("b", "나")]);
+    lo.expireLeft(["b"]);
+    expect(lo.leftNow()).toEqual([{ why: "old", text: "가" }, note("b", "나")]);
+    expect(src("components/Pop.tsx")).toMatch(/leaveFromPop\(b\.left\)/);
+    lo.clearLeft();
+  });
   it("그 화면에서 다시 채우면 그 폼의 글만 지운다. 새로 읽은 화면에서도 어느 폼의 글인지 안다", async () => {
     let lo = await import("@/components/leftOver");
     lo.ownLeft("10");

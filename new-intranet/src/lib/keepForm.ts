@@ -6,7 +6,7 @@ import { withoutFlash } from "./flashParams";
 import { FORM_KEYS } from "./formMatch";
 
 export type FormMark = {
-  /** 어느 자료의 폼인가: data-keep, 없으면 폼 id, 없으면 식별 숨은 칸들(formMatch.FORM_KEYS)의 값 */ ident: string;
+  /** 어느 자료의 폼인가: data-keep, 없으면 폼 id, 없으면 식별 숨은 칸들(formMatch.FORM_KEYS)의 값. 결재 폼은 승인요청 차례(round.ROUND_FIELD)까지 든다 */ ident: string;
   /** 보이는 칸 이름(정렬) */ names: string[];
   /** 지금 화면에 보이는가. 보관할 때는 적지 않는다: 돌아온 화면에서 다시 본다 */ shown?: boolean;
 };
@@ -79,3 +79,8 @@ export function oldTexts(kept: unknown, who: string): string[] {
   if (texts && !texts.length) return [];
   return texts && who && k.who === who ? texts : ["적던 내용은 남아 있지 않습니다. 저장돼 있는지 확인하고 다시 적어 주세요."];
 }
+
+/** 적던 것을 다시 채워 주는 기한 */
+export const MAX_AGE = 2 * 60 * 60 * 1000;
+/** 다른 화면에 두고 온 폼 가운데 기한이 남은 것. 기한은 폼마다 떠난 때(left)부터 센다: 예전엔 한 벌의 시각만 있어, 다른 폼을 두고 올 때마다 앞의 것도 늘어났다 */
+export const inTime = <T extends { left?: number }>(recs: T[], now: number) => recs.filter((r) => now - (r.left ?? 0) <= MAX_AGE);

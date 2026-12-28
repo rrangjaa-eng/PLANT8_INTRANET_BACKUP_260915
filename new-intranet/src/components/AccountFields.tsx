@@ -32,7 +32,7 @@ export function AccountFields({ k, required, holderClass, placeholders }: { k: R
       <label {...own}>은행{star}<input name="bank" list="bank-names" value={val.bank} onChange={set("bank")} maxLength={30} required={required} placeholder={placeholders ? "예: 신한은행" : undefined} /></label>
       <label {...own}>계좌번호{star}<input name="account_no" value={val.account} onChange={set("account")} maxLength={40} required={required} inputMode="numeric" pattern="\s*[0-9][0-9\s\-]*\s*" title="숫자와 - 만 적어 주세요." placeholder={placeholders ? "숫자와 - 만" : undefined} /></label>
       <label className={holderClass} {...own}>예금주{star}<input name="holder" value={val.holder} onChange={set("holder")} maxLength={100} required={required} /></label>
-      {clash && <div className="wide"><ClashNote label="입금 계좌" other={joinAccount(clash)} onTake={take} /></div>}
+      {clash && <div className="wide"><ClashNote box={box} label="입금 계좌" other={joinAccount(clash)} onTake={take} /></div>}
       <datalist id="bank-names">{BANK_NAMES.map((b) => <option key={b} value={b} />)}</datalist>
     </>
   );

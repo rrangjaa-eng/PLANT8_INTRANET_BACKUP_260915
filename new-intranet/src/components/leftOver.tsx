@@ -13,12 +13,13 @@ import { Toast } from "./Toast";
  */
 const WHY = {
   gone: "지금 화면에 그 칸이 없습니다(그사이 지워졌거나, 승인으로 잠겼거나, 목록의 다른 쪽으로 넘어갔습니다).",
-  form: "적던 자료를 지금은 고칠 수 없습니다(그사이 지워졌거나, 승인으로 잠겼거나, 이미 등록되었습니다).",
+  form: "적던 자료를 지금은 고칠 수 없습니다(그사이 지워졌거나, 승인으로 잠겼거나, 이미 등록되었거나, 승인요청이 다시 올라왔습니다).",
   locked: "그사이 승인되었거나 페이먼트에 묶여 고칠 수 없는 칸입니다.",
   base: "적은 뒤에 업체나 실행가 등이 바뀌었거나 승인요청이 다시 올라왔습니다. 예전 것에 맞춰 적은 내용이라 넣지 않았습니다.",
   option: "고른 것이 그사이 목록에서 빠졌습니다.",
   old: "화면이 새 버전으로 바뀌었거나 적은 지 두 시간이 지나 다시 채우지 않았습니다.",
   away: "다른 화면에서 적던 것이라 여기에는 넣지 않았습니다. 두 시간 안에 그 화면을 다시 열면 채웁니다.",
+  pop: "팝업에서 적던 것이라 여기에는 넣지 않았습니다.",
 };
 /** 다시 채우지 못한 까닭. 까닭마다 글이 하나다 */
 export type Why = keyof typeof WHY;
@@ -84,6 +85,12 @@ export function ownLeft(who: string) {
     /* 읽을 수 없는 것은 버린다 */
   }
 }
+/** 다시 채울 것(slots)에 없는 폼의 글은 기한이 지난 것으로 바꿔 적는다 */
+export function expireLeft(slots: string[]) {
+  for (const [by, items] of [...left]) leave(by, items.map((x) => (x.slot && !slots.includes(x.slot) ? { why: "old", text: x.text } : x)));
+}
+/** 닫힌 팝업이 넘긴 글(left). 채울 것은 팝업과 함께 사라졌으므로 「다시 열면 채웁니다」라고 약속하지 않는다 */
+export const leaveFromPop = (left: readonly Left[]) => leave({}, left.map((x) => (x.why === "away" ? { why: "pop", text: x.text } : x)));
 /** 지금 남아 있는 것 (팝업이 닫히며 원래 창에 넘긴다) */
 export const leftNow = () => list;
 

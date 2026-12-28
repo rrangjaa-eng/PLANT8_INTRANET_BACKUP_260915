@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { clashNoteName, takeName } from "@/lib/mergeMine";
-import { baseAfter, dueKeep, findForm, identOf, oldTexts, ordOf, type FormMark } from "@/lib/keepForm";
+import { baseAfter, dueKeep, findForm, identOf, inTime, oldTexts, ordOf, type FormMark } from "@/lib/keepForm";
 
 const F = (ident: string, ...names: string[]): FormMark => ({ ident, names });
 
@@ -66,6 +66,16 @@ describe("그대로 채울 수 없는 옛 보관(5차 검토 12)", () => {
       expect(t[0]).not.toContain("비고: 가");
     }
     expect(oldTexts({ who: "7", texts: [] }, "7")).toEqual([]);
+  });
+});
+
+describe("다른 화면에 두고 온 입력의 기한", () => {
+  it("폼마다 떠난 때부터 두 시간이다: 다른 폼을 두고 와도 앞의 것이 늘어나지 않는다", () => {
+    const min = 60_000, a = { left: 0 }, b = { left: 90 * min };
+    expect(inTime([a, b], 100 * min)).toEqual([a, b]);
+    expect(inTime([a, b], 130 * min)).toEqual([b]);
+    expect(inTime([a, b], 211 * min)).toEqual([]);
+    expect(readFileSync("src/components/FormKeeper.tsx", "utf8")).toMatch(/\{ \.\.\.rec, left: now \}/);
   });
 });
 

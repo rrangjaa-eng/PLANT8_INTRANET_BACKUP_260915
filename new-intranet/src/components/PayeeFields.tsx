@@ -48,7 +48,7 @@ export function PayeeFields(props: { of: string; name: string; phone: string; ba
       <label data-keep-own="" data-clash={clash ? "1" : undefined}>업체 담당자<input name="pay_name" value={val.name} onChange={(e) => setVal({ ...val, name: e.target.value })} maxLength={PAY_CONTACT_MAX} /></label>
       <label data-keep-own="" data-clash={clash ? "1" : undefined}>연락처<input name="pay_phone" value={val.phone} onChange={(e) => setVal({ ...val, phone: e.target.value })} maxLength={PAY_CONTACT_MAX} /></label>
       {(picked ? picked.cut : props.cut) && <small className="muted wide">업체 등록의 담당자·연락처가 {PAY_CONTACT_MAX}자를 넘어 앞부분만 채웠습니다. 맞는지 확인해 주세요.</small>}
-      {clash && <div className="wide"><ClashNote label="업체 담당자·연락처" other={[clash.name, clash.phone].filter(Boolean).join(" ")} onTake={take} /></div>}
+      {clash && <div className="wide"><ClashNote box={box} label="업체 담당자·연락처" other={[clash.name, clash.phone].filter(Boolean).join(" ")} onTake={take} /></div>}
     </>
   );
 }
