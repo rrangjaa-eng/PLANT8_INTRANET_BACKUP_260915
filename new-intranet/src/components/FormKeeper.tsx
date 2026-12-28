@@ -15,7 +15,7 @@ import { isEl, isFilter, isGet, listen, type El } from "./formDom";
  */
 type Field = [name: string, index: number, value: string, checked: boolean | null];
 type Rec = {
-  path: string; idx: number; sig: string; fields: Field[]; at: number; viaLogin?: boolean;
+  path: string; /** 폼 이름(id). 있으면 이 폼만 채운다: 같은 모양 폼이 항목마다 있는 표에서 그사이 항목이 늘거나 줄면 차례(idx)가 밀린다 */ id?: string; idx: number; sig: string; fields: Field[]; at: number; viaLogin?: boolean;
   /** 저장 중 연결이 끊겨 오류 화면이 떴다: 「다시 시도」로 화면이 돌아오면 채운다 */ retry?: boolean;
   /**
    * 보낼 때의 두 번 눌림 방지 표(Once). 화면을 다시 그리면 표가 새로 생기므로, 다시 채울 때 보낸 표로 되돌린다:
@@ -58,6 +58,8 @@ function each(form: HTMLFormElement, fn: (el: El, index: number, type: string) =
   }
 }
 const posts = () => Array.from(document.forms).filter((f) => !isGet(f));
+/** form.id 로 읽지 않는다: 이름이 id 인 칸(로그인 아이디)이 있으면 그 칸이 나온다 */
+const idOf = (form: HTMLFormElement) => form.getAttribute("id") || undefined;
 const sigOf = (form: HTMLFormElement) => {
   const names = new Set<string>();
   each(form, (el) => names.add(el.name));
@@ -72,7 +74,7 @@ function snapshot(form: HTMLFormElement): Rec {
     else fields.push([el.name, i, el.value, null]);
   });
   const once = onceInput(form)?.value || undefined;
-  return { path: location.pathname, idx: posts().indexOf(form), sig: sigOf(form), fields, at: Date.now(), once };
+  return { path: location.pathname, id: idOf(form), idx: posts().indexOf(form), sig: sigOf(form), fields, at: Date.now(), once };
 }
 
 const onceInput = (form: HTMLFormElement) => {
@@ -93,7 +95,8 @@ function setValue(el: El, v: string) {
  */
 function restoreOnce(rec: Rec): { changed: boolean; missing: number } {
   const forms = posts();
-  const form = forms[rec.idx] && sigOf(forms[rec.idx]) === rec.sig ? forms[rec.idx] : forms.find((f) => sigOf(f) === rec.sig);
+  const form = rec.id ? forms.find((f) => idOf(f) === rec.id)
+    : forms[rec.idx] && sigOf(forms[rec.idx]) === rec.sig ? forms[rec.idx] : forms.find((f) => sigOf(f) === rec.sig);
   if (!form) return { changed: false, missing: rec.fields.length };
   const once = onceInput(form);
   if (once && rec.once) once.value = rec.once;
@@ -158,6 +161,16 @@ function restore(rec: Rec) {
 export function markRetry() {
   const rec = load(KEY);
   if (rec && rec.path === location.pathname && !rec.retry) store(KEY, { ...rec, retry: true });
+}
+
+/**
+ * 오류 화면이 부른다: 페이먼트 표의 줄은 rowKeep 이 고치던 것만, 고치기 전 지문과 함께 되살리기로 했다. 여기서도 채우면
+ * 고치지 않은 줄까지 옛 값으로 바뀌어 그사이 다른 사람이 고친 것을 덮는다. 표의 줄 칸(l_…·n_…)을 가진 폼(「일괄 저장」)의 것만 버린다:
+ * 같은 화면의 다른 폼(승인 끝난 항목의 업체명 「저장」)에 적던 것은 여기서 채워야 한다
+ */
+export function dropKept() {
+  const rec = load(KEY);
+  if (rec?.path === location.pathname && rec.fields.some(([name]) => /^[ln]_/.test(name))) store(KEY, null);
 }
 
 export function FormKeeper() {

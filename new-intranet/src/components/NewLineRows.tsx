@@ -10,7 +10,7 @@ import { NEW_LINE_MAX as MAX } from "@/lib/rules";
 import { CATE1_ETC as ETC1 } from "@/lib/cateRules";
 import { rowLabel, rowName } from "@/lib/form";
 import { STALE_MSG, isStaleVersion } from "@/lib/staleVersion";
-import { markStaleRows, rememberSent, takeNews, type KeptNew, type Vals } from "@/lib/rowKeep";
+import { markStaleRows, takeNews, type KeptNew, type Vals } from "@/lib/rowKeep";
 
 const KEEP = "p8newrows";
 const ADD = "p8:addrow";
@@ -93,7 +93,6 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
   useEffect(() => {
     const onSubmit = (e: Event) => {
       if (!(e.target instanceof HTMLFormElement) || e.target.id !== form) return;
-      rememberSent(form); // 새 버전 탓에 저장이 안 되면 오류 화면이 이것을 되살리게 한다
       try {
         if (rows.length) sessionStorage.setItem(KEEP, String(rows.length));
         else sessionStorage.removeItem(KEEP);

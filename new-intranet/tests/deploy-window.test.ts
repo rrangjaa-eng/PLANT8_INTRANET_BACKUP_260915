@@ -61,6 +61,12 @@ describe("셸·설정·워크플로가 같은 규칙", () => {
     expect(shellWindow("workflow_dispatch", work).go).toBe("go");
     expect(shellWindow("schedule", work).go).toBe("go");
   });
+  it("근무 시간인지는 배포를 시작한 때가 아니라 합친 커밋의 시각으로 본다(뒤처짐 경고와 같은 때)", () => {
+    expect(workflow).toContain('deploy_window "$GITHUB_EVENT_NAME" "$(git show -s --format=%ct "$GITHUB_SHA")" "$LABELS"');
+  });
+  it("시험 주소(candidate)는 앞 단계가 실패해도 지운다", () => {
+    expect(workflow).toMatch(/if: always\(\) && steps\.turn\.outputs\.go == 'true'\n\s*run: \|\n\s*gcloud run services update-traffic [^\n]*--remove-tags=candidate/);
+  });
   it("미루면 검사·배포를 건너뛰고, PR 은 늘 검사한다", () => {
     expect(workflow).toMatch(/gate:[\s\S]*?pull-requests: read[\s\S]*?deploy_window/);
     expect(workflow).toMatch(/check:[\s\S]*?needs: gate\n\s*if: \$\{\{ !cancelled\(\) && \(github\.event_name == 'pull_request' \|\| needs\.gate\.outputs\.go == 'true'\) \}\}/);
@@ -88,29 +94,34 @@ describe("이미 올라간 것·되돌린 것을 다시 올리지 않기(deploy_
     git("commit", "-qm", f);
     return git("rev-parse", "HEAD");
   };
-  git("init", "-q");
+  git("init", "-q", "-b", "main");
+  git("remote", "add", "origin", repo);
   for (const f of ["common.sh", "config.env"]) {
     fs.mkdirSync(path.join(repo, "new-intranet/deploy"), { recursive: true });
     fs.copyFileSync(path.join(process.cwd(), "deploy", f), path.join(repo, "new-intranet/deploy", f));
   }
   const base = put("new-intranet/a.ts", "0"), app1 = put("new-intranet/a.ts", "1"), doc = put("README.md", "글"), app2 = put("new-intranet/a.ts", "2");
   /** serving: 직원 접속을 받는 버전의 커밋, latest: 가장 새로 만든 버전의 커밋 */
-  function skip(ev: string, sha: string, serving: string, latest = serving) {
+  function skip(ev: string, sha: string, serving: string, latest = serving, fail = "") {
+    const r = run(ev, sha, serving, latest, fail);
+    expect(r.status, r.stderr).toBe(0);
+    return r.stdout.trim();
+  }
+  /** fail: 그 글자가 든 gcloud 명령은 실패(권한·일시 오류) */
+  function run(ev: string, sha: string, serving: string, latest: string, fail: string) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "skipbin-"));
     const rev = (c: string) => JSON.stringify({ spec: { containers: [{ env: [{ name: "APP_COMMIT", value: c }] }] } });
     fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash
+[ -n "${fail}" ] && [[ "$*" == *"${fail}"* ]] && { echo UNAVAILABLE >&2; exit 1; }
 case "$*" in
-  "run services describe"*latestCreatedRevisionName*) echo r-latest ;;
-  "run services describe"*) echo '{"status":{"traffic":[{"revisionName":"r-serving","percent":100}]}}' ;;
+  "run services describe"*) echo '{"status":{"latestCreatedRevisionName":"r-latest","traffic":[{"revisionName":"r-serving","percent":100}]}}' ;;
   "run revisions describe r-serving"*) echo '${rev(serving)}' ;;
   "run revisions describe r-latest"*) echo '${rev(latest)}' ;;
 esac
 `, { mode: 0o755 });
-    const r = spawnSync("bash", ["-c", `. "${repo}/new-intranet/deploy/common.sh"; deploy_skip "$1" "$2"`, "_", ev, sha], {
-      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, PROJECT_ID: "" }, encoding: "utf8",
+    return spawnSync("bash", ["-c", `. "${repo}/new-intranet/deploy/common.sh"; deploy_skip "$1" "$2"`, "_", ev, sha], {
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, PROJECT_ID: "", READ_WAIT_SEC: "0" }, encoding: "utf8",
     });
-    expect(r.status, r.stderr).toBe(0);
-    return r.stdout.trim();
   }
   it("기다리는 사이 더 새 버전이 올라갔으면 어떤 배포든 건너뛴다", () => {
     for (const ev of ["push", "schedule", "workflow_dispatch"]) expect(skip(ev, app1, app2)).toContain("이미 더 새 버전");
@@ -128,8 +139,21 @@ esac
     expect(skip("workflow_dispatch", app1, base, app1)).toBe("");
     expect(skip("schedule", app2, base, app1)).toBe("");
   });
-  it("운영 커밋을 모르면 올린다", () => {
+  it("운영 버전에 커밋 표시가 없으면(손 배포) 올린다", () => {
     expect(skip("schedule", app2, "unknown")).toBe("");
+  });
+  it("운영 버전이나 main 을 읽지 못하면 넘겨짚지 않고 배포를 멈춘다(더 새 버전을 옛 코드로 덮지 않게)", () => {
+    for (const fail of ["run services describe", "revisions describe r-serving"])
+      for (const ev of ["push", "schedule", "workflow_dispatch"]) {
+        const r = run(ev, app1, app2, app2, fail);
+        expect(r.status).toBe(1);
+        expect(r.stdout).toBe("");
+        expect(r.stderr).toContain("배포하지 않습니다");
+      }
+    expect(run("schedule", app2, app1, app2, "revisions describe r-latest").status).toBe(1);
+    git("remote", "set-url", "origin", "/없는/곳");
+    expect(run("push", app2, app1, app1, "").status).toBe(1);
+    git("remote", "set-url", "origin", repo);
   });
 });
 
@@ -152,8 +176,9 @@ esac
     const svc = { status: { traffic: [{ revisionName: "r-new", tag: "candidate", percent: 0 }, { revisionName: "r-old", percent: 100 }] } };
     expect(serving(svc, rev).stdout.trim()).toBe("abc123");
   });
-  it("못 읽으면 빈 값(그때는 배포한다)", () => {
-    const r = serving({ status: { traffic: [{ revisionName: "r-x", percent: 100 }] } }, rev);
+  it("못 읽으면 실패, 버전에 커밋 표시가 없으면 빈 값", () => {
+    expect(serving({ status: { traffic: [{ revisionName: "r-x", percent: 100 }] } }, rev).status).toBe(1);
+    const r = serving({ status: { traffic: [{ revisionName: "r-old", percent: 100 }] } }, { spec: { containers: [{}] } });
     expect(r.status).toBe(0);
     expect(r.stdout.trim()).toBe("");
   });

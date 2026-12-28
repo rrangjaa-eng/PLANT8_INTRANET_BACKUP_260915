@@ -182,6 +182,12 @@ gcloud storage objects describe "$LOST" >/dev/null || { echo "변경 기록 파�
 LOST_TABLE_SQL="$BUCKET/restore/${CLONE}-lost-table.sql"; LOST_SQL="$BUCKET/restore/${CLONE}-lost.sql"
 lost_table_sql | gcloud storage cp - "$LOST_TABLE_SQL" >/dev/null
 lost_sql | gcloud storage cp - "$LOST_SQL" >/dev/null
+# 메일 비밀번호도 지금 것을 받아 둔다(잠긴 글자 그대로). 되살릴 시각 뒤에 로그인 서명 키를 바꿨으면 그때 것은 풀 수 없다(common.sh SECRET_SETTINGS)
+SEC="$BUCKET/restore/${CLONE}-secret.csv"; SEC_TABLE_SQL="$BUCKET/restore/${CLONE}-secret-table.sql"; SEC_SQL="$BUCKET/restore/${CLONE}-secret.sql"
+sqlop gcloud sql export csv "$INSTANCE" "$SEC" --database="$DB" "${CSV_OPTS[@]}" --query="$(secret_query)"
+gcloud storage objects describe "$SEC" >/dev/null || { echo "메일 비밀번호 파일을 확인하지 못해 되살리지 않습니다: $SEC"; exit 1; }
+secret_table_sql | gcloud storage cp - "$SEC_TABLE_SQL" >/dev/null
+secret_sql | gcloud storage cp - "$SEC_SQL" >/dev/null
 
 step "4 운영 DB를 비운 뒤 들여오기"
 # 여기부터 실패하면 저장 막기·가져오기 멈춤을 풀지 않는다(cleanup)
@@ -191,6 +197,17 @@ TOUCHED=1
 gcloud sql databases delete "$DB" --instance="$INSTANCE" --quiet   # 짧은 작업이라 --async 없음(gcloud가 받지 않음)
 sqlop gcloud sql databases create "$DB" --instance="$INSTANCE" --charset=utf8mb4 --collation=utf8mb4_0900_ai_ci
 sqlop gcloud sql import sql "$INSTANCE" "$OBJ" --database="$DB"
+
+step "4-2 메일 비밀번호는 지금 것 그대로"
+# 여기서 실패해도 자료는 이미 되살렸다: 다시 적을 곳을 알리고 계속한다
+if sqlop gcloud sql import sql "$INSTANCE" "$SEC_TABLE_SQL" --database="$DB" &&
+  sqlop gcloud sql import csv "$INSTANCE" "$SEC" --database="$DB" --table="$SECRET_TABLE" --columns="$SECRET_COLS" "${CSV_OPTS[@]}" &&
+  sqlop gcloud sql import sql "$INSTANCE" "$SEC_SQL" --database="$DB"; then
+  echo "시스템 설정의 메일 비밀번호를 되살리기 전 것 그대로 두었습니다."
+else
+  SEC_NOTE="반려 메일 비밀번호를 지금 것으로 되돌리지 못했습니다. 인트라넷 → 시스템 설정 → 반려 메일에서 비밀번호를 다시 저장하고 시험 발송으로 확인하세요."
+  echo "$SEC_NOTE"
+fi
 
 step "5 사라진 입력의 변경 기록 다시 넣기"
 # 자료는 이미 되살렸다. 여기서 실패해도 되살리기는 끝난 것으로 보고(저장 막기는 푼다) 파일 위치만 알린다
@@ -216,4 +233,5 @@ fi
 
 echo
 echo "완료: 운영 DB 자료를 $WHEN_KST 시점으로 되살렸습니다. 그 시각 뒤 입력은 위 5단계 안내대로 변경 기록에서 찾아 다시 넣습니다. 저장 막기는 곧 풀립니다. 인트라넷에 로그인해 그 시각 자료가 보이는지 확인하세요."
+[ -z "${SEC_NOTE:-}" ] || echo "할 일: $SEC_NOTE"
 echo "다음 가져오기 회차가 그때 반영한 예전 인트라넷 자료로 기준을 다시 만들고 그 뒤 변경을 다시 가져옵니다(시스템 설정 > 자료 가져오기·전환에서 확인)."

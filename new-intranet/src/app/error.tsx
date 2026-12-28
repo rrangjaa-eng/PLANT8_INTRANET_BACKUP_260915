@@ -1,6 +1,6 @@
 "use client";
 import { useEffect } from "react";
-import { markRetry } from "@/components/FormKeeper";
+import { dropKept, markRetry } from "@/components/FormKeeper";
 import { confirmSent } from "@/lib/rowKeep";
 import { STALE_DO, STALE_TITLE, isStaleVersion } from "@/lib/staleVersion";
 /** 서버 오류가 났을 때 영어 "Application error" 대신 보이는 화면 */
@@ -9,9 +9,9 @@ export default function ErrorPage({ error }: { error: Error & { digest?: string 
   useEffect(markRetry, []);
   // 배포 뒤 옛 화면에서 저장을 누른 것: 연결 문제가 아니라 새로고침하면 된다(lib/staleVersion.ts)
   const stale = isStaleVersion(error);
-  // 「일괄 저장」이 새 버전 탓에 안 됐으면 표의 줄에 적던 내용도 되살리게 한다(lib/rowKeep.ts)
+  // 표가 있는 화면에서 보낸 것이 새 버전 탓에 안 됐으면 표의 줄에 적던 내용은 줄마다 되살린다(lib/rowKeep.ts). 같은 칸을 두 곳이 채우지 않게 한쪽은 버린다
   useEffect(() => {
-    if (stale) confirmSent();
+    if (stale && confirmSent()) dropKept();
   }, [stale]);
   return (
     <div className="oops">

@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEPLOY_LAG_MIN, DEPLOY_PATHS, LAG_COMMITS, deployLag, type Compare } from "@/lib/deployLag";
+import { DEPLOY_LAG_MIN, DEPLOY_PATHS, deployLag, type Compare } from "@/lib/deployLag";
 import { URGENT_LABEL } from "@/lib/deployWindow";
 import { checkDeployLag, keepToDelete } from "../scripts/sync-job";
 
@@ -27,8 +27,12 @@ const cmpOf = (list: C[], over: Partial<Compare> = {}): Compare => {
   };
 };
 const detailOf = (list: C[]) => {
-  const find = (sha: string) => list.find((c) => c.sha === sha)!;
-  return { files: vi.fn(async (sha: string) => find(sha).files ?? [APP]), urgent: vi.fn(async (sha: string) => !!find(sha).urgent) };
+  const files = (c: C) => c.files ?? [APP];
+  return {
+    until: vi.fn(async (sha: string) => list.slice(0, list.findIndex((c) => c.sha === sha) + 1).flatMap(files)),
+    files: vi.fn(async (sha: string) => files(list.find((c) => c.sha === sha)!)),
+    urgent: vi.fn(async () => new Set(list.filter((c) => c.urgent).map((c) => c.sha))),
+  };
 };
 const lag = (list: C[], t = now, over: Partial<Compare> = {}, app = "0123456789abcdef") => deployLag(cmpOf(list, over), app, t, detailOf(list));
 const late = [{ sha: "a", at: ago(DEPLOY_LAG_MIN + 5) }, { sha: "b", at: ago(10) }];
@@ -71,11 +75,17 @@ describe("배포 뒤처짐 판정", () => {
     expect(await lag([plain, { ...urgent, at: "2026-12-24T03:00:00Z" }], t)).toContain("120분");
     expect(await lag([{ ...urgent, urgent: false }, plain], t)).toBeNull();
   });
-  it("커밋마다 묻는 수는 한도를 넘지 않는다", async () => {
-    const list = Array.from({ length: LAG_COMMITS + 10 }, (_, i) => ({ sha: `c${i}`, at: ago(1000 - i), files: ["README.md"] }));
+  it("문서만 바꾼 합침이 아무리 많이 쌓여도 그 뒤의 배포 대상을 놓치지 않고, 한 번만 더 묻는다", async () => {
+    const docs = Array.from({ length: 60 }, (_, i) => ({ sha: `c${i}`, at: ago(1000 - i), files: ["README.md"] }));
+    const list: C[] = [...docs, { sha: "앱", at: ago(DEPLOY_LAG_MIN + 5) }, { sha: "막", at: ago(1), files: ["README.md"] }];
     const d = detailOf(list);
-    expect(await deployLag(cmpOf(list, { files: [{ filename: APP }] }), "x", now, d)).toBeNull();
-    expect(d.files.mock.calls.length).toBe(LAG_COMMITS);
+    expect(await deployLag(cmpOf(list), "x", now, d)).toContain(`${DEPLOY_LAG_MIN + 5}분`);
+    expect(d.until.mock.calls).toEqual([["앱"]]);
+    expect(d.files).not.toHaveBeenCalled();
+    expect(d.urgent).not.toHaveBeenCalled();
+  });
+  it("GitHub 가 파일을 300개까지만 알려 준 때는 배포 대상이 있다고 본다", async () => {
+    expect(await lag([{ sha: "a", at: ago(300), files: Array.from({ length: 300 }, (_, i) => `docs/${i}.md`) }])).not.toBeNull();
   });
   it("워크플로 파일 자체가 바뀐 것도 배포 대상으로 본다", async () => {
     expect(await lag([{ sha: "a", at: ago(300), files: [".github/workflows/deploy-intranet.yml"] }])).not.toBeNull();
@@ -109,13 +119,13 @@ describe("가져오기 작업의 배포 뒤처짐 확인", () => {
     await checkDeployLag(now, get as unknown as typeof fetch);
     expect((get.mock.calls[0] as unknown[])[0]).toBe("https://api.github.com/repos/owner/repo/compare/0123456789abcdef...main");
     expect(out.some((l) => l.startsWith("warn [sync] 경고: 운영 버전(0123456)이 main 보다 뒤처짐"))).toBe(true);
-    expect((get.mock.calls[1] as unknown[])[0]).toBe("https://api.github.com/repos/owner/repo/commits/a");
+    expect((get.mock.calls[1] as unknown[])[0]).toBe("https://api.github.com/repos/owner/repo/compare/0123456789abcdef...a");
   });
   it("근무 시간에 합친 것이 아직 저녁 전이면 그 PR 의 「급함」 표시를 묻는다. 묻지 못하면 경고하지 않고 오류로 올린다(부른 쪽이 기록만 남김)", async () => {
     const list = [{ sha: "a", at: "2026-12-24T01:00:00Z" }];
-    const get = (pulls: Response) => (async (url: string) => (url.includes("/compare/") ? new Response(JSON.stringify(cmpOf(list))) : url.endsWith("/commits/a/pulls") ? pulls : new Response(JSON.stringify({ files: [{ filename: APP }] })))) as unknown as typeof fetch;
+    const get = (pulls: Response) => (async (url: string) => (url.includes("/compare/") ? new Response(JSON.stringify(cmpOf(list))) : url.includes("/pulls?state=closed&base=main") ? pulls : new Response(JSON.stringify({ files: [{ filename: APP }] })))) as unknown as typeof fetch;
     const t = new Date("2026-12-24T05:05:00Z");
-    await checkDeployLag(t, get(new Response(JSON.stringify([{ labels: [{ name: URGENT_LABEL }] }]))));
+    await checkDeployLag(t, get(new Response(JSON.stringify([{ merged_at: "2026-12-24T01:00:00Z", merge_commit_sha: "a", labels: [{ name: URGENT_LABEL }] }]))));
     expect(out.at(-1)).toMatch(/^warn .*뒤처짐/);
     out = [];
     await checkDeployLag(t, get(new Response("[]")));

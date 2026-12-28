@@ -13,6 +13,7 @@ import { exec, one, pool, rows } from "@/lib/db";
 import { savesBlocked } from "@/lib/cutover";
 import { HOLD_SUFFIX, RESTORE_HOLD_MSG, RESTORE_LOST_MARK, restoreHeld } from "@/lib/restoreHold";
 import { VIEW_ACTION } from "@/lib/audit";
+import { SECRET_KEYS } from "@/lib/settingsRules";
 
 const read = (p: string) => fs.readFileSync(path.join(process.cwd(), p), "utf8");
 
@@ -125,6 +126,42 @@ describe("되살리기 변경 기록 내보내기·들여오기 (로컬 DB)", ()
   it("기록이 하나도 없어도 파일이 생기고(표시 줄) 아무것도 넣지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     expect(await roundTrip([], [])).toEqual([]);
+  });
+});
+
+describe("되살릴 때 메일 비밀번호는 지금 것 그대로 (로컬 DB)", () => {
+  const LIVE = "__t_restore_set_live", BACK = "__t_restore_set_back", TMP = "__t_restore_set_tmp";
+  const shell = (fn: string) => spawnSync("bash", ["-c", `. deploy/common.sh; ${fn}`], { env: { ...process.env, PROJECT_ID: "" }, encoding: "utf8" }).stdout;
+  const run = async (fn: string) => {
+    for (const q of shell(fn).replaceAll("app_setting_restore_tmp", TMP).replaceAll("app_setting", BACK).split(";\n").map((x) => x.trim()).filter(Boolean)) await exec(q);
+  };
+  const drop = async () => { for (const t of [LIVE, BACK, TMP]) await exec(`DROP TABLE IF EXISTS ${t}`); };
+  let up = false;
+  beforeAll(async () => { up = await dbUp(); });
+  afterAll(async () => { if (up) await drop(); });
+
+  it("비밀 칸 이름이 settingsRules.SECRET_KEYS 와 같다", () => {
+    expect(/SECRET_SETTINGS="([^"]+)"/.exec(read("deploy/common.sh"))![1].split(" ").sort()).toEqual([...SECRET_KEYS].sort());
+  });
+  it("되살린 값(예전 열쇠로 잠김·없음)을 지금 값으로 바꾸고 다른 설정은 되살린 그대로 둔다. 지금 값이 없으면 되살린 값을 남긴다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const trip = async (live: string | null, restored: string | null) => {
+      await drop();
+      for (const [t, v, mail] of [[LIVE, live, "지금"], [BACK, restored, "그때"]] as const) {
+        await exec(`CREATE TABLE ${t} LIKE app_setting`);
+        await exec(`INSERT INTO ${t} VALUES ('smtpHost', ?, NOW(), 'u')`, [mail]);
+        if (v !== null) await exec(`INSERT INTO ${t} VALUES ('smtpPass', ?, NOW(), NULL)`, [v]);
+      }
+      await run("secret_table_sql");
+      await exec(`INSERT INTO ${TMP} (k, v, updated_at, updated_by) ${shell("secret_query").replace("app_setting", LIVE)}`);
+      await run("secret_sql");
+      expect(await rows(`SHOW TABLES LIKE '${TMP.replaceAll("_", "\\_")}'`)).toEqual([]);
+      return Object.fromEntries((await rows<{ k: string; v: string }>(`SELECT k, v FROM ${BACK}`)).map((r) => [r.k, r.v]));
+    };
+    expect(await trip("enc1:지금", "enc1:그때")).toEqual({ smtpHost: "그때", smtpPass: "enc1:지금" });
+    expect(await trip("enc1:지금", null)).toEqual({ smtpHost: "그때", smtpPass: "enc1:지금" });
+    expect(await trip(null, "enc1:그때")).toEqual({ smtpHost: "그때", smtpPass: "enc1:그때" });
+    expect(await trip("", null)).toEqual({ smtpHost: "그때" });
   });
 });
 

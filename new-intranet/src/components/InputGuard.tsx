@@ -4,7 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { withoutFlash } from "@/lib/flashParams";
 import { REFILLED, SENT } from "./ActionForm";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
-import { dropRows, keepOnLeave, rowsKept } from "@/lib/rowKeep";
+import { dropRows, keepOnLeave, rememberSent, rowsKept } from "@/lib/rowKeep";
 import { pageHeld, UNSAVED_ATTR, UNSAVED_EVENT, UNSAVED_RECHECK } from "@/lib/unsaved";
 
 /**
@@ -126,6 +126,7 @@ export function InputGuard() {
     const onSubmit = (e: SubmitEvent) => {
       const form = e.target;
       if (!(form instanceof HTMLFormElement)) return;
+      if (!isGet(form)) rememberSent(); // 새 버전 탓에 저장이 안 되면 오류 화면이 표에 적던 줄을 되살리게 한다(lib/rowKeep.ts)
       // 검색(목록 위 조건 칸)은 지금 기록을 바꿔치기해 뒤로가기에 남기지 않는다
       if (e.defaultPrevented || !isFilter(form) || form.hasAttribute("action")) return;
       e.preventDefault();

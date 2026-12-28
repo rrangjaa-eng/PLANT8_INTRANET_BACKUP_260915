@@ -31,14 +31,15 @@ const write = (rec: Rec | null) => {
   }
 };
 
+const recOf = (rows: Row[]): Rec => ({
+  path: location.pathname, at: Date.now(),
+  lines: rows.flatMap((r) => (r.line ? [r.line] : [])), news: rows.flatMap((r) => (r.fresh ? [r.fresh] : [])),
+});
 const rowsNow = () => [...watched].map((f) => f()).filter((r) => r !== null);
 function keepNow(): boolean {
   const rows = rowsNow();
   if (!rows.length) return write(null);
-  return write({
-    path: location.pathname, at: Date.now(),
-    lines: rows.flatMap((r) => (r.line ? [r.line] : [])), news: rows.flatMap((r) => (r.fresh ? [r.fresh] : [])),
-  });
+  return write(recOf(rows));
 }
 
 /** 줄이 떠 있는 동안 걸어 둔다. 저장할 것이 없으면(고친 것 없음) null 을 돌려주는 함수를 받는다. 돌려준 함수로 뗀다 */
@@ -68,21 +69,20 @@ export function dropRows() {
 }
 
 /**
- * 「일괄 저장」은 전송이라 옛 화면이면 표가 오류 화면으로 바뀐다(줄이 사라진 뒤에 안다). 그래서 보내는 순간 미리 적어 두고,
- * 오류 화면이 새 버전 탓이라고 알려 주면(confirmSent) 그때 쓸 것으로 삼는다
+ * 폼 전송(「일괄 저장」·항목 삭제 등)이 옛 화면이라 안 되면 표가 통째로 오류 화면으로 바뀐다(줄이 사라진 뒤에 안다). 그래서 이 화면의 어떤 폼이든
+ * 보내는 순간마다 적던 줄을 새로 적어 두고(앞서 저장된 것이 남아 되살아나지 않게 늘 바꿔 적는다), 오류 화면이 새 버전 탓이라고 알려 주면(confirmSent) 그때 쓸 것으로 삼는다
  */
 let sent: Rec | null = null;
-export function rememberSent(form: string) {
-  const rows = rowsNow().filter((r) => r.form === form);
-  sent = rows.length ? {
-    path: location.pathname, at: Date.now(),
-    lines: rows.flatMap((r) => (r.line ? [r.line] : [])), news: rows.flatMap((r) => (r.fresh ? [r.fresh] : [])),
-  } : null;
+export function rememberSent() {
+  // 표가 있으면 고친 줄이 없어도 적어 둔다: 그래야 고치지 않은 줄을 FormKeeper 가 옛 값으로 채우지 않는다
+  sent = watched.size ? recOf(rowsNow()) : null;
 }
-export function confirmSent() {
+/** 이 화면에서 보낸 것이 새 버전 탓에 저장되지 않았다. 표가 있던 화면이면 적던 줄을 되살리기로 하고 true(그러면 FormKeeper 는 같은 칸을 채우지 않는다) */
+export function confirmSent(): boolean {
   stale = true;
-  if (sent && sent.path === location.pathname) write(sent);
+  const mine = sent?.path === location.pathname ? sent : null;
   sent = null;
+  return !!mine && write(mine);
 }
 
 function load(): Rec | null {

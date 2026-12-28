@@ -62,7 +62,8 @@ jobs:
             LABELS="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" --jq '.[].labels[].name')" \
               || echo "이 커밋의 PR 표시를 읽지 못했습니다. 표시가 없는 것으로 봅니다(급하면 Run workflow)."
           fi
-          mapfile -t R < <(deploy_window "$GITHUB_EVENT_NAME" "$(date +%s)" "$LABELS")
+          # 근무 시간인지는 지금이 아니라 main 에 들어온 때(합친 커밋의 시각)로 본다
+          mapfile -t R < <(deploy_window "$GITHUB_EVENT_NAME" "$(git show -s --format=%ct "$GITHUB_SHA")" "$LABELS")
           GO="${R[0]}"; WHY="${R[1]}"
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
             SKIP="$(deploy_skip "$GITHUB_EVENT_NAME" "$GITHUB_SHA")"
@@ -258,6 +259,14 @@ jobs:
           else
             echo "받는 곳($UPLOAD_SVC)이 없어 건너뜁니다."
           fi
+
+      # 시험 주소는 직원 접속과 따로 열리는 길이다. 남겨 두면 나중에 비밀(로그인 서명 키)을 바꿔도 옛 버전이 그 주소로 계속 옛 비밀을 쓴다.
+      # 앞 단계가 실패했어도 지운다. 지우지 못해도 비밀을 바꿀 때 rotate-secret.sh 가 다시 지우고 확인한다
+      - name: 시험 주소 지우기
+        if: always() && steps.turn.outputs.go == 'true'
+        run: |
+          gcloud run services update-traffic "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --remove-tags=candidate --quiet \
+            || echo "::warning::시험 주소(candidate)를 지우지 못했습니다. 다음 배포나 비밀 바꾸기(rotate-secret.sh)가 다시 지웁니다."
 
       - name: 결과
         if: steps.turn.outputs.go == 'true'

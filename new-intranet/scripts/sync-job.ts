@@ -680,15 +680,18 @@ export async function checkDeployLag(now = new Date(), get: typeof fetch = fetch
   }
   if (r.status === 404) return warn(`배포 뒤처짐을 볼 수 없습니다: GitHub 에 저장소(${repo}) 또는 운영 커밋(${commit.slice(0, 7)})이 없습니다. deploy/config.env CODE_REPO 를 확인하세요`);
   if (!r.ok) return log(`배포 뒤처짐을 보지 못했습니다(GitHub 답 ${r.status})`);
-  // 커밋마다 더 묻다가 실패하면(한도 등) 이번 시간은 기록만 남기고 넘어간다(runOnce 가 받는다)
+  // 더 묻다가 실패하면(한도 등) 이번 시간은 기록만 남기고 넘어간다(runOnce 가 받는다)
   const more = async <T>(p: string) => {
-    const x = await get(`${base}/commits/${p}`, { headers, signal: AbortSignal.timeout(15_000) });
+    const x = await get(p, { headers, signal: AbortSignal.timeout(15_000) });
     if (!x.ok) throw new Error(`GitHub 답 ${x.status}`);
     return (await x.json()) as T;
   };
+  const names = (x: { files?: { filename: string }[] }) => (x.files ?? []).map((f) => f.filename);
   const lag = await deployLag((await r.json()) as Compare, commit, now, {
-    files: async (sha) => ((await more<{ files?: { filename: string }[] }>(sha)).files ?? []).map((f) => f.filename),
-    urgent: async (sha) => (await more<{ labels?: { name: string }[] }[]>(`${sha}/pulls`)).some((p) => p.labels?.some((l) => l.name === URGENT_LABEL)),
+    until: async (sha) => names(await more(`${base}/compare/${commit}...${sha}`)),
+    files: async (sha) => names(await more(`${base}/commits/${sha}`)),
+    urgent: async () => new Set((await more<{ merge_commit_sha?: string | null; merged_at?: string | null; labels?: { name: string }[] }[]>(`${base}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100`))
+      .flatMap((p) => (p.merged_at && p.merge_commit_sha && p.labels?.some((l) => l.name === URGENT_LABEL) ? [p.merge_commit_sha] : []))),
   });
   if (lag) warn(lag);
 }

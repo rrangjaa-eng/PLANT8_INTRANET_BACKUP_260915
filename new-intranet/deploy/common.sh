@@ -45,54 +45,98 @@ SELECT t.created_at, t.actor_id, t.actor_name, t.kind, t.action, t.target_num, t
 DROP TABLE ${LOST_TABLE};
 SQL
 }
+# 되살려도 지금 것을 그대로 두는 비밀 칸(시스템 설정의 메일 비밀번호). 로그인 서명 키로 잠겨 있어, 되살릴 시각 뒤에 키를 바꿨으면
+# 그때의 값은 아무도 풀 수 없다. 메일 서버의 비밀번호이므로 지난 값보다 지금 값이 맞기도 하다. 이름은 src/lib/settingsRules.ts SECRET_KEYS 와 같다
+SECRET_SETTINGS="smtpPass"
+SECRET_TABLE=app_setting_restore_tmp
+SECRET_COLS="k,v,updated_at,updated_by"
+# 맨 끝 표시 줄(_none)은 저장된 비밀이 없어도 파일이 늘 생기게 한다
+secret_query() { printf "SELECT %s FROM app_setting WHERE k IN ('%s') AND v <> '' UNION ALL SELECT '_none','','2000-01-01 00:00:00',NULL" "$SECRET_COLS" "${SECRET_SETTINGS// /\',\'}"; }
+secret_table_sql() {
+  cat <<SQL
+DROP TABLE IF EXISTS ${SECRET_TABLE};
+CREATE TABLE ${SECRET_TABLE} LIKE app_setting;
+SQL
+}
+secret_sql() {
+  cat <<SQL
+INSERT INTO app_setting (${SECRET_COLS}) SELECT ${SECRET_COLS} FROM ${SECRET_TABLE} t WHERE t.k <> '_none'
+  ON DUPLICATE KEY UPDATE v = t.v, updated_at = t.updated_at, updated_by = t.updated_by;
+DROP TABLE ${SECRET_TABLE};
+SQL
+}
 # 올리는 코드의 커밋. 웹·가져오기 작업·받는 곳에 APP_COMMIT 으로 넣어 화면과 「운영이 main 보다 뒤처졌나」 확인이 쓴다.
 # 자동 배포는 GitHub 가 받은 커밋, Cloud Shell 손 배포는 받아 둔 코드의 커밋이다
 APP_COMMIT="${APP_COMMIT:-$(git -C "$_COMMON_DIR" rev-parse HEAD 2>/dev/null || echo unknown)}"
 
 # 근무 시간 배포 미루기(2026-12-28 사용자 결정, src/lib/deployWindow.ts 와 같은 규칙). GitHub 자동 배포의 「배포 시각 확인」이 부른다.
 # 새 버전이 뜨면 직원이 열어 둔 화면의 저장이 실패하므로, 평일(공휴일도 평일처럼) 근무 시간에 합친 것은 근무가 끝난 뒤 정해진 배포가 올린다.
-#   deploy_window <이벤트> <지금 유닉스 초> <그 커밋 PR 의 표시들, 줄마다 하나>  → 첫 줄 go 또는 wait, 둘째 줄 까닭
+# 근무 시간인지는 main 에 들어온 때(합친 커밋의 시각)로 본다: GitHub 가 늦게 시작해도 배포 뒤처짐 경고(src/lib/deployLag.ts)와 같은 예정 시각이 나오게.
+#   deploy_window <이벤트> <합친 때 유닉스 초> <그 커밋 PR 의 표시들, 줄마다 하나>  → 첫 줄 go 또는 wait, 둘째 줄 까닭
 deploy_window() {
-  local ev="$1" now="$2" labels="$3" from="${WORK_HOURS%-*}" to="${WORK_HOURS#*-}" dow h
+  local ev="$1" at="$2" labels="$3" from="${WORK_HOURS%-*}" to="${WORK_HOURS#*-}" dow h
   case "$ev" in
     workflow_dispatch) printf 'go\n손으로 돌림(Run workflow): 곧바로 배포합니다.\n'; return ;;
     schedule) printf 'go\n근무가 끝난 뒤 정해진 배포입니다.\n'; return ;;
   esac
   if printf '%s\n' "$labels" | grep -qxF "$URGENT_LABEL"; then printf 'go\nPR 에 「%s」 표시가 있어 곧바로 배포합니다.\n' "$URGENT_LABEL"; return; fi
-  dow="$(TZ=Asia/Seoul date -d "@$now" +%u)"; h="$(TZ=Asia/Seoul date -d "@$now" +%H)"
+  dow="$(TZ=Asia/Seoul date -d "@$at" +%u)"; h="$(TZ=Asia/Seoul date -d "@$at" +%H)"
   if [ "$dow" -le 5 ] && [ "$((10#$h))" -ge "$((10#$from))" ] && [ "$((10#$h))" -lt "$((10#$to))" ]; then
     printf 'wait\n평일 근무 시간(%s~%s시)이라 %s시 뒤 정해진 배포가 올립니다. 급하면 Actions 「Run workflow」로 곧바로 배포하세요.\n' "$((10#$from))" "$((10#$to))" "$((10#$to))"
   else
     printf 'go\n근무 시간이 아니라 곧바로 배포합니다.\n'
   fi
 }
-# 지금 직원 접속을 받는 운영 버전의 커밋(APP_COMMIT). 정해진 배포가 「이미 다 올라가 있나」를 볼 때 쓴다.
-# 못 읽으면 빈 값: 그때는 배포한다(올릴 것이 있는데 건너뛰는 쪽보다 같은 것을 한 번 더 올리는 쪽이 안전)
+# 읽기 명령을 세 번까지 다시 해 본다(뒤에 조금씩 쉬며). 끝내 안 되면 실패: 부른 쪽이 「없음」으로 넘겨짚지 않는다
+tryread() {
+  local i out
+  for i in 1 2 3; do
+    if out="$("$@")"; then printf '%s' "$out"; return 0; fi
+    [ "$i" = 3 ] || sleep "${READ_WAIT_SEC:-10}"
+  done
+  return 1
+}
+# 운영 웹 전체(JSON). 운영 웹이 아직 없으면 빈 값, 읽지 못하면 실패
+web_json() {
+  local rc=0
+  gtry gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" || rc=$?
+  [ "$rc" != 2 ] || return 0
+  [ "$rc" = 0 ] || return 1
+  gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format=json
+}
+# 그 버전에 든 커밋(APP_COMMIT). 그 버전에 값이 없으면 빈 값, 읽지 못하면 실패
+rev_commit() {
+  local json
+  [ -n "$1" ] || return 0
+  json="$(gcloud run revisions describe "$1" --project="$PROJECT_ID" --region="$REGION" --format=json)" || return 1
+  jq -r '[.spec.containers[].env[]? | select(.name == "APP_COMMIT") | .value][0] // empty' <<<"$json"
+}
+# 지금 직원 접속을 받는 운영 버전의 커밋
 serving_commit() {
-  local rev
-  rev="$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format=json \
-    | jq -r '[.status.traffic[]? | select((.percent // 0) > 0) | .revisionName][0] // empty')" || return 0
+  local json rev
+  json="$(web_json)" || return 1
+  [ -n "$json" ] || return 0
+  rev="$(jq -r '[.status.traffic[]? | select((.percent // 0) > 0) | .revisionName][0] // empty' <<<"$json")" || return 1
   rev_commit "$rev"
 }
 # 가장 새로 만든 버전의 커밋(직원 접속을 받는지는 상관없음)
 latest_commit() {
-  rev_commit "$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format='value(status.latestCreatedRevisionName)' || true)"
-}
-# 그 버전에 든 커밋(APP_COMMIT). 못 읽으면 빈 값
-rev_commit() {
-  [ -n "$1" ] || return 0
-  gcloud run revisions describe "$1" --project="$PROJECT_ID" --region="$REGION" --format=json \
-    | jq -r '[.spec.containers[].env[]? | select(.name == "APP_COMMIT") | .value][0] // empty' || return 0
+  local json rev
+  json="$(web_json)" || return 1
+  [ -n "$json" ] || return 0
+  rev="$(jq -r '.status.latestCreatedRevisionName // empty' <<<"$json")" || return 1
+  rev_commit "$rev"
 }
 
 # 이 커밋을 운영에 올리지 않아도 되는 까닭(한 줄). 올려야 하면 빈 값. 관문(배포 시각 확인)과 배포 작업이 차례를 얻은 바로 뒤, 두 번 부른다:
 # 배포는 한 번에 하나씩 돌지만 먼저 시작한 쪽이 먼저 끝난다는 보장이 없어, 기다리는 사이 더 새 커밋이 올라갔을 수 있다.
+# 운영 버전이나 main 을 끝내 읽지 못하면 실패한다(배포를 멈춤): 모르는 채 올리면 더 새 버전을 옛 코드로 덮을 수 있다
 #   deploy_skip <이벤트> <올리려는 커밋>   (저장소 커밋 기록이 있는 폴더에서)
 deploy_skip() {
   local ev="$1" sha="$2" run new root paths=(new-intranet .github/workflows/deploy-intranet.yml)
   root="$(git -C "$_COMMON_DIR" rev-parse --show-toplevel)"
-  git -C "$root" fetch --quiet origin main 2>/dev/null || true
-  run="$(serving_commit)"
+  tryread git -C "$root" fetch --quiet origin main && run="$(tryread serving_commit)" || {
+    echo "운영에 올라가 있는 버전을 확인하지 못해 배포하지 않습니다(운영은 그대로). 잠시 뒤 Run workflow 로 다시 돌리세요." >&2; return 1; }
   _known() { [ -n "$1" ] && git -C "$root" cat-file -e "$1^{commit}" 2>/dev/null; }
   if _known "$run" && [ "$run" != "$sha" ] && git -C "$root" merge-base --is-ancestor "$sha" "$run"; then
     printf '운영에 이미 더 새 버전(%s)이 있어 건너뜁니다.' "${run:0:7}"; return
@@ -102,7 +146,7 @@ deploy_skip() {
     printf '운영 버전(%s)에 배포 대상 변경이 이미 다 들어 있어 건너뜁니다.' "${run:0:7}"; return
   fi
   # 이미 올려 본 코드인데 접속을 받지 않는다 = 시험 접속에서 멈췄거나 손으로 이전 버전으로 되돌렸다. 정해진 배포가 문제 있는 버전을 저절로 다시 올리지 않는다
-  new="$(latest_commit)"
+  new="$(tryread latest_commit)" || { echo "가장 새로 만든 버전을 확인하지 못해 배포하지 않습니다(운영은 그대로). 잠시 뒤 Run workflow 로 다시 돌리세요." >&2; return 1; }
   if _known "$new" && [ "$new" != "$run" ] && git -C "$root" diff --quiet "$new" "$sha" -- "${paths[@]}"; then
     printf '이미 올려 본 버전(%s)인데 직원 접속을 받고 있지 않습니다(시험 접속 실패 또는 이전 버전으로 되돌림). 저절로 다시 올리지 않습니다. 다시 올리려면 Run workflow.' "${new:0:7}"
   fi
