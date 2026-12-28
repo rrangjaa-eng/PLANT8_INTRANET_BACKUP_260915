@@ -1,6 +1,6 @@
 /** 증빙 칸의 브라우저 쪽 규칙: 답을 못 받은 것 가르기·읽지 못하는 파일·한도 안내·떠날까요 물음 */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { askAdd, bigMsg, callFiles, CANCELLED, failedJob, fullMsg, roomMsg, sendFile, UNREADABLE } from "@/lib/fileClient";
+import { askAdd, bigMsg, callFiles, cancelFile, CANCELLED, failedJob, fullMsg, roomMsg, sendFile, UNREADABLE } from "@/lib/fileClient";
 import { BAD_TYPE, FILE_NAME_HEADER, FILE_TOKEN, HEIC_TYPE, MAX_FILE_BYTES, TOO_BIG } from "@/lib/fileKinds";
 import { filesHold, holdLabel } from "@/lib/filesHold";
 import { delAsk } from "@/components/PayDelButton";
@@ -66,6 +66,17 @@ describe("올리지 못한 파일", () => {
     const busy = failedJob(first, { ok: false, msg: "처리 중", again: true });
     expect(busy).toEqual({ error: "처리 중", again: true, unknown: true });
     expect(failedJob(busy, { ok: false, msg: "거절" })).toEqual({ error: "거절", again: undefined, unknown: true });
+  });
+  it("승인이 나서 되물은 것은 다시 올릴 수 있고, 안다고 한 뒤에는 그 뜻을 함께 보낸다", async () => {
+    expect(failedJob({}, { ok: false, msg: "승인", late: true })).toMatchObject({ again: true, late: true });
+    const f = answer(Response.json({ ok: true, files: [] }));
+    await sendFile("pay=1", { file: new File([bytes("%PDF-1.4")], "가.pdf", { type: "application/pdf" }), name: "가.pdf", token: "t", lateOk: true }, new AbortController().signal);
+    expect(f.mock.calls[0][0]).toBe("/files?pay=1&late=1");
+  });
+  it("올리기 취소는 번호로 알리고 화면을 떠나도 간다", async () => {
+    const f = answer(Response.json({ ok: true, files: [] }));
+    expect(await cancelFile("pay=1", "t1")).toEqual({ ok: true, files: [] });
+    expect(f.mock.calls[0][1]).toMatchObject({ method: "DELETE", keepalive: true, headers: { [FILE_TOKEN]: "t1" } });
   });
   it("처음부터 안 된 것이 확실하면 모름이 아니다", () => {
     expect(failedJob({}, { ok: false, msg: "형식" }).unknown).toBeFalsy();

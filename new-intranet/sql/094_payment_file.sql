@@ -9,8 +9,9 @@ CREATE TABLE IF NOT EXISTS app_file (
   crc32         INT UNSIGNED NOT NULL,              -- 압축 파일로 한 번에 받을 때 쓴다
   kind          VARCHAR(20)  NOT NULL,              -- 증빙 종류(fileKinds.FILE_KINDS)
   draft_key     CHAR(64)     CHARACTER SET ascii NULL,  -- 저장 전 페이먼트에 올린 파일: 프로젝트+묶은 항목의 지문. 저장하면 비운다
-  token         CHAR(36)     CHARACTER SET ascii NULL,  -- 올리기 번호(fileKinds.FILE_TOKEN). 답이 끊겨 다시 올려도 한 번만 붙는다. 붙지 못했거나 제외하면 비운다
+  token         CHAR(36)     CHARACTER SET ascii NULL,  -- 올리기 번호(fileKinds.FILE_TOKEN). 답이 끊겨 다시 올려도 한 번만 붙는다. 붙지 못했거나 제외하면 비운다. 취소한 번호는 남겨 뒤늦게 온 올리기를 막는다
   last_pay      INT          NULL,                  -- 마지막으로 붙은 페이먼트. 떨어진 뒤에도 남겨 어디 것이었는지 안다
+  by_no         INT          NOT NULL,              -- 올린 직원 번호. 저장 전 파일의 주인은 이것으로만 본다: 아이디는 직원을 지운 뒤 다른 직원이 다시 쓸 수 있다
   by_id         VARCHAR(45)  NOT NULL,
   by_name       VARCHAR(45)  NOT NULL DEFAULT '',
   uploaded_at   DATETIME     NOT NULL,
@@ -18,8 +19,8 @@ CREATE TABLE IF NOT EXISTS app_file (
   purged_at     DATETIME     NULL,                  -- 더는 열 수 없게 한 때(보관 기간이 지남·정리). 내용은 그 뒤에 지운다. 못 지우면 이 때를 미뤄 다음에 다시 한다
   wiped_at      DATETIME     NULL,                  -- 내용을 지운 때. 버킷이 지운 파일을 두는 동안(fileKinds.RESTORE_DAYS)은 떨어진 파일도 줄을 남긴다
   UNIQUE KEY uk_key (obj_key),
-  UNIQUE KEY uk_token (by_id, token),
-  KEY idx_draft (draft_key, by_id),
+  UNIQUE KEY uk_token (by_no, token),
+  KEY idx_draft (draft_key, by_no),
   KEY idx_unlinked (unlinked_at),
   KEY idx_purged (purged_at),
   KEY idx_uploaded (uploaded_at)

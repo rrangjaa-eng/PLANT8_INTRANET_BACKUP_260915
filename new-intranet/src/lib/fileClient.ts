@@ -91,7 +91,7 @@ const until = <T>(p: Promise<T>, signal: AbortSignal) =>
   });
 
 /** 파일 하나를 올린다. 보내기 전에 끝까지 읽어, 읽지 못한 것과 연결이 끊긴 것을 가른다. token 은 다시 올려도 같은 것 */
-export async function sendFile(target: string, f: { file: File; name: string; token: string }, signal: AbortSignal): Promise<CallReply> {
+export async function sendFile(target: string, f: { file: File; name: string; token: string; lateOk?: boolean }, signal: AbortSignal): Promise<CallReply> {
   let body: ArrayBuffer;
   try {
     const head = new Uint8Array(await until(f.file.slice(0, 12).arrayBuffer(), signal));
@@ -101,14 +101,17 @@ export async function sendFile(target: string, f: { file: File; name: string; to
   } catch {
     return signal.aborted ? { ok: false, msg: CANCELLED, again: true } : { ok: false, msg: UNREADABLE };
   }
-  return callFiles(`/files?${target}`, {
+  return callFiles(`/files?${target}${f.lateOk ? "&late=1" : ""}`, {
     method: "POST", body, signal,
     headers: { "Content-Type": "application/octet-stream", [FILE_NAME_HEADER]: encodeURIComponent(f.name), [FILE_TOKEN]: f.token },
   }, UPLOAD_MS);
 }
 
 /** 올리지 못한 파일에 적어 둘 것. 한 번이라도 됐는지 모르게 끝났으면 다시 올리기가 다른 까닭으로 실패해도 「모름」으로 둔다: 지우기 전에 목록으로 확인한다 */
-export const failedJob = (before: { unknown?: boolean }, r: CallReply) => ({ error: r.msg || "첨부하지 못했습니다.", again: r.again, unknown: before.unknown || r.unknown });
+export const failedJob = (before: { unknown?: boolean }, r: CallReply) => ({ error: r.msg || "첨부하지 못했습니다.", again: r.again || r.late, late: r.late, unknown: before.unknown || r.unknown });
+
+/** 올리기를 서버에서도 취소하고 지금 목록을 받는다. 연결을 끊는 것만으로는 서버가 이미 받은 파일이 뒤늦게 붙는다. 화면을 떠나는 중에도 가게 keepalive */
+export const cancelFile = (target: string, token: string) => callFiles(`/files?${target}`, { method: "DELETE", keepalive: true, headers: { [FILE_TOKEN]: token } });
 
 /** 자리가 없을 때. 제외할 수 없는 화면(승인 뒤)에서는 제외하라고 하지 않는다 */
 export const fullMsg = (canEdit: boolean) => `더 첨부할 수 없습니다.${canEdit ? " 필요 없는 증빙을 제외한 뒤 첨부해 주세요." : ""}`;

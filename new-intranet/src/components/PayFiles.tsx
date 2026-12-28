@@ -8,7 +8,7 @@
  *   - 목록은 늘 서버가 답한 것만 쓴다. 답을 못 받았으면 다시 읽는다(됐는데 안 됐다고 보이지 않게).
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { askAdd, callFiles, CANCELLED, failedJob, fullMsg, roomMsg, sendFile, type CallReply } from "@/lib/fileClient";
+import { askAdd, callFiles, cancelFile, CANCELLED, failedJob, fullMsg, roomMsg, sendFile, type CallReply } from "@/lib/fileClient";
 import { FILE_ACCEPT, FILE_KEEP_YEARS, FILE_KINDS, filesSeen, MAX_FILE_MB, maxFiles, showBytes, type FileView } from "@/lib/fileKinds";
 import { filesHold, holdLabel } from "@/lib/filesHold";
 import { josa } from "@/lib/josa";
@@ -20,6 +20,7 @@ type Job = {
   key: number; file: File; name: string;
   /** 다시 올려도 같은 번호: 답만 못 받은 것이면 서버가 알아보고 두 번 붙이지 않는다 */ token: string;
   error?: string; /** 그대로 다시 올려 볼 만한 실패 */ again?: boolean; /** 됐을 수도 있다 */ unknown?: boolean;
+  /** 그사이 승인이 나 서버가 되물었다 */ late?: boolean; /** 첨부하면 뺄 수 없음을 안다 */ lateOk?: boolean;
   /** 지우기 전에 목록을 다시 읽는 중 */ checking?: boolean;
 };
 type Props = { /** 올릴 곳: "pay=12" 또는 "pro=3&line=4&line=5" */ target: string; pay?: number; files: FileView[]; canAdd: boolean; /** 제외·종류 바꾸기 */ canEdit: boolean; /** 이 화면에 승인 단추가 있는가 */ approving?: boolean };
@@ -39,7 +40,10 @@ export function PayFiles(p: Props) {
   return <Box key={p.target} {...p} />;
 }
 
-function Box({ target, pay, files, canAdd, canEdit, approving }: Props) {
+function Box({ target, pay, files, canAdd, canEdit: could, approving }: Props) {
+  /** 화면을 연 뒤 승인이 난 것을 올리다 알았다: 그때부터 뺄 수 없는 화면으로 다룬다 */
+  const [locked, setLocked] = useState(false);
+  const canEdit = could && !locked;
   const [list, setList] = useState(files);
   const [jobs, setJobs] = useState<Job[]>([]);
   /** 지금 올리는 파일. 나머지는 차례를 기다린다 */
@@ -71,18 +75,28 @@ function Box({ target, pay, files, canAdd, canEdit, approving }: Props) {
   const picks = useRef<HTMLInputElement>(null);
   const shot = useRef<HTMLInputElement>(null);
 
-  // 떠나면 올리던 것을 멈춘다
+  // 떠나면 올리던 것을 멈추고 서버에도 취소를 알린다(이미 받은 파일이 떠난 뒤 붙지 않게)
+  const sent = useRef<Job[]>([]);
+  sent.current = jobs.filter((j) => j.unknown || j.key === now);
   useEffect(() => {
     alive.current = true;
-    return () => {
-      alive.current = false;
+    const drop = () => {
       ctl.current?.abort();
+      for (const j of sent.current) void cancelFile(target, j.token);
+      sent.current = [];
     };
-  }, []);
+    window.addEventListener("pagehide", drop);
+    return () => {
+      window.removeEventListener("pagehide", drop);
+      alive.current = false;
+      drop();
+    };
+  }, [target]);
   // 화면이 처음 떴을 때(뒤로 가기는 옛 화면을 보인다)와 서버가 다시 그렸을 때. 서버가 그린 목록은 그사이 올린 것보다 옛것일 수 있어,
   // 바꿀 수 있는 화면에서는 그대로 쓰지 않고 차례를 기다려 지금 목록을 읽는다
   useEffect(() => {
     setErr("");
+    setLocked(false);
     if (canAdd) void read();
     else setList(files);
   }, [files, canAdd, read]);
@@ -132,6 +146,7 @@ function Box({ target, pay, files, canAdd, canEdit, approving }: Props) {
         setJobs((x) => x.filter((j) => j.key !== job.key));
       } else {
         setJobs((x) => x.map((j) => (j.key === job.key ? { ...j, ...failedJob(j, r) } : j)));
+        if (r.late) setLocked(true);
         void read(); // 답만 못 받고 올라갔을 수 있다. 개수 한도에 걸렸으면 다른 창에서 올린 것이 보인다
       }
     });
@@ -141,22 +156,23 @@ function Box({ target, pay, files, canAdd, canEdit, approving }: Props) {
     if (j.checking || sending()) return;
     // 이미 올라간 파일일 수 있으면 자리가 없어도 보낸다(서버가 같은 번호를 알아본다)
     if (full && !j.unknown) return setErr(FULL);
+    if (j.late && !window.confirm(askAdd([j.name]))) return;
     setErr("");
-    setJobs((x) => x.map((y) => (y.key === j.key ? { ...y, error: undefined, again: undefined } : y)));
+    setJobs((x) => x.map((y) => (y.key === j.key ? { ...y, error: undefined, again: undefined, late: undefined, lateOk: y.lateOk || j.late } : y)));
   };
   /** 올리기 취소. 지금 올리는 것은 멈추고, 차례를 기다리던 것은 뺀다. 앞서 됐는지 모르게 끝난 파일은 남겨 「지우기」가 목록으로 확인하게 한다 */
   const cancel = (j: Job) => {
     if (j.key === now) ctl.current?.abort();
     else setJobs((x) => (j.unknown ? x.map((y) => (y.key === j.key ? { ...y, ...failedJob(y, { ok: false, msg: CANCELLED, again: true }) } : y)) : x.filter((y) => y.key !== j.key)));
   };
-  /** 올리지 못한 파일을 지운다. 됐는지 모르는 것은 목록부터 다시 읽어, 실제로 올라간 파일이 보이게 한다 */
+  /** 올리지 못한 파일을 지운다. 됐는지 모르는 것은 서버에서도 취소해 뒤늦게 붙지 않게 하고, 이미 붙었으면 목록에 보이게 한다 */
   const forget = async (j: Job) => {
     if (j.checking) return;
     if (j.unknown) {
       setJobs((x) => x.map((y) => (y.key === j.key ? { ...y, checking: true } : y)));
-      const r = await read();
+      const r = await inTurn(() => cancelFile(target, j.token));
       if (!alive.current) return;
-      if (!r.ok && r.again) return setJobs((x) => x.map((y) => (y.key === j.key ? { ...y, checking: false, error: `첨부되었는지 확인하지 못해 지우지 않았습니다. ${r.msg}` } : y)));
+      if (!r.ok && r.again) return setJobs((x) => x.map((y) => (y.key === j.key ? { ...y, checking: false, error: `취소되었는지 확인하지 못해 지우지 않았습니다. ${r.msg}` } : y)));
       setSay("증빙 목록을 다시 읽었습니다.");
     }
     setJobs((x) => x.filter((y) => y.key !== j.key));
@@ -168,7 +184,7 @@ function Box({ target, pay, files, canAdd, canEdit, approving }: Props) {
     setErr(roomMsg(!!pay, canEdit, room, all.length));
     const put = all.slice(0, Math.max(0, room)).map((file, i) => ({ file, name: how === "paste" && /^image\.\w+$/.test(file.name) ? pasted(i) : file.name }));
     if (!put.length || (how !== "pick" && !canEdit && !window.confirm(askAdd(put.map((f) => f.name))))) return;
-    setJobs((x) => [...x, ...put.map((f) => ({ ...f, key: ++seq.current, token: crypto.randomUUID() }))]);
+    setJobs((x) => [...x, ...put.map((f) => ({ ...f, key: ++seq.current, token: crypto.randomUUID(), lateOk: !canEdit }))]);
   };
   const addRef = useRef(add);
   addRef.current = add;

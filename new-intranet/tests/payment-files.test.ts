@@ -18,7 +18,7 @@ import { cleanFileName, FILE_KEEP_YEARS, guessKind, isHeic, MAX_DRAFT_FILES, MAX
 import { shrinkSize } from "@/lib/fileClient";
 import { bodyWithin, disposition } from "@/lib/fileHttp";
 import { uniqueNames, zipFits, zipStream, type ZipEntry } from "@/lib/zip";
-import { addFile, attachDrafts, checkFilesSeen, draftKey, filesOfDraft, filesOfPayment, projectFiles, pruneFiles, pruneSoon, setFileKind, takeOffFile, viewPayment, visibleFile } from "@/lib/repo/paymentFiles";
+import { addFile, attachDrafts, cancelUpload, checkFilesSeen, draftKey, LateAsk, filesOfDraft, filesOfPayment, projectFiles, pruneFiles, pruneSoon, setFileKind, takeOffFile, viewPayment, visibleFile } from "@/lib/repo/paymentFiles";
 import { CUTOVER_CONSTRAINTS } from "@/lib/constraints";
 import { CUTOVER_WIPE, wipeSql } from "@/lib/cutover";
 import { applyPaymentAction, deletePayment, getPayment, lockLines, lockPayment, PAYMENT_BODY, PAYMENT_LOCK_TX, PAYMENT_VER } from "@/lib/repo/payments";
@@ -29,7 +29,9 @@ import { startFakeGcp } from "./fakeGcp";
 
 const PDF = Buffer.from("%PDF-1.4\n시험\n%%EOF");
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("png")]);
-const who = (id: string, sub: string, manager = ""): Member => ({ neo_no: 1, neo_id: id, neo_name: id, neo_team: "기획실", neo_subteam: sub, neo_manager: manager, neo_auth: 1 }) as unknown as Member;
+/** 직원 번호는 사람마다 다르다 */
+let lastNo = 990_000;
+const who = (id: string, sub: string, manager = ""): Member => ({ neo_no: ++lastNo, neo_id: id, neo_name: id, neo_team: "기획실", neo_subteam: sub, neo_manager: manager, neo_auth: 1 }) as unknown as Member;
 
 describe("파일 규칙", () => {
   it("형식은 이름이 아니라 머리 바이트로 정한다", () => {
@@ -128,7 +130,7 @@ describe("페이먼트에 붙이고 빼기", () => {
     await setPaymentLines(id, [line], pool());
     return id;
   };
-  const put = (m: Member, pay: number, name = "견적서.pdf", data: Uint8Array = PDF) => addFile(m, { pay }, { name, kind: guessKind(name), data });
+  const put = (m: Member, pay: number, name = "견적서.pdf", data: Uint8Array = PDF, lateOk = true) => addFile(m, { pay }, { name, kind: guessKind(name), data, lateOk });
   /** 내용이 남아 있는(지우지 않은) 파일 */
   const keys = async () => (await rows<{ obj_key: string }>("SELECT obj_key FROM app_file WHERE by_id LIKE '\\_\\_tf%' AND wiped_at IS NULL")).map((r) => r.obj_key);
   const col = async (id: number, c: string) => (await one<Record<string, string | null>>(`SELECT ${c} v FROM app_file WHERE id = ?`, [id]))?.v;
@@ -384,11 +386,68 @@ describe("페이먼트에 붙이고 빼기", () => {
     expect((await send()).map((x) => x.id)).not.toContain(f.id);
     // 처리하다 멈춘 것: 잠깐은 기다리라고 하고, 오래되면 새로 받는다
     const dead = randomUUID(), t = { pro, lines: [l2] };
-    const id = (await exec("INSERT INTO app_file (obj_key, name, mime, bytes, crc32, kind, token, by_id, uploaded_at, unlinked_at) VALUES (?, 'a.pdf', 'application/pdf', 1, 1, '기타', ?, ?, ?, ?)", [`pay/2026/${randomUUID()}`, dead, me.neo_id, nowKst(), nowKst()])).insertId;
+    const id = (await exec("INSERT INTO app_file (obj_key, name, mime, bytes, crc32, kind, token, by_no, by_id, uploaded_at, unlinked_at) VALUES (?, 'a.pdf', 'application/pdf', 1, 1, '기타', ?, ?, ?, ?, ?)", [`pay/2026/${randomUUID()}`, dead, me.neo_no, me.neo_id, nowKst(), nowKst()])).insertId;
     await expect(send(t, dead)).rejects.toThrow("아직 처리하고");
     await exec("UPDATE app_file SET uploaded_at = DATE_SUB(uploaded_at, INTERVAL 5 MINUTE) WHERE id = ?", [id]);
     expect(await send(t, dead)).toHaveLength(1);
     expect(await col(id, "purged_at")).not.toBeNull();
+  });
+
+  it("같은 아이디로 다시 등록한 다른 직원은 앞 직원이 저장 전에 올려 둔 증빙을 이어받지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const [l1] = await addLines(1), t = { pro, lines: [l1] }, token = randomUUID();
+    const again = who(me.neo_id, "기획1팀");
+    const [f] = await addFile(me, t, { name: "a.pdf", kind: "기타", data: PDF, token });
+    expect(await filesOfDraft(again, pro, [l1])).toEqual([]);
+    await expect(visibleFile(again, f.id)).rejects.toThrow("찾을 수 없습니다");
+    expect(await takeOffFile(again, t, f.id)).toEqual([]);
+    expect((await filesOfDraft(me, pro, [l1])).map((x) => x.id)).toEqual([f.id]);
+    expect(await addFile(again, t, { name: "b.pdf", kind: "기타", data: PDF, token })).toHaveLength(1);
+    const pay = await newPay(l1);
+    await tx(async (c) => expect(await attachDrafts(again, pro, [l1], pay, c)).toMatchObject({ n: 1, others: expect.stringContaining("1개") }));
+    expect((await filesOfPayment(pay)).map((x) => x.name)).toEqual(["b.pdf"]);
+  });
+
+  it("취소한 올리기는 먼저 왔든 나중에 왔든 붙지 않고, 이미 붙은 것은 그대로 둔다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const [l1] = await addLines(1), pay = await newPay(l1);
+    const send = (token: string) => addFile(me, { pay }, { name: "a.pdf", kind: "기타", data: PDF, token });
+    // 취소가 먼저
+    const early = randomUUID();
+    await cancelUpload(me, early);
+    await cancelUpload(me, early);
+    await expect(send(early)).rejects.toThrow("취소한 파일");
+    // 서버가 내용까지 받고 붙이려는 순간(페이먼트 자물쇠를 기다리는 중)에 취소
+    const mid = randomUUID();
+    let run!: Promise<unknown>;
+    await tx(async (c) => {
+      await lockPayment(pay, c);
+      run = send(mid).then(() => "붙음", (e: Error) => e.name);
+      await new Promise((r) => setTimeout(r, 400));
+      await cancelUpload(me, mid);
+    }, undefined, PAYMENT_LOCK_TX);
+    expect(await run).not.toBe("붙음");
+    expect(await filesOfPayment(pay)).toEqual([]);
+    expect(await one("SELECT purged_at IS NOT NULL p, wiped_at IS NOT NULL w FROM app_file WHERE token = ?", [mid])).toEqual({ p: 1, w: 1 });
+    await expect(send(mid)).rejects.toThrow("취소한 파일");
+    // 이미 붙은 뒤
+    const done = randomUUID();
+    await send(done);
+    await cancelUpload(me, done);
+    expect((await filesOfPayment(pay)).map((x) => x.gone)).toEqual([false]);
+    // 다른 사람의 번호는 건드리지 않는다
+    await cancelUpload(team, done);
+    expect(await filesOfPayment(pay)).toHaveLength(1);
+  });
+
+  it("화면을 연 뒤 승인이 났으면 묻기 전에는 붙이지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const [l1] = await addLines(1), pay = await newPay(l1);
+    await put(me, pay, "a.pdf", PDF, false);
+    await exec("UPDATE QUOTATION_PAYMENT SET PAY_STATUS = 'Y', REQ_MANAGER = 'Y' WHERE num = ?", [pay]);
+    await expect(put(me, pay, "b.pdf", PDF, false)).rejects.toBeInstanceOf(LateAsk);
+    expect(await filesOfPayment(pay)).toHaveLength(1);
+    expect((await put(me, pay, "b.pdf")).map((x) => x.late)).toEqual([false, true]);
   });
 
   it("이미 제외된 것을 또 제외하면 지금 목록을, 다른 곳으로 옮겨 간 파일은 알림을 받는다", async (ctx) => {
