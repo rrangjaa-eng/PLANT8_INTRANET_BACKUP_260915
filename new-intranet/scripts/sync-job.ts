@@ -936,7 +936,7 @@ async function closeAfterCutover(bucket: string, database: string, cut: Cutover 
   if (days < AFTER_CUTOVER_DAYS && !force) throw new Error(`전환한 지 ${days}일입니다. ${AFTER_CUTOVER_DAYS}일이 지난 뒤 정리합니다`);
   const st = await getSyncState();
   if (oldInputOpen(st) && !force)
-    throw new Error(`전환 뒤 예전 인트라넷 입력 경고를 아직 확인하지 않았습니다(${dumpWhen(st!.old_input_ref!)} 자료: ${st!.old_input_note ?? ""}). 설정 → 자동 가져오기 화면에서 「확인함」을 누른 뒤 정리합니다`);
+    throw new Error(`전환 뒤 예전 인트라넷 입력 경고를 아직 확인하지 않았습니다(${dumpWhen(st!.old_input_ref!)} 자료: ${st!.old_input_note ?? ""}). 시스템 설정 > 자료 가져오기·전환 화면에서 「확인함」을 누른 뒤 정리합니다`);
   const names = syncDbs(database);
   for (const n of [names.snapshot, names.stage, names.oldInput, names.base]) await pool().query(`DROP DATABASE IF EXISTS \`${n}\``);
   await clearPasswordNotes();
