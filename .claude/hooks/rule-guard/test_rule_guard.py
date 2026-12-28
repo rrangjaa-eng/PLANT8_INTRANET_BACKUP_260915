@@ -54,7 +54,7 @@ class Guard(unittest.TestCase):
             "codex exec -m gpt-x -c model_reasoning_effort=\"xhigh\" 검토", "codex review --base main", "codex -m gpt-x exec 검토",
             "cd app && timeout 900 codex exec -m gpt-x 검토 > out.txt 2>&1", "for i in 1 2; do (X=1 codex exec 검토 &) ; done",
             "git status # 확인\ncodex exec 검토", "codex exec - <<'E'\n내용 --effort medium -m x\nE", "codex exec \\\n -m gpt-x 검토", "cat > a.md <<'E'\nit's\nE\ncodex exec 검토", "codex exec -m gpt-x -- --effort medium",
-            "codex exec \"$(cat p.txt)\"", "codex exec -- \"$PROMPT\"", "codex exec 작업 # -m gpt-x --effort medium", f"codex exec {OK} 하나 && codex exec 둘",
+            "codex exec \"$(cat p.txt)\"", "codex exec -- \"$PROMPT\"", "codex exec - <<'E'\n권한 비트 (1 << 3) 변경을 검토해줘\nE", "codex exec 작업 # -m gpt-x --effort medium", f"codex exec {OK} 하나 && codex exec 둘",
         ):
             self.assertIn("코덱스 실행을 멈췄", self.bash(command) or "", command)
 

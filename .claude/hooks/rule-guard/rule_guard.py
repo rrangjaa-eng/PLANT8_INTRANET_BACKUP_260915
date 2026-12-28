@@ -40,9 +40,12 @@ def codex_runs(command):
     """명령에 바로 적힌 codex exec·review 마다 (인자, 폴더, 검토인지). 따옴표 안·스크립트 속은 보지 않는다."""
     bodies = []
 
-    def lift(found):  # 여러 줄 입력의 본문은 떼어 내고 번호만 남긴다
+    def lift(found):  # 여러 줄 입력의 본문은 떼어 내고 표식만 남긴다
         bodies.append(found[4] or "")
-        return f"<< {len(bodies) - 1}{found[3]}"
+        return f"<< rule_guard_body_{len(bodies) - 1}{found[3]}"
+
+    def restore(part):
+        return re.sub(r"<< rule_guard_body_(\d+)", lambda found: bodies[int(found[1])], part)
 
     text = HEREDOC.sub(lift, command.replace("\\\n", " "))
     lexer = shlex.shlex(COMMENT.sub(lambda found: found[1] or "", text), posix=True, punctuation_chars="();<>|&\n")
@@ -50,7 +53,7 @@ def codex_runs(command):
     runs, words, given, folder, outer, redirect, moved = [], [], [], "", [], "", False
     for token in [*lexer, "\n"]:
         if redirect:  # > 파일, < 파일, << 끝표시
-            given += [bodies[int(token)] if redirect == "<<" else token] if "<" in redirect else []
+            given += [restore("<< " + token)] if "<" in redirect else []
             redirect = ""
         elif not token or not set(token) <= set("();<>|&\n"):
             words.append(token)
@@ -67,7 +70,7 @@ def codex_runs(command):
             elif words and words[0].split("/")[-1] == "codex" and "(" not in token and is_run(args):
                 before = options(args)
                 said = [arg for arg, last in zip(before, ["", *before]) if arg[:1] != "-" and last not in PLACES] + args[len(before) :] + given
-                said = [re.sub(r"<< (\d+)", lambda found: bodies[int(found[1])], part) for part in said]  # "$(cat <<끝 …)" 속 본문
+                said = [restore(part) for part in said]  # "$(cat <<끝 …)" 속 본문
                 review = not moved and any(re.search(REVIEW, part, re.I) for part in said)
                 runs.append((args, os.path.join(folder, option(args, "-C", "--cd", "cd") or ""), review))
             given = args + given if token == "|" and words[:1] and words[0] in {"echo", "printf", "cat"} else []  # 파이프로 넘긴 글
