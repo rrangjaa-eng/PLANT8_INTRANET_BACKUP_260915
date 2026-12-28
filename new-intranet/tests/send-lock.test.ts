@@ -9,6 +9,7 @@ import { ActionForm, SENT } from "@/components/ActionForm";
 import { EMPTY_ATTR, PRINT_BLOCKED, printBlock, STALE_ATTR, UNSAVED_ATTR } from "@/lib/unsaved";
 import { REOPEN_NOTE } from "@/lib/rules";
 import { ClashNote } from "@/components/ClashNote";
+import { isEl } from "@/components/formDom";
 import { Flash } from "@/components/Flash";
 import { mount } from "./runHooks";
 
@@ -70,11 +71,15 @@ describe("묶음의 「그 값으로」", () => {
 });
 
 describe("폼 밖에 있는 칸(form 속성으로 이은 칸)", () => {
-  class El extends EventTarget { inert = false; dataset: Record<string, string> = {}; isConnected = true; constructor(public name = "") { super(); } focus = () => { (document as { activeElement: unknown }).activeElement = this; }; }
-  class Form extends El { elements: El[] = []; inner: El[] = []; contains = (x: unknown) => this.inner.includes(x as El); }
+  /** 칸이 아닌 요소(단추·폼). 진짜 화면처럼 칸(El)만 HTMLInputElement 다: 같은 것으로 두면 단추를 칸으로 세어, 단추를 빠뜨려도 시험이 통과했다 */
+  class Any extends EventTarget { inert = false; dataset: Record<string, string> = {}; isConnected = true; constructor(public name = "") { super(); } focus = () => { (document as { activeElement: unknown }).activeElement = this; }; }
+  class El extends Any {}
+  class Form extends Any { elements: Any[] = []; inner: El[] = []; contains = (x: unknown) => this.inner.includes(x as El); }
+  class Button extends Any { type = "button"; }
   afterEach(() => { send.pending = false; vi.unstubAllGlobals(); });
   function open() {
-    for (const k of ["HTMLInputElement", "HTMLSelectElement", "HTMLTextAreaElement", "HTMLElement"]) vi.stubGlobal(k, El);
+    for (const k of ["HTMLInputElement", "HTMLSelectElement", "HTMLTextAreaElement"]) vi.stubGlobal(k, El);
+    vi.stubGlobal("HTMLElement", Any);
     vi.stubGlobal("window", new EventTarget());
     vi.stubGlobal("document", { body: new El("body"), activeElement: null });
     const form = new Form("form"), inside = new El("in"), date = new El("due_date");
@@ -121,10 +126,11 @@ describe("폼 밖에 있는 칸(form 속성으로 이은 칸)", () => {
     }
   });
   it("폼 밖 칸의 값을 바꾸는 단추(「그 값으로」)도 함께 잠그고 푼다", () => {
-    const a = open(), take = Object.assign(new El(), { type: "button" });
-    a.form.elements.push(take);
+    const a = open(), take = new Button(), gone = Object.assign(new Button(), { type: "submit" });
+    expect(isEl(take)).toBe(false);
+    a.form.elements.push(take, gone);
     a.set(true);
-    expect(take.inert).toBe(true);
+    expect([take.inert, gone.inert]).toEqual([true, false]);
     a.set(false);
     expect(take.inert).toBe(false);
     // 단추를 칸과 같은 폼에 잇는 곳은 둘이다
