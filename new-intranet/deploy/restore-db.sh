@@ -195,22 +195,39 @@ put_keep() {
   keep_table_sql | run_sql mail-table && import_csv "$S_files-mail.csv" "$KEEP_TABLE" "$KEEP_COLS" && keep_sql | run_sql mail || return 1
 }
 # 한 달 뒤 정리를 마친 뒤였으면 그 결과를 되살린 DB 에도 적는다(까닭은 common.sh closed_query). 여러 번 돌려도 된다.
-put_closed() {
-  local got at now
-  got="$(obj_read "$S_files-closed.csv")" || return
-  got="${got//\"/}"
+# 전환 전 자료로 되살리면 운영 DB 에서 그 사실이 사라지므로, 처음 읽었을 때 버킷의 지워지지 않는 자리(CLOSINGS, 줄마다 「전환이 끝난 때|정리를 마친 때」)에
+# 남기고 되살릴 때마다 그 줄을 모두 적어 본다: 같은 전환일 때만 적힌다(closed_sql)
+CLOSINGS="$BUCKET/closings/list.txt"
+# closed_query 의 결과를 읽는다 → CUT(전환 상태), CLOSED(정리를 마쳤으면 CLOSINGS 의 한 줄, 아니면 빈 값). 온전하지 않으면 실패
+closed_parse() {
+  local t='[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:]{8}' got="${1//\"/}" re
+  CUT=""; CLOSED=""
   [ "$got" != 끝 ] || return 0
-  at="${got%%$'\n'*}"
-  [ "$got" = "$at"$'\n끝' ] && [[ "$at" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9:]{8}$ ]] || return 2
-  closed_sql "$at" | run_sql closed || return 1
-  # 전환이 끝난 자료에만 적힌다(closed_sql). 정말 적혔는지 되살린 DB 에서 다시 읽어 알린다
-  # 같은 이름의 파일이 있으면 내보내기가 실패하므로 이번 실행 번호를 붙인다
-  export_csv "$S_files-$S_run-closed-now.csv" "$(closed_query)" && now="$(obj_read "$S_files-$S_run-closed-now.csv")" || return 1
-  if [ "${now//\"/}" = 끝 ]; then
-    TODO+=("되살린 자료는 전환이 끝나기 전의 것이라, 다시 전환할 때 쓰는 예전 비밀번호 지문과 떠 둔 업체 계좌를 남겨 두었습니다. 다시 전환하려면 가져오기 작업이 있어야 하는데 한 달 정리를 마치면 지우므로, 먼저 시스템 담당에게 알려 주세요.")
-    return 0
+  re="^([a-z]+)\\|($t)?\\|($t)?"$'\n끝$'
+  [[ "$got" =~ $re ]] || return 1
+  CUT="${BASH_REMATCH[1]}"
+  if [ "$CUT" = done ] && [ -n "${BASH_REMATCH[3]}" ]; then CLOSED="${BASH_REMATCH[2]}|${BASH_REMATCH[3]}"; fi
+}
+put_closed() {
+  local all got now fin at rc=0 bad=0
+  all="$(obj_read "$CLOSINGS")" || rc=$?
+  [ "$rc" != 1 ] || return 1
+  rc=0; got="$(obj_read "$S_files-closed.csv")" || rc=$?
+  [ "$rc" != 1 ] || return 1
+  if [ "$rc" = 2 ] || ! closed_parse "$got"; then bad=2
+  elif [ -n "$CLOSED" ] && ! grep -qxF -- "$CLOSED" <<<"$all"; then
+    all="${all:+$all$'\n'}$CLOSED"
+    gcloud storage cp - "$CLOSINGS" <<<"$all" >/dev/null || return 1
   fi
-  echo "전환 뒤 한 달 정리를 마친 상태(${at})를 되살린 자료에도 적고, 함께 돌아온 예전 비밀번호 지문과 떠 둔 업체 계좌를 비웠습니다."
+  [ -n "$all" ] || return "$bad"
+  while IFS='|' read -r fin at; do closed_sql "$fin" "$at"; done <<<"$all" | run_sql closed || return 1
+  # 정말 적혔는지 되살린 DB 에서 다시 읽어 알린다. 같은 이름의 파일이 있으면 내보내기가 실패하므로 이번 실행 번호를 붙인다
+  export_csv "$S_files-$S_run-closed-now.csv" "$(closed_query)" && now="$(obj_read "$S_files-$S_run-closed-now.csv")" && closed_parse "$now" || return 1
+  if [ -n "$CLOSED" ]; then
+    echo "전환 뒤 한 달 정리를 마친 상태(${CLOSED#*|})를 되살린 자료에도 적고, 함께 돌아온 예전 비밀번호 지문과 떠 둔 업체 계좌를 비웠습니다."
+  elif [ "$CUT" != done ]; then
+    TODO+=("되살린 자료는 전환이 끝나기 전의 것이라, 다시 전환할 때 쓰는 예전 비밀번호 지문과 떠 둔 업체 계좌를 남겨 두었습니다. 다시 전환하려면 가져오기 작업이 있어야 하는데 한 달 정리를 마치면 지우므로, 먼저 시스템 담당에게 알려 주세요.")
+  else return "$bad"; fi
 }
 put_lost() {
   saved_whole "$S_files-lost.csv" 9000000000000000000 || return

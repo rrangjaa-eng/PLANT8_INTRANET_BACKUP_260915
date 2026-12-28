@@ -67,5 +67,7 @@ describe("버킷 폴더 한 곳", () => {
     const closed = folders.folders.filter((f) => f.close).map((f) => f.prefix);
     expect(closed).toEqual(expect.arrayContaining(["sync/", "keep/", "migrate/"]));
     expect(closed).not.toContain("cafe24/");
+    // 정리한 사실은 버킷도 정리도 지우지 않는다(되살리기가 몇 번이든 다시 읽는다)
+    expect(folders.folders.find((f) => f.prefix === "closings/")).toMatchObject({ days: null, close: false });
   });
 });
