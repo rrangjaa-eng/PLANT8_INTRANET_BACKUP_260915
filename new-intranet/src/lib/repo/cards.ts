@@ -3,9 +3,9 @@ import type { PoolConnection } from "mysql2/promise";
 import { FormError } from "../form";
 import { lockFresh } from "../fresh";
 import { isMgmt, teamOfSubteam, type Member } from "../roles";
-import { roleTeamSql, seeCardWhere, subteamIsSql, teamNameSql } from "../roleSql";
+import { activeSql, idIsSql, roleTeamSql, seeCardWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { CARD_GENERAL, KIND_ALIAS } from "../cardKinds";
-import { canEditCardUse, LINE_STATUS, projectLocked, lineAmounts, type CardProject } from "../rules";
+import { canEditCardUse, canReturnCardUse, LINE_STATUS, projectLocked, lineAmounts, type CardProject } from "../rules";
 import { holdCard, resolveCategory } from "./masters";
 import { cmpYmd, dotOf, isoOf, parseYmd, yearInRange, yearOfDateSql } from "../dates";
 import { looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
@@ -57,6 +57,8 @@ export type CardFilter = {
   /** 등록자 이름 */
   writer?: string;
   card?: string;
+  /** "1" = 「내 행사 아님」으로 돌아와 프로젝트를 다시 골라야 하는 것만 (내가 등록한 것, 관리팀·대표는 모두) */
+  returned?: string;
 };
 
 export type CardRow = CardUse & {
@@ -71,6 +73,11 @@ export type CardRow = CardUse & {
   /** 연결된 프로젝트의 지금 이름·행사일 (행사 없는 사용이면 null) */
   project_name: string | null;
   project_date: string | null;
+  /** 연결된 프로젝트의 등록자 아이디 */
+  project_writeid: string | null;
+  /** 「내 행사 아님」으로 돌아온 내역이면 돌려보낸 사람과 떼기 전 프로젝트 이름 */
+  returned_by: string | null;
+  returned_from: string | null;
 };
 
 /**
@@ -106,6 +113,13 @@ function where(f: CardFilter, me: Member) {
   if (f.card) (w.push("A.card_gbn = ?"), p.push(f.card));
   if (f.kind === "event") w.push(`${kindSql("A.gubun")} = ''`);
   else if (f.kind && (CARD_GENERAL as readonly string[]).includes(f.kind)) (w.push(`${kindSql("A.gubun")} = ?`), p.push(f.kind));
+  if (f.returned === "1") {
+    w.push("EXISTS (SELECT 1 FROM app_card_return R WHERE R.card_use_num = A.num)");
+    if (!isMgmt(me)) {
+      const mine = idIsSql("A.writeID", me.neo_id);
+      (w.push(mine.sql), p.push(...mine.params));
+    }
+  }
   // 열람 범위: 규칙은 rules.canSeeCardUse 하나, SQL 판은 roleSql.seeCardWhere (목록·검색 칸 목록이 모두 이 where 를 쓴다)
   const see = seeCardWhere("A.", "B.", me);
   if (see) (w.push(see.sql), p.push(...see.params));
@@ -137,8 +151,9 @@ export async function listCardUses(f: CardFilter, me: Member, offset: number, li
   const w = where(f, me);
   const list = await rows<CardRow>(
     `SELECT A.*, B.pro_num project_num, B.subteam project_subteam, B.common_project project_common,
-            B.confirm_manager, B.confirm_kuckjang, B.confirm_admin, B.confirm_ceo, B.project_name, B.project_date
-     FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num
+            B.confirm_manager, B.confirm_kuckjang, B.confirm_admin, B.confirm_ceo, B.project_name, B.project_date, B.writeid project_writeid,
+            T.returned_by, T.project_name returned_from
+     FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num LEFT JOIN app_card_return T ON T.card_use_num = A.num
      WHERE ${w.sql} ORDER BY ${orderSql(sort, CARD_SORT, "A.app_date DESC, A.num DESC")} LIMIT ?, ?`,
     [...w.params, offset, limit],
   );
@@ -164,12 +179,11 @@ export type CardUseInput = {
   event_num: number | null;
   event_tit: string;
   event_date: string;
-  used_date: string;
   writer: string; // 등록자 이름
-  used_name: string; // 사용자
 };
 
-export type CardItem = { reason: string; money: number; remark: string };
+/** 영수증 한 장: 사용일(점 형식)·사용자·업체·금액·사용 내용. 한 번에 등록해도 영수증마다 쓴 날과 쓴 사람이 다르다 */
+export type CardItem = { used_date: string; used_name: string; reason: string; money: number; remark: string };
 
 /**
  * 법인카드 사용 등록 (옛 cardused_insert): CARD_USED 한 행 + 같은 프로젝트의 견적 줄 한 행
@@ -240,24 +254,28 @@ export async function insertCardUses(v: CardUseInput, items: CardItem[], writerI
          VALUES (?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?,?,?,?,?,?)`,
         [
           general ? null : v.cate1, c.cate1_name, c.cate1_align, general ? null : v.cate2, c.cate2_name, c.cate2_align, teamOfSubteam(v.neo_subteam), v.neo_subteam, v.card_gbn,
-          v.gubun, v.writer, writerId, v.event_num, v.event_tit, v.event_date, v.used_name, v.used_date, it.reason, it.remark, it.money, now,
+          v.gubun, v.writer, writerId, v.event_num, v.event_tit, v.event_date, it.used_name, it.used_date, it.reason, it.remark, it.money, now,
         ],
         conn,
       );
       ids.push(r.insertId);
       if (general) continue; // 일반관리비·접대비는 프로젝트 견적 줄을 만들지 않는다
-      await exec(
-        `INSERT INTO QUOTATION_LINE (writeID, pro_num, cate1_num, cate2_num, cate1_name, cate2_name, quo_price, quo_soo, quo_day,
-           quo_expect, quo_execute, quo_benefit, card_num, quo_company, quo_remark, pay_status, app_date)
-         VALUES (?,?,?,?,?,?, 0,0,0,0, ?, ?, ?, ?, '카드사용', ?, ?)`,
-        [writerId, v.event_num, v.cate1, v.cate2, c.cate1_name, c.cate2_name, it.money, cardLineBenefit(it.money), r.insertId, v.card_gbn, LINE_STATUS.card, now],
-        conn,
-      );
+      await insertCardLine(r.insertId, writerId, v, c, it.money, conn);
     }
     if (alsoDo) await alsoDo(conn, ids);
     return ids;
   });
 }
+
+/** 카드 사용에 딸린 견적 항목 한 줄 (견적가 0, 실행가 = 사용 금액) */
+const insertCardLine = (cardUseNum: number, writerId: string | null, v: CardUseInput, c: { cate1_name: string | null; cate2_name: string | null }, money: number, conn: Db) =>
+  exec(
+    `INSERT INTO QUOTATION_LINE (writeID, pro_num, cate1_num, cate2_num, cate1_name, cate2_name, quo_price, quo_soo, quo_day,
+       quo_expect, quo_execute, quo_benefit, card_num, quo_company, quo_remark, pay_status, app_date)
+     VALUES (?,?,?,?,?,?, 0,0,0,0, ?, ?, ?, ?, '카드사용', ?, ?)`,
+    [writerId, v.event_num, v.cate1, v.cate2, c.cate1_name, c.cate2_name, money, cardLineBenefit(money), cardUseNum, v.card_gbn, LINE_STATUS.card, nowKst()],
+    conn,
+  );
 
 /** 카드 사용 줄의 매출이익: 단가·수량·일수 0(견적가 0)에 실행가 = 사용 금액. 계산은 줄 금액 규칙 rules.lineAmounts 하나 */
 const cardLineBenefit = (money: number) => lineAmounts({ price: 0, qty: 0, days: 0, execute: money }).benefit;
@@ -286,16 +304,22 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
          used_money=? WHERE num = ?`,
       [
         general ? null : v.cate1, c.cate1_name, c.cate1_align, general ? null : v.cate2, c.cate2_name, c.cate2_align, teamOfSubteam(v.neo_subteam), v.neo_subteam, v.card_gbn, v.writer,
-        v.event_num, v.event_tit, v.event_date, v.used_name, v.used_date, it.reason, it.remark, it.money, num,
+        v.event_num, v.event_tit, v.event_date, it.used_name, it.used_date, it.reason, it.remark, it.money, num,
       ],
       conn,
     );
-    if (!general) await exec(
-      `UPDATE QUOTATION_LINE SET pro_num=?, cate1_num=?, cate2_num=?, cate1_name=?, cate2_name=?, quo_price=0, quo_soo=0, quo_day=0,
-         quo_expect=0, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark='카드사용', pay_status=? WHERE card_num = ?`,
-      [v.event_num, v.cate1, v.cate2, c.cate1_name, c.cate2_name, it.money, cardLineBenefit(it.money), v.card_gbn, LINE_STATUS.card, num],
-      conn,
-    );
+    if (!general) {
+      // 행사에 붙은 카드 사용은 늘 견적 항목 하나와 짝이다. 「내 행사 아님」으로 떼면서 지운 항목은 새 프로젝트에 다시 만든다
+      if (await one("SELECT num FROM QUOTATION_LINE WHERE card_num = ? LIMIT 1", [num], conn))
+        await exec(
+          `UPDATE QUOTATION_LINE SET pro_num=?, cate1_num=?, cate2_num=?, cate1_name=?, cate2_name=?, quo_price=0, quo_soo=0, quo_day=0,
+             quo_expect=0, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark='카드사용', pay_status=? WHERE card_num = ?`,
+          [v.event_num, v.cate1, v.cate2, c.cate1_name, c.cate2_name, it.money, cardLineBenefit(it.money), v.card_gbn, LINE_STATUS.card, num],
+          conn,
+        );
+      else await insertCardLine(num, old.writeID, v, c, it.money, conn);
+      await exec("DELETE FROM app_card_return WHERE card_use_num = ?", [num], conn);
+    }
     if (alsoDo) await alsoDo(conn, old);
     return old;
   }, undefined, { readCommitted: true });
@@ -316,13 +340,53 @@ export async function deleteCardUse(num: number, me?: Member): Promise<boolean> 
     };
     await lockCardProjects([peek], conn, { owner: { me, lockCard } });
     await exec("DELETE FROM QUOTATION_LINE WHERE card_num = ?", [num], conn);
+    await exec("DELETE FROM app_card_return WHERE card_use_num = ?", [num], conn);
     return (await exec("DELETE FROM CARD_USED WHERE num = ?", [num], conn)).affectedRows > 0;
   }, undefined, { readCommitted: true });
 }
 
-/** 이 프로젝트에 남아 있는 법인카드 사용 번호 (견적 줄의 card_num 과 맞춰 본다) */
-export async function cardNumsForProject(proNum: number) {
-  return new Set((await rows<{ num: number }>("SELECT num FROM CARD_USED WHERE event_num = ?", [proNum])).map((r) => Number(r.num)));
+export type CardReturn = { pro_num: number; project_name: string; returned_at: string; returned_by: string };
+/** 「내 행사 아님」으로 돌아온 내역이면 그 기록 */
+export const getCardReturn = (num: number, db: Db = pool()) => one<CardReturn>("SELECT pro_num, project_name, returned_at, returned_by FROM app_card_return WHERE card_use_num = ?", [num], db);
+
+/**
+ * 「내 행사 아님」: 프로젝트에서 떼고(견적 항목 삭제, 행사 번호 비움) 붙인 사람이 다시 고르도록 표시를 남긴다. 떼기 전 행사명은 내역에 그대로 남는다.
+ * proNum: 화면에서 본 프로젝트. 그사이 다른 프로젝트로 옮겨졌거나 이미 떼어졌으면 멈춘다.
+ * alsoDo: 같은 트랜잭션에서 할 일(변경 기록). before 는 떼기 전 모습
+ */
+export async function returnCardUse(num: number, proNum: number, me: Member, alsoDo?: (c: PoolConnection, before: CardUse) => Promise<unknown>): Promise<CardUse> {
+  return tx(async (conn) => {
+    const moved = () => new FormError("그사이 이 프로젝트에서 빠졌거나 삭제된 내역입니다. 화면을 새로 불러와 확인해 주세요.");
+    if (Number(await peekCardEvent(num, conn)) !== proNum) throw moved();
+    let before: CardUse | undefined;
+    await lockCardProjects([proNum], conn, { target: proNum, owner: { lockCard: async () => {
+      before = await one<CardUse>("SELECT * FROM CARD_USED WHERE num = ? FOR UPDATE", [num], conn);
+      if (!before || Number(before.event_num) !== proNum) throw moved();
+      return before;
+    } } });
+    const p = await one<CardProject & { project_name: string | null }>(`SELECT project_name, ${CARD_PROJECT_COLS} FROM fone_project WHERE pro_num = ?`, [proNum], conn);
+    if (!canReturnCardUse(me, before!, p ?? null)) throw new FormError("프로젝트 등록자만 관리팀·대표 승인 전까지 「내 행사 아님」으로 돌려보낼 수 있습니다.");
+    await exec("DELETE FROM QUOTATION_LINE WHERE card_num = ?", [num], conn);
+    await exec("UPDATE CARD_USED SET event_num = NULL WHERE num = ?", [num], conn);
+    await exec("REPLACE INTO app_card_return (card_use_num, pro_num, project_name, returned_at, returned_by) VALUES (?, ?, ?, ?, ?)",
+      [num, proNum, (p?.project_name ?? "").slice(0, 200), nowKst(), me.neo_name], conn);
+    if (alsoDo) await alsoDo(conn, before!);
+    return before!;
+  }, undefined, { readCommitted: true });
+}
+
+/** 「사용자」 칸에서 고르는 이름: 로그인할 수 있는 직원 */
+export const cardUserNames = async () =>
+  (await rows<{ t: string }>(`SELECT DISTINCT ${teamNameSql("M.neo_name")} t FROM fone_member M WHERE ${activeSql("M.")}`)).map((r) => r.t).filter(Boolean).sort((a, b) => a.localeCompare(b, "ko"));
+/** 이 사람이 지난번에 등록한 카드번호 (새 등록 양식에 미리 골라 둔다) */
+export async function lastCardOf(id: string): Promise<string | null> {
+  const mine = idIsSql("writeID", id);
+  return (await one<{ g: string | null }>(`SELECT card_gbn g FROM CARD_USED WHERE ${mine.sql} ORDER BY app_date DESC, num DESC LIMIT 1`, mine.params))?.g ?? null;
+}
+
+/** 이 프로젝트에 남아 있는 법인카드 사용 번호와 등록자 아이디 (견적 줄의 card_num 과 맞춰 본다) */
+export async function cardWritersForProject(proNum: number): Promise<Map<number, string | null>> {
+  return new Map((await rows<{ num: number; writeID: string | null }>("SELECT num, writeID FROM CARD_USED WHERE event_num = ?", [proNum])).map((r) => [Number(r.num), r.writeID]));
 }
 
 /** 법인카드 검색의 「사용한 팀」 목록: 이 사람이 볼 수 있는 사용 내역에 실제로 있는 팀만 */

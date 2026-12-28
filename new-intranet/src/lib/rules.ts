@@ -863,6 +863,14 @@ export function canEditCardUse(m: Member, c: CardOwner, p: CardProject | null) {
   return cardUseOpen(m, c, p);
 }
 
+/**
+ * 「내 행사 아님」: 프로젝트 등록자가 다른 사람이 자기 프로젝트에 잘못 붙인 법인카드 사용을 떼어 붙인 사람에게 돌려보낸다.
+ * 붙일 수 있는 때(관리팀·대표 승인 전)와 같은 때까지 뗄 수 있다. 자기가 붙인 것은 고치기·지우기로, 관리팀·대표는 고치기로 옮긴다.
+ */
+export function canReturnCardUse(m: Member, c: Pick<CardOwner, "writeID">, p: Pick<CardProject, "writeid" | "confirm_admin" | "confirm_ceo"> | null) {
+  return !!p && !projectLocked(p) && sameId(p.writeid, m.neo_id) && !sameId(c.writeID, m.neo_id);
+}
+
 function cardUseOpen(m: Member, c: CardOwner, p: CardProject | null) {
   if (isMgmt(m)) return !(p && projectLocked(p));
   // 목록에서 안 보이는 내역은 등록한 본인도 다루지 않는다 (열람 규칙 하나: canSeeCardUse)

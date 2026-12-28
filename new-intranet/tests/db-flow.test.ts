@@ -284,13 +284,13 @@ describe("업무 흐름 (로컬 DB)", () => {
     await exec("DELETE FROM fone_card WHERE card_num = '__t0000'");
     await exec("INSERT INTO fone_card (card_name, card_num) VALUES ('__t카드', '__t0000')");
     const ids = await insertCardUses(
-      { ...cat, gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: "__t0000", event_num: proNum, event_tit: "t", event_date: "t", used_date: "2026-11-20", writer: "테스트직원", used_name: "테스트직원" },
-      [{ reason: "식대", money: 30000, remark: "" }, { reason: "택시", money: 12000, remark: "" }],
+      { ...cat, gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: "__t0000", event_num: proNum, event_tit: "t", event_date: "t", writer: "테스트직원" },
+      [{ used_date: "2026.11.20", used_name: "테스트직원", reason: "식대", money: 30000, remark: "" }, { used_date: "2026.11.20", used_name: "테스트직원", reason: "택시", money: 12000, remark: "" }],
       staff.neo_id,
     );
     expect(ids).toHaveLength(2);
     expect(await lineSums(proNum)).toEqual({ expect: 300000, execute: 272000 });
-    await updateCardUse(ids[0], await cver(ids[0]), { ...cat, gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: "__t0000", event_num: proNum, event_tit: "t", event_date: "t", used_date: "2026-11-20", writer: "x", used_name: "x" }, { reason: "식대", money: 35000, remark: "" });
+    await updateCardUse(ids[0], await cver(ids[0]), { ...cat, gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: "__t0000", event_num: proNum, event_tit: "t", event_date: "t", writer: "x" }, { used_date: "2026.11.20", used_name: "테스트직원", reason: "식대", money: 35000, remark: "" });
     expect((await getCardUse(ids[0]))?.writeID).toBe(staff.neo_id);
     expect(await lineSums(proNum)).toEqual({ expect: 300000, execute: 277000 });
     await deleteCardUse(ids[1]);
@@ -298,11 +298,11 @@ describe("업무 흐름 (로컬 DB)", () => {
 
     // 일반관리비: 행사 없이 등록되고 견적 줄을 만들지 않는다. 고치고 지워도 프로젝트 합계는 그대로
     const sumsBefore = await lineSums(proNum);
-    const gen = { ...cat, gubun: "일반관리비", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: "__t0000", event_num: null, event_tit: "", event_date: "", used_date: "2026.11.20", writer: "테스트직원", used_name: "테스트직원" };
-    const [g] = await insertCardUses(gen, [{ reason: "야근 식대", money: 9000, remark: "" }], staff.neo_id);
+    const gen = { ...cat, gubun: "일반관리비", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: "__t0000", event_num: null, event_tit: "", event_date: "", writer: "테스트직원" };
+    const [g] = await insertCardUses(gen, [{ used_date: "2026.11.20", used_name: "테스트직원", reason: "야근 식대", money: 9000, remark: "" }], staff.neo_id);
     const saved = await getCardUse(g);
     expect([saved?.gubun, saved?.event_num, saved?.cate1_num, saved?.used_money]).toEqual(["일반관리비", null, null, 9000]);
-    await updateCardUse(g, await cver(g), gen, { reason: "야근 식대", money: 9500, remark: "" });
+    await updateCardUse(g, await cver(g), gen, { used_date: "2026.11.20", used_name: "테스트직원", reason: "야근 식대", money: 9500, remark: "" });
     expect((await getCardUse(g))?.used_money).toBe(9500);
     expect(await lineSums(proNum)).toEqual(sumsBefore);
     expect(await childCounts(proNum)).toEqual({ lines: 3, payments: 0, cards: 1, ledger: 0, reserve: 0 });

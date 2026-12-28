@@ -55,6 +55,7 @@ const ROUTES: Record<string, Level> = {
 const ACTIONS: Record<string, Level> = {
   "cards/actions saveCardUse": "User",
   "cards/actions removeCardUse": "User",
+  "cards/actions returnCard": "User",
   "cards/master/actions saveCard": "Mgmt",
   "cards/master/actions removeCard": "Mgmt",
   "cards/master/actions toggleCard": "Mgmt",

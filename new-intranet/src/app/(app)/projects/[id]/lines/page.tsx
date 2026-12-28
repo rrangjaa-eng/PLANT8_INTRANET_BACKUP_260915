@@ -5,7 +5,7 @@ import { projectFor } from "@/lib/guards";
 import { idOf, qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { adjustOnlyAdd, adjustPicked, canFixCompany, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineEditable, lineStateOf, lineTotals, projectLocked, rateText } from "@/lib/rules";
+import { adjustOnlyAdd, adjustPicked, canFixCompany, canReturnCardUse, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineEditable, lineStateOf, lineTotals, projectLocked, rateText } from "@/lib/rules";
 import { LINE_SORT, LINE_VER, lineTitle, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -20,9 +20,11 @@ import { LineCates, LineCells } from "@/components/LineCells";
 import { Once } from "@/components/Once";
 import { fixCompany, removeLine, saveLinesBulk } from "../../lineActions";
 import { DelButton } from "@/components/DelButton";
+import { ConfirmButton } from "@/components/Confirm";
+import { CARD_RETURN, CARD_RETURN_ASK } from "@/lib/cardKinds";
 import { isMgmt } from "@/lib/roles";
-import { cardNumsForProject } from "@/lib/repo/cards";
-import { removeCardUse } from "../../../cards/actions";
+import { cardWritersForProject } from "@/lib/repo/cards";
+import { removeCardUse, returnCard } from "../../../cards/actions";
 import { ListLink } from "@/components/ListLink";
 import { ActionForm } from "@/components/ActionForm";
 
@@ -53,7 +55,9 @@ export default async function LinesPage(props: {
   const payFor = (l: { num: number }) => payOf.get(l.num) ?? null;
   const canOpenPay = await visiblePaymentNums(me, payments);
   // 법카사용 줄: 경영관리는 관리팀 승인 전까지 지울 수 있다. 사용 내역과 함께 지운다
-  const cardNums = await cardNumsForProject(p.pro_num);
+  const cardNums = await cardWritersForProject(p.pro_num);
+  /** 다른 사람이 내 프로젝트에 붙인 법인카드 사용: 「내 행사 아님」으로 떼어 돌려보낼 수 있다 */
+  const canReturn = (l: { card_num: number | null }) => cardNums.has(Number(l.card_num)) && canReturnCardUse(me, { writeID: cardNums.get(Number(l.card_num)) ?? null }, p);
   const cardDel = isMgmt(me) && !projectLocked(p);
   const locked = projectLocked(p);
   // 잠긴 프로젝트에도 관리팀은 조정 줄을 더할 수 있다. 「줄 추가」로 나오는 새 줄은 「조정」이 켜진 채 고정된다
@@ -191,7 +195,10 @@ export default async function LinesPage(props: {
                       {adjust ? (
                         <span className="adjust-tag" title="조정 항목: 지급 없이 합계만 바로잡는 항목이라 페이먼트로 올리지 않습니다">{LINE_STATUS.adjust}</span>
                       ) : card ? (
-                        <Link className="btn small primary pay" href={`/cards?event_num=${p.pro_num}`}>{st}</Link>
+                        <>
+                          <Link className="btn small primary pay" href={`/cards?event_num=${p.pro_num}`}>{st}</Link>
+                          {canReturn(l) && <ConfirmButton className="btn small pay" form={`retc-${l.num}`} message={CARD_RETURN_ASK} title="다른 사람이 잘못 붙인 법인카드 사용이면 붙인 사람에게 돌려보냅니다">{CARD_RETURN}</ConfirmButton>}
+                        </>
                       ) : payNum && !canOpenPay.has(payNum) ? (
                         <span className="btn small primary pay" title={`페이먼트 P.NO ${payNum} (다른 사람이 올린 것)`}>{st}</span>
                       ) : payNum ? (
@@ -259,6 +266,13 @@ export default async function LinesPage(props: {
           <input type="hidden" name="pro_num" value={p.pro_num} />
           <input type="hidden" name="num" value={l.num} />
           <input type="hidden" name="was" value={l.quo_company ?? ""} />
+          <input type="hidden" name="back" value={back} />
+        </ActionForm>
+      ))}
+      {lines.filter((l) => isCardLine(l) && canReturn(l)).map((l) => (
+        <ActionForm key={`rc${l.num}`} id={`retc-${l.num}`} action={returnCard} hidden data-nokeep>
+          <input type="hidden" name="num" value={l.card_num ?? ""} />
+          <input type="hidden" name="pro_num" value={p.pro_num} />
           <input type="hidden" name="back" value={back} />
         </ActionForm>
       ))}

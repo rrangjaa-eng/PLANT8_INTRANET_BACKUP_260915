@@ -28,7 +28,7 @@ export default async function EditCardUsePage(props: {
     <div className="m-page">
       <div className="head"><h1>법인카드 사용 수정 <small className="muted">#{c.num}</small></h1></div>
       <Flash q={q} />
-      <CardForm me={me} c={c} back={q.back ? safePath(q.back, "/cards") : undefined} />
+      <CardForm me={me} c={c} back={safePath(q.back, "/cards")} />
     </div>
   );
 }
