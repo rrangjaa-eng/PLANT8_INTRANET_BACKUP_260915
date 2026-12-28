@@ -33,7 +33,7 @@ gcloud services enable iam.googleapis.com iamcredentials.googleapis.com sts.goog
   artifactregistry.googleapis.com run.googleapis.com >/dev/null
 
 # 권한을 바꾸기 전부터 끝까지 운영 잠금을 쥔다(배포·되살리기 도중에 권한이 바뀌지 않게). setup-safety.sh 가 부르면 그 잠금을 함께 쓴다
-gexists gcloud iam service-accounts describe "$WEB_SA" \
+sa_ready "$WEB_SA" \
   || { echo "웹 전용 계정이 아직 없습니다. 먼저 bash deploy/setup-safety.sh $PROJECT_ID <경보 받을 메일> 을 실행하세요."; exit 1; }
 lock_take setup || exit 1
 
@@ -43,8 +43,7 @@ gexists gcloud artifacts repositories describe "$AR_REPO" --location="$REGION" \
        --description="Cloud Run 배포 이미지" >/dev/null
 
 step "3/5 배포 전용 계정과 권한"
-gexists gcloud iam service-accounts describe "$SA" \
-  || gcloud iam service-accounts create "$SA_NAME" --display-name="GitHub 자동 배포(새 인트라넷)" >/dev/null
+sa_make "$SA" "$SA_NAME" "GitHub 자동 배포(새 인트라넷)"
 retry gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$SA" --role=roles/run.developer --condition=None >/dev/null
 retry gcloud artifacts repositories add-iam-policy-binding "$AR_REPO" --location="$REGION" \
   --member="serviceAccount:$SA" --role=roles/artifactregistry.writer >/dev/null

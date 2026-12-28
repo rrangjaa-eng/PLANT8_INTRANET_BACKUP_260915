@@ -176,11 +176,40 @@ describe("웹·가져오기 작업·받는 곳은 한 벌(follow_web)", () => {
     const r = deployFn(go, { job: { app: "새커밋", web: "웹커밋" }, upload: "옛커밋" });
     expect(r.status, r.stderr).toBe(0);
     expect(r.calls).toMatch(/run jobs update \S+-sync .*--image=웹이미지 --update-env-vars=APP_COMMIT=웹커밋,WEB_COMMIT=웹커밋/);
-    expect(r.calls).toMatch(/run services update \S+-sync-upload .*APP_COMMIT=웹커밋 .*--image=웹이미지/);
-    // 접속만 넘기고 적지 못한 때: 커밋 표시만 고친다
+    expect(r.calls).toMatch(/run services update \S+-sync-upload .*APP_COMMIT=웹커밋,.*--image=웹이미지/);
+    expect(r.calls).toMatch(/run services update-traffic \S+-sync-upload .*--to-latest/);
+    // 접속만 넘기고 적지 못한 때: 웹 커밋 표시가 다르다
     const n = deployFn(go, { job: { app: "웹커밋", web: "옛커밋" } });
-    expect(n.calls).toMatch(/run jobs update .*--update-env-vars=WEB_COMMIT=웹커밋/);
-    expect(n.calls).not.toMatch(/--image=웹이미지|services update/);
+    expect(n.calls).toMatch(/run jobs update .*WEB_COMMIT=웹커밋/);
+    expect(n.calls).not.toMatch(/services update/);
+  });
+  it("커밋이 아니라 정말 쓰는 이미지로 본다: 커밋을 모르거나(git 없이 손 배포) 같은 커밋을 다시 빌드했어도 웹의 이미지로 맞춘다", () => {
+    const web = "a/web@sha256:22", old = "a/web@sha256:11";
+    for (const o of [{}, { webCommit: "unknown", job: { app: "unknown", web: "unknown" }, upload: "unknown" }]) {
+      const r = deployFn(go, { ...o, imgs: { web, job: old, upload: old } });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.calls).toMatch(/run jobs update .*--image=a\/web@sha256:22/);
+      expect(r.calls).toMatch(/run services update \S+-upload .*--image=a\/web@sha256:22/);
+      // 이미지 지문이 같으면 앞의 이름이 달라도 같은 것
+      expect(deployFn("follow_web check", { ...o, imgs: { web, job: "b:꼬리@sha256:22", upload: web } }).stdout).toBe("");
+      // 꼬리표만 적힌 작업은 어느 이미지인지 알 수 없어 맞춘다
+      expect(deployFn("follow_web check", { ...o, imgs: { web, job: "a/web:커밋", upload: web } }).stdout).toBe("자동 가져오기 작업\n");
+    }
+  });
+  it("받는 곳은 설정이 아니라 정말 올리기를 받는 버전으로 본다. 고쳐도 새 버전이 뜨지 못하면 실패로 끝나고 다시 부르면 또 맞춘다", () => {
+    const o = { upload: "옛커밋", stuck: true };
+    expect(deployFn("follow_web check", o).stdout).toBe("예전 서버 덤프 받는 곳\n");
+    const r = deployFn(go, o);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("맞추지 못했습니다");
+    expect(r.calls).toMatch(/run services update \S+-upload .*FOLLOWED_AT=\d+/);
+  });
+  it("가져오기 설치(setup-sync.sh)는 따로 빌드하지 않고 지금 웹의 이미지·커밋을 쓴다", () => {
+    expect(deployFn('use_web_build && echo "$WEB_IMAGE $APP_COMMIT"', { imgs: { web: "i@sha256:1" } }).stdout).toBe("i@sha256:1 웹커밋\n");
+    expect(deployFn("use_web_build", { web: { status: {} } }).status).toBe(1);
+    const sh = read("deploy/setup-sync.sh");
+    expect(sh).not.toContain("--source");
+    expect(sh.match(/use_web_build\n(?:[^\n]*\n)?\s*deploy_job --image="\$WEB_IMAGE"/g)?.length).toBe(2);
   });
   it("이미 맞거나 둘 다 없으면 아무것도 바꾸지 않고, check 는 다른 것의 이름만 말한다", () => {
     for (const o of [{}, { job: false as const, upload: false as const }]) expect(deployFn(go, o).calls).not.toMatch(/ update /);
@@ -194,7 +223,8 @@ describe("웹·가져오기 작업·받는 곳은 한 벌(follow_web)", () => {
     const at = ["deploy_job --image", "shift_traffic\n", "follow_web\n", "          lock_drop\n"].map((x) => workflow.indexOf(x));
     expect(at).toEqual([...at].sort((a, b) => a - b));
     expect(at[0]).toBeGreaterThan(0);
-    expect(read("deploy/setup-gcp.sh")).toMatch(/shift_traffic[^\n]*\n(#[^\n]*\n)?follow_web/);
+    // 손 배포도 앞이 실패했든 맞춘다
+    expect(read("deploy/setup-gcp.sh")).toMatch(/shift_traffic[^\n]*\|\| OK=0\n(#[^\n]*\n)*follow_web \|\| OK=0/);
   });
 });
 
@@ -226,10 +256,10 @@ else if (cmd.startsWith("run revisions describe")) { const r = s.revs.find((x) =
 else if (cmd.includes("describe ${UPLOAD} ")) none();
 else if (cmd.startsWith("run services describe")) say({ status: { latestReadyRevisionName: "r-3", traffic: [{ revisionName: s.at, percent: 100 }] } });
 else if (cmd.startsWith("run jobs deploy")) { if (s.noNote) no(); s.note = flag("labels"); save(); }
-else if (cmd.startsWith("run jobs describe")) say({ spec: { containers: [{ env: [{ name: "APP_COMMIT", value: s.job }, { name: "WEB_COMMIT", value: s.web }] }] } });
-else if (cmd.startsWith("run services update-traffic")) { s.at = flag("to-revisions").split("=")[0]; save(); }
-else if (cmd.startsWith("run jobs update")) { s.job = s.web = flag("update-env-vars").split("WEB_COMMIT=")[1]; save(); }`;
-  const state = { revs, at: "r-3", job: "ccccccc3", web: "ccccccc3" };
+else if (cmd.startsWith("run jobs describe")) say({ spec: { containers: [{ image: s.img, env: [{ name: "APP_COMMIT", value: s.job }, { name: "WEB_COMMIT", value: s.web }] }] } });
+else if (cmd.startsWith("run services update-traffic")) { if (s.stay) no(); s.at = flag("to-revisions").split("=")[0]; save(); if (s.cut) no(); }
+else if (cmd.startsWith("run jobs update")) { if (s.noJob) no(); s.img = flag("image"); s.job = s.web = flag("update-env-vars").split("WEB_COMMIT=")[1]; save(); }`;
+  const state = { revs, at: "r-3", job: "ccccccc3", web: "ccccccc3", img: "img-ccccccc3" };
   const back = (to: string, o: { input?: string; state?: object } = {}) => script("rollback.sh", to ? [to] : [], o.input ?? "되돌리기\n", fake, { ...state, ...o.state });
   it("버전 이름을 안 주면 목록만 보인다: 가장 새 버전이 아니라 지금 직원 접속을 받는 버전에 표시하고 커밋을 함께 적는다", () => {
     const r = back("", { state: { at: "r-2" } });
@@ -248,8 +278,8 @@ else if (cmd.startsWith("run jobs update")) { s.job = s.web = flag("update-env-v
     expect(at).toEqual([...at].sort((x, y) => x - y));
     expect(at[0]).toBeGreaterThan(-1);
   });
-  it("비밀·실행 계정을 바꾸기 전 버전, 뜨지 못한 버전, 다른 서비스, 없는 버전, 이미 그 버전이면 아무것도 바꾸지 않는다", () => {
-    for (const to of ["r-1", "r-0", "r-x", "r-u", "r-없음", "r-3"]) {
+  it("비밀·실행 계정을 바꾸기 전 버전, 뜨지 못한 버전, 다른 서비스, 없는 버전이면 아무것도 바꾸지 않는다", () => {
+    for (const to of ["r-1", "r-0", "r-x", "r-u", "r-없음"]) {
       const r = back(to);
       expect(r.status, to).toBe(1);
       expect(r.stdout, to).toContain("아무것도 바꾸지 않았습니다");
@@ -258,10 +288,57 @@ else if (cmd.startsWith("run jobs update")) { s.job = s.web = flag("update-env-v
     }
     expect(back("r-2", { input: "아니\n" }).calls).not.toContain("jobs create");
   });
+  it("접속을 옮긴 답이 끊겨도 정말 받는 버전을 다시 읽어 나머지까지 맞춘다. 옮기지 못했으면 실패로 끝난다", () => {
+    const r = back("r-2", { state: { cut: true } });
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.now).toMatchObject({ at: "r-2", job: "bbbbbbb2", img: "img-bbbbbbb2" });
+    const n = back("r-2", { state: { stay: true } });
+    expect([n.status, n.now.at, n.now.job, n.left]).toEqual([1, "r-3", "ccccccc3", false]);
+  });
+  it("접속만 옮기고 나머지가 실패했으면 같은 명령을 다시 돌려 이어서 맞춘다. 되돌린 때는 다시 적지 않는다", () => {
+    const r = back("r-2", { state: { noJob: true } });
+    expect([r.status, r.now.at, r.now.job, r.left]).toEqual([1, "r-2", "ccccccc3", false]);
+    const again = back("r-2", { state: { ...r.now, noJob: false, note: "처음" } });
+    expect(again.status, again.stdout + again.stderr).toBe(0);
+    expect(again.now).toMatchObject({ at: "r-2", job: "bbbbbbb2", web: "bbbbbbb2", note: "처음" });
+    expect(again.calls).not.toContain("update-traffic");
+    // 이미 다 맞으면 아무것도 바꾸지 않고 된 것으로 끝난다
+    const same = back("r-3");
+    expect([same.status, same.now]).toEqual([0, state]);
+  });
   it("되돌린 때를 적지 못하면 접속을 옮기지 않는다(자동 배포가 문제 버전을 다시 올리지 않게)", () => {
     const r = back("r-2", { state: { noNote: true } });
     expect([r.status, r.now.at]).toEqual([1, "r-3"]);
   });
+});
+
+describe("손 배포(setup-gcp.sh --deploy-only)", () => {
+  // 웹 r-1(옛)이 돌고 있고 배포하면 r-2(새)가 생긴다. cut: 접속은 넘어갔는데 답이 끊김, noDeploy: 새 버전을 못 올림
+  const fake = `const flag = (n) => (a.find((v) => v.startsWith("--" + n + "=")) || "").slice(n.length + 3);
+if (cmd.includes("sql instances describe")) say(s.db);
+else if (cmd.startsWith("run deploy")) { if (s.noDeploy) no(); s.made = "r-2"; save(); }
+else if (cmd.startsWith("run services update-traffic")) { if (s.stay) no(); s.at = s.made; save(); if (s.cut) no(); }
+else if (cmd.includes("describe ${UPLOAD} ") || cmd.includes("-rotate ")) none();
+else if (cmd.startsWith("run services describe")) say(cmd.includes("status.url") ? "http://web" : { spec: { template: { spec: { containers: [{}] } } }, status: { latestReadyRevisionName: s.at, traffic: [{ revisionName: s.at, percent: 100 }] } });
+else if (cmd.startsWith("run revisions describe")) say({ spec: { containers: [{ image: "tag", env: [{ name: "APP_COMMIT", value: "unknown" }] }] }, status: { imageDigest: "web@sha256:" + a[3] } });
+else if (cmd.startsWith("run jobs describe")) say({ spec: { containers: [{ image: s.job, env: [{ name: "APP_COMMIT", value: "unknown" }, { name: "WEB_COMMIT", value: "unknown" }] }] } });
+else if (cmd.startsWith("run jobs update")) { s.job = flag("image"); save(); }
+else if (cmd.startsWith("secrets versions describe")) say("x/versions/5");`;
+  const db = { settings: { deletionProtectionEnabled: true, backupConfiguration: { enabled: true, binaryLogEnabled: true, transactionLogRetentionDays: 7, backupRetentionSettings: { retainedBackups: 30 } } } };
+  const go = (o: object = {}) => script("setup-gcp.sh", ["--deploy-only"], "", fake, { db, at: "r-1", job: "web@sha256:r-1", ...o });
+  it("커밋을 몰라도(git 없음) 작업을 새 웹의 이미지로 맞춘다. 접속을 넘긴 답이 끊겨도 정말 받는 버전에 맞추고 실패로 끝난다", () => {
+    process.env.DEPLOY_WAIT_SEC = "0";
+    const ok = go();
+    expect([ok.status, ok.now.at, ok.now.job, ok.left], ok.stdout + ok.stderr).toEqual([0, "r-2", "web@sha256:r-2", false]);
+    const cut = go({ cut: true });
+    expect([cut.status, cut.now.at, cut.now.job, cut.left], cut.stdout + cut.stderr).toEqual([1, "r-2", "web@sha256:r-2", false]);
+    // 넘기지 못했거나 올리지 못했으면 앞선 끊긴 배포가 바꿔 둔 작업을 지금 웹으로 되돌린다
+    for (const o of [{ stay: true }, { noDeploy: true }]) {
+      const r = go({ ...o, job: "web@sha256:r-9" });
+      expect([r.status, r.now.at, r.now.job, r.left], r.stdout + r.stderr).toEqual([1, "r-1", "web@sha256:r-1", false]);
+    }
+    delete process.env.DEPLOY_WAIT_SEC;
+  }, 60_000);
 });
 
 describe("전환 30일 뒤 정리(stop-sync.sh)의 15분 실행", () => {
@@ -287,7 +364,6 @@ else if (cmd.startsWith("run jobs execute") && s.noClose) no();`;
 });
 
 describe("웹 전용 계정으로 바꾸기(setup-safety.sh)", () => {
-  // 메일 경보(5단계) 전까지만 본다: 알림 주소를 읽지 못해 거기서 멈춘다
   const fake = `const u = (x) => x + "@${PROJECT}.iam.gserviceaccount.com";
 if (cmd.includes("sql instances describe")) say(s.db);
 else if (cmd.startsWith("run services describe") && cmd.includes("status.url")) say("http://web");
@@ -296,7 +372,10 @@ else if (cmd.startsWith("run revisions describe")) say({ spec: { serviceAccountN
 else if (cmd.startsWith("run services update ")) { s.sa = (a.find((v) => v.startsWith("--service-account=")) || "").split("=")[1]; save(); }
 else if (cmd.includes("service-accounts describe") && cmd.includes("github")) none();
 else if (cmd.startsWith("projects get-iam-policy")) say("roles/secretmanager.secretAccessor\\nroles/cloudsql.client");
-else if (cmd.startsWith("projects remove-iam-policy-binding")) { s.removedLocked = fs.existsSync(__dirname + "/lock"); save(); }`;
+else if (cmd.startsWith("projects remove-iam-policy-binding")) { s.removedLocked = fs.existsSync(__dirname + "/lock"); save(); }
+else if (cmd.includes("uptime list-configs")) say([{ name: "c/1", monitoredResource: { labels: { host: "http://web" } }, httpCheck: { path: "/login" } }]);
+else if (cmd.includes("policies list")) say([]);
+else if (cmd.includes("policies create")) { (s.made = s.made || []).push(fs.existsSync(__dirname + "/lock")); save(); }`;
   const db = { settings: { deletionProtectionEnabled: true, backupConfiguration: { enabled: true, binaryLogEnabled: true, transactionLogRetentionDays: 7, backupRetentionSettings: { retainedBackups: 30 } } } };
   it("직원 접속이 이전 버전에 묶여 있으면(가장 새 설정은 전용 계정이라도) 기본 계정 권한을 떼지 않는다", () => {
     const r = script("setup-safety.sh", ["a@b.co"], "", fake, { db, pinned: true, sa: "web@" });
@@ -309,6 +388,26 @@ else if (cmd.startsWith("projects remove-iam-policy-binding")) { s.removedLocked
     const web = `${/^WEB_SA_NAME=(.+)$/m.exec(read("deploy/config.env"))![1].trim()}@${PROJECT}.iam.gserviceaccount.com`;
     const r = script("setup-safety.sh", ["a@b.co"], "", fake, { db, sa: web });
     expect(r.now.removedLocked, r.stdout + r.stderr).toBe(true);
+    // 경보도 끝까지 잠금을 쥔 채 만든다(stop-sync.sh 가 작업·경보를 지우는 것과 겹치지 않게)
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.now.made.length).toBeGreaterThan(3);
+    expect(r.now.made.every(Boolean)).toBe(true);
     expect(r.left).toBe(false);
+  });
+});
+
+describe("방금 만든 계정에 권한 주기(deploy_acts_as)", () => {
+  const fast = "sleep() { :; }; ";
+  it("이번에 만든 계정은 조회가 아직 「없음」이라도 건너뛰지 않고 권한을 준다. 끝내 안 되면 실패한다", () => {
+    const made = `${fast}sa_make "$JOB_SA" "$JOB_SA_NAME" 설명 && deploy_acts_as "$JOB_SA"`;
+    const ok = deployFn(made, { noSa: "*" });
+    // 자동 배포 계정은 이번에 만든 것이 아니고 정말 없으므로 건너뛴다
+    expect([ok.status, /add-iam-policy-binding/.test(ok.calls)]).toEqual([0, false]);
+    const both = `${fast}sa_make "$DEPLOY_SA" "$DEPLOY_SA_NAME" 설명 && sa_make "$JOB_SA" "$JOB_SA_NAME" 설명 && deploy_acts_as "$JOB_SA"`;
+    expect(deployFn(both, { noSa: "*" }).calls).toMatch(/add-iam-policy-binding \S+ .*serviceAccountUser/);
+    expect(deployFn(both, { noSa: "*", noBind: true }).status).toBe(1);
+  });
+  it("계정은 어느 스크립트든 sa_make 로만 만든다", () => {
+    for (const f of fs.readdirSync("deploy").filter((x) => x.endsWith(".sh") && x !== "common.sh")) expect(read(`deploy/${f}`), f).not.toMatch(/^[^#\n]*service-accounts create/m);
   });
 });

@@ -25,3 +25,23 @@ export function deployDueAt(t: Date): Date {
   const k = new Date(t.getTime() + KST);
   return new Date(Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), k.getUTCDate(), WORK_TO) - KST);
 }
+
+export type MergedPull = { number: number; merge_commit_sha?: string | null; merged_at?: string | null; updated_at?: string; labels?: { name: string }[] };
+export type LabelEvent = { event: string; created_at: string; label?: { name: string }; issue?: { number: number } | null };
+/**
+ * 합칠 때 「급함」 표시가 있던 PR(합친 커밋 → PR 번호). 배포 시각과 뒤처짐 경고를 둘 다 이것으로 정한다(워크플로는 deploy/common.sh urgent_label 이 이 파일을
+ * Node 로 바로 읽어 부른다. 그래서 이 파일은 다른 파일을 불러오지 않는다). 지금 표시로 보지 않는다:
+ * 합친 뒤 이 표시를 처음 건드린 일이 「뗌」이면 합칠 때 있었고, 「붙임」이면 없었다. 건드린 일이 없으면 지금 그대로다
+ */
+export function urgentAtMerge(pulls: MergedPull[], events: LabelEvent[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const p of pulls) {
+    if (!p.merged_at || !p.merge_commit_sha) continue;
+    const at = Date.parse(p.merged_at);
+    const first = events
+      .filter((e) => (e.event === "labeled" || e.event === "unlabeled") && e.label?.name === URGENT_LABEL && e.issue?.number === p.number && Date.parse(e.created_at) > at)
+      .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))[0];
+    if (first ? first.event === "unlabeled" : p.labels?.some((l) => l.name === URGENT_LABEL)) out.set(p.merge_commit_sha, p.number);
+  }
+  return out;
+}

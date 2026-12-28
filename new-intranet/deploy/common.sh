@@ -127,6 +127,23 @@ deploy_window() {
     printf 'go\n근무 시간이 아니라 곧바로 배포합니다.\n'
   fi
 }
+# 그 커밋을 만든 PR 에 합칠 때 「급함」 표시가 있었으면 그 표시 이름, 아니면 빈 값. 읽지 못하면 실패.
+# 판정은 배포 뒤처짐 경고와 같은 함수 하나(src/lib/deployWindow.ts urgentAtMerge)다: 합친 뒤에 떼거나 붙인 것은 상관없다. Node 22 가 있어야 한다
+#   urgent_label <저장소> <합친 커밋>
+urgent_label() {
+  local pulls n ev all='[]'
+  pulls="$(tryread gh api "repos/$1/commits/$2/pulls")" || return 1
+  # 쓰는 칸만 남긴다(PR 본문이 길면 아래 환경 변수로 넘길 수 없다)
+  pulls="$(jq -c --arg s "$2" 'map(select(.merge_commit_sha == $s) | {number, merge_commit_sha, merged_at, labels: [.labels[]? | {name}]})' <<<"$pulls")" || return 1
+  for n in $(jq -r '.[].number' <<<"$pulls"); do
+    ev="$(tryread gh api --paginate "repos/$1/issues/$n/events?per_page=100" --jq '.[]')" || return 1
+    all="$(jq -cs --argjson all "$all" --argjson n "$n" '$all + map(select(.event == "labeled" or .event == "unlabeled") | {event, created_at, label, issue: {number: $n}})' <<<"$ev")" || return 1
+  done
+  PULLS="$pulls" EVENTS="$all" node --experimental-strip-types --no-warnings --input-type=module -e '
+    const { urgentAtMerge, URGENT_LABEL } = await import(process.argv[1]);
+    if (urgentAtMerge(JSON.parse(process.env.PULLS), JSON.parse(process.env.EVENTS)).has(process.argv[2])) console.log(URGENT_LABEL);
+  ' "$_COMMON_DIR/../src/lib/deployWindow.ts" "$2"
+}
 # 읽기 명령을 세 번까지 다시 해 본다(뒤에 조금씩 쉬며). 끝내 안 되면 실패: 부른 쪽이 「없음」으로 넘겨짚지 않는다
 tryread() {
   local i out
@@ -172,40 +189,61 @@ serving_json() {
 _env_of() { jq -r --arg n "$1" '[.. | objects | select(.name? == $n) | .value? // empty][0] // empty'; }
 # 지금 직원 접속을 받는 운영 버전의 커밋
 serving_commit() { local json; json="$(serving_json)" || return 1; [ -z "$json" ] || _env_of APP_COMMIT <<<"$json"; }
+# 버전·작업 JSON(표준 입력)의 이미지. 버전은 정말 도는 이미지의 지문(digest)을 답한다: 꼬리표(…:커밋)는 같은 커밋을 다시 빌드하면 다른 이미지를 가리킨다
+_img_of() { jq -r '(.status.imageDigest? // ([.spec | .. | objects | .image? // empty][0])) // empty'; }
+_same_img() { [ "${1##*@}" = "${2##*@}" ]; }
+# 예전 서버 덤프 받는 곳에서 지금 정말 올리기를 받는 버전의 「이미지 커밋」. 설정에 적힌 새 버전이 뜨지 못했으면 둘이 다르다.
+# 받는 버전이 하나로 정해져 있지 않으면 빈 값(맞춰야 할 것으로 본다), 읽지 못하면 실패
+_upload_at() {
+  local json rev
+  json="$(gcloud run services describe "$UPLOAD_SVC" --project="$PROJECT_ID" --region="$REGION" --format=json)" || return 1
+  rev="$(_serving_rev "$json" 2>/dev/null)" || rev=""
+  [ -n "$rev" ] || return 0
+  json="$(gcloud run revisions describe "$rev" --project="$PROJECT_ID" --region="$REGION" --format=json)" || return 1
+  printf '%s %s' "$(_img_of <<<"$json")" "$(_env_of APP_COMMIT <<<"$json")"
+}
 # 자동 가져오기 작업과 예전 서버 덤프 받는 곳을 지금 직원 접속을 받는 웹에 맞춘다(같은 이미지·커밋). 셋은 한 이미지로 만든 한 벌이다.
-# 배포가 어디서 끝나든(성공·실패·취소), 이전 버전으로 되돌린 뒤에도, 정해진 배포가 건너뛸 때도 이것 하나로 맞춘다. 이미 맞으면 아무것도 하지 않는다.
+# 이번 실행이 잘됐는지나 설정에 적힌 값이 아니라, 셋이 정말 쓰는 이미지 지문과 커밋을 읽어 견준다(커밋을 모르는 손 배포도 이미지로 맞춘다).
+# 배포가 어디서 끝나든(성공·실패·취소), 이전 버전으로 되돌린 뒤에도, 손 배포 뒤에도, 정해진 배포가 건너뛸 때도 이것 하나로 맞춘다.
+# 이미 맞으면 아무것도 하지 않으므로 도중에 끊겼으면 다시 돌리면 이어서 맞춘다.
 # 작업의 WEB_COMMIT 은 「운영이 main 보다 뒤처졌나」를 볼 때 쓰는 직원 접속을 받는 웹의 커밋이다(scripts/sync-job.ts).
 #   follow_web        → 다른 것만 고친다(운영 잠금 필요)
 #   follow_web check  → 고치지 않고 다른 것의 이름만 적는다. 다 맞으면 빈 값
 follow_web() {
-  local web c img json bad=0 at
+  local web c img json bad=0 up
   web="$(tryread serving_json)" || { echo "직원 접속을 받는 버전을 확인하지 못했습니다." >&2; return 1; }
   [ -n "$web" ] || return 0
-  c="$(_env_of APP_COMMIT <<<"$web")"; img="$(jq -er '.spec.containers[0].image' <<<"$web")" || return 1
+  c="$(_env_of APP_COMMIT <<<"$web")"; c="${c:-unknown}"
+  img="$(_img_of <<<"$web")"; [ -n "$img" ] || { echo "직원 접속을 받는 버전의 이미지를 읽지 못했습니다." >&2; return 1; }
   if gexists gcloud run jobs describe "$JOB" --project="$PROJECT_ID" --region="$REGION"; then
     json="$(gcloud run jobs describe "$JOB" --project="$PROJECT_ID" --region="$REGION" --format=json)" || return 1
-    at="$(_env_of APP_COMMIT <<<"$json")"
-    # 웹의 커밋을 모르면(git 없이 손 배포) 이미지는 그대로 두고 모른다고만 적는다
-    if [ -z "$c" ] || [ "$c" = unknown ] || [ "$at" = "$c" ]; then
-      if [ "$(_env_of WEB_COMMIT <<<"$json")" != "${c:-unknown}" ]; then
-        if [ "${1:-}" = check ]; then echo "자동 가져오기 작업"
-        else locked gcloud run jobs update "$JOB" --project="$PROJECT_ID" --region="$REGION" --quiet --update-env-vars="WEB_COMMIT=${c:-unknown}" >/dev/null || bad=1; fi
-      fi
+    if _same_img "$(_img_of <<<"$json")" "$img" && [ "$(_env_of APP_COMMIT <<<"$json")" = "$c" ] && [ "$(_env_of WEB_COMMIT <<<"$json")" = "$c" ]; then :
     elif [ "${1:-}" = check ]; then echo "자동 가져오기 작업"
     else
       locked gcloud run jobs update "$JOB" --project="$PROJECT_ID" --region="$REGION" --quiet --image="$img" --update-env-vars="APP_COMMIT=${c},WEB_COMMIT=${c}" >/dev/null \
         && echo "자동 가져오기 작업을 웹과 같은 버전(${c:0:7})으로 맞췄습니다." || bad=1
     fi
   fi
-  if [ -n "$c" ] && [ "$c" != unknown ] && gexists gcloud run services describe "$UPLOAD_SVC" --project="$PROJECT_ID" --region="$REGION"; then
-    json="$(gcloud run services describe "$UPLOAD_SVC" --project="$PROJECT_ID" --region="$REGION" --format=json)" || return 1
-    if [ "$(jq '.spec' <<<"$json" | _env_of APP_COMMIT)" != "$c" ]; then
-      if [ "${1:-}" = check ]; then echo "예전 서버 덤프 받는 곳"
-      else APP_COMMIT="$c" update_upload --image="$img" >/dev/null && echo "예전 서버 덤프 받는 곳을 웹과 같은 버전(${c:0:7})으로 맞췄습니다." || bad=1; fi
+  if gexists gcloud run services describe "$UPLOAD_SVC" --project="$PROJECT_ID" --region="$REGION"; then
+    up="$(_upload_at)" || return 1
+    if _same_img "${up% *}" "$img" && [ "${up##* }" = "$c" ]; then :
+    elif [ "${1:-}" = check ]; then echo "예전 서버 덤프 받는 곳"
+    else
+      # 고친 뒤 정말 새 버전이 올리기를 받는지 다시 읽어 본다
+      if APP_COMMIT="$c" update_upload --image="$img" >/dev/null && up="$(_upload_at)" && _same_img "${up% *}" "$img" && [ "${up##* }" = "$c" ]; then
+        echo "예전 서버 덤프 받는 곳을 웹과 같은 버전(${c:0:7})으로 맞췄습니다."
+      else bad=1; fi
     fi
   fi
   [ "$bad" = 0 ] || echo "웹과 함께 도는 것(자동 가져오기·예전 서버 덤프 받는 곳)을 같은 버전으로 맞추지 못했습니다. 권한 오류면 Cloud Shell 에서 bash deploy/setup-github-deploy.sh $PROJECT_ID 를 다시 돌리세요. 다음 정해진 배포(평일 저녁)가 다시 맞춥니다." >&2
   return "$bad"
+}
+# 가져오기 작업·받는 곳을 새로 만들 때(setup-sync.sh) 따로 빌드하지 않고 지금 웹의 이미지·커밋을 쓴다 → WEB_IMAGE·APP_COMMIT
+use_web_build() {
+  local web
+  web="$(tryread serving_json)" && [ -n "$web" ] && WEB_IMAGE="$(_img_of <<<"$web")" && [ -n "$WEB_IMAGE" ] \
+    || { echo "직원 접속을 받는 웹 버전을 읽지 못해 멈춥니다. 웹이 아직 없으면 먼저 setup-gcp.sh 를 돌리세요." >&2; return 1; }
+  APP_COMMIT="$(_env_of APP_COMMIT <<<"$web")"; APP_COMMIT="${APP_COMMIT:-unknown}"
 }
 # 이전 버전으로 되돌린 때(유닉스 초). 되돌린 적이 없으면 빈 값, 읽지 못하면 실패.
 # 자동 배포가 그 전에 합쳐진 코드를 저절로 다시 올리지 않게 한다(deploy_skip). 잠금처럼 실행하지 않는 빈 작업의 꼬리표에 적는다:
@@ -374,7 +412,7 @@ latest_commit() {
 # 운영 버전이나 main 을 끝내 읽지 못하면 실패한다(배포를 멈춤): 모르는 채 올리면 더 새 버전을 옛 코드로 덮을 수 있다
 #   deploy_skip <이벤트> <올리려는 커밋>   (저장소 커밋 기록이 있는 폴더에서)
 deploy_skip() {
-  local ev="$1" sha="$2" run new main at root paths=(new-intranet .github/workflows/deploy-intranet.yml)
+  local ev="$1" sha="$2" run new main at root c paths=(new-intranet .github/workflows/deploy-intranet.yml)
   root="$(git -C "$_COMMON_DIR" rev-parse --show-toplevel)"
   tryread git -C "$root" fetch --quiet origin main && main="$(git -C "$root" rev-parse FETCH_HEAD)" && run="$(tryread serving_commit)" || {
     echo "운영에 올라가 있는 버전을 확인하지 못해 배포하지 않습니다(운영은 그대로). 잠시 뒤 Run workflow 로 다시 돌리세요." >&2; return 1; }
@@ -390,6 +428,13 @@ deploy_skip() {
   # 운영이 main 에 없는 코드(손 배포)면 앞뒤를 견줄 수 없다. 옛 실행을 다시 돌린 것이 운영을 옛 코드로 덮지 않게 main 의 최신 코드만 올린다
   if { ! _known "$run" || ! _in "$run" "$sha"; } && ! _same "$sha" "$main"; then
     printf '운영 버전(%s)과 앞뒤를 견줄 수 없고 이 커밋이 main 의 최신 코드가 아니라 건너뜁니다. main 의 최신 코드를 올리려면 Run workflow.' "${run:0:7}"; return
+  fi
+  # 이 커밋 뒤에 main 이 지금 운영과 같은 코드로 돌아간 적이 있으면 이 커밋의 변경은 취소된 것이다. 취소한 커밋은 운영과 같아 배포를 건너뛰므로,
+  # 검사가 늦게 끝난 이 커밋을 올리면 취소한 코드가 운영에 남는다. (뒤에 들어온 것이 운영과 다르면 그것이 제 차례에 올라가며 바로잡는다)
+  if _known "$run"; then
+    for c in $(git -C "$root" rev-list --first-parent "$sha..$main" -- "${paths[@]}"); do
+      ! _same "$run" "$c" || { printf '이 커밋(%s)의 변경은 뒤에 합친 것(%s)이 운영과 같게 되돌려 건너뜁니다.' "${sha:0:7}" "${c:0:7}"; return; }
+    done
   fi
   # 같은 코드를 또 올리면 직원이 열어 둔 화면만 다시 낡는다. 일부러 다시 올리는 것은 Run workflow 뿐이다
   [ "$ev" != workflow_dispatch ] || return 0
@@ -424,13 +469,20 @@ retry() { local i; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do "$@" && return 0; ech
 # 프로젝트 기본 계정(…-compute@). 웹은 이 계정으로 돌지 않는다. 손 배포(--source)의 빌드만 이 계정으로 돈다
 run_default_sa() { printf '%s-compute@developer.gserviceaccount.com' "$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"; }
 
+# 계정이 있나(sa_ready <주소>), 없으면 만들기(sa_make <주소> <이름> <설명>). 이번 실행에서 있음을 보았거나 만든 계정은 SA_SEEN 에 적어 둔다:
+# 방금 만든 계정은 1~2분 동안 조회하면 「없다」고 나오므로, 적어 둔 계정은 다시 조회해 「없음」으로 넘겨짚지 않는다(deploy_acts_as)
+SA_SEEN=" "
+sa_ready() { gexists gcloud iam service-accounts describe "$1" --project="$PROJECT_ID" || return 1; SA_SEEN+="$1 "; }
+sa_make() {
+  sa_ready "$1" && return 0
+  gcloud iam service-accounts create "$2" --project="$PROJECT_ID" --display-name="$3" >/dev/null || return 1
+  SA_SEEN+="$1 "
+}
+
 # 웹 전용 계정 만들기·권한: 웹이 읽는 비밀과 DB 접속만 준다. 여러 번 돌려도 된다.
 # 이미 돌고 있는 서비스가 따로 더 읽는 비밀(손으로 넣은 메일 비밀번호 등)이 있으면 그것도 준다(바꾸자마자 그 비밀을 못 읽어 멈추지 않게)
 # 계정만 만드는 것(web_account_new)은 잠금을 얻기 전에 부른다: 잠금 작업이 이 계정으로 만들어진다. 아직 쓰는 곳이 없어 운영에 닿지 않는다
-web_account_new() {
-  gexists gcloud iam service-accounts describe "$WEB_SA" --project="$PROJECT_ID" \
-    || gcloud iam service-accounts create "$WEB_SA_NAME" --project="$PROJECT_ID" --display-name="새 인트라넷 웹 서버(비밀 둘·DB 접속만)" >/dev/null
-}
+web_account_new() { sa_make "$WEB_SA" "$WEB_SA_NAME" "새 인트라넷 웹 서버(비밀 둘·DB 접속만)"; }
 web_account() {
   web_account_new
   local s list=("$SECRET_DB_PASS" "$SECRET_SESSION")
@@ -445,9 +497,11 @@ web_account() {
 }
 
 # 자동 배포 계정이 그 계정으로 도는 작업·서비스를 올릴 수 있게 한다. 자동 배포 설정(setup-github-deploy.sh)과 가져오기 설치(setup-sync.sh)
-# 어느 것을 나중에 돌려도 권한이 빠지지 않게 둘 다 부른다. 자동 배포 계정이나 그 계정이 아직 없으면 건너뛴다(없는 쪽을 만드는 스크립트가 다시 부른다)
+# 어느 것을 나중에 돌려도 권한이 빠지지 않게 둘 다 부른다. 자동 배포 계정이나 그 계정이 아직 없으면 건너뛴다(없는 쪽을 만드는 스크립트가 다시 부른다).
+# 이번 실행에서 만든 계정(SA_SEEN)은 건너뛰지 않는다: 권한 주기를 되풀이하고 끝내 안 되면 실패한다
 deploy_acts_as() {
-  gexists gcloud iam service-accounts describe "$DEPLOY_SA" --project="$PROJECT_ID" && gexists gcloud iam service-accounts describe "$1" --project="$PROJECT_ID" || return 0
+  local a
+  for a in "$DEPLOY_SA" "$1"; do [[ "$SA_SEEN" == *" $a "* ]] || sa_ready "$a" || return 0; done
   retry gcloud iam service-accounts add-iam-policy-binding "$1" --project="$PROJECT_ID" --member="serviceAccount:$DEPLOY_SA" --role=roles/iam.serviceAccountUser >/dev/null
 }
 
@@ -576,7 +630,7 @@ drop_candidate() { locked gcloud run services update-traffic "$SERVICE" --projec
 _web_once() {
   local json rev img d job="${SERVICE}-migrate" rc=0
   json="$(web_json)" && rev="$(_serving_rev "$json")" && [ -n "$rev" ] || { echo "운영 웹 버전을 읽지 못했습니다." >&2; return 1; }
-  img="$(gcloud run revisions describe "$rev" --project="$PROJECT_ID" --region="$REGION" --format=json | jq -er '.spec.containers[0].image')" \
+  img="$(gcloud run revisions describe "$rev" --project="$PROJECT_ID" --region="$REGION" --format=json | _img_of)" && [ -n "$img" ] \
     && d="$(secret_ver DB_PASSWORD "$SECRET_DB_PASS")" || return 1
   locked gcloud run jobs deploy "$job" --project="$PROJECT_ID" --region="$REGION" --image="$img" \
     --command=sh --args="^@^-c@$1" \
@@ -600,7 +654,9 @@ deploy_upload() {
     --service-account="$EC2_SA" --allow-unauthenticated --min-instances=0 --max-instances=1 --memory=512Mi --quiet "$@"
 }
 update_upload() {
-  locked gcloud run services update "$UPLOAD_SVC" --project="$PROJECT_ID" --region="$REGION" --update-env-vars="APP_COMMIT=${APP_COMMIT}" --quiet "$@"
+  # 맞춘 때를 함께 넣는다: 뜨지 못한 앞 버전과 설정이 똑같으면 Cloud Run 이 새 버전을 만들지 않아 다시 해도 그대로다
+  locked gcloud run services update "$UPLOAD_SVC" --project="$PROJECT_ID" --region="$REGION" --update-env-vars="APP_COMMIT=${APP_COMMIT},FOLLOWED_AT=$(date +%s)" --quiet "$@" \
+    && locked gcloud run services update-traffic "$UPLOAD_SVC" --project="$PROJECT_ID" --region="$REGION" --to-latest --quiet
 }
 
 # 있는가 묻기: `gcloud ... describe` 를 돌려 있으면 0, 정말 없으면(NOT_FOUND) 1을 돌려준다.

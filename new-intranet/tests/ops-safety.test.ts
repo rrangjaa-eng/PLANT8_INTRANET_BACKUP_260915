@@ -131,7 +131,7 @@ describe("예전 서버 업로드 통로·15분 실행", () => {
     for (const f of ["setup-github-deploy.sh", "setup-sync.sh"])
       for (const sa of ["JOB_SA", "EC2_SA"]) expect(read(`deploy/${f}`), f).toContain(`deploy_acts_as "$${sa}"`);
     const sync = read("deploy/setup-sync.sh");
-    expect(sync.indexOf('deploy_acts_as "$JOB_SA"')).toBeGreaterThan(sync.indexOf('service-accounts create "$JOB_SA_NAME"'));
+    expect(sync.indexOf('deploy_acts_as "$JOB_SA"')).toBeGreaterThan(sync.indexOf('sa_make "$JOB_SA"'));
     expect(read("deploy/common.sh")).toMatch(/deploy_acts_as\(\) \{[\s\S]*?--role=roles\/iam\.serviceAccountUser/);
     expect(read("deploy/common.sh")).toMatch(/update_upload\(\) \{[\s\S]*?--update-env-vars="APP_COMMIT=/);
   });

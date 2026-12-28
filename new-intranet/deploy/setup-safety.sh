@@ -22,7 +22,7 @@ gexists gcloud run services describe "$SERVICE" --region="$REGION" || { echo "�
 step "1/5 API 켜기(감시·기록)"
 gcloud services enable monitoring.googleapis.com logging.googleapis.com iam.googleapis.com >/dev/null
 
-# DB 설정·계정·권한을 바꾸기 전부터 기본 계정 권한을 뗄 때까지 운영 잠금을 쥔다(배포·비밀 바꾸기·되살리기와 겹치지 않게)
+# DB 설정·계정·권한을 바꾸기 전부터 마지막 경보를 만들 때까지 운영 잠금을 쥔다(배포·비밀 바꾸기·되살리기와 겹치지 않게)
 web_account_new
 trap lock_drop EXIT
 lock_take setup || exit 1
@@ -50,6 +50,8 @@ if [ "$NOW_SA" != "$WEB_SA" ]; then
     locked gcloud run services update "$SERVICE" --region="$REGION" --service-account="${NOW_SA:-$(run_default_sa)}" --quiet >/dev/null
     exit 1
   fi
+  # 새 버전을 만들었으니 함께 도는 것도 다시 맞춘다. 못 맞추면 까닭을 적고, 다음 정해진 배포가 맞춘다
+  follow_web || true
 fi
 echo "웹이 웹 전용 계정으로 돕니다: $URL"
 
@@ -73,7 +75,6 @@ for ROLE in roles/secretmanager.secretAccessor roles/cloudsql.client; do
     gcloud projects remove-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$RUN_SA" --role="$ROLE" --all >/dev/null
   fi
 done
-lock_drop
 LEFT="$(roles_of_run_sa | grep -E 'secretmanager|cloudsql|roles/editor|roles/owner' || true)"
 if [ -n "$LEFT" ]; then
   # 웹은 이제 이 계정으로 돌지 않고 자동 배포 계정도 이 계정을 쓸 수 없다. 남은 넓은 권한은 손 배포 빌드에만 닿는다 → 멈추지 않고 알린다
@@ -83,6 +84,7 @@ else
   echo "기본 계정에 비밀·DB 권한 없음 확인"
 fi
 
+# 경보까지 잠금을 쥔 채 만든다: 가져오기 작업이 있는지 본 뒤 stop-sync.sh 가 작업과 경보를 지우거나, 이 스크립트 둘이 같은 경보를 두 번 만들지 않게
 step "5/5 경보"
 TOKEN="$(gcloud auth print-access-token)"
 API="https://monitoring.googleapis.com/v3/projects/${PROJECT_ID}"
@@ -117,8 +119,8 @@ for f in "$HERE"/alerts/*.json; do
   title="$(jq -r .displayName <<<"$body")"
   tmp="$(mktemp)"; printf '%s' "$body" > "$tmp"
   old="$(jq -r --arg t "$title" '[.[] | select(.displayName == $t) | .name][0] // empty' <<<"$POLICIES")"
-  if [ -n "$old" ]; then gcloud monitoring policies update "$old" --policy-from-file="$tmp" >/dev/null; echo "  고침: $title"
-  else gcloud monitoring policies create --policy-from-file="$tmp" >/dev/null; echo "  만듦: $title"; fi
+  if [ -n "$old" ]; then locked gcloud monitoring policies update "$old" --policy-from-file="$tmp" >/dev/null; echo "  고침: $title"
+  else locked gcloud monitoring policies create --policy-from-file="$tmp" >/dev/null; echo "  만듦: $title"; fi
   rm -f "$tmp"
 done
 echo

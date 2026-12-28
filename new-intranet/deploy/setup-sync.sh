@@ -3,7 +3,7 @@
 # 새 인트라넷에서 입력한 자료와 구버전(cafe24) 자료는 지우지 않는다(scripts/syncMerge.ts).
 # AWS 설정(RDS·보안 그룹·DB 계정)은 바꾸지 않는다. EC2에는 cron 하나만 설치한다(붙여넣기 한 번).
 #   bash deploy/setup-sync.sh <PROJECT_ID>              # 처음 만들기·다시 만들기
-#   bash deploy/setup-sync.sh <PROJECT_ID> --job-only   # 작업 코드만 다시 올리기(EC2는 그대로)
+#   bash deploy/setup-sync.sh <PROJECT_ID> --job-only   # 작업만 지금 웹과 같은 버전으로 다시 올리기(EC2는 그대로)
 #   bash deploy/setup-sync.sh <PROJECT_ID> --role-only  # 작업 계정 권한만 좁히기(예전 Cloud SQL 관리자 권한을 뗌, EC2는 그대로)
 # 먼저 setup-gcp.sh로 DB와 서비스가 만들어져 있어야 한다. 여러 번 돌려도 된다. 업로드 토큰은 처음 한 번만 만들고 그대로 쓰므로
 # 다시 돌려도 EC2는 그대로 둔다(토큰을 바꿀 때만 ROTATE_TOKEN=1 bash deploy/setup-sync.sh <PROJECT_ID>, 그때는 EC2 명령도 다시 붙여 넣는다). 끄기: bash deploy/stop-sync.sh <PROJECT_ID>, 넘어가는 날: bash deploy/cutover.sh <PROJECT_ID>
@@ -17,7 +17,7 @@ PROJECT_ID="${1:?PROJECT_ID}"
 # shellcheck source=common.sh
 . "$(dirname "$0")/common.sh"
 # 계정·비밀 이름(EC2_SA·SIGN_SA·JOB_SA·SECRET_*)도 common.sh 가 config.env 에서 읽는다
-HERE="$(cd "$(dirname "$0")" && pwd)"; APP_DIR="$(dirname "$HERE")"
+HERE="$(cd "$(dirname "$0")" && pwd)"
 ME="$(gcloud config get-value account 2>/dev/null)"
 step() { echo; echo "■ $*"; }
 
@@ -64,13 +64,15 @@ if [ "${2:-}" = "--role-only" ]; then
   exit 0
 fi
 
-# 작업 코드만 다시 올리기(화면 「전환」 같은 새 기능 반영). 토큰·EC2 설치는 건드리지 않아 EC2에 다시 붙여 넣을 것이 없다
+# 작업만 다시 올리기. 따로 빌드하지 않고 지금 웹과 같은 이미지로 올린다: 웹·작업·받는 곳은 한 벌이라 다른 코드로 올리면 다음 배포가 도로 맞춘다. 토큰·EC2 설치는 건드리지 않아 EC2에 다시 붙여 넣을 것이 없다
 if [ "${2:-}" = "--job-only" ]; then
   gexists gcloud run jobs describe "$JOB" --region="$REGION" || { echo "작업($JOB)이 아직 없습니다. --job-only 없이 먼저 실행하세요."; exit 1; }
-  step "동기화 작업 코드만 다시 올리기(빌드 5~10분)"
+  step "동기화 작업만 웹과 같은 버전으로 다시 올리기"
+  use_web_build
   set_lifecycle || echo "  (버킷 보관 기간은 바꾸지 못했습니다. 작업 배포는 계속합니다)"
-  deploy_job --source "$APP_DIR"
-  echo; echo "완료: 다음 회차(매시 5·20·35·50분)부터 새 코드로 돕니다."
+  deploy_job --image="$WEB_IMAGE"
+  follow_web
+  echo; echo "완료: 다음 회차(매시 5·20·35·50분)부터 지금 웹과 같은 코드로 돕니다."
   exit 0
 fi
 
@@ -79,8 +81,7 @@ gcloud services enable cloudscheduler.googleapis.com run.googleapis.com iam.goog
 set_lifecycle
 
 step "2/6 받는 곳 계정: 버킷의 sync/ 아래에 새 파일 만들기만 가능(읽기·덮어쓰기·삭제 불가) + 업로드 토큰"
-gexists gcloud iam service-accounts describe "$EC2_SA" \
-  || gcloud iam service-accounts create "$EC2_SA_NAME" --display-name="옛 EC2 주기 덤프 받는 곳(sync/ 쓰기 전용)" >/dev/null
+sa_make "$EC2_SA" "$EC2_SA_NAME" "옛 EC2 주기 덤프 받는 곳(sync/ 쓰기 전용)"
 retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$EC2_SA" --role=roles/storage.objectCreator \
   --condition="expression=resource.name.startsWith(\"projects/_/buckets/${BUCKET_NAME}/objects/sync/\"),title=sync-only" >/dev/null
 # 토큰은 처음 한 번만 만들고, 다시 돌릴 때는 지금 쓰는 것을 그대로 쓴다(EC2에 붙여 둔 토큰과 같아야 올리기가 된다).
@@ -106,8 +107,7 @@ fi
 retry gcloud secrets add-iam-policy-binding "$SECRET_UPLOAD_TOKEN" --member="serviceAccount:$EC2_SA" --role=roles/secretmanager.secretAccessor >/dev/null
 
 step "3/6 동기화 작업 계정 권한"
-gexists gcloud iam service-accounts describe "$JOB_SA" \
-  || gcloud iam service-accounts create "$JOB_SA_NAME" --display-name="새 인트라넷 주기 동기화 작업" >/dev/null
+sa_make "$JOB_SA" "$JOB_SA_NAME" "새 인트라넷 주기 동기화 작업"
 job_role
 retry gcloud secrets add-iam-policy-binding "$SECRET_DB_PASS" --member="serviceAccount:$JOB_SA" --role=roles/secretmanager.secretAccessor >/dev/null
 retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$JOB_SA" --role=roles/storage.objectAdmin --condition=None >/dev/null
@@ -118,15 +118,16 @@ retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceA
 deploy_acts_as "$JOB_SA"
 deploy_acts_as "$EC2_SA"
 
-step "4/6 동기화 작업·받는 곳 배포(빌드 5~10분)"
-deploy_job --source "$APP_DIR"
-IMAGE="$(gcloud run jobs describe "$JOB" --region="$REGION" --format='value(spec.template.spec.template.spec.containers[0].image)')"
+step "4/6 동기화 작업·받는 곳 배포(지금 웹과 같은 이미지)"
+use_web_build
+deploy_job --image="$WEB_IMAGE"
 # 받는 곳: 같은 이미지. EC2는 Google 계정이 없어 공개 주소로 받고, 토큰이 맞을 때만 저장한다
 # 배포 옵션은 deploy/common.sh deploy_upload 한 곳(자동 배포는 update_upload 로 이미지만 바꾼다)
-deploy_upload --image="$IMAGE" \
+deploy_upload --image="$WEB_IMAGE" \
   --set-env-vars="BUCKET=${BUCKET_NAME},TOKEN_SET_AT=$(date +%s),APP_COMMIT=${APP_COMMIT}" --set-secrets="UPLOAD_TOKEN=${SECRET_UPLOAD_TOKEN}:latest" >/dev/null
 UPLOAD_URL="$(gcloud run services describe "$UPLOAD_SVC" --region="$REGION" --format='value(status.url)')"
 [ -n "$UPLOAD_URL" ] || { echo "받는 곳 주소를 얻지 못했습니다."; exit 1; }
+follow_web
 echo "받는 곳: $UPLOAD_URL"
 
 step "5/6 15분마다 실행(매 5·20·35·50분, EC2 업로드 5분 뒤)"

@@ -89,9 +89,9 @@ describe("셸·설정·워크플로가 같은 규칙", () => {
 describe("워크플로의 「정하기」 단계", () => {
   const step = /id: decide[\s\S]*?run: \|\n([\s\S]*?)\n\n/.exec(workflow)![1].replace(/^ {10}/gm, "").replace(". new-intranet/deploy/common.sh", ". deploy/common.sh");
   /** gh 가 failures 번 실패한 뒤 표시를 답한다. stubs: common.sh 뒤에 덮어쓸 함수 */
-  const decide = (ev: string, o: { failures?: number; labels?: string; stubs?: string } = {}) => {
+  const decide = (ev: string, o: { failures?: number; labels?: string; stubs?: string; event?: unknown } = {}) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "decide-"));
-    fs.writeFileSync(path.join(dir, "gh"), `#!/usr/bin/env bash\necho x >> "${dir}/n"\n[ "$(wc -l < "${dir}/n")" -gt ${o.failures ?? 0} ] || { echo 502 >&2; exit 1; }\necho '${o.labels ?? ""}'\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, "gh"), `#!/usr/bin/env bash\necho x >> "${dir}/n"\n[ "$(wc -l < "${dir}/n")" -gt ${o.failures ?? 0} ] || { echo 502 >&2; exit 1; }\ncase "$*" in */events*) printf '%s\\n' '${JSON.stringify(o.event ?? { event: "merged", created_at: "2026-12-24T03:00:00Z" })}' ;; *) echo '${JSON.stringify([{ number: 7, merge_commit_sha: "abc", merged_at: "2026-12-24T03:00:00Z", labels: o.labels ? [{ name: o.labels }] : [] }])}' ;; esac\n`, { mode: 0o755 });
     // 합친 때는 목요일 낮(근무 시간)
     fs.writeFileSync(path.join(dir, "git"), `#!/usr/bin/env bash\n[ "$1" != show ] || { echo ${Date.parse("2026-12-24T03:00:00Z") / 1000}; exit 0; }\necho abc\n`, { mode: 0o755 });
     const r = spawnSync("bash", ["-e", "-c", step.replace(". deploy/common.sh", `. deploy/common.sh; ${o.stubs ?? ""}`)], {
@@ -105,6 +105,14 @@ describe("워크플로의 「정하기」 단계", () => {
     const r = decide("push", { failures: 9 });
     expect([r.status, r.go]).toEqual([1, ""]);
     expect(r.stdout).toContain("표시");
+  });
+  it("「급함」은 지금이 아니라 합칠 때의 표시로 본다(뒤처짐 경고와 같은 함수): 합친 뒤 떼면 급함, 합친 뒤 붙이면 아님", () => {
+    const ev = (event: string) => ({ event, created_at: "2026-12-24T03:01:00Z", label: { name: URGENT_LABEL } });
+    const off = decide("push", { event: ev("unlabeled") });
+    expect(off.go, off.stderr).toBe("go=true");
+    expect(decide("push", { labels: URGENT_LABEL, event: ev("labeled") }).go).toBe("go=false");
+    // 부르는 파일은 다른 파일을 불러오지 않아야 Node 가 그대로 읽는다
+    expect(read("src/lib/deployWindow.ts")).not.toMatch(/^import /m);
   });
   it("정해진 배포는 웹을 건너뛰어도 가져오기 작업·받는 곳이 웹과 다른 버전이면 배포 작업까지 간다", () => {
     const skip = "deploy_skip() { echo 이미있음; };";
@@ -190,6 +198,24 @@ esac
     }
     expect(skip("workflow_dispatch", app2, base, app1, after2)).toBe("");
     expect(run("push", app2, base, app1, "-rollback").status).toBe(1);
+  });
+  it("뒤에 합친 것이 변경을 취소했으면(운영과 같은 코드) 검사가 늦게 끝난 취소된 커밋을 어떤 배포로도 올리지 않는다", () => {
+    // app2 를 취소해 app1 로 돌아감 → 그 뒤 다른 것(app3)
+    git("checkout", "-q", "main");
+    const back = put("new-intranet/a.ts", "1"), app3 = put("new-intranet/a.ts", "3");
+    delete process.env.GIT_COMMITTER_DATE;
+    for (const tip of [back, app3]) {
+      head(tip);
+      expect(skip("push", back, app1)).toContain("이미 다 들어 있어"); // 취소한 것이 먼저 차례를 얻어 건너뜀
+      for (const ev of ["push", "schedule", "workflow_dispatch"]) expect(skip(ev, app2, app1), ev).toContain("되돌려 건너뜁니다");
+      // 취소한 것이 운영과 다르면(운영이 더 옛것) 제 차례에 올라가 바로잡으므로 앞의 것을 막지 않는다
+      expect(skip("push", app2, base)).toBe("");
+    }
+    expect(skip("push", app3, app1)).toBe("");
+    // 급한 것 뒤에 일반 합침(저녁까지 미룸)이 들어와도 급한 것은 올라간다
+    expect(skip("push", app2, doc)).toContain("되돌려");
+    expect(skip("push", app1, base)).toBe("");
+    git("reset", "-q", "--hard", app2);
   });
   it("main 에 없는 커밋은 올리지 않고, 운영과 앞뒤를 견줄 수 없으면 main 의 최신 코드만 올린다", () => {
     for (const ev of ["push", "schedule", "workflow_dispatch"]) {

@@ -183,16 +183,20 @@ const late = ${JSON.stringify(opt.failAfter ?? "")}; if (late && cmd.includes(la
 
 /**
  * 배포 함수(common.sh)를 가짜 gcloud 로 돌림. lock: 이미 있는 잠금, stolen: 올리는 사이 누가 잠금을 풀고 다른 일이 얻음, conflict: 잠금 바꾸기를 거절할 번수,
- * marks: 비밀 바꾸기 기록, revs: 버전별 [로그인 키 판, DB 비밀번호 판], hold: 되살리는 중 표시 DB("fail" 이면 확인 실패), job·upload: 그 작업·받는 곳이 지금 올라가 있는 커밋(false 면 없음), web: 웹 상태를 통째로 바꿈
+ * marks: 비밀 바꾸기 기록, revs: 버전별 [로그인 키 판, DB 비밀번호 판], hold: 되살리는 중 표시 DB("fail" 이면 확인 실패), job·upload: 그 작업·받는 곳이 지금 올라가 있는 커밋(false 면 없음), web: 웹 상태를 통째로 바꿈,
+ * imgs: 웹·작업·받는 곳이 지금 정말 쓰는 이미지, webCommit: 웹 버전의 커밋, stuck: 받는 곳을 고쳐도 새 버전이 뜨지 못함, noSa: 조회하면 아직 없다고 나오는 계정(이름 일부), noBind: 권한 주기가 늘 실패
  */
-export function deployFn(cmd: string, o: { lock?: string; stolen?: boolean; marks?: Record<string, string>; revs?: Record<string, [session: string, db: string]>; readFail?: boolean; job?: false | { app: string; web: string }; upload?: false | string; swapTo?: string; conflict?: number; hold?: boolean | "fail"; web?: unknown } = {}) {
+export function deployFn(cmd: string, o: { lock?: string; stolen?: boolean; marks?: Record<string, string>; revs?: Record<string, [session: string, db: string]>; readFail?: boolean; job?: false | { app: string; web: string }; upload?: false | string; swapTo?: string; conflict?: number; hold?: boolean | "fail"; web?: unknown; imgs?: { web?: string; job?: string; upload?: string }; webCommit?: string; stuck?: boolean; noSa?: string; noBind?: boolean } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "deployfn-"));
-  const rev = JSON.stringify({ spec: { containers: [{ image: "웹이미지", env: [ref("SESSION_SECRET", "3"), ref("DB_PASSWORD", "5"), { name: "APP_COMMIT", value: "웹커밋" }] }] } });
+  const img = { web: "웹이미지", job: "웹이미지", upload: "웹이미지", ...o.imgs }, wc = o.webCommit ?? "웹커밋";
+  const rev = JSON.stringify({ spec: { containers: [{ image: "꼬리표", env: [ref("SESSION_SECRET", "3"), ref("DB_PASSWORD", "5"), { name: "APP_COMMIT", value: wc }] }] }, status: { imageDigest: img.web } });
   if (o.lock) fs.writeFileSync(path.join(dir, "lock"), o.lock);
   if (o.conflict) fs.writeFileSync(path.join(dir, "conflict"), String(o.conflict));
-  const envs = (e: Record<string, string>) => [{ env: Object.entries(e).map(([name, value]) => ({ name, value })) }];
-  const job = o.job === false ? "" : JSON.stringify({ spec: { template: { spec: { template: { spec: { containers: envs({ APP_COMMIT: o.job?.app ?? "웹커밋", WEB_COMMIT: o.job?.web ?? "웹커밋" }) } } } } } });
-  const upload = o.upload === false ? "" : JSON.stringify({ spec: { template: { spec: { containers: envs({ APP_COMMIT: o.upload ?? "웹커밋" }) } } } });
+  const envs = (image: string, e: Record<string, string>) => [{ image, env: Object.entries(e).map(([name, value]) => ({ name, value })) }];
+  const job = o.job === false ? "" : JSON.stringify({ spec: { template: { spec: { template: { spec: { containers: envs(img.job, { APP_COMMIT: o.job?.app ?? "웹커밋", WEB_COMMIT: o.job?.web ?? "웹커밋" }) } } } } } });
+  const upload = o.upload === false ? "" : JSON.stringify({ spec: { template: { spec: { containers: envs(img.web, { APP_COMMIT: wc }) } } }, status: { latestCreatedRevisionName: "u-2", traffic: [{ revisionName: "u-1", percent: 100 }] } });
+  // 설정(template)은 늘 새것이라고 적혀 있다: 정말 올리기를 받는 버전(u-1)을 봐야 안다
+  const up = JSON.stringify({ spec: { containers: envs("꼬리표", { APP_COMMIT: o.upload || "웹커밋" }) }, status: { imageDigest: img.upload } });
   const orNone = (json: string) => (json ? `echo '${json}'` : "echo NOT_FOUND >&2; exit 1");
   fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash
 echo "$*" >> "${dir}/log"
@@ -200,6 +204,10 @@ ${o.readFail ? `case "$*" in "run jobs"*"${LOCK} "*) echo UNAVAILABLE >&2; exit 
 ${fakeLock(dir)}case "$*" in
   "sql databases describe ${HOLD} "*) ${o.hold === "fail" ? "echo UNAVAILABLE >&2; exit 1" : o.hold ? ":" : "echo NOT_FOUND >&2; exit 1"} ;;
   "run services describe ${UPLOAD} "*) ${orNone(upload)} ;;
+  "run services update ${UPLOAD} "*) ${o.stuck ? "echo 뜨지못함 >&2; exit 1" : `touch "${dir}/up"`} ;;
+  "run revisions describe u-1 "*) [ -e "${dir}/up" ] && echo '${rev}' || echo '${up}' ;;
+  "iam service-accounts describe"*) case "$4" in ${o.noSa ?? "없는이름"}@*) echo NOT_FOUND >&2; exit 1 ;; esac ;;
+  "iam service-accounts add-iam-policy-binding"*) ${o.noBind ? "echo NOT_FOUND >&2; exit 1" : ":"} ;;
   "run services describe"*) echo '${JSON.stringify(o.web ?? { status: { traffic: [{ revisionName: "r-1", percent: 100 }] } })}' ;;
 ${Object.entries(o.revs ?? {}).map(([n, [s, d]]) => `  "run revisions describe ${n} "*) echo '${JSON.stringify({ spec: { containers: [{ env: [ref("SESSION_SECRET", s), ref("DB_PASSWORD", d)] }] } })}' ;;\n`).join("")}  "run revisions describe"*) echo '${rev}' ;;
   "run jobs describe ${ROTATE} "*) ${o.marks ? `echo '${JSON.stringify({ metadata: { labels: o.marks } })}'` : "echo NOT_FOUND >&2; exit 1"} ;;

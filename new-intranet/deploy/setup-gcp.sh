@@ -158,15 +158,18 @@ check_db_protection
 step "8/8 Cloud Run 배포"
 # 배포 옵션은 deploy/common.sh의 deploy_service 한 곳(자동 배포와 같음). 손으로 처음 만들 때만 공개 접속을 연다
 deploy() { deploy_service --source "$APP_DIR" --allow-unauthenticated; }
+OK=1
 if ! deploy; then
   echo "배포가 실패했습니다. 방금 준 권한이 퍼지는 데 1~2분 걸릴 수 있어 90초 뒤 한 번 더 시도합니다."
-  sleep 90
-  deploy
+  sleep "${DEPLOY_WAIT_SEC:-90}"
+  deploy || OK=0
 fi
 # 자동 배포(.github/workflows/deploy-intranet.yml)가 시험 접속에서 멈추면 접속이 이전 버전에 묶여 있다. 손으로 배포할 때는 바로 새 버전으로 넘긴다
-shift_traffic >/dev/null
-# 자동 가져오기·예전 서버 덤프 받는 곳도 방금 올린 웹과 같은 버전으로(처음 설치면 아직 없어 건너뜀)
-follow_web
+[ "$OK" = 0 ] || shift_traffic >/dev/null || OK=0
+# 자동 가져오기·예전 서버 덤프 받는 곳도 지금 접속을 받는 웹과 같은 버전으로(처음 설치면 아직 없어 건너뜀).
+# 앞이 실패했어도 부른다: 답만 끊기고 접속은 넘어갔을 수 있다
+follow_web || OK=0
+[ "$OK" = 1 ] || { echo "배포를 마치지 못했습니다. 위 까닭을 본 뒤 bash deploy/setup-gcp.sh $PROJECT_ID --deploy-only 를 다시 돌리세요."; exit 1; }
 URL="$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')"
 echo; echo "완료: $URL"
 echo "옛 인트라넷과 같은 아이디·비밀번호로 로그인됩니다."

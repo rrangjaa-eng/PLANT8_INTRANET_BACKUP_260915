@@ -5,8 +5,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEPLOY_LAG_MIN, DEPLOY_PATHS, deployLag, urgentAtMerge, type Compare } from "@/lib/deployLag";
-import { URGENT_LABEL } from "@/lib/deployWindow";
+import { DEPLOY_LAG_MIN, DEPLOY_PATHS, deployLag, type Compare } from "@/lib/deployLag";
+import { URGENT_LABEL, urgentAtMerge } from "@/lib/deployWindow";
 import { checkDeployLag, keepToDelete } from "../scripts/sync-job";
 
 // 목요일 22:05(한국): 근무 시간 밖이라 합친 때부터 잰다. 근무 시간 미루기는 아래 따로
@@ -98,6 +98,7 @@ describe("배포 뒤처짐 판정", () => {
     const many = Array.from({ length: 300 }, (_, i) => `docs/${i}.md`);
     const m = await lag([{ sha: "a", at: ago(300), files: many }]);
     expect(m).toContain("확인하지 못함");
+    expect(m).toContain("300개 이상이라 전체 목록을 확인하지 못했습니다");
     expect(m).not.toContain("뒤처짐");
     expect(await lag([{ sha: "a", at: ago(300), files: [...many, APP] }])).toContain("바뀐 배포 대상 파일 1개 이상");
     // 막 합친 것이 많을 뿐 오래 지난 것은 문서 하나면 알리지 않는다
@@ -111,6 +112,20 @@ describe("배포 뒤처짐 판정", () => {
     // 급하게 합쳤다가 원래대로 돌린 것도 같다
     const urgent: C[] = [{ sha: "u", at: "2026-12-24T00:10:00Z", urgent: true }, { sha: "r", at: "2026-12-24T00:20:00Z", files: [B] }];
     expect(await lag(urgent, new Date("2026-12-24T03:05:00Z"), { files: [{ filename: B }] })).toBeNull();
+  });
+  it("되돌린 뒤 같은 파일을 다른 합침이 고쳤으면, 되돌린 변경이 아니라 그 합침의 예정 시각으로 잰다", async () => {
+    const t = new Date("2026-12-24T03:05:00Z"); // 목요일 12:05(한국)
+    for (const first of [{ sha: "u", at: "2026-12-23T23:00:00Z" }, { sha: "u", at: "2026-12-24T00:10:00Z", urgent: true }]) { // 근무 전에 합침 / 근무 시간의 「급함」
+      const list: C[] = [first, { sha: "r", at: "2026-12-24T00:20:00Z" }, { sha: "p", at: "2026-12-24T00:30:00Z" }, { sha: "q", at: "2026-12-24T00:40:00Z", files: ["README.md"] }];
+      const run = (reverted: boolean, at = t) => {
+        const d = detailOf(list), until = d.until;
+        return deployLag(cmpOf(list), "0123456", at, { ...d, until: vi.fn(async (sha: string) => (reverted && sha === "r" ? [] : until(sha))) });
+      };
+      expect(await run(true)).toBeNull();
+      expect(await run(false)).toContain("뒤처짐");
+      // 저녁이 지나면 뒤에 합친 것이 남아 알린다
+      expect(await run(true, new Date("2026-12-24T12:05:00Z"))).toContain("125분");
+    }
   });
   it("「급함」은 지금 표시가 아니라 합칠 때 있었는지로 본다", () => {
     const pull = (number: number, on: boolean) => ({ number, merge_commit_sha: `c${number}`, merged_at: "2026-12-24T01:00:00Z", labels: on ? [{ name: URGENT_LABEL }] : [] });

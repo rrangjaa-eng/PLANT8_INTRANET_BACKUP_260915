@@ -42,7 +42,8 @@ import { rebuildPaymentLines } from "../src/lib/repo/paymentLines";
 import { dropCutoverConstraints, ensureCutoverConstraints } from "../src/lib/constraints";
 import { restoreHeld, restoreHeldNoDb } from "../src/lib/restoreHold";
 import bucketFolders from "../deploy/bucket-folders.json";
-import { deployLag, urgentAtMerge, type ChangedFile, type Compare, type LabelEvent, type MergedPull } from "../src/lib/deployLag";
+import { deployLag, type ChangedFile, type Compare } from "../src/lib/deployLag";
+import { urgentAtMerge, type LabelEvent, type MergedPull } from "../src/lib/deployWindow";
 
 const env = (k: string) => {
   const v = process.env[k];

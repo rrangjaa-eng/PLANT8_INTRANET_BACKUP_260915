@@ -19,12 +19,11 @@ echo "■ 준비 중 (1~2분)"
 gcloud services enable storage.googleapis.com iamcredentials.googleapis.com iam.googleapis.com >/dev/null
 gexists gcloud storage buckets describe "$BUCKET" \
   || gcloud storage buckets create "$BUCKET" --location="$REGION" --uniform-bucket-level-access >/dev/null
-gexists gcloud iam service-accounts describe "$SA" \
-  || gcloud iam service-accounts create "$SA_NAME" --display-name="인트라넷 덤프 업로드용" >/dev/null
+sa_make "$SA" "$SA_NAME" "인트라넷 덤프 업로드용"
 for ROLE in roles/storage.objectCreator roles/storage.objectViewer; do
-  gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$SA" --role="$ROLE" --condition=None >/dev/null
+  retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$SA" --role="$ROLE" --condition=None >/dev/null
 done
-gcloud iam service-accounts add-iam-policy-binding "$SA" --member="user:$ME" --role=roles/iam.serviceAccountTokenCreator >/dev/null
+retry gcloud iam service-accounts add-iam-policy-binding "$SA" --member="user:$ME" --role=roles/iam.serviceAccountTokenCreator >/dev/null
 
 # 서명 주소 만들기. --region을 꼭 준다: 안 주면 gcloud가 업로드 전용 계정으로 버킷 위치를 조회하다가
 # storage.buckets.get 권한이 없어 실패한다(첫 시도가 이것으로 실패했다). 권한 전파가 늦을 수 있어 몇 번 다시 시도하고,

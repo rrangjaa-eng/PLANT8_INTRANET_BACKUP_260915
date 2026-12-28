@@ -100,7 +100,7 @@ for f in "$(dirname "$0")"/alerts/*.json; do
   grep -q "__JOB__" "$f" || continue
   title="$(jq -r .displayName "$f")"
   for p in $(gcloud monitoring policies list --filter="displayName=\"$title\"" --format='value(name)'); do
-    gcloud monitoring policies delete "$p" --quiet >/dev/null && echo "  경보 지움: $title" || { echo "  경보를 지우지 못함: $title"; FAIL=1; }
+    locked gcloud monitoring policies delete "$p" --quiet >/dev/null && echo "  경보 지움: $title" || { echo "  경보를 지우지 못함: $title"; FAIL=1; }
   done
 done
 

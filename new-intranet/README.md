@@ -150,7 +150,7 @@ SSH 키가 있으면 PC에서 `deploy/dump-from-ec2.sh`(덤프 방법은 같은 
 ```
 bash deploy/setup-sync.sh <PROJECT_ID>   # Cloud Shell. 끝에 나오는 여러 줄 블록을 EC2 브라우저 터미널에 한 번 붙여 넣기
 bash deploy/stop-sync.sh <PROJECT_ID>    # 전환 30일 뒤 정리: 자동 실행 멈춤 → 사진·사본·비밀번호 지문·버킷 덤프 지우기 → 자동 가져오기 끄기 → EC2 cron 지우는 한 줄 안내
-bash deploy/setup-sync.sh <PROJECT_ID> --job-only   # 작업 코드만 다시 올리기(EC2 붙여넣기 없음)
+bash deploy/setup-sync.sh <PROJECT_ID> --job-only   # 작업만 지금 웹과 같은 버전으로 다시 올리기(빌드·EC2 붙여넣기 없음)
 bash deploy/setup-sync.sh <PROJECT_ID> --role-only  # 작업 계정 권한만 좁히기(EC2 붙여넣기 없음)
 ```
 
@@ -164,7 +164,7 @@ bash deploy/setup-sync.sh <PROJECT_ID> --role-only  # 작업 계정 권한만 �
 2. 운영 DB의 삭제 보호·자동 백업·보관 개수·시각 지정 되살리기 기간(`PITR_DAYS`일 이상)이 켜져 있는지 본다(`deploy/common.sh` `check_db_protection`, 다른 분야 B-01). 꺼져 있으면 멈춘다. 새 버전을 Cloud Run에 웹 전용 계정으로 올리되 접속은 넘기지 않고(`--no-traffic`), 시험 주소(candidate)로 로그인 화면이 열리는지 본다. 안 열리면 멈추고 운영은 기존 버전 그대로다.
 3. 같은 이미지로 15분 자동 가져오기 작업(`plant8-intranet-sync`)을 갱신한다(작업이 정말 없으면 건너뜀. 묻지 못하면 실패). 실패하면 접속을 넘기지 않아 웹과 가져오기가 같은 버전으로 남는다(코덱스 X-14).
 4. 접속을 새 버전으로 넘긴다. 시험 주소(candidate)는 배포가 끝나면(실패해도) 지운다: 남겨 두면 직원 접속을 받지 않는 옛 버전이 그 주소로 계속 열린다.
-5. 자동 가져오기 작업과 예전 서버 덤프 받는 곳(`plant8-intranet-sync-upload`)을 **지금 직원 접속을 받는 웹**과 같은 버전으로 맞춘다(`deploy/common.sh` `follow_web`. 토큰·버킷 설정은 그대로, 없는 것은 건너뜀). 앞 단계가 실패하거나 취소돼도 돈다: 접속을 못 넘겼으면 3번에서 올린 작업을 기존 버전으로 되돌린다. 이 단계만 실패했으면 다음 정해진 배포가 웹은 그대로 두고 이것만 다시 맞춘다.
+5. 자동 가져오기 작업과 예전 서버 덤프 받는 곳(`plant8-intranet-sync-upload`)을 **지금 직원 접속을 받는 웹**과 같은 버전으로 맞춘다(`deploy/common.sh` `follow_web`. 토큰·버킷 설정은 그대로, 없는 것은 건너뜀). 설정에 적힌 값이 아니라 정말 도는 이미지의 지문과 커밋을 견준다. 앞 단계가 실패하거나 취소돼도 돈다: 접속을 못 넘겼으면 3번에서 올린 작업을 기존 버전으로 되돌린다. 이 단계만 실패했으면 다음 정해진 배포가 웹은 그대로 두고 이것만 다시 맞춘다.
 
 - 처음 한 번(Cloud Shell): `bash deploy/setup-github-deploy.sh <PROJECT_ID>`. 배포 브랜치를 바꾸면 다시 돌린다(`BRANCH=<브랜치>`를 앞에 붙임, 기본 main). 키 파일 없이(Workload Identity Federation) 이 저장소의 배포 브랜치에서 돈 작업만 배포 전용 계정(`deploy/config.env`의 `DEPLOY_SA_NAME`)을 쓸 수 있게 한다. GitHub에 넣을 값·비밀은 없다. 이 계정은 Cloud Run 올리기·이미지 올리기·DB 설정 보기만 할 수 있다. 다만 웹을 웹 전용 계정(`WEB_SA_NAME`)으로 띄울 수 있어 그 계정이 읽는 비밀 둘(DB 비밀번호·로그인 서명 키)에는 간접으로 닿는다. 업로드 열쇠 같은 나머지 비밀은 못 읽는다(다른 분야 S-02). 받는 곳을 갱신하려고 예전 서버 업로드 계정(`EC2_SA_NAME`)으로 실행할 권한도 받는다(그 계정은 버킷 `sync/`에 새 파일 만들기만 할 수 있다). 이 스크립트는 웹 전용 계정이 있어야 돌므로 먼저 `bash deploy/setup-safety.sh <PROJECT_ID> <경보 받을 메일>` 을 한 번 돌린다.
 - 검사는 운영 부품에 「높음」 이상 알려진 보안 문제가 있으면 멈춘다(`npm audit`, 다른 분야 S-03). 부품 갱신 PR은 GitHub가 연다(`.github/dependabot.yml`).
@@ -176,8 +176,8 @@ bash deploy/setup-sync.sh <PROJECT_ID> --role-only  # 작업 계정 권한만 �
   bash deploy/rollback.sh "$PROJECT_ID"                # 최근 버전 목록(커밋, 지금 직원 접속을 받는 버전 표시). 아무것도 바꾸지 않는다
   bash deploy/rollback.sh "$PROJECT_ID" <버전 이름>    # 그 버전으로 되돌린다
   ```
-  운영 잠금을 얻어 접속을 옮기고, 자동 가져오기 작업과 받는 곳도 그 버전으로 맞춘다. DB 자료와 표는 되돌아가지 않는다. 되돌리기 전에 합친 코드는 저절로 다시 올라가지 않고, 고친 코드를 main 에 합치면 자동 배포가 다시 최신으로 넘긴다.
-- 손으로 하던 `setup-gcp.sh --deploy-only`와 `setup-sync.sh --job-only`는 비상용으로 그대로 쓸 수 있다. main 의 최신 코드로, 둘을 이어서 돌린다: 작업만 다른 버전으로 올리면 다음 정해진 배포가 웹의 버전으로 도로 맞춘다. 프로젝트·지역·이름·계정·비밀 이름은 `deploy/config.env`, 웹·작업 배포 옵션은 `deploy/common.sh`(`deploy_service`·`deploy_job`) 한 곳에 있고 Cloud Shell 스크립트(`upload-cafe24.sh` 포함)와 워크플로가 함께 읽는다(G4-15·K4-01·K4-02). 바꿀 때는 그 두 파일만 고친다. `tests/deploy-config.test.ts`가 다른 곳에 값을 글자로 적었는지 본다.
+  운영 잠금을 얻어 접속을 옮기고, 자동 가져오기 작업과 받는 곳도 그 버전으로 맞춘다. 도중에 끊겼으면 같은 명령을 다시 돌리면 나머지만 맞춘다. DB 자료와 표는 되돌아가지 않는다. 되돌리기 전에 합친 코드는 저절로 다시 올라가지 않고, 고친 코드를 main 에 합치면 자동 배포가 다시 최신으로 넘긴다.
+- 손으로 하던 `setup-gcp.sh --deploy-only`와 `setup-sync.sh --job-only`는 비상용으로 그대로 쓸 수 있다. 앞의 것은 main 의 최신 코드로 돌리며 자동 가져오기 작업·받는 곳까지 같은 버전으로 맞춘다. 뒤의 것은 빌드하지 않고 작업·받는 곳만 지금 웹과 같은 버전으로 다시 올린다. 프로젝트·지역·이름·계정·비밀 이름은 `deploy/config.env`, 웹·작업 배포 옵션은 `deploy/common.sh`(`deploy_service`·`deploy_job`) 한 곳에 있고 Cloud Shell 스크립트(`upload-cafe24.sh` 포함)와 워크플로가 함께 읽는다(G4-15·K4-01·K4-02). 바꿀 때는 그 두 파일만 고친다. `tests/deploy-config.test.ts`가 다른 곳에 값을 글자로 적었는지 본다.
 - 자동 배포가 하지 않는 것: DB·권한·비밀 값 만들기, 버킷 보관 기간, EC2 설치, 받는 곳(`plant8-intranet-sync-upload`)을 처음 만들기·토큰 바꾸기. 이것들은 지금처럼 스크립트로 한다.
 - 끄기: GitHub 저장소 > Actions > 「새 인트라넷 검사·운영 배포」 > 오른쪽 위 … > Disable workflow.
 
