@@ -179,6 +179,24 @@ describe("페이먼트를 두 사람이 다룰 때 (5차 검토)", () => {
   const dueNow = async (n: number) => (await import("@/lib/repo/paymentDue")).dueOf(n);
   const admOf = async (n: number) => (await one<{ a: string }>("SELECT REQ_ADMIN a FROM QUOTATION_PAYMENT WHERE num = ?", [n]))?.a;
 
+  it("다른 사람이 먼저 반려했으면 내가 적은 사유는 저장되지 않았다고 오류로 알리고, 내가 두 번 보낸 같은 반려는 이미 처리됐다고 알린다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { DEFAULT_REJECT_REASONS: R } = await import("@/lib/reasons");
+    who.over = { mailOn: false };
+    const n = await waiting();
+    const { getPayment, PAYMENT_BODY } = await import("@/lib/repo/payments");
+    const { verOf } = await import("@/lib/ver");
+    const _seen = verOf(await getPayment(n), PAYMENT_BODY);
+    const mine = { action: "adminReject", reason_pick: R[0], _seen };
+    expect((await decide(n, mine)).error).toBeUndefined();
+    const twice = await decide(n, mine);
+    expect(twice.error).toBeUndefined();
+    expect(twice.msg).toMatch(/이미 처리된 결재/);
+    who.me = { ...admin, neo_id: "__a_admin2", neo_name: "검사관리2" };
+    const late = await decide(n, { ...mine, reason_pick: R[1] });
+    expect(late.msg).toBeUndefined();
+    expect(late.error).toMatch(/먼저 반려했습니다.*사유는 저장하지 않았습니다/);
+  });
   it("줄의 실행가·업체가 바뀌어 저장하지 않았으면 완료 안내가 아니라 오류로 돌려보낸다(완료로 보내면 적던 칸을 모두 버린다)", async (ctx) => {
     if (!up) return ctx.skip();
     const { savePaymentAction } = await act();

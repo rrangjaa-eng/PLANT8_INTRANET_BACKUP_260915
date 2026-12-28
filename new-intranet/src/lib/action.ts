@@ -98,9 +98,9 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       return out;
     } catch (e) {
       if (isRedirectError(e)) {
-        onceLeftover();
         // 만든 뒤 옮겨 가는 주소를 표에 적어 둔다: 같은 표가 다시 오면 그 화면으로 보낸다(firstTime)
         const url = getURLFromRedirectError(e), q = new URLSearchParams(url.split("#")[0].split("?")[1] ?? "");
+        if (!q.has("error")) onceLeftover(); // 거절하고 보낼 때는 저장하지 않았으므로 표가 남는 것이 맞다
         await noteMade(url, q.get("msg") ?? q.get("error") ?? "");
       }
       unstable_rethrow(e);

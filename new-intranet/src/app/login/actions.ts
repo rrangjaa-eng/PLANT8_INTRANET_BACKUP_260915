@@ -5,6 +5,7 @@ import { cutSessions, getMemberById, LOGIN_LOCK_AT, verifyLogin } from "@/lib/re
 import { endSession, requireUser, startSession } from "@/lib/session";
 import { qs, safePath, str } from "@/lib/form";
 import { run } from "@/lib/action";
+import { tx } from "@/lib/db";
 import { homePath } from "@/lib/device";
 import { logError } from "@/lib/log";
 
@@ -55,8 +56,11 @@ export async function logoutAction() {
  */
 export async function logoutAllAction() {
   const me = await requireUser();
-  await cutSessions(me.neo_id);
-  await audit(me, { kind: "login", action: "모든 기기 로그아웃", num: me.neo_no, title: `${me.neo_name} (${me.neo_id})` });
+  // 끊기와 변경 기록은 한 트랜잭션: 기록이 실패하면 끊긴 채 오류 화면만 보였다
+  await tx(async (c) => {
+    await cutSessions(me.neo_id, c);
+    await audit(me, { kind: "login", action: "모든 기기 로그아웃", num: me.neo_no, title: `${me.neo_name} (${me.neo_id})` }, c);
+  });
   await endSession();
   redirect("/login");
 }

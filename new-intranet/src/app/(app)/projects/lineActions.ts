@@ -374,7 +374,6 @@ export async function saveLinesBulk(fd: FormData) {
       const used = await usedRow(nonce[i], sig);
       if (used && !used.same) {
         const t = await takenLine(used.ref, pool());
-        dropToken();
         taken(new LineTaken(where + t.msg, t.num));
       }
       if (used) {
@@ -410,15 +409,14 @@ export async function saveLinesBulk(fd: FormData) {
       }
       const reopened = changes.length || out.length ? await reopenLeaderReview(p.pro_num, me, "견적 항목 수정", c) : false;
       for (const ch of changes)
-        await audit(me, { kind: "line", action: "수정", num: ch.line.num, pro: p.pro_num, title: lineTitle(ch.line), before: ch.line, after: await getLine(ch.line.num, c) }, c);
+        await audit(me, { kind: "line", action: "수정", num: ch.line.num, pro: p.pro_num, title: lineTitle(ch.line), before: held.get(Number(ch.line.num)), after: await getLine(ch.line.num, c) }, c);
       await auditNew(me, p.pro_num, out, locked, c);
       // 결과 안내도 저장과 함께 확정한다: 커밋 뒤에 찾다 실패하면 저장된 것을 실패로 알리고(5차 검토 56), 다시 보낸 사람은 풀린 승인·다시 채워질 금액을 듣지 못한다
       const done = [changes.length ? `${changes.length}건을 저장했습니다.` : "", out.length ? `새 항목 ${out.length}건을 등록했습니다.` : "", againNote(known + fresh.length - out.length)].filter(Boolean).join(" ");
       return keepResult(done + (reopened ? REOPEN_NOTE : "") + (await boundNote(p.pro_num, changes, c)), back);
     }).catch((e) => {
-      if (!(e instanceof LineTaken)) throw e;
-      dropToken(); // 저장이 되돌려져 표도 쓰이지 않았다
-      return taken(e);
+      if (e instanceof LineTaken) return taken(e);
+      throw e;
     });
     redirect(withMsg(back, msg));
   }, "/projects");
@@ -462,7 +460,7 @@ export async function saveLineRow(input: { pro_num: number; num: number; ver: st
       await writeRow(ch, held, me.neo_id, c);
       const reopened = await reopenLeaderReview(p.pro_num, me, "견적 항목 수정", c);
       const after = await getLine(line.num, c);
-      await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(line), before: line, after }, c);
+      await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(line), before: held, after }, c);
       return { reopened, after, bound: await boundNote(p.pro_num, [ch], c) };
     }).catch((e) => {
       // 잠근 뒤 다시 보니 그사이 누가 고쳤다(lineLock): 줄을 새로 받아 내가 고친 칸만 남기도록 줄 저장 안내로 돌려준다
