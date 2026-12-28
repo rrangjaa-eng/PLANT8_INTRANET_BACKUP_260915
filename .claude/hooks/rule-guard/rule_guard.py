@@ -160,17 +160,19 @@ def repos_in(folder):
 
 
 def written_repos(text, near):
-    """「검토 저장소:」 줄에 적힌 저장소들. 찾지 못한 것은 None"""
-    lower, repos = {name.lower(): path for name, path in near.items()}, []
+    """「검토 저장소:」 줄에 적힌 저장소들. 찾지 못한 것은 None. 괄호 속은 덧붙인 말로 보고 뺀다."""
+
+    def find(name):
+        if name[:1] in {"/", "~", "$"}:
+            return root_of(full(name)) or root_of(full(name.split()[0]))
+        # 있는 저장소 이름 가운데 그 이름으로 시작하는 가장 긴 것(대소문자까지 같은 것이 먼저)
+        fits = [known for known in near if re.match(re.escape(known) + r"(?![A-Za-z0-9_.-])", name, re.I)]
+        return near[max(fits, key=lambda known: (len(known), name.startswith(known)))] if fits else None
+
+    repos = []
     for line in REPO_LINE.findall(text):
-        whole = line.strip(" \t\r*`\"'.,")
-        if whole in near or whole[:1] in {"/", "~", "$"} and root_of(full(whole)):
-            names = [whole]
-        else:  # 이름 뒤에 덧붙인 글은 떼고, 쉼표로 여럿 적은 것은 나눈다
-            names = [re.split(r"[\s*`\"']", part.strip(" \t*`\"'"))[0].rstrip(".") for part in whole.split(",")]
-        for name in names:
-            if not name.startswith("없음"):
-                repos.append(near.get(name) or lower.get(name.lower()) or (root_of(full(name)) if name[:1] in {"/", "~", "$"} else None))
+        names = [part.strip(" \t\r*`\"'.") for part in re.sub(r"\(.*", "", line).split(",")]
+        repos += [find(name) for name in [*filter(None, names)] or [""] if not name.startswith("없음")]
     return repos
 
 
@@ -180,10 +182,11 @@ def find_repos(folder, text, agent):
         return [], None
     here = root_of(folder)
     near = repos_in(here.parent if here else folder)
-    if REPO_LINE.search(text):
-        repos = written_repos(text, near)
-        if all(repos):
-            return repos, None
+    repos = written_repos(text, near)
+    if REPO_LINE.search(text) and all(repos):
+        return repos, None
+    if repos and len(near) > 1:
+        pass  # 줄은 있는데 모르는 이름이다
     elif here and (len(near) < 2 or not agent):  # 코덱스는 그 폴더를 검토하지만, 에이전트는 어디에 서 있든 다른 저장소를 볼 수 있다
         return [here], None
     elif len(near) < 2 or not agent and re.search(r"\$[A-Za-z_{(]|<< ", text):  # 변수·파일로 넘긴 글은 읽을 수 없다

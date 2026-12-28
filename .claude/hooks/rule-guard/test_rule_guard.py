@@ -140,9 +140,9 @@ class Guard(unittest.TestCase):
         self.assertIsNone(self.agent("검토", app))
         self.commit("고침")
         for cwd in (self.parent, self.repo, other):
-            for prompt in (app, f"고친 곳을 봐줘\n- **검토 저장소: `app`**\n{other}/a.md 참고", f"검토 저장소: {self.repo}", f"{ceo}\n{app}", f"{ceo}, app", f"{app} (claude/x 브랜치)"):
+            for prompt in (app, f"고친 곳을 봐줘\n- **검토 저장소: `app`**\n{other}/a.md 참고", f"검토 저장소: {self.repo}", f"{ceo}\n{app}", f"{ceo}, app", f"{app} (main 기준, 테스트 포함)", f"{app} 변경분", f"{app},"):
                 self.assertIn("app 저장소의 지난 검토", self.agent("재검토", prompt, cwd) or "", (cwd, prompt))
-            for prompt in (ceo, "검토 저장소: app mobile", f"검토 저장소: '{self.parent}/app mobile'", "검토 저장소: APP2", "검토 저장소: 없음(문서)", f"{ceo}\napp/src/a.ts 와 {self.repo} 를 참고해", "검토 저장소: 없음\napp 제품 이름을 봐줘"):
+            for prompt in (ceo, "검토 저장소: app mobile", "검토 저장소: app mobile (feature/m 브랜치)", "검토 저장소: `app mobile` 변경분", f"검토 저장소: '{self.parent}/app mobile'", "검토 저장소: APP2", "검토 저장소: 없음(문서)", f"{ceo}\napp/src/a.ts 와 {self.repo} 를 참고해", "검토 저장소: 없음\napp 제품 이름을 봐줘"):
                 self.assertIsNone(self.agent("검토", prompt, cwd), (cwd, prompt))
         self.assertIn("app 저장소의", self.agent("재검토", f"검토 저장소: {self.repo}", "/usr") or "")
         self.assertIn("app 저장소의", self.bash(f"{codex} '{app}\n변경 검토'", self.parent) or "")
@@ -157,8 +157,9 @@ class Guard(unittest.TestCase):
         (self.parent / ".cache").mkdir()
         self.git("init", "-q", repo=self.parent / ".cache")
         self.assertIsNone(self.agent("검토"))  # 숨은 폴더는 세지 않아 저장소가 하나다
+        self.assertIsNone(self.agent("검토", "검토 저장소: 다른이름"))  # 하나뿐이면 잘못 적어도 그 저장소다
         other, codex = self.add_repo("CEO_REPORT"), f"codex exec {OK}"
-        for stopped in (self.agent("검토"), self.agent("검토", "", self.repo), self.agent("app 검토", "app을 봐줘"), self.agent("검토", "검토 저장소: 없는이름"),
+        for stopped in (self.agent("검토"), self.agent("검토", "", self.repo), self.agent("app 검토", "app을 봐줘"), self.agent("검토", "검토 저장소: 없는이름"), self.agent("검토", "검토 저장소:"),
                         self.agent("검토", "검토 저장소: <폴더 이름>"), self.bash(f"{codex} 검토", self.parent)):
             self.assertIn("CEO_REPORT, app", stopped or "")
         for passed in (self.agent("문서 정리"), self.bash(f'{codex} "검토 $(cat p.txt)"', self.parent), self.bash(f"{codex} 검토 < p.txt", self.parent),
