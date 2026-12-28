@@ -28,15 +28,18 @@ export const holdTeams = (c: Db) => hold(c, "혼자");
 export const TEAM_GONE = "고른 팀의 이름이 그사이 바뀌었거나 목록에서 지워졌습니다. 그래서 아직 저장하지 않았습니다. 팀을 다시 골라 주세요.";
 
 /**
- * 팀을 적는 저장이 트랜잭션 맨 앞에서 할 일: 문을 잡고, 고른 팀이 지금도 있는지 본다. 고를 수 있는 팀은 화면과 같다:
- * 시스템 설정의 팀, 로그인할 수 있는 직원이 있는 팀, 고치는 자료에 이미 적혀 있던 팀(keep. 이 값이 그사이 바뀌었으면 지문이 막는다).
- * 읽기는 모두 잠가 읽는다: 그냥 읽으면 이 트랜잭션이 보는 때가 여기서 굳어, 뒤에서 기다렸다 읽는 값이 옛것이 된다.
+ * 팀을 적는 저장(직원·프로젝트·법인카드)이 트랜잭션 맨 앞에서 부른다: 문을 잡고, 고른 팀이 지금도 있는지 보는 함수를 돌려준다(보는 것은 고칠 줄을 잠근 뒤에).
+ * 고를 수 있는 팀은 화면과 같다: 시스템 설정의 팀, 로그인할 수 있는 직원이 있는 팀, 고치는 자료에 이미 적혀 있던 팀(was).
+ * 팀 목록은 잠가 읽는다: 그냥 읽으면 이 트랜잭션이 보는 때가 여기서 굳어, 뒤에서 기다렸다 읽는 값이 옛것이 된다.
+ * 직원이 있는 팀인지는 잠그지 않고 읽는다: 직원 줄을 쥔 저장 둘이 직원 표를 훑어 잠그면 서로 기다리다 막힌다. 팀 이름 바꾸기는 문이 막는다.
  */
-export const teamGate = (team: string, keep?: string | null) => async (c: PoolConnection) => {
+export async function teamGate(c: PoolConnection): Promise<(team: string, was?: string | null) => Promise<void>> {
   await hold(c, "함께");
-  if (keep !== undefined && sameName(team, keep)) return;
   const r = await one<{ v: string }>("SELECT v FROM app_setting WHERE k = 'teams' FOR SHARE", [], c);
-  if (allSubteamsOf(parseSettings(r ? { teams: r.v } : {})).some((t) => sameName(t, team))) return;
-  if (await one(`SELECT neo_no FROM fone_member WHERE ${teamNameSql("neo_subteam")} = ? AND ${activeSql("")} LIMIT 1 FOR SHARE`, [teamName(team)], c)) return;
-  throw new FormError(TEAM_GONE);
-};
+  const list = allSubteamsOf(parseSettings(r ? { teams: r.v } : {}));
+  return async (team, was) => {
+    if (list.some((t) => sameName(t, team)) || (teamName(was) && sameName(team, was))) return;
+    if (await one(`SELECT 1 FROM fone_member WHERE ${teamNameSql("neo_subteam")} = ? AND ${activeSql("")} LIMIT 1`, [teamName(team)], c)) return;
+    throw new FormError(TEAM_GONE);
+  };
+}

@@ -2,6 +2,7 @@
  * 시스템 설정 읽기·저장. 값은 app_setting 표에 글자로 두고, 없는 키는 기본값을 쓴다.
  * 화면마다 읽으므로 몇 초 동안은 기억해 둔 값을 쓴다(저장하면 바로 지운다).
  */
+import { holdActing } from "./actorRole";
 import type { PoolConnection } from "mysql2/promise";
 import { exec, nowKst, one, rows, tx, type Db, pool } from "./db";
 import type { Member } from "./roles";
@@ -11,7 +12,7 @@ import { checkSeen } from "./fresh";
 import { verOf } from "./ver";
 import { FormError } from "./form";
 import { TAX_MODE_LABEL } from "./taxFormula";
-import { isSealed, seal, secretMark, unseal } from "./secretBox";
+import { needsReseal, opensNow, seal, secretMark, unseal } from "./secretBox";
 import { logError } from "./log";
 
 const TTL_MS = 5000;
@@ -29,7 +30,7 @@ async function readRaw(db: Db = pool()): Promise<Record<string, string>> {
       if (!SECRET_KEYS.has(r.k)) return [r.k, r.v];
       const v = unseal(r.v);
       // 열쇠가 없는 곳(가져오기 작업)은 원래 못 읽는 것이라 알리지 않는다
-      if (v === null && process.env.SESSION_SECRET) logError("settings", `${r.k} 암호를 풀지 못함(SESSION_SECRET 이 바뀌었으면 설정 화면에서 다시 입력)`);
+      if (v === null && process.env.SESSION_SECRET) logError("settings", `${r.k} 암호를 풀지 못함(SESSION_SECRET 을 deploy/rotate-secret.sh 없이 바꿨으면 설정 화면에서 다시 입력)`);
       return [r.k, v ?? ""];
     }),
   );
@@ -39,7 +40,7 @@ async function readRaw(db: Db = pool()): Promise<Record<string, string>> {
 const stored = (k: string, v: string) => (SECRET_KEYS.has(k) ? seal(v) : v);
 
 /**
- * 규칙 전 평문으로 남은 비밀 칸을 암호로 바꾼다. 돌려주는 값 = 바꾼 칸 수.
+ * 규칙 전 평문으로 남은 비밀 칸, 그리고 열쇠를 바꾸는 중(SESSION_SECRET_PREV 있음)이면 예전 열쇠로 잠긴 칸을 지금 열쇠로 다시 잠근다. 돌려주는 값 = 바꾼 칸 수.
  * 웹 서버가 켤 때 부른다(instrumentation-node). 가져오기 작업에는 SESSION_SECRET 이 없어 부르지 않는다.
  */
 export async function sealStoredSecrets(db: Db = pool()): Promise<number> {
@@ -47,9 +48,21 @@ export async function sealStoredSecrets(db: Db = pool()): Promise<number> {
   const list = await rows<{ k: string; v: string }>(`SELECT k, v FROM app_setting WHERE k IN (${keys.map(() => "?").join(",")})`, keys, db);
   let n = 0;
   for (const r of list)
-    if (r.v && !isSealed(r.v)) (await exec("UPDATE app_setting SET v = ? WHERE k = ? AND v = ?", [seal(r.v), r.k, r.v], db), n++);
+    if (needsReseal(r.v)) {
+      const plain = unseal(r.v);
+      if (plain !== null) (await exec("UPDATE app_setting SET v = ? WHERE k = ? AND v = ?", [seal(plain), r.k, r.v], db), n++);
+    }
   if (n) forgetSettings();
   return n;
+}
+
+/** 비밀 칸이 모두 지금 열쇠로 풀릴 때 서버가 켜지며 남기는 글. deploy/rotate-secret.sh 가 이 글을 보고 나서만 예전 열쇠를 뺀다(오류가 안 보이는 것만으로는 확인이 아니다) */
+export const SECRETS_OK = "[settings] 비밀 칸 확인: 모두 지금 열쇠로 풀림";
+/** 지금 열쇠로 풀리지 않는 비밀 칸 이름 */
+export async function lockedOutSecrets(db: Db = pool()): Promise<string[]> {
+  const keys = [...SECRET_KEYS];
+  const list = await rows<{ k: string; v: string }>(`SELECT k, v FROM app_setting WHERE k IN (${keys.map(() => "?").join(",")})`, keys, db);
+  return list.filter((r) => !opensNow(r.v)).map((r) => r.k);
 }
 
 /** db: 트랜잭션 안에서 부를 때 그 연결을 넘긴다(연결을 하나 더 기다리다 연결 묶음이 바닥나지 않게) */
@@ -108,6 +121,7 @@ export async function saveSettings(
     const outside = seen ? Object.keys(p).filter((k) => !(seen.keys as readonly string[]).includes(k)) : [];
     if (outside.length) throw new Error(`설정 묶음 밖의 칸을 저장하려 함: ${outside.join(", ")}`);
     if (also) await also(c, cur, p);
+    await holdActing(c); // 팀 목록 저장이 팀 목록 → 직원 차례로 잠그므로 그 뒤에 본다(db.tx 의 actorLater)
     for (const [k, val] of Object.entries(p) as [keyof Settings, Settings[keyof Settings] | null][]) {
       if (val === undefined) continue;
       if (val === null && NUMBER_DEFAULT_KEYS.has(k)) {
@@ -139,9 +153,18 @@ export async function saveSettings(
       Object.fromEntries(changed.map((k) => [k, showOf(k as keyof Settings, src[k as keyof Settings])]));
     const afterAll = parseSettings(await readRaw(c));
     await audit(actor, { kind: "setting", action: "수정", title: "시스템 설정", before: pick(cur), after: pick(afterAll), note: changed.includes("smtpPass") ? "메일 비밀번호를 바꿨습니다(값은 남기지 않음)." : undefined }, c);
-  }, SETTINGS_LOCK, { readCommitted: true });
+  }, SETTINGS_LOCK, { readCommitted: true, actorLater: true });
   forgetSettings();
   return changed;
+}
+
+/**
+ * 세금 구분 설정 줄을 잡고 지금 값을 읽는다(트랜잭션 안에서). 페이먼트 저장은 SHARE, 계산을 바꾸는 설정 저장은 UPDATE 로 잡아 서로 끝나기를 기다린다:
+ * 바꾸기 전 식으로 확인한 페이먼트가 바뀐 뒤에 저장되지 않고, 바꾸기 전 금액 적기(freezePayCalcs)가 저장 중인 페이먼트를 빠뜨리지 않는다.
+ */
+export async function lockTaxRules(c: Db, how: "SHARE" | "UPDATE"): Promise<Settings["taxRules"]> {
+  await one(`SELECT k FROM app_setting WHERE k = 'taxRules' FOR ${how}`, [], c);
+  return parseSettings(await readRaw(c)).taxRules;
 }
 
 /** 리저브 쓰기끼리 차례로 돌게 하는 잠금(같은 PO별 리저브를 두 사람이 동시에 지정해도 잔액을 넘지 않게) */

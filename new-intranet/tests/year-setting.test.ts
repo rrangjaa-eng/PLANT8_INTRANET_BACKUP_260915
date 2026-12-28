@@ -17,7 +17,7 @@ import type { Member } from "@/lib/roles";
 import { cardYearOptions, listCardUses } from "@/lib/repo/cards";
 import { listCarry } from "@/lib/repo/carry";
 import { CATE1_VER, CATE2_VER, getCate1, getCate2, insertCate1, insertCate2, renameCate1, updateCate2 } from "@/lib/repo/masters";
-import { getMemberByNo, MEMBER_VER, renameSubteam, teamLeaders, updateMember } from "@/lib/repo/members";
+import { getMemberByNo, MEMBER_VER, NEXT_LATER, renameSubteam, teamLeaders, updateMember } from "@/lib/repo/members";
 import { verOf } from "@/lib/ver";
 /** 직원 수정 화면이 보내는 지문(_ver) */
 const mver = async (no: number) => verOf(await getMemberByNo(no), MEMBER_VER);
@@ -281,7 +281,7 @@ describe("팀 이름 바꾸기 (로컬 DB)", () => {
     const card = (await exec("INSERT INTO CARD_USED (neo_subteam, used_reason, used_money, used_date) VALUES (?, ?, 1000, '2026.05.01')", [TEAM_A, TAG])).insertId;
     made.cards.push(card);
 
-    expect(await tx((c) => renameSubteam(TEAM_A, TEAM_B, c))).toEqual({ members: 2, leaders: 1, projects: 1, cards: 1 });
+    expect(await tx((c) => renameSubteam(TEAM_A, TEAM_B, c))).toEqual({ members: 2, leaders: 1, projects: 1, payments: 0, cards: 1 });
     expect((await one<{ t: string }>("SELECT subteam t FROM fone_project WHERE pro_num = ?", [pro]))?.t).toBe(TEAM_B);
     expect((await one<{ t: string }>("SELECT neo_subteam t FROM CARD_USED WHERE num = ?", [card]))?.t).toBe(TEAM_B);
     expect((await teamLeaders())[TEAM_B]?.map((l) => l.no)).toEqual([base]);
@@ -302,7 +302,7 @@ describe("팀 이름 바꾸기 (로컬 DB)", () => {
     // 국은 팀에서 계산해 적는다
     expect((await one<{ t: string }>("SELECT neo_team t FROM fone_member WHERE neo_no = ?", [second]))?.t).toBe("기획실");
     // 관리팀·대표 역할은 여러 명일 수 있어 건드리지 않고, 팀장 아님으로 저장하면 아무도 바뀌지 않는다
-    expect((await updateMember(second, await mver(second), { ...v, neo_manager: "" })).demoted).toEqual([]);
+    expect((await updateMember(second, await mver(second), { ...v, neo_manager: "" }, { next: NEXT_LATER })).demoted).toEqual([]);
     expect((await teamLeaders())[TEAM_B]).toBeUndefined();
   });
 

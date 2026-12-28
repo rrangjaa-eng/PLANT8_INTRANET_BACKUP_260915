@@ -56,7 +56,7 @@ export function keptOf(it: KeepItem): KeptGroup | null {
 /** 덩어리를 등록한다. 그릴 때마다 최신 값을 보게 한다 */
 export function useKeepGroup(g: KeepGroup) {
   const ref = useRef(g);
-  useLayoutEffect(() => { ref.current = g; });
+  useLayoutEffect(() => { ref.current = g; }, [g]);
   useLayoutEffect(() => {
     const it: KeepItem = { get now() { return ref.current; } };
     live.add(it);
@@ -75,7 +75,7 @@ export function useSettled(on: boolean, then: () => void) {
   const [times, setTimes] = useState(0);
   useEffect(() => (on ? listen([[window, "focusout", () => setTimes((n) => n + 1)], [window, "change", () => setTimes((n) => n + 1)]]) : undefined), [on]);
   const run = useRef(then);
-  useLayoutEffect(() => { run.current = then; });
+  useLayoutEffect(() => { run.current = then; }, [then]);
   // 부품이 새 값으로 다시 그려진 뒤에 본다
   useEffect(() => { if (times) run.current(); }, [times]);
 }
@@ -94,6 +94,8 @@ type Kept<T, S extends T> = {
   start?: T;
   /** 무엇에 딸린 값인가(계좌·담당자는 그 업체). 이것이 바뀌면 적던 값은 다른 것에 딸린 값이라 버리고 새 값으로 시작한다(4차 검토 1) */
   of?: string;
+  /** 이 값을 자기 폼 말고도 함께 저장하는 폼(지급예정일을 여러 건 골라 저장). 지금 이 줄을 고르지 않았으면 null */
+  also?: () => HTMLFormElement | null;
 };
 
 /**
@@ -101,7 +103,7 @@ type Kept<T, S extends T> = {
  * 지문이 바뀌면 ActionForm 이 폼을 새로 그리므로 저장 뒤에는 now 로 다시 시작한다. 폼을 그대로 둔 채 화면만 다시 불러와 now 가 바뀌어도 같은 규칙으로 합친다.
  * 지문이 없는 폼(지급예정일 칸)은 새로 서지 않으므로, 그 폼의 저장이 끝났다는 알림(FORM_SAVED)에 보낸 값을 저장된 것으로 친다.
  */
-export function useKeptValue<T, S extends T = T>({ key, now, same, tell, load = (v) => v as S, start = now, of = "" }: Kept<T, S>) {
+export function useKeptValue<T, S extends T = T>({ key, now, same, tell, load = (v) => v as S, start = now, of = "", also }: Kept<T, S>) {
   type Seen = { saved: T; start: T; of: string };
   const box = useRef<HTMLElement>(null);
   const [seen, setSeen] = useState<Seen>({ saved: now, start, of });
@@ -134,7 +136,7 @@ export function useKeptValue<T, S extends T = T>({ key, now, same, tell, load = 
   useSettled(other !== null, () => { if (other && clash === null) setOther(null); });
   const form = () => (box.current instanceof HTMLInputElement ? box.current.form : box.current?.closest("form") ?? null);
   // 보낸 값이 저장됐다: 새 기준으로 다시 시작한다. 예전엔 지급예정일을 지우고 저장하면 지운 값을 아직 저장하지 않은 것으로 들고 있어, 그 뒤 다른 사람이 적은 날짜와 겹쳤다고 떴다(4차 검토 5)
-  const sent = useRef<{ v: S } | null>(null);
+  const sent = useRef<{ v: S; form: EventTarget | null } | null>(null);
   const saved = useRef(() => {});
   useLayoutEffect(() => {
     saved.current = () => {
@@ -142,12 +144,13 @@ export function useKeptValue<T, S extends T = T>({ key, now, same, tell, load = 
       else setSeen({ saved: now, start, of });
       sent.current = null;
     };
-  });
+  }, [val, now, start, of]);
   const latest = useRef(val);
-  useLayoutEffect(() => { latest.current = val; });
+  const alsoNow = useRef(also);
+  useLayoutEffect(() => { latest.current = val; alsoNow.current = also; }, [val, also]);
   useEffect(() => listen([
-    [window, "submit", (e: Event) => { if (e.target === form()) sent.current = { v: latest.current }; }, true],
-    [window, FORM_SAVED, (e: Event) => { if ((e as CustomEvent<HTMLFormElement>).detail === form()) saved.current(); }],
+    [window, "submit", (e: Event) => { sent.current = e.target === form() || e.target === alsoNow.current?.() ? { v: latest.current, form: e.target } : null; }, true],
+    [window, FORM_SAVED, (e: Event) => { if ((e as CustomEvent<HTMLFormElement>).detail === (sent.current?.form ?? form())) saved.current(); }],
   ]), []);
   useKeepGroup({
     key,

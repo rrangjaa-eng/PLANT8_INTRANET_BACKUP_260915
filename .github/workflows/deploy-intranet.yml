@@ -14,13 +14,70 @@ on:
     paths: ["new-intranet/**", ".github/workflows/deploy-intranet.yml"]
   # 합쳤는데 GitHub가 배포를 시작하지 않았을 때(PR 32 때처럼) 손으로 돌린다: Actions > 이 워크플로 > Run workflow > main
   workflow_dispatch:
+  # 평일 근무 시간에 합친 것을 근무가 끝난 뒤 올리는 정해진 배포: 평일 19:00(한국) = 10:00 UTC(2026-12-28 사용자 결정).
+  # 시각은 new-intranet/deploy/config.env WORK_HOURS 끝 시각과 같다(tests/deploy-window.test.ts). GitHub 가 몇십 분 늦게 시작하기도 한다
+  schedule:
+    - cron: "0 10 * * 1-5"
 
 permissions:
   contents: read
 
 jobs:
+  # 지금 배포할지 정한다(new-intranet/deploy/common.sh deploy_window, 규칙은 src/lib/deployWindow.ts).
+  # 평일 근무 시간(공휴일도)에 합친 것은 미루고(검사·배포 모두 건너뜀) 19시 정해진 배포가 올린다. PR 에 「급함」 표시가 있거나 Run workflow 면 곧바로.
+  # 정해진 배포는 지금 운영 버전에 배포 대상 변경이 다 들어 있으면 건너뛴다(날마다 같은 것을 다시 올려 열어 둔 화면을 깨지 않게)
+  gate:
+    name: 배포 시각 확인(근무 시간엔 저녁으로)
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    outputs:
+      go: ${{ steps.decide.outputs.go }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 배포 설정 읽기
+        run: grep -E '^[A-Z0-9_]+=[^[:space:]]+$' new-intranet/deploy/config.env >> "$GITHUB_ENV"
+      - name: Google Cloud 로그인(정해진 배포만, 운영 버전 확인용)
+        if: github.event_name == 'schedule'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/${{ env.PROJECT_NUMBER }}/locations/global/workloadIdentityPools/${{ env.WIF_POOL }}/providers/${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOY_SA_NAME }}@${{ env.PROJECT_ID }}.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+        if: github.event_name == 'schedule'
+      - name: 정하기
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . new-intranet/deploy/common.sh
+          LABELS=""
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            LABELS="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" --jq '.[].labels[].name')" \
+              || echo "이 커밋의 PR 표시를 읽지 못했습니다. 표시가 없는 것으로 봅니다(급하면 Run workflow)."
+          fi
+          # 근무 시간인지는 지금이 아니라 main 에 들어온 때(합친 커밋의 시각)로 본다
+          mapfile -t R < <(deploy_window "$GITHUB_EVENT_NAME" "$(git show -s --format=%ct "$GITHUB_SHA")" "$LABELS")
+          GO="${R[0]}"; WHY="${R[1]}"
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            SKIP="$(deploy_skip "$GITHUB_EVENT_NAME" "$GITHUB_SHA")"
+            if [ -n "$SKIP" ]; then GO=wait; WHY="$SKIP"; fi
+          fi
+          echo "$WHY"
+          printf '### 배포 시각 확인\n%s\n' "$WHY" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$GO" = go ]; then echo "go=true" >> "$GITHUB_OUTPUT"; else echo "go=false" >> "$GITHUB_OUTPUT"; fi
+
   check:
     name: 검사(형식·자동 시험·빌드)
+    # PR 은 늘 검사한다. 합침·정해진 배포는 위에서 지금 배포하기로 했을 때만(미룬 것은 19시에 검사부터 다시)
+    needs: gate
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.gate.outputs.go == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -97,20 +154,25 @@ jobs:
 
   deploy:
     name: 운영 배포
-    needs: check
-    # 합쳐졌을 때(push)와 손으로 돌렸을 때(Run workflow). 배포 권한은 main에서 돈 작업에만 있다
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [gate, check]
+    # 합쳐졌을 때(push)·손으로 돌렸을 때(Run workflow)·정해진 배포(schedule) 가운데 위에서 지금 배포하기로 한 것. 배포 권한은 main에서 돈 작업에만 있다
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.gate.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # 배포는 한 번에 하나만. 도는 중에 또 합쳐지면 끝난 뒤 가장 마지막 것만 이어서 배포한다
+    # 배포는 한 번에 하나만, 기다리는 것은 차례대로 모두(queue: max). 하나만 기다리게 하면(기본값) 검사가 늦게 끝난 옛 커밋이
+    # 기다리던 새 커밋을 밀어낼 수 있다. 차례가 온 뒤 아래 「차례가 온 뒤 다시 확인」이 이미 더 새 것이 올라갔으면 건너뛴다
     concurrency:
       group: deploy-intranet
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       id-token: write
     steps:
+      # 커밋 기록은 모두 받는다: 운영 커밋과 앞뒤를 견준다(common.sh deploy_skip)
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       # 배포 설정 한 곳(deploy/config.env)을 다음 단계들의 환경 변수로 읽는다
       - name: 배포 설정 읽기
@@ -123,7 +185,16 @@ jobs:
           service_account: ${{ env.DEPLOY_SA_NAME }}@${{ env.PROJECT_ID }}.iam.gserviceaccount.com
       - uses: google-github-actions/setup-gcloud@v2
 
+      - name: 차례가 온 뒤 다시 확인(더 새 버전을 덮지 않게)
+        id: turn
+        run: |
+          . new-intranet/deploy/common.sh
+          SKIP="$(deploy_skip "$GITHUB_EVENT_NAME" "$GITHUB_SHA")"
+          echo "${SKIP:-배포합니다.}"
+          if [ -n "$SKIP" ]; then printf '### 배포 건너뜀\n%s\n' "$SKIP" >> "$GITHUB_STEP_SUMMARY"; echo "go=false" >> "$GITHUB_OUTPUT"; else echo "go=true" >> "$GITHUB_OUTPUT"; fi
+
       - name: 이미지 빌드·올리기
+        if: steps.turn.outputs.go == 'true'
         run: |
           IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPO}/${SERVICE}:${GITHUB_SHA}"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
@@ -134,6 +205,7 @@ jobs:
       # 운영 DB의 삭제 보호·자동 백업·보관 개수가 켜져 있는지 본다(다른 분야 B-01). 꺼져 있으면 새 버전을 올리지 않는다.
       # 새 버전은 켜질 때 표를 바꾸므로(src/lib/schema.ts) 되살릴 백업이 있는지부터 확인한다
       - name: 운영 DB 보호 설정 확인
+        if: steps.turn.outputs.go == 'true'
         run: |
           . new-intranet/deploy/common.sh
           check_db_protection
@@ -141,12 +213,14 @@ jobs:
       # 새 버전을 올리되 직원 접속은 아직 넘기지 않는다(candidate 라는 시험 주소만 붙인다)
       # 웹은 웹 전용 계정으로 뜬다(다른 분야 S-02). 그 계정이 없거나 이 배포 계정이 쓸 수 없으면 여기서 멈춘다
       - name: 새 버전 올리기(접속은 아직 기존 버전)
+        if: steps.turn.outputs.go == 'true'
         run: |
           . new-intranet/deploy/common.sh
           deploy_service --image="$IMAGE" --no-traffic --tag=candidate \
             || { echo "새 버전을 올리지 못했습니다. 웹 전용 계정이 없으면 Cloud Shell에서 bash deploy/setup-safety.sh <PROJECT_ID> <메일> 을 먼저 돌리세요."; exit 1; }
 
       - name: 시험 접속(로그인 화면이 열리는지)
+        if: steps.turn.outputs.go == 'true'
         run: |
           URL="$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format=json \
             | jq -r '.status.traffic[] | select(.tag == "candidate") | .url')"
@@ -159,6 +233,7 @@ jobs:
       # 작업 갱신이 실패하면 접속은 기존 버전 그대로라 웹과 가져오기가 같은 버전으로 남는다(DB 표는 위 시험 접속 때 새 버전이 이미 맞춰 둠).
       # 전환이 끝나 작업을 지운 뒤에는 건너뛴다. 있는지는 deploy/common.sh gexists 한 규칙(권한·일시 오류는 「없음」으로 보지 않고 멈춤)
       - name: 자동 가져오기 작업 갱신
+        if: steps.turn.outputs.go == 'true'
         run: |
           . new-intranet/deploy/common.sh
           if gexists gcloud run jobs describe "$JOB" --project="$PROJECT_ID" --region="$REGION"; then
@@ -168,12 +243,14 @@ jobs:
           fi
 
       - name: 직원 접속을 새 버전으로 넘기기
+        if: steps.turn.outputs.go == 'true'
         run: gcloud run services update-traffic "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --to-latest --quiet
 
       # 예전 서버 덤프 받는 곳도 같은 이미지로 맞춘다(웹·가져오기·받는 곳이 늘 같은 버전, 받는 곳만 옛 코드로 남지 않게).
       # 이미지·버전 표시만 바꾸고 토큰·버킷 설정은 그대로다(deploy/common.sh update_upload). 전환 한 달 뒤 지운 뒤에는 건너뛴다.
       # 이 배포 계정이 받는 곳 계정을 쓸 권한이 없으면 실패한다: Cloud Shell 에서 bash deploy/setup-github-deploy.sh <PROJECT_ID> 를 다시 한 번
       - name: 예전 서버 덤프 받는 곳 갱신
+        if: steps.turn.outputs.go == 'true'
         run: |
           . new-intranet/deploy/common.sh
           if gexists gcloud run services describe "$UPLOAD_SVC" --project="$PROJECT_ID" --region="$REGION"; then
@@ -183,7 +260,16 @@ jobs:
             echo "받는 곳($UPLOAD_SVC)이 없어 건너뜁니다."
           fi
 
+      # 시험 주소는 직원 접속과 따로 열리는 길이다. 남겨 두면 나중에 비밀(로그인 서명 키)을 바꿔도 옛 버전이 그 주소로 계속 옛 비밀을 쓴다.
+      # 앞 단계가 실패했어도 지운다. 지우지 못해도 비밀을 바꿀 때 rotate-secret.sh 가 다시 지우고 확인한다
+      - name: 시험 주소 지우기
+        if: always() && steps.turn.outputs.go == 'true'
+        run: |
+          gcloud run services update-traffic "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --remove-tags=candidate --quiet \
+            || echo "::warning::시험 주소(candidate)를 지우지 못했습니다. 다음 배포나 비밀 바꾸기(rotate-secret.sh)가 다시 지웁니다."
+
       - name: 결과
+        if: steps.turn.outputs.go == 'true'
         run: |
           URL="$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format='value(status.url)')"
           echo "운영 배포 완료: $URL (커밋 ${GITHUB_SHA::7})" >> "$GITHUB_STEP_SUMMARY"

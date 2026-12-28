@@ -12,6 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
+import { dropPayments } from "./dropPayments";
 import { dropClient, makeClient } from "./clientFixture";
 import { exec, one, pool, rows, tx } from "@/lib/db";
 import type { Member } from "@/lib/roles";
@@ -46,13 +47,16 @@ beforeAll(async () => {
   up = await dbUp();
   if (!up) return;
   await makeClient("__r", "다시고객");
+  // 담당 팀은 설정 목록이나 지금 직원이 있는 팀만 받는다
+  await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_auth) VALUES ('__r_team', '시험', '기획실', ?, 1)", [staff.neo_subteam]);
   proNum = (await insertProject(base, staff.neo_id, null, "2096-03-01 09:00:00")).id;
 });
 afterAll(async () => {
   if (up) {
+    await exec("DELETE FROM fone_member WHERE neo_id = '__r_team'");
     if (proNum) {
       await exec("DELETE L FROM app_payment_line L JOIN QUOTATION_PAYMENT P ON P.num = L.pay_num WHERE P.pro_num = ?", [proNum]);
-      await exec("DELETE FROM QUOTATION_PAYMENT WHERE pro_num = ?", [proNum]);
+      await dropPayments("pro_num = ?", [proNum]);
       await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum]);
       await deleteProject(proNum);
     }

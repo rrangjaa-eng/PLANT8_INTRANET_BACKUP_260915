@@ -73,7 +73,7 @@ export function UnknownPartners({ names }: { names: string[] }) {
   if (!left.length) return null;
   return (
     <div className="flash warn long-names" role="note">
-      업체등록에 없는 업체명이 있습니다. 등록해야 페이먼트를 올릴 수 있습니다(은행·계좌번호·예금주를 업체등록에서 가져옵니다). 이미 등록한 업체면 이름을 똑같이 고쳐 주세요.{" "}
+      업체 등록에 없는 업체명이 있습니다. 등록해야 페이먼트를 올릴 수 있습니다(은행·계좌번호·예금주를 업체 등록에서 가져옵니다). 이미 등록한 업체면 이름을 똑같이 고쳐 주세요.{" "}
       {left.map((n) => <a key={n} className="btn small" href={`/partners?new=${encodeURIComponent(n)}`} target="_blank" rel="noopener">「{n}」 업체 등록</a>)}
     </div>
   );

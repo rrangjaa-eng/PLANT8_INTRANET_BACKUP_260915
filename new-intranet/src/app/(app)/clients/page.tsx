@@ -55,7 +55,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
                 : "이 클라이언트로 등록된 프로젝트가 없습니다."}</small>}
           </fieldset>
           <div className="actions">
-            <button className="btn primary" type="submit">저장</button>
+            <button className="btn primary" type="submit">{edit ? "저장" : "등록"}</button>
             <a className="btn" href={back}>취소</a>
           </div>
         </ActionForm>

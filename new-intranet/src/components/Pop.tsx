@@ -3,6 +3,7 @@ import { PHONE_QUERY } from "@/lib/breakpoints";
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { groupPickProblem } from "@/lib/rules";
+import { AWAITING_CHANGED } from "./Awaiting";
 import { listen } from "./formDom";
 import { clearLeft, leave, leftNow } from "./leftOver";
 import { Toast } from "./Toast";
@@ -11,7 +12,7 @@ import { Toast } from "./Toast";
  * 예전 인트라넷처럼 완료보고서·지급요청서를 작은 새 창(팝업)으로 연다.
  * 크기는 예전 그대로: 완료보고서 1200×1000, 지급요청서 1000×1000, 스크롤 있음.
  *  - 팝업 창은 이름이 p8pop_ 로 시작한다. 그 창에서는 왼쪽 메뉴·위쪽 띠를 숨기고 「닫기」를 보여 준다(layout 의 머리 스크립트 + CSS).
- *  - 팝업을 닫으면 원래 화면을 새로 읽어 상태(임시저장·승인 등)가 바로 보인다. 닫힌 것은 팝업이 알린다(POP_CLOSED). 예전엔 연 쪽이 0.5초마다 지켜봐,
+ *  - 팝업을 닫으면 원래 화면과 메뉴의 결재 대기 건수를 새로 읽어 상태(임시저장·승인 등)가 바로 보인다. 닫힌 것은 팝업이 알린다(POP_CLOSED). 예전엔 연 쪽이 0.5초마다 지켜봐,
  *    그사이 원래 화면을 새로 고치면 지켜보던 것이 사라져 목록이 새로 읽히지 않았다(5차 검토 78).
  *  - 브라우저가 팝업을 막으면 같은 창에서 연다(아무 일도 안 일어나는 것보다 낫다).
  *  - 창 이름은 건마다 다르다(결정 2026-12-28 동시-18): 예전엔 종류마다 하나(p8pop_pay)라, 페이먼트 두 건을 차례로 열면
@@ -20,8 +21,11 @@ import { Toast } from "./Toast";
 const SIZE = { pay: "width=1000,height=1000", report: "width=1200,height=1000" } as const;
 export type PopKind = keyof typeof SIZE;
 const POP = /^p8pop_/;
-/** 팝업 안에서 보여도 되는 화면. 로그인이 풀리면 팝업 안에서 로그인하고 적던 화면으로 돌아온다(5차 검토 1) */
-const POP_PAGE = /^\/payments\/request$|^\/projects\/\d+\/preview$|^\/login$/;
+/**
+ * 팝업 안에서 보여도 되는 화면. 로그인도 이 창에서 마친다: 저장하다 로그인이 풀리면 적던 내용은 이 창의 보관함(sessionStorage)에만 있어,
+ * 예전처럼 로그인 화면을 원래 창으로 넘기고 닫으면 다시 채울 수 없었다. 로그인하면 하던 화면(next)으로 이 창에서 돌아온다
+ */
+export const POP_PAGE = /^\/payments\/request$|^\/projects\/\d+\/preview$|^\/login$/;
 
 /** 건마다 다른 창 이름: p8pop_<종류>_<건 열쇠의 짧은 지문>. 열쇠는 링크 주소, 묶음 페이먼트는 고른 줄 번호들 */
 export function popName(kind: PopKind, key: string): string {
@@ -172,6 +176,7 @@ export function PopBridge() {
     const onClosed = (e: Event) => {
       e.preventDefault();
       router.refresh();
+      window.dispatchEvent(new Event(AWAITING_CHANGED)); // 메뉴의 결재 대기 건수도 함께
     };
     const onBack = (e: Event) => {
       const b = JSON.parse((e as CustomEvent<string>).detail) as Back;

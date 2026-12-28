@@ -95,7 +95,7 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
         <CardItems first={first} names={names} add={!c} />
         <small className="wide muted">취소·환불은 금액 앞에 - 를 붙여 적습니다(예: -50,000).</small>
         <div className="wide actions">
-          <button className="btn primary" type="submit">{c ? "수정" : "등록"}</button>
+          <button className="btn primary" type="submit">{c ? "저장" : "등록"}</button>
           <Link className="btn" href={back}>목록</Link>
         </div>
       </ActionForm>

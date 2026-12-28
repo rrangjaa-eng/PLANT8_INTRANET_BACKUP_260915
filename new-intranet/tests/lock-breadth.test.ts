@@ -12,6 +12,7 @@ import { dbUp } from "./dbUp";
 import { exec, one, pool, tx } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
 import { verOf } from "@/lib/ver";
+import type { Member } from "@/lib/roles";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
 import { getPayment, lockPaymentWithLines, PAYMENT_LOCK_TX } from "@/lib/repo/payments";
 import { CARD_MASTER_VER, CATE1_VER, CLIENT_VER, getCard, getCate1, getClient, holdCard, holdClient, insertCard, insertCate1, renameCate1, resolveCategory, updateCard, updateClient } from "@/lib/repo/masters";
@@ -19,9 +20,9 @@ import { CARD_MASTER_VER, CATE1_VER, CLIENT_VER, getCard, getCate1, getClient, h
 const T = "__t_breadth";
 /** LIKE 에서 「_」는 아무 글자 하나라, 그대로 쓰면 이름이 비슷한 남의 자료까지 지운다 */
 const LIKE_T = `${T.replace(/_/g, "\\_")}%`;
-const PRO = 990917;
+const admin = { neo_id: `${T}_a`, neo_name: "관리", neo_team: "경영관리", neo_subteam: "경영관리", neo_manager: "팀장아님" } as Member;
 let up = false;
-let pay = 0, l1 = 0, l2 = 0, cardA = 0, cardB = 0, clientB = 0, cate = 0;
+let PRO = 0, pay = 0, l1 = 0, l2 = 0, cardA = 0, cardB = 0, clientB = 0, cate = 0;
 
 /** 열린 채로 둔 트랜잭션: release() 를 부를 때까지 커밋하지 않는다 */
 function holdOpen(fn: (c: PoolConnection) => Promise<unknown>) {
@@ -43,6 +44,8 @@ beforeAll(async () => {
   up = await dbUp();
   if (!up) return;
   await applySchema(pool());
+  // 번호는 자동 발급: 고정 번호를 쓰면 이미 있는 프로젝트를 덮어쓰고 정리할 때 지울 수 있다
+  PRO = (await exec("INSERT INTO fone_project (project_name) VALUES (?)", [T])).insertId;
   const line = async () =>
     (await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_remark, quo_company, cate1_name, app_date) VALUES (?, ?, '업체', '다른 분류', '2026-12-17 00:00:00')", [PRO, T])).insertId;
   l1 = await line();
@@ -59,8 +62,9 @@ beforeAll(async () => {
 afterAll(async () => {
   if (!up) return;
   await exec("DELETE FROM app_payment_line WHERE pay_num = ?", [pay]);
-  await exec("DELETE FROM QUOTATION_PAYMENT WHERE remark = ?", [T]);
-  await exec("DELETE FROM QUOTATION_LINE WHERE quo_remark = ?", [T]);
+  await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [pay]);
+  await exec("DELETE FROM QUOTATION_LINE WHERE num IN (?, ?)", [l1, l2]);
+  await exec("DELETE FROM fone_project WHERE pro_num = ?", [PRO]);
   await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [LIKE_T]);
   await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [LIKE_T]);
   await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_num = ?", [cate]);
@@ -74,7 +78,7 @@ describe("페이먼트를 잠가 읽은 줄 목록", () => {
     return tx(async (c) => {
       await getPayment(pay, c); // 결재 화면처럼 잠그기 전에 읽는다
       await tx((o) => setPaymentLines(pay, [l2], o));
-      return (await lockPaymentWithLines(pay, c))?.line_nums;
+      return (await lockPaymentWithLines(pay, admin, c))?.line_nums;
     }, undefined, opt);
   }
   it("결재·삭제가 쓰는 격리 수준(PAYMENT_LOCK_TX)에서는 그사이 바뀐 지금 줄을 잠그고 돌려준다", async (ctx) => {

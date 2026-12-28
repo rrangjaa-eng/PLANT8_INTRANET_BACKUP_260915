@@ -1,7 +1,9 @@
 import mysql, { type ConnectionOptions, type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { nowKst } from "./dates";
+import { holdActing } from "./actorRole";
 import { DuplicateSubmit, giveBack, heldSig, keptResult, MADE_SQL, madeParams, takeToken, tokenWritten } from "./once";
-import { logWarn } from "./log";
+import { logSlow, logWarn, scrubDbError } from "./log";
+import { SLOW, secText } from "./slow";
 import { newOnceToken } from "./onceToken";
 
 declare global {
@@ -71,8 +73,6 @@ export const DB_LIMITS = { connectMs: 10_000, queryMs: 30_000, lockWaitSec: 15, 
  * 함께 열면 5개로는 모자랐다. 2대 × 10 + 가져오기 작업 10 = 30개로 운영 DB 연결 한도보다 훨씬 작다.
  */
 export const POOL_SIZE = 10;
-/** 연결을 이만큼 넘게 기다렸으면 기록한다(느려짐을 경보·기록으로 알아채게) */
-export const SLOW_ACQUIRE_MS = 2_000;
 
 /** 연결을 기다리다 한도(DB_LIMITS.acquireMs)를 넘긴 때. 화면 문구는 action.dbMessage 가 code 로 고른다 */
 export class PoolBusy extends Error {
@@ -126,10 +126,10 @@ export async function takeConn(p: Pool = pool(), limitMs: number = DB_LIMITS.acq
       }),
     ]);
     const waited = Date.now() - started;
-    if (waited >= SLOW_ACQUIRE_MS) logWarn("db", `DB 연결을 ${waited}ms 기다림(연결 ${POOL_SIZE}개가 모두 쓰이는 중이었음)`);
+    if (waited >= SLOW.acquireMs) logSlow("db", `DB 연결을 ${secText(waited)} 기다림(연결 ${POOL_SIZE}개가 모두 쓰이는 중이었음)`);
     return c;
   } catch (e) {
-    if (e instanceof PoolBusy) logWarn("db", `DB 연결을 ${limitMs}ms 기다리다 멈춤(연결 ${POOL_SIZE}개가 모두 쓰이는 중)`);
+    if (e instanceof PoolBusy) logSlow("db", `DB 연결을 ${secText(limitMs)} 기다리다 멈춤(연결 ${POOL_SIZE}개가 모두 쓰이는 중)`);
     got.catch(() => undefined); // 늦게 실패한 연결 받기가 처리 안 된 오류로 남지 않게
     throw e;
   } finally {
@@ -139,10 +139,12 @@ export async function takeConn(p: Pool = pool(), limitMs: number = DB_LIMITS.acq
 
 /** 연결 묶음(pool)으로 부른 질의도 연결 받기 한도를 지킨다. 트랜잭션 연결을 넘기면 그 연결로 바로 */
 async function onDb<T>(db: Db, run: (c: Db) => Promise<T>): Promise<T> {
-  if (!("getConnection" in db)) return run(db);
+  // 오류에 붙은 저장 문장·값은 여기서 떼고 던진다(log.scrubDbError)
+  const clean = (c: Db) => run(c).catch((e: unknown) => { throw scrubDbError(e); });
+  if (!("getConnection" in db)) return clean(db);
   const c = await takeConn(db);
   try {
-    return await run(c);
+    return await clean(c);
   } finally {
     c.release();
   }
@@ -192,7 +194,16 @@ async function localTurn(name: string, limitMs: number, busy: () => Error): Prom
 }
 
 /**
- * 여러 표를 함께 바꾸는 작업은 한 트랜잭션으로 묶는다.
+ * 잠그는 차례(모든 저장과 가져오기가 같다. 거꾸로 잡으면 서로 기다린다. 다른 곳에는 이 차례를 다시 적지 않는다):
+ *   이름 잠금 → 팀 문·설정 줄(repo/teamGate.ts) → 직원(번호 순. 저장하는 사람 포함) → 프로젝트(번호 순) → 견적 항목 → 페이먼트 → 법인카드 사용
+ *   → 고른 업체·클라이언트·분류·카드(FOR SHARE).
+ *   업체·클라이언트·카드 이름을 바꾸는 저장은 그 원본 줄을 먼저 잡고 쓰인 줄을 고친다. 이때 생기는 교착은 tx 가 한 번 다시 한다.
+ * actorLater: 저장하는 사람의 자격을 여는 순간 보지 않고 fn 안에서 직접 본다(actorRole.holdActing·holdRole).
+ * 직원 줄을 고치거나 팀 목록을 잡는 저장만 쓴다: 그 저장은 잠그는 차례(팀 목록 → 직원)를 지켜야 서로 기다리다 막히지 않는다
+ */
+type TxOpt = { readCommitted?: boolean; actorLater?: boolean };
+/**
+ * 여러 표를 함께 바꾸는 작업은 한 트랜잭션으로 묶는다. 시작할 때 저장하는 사람의 자격이 그대로인지 먼저 본다(actorRole.holdActing).
  * lock 을 주면 그 이름의 잠금을 잡은 채로 한다 — 두 사람이 동시에 해도 차례로 돈다. 같은 서버 안에서는 연결 없이 줄을 서고(localTurn),
  * 차례가 오면 GET_LOCK 으로 다른 서버와도 차례를 지킨다. 합쳐 DB_LIMITS.nameLockSec 초 안에 못 잡으면 busy()가 만든 오류를 던진다
  * (그 사이 연결 받기는 따로 DB_LIMITS.acquireMs 까지 기다린다).
@@ -202,7 +213,7 @@ async function localTurn(name: string, limitMs: number, busy: () => Error): Prom
  * 교착(1213)으로 DB가 되돌린 트랜잭션은 한 번 다시 한다. 그래서 fn 은 DB 일만 하고(메일 보내기 같은 바깥 일은 tx 밖에서), 두 번 돌아도 같은 결과여야 한다
  * (fn 밖의 변수에 쌓는 값은 fn 처음에 비운다. 예: settings.saveSettings 의 changed).
  */
-export async function tx<T>(fn: (conn: PoolConnection) => Promise<T>, lock?: { name: string; busy: () => Error }, opt: { readCommitted?: boolean } = {}): Promise<T> {
+export async function tx<T>(fn: (conn: PoolConnection) => Promise<T>, lock?: { name: string; busy: () => Error }, opt: TxOpt = {}): Promise<T> {
   const deadline = Date.now() + DB_LIMITS.nameLockSec * 1000;
   const leave = lock ? await localTurn(lock.name, DB_LIMITS.nameLockSec * 1000, lock.busy) : undefined;
   try {
@@ -220,7 +231,7 @@ export async function tx<T>(fn: (conn: PoolConnection) => Promise<T>, lock?: { n
   }
 }
 
-async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: string; busy: () => Error } | undefined, opt: { readCommitted?: boolean }, deadline: number): Promise<T> {
+async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: string; busy: () => Error } | undefined, opt: TxOpt, deadline: number): Promise<T> {
   const conn = await takeConn();
   let broken = false;
   let locked = false;
@@ -245,6 +256,7 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
           throw e;
         }
       }
+      if (!opt.actorLater) await holdActing(conn);
       const out = await fn(conn);
       const made = once && keptResult();
       if (made) await conn.query(MADE_SQL, [...madeParams(made), once]);
@@ -261,7 +273,7 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
         broken = true;
         conn.destroy(); // 이름 잠금(GET_LOCK)도 연결과 함께 풀린다
       });
-      throw e;
+      throw scrubDbError(e);
     }
   } finally {
     // 잠금 풀기가 실패한 연결을 묶음에 돌려보내면 그 연결이 이름 잠금을 쥔 채 남아 같은 잠금의 저장이 모두 막힌다 → 버려서 함께 푼다

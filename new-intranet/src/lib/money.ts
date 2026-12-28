@@ -120,6 +120,13 @@ export function readAmount(raw: unknown): number | null {
  */
 export const toInt = (v: unknown): number => storedAmount(v) ?? 0;
 
+/** 검색의 「금액」 칸 → SQL 조건. 적지 않았으면 null, 금액으로 읽을 수 없으면 한 건도 나오지 않는 조건 (P.NO 칸과 같게) */
+export function amountIs(moneySql: string, raw: string | undefined): { sql: string; params: number[] } | null {
+  const n = readAmount(raw);
+  if (n === null) return null;
+  return Number.isSafeInteger(n) ? { sql: `${moneySql} = ?`, params: [n] } : { sql: "1=0", params: [] };
+}
+
 /**
  * 저장된 금액 읽기 (toInt·won·sqlMoney 의 공통 규칙). 읽을 수 없으면 null.
  * 저장된 값은 늘 이 함수(서버)로 읽어 숫자로 넘긴다. 입력 칸용 읽기(typedAmount)는 「원」「₩」·뒤 메모가 붙은 옛 글자를 못 읽는다.

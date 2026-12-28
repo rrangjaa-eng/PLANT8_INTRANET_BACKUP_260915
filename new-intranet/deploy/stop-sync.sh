@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # 전환 30일 뒤 정리. 전환이 끝난 뒤에만 쓴다.
 #   bash deploy/stop-sync.sh <PROJECT_ID>
-# 1) 15분 자동 실행을 멈추고, 돌고 있는 회차가 없을 때 가져오기 작업을 정리 모드(CLOSE_ROLLBACK=1)로 한 번 돌려
+# 1) 15분 자동 실행과 예전 서버의 올리는 통로(받는 곳의 공개 권한, GCP 쪽)를 먼저 막고, 돌고 있는 회차가 없을 때 가져오기 작업을 정리 모드(CLOSE_ROLLBACK=1)로 한 번 돌려
 #    전환 직후 사진·예전 인트라넷 자료 사본 DB·예전 비밀번호 지문과 버킷의 예전 인트라넷 덤프(평문 비밀번호가 들어 있다)를 지운다.
-#    정리 회차가 다른 회차와 겹치면 건너뛰지 않고 실패로 끝난다. 30일이 안 됐거나 확인하지 않은 예전 쪽 입력 경고가 있으면 작업이 멈추고,
-#    그래도 정리하려면 확인 글자를 적어야 한다. 중간에 멈추면 자동 실행을 다시 켠다.
-# 2) 스케줄러·작업·받는 곳·토큰·계정을 지운다. 3) 옛 EC2 의 cron 을 지우는 한 줄을 보인다.
+#    정리 회차가 다른 회차와 겹치면 건너뛰지 않고 실패로 끝난다. 30일이 안 됐거나, 확인하지 않은 예전 쪽 입력 경고가 있거나, 예전 쪽 자료 비교를 마치지 못했으면(확인 중·비교 실패) 작업이 멈추고,
+#    그래도 정리하려면 확인 글자를 적어야 한다. 아무것도 지우기 전에 멈춘 것이 확인되면 자동 실행과 올리는 통로를 함께 되살리고,
+#    지우다 멈췄거나 알 수 없으면 둘 다 멈춘 채 둔다(반쯤 정리된 자료에 새 회차·새 덤프가 들어오지 않게). 그때는 이 스크립트를 다시 돌린다.
+#    지우기 시작했는지는 작업이 첫 삭제 바로 앞에 쓰고 다 마치면 지우는 버킷 파일 state/close-started.txt 로 안다(scripts/sync-job.ts).
+# 2) 스케줄러·작업·받는 곳·토큰·계정을 지운다. 3) 예전 서버(EC2)는 바꾸지 않는다(사용자 결정 2026-12-17). 받는 곳과 토큰이 없으면 서버의 보내기는 닿지 않는다.
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
 # shellcheck source=common.sh
@@ -33,15 +35,43 @@ remove() { # remove <이름> <있는지 확인 명령...> -- <삭제 명령...>
 
 # 지금 실행 중인 동기화가 있는가. 확인할 수 없으면(권한·네트워크 오류) 멈춘다. 작업이 이미 없으면 「없음」
 ERR_FILE="$(mktemp)"
-# 스케줄러를 멈춰 둔 채 그만두면 15분 감시가 끊기므로, 끝까지 가지 못하고 멈출 때(오류 포함)는 다시 켠다
-PAUSED=0
+CLOSE_MARK="$BUCKET/state/close-started.txt"
+# 정리가 지우기를 시작했는가: yes(지우다 멈춤) · no(아직 안 지움) · unknown(확인 못 함)
+close_state() {
+  local out
+  if out="$(gcloud storage objects describe "$CLOSE_MARK" --format='value(name)' 2>&1)"; then echo yes; return 0; fi   # 숫자를 꼭 적는다: 끝날 때(trap) 부르면 빈 return 은 스크립트의 실패 값을 돌려준다
+  if ! grep -qiE "permission|forbidden|unauthenticated|403" <<<"$out" && grep -qiE "NOT_FOUND|not found|no such object|does not exist|matched no objects" <<<"$out"; then echo no; else echo unknown; fi
+}
+# 아직 돌고 있는(또는 확인할 수 없는) 회차가 있는가. 기다리다 끊겨도 정리 작업은 계속 돌 수 있다
+maybe_running() { local r; r="$(gcloud run jobs executions list --job="$JOB" --region="$REGION" --filter='status.completionTime=null' --format='value(name)' 2>/dev/null)" || return 0; [ -n "$r" ]; }
+
+# 끝까지 가지 못하고 멈출 때(오류·중단 포함) 멈춰 둔 것을 되살릴지 정한다.
+#   PAUSED·CLOSED = 이 스크립트가 스케줄러를 멈춤·올리는 통로를 막음, STARTED = 정리 작업을 돌리기 시작함, KEEP = 지우기 시작한 뒤라 되살리면 안 됨
+PAUSED=0; CLOSED=0; STARTED=0; KEEP=0; WAS_PAUSED=0
 on_exit() {
-  local rc=$?
+  local rc=$? state=no
   rm -f "$ERR_FILE"
-  if [ "$rc" != 0 ] && [ "$PAUSED" = 1 ]; then
+  [ "$rc" != 0 ] || return 0
+  [ "$PAUSED$CLOSED$KEEP$WAS_PAUSED" != 0000 ] || return 0
+  if [ "$KEEP" = 1 ]; then state=yes
+  elif [ "$STARTED" = 1 ]; then if maybe_running; then state=unknown; else state="$(close_state)"; fi; fi
+  if [ "$state" != no ]; then
+    echo
+    if [ "$state" = yes ]; then echo "  정리를 하다 멈췄습니다. 일부는 이미 지워졌습니다."
+    else echo "  어디까지 지웠는지 확인하지 못했습니다(정리 작업이 아직 돌고 있거나 권한·네트워크 문제). 일부가 지워졌을 수 있습니다."; fi
+    echo "  15분 자동 실행과 예전 서버의 올리는 통로는 멈춘 채 둡니다. 원인을 본 뒤 이 스크립트를 다시 실행하면 이어서 정리합니다: bash deploy/stop-sync.sh $PROJECT_ID"
+    return 0
+  fi
+  echo "  아무것도 지우지 않았습니다."
+  if [ "$CLOSED" = 1 ]; then
+    gcloud run services add-iam-policy-binding "$UPLOAD_SVC" --region="$REGION" --member=allUsers --role=roles/run.invoker >/dev/null && echo "  예전 서버의 올리는 통로를 다시 열었습니다." \
+      || echo "  예전 서버의 올리는 통로를 다시 열지 못했습니다. 이 명령을 다시 돌리세요: gcloud run services add-iam-policy-binding $UPLOAD_SVC --region=$REGION --member=allUsers --role=roles/run.invoker"
+  fi
+  if [ "$PAUSED" = 1 ]; then
     gcloud scheduler jobs resume "$JOB" --location="$REGION" >/dev/null && echo "  15분 자동 실행(스케줄러)을 다시 켰습니다." \
       || echo "  15분 자동 실행(스케줄러)을 다시 켜지 못했습니다. Cloud Scheduler 화면에서 $JOB 을 「재개」하세요."
   fi
+  [ "$WAS_PAUSED" = 0 ] || echo "  15분 자동 실행은 이 스크립트를 시작할 때 이미 멈춰 있어 그대로 두었습니다. 까닭을 확인하고 켜세요: gcloud scheduler jobs resume $JOB --location=$REGION"
 }
 trap on_exit EXIT
 stop_here() { exit 1; }
@@ -60,32 +90,63 @@ running_now() {
 }
 
 echo "■ 0/3 전환 뒤 30일 정리(사진·예전 자료 사본·비밀번호 지문·버킷 덤프 지우기)"
+case "$(close_state)" in
+  yes) KEEP=1; echo "  앞선 정리가 지우다 멈춘 상태입니다. 이어서 정리합니다." ;;
+  unknown) echo "  앞선 정리가 도중에 멈췄는지 확인하지 못했습니다($CLOSE_MARK, 권한·네트워크 문제일 수 있습니다). 아무것도 바꾸지 않고 멈춥니다."; stop_here ;;
+esac
 # 정리 회차가 15분 정기 회차와 겹치면 정리가 돌지 못한다. 정기 회차부터 멈추고, 돌고 있는 회차가 끝났는지 본 뒤 정리한다
 if gexists gcloud scheduler jobs describe "$JOB" --location="$REGION"; then
-  gcloud scheduler jobs pause "$JOB" --location="$REGION" >/dev/null
-  PAUSED=1
+  # 이미 멈춘 것은 또 멈출 수 없다(오류가 난다)
+  if [ "$(gcloud scheduler jobs describe "$JOB" --location="$REGION" --format='value(state)')" = PAUSED ]; then WAS_PAUSED=1
+  else
+    gcloud scheduler jobs pause "$JOB" --location="$REGION" >/dev/null
+    PAUSED=1
+  fi
   echo "  15분 자동 실행(스케줄러)을 잠시 멈췄습니다."
 fi
+# 예전 서버의 올리는 통로 막기. 정리 작업이 마지막으로 비교한 뒤에 새 덤프가 올라오면 아무도 비교하지 않은 입력이 그대로 지워진다.
+# 예전 서버는 바꾸지 않고 받는 곳의 공개 권한만 뺀다. 막힌 동안 예전 서버는 올리지 못한 것으로 알고 다음 회차에 다시 올리므로, 되살리면 빠지는 것이 없다
+close_upload() {
+  gexists gcloud run services describe "$UPLOAD_SVC" --region="$REGION" || { echo "  받는 곳이 이미 없습니다."; return 0; }
+  local url code="" i
+  url="$(gcloud run services describe "$UPLOAD_SVC" --region="$REGION" --format='value(status.url)')"
+  CLOSED=1
+  # 앞선 실행이 이미 뺐으면 「없다」며 실패한다. 막혔는지는 아래에서 실제로 두드려 본다
+  gcloud run services remove-iam-policy-binding "$UPLOAD_SVC" --region="$REGION" --member=allUsers --role=roles/run.invoker >/dev/null 2>"$ERR_FILE" || true
+  # 토큰 없이 두드린다: 열려 있으면 받는 곳이 401, 막혔으면 그 앞에서 403. 권한이 퍼지는 데 몇 분 걸린다
+  for i in $(seq 1 30); do
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -d '' "$url/upload" || true)"
+    [ "$code" != 403 ] || break
+    sleep 10
+  done
+  [ "$code" = 403 ] || { echo "  예전 서버의 올리는 통로가 막혔는지 확인하지 못해 멈춥니다(답: ${code:-없음})."; sed 's/^/    /' "$ERR_FILE"; stop_here; }
+  echo "  예전 서버의 올리는 통로를 막았습니다. 올라오던 것이 끝나도록 5분 기다립니다."
+  sleep 300   # 받는 곳 한 요청의 시간 제한(Cloud Run 기본값 300초, common.sh deploy_upload 는 따로 정하지 않음)
+}
+run_close() { STARTED=1; gcloud run jobs execute "$JOB" --region="$REGION" --wait --update-env-vars="$1"; }
 if gexists gcloud run jobs describe "$JOB" --region="$REGION"; then
   running_now
-  if ! gcloud run jobs execute "$JOB" --region="$REGION" --wait --update-env-vars="CLOSE_ROLLBACK=1"; then
+  close_upload
+  if ! run_close "CLOSE_ROLLBACK=1"; then
     echo
     echo "  정리 작업이 멈췄습니다. 작업 기록(Cloud Run > 작업 > $JOB > 로그)의 마지막 「[sync] 실패:」 줄이 까닭입니다."
-    echo "  (전환이 끝나지 않았거나, 30일이 안 됐거나, 전환 뒤 예전 인트라넷 입력 경고를 설정 화면에서 「확인함」으로 적지 않은 때)"
+    # 이미 지우기 시작했거나 알 수 없으면 묻지 않고 멈춘다(on_exit 가 사정을 알린다)
+    if maybe_running || [ "$(close_state)" != no ]; then stop_here; fi
+    echo "  (전환이 끝나지 않았거나, 30일이 안 됐거나, 전환 뒤 예전 인트라넷 입력 경고를 설정 화면에서 「확인함」으로 적지 않았거나, 예전 인트라넷 자료 비교를 마치지 못했거나, DB를 되살리는 중인 때)"
     echo "  전환은 끝났고 까닭을 확인했는데도 지금 정리하려면 '정리'라고 입력하세요. 다른 것을 입력하면 아무것도 지우지 않고 멈춥니다."
-    read -r -p "> " ANSWER
-    [ "$ANSWER" = "정리" ] || { echo "멈췄습니다. 아무것도 지우지 않았습니다."; stop_here; }
-    gcloud run jobs execute "$JOB" --region="$REGION" --wait --update-env-vars="CLOSE_ROLLBACK=1,CLOSE_FORCE=1" \
-      || { echo "정리하지 못했습니다(전환이 끝나지 않았으면 정리할 수 없습니다). 아무것도 지우지 않고 멈춥니다."; stop_here; }
+    read -r -p "> " ANSWER || ANSWER=""
+    [ "$ANSWER" = "정리" ] || { echo "멈췄습니다."; stop_here; }
+    run_close "CLOSE_ROLLBACK=1,CLOSE_FORCE=1" || { echo "정리하지 못했습니다(전환이 끝나지 않았으면 정리할 수 없습니다)."; stop_here; }
   fi
+  KEEP=1   # 다 지웠다. 이 뒤에 멈추면 자동 실행·통로를 되살리지 않고 다시 실행하게 한다
 else
   echo "  동기화 작업이 없어 건너뜁니다(이미 정리했거나 처음부터 없음)."
 fi
 
 echo "■ 1/3 스케줄러·동기화 작업 삭제"
 remove "스케줄러" gcloud scheduler jobs describe "$JOB" --location="$REGION" -- gcloud scheduler jobs delete "$JOB" --location="$REGION" --quiet
-# 스케줄러를 지웠으니 다시 켤 것이 없다. 그 사이 손으로 돌린 회차가 있으면 끝난 뒤 다시 실행하게 한다
-PAUSED=0
+# 스케줄러를 지웠으니 되살릴 것이 없다. 그 사이 손으로 돌린 회차가 있으면 끝난 뒤 다시 실행하게 한다
+PAUSED=0; CLOSED=0; KEEP=0; WAS_PAUSED=0
 running_now
 remove "동기화 작업" gcloud run jobs describe "$JOB" --region="$REGION" -- gcloud run jobs delete "$JOB" --region="$REGION" --quiet
 # 가져오기 작업을 보는 경보(deploy/alerts 에서 작업 이름 빈칸을 쓰는 것)도 지운다. 「멈춤」 경보는 작업이 없으면 늘 울린다
@@ -109,8 +170,6 @@ if [ "$FAIL" = 1 ]; then
   exit 1
 fi
 
-echo "■ 3/3 옛 EC2 브라우저 터미널에 아래 한 줄을 붙여 넣어 cron을 지우세요"
-echo "-----"
-echo "sudo rm -rf /etc/cron.d/plant8-intranet-sync /usr/local/sbin/plant8-intranet-sync /etc/plant8-intranet-sync /var/lib/plant8-intranet-sync && echo 삭제완료"
-echo "-----"
-echo "버킷의 예전 인트라넷 덤프($(jq -r '[.folders[] | select(.close) | .prefix] | join("·")' "$(dirname "$0")/bucket-folders.json"))는 0단계에서 지웠습니다. 0단계와 2단계 사이에 예전 서버가 하나 더 올렸으면 sync/ 보관 규칙이 이틀 뒤 지웁니다. 구버전 자료 파일(cafe24/)은 남깁니다."
+echo "■ 3/3 끝. 예전 서버(EC2)에서는 할 일이 없습니다(예전 서버는 바꾸지 않습니다)."
+echo "예전 서버의 15분 보내기는 그대로 돌지만, 받는 곳과 토큰이 없어져 아무것도 들어오지 않습니다."
+echo "버킷의 예전 인트라넷 덤프($(jq -r '[.folders[] | select(.close) | .prefix] | join("·")' "$(dirname "$0")/bucket-folders.json"))는 올리는 통로를 막은 뒤 0단계에서 지웠습니다. cafe24 인트라넷 자료 파일(cafe24/)은 남깁니다."

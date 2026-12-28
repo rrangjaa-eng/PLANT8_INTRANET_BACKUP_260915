@@ -10,9 +10,12 @@ import { exec, one, pool, tx } from "@/lib/db";
 import { deleteMember, getMemberById, getMemberByNo, insertMember, lockedLogins, MEMBER_VER, setPassword, updateMember, verifyLogin, LOGIN_LOCK_AT } from "@/lib/repo/members";
 import { holdTeams, TEAM_GONE, teamGate } from "@/lib/repo/teamGate";
 import { sameTeamPick } from "@/lib/sameSaved";
+import { sessionEndText } from "@/lib/sessionEnd";
 import { secretMark } from "@/lib/secretBox";
 import { mergeTaxRules, sameTaxRules, type TaxRule } from "@/lib/taxFormula";
 import { STALE_DELETE, STALE_SAVE, verOf } from "@/lib/ver";
+
+process.env.SESSION_SECRET ??= "test-only-".repeat(4);
 
 const ID = "__t_acct", TEAM = "__t계정팀";
 const row = (over: object = {}) => ({ neo_id: ID, neo_name: "계정시험", neo_team: "", neo_subteam: TEAM, neo_manager: "", neo_auth: 1, neo_mail: "", ...over });
@@ -55,11 +58,17 @@ describe("화면 규칙 (DB 없음)", () => {
     expect(a).not.toContain("mail-pass-1");
   });
   it("다시 로그인하라는 글은 시간 만료만을 까닭으로 말하지 않는다 (82)", () => {
-    expect(src("app/login/page.tsx")).toMatch(/로그인이 끝나 다시 로그인이 필요합니다\./);
+    expect(sessionEndText("24")).toMatch(/24시간이 지나/);
+    expect(sessionEndText("cut")).toBe("로그인이 풀렸습니다. 다시 로그인해 주세요.");
+    expect(src("app/login/page.tsx")).toMatch(/sessionEndText\(q\.expired\)/);
   });
   it("팀을 적는 저장과 팀 목록을 바꾸는 저장은 모두 팀 문을 지난다 (38)", () => {
-    for (const a of ["members", "projects", "cards"]) expect(src(`app/(app)/${a}/actions.ts`)).toMatch(/teamGate\(/);
-    expect(src("app/(app)/settings/actions.ts").match(/holdTeams\(/g)?.length).toBeGreaterThanOrEqual(2);
+    // 저장 함수가 스스로 지난다: 화면이 넘겨주기를 기다리면 새 화면이 빠뜨린다
+    const body = (f: string, name: string) => src(`lib/repo/${f}.ts`).split(/\nexport /).find((b) => b.startsWith(`async function ${name}(`)) ?? "";
+    for (const [f, ...names] of [["members", "insertMember", "updateMember"], ["projects", "insertProject", "updateProject"], ["cards", "insertCardUses", "updateCardUse"]])
+      for (const n of names) expect(body(f, n), n).toMatch(/await teamGate\((c|conn)\)/);
+    expect(body("members", "renameSubteam")).toMatch(/await holdTeams\(c\)/);
+    expect(src("app/(app)/settings/actions.ts")).toMatch(/async function assertTeamsEmpty\([^)]*\) \{\s*await holdTeams\(c\);/);
   });
 });
 
@@ -98,7 +107,7 @@ describe("두 사람이 같은 직원을 다룰 때 (로컬 DB)", () => {
     expect((await lockedLogins()).has(ID)).toBe(false);
     // 옛 비밀번호로 들어왔더라도 그 로그인은 새 비밀번호를 정할 때 끊긴다
     const cut = (await one<{ cut_at: number }>("SELECT cut_at FROM app_session_cut WHERE neo_id = ?", [ID]))!.cut_at;
-    if (r.ok) expect(r.since).toBeLessThan(cut);
+    if (r.ok) expect(r.cut).not.toBe(cut);
     expect((await verifyLogin(ID, "first-pass")).ok).toBe(false);
     expect((await verifyLogin(ID, "second-pass")).ok).toBe(true);
   });
@@ -110,13 +119,13 @@ describe("두 사람이 같은 직원을 다룰 때 (로컬 DB)", () => {
     const cut = await setPassword(ID, "second-pass");
     const after = await verifyLogin(ID, "second-pass");
     if (!before.ok || !after.ok) throw new Error("로그인이 되어야 한다");
-    expect(before.since).toBeLessThan(cut);
-    expect(after.since).toBeGreaterThanOrEqual(cut);
+    expect(before.cut).not.toBe(cut);
+    expect(after.cut).toBe(cut);
   });
 });
 
 describe("팀 문 (로컬 DB, 38)", () => {
-  const gate = (team: string, keep?: string | null) => tx((c) => teamGate(team, keep)(c));
+  const gate = (team: string, keep?: string | null) => tx(async (c) => (await teamGate(c))(team, keep));
   it("목록에 없는 팀은 받지 않고, 그 자료에 적혀 있던 팀과 직원이 있는 팀은 받는다", async (ctx) => {
     if (!up) return ctx.skip();
     await expect(gate(TEAM)).rejects.toThrow(TEAM_GONE);
@@ -144,7 +153,7 @@ describe("팀 문 (로컬 DB, 38)", () => {
     expect(log).toEqual(["이름 바꾸기 시작", "이름 바꾸기 끝", "저장 거절"]);
     // 함께 잡는 쪽끼리
     let second = false;
-    await tx(async (c) => { await teamGate("__t새이름")(c); await gate("__t새이름"); second = true; });
+    await tx(async (c) => { await (await teamGate(c))("__t새이름"); await gate("__t새이름"); second = true; });
     expect(second).toBe(true);
   });
 });

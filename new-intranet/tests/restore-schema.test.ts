@@ -20,6 +20,7 @@ function run(args: string[], input: string, failUpdate = false, ready: Parameter
   const log = path.join(dir, "calls");
   fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash
 echo "$*" >> "${log}"
+[ "$1 $2 $3" != "storage cp -" ] || cat >/dev/null
 case "$*" in
   "sql databases describe "*_restoring*) echo "NOT_FOUND: does not exist" >&2; exit 1;;
   "run services update "*) ${failUpdate ? 'echo "revision failed to start" >&2; exit 1' : "exit 0"};;

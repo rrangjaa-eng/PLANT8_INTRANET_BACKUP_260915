@@ -46,7 +46,7 @@ export default async function CardMasterPage({ searchParams }: { searchParams: P
             {edit && <small className="muted"> 번호를 바꾸면 이 카드로 등록된 사용 내역도 새 번호로 함께 바뀝니다(관리팀·대표 승인이 끝난 프로젝트의 내역은 예전 번호 그대로).</small>}
           </span>
           <div className="full inline">
-            <button className="btn primary" type="submit">{edit ? "수정" : "등록"}</button>
+            <button className="btn primary" type="submit">{edit ? "저장" : "등록"}</button>
             <a className="btn" href={back}>취소</a>
           </div>
         </ActionForm>

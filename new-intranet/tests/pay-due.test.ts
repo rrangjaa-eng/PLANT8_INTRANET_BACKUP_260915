@@ -1,8 +1,11 @@
 /** 지급예정일을 두 사람이 함께 다룰 때(lib/payDue) */
 import fs from "node:fs";
 import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { decideDue, dueLateText, dueStart } from "@/lib/payDue";
+import { PayDueField } from "@/components/PayDueField";
+import { decideDue, dueLateText } from "@/lib/payDue";
 
 describe("지급예정일 저장·승인", () => {
   const A = "2026-12-10", B = "2026-12-20", C = "2026-12-24";
@@ -27,13 +30,24 @@ describe("지급예정일 저장·승인", () => {
     expect(dueLateText(B, { iso: A, seen: "", shown: A })).toBe(""); // 고치지 않음
     expect(dueLateText(B, { iso: B, seen: "", shown: A })).toBe(""); // 저장된 날짜와 같음
   });
-  it("칸에 처음 넣는 날짜는 한 곳(dueStart)이 정하고, 「저장 전」도 칸이 붙인다. 화면이 따로 정하지 않는다", () => {
-    expect([dueStart(A, B), dueStart("", B), dueStart("", "")]).toEqual([A, B, ""]);
+  it("칸에 처음 넣는 날짜는 한 곳(rules.duePrefill, 규칙 시험은 payment-review)이 정하고, 「저장 전」도 칸이 붙인다. 화면이 따로 정하지 않는다", () => {
     const src = (f: string) => fs.readFileSync(f, "utf8");
     for (const f of ["src/components/PayCells.tsx", "src/components/PaymentButtons.tsx", "src/app/(app)/payments/request/page.tsx"]) {
-      expect(src(f), f).toMatch(/<PayDueField [^>]*wish=/);
+      expect(src(f), f).toMatch(/<PayDueField [^>]*wish=\{duePrefill\(/);
       expect(src(f), f).not.toMatch(/>저장 전</);
     }
+  });
+  it("여러 건 저장: 고른 줄마다 저장된 날짜를 그 폼으로 함께 보내고, 저장되면 적던 날짜 대신 저장된 날짜를 보인다", () => {
+    const html = renderToStaticMarkup(createElement(PayDueField, { saved: "", wish: A, form: "due-7", bulk: { pick: "pick-7", name: "_due_seen_7", form: "due-many" } }));
+    const sent = (name: string) => html.match(/<input type="hidden"[^>]*>/g)!.filter((x) => x.includes(`name="${name}"`));
+    for (const [name, form, value] of [["_due_seen", "due-7", ""], ["_due_shown", "due-7", A], ["_due_seen_7", "due-many", ""]]) {
+      expect(sent(name), name).toHaveLength(1);
+      expect(sent(name)[0]).toContain(`form="${form}"`);
+      expect(sent(name)[0]).toContain(`value="${value}"`); // 미리 넣은 희망일이 아니라 저장된 값
+    }
+    expect(html).toContain("저장 전");
+    expect(fs.readFileSync("src/components/PayDueField.tsx", "utf8")).toMatch(/also: picked/);
+    expect(fs.readFileSync("src/components/keepGroup.ts", "utf8")).toMatch(/e\.target === alsoNow\.current\?\.\(\)/);
   });
   it("지급예정일 칸은 PayDueField 로만 그린다", () => {
     const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));

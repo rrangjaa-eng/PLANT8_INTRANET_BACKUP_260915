@@ -1,7 +1,9 @@
 import { Why } from "@/components/Why";
-import { getMemberByNo, listMembers, lockedLogins, MEMBER_SORT, MEMBER_VER, openWorkByMember, teamLeaders } from "@/lib/repo/members";
+import { getMemberByNo, listMembers, lockedLogins, MEMBER_SORT, MEMBER_VER, idsWithRecords, leaderSeat, soleLead, teamLeaders } from "@/lib/repo/members";
 import { verOf } from "@/lib/action";
-import { LeaderSave } from "@/components/LeaderSave";
+import { listPayments } from "@/lib/repo/payments";
+import { listProjects } from "@/lib/repo/projects";
+import { LeaderGap, LeaderSave } from "@/components/LeaderSave";
 import { TeamFields } from "@/components/TeamFields";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -10,7 +12,7 @@ import { showStamp } from "@/lib/dates";
 import { requireAdminTeam } from "@/lib/session";
 import { idOf, qs, rowBack, sp } from "@/lib/form";
 import { Once } from "@/components/Once";
-import { choiceOf, deptLabel, managerLabel, roleOf, teamChoices } from "@/lib/roles";
+import { canLogin, choiceOf, deptLabel, isCeo, leaderKeyForSubteam, managerLabel, nameKey, noLeadText, roleOf, teamChoices } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { Flash } from "@/components/Flash";
@@ -19,10 +21,10 @@ import { DelButton } from "@/components/DelButton";
 import { ActionForm } from "@/components/ActionForm";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
-export const metadata = { title: "직원현황" };
+export const metadata = { title: "직원 현황" };
 
 export default async function MembersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireAdminTeam(); // 관리팀 계정만 (대표 계정이 팀·비밀번호를 바꿔 관리팀 전용 화면에 들어갈 수 있었다)
+  const me = await requireAdminTeam(); // 관리팀 계정만 (대표 계정이 팀·비밀번호를 바꿔 관리팀 전용 화면에 들어갈 수 있었다)
   const q = sp(await searchParams);
   const sort = parseSort(q, MEMBER_SORT);
   const list = await listMembers(sort);
@@ -35,30 +37,46 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const st = await getSettings();
   // 팀 목록에서 뺀 팀인 직원을 고칠 때는 지금 값도 고를 수 있게 둔다
   const ALL_SUBTEAMS = teamChoices(allSubteamsOf(st), [...allSubteamsOf(st), edit?.neo_subteam]);
-  const open = await openWorkByMember();
-  // 비밀번호를 5번 연달아 틀려 잠긴 계정(동시-22): 아이디 → 잠긴 때
+  // 업무 기록이 있는 직원은 삭제 단추 없이 로그인 차단만(불편-30)
+  const recorded = await idsWithRecords();
+  // 자기 계정도 서버가 삭제를 막으므로 단추를 두지 않는다(마지막 관리팀 계정은 늘 지금 보는 사람 자신이다)
+  recorded.add(nameKey(me.neo_id));
+  // 혼자 팀장(대표)인 직원도 삭제할 수 없다. 저장할 때 보는 것과 같은 판단(leaderSeat)으로 단추를 미리 뺀다
+  const onlyLeader = new Set<number>();
+  /** 삭제하면 팀장 결재를 받을 사람이 없어지는 관리팀·대표 팀 (직원 번호 → 팀) */
+  const leadGone = new Map<number, string>();
+  for (const m of list) {
+    if (recorded.has(nameKey(m.neo_id))) continue;
+    if (await leaderSeat(m)) onlyLeader.add(Number(m.neo_no));
+    else {
+      const t = await soleLead(m);
+      if (t) leadGone.set(Number(m.neo_no), t);
+    }
+  }
+  // 비밀번호를 5번 연달아 틀려 잠긴 계정(동시-22): 아이디(nameKey) → 잠긴 때
   const locked = await lockedLogins();
   // 팀장을 지정할 때 그 팀에 이미 팀장이 있으면 바꿀지 묻는다 (한 팀에 팀장은 한 명)
   const leaders = showForm ? await teamLeaders() : {};
-  /** 삭제 확인 글: 끝나지 않은 일이 몇 건인지, 되살릴 수 없다는 것, 퇴사자는 로그인 차단이 안전하다는 것 */
-  const delMessage = (m: { neo_name: string | null; neo_id: string }) => {
-    const w = open.get((m.neo_id ?? "").trim());
-    const left = [w?.pays ? `대표 승인 전인 페이먼트 ${w.pays}건` : "", w?.projects ? `대표 승인 전인 프로젝트 ${w.projects}건` : ""].filter(Boolean);
-    return (
-      `${m.neo_name} 직원을 삭제하시겠습니까?\n\n` +
-      (left.length ? `이 직원이 등록한 ${left.join(", ")}이 남아 있습니다. 삭제하면 본인이 고치거나 다시 요청할 수 없습니다.\n` : "") +
-      "삭제한 직원은 되살릴 수 없습니다(같은 아이디로 새로 등록해야 합니다).\n퇴사한 직원은 삭제하지 말고 「수정」에서 로그인을 「차단」으로 바꾸는 편이 안전합니다."
-    );
-  };
+  // 지금 팀장을 고치는 화면이면: 자리를 비울 때 멈출 결재 건수와 다음 팀장으로 고를 직원(불편-31)
+  const seat = edit ? await leaderSeat(edit) : null;
+  // 관리팀·대표 팀의 하나뿐인 「팀장」이면 그 팀 이름: 승인은 이어지지만 그 팀 건의 팀장 결재를 받을 사람이 없어진다
+  const lead = edit ? await soleLead(edit) : null;
+  const waits = edit && seat
+    ? await Promise.all([listPayments({ awaitsMe: true, gyear: "all" }, edit, 0, 1), listProjects({ awaitsMe: true, gyear: "all" }, edit, 0, 1)]).then(([a, b]) => ({ pays: a.total, projects: b.total }))
+    : null;
+  /** 삭제 확인 글 (기록이 하나도 없는 직원만 삭제할 수 있다) */
+  const delMessage = (m: { neo_no: number; neo_name: string | null }) =>
+    `${m.neo_name} 직원을 삭제하시겠습니까?\n\n이 직원이 남긴 프로젝트·페이먼트·결재 기록은 없습니다.\n삭제한 직원은 되살릴 수 없습니다.${leadGone.has(Number(m.neo_no)) ? `\n\n${noLeadText(leadGone.get(Number(m.neo_no))!)}` : ""}`;
   const noMail = list.filter((m) => !m.neo_mail).length;
   return (
     <div className="m-page">
       <div className="head">
-        <h1>직원현황</h1>
+        <h1>직원 현황</h1>
         {!showForm && <a className="btn primary" href={"/members" + qs({ ...keep, new: 1 })}>직원 등록</a>}
       </div>
       <Flash q={q} />
       {noMail > 0 && <p className="muted">메일 주소가 비어 있는 직원이 {noMail}명 있습니다. 반려 메일은 메일 주소가 있어야 나갑니다.</p>}
+      <p className="muted">업무 기록이 있는 직원은 삭제할 수 없습니다. 퇴사하면 「수정」에서 로그인을 「차단」으로 바꿔 주세요. 한 번 쓴 아이디는 다시 쓸 수 없습니다.</p>
       {showForm && (
         <div className="panel">
           <h2>{edit ? `${edit.neo_name} 수정` : "새 직원"}</h2>
@@ -72,12 +90,16 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
             <label className="label" htmlFor="mb-mail">메일</label><input id="mb-mail" name="neo_mail" type="email" pattern="[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+" title="예: hong@plant8.co.kr" defaultValue={edit?.neo_mail ?? ""} maxLength={45} placeholder="반려 메일을 받을 주소" />
             <TeamFields team={choiceOf(ALL_SUBTEAMS, edit?.neo_subteam)} leader={edit && roleOf(edit).leader ? "Y" : ""} teams={ALL_SUBTEAMS} />
             <label className="label" htmlFor="mb-auth">로그인</label>
-            <select id="mb-auth" name="neo_auth" defaultValue={String(edit?.neo_auth ?? 1)}>
-              <option value="1">허용</option>
-              <option value="0">차단</option>
-            </select>
+            <span>
+              <select id="mb-auth" name="neo_auth" defaultValue={String(edit?.neo_auth ?? 1)}>
+                <option value="1">허용</option>
+                <option value="0">차단</option>
+              </select>
+              <small className="muted"> 「차단」이면 「팀장」을 골라도 「팀장아님」으로 저장됩니다.</small>
+            </span>
+            {(seat || lead) && <LeaderGap seat={seat} waits={waits} lead={lead} />}
             <div className="full inline">
-              <LeaderSave leaders={leaders} selfNo={edit?.neo_no ?? 0} />
+              <LeaderSave edit={!!edit} leaders={leaders} selfNo={edit?.neo_no ?? 0} />
               <a className="btn" href={back}>취소</a>
             </div>
           </ActionForm>
@@ -93,27 +115,31 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                 <td className="m-no" data-l="아이디">{m.neo_id}</td>
                 <td data-l="국">{deptLabel(m.neo_subteam)}</td>
                 <td data-l="팀">{m.neo_subteam}</td>
-                <td data-l="결재 역할">{roleOf(m).leader ? managerLabel(m.neo_manager) : <span className="muted">-</span>}</td>
+                <td data-l="결재 역할">{canLogin(m) && (roleOf(m).leader || isCeo(m)) ? managerLabel(leaderKeyForSubteam(m.neo_subteam)) + (roleOf(m).leader ? "" : " (팀장아님)") : <span className="muted">-</span>}</td>
                 <td data-l="메일">{m.neo_mail || <span className="chip warn">없음</span>}</td>
                 <td className="m-date">
-                  <span className="m-only">로그인 </span>{Number(m.neo_auth) === 0 ? <span className="chip bad">차단</span> : <span className="chip ok">허용</span>}
-                  {locked.has(m.neo_id) && <> <Why className="chip bad" text={`${showStamp(locked.get(m.neo_id)!)} 비밀번호를 5번 연달아 틀려 잠김`}>잠김</Why></>}
+                  <span className="m-only">로그인 </span>{canLogin(m) ? <span className="chip ok">허용</span> : <span className="chip bad">차단</span>}
+                  {locked.has(nameKey(m.neo_id)) && <> <Why className="chip bad" text={`${showStamp(locked.get(nameKey(m.neo_id))!)} 비밀번호를 5번 연달아 틀려 잠김`}>잠김</Why></>}
                 </td>
                 <td data-l="마지막 로그인">{m.enter_date ? showStamp(String(m.enter_date)) : <span className="muted">없음</span>}</td>
                 <td className="row-actions m-acts">
-                  {locked.has(m.neo_id) && (
-                    <ActionForm ver={locked.get(m.neo_id)} action={unlockLoginAction}>
+                  {locked.has(nameKey(m.neo_id)) && (
+                    <ActionForm ver={locked.get(nameKey(m.neo_id))} action={unlockLoginAction}>
                       <input type="hidden" name="neo_no" value={m.neo_no} />
                       <input type="hidden" name="back" value={backOf(m.neo_no)} />
                       <button className="btn mini" aria-label={`${m.neo_name} 로그인 잠금 풀기`}>잠금 풀기</button>
                     </ActionForm>
                   )}
                   <a className="btn mini" href={"/members" + qs({ ...keep, edit: m.neo_no })} aria-label={`${m.neo_name} 수정`}>수정</a>
-                  <ActionForm ver={verOf(m, MEMBER_VER)} action={removeMember}>
-                    <input type="hidden" name="neo_no" value={m.neo_no} />
-                    <input type="hidden" name="back" value={backOf(m.neo_no, true)} />
-                    <DelButton message={delMessage(m)} what={m.neo_name ?? m.neo_id} />
-                  </ActionForm>
+                  {onlyLeader.has(Number(m.neo_no)) ? (
+                    <small className="muted">다른 {isCeo(m) ? "대표를" : "팀장을"} 정한 뒤 삭제</small>
+                  ) : !recorded.has(nameKey(m.neo_id)) && (
+                    <ActionForm ver={verOf(m, MEMBER_VER)} action={removeMember}>
+                      <input type="hidden" name="neo_no" value={m.neo_no} />
+                      <input type="hidden" name="back" value={backOf(m.neo_no, true)} />
+                      <DelButton message={delMessage(m)} what={m.neo_name ?? m.neo_id} />
+                    </ActionForm>
+                  )}
                 </td>
               </tr>
             ))}

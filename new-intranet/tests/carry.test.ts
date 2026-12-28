@@ -4,6 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
+import { dropPayments } from "./dropPayments";
 import { dropClient, makeClient } from "./clientFixture";
 
 import { advanceFlags, advanceOf, carryGap, issuedThrough, ledgerCalc, salesByBasis, toInvoices, yearOfDate } from "@/lib/carryRules";
@@ -167,7 +168,7 @@ afterAll(async () => {
   if (up) {
     if (pay) await deletePayment(pay, admin);
     if (pro) {
-      await exec("DELETE FROM QUOTATION_PAYMENT WHERE pro_num = ?", [pro]);
+      await dropPayments("pro_num = ?", [pro]);
       await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [pro]);
       await deleteProject(pro);
     }

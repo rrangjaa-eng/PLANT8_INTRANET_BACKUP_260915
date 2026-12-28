@@ -1,10 +1,10 @@
 "use server";
-import { YEAR_MAX, YEAR_MIN } from "@/lib/dates";
+import { kstTodayIso, parseYmd, YEAR_MAX, YEAR_MIN } from "@/lib/dates";
 import { redirect } from "next/navigation";
 import { requireAdminTeam } from "@/lib/session";
 import { FormError, intOf, str, text, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
-import { getSettings, holdReserveSwitch, saveSettings } from "@/lib/settings";
+import { getSettings, holdReserveSwitch, lockTaxRules, saveSettings } from "@/lib/settings";
 import { allSubteamsOf, checkTeams, isMailPort, linesOf, MAIL_PORTS, SECTION_KEYS, TEAM_RENAME_WAIT, type Settings, type SettingsPatch, type SettingsSection } from "@/lib/settingsRules";
 import { checkTaxRules, mergeTaxRules, taxCalcChanged, taxInputsOf } from "@/lib/taxFormula";
 import { checkReasons } from "@/lib/reasons";
@@ -53,9 +53,24 @@ function intOrDefault(fd: FormData, k: string, label: string, min: number, max: 
   return v ? intOf(v, label, { min, max }) : null;
 }
 
-/** c: 설정 저장의 연결 */
-async function readSection(sec: Section, fd: FormData, cur: Settings, c: Db): Promise<SettingsPatch> {
+/** 목록에서 빼는 팀에 직원이 없어야 한다. 팀 목록을 잠근 뒤 센다: 세고 나서 저장하기 전에 다른 관리팀이 그 팀에 직원을 넣으면 없는 팀의 직원이 남았다 */
+async function assertTeamsEmpty(c: Db, was: string[], teams: string[]) {
+  await holdTeams(c);
+  const counts = await memberCountBySubteam(c);
+  const gone = was.filter((t) => !teams.some((x) => sameName(x, t)) && (counts.get(nameKey(t)) ?? 0) > 0);
+  if (gone.length)
+    throw new FormError(`「${gone.join("」, 「")}」에는 아직 직원(또는 그 팀 팀장 역할인 직원)이 있어 뺄 수 없습니다. 「직원 현황」에서 먼저 다른 팀으로 옮겨 주세요.`);
+}
+
+async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<SettingsPatch> {
   switch (sec) {
+    case "notice": {
+      const notice = text(fd, "notice", 300, "공지");
+      const noticeUntil = digits(fd, "noticeUntil");
+      if (noticeUntil && !parseYmd(noticeUntil)) throw new FormError("공지 종료일을 확인해 주세요.");
+      if (notice && noticeUntil && noticeUntil < kstTodayIso()) throw new FormError("공지 종료일이 지난 날입니다. 오늘이나 그 뒤 날짜로 적어 주세요.");
+      return { notice, noticeUntil: notice ? noticeUntil : "" };
+    }
     case "years": {
       const yearFrom = yearOf(fd, "yearFrom", "첫 해");
       const yearTo = yearOf(fd, "yearTo", "마지막 해");
@@ -66,13 +81,7 @@ async function readSection(sec: Section, fd: FormData, cur: Settings, c: Db): Pr
       const teams = listOf(fd, "teams", "팀 목록");
       const bad = checkTeams(teams);
       if (bad) throw new FormError(bad);
-      // 팀을 적는 저장(직원 등)이 끝나기를 기다린 뒤, 같은 연결로 센다
-      await holdTeams(c);
-      const counts = await memberCountBySubteam(c);
-      const gone = cur.teams.filter((t) => !teams.some((x) => sameName(x, t)) && (counts.get(nameKey(t)) ?? 0) > 0);
-      if (gone.length)
-        throw new FormError(`「${gone.join("」, 「")}」에는 아직 직원(또는 그 팀 팀장 역할인 직원)이 있어 뺄 수 없습니다. 「직원현황」에서 먼저 다른 팀으로 옮겨 주세요.`);
-      return { teams };
+      return { teams }; // 빼는 팀에 직원이 남아 있는지는 팀 목록을 잠근 뒤 센다(assertTeamsEmpty)
     }
     case "payment": {
       const raw = text(fd, "taxRules", 20000, "세금 구분");
@@ -138,7 +147,11 @@ async function readSection(sec: Section, fd: FormData, cur: Settings, c: Db): Pr
   }
 }
 
+/** 저장한 값이 언제부터 쓰이는지. 로그인 유지 시간은 로그인할 때 정해지고(session.startSession), 최소 글자 수는 비밀번호를 정할 때 본다 */
+const WHEN: Partial<Record<Section, string>> = { login: "로그인 유지 시간은 다음 로그인부터, 비밀번호 최소 글자 수는 다음에 비밀번호를 정할 때부터 적용됩니다." };
+
 const NAME: Record<Section, string> = {
+  notice: "공지",
   years: "목록 연도",
   teams: "팀 목록",
   payment: "페이먼트",
@@ -154,13 +167,16 @@ export async function saveSettingsAction(fd: FormData) {
     if (!SECTIONS.includes(sec)) redirect(withMsg("/settings", "저장할 묶음을 알 수 없습니다. 화면을 새로 열어 다시 해 주세요.", "error"));
     await inSection(sec, async () => {
       // 잠근 뒤 다시 읽은 지금 설정으로 묶음을 읽고, 화면을 열 때의 지문(_ver)과 견준다
-      const changed = await saveSettings((cur, c) => readSection(sec, fd, cur, c), me, async (c, cur, patch) => {
+      const changed = await saveSettings((cur) => readSection(sec, fd, cur), me, async (c, cur, patch) => {
+        if (patch.teams) await assertTeamsEmpty(c, cur.teams, patch.teams);
         // 세금 구분의 계산이 바뀌면, 바꾸기 전 식으로 계산한 금액을 먼저 적어 둔다 (이미 올린 페이먼트의 표시·금액이 달라지지 않게).
         // 설정 저장과 한 트랜잭션: 적어 두기만 되고 설정이 안 바뀌거나, 설정만 바뀌고 적어 두기가 빠지는 반쪽 저장이 없다.
         // 바뀌었는지는 페이먼트에 실제로 적힌 세금 구분 이름마다 바꾸기 전·후 계산을 견줘 정한다(이름만 바뀌면 예전 이름으로 같은 식을 찾으므로 적어 두지 않는다.)
+        // 설정 줄을 먼저 잡는다: 저장 중인 페이먼트가 끝난 뒤에 읽고, 새 저장은 이 설정 저장이 끝날 때까지 기다린다
+        if (patch.taxRules) await lockTaxRules(c, "UPDATE");
         if (patch.taxRules && taxCalcChanged(cur.taxRules, patch.taxRules, await paymentTaxNames(c))) await freezePayCalcs(cur.taxRules, c);
       }, { keys: SECTION_KEYS[sec], ver: str(fd, "_ver", 40) });
-      redirect(to(sec, changed.length ? `「${NAME[sec]}」 설정을 저장했습니다. 지금부터 적용됩니다.` : "바뀐 내용이 없습니다."));
+      redirect(to(sec, changed.length ? `「${NAME[sec]}」 설정을 저장했습니다. ${WHEN[sec] ?? "지금부터 적용됩니다."}` : "바뀐 내용이 없습니다."));
     });
   }, "/settings");
 }
@@ -185,7 +201,7 @@ export async function testMailAction(fd: FormData) {
   }, "/settings");
 }
 
-/** 팀 이름 바꾸기: 설정의 팀 목록과 직원·프로젝트·법인카드에 적힌 팀 이름을 함께 바꾼다 */
+/** 팀 이름 바꾸기: 설정의 팀 목록과 직원·프로젝트·페이먼트(결재한 팀)·법인카드에 적힌 팀 이름을 함께 바꾼다 */
 export async function renameTeamAction(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
@@ -199,22 +215,21 @@ export async function renameTeamAction(fd: FormData) {
       if (next === from) throw new FormError("지금 이름과 같습니다.");
       // 팀 목록은 설정 잠금을 잡은 뒤 다시 읽은 지금 값으로 만든다 (그사이 다른 관리팀이 더한 팀을 지우지 않게)
       // 적힌 이름 바꾸기·팀 목록 저장·변경 기록은 한 트랜잭션: 하나만 되면 권한이 반쯤 바뀐 상태가 남는다
-      let n = { members: 0, leaders: 0, projects: 0, cards: 0 };
-      await saveSettings(async (cur, c) => {
-        await holdTeams(c);
+      let n = { members: 0, leaders: 0, projects: 0, payments: 0, cards: 0 };
+      await saveSettings((cur) => {
         if (!cur.teams.includes(from)) throw new FormError("이름을 바꿀 팀을 골라 주세요. (그사이 팀 목록이 바뀌었으면 화면을 새로 불러와 주세요)");
         // 대소문자만 다른 이름도 같은 팀으로 본다(DB가 가리지 않음). 바꾼 뒤의 전체 목록으로 확인한다
         if (allSubteamsOf(cur).some((t) => t !== from && sameName(t, next)))
-          throw new FormError(`「${next}」 팀이 이미 있습니다. 두 팀을 합치려면 「직원현황」에서 직원을 옮겨 주세요.`);
+          throw new FormError(`「${next}」 팀이 이미 있습니다. 두 팀을 합치려면 「직원 현황」에서 직원을 옮겨 주세요.`);
         const teams = cur.teams.map((t) => (t === from ? next : t));
         const bad = checkTeams(teams);
         if (bad) throw new FormError(bad);
         return { teams };
       }, me, async (c) => {
         n = await renameSubteam(from, next, c);
-        await audit(me, { kind: "setting", action: "수정", title: `팀 이름 바꾸기: ${from} → ${next}`, note: `직원 ${n.members}명, 팀장 ${n.leaders}명, 프로젝트 ${n.projects}건, 법인카드 ${n.cards}건에 적힌 팀 이름을 함께 바꿨습니다.` }, c);
+        await audit(me, { kind: "setting", action: "수정", title: `팀 이름 바꾸기: ${from} → ${next}`, note: `직원 ${n.members}명, 팀장 ${n.leaders}명, 프로젝트 ${n.projects}건, 페이먼트의 결재한 팀 ${n.payments}건, 법인카드 ${n.cards}건에 적힌 팀 이름을 함께 바꿨습니다.` }, c);
       }, null);
-      redirect(to("teams", `「${from}」 팀 이름을 「${next}」(으)로 바꿨습니다. 직원 ${n.members}명, 프로젝트 ${n.projects}건, 법인카드 ${n.cards}건에 적힌 이름도 함께 바꿨습니다.`));
+      redirect(to("teams", `「${from}」 팀 이름을 「${next}」(으)로 바꿨습니다. 직원 ${n.members}명, 프로젝트 ${n.projects}건, 페이먼트의 결재한 팀 ${n.payments}건, 법인카드 ${n.cards}건에 적힌 이름도 함께 바꿨습니다.`));
     });
   }, "/settings");
 }

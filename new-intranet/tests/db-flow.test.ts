@@ -4,6 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
+import { dropPayments } from "./dropPayments";
 import { dropClient, makeClient } from "./clientFixture";
 
 import { exec, one, pool, rows, tx } from "@/lib/db";
@@ -11,7 +12,7 @@ import type { Member } from "@/lib/roles";
 import { LINE_STATUS, lineEditable, requestTransition } from "@/lib/rules";
 import { requestAmounts } from "@/lib/payAmount";
 import { nextCode } from "@/lib/projectCode";
-import { childCounts, codePrefixFor, deleteProject, getProject, insertProject, issuedMax, lockOpenProject, maxCodeForYear, projectSeen, PROJECT_VER, reopenLeaderReview, resetProjectFlags, setProjectFlag, updateProject } from "@/lib/repo/projects";
+import { childCounts, codePrefixFor, deleteProject, getProject, insertProject, issuedMax, lockOpenProject, maxCodeForYear, projectSeen, PROJECT_VER, rejectProject, reopenLeaderReview, setProjectFlag, updateProject } from "@/lib/repo/projects";
 import { getLines, insertLine, lineSums } from "@/lib/repo/lines";
 import { editLineCells } from "./lineEdit";
 import { applyPaymentAction, PAYMENT_BODY, PAYMENT_VER, PAYEE_CHANGED, deletePayment, execSum, getPayment, LinesChanged, paymentAmount, paymentForLine, savePayment, savePaymentAmount } from "@/lib/repo/payments";
@@ -21,10 +22,12 @@ const seenOf = async (n: number) => verOf(await getPayment(n), PAYMENT_BODY);
 /** 수정 화면이 보내는 지문(_ver): 프로젝트·법인카드 */
 const pver = async (n: number) => verOf(await getProject(n), PROJECT_VER);
 const cver = async (n: number) => verOf(await getCardUse(n), CARD_VER);
+/** 삭제 단추가 보내는 지문(내역과 딸린 견적 항목) */
+const cdel = async (n: number) => (await cardDeleteSeen([(await getCardUse(n))!])).get(n)!;
 import { savePartnerAccount, savePaymentAccount } from "@/lib/repo/accounts";
 import { saveDateReason } from "@/lib/repo/paymentNotes";
 import { STALE_SAVE } from "@/lib/ver";
-import { CARD_VER, deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
+import { CARD_VER, cardDeleteSeen, deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
 
 const staff: Member = { neo_no: 0, neo_id: "__t_staff", neo_name: "테스트직원", neo_team: "기획실", neo_subteam: "__t결재팀", neo_manager: "", neo_auth: 1, neo_mail: null };
 const lead: Member = { ...staff, neo_id: "__t_lead", neo_name: "테스트팀장", neo_manager: "__t결재팀" };
@@ -52,7 +55,7 @@ afterAll(async () => {
   if (up) await dropClient("__t");
   if (up) await exec("DELETE FROM fone_card WHERE card_num = '__t0000'");
   if (up && proNum) {
-    await exec("DELETE FROM QUOTATION_PAYMENT WHERE pro_num = ?", [proNum]);
+    await dropPayments("pro_num = ?", [proNum]);
     await exec("DELETE FROM CARD_USED WHERE event_num = ?", [proNum]);
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum]);
     await exec("DELETE FROM app_approval_log WHERE pro_num = ?", [proNum]);
@@ -185,7 +188,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     // 확인된 등록 계좌가 없는 업체로는 새 페이먼트를 만들 수 없다 (예전엔 화면만 막고 서버는 받았다)
     const l3 = await insertLine(proNum, { ...cat, price: 1000, qty: 1, days: 1, execute: 1000, company: "__t미등록업체" }, staff.neo_id, pool());
     await expect(savePayment({ existing: undefined, proNum, lineNums: [l3], writer: staff, leaderId: lead.neo_id, actor: staff, payeeCompany: "__t미등록업체",
-      input: { pay_money: "1,000", tax: "", pay_name: "", pay_phone: "", pay_date: "", pay_account: "", remark: "x" } })).rejects.toThrow(/업체등록/);
+      input: { pay_money: "1,000", tax: "", pay_name: "", pay_phone: "", pay_date: "", pay_account: "", remark: "x" } })).rejects.toThrow(/업체 등록/);
     await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [l3]);
     // 조정 줄: 마이너스 실행가는 고르지 않아도, 플러스는 「조정」을 고르면 조정 줄로 저장된다. 페이먼트로 올리지 못하고 합계에는 들어간다
     const lineSt = async (n: number) => (await one<{ s: string }>("SELECT pay_status s FROM QUOTATION_LINE WHERE num = ?", [n]))?.s;
@@ -226,8 +229,8 @@ describe("업무 흐름 (로컬 DB)", () => {
     const seen0 = await seenOf(payNum);
     await savePaymentAccount(payNum, { bank: "신한은행", account: "999-888-7777", holder: "남" });
     expect(await seenOf(payNum)).not.toBe(seen0);
-    await expect(applyPaymentAction(payNum, "leaderApprove", lead, "", seen0)).rejects.toThrow(/고쳤습니다/);
-    await expect(applyPaymentAction(payNum, "leaderApprove", lead, "", "")).rejects.toThrow(/고쳤습니다/);
+    await expect(applyPaymentAction(payNum, "leaderApprove", lead, "", seen0)).rejects.toThrow(/바뀌었습니다/);
+    await expect(applyPaymentAction(payNum, "leaderApprove", lead, "", "")).rejects.toThrow(/바뀌었습니다/);
     const seen1 = await seenOf(payNum);
     await savePaymentAmount(payNum, 230000, 23000, 230000);
     expect(await seenOf(payNum)).not.toBe(seen1);
@@ -293,7 +296,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     await updateCardUse(ids[0], await cver(ids[0]), { ...cat, gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: "__t0000", event_num: proNum, writer: "x" }, { used_date: "2026.11.20", used_name: "테스트직원", reason: "식대", money: 35000, remark: "" });
     expect((await getCardUse(ids[0]))?.writeID).toBe(staff.neo_id);
     expect(await lineSums(proNum)).toEqual({ expect: 300000, execute: 277000 });
-    await deleteCardUse(ids[1], await cver(ids[1]));
+    await deleteCardUse(ids[1], await cdel(ids[1]));
     expect(await childCounts(proNum)).toEqual({ lines: 3, payments: 0, cards: 1, ledger: 0, reserve: 0 });
 
     // 일반관리비: 행사 없이 등록되고 견적 줄을 만들지 않는다. 고치고 지워도 프로젝트 합계는 그대로
@@ -306,7 +309,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     expect((await getCardUse(g))?.used_money).toBe(9500);
     expect(await lineSums(proNum)).toEqual(sumsBefore);
     expect(await childCounts(proNum)).toEqual({ lines: 3, payments: 0, cards: 1, ledger: 0, reserve: 0 });
-    await deleteCardUse(g, await cver(g));
+    await deleteCardUse(g, await cdel(g));
     expect(await getCardUse(g)).toBeUndefined();
 
     // 프로젝트 승인·취소. 승인 단추는 화면을 열 때의 「본 내용」 지문(프로젝트 + 견적 줄)을 보낸다
@@ -317,7 +320,9 @@ describe("업무 흐름 (로컬 DB)", () => {
     expect((await projectSeen([{ ...row, expect_total: sums.expect, execute_total: sums.execute }])).get(proNum)).toBe(await proSeen());
     expect((await projectSeen([{ ...row, expect_total: sums.expect + 1, execute_total: sums.execute }])).get(proNum)).toBe("");
     // 팀장이 담당자라 승인요청과 함께 팀장 승인까지 할 때도 본 내용 지문을 본다
-    await expect(setProjectFlag(proNum, "manager", lead, true, "")).rejects.toThrow(/견적이 바뀌었습니다/);
+    await exec("UPDATE fone_project SET writeid = ? WHERE pro_num = ?", [lead.neo_id, proNum]);
+    await expect(setProjectFlag(proNum, "manager", lead, "")).rejects.toThrow(/견적이 바뀌었습니다/);
+    await exec("UPDATE fone_project SET writeid = ? WHERE pro_num = ?", [staff.neo_id, proNum]);
     // 승인요청은 잠근 행의 지금 행사일을 본다: 화면을 연 뒤 행사일이 미래(읽는 해 범위 1990~2100 안)로 바뀌었거나 비었으면 저장하지 않는다
     await exec("UPDATE fone_project SET project_date = '2099.01.01' WHERE pro_num = ?", [proNum]);
     await expect(setProjectFlag(proNum, "manager", staff)).rejects.toThrow(/2099\.01\.02부터/);
@@ -327,20 +332,20 @@ describe("업무 흐름 (로컬 DB)", () => {
     expect(await setProjectFlag(proNum, "manager", staff)).toBe(true);
     expect(await setProjectFlag(proNum, "manager", staff)).toBe(false);
     // 앞 단계(팀장 승인)가 없으면 관리팀 승인은 들어가지 않는다
-    expect(await setProjectFlag(proNum, "admin", admin, false, await proSeen())).toBe(false);
+    expect(await setProjectFlag(proNum, "admin", admin, await proSeen())).toBe(false);
     // 팀장이 화면을 연 뒤(아직 팀장 승인 전) 직원이 견적 줄을 고치면, 그 화면에서 누른 승인은 받지 않는다. 지문이 비어도 받지 않는다
     const leaderSaw = await proSeen();
     await editLineCells(l1, { price: 100000, qty: 2, days: 1, execute: 160000, company: "__t업체", remark: "", adjust: false }, staff.neo_id);
     expect(await proSeen()).not.toBe(leaderSaw);
-    await expect(setProjectFlag(proNum, "leader", lead, false, leaderSaw)).rejects.toThrow(/견적이 바뀌었습니다/);
-    await expect(setProjectFlag(proNum, "leader", lead, false, "")).rejects.toThrow(/견적이 바뀌었습니다/);
+    await expect(setProjectFlag(proNum, "leader", lead, leaderSaw)).rejects.toThrow(/견적이 바뀌었습니다/);
+    await expect(setProjectFlag(proNum, "leader", lead, "")).rejects.toThrow(/견적이 바뀌었습니다/);
     expect((await getProject(proNum))?.confirm_kuckjang).not.toBe("Y");
     // 줄의 페이먼트 진행 상태만 바뀐 것은 결재 내용이 아니라 지문이 그대로다
     const before = await proSeen();
     await exec("UPDATE QUOTATION_LINE SET pay_status = ? WHERE num = ?", [LINE_STATUS.draft, l1]);
     expect(await proSeen()).toBe(before);
     await exec("UPDATE QUOTATION_LINE SET pay_status = ? WHERE num = ?", [LINE_STATUS.registered, l1]);
-    expect(await setProjectFlag(proNum, "leader", lead, false, await proSeen())).toBe(true);
+    expect(await setProjectFlag(proNum, "leader", lead, await proSeen())).toBe(true);
     // 팀장 승인 뒤 내용을 고치면 팀장 승인이 풀린다(승인요청은 그대로). 계산서만 바꾸면 그대로
     const cur = (await getProject(proNum))!;
     const input = {
@@ -366,23 +371,24 @@ describe("업무 흐름 (로컬 DB)", () => {
     })).reopened).toBe(true);
     expect((await getProject(proNum))?.confirm_kuckjang).toBe("N");
     expect((await getProject(proNum))?.confirm_manager).toBe("Y");
-    expect(await setProjectFlag(proNum, "admin", admin, false, await proSeen())).toBe(false);
-    expect(await setProjectFlag(proNum, "leader", lead, false, await proSeen())).toBe(true);
+    expect(await setProjectFlag(proNum, "admin", admin, await proSeen())).toBe(false);
+    expect(await setProjectFlag(proNum, "leader", lead, await proSeen())).toBe(true);
     // 견적 줄을 고칠 때도 같은 함수로 푼다
     await tx(async (c) => {
       await lockOpenProject(proNum, staff, c);
       expect(await reopenLeaderReview(proNum, staff, "견적 항목 수정", c)).toBe(true);
     });
-    expect(await setProjectFlag(proNum, "leader", lead, false, await proSeen())).toBe(true);
-    await setProjectFlag(proNum, "admin", admin, false, await proSeen());
+    expect(await setProjectFlag(proNum, "leader", lead, await proSeen())).toBe(true);
+    await setProjectFlag(proNum, "admin", admin, await proSeen());
     expect((await getProject(proNum))?.confirm_admin).toBe("Y");
     // 관리팀 승인 뒤에는 줄을 고치지 못하고, 승인도 풀리지 않는다
     await expect(tx((c) => lockOpenProject(proNum, staff, c))).rejects.toThrow(/관리팀·대표 승인/);
     // 화면을 연 뒤 담당 팀이 바뀌어 볼 수 없게 된 사람의 견적 저장은 잠근 뒤 막는다(항목 추가·수정·순서·복사·삭제가 모두 이 함수를 지난다)
     await expect(tx((c) => lockOpenProject(proNum, { ...staff, neo_subteam: "__t다른팀", neo_manager: "" }, c, true))).rejects.toThrow(/권한이 없습니다/);
     expect(await tx((c) => reopenLeaderReview(proNum, staff, "x", c))).toBe(false);
-    await setProjectFlag(proNum, "ceo", admin, false, await proSeen());
-    expect(await resetProjectFlags(proNum, admin)).toBe(true);
+    const boss = { ...admin, neo_team: "대표", neo_subteam: "대표", neo_manager: "ceo" };
+    await setProjectFlag(proNum, "ceo", boss, await proSeen());
+    expect(await rejectProject(proNum, "ceoCancel", boss, "정산 다시")).toBe(true);
     expect((await getProject(proNum))?.confirm_manager).toBe("N");
   });
 });

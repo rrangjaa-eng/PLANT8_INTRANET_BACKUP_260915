@@ -6,7 +6,7 @@
 import { pool } from "./lib/db";
 import { applySchema } from "./lib/schema";
 import { logError } from "./lib/log";
-import { sealStoredSecrets } from "./lib/settings";
+import { SECRETS_OK, lockedOutSecrets, sealStoredSecrets } from "./lib/settings";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -24,6 +24,10 @@ export async function applySchemaOnStart() {
   try {
     const n = await sealStoredSecrets();
     if (n) console.log(`[settings] 비밀 칸 ${n}개를 암호로 바꿈`);
+    // 열쇠를 바꾸는 중이면 이 확인 글이 있어야 예전 열쇠를 뺀다(deploy/rotate-secret.sh)
+    const locked = await lockedOutSecrets();
+    if (locked.length) logError("settings", `비밀 칸이 지금 열쇠로 풀리지 않음: ${locked.join(", ")} (설정 화면에서 다시 입력)`);
+    else console.log(SECRETS_OK);
   } catch (e) {
     logError("settings", "비밀 칸을 암호로 바꾸지 못함", e);
   }

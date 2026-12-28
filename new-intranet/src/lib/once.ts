@@ -8,10 +8,11 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { stripMsg } from "./form";
+import type { Member } from "./roles";
 
 /** 첫 저장의 결과: 안내 글, 만든 화면 주소, 만든 자료의 번호 */
 export type Made = { msg: string; url?: string; num?: number };
-type Slot = { mode: "run" | "reply"; token?: string; sig?: string; written?: string; used?: boolean; made?: Made };
+type Slot = { mode: "run" | "reply"; token?: string; sig?: string; written?: string; used?: boolean; made?: Made; actor?: Member };
 const slots = new AsyncLocalStorage<Slot>();
 
 export class DuplicateSubmit extends Error {
@@ -24,7 +25,12 @@ export class DuplicateSubmit extends Error {
 export class OnceMisuse extends Error {}
 
 export const withOnceSlot = <T>(mode: Slot["mode"], fn: () => Promise<T>) => slots.run({ mode }, fn);
-export const onceMode = () => slots.getStore()?.mode;
+/** 이 요청에서 로그인을 확인한 사람. session.requireUser 가 적고, 저장 트랜잭션(db.tx)이 시작할 때 지금 자격과 견준다(actorRole.ts) */
+export const noteActing = (m: Member) => {
+  const s = slots.getStore();
+  if (s) s.actor = m;
+};
+export const actingMember = () => slots.getStore()?.actor;
 
 /** firstTime 이 표를 맡긴다. run·reply 밖에서 부르면 표가 어디에도 적히지 않으므로 멈춘다 */
 export function holdToken(token: string, sig: string) {

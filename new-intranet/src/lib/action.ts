@@ -8,8 +8,9 @@ import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { DuplicateSubmit, MADE_SQL, OnceMisuse, dropToken, heldSig, holdToken, madeParams, tokenUsed, unusedToken, withOnceSlot, writtenToken } from "./once";
 import { FormError, StaleError, stripMsg, withMsg } from "./form";
-import { logError } from "./log";
+import { logError, logSlow } from "./log";
 import { isOnceToken, newOnceToken } from "./onceToken";
+import { SLOW, secText } from "./slow";
 import { anyFieldLabel } from "./auditLabels";
 import type { Moved } from "./lineNotes";
 
@@ -26,6 +27,8 @@ export async function comingFrom(fallback: string): Promise<string> {
   }
 }
 
+/** 화면을 다시 불러 입력값을 채워 주는 저장이 실패했을 때 붙이는 말 */
+const REFILL_NOTE = " 입력한 내용은 화면에 다시 채워 두었습니다.";
 type DbErr = { errno?: number; code?: string; sqlMessage?: string };
 
 /**
@@ -49,9 +52,9 @@ export function dbMessage(e: unknown, refilled = true): string {
         : `저장할 수 없는 글자나 값이 들어 있습니다${at}. 이모지 같은 그림 글자를 지우고 다시 저장해 주세요.`;
     // 1205: 다른 사람의 저장이 끝나기를 15초(db.DB_LIMITS.lockWaitSec) 기다렸지만 끝나지 않음. 1213: 교착을 한 번 다시 했는데도 또 교착(db.tx)
     case 1205:
-      return `다른 사람(또는 15분마다 도는 예전 인트라넷 자료 가져오기)이 같은 자료를 저장하고 있어 ${DB_LIMITS.lockWaitSec}초를 기다렸지만 끝나지 않았습니다. 저장되지 않았으니 잠시 뒤 다시 저장해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
+      return `다른 사람(또는 15분마다 도는 예전 인트라넷 자료 가져오기)이 같은 자료를 저장하고 있어 ${DB_LIMITS.lockWaitSec}초를 기다렸지만 끝나지 않았습니다. 저장되지 않았으니 잠시 뒤 다시 저장해 주세요.${refilled ? REFILL_NOTE : ""}`;
     case 1213:
-      return `다른 사람이 같은 자료를 동시에 저장해 두 번 시도했지만 겹쳤습니다. 저장되지 않았으니 잠시 뒤 다시 저장해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
+      return `다른 사람이 같은 자료를 동시에 저장해 두 번 시도했지만 겹쳤습니다. 저장되지 않았으니 잠시 뒤 다시 저장해 주세요.${refilled ? REFILL_NOTE : ""}`;
     case 1062:
       return "같은 내용이 이미 등록되어 있습니다.";
     // 전환 뒤 연결 제약(src/lib/constraints.ts): 화면 검사와 저장 사이에 다른 사람이 바꾼 때
@@ -61,19 +64,19 @@ export function dbMessage(e: unknown, refilled = true): string {
       return "가리키는 자료가 그사이 지워져 저장하지 못했습니다. 화면을 새로 불러와 다시 골라 주세요.";
     // 운영 DB 가 잠깐 없는 때: DB 되살리기(deploy/restore-db.sh)가 비우고 다시 들여오는 몇 분 동안
     case 1049:
-      return "서버에서 자료를 찾지 못해 저장하지 못했습니다. 자료를 되살리는 중이면 끝난 뒤 저절로 풀립니다. 계속되면 관리자에게 알려 주세요.";
+      return "서버에서 자료를 찾지 못해 저장하지 못했습니다. 자료를 되살리는 중이면 끝난 뒤 저절로 풀립니다. 계속되면 관리팀에 알려 주세요.";
   }
   // 한 질의 한도(db.DB_LIMITS.queryMs)를 넘긴 때: 그 연결은 버리고, 트랜잭션은 DB가 되돌린다
   // 연결 묶음이 한도(db.DB_LIMITS.acquireMs)까지 다 쓰이고 있던 때(db.takeConn)
   if (d.code === "POOL_WAIT_TIMEOUT")
-    return `지금 서버에 일이 몰려 ${DB_LIMITS.acquireMs / 1000}초 안에 처리하지 못했습니다. 저장되지 않았으니 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
+    return `지금 서버에 일이 몰려 ${DB_LIMITS.acquireMs / 1000}초 안에 처리하지 못했습니다. 저장되지 않았으니 잠시 뒤 다시 시도해 주세요.${refilled ? REFILL_NOTE : ""}`;
   if (d.code === "COMMIT_UNKNOWN")
-    return `저장하는 순간 서버 연결이 끊겨, 저장됐는지 확인하지 못했습니다. 화면을 새로 불러와 저장됐는지 먼저 확인해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
+    return `저장하는 순간 서버 연결이 끊겨, 저장됐는지 확인하지 못했습니다. 화면을 새로 불러와 저장됐는지 먼저 확인해 주세요.${refilled ? REFILL_NOTE : ""}`;
   if (d.code === "PROTOCOL_SEQUENCE_TIMEOUT")
-    return `서버가 너무 오래 답하지 않아 멈췄습니다. 저장되지 않았으니 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
+    return `서버가 너무 오래 답하지 않아 멈췄습니다. 저장되지 않았으니 잠시 뒤 다시 시도해 주세요.${refilled ? REFILL_NOTE : ""}`;
   if (["ECONNREFUSED", "PROTOCOL_CONNECTION_LOST", "ETIMEDOUT", "ECONNRESET", "ENOENT", "EPIPE"].includes(d.code ?? ""))
-    return `서버 연결이 잠깐 끊겼습니다. 잠시 뒤 다시 시도해 주세요.${refilled ? " 입력한 내용은 화면에 다시 채워 두었습니다." : ""}`;
-  return "저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요. 계속되면 관리자에게 알려 주세요.";
+    return `서버 연결이 잠깐 끊겼습니다. 잠시 뒤 다시 시도해 주세요.${refilled ? REFILL_NOTE : ""}`;
+  return "저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요. 계속되면 관리팀에 알려 주세요.";
 }
 
 /** 옛 표(utf8mb3)는 이모지 같은 4바이트 글자를 저장하지 못한다 */
@@ -81,11 +84,25 @@ const ASTRAL = /[\u{10000}-\u{10FFFF}]/u;
 const SKIP = new Set(["pass", "neo_pass", "current", "next", "next2"]);
 
 /**
+ * 저장 한 번에 걸린 시간을 잰다. 한도(SLOW.saveMs)를 넘기면 성공·실패·화면 이동과 상관없이 남긴다(경보가 온다).
+ * 잠금·연결 기다림으로 모두가 몇 초씩 기다리는 일을 직원 불평보다 먼저 알려고(10명 동시 이용 점검)
+ */
+export async function timed<T>(what: string, fn: () => Promise<T>): Promise<T> {
+  const t0 = Date.now();
+  try {
+    return await fn();
+  } finally {
+    const ms = Date.now() - t0;
+    if (ms > SLOW.saveMs) logSlow("action", `${what}에 ${secText(ms)} 걸림`, { ms });
+  }
+}
+
+/**
  * 저장 동작 감싸개. 입력 오류(FormError)·DB 오류가 나도 영어 오류 화면 대신
  * 폼이 있던 화면으로 돌아가 한글 안내를 보여 준다. (입력값은 FormKeeper가 다시 채운다)
  */
 export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback = "/projects", opts: { duringCutover?: boolean } = {}): Promise<T> {
-  return withOnceSlot("run", async () => {
+  return timed("저장", () => withOnceSlot("run", async () => {
     try {
       // 전환이 예약됐거나 진행 중이면 저장을 받지 않는다(저장해도 전환 때 사라진다). 로그인·예약 취소만 예외
       if (!opts.duringCutover) {
@@ -118,11 +135,13 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
         });
         redirect(to);
       }
-      if (e instanceof FormError) redirect(withMsg(back, e.message, "error"));
+      // 비밀번호는 브라우저에 보관하지 않아 다시 채워지지 않는다. 적었던 사람에게만 알린다(빈칸으로 다시 저장하면 바꾸지 않고 끝난다)
+      const pass = fd && !back.startsWith("/login") && [...SKIP].some((k) => fd.get(k)) ? " 비밀번호는 다시 채워지지 않으니 한 번 더 적어 주세요." : "";
+      if (e instanceof FormError) redirect(withMsg(back, e.message + pass, "error"));
       logError("action", "저장 실패", e, { path: back });
-      redirect(withMsg(back, dbMessage(e), "error"));
+      redirect(withMsg(back, dbMessage(e) + pass, "error"));
     }
-  });
+  }));
 }
 
 /**
@@ -148,7 +167,7 @@ export type Reply = {
   moved?: Moved;
 };
 export async function reply(values: unknown[], fn: () => Promise<Reply>): Promise<Reply> {
-  return withOnceSlot("reply", async () => {
+  return timed("항목 저장", () => withOnceSlot("reply", async () => {
     try {
       const blocked = await savesBlocked();
       if (blocked) throw new FormError(blocked);
@@ -170,7 +189,7 @@ export async function reply(values: unknown[], fn: () => Promise<Reply>): Promis
       logError("action", "항목 저장 실패", e);
       return settle({ ok: false, msg: dbMessage(e, false) });
     }
-  });
+  }));
 }
 const settle = (r: Reply): Reply => (tokenUsed() ? { ...r, settled: true } : r);
 

@@ -72,9 +72,6 @@ describe("겹침 안내를 읽어 주는 이름(5차 검토 88)", () => {
 
 describe("다시 채우기 — 코드 검사", () => {
   const src = (p: string) => readFileSync(p, "utf8");
-  it("새 버전이 배포돼 저장 동작을 못 찾으면 줄 저장도 적던 것을 보관하고 새로 연다", () => {
-    for (const f of ["RowToasts.tsx", "useAsk.ts"]) expect(src(`src/components/${f}`), f).toMatch(/catch \(e\) \{\s*if \(reloadIfOld\(e\)\) return;/);
-  });
   it("화면에서 빠진 칸은 FormKeeper 한 곳(held)이 채우거나 알린다: 저장으로 화면이 새로 서는 사이를 「빠졌다」고 하지 않는다(5차 검토 62)", () => {
     const k = src("src/components/FormKeeper.tsx");
     expect(k).toMatch(/if \(waiting \|\| !standing\(\)\) return;/);
@@ -104,7 +101,8 @@ describe("다시 채우기 — 코드 검사", () => {
     const css = src("src/app/globals.css");
     expect(css).not.toMatch(/\.date-in[^{\n]*\+ \.date-show/);
     expect(css).toMatch(/\.form > \.clash-note \{ grid-column: 2; \}/);
-    expect(css).toMatch(/@media print \{\s*\.clash-note \{ display: none; \}/);
+    const hidden = /([^{}]*\.scroll-cue[^{}]*)\{ display: none !important; \}/.exec(css.slice(css.indexOf("@media print")))?.[1] ?? "";
+    expect(hidden).toContain(".clash-note");
   });
   it("보관한 모양의 판(fmt)이 지금과 다르면 되채우지 않는다: 새 버전이 배포된 뒤 옛 모양이 그대로 들어가지 않게", () => {
     expect(src("src/components/FormKeeper.tsx")).toMatch(/fmt !== FMT/);
@@ -116,7 +114,7 @@ describe("다시 채우기 — 코드 검사", () => {
     expect(src("src/components/NewLineRows.tsx")).toMatch(/inert=\{busy/);
   });
   it("줄 「수정」「등록」을 누른 때 로그인이 풀려 옮겨 가는 것을 저장 실패·끊김으로 다루지 않는다(5차 검토 3)", () => {
-    for (const f of ["RowToasts.tsx", "useAsk.ts"]) expect(src(`src/components/${f}`), f).toMatch(/catch \(e\) \{\s*if \(reloadIfOld\(e\)\) return;\s*if \(movedAway\(e\)\) return;/);
+    for (const f of ["RowToasts.tsx", "useAsk.ts"]) expect(src(`src/components/${f}`), f).toMatch(/catch \(e\) \{\s*if \(movedAway\(e\)\) return;/);
     for (const f of ["LineCells", "NewLineRows", "LineOrder"]) expect(src(`src/components/${f}.tsx`), f).toMatch(/useRowAct\(\)/);
   });
   it("「일괄 저장」이 가 있는 동안 항목 추가 단추도 잠근다: 더한 줄이 되채우기에 밀려 사라지지 않게(5차 검토 7)", () => {

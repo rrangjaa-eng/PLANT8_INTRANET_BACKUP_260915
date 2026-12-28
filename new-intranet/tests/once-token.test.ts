@@ -234,6 +234,19 @@ describe("답이 끊긴 뒤 다시 보내기: 첫 전송이 어떻게 됐든, �
   });
 });
 
+describe("저장이 실패해 화면으로 돌아갈 때", () => {
+  it("비밀번호를 적었던 폼이면 다시 적으라고 알리고, 적지 않았으면 말하지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const fail = async (pass: string) => {
+      const fd = new FormData();
+      fd.set("neo_pass", pass);
+      return decodeURIComponent((await urlOf(run(fd, async () => { throw new FormError("막힘"); }))).replace(/\+/g, " "));
+    };
+    expect(await fail("abcd1234")).toContain("비밀번호는 다시 채워지지 않으니");
+    expect(await fail("")).not.toContain("비밀번호");
+  });
+});
+
 describe("두 번 눌림 방지 표", () => {
   it("표를 맡기면 90일 지난 표가 지워지고, 저장과 함께 적힌 표는 두 번째에 「이미」", async (ctx) => {
     if (!up) return ctx.skip();

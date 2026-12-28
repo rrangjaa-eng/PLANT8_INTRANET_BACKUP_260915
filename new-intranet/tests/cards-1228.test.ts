@@ -26,8 +26,8 @@ import { newOnceToken } from "@/lib/onceToken";
 import type { Member } from "@/lib/roles";
 import { LINE_STATUS } from "@/lib/rules";
 import { verOf } from "@/lib/ver";
-import { CARD_VER, countReturned, deleteCardUse, getCardUse, insertCardUses, listCardUses, returnCardUse, updateCardUse, type CardUseInput } from "@/lib/repo/cards";
-import { getLine, LINE_VER, listLines, type LineRow } from "@/lib/repo/lines";
+import { CARD_VER, cardDeleteSeen, countReturned, deleteCardUse, getCardUse, insertCardUses, listCardUses, returnCardUse, updateCardUse, type CardUseInput } from "@/lib/repo/cards";
+import { getLine, LINE_DELETE_VER, LINE_VER, listLines, type LineRow } from "@/lib/repo/lines";
 import { pickableCates } from "@/lib/repo/masters";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
 import { isFreeCate2 } from "@/lib/cateRules";
@@ -41,6 +41,8 @@ const owner: Member = { ...staff, neo_id: `${T}_o`, neo_name: "행사등록자" 
 const admin: Member = { ...staff, neo_id: `${T}_m`, neo_name: "관리", neo_team: "관리팀", neo_subteam: "관리팀", neo_manager: "관리팀" };
 const item = { used_date: "2026.11.20", used_name: "카드직원", reason: "식대", money: 30000, remark: "" };
 const ver = async (n: number) => verOf(await getCardUse(n), CARD_VER);
+/** 삭제 단추가 보내는 지문: 내역과 딸린 견적 항목 */
+const delVer = async (n: number) => (await cardDeleteSeen([(await getCardUse(n))!])).get(n)!;
 const linesOf = (n: number) => rows<LineRow>("SELECT * FROM QUOTATION_LINE WHERE card_num = ? ORDER BY num", [n]);
 
 let up = false, pro = 0, pro2 = 0, cate1 = 0, cate2 = 0, cateName = "";
@@ -110,7 +112,7 @@ describe("카드 사용과 견적 항목", () => {
     const [n] = await insertCardUses(v, [item], staff);
     const pay = await bind(pro, (await linesOf(n))[0].num);
     const why = `P.NO ${pay}`;
-    await expect(deleteCardUse(n, await ver(n), admin)).rejects.toThrow(why);
+    await expect(deleteCardUse(n, await delVer(n), admin)).rejects.toThrow(why);
     await expect(updateCardUse(n, await ver(n), { ...v, event_num: pro2 }, item, admin)).rejects.toThrow(why);
     await expect(returnCardUse(n, pro, owner)).rejects.toThrow(why);
     expect((await linesOf(n)).map((l) => l.pro_num)).toEqual([pro]);
@@ -147,7 +149,7 @@ describe("카드 사용과 견적 항목", () => {
   it("지우기를 기다리는 사이 다른 사람이 먼저 지웠으면 지웠다고 하지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const [n] = await insertCardUses({ ...v, gubun: "일반관리비", event_num: null }, [item], staff);
-    const seen = await ver(n);
+    const seen = await delVer(n);
     const c = await pool().getConnection();
     try {
       await c.beginTransaction();
@@ -204,7 +206,7 @@ describe("등록·수정 화면에서 보낸 것", () => {
     if (!up) return ctx.skip();
     expect(await say(saveCardUse, staff, cardForm({ _once: newOnceToken() }))).toContain("1건 등록했습니다");
     const n = (await one<{ num: number }>("SELECT num FROM CARD_USED WHERE event_num = ?", [pro]))!.num;
-    expect(await say(removeCardUse, admin, { num: n, _ver: await ver(n) })).toContain("실행가에서도 뺐습니다");
+    expect(await say(removeCardUse, admin, { num: n, _ver: await delVer(n) })).toContain("실행가에서도 뺐습니다");
     expect((await logs("line")).map((l) => [l.action, l.pro_num])).toEqual([["추가", pro], ["삭제", pro]]);
     expect(await say(removeCardUse, admin, { num: n, _ver: "x" })).toBe("그사이 다른 사람이 이미 삭제한 내역입니다.");
   });
@@ -269,7 +271,7 @@ describe("「내 행사 아님」", () => {
     await exec("UPDATE CARD_USED SET event_num = NULL WHERE num = ?", [a]);
     await exec("UPDATE fone_member SET neo_auth = 0 WHERE neo_id = ?", [staff.neo_id]);
     expect(await say(returnCard, owner, { num: b, pro_num: pro, _once: newOnceToken() })).toContain("관리팀이 프로젝트를 다시 골라야 합니다");
-    const msg = await say(removeCardUse, admin, { num: a, _ver: await ver(a) });
+    const msg = await say(removeCardUse, admin, { num: a, _ver: await delVer(a) });
     expect(msg).toBe("삭제했습니다."); // 프로젝트에서 이미 빠져 있어 실행가 이야기를 하지 않는다
     const del = (await logs("card")).find((l) => l.action === "삭제");
     expect(del?.detail).toContain(owner.neo_name);
@@ -282,13 +284,13 @@ describe("견적 항목", () => {
   it("화면을 연 뒤 남이 고친 항목은 지우지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const n = await add();
-    const seen = verOf(await getLine(n), LINE_VER);
+    const seen = verOf(await getLine(n), LINE_DELETE_VER);
     await exec("UPDATE QUOTATION_LINE SET quo_price = 200 WHERE num = ?", [n]);
     const del = async (s: string) => say(removeLine, owner, { pro_num: pro, num: n, _ver: s });
     expect(await del(seen)).toContain("그래서 지우지 않았습니다");
     expect(await del("")).toContain("그래서 지우지 않았습니다");
     expect(await getLine(n)).toBeDefined();
-    expect(await del(verOf(await getLine(n), LINE_VER))).toContain("삭제했습니다");
+    expect(await del(verOf(await getLine(n), LINE_DELETE_VER))).toContain("삭제했습니다");
   });
   const quote = (o: Record<string, string[]>) => ({ pro_num: pro, _once: newOnceToken(), cate1: ["0", String(cate1), "999998"], cate2: ["0", String(cate2), "0"], cate1_text: ["", "", ""], cate2_text: ["", "", ""], price: ["", "10", "10"], qty: ["1", "1", "1"], days: ["1", "1", "1"], remark: ["", "", ""], ...o });
   it("사전 견적: 빈 줄이 앞에 있어도 화면에 보이는 줄 번호로 알리고, 칸 수가 어긋나면 받지 않는다", async (ctx) => {

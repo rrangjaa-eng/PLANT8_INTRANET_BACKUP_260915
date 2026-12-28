@@ -22,7 +22,7 @@ import { exec, one, pool, rows } from "@/lib/db";
 import { dbUp } from "./dbUp";
 import type { Member } from "@/lib/roles";
 import { verOf } from "@/lib/ver";
-import { CLIENT_VER, clientByCode, clientRenamePreview, countPartners, deletePartner, getClient, getPartner, listClients, listPartners, PARTNER_VER, partnerRenamePreview, pickablePartnerNames, stoppedPartnerNote } from "@/lib/repo/masters";
+import { CLIENT_VER, clientByCode, clientRenamePreview, countPartners, deletePartner, getClient, getPartner, listClients, listPartners, PARTNER_VER, partnerNames, partnerRenamePreview, stoppedPartnerNote } from "@/lib/repo/masters";
 import { partnerAccounts, payeesOf, savePartnerAccount, usableAccount } from "@/lib/repo/accounts";
 import { listPayments, paymentCounts } from "@/lib/repo/payments";
 import { deleteProject, insertProject, listProjects, projectScope } from "@/lib/repo/projects";
@@ -194,7 +194,7 @@ describe("업체 등록", () => {
     if (!up) return ctx.skip();
     const n = await numOf(CO);
     expect((await send(togglePartner, { num: String(n), stop: "1" })).msg).toContain("사용 중지했습니다");
-    expect(await pickablePartnerNames()).not.toContain(CO);
+    expect(await partnerNames(CO)).not.toContain(CO);
     expect(await stoppedPartnerNote(CO)).toContain("사용 중지한 업체");
     expect(await stoppedPartnerNote(` ${CO}`)).toContain("사용 중지한 업체");
     expect(await stoppedPartnerNote(CO, CO)).toBe("");
@@ -202,7 +202,7 @@ describe("업체 등록", () => {
     expect((await payeesOf(CO)).payees.map((p) => p.num)).toEqual([n]);
     expect((await send(togglePartner, { num: String(n), stop: "0" })).msg).toContain("다시 사용");
     expect(await stoppedPartnerNote(CO)).toBe("");
-    expect(await pickablePartnerNames()).toContain(CO);
+    expect(await partnerNames(CO)).toContain(CO);
   });
 });
 

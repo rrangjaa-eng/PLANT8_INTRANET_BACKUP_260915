@@ -4,6 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { listCond, withoutFlash } from "@/lib/flashParams";
 import { SENT } from "./ActionForm";
 import { dropDirty, guarded, isDirty, markDirty, syncDirty, unmarkDirty } from "./dirtyForms";
+import { keptForReload } from "./FormKeeper";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { UNSAVED_RECHECK } from "@/lib/unsaved";
 
@@ -59,9 +60,9 @@ export function InputGuard() {
     const clearFlash = (sel: string) => document.querySelectorAll<HTMLElement>(sel).forEach((el) => (el.hidden = true));
 
     const onKey = (e: KeyboardEvent) => {
-      // Esc: 열려 있는 반려 사유 창을 닫고 「반려」 단추로 돌아간다
+      // Esc: 표에 떠 있는 창(반려 사유, 「대기」의 지금 차례)을 닫고 연 단추로 돌아간다
       if (e.key === "Escape") {
-        const open = document.querySelector<HTMLDetailsElement>("details.reject[open]");
+        const open = document.querySelector<HTMLDetailsElement>("details:is(.reject, .turn)[open]");
         if (open) {
           open.open = false;
           open.querySelector("summary")?.focus();
@@ -161,6 +162,7 @@ export function InputGuard() {
 
     const onUnload = (e: BeforeUnloadEvent) => {
       if (!isDirty()) return;
+      if (keptForReload()) return; // 새 버전 안내를 보고 새로고침하는 것: 적던 것은 적어 두었다가 다시 채운다
       e.preventDefault();
       e.returnValue = "";
     };

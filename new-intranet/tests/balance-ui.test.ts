@@ -37,7 +37,7 @@ describe("버튼 색 네 가지", () => {
   it("「승인」 단추 색은 btnTone 한 곳에서 정한다", () => {
     const bad = TSX.filter((f) => (f.src.match(/className=\{?["`][^"`]*["`]/g) ?? []).some((c) => /["`\s]approve["`\s]/.test(c))).map((f) => f.rel);
     expect(bad).toEqual([]);
-    for (const f of ["src/components/PaymentButtons.tsx", "src/app/(app)/projects/page.tsx", "src/app/(app)/inbox/parts.tsx"]) {
+    for (const f of ["src/components/PaymentButtons.tsx", "src/components/ProjectApprove.tsx"]) {
       expect(read(f), f).toMatch(/from "(\.\/|@\/components\/)btnTone"/);
     }
   });
@@ -140,7 +140,7 @@ describe("삭제 칸", () => {
   it.each(["src/app/(app)/projects/page.tsx", "src/app/(app)/payments/page.tsx", "src/app/(app)/cards/page.tsx"])("%s: 지울 줄이 있을 때만 삭제 칸을 만든다", (f) => {
     const s = read(f);
     expect(s).toMatch(/const delCol = /);
-    const ths = s.match(/.{0,12}<th[^>]*>삭제<\/th>/g) ?? [];
+    const ths = s.match(/.{0,12}<th[^>]*>(?:취소·)?삭제<\/th>/g) ?? [];
     expect(ths.length).toBeGreaterThan(0);
     for (const t of ths) expect(t).toMatch(/delCol && <th[^>]*className="print-drop"/);  // 인쇄 땐 버튼 칸이 빠진다(출력 스레드 규칙 .print-drop)
   });

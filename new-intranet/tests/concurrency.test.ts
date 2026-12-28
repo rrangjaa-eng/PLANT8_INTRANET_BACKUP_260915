@@ -17,9 +17,10 @@ vi.mock("server-only", () => ({}));
 import { connectionOptions, exec, one, pool, POOL_SIZE, PoolBusy, rows, takeConn, tx } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
 import { rebuildPaymentLines, setPaymentLines } from "@/lib/repo/paymentLines";
-import { CARD_VER, deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
+import { CARD_VER, cardDeleteSeen, deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
 import { dbMessage } from "@/lib/action";
 import { FormError } from "@/lib/form";
+import type { Member } from "@/lib/roles";
 import { verOf } from "@/lib/ver";
 
 const T = "__t_concurrency";
@@ -228,8 +229,9 @@ describe("법인카드 항목의 순서", () => {
       const cat = await one<{ cate1: number; cate2: number }>("SELECT a.cate_num cate1, b.NUM cate2 FROM REPORT_CATEGORY2 b JOIN REPORT_CATEGORY1 a ON a.cate_num = b.CATE_NUM LIMIT 1");
       if (!cat) return ctx.skip();
       const v = (event_num: number) => ({ ...cat, cate1_text: "", cate2_text: "", gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: T, event_num, event_tit: "t", event_date: "t", used_date: "2026.11.20", writer: "x", used_name: "x" });
-      const item = { reason: "식대", money: 1000, remark: "" };
-      const [card] = await insertCardUses(v(a), [item], "x");
+      const item = { used_date: "2026.11.20", used_name: "x", reason: "식대", money: 1000, remark: "" };
+      const me: Member = { neo_no: 0, neo_id: "x", neo_name: "x", neo_team: "기획실", neo_subteam: "기획1팀", neo_manager: "", neo_auth: 1, neo_mail: null };
+      const [card] = await insertCardUses(v(a), [item], me);
       const line = (await one<{ num: number }>("SELECT num FROM QUOTATION_LINE WHERE card_num = ?", [card]))!.num;
       const order = async (pro: number) => { await exec("REPLACE INTO app_line_order (num, pro_num, pos) VALUES (?, ?, 1)", [line, pro]); };
       const left = async () => (await rows("SELECT num FROM app_line_order WHERE num = ?", [line])).length;
@@ -240,7 +242,7 @@ describe("법인카드 항목의 순서", () => {
       await save(b);
       expect(await left()).toBe(0);
       await order(b);
-      expect(await deleteCardUse(card)).toBe(true);
+      expect(await deleteCardUse(card, (await cardDeleteSeen([(await getCardUse(card))!])).get(card)!)).toBe(true);
       expect(await left()).toBe(0);
     } finally {
       for (const p of pros) {

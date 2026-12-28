@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef } from "react";
-import { unstable_isUnrecognizedActionError, usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { rememberList } from "./ListLink";
 import { REFILLED, SENT } from "./ActionForm";
 import { DROPPED, markDirty, unmarkDirty } from "./dirtyForms";
@@ -11,6 +11,7 @@ import { readTab, whoNow, writeTab } from "./tabStore";
 import { clashNoteName, clashText, mergeMine, savedNow, takeName } from "@/lib/mergeMine";
 import { showDate } from "@/lib/dates";
 import { sameField } from "@/lib/sameSaved";
+import { isStaleVersion, STALE_MSG } from "@/lib/staleVersion";
 import { baseAfter, findForm, identOf, oldTexts, ordOf, type FormMark } from "@/lib/keepForm";
 
 /**
@@ -71,7 +72,7 @@ const MAX_AGE = 2 * 60 * 60 * 1000;
 const load = (k: string) => readTab(k) as Pack | null;
 /** 그대로 채워도 되는 것인가: 판이 같고 두 시간이 지나지 않았다 */
 const stale = (r: Pack) => r.fmt !== FMT || Date.now() - r.at > MAX_AGE;
-const store = (k: string, r: Pack | null) => writeTab(k, r);
+const store = (k: string, r: Pack | null): boolean => writeTab(k, r);
 
 const SKIP = new Set(["hidden", "password", "file", "submit", "button", "reset"]);
 const isBox = (type: string) => type === "checkbox";
@@ -543,16 +544,26 @@ export function markRetry() {
 }
 /** 부른 저장 동작이 다른 화면(로그인·목록)으로 옮기라고 했다: Next 는 답을 주지 않고 이 오류로 알리며 화면을 옮긴다. 저장 실패·끊김으로 다루지 않는다 */
 export const movedAway = (e: unknown) => String((e as { digest?: unknown } | null)?.digest ?? "").startsWith("NEXT_REDIRECT");
+/** 새 버전이 나와 이 화면에서는 저장할 수 없는가. 한 번 그러면 새로고침할 때까지 그렇다 */
+let old = false;
 /**
- * 새 버전이 배포된 뒤 옛 화면에서 줄을 저장했다(서버가 그 저장 동작을 모른다): 적던 것을 보관하고 화면을 새로 연다. 그런 오류였으면 true.
+ * 폼을 보내지 않는 저장(줄의 「수정」「등록」·작은 창)이 새 버전 때문에 안 됐을 때의 안내 글. 다른 오류면 "".
+ * 화면을 스스로 새로 열지 않는다(사용자 결정 2026-12-28: 안내하고 입력을 지킨다). 적던 것은 화면을 떠나는 순간에 적는다(keptForReload): 안내 뒤에 더 적은 것까지 남는다.
  * 예전엔 새로 고칠 때까지 「인터넷 연결을 확인하고」만 되풀이됐다(5차 검토 12).
  */
-export function reloadIfOld(e: unknown): boolean {
-  if (!unstable_isUnrecognizedActionError(e)) return false;
-  markRetry();
-  unmarkDirty();
-  location.reload();
-  return true;
+export function staleNotice(e: unknown): string {
+  if (!isStaleVersion(e)) return "";
+  old = true;
+  return STALE_MSG;
+}
+/**
+ * 새 버전 안내를 본 화면을 떠나는 순간(beforeunload·pagehide): 지금 적힌 것을 새로고침 뒤 채울 것으로 모두 적는다. 적었으면 true(「떠날까요?」를 묻지 않는다).
+ * 오류 화면이면 markRetry 가 적어 둔 것을 그대로 둔다: 보낸 폼은 거기에만 있다.
+ */
+export function keptForReload(): boolean {
+  if (!old || document.querySelector("[data-oops]")) return false;
+  const p = pack(null);
+  return !!p && store(KEY, { ...p, retry: true });
 }
 
 export function FormKeeper() {
@@ -622,6 +633,8 @@ export function FormKeeper() {
       [window, EDITED, (e: CustomEvent<HTMLFormElement>) => edited(e.detail)],
       // 「떠날까요?」에 떠난다고 답했다
       [window, DROPPED, () => held.clear()],
+      // beforeunload 를 주지 않는 휴대폰 브라우저도 있다
+      [window, "pagehide", keptForReload],
       [window, "change", onChange],
       // 기준값을 아직 못 적은 칸을 사용자가 처음 건드리기 직전에 적는다(감시가 놓친 칸 대비)
       [window, "focusin", () => markBase(), true],

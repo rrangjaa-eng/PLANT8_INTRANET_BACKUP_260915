@@ -37,6 +37,7 @@ vi.mock("@/lib/settings", async (orig) => {
 
 import { exec, one, pool, rows } from "@/lib/db";
 import { dbUp } from "./dbUp";
+import { dropPayments } from "./dropPayments";
 import { dropClient, makeClient } from "./clientFixture";
 import type { Member } from "@/lib/roles";
 import { deleteProject, getProject, insertProject, projectDeleteSeen } from "@/lib/repo/projects";
@@ -74,8 +75,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (up) await dropClient("__a");
   if (up && proNum) {
-    await exec("DELETE D FROM app_payment_due D JOIN QUOTATION_PAYMENT P ON P.num = D.pay_num WHERE P.pro_num = ?", [proNum]);
-    await exec("DELETE FROM QUOTATION_PAYMENT WHERE pro_num = ?", [proNum]);
+    await dropPayments("pro_num = ?", [proNum]);
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum]);
     await exec("DELETE FROM app_audit_log WHERE pro_num = ?", [proNum]);
     await deleteProject(proNum);
@@ -173,8 +173,10 @@ describe("페이먼트를 두 사람이 다룰 때 (5차 검토)", () => {
     const { decidePayment } = await act();
     const { getPayment, PAYMENT_BODY } = await import("@/lib/repo/payments");
     const { verOf } = await import("@/lib/ver");
+    const { ROUND_FIELD } = await import("@/lib/round");
+    const p = await getPayment(n);
     const fd = new FormData();
-    for (const [k, v] of Object.entries({ num: String(n), action: "adminApprove", back: "/payments", _seen: verOf(await getPayment(n), PAYMENT_BODY), ...o })) fd.set(k, v);
+    for (const [k, v] of Object.entries({ num: String(n), action: "adminApprove", back: "/payments", _seen: verOf(p, PAYMENT_BODY), [ROUND_FIELD]: String(p?.round), ...o })) fd.set(k, v);
     return moved(decidePayment(fd));
   };
   const dueNow = async (n: number) => (await import("@/lib/repo/paymentDue")).dueOf(n);
@@ -682,10 +684,11 @@ describe("페이먼트 표 저장 — 여러 명이 함께 고칠 때", () => {
     if (!up) return ctx.skip();
     const { tx } = await import("@/lib/db");
     const { lockLineForEdit } = await import("@/lib/repo/lineLock");
-    const { STALE_DELETE } = await import("@/lib/ver");
+    const { STALE_DELETE, verOf } = await import("@/lib/ver");
+    const { LINE_DELETE_VER } = await import("@/lib/repo/lines");
     const a = await line("__삭제겹침");
     await exec("UPDATE QUOTATION_LINE SET quo_company = '바뀜' WHERE num = ?", [a.l.num]);
-    await expect(tx((c) => lockLineForEdit(a.l, c, { forDelete: true }))).rejects.toThrow(STALE_DELETE);
+    await expect(tx((c) => lockLineForEdit(a.l, c, { forDelete: true, seen: verOf(a.l, LINE_DELETE_VER) }))).rejects.toThrow(STALE_DELETE);
   });
   it("승인 뒤 업체명 고치기: 그사이 다른 사람이 바꿨으면 거절(error)로 돌아온다. 완료 안내로 오면 적던 이름을 되채우지 않는다(5차 검토 14)", async (ctx) => {
     if (!up) return ctx.skip();
