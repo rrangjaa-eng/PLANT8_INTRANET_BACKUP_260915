@@ -37,7 +37,8 @@ vi.mock("@/lib/db", async (real) => {
 import { connectionOptions, nowKst, pool } from "@/lib/db";
 import { copyDbs, dumpRefOf, syncDbs } from "@/lib/afterCutover";
 import { isLegacyTable } from "@/lib/legacyTables";
-import { cutoverSeen, finishCutover, getCutover, getSyncState, noteCutoverResult, noteSyncCheck, requestCutover, takeCutover } from "@/lib/cutover";
+import { cutoverSeen, finishCutover, getCutover, getSyncState, noteCutoverResult, noteSyncCheck, requestCutover, savesBlocked, takeCutover } from "@/lib/cutover";
+import { BASE_LOST_DO } from "@/lib/siteNotesText";
 import { setPassword } from "@/lib/repo/members";
 import { applyAppTables } from "../scripts/dbSetup";
 import { afterRestore } from "../scripts/afterRestore";
@@ -200,13 +201,17 @@ describe("기준이 적히지 않은 채 멈춘 전환(예전 버전)을 이어�
       await oldBroken(B);
       const was = await auth();
       fake.calls.length = 0;
-      if (byScreen) await reserve(C);
+      // 화면은 예약을 받지 않고, 저장 막힘 띠도 같은 할 일을 말한다. 앞 버전이 받아 둔 예약이 남아 있으면 가져오기 작업이 멈춘다
+      expect(await requestCutover({ neo_id: "__cr" }, ref(C), cutoverSeen(await getCutover()))).toBe(BASE_LOST_DO);
+      expect(await savesBlocked()).toMatch(/전환이 중간에 멈춰.*DB를 되살려야 합니다/);
+      if (byScreen) await q("UPDATE app_cutover SET status = 'requested', from_broken = 1, dump_ref = ? WHERE id = 1", [ref(C)]);
       else process.env.FULL_REPLACE = "1";
       await expect(work().finally(() => delete process.env.FULL_REPLACE)).rejects.toThrow("어느 자료를 기준으로");
       const cut = (await getCutover())!;
       expect([byScreen, cut.status]).toEqual([byScreen, "broken"]);
       expect(cut.message).toContain("restore-db.sh");
-      expect(cut.message).not.toContain("다시 예약할 수 있습니다");
+      expect(cut.message).not.toMatch(/다시 예약|업무 자료는 없습니다/);
+      expect(cut.message).toContain(BASE_LOST_DO); // 글이 잘리지 않는다
       expect(fake.calls).toEqual([]);
       expect(await auth()).toEqual(was);
       expect(await opens("__cr_both", "both-mine")).toBe(true);
@@ -218,6 +223,7 @@ describe("기준이 적히지 않은 채 멈춘 전환(예전 버전)을 이어�
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     await oldBroken(A);
     await noteSyncCheck("바뀐 것 없음 (2026.12.20 10:00 (한국 시간) 자료까지 반영됨)");
+    expect(await savesBlocked()).toContain("다시 예약해 끝내야");
     await reserve(C);
     await work();
     expect([await status(), (await getCutover())!.base_ref]).toEqual(["done", ref(A)]);

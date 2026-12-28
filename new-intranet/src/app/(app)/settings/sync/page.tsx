@@ -4,6 +4,7 @@ import { sp } from "@/lib/form";
 import { showStamp } from "@/lib/dates";
 import { RENUMBER_FROM_YY } from "@/lib/projectCode";
 import { AFTER_CUTOVER_DAYS, CUTOVER_KEEP, CUTOVER_QUIET_MIN, cutoverRef, cutoverSeen, cutoverWipeCounts, daysSinceCutover, getCutover, getSyncState, oldInputWatch, recentSyncLog, syncFailing, syncHealth, syncPaceOf } from "@/lib/cutover";
+import { BASE_LOST_DO } from "@/lib/siteNotesText";
 import { dumpWhen, sourceSilent } from "@/lib/syncDump";
 import { legacyLabel } from "@/lib/legacyTables";
 import { josa } from "@/lib/josa";
@@ -31,13 +32,14 @@ function readReport(raw: string | null): CutoverReport | null {
     return null;
   }
 }
-const STATUS: Record<string, string> = { requested: "예약됨", running: "진행 중 (자료를 바꾸는 중이니 입력하지 마세요)", done: "완료", failed: "실패 (아무것도 바뀌지 않음)", broken: "멈춤 (자료가 일부만 바뀌었을 수 있어 저장을 막아 둠. 다시 예약하세요)", canceled: "취소됨" };
 
 export default async function SyncPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireAdminTeam();
   const q = sp(await searchParams);
   const [cut, log, health, state] = await Promise.all([getCutover(), recentSyncLog(200), syncHealth(), getSyncState()]);
   const failing = syncFailing(health);
+  // 전환·자동 실행을 말하는 글은 모두 여기서 받는다. 한 달 뒤 정리를 마치면 자동 실행이 없는 것이 정상이다
+  const pace = syncPaceOf(cut, state, health);
   // 전환 뒤 예전 인트라넷 비교가 어떤지는 한 달 뒤 정리와 같은 함수로 본다
   const watch = oldInputWatch(state, health);
   const runs = log.filter((r) => r.kind === "실행").slice(0, 10);
@@ -50,14 +52,14 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
   // 전환은 이 화면에 보인 자료 그대로 한다. 보통은 반영된 자료(새 자료가 반영 전이면 예약을 받지 않음),
   // 멈춤에서 다시 예약할 때는 버킷의 가장 새 자료다(cutoverRef 한 곳에서 정한다)
   const shown = state?.imported_ref ?? null;
-  const broken = cut?.status === "broken";
-  const target = cutoverRef(cut?.status, state);
+  const broken = cut?.status === "broken", lost = pace.phase === "lost";
+  // 바꾸기 전에 그만두면 어느 상태로 끝나는가(cutover.finishCutover)
+  const ends = broken || cut?.from_broken ? "멈춤" : "실패";
+  const target = cutoverRef(pace.phase, state);
   const pick = "ref" in target ? target.ref : null;
   // 예전 서버가 평일 하루 넘게 자료를 보내지 않음. 전환 뒤에는 오지 않는 것이 정상이라 보지 않는다
   const silent = done ? null : sourceSilent(state?.pending_ref ?? state?.imported_ref);
   const days = daysSinceCutover(cut);
-  // 한 달 뒤 정리를 마치면 자동 실행이 없는 것이 정상이다
-  const pace = syncPaceOf(cut, state, health);
   const report = done ? readReport(cut?.report ?? null) : null;
   return (
     <>
@@ -74,7 +76,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             ? cut?.closed_at
               ? `전환 뒤 ${AFTER_CUTOVER_DAYS}일 정리를 마쳤습니다(${showStamp(cut.closed_at)}). 예전 인트라넷 자료는 더 받지 않습니다.`
               : `전환이 끝나 예전 인트라넷 자료는 더는 가져오지 않습니다. 전환 뒤 ${AFTER_CUTOVER_DAYS}일 동안은 자동 가져오기가 ${pace.every} 예전 인트라넷에 입력이 들어왔는지만 살핍니다(새 인트라넷 자료는 바꾸지 않습니다).`
-            : `${pace.every} 예전 인트라넷에서 추가·수정·삭제된 것만 가져옵니다. 새 인트라넷에서 입력한 자료와 cafe24 인트라넷(2025·2026) 자료는 지우지 않습니다.`}
+            : pace.lead}
         </p>
         {pace.stopped && !cut?.closed_at && <p><span className="chip bad">돌지 않음</span> {pace.stopped}</p>}
         {silent && (
@@ -88,7 +90,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             {watch.compare === "failed" && health.failed && (
               <p>
                 <span className="chip bad">비교 실패</span> {showStamp(health.failed.run_at)} <span className="prewrap">{health.failed.detail}</span>
-                <br /><small className="muted">실패한 뒤로 예전 인트라넷에 들어온 입력은 아직 알 수 없습니다. {pace.next} 때 저절로 다시 비교합니다. 계속되면 시스템 담당에게 이 글자를 그대로 알려 주세요.</small>
+                <br /><small className="muted">실패한 뒤로 예전 인트라넷에 들어온 입력은 아직 알 수 없습니다. {pace.retry} 계속되면 시스템 담당에게 이 글자를 그대로 알려 주세요.</small>
               </p>
             )}
             {watch.compare === "pending" && (
@@ -139,7 +141,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
               <>
                 {health.checked && <br />}
                 <span className="chip bad">실패</span> {showStamp(health.failed.run_at)} <span className="prewrap">{health.failed.detail}</span>
-                <br /><small className="muted">실패한 뒤로는 예전 인트라넷 자료가 넘어오지 않고 있습니다. {pace.next} 때 저절로 다시 시도합니다. 계속되면 시스템 담당에게 이 글자를 그대로 알려 주세요.</small>
+                <br /><small className="muted">실패한 뒤로는 예전 인트라넷 자료가 넘어오지 않고 있습니다. {pace.retry} 계속되면 시스템 담당에게 이 글자를 그대로 알려 주세요.</small>
               </>
             )}
           </p>
@@ -183,13 +185,13 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
         <h2>전환 (넘어가는 날 한 번)</h2>
         {cut && (
           <p>
-            상태: <b>{STATUS[cut.status] ?? cut.status}{cut.status === "requested" && ` (${pace.next} 때 시작. 앞 가져오기가 길어지거나 실패하면 늦어질 수 있음)`}</b>
+            상태: <b>{pace.status}</b>
             {cut.requested_at && <> · 예약 {showStamp(cut.requested_at)}{cut.requested_name ? ` (${cut.requested_name})` : ""}</>}
             {cut.started_at && <> · 시작 {showStamp(cut.started_at)}</>}
             {cut.finished_at && <> · 끝 {showStamp(cut.finished_at)}</>}
           </p>
         )}
-        {cut?.message && <p className={`${cut.status === "failed" || cut.status === "broken" ? "chip bad" : "muted"} prewrap`}>{cut.message}</p>}
+        {lost ? <p className="chip bad prewrap">{BASE_LOST_DO}</p> : cut?.message && <p className={`${cut.status === "failed" || cut.status === "broken" ? "chip bad" : "muted"} prewrap`}>{cut.message}</p>}
         {done ? (
           <>
             <p>새 인트라넷은 이제 예전 인트라넷 자료와 cafe24 인트라넷 자료로 운영 중입니다. 다시 전환할 수 없습니다.</p>
@@ -225,13 +227,13 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
           <ActionForm action={cancelCutoverAction}>
             <input type="hidden" name="seen" value={cutoverSeen(cut)} />
             <p className="muted">
-              {cut?.status === "running"
+              {pace.phase === "overrun" ? "그동안은 저장이 막혀 있습니다." : pace.phase === "running"
                 ? "자료를 바꾸는 중입니다. 보통 20분 안에 끝납니다. 이 화면을 새로 고쳐 「완료」가 되면 입력을 시작하세요. 그동안은 저장이 막혀 있습니다."
-                : <><b>{cut?.dump_ref ? dumpWhen(cut.dump_ref) : "-"}</b> 예전 인트라넷 자료로 {pace.next} 때 바꿉니다. 그 사이 예전 인트라넷에 입력이 있어 새 자료가 올라오면 아무것도 바꾸지 않고 「실패」로 끝납니다. 시작됐는지는 이 화면을 새로 고쳐야 보입니다. 시작되기 전에는 취소할 수 있습니다. 예약한 뒤로는 저장이 막혀 있습니다.</>}
+                : <><b>{cut?.dump_ref ? dumpWhen(cut.dump_ref) : "-"}</b> 예전 인트라넷 자료로 {pace.next} 때 바꿉니다. 그 사이 예전 인트라넷에 입력이 있어 새 자료가 올라오면 아무것도 바꾸지 않고 「{ends}」로 끝납니다. 시작됐는지는 이 화면을 새로 고쳐야 보입니다. 시작되기 전에는 취소할 수 있습니다. 예약한 뒤로는 저장이 막혀 있습니다.</>}
             </p>
             {cut?.status === "requested" && <ConfirmButton className="btn" message="전환 예약을 취소할까요?">예약 취소</ConfirmButton>}
           </ActionForm>
-        ) : (
+        ) : lost ? null : (
           /* data-nokeep: 확인 글자는 지금 보이는 자료를 보고 적는 것이라 되돌아온 화면에 다시 채우지 않는다. 그사이 대상 자료가 바뀌었을 수 있다(5차 검토 30) */
           <ActionForm action={requestCutoverAction} data-nokeep>
             <p>
@@ -245,7 +247,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
                 앞이면 아직 넘어오지 않은 것이니 {pace.next} 뒤에 화면을 새로 고쳐 다시 봅니다.
                 <br /><small className="muted">예) 마지막 입력 14:02 → 「2026.12.20 14:15」면 들어 있음, 「2026.12.20 13:45」면 아직 안 넘어옴</small>
               </li>
-              <li>아래 표를 확인하고, 확인 칸에 「전환」이라고 적은 뒤 단추를 누릅니다. {pace.next} 때 <b>이 화면에 보인 그 자료로</b> 바꿉니다. 예약 뒤 예전 인트라넷에 입력이 있어 새 자료가 올라오면 아무것도 바꾸지 않고 「실패」로 끝납니다. 이 화면에서 상태가 「완료」가 되면 입력을 시작합니다. 예약한 때부터 끝날 때까지 새 인트라넷은 저장을 받지 않습니다(로그인과 조회는 됩니다).</li>
+              <li>아래 표를 확인하고, 확인 칸에 「전환」이라고 적은 뒤 단추를 누릅니다. {pace.next} 때 <b>이 화면에 보인 그 자료로</b> 바꿉니다. 예약 뒤 예전 인트라넷에 입력이 있어 새 자료가 올라오면 아무것도 바꾸지 않고 「{ends}」로 끝납니다. 이 화면에서 상태가 「완료」가 되면 입력을 시작합니다. 예약한 때부터 끝날 때까지 새 인트라넷은 저장을 받지 않습니다(로그인과 조회는 됩니다).</li>
             </ol>
             <div className="tbl-wrap"><table>
               <thead><tr><th className="w150">전환하면</th><th>무엇이</th></tr></thead>

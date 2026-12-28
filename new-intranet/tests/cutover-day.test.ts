@@ -18,6 +18,7 @@ const SCREENS = [
   "src/app/(app)/settings/sync/page.tsx",
   "src/app/(app)/settings/sync/after-cutover/page.tsx",
   "src/lib/afterCutover.ts",
+  "src/lib/siteNotesText.ts", // 전환 상태와 할 일(syncPace)
   "src/lib/cardKinds.ts", // 단추 이름 「내 행사 아님」(CARD_RETURN)
 ].map(code).join("\n");
 
@@ -54,7 +55,7 @@ describe("전환 점검표의 화면 글자", () => {
   });
   it("전환 상태 이름은 화면의 것 그대로 쓴다", () => {
     for (const s of ["완료", "실패", "멈춤", "진행 중", "예약됨"]) {
-      expect(SCREENS, s).toMatch(new RegExp(`: "${s}`));
+      expect(SCREENS, s).toMatch(new RegExp(`status: ["\`]${s}`));
       expect(doc, s).toContain(`「${s}`);
     }
   });

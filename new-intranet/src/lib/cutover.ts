@@ -13,13 +13,13 @@ import { HOLD_EXISTS_SQL, RESTORE_HOLD_MSG, restoreHeld } from "./restoreHold";
 import { FormError } from "./form";
 import type { PoolConnection } from "mysql2/promise";
 import { DB_LIMITS, exec, one, rows, tx, type Db, pool, nowKst } from "./db";
-import { SAVE_MAX_MIN, waitSavesDone } from "./saveGate";
+import { BLOCKING, SAVE_MAX_MIN, waitSavesDone } from "./saveGate";
 import { SYNC_DROP_DAYS, type SyncDrop, SYNC_DROP_KIND } from "./syncDrop";
 import { nativeSql } from "./origin";
 import { KEEP_OLD_ON_CUTOVER, PAYMENT_TABLES } from "./paymentTables";
 import { dumpWhen } from "./syncDump";
 import { showStamp } from "./dates";
-import { SYNC_LATE_MIN, SYNC_NEXT, syncLate, type SyncPace, syncPace } from "./siteNotesText";
+import { BASE_LOST_DO, type CutPhase, SYNC_LATE_MIN, SYNC_NEXT, syncLate, type SyncPace, syncPace } from "./siteNotesText";
 
 /**
  * 전환 때 그대로 남는 것. 리저브 장부는 전환 전부터 실제로 쓰는 장부라 비우지 않는다(12-24 사용자 결정 「장부·현황은 지금부터」).
@@ -153,10 +153,12 @@ const ensureRow = () => exec("INSERT IGNORE INTO app_cutover (id, status) VALUES
  *   - 보통: 반영된 자료(imported_ref). 올라왔는데 반영 전인 새 자료(pending_ref)가 있으면 예약하지 않는다(사람이 본 시각과 실제 자료가 같게).
  *   - 멈춤(broken)에서 다시 예약: 버킷의 가장 새 자료(pending_ref, 없으면 imported_ref). 멈춘 동안은 바뀐 것만 가져오기를 하지 않아
  *     새 자료가 「반영 전」으로 남기만 하므로, 보통 규칙을 쓰면 다시 예약할 길이 없다. 어차피 통째로 바꾸는 작업이라 가장 새 자료로 한다.
+ *   - 멈췄는데 처음 기준을 모름(lost): 다시 해도 이어지지 않으므로 받지 않고 되살리는 길을 알린다.
  *   - 어느 쪽이든 자동 가져오기가 멈춰 있으면(checked_at 이 SYNC_LATE_MIN 분보다 오래됨) 예약하지 않는다: 예약하는 순간 모두의 저장이 막히는데
  *     전환을 시작할 회차가 없다. checked_at 은 전환이 멈춘 동안에도 회차마다 새로 적히므로(sync-job work) 다시 예약할 길은 막히지 않는다.
  */
-export function cutoverRef(status: CutoverStatus | undefined, st: Pick<SyncState, "imported_ref" | "pending_ref" | "checked_at"> | null, now: Date = new Date()): { ref: string } | { why: string } {
+export function cutoverRef(status: CutPhase | CutoverStatus | undefined, st: Pick<SyncState, "imported_ref" | "pending_ref" | "checked_at"> | null, now: Date = new Date()): { ref: string } | { why: string } {
+  if (status === "lost") return { why: BASE_LOST_DO };
   if (st && syncLate(st.checked_at, now))
     return { why: `자동 가져오기가 ${showStamp(st.checked_at)} 뒤로 예전 인트라넷 자료를 살펴보지 못해(${SYNC_LATE_MIN}분 넘음) 예약할 수 없습니다. 지금 예약하면 저장만 막히고 전환은 시작되지 않습니다. 시스템 담당에게 알려 자동 가져오기가 다시 된 뒤 예약하세요.` };
   if (status === "broken") {
@@ -203,7 +205,8 @@ async function requestOn(c: PoolConnection, by: { neo_id: string; neo_name?: str
   if (cur.status === "requested" || cur.status === "running")
     return `이미 전환이 예약되어 있습니다${cur.requested_name ? ` (${cur.requested_name})` : ""}.`;
   if (seen !== cutoverSeen(cur)) return CHANGED_CUTOVER;
-  const target = cutoverRef(cur.status, await getSyncState(c));
+  const st = await getSyncState(c);
+  const target = cutoverRef(syncPaceOf(cur, st, await syncHealth(c)).phase, st);
   if ("why" in target) return target.why;
   if (shownRef !== target.ref)
     return `화면을 연 뒤 예전 인트라넷 자료가 바뀌었습니다(${dumpWhen(target.ref)}). 화면을 새로 고쳐 시각을 확인하고 다시 예약하세요.`;
@@ -234,11 +237,9 @@ export async function savesBlocked(): Promise<string | null> {
   // 전환 상태와 DB 되살리기 표시(src/lib/restoreHold.ts)를 한 번에 묻는다(저장마다 도는 검사라 왕복 한 번)
   const r = await one<{ status: string | null; held: number }>(`SELECT (SELECT status FROM app_cutover WHERE id = 1) status, ${HOLD_EXISTS_SQL} held`);
   if (Number(r?.held) === 1) return RESTORE_HOLD_MSG;
-  const st = r?.status;
-  if (st === "running") return "지금 예전 인트라넷 자료로 바꾸는 전환이 진행 중이라 저장할 수 없습니다. 전환이 끝난 뒤 다시 저장해 주세요.";
-  if (st === "broken") return "전환이 중간에 멈춰 자료가 일부만 바뀌었을 수 있어 저장할 수 없습니다. 관리팀이 시스템 설정 > 자료 가져오기·전환에서 다시 예약해 끝내야 합니다.";
-  if (st === "requested") return "전환이 예약되어 있어 저장할 수 없습니다. 지금 저장하면 전환 때 사라집니다. 전환이 끝난 뒤 다시 저장해 주세요.";
-  return null;
+  if (!BLOCKING.some((x) => x === r?.status)) return null;
+  // 막혀 있을 때만 더 읽는다. 할 일은 설정 화면·맨 아래 줄과 같은 판단(syncPace)이 정한다
+  return syncPaceOf(await getCutover(), await getSyncState(), await syncHealth()).blocked;
 }
 
 /**
@@ -267,17 +268,17 @@ export const importedNote = (ref: string) => `${dumpWhen(ref)} 자료까지 반�
  * 예전 버전은 완료하기 전에 그 값을 전환에 쓴 덤프로 올렸다. 마지막으로 마친 가져오기의 기록이 같은 덤프를 말하면 올린 적이 없는 것이다
  * (전환은 그 기록을 비운 뒤에 값을 올렸고, 멈춘 동안에는 그 기록을 적지 않는다). 확정할 수 없으면 null
  */
-async function cutoverBase(cur: Cutover, resuming: boolean): Promise<string | null> {
+function cutoverBase(cur: Pick<Cutover, "base_ref">, resuming: boolean, st: Pick<SyncState, "imported_ref"> | null, h: SyncHealth): string | null {
   if (resuming && cur.base_ref != null) return cur.base_ref;
-  const ref = (await getSyncState())?.imported_ref ?? "";
+  const ref = st?.imported_ref ?? "";
   if (!resuming || !ref) return ref;
-  return (await syncHealth()).checked?.detail.includes(importedNote(ref)) ? ref : null;
+  return h.checked?.detail.includes(importedNote(ref)) ? ref : null;
 }
 /** 「진행 중」으로 바꿀 때 적는 것(화면 예약과 명령줄이 함께 쓴다) */
 async function startSet(cur: Cutover): Promise<Partial<Cutover>> {
   // 멈춘 상태(또는 멈춘 뒤 다시 예약한 상태)에서 하다 실패해도 '멈춤'이 풀리지 않게 적어 둔다
   const resuming = cur.status === "broken" || (cur.status === "requested" && !!cur.from_broken);
-  return { status: "running", from_broken: resuming ? 1 : 0, base_ref: await cutoverBase(cur, resuming), started_at: now() };
+  return { status: "running", from_broken: resuming ? 1 : 0, base_ref: cutoverBase(cur, resuming, await getSyncState(), await syncHealth()), started_at: now() };
 }
 /** 예약을 집어 '진행 중'으로 바꾼다. 집었으면 그 내용을 돌려준다 */
 export async function takeCutover(): Promise<Cutover | null> {
@@ -369,9 +370,9 @@ export async function syncHealth(db: Db = pool()): Promise<SyncHealth> {
 export const syncFailing = ({ checked: c, failed: f }: SyncHealth): boolean =>
   !!f && (!c || f.run_at > c.run_at || (f.run_at === c.run_at && f.id > c.id)); // 같은 초면 나중에 적은 줄
 
-/** 지금 자동 실행이 도는지와 그 글(siteNotesText.syncPace)을 DB 의 기록으로 */
-export const syncPaceOf = (cut: Pick<Cutover, "status" | "started_at"> | null, st: Pick<SyncState, "checked_at"> | null, h: SyncHealth): SyncPace =>
-  syncPace({ checkedAt: st?.checked_at, failedAt: h.failed?.run_at, failing: syncFailing(h), cut });
+/** 지금 전환·자동 실행의 상태와 그 글(siteNotesText.syncPace)을 DB 의 기록으로 */
+export const syncPaceOf = (cut: Pick<Cutover, "status" | "started_at" | "base_ref"> | null, st: Pick<SyncState, "checked_at" | "imported_ref"> | null, h: SyncHealth): SyncPace =>
+  syncPace({ checkedAt: st?.checked_at, failedAt: h.failed?.run_at, failing: syncFailing(h), cut, baseLost: cut?.status === "broken" && cutoverBase(cut, true, st, h) === null });
 
 /* ───── 지금 반영된 예전 인트라넷 자료 (app_sync_state, sql/050) ───── */
 

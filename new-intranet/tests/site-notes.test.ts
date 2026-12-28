@@ -16,11 +16,11 @@ vi.mock("@/lib/cutover", () => ({
   getCutover: async () => state.cut,
   getSyncState: async () => { if (state.syncFails) throw new Error("표 읽기 실패"); return state.sync; },
   syncHealth: async () => ({ checked: null, failed: null }),
-  syncFailing: () => false,
+  syncPaceOf: () => syncPace({ checkedAt: (state.sync as { checked_at?: string } | null)?.checked_at }),
 }));
 import { GET } from "@/app/(app)/site-notes/route";
 import { forgetSiteNotes } from "@/lib/siteNotes";
-import { noticeText, sourceNote, SYNC_JOB_MAX_MIN, SYNC_LATE_MIN, SYNC_NEXT, syncPace, TRIAL_NOTE } from "@/lib/siteNotesText";
+import { noticeText, sourceNote, SYNC_JOB_MAX_MIN, SYNC_LATE_MIN, SYNC_NEXT, syncPace, type SyncSeen, TRIAL_NOTE } from "@/lib/siteNotesText";
 import { deviceName } from "@/lib/deviceName";
 import { whoLabel } from "@/lib/roles";
 
@@ -98,33 +98,35 @@ describe("예전 인트라넷 자료 시각(불편-47)", () => {
   // 2026-12-28(월) 14:15 한국 시간에 뜬 자료
   const s = { imported_ref: "sync/20261228T051500Z.fp.txt", pending_ref: null, checked_at: "2026-12-28 14:20:00" };
   const at = (kst: string) => new Date(`${kst.replace(" ", "T")}+09:00`);
+  /** 화면 아래 한 줄을 만드는 차례 그대로: 상태는 syncPace 가 판단하고 sourceNote 는 그 글을 붙인다 */
+  const foot = (x: { imported_ref: string; pending_ref: string | null; checked_at: string }, failing: boolean, now: Date, okAt: string | null = null) => sourceNote(x, syncPace({ checkedAt: x.checked_at, failing }, now), okAt, now);
   it("오늘이면 시각만, 다른 날이면 날짜도", () => {
-    expect(sourceNote(s, false, at("2026-12-28 14:30:00"))).toMatchObject({ bad: false, text: expect.stringMatching(/^예전 인트라넷 자료 14:15까지/) });
-    expect(sourceNote({ ...s, checked_at: "2026-12-29 09:00:00" }, false, at("2026-12-29 09:05:00"))?.text).toMatch(/^예전 인트라넷 자료 2026\.12\.28 14:15까지/);
+    expect(foot(s, false, at("2026-12-28 14:30:00"))).toMatchObject({ bad: false, text: expect.stringMatching(/^예전 인트라넷 자료 14:15까지/) });
+    expect(foot({ ...s, checked_at: "2026-12-29 09:00:00" }, false, at("2026-12-29 09:05:00"))?.text).toMatch(/^예전 인트라넷 자료 2026\.12\.28 14:15까지/);
   });
   it("실패·작업이 돌지 않음·예전 인트라넷이 보내지 않음이면 글이 바뀐다", () => {
-    expect(sourceNote(s, true, at("2026-12-28 14:30:00"))?.bad).toBe(true);
-    expect(sourceNote(s, false, new Date(at("2026-12-28 14:20:00").getTime() + (SYNC_LATE_MIN + 1) * 60_000))?.bad).toBe(true);
-    expect(sourceNote({ ...s, checked_at: "2026-12-30 14:20:00" }, false, at("2026-12-30 14:25:00"))?.bad).toBe(true);
+    expect(foot(s, true, at("2026-12-28 14:30:00"))?.bad).toBe(true);
+    expect(foot(s, false, new Date(at("2026-12-28 14:20:00").getTime() + (SYNC_LATE_MIN + 1) * 60_000))?.bad).toBe(true);
+    expect(foot({ ...s, checked_at: "2026-12-30 14:20:00" }, false, at("2026-12-30 14:25:00"))?.bad).toBe(true);
   });
   it("새 자료가 기다리는데 마지막으로 마친 지 오래면 늦어진다고 알린다. 새 자료가 없으면 오래돼도 정상이다(작업이 버킷만 보고 미룬 회차)", () => {
     const now = at("2026-12-28 16:00:00");
     const seen = { ...s, checked_at: "2026-12-28 15:58:00" };
     const waiting = { ...seen, pending_ref: "sync/20261228T065000Z.fp.txt" };
-    expect(sourceNote(waiting, false, now, "2026-12-28 14:20:00")).toMatchObject({ bad: true, text: expect.stringContaining("늦어지고") });
-    expect(sourceNote(waiting, false, now, "2026-12-28 15:40:00")?.bad).toBe(false);
-    expect(sourceNote(seen, false, now, "2026-12-28 14:20:00")?.bad).toBe(false);
+    expect(foot(waiting, false, now, "2026-12-28 14:20:00")).toMatchObject({ bad: true, text: expect.stringContaining("늦어지고") });
+    expect(foot(waiting, false, now, "2026-12-28 15:40:00")?.bad).toBe(false);
+    expect(foot(seen, false, now, "2026-12-28 14:20:00")?.bad).toBe(false);
   });
   it("반영한 자료가 아직 없으면 보이지 않는다", () => {
-    expect(sourceNote({ ...s, imported_ref: null }, false)).toBeNull();
-    expect(sourceNote(null, false)).toBeNull();
+    expect(sourceNote({ ...s, imported_ref: null }, { foot: null }, null)).toBeNull();
+    expect(sourceNote(null, { foot: null }, null)).toBeNull();
   });
 });
 
 describe("자동 실행을 말하는 글(자료 가져오기·전환 화면)", () => {
   const now = new Date("2026-12-28T15:00:00+09:00");
   it("돌고 있을 때만 다음 회차 시각을 말하고, 멎었거나 돈 적이 없으면 돌지 않는다고 한다", () => {
-    expect(syncPace({ checkedAt: "2026-12-28 14:50:00" }, now)).toEqual({ state: "ok", stopped: null, every: "15분마다", next: expect.stringContaining("매시 5·20·35·50분") });
+    expect(syncPace({ checkedAt: "2026-12-28 14:50:00" }, now)).toMatchObject({ state: "ok", stopped: null, every: "15분마다", next: expect.stringContaining("매시 5·20·35·50분") });
     for (const [at, say] of [["2026-12-28 13:50:00", "2026.12.28 13:50"], [null, "한 번도"]] as const) {
       const p = syncPace({ checkedAt: at }, now);
       expect(p.state).toBe("stopped");
@@ -134,7 +136,7 @@ describe("자동 실행을 말하는 글(자료 가져오기·전환 화면)", (
   });
   it("돌면서 계속 실패하는 것(버킷을 못 봄)은 돌지 않는 것이 아니다. 실패도 끊긴 지 오래면 돌지 않는 것이다", () => {
     const old = "2026-12-28 11:00:00";
-    expect(syncPace({ checkedAt: old, failedAt: "2026-12-28 14:50:00", failing: true }, now)).toEqual({ state: "failing", stopped: null, every: "15분마다", next: SYNC_NEXT });
+    expect(syncPace({ checkedAt: old, failedAt: "2026-12-28 14:50:00", failing: true }, now)).toMatchObject({ state: "failing", stopped: null, every: "15분마다", next: SYNC_NEXT });
     const off = syncPace({ checkedAt: old, failedAt: "2026-12-28 13:35:00", failing: true }, now);
     expect(off.state).toBe("stopped");
     expect(off.stopped).toContain("마지막으로 돈 때 2026.12.28 13:35");
@@ -146,10 +148,11 @@ describe("자동 실행을 말하는 글(자료 가져오기·전환 화면)", (
     expect(at("2026-12-28 13:30:00").state).toBe("stopped");
     expect(src("deploy/common.sh")).toContain(`--task-timeout=${SYNC_JOB_MAX_MIN}m`);
     const s = { imported_ref: "sync/20261228T040000Z.fp.txt", pending_ref: null, checked_at: "2026-12-28 14:05:00" };
-    expect(sourceNote(s, false, now)?.text).toContain("멈췄습니다");
-    expect(sourceNote(s, false, now, null, { status: "running", started_at: s.checked_at })).toMatchObject({ bad: false, text: expect.stringContaining("전환이 진행 중") });
+    const foot = (cut: SyncSeen["cut"], checkedAt = s.checked_at, at = now) => sourceNote(s, syncPace({ checkedAt, cut }, at), null, at);
+    expect(foot(null)?.text).toContain("멈췄습니다");
+    expect(foot({ status: "running", started_at: s.checked_at })).toMatchObject({ bad: false, text: expect.stringContaining("전환이 진행 중") });
     // 멈춘 동안에는 가져오지 않으므로 「15분쯤 뒤에 보입니다」라고 하지 않는다
-    const broken = sourceNote({ ...s, checked_at: "2026-12-28 14:20:00" }, false, new Date("2026-12-28T14:30:00+09:00"), null, { status: "broken", started_at: null });
+    const broken = foot({ status: "broken", started_at: null }, "2026-12-28 14:20:00", new Date("2026-12-28T14:30:00+09:00"));
     expect(broken).toMatchObject({ bad: true, text: expect.stringContaining("전환을 끝낼 때까지 보이지 않습니다") });
   });
   it("도는 주기를 화면 글에 손으로 적지 않는다(syncPace·SYNC_NEXT 하나)", () => {

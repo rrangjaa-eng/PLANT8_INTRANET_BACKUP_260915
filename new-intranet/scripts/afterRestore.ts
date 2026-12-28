@@ -16,7 +16,7 @@ import { copyDbs, liveDb, syncDbs } from "../src/lib/afterCutover";
 import { cutAllSessions } from "../src/lib/repo/members";
 
 export const RESTORED_CANCEL = "DB를 되살려 그때의 전환 예약이 돌아왔기에 취소했습니다. 전환하려면 다시 예약하세요.";
-export const RESTORED_BROKEN = "전환이 자료를 바꾸던 도중의 시각으로 DB를 되살려 자료가 일부만 바뀌었을 수 있습니다. 전환을 시작하기 전이나 끝난 뒤 시각으로 다시 되살리거나, 전환을 다시 예약해 끝내야 합니다.";
+export const RESTORED_BROKEN = "전환이 자료를 바꾸던 도중의 시각으로 DB를 되살려 자료가 일부만 바뀌었을 수 있습니다. 전환을 시작하기 전이나 끝난 뒤 시각으로 다시 되살리거나, 「자료 가져오기·전환」 화면의 전환 상태에 적힌 대로 끝내야 합니다.";
 
 export async function afterRestore(log: (m: string) => void = console.log) {
   await cutAllSessions();

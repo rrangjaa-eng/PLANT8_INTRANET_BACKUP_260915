@@ -37,6 +37,7 @@ import {
 } from "../src/lib/cutover";
 import { dumpRefAt, dumpTimeKst, dumpWhen, sourceSilent } from "../src/lib/syncDump";
 import { SYNC_DROP_KIND } from "../src/lib/syncDrop";
+import { BASE_LOST_DO } from "../src/lib/siteNotesText";
 import { copyDbs, cutoverReport, dumpRefOf, markDump, snapshotLegacy, syncDbs, watchDiff } from "../src/lib/afterCutover";
 import { DumpRejected, safeDump } from "./dumpGuard";
 import { SYSTEM_ACTOR } from "../src/lib/audit";
@@ -601,13 +602,11 @@ async function checkPasswordBase(names: ReturnType<typeof syncDbs>, resuming: bo
   if ((r as unknown[]).length) throw new Error(noPassBase(names.base));
 }
 
-/** 멈춘 전환을 이어서 해야 하는데 처음 기준을 알 수 없다(cutover.cutoverBase). 다시 예약해도 같으므로 되살리는 길을 알린다 */
+/** 멈춘 전환을 이어서 해야 하는데 처음 기준을 알 수 없다(cutover.cutoverBase). 화면은 예약을 받지 않고(cutoverRef), 명령줄로 시작했을 때 여기서 멈춘다 */
 class NoCutoverBase extends Error {
   constructor() {
     super(
-      "멈춘 전환이 처음에 어느 자료를 기준으로 시작했는지 적혀 있지 않아 이어서 하지 않았습니다. 그대로 이으면 새 인트라넷에서 바꾼 비밀번호가 예전 것으로 돌아갈 수 있습니다. " +
-        "다시 예약해도 같습니다. 시스템 담당에게 알려 처음 멈춘 그 전환을 예약하기 바로 앞 시각으로 DB를 되살린 뒤(deploy/restore-db.sh, 시각은 변경 기록의 「전환 예약」에서 봅니다) 새로 예약해 주세요. " +
-        "그 예약 뒤로는 저장을 막아 두어 그사이 저장한 업무 자료는 없습니다",
+      "멈춘 전환이 처음에 어느 자료를 기준으로 시작했는지 적혀 있지 않아 이어서 하지 않았습니다. 그대로 이으면 새 인트라넷에서 바꾼 비밀번호가 예전 것으로 돌아갈 수 있습니다. " + BASE_LOST_DO,
     );
   }
 }
@@ -945,7 +944,7 @@ export async function work(project: string, bucket: string, instance: string, da
   const silent = forced ? null : sourceSilent(latest);
   if (silent) warn(silent);
   // 반쯤 바뀐 DB에는 바뀐 것만 가져오기를 하지 않는다(다시 예약하면 처음부터 통째로 바꾼다)
-  if (stopped && !forced) return log("전환이 중간에 멈춘 상태라 가져오지 않습니다. 화면에서 다시 예약하세요");
+  if (stopped && !forced) return log("전환이 중간에 멈춘 상태라 가져오지 않습니다. 할 일은 「자료 가져오기·전환」 화면의 전환 상태에 있습니다");
 
   // 구버전 자료 번호 기록을 맨 먼저 갖춘다: 아래 합치기의 중복 의심 찾기가 이 기록으로 구버전 자료와 새 입력을 가른다.
   // 반쯤 바뀐 DB에는 넣지 않는다(전환이 처음부터 다시 넣는다)
@@ -953,7 +952,7 @@ export async function work(project: string, bucket: string, instance: string, da
   // 전환은 예약할 때 화면에 보인 자료(dump_ref)로만 한다. 그 뒤 자료가 바뀌었으면 아무것도 바꾸지 않고 실패로 끝낸다
   const taken = forced ? null : await takeCutover();
   // 멈춘 전환을 다시 예약했다가 그 사이 취소했으면(다시 「멈춤」) 반쯤 바뀐 DB이므로 바뀐 것만 가져오기를 하지 않는다
-  if (halfway && !taken && !forced) return log("전환이 중간에 멈춘 상태라 가져오지 않습니다. 화면에서 다시 예약하세요");
+  if (halfway && !taken && !forced) return log("전환이 중간에 멈춘 상태라 가져오지 않습니다. 할 일은 「자료 가져오기·전환」 화면의 전환 상태에 있습니다");
   let ref = latest;
   if (taken) {
     const p = cutoverPick(taken.dump_ref, d);
@@ -996,9 +995,9 @@ export async function work(project: string, bucket: string, instance: string, da
         await clearPartnerKeep().catch((x) => log(`떠 둔 업체 계좌·이름을 비우지 못함: ${x instanceof Error ? x.message : x}`));
         await clearPasswordNotes().catch((x) => log(`비밀번호 기준을 비우지 못함: ${x instanceof Error ? x.message : x}`)); // 같은 까닭(sql/023)
       }
-      const where = replaced
+      const where = e instanceof NoCutoverBase ? "이번에는 아무것도 바꾸지 않았습니다." : replaced
         ? "자료를 바꾸기 시작한 뒤에 멈췄습니다. 시험으로 입력한 자료가 일부 또는 전부 지워졌고 cafe24 인트라넷 자료가 아직 안 들어갔을 수 있습니다. 입력하지 말고 다시 예약해 주세요. 처음부터 다시 합니다(직전 백업 있음)."
-        : e instanceof NoCutoverBase ? "이번에는 아무것도 바꾸지 않았습니다." : "아무것도 바뀌지 않았습니다. 다시 예약할 수 있습니다.";
+        : "아무것도 바뀌지 않았습니다. 다시 예약할 수 있습니다.";
       await finishCutover(false, `전환하지 못했습니다. ${where}\n${m.slice(0, 600)}`, replaced);
       throw e;
     }

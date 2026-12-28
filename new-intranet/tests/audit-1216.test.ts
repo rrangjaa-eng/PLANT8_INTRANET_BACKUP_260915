@@ -110,7 +110,7 @@ describe("검토 12-16 반영 (로컬 DB)", () => {
     const { cancelCutover, cutoverSeen, getCutover } = await import("@/lib/cutover");
     const saved = await one<Record<string, unknown>>("SELECT * FROM app_cutover WHERE id = 1");
     try {
-      await exec("INSERT INTO app_cutover (id, status, message) VALUES (1, 'broken', '시험 멈춤') AS n ON DUPLICATE KEY UPDATE status = n.status, message = n.message");
+      await exec("INSERT INTO app_cutover (id, status, message, base_ref) VALUES (1, 'broken', '시험 멈춤', '') AS n ON DUPLICATE KEY UPDATE base_ref = n.base_ref, status = n.status, message = n.message");
       expect(await reqCut({ neo_id: "__t", neo_name: "시험" })).toBeNull();
       expect((await getCutover())?.status).toBe("requested");
       expect(await cancelCutover(cutoverSeen(await getCutover()))).toBeNull();
@@ -134,7 +134,7 @@ describe("검토 12-16 반영 (로컬 DB)", () => {
     const { takeCutover, finishCutover, markCutoverRunning, getCutover } = await import("@/lib/cutover");
     const saved = await one<Record<string, unknown>>("SELECT * FROM app_cutover WHERE id = 1");
     try {
-      await exec("INSERT INTO app_cutover (id, status, message) VALUES (1, 'broken', '시험 멈춤') AS n ON DUPLICATE KEY UPDATE status = n.status, message = n.message");
+      await exec("INSERT INTO app_cutover (id, status, message, base_ref) VALUES (1, 'broken', '시험 멈춤', '') AS n ON DUPLICATE KEY UPDATE base_ref = n.base_ref, status = n.status, message = n.message");
       expect(await reqCut({ neo_id: "__t", neo_name: "시험" })).toBeNull();
       expect(await takeCutover()).not.toBeNull();
       await finishCutover(false, "덤프 없음");
