@@ -19,7 +19,7 @@ vi.mock("@/lib/cutover", () => ({
 }));
 import { GET } from "@/app/(app)/site-notes/route";
 import { forgetSiteNotes } from "@/lib/siteNotes";
-import { noticeText, sourceNote, SYNC_LATE_MIN, TRIAL_NOTE } from "@/lib/siteNotesText";
+import { noticeText, sourceNote, SYNC_LATE_MIN, syncPace, TRIAL_NOTE } from "@/lib/siteNotesText";
 import { deviceName } from "@/lib/deviceName";
 import { whoLabel } from "@/lib/roles";
 
@@ -117,6 +117,18 @@ describe("예전 인트라넷 자료 시각(불편-47)", () => {
   it("반영한 자료가 아직 없으면 보이지 않는다", () => {
     expect(sourceNote({ ...s, imported_ref: null }, false)).toBeNull();
     expect(sourceNote(null, false)).toBeNull();
+  });
+});
+
+describe("자동 실행을 말하는 글(자료 가져오기·전환 화면)", () => {
+  const now = new Date("2026-12-28T15:00:00+09:00");
+  it("돌고 있을 때만 다음 회차 시각을 말하고, 멎었거나 돈 적이 없으면 돌지 않는다고 한다", () => {
+    expect(syncPace("2026-12-28 14:50:00", now)).toEqual({ stopped: null, next: expect.stringContaining("매시 5·20·35·50분") });
+    for (const [at, say] of [["2026-12-28 13:50:00", "2026.12.28 13:50"], [null, "한 번도"]] as const) {
+      const p = syncPace(at, now);
+      expect(p.stopped).toContain(say);
+      expect(p.next).not.toContain("매시");
+    }
   });
 });
 

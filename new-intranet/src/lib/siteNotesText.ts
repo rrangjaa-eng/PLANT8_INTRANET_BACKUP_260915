@@ -4,7 +4,7 @@
  */
 import type { Settings } from "./settingsRules";
 import { dumpTimeKst, sourceSilent } from "./syncDump";
-import { nowKst } from "./dates";
+import { nowKst, showStamp } from "./dates";
 
 export type SourceNote = { text: string; bad: boolean };
 export type SiteNotes = { blocked: string | null; trial: string | null; notice: string | null; source: SourceNote | null };
@@ -23,8 +23,20 @@ export function noticeText(st: Pick<Settings, "notice" | "noticeUntil">, todayIs
 export const SYNC_LATE_MIN = 50;
 
 const utcOf = (kst: string) => Date.parse(`${kst.slice(0, 19).replace(" ", "T")}+09:00`);
-/** 가져오기 작업이 적은 시각(한국 시간)이 SYNC_LATE_MIN 분보다 오래됐는가. 맨 아래 안내와 전환 예약(cutover.cutoverRef)이 같은 이 판단을 쓴다. 시각을 읽지 못하면 오래된 것으로 본다 */
+/** 가져오기 작업이 적은 시각(한국 시간)이 SYNC_LATE_MIN 분보다 오래됐는가. 맨 아래 안내와 전환 예약(cutover.cutoverRef), 자료 가져오기 화면(syncPace)이 같은 이 판단을 쓴다. 시각을 읽지 못하면 오래된 것으로 본다 */
 export const syncLate = (kst: string, now: Date = new Date()): boolean => !(now.getTime() - utcOf(kst) <= SYNC_LATE_MIN * 60_000);
+
+/**
+ * 「자료 가져오기·전환」 화면이 자동 실행을 말하는 글. 자동 실행을 꺼 두었는지는 화면이 직접 볼 수 없어, 실제로 돌며 적은 시각(checked_at)으로 가른다.
+ * runs: 어떻게 도는지(뒤에 할 일을 이어 적는다) · next: 다음 회차를 가리키는 말
+ */
+export function syncPace(checkedAt: string | null | undefined, now: Date = new Date()): { stopped: string | null; next: string } {
+  if (checkedAt && !syncLate(checkedAt, now)) return { stopped: null, next: "다음 자동 가져오기(매시 5·20·35·50분)" };
+  return {
+    stopped: `자동 가져오기가 지금 돌지 않습니다(${checkedAt ? `마지막으로 돈 때 ${showStamp(checkedAt)}` : "아직 한 번도 돌지 않음"}). 일부러 꺼 둔 것이 아니면 시스템 담당에게 알려 주세요.`,
+    next: "자동 가져오기가 다시 켜진 뒤 첫 회차",
+  };
+}
 
 /**
  * 맨 아래 한 줄(불편-47). 덤프를 뜬 때(반영된 자료)를 보이고, 실패·멈춤이면 글이 바뀐다. 메일은 보내지 않는다.
