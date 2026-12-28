@@ -20,7 +20,6 @@ import { likeStart } from "./likeStart";
 const T = "__t_race";
 let up = false;
 let c1 = 0, c2 = 0, card = 0, client = 0;
-const madeMembers: number[] = [];
 
 /** 열린 채로 둔 트랜잭션: release() 를 부를 때까지 커밋하지 않는다 */
 function holdOpen<T>(fn: (c: import("mysql2/promise").PoolConnection) => Promise<T>) {
@@ -36,31 +35,36 @@ function holdOpen<T>(fn: (c: import("mysql2/promise").PoolConnection) => Promise
 }
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * 이 시험의 이름·아이디로 만든 것을 지운다. 시작할 때도 부른다: 아이디가 늘 같아, 앞서 돈 시험이 멈추며 남긴 「끊은 줄」이 있으면
+ * 직원 등록이 「예전에 다른 직원이 쓰던 아이디」로 거절돼 지우기를 겹쳐 보기도 전에 실패했다(전체 시험에서 한 번 그랬음)
+ */
+async function clean() {
+  await exec("DELETE FROM QUOTATION_LINE WHERE quo_remark = ?", [T]);
+  for (const [level, t, id, name] of [[2, "REPORT_CATEGORY2", "NUM", "SUBCATE_TIT"], [1, "REPORT_CATEGORY1", "cate_num", "cate_title"]] as const) {
+    await exec(`DELETE FROM app_cate_off WHERE level = ${level} AND cate_id IN (SELECT ${id} FROM ${t} WHERE ${name} LIKE ?)`, [likeStart(T)]);
+    await exec(`DELETE FROM ${t} WHERE ${name} LIKE ?`, [likeStart(T)]);
+  }
+  await exec("DELETE FROM app_card_off WHERE card_id IN (SELECT num FROM fone_card WHERE card_name LIKE ?)", [likeStart(T)]);
+  await exec("DELETE FROM app_partner_info WHERE partner_num IN (SELECT num FROM fone_partners WHERE company LIKE ?)", [likeStart(T)]);
+  await exec("DELETE FROM fone_partners WHERE company LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [likeStart(T)]);
+  await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [likeStart(T)]);
+  for (const i of ["a", "b"]) for (const t of ["fone_member", "app_session_cut", "app_member_auth"]) await exec(`DELETE FROM ${t} WHERE neo_id = ?`, [`${T}${i}`]);
+}
+
 beforeAll(async () => {
   up = await dbUp();
   if (!up) return;
   await applySchema(pool());
+  await clean();
   c1 = (await insertCate1(`${T}대`)).insertId;
   c2 = (await insertCate2({ cate_num: c1, cate_title: `${T}대` } as never, `${T}소`, 1)).insertId;
   card = (await insertCard(`${T}카드`, `${T}-0001`)).insertId;
   client = (await exec("INSERT INTO fone_client (partner_name, partner_id) VALUES (?, ?)", [`${T}고객`, `${T}C`])).insertId;
 });
 
-afterAll(async () => {
-  if (!up) return;
-  await exec("DELETE FROM QUOTATION_LINE WHERE quo_remark = ?", [T]);
-  await exec("DELETE FROM REPORT_CATEGORY2 WHERE SUBCATE_TIT LIKE ?", [likeStart(T)]);
-  await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_title LIKE ?", [likeStart(T)]);
-  await exec("DELETE FROM app_cate_off WHERE cate_id IN (?, ?)", [c1, c2]);
-  await exec("DELETE FROM app_card_off WHERE card_id IN (SELECT num FROM fone_card WHERE card_name LIKE ?)", [likeStart(T)]);
-  await exec("DELETE FROM app_partner_info WHERE partner_num IN (SELECT num FROM fone_partners WHERE company LIKE ?)", [likeStart(T)]);
-  await exec("DELETE FROM fone_partners WHERE company LIKE ?", [likeStart(T)]);
-  await exec("DELETE FROM fone_card WHERE card_name LIKE ?", [likeStart(T)]);
-  await exec("DELETE FROM fone_client WHERE partner_name LIKE ?", [likeStart(T)]);
-  for (const i of ["a", "b"]) for (const t of ["app_session_cut", "app_member_auth"]) await exec(`DELETE FROM ${t} WHERE neo_id = ?`, [`${T}${i}`]);
-  for (const n of madeMembers) await exec("DELETE FROM fone_member WHERE neo_no = ?", [n]);
-  await pool().end();
-});
+afterAll(async () => { if (up) await clean(); await pool().end(); });
 
 const lineWith = (cate: number, c: import("mysql2/promise").PoolConnection) =>
   exec("INSERT INTO QUOTATION_LINE (pro_num, cate1_num, cate2_num, quo_remark, app_date) VALUES (0, ?, ?, ?, '2026-12-17 00:00:00')", [c1, cate, T], c);
@@ -213,11 +217,8 @@ describe("사용 중지와 저장이 겹칠 때", () => {
 describe("관리팀 둘이 서로를 동시에 지울 때", () => {
   it("하나만 지워지고 관리팀 계정이 하나는 남는다", async (ctx) => {
     if (!up) return ctx.skip();
-    const mk = async (id: string) => {
-      const r = await insertMember({ neo_id: id, neo_name: id, neo_team: "", neo_subteam: ADMIN_SUBTEAM, neo_manager: "", neo_auth: 1, neo_mail: "" }, "race-pass-1234");
-      madeMembers.push(r.no);
-      return r.no;
-    };
+    const mk = async (id: string) =>
+      (await insertMember({ neo_id: id, neo_name: id, neo_team: "", neo_subteam: ADMIN_SUBTEAM, neo_manager: "", neo_auth: 1, neo_mail: "" }, "race-pass-1234")).no;
     const a = await mk(`${T}a`), b = await mk(`${T}b`);
     const others = await rows<{ neo_no: number; neo_auth: number | null }>(
       `SELECT neo_no, neo_auth FROM fone_member WHERE ${adminTeamSql("neo_subteam")} AND ${activeSql("")} AND neo_no NOT IN (?, ?)`, [a, b]);
