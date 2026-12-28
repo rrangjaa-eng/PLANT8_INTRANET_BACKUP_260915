@@ -3,9 +3,10 @@ import { reserveBillsOfClient } from "@/lib/repo/reserve";
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { clientByCode, clientByName, clientProjectCount, deleteClient, getClient, insertClient, similarClients, updateClient } from "@/lib/repo/masters";
+import { CLIENT_VER, clientByCode, clientByName, clientProjectCount, deleteClient, getClient, insertClient, similarClients, updateClient } from "@/lib/repo/masters";
 import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, reply, run, type Reply } from "@/lib/action";
+import { checkSeen } from "@/lib/fresh";
 import type { Db } from "@/lib/db";
 import type { Member } from "@/lib/roles";
 import { josa } from "@/lib/josa";
@@ -84,11 +85,11 @@ export async function saveClient(fd: FormData) {
     const back = backTo(fd, "/clients");
     const me = await requireUser();
     const id = num(fd, "num");
-    // 새 등록은 이미 저장한 전송인지부터 본다: 적은 값·겹침을 먼저 보면 이미 등록된 것을 거절해 등록 안 된 줄 안다
+    // 두 번째 전송인지, 그사이 지워졌거나 남이 고쳤는지를 적은 값보다 먼저 본다(5차 검토 54·80). 지문은 저장할 때 잠근 뒤 다시 본다
     if (!id && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
-    // 지워진 클라이언트는 적은 값보다 먼저 알린다: 고쳐도 저장할 수 없다
     const cur = id ? await getClient(id) : undefined;
     if (id && !cur) redirect(withMsg(back, "이미 삭제된 클라이언트입니다.", "error"));
+    if (cur) checkSeen(str(fd, "_ver", 40), cur, CLIENT_VER);
     const name = text(fd, "partner_name", 45, "클라이언트명");
     const code = text(fd, "partner_id", 45, "코드");
     needClient(name, code);

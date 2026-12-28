@@ -3,9 +3,10 @@ import { PARTNER_NAME_MAX } from "@/lib/rules";
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { deletePartner, getPartner, insertPartner, partnersByCompany, renamedWith, setPartnerOff, similarPartners, updatePartner, type Partner, type PartnerOff } from "@/lib/repo/masters";
+import { deletePartner, getPartner, insertPartner, PARTNER_VER, partnersByCompany, renamedWith, setPartnerOff, similarPartners, updatePartner, type Partner, type PartnerOff } from "@/lib/repo/masters";
 import { backOf, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
+import { checkSeen } from "@/lib/fresh";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
 import { partnerAccounts, payeesOf } from "@/lib/repo/accounts";
 import { PAY_COMPANY_MAX } from "@/lib/rules";
@@ -83,11 +84,11 @@ export async function savePartner(fd: FormData) {
     const me = await requireUser();
     const id = num(fd, "num");
     const back = backOf(fd, "/partners");
-    // 새 등록은 이미 저장한 전송인지부터 본다: 적은 값·겹침을 먼저 보면 이미 등록된 것을 거절해 등록 안 된 줄 안다
+    // 두 번째 전송인지, 그사이 지워졌거나 남이 고쳤는지를 적은 값보다 먼저 본다(5차 검토 54·80). 지문은 저장할 때 잠근 뒤 다시 본다
     if (!id && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
-    // 지워진 업체는 적은 값보다 먼저 알린다: 고쳐도 저장할 수 없다
     const cur = id ? await getPartner(id) : undefined;
     if (id && !cur) redirect(withMsg(back, "이미 삭제된 업체입니다.", "error"));
+    if (cur) checkSeen(str(fd, "_ver", 40), cur, PARTNER_VER);
     // 은행·계좌번호·예금주는 따로 받는다. 셋 중 하나라도 비면 이 업체로 지급요청을 만들 수 없다.
     const acc = {
       bank: normalizeBank(text(fd, "bank", 30, "은행")),

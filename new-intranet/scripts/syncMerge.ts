@@ -37,6 +37,7 @@ import { showBizNo } from "../src/lib/partnerRules";
 import { samePoSql } from "../src/lib/po";
 import { cardEventOf } from "../src/lib/cardKinds";
 import { teamNameSql } from "../src/lib/roleSql";
+import { nameLocksOf, withNameLocks } from "./syncNameLock";
 import { CUTOVER_CONSTRAINTS } from "../src/lib/constraints";
 import { HELD_BY_CARD, HELD_BY_EVENT, HELD_BY_LINE, HELD_BY_PAY } from "../src/lib/syncDrop";
 import { ENTITY_TABLES, isHiddenCol, isLegacyTable, isLocalOnlyCol, OLD_ENTITIES } from "../src/lib/legacyTables";
@@ -405,10 +406,11 @@ const chunks = (pks: Pk[]) => Array.from({ length: Math.ceil(pks.length / 200) }
  * 딸린 표의 줄이면 그 프로젝트를 먼저 잠근다: 프로젝트를 지우거나 항목 순서를 바꾸는 저장(프로젝트부터 잠근다)과 서로 끝나기를 기다린다.
  * 어느 줄인지는 직원이 쓰지 않는 두 덤프만 견주어 정하고 번호(기본 키)로 집어 잠그므로, 상관없는 줄은 잠그지도 기다리지도 않는다.
  * 바꾸고 지우는 문장도 정해 둔 번호로만 새 DB 줄을 찾는다(BY_PK).
- * 바뀌지 않았어도 판단에 쓰는 줄도 함께 잠근다: 페이먼트 덩어리의 짝(pairing 의 partners), 지울 프로젝트에 남은 견적 항목(방금 올린 페이먼트의 항목을 지우지 않게).
+ * 바뀌지 않았어도 판단에 쓰는 줄도 함께 잠근다: 페이먼트 덩어리의 짝(pairing 의 partners), 지울 프로젝트에 남은 견적 항목(방금 올린 페이먼트의 항목을 지우지 않게),
+ * 바뀐 견적 항목의 법인카드 사용(cards: cardPairing 이 있을 때. 항목을 받을지는 카드가 새 인트라넷 값인지로 정하므로).
  * 돌려주는 값: 표마다 바뀐 번호들(함께 잠근 짝은 빼고)
  */
-async function lockTouched(c: PoolConnection, names: MergeNames, plan: PlanRow[], partners: { line: string; pay: string } | null): Promise<Map<string, Pk[]>> {
+async function lockTouched(c: PoolConnection, names: MergeNames, plan: PlanRow[], partners: { line: string; pay: string } | null, cards: boolean): Promise<Map<string, Pk[]>> {
   const touched = new Map<string, Pk[]>();
   const projects = new Set<number>();
   const project = plan.find((p) => p.table === "fone_project" && p.pk.join() === "pro_num");
@@ -451,8 +453,18 @@ async function lockTouched(c: PoolConnection, names: MergeNames, plan: PlanRow[]
   const left = project?.hasBase && line?.cols.includes("pro_num")
     ? `SELECT z.num FROM ${t(names.base, project.table)} x LEFT JOIN ${t(names.stage, project.table)} n ON n.pro_num = x.pro_num JOIN ${t(names.live, LN)} z ON z.pro_num = x.pro_num WHERE n.pro_num IS NULL`
     : null;
+  // 바뀐 항목이 가리키는(지난 기준·이번 덤프·새 DB) 법인카드 사용. 항목을 잠근 뒤에 읽는다
+  const cardsOf = async (): Promise<Pk[]> => {
+    const out = new Set<number>();
+    for (const part of chunks(touched.get(LN)!))
+      for (const db of [names.base, names.stage, names.live]) {
+        const w = pkIn(line!, "x", part);
+        for (const r of await rowsOf<{ k: number }>(c, `SELECT DISTINCT x.card_num k FROM ${t(db, LN)} x WHERE ${w.sql} AND x.card_num > 0`, w.params)) out.add(Number(r.k));
+      }
+    return [...out].map((n) => [n]);
+  };
   for (const p of plan.filter((x) => x !== project).sort((a, b) => rank(a) - rank(b))) {
-    const also = p === line ? [...(await numsOf(partners?.line)), ...(await numsOf(left))] : p.table === PY ? await numsOf(partners?.pay) : [];
+    const also = p === line ? [...(await numsOf(partners?.line)), ...(await numsOf(left))] : p.table === PY ? await numsOf(partners?.pay) : p.table === "CARD_USED" && cards && line ? await cardsOf() : [];
     await lock(p, [...new Map([...touched.get(p.table)!, ...also].map((k) => [k.join(), k])).values()]);
     // 페이먼트를 기다리는 사이 그 페이먼트의 항목이 바뀌었으면 새 항목도
     if (p.table === PY && line) await lock(line, await numsOf(partners?.line));
@@ -472,8 +484,12 @@ export type MergeOpts = { originKnown: boolean };
  * 옛 자료를 옮기려고 이 연결의 엄격 검사를 끄는데, 끝나면(실패해도) 부르기 전 값으로 되돌린다.
  * 이 연결은 웹과 같은 연결 묶음에서 빌려 온 것이라, 되돌리지 않으면 뒤에 같은 연결로 하는 저장(업체 계좌 맞추기·기록)이
  * 너무 긴 값을 오류 없이 잘라 넣는다.
+ * 이름·코드·번호가 새로 생기거나 바뀐 회차는 화면과 같은 이름 잠금 안에서 한다(syncNameLock.ts).
  */
 export async function mergeAws(c: PoolConnection, names: MergeNames, opts: MergeOpts, log: (m: string) => void = () => {}): Promise<MergeResult> {
+  return withNameLocks(c, await nameLocksOf(c, names), () => mergeAwsLocked(c, names, opts, log));
+}
+async function mergeAwsLocked(c: PoolConnection, names: MergeNames, opts: MergeOpts, log: (m: string) => void): Promise<MergeResult> {
   const [[{ mode }]] = (await c.query("SELECT @@SESSION.sql_mode mode")) as unknown as [{ mode: string }[]];
   try {
     try {
@@ -594,7 +610,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
   await c.beginTransaction();
   const lockedFrom = Date.now();
   try {
-    const touched = await lockTouched(c, names, plan, pair.partners);
+    const touched = await lockTouched(c, names, plan, pair.partners, !!cards);
     const approvals = await snapshotApprovals(c, live, plan, liveTables, touched);
     for (const p of plan) {
       const L = t(live, p.table), B = t(base, p.table), N = t(stage, p.table);

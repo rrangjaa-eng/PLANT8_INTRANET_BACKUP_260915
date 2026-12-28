@@ -19,7 +19,6 @@ import { offWhy } from "@/lib/repo/lineLock";
 import { CarryNote } from "@/components/CarryNote";
 import { AddRowButton, NewLineRows } from "@/components/NewLineRows";
 import { CompanyFix, LineBody, LineCates, LineCells, LineRow, WhenShown } from "@/components/LineCells";
-import { Once } from "@/components/Once";
 import { fixCompany, removeLine, saveLinesBulk } from "../../lineActions";
 import { DelButton } from "@/components/DelButton";
 import { ConfirmButton } from "@/components/Confirm";
@@ -37,6 +36,7 @@ import { PartnerNames, UnknownPartners } from "@/components/PartnerNames";
 import { lineAnchor } from "@/lib/lineAnchor";
 import { ListLink } from "@/components/ListLink";
 import { ActionForm } from "@/components/ActionForm";
+import { Once } from "@/components/Once";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "실행가·페이먼트 등록" };

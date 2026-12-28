@@ -3,10 +3,11 @@ import { redirect } from "next/navigation";
 import { requireAdminTeam } from "@/lib/session";
 import { FormError, intOf, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
+import { checkSeen } from "@/lib/fresh";
 import { audit } from "@/lib/audit";
 import { josa } from "@/lib/josa";
 import {
-  cate2CountOf, deleteCate1, deleteCate2, getCate1, getCate2, insertCate1, insertCate2,
+  CATE1_VER, CATE2_VER, cate2CountOf, deleteCate1, deleteCate2, getCate1, getCate2, insertCate1, insertCate2,
   renameCate1, setCateOff, updateCate2, usageOfCate,
 } from "@/lib/repo/masters";
 import { isFixedCate1, isFixedCate2 } from "@/lib/cateRules";
@@ -30,7 +31,7 @@ const orderOf = (fd: FormData) => intOf(fd.get("align"), "순서", { min: 0, max
 export async function addCate1(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
-    // 이미 저장한 전송인지부터 본다: 적은 값·겹침을 먼저 보면 방금 추가한 것과 겹친다고 잘못 알린다(소분류도 같다)
+    // 두 번째 전송인지 가장 먼저 본다: 다른 검사를 먼저 하면 방금 추가한 것과 겹친다거나 그사이 지워졌다고 잘못 알린다(소분류도 같다)
     if (!(await firstTime(fd))) redirect(withMsg(BASE, "이미 추가되었습니다."));
     const title = nameOf(fd, "대분류 이름");
     // 이름 겹침은 저장(insertCate1 등)이 두 번 눌림 표를 적고 잠근 뒤 본다: 여기서 먼저 보면 동시에 두 번 온 같은 추가가 방금 추가한 것과 겹친다고 알린다. 변경 기록도 같은 트랜잭션
@@ -45,6 +46,8 @@ export async function renameCate1Action(fd: FormData) {
     const cur = await getCate1(num(fd, "num"));
     if (!cur) redirect(withMsg(BASE, "이미 삭제된 대분류입니다.", "error"));
     if (isFixedCate1(cur.cate_num)) throw new FormError(FIXED);
+    // 그사이 남이 고쳤는지를 적은 값보다 먼저 본다(5차 검토 80). 저장할 때 잠근 뒤 다시 본다
+    checkSeen(str(fd, "_ver", 40), cur, CATE1_VER);
     const title = nameOf(fd, "대분류 이름");
     // 잠근 뒤 화면 지문을 견주고, 바꾸기 전 이름도 잠근 뒤 읽는다(동시-13). 변경 기록은 같은 트랜잭션(동시-16)
     const { moved, same } = await renameCate1(cur.cate_num, str(fd, "_ver", 40), title, (c, r) =>
@@ -75,8 +78,9 @@ export async function removeCate1(fd: FormData) {
 export async function addCate2(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
-    if (!(await firstTime(fd))) redirect(withMsg(at(num(fd, "c1")), "이미 추가되었습니다."));
-    const c1 = await getCate1(num(fd, "c1"));
+    const into = num(fd, "c1");
+    if (!(await firstTime(fd))) redirect(withMsg(at(into), "이미 추가되었습니다."));
+    const c1 = await getCate1(into);
     if (!c1) redirect(withMsg(BASE, "이미 삭제된 대분류입니다.", "error"));
     if (isFixedCate1(c1.cate_num)) throw new FormError(FIXED);
     const title = nameOf(fd, "소분류 이름");
@@ -94,6 +98,7 @@ export async function saveCate2(fd: FormData) {
     if (!cur) redirect(withMsg(BASE, "이미 삭제된 소분류입니다.", "error"));
     const c1 = Number(cur.CATE_NUM);
     if (isFixedCate2(cur.NUM)) throw new FormError(FIXED);
+    checkSeen(str(fd, "_ver", 40), cur, CATE2_VER);
     const title = nameOf(fd, "소분류 이름");
     const align = orderOf(fd);
     // 잠근 뒤 화면 지문(이름·순서)을 견주고 바꾸기 전 이름도 잠근 뒤 읽는다(동시-13). 변경 기록은 같은 트랜잭션(동시-16)
