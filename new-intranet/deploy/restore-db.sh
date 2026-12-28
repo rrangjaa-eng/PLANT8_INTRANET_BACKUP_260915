@@ -8,7 +8,7 @@
 #
 # 시각은 한국 시간이다. 아무 시각으로 되살릴 수 있는 범위는 최근 PITR_DAYS(deploy/config.env)일(common.sh db_protect). 그보다 전은 백업 번호로 한다.
 # 실제 되살리기 순서: 저장 막기 표시(빈 DB <DB>_restoring)를 만들고 15분 자동 가져오기 멈춤(도는 회차와 이미 시작한 저장이 끝날 때까지 기다림)
-#   → 그때 자료로 복제본 만들기 → 복제본 자료를 파일로 내보내기 → 지금 운영 DB를 백업(되돌릴 길)·변경 기록·메일 보내는 곳 따로 받기
+#   → 그때 자료로 복제본 만들기 → 복제본에서 로그인 모두 끊기 → 복제본 자료를 파일로 내보내기 → 지금 운영 DB를 백업(되돌릴 길)·변경 기록·메일 보내는 곳 따로 받기
 #   → 운영 DB를 비우고 파일을 들여오기 → 표를 지금 버전에 맞추고 하던 일 끊기(scripts/afterRestore.ts) → 받아 둔 것 다시 넣기
 #   → 자동 가져오기를 되살리기 전 상태로, 표시 지움 → 복제본 지움.
 # 표시 DB 가 있는 동안 웹은 모든 저장을 막고 「자료를 되살리는 중」을 보인다(src/lib/restoreHold.ts, 12-24 사용자 결정 「되살리는 동안 보기만」).
@@ -17,6 +17,7 @@
 # 「다 들어옴」을 가를 수 없다. 멈춘 뒤의 모든 판단(풀어도 되나, 다시 하면 무엇을 이어 쓰나, 자동 가져오기를 켜나)은 이 기록으로만 한다.
 #   stage: before = 운영 DB 를 아직 비우지 않음, wiped = 비웠고 자료가 다 들어오지 않음, data-in = 자료가 다 들어옴, ready = 뒷일도 끝나 풀기만 남음
 #   sched: 되살리기 전 자동 가져오기 상태(ENABLED·PAUSED·none)  stopped: 1 = 스크립트가 멈추며 적음(0 이면 아직 도는 중이거나 창이 닫힘)
+#   todo: 되살린 뒤 사람이 할 일(줄마다 하나). 창이 닫혀 못 봤어도 --release 가 다시 보인다
 #   files: 비우기 전에 받아 둔 변경 기록·메일 보내는 곳 파일의 앞 이름  backup: 비우기 전 백업 번호
 # 비운 뒤 멈춘 것은 같은 명령을 다시 돌리면 된다. 그때의 운영 DB 는 반쯤 바뀐 것이라 백업·변경 기록을 새로 받지 않고 처음 받아 둔 것을 쓴다.
 # 운영 DB 이름·주소가 그대로라 웹·가져오기 설정을 바꿀 일이 없다. 그 시각 뒤에 들어온 입력은 사라진다(백업에는 남는다).
@@ -40,6 +41,8 @@ gcloud config set project "$PROJECT_ID" >/dev/null
 # ── 어디까지 했나 ──
 STATE="$BUCKET/state/restore.txt"
 S_stage=""; S_sched=""; S_stopped=0; S_run=""; S_files=""; S_backup=""; S_what=""
+# 되살린 뒤 사람이 할 일. 기록과 함께 적고 함께 읽는다(state_write·state_read)
+TODO=()
 # 기록을 읽는다. 0 = 읽음(S_ 값에 담음), 2 = 기록이 없음, 1 = 읽지 못함
 state_read() {
   local out k v err; err="$(mktemp)"
@@ -48,9 +51,9 @@ state_read() {
     cat "$err" >&2; rm -f "$err"; return 1
   fi
   rm -f "$err"
-  S_stage=""
+  S_stage=""; TODO=()
   while IFS='=' read -r k v; do
-    case "$k" in stage|sched|stopped|run|files|backup|what) printf -v "S_$k" '%s' "$v" ;; esac
+    case "$k" in stage|sched|stopped|run|files|backup|what) printf -v "S_$k" '%s' "$v" ;; todo) TODO+=("$v") ;; esac
   done <<<"$out"
   STATE_TEXT="$out"
   case "$S_stage" in before|wiped|data-in|ready) return 0 ;; *) echo "되살리기 기록을 알아볼 수 없습니다: $STATE" >&2; return 1 ;; esac
@@ -60,7 +63,8 @@ state_write() {
   lock_mine || return 1
   local i
   for i in 1 2 3; do
-    printf 'stage=%s\nsched=%s\nstopped=%s\nrun=%s\nfiles=%s\nbackup=%s\nwhat=%s\n' "$S_stage" "$S_sched" "$S_stopped" "$S_run" "$S_files" "$S_backup" "$S_what" \
+    { printf 'stage=%s\nsched=%s\nstopped=%s\nrun=%s\nfiles=%s\nbackup=%s\nwhat=%s\n' "$S_stage" "$S_sched" "$S_stopped" "$S_run" "$S_files" "$S_backup" "$S_what"
+      [ "${#TODO[@]}" = 0 ] || printf 'todo=%s\n' "${TODO[@]//$'\n'/ }"; } \
       | gcloud storage cp - "$STATE" >/dev/null && return 0
     [ "$i" = 3 ] || sleep "${READ_WAIT_SEC:-10}"
   done
@@ -97,10 +101,14 @@ release_hold() {
   case "$rc" in 0) echo "저장 막기를 풀었습니다($HOLD_DB 지움).";; 2) ;; *) echo "저장 막기 표시($HOLD_DB)를 지우지 못했습니다. 인트라넷은 아직 보기만 됩니다. 다시 실행하세요: $ME --release"; return 1;; esac
   HELD=0
   # 비우기 전에 멈춘 것이라도 이제 남은 것은 자동 가져오기 켜기뿐이다(--release 가 이 기록을 보고 이어서 한다)
+  # (비우기 전이면 되살린 것이 없으므로 what 을 비워, 이어서 할 때 「되살렸습니다」라고 하지 않게 한다)
+  [ "$S_stage" != before ] || [ "$sched" = 0 ] || S_what=""
   [ "$sched" = 0 ] || { stage ready || true; echo "자동 가져오기만 남았습니다. 다시 실행하세요: $ME --release"; return 2; }
-  # 못 지워도 해가 없다: 저장 막기 표시가 없으면 이 기록으로는 자동 가져오기 켜기만 다시 묻는다
-  gcloud storage rm "$STATE" >/dev/null 2>&1 || true
+  # 되살리기가 끝난 기록은 할 일을 다 보인 뒤에 지운다(last_words)
+  [ "$S_stage" = ready ] || state_drop
 }
+# 못 지워도 해가 없다: 저장 막기 표시가 없으면 이 기록으로는 할 일을 다시 보이고 자동 가져오기 켜기만 묻는다
+state_drop() { gcloud storage rm "$STATE" >/dev/null 2>&1 || true; }
 # 끝까지 됐을 때: 풀고 잠금을 놓는다. 저장 막기를 못 풀었으면 잠금도 쥔 채 둔다(표가 옛 모양일 수 있는 DB 에 배포가 끼어들지 않게)
 open_up() {
   local rc=0
@@ -172,9 +180,9 @@ put_keep() { keep_table_sql | run_sql mail-table && import_csv "$S_files-mail.cs
 put_lost() { lost_table_sql | run_sql lost-table && import_csv "$S_files-lost.csv" "$LOST_TABLE" "$LOST_COLS" && lost_sql "$1" | run_sql lost; }
 
 # 자료가 다 들어온 뒤의 일. 처음 되살리기와 --release 가 같은 이 함수를 쓴다. 여러 번 돌려도 된다
-TODO=()
 finish() {
   local kept=1 who first
+  TODO=()
   step "5 표를 지금 버전에 맞추고 되살린 DB 의 하던 일 끊기"
   # 받아 둔 것을 넣기 전에 한다: 되살린 표가 그 시각의 모양이라 지금 표의 칸이 없을 수 있다
   migrate_db || { echo "표를 맞추지 못했습니다. 콘솔 → Cloud Run → 작업 로그(${SERVICE}-migrate)의 오류를 보고, 계속되면 개발 담당에게 보내 주세요."; exit 1; }
@@ -195,14 +203,10 @@ finish() {
   elif export_csv "$S_files-lost-who.csv" "$(lost_who_query)" && who="$(gcloud storage cat "$S_files-lost-who.csv" | tr -d '"')"; then
     first="$(sed -n 's/^사람,.*,\([0-9-]*\)$/\1/p' <<<"$who" | sort | sed -n 1p)"
     if [ -n "$first" ]; then
-      echo "사라진 입력을 한 사람과 건수:"
-      sed -n 's/^사람,\(.*\),\([0-9]*\),[0-9-]*$/  \1: \2건/p' <<<"$who"
-      TODO+=("인트라넷 → 시스템 설정 → 변경 기록에서 기간 시작을 ${first}로 두고 「${LOST_MARK% }」으로 검색해, 그 줄을 입력한 사람에게 다시 입력해 달라고 알리세요.")
+      TODO+=("인트라넷 → 시스템 설정 → 변경 기록에서 기간 시작을 ${first}로 두고 「${LOST_MARK% }」으로 검색해, 그 줄을 입력한 사람에게 다시 입력해 달라고 알리세요. 사람과 건수: $(sed -n 's/^사람,\(.*\),\([0-9]*\),[0-9-]*$/\1 \2건/p' <<<"$who" | paste -sd'|' | sed 's/|/, /g')")
     else echo "이번에 사라진 입력은 없습니다."; fi
     if grep -q '^계정,' <<<"$who"; then
-      echo "직원 계정에 한 일도 되돌아갔습니다(막은 계정이 다시 열리고 비밀번호가 예전 것으로 돌아갔을 수 있음):"
-      sed -n 's/^계정,\(.*\),\([^,]*\),\([0-9-]*\)$/  \3 \2: \1/p' <<<"$who"
-      TODO=("먼저 위 직원 계정의 로그인 막기·비밀번호·권한을 다시 하세요." "${TODO[@]}")
+      TODO=("먼저 아래 직원 계정의 로그인 막기·비밀번호·권한을 다시 하세요. 직원 계정에 한 일도 되돌아가, 막은 계정이 다시 열리고 비밀번호가 예전 것으로 돌아갔을 수 있습니다: $(sed -n 's/^계정,\(.*\),\([^,]*\),\([0-9-]*\)$/\3 \2 \1/p' <<<"$who" | paste -sd'|' | sed 's/|/ \/ /g')" "${TODO[@]}")
     fi
   else
     TODO+=("사라진 입력은 변경 기록에 넣었지만 사람별 건수를 보이지 못했습니다. 인트라넷 → 시스템 설정 → 변경 기록에서 기간을 비우고 「${LOST_MARK% }」으로 검색해 보세요. 직원 계정(로그인 막기·비밀번호)을 바꾼 줄부터 다시 하세요.")
@@ -216,6 +220,8 @@ last_words() {
   echo; echo "완료: 운영 DB 자료를 되살렸습니다(${S_what}). 인트라넷에 다시 로그인해 그때 자료가 보이는지 확인하세요."
   for t in "${TODO[@]}"; do echo "할 일: $t"; done
   [ -z "$S_backup" ] || echo "되살리기 전으로 되돌리려면: $ME --backup $S_backup"
+  # 남은 일이 있으면(2) 기록을 남겨 --release 가 이어서 한다
+  [ "$rc" != 0 ] || state_drop
   exit "$rc"
 }
 
@@ -248,10 +254,15 @@ fi
 
 if [ "$RELEASE" = 1 ]; then
   if [ "$HOLD" = 0 ]; then
-    if [ "$S_stage" != ready ] || [ "$S_sched" != ENABLED ]; then
+    # 풀기까지 됐는데 할 일을 보이기 전에 창이 닫힌 것: 바꿀 것이 없으므로 보이기만 한다
+    if [ "$S_stage" = ready ] && [ "$S_sched" != ENABLED ]; then
+      [ -z "$NOW" ] || { echo "운영 잠금이 남아 있습니다. 되살리기를 돌리던 창이 닫힌 것이 맞으면 bash deploy/unlock.sh $PROJECT_ID"; last_words 2; }
+      last_words 0
+    fi
+    if [ "$S_stage" != ready ]; then
       echo "저장 막기가 걸려 있지 않아 할 일이 없습니다. 운영 잠금만 남았으면 bash deploy/unlock.sh $PROJECT_ID"; exit 0
     fi
-    echo "되살리기는 끝났고 자동 가져오기 켜기만 남았습니다. 켜려면 풀기 라고 적고 Enter:"
+    echo "되살리기는 멈췄거나 끝났고 자동 가져오기 켜기만 남았습니다. 켜려면 풀기 라고 적고 Enter:"
   elif [ "$S_stage" = wiped ]; then
     guide; echo "저장 막기를 풀지 않았습니다. 아무것도 바꾸지 않았습니다."; exit 1
   else
@@ -263,7 +274,11 @@ if [ "$RELEASE" = 1 ]; then
   if [ "$HOLD" = 0 ]; then
     trap lock_drop EXIT
     lock_take restore || exit 1
-    release_hold; exit
+    RC=0; release_hold || RC=$?
+    [ "$RC" != 1 ] || exit 1
+    # 운영 DB 를 비우기 전에 멈춘 것이면 되살린 자료가 없으므로 완료라고 하지 않는다
+    [ -n "$S_what" ] || { [ "$RC" != 0 ] || state_drop; exit "$RC"; }
+    last_words "$RC"
   fi
   trap cleanup EXIT
   take_over || exit 1
@@ -368,6 +383,9 @@ set_lifecycle || echo "  (버킷 보관 기간을 맞추지 못했습니다. 되
 OBJ="$BUCKET/restore/${CLONE}.sql.gz"
 CLONE_SA="$(gcloud sql instances describe "$CLONE" --format='value(serviceAccountEmailAddress)')"
 retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${CLONE_SA}" --role=roles/storage.objectAdmin --condition=None >/dev/null
+# 내보내기 전에 복제본에서 로그인을 모두 끊어 둔다: 운영 DB 에 자료가 들어오는 순간부터 옛 로그인이 통하지 않는다(common.sh cut_all_sql)
+cut_all_sql | gcloud storage cp - "$BUCKET/restore/${CLONE}-cut.sql" >/dev/null
+sqlop gcloud sql import sql "$CLONE" "$BUCKET/restore/${CLONE}-cut.sql" --database="$DB"
 sqlop gcloud sql export sql "$CLONE" "$OBJ" --database="$DB"
 grant_live
 

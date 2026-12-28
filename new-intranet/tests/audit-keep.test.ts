@@ -5,7 +5,7 @@
  *   - 보관: 열람 1년, 나머지 5년
  * 시험 기록은 actor_id 「__t_keep」로 적고 끝에 지운다.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { dbUp } from "./dbUp";
 import { exec, one, rows } from "@/lib/db";
 import { nowKst } from "@/lib/dates";
@@ -84,6 +84,19 @@ describe("열람 기록", () => {
     expect(await auditView(ME, { kind: "partner", title: "업체 목록", note: "2쪽 · 20곳" })).toBe(true);
     expect(await auditView(ME, { kind: "payment", num: 7, title: "P.NO 7", note: "인쇄" })).toBe(true);
     expect((await mine()).map((r) => r.action)).toEqual([VIEW_ACTION, VIEW_ACTION, VIEW_ACTION]);
+  });
+
+  it("앞선 열람을 확인하지 못해도(되살리는 동안 표가 잠깐 없음) 서버 기록에는 누가 무엇을 봤는지 남고, 이름은 적지 않는다", async () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(process.stderr, "write").mockImplementation((x) => (lines.push(String(x)), true));
+    const broken = { query: async () => { throw new Error("no table"); }, execute: async () => { throw new Error("no table"); } } as never;
+    try {
+      expect(await auditView(ME, { kind: "partner", num: 7, title: "비밀 업체" }, broken)).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(lines.join("\n")).toMatch(new RegExp(`되살리는 중 열람\\(partner\\): ${ME.neo_id} 번호 7`));
+    expect(lines.join("\n")).not.toContain("비밀 업체");
   });
 
   it("변경 기록 화면 「전체」에서는 열람·로그인이 빠지고, 작업을 「열람」으로 고르면 보인다", async (ctx) => {

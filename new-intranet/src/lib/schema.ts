@@ -108,7 +108,7 @@ async function oldTablesState(run: (sql: string) => Promise<unknown>): Promise<"
  * 전환이 옛 표를 갈아 끼우는 중이면 아무것도 하지 않고, 이 버전이 더할 표가 있으면 오류로 멈춘다(표 없이 새 버전이 뜨지 않게).
  * 상태는 잠금을 쥔 뒤에 본다: 물어본 뒤 잠그면 그사이 전환이 시작될 수 있다.
  * 갈아 끼우다 멈춘 DB 에는 sql/ 만 실행하고 옛 표 맞추기는 하지 않는다: 반쯤 들어온 옛 표를 보고 딸린 기록을 지우지 않게. 다시 한 전환이 맞춘다.
- * opt.job: 가져오기 작업이 부른다. 작업은 한 번에 하나라 「진행 중」이 남아 있으면 지난 전환이 끊긴 것(half)이다.
+ * opt.job: 도는 전환이 있을 수 없는 곳에서 부른다(한 번에 하나만 도는 가져오기 작업, 되살린 DB). 「진행 중」이 남아 있으면 끊긴 전환(half)이다.
  */
 export async function applySchema(db: Queryable, log: (m: string) => void = () => {}, dir = sqlDir(), opt: { job?: boolean } = {}): Promise<string[]> {
   // 잠금은 연결에 붙으므로 처음부터 끝까지 한 연결로 한다
@@ -173,6 +173,9 @@ export async function applySchema(db: Queryable, log: (m: string) => void = () =
     if (conn !== db) (conn as PoolConnection).release();
   }
 }
+
+/** 옛 표가 온전한가(전환이 갈아 끼우는 중이거나 갈아 끼우다 멈춘 DB 가 아닌가). 옛 표를 읽어 새 표를 채우는 일은 온전할 때만 한다(scripts/migrate.ts) */
+export const oldTablesWhole = async (db: Queryable) => (await oldTablesState((sql) => q(db, sql))) === "whole";
 
 /** 아직 실행하지 않은 sql/ 파일. 표 기록이 없으면 모든 파일 */
 export async function pendingSchema(db: Queryable, dir = sqlDir()): Promise<string[]> {
