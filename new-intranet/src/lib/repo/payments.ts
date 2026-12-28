@@ -18,7 +18,7 @@ import { payeesOf } from "./accounts";
 import { auditDue, auditPayment } from "./paymentAudit";
 import { dropRejected, keepRejected } from "./paymentReject";
 import { getMemberById } from "./members";
-import { checkRound, isRequestSql, roundSql } from "../round";
+import { checkRound, dueSeenOf, isRequestSql, ROUND_MOVED, roundSql } from "../round";
 import { lockTaxRules } from "../settings";
 
 export type Payment = {
@@ -673,10 +673,11 @@ export async function madeBy(p: Pick<Payment, "num" | "pay_wirteid" | "paywrite_
  * 잠근 페이먼트(p)의 지급예정일을 적고 같은 트랜잭션에 기록한다. 한 건 저장·관리팀 승인·여러 건 저장이 모두 이것으로 적는다.
  * seen: 화면이 본 저장된 날짜("" = 없음). 그사이 다른 사람이 다른 날짜로 바꿨으면 적지 않고 moved. undefined 면 견주지 않는다(화면 없이 부를 때).
  */
-async function putDue(p: Payment, iso: string, actor: Member, seen: string | undefined, c: Db): Promise<{ before: string; moved: boolean }> {
+/** seen: 화면이 본 값(round.dueSeenOf). moved: 그사이 날짜가 바뀌었거나 요청이 다시 올라왔다 */
+async function putDue(p: Payment, iso: string, actor: Member, seen: string | undefined, c: Db): Promise<{ before: string; moved: false | "due" | "round" }> {
   const before = p.due_date ?? "";
   if (before === iso) return { before, moved: false };
-  if (seen !== undefined && seen !== before) return { before, moved: true };
+  if (seen !== undefined && seen !== dueSeenOf(p)) return { before, moved: seen.endsWith(`/${before}`) ? "round" : "due" };
   await saveDue(p.num, iso, actor, c);
   await auditDue(actor, p, before, iso, c);
   return { before, moved: false };
@@ -688,8 +689,8 @@ async function dueActor(me: Member, c: Db): Promise<Member> {
   return now;
 }
 export const DUE_ADMIN_ONLY = "지급예정일은 관리팀만 정할 수 있습니다.";
-const dueMoved = (now: string) =>
-  new FormError(`이 화면을 연 뒤에 지급예정일이 바뀌어 저장하지 않았습니다. 지금 지급예정일은 ${now ? showDate(now) : "비어 있음"}입니다. 확인하고 다시 눌러 주세요.`);
+const dueMoved = (r: { before: string; moved: false | "due" | "round" }) =>
+  new FormError(r.moved === "round" ? ROUND_MOVED : `이 화면을 연 뒤에 지급예정일이 바뀌어 저장하지 않았습니다. 지금 지급예정일은 ${r.before ? showDate(r.before) : "비어 있음"}입니다. 확인하고 다시 눌러 주세요.`);
 
 /**
  * 지급예정일만 따로 저장. 지급요청서를 잠근 뒤 지금도 저장할 수 있는 상태인지 다시 본다
@@ -702,19 +703,19 @@ export async function saveDueChecked(num: number, iso: string, me: Member, seen?
     const actor = await dueActor(me, c);
     if (!p || !paymentDueEditable(actor, p)) return null;
     const r = await putDue(p, iso, actor, seen, c);
-    if (r.moved) throw dueMoved(r.before);
+    if (r.moved) throw dueMoved(r);
     return { before: r.before };
   }, undefined, PAYMENT_LOCK_TX);
 }
 
 export type DuesSaved = {
-  saved: number[]; /** 이미 그 날짜 */ same: number[]; /** 그사이 다른 사람이 바꿈(지금 날짜) */ moved: { num: number; now: string }[];
+  saved: number[]; /** 이미 그 날짜 */ same: number[]; /** 그사이 다른 사람이 바꿈(지금 날짜) */ moved: { num: number; now: string }[]; /** 그사이 요청이 취소되었다가 다시 올라옴 */ again: number[];
   /** 승인요청 전이거나 반려됨 */ closed: number[]; /** 삭제됨 */ gone: number[];
 };
 /** 여러 건의 지급예정일을 한 트랜잭션으로 저장한다(중간에 오류가 나면 하나도 저장하지 않는다). 번호 순으로 잠근다. 저장할 수 없는 건은 건너뛰고 알린다 */
 export async function saveDuesChecked(picks: { num: number; seen: string }[], iso: string, me: Member): Promise<DuesSaved> {
   return tx(async (c) => {
-    const out: DuesSaved = { saved: [], same: [], moved: [], closed: [], gone: [] };
+    const out: DuesSaved = { saved: [], same: [], moved: [], again: [], closed: [], gone: [] };
     const locked: { num: number; seen: string; p: Payment | undefined }[] = [];
     for (const x of [...picks].sort((a, b) => a.num - b.num)) locked.push({ ...x, p: await lockPayment(x.num, c) });
     // 모두 잠근 뒤 한 번 읽는다: 앞 건의 잠금을 기다리는 사이 바뀐 역할도 보게
@@ -724,7 +725,8 @@ export async function saveDuesChecked(picks: { num: number; seen: string }[], is
       else if (!paymentDueEditable(actor, p)) out.closed.push(num);
       else {
         const r = await putDue(p, iso, actor, seen, c);
-        if (r.moved) out.moved.push({ num, now: r.before });
+        if (r.moved === "round") out.again.push(num);
+        else if (r.moved) out.moved.push({ num, now: r.before });
         else (r.before === iso ? out.same : out.saved).push(num);
       }
     }
@@ -785,7 +787,7 @@ export async function applyPaymentAction(
     if (ceoPassed) await logApproval("payment", p.num, p.pro_num, AUTO_PASS_ACTION.ceo, ceoPassed, "", c);
     if (action === "adminApprove" && due !== undefined) {
       const r = await putDue(p, due, actor, dueSeen, c);
-      if (r.moved) throw dueMoved(r.before);
+      if (r.moved) throw dueMoved(r);
       return { ...p, dueBefore: r.before, ceoPassed: !!ceoPassed };
     }
     return { ...p, ceoPassed: !!ceoPassed };

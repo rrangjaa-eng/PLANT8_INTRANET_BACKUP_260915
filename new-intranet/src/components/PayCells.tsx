@@ -4,6 +4,7 @@ import { signedAmount, won } from "@/lib/money";
 import { DATE_RANGE, projectDateLines, showDate, showDates } from "@/lib/dates";
 import type { AccountMatch } from "@/lib/bankAccount";
 import { duePrefill, paidOut, rejectLabel, rejectedStepOf } from "@/lib/rules";
+import { dueSeenOf } from "@/lib/round";
 import { shownName } from "@/lib/projectCode";
 import { requestedAt, type PaymentRow } from "@/lib/repo/payments";
 import type { DueChange } from "@/lib/repo/paymentSigns";
@@ -84,7 +85,7 @@ export function PayDueCell({ p, editable, approveForm, back, moved, pickForm }: 
           </ActionForm>
         )}
         <DateInput name="due_date" form={form} defaultValue={prefill} {...DATE_RANGE}
-          seen={{ name: "_due_seen", value: p.due_date ?? "" }} bulk={pickForm ? { pick, name: `_due_seen_${p.num}`, form: pickForm } : undefined} aria-label={`P.NO ${p.num} 지급예정일`} />
+          seen={{ name: "_due_seen", value: dueSeenOf(p) }} bulk={pickForm ? { pick, name: `_due_seen_${p.num}`, form: pickForm } : undefined} aria-label={`P.NO ${p.num} 지급예정일`} />
         <button className="btn mini" type="submit" form={form} formAction={savePayDue} aria-label={`P.NO ${p.num} 지급예정일 저장`}>저장</button>
         {!p.due_date && !!prefill && <span className="sub due-unsaved">저장 전</span>}
       </span>

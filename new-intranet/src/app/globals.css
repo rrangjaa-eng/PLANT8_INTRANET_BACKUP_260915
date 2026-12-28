@@ -33,6 +33,7 @@
   --rail-mini: 50px;      /* 접힌 왼쪽 메뉴 폭(아이콘에 올리면 이름이 이 폭 옆에 나온다) */
   --co-w: 150px;          /* 업체 칸 폭(화면). A4 인쇄 문서는 26mm */
   --touch: 44px;          /* 휴대폰 손가락으로 누르는 단추·입력 칸 최소 높이 */
+  --touch-cell: 36px;     /* 휴대폰에서 옆으로 미는 표 안의 단추·입력 칸·정렬 단추 높이: 줄이 지나치게 높아지지 않게 한 단계 작게 */
   --tab-h: 56px;          /* 휴대폰 아래쪽 메뉴 높이(「전체」 목록이 그 위에 뜬다) */
 }
 /* 화면 폭 기준(760·900·1100·1280·1300·1440px)은 @media 가 변수를 못 써 숫자로 적는다.
@@ -661,7 +662,7 @@ td.n.plus { color: #1e7a12; }
   .main input:is([type=checkbox], [type=radio]):not(td *), .m-page input:is([type=checkbox], [type=radio]) { width: 20px; height: 20px; flex: none; }
   .main .btn, .main .btn.small, .main .btn.mini { display: inline-flex; align-items: center; justify-content: center; min-height: var(--touch); min-width: 0; padding: 8px 14px; font-size: 15px; line-height: 20px; border-radius: 6px; white-space: normal; text-align: center; }
   /* 옆으로 미는 표 안의 단추는 줄 높이를 지나치게 키우지 않게 한 단계 작게 */
-  :is(.tbl-wrap:not(.m-cards), .taxrules) td .btn:is(*, .small, .mini) { min-height: 36px; padding: 4px 10px; font-size: 14px; white-space: nowrap; }
+  :is(.tbl-wrap:not(.m-cards), .taxrules) td .btn:is(*, .small, .mini) { min-height: var(--touch-cell); padding: 4px 10px; font-size: 14px; white-space: nowrap; }
   html:not([data-pop]) .m-page .btn.pop-only { display: none; }
   /* 경로 줄(홈으로 > 행사명 > …) 옆 단추(「항목 추가」·「조정 항목 추가」)는 줄어들며 두 줄로 꺾이지 않는다. 좁으면 경로 글자가 꺾인다 */
   .crumbbar > .btn { flex: none; white-space: nowrap; }
@@ -673,7 +674,7 @@ td.n.plus { color: #1e7a12; }
   .pager { gap: 4px; flex-wrap: nowrap; }
   .pager .pc, .pager .far { display: none; }
   .pager .mo { display: inline-flex; }
-  .pager a, .pager span { min-width: 40px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; font-size: 14px; border-radius: 6px; }
+  .pager a, .pager span { min-width: 40px; min-height: var(--touch); display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; font-size: 14px; border-radius: 6px; }
   .pager a { background: #fff; }
   .pager span.cur { background: var(--top); color: #fff; }
   .main .stats { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 14px; gap: 6px 16px; }
@@ -725,7 +726,7 @@ td.n.plus { color: #1e7a12; }
   .m-cards thead tr { display: flex; align-items: center; gap: 6px; overflow-x: auto; padding: 0 0 8px; scrollbar-width: none; }
   .m-cards thead tr::before { content: "정렬"; flex: none; font-size: 12px; color: var(--muted); }
   .m-cards thead tr + tr, .m-cards thead th { display: none; }
-  .m-cards thead th.sortable { display: block; flex: none; padding: 7px 12px; border: 1px solid #bbb; border-radius: 999px; background: #fff; color: #333; font-size: 13px; line-height: 18px; font-weight: 400; white-space: nowrap; }
+  .m-cards thead th.sortable { display: block; flex: none; padding: 7px 12px; border: 1px solid #bbb; border-radius: 999px; background: #fff; color: #333; font-size: 13px; line-height: 20px; font-weight: 400; white-space: nowrap; }
   .m-cards thead th.sortable br, .m-cards thead th.sortable .sub { display: none; }
   .m-cards thead th.sortable .arr { position: static; display: none; margin-left: 4px; font-size: 10px; }
   .m-cards thead th.sortable.sorted { background: var(--top); border-color: var(--top); color: #fff; font-weight: 600; }
@@ -783,7 +784,7 @@ td.n.plus { color: #1e7a12; }
   .m-cards td.row-actions.go .btn, .m-cards td.row-actions.go .btn.mini { flex: 1; padding: 8px 2px; font-size: 13px; }
   .m-cards tbody tr > td.m-del { order: 3; grid-column: 1 / -1; text-align: right; }
   .m-cards td.m-del .row-actions.tight { justify-content: flex-end; }
-  .m-cards td.m-del .del { min-height: 36px; padding: 0 6px; gap: 4px; font-size: 13px; color: #777; }
+  .m-cards td.m-del .del { min-height: var(--touch-cell); padding: 0 6px; gap: 4px; font-size: 13px; color: #777; }
   .m-cards td.m-del .del .sr { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
 
   /* 결재 대기 화면: 결재 단추는 카드 폭 그대로 나란히 */
@@ -810,7 +811,7 @@ td.n.plus { color: #1e7a12; }
 
   /* 법인카드 등록: 사용 카드는 누르기 쉽게 한 줄에 하나, 여러 줄 입력 표는 줄마다 상자로 */
   .m-page .form-grid fieldset { border-radius: 8px; padding: 10px 12px; }
-  .m-page .form-grid label.inline { align-items: center; gap: 8px; min-height: 40px; font-size: 15px; font-weight: 400; flex-basis: 100%; }
+  .m-page .form-grid label.inline { align-items: center; gap: 8px; min-height: var(--touch); font-size: 15px; font-weight: 400; flex-basis: 100%; }
   .m-page table.entry, .m-page table.entry tbody { display: block; }
   .m-page table.entry thead { display: none; }
   .m-page table.entry tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin: 0 0 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fafafa; }
@@ -920,12 +921,13 @@ td small, th small { font-size: 11px; }
 /* 아이폰은 16px 보다 작은 입력칸을 누르면 화면을 확대한다: 휴대폰 폭에서는 모든 입력칸을 16px 로 */
 @media (max-width: 760px) {
   input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select, textarea { font-size: 16px !important; }
-  .main input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not(.cell), .main select:not(.cell) { min-height: 34px; }
-  .lines-tbl input.cell.in, .entry-tbl td input, table.entry td input { height: 32px; }
-  .lines-tbl td.pick select.cell.in { height: 34px; }
+  .main input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not(.cell), .main select:not(.cell) { min-height: var(--touch-cell); }
+  .lines-tbl input.cell.in, .entry-tbl td input, table.entry td input, .lines-tbl td.pick select.cell.in { height: var(--touch-cell); }
+  .lines-tbl td input[type=checkbox] { width: 20px; height: 20px; }
+  .tbl-wrap:not(.m-cards) td .del { min-width: var(--touch-cell); min-height: var(--touch-cell); justify-content: center; }
   .lines-tbl input.cell.n.in, .entry-tbl input.num { min-width: 96px; }
   .lines-tbl input.cell.in:not(.n) { min-width: 110px; }
-  td.due input[type=date] { width: 150px; height: 32px; }
+  td.due input[type=date] { width: 150px; height: var(--touch-cell); }
 }
 /* 목록 화면을 그대로 인쇄할 때: 검색 칸·단추·메뉴를 빼고 표가 종이 폭에 들어오게 */
 @media print {

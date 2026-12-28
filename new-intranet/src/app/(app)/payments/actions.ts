@@ -230,7 +230,7 @@ export async function decidePayment(fd: FormData) {
     if (!paymentActions(me, p).includes(action)) await refuse(p);
     const after = withDue ? (due ? isoOf(due) : "") : undefined;
     // 결재자가 본 내용의 지문. 비어 있으면 승인을 받지 않는다(applyPaymentAction 이 잠근 뒤 지금 내용과 견준다)
-    const done = await applyPaymentAction(p.num, action, me, reason, str(fd, "_seen", 40), after, str(fd, "_due_seen", 20), str(fd, ROUND_FIELD, 20));
+    const done = await applyPaymentAction(p.num, action, me, reason, str(fd, "_seen", 40), after, str(fd, "_due_seen", 40), str(fd, ROUND_FIELD, 20));
     if (!done) {
       const now = await getPayment(p.num);
       if (now) await refuse(now);
@@ -283,7 +283,7 @@ export async function savePayDue(fd: FormData) {
     const no = "지급예정일은 승인요청이 올라온 뒤부터 저장할 수 있습니다. 화면을 새로 불러왔습니다.";
     if (!paymentDueEditable(me, p)) throw new FormError(no);
     const after = due ? isoOf(due) : "";
-    const saved = await saveDueChecked(p.num, after, me, str(fd, "_due_seen", 20));
+    const saved = await saveDueChecked(p.num, after, me, str(fd, "_due_seen", 40));
     if (!saved) throw new FormError(no);
     if (saved.before === after) redirect(withMsg(back, after ? `지급예정일이 그대로입니다: ${showDate(after)} (P.NO ${p.num})` : "지급예정일이 그대로입니다."));
     redirect(withMsg(back, after ? `지급예정일을 저장했습니다: ${showDate(after)} (P.NO ${p.num})` : `지급예정일을 지웠습니다. (P.NO ${p.num})`));
@@ -304,10 +304,11 @@ export async function savePayDues(fd: FormData) {
     const due = parseYmd(str(fd, "due_date", 20));
     if (!due) throw new FormError("넣을 지급예정일을 골라 주세요.");
     const after = isoOf(due);
-    const r = await saveDuesChecked(nums.map((n) => ({ num: n, seen: str(fd, `_due_seen_${n}`, 20) })), after, me);
+    const r = await saveDuesChecked(nums.map((n) => ({ num: n, seen: str(fd, `_due_seen_${n}`, 40) })), after, me);
     const day = showDate(after);
     const skipped = [
       r.moved.length ? `그사이 날짜가 바뀜: ${r.moved.map((x) => `P.NO ${x.num}(지금 ${x.now ? showDate(x.now) : "비어 있음"})`).join(", ")}` : "",
+      r.again.length ? `그사이 요청이 취소되었다가 다시 올라옴: P.NO ${r.again.join(", ")}` : "",
       r.closed.length ? `승인요청 전이거나 반려됨: P.NO ${r.closed.join(", ")}` : "",
       r.gone.length ? `삭제됨: P.NO ${r.gone.join(", ")}` : "",
     ].filter(Boolean);

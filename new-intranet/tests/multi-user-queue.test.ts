@@ -39,6 +39,7 @@ import {
 import { lockTaxRules } from "@/lib/settings";
 import { TAX_NONE } from "@/lib/taxFormula";
 import { applyPaymentAction, deletePayment, dropFrozenCalc, freezePayCalcs, countPayments, getPayment, LinesMoved, listPayments, lockPaymentWithLines, madeBy, nextAwaiting, PAYMENT_LOCK_TX, PAYMENT_BODY, PAYMENT_VER, paymentUnfinished, QUEUE_ORDER, requestedAt, saveDueChecked, saveDuesChecked, savePayment } from "@/lib/repo/payments";
+import { dueSeenOf } from "@/lib/round";
 import { accountEdited, auditDue, dueChanges, sameMoneyOf } from "@/lib/repo/paymentSigns";
 import { payRecord } from "@/lib/repo/paymentAudit";
 import { changedSinceReject } from "@/lib/repo/paymentReject";
@@ -320,7 +321,7 @@ describe("결재 흐름 (로컬 DB)", () => {
     const a = await pay(staff), b = await pay(staff), draft = await pay(staff, "100,000", false);
     const { savePayDues } = await actions();
     const send = async (m: Member, due: string, ...nums: number[]) =>
-      call(savePayDues, m, { pick: nums.map(String), due_date: due, back: "/payments", ...Object.fromEntries(await Promise.all(nums.map(async (n) => [`_due_seen_${n}`, (await getPayment(n))!.due_date ?? ""]))) });
+      call(savePayDues, m, { pick: nums.map(String), due_date: due, back: "/payments", ...Object.fromEntries(await Promise.all(nums.map(async (n) => [`_due_seen_${n}`, dueSeenOf((await getPayment(n))!)]))) });
     expect(await send(staff, "2031-03-10", a)).toMatch(/관리팀만/);
     expect(await send(admin, "2031-03-10", a, b, draft)).toMatch(/2건 저장했습니다.*저장하지/);
     expect((await listPayments({ gyear: "all", due_from: "2031-03-01", due_to: "2031-03-31" }, admin, 0, 50)).list.map((p) => p.num).sort()).toEqual([a, b].sort());
@@ -339,18 +340,32 @@ describe("결재 흐름 (로컬 DB)", () => {
     const a = await pay(staff), b = await pay(staff);
     await act(a, "leaderApprove", lead);
     // 두 사람이 빈 화면을 열고, 앞사람이 먼저 저장했다
-    await saveDueChecked(a, "2031-05-10", admin, "");
-    const old = { num: String(a), back: "/payments", due_date: "2031-05-20", _due_seen: "" };
+    const [seenA, seenB] = [dueSeenOf((await getPayment(a))!), dueSeenOf((await getPayment(b))!)];
+    await saveDueChecked(a, "2031-05-10", admin, seenA);
+    const old = { num: String(a), back: "/payments", due_date: "2031-05-20", _due_seen: seenA };
     expect(await call(savePayDue, admin, old)).toMatch(/error=.*지급예정일이 바뀌어.*2031\.05\.10/);
     expect(await call(decidePayment, admin, { ...old, action: "adminApprove", _seen: await seenOf(a), _round: await roundOf(a) })).toMatch(/error=.*지급예정일이 바뀌어/);
     expect(await getPayment(a)).toMatchObject({ due_date: "2031-05-10", REQ_ADMIN: "N" });
     // 여러 건: 바뀐 건만 건너뛰고 번호와 지금 날짜를 알린다
-    const many = await call(savePayDues, admin, { pick: [String(a), String(b)], due_date: "2031-05-20", back: "/payments", [`_due_seen_${a}`]: "", [`_due_seen_${b}`]: "" });
+    const many = await call(savePayDues, admin, { pick: [String(a), String(b)], due_date: "2031-05-20", back: "/payments", [`_due_seen_${a}`]: seenA, [`_due_seen_${b}`]: seenB });
     expect(many).toMatch(new RegExp(`msg=지급예정일을 2031\\.05\\.20으로 1건 저장했습니다.*P\\.NO ${a}\\(지금 2031\\.05\\.10\\)`));
     expect([(await getPayment(a))!.due_date, (await getPayment(b))!.due_date]).toEqual(["2031-05-10", "2031-05-20"]);
     // 지금 날짜를 본 화면이면 저장된다. 같은 날짜로 바뀌어 있었으면 막지 않는다
-    expect(await call(savePayDue, admin, { ...old, _due_seen: "2031-05-10" })).toMatch(/msg=지급예정일을 저장/);
-    expect(await call(savePayDue, admin, { ...old, _due_seen: "" })).toMatch(/msg=지급예정일이 그대로/);
+    expect(await call(savePayDue, admin, { ...old, _due_seen: dueSeenOf((await getPayment(a))!) })).toMatch(/msg=지급예정일을 저장/);
+    expect(await call(savePayDue, admin, old)).toMatch(/msg=지급예정일이 그대로/);
+  });
+  it("지급예정일: 요청이 취소되었다가 다시 올라오면, 둘 다 빈 날짜여도 옛 화면의 날짜는 들어가지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { savePayDue, savePayDues } = await actions();
+    const a = await pay(staff), b = await pay(staff);
+    const seen = dueSeenOf((await getPayment(a))!), seenB = dueSeenOf((await getPayment(b))!);
+    await act(a, "requestCancel", staff);
+    await applyRequestAgain(a);
+    expect(dueSeenOf((await getPayment(a))!)).not.toBe(seen);
+    expect(await call(savePayDue, admin, { num: String(a), back: "/payments", due_date: "2031-05-20", _due_seen: seen })).toMatch(/error=.*취소되었다가 다시 올라왔습니다/);
+    const many = await call(savePayDues, admin, { pick: [String(a), String(b)], due_date: "2031-05-20", back: "/payments", [`_due_seen_${a}`]: seen, [`_due_seen_${b}`]: seenB });
+    expect(many).toMatch(new RegExp(`1건 저장했습니다.*취소되었다가 다시 올라옴: P\\.NO ${a}`));
+    expect([(await getPayment(a))!.due_date ?? "", (await getPayment(b))!.due_date]).toEqual(["", "2031-05-20"]);
   });
   it("여러 건 저장: 하나도 저장하지 못하면 오류로 알리고, 삭제된 건도 적는다. 중간에 오류가 나면 하나도 저장하지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
@@ -365,7 +380,7 @@ describe("결재 흐름 (로컬 DB)", () => {
     try {
       await hold.beginTransaction();
       await hold.query("SELECT * FROM app_payment_due WHERE pay_num = ? FOR UPDATE", [b]);
-      expect(await call(savePayDues, admin, { pick: [String(b), String(a)], due_date: "2031-06-01", back: "/payments", [`_due_seen_${a}`]: "", [`_due_seen_${b}`]: "2031-01-01" })).toMatch(/error=/);
+      expect(await call(savePayDues, admin, { pick: [String(b), String(a)], due_date: "2031-06-01", back: "/payments", [`_due_seen_${a}`]: dueSeenOf((await getPayment(a))!), [`_due_seen_${b}`]: dueSeenOf((await getPayment(b))!) })).toMatch(/error=/);
     } finally {
       await hold.rollback();
       hold.release();
@@ -709,8 +724,8 @@ describe("결재 흐름 (로컬 DB)", () => {
     const cases: [string, Member, () => Promise<unknown>, string, number][] = [
       ["관리팀 승인", admin, () => act(n, "adminApprove", admin), PRO_LOCK, pro],
       ["관리팀 반려", admin, () => act(n, "adminReject", admin, "확인"), PRO_LOCK, pro],
-      ["지급예정일 한 건", admin, () => saveDueChecked(n, "2031-05-05", admin, ""), PAY_LOCK, n],
-      ["지급예정일 여러 건", admin, () => saveDuesChecked([{ num: n, seen: "" }], "2031-05-05", admin), PAY_LOCK, n],
+      ["지급예정일 한 건", admin, () => saveDueChecked(n, "2031-05-05", admin), PAY_LOCK, n],
+      ["지급예정일 여러 건", admin, async () => saveDuesChecked([{ num: n, seen: dueSeenOf((await getPayment(n))!) }], "2031-05-05", admin), PAY_LOCK, n],
       ["삭제", admin, () => deletePayment(n, admin), PRO_LOCK, pro],
     ];
     for (const [what, m, go, lock, no] of cases)

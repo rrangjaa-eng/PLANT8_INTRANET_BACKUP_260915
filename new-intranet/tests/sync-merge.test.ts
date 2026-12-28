@@ -182,6 +182,13 @@ describe("바뀐 것만 반영", () => {
     await run(`CREATE TABLE ${D(lv, "app_member_auth")} (neo_id VARCHAR(45) PRIMARY KEY)`);
     await run(`CREATE TABLE ${D(lv, "app_payment_amount")} (pay_num INT PRIMARY KEY, supply BIGINT, tax_amount BIGINT, pay_money VARCHAR(45) NULL, tax VARCHAR(45) NULL)`);
     await run(createTableSql("app_audit_log", lv));
+    // 예전 인트라넷에서 지운 카드·업체에 남은 중지 표시와 나눠 둔 계좌(가리키는 곳 1은 없고 2는 있다)
+    await run(`CREATE TABLE ${D(lv, "fone_card")} (num INT PRIMARY KEY)`);
+    await run(`CREATE TABLE ${D(lv, "fone_partners")} (num INT PRIMARY KEY)`);
+    await run(`CREATE TABLE ${D(lv, "app_card_off")} (card_id INT PRIMARY KEY)`);
+    await run(`CREATE TABLE ${D(lv, "app_partner_account")} (partner_num INT PRIMARY KEY)`);
+    for (const x of ["fone_card", "fone_partners"]) await run(`INSERT INTO ${D(lv, x)} VALUES (2)`);
+    for (const x of ["app_card_off", "app_partner_account"]) await run(`INSERT INTO ${D(lv, x)} VALUES (1), (2)`);
     await run(`INSERT INTO ${D(lv, "app_ledger")} VALUES (10, 2026)`);
     await run(`INSERT INTO ${D(lv, "app_project_carry")} VALUES (11, 2027), (12, 2027)`);
     await run(`INSERT INTO ${D(lv, "app_payment_due")} VALUES (20, '2026-12-10'), (21, '2026-12-10'), (22, '2026-12-10'), (23, '2026-12-10')`);
@@ -231,7 +238,8 @@ describe("바뀐 것만 반영", () => {
       { kind: "양쪽수정", tbl: "QUOTATION_LINE", pk: "1" },
       { kind: "중복의심", tbl: "QUOTATION_PAYMENT", pk: String(NATIVE_ID_START) },
     ]);
-    expect(r.tidied).toBe(7);
+    expect(r.tidied).toBe(9);
+    expect(await all(`SELECT card_id n FROM ${D(lv, "app_card_off")} UNION ALL SELECT partner_num FROM ${D(lv, "app_partner_account")}`)).toEqual([{ n: 2 }, { n: 2 }]);
     // 남아 있는 건에서 직원이 정한 값을 치운 것(12의 이월, 21의 지급예정일)은 변경 기록에도 남는다. 건째 없어진 것(11·20)은 적지 않는다
     const notes = await all<{ kind: string; target_num: number; pro_num: number; actor_name: string; title: string; detail: string }>(`SELECT kind, target_num, pro_num, actor_name, title, detail FROM ${D(lv, "app_audit_log")} ORDER BY kind`);
     expect(notes.map((x) => ({ ...x, detail: JSON.parse(x.detail) }))).toEqual([

@@ -11,6 +11,7 @@ import { DATE_RANGE, showDate, showDates, showStamp, toIso, kstTodayDot } from "
 import { isAdminTeam, isCeo, isMgmt, nameKey, sameId } from "@/lib/roles";
 import { dueOf } from "@/lib/repo/paymentDue";
 import { AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, duePrefill, groupPickProblem, isOpenLine, isRejectAction, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineStatusOf, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, payoutPassed, payoutPassedText, projectLocked, toInt } from "@/lib/rules";
+import { dueSeenOf } from "@/lib/round";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxAmountOf, taxCalcBy, taxNameOf } from "@/lib/taxFormula";
 import { payGap, payNotes, requestAmounts } from "@/lib/payAmount";
@@ -343,7 +344,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
               <ActionForm action={savePayDue} className="due-edit">
                 <input type="hidden" name="num" value={existing.num} />
                 <input type="hidden" name="back" value={back} />
-                <label>지급예정일 <DateInput name="due_date" defaultValue={due} seen={{ name: "_due_seen", value: due }} {...DATE_RANGE} /></label>
+                <label>지급예정일 <DateInput name="due_date" defaultValue={due} seen={{ name: "_due_seen", value: dueSeenOf(existing) }} {...DATE_RANGE} /></label>
                 <button className="btn small" type="submit">지급예정일 저장</button>
               </ActionForm>
             )}

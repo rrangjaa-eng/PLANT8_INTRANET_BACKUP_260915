@@ -21,10 +21,11 @@
 import { rebuildPaymentLines } from "../src/lib/repo/paymentLines";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { ANY_CODE_SQL, fiveCode, planImportedCodes, withoutAnyCode, type ImportedRow } from "../src/lib/projectCode";
-import { amountMatchSql, NATIVE_ID_START, PAYMENT_TABLES } from "../src/lib/paymentTables";
+import { amountMatchSql, NATIVE_ID_START } from "../src/lib/paymentTables";
 import { awsSql, cafe24Sql, nativeSql } from "../src/lib/origin";
 import { nowKst, toIso, yearOfDateSql } from "../src/lib/dates";
 import { invoiceEmptySql, invoiceTotalEmptySql } from "../src/lib/invoices";
+import { CUTOVER_CONSTRAINTS } from "../src/lib/constraints";
 import { carryReleasedSql } from "../src/lib/carryRules";
 import { RESERVE_CLIENT_REFS, RESERVE_PROJECT_REFS } from "../src/lib/reserveRules";
 import { CEO_OWN_REQUEST, OLD_INTRANET_ACTION, parseQuoNums, paymentDueKeptSql, payStatusKind, projectChildBlockSql, quoNumHasSql, REQUEST_AGAIN } from "../src/lib/rules";
@@ -1005,16 +1006,17 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
     if (k) log(`정리: ${what} ${k}건`);
     n += k;
   };
-  await run("app_project_carry", "없어진 프로젝트의 이월 기록", `DELETE x FROM ${t(live, "app_project_carry")} x LEFT JOIN ${P} p ON p.pro_num = x.pro_num WHERE p.pro_num IS NULL`);
+  // 가리키는 곳이 없어진 기록: 전환 뒤 DB 연결 제약이 함께 지울 것과 같은 목록이다(목록이 둘이면 새 표가 한쪽에서 빠진다). 회계 원장 대조표는 지우지 않는다
+  for (const r of CUTOVER_CONSTRAINTS) {
+    if (r.kind !== "fk" || r.onDelete !== "CASCADE" || r.table === "app_ledger" || !have.has(r.ref)) continue;
+    await run(r.table, `가리키는 곳이 없어진 ${r.label}`, `DELETE x FROM ${t(live, r.table)} x LEFT JOIN ${t(live, r.ref)} p ON p.${q(r.refCol)} = x.${q(r.col)} WHERE p.${q(r.refCol)} IS NULL`);
+  }
   const released = `FROM ${t(live, "app_project_carry")} x JOIN ${P} p ON p.pro_num = x.pro_num WHERE ${carryReleasedSql("x.to_year", "p.project_edate")}`;
   if (audited && have.has("app_project_carry")) {
     for (const p of await rowsOf<{ pro_num: number; project_name: string | null; to_year: number }>(c, `SELECT p.pro_num, p.project_name, x.to_year ${released}`))
       await noteAudit(c, live, audited, { kind: "project", action: "수정", num: p.pro_num, pro: p.pro_num, title: p.project_name ?? "", detail: { changes: { carry_year: [String(p.to_year), ""] }, note: `행사 시작일이 바뀌어 이월(${p.to_year}년)을 지움` } });
   }
   await run("app_project_carry", "행사 날짜가 바뀌어 풀린 이월", `DELETE x ${released}`);
-  for (const { table, label } of PAYMENT_TABLES) {
-    await run(table, `없어진 페이먼트의 ${label}`, `DELETE x FROM ${t(live, table)} x LEFT JOIN ${Q} q ON q.num = x.pay_num WHERE q.num IS NULL`);
-  }
   // 지급예정일은 승인요청이 올라온 뒤부터(관리팀 승인 전에도) 저장할 수 있다.
   // 그래서 승인 전이라는 것만으로는 지우지 않고, 반려·임시저장처럼 결재가 진행 중이 아닌 요청의 것만 치운다 (규칙은 rules.ts paymentDueKeptSql 한 곳).
   const unkept = `FROM ${t(live, "app_payment_due")} x JOIN ${Q} q ON q.num = x.pay_num WHERE NOT ${paymentDueKeptSql("q.")}`;
