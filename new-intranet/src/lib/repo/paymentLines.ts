@@ -39,31 +39,65 @@ const name = (db: string | undefined, table: string) => (db ? `\`${db}\`.\`${tab
  * 옛 칸(quo_num)과 표가 다른 페이먼트만 표를 다시 적는다. 돌려주는 값 = 다시 적은 페이먼트 수.
  * 옛 칸이 지워진 줄 번호를 가리켜도 그대로 잇는다: 빼면 그 페이먼트의 실행가 합계가 남은 줄만으로 보인다(rules.linkedExecSum 은 그런 합계를 「없음」으로 본다).
  * 그런 페이먼트가 있으면 전환 뒤 「묶인 줄은 못 지움」 장치는 걸지 않고 알린다(constraints.ts).
- * 같은 트랜잭션 안에서 부른다(가져오기는 합치기 트랜잭션 끝, 구버전 자료는 번호 기록 트랜잭션).
+ *
+ * 잠금은 다시 적을 페이먼트만: 먼저 잠그지 않고 읽어 어긋난 페이먼트를 고른 뒤, 그 페이먼트 행(FOR SHARE)과 그 줄(FOR UPDATE)만 잠가
+ * 다시 보고 고친다(차례는 페이먼트 → 그 줄, 페이먼트 번호 순: setPaymentLines 와 같은 차례). 예전에는 두 표 전체를 잠가,
+ * 15분 가져오기가 반영하는 동안 모든 페이먼트 저장·결재가 기다리다 15초 뒤 실패했다.
+ *
+ * c 가 연결 묶음(pool)이면 페이먼트마다 짧은 트랜잭션을 연다(서버 시작·전환·시험). 연결을 주면 그 연결의 트랜잭션 안에서 고친다
+ * (가져오기는 합치기 트랜잭션 끝, 구버전 자료는 번호 기록 트랜잭션). 트랜잭션 밖의 연결이면 ownTx 로 페이먼트마다 묶는다(지우고 다시 넣는
+ * 사이에 줄이 빈 페이먼트가 보이지 않게).
  * schema: 다른 DB 이름(가져오기는 운영 DB 이름을 붙여 부른다). 없으면 지금 DB.
  */
-export async function rebuildPaymentLines(c: Queryable = pool(), schema?: string): Promise<number> {
+export async function rebuildPaymentLines(c: Queryable = pool(), schema?: string, opts: { ownTx?: boolean } = {}): Promise<number> {
   const P = name(schema, "QUOTATION_PAYMENT"), L = name(schema, "app_payment_line");
-  const pays = await all<{ num: number; quo_num: string | null }>(c, `SELECT num, quo_num FROM ${P} FOR SHARE`);
+  // 1) 잠그지 않고 어긋난 페이먼트를 고른다
   const have = new Map<number, number[]>();
-  for (const r of await all<{ pay_num: number; line_num: number }>(c, `SELECT pay_num, line_num FROM ${L} ORDER BY pay_num, pos FOR UPDATE`)) {
+  for (const r of await all<{ pay_num: number; line_num: number }>(c, `SELECT pay_num, line_num FROM ${L} ORDER BY pay_num, pos`)) {
     const k = Number(r.pay_num);
     have.set(k, [...(have.get(k) ?? []), Number(r.line_num)]);
   }
-  let n = 0;
-  for (const p of pays) {
-    const want = linesOfText(p.quo_num);
-    const got = have.get(Number(p.num)) ?? [];
-    have.delete(Number(p.num));
-    if (want.join(",") === got.join(",")) continue;
-    await c.query(`DELETE FROM ${L} WHERE pay_num = ?`, [p.num]);
-    if (want.length) await c.query(`INSERT INTO ${L} (pay_num, line_num, pos) VALUES ${want.map(() => "(?,?,?)").join(",")}`, want.flatMap((x, i) => [p.num, x, i]));
-    n++;
+  const todo = new Set<number>();
+  for (const p of await all<{ num: number; quo_num: string | null }>(c, `SELECT num, quo_num FROM ${P}`)) {
+    const k = Number(p.num);
+    if (linesOfText(p.quo_num).join(",") !== (have.get(k) ?? []).join(",")) todo.add(k);
+    have.delete(k);
   }
-  // 없어진 페이먼트에 남은 줄
-  for (const k of have.keys()) {
-    await c.query(`DELETE FROM ${L} WHERE pay_num = ?`, [k]);
-    n++;
+  for (const k of have.keys()) todo.add(k); // 없어진 페이먼트에 남은 줄
+  if (!todo.size) return 0;
+  // 2) 고를 페이먼트만 잠가 다시 보고 고친다
+  const fixOne = async (q: Queryable, payNum: number): Promise<boolean> => {
+    const p = (await all<{ quo_num: string | null }>(q, `SELECT quo_num FROM ${P} WHERE num = ? FOR SHARE`, [payNum]))[0];
+    const got = (await all<{ line_num: number }>(q, `SELECT line_num FROM ${L} WHERE pay_num = ? ORDER BY pos FOR UPDATE`, [payNum])).map((r) => Number(r.line_num));
+    const want = p ? linesOfText(p.quo_num) : [];
+    if (want.join(",") === got.join(",")) return false;
+    await q.query(`DELETE FROM ${L} WHERE pay_num = ?`, [payNum]);
+    if (want.length) await q.query(`INSERT INTO ${L} (pay_num, line_num, pos) VALUES ${want.map(() => "(?,?,?)").join(",")}`, want.flatMap((x, i) => [payNum, x, i]));
+    return true;
+  };
+  const order = [...todo].sort((a, b) => a - b);
+  const own = "getConnection" in c;
+  if (!own && !opts.ownTx) {
+    let n = 0;
+    for (const k of order) if (await fixOne(c, k)) n++;
+    return n;
   }
-  return n;
+  const conn = own ? await (c as Pool).getConnection() : (c as PoolConnection | Connection);
+  try {
+    let n = 0;
+    for (const k of order) {
+      await conn.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
+      await conn.beginTransaction();
+      try {
+        if (await fixOne(conn, k)) n++;
+        await conn.commit();
+      } catch (e) {
+        await conn.rollback();
+        throw e;
+      }
+    }
+    return n;
+  } finally {
+    if (own) (conn as PoolConnection).release();
+  }
 }

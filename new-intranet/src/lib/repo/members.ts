@@ -219,11 +219,15 @@ export async function cutSessions(neoId: string, db: Db = pool()) {
     db,
   );
 }
-/** 그 로그인(받은 시각 iat, 초)이 아직 통하는가 */
-export async function sessionAlive(neoId: string, iat: number): Promise<boolean> {
-  const r = await one<{ cut_at: number }>("SELECT cut_at FROM app_session_cut WHERE neo_id = ?", [neoId]);
-  return !r || iat >= Number(r.cut_at);
-}
+/**
+ * 로그인 확인용: 직원과 그 직원의 「이보다 먼저 받은 로그인은 무효」 시각을 질의 한 번에 읽는다(session.currentUser).
+ * 화면마다 도는 질의라 둘로 나누지 않는다. 무효 시각이 없으면 cut_at 은 null.
+ */
+export const getSessionMember = (no: number) =>
+  one<Member & { cut_at: number | null }>(
+    `SELECT ${COLS}, (SELECT c.cut_at FROM app_session_cut c WHERE c.neo_id = fone_member.neo_id) cut_at FROM fone_member WHERE neo_no = ?`,
+    [no],
+  );
 
 /** 비밀번호를 정한다. 그 직원이 이미 로그인해 둔 기기는 모두 다시 로그인해야 하고, 로그인 잠금(동시-22)도 풀린다 */
 export async function setPassword(neoId: string, password: string, db: Db = pool()) {
