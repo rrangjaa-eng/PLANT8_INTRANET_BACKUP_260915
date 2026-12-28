@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { PopForm, PopLink } from "@/components/Pop";
 import { requireUser } from "@/lib/session";
+import { snapshot } from "@/lib/db";
 import { projectFor } from "@/lib/guards";
 import { idOf, qs, rowName, sp } from "@/lib/form";
 import { won } from "@/lib/money";
@@ -24,7 +25,7 @@ import { fixCompany, removeLine, saveLinesBulk } from "../../lineActions";
 import { DelButton } from "@/components/DelButton";
 import { ConfirmButton } from "@/components/Confirm";
 import { CARD_RETURN, CARD_RETURN_ASK } from "@/lib/cardKinds";
-import { isMgmt } from "@/lib/roles";
+import { isMgmt, type Member } from "@/lib/roles";
 import { cardDeleteSeen, cardUsesForProject } from "@/lib/repo/cards";
 import { removeCardUse, returnCard } from "../../../cards/actions";
 import { Why } from "@/components/Why";
@@ -50,7 +51,11 @@ export default async function LinesPage(props: {
   const me = await requireUser();
   const { id } = await props.params;
   const q = sp(await props.searchParams);
-  const p = await projectFor(me, idOf(id));
+  return snapshot(() => linesView(me, idOf(id), q)); // 읽는 것 전부를 한 시점으로(재-26)
+}
+
+async function linesView(me: Member, id: number, q: Record<string, string>) {
+  const p = await projectFor(me, id);
   const f = { cate1: q.cate1?.trim(), cate2: q.cate2?.trim(), company: q.company };
   // 「안 올린 것만」: 아직 페이먼트로 올리지 않은 항목(상태 「페이먼트등록」). 조정·법인카드 항목은 올리는 항목이 아니라 빠진다
   const todo = q.todo === "1";

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { showStamp } from "@/lib/dates";
 import { requireUser } from "@/lib/session";
+import { snapshot } from "@/lib/db";
 import { projectFor } from "@/lib/guards";
 import { idOf, sp } from "@/lib/form";
 import { approvalLog, approvalStepLabel } from "@/lib/repo/projects";
@@ -8,7 +9,7 @@ import { canEditProject, PROJECT_REJECT_LABEL, projectReturned, type ProjectReje
 import { Flash } from "@/components/Flash";
 import { SyncDropNote } from "@/components/SyncDropNote";
 import { projectDropFix } from "@/lib/syncDrop";
-import { isMgmt } from "@/lib/roles";
+import { isMgmt, type Member } from "@/lib/roles";
 import { LastEdit } from "@/components/LastEdit";
 import { ProjectForm } from "../../ProjectForm";
 import { CarryNote } from "@/components/CarryNote";
@@ -24,7 +25,11 @@ export default async function EditProjectPage(props: {
   const me = await requireUser();
   const { id } = await props.params;
   const q = sp(await props.searchParams);
-  const p = await projectFor(me, idOf(id));
+  return snapshot(() => editView(me, idOf(id), q)); // 읽는 것 전부를 한 시점으로(재-26)
+}
+
+async function editView(me: Member, id: number, q: Record<string, string>) {
+  const p = await projectFor(me, id);
   const log = await approvalLog("project", p.pro_num);
   const last = log[log.length - 1];
   return (

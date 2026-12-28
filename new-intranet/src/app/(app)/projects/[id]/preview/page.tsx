@@ -1,5 +1,7 @@
 import { Fragment } from "react";
 import { requireUser } from "@/lib/session";
+import { snapshot } from "@/lib/db";
+import type { Member } from "@/lib/roles";
 import { showDate } from "@/lib/dates";
 import { projectFor } from "@/lib/guards";
 import { idOf } from "@/lib/form";
@@ -13,6 +15,7 @@ import { ListLink } from "@/components/ListLink";
 import { orDash } from "@/components/Dash";
 import { ReportPrint } from "@/components/ReportPrint";
 import { getSettings } from "@/lib/settings";
+import type { Settings } from "@/lib/settingsRules";
 import { listCode } from "@/lib/projectCode";
 import { personName } from "@/lib/personName";
 
@@ -23,8 +26,13 @@ export const metadata = { title: "완료보고서" };
 export default async function PreviewPage(props: { params: Promise<{ id: string }> }) {
   const me = await requireUser();
   const { id } = await props.params;
-  const p = await projectFor(me, idOf(id));
-  const [lines, st] = await Promise.all([listLines(p.pro_num), getSettings()]);
+  const st = await getSettings();
+  return snapshot(() => previewView(me, idOf(id), st)); // 읽는 것 전부를 한 시점으로(재-26). 설정은 몇 초 묵은 값을 나눠 쓰므로 먼저 읽는다
+}
+
+async function previewView(me: Member, id: number, st: Settings) {
+  const p = await projectFor(me, id);
+  const lines = await listLines(p.pro_num);
   const { expect, execute } = lineTotals(lines);
   const info = reportInfo(p), rate = reportRate(expect, execute);
   // 등록일이 적힌 줄이 하나도 없으면(옛 자료) 칸째 그리지 않는다: 32줄 모두 빈칸인 칸이 남아 있었다(균형-16)

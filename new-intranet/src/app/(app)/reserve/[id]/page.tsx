@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { isAdminTeam } from "@/lib/roles";
+import { snapshot } from "@/lib/db";
+import { isAdminTeam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { idOf, sp, withMsg } from "@/lib/form";
 import { signedAmount, won } from "@/lib/money";
@@ -31,6 +32,11 @@ export default async function ReservePage({ params, searchParams }: { params: Pr
   if (!(await getSettings()).reserveOn) return <ReserveClosed admin={admin} />;
   const id = idOf((await params).id);
   const q = sp(await searchParams);
+  return snapshot(() => reserveView(me, id, q)); // 읽는 것 전부를 한 시점으로(재-26)
+}
+
+async function reserveView(me: Member, id: number, q: Record<string, string>) {
+  const admin = isAdminTeam(me);
   const r = id ? await getReserve(id) : undefined;
   // 다른 사람이 지운 리저브면 까닭 없는 「없는 주소」 대신 목록에서 알린다(5차 검토 81)
   if (!r) redirect(withMsg("/reserve?tab=each", RESERVE_GONE, "error"));

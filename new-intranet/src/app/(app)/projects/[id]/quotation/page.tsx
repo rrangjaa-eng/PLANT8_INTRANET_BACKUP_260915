@@ -2,6 +2,8 @@ import Link from "next/link";
 import { QuoteCols } from "@/components/QuoteCols";
 import { PopLink } from "@/components/Pop";
 import { requireUser } from "@/lib/session";
+import { snapshot } from "@/lib/db";
+import type { Member } from "@/lib/roles";
 import { projectFor } from "@/lib/guards";
 import { idOf, sp } from "@/lib/form";
 import { won } from "@/lib/money";
@@ -33,7 +35,11 @@ export default async function QuotationPage(props: {
   const me = await requireUser();
   const { id } = await props.params;
   const q = sp(await props.searchParams);
-  const p = await projectFor(me, idOf(id));
+  return snapshot(() => quotationView(me, idOf(id), q)); // 읽는 것 전부를 한 시점으로(재-26)
+}
+
+async function quotationView(me: Member, id: number, q: Record<string, string>) {
+  const p = await projectFor(me, id);
   const sort = parseSort(q, LINE_SORT);
   const sc: SortCtx = { base: `/projects/${p.pro_num}/quotation`, params: {}, sort };
   // 사용 중지한 분류는 새 줄에 고를 수 없다

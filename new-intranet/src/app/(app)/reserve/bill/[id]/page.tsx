@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { isAdminTeam } from "@/lib/roles";
+import { snapshot } from "@/lib/db";
+import { isAdminTeam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { idOf, sp, withMsg } from "@/lib/form";
 import { won } from "@/lib/money";
@@ -30,6 +31,11 @@ export default async function ReserveBillPage({ params, searchParams }: { params
   if (!(await getSettings()).reserveOn) return <ReserveClosed admin={admin} />;
   const id = idOf((await params).id);
   const q = sp(await searchParams);
+  return snapshot(() => billView(me, id, q)); // 읽는 것 전부를 한 시점으로(재-26)
+}
+
+async function billView(me: Member, id: number, q: Record<string, string>) {
+  const admin = isAdminTeam(me);
   const b = id ? await getBill(id) : undefined;
   if (!b) redirect(withMsg("/reserve?tab=each", BILL_GONE, "error")); // PO별 리저브 화면과 같다
   const list = await listReserves({ bill: id });
