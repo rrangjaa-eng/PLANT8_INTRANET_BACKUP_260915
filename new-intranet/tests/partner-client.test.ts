@@ -21,8 +21,8 @@ import { exec, one, pool, rows } from "@/lib/db";
 import { dbUp } from "./dbUp";
 import type { Member } from "@/lib/roles";
 import { verOf } from "@/lib/ver";
-import { CLIENT_VER, clientRenamePreview, countPartners, deletePartner, getClient, getPartner, listClients, listPartners, PARTNER_VER, partnerRenamePreview, pickablePartnerNames, stoppedPartnerNote } from "@/lib/repo/masters";
-import { payeesOf, savePartnerAccount } from "@/lib/repo/accounts";
+import { CLIENT_VER, clientByCode, clientRenamePreview, countPartners, deletePartner, getClient, getPartner, listClients, listPartners, PARTNER_VER, partnerRenamePreview, pickablePartnerNames, stoppedPartnerNote } from "@/lib/repo/masters";
+import { partnerAccounts, payeesOf, savePartnerAccount, usableAccount } from "@/lib/repo/accounts";
 import { listPayments, paymentCounts } from "@/lib/repo/payments";
 import { deleteProject, insertProject, listProjects, projectScope } from "@/lib/repo/projects";
 import { removePartner, savePartner, togglePartner } from "@/app/(app)/partners/actions";
@@ -153,6 +153,29 @@ describe("업체 등록", () => {
     expect(list).not.toContain(await numOf(CO));
     expect(await countPartners({ noAcc: true })).toBe(list.length);
   });
+  it("나눠 둔 계좌가 낡았으면(예전 인트라넷에서 바뀜) 지금 계좌로 거르고 찾는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const n = await numOf(CO);
+    const raw = (await one<{ a: string }>("SELECT account_number a FROM fone_partners WHERE num = ?", [n]))!.a;
+    const noAcc = async () => (await listPartners({ noAcc: true }, 0, 100000)).some((p) => p.num === n);
+    try {
+      await exec("UPDATE fone_partners SET account_number = '국민은행 123456-04-567890 새예금주' WHERE num = ?", [n]);
+      expect((await listPartners({ q: "새예금주" }, 0, 1000)).map((p) => p.num)).toContain(n);
+      expect((await listPartners({ q: "110999888777" }, 0, 1000)).map((p) => p.num)).not.toContain(n);
+      const now = (await partnerAccounts([n])).get(n)!;
+      expect(await noAcc()).toBe(!usableAccount(now));
+      await exec("UPDATE fone_partners SET account_number = '계좌 확인중' WHERE num = ?", [n]);
+      expect(await noAcc()).toBe(true);
+    } finally {
+      await exec("UPDATE fone_partners SET account_number = ? WHERE num = ?", [raw, n]);
+    }
+    expect(await noAcc()).toBe(false);
+  });
+  it("「사업자 아님」으로 등록한 업체는 표시와 번호를 함께 비울 수 없다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const n = await numOf("__pc빈계좌");
+    expect((await send(savePartner, { num: String(n), company: "__pc빈계좌", _ver: verOf((await getPartner(n))!, PARTNER_VER) })).error).toContain("사업자등록번호를 적어 주세요");
+  });
   it("적힌 사업자등록번호는 비울 수 없고, 연 뒤에 남이 번호를 고쳤으면 저장을 멈춘다", async (ctx) => {
     if (!up) return ctx.skip();
     const n = await numOf(CO);
@@ -211,6 +234,11 @@ describe("클라이언트 이름 바꾸기와 건수", () => {
     expect((await send(saveClient, { partner_name: "__pc 새고객", partner_id: "__pc_x" })).error).toContain("이미 등록된 클라이언트");
     expect((await send(saveClient, { partner_name: "__pc새고객사", partner_id: "__pc_x" })).error).toContain("비슷한 이름의 클라이언트");
     expect((await send(saveClient, { partner_name: "__pc전혀다름", partner_id: CODE })).error).toContain("이미 「__pc새고객」");
+    // 자기 자신이 먼저 걸려도 같은 코드의 다른 클라이언트를 놓치지 않고, 코드 끝 탭도 같은 코드로 본다
+    await exec("INSERT INTO fone_client (partner_name, partner_id) VALUES ('__pc딴이름', ?)", [`${CODE}\t`]);
+    const mine = Number((await one<{ num: number }>("SELECT num FROM fone_client WHERE partner_id = ? ORDER BY num LIMIT 1", [CODE]))!.num);
+    expect((await clientByCode(CODE, mine))?.partner_name).toBe("__pc딴이름");
+    await exec("DELETE FROM fone_client WHERE partner_name = '__pc딴이름'");
   });
   it("페이먼트에 쓰인 업체는 지울 수 없고, 목록의 페이먼트 건수는 눌러서 연 목록과 같다", async (ctx) => {
     if (!up) return ctx.skip();

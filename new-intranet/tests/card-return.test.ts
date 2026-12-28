@@ -177,6 +177,19 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
     await deleteCardUse(ids[0]);
   });
 
+  it("항목이 없던 프로젝트에서 옮기면, 견적이 그대로인 원래 프로젝트의 팀장 승인은 두고 새 프로젝트만 푼다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const [n] = await insertCardUses({ ...v, event_num: pros[1] }, [item], user);
+    await exec("DELETE FROM QUOTATION_LINE WHERE card_num = ?", [n]);
+    await exec("UPDATE fone_project SET confirm_manager = 'Y', confirm_kuckjang = 'Y', confirm_admin = 'N', confirm_ceo = 'N' WHERE pro_num IN (?, ?)", pros);
+    await updateCardUse(n, verOf(await getCardUse(n), CARD_VER), v, item, { ...base, neo_id: `${T}_admin`, neo_team: "관리팀", neo_subteam: "관리팀", neo_manager: "관리팀" });
+    const k = async (p: number) => (await one<{ k: string }>("SELECT confirm_kuckjang k FROM fone_project WHERE pro_num = ?", [p]))?.k;
+    expect([(await k(pros[0])) === "Y", await k(pros[1])]).toEqual([false, "Y"]);
+    await exec("UPDATE fone_project SET confirm_manager = 'N', confirm_kuckjang = 'N' WHERE pro_num IN (?, ?)", pros);
+    await exec("DELETE FROM app_approval_log WHERE pro_num IN (?, ?)", pros);
+    await deleteCardUse(n);
+  });
+
   it("다른 프로젝트에 같은 카드 번호로 남은 옛 항목은 건드리지 않고, 그 견적에서 관리팀이 지울 수 있다", async (ctx) => {
     if (!up) return ctx.skip();
     await exec("UPDATE fone_project SET confirm_manager = 'N', confirm_kuckjang = 'N', confirm_admin = 'N', confirm_ceo = 'N' WHERE pro_num IN (?, ?)", pros);

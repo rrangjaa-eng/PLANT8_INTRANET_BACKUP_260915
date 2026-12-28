@@ -257,13 +257,17 @@ const cardLineAt = (num: number, pros: (number | null | undefined)[]) => {
   return { sql: `card_num = ? AND pro_num IN (${at.length ? at.map(() => "?").join(", ") : "NULL"})`, params: [num, ...at] };
 };
 /**
- * 카드 사용에 딸린 견적 항목의 지금 모습. 저장 앞뒤가 같으면(사용일·메모만 고침) 프로젝트 내용은 바뀌지 않았다.
+ * 카드 사용에 딸린 견적 항목의 지금 모습(프로젝트마다 따로). 저장 앞뒤가 같은 프로젝트는(사용일·메모만 고침, 떼어 낼 항목이 없던 옛 프로젝트) 내용이 바뀌지 않았다.
  * 카드 내역의 칸끼리 견주지 않는다: 항목이 없던 내역은 메모만 고쳐도 항목이 다시 생겨 실행가가 늘고, 옛 자료엔 항목과 카드 금액이 다른 것도 있다
  */
-const cardLineState = async (at: ReturnType<typeof cardLineAt>, conn: Db) =>
-  JSON.stringify(await rows(
+const cardLineState = async (at: ReturnType<typeof cardLineAt>, conn: Db) => {
+  const by = new Map<number, string>();
+  for (const r of await rows<{ pro_num: number }>(
     `SELECT pro_num, COALESCE(cate1_num, 0) c1, COALESCE(cate2_num, 0) c2, COALESCE(cate1_name, '') n1, COALESCE(cate2_name, '') n2,
-            COALESCE(quo_expect, 0) + 0 e, COALESCE(quo_execute, 0) + 0 x, COALESCE(quo_company, '') co FROM QUOTATION_LINE WHERE ${at.sql} ORDER BY num`, at.params, conn));
+            COALESCE(quo_expect, 0) + 0 e, COALESCE(quo_execute, 0) + 0 x, COALESCE(quo_company, '') co FROM QUOTATION_LINE WHERE ${at.sql} ORDER BY num`, at.params, conn))
+    by.set(Number(r.pro_num), (by.get(Number(r.pro_num)) ?? "") + JSON.stringify(r));
+  return by;
+};
 
 /** 카드 사용에 딸린 견적 항목 지우기. 돌려주는 값: 지운 것이 있는지. 없으면 실행가가 그대로라 팀장 승인을 풀지 않는다 */
 const dropCardLines = async (num: number, proNum: number | null, conn: Db) => {
@@ -362,7 +366,9 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
         await exec(`DELETE FROM QUOTATION_LINE WHERE ${at.sql} AND num <> ?`, [...at.params, line.num], conn);
       } else await insertCardLine(num, old.writeID, v, c, it.money, conn);
       await exec("DELETE FROM app_card_return WHERE card_use_num = ?", [num], conn);
-      if (me && was !== (await cardLineState(at, conn))) reopened = await reopenForCard([old.event_num, v.event_num], me, "사용 수정", conn);
+      // 견적이 정말 바뀐 프로젝트만 팀장 승인을 푼다
+      const now = await cardLineState(at, conn);
+      if (me) reopened = await reopenForCard([old.event_num, v.event_num].filter((n) => was.get(Number(n)) !== now.get(Number(n))), me, "사용 수정", conn);
     }
     if (alsoDo) await alsoDo(conn, old, reopened);
     return old;

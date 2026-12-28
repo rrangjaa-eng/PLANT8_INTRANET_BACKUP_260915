@@ -67,8 +67,10 @@ const picked = (v: unknown) => String(v ?? "").trim() === "Y";
 export async function addQuoteLines(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
+    // 이미 저장한 전송인지부터 본다: 첫 저장 뒤 프로젝트가 잠기거나 분류가 바뀌었다고 저장 안 된 것처럼 알리지 않게
+    const back = `/projects/${num(fd, "pro_num")}/quotation`;
+    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const p = await projectFor(me, num(fd, "pro_num"));
-    const back = `/projects/${p.pro_num}/quotation`;
     if (projectLocked(p)) throw new FormError("관리팀·대표 승인이 끝난 프로젝트는 견적을 바꿀 수 없습니다.");
     const c1 = all(fd, "cate1"), c2 = all(fd, "cate2"), t1 = all(fd, "cate1_text"), t2 = all(fd, "cate2_text");
     const price = all(fd, "price"), qty = all(fd, "qty"), days = all(fd, "days"), remark = all(fd, "remark");
@@ -88,7 +90,6 @@ export async function addQuoteLines(fd: FormData) {
       const note = await cateChoiceNote(v.cate1, v.cate2);
       if (note) throw new FormError(`${list.length > 1 ? `${rowName(i)} 항목: ` : ""}${note}`);
     }
-    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const { reopened } = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c);
       const out: number[] = [];
@@ -161,13 +162,13 @@ export async function addLineRow(input: { pro_num: number; once: string } & Reco
   const raw = { cate1: s("cate1"), cate1_text: s("cate1_text"), cate2_text: s("cate2_text"), price: s("price"), qty: s("qty"), days: s("days"), execute: s("execute"), company: s("company"), remark: s("remark"), adjust: s("adjust") };
   return reply(Object.values(raw), async () => {
     const me = await requireUser();
+    const fd = new FormData();
+    fd.set("_once", String(input?.once ?? ""));
+    if (!(await firstTime(fd))) return { ok: true, msg: "이미 등록되었습니다." };
     const p = await projectFor(me, idOf(input?.pro_num));
     const v = await readNew(raw, "");
     const locked = projectLocked(p);
     if (!canAddLine(me, p, isAdjustInput(v))) throw new FormError(LOCKED_ADD);
-    const fd = new FormData();
-    fd.set("_once", String(input?.once ?? ""));
-    if (!(await firstTime(fd))) return { ok: true, msg: "이미 등록되었습니다." };
     const { reopened } = await tx(async (c) => {
       await lockOpenProject(p.pro_num, c, locked);
       const id = await insertLine(p.pro_num, v, me.neo_id, c);
@@ -265,6 +266,14 @@ export async function saveLinesBulk(fd: FormData) {
     const me = await requireUser();
     const p = await projectFor(me, num(fd, "pro_num"));
     const back = safePath(str(fd, "back", 1000), `/projects/${p.pro_num}/lines`);
+    const nc1 = all(fd, "n_cate1"), nt1 = all(fd, "n_cate1_text"), nt2 = all(fd, "n_cate2_text"), nprice = all(fd, "n_price"), nqty = all(fd, "n_qty");
+    const ndays = all(fd, "n_days"), nexe = all(fd, "n_execute"), nco = all(fd, "n_company"), nrm = all(fd, "n_remark"), nadj = all(fd, "n_adjust");
+    if ([nt1, nt2, nprice, nqty, ndays, nexe, nco, nrm, nadj].some((a) => a.length !== nc1.length))
+      throw new FormError("새 항목의 입력 칸이 어긋났습니다. 화면을 새로 불러온 뒤 다시 등록해 주세요.");
+    if (nc1.length > NEW_LINE_MAX) throw new FormError(`새 항목은 한 번에 ${NEW_LINE_MAX}개까지 등록할 수 있습니다.`);
+    const news = nc1.map((c, i): RawNew => ({ cate1: c, cate1_text: nt1[i], cate2_text: nt2[i], price: nprice[i], qty: nqty[i], days: ndays[i], execute: nexe[i], company: nco[i], remark: nrm[i], adjust: nadj[i] }));
+    // 새 항목이 있으면 이미 저장한 전송인지부터 본다: 첫 저장 뒤 업체·분류가 중지됐거나 줄이 달라졌다고 저장 안 된 것처럼 알리지 않게
+    if (news.some(newTouched) && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const nums = all(fd, "l_num").map(idOf);
     const ver = all(fd, "l_ver"), price = all(fd, "l_price"), qty = all(fd, "l_qty"), days = all(fd, "l_days");
     const exe = all(fd, "l_execute"), company = all(fd, "l_company"), remark = all(fd, "l_remark");
@@ -303,20 +312,11 @@ export async function saveLinesBulk(fd: FormData) {
     const problem = bulkProblem({ gone, stuck, stale, bad });
     if (problem) throw new FormError(problem);
     // 표 안에서 「줄 추가」로 적은 새 줄: 아무것도 적지 않은 줄은 건너뛴다. 한 줄이라도 잘못되면 하나도 저장·등록하지 않는다
-    const nc1 = all(fd, "n_cate1"), nt1 = all(fd, "n_cate1_text"), nt2 = all(fd, "n_cate2_text"), nprice = all(fd, "n_price"), nqty = all(fd, "n_qty");
-    const ndays = all(fd, "n_days"), nexe = all(fd, "n_execute"), nco = all(fd, "n_company"), nrm = all(fd, "n_remark"), nadj = all(fd, "n_adjust");
-    if ([nt1, nt2, nprice, nqty, ndays, nexe, nco, nrm, nadj].some((a) => a.length !== nc1.length))
-      throw new FormError("새 항목의 입력 칸이 어긋났습니다. 화면을 새로 불러온 뒤 다시 등록해 주세요.");
-    if (nc1.length > NEW_LINE_MAX) throw new FormError(`새 항목은 한 번에 ${NEW_LINE_MAX}개까지 등록할 수 있습니다.`);
     const fresh: LineInput[] = [];
-    for (let i = 0; i < nc1.length; i++) {
-      const raw = { cate1: nc1[i], cate1_text: nt1[i], cate2_text: nt2[i], price: nprice[i], qty: nqty[i], days: ndays[i], execute: nexe[i], company: nco[i], remark: nrm[i], adjust: nadj[i] };
-      if (newTouched(raw)) fresh.push(await readNew(raw, `${rowName(i, "새 ")} 항목: `));
-    }
+    for (const [i, raw] of news.entries()) if (newTouched(raw)) fresh.push(await readNew(raw, `${rowName(i, "새 ")} 항목: `));
     const locked = projectLocked(p);
     if (fresh.some((v) => !canAddLine(me, p, isAdjustInput(v)))) throw new FormError(LOCKED_ADD);
     if (!changes.length && !fresh.length) redirect(withMsg(back, "바뀐 내용이 없습니다."));
-    if (fresh.length && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const { reopened } = await tx(async (c) => {
       // 잠긴 프로젝트는 고칠 줄이 없고(lineEditable) 관리팀의 조정 줄만 들어온다(canAddLine)
       await lockOpenProject(p.pro_num, c, locked && !changes.length);

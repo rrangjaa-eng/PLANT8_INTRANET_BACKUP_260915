@@ -1,6 +1,7 @@
 /** 비슷한 업체명·사업자등록번호 규칙 */
 import { describe, expect, it } from "vitest";
-import { nameKey, readBizNo, showBizNo, similarName } from "../src/lib/partnerRules";
+import { readFileSync } from "node:fs";
+import { nameKey, readBizNo, showBizNo, SIMILAR_OK, similarLeft, similarName, similarOk } from "../src/lib/partnerRules";
 
 describe("비슷한 업체명", () => {
   it("법인 표시·띄어쓰기·전각·대소문자는 다른 업체로 보지 않는다", () => {
@@ -29,5 +30,23 @@ describe("사업자등록번호", () => {
   });
   it("자리 수나 검증 숫자가 틀리면 받지 않는다", () => {
     for (const v of ["124-81-00997", "124810099", "12481009981", "가나다", "0000000000"]) expect(readBizNo(v), v).toBeNull();
+  });
+});
+
+describe("비슷한 곳 확인 표시", () => {
+  it("비슷한 곳이 아주 많아도 뒤쪽 번호가 잘리지 않는다", () => {
+    const hits = Array.from({ length: 2000 }, (_, i) => ({ num: 100000 + i }));
+    const fd = new FormData();
+    fd.set(SIMILAR_OK, hits.map((h) => h.num).join(","));
+    expect(similarLeft(hits, similarOk(fd))).toEqual([]);
+  });
+});
+
+describe("나눠 둔 계좌(app_partner_account)", () => {
+  it("업체 화면의 SQL 은 낡은 값을 보지 않게 신선한지 함께 본다", () => {
+    const src = readFileSync("src/lib/repo/masters.ts", "utf8");
+    const uses = src.split("\n").filter((l) => /FROM app_partner_account X/.test(l));
+    expect(uses.length).toBeGreaterThan(0);
+    for (const l of uses) expect(l).toContain("${FRESH}");
   });
 });

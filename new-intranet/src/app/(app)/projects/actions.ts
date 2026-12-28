@@ -129,6 +129,8 @@ export async function saveProject(fd: FormData) {
     const cur = proNum ? await projectFor(me, proNum) : undefined;
     if (cur && !canEditProject(me, cur))
       throw new FormError("관리팀·대표 승인이 끝난 프로젝트는 관리팀·대표만 고칠 수 있습니다. 고쳐야 하면 관리팀에 요청해 주세요.");
+    // 새 등록은 이미 저장한 전송인지부터 본다: 첫 저장 뒤 클라이언트·팀이 바뀌었다고 등록 안 된 것처럼 알리지 않게
+    if (!cur && !(await firstTime(fd))) redirect(withMsg("/projects", "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const v = await readProject(fd, me, cur);
     const invoices = isMgmt(me) && fd.has("invoice_money") ? readInvoices(fd) : null;
     const year = String(yearOfDate(v.start_date) ?? "all");
@@ -166,7 +168,6 @@ export async function saveProject(fd: FormData) {
         ? `프로젝트를 수정했습니다. 행사일이 ${eventYear}년으로 바뀌어 ${eventYear}년 목록에 나옵니다.${code ? ` 프로젝트 번호 [${code}]는 그대로입니다.` : ""} (${cur.project_name ?? ""})${note}`
         : `프로젝트를 수정했습니다. (${cur.project_name ?? ""})${note}`));
     }
-    if (!(await firstTime(fd))) redirect(withMsg(list, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const made = await insertProject(v, me.neo_id, invoices, undefined, (c, neo) =>
       audit(me, { kind: "project", action: "추가", num: neo?.pro_num ?? 0, pro: neo?.pro_num, title: neo?.project_name ?? v.project_name, after: neo }, c));
     redirect(withMsg(list, `프로젝트를 등록했습니다. 번호 [${made.code}]`));

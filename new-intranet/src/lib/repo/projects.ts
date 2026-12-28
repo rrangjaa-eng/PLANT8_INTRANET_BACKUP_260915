@@ -353,7 +353,8 @@ const CODE_LOCK = {
   name: "plant8_project_code",
   busy: () => new FormError("다른 사람이 프로젝트를 등록하는 중이라 번호를 정하지 못했습니다. 잠시 뒤 다시 저장해 주세요."),
 };
-const withCodeLock = <T>(fn: (conn: import("mysql2/promise").PoolConnection) => Promise<T>) => tx(fn, CODE_LOCK);
+/** READ COMMITTED: 앞에서 번호를 읽은 때가 아니라 읽는 그때의 자료로 본다(그사이 사용 중지한 분류를 복사 안내에서 빠뜨리지 않게) */
+const withCodeLock = <T>(fn: (conn: import("mysql2/promise").PoolConnection) => Promise<T>) => tx(fn, CODE_LOCK, { readCommitted: true });
 
 export type { InvoiceItem };
 
