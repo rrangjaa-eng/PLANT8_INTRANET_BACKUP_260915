@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { all, backOf, checkLen, FormError, intOf, num, qs, str, text, withMsg } from "@/lib/form";
+import { all, backOf, checkLen, FormError, intOf, num, qs, StaleForm, str, text, withMsg } from "@/lib/form";
 import { firstTime, reply, run, type Reply } from "@/lib/action";
 import { keepResult } from "@/lib/once";
 import { cmpYmd, dotOf, parseYmd, splitProjectDate, yearOfDate } from "@/lib/dates";
@@ -14,13 +14,13 @@ import { audit } from "@/lib/audit";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canEditProject, noLeaderText, projectActions, projectDeleteBlock, projectRequestWaitFor, stuckNoLeader, type ProjectAction } from "@/lib/rules";
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
-import { teamGate } from "@/lib/repo/teamGate";
+import { TEAM_GONE, teamGate } from "@/lib/repo/teamGate";
 import {
   childCounts, copyProject, deleteProject, insertProject, REOPEN_NOTE, resetProjectFlags, setProjectFlag, updateProject, writerGone,
   type InvoiceItem, type Project, type ProjectInput,
 } from "@/lib/repo/projects";
 import { clientByCode } from "@/lib/repo/masters";
-import { lineTitle } from "@/lib/repo/lines";
+import { copyStopNote, lineTitle } from "@/lib/repo/lines";
 import { listCode, splitCode } from "@/lib/projectCode";
 import { carryLog, getCarry, setCarry, type Carry } from "@/lib/repo/carry";
 import { baseYearOf, carryReleased } from "@/lib/carryRules";
@@ -53,7 +53,8 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
     subteam = teamName(str(fd, "subteam", 45));
     // 고를 수 있는 팀은 고르는 칸(ProjectForm teamChoices)과 같은 규칙: 같은 팀(sameName)이면 글자 모양이 달라도 받는다
     const allowed = [...(await activeSubteams()), ...allSubteamsOf(await getSettings()), cur?.subteam];
-    if (!subteam || !allowed.some((t) => sameName(t, subteam))) throw new FormError("담당 팀을 골라 주세요.");
+    if (!subteam) throw new FormError("담당 팀을 골라 주세요.");
+    if (!allowed.some((t) => sameName(t, subteam))) throw new FormError(TEAM_GONE); // 골랐는데 목록에 없으면 그사이 없어진 팀이다
   } else if (cur) {
     subteam = teamName(cur.subteam);
   } else {
@@ -222,7 +223,7 @@ export async function projectApprove(fd: FormData) {
       action === "ceoCancel"
         ? await resetProjectFlags(proNum, me)
         : await setProjectFlag(proNum, STEP[action], me, action === "manager" && sameId(leader, me.neo_id), str(fd, "_seen", 40));
-    if (!ok) redirect(withMsg(back, "이미 처리됐거나 그사이 앞 단계 승인이 바뀌었습니다. 화면을 새로 불러왔습니다."));
+    if (!ok) throw new StaleForm("이미 처리됐거나 그사이 앞 단계 승인이 바뀌어 승인하지 않았습니다. 화면을 새로 불러왔습니다. 지금 상태를 확인해 주세요.");
     redirect(withMsg(back, action === "ceoCancel" ? "승인을 취소했습니다. 담당 승인요청부터 다시 진행합니다." : action === "manager" ? "승인요청했습니다." : "승인했습니다."));
   }, "/projects");
 }
@@ -272,9 +273,7 @@ export async function copyProjectAction(fd: FormData): Promise<Reply> {
           (r.stoppedPartners.length ? `, 사용 중지한 업체 ${r.stoppedPartners.join(", ")}의 업체명은 비움` : ""),
       }, c);
       const skipped = left ? ` 비고에 사유가 없는 조정 항목 ${left}건은 제외했습니다.` : "";
-      const stopNote = (r.stoppedPartners.length ? ` 사용 중지한 업체(${r.stoppedPartners.join(", ")})의 항목은 업체명을 비웠으니 다시 적어 주세요.` : "") +
-        (r.stoppedCates.length ? ` 사용 중지한 분류(${r.stoppedCates.join(", ")})의 항목은 분류를 다시 골라 주세요.` : "");
-      msg = keepResult(`복사했습니다. 새 번호 [${r.code}], 견적 항목 ${r.lines}건(금액·실행가·업체명 포함).${skipped}${stopNote} 행사명을 확인하고, 고쳤으면 저장해 주세요. 잘못 복사했으면 목록에서 바로 삭제할 수 있습니다.`, `/projects/${r.id}/edit`);
+      msg = keepResult(`복사했습니다. 새 번호 [${r.code}], 견적 항목 ${r.lines}건(금액·실행가·업체명 포함).${skipped}${copyStopNote(r)} 행사명을 확인하고, 고쳤으면 저장해 주세요. 잘못 복사했으면 목록에서 바로 삭제할 수 있습니다.`, `/projects/${r.id}/edit`);
     });
     // 목록에서 복사한 뒤 뒤로 가면 새 프로젝트가 빠진 옛 목록이 보이지 않게
     revalidatePath("/projects");

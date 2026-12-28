@@ -207,7 +207,8 @@ describe("가져오기 한 회차 — 갈래마다 실제로", () => {
       await q("UPDATE app_cutover SET finished_at = NOW() - INTERVAL 31 DAY WHERE id = 1");
       await expect(close()).rejects.toThrow("확인하지 않았습니다");
       await q("INSERT INTO app_cutover_pass (neo_id, pass_sha) VALUES ('__flow', SHA2('x', 256))");
-      expect(await ackOldInput((await getSyncState())!.old_input_note!, "시험")).toBe(true);
+      const st = (await getSyncState())!;
+      expect(await ackOldInput({ ref: st.old_input_ref!, note: st.old_input_note! }, "시험")).toBe(true);
       await close();
       const [dbs] = await admin!.query("SELECT SCHEMA_NAME n FROM information_schema.SCHEMATA WHERE SCHEMA_NAME IN (?)", [[names.snapshot, names.stage, names.oldInput, names.base]]);
       expect(dbs).toEqual([]);
@@ -246,7 +247,11 @@ describe("가져오기 한 회차 — 갈래마다 실제로", () => {
       const objs = keys("");
       try {
         await expect(job.runOnce()).resolves.toBeUndefined();
+        // 사람이 돌린 정리는 성공으로 끝나면 안 된다: stop-sync.sh 가 정리한 줄 알고 작업까지 지운다
+        process.env.CLOSE_ROLLBACK = "1";
+        await expect(job.runOnce()).rejects.toThrow("되살리는 중");
       } finally {
+        delete process.env.CLOSE_ROLLBACK;
         await admin!.query(`DROP DATABASE \`${LIVE}${HOLD_SUFFIX}\``);
       }
       expect(fake.calls.length).toBe(calls);

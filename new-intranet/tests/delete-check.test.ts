@@ -250,12 +250,12 @@ describe("항목 삭제", () => {
 });
 
 describe("법인카드 사용 삭제", () => {
-  const input = (event_num: number) => ({ cate1: cate, cate2: sub, cate1_text: "", cate2_text: "", gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: T, event_num, event_tit: T, event_date: "", used_date: "2026.12.01", writer: "x", used_name: "x" });
-  const item = { reason: "식대", money: 1000, remark: "" };
+  const input = (event_num: number) => ({ cate1: cate, cate2: sub, cate1_text: "", cate2_text: "", gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: T, event_num, writer: "x" });
+  const item = { used_date: "2026.12.01", used_name: "x", reason: "식대", money: 1000, remark: "" };
   const seen = async (num: number, shown: Awaited<ReturnType<typeof listLines>> = []) => (await cardDeleteSeen([(await getCardUse(num))!], undefined, shown)).get(num)!;
   it("화면을 연 뒤 다른 사람이 내역이나 이어진 항목을 고쳤으면 지우지 않는다. 지문이 없어도 지우지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
-    const [card] = await insertCardUses(input(pro), [item], "x");
+    const [card] = await insertCardUses(input(pro), [item], admin);
     const shown = await listLines(pro);
     const list = await seen(card);
     expect(await seen(card, shown)).toBe(list); // 카드 목록과 실행가 화면의 지문은 같다
@@ -272,7 +272,7 @@ describe("법인카드 사용 삭제", () => {
   it("기록을 적은 뒤 오류가 나면 삭제와 기록이 함께 취소된다(항목·프로젝트·법인카드 사용)", async (ctx) => {
     if (!up) return ctx.skip();
     const n = await line("가");
-    const [card] = await insertCardUses(input(pro), [item], "x");
+    const [card] = await insertCardUses(input(pro), [item], admin);
     const all = async () => [await count("fone_project"), await count("QUOTATION_LINE"), await count("CARD_USED", "event_num"), await logs()];
     hook.boom = "line";
     expect((await removeLine(n)).error).toBeTruthy();
@@ -290,7 +290,7 @@ describe("법인카드 사용 삭제", () => {
   it("저장이 프로젝트를 기다리는 사이 카드를 사용 중지하면 저장하지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const release = await other("SELECT pro_num FROM fone_project WHERE pro_num = ? FOR UPDATE", [pro]);
-    const save = insertCardUses(input(pro), [item], "x").then(() => "저장됨", (e: Error) => e.message);
+    const save = insertCardUses(input(pro), [item], admin).then(() => "저장됨", (e: Error) => e.message);
     await wait(200);
     const { num } = (await one<{ num: number }>("SELECT num FROM fone_card WHERE card_num = ?", [T]))!;
     await setCardOff(num, true, "t");
@@ -304,8 +304,8 @@ describe("화면의 삭제 단추", () => {
   it("프로젝트 목록·실행가·카드 목록의 단추가 보낸 지문으로 지워지고, 목록의 확인창은 지금 지워질 것을 알린다", async (ctx) => {
     if (!up) return ctx.skip();
     const a = await line("가");
-    const [c1, c2] = await insertCardUses({ cate1: cate, cate2: sub, cate1_text: "", cate2_text: "", gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: T, event_num: pro, event_tit: T, event_date: "", used_date: "2026.12.01", writer: "x", used_name: "x" },
-      [{ reason: "식대", money: 1000, remark: "" }, { reason: "교통", money: 2000, remark: "" }], "x");
+    const [c1, c2] = await insertCardUses({ cate1: cate, cate2: sub, cate1_text: "", cate2_text: "", gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: T, event_num: pro, writer: "x" },
+      [{ used_date: "2026.12.01", used_name: "x", reason: "식대", money: 1000, remark: "" }, { used_date: "2026.12.01", used_name: "x", reason: "교통", money: 2000, remark: "" }], admin);
     const cards = await import("@/app/(app)/cards/actions");
     const lineAct = await import("@/app/(app)/projects/lineActions");
     const LinesPage = (await import("@/app/(app)/projects/[id]/lines/page")).default;

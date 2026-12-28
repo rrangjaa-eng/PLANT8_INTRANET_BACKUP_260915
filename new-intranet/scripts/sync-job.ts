@@ -713,14 +713,18 @@ export async function runOnce() {
   const lock = await takeLock();
   if (!lock) {
     // 사람이 일부러 돌린 회차(전환·새 자료 요구·한 달 뒤 정리)는 건너뛰면 「한 것」으로 오해한다. 실패로 끝내 다시 돌리게 한다
-    if (process.env.FULL_REPLACE === "1" || process.env.REQUIRE_NEW === "1" || process.env.CLOSE_ROLLBACK === "1")
+    if (byHand())
       throw new Error("앞선 가져오기·전환이 아직 진행 중입니다. 끝난 뒤 다시 실행하세요");
     return log("앞선 회차가 아직 진행 중이라 이번 회차는 건너뜁니다");
   }
   try {
     // DB 를 되살리는 중이면(deploy/restore-db.sh 가 표시 DB 를 만든다) 운영 DB 에 쓰는 일(가져오기·업체 계좌 나눔)을 아무것도 하지 않는다.
     // 되살리는 중인 DB 에 쓰거나 지우려는 DB 를 붙잡지 않게. 스크립트가 15분 실행도 멈추지만, 손으로 돌린 회차도 여기서 멈춘다
-    if (await restoreHeld(database)) return log("DB를 되살리는 중이라 이번 회차는 아무것도 하지 않습니다");
+    if (await restoreHeld(database)) {
+      // 겹친 때와 같다: 성공으로 끝나면 stop-sync.sh 가 정리한 줄 알고 작업까지 지운다
+      if (byHand()) throw new Error("DB를 되살리는 중입니다. 끝난 뒤 다시 실행하세요");
+      return log("DB를 되살리는 중이라 이번 회차는 아무것도 하지 않습니다");
+    }
     // 배포 뒤처짐 확인은 가져오기 성공·실패와 상관없이 먼저 한다(가져오기가 계속 실패하는 까닭이 옛 버전일 수도 있다)
     await checkDeployLag().catch((e) => log(`배포 뒤처짐 확인 중 오류: ${e instanceof Error ? e.message : e}`));
     await work(project, bucket, instance, database);
@@ -732,6 +736,9 @@ export async function runOnce() {
     await lock.end().catch(() => {});
   }
 }
+
+/** 사람이 일부러 돌린 회차(전환·새 자료 요구·한 달 뒤 정리)인가 */
+const byHand = () => [process.env.FULL_REPLACE, process.env.REQUIRE_NEW, process.env.CLOSE_ROLLBACK].includes("1");
 
 /**
  * 운영 버전이 main 보다 뒤처졌는지 한 시간에 한 번 본다(src/lib/deployLag.ts). 매시 첫 회차(5분)에만 묻는다.

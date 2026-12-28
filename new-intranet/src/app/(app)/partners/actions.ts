@@ -83,6 +83,11 @@ export async function savePartner(fd: FormData) {
     const me = await requireUser();
     const id = num(fd, "num");
     const back = backOf(fd, "/partners");
+    // 새 등록은 이미 저장한 전송인지부터 본다: 적은 값·겹침을 먼저 보면 이미 등록된 것을 거절해 등록 안 된 줄 안다
+    if (!id && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
+    // 지워진 업체는 적은 값보다 먼저 알린다: 고쳐도 저장할 수 없다
+    const cur = id ? await getPartner(id) : undefined;
+    if (id && !cur) redirect(withMsg(back, "이미 삭제된 업체입니다.", "error"));
     // 은행·계좌번호·예금주는 따로 받는다. 셋 중 하나라도 비면 이 업체로 지급요청을 만들 수 없다.
     const acc = {
       bank: normalizeBank(text(fd, "bank", 30, "은행")),
@@ -121,9 +126,7 @@ export async function savePartner(fd: FormData) {
       const blank = ` ${missing.join("·")}${josa(String(missing[missing.length - 1]), "이가")} 비어 있어 `;
       return blank + ((await payeesOf(v.company)).problem ? "이 업체로는 페이먼트를 만들 수 없습니다." : "이 등록의 계좌는 페이먼트에 쓰지 못합니다. 같은 업체명의 다른 등록에 있는 계좌는 쓸 수 있습니다.");
     };
-    if (id) {
-      const cur = await getPartner(id);
-      if (!cur) redirect(withMsg(back, "이미 삭제된 업체입니다.", "error"));
+    if (cur) {
       checkLong(cur.company);
       checkPhone(v.contact_phone, "전화", cur.contact_phone);
       checkPhone(v.contact_hphone, "휴대폰", cur.contact_hphone);
@@ -144,7 +147,6 @@ export async function savePartner(fd: FormData) {
     checkPhone(v.contact_phone, "전화");
     checkPhone(v.contact_hphone, "휴대폰");
     const biz = readBiz(fd);
-    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
     await insertPartner({ ...v, ...biz }, acc, async (c, made) => audit(me, { kind: "partner", action: "추가", num: made, title: v.company, after: await getPartner(made, c) }, c), checkName(0));
     redirect(withMsg(back, "등록했습니다." + (await accNoteOf())));
   }, "/partners");

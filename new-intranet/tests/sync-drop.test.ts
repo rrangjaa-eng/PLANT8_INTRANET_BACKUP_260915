@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
 import { exec, pool } from "@/lib/db";
 import { syncDropsFor } from "@/lib/cutover";
-import { dropField, dropLine, dropLines } from "@/lib/syncDrop";
+import { dropField, dropFixes, dropLine, dropLines, FIX_ASK, FIX_HERE, HELD_BY_CARD, HELD_BY_LINE, HELD_BY_PAY, lineDropFix, payDropFix, projectDropFix } from "@/lib/syncDrop";
 
 describe("띠 글", () => {
   it("글이 같은 기록은 하나로 줄이되 몇 건인지 적는다", () => {
@@ -58,5 +58,40 @@ describe("기록 찾기 (로컬 DB)", () => {
     await add("place: 먼저 버려진 칸");
     for (let i = 1; i <= 60; i++) await add(`memo: ${i}번째`);
     expect((await syncDropsFor([{ tbl: T, pk: 9 }])).map((d) => d.detail)).toEqual(["memo: 60번째", "place: 먼저 버려진 칸"]);
+  });
+});
+
+describe("까닭과 고치는 방법 (5차 검토 83)", () => {
+  const at = "2026-12-28 14:15";
+  const drop = (tbl: string, pk: string, detail: string) => ({ run_at: at, tbl, pk, detail });
+  it("짝인 자료 때문에 받지 않은 것은 「새 인트라넷에서도 고친 칸」이라고 하지 않는다", () => {
+    const both = dropLine(at, "이 항목", "quo_remark: 양쪽에서 다르게 고쳐 새 인트라넷 값을 둠");
+    expect(both).toContain("새 인트라넷에서도 고친 칸이라");
+    for (const [d, why] of [
+      [`항목 상태: ${HELD_BY_PAY} 항목 상태도 받지 않음 (…)`, HELD_BY_PAY],
+      [`금액·계좌·결재 칸: ${HELD_BY_LINE} 결재도 받지 않음 (…)`, HELD_BY_LINE],
+      [`금액 칸: ${HELD_BY_CARD} 항목도 받지 않음 (…)`, HELD_BY_CARD],
+    ]) {
+      expect(dropLine(at, "이 건", d)).toContain(`${why} 함께 받지 않았습니다.`);
+      expect(dropLine(at, "이 건", d)).not.toContain("고친 칸이라");
+    }
+  });
+  it("고칠 수 있는 건·화면에서만 「이 화면에서 다시 고쳐」라고 한다", () => {
+    const project = (o: Parameters<typeof projectDropFix>[0], head: string) =>
+      dropFixes([drop("fone_project", "1", `${head}: …`)], [{ tbl: "fone_project", pk: 1, what: "이 프로젝트", ...projectDropFix(o) }]);
+    expect(project({ can: true, here: true, invoice: false }, "project_place")).toEqual([FIX_HERE]);
+    expect(project({ can: true, here: false, invoice: false }, "project_place")[0]).toMatch(/프로젝트 수정 화면에서/);
+    expect(project({ can: false, here: true, invoice: false }, "project_place")[0]).toMatch(/관리팀에 알려/);
+    expect(project({ can: true, here: true, invoice: false }, "계산서 칸")[0]).toMatch(/^계산서는 관리팀이/);
+    expect(project({ can: true, here: true, invoice: true }, "계산서 칸")).toEqual([FIX_HERE]);
+    expect(project({ can: true, here: true, invoice: true }, "승인 칸")).toEqual([FIX_ASK]);
+    expect(lineDropFix(null)).toBe(FIX_HERE);
+    for (const w of ["locked", "card", "stuck"] as const) expect(lineDropFix(w)).not.toMatch(/이 화면/);
+    expect(payDropFix({ open: true, mine: true })).toBe(FIX_HERE);
+    for (const o of [{ open: false, mine: true }, { open: true, mine: false }]) expect(payDropFix(o)).not.toMatch(/이 화면/);
+  });
+  it("항목 상태는 직접 적는 칸이 아니고, 같은 안내는 한 번만 보인다", () => {
+    const refs = ["1", "2"].map((pk) => ({ tbl: "QUOTATION_LINE", pk, what: "항목", fix: FIX_HERE }));
+    expect(dropFixes([drop("QUOTATION_LINE", "1", "금액 칸: …"), drop("QUOTATION_LINE", "2", "quo_remark: …"), drop("QUOTATION_LINE", "2", `항목 상태: ${HELD_BY_PAY}`)], refs)).toEqual([FIX_HERE, FIX_ASK]);
   });
 });

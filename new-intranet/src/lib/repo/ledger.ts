@@ -4,7 +4,7 @@ import { yearSql } from "./extraTables";
 import { looseOf, looseSql } from "../sort";
 import { hasInvoiceSql } from "../invoices";
 import { STALE_SAVE, verOf } from "../ver";
-import { FormError } from "../form";
+import { FormError, StaleForm } from "../form";
 import { lineSumSql } from "../rules";
 
 /**
@@ -86,7 +86,7 @@ export const ledgerSig = (v: LedgerValue | undefined): string =>
   v ? verOf({ sales: v.sales === null ? null : Number(v.sales), cost: v.cost === null ? null : Number(v.cost), memo: v.memo ?? "" }, LEDGER_VER) : "";
 
 /** 대조표 줄이 화면에서 본 것과 다를 때. gone: 그 줄이나 프로젝트가 없어짐, stale: 값이 바뀜. 여러 줄 저장은 이것을 모아 한 번에 알린다(ledger/actions.ts) */
-export class LedgerClash extends FormError {
+export class LedgerClash extends StaleForm {
   constructor(public kind: "gone" | "stale", public title: string, msg: string) {
     super(msg);
   }

@@ -342,7 +342,7 @@ describe("두 번 눌림 방지 표", () => {
     await urlOf(save("가"));
     const changed = decodeURIComponent(await urlOf(save("나")));
     expect(changed).toContain("/things/8?error=");
-    expect(changed).toContain("고쳐서 다시 보낸 내용은 두 번 등록되지 않게 저장하지 않았습니다");
+    expect(changed).toContain("처음 것과 달라, 두 번 등록되지 않게 저장하지 않았습니다");
     expect(decodeURIComponent(await urlOf(save("가")))).toContain("/things/8?msg=이미 저장되었습니다");
     expect(await hits(t)).toBe(1);
   });

@@ -8,6 +8,7 @@ import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort } from "@/lib/sort";
 
 import { ACTIONS, fieldLabel, KIND_LABEL, parseDetail } from "@/lib/auditLabels";
+import { GoneOption } from "@/components/GoneOption";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { managerLabel } from "@/lib/roles";
@@ -75,6 +76,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
         <label>누가
           <select name="actor" defaultValue={f.actor}>
             <option value="">전체</option>
+            <GoneOption value={f.actor ?? ""} list={actors.map((a) => a.actor_id)} name={f.actor ?? ""} saved />
             {actors.map((a) => <option key={a.actor_id} value={a.actor_id}>{a.actor_name ? `${a.actor_name} (${a.actor_id})` : a.actor_id}</option>)}
           </select>
         </label>

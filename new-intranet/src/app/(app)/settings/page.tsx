@@ -99,12 +99,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <input type="hidden" name="section" value="years" />
           <label className="label" htmlFor="st-yearFrom">목록 연도 칸 첫 해</label>
           <span>
-            <input id="st-yearFrom" name="yearFrom" type="number" min={YEAR_MIN} max={YEAR_MAX} defaultValue={st.yearFrom ?? ""} placeholder="자동" className="w110" />
+            <input id="st-yearFrom" name="yearFrom" data-together="years" type="number" min={YEAR_MIN} max={YEAR_MAX} defaultValue={st.yearFrom ?? ""} placeholder="자동" className="w110" />
             <small className="muted"> 비워 두면 프로젝트가 있는 해부터 보여 줍니다. (프로젝트가 없는 해는 건너뜁니다)</small>
           </span>
           <label className="label" htmlFor="st-yearTo">목록 연도 칸 마지막 해</label>
           <span>
-            <input id="st-yearTo" name="yearTo" type="number" min={YEAR_MIN} max={YEAR_MAX} defaultValue={st.yearTo ?? ""} placeholder="자동" className="w110" />
+            <input id="st-yearTo" name="yearTo" data-together="years" type="number" min={YEAR_MIN} max={YEAR_MAX} defaultValue={st.yearTo ?? ""} placeholder="자동" className="w110" />
             <small className="muted"> 비워 두면 해마다 저절로 내년까지 늘어납니다. 그 뒤 해라도 프로젝트가 있으면 늘 나옵니다.</small>
           </span>
           <span className="label">지금 연도 칸</span>
@@ -201,16 +201,16 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             </select>
           </span>
           <label className="label" htmlFor="st-smtpHost">메일 서버 주소</label>
-          <input id="st-smtpHost" name="smtpHost" defaultValue={st.smtpHost} maxLength={200} placeholder="예: smtp.gmail.com" autoComplete="off" />
+          <input id="st-smtpHost" name="smtpHost" data-together="smtp" defaultValue={st.smtpHost} maxLength={200} placeholder="예: smtp.gmail.com" autoComplete="off" />
           <label className="label" htmlFor="st-smtpPort">포트</label>
           <span>
-            <select id="st-smtpPort" name="smtpPort" defaultValue={isMailPort(st.smtpPort) ? String(st.smtpPort) : "587"} style={{ width: 110 }}>
+            <select id="st-smtpPort" name="smtpPort" data-together="smtp" defaultValue={isMailPort(st.smtpPort) ? String(st.smtpPort) : "587"} style={{ width: 110 }}>
               {MAIL_PORTS.map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
             <small className="muted"> 보통 587 (465이면 보안 연결로 자동 전환){isMailPort(st.smtpPort) ? "" : ` · 저장된 포트 ${st.smtpPort}은 쓸 수 없어 587로 보여 줍니다. 저장해야 바뀝니다.`}</small>
           </span>
           <label className="label" htmlFor="st-smtpUser">메일 계정</label>
-          <input id="st-smtpUser" name="smtpUser" defaultValue={st.smtpUser} maxLength={200} placeholder="메일 서버에 로그인하는 계정" autoComplete="off" />
+          <input id="st-smtpUser" name="smtpUser" data-together="smtp" defaultValue={st.smtpUser} maxLength={200} placeholder="메일 서버에 로그인하는 계정" autoComplete="off" />
           <label className="label" htmlFor="st-pass">메일 비밀번호</label>
           <span>
             <input id="st-pass" name="pass" type="password" maxLength={200} autoComplete="new-password" placeholder={st.smtpPass ? "저장돼 있음 · 바꿀 때만 입력" : "아직 없음"} />

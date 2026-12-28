@@ -4,7 +4,7 @@
 # 1) 15분 자동 실행을 멈추고, 돌고 있는 회차가 없을 때 가져오기 작업을 정리 모드(CLOSE_ROLLBACK=1)로 한 번 돌려
 #    전환 직후 사진·예전 인트라넷 자료 사본 DB·예전 비밀번호 지문과 버킷의 예전 인트라넷 덤프(평문 비밀번호가 들어 있다)를 지운다.
 #    정리 회차가 다른 회차와 겹치면 건너뛰지 않고 실패로 끝난다. 30일이 안 됐거나 확인하지 않은 예전 쪽 입력 경고가 있으면 작업이 멈추고,
-#    그래도 정리하려면 확인 글자를 적어야 한다. 중간에 멈추면 자동 실행을 다시 켠다.
+#    그래도 정리하려면 확인 글자를 적어야 한다. 중간에 멈추면 이 스크립트가 끈 자동 실행을 다시 켠다.
 # 2) 스케줄러·작업·받는 곳·토큰·계정을 지운다. 3) 옛 EC2 의 cron 을 지우는 한 줄을 보인다.
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
@@ -62,9 +62,15 @@ running_now() {
 echo "■ 0/3 전환 뒤 30일 정리(사진·예전 자료 사본·비밀번호 지문·버킷 덤프 지우기)"
 # 정리 회차가 15분 정기 회차와 겹치면 정리가 돌지 못한다. 정기 회차부터 멈추고, 돌고 있는 회차가 끝났는지 본 뒤 정리한다
 if gexists gcloud scheduler jobs describe "$JOB" --location="$REGION"; then
-  gcloud scheduler jobs pause "$JOB" --location="$REGION" >/dev/null
-  PAUSED=1
-  echo "  15분 자동 실행(스케줄러)을 잠시 멈췄습니다."
+  # 이미 꺼져 있던 것(되살리기가 껐거나 사람이 끔)은 멈출 때 켜지 않는다(5차 검토 60)
+  STATE="$(gcloud scheduler jobs describe "$JOB" --location="$REGION" --format='value(state)')"
+  if [ "$STATE" = PAUSED ]; then
+    echo "  15분 자동 실행(스케줄러)은 이미 멈춰 있습니다."
+  else
+    PAUSED=1
+    gcloud scheduler jobs pause "$JOB" --location="$REGION" >/dev/null
+    echo "  15분 자동 실행(스케줄러)을 잠시 멈췄습니다."
+  fi
 fi
 if gexists gcloud run jobs describe "$JOB" --region="$REGION"; then
   running_now

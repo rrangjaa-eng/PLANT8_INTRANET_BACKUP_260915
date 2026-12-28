@@ -12,6 +12,7 @@ import { holdTeams, TEAM_GONE, teamGate } from "@/lib/repo/teamGate";
 import { sameTeamPick } from "@/lib/sameSaved";
 import { secretMark } from "@/lib/secretBox";
 import { mergeTaxRules, sameTaxRules, type TaxRule } from "@/lib/taxFormula";
+import { copyProject } from "@/lib/repo/projects";
 import { STALE_DELETE, STALE_SAVE, verOf } from "@/lib/ver";
 
 const ID = "__t_acct", TEAM = "__t계정팀";
@@ -146,5 +147,23 @@ describe("팀 문 (로컬 DB, 38)", () => {
     let second = false;
     await tx(async (c) => { await teamGate("__t새이름")(c); await gate("__t새이름"); second = true; });
     expect(second).toBe(true);
+  });
+  it("프로젝트 복사도 팀 이름 바꾸기가 끝나기를 기다렸다가 새 이름으로 만든다(옛 팀 이름을 되살리지 않는다)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pro = (await exec("INSERT INTO fone_project (project_name, project_date, project_edate, subteam) VALUES ('__t_팀복사', '2026.12.01', '2026-12-01', ?)", [TEAM])).insertId;
+    let copy = 0;
+    try {
+      const rename = tx(async (c) => {
+        await holdTeams(c);
+        await wait(300);
+        await exec("UPDATE fone_project SET subteam = '__t새이름' WHERE pro_num = ?", [pro], c);
+      });
+      await wait(100);
+      copy = (await copyProject(pro, { neo_id: ID, neo_name: "시험", neo_subteam: "관리팀", neo_manager: "" } as never, { start_date: "2026.12.01", end_date: "" })).id;
+      await rename;
+      expect((await one<{ s: string }>("SELECT subteam s FROM fone_project WHERE pro_num = ?", [copy]))!.s).toBe("__t새이름");
+    } finally {
+      await exec("DELETE FROM fone_project WHERE pro_num IN (?, ?)", [pro, copy]);
+    }
   });
 });

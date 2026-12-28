@@ -398,13 +398,6 @@ export function lineEditable(line: LineState, project: Pick<ProjectFlags, "confi
 }
 
 /**
- * lineEditable 이 막은 까닭. 예전엔 프로젝트 승인으로 막혔는데도 「페이먼트 결재가 진행되어」라고 적어 엉뚱한 곳을 확인하게 했다.
- * 뒤에 「고칠 수 없습니다」「지울 수 없습니다」를 붙여 쓴다
- */
-export const stuckWhy = (project: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">) =>
-  projectLocked(project) ? "프로젝트에 관리팀·대표 승인이 나서" : "페이먼트 결재가 진행되어";
-
-/**
  * 새 줄을 더할 수 있는가. 잠기지 않은 프로젝트는 볼 수 있는 사람 누구나, 관리팀·대표 승인으로 잠긴 프로젝트는 관리팀이 조정 줄만
  * (2026-12-17 사용자 결정 : 잠긴 뒤에도 관리팀은 조정 줄을 넣는다, 다른 줄은 잠금 유지). 화면(「줄 추가」)과 서버가 함께 쓴다.
  */

@@ -176,7 +176,7 @@ export function PopBridge() {
     const onBack = (e: Event) => {
       const b = JSON.parse((e as CustomEvent<string>).detail) as Back;
       setNote(b.error ? { tone: "error", text: b.error } : { tone: "msg", text: b.msg });
-      b.left.forEach((x) => leave({}, [...x.texts], x.why));
+      leave({}, b.left);
       onClosed(e);
     };
     const onHide = () => { if (POP.test(window.name)) tellOpener(POP_CLOSED); };

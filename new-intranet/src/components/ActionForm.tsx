@@ -4,7 +4,7 @@ import { useFormStatus } from "react-dom";
 
 /** 저장 폼의 전송이 끝났다는 알림(폼을 함께 보낸다) */
 export const SENT = "p8:sent";
-/** 적던 내용을 되살려 채운 폼이라는 알림(FormKeeper 가 보낸다): 아직 저장되지 않은 내용이다 */
+/** 적던 내용을 되살려 채운 폼이라는 알림(FormKeeper 가 보낸다. 듣는 곳: SimilarNameInput). 채우기는 입력 알림을 내지 않는다 */
 export const REFILLED = "p8:refilled";
 
 /**

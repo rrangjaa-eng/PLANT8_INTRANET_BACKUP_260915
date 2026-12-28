@@ -55,9 +55,12 @@ export async function registerClient(fd: FormData): Promise<ClientReply> {
   let name = "", code = "";
   const r = await reply([...fd.values()], async () => {
     const me = await requireUser();
+    // 이미 저장한 전송이면 firstTime 이 여기서 끝낸다: 그때도 아래에서 그 클라이언트를 고를 수 있게 이름·코드를 먼저 읽어 둔다
+    name = str(fd, "partner_name");
+    code = str(fd, "partner_id");
+    if (!(await firstTime(fd))) return { ok: true, msg: "이미 등록되었습니다." };
     name = text(fd, "partner_name", 45, "클라이언트명");
     code = text(fd, "partner_id", 45, "코드");
-    if (!(await firstTime(fd))) return { ok: true, msg: "이미 등록되었습니다." };
     needClient(name, code);
     await addClient(me, name, code, takenCheck(name, code, similarOk(fd), undefined, similarInAsk));
     return { ok: true, msg: "등록했습니다." };
@@ -81,11 +84,14 @@ export async function saveClient(fd: FormData) {
     const back = backTo(fd, "/clients");
     const me = await requireUser();
     const id = num(fd, "num");
+    // 새 등록은 이미 저장한 전송인지부터 본다: 적은 값·겹침을 먼저 보면 이미 등록된 것을 거절해 등록 안 된 줄 안다
+    if (!id && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
+    // 지워진 클라이언트는 적은 값보다 먼저 알린다: 고쳐도 저장할 수 없다
+    const cur = id ? await getClient(id) : undefined;
+    if (id && !cur) redirect(withMsg(back, "이미 삭제된 클라이언트입니다.", "error"));
     const name = text(fd, "partner_name", 45, "클라이언트명");
     const code = text(fd, "partner_id", 45, "코드");
     needClient(name, code);
-    const cur = id ? await getClient(id) : undefined;
-    if (id && !cur) redirect(withMsg(back, "이미 삭제된 클라이언트입니다.", "error"));
     const check = takenCheck(name, code, similarOk(fd), cur);
     if (cur) {
       // 변경 기록은 저장과 같은 트랜잭션에서(동시-16)
@@ -94,7 +100,6 @@ export async function saveClient(fd: FormData) {
       const did = [named ? `새 이름으로 ${named}건` : "", moved ? `새 코드로 ${moved}건` : ""].filter(Boolean).join(", ");
       redirect(withMsg(back, "저장했습니다." + (did ? ` 이 클라이언트의 프로젝트도 ${did} 바꿨습니다.` : "") + (locked ? ` 관리팀·대표 승인이 끝난 프로젝트 ${locked}건은 예전 이름 그대로 두었습니다.` : "")));
     }
-    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
     await addClient(me, name, code, check);
     redirect(withMsg(back, "등록했습니다."));
   }, "/clients");

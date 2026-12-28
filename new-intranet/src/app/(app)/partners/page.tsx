@@ -81,7 +81,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
           <input type="hidden" name="back" value={back} />
           {!edit && <Once />}
           <fieldset className="fields">
-            <SimilarNameInput label="업체명" name="company" defaultValue={edit?.company ?? ""} maxLength={Math.max(PAY_COMPANY_MAX, (edit?.company ?? "").length)} what="업체" bizNo={edit?.biz_no ?? ""}
+            <SimilarNameInput label="업체명" name="company" defaultValue={edit?.company ?? ""} prefill={!edit && q.new !== "1" && (q.new ?? "").length <= PAY_COMPANY_MAX ? q.new : undefined} maxLength={Math.max(PAY_COMPANY_MAX, (edit?.company ?? "").length)} what="업체" bizNo={edit?.biz_no ?? ""}
               others={names.filter((n) => n.num !== edit?.num).map((n) => ({ num: n.num, name: n.company, note: Number(n.stopped) ? "사용 중지" : undefined, along: rename?.accounts.includes(n.num) || undefined }))}
               note={rename && renameNote(rename)} noteApart={rename && renameNote(rename.apart)} />
             <label>사업자등록번호<input name="biz_no" defaultValue={showBizNo(edit?.biz_no)} maxLength={20} inputMode="numeric" placeholder="예: 123-45-67891" /></label>

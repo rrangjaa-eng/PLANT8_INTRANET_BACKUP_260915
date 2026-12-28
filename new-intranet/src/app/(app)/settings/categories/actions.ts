@@ -30,9 +30,9 @@ const orderOf = (fd: FormData) => intOf(fd.get("align"), "순서", { min: 0, max
 export async function addCate1(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
-    const title = nameOf(fd, "대분류 이름");
-    // 두 번째 전송인지 먼저 본다: 겹침 검사를 먼저 하면 방금 추가한 것과 겹친다고 잘못 알린다(소분류도 같다)
+    // 이미 저장한 전송인지부터 본다: 적은 값·겹침을 먼저 보면 방금 추가한 것과 겹친다고 잘못 알린다(소분류도 같다)
     if (!(await firstTime(fd))) redirect(withMsg(BASE, "이미 추가되었습니다."));
+    const title = nameOf(fd, "대분류 이름");
     // 이름 겹침은 저장(insertCate1 등)이 두 번 눌림 표를 적고 잠근 뒤 본다: 여기서 먼저 보면 동시에 두 번 온 같은 추가가 방금 추가한 것과 겹친다고 알린다. 변경 기록도 같은 트랜잭션
     const made = await insertCate1(title, (c, id) => audit(me, { kind: "category", action: "추가", num: id, title: `대분류 ${title}`, after: { cate_title: title } }, c));
     redirect(withMsg(at(made.insertId), `대분류 「${title}」${josa(String(title), "을를")} 추가했습니다. 아래에서 소분류를 추가해 주세요.`));
@@ -75,12 +75,12 @@ export async function removeCate1(fd: FormData) {
 export async function addCate2(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
+    if (!(await firstTime(fd))) redirect(withMsg(at(num(fd, "c1")), "이미 추가되었습니다."));
     const c1 = await getCate1(num(fd, "c1"));
     if (!c1) redirect(withMsg(BASE, "이미 삭제된 대분류입니다.", "error"));
     if (isFixedCate1(c1.cate_num)) throw new FormError(FIXED);
     const title = nameOf(fd, "소분류 이름");
     const align = orderOf(fd);
-    if (!(await firstTime(fd))) redirect(withMsg(at(c1.cate_num), "이미 추가되었습니다."));
     await insertCate2(c1, title, align, (c, r) =>
       audit(me, { kind: "category", action: "추가", num: r.id, title: `소분류 ${r.parent} > ${title}`, after: { SUBCATE_TIT: title, SUBCATE_ALIGN: align } }, c));
     redirect(withMsg(at(c1.cate_num), `소분류 「${title}」${josa(String(title), "을를")} 추가했습니다.`));

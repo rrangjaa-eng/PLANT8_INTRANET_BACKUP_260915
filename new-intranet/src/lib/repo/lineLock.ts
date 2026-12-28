@@ -1,5 +1,5 @@
 import { exec, one, pool, rows, tx, type Db } from "../db";
-import { FormError, StaleError } from "../form";
+import { FormError, StaleForm } from "../form";
 import { bulkProblem, OFF_WHY, sameVer, STALE_DELETE, STALE_SAVE, verOf, type OffWhy } from "../ver";
 import { canFixCompany, isCardLine, lineEditable, projectLocked } from "../rules";
 import type { Member } from "../roles";
@@ -17,6 +17,8 @@ export const isOrphanCardLine = async (line: Pick<LineRow, "card_num" | "pro_num
 
 type ProjectState = Parameters<typeof lineEditable>[1];
 
+/** 그사이 지워진 항목 */
+export const GONE_LINE = "그사이 지워진 항목입니다. 화면을 새로 불러와 확인해 주세요.";
 /** 고칠 수 없는 항목(lineEditable 이 거짓)의 까닭 */
 export const offWhy = (p: ProjectState, line: Parameters<typeof isCardLine>[0]): OffWhy => (projectLocked(p) ? "locked" : isCardLine(line) ? "card" : "stuck");
 /** 항목 하나를 고치거나 지울 수 없다는 안내 */
@@ -36,7 +38,7 @@ export const offMsg = (p: ProjectState, line: Parameters<typeof isCardLine>[0], 
 export async function lockLineForEdit(line: LineRow, c: Db, opts: LockOpts = {}): Promise<LockedLine> {
   const r = await holdLine(line, c, opts);
   if ("held" in r) return r.held;
-  throw new StaleError(r.msg);
+  throw new StaleForm(r.msg);
 }
 
 /** seen: 화면을 열 때의 지문(verOf(l, LINE_DELETE_VER)). 지울 때는 꼭 받는다: 저장 앞에서 다시 읽은 것과만 견주면, 화면을 연 뒤 다른 사람이 고친 항목을 확인 없이 지운다 */
@@ -44,11 +46,11 @@ type LockOpts = { forDelete?: false; mayDropOrphanCard?: false } | { forDelete: 
 /** 줄을 잠그고 고쳐도 되는지 본다. 안 되면 까닭을 돌려준다: 여러 줄을 함께 저장할 때는 하나에서 멈추지 않고 모두 모아 알려야 한다 */
 async function holdLine(line: LineRow, c: Db, opts: LockOpts): Promise<{ held: LockedLine } | { why: "gone" | "stale" | OffWhy; msg: string }> {
   const p = await one<ProjectState>("SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE", [line.pro_num], c);
-  if (!p) throw new StaleError("그사이 지워진 프로젝트입니다.");
+  if (!p) throw new StaleForm("그사이 지워진 프로젝트입니다.");
   // 지울 때는 몇 번째 항목이었는지도 읽으므로(lineOrder.linePos) 프로젝트의 항목을 모두 번호 순으로 잠근다
   if (opts.forDelete) await lockProjectLines(line.pro_num, c);
   const now = await one<LineRow>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [line.num], c);
-  if (!now || now.pro_num !== line.pro_num) return { why: "gone", msg: "그사이 지워진 항목입니다. 화면을 새로 불러와 확인해 주세요." };
+  if (!now || now.pro_num !== line.pro_num) return { why: "gone", msg: GONE_LINE };
   const pay = (await paymentForLine(line.pro_num, line.num, c)) ?? null;
   // 카드 사용 내역과 짝이 끊긴 옛 카드 줄은 경영관리가 지운다(lineEditable 은 카드 줄을 늘 막는다). 그래도 잠긴 프로젝트는 안 된다
   const orphanCard =
@@ -98,7 +100,7 @@ export async function fixLineCompany(
   return tx(async (c) => {
     const p = await one<ProjectState>("SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
     const line = await one<LineRow>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [num], c);
-    if (!p || !line || line.pro_num !== proNum) throw new FormError("그사이 지워진 항목입니다. 화면을 새로 불러와 확인해 주세요.");
+    if (!p || !line || line.pro_num !== proNum) throw new StaleForm(GONE_LINE);
     if (!projectLocked(p)) throw new FormError("그사이 승인이 풀린 프로젝트입니다. 항목 「수정」으로 고쳐 주세요.");
     if (!canFixCompany(me, line, p) || (await paymentForLine(proNum, num, c)))
       throw new FormError("승인이 끝난 프로젝트의 업체명은 아직 페이먼트를 올리지 않은 항목에서만 관리팀·대표가 고칠 수 있습니다.");

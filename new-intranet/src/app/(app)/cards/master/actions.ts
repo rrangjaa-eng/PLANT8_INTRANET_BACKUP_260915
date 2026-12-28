@@ -12,18 +12,19 @@ export async function saveCard(fd: FormData) {
     const back = backTo(fd, "/cards/master");
     const me = await requireMgmt();
     const id = num(fd, "num");
+    // 새 등록은 이미 저장한 전송인지부터 본다: 적은 값·겹침을 먼저 보면 이미 등록된 것을 거절해 등록 안 된 줄 안다
+    if (!id && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
+    // 지워진 카드는 적은 값보다 먼저 알린다: 고쳐도 저장할 수 없다
+    const cur = id ? await getCard(id) : undefined;
+    if (id && !cur) redirect(withMsg(back, "이미 삭제된 카드입니다.", "error"));
     const name = text(fd, "card_name", 45, "카드명");
     const cardNum = text(fd, "card_num", 45, "카드번호");
     if (!name || !cardNum) throw new FormError("카드명과 카드번호를 입력해 주세요.");
     // 카드번호는 뒤 4자리 숫자. 예전부터 다른 모양으로 등록된 카드는 번호를 고치지 않으면 그대로 저장된다
-    const was = id ? ((await getCard(id))?.card_num ?? "").trim() : "";
+    const was = (cur?.card_num ?? "").trim();
     if (cardNum !== was && !/^\d{4}$/.test(cardNum)) throw new FormError("카드번호는 뒤 4자리 숫자만 적어 주세요. (예: 5860)");
-    // 두 번째 전송인지 먼저 본다: 겹침 검사를 먼저 하면 방금 등록한 내 카드와 겹친다고 잘못 알린다
-    if (!id && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
     // 번호 겹침은 저장(insertCard·updateCard)이 두 번 눌림 표를 적고 잠근 뒤 본다: 여기서 먼저 보면 동시에 두 번 온 같은 등록이 방금 등록한 내 카드와 겹친다고 알린다
-    if (id) {
-      const cur = await getCard(id);
-      if (!cur) redirect(withMsg(back, "이미 삭제된 카드입니다.", "error"));
+    if (cur) {
       // 잠근 뒤 화면 지문을 견주고(동시-14), 변경 기록은 저장과 같은 트랜잭션에서 남긴다(동시-16)
       const { moved, locked, shared } = await updateCard(id, str(fd, "_ver", 40), name, cardNum, async (c, r) =>
         audit(me, { kind: "cardMaster", action: "수정", num: id, title: name, before: r.before, after: await getCard(id, c), note: r.moved || r.locked ? `사용 내역·견적 법인카드 항목 ${r.moved}건의 카드번호도 함께 바꿈` + (r.locked ? `, 승인이 끝난 프로젝트의 ${r.locked}건은 그대로 둠` : "") : undefined }, c));

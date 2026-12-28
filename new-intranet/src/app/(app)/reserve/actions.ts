@@ -7,11 +7,12 @@ import { redirect } from "next/navigation";
 import { requireAdminTeam } from "@/lib/session";
 import { backTo, FormError, idOf, intOf, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
+import { keepResult } from "@/lib/once";
 import { audit } from "@/lib/audit";
 import { parseYmd, isoOf } from "@/lib/dates";
 import { removalEffect, RESERVE_MAX, USE_KINDS, USE_STATES, type UseKind, type UseState } from "@/lib/reserveRules";
 import {
-  addReserve, addUse, deleteBill, deleteReserve, deleteUse, getReserve, insertBill, setUseState, updateBill, updateReserve,
+  addReserve, addUse, deleteBill, deleteReserve, deleteUse, getReserve, insertBill, needBill, needReserve, setUseState, updateBill, updateReserve,
   type BillInput, type ReserveInput,
 } from "@/lib/repo/reserve";
 
@@ -40,12 +41,13 @@ function reserveOf(fd: FormData): ReserveInput {
 export async function saveBill(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
+    if (!(await firstTime(fd))) redirect(withMsg("/reserve?tab=each", "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const b = billOf(fd);
     const r = reserveOf(fd);
-    if (!(await firstTime(fd))) redirect(withMsg("/reserve?tab=each", "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const id = await insertBill(me, b, [r], async (c, billId, ids) => {
       await audit(me, { kind: "reserve", action: "추가", num: billId, title: "리저브 계산서", after: b }, c);
       await audit(me, { kind: "reserve", action: "추가", num: ids[0], title: `PO별 리저브 ${r.po_no}`.trim(), after: { bill_id: billId, ...r } }, c);
+      keepResult("등록했습니다.", `/reserve/bill/${billId}`);
     });
     redirect(withMsg(`/reserve/bill/${id}`, "등록했습니다."));
   }, "/reserve/new");
@@ -56,6 +58,7 @@ export async function editBill(fd: FormData) {
     const me = await requireAdminTeam();
     const id = num(fd, "id");
     const back = backTo(fd, `/reserve/bill/${id}`);
+    await needBill(id);
     const b = billOf(fd);
     await updateBill(id, str(fd, "_ver", 40), b, async (c, before) => {
       await audit(me, { kind: "reserve", action: "수정", num: id, title: "리저브 계산서", before: { client_num: before.client_num, issue_date: before.issue_date, total: before.total, memo: before.memo, moved_from: before.moved.pro_num }, after: b }, c);
@@ -81,6 +84,8 @@ export async function saveReserve(fd: FormData) {
     const billId = num(fd, "bill_id");
     const id = num(fd, "id");
     const back = backTo(fd, id ? `/reserve/${id}` : `/reserve/bill/${billId}`);
+    if (!id && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
+    await (id ? needReserve(id) : needBill(billId));
     const r = reserveOf(fd);
     if (id) {
       await updateReserve(id, str(fd, "_ver", 40), r, async (c, before) => {
@@ -88,7 +93,6 @@ export async function saveReserve(fd: FormData) {
       });
       redirect(withMsg(back, "저장했습니다."));
     }
-    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
     await addReserve(me, billId, str(fd, "_ver", 40), r, async (c, newId) => {
       await audit(me, { kind: "reserve", action: "추가", num: newId, title: `PO별 리저브 ${r.po_no}`.trim(), after: { bill_id: billId, ...r } }, c);
     });
@@ -114,6 +118,8 @@ export async function saveUse(fd: FormData) {
     const me = await requireAdminTeam();
     const reserveId = num(fd, "reserve_id");
     const back = backTo(fd, `/reserve/${reserveId}`);
+    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록했습니다."));
+    await needReserve(reserveId);
     const kind = str(fd, "kind", 10) as UseKind;
     if (!(USE_KINDS as readonly string[]).includes(kind)) throw new FormError("종류를 다시 골라 주세요.");
     const state = (str(fd, "state", 4) || "예정") as UseState;
@@ -121,7 +127,6 @@ export async function saveUse(fd: FormData) {
     const amount = intOf(fd.get("use_amount"), "금액", { min: kind === "조정" ? -RESERVE_MAX : 1, max: RESERVE_MAX });
     const pro_num = kind === "사용" ? idOf(fd.get("pro_num")) || null : null;
     const basis = text(fd, "basis", 300, "근거");
-    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록했습니다."));
     await addUse(me, reserveId, str(fd, "_ver", 40), { kind, amount, pro_num, state, basis }, async (c, id) => {
       await audit(me, { kind: "reserve", action: "추가", num: id, pro: pro_num, title: `리저브 ${kind}`, after: { reserve_id: reserveId, kind, pro_num, amount, state: kind === "사용" ? state : "확정", basis } }, c);
     });

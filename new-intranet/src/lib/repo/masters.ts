@@ -429,7 +429,7 @@ const partnerStopNote = (name: string) => `「${name}」${josa(name, "은는")} 
 export async function holdPartner(company: string, c: Db, keep?: string | null): Promise<void> {
   if (await heldPartnerStopped(company, c, keep)) throw new FormError(partnerStopNote(teamName(company)));
 }
-/** 업체명의 등록을 잡고, 그 등록이 모두 사용 중지면 true. 프로젝트 복사처럼 멈추지 않고 비워야 하는 저장이 직접 부른다 */
+/** 업체명의 등록을 잡고, 그 등록이 모두 사용 중지면 true. 복사(lines.copyLines)처럼 멈추지 않고 비워야 하는 저장이 직접 부른다 */
 export async function heldPartnerStopped(company: string, c: Db, keep?: string | null): Promise<boolean> {
   const name = teamName(company);
   if (!name || name === teamName(keep)) return false;

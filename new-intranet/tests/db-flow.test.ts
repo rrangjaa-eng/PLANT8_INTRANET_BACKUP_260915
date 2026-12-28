@@ -21,10 +21,12 @@ const seenOf = async (n: number) => verOf(await getPayment(n), PAYMENT_BODY);
 /** 수정 화면이 보내는 지문(_ver): 프로젝트·법인카드 */
 const pver = async (n: number) => verOf(await getProject(n), PROJECT_VER);
 const cver = async (n: number) => verOf(await getCardUse(n), CARD_VER);
+/** 삭제 단추가 보내는 지문(내역과 딸린 견적 항목) */
+const cdel = async (n: number) => (await cardDeleteSeen([(await getCardUse(n))!])).get(n)!;
 import { savePartnerAccount, savePaymentAccount } from "@/lib/repo/accounts";
 import { saveDateReason } from "@/lib/repo/paymentNotes";
 import { STALE_SAVE } from "@/lib/ver";
-import { CARD_VER, deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
+import { CARD_VER, cardDeleteSeen, deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
 
 const staff: Member = { neo_no: 0, neo_id: "__t_staff", neo_name: "테스트직원", neo_team: "기획실", neo_subteam: "__t결재팀", neo_manager: "", neo_auth: 1, neo_mail: null };
 const lead: Member = { ...staff, neo_id: "__t_lead", neo_name: "테스트팀장", neo_manager: "__t결재팀" };
@@ -293,7 +295,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     await updateCardUse(ids[0], await cver(ids[0]), { ...cat, gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: "__t0000", event_num: proNum, writer: "x" }, { used_date: "2026.11.20", used_name: "테스트직원", reason: "식대", money: 35000, remark: "" });
     expect((await getCardUse(ids[0]))?.writeID).toBe(staff.neo_id);
     expect(await lineSums(proNum)).toEqual({ expect: 300000, execute: 277000 });
-    await deleteCardUse(ids[1], await cver(ids[1]));
+    await deleteCardUse(ids[1], await cdel(ids[1]));
     expect(await childCounts(proNum)).toEqual({ lines: 3, payments: 0, cards: 1, ledger: 0, reserve: 0 });
 
     // 일반관리비: 행사 없이 등록되고 견적 줄을 만들지 않는다. 고치고 지워도 프로젝트 합계는 그대로
@@ -306,7 +308,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     expect((await getCardUse(g))?.used_money).toBe(9500);
     expect(await lineSums(proNum)).toEqual(sumsBefore);
     expect(await childCounts(proNum)).toEqual({ lines: 3, payments: 0, cards: 1, ledger: 0, reserve: 0 });
-    await deleteCardUse(g, await cver(g));
+    await deleteCardUse(g, await cdel(g));
     expect(await getCardUse(g)).toBeUndefined();
 
     // 프로젝트 승인·취소. 승인 단추는 화면을 열 때의 「본 내용」 지문(프로젝트 + 견적 줄)을 보낸다

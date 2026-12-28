@@ -1,13 +1,14 @@
 import "server-only";
 import { createHmac } from "node:crypto";
 import { savesBlocked } from "./cutover";
+import { RESTORE_HOLD_MSG, restoreHeld } from "./restoreHold";
 import { headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
-import { DB_LIMITS, exec, nowKst, one, rows, type Db } from "./db";
+import { DB_LIMITS, exec, nowKst, one, type Db } from "./db";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { DuplicateSubmit, MADE_SQL, OnceMisuse, dropToken, heldSig, holdToken, madeParams, tokenUsed, unusedToken, withOnceSlot, writtenToken } from "./once";
-import { FormError, StaleError, stripMsg, withMsg } from "./form";
+import { FormError, GoneForm, StaleForm, stripMsg, withMsg } from "./form";
 import { logError } from "./log";
 import { isOnceToken, newOnceToken } from "./onceToken";
 import { anyFieldLabel } from "./auditLabels";
@@ -84,14 +85,13 @@ const SKIP = new Set(["pass", "neo_pass", "current", "next", "next2"]);
  * 저장 동작 감싸개. 입력 오류(FormError)·DB 오류가 나도 영어 오류 화면 대신
  * 폼이 있던 화면으로 돌아가 한글 안내를 보여 준다. (입력값은 FormKeeper가 다시 채운다)
  */
-export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback = "/projects", opts: { duringCutover?: boolean } = {}): Promise<T> {
+export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback = "/projects", opts: { duringCutover?: boolean; duringRestore?: boolean } = {}): Promise<T> {
   return withOnceSlot("run", async () => {
     try {
-      // 전환이 예약됐거나 진행 중이면 저장을 받지 않는다(저장해도 전환 때 사라진다). 로그인·예약 취소만 예외
-      if (!opts.duringCutover) {
-        const blocked = await savesBlocked();
-        if (blocked) throw new FormError(blocked);
-      }
+      // 전환이 예약됐거나 진행 중이면 저장을 받지 않는다(저장해도 전환 때 사라진다). 로그인·예약 취소만 예외(duringCutover)
+      // DB 되살리기는 따로 본다: 전환 중에 되는 일도 되살리는 동안 저장하면 사라진다(5차 검토 60). 예외는 DB 에 쓰지 않는 것뿐(duringRestore, 로그인)
+      const blocked = !opts.duringCutover ? await savesBlocked() : !opts.duringRestore && (await restoreHeld()) ? RESTORE_HOLD_MSG : null;
+      if (blocked) throw new FormError(blocked);
       if (fd)
         for (const [k, v] of fd.entries())
           if (typeof v === "string" && !SKIP.has(k) && !k.startsWith("$") && ASTRAL.test(v))
@@ -118,7 +118,7 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
         });
         redirect(to);
       }
-      if (e instanceof FormError) redirect(withMsg(back, e.message, "error"));
+      if (e instanceof FormError) redirect(withMsg(e instanceof GoneForm ? e.backFrom(back) : back, e.message, "error"));
       logError("action", "저장 실패", e, { path: back });
       redirect(withMsg(back, dbMessage(e), "error"));
     }
@@ -131,7 +131,7 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
  */
 export type Reply = {
   ok: boolean; msg: string; ver?: string;
-  /** 다른 사람이 먼저 고쳐 받지 않았다: 화면이 새 내용을 받아 와야 한다. 저장 앞에서 알았든 잠근 뒤에 알았든 늘 단다 */
+  /** 화면이 옛것이라 받지 않았다(남이 고침·지움·승인): 화면이 새 내용을 받아 와야 한다. 저장 앞에서 알았든 잠근 뒤에 알았든 늘 단다(form.StaleForm) */
   stale?: boolean;
   /** 만든 자료의 화면 주소(안내 문구 포함). 화면이 그리로 옮긴다 */
   href?: string;
@@ -166,7 +166,7 @@ export async function reply(values: unknown[], fn: () => Promise<Reply>): Promis
           logError("once", "첫 저장의 결과를 읽지 못함", err);
           return { ok: false, msg: dbMessage(err, false) };
         });
-      if (e instanceof FormError) return settle({ ok: false, msg: e.message, ...(e instanceof StaleError ? { stale: true } : {}) });
+      if (e instanceof FormError) return settle({ ok: false, msg: e.message, ...(e instanceof StaleForm ? { stale: true } : {}) });
       logError("action", "항목 저장 실패", e);
       return settle({ ok: false, msg: dbMessage(e, false) });
     }
@@ -185,7 +185,7 @@ const NO_TOKEN = "저장 확인 표시가 빠져 저장하지 않았습니다. �
 const AGAIN = "이미 저장되었습니다. 저장이 두 번 전송되어 한 번만 저장했습니다. 그 뒤에 고친 내용이 있으면 이 화면에서 다시 고쳐 주세요.";
 
 /** 같은 표가 왔는데 보낸 내용이 첫 전송과 다를 때: 다시 저장하면 두 번 등록되므로 받지 않되, 저장된 것처럼 알리지 않는다 */
-export const CHANGED = "처음 보낸 내용은 이미 저장되었습니다. 그 뒤에 고쳐서 다시 보낸 내용은 두 번 등록되지 않게 저장하지 않았습니다. 저장된 내용을 열어 필요한 곳만 고쳐 주세요.";
+export const CHANGED = "처음 보낸 내용은 이미 저장되었습니다. 이번에 보낸 내용은 처음 것과 달라, 두 번 등록되지 않게 저장하지 않았습니다. 저장된 내용을 열어 필요한 곳만 고쳐 주세요.";
 
 /**
  * 두 번 눌림 방지 표의 지난 줄 정리. 한 화면을 열어 둘 수 있는 가장 긴 때보다 길게 90일 둔다:
@@ -245,9 +245,11 @@ async function againReply(token: string): Promise<Reply> {
  * 이 폼 전송을 처음 처리하는 것이면 true. 같은 표가 이미 저장에 쓰였으면 첫 저장의 결과(만든 화면·안내 글)로 답하고 끝낸다(run 은 그 화면으로 옮기고 reply 는 답의 href·msg).
  * 첫 저장이 이제 막 끝나 결과를 아직 모르면 false. 보낸 내용이 첫 전송과 다르면 저장된 것처럼 알리지 않고 고친 내용은 저장되지 않았다고 알린다(5차 검토 51).
  * 화면에는 <Once />를 넣고, 겹침·사용 중지 같은 검사보다 먼저 부른다: 거꾸로면 방금 내가 등록한 것과 겹친다고 잘못 알린다.
+ * rows: 이미 있는 줄까지 함께 보내는 표(「일괄 저장」). 첫 저장으로 화면의 줄이 늘고 바뀌어, 사람이 고치지 않아도 다시 보낸 내용이 첫 전송과 다르다.
+ *   그래서 다르면 거절하지 않고 새 저장으로 본다. 두 번 저장은 줄마다 막는다(고친 줄은 지문, 새 줄은 claimRow).
  * 표는 그 요청의 첫 db.tx 가 저장과 함께 적는다(once.ts): 저장이 실패하면 표도 되돌아가고, 동시에 두 번 오면 늦은 쪽이 멈춘다.
  */
-export async function firstTime(fd: FormData): Promise<boolean> {
+export async function firstTime(fd: FormData, opts: { rows?: boolean } = {}): Promise<boolean> {
   const t = String(fd.get("_once") ?? "");
   if (!isOnceToken(t)) throw new FormError(NO_TOKEN);
   const sig = bodySig([...fd.entries()].filter(([k]) => !k.startsWith("_") && !k.startsWith("$")).map(([k, v]) => [k, typeof v === "string" ? v : v.name]));
@@ -255,6 +257,10 @@ export async function firstTime(fd: FormData): Promise<boolean> {
   holdToken(t, sig);
   const hit = await madeOf(t);
   if (!hit) return true;
+  if (opts.rows && isChanged(hit)) {
+    dropToken();
+    return true;
+  }
   if (isChanged(hit) || hit.made_url || hit.made_msg) throw new DuplicateSubmit(t);
   dropToken();
   return false;
@@ -278,18 +284,14 @@ export async function claimRow(token: string, c: Db, sig: string): Promise<{ fir
   const was = await one<{ body_sig: string | null; made_ref: string | null }>("SELECT body_sig, made_ref FROM app_submit_token WHERE token = ? FOR SHARE", [token], c);
   return { first: false, same: !was?.body_sig || was.body_sig === sig, ref: was?.made_ref ?? null };
 }
+/** 이 줄의 표가 이미 쓰였으면 그 결과(claimRow 와 같은 뜻), 처음이면 null. 적은 값·잠김을 검사하기 전에 묻는다: 이미 등록된 줄을 그 뒤 바뀐 규칙으로 거절하지 않게(firstTime 과 같은 까닭) */
+export async function usedRow(token: string, sig: string): Promise<{ same: boolean; ref: string | null } | null> {
+  if (!isOnceToken(token)) throw new FormError(NO_TOKEN);
+  const was = await one<{ body_sig: string | null; made_ref: string | null }>("SELECT body_sig, made_ref FROM app_submit_token WHERE token = ?", [token]);
+  return was ? { same: !was.body_sig || was.body_sig === sig, ref: was.made_ref } : null;
+}
 /** claimRow 로 받은 줄이 만든 자료를 표에 적는다(같은 트랜잭션에서) */
 export const noteRow = (token: string, ref: string | number, c: Db) => exec("UPDATE app_submit_token SET made_ref = ? WHERE token = ?", [String(ref), token], c);
-
-/**
- * 이미 쓴 줄 표들과 첫 전송의 지문(예전 줄은 null). 적은 값을 검사하기 전에 본다: 첫 전송은 저장됐는데 답만 끊긴 뒤 업체·분류가 사용 중지되면,
- * 다시 보낸 줄에 「사용 중지한 업체입니다」라고 알려 등록되지 않은 것처럼 보였다. 두 번 등록을 막는 것은 그대로 claimRow 다.
- */
-export async function usedRows(tokens: string[]): Promise<Map<string, { sig: string | null; ref: string | null }>> {
-  const t = tokens.filter(isOnceToken);
-  if (!t.length) return new Map();
-  return new Map((await rows<{ token: string; body_sig: string | null; made_ref: string | null }>(`SELECT token, body_sig, made_ref FROM app_submit_token WHERE token IN (${t.map(() => "?").join(",")})`, t)).map((r) => [r.token, { sig: r.body_sig, ref: r.made_ref }]));
-}
 
 /* ───── 두 사람이 같은 자료를 고칠 때 나중 저장이 앞사람 것을 말없이 덮는 것 막기 ───── */
 

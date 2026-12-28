@@ -14,8 +14,10 @@ export function nameHits<T extends { name: string }>(others: T[], now: string, u
  * 표시 칸의 값에 본 곳의 번호와 이름을 담아 보내므로, 그곳 이름이 바뀌었거나 그사이 남이 비슷한 이름을 새로 등록했으면 서버가 다시 묻는다(partnerRules.similarLeft).
  * 이름이 똑같은 곳은 묻지 않는다: 다른 계좌의 등록으로 받거나(업체), 저장이 막으므로 이미 있다고 알린다(unique, 클라이언트).
  */
-export function SimilarNameInput({ label, name, defaultValue, maxLength, what, unique = false, others, bizNo, note, noteApart }: {
+export function SimilarNameInput({ label, name, defaultValue, prefill, maxLength, what, unique = false, others, bizNo, note, noteApart }: {
   label: string; name: string; defaultValue: string; maxLength: number;
+  /** 새로 등록할 때 미리 채울 이름(다른 화면에서 적던 것). 저장된 이름이 아니므로 비슷한 이름은 그대로 견준다 */
+  prefill?: string;
   /** 「업체」·「클라이언트」 */
   what: string;
   /** 빈칸만 다른 이름도 같은 곳으로 보아 저장이 막는가(masters.clientByName). 다른 곳이라고 표시해도 저장되지 않으므로 묻지 않는다 */
@@ -31,7 +33,7 @@ export function SimilarNameInput({ label, name, defaultValue, maxLength, what, u
   note?: string; noteApart?: string;
 }) {
   const box = useRef<HTMLInputElement>(null);
-  const [typed, setTyped] = useState(defaultValue);
+  const [typed, setTyped] = useState(prefill ?? defaultValue);
   const [sameBiz, setSameBiz] = useState(true);
   // 저장이 거절돼 적던 이름이 다시 채워졌을 때도 다시 본다(채우기는 입력 알림을 내지 않는다)
   useEffect(() => {
@@ -56,7 +58,7 @@ export function SimilarNameInput({ label, name, defaultValue, maxLength, what, u
   const tell = sameBiz ? note : noteApart ?? note;
   return (
     <>
-      <label className="span2">{label}<input ref={box} name={name} defaultValue={defaultValue} required maxLength={maxLength} /></label>
+      <label className="span2">{label}<input ref={box} name={name} defaultValue={prefill ?? defaultValue} required maxLength={maxLength} /></label>
       {taken && (
         <div className="wide note-box" role="status">
           이미 등록된 {what}입니다: <b>{taken.name}</b>{taken.note && ` (${taken.note})`}. 목록에서 찾아 써 주세요.

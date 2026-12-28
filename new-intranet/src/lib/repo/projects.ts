@@ -9,7 +9,7 @@ import { audit } from "../audit";
 import { yearList } from "../settingsRules";
 import { cmpYmd, parseYmd, dotOf, isoOf } from "../dates";
 import { cardEventOf } from "../cardKinds";
-import { FormError, StaleError } from "../form";
+import { FormError, StaleForm } from "../form";
 import { notYesSql, yes, yesSql } from "../flags";
 import { likeOf, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
 import { invoiceRecord, invoiceTotalOf, invoiceTotalSql, readInvoices, type InvoiceItem } from "../invoices";
@@ -20,10 +20,11 @@ import { poOf, samePo } from "../po";
 import { josa } from "../josa";
 import { won } from "../money";
 import { lockFresh } from "../fresh";
-import { copyLines, LINE_BODY, LINE_DELETE_VER, linesOf, type Line } from "./lines";
+import { copyLines, type CopiedLines, LINE_BODY, LINE_DELETE_VER, linesOf, type Line } from "./lines";
 import { lockProjectLines } from "./lineOrder";
 import type { Carry } from "./carry";
-import { copyIsSql, heldPartnerStopped, holdClient } from "./masters";
+import { holdClient } from "./masters";
+import { keepTeams } from "./teamGate";
 
 
 export type Project = {
@@ -474,18 +475,15 @@ export async function updateProject(
 const CONTENT_COLS = [...UPDATE_COLS, ...DATE_COLS].filter((k) => !DERIVED_COLS.includes(k) && k !== "po_gbn" && k !== "po_number") as (keyof Project)[];
 
 /**
- * 복사한 결과. from: 잠근 뒤 읽은 원본 행사명(복사한 바로 그 내용), noReason: 사유가 없어 복사하지 않은 조정 항목의 번호, after: 새 프로젝트의 저장된 모습(변경 기록),
- * stoppedPartners: 사용 중지라 비운 업체명, stoppedCates: 사용 중지됐지만 그대로 복사한 분류
+ * 복사한 결과. from: 잠근 뒤 읽은 원본 행사명(복사한 바로 그 내용), after: 새 프로젝트의 저장된 모습(변경 기록). 나머지는 lines.CopiedLines
  */
-export type CopiedProject = { id: number; code: string; lines: number; noReason: number[]; stoppedPartners: string[]; stoppedCates: string[]; name: string; from: string; after: Project | undefined };
+export type CopiedProject = { id: number; code: string; lines: number; name: string; from: string; after: Project | undefined } & Pick<CopiedLines, "noReason" | "stoppedPartners" | "stoppedCates">;
 
 /**
  * 프로젝트 복사 (옛 get_project_copy): 내용과 견적 줄을 새 프로젝트로 복사한다.
  * 행사일은 새로 받고(번호의 해가 시작일로 정해진다), PO 번호는 새 행사의 것이 아니므로 비운다.
  * 원본은 잠근 뒤 다시 읽어 그 내용을 복사한다: 번호 잠금을 기다리는 사이 공개 범위가 바뀌어 볼 수 없게 됐으면 복사하지 않는다.
  * 새 번호를 받고, 승인·계산서는 비우며, 줄은 모두 '페이먼트등록' 상태로 시작한다. 법인카드 줄은 복사하지 않는다.
- * 복사한 줄도 새 항목이다: 사용 중지한 업체는 업체명을 비워 다시 고르게 하고(stoppedPartners), 사용 중지한 분류는 비우면 항목이 무엇인지
- * 알 수 없으므로 그대로 두고 이름을 돌려준다(stoppedCates). 화면이 둘 다 알린다.
  */
 export async function copyProject(
   srcNum: number,
@@ -499,7 +497,8 @@ export async function copyProject(
   const d = projectDates(dates.start_date, dates.end_date);
   if (!d) throw new FormError("행사 시작일을 골라 주세요.");
   return withCodeLock(async (conn) => {
-    // 첫 일이 원본 잠금이어야 한다: 견적 항목도 잠근 뒤의 자료로 읽힌다. 승인이 끝난 프로젝트도 복사는 할 수 있다
+    await keepTeams(conn); // 팀 이름을 바꾸는 중이면 기다린다: 안 그러면 옛 팀 이름으로 새 프로젝트가 생긴다
+    // 원본은 잠근 뒤에 읽는다. 승인이 끝난 프로젝트도 복사는 할 수 있다
     await lockOpenProject(srcNum, me, conn, true);
     const src = (await getProject(srcNum, conn))!;
     const writer = me.neo_id;
@@ -517,19 +516,8 @@ export async function copyProject(
       conn,
     );
     const c = await copyLines({ pro: src.pro_num }, r.insertId, writer, at, conn);
-    const stoppedCates = (await rows<{ t: string }>(
-      `SELECT DISTINCT CONCAT_WS(' > ', NULLIF(L.cate1_name, ''), NULLIF(L.cate2_name, '')) t FROM QUOTATION_LINE L
-       WHERE L.pro_num = ? AND EXISTS (SELECT 1 FROM app_cate_off O WHERE (O.level = 1 AND O.cate_id = L.cate1_num) OR (O.level = 2 AND O.cate_id = L.cate2_num)) ORDER BY t`,
-      [r.insertId], conn)).map((x) => x.t);
-    const stoppedPartners: string[] = [];
-    const names = await rows<{ t: string }>(`SELECT DISTINCT ${teamNameSql("quo_company")} t FROM QUOTATION_LINE WHERE pro_num = ? ORDER BY t`, [r.insertId], conn);
-    for (const { t } of names)
-      if (await heldPartnerStopped(t ?? "", conn)) {
-        await exec(`UPDATE QUOTATION_LINE SET quo_company = '' WHERE pro_num = ? AND ${copyIsSql("quo_company")}`, [r.insertId, teamName(t)], conn);
-        stoppedPartners.push(t);
-      }
     const out = {
-      id: r.insertId, code, lines: c.count, noReason: c.noReason, stoppedPartners, stoppedCates,
+      id: r.insertId, code, lines: c.count, noReason: c.noReason, stoppedPartners: c.stoppedPartners, stoppedCates: c.stoppedCates,
       name: composeName(code, listCode(src.project_name).rest), from: src.project_name ?? "", after: await getProject(r.insertId, conn),
     };
     if (alsoDo) await alsoDo(conn, out);
@@ -709,10 +697,10 @@ export async function lockOpenProject(proNum: number, me: Member, db: Db, allowL
     [proNum],
     db,
   );
-  if (!p) throw new StaleError("그사이 지워진 프로젝트입니다.");
-  if (!canSeeProject(me, p)) throw new StaleError("그사이 담당 팀이나 공개 범위가 바뀌어 이 프로젝트에 권한이 없습니다. 저장하지 않았습니다.");
+  if (!p) throw new StaleForm("그사이 지워진 프로젝트입니다.");
+  if (!canSeeProject(me, p)) throw new StaleForm("그사이 담당 팀이나 공개 범위가 바뀌어 이 프로젝트에 권한이 없습니다. 저장하지 않았습니다.");
   if (!allowLocked && (yes(p.confirm_admin) || yes(p.confirm_ceo)))
-    throw new StaleError("그사이 관리팀·대표 승인이 나서 견적을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+    throw new StaleForm("그사이 관리팀·대표 승인이 나서 견적을 바꿀 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
 }
 
 /**

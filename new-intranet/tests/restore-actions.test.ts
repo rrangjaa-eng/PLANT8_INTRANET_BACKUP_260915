@@ -1,0 +1,216 @@
+/**
+ * DB 를 되살리는 동안 서버 동작과 서버 켜기(5차 검토 60). 표시 DB 를 실제로 만들어 놓고 본다.
+ *  - 전환 중에도 되는 일(전환 예약·취소·확인함·모든 기기 로그아웃)도 되살리는 동안은 받지 않는다: 저장해도 되살린 자료에 덮여 사라진다.
+ *  - 로그인은 된다(보기만 하려면 필요). 다만 DB 에는 아무것도 적지 않고, 5번 틀리면 서버 기억으로 막는다.
+ *  - 새로 켜진 서버는 자료를 다 들여오기 전에는 표를 건드리지 않는다.
+ * 전환 예약·취소가 화면이 본 그 예약에만 닿는지(5차 검토 47)도 여기서 함께 본다.
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+class Moved extends Error {
+  constructor(public url: string) {
+    super(`redirect ${url}`);
+  }
+}
+const at = vi.hoisted(() => ({ started: [] as number[], me: null as unknown }));
+vi.mock("server-only", () => ({}));
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-p8-path": "/here" }), cookies: async () => ({ get: () => undefined }) }));
+vi.mock("next/navigation", () => ({
+  redirect: (u: string) => {
+    throw new Moved(u);
+  },
+  unstable_rethrow: (e: unknown) => {
+    if (e instanceof Moved) throw e;
+  },
+}));
+vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
+vi.mock("@/lib/session", () => ({
+  requireUser: async () => at.me,
+  requireAdminTeam: async () => at.me,
+  currentUser: async () => at.me,
+  startSession: async (no: number) => void at.started.push(no),
+  endSession: async () => undefined,
+}));
+
+import { exec, one, pool, rows } from "@/lib/db";
+import { dbUp } from "./dbUp";
+import { ackOldInput, cancelCutover, cutoverSeen, getCutover, noteSyncState, requestCutover } from "@/lib/cutover";
+import { HOLD_SUFFIX, LOADED_SUFFIX, RESTORE_HOLD_MSG } from "@/lib/restoreHold";
+import { insertMember, LOGIN_LOCK_AT } from "@/lib/repo/members";
+import { loginAction, logoutAllAction } from "@/app/login/actions";
+import { ackOldInputAction, cancelCutoverAction, requestCutoverAction } from "@/app/(app)/settings/sync/actions";
+import { applySchemaOnStart } from "@/instrumentation-node";
+import { schemaFiles } from "@/lib/schema";
+import { reqCut, TEST_REF } from "./cutover-req";
+
+const ID = "__t_hold", PASS = "right-pass-1", BY = { neo_id: "__t", neo_name: "시험" };
+let up = false, db = "";
+let cut: Record<string, unknown> | undefined, sync: Record<string, unknown> | undefined;
+const mark = (suffix: string, on: boolean) => exec(on ? `CREATE DATABASE \`${db}${suffix}\`` : `DROP DATABASE IF EXISTS \`${db}${suffix}\``);
+const fd = (o: Record<string, string>) => {
+  const f = new FormData();
+  for (const [k, v] of Object.entries(o)) f.set(k, v);
+  return f;
+};
+const moved = async (p: Promise<unknown>) => {
+  const e = await p.then(() => null, (x) => x);
+  expect(e).toBeInstanceOf(Moved);
+  return decodeURIComponent((e as Moved).url.replaceAll("+", " "));
+};
+async function clean() {
+  for (const t of ["app_member_auth", "app_session_cut", "fone_member"]) await exec(`DELETE FROM ${t} WHERE neo_id = ?`, [ID]);
+}
+beforeAll(async () => {
+  up = await dbUp();
+  if (!up) return;
+  db = (await one<{ d: string }>("SELECT DATABASE() d"))!.d;
+  cut = await one("SELECT * FROM app_cutover WHERE id = 1");
+  sync = await one("SELECT * FROM app_sync_state WHERE id = 1");
+  await clean();
+  await insertMember({ neo_id: ID, neo_name: "되살리기시험", neo_team: "", neo_subteam: "__t팀", neo_manager: "", neo_auth: 1, neo_mail: "" }, PASS);
+  at.me = await one("SELECT * FROM fone_member WHERE neo_id = ?", [ID]);
+});
+beforeEach(async () => {
+  if (!up) return;
+  await exec("DELETE FROM app_cutover");
+  await mark(HOLD_SUFFIX, false);
+  await mark(LOADED_SUFFIX, false);
+  at.started = [];
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  globalThis.__plant8SchemaReady = undefined;
+});
+afterAll(async () => {
+  if (up) {
+    await mark(HOLD_SUFFIX, false);
+    await mark(LOADED_SUFFIX, false);
+    await clean();
+    await exec("DELETE FROM app_cutover");
+    if (cut) await exec("INSERT INTO app_cutover SET ?", [cut]);
+    await exec("DELETE FROM app_sync_state");
+    if (sync) await exec("INSERT INTO app_sync_state SET ?", [sync]);
+  }
+  await pool().end();
+});
+
+describe("전환 예약·취소는 화면이 본 그 예약에만 (로컬 DB)", () => {
+  it("취소하고 새로 잡은 예약은 옛 화면이 취소하지 못한다(같은 초에 다시 잡아도)", async (ctx) => {
+    if (!up) return ctx.skip();
+    expect(await reqCut(BY)).toBeNull();
+    const old = cutoverSeen(await getCutover());
+    expect(await cancelCutover(old)).toBeNull();
+    expect(await reqCut(BY)).toBeNull();
+    const now = cutoverSeen(await getCutover());
+    expect(now).not.toBe(old);
+    expect(await moved(cancelCutoverAction(fd({ seen: old })))).toContain("상태가 바뀌었습니다");
+    for (const bad of [old, "", "requested"]) expect(await cancelCutover(bad)).not.toBeNull();
+    expect(cutoverSeen(await getCutover())).toBe(now);
+    expect(await cancelCutover(now)).toBeNull();
+    expect((await getCutover())?.status).toBe("canceled");
+  });
+  it("그사이 예약했다 취소했으면 옛 화면의 예약을 받지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await noteSyncState(TEST_REF, null);
+    const old = cutoverSeen(await getCutover());
+    expect(await reqCut(BY)).toBeNull();
+    expect(await cancelCutover(cutoverSeen(await getCutover()))).toBeNull();
+    expect(await requestCutover(BY, TEST_REF, old)).toContain("상태가 바뀌었습니다");
+    expect((await getCutover())?.status).toBe("canceled");
+  });
+  it("예약·취소의 변경 기록을 못 적으면 예약·취소도 되돌아간다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await noteSyncState(TEST_REF, null);
+    const fail = async () => { throw new Error("기록 실패"); };
+    const at = cutoverSeen(await getCutover());
+    await expect(requestCutover(BY, TEST_REF, at, fail)).rejects.toThrow("기록 실패");
+    expect(cutoverSeen(await getCutover())).toBe(at);
+    expect(await reqCut(BY)).toBeNull();
+    const seen = cutoverSeen(await getCutover());
+    await expect(cancelCutover(seen, fail)).rejects.toThrow("기록 실패");
+    expect((await getCutover())?.status).toBe("requested");
+    expect(await cancelCutover(seen)).toBeNull();
+  });
+});
+
+describe("되살리는 동안 서버 동작 (로컬 DB)", () => {
+  /** 되살리는 동안 바뀌면 안 되는 것 전부 */
+  const state = async () => JSON.stringify([
+    await rows("SELECT * FROM app_cutover"), await rows("SELECT * FROM app_sync_state"),
+    await rows("SELECT * FROM app_member_auth WHERE neo_id = ?", [ID]), await rows("SELECT * FROM app_session_cut WHERE neo_id = ?", [ID]),
+    await one("SELECT COUNT(*) n, MAX(id) m FROM app_audit_log"),
+  ]);
+  it("전환 중에도 되는 저장까지 모두 거절하고 아무것도 바꾸지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    expect(await reqCut(BY)).toBeNull();
+    const seen = cutoverSeen(await getCutover());
+    await mark(HOLD_SUFFIX, true);
+    const before = await state();
+    for (const p of [
+      () => cancelCutoverAction(fd({ seen })),
+      () => requestCutoverAction(fd({ confirm: "전환", dump_ref: TEST_REF, seen })),
+      () => ackOldInputAction(fd({ ref: "a", note: "b" })),
+      () => logoutAllAction(),
+    ]) expect(await moved(p())).toContain(RESTORE_HOLD_MSG);
+    expect(await state()).toBe(before);
+    // 풀리면 다시 된다(전환 예약 중에도 취소는 되는 원래 규칙)
+    await mark(HOLD_SUFFIX, false);
+    expect(await moved(cancelCutoverAction(fd({ seen })))).toContain("취소했습니다");
+    expect(await ackOldInput({ ref: "없는 자료", note: "b" }, "시험")).toBe(false);
+  });
+  it("로그인은 되지만 DB 에 아무것도 적지 않고, 5번 틀리면 되살리는 동안 막힌다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await mark(HOLD_SUFFIX, true);
+    vi.spyOn(console, "log").mockReturnValue(undefined);
+    const login = (pass: string) => moved(loginAction(fd({ id: ID, pass, narrow: "1" })));
+    const before = await state();
+    expect(await login(PASS)).toBe("/inbox");
+    expect(at.started).toHaveLength(1);
+    for (let i = 0; i < LOGIN_LOCK_AT - 1; i++) expect(await login("wrong")).toContain("맞지 않습니다");
+    expect(await login("wrong")).toContain("되살리는 중에");
+    expect(await login(PASS)).toContain("되살리는 중에"); // 맞는 비밀번호도 막는다
+    expect(at.started).toHaveLength(1);
+    expect(await state()).toBe(before);
+    // 끝나면 DB 의 셈만 본다
+    await mark(HOLD_SUFFIX, false);
+    expect(await login(PASS)).toBe("/inbox");
+    expect(await state()).not.toBe(before);
+  });
+});
+
+describe("되살리는 도중 새로 켜진 서버 (로컬 DB)", () => {
+  it("자료를 다 들여오기 전에는 표를 맞추지 않고 준비 안 됨으로 둔다. 들여온 뒤에는 맞춘다", async (ctx) => {
+    if (!up) return ctx.skip();
+    vi.spyOn(console, "log").mockReturnValue(undefined);
+    await applySchemaOnStart();
+    globalThis.__plant8SchemaReady = undefined;
+    // 표 맞추기가 돌았는지: 지문을 비워 두면 표 맞추기가 다시 채운다
+    const file = schemaFiles().find((f) => f.file !== "000_app_migration.sql")!.file;
+    const sha = async () => (await one<{ sha: string | null }>("SELECT sha FROM app_migration WHERE file = ?", [file]))!.sha;
+    await exec("UPDATE app_migration SET sha = NULL WHERE file = ?", [file]);
+    await mark(HOLD_SUFFIX, true);
+    await applySchemaOnStart();
+    expect([await sha(), globalThis.__plant8SchemaReady]).toEqual([null, undefined]);
+    await mark(LOADED_SUFFIX, true);
+    await applySchemaOnStart();
+    expect(globalThis.__plant8SchemaReady).toBe(true);
+    expect(await sha()).toBeTruthy();
+  });
+  it("더할 표가 있는 새 버전은 켜지지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sql-hold-"));
+    fs.cpSync("sql", dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "999_t_hold.sql"), "SELECT 1;");
+    vi.stubEnv("SQL_DIR", dir);
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    vi.spyOn(process, "exit").mockImplementation(() => { throw new Error("exit"); });
+    await mark(HOLD_SUFFIX, true);
+    await expect(applySchemaOnStart()).rejects.toThrow("exit");
+    expect(await one("SELECT 1 FROM app_migration WHERE file = '999_t_hold.sql'")).toBeUndefined();
+    fs.rmSync(dir, { recursive: true });
+  });
+});

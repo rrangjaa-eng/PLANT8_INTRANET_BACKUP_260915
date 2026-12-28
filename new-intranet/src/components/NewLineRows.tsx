@@ -14,7 +14,7 @@ import { NEW_LINE_MAX as MAX } from "@/lib/rules";
 import { CATE1_ETC as ETC1 } from "@/lib/cateRules";
 import { rowLabel, rowName } from "@/lib/form";
 import { newOnceToken as uuid } from "@/lib/onceToken";
-import { hush, tell, useRowAct } from "./RowToasts";
+import { hush, renamed, tell, useRowAct } from "./RowToasts";
 
 const ADD = "p8:addrow";
 const FULL = `새 항목은 한 번에 ${MAX}개까지 추가할 수 있습니다. 「일괄 저장」으로 등록한 뒤 다시 추가해 주세요.`;
@@ -155,6 +155,12 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone }: 
       if (document.activeElement === document.body) btn.current?.focus({ preventScroll: true });
     }
   }, [busy]);
+  // 앞 항목을 빼거나 등록하면 차례가 바뀐다: 떠 있는 안내의 이름도 따라간다
+  const was = useRef(row);
+  useEffect(() => {
+    renamed(was.current, row);
+    was.current = row;
+  }, [row]);
   const touched = newLineTouched(v);
 
   const set = (k: Exclude<keyof Vals, "c1" | "n1" | "adj">) => (s: string) => setV((o) => ({ ...o, [k]: s }));
@@ -174,6 +180,7 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone }: 
       price: v.price, qty: v.qty, days: v.days, execute: v.exe, company: v.company, remark: v.remark,
       adjust: isAdjust(v) ? "Y" : "",
     }), {
+      what: row, whatAll: true,
       done: (r) => {
         if (r.line) show(r.line); // 앞서 보낸 것이 이미 등록돼 있다: 검색 조건에 맞지 않아도 위 표에 그 항목을 보인다
         if (!r.ok) return; // 저장이 되돌려지면 표도 되돌아가 같은 표로 다시 등록할 수 있다

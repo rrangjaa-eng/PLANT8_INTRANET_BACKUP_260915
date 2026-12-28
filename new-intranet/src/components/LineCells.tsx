@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { ClashNote } from "./ClashNote";
 import { useKeepGroup, useKeptValue, useSettled } from "./keepGroup";
 import { GoneOption } from "./GoneOption";
-import { leave } from "./leftOver";
+import { because, leave } from "./leftOver";
 import { saveLineRow } from "@/app/(app)/projects/lineActions";
 import { fmtAmount } from "@/lib/money";
 import { rowLabel } from "@/lib/form";
@@ -208,7 +208,7 @@ export function LineCells(props: Props) {
   const tell = () => tellRow(title, base.vals, v, cateName);
   useEffect(() => {
     if (!adjLost) return;
-    leave(`line:${props.num}:adjust`, [`「${title}」 항목: ${adjLost} (페이먼트에 묶여 바꿀 수 없습니다)`]);
+    leave(`line:${props.num}:adjust`, because("locked", [`「${title}」 항목: ${adjLost}`]));
     setAdjLost("");
   }, [adjLost, props.num, title]);
   // 빠진 줄은 저장하지 않은 줄이 아니다: 「떠날까요?」 물음을 다시 센다
@@ -252,7 +252,7 @@ export function LineCells(props: Props) {
       price: sent.price, qty: sent.qty, days: sent.days, execute: sent.exe, company: sent.company, remark: sent.remark,
       adjust: props.canAdjust && isAdjust(sent) ? "Y" : "",
     }), {
-      rest: true,
+      rest: true, what: `「${title}」`,
       // 거절이 stale(다른 사람이 고친 항목)이면 화면을 새로 받아 내가 고친 칸만 남긴다(위 props.ver 바뀜). 예전처럼 한 번 더 누르면 남의 것을 덮던 길은 없다
       done: (r) => {
         if (!r.ok) return;

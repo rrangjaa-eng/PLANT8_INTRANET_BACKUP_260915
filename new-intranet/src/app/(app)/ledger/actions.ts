@@ -60,12 +60,12 @@ const ADDED_FIRST = "그사이 다른 사람이 이미 대조표에 추가했습
 export async function addLedger(fd: FormData) {
   return run(fd, async () => {
     const me = await gate();
+    // 「넣기」가 두 번 전송돼도 한 번만 넣는다
+    const back = backOf(fd, "/ledger" + qs({ year: num(fd, "year") }));
+    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 추가했습니다."));
     const year = yearOf(fd);
     const proNum = num(fd, "pro_num");
     const v = { sales: amount(fd.get("sales"), "회계 원장 매출"), cost: amount(fd.get("cost"), "회계 원장 비용"), memo: text(fd, "memo", 300, "비용 메모") };
-    const back = backOf(fd, "/ledger" + qs({ year }));
-    // 「넣기」가 두 번 전송돼도 한 번만 넣는다
-    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 추가했습니다."));
     await tx((c) => saveOne(me, year, proNum, v, "추가하려는 프로젝트", c, "", ADDED_FIRST));
     redirect(withMsg(back, "대조표에 추가했습니다."));
   }, "/ledger");
