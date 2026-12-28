@@ -26,5 +26,7 @@ function hostOf(): HTMLElement {
   const el = document.createElement("div");
   el.className = "toasts";
   document.body.append(el);
+  // 안내가 떠 있는 동안 그 높이(와 위아래 틈)만큼 쪽 끝을 비운다(CSS --toast-h): 끝까지 내려도 안내에 가려 있는 칸이 없게
+  new ResizeObserver(() => document.documentElement.style.setProperty("--toast-h", `${el.offsetHeight ? el.offsetHeight + 32 : 0}px`)).observe(el);
   return el;
 }

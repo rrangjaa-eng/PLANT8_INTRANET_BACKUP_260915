@@ -273,9 +273,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                     <tr key={i}>
                       <td>{showStamp(l.created_at)}</td>
                       <td>{l.to_addr || <span className="muted">없음</span>}</td>
-                      <td>{l.subject}</td>
+                      <td className="wrap">{l.subject}</td>
                       <td><span className={`chip ${l.status === "sent" ? "ok" : l.status === "failed" ? "bad" : "warn"}`}>{MAIL_STATUS[l.status] ?? l.status}</span></td>
-                      <td>{l.error ?? ""}</td>
+                      <td className="wrap">{l.error ?? ""}</td>
                     </tr>
                   ))}
                 </tbody>

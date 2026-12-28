@@ -55,7 +55,7 @@ async function Part({ part, id, unsure }: { part: AfterPart; id: string; unsure:
             <tbody>
               {diff.map((d) => (
                 <tr key={d.table}>
-                  <td>{d.label}{d.note && <small className="muted"> ({d.note})</small>}</td>
+                  <td className="wrap">{d.label}{d.note && <small className="muted"> ({d.note})</small>}</td>
                   <td>{d.added.toLocaleString("ko-KR")}</td>
                   <td>{d.changed.toLocaleString("ko-KR")}</td>
                   <td>{d.deleted.toLocaleString("ko-KR")}</td>
@@ -73,7 +73,7 @@ async function Part({ part, id, unsure }: { part: AfterPart; id: string; unsure:
                     <tr key={`${x.kind}-${x.key}-${i}`}>
                       <td><span className={`chip ${x.kind === "삭제" ? "bad" : x.kind === "추가" ? "yes" : "warn"}`}>{x.kind}</span></td>
                       <td>{x.key}</td>
-                      <td className="prewrap"><Change table={d.table} r={x} /></td>
+                      <td className="wrap prewrap"><Change table={d.table} r={x} /></td>
                     </tr>
                   ))}
                 </tbody>

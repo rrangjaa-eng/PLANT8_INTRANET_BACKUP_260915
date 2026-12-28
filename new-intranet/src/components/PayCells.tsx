@@ -97,7 +97,7 @@ export function PayDueCell({ p, editable, approveForm, back, moved, pickForm }: 
 
 /** 지금 날짜 옆의 「2026.12.10에서 바뀜」(며칠 사이의 처음 날짜): 담당자가 업체에 옛 날짜로 답하지 않게 며칠 동안 보인다 (여러 명이 쓸 때 보고서 25번) */
 export function DueMoved({ c }: { c: DueChange }) {
-  return <Why className="sub due-moved" text={`지급예정일이 ${showDate(c.at)}에 바뀌었습니다. 그전 날짜: ${c.before}`}>{c.before}에서 바뀜</Why>;
+  return <Why className="sub due-moved noprint" text={`지급예정일이 ${showDate(c.at)}에 바뀌었습니다. 그전 날짜: ${c.before}`}>{c.before}에서 바뀜</Why>;
 }
 
 /** 등록자 칸. team: 이름 아래에 팀을 작게 */

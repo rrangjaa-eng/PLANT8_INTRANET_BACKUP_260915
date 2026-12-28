@@ -146,7 +146,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
         ) : (
           <div className="tbl-wrap"><table>
             <thead><tr><th className="w130">언제</th><th>결과</th></tr></thead>
-            <tbody>{runs.map((r) => <tr key={r.id}><td>{showStamp(r.run_at)}</td><td>{r.detail}</td></tr>)}</tbody>
+            <tbody>{runs.map((r) => <tr key={r.id}><td>{showStamp(r.run_at)}</td><td className="wrap">{r.detail}</td></tr>)}</tbody>
           </table></div>
         )}
       </section>
@@ -168,7 +168,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
                   <td><span className={`chip ${["중복의심", "번호중복", "번호부여", "업체명다름"].includes(r.kind) ? "warn" : "bad"}`}>{r.kind}</span></td>
                   <td>{legacyLabel(r.tbl)}</td>
                   <td>{r.tbl === "fone_project" ? <Link href={`/projects/${r.pk}/edit`}>{r.pk}</Link> : r.pk}</td>
-                  <td>{r.detail}</td>
+                  <td className="wrap">{r.detail}</td>
                 </tr>
               ))}
             </tbody>
@@ -247,11 +247,11 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             <div className="tbl-wrap"><table>
               <thead><tr><th className="w150">전환하면</th><th>무엇이</th></tr></thead>
               <tbody>
-                <tr><td><span className="chip yes">그대로 남음</span></td><td>{CUTOVER_KEEP}</td></tr>
-                <tr><td><span className="chip warn">예전 인트라넷 것으로 바뀜</span></td><td>프로젝트, 견적 항목, 페이먼트, 법인카드 사용, 직원, 업체, 클라이언트, 법인카드, 비용 분류. 새 인트라넷에서 시험으로 새로 만들거나 고친 것은 사라집니다(새로 만든 비용 분류 포함). 새 인트라넷에서 지운 예전 프로젝트는 다시 지워지고, {2000 + RENUMBER_FROM_YY}년 번호부터 겹치거나 빠진 프로젝트 번호에는 새 번호가 붙습니다.</td></tr>
+                <tr><td><span className="chip yes">그대로 남음</span></td><td className="wrap">{CUTOVER_KEEP}</td></tr>
+                <tr><td><span className="chip warn">예전 인트라넷 것으로 바뀜</span></td><td className="wrap">프로젝트, 견적 항목, 페이먼트, 법인카드 사용, 직원, 업체, 클라이언트, 법인카드, 비용 분류. 새 인트라넷에서 시험으로 새로 만들거나 고친 것은 사라집니다(새로 만든 비용 분류 포함). 새 인트라넷에서 지운 예전 프로젝트는 다시 지워지고, {2000 + RENUMBER_FROM_YY}년 번호부터 겹치거나 빠진 프로젝트 번호에는 새 번호가 붙습니다.</td></tr>
                 <tr>
                   <td><span className="chip bad">모두 지워짐</span></td>
-                  <td>
+                  <td className="wrap">
                     {wipes.map((w) => `${w.label} ${w.n.toLocaleString("ko-KR")}건`).join(" · ")}
                     <br /><small className="muted">시험 자료의 번호에 붙은 기록이라 남기면 다른 자료에 잘못 붙습니다. 전환 뒤에 다시 입력해야 하는 것이 있으면 전환 전에 따로 적어 두세요.</small>
                   </td>

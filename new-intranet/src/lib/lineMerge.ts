@@ -75,6 +75,8 @@ export function mergeRow(orig0: Vals, mine0: Vals, now: Vals, before: Clash = []
 export const takeOther = (k: Key, mine: Vals, now: Vals): Vals => keyOf(k).take(mine, now);
 /** 아직 보여 줄 겹침: 내가 그 값과 같게 고쳤으면 겹친 것이 아니다 */
 export const openClash = (clash: Clash, mine: Vals, now: Vals): Clash => clash.filter((k) => !keyOf(k).same(mine, now));
+/** 실행가 묶음의 겹침 가운데 「조정」도 갈렸는가: 금액만 다르면 「조정」은 겹친 것이 아니라 칠하지 않는다(합치고 고르는 것은 그대로 한 묶음) */
+export const adjClash = (open: Clash, mine: Vals, now: Vals) => open.includes("exe") && isAdjust(mine) !== isAdjust(now);
 
 /** 줄의 모든 칸이 같은가 (칸 묶음 비교를 그대로 모아 쓴다 — 고친 칸 판단과 합치기가 다른 기준을 쓰지 않게) */
 export const sameVals = (a: Vals, b: Vals) => KEYS.every((x) => x.same(a, b));

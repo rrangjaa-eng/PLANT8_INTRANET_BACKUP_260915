@@ -13,7 +13,7 @@ import { rowLabel } from "@/lib/form";
 import { previewAmounts, typed as n } from "./AmountFields";
 import { AmountInput } from "./AmountInput";
 import { CATE1_ETC as ETC1, isFreeCate2 } from "@/lib/cateRules";
-import { cate1Of, isAdjust, KEYS, mergeRow, openClash, sameVals, takeOther, tellRow, type Clash, type Key, type Vals } from "@/lib/lineMerge";
+import { adjClash, cate1Of, isAdjust, KEYS, mergeRow, openClash, sameVals, takeOther, tellRow, type Clash, type Key, type Vals } from "@/lib/lineMerge";
 
 
 type C1 = { cate_num: number; cate_title: string };
@@ -75,6 +75,9 @@ export function LineBody({ form, show = 0, children }: { form: string; show?: nu
   );
 }
 
+/** 종이에 찍는 칸의 값. 적는 칸은 브라우저가 정한 폭을 차지하고 넘친 글자를 자르므로, 인쇄에서는 칸을 빼고(globals.css) 이 글자를 찍는다 */
+const Printed = ({ n, children }: { n?: boolean; children: string }) => <span className={n ? "printonly n" : "printonly"}>{children}</span>;
+
 const Hold = createContext<(on: boolean) => void>(() => {});
 const Hidden = createContext(false);
 /**
@@ -104,8 +107,8 @@ export function WhenShown({ children }: { children: React.ReactNode }) {
 export function AdjustRemark(props: {
   form: string; prefix: "l" | "n"; label: string; remark: string; onRemark: (s: string) => void;
   adj: boolean; onAdj: (b: boolean) => void; negative: boolean; fixed?: boolean; can?: boolean;
-  /** 두 사람이 다르게 고친 비고, 실행가·조정 표시 (LineCells) */
-  mark?: (k: "remark" | "exe") => { "data-clash"?: string }; note?: (k: "remark") => React.ReactNode;
+  /** 두 사람이 다르게 고친 비고, 조정 표시 (LineCells) */
+  mark?: (k: "remark" | "adj") => { "data-clash"?: string }; note?: (k: "remark") => React.ReactNode;
 }) {
   const on = props.adj || props.negative || !!props.fixed;
   const can = props.can !== false;
@@ -113,7 +116,7 @@ export function AdjustRemark(props: {
     <span className="adjust-remark">
       <input type="hidden" form={props.form} name={`${props.prefix}_adjust`} value={can && on ? "Y" : ""} />
       {can && (
-        <label className="adjust-pick" {...props.mark?.("exe")} title={props.negative ? "실행가가 마이너스인 항목은 조정 항목입니다" : props.fixed ? "승인이 끝난 프로젝트에는 조정 항목만 더할 수 있습니다" : "지급 없이 합계만 바로잡는 항목 (페이먼트로 올리지 않습니다)"}>
+        <label className="adjust-pick" {...props.mark?.("adj")} title={props.negative ? "실행가가 마이너스인 항목은 조정 항목입니다" : props.fixed ? "승인이 끝난 프로젝트에는 조정 항목만 더할 수 있습니다" : "지급 없이 합계만 바로잡는 항목 (페이먼트로 올리지 않습니다)"}>
           <input type="checkbox" form={props.form} checked={on} disabled={props.negative || props.fixed} onChange={(e) => props.onAdj(e.target.checked)} aria-label={rowLabel(props.label, "조정 항목으로")} />
           조정
         </label>
@@ -129,6 +132,7 @@ export function AdjustRemark(props: {
         aria-label={rowLabel(props.label, can && on ? "조정 사유" : "비고")}
         {...props.mark?.("remark")}
       />
+      <Printed>{props.remark}</Printed>
       {props.note?.("remark")}
     </span>
   );
@@ -266,7 +270,7 @@ export function LineCells(props: Props) {
 
   // 겹친 칸: 노랗게 칠하고 칸 아래에 다른 사람 값과 「그 값으로」. 안내 글(note)을 닫거나 화면을 다시 불러와도 정할 때까지 남는다
   const open = openClash(clash, v, base.vals);
-  const mark = (k: Key) => (open.includes(k) ? { "data-clash": "1" } : {});
+  const mark = (k: Key | "adj") => ((k === "adj" ? adjClash(open, v, base.vals) : open.includes(k)) ? { "data-clash": "1" } : {});
   const clashNote = (k: Key) => {
     if (!open.includes(k)) return null;
     const x = KEYS.find((y) => y.k === k)!;
@@ -309,6 +313,7 @@ export function LineCells(props: Props) {
         ) : (
           <input type="hidden" form={f} name="l_cate1_text" value="" />
         )}
+        <Printed>{name1}</Printed>
       </td>
       <td className="pick">
         <input
@@ -324,16 +329,17 @@ export function LineCells(props: Props) {
           aria-label={rowLabel(L, "소분류")}
           {...mark("cate")}
         />
+        <Printed>{v.t2}</Printed>
         {clashNote("cate")}
         {props.out && <small className="muted">검색 조건에 맞지 않는 항목입니다.{dirty ? " 적던 내용이 있어 함께 보입니다." : ""}</small>}
       </td>
-      <td><AmountInput className="cell n in" form={f} name="l_price" value={v.price} onValue={set("price")} neg aria-label={rowLabel(L, "단가")} {...mark("price")} />{clashNote("price")}</td>
-      <td className="few"><AmountInput className="cell n in" form={f} name="l_qty" value={v.qty} onValue={set("qty")} aria-label={rowLabel(L, "수량")} {...mark("qty")} />{clashNote("qty")}</td>
-      <td className="few"><AmountInput className="cell n in" form={f} name="l_days" value={v.days} onValue={set("days")} aria-label={rowLabel(L, "일수")} {...mark("days")} />{clashNote("days")}</td>
+      <td><AmountInput className="cell n in" form={f} name="l_price" value={v.price} onValue={set("price")} neg aria-label={rowLabel(L, "단가")} {...mark("price")} /><Printed n>{v.price}</Printed>{clashNote("price")}</td>
+      <td className="few"><AmountInput className="cell n in" form={f} name="l_qty" value={v.qty} onValue={set("qty")} aria-label={rowLabel(L, "수량")} {...mark("qty")} /><Printed n>{v.qty}</Printed>{clashNote("qty")}</td>
+      <td className="few"><AmountInput className="cell n in" form={f} name="l_days" value={v.days} onValue={set("days")} aria-label={rowLabel(L, "일수")} {...mark("days")} /><Printed n>{v.days}</Printed>{clashNote("days")}</td>
       <td><span className="cell n calc">{fmtAmount(expect)}</span></td>
-      <td><AmountInput className="cell n in" form={f} name="l_execute" value={v.exe} onValue={set("exe")} neg aria-label={rowLabel(L, "실행가")} {...mark("exe")} />{clashNote("exe")}</td>
+      <td><AmountInput className="cell n in" form={f} name="l_execute" value={v.exe} onValue={set("exe")} neg aria-label={rowLabel(L, "실행가")} {...mark("exe")} /><Printed n>{v.exe}</Printed>{clashNote("exe")}</td>
       <td><span className="cell n calc">{fmtAmount(benefit)}</span></td>
-      <td><input className="cell in" form={f} name="l_company" value={v.company} onChange={text("company")} list={PARTNER_LIST} maxLength={500} aria-label={rowLabel(L, "업체명")} {...mark("company")} />{clashNote("company")}</td>
+      <td><input className="cell in" form={f} name="l_company" value={v.company} onChange={text("company")} list={PARTNER_LIST} maxLength={500} aria-label={rowLabel(L, "업체명")} {...mark("company")} /><Printed>{v.company}</Printed>{clashNote("company")}</td>
       <td>
         <AdjustRemark form={f} prefix="l" label={L} remark={v.remark} onRemark={set("remark")} adj={v.adj} onAdj={(b) => setV((o) => ({ ...o, adj: b }))}
           negative={n(v.exe, true) < 0} can={props.canAdjust} mark={mark} note={clashNote} />
@@ -368,6 +374,7 @@ export function CompanyFix({ num, company, label }: { num: number; company: stri
     <>
       <span className="inline" data-keep-own="">
         <input ref={box as React.RefObject<HTMLInputElement>} className="cell in" form={`co-${num}`} name="company" value={val} onChange={(e) => setVal(e.target.value)} list={PARTNER_LIST} maxLength={45} required placeholder="업체명" title="승인이 끝난 프로젝트라 관리팀·대표만 업체명을 고칠 수 있습니다" aria-label={`${label} 항목 업체명`} {...(clash === null ? {} : { "data-clash": "1" })} />
+        <Printed>{val}</Printed>
         <button className="btn small" type="submit" form={`co-${num}`} aria-label={`${label} 항목 업체명 저장`}>저장</button>
       </span>
       {clash !== null && <ClashNote label={`${label} 항목 업체명`} other={clash} onTake={take} />}

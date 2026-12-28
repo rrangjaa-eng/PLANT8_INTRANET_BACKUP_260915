@@ -1,0 +1,126 @@
+/**
+ * 좁은 PC·휴대폰·종이에서 겹침·잘림이 다시 생기지 않게 막는 모양 규칙(12-29 화면 검토 54~62).
+ * 폭을 정하는 규칙끼리 우선순위가 어긋나거나 빠진 곳이 있어 생겼던 것들이라, 규칙의 값과 선택자를 본다.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { Cates, CompanyFix, LineCells } from "@/components/LineCells";
+import { DueMoved } from "@/components/PayCells";
+import { BREAKPOINTS } from "@/lib/breakpoints";
+import { rulesOf } from "./css-dup.test";
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/navigation", async (o) => ({ ...(await o<object>()), useRouter: () => ({ refresh() {}, push() {}, replace() {} }) }));
+
+const ROOT = path.resolve(__dirname, "..");
+const src = (f: string) => fs.readFileSync(path.join(ROOT, "src", f), "utf8");
+const rules = rulesOf(src("app/globals.css"));
+const PHONE = `@media screen and (max-width: ${BREAKPOINTS.phoneMax}px)`;
+/** ctx(@media 머리, 없으면 "") 안에서 그 선택자가 정한 값 */
+const val = (sel: string, p: string, ctx = "") => rules.filter((r) => r.ctx === ctx && r.sel.includes(sel)).flatMap((r) => r.decls.filter((d) => d.p === p).map((d) => d.v)).at(-1);
+const px = (v?: string) => Number(/^(\d+)px$/.exec(v ?? "")?.[1] ?? 0);
+
+describe("좁은 PC의 입력 표", () => {
+  it("견적서 새 항목 칸의 최소 폭을 푸는 규칙이 .entry-tbl 의 숫자 칸 최소 폭보다 우선이다", () => {
+    expect(val(".entry-tbl table.quote-tbl :is(td input, td select, td.pick)", "min-width", `@media screen and (min-width: ${BREAKPOINTS.phoneMax + 1}px)`)).toBe("0");
+  });
+  it("실행가 표의 금액 칸은 아홉 자리, 수량·일 칸은 네 자리가 들어간다", () => {
+    expect(px(val(".lines-tbl input.cell.n.in", "min-width"))).toBeGreaterThanOrEqual(82);
+    expect(px(val(".lines-tbl input.cell.n.in", "min-width", PHONE))).toBeGreaterThanOrEqual(108); // 휴대폰은 글자가 16px
+    expect(px(val(".lines-tbl td.few input.cell.n.in", "min-width", PHONE))).toBeGreaterThanOrEqual(54);
+    expect(px(val(".lines-tbl td.few input.cell.n.in", "min-width"))).toBeGreaterThanOrEqual(46);
+  });
+  it("가장 좁은 PC 폭에서는 업체 칸을 줄여 페이먼트 목록이 옆으로 밀리지 않는다", () => {
+    const w = px(val(":root", "--co-w", `@media screen and (min-width: ${BREAKPOINTS.phoneMax + 1}px) and (max-width: ${BREAKPOINTS.tightPcMax}px)`));
+    expect(w).toBeGreaterThan(100);
+    expect(w).toBeLessThanOrEqual(130);
+  });
+});
+
+describe("휴대폰", () => {
+  it("자료 가져오기·전환 뒤·메일 기록 표의 긴 글 칸은 줄을 바꾼다(.wrap)", () => {
+    const sync = src("app/(app)/settings/sync/page.tsx"), after = src("app/(app)/settings/sync/after-cutover/page.tsx"), set = src("app/(app)/settings/page.tsx");
+    expect(sync).not.toMatch(/<td>\{r\.detail\}/);
+    expect(sync).toContain('<td className="wrap">{CUTOVER_KEEP}</td>');
+    expect(sync).not.toMatch(/<td>\s*(프로젝트, 견적 항목|\{wipes)/);
+    expect(after).toContain('<td className="wrap">{d.label}');
+    expect(after).toContain('<td className="wrap prewrap"><Change');
+    expect(set).toContain('<td className="wrap">{l.error');
+    // 줄바꿈이 뜻 있는 값(.prewrap)은 휴대폰에서도 그 줄바꿈을 지킨다
+    expect(val(":is(.tbl-wrap:not(.m-cards), .taxrules) td.wrap.prewrap", "white-space", PHONE)).toBe("pre-wrap");
+  });
+  it("표 밖의 작은 단추도 누름 크기 두 값(--touch·--touch-cell)을 쓴다", () => {
+    expect(val(".seg-tabs a", "min-height", PHONE)).toBe("var(--touch)");
+    expect(val(".main .del", "min-height", PHONE)).toBe("var(--touch)");
+    expect(val(".line-move > button", "height", PHONE)).toBe("var(--touch-cell)");
+    expect(val(".tbl-wrap:not(.m-cards) th.sortable", "height", PHONE)).toBe("var(--touch-cell)");
+    expect(val("button.why:not(.btn)::before", "position", PHONE)).toBe("absolute");
+  });
+  it("한 줄씩 쌓이는 두 기준 매출에는 세로줄이 없고, 「출력」과 까닭 표시는 떨어져 있다", () => {
+    expect(val(".basis-sum", "grid-template-columns", PHONE)).toBe("1fr");
+    expect(val(".basis-sum > div + div", "border-left", PHONE)).toBe("0");
+    expect(px(val(".print-act > .why", "margin-left", PHONE))).toBeGreaterThan(0);
+  });
+});
+
+describe("결재 칸", () => {
+  it("반려 칸을 펼쳐도 옆 단추와 줄이 맞는다: 단추를 품은 안쪽 묶음까지 글자 줄로 맞춘다", () => {
+    expect(val("table.sign + .row-actions > .row-actions", "align-items")).toBe("baseline");
+  });
+});
+
+describe("인쇄에서 빼는 것", () => {
+  it("이전 지급예정일(「…에서 바뀜」)은 noprint 로 뺀다", () => {
+    const html = renderToStaticMarkup(createElement(DueMoved, { c: { at: "2026-12-10", before: "2026.12.20" } as never }));
+    expect(html).toMatch(/class="[^"]*\bdue-moved\b[^"]*\bnoprint\b/);
+  });
+  it("종이에서 숨기는 규칙이 화면 규칙에 져서 그대로 찍히지 않는다: !important 가 없으면 같은 클래스에 더 센 display 규칙이 없다", () => {
+    const weight = (s: string) => (s.match(/\.[\w-]+|\[[^\]]+\]|:(?!:)(?!is|not|has|where)[\w-]+/g) ?? []).length;
+    const bad = rules
+      .filter((r) => /^@media print$/.test(r.ctx) && r.decls.some((d) => d.p === "display" && d.v === "none"))
+      .flatMap((r) => r.sel)
+      .filter((s) => {
+        const cls = /\.([\w-]+)(?:::?[\w-]+(?:\([^)]*\))?)*$/.exec(s)?.[1];
+        return !!cls && rules.some((o) => o.ctx === "" && o.decls.some((d) => d.p === "display" && d.v !== "none") && o.sel.some((x) => new RegExp(`\\.${cls}$`).test(x) && weight(x) > weight(s)));
+      });
+    expect(bad).toEqual([]);
+  });
+  it("결재 대기의 「결재」 칸은 낱말마다 꺾이지 않는다", () => {
+    expect(val(".box:not(:has(.report)) .tbl-wrap td.step :is(.sub, .printonly)", "white-space", "@media print")).toBe("nowrap");
+  });
+});
+
+describe("떠 있는 안내", () => {
+  it("안내 높이만큼 쪽 끝을 비워 겹친 칸이 가려진 채로 있지 않게 한다", () => {
+    expect(val("body", "padding-bottom", "@media screen")).toBe("var(--toast-h, 0px)");
+    expect(val("html", "scroll-padding-bottom")).toContain("var(--toast-h, 0px)");
+    expect(val("html", "scroll-padding-bottom", PHONE)).toContain("var(--toast-h, 0px)");
+    expect(src("components/Toast.tsx")).toContain('"--toast-h"');
+  });
+});
+
+describe("실행가 등록 화면을 인쇄하면 모든 칸이 글자로 나온다(결정 2026-12-29 화면-1)", () => {
+  // 적는 칸은 브라우저가 정한 폭(약 150px)을 차지해 표가 종이보다 세 배 넓어졌다: 종이에는 칸 대신 그 값을 글자로 찍는다
+  const line = { form: "bulk", pro: 1, num: 7, row: "1번째", ver: "v", cate1: 3, cate1Name: "무대", cate2Name: "트러스 설치", price: 1234567, qty: 2, days: 3, execute: 7654321, company: "가나업체", remark: "비고 글", adjust: false, canAdjust: true, out: false };
+  const printed = (html: string) => [...html.matchAll(/<span class="printonly[^"]*">([^<]*)<\/span>/g)].map((m) => m[1]);
+  const cells = (o: object = {}) => renderToStaticMarkup(createElement(Cates.Provider, { value: { c1: [{ cate_num: 3, cate_title: "무대" }], c2: [] } }, createElement("table", null, createElement("tbody", null, createElement("tr", null, createElement(LineCells, { ...line, ...o }))))));
+  it("고치는 항목: 적는 칸마다 같은 값의 인쇄용 글자가 있다", () => {
+    const html = cells();
+    expect(printed(html)).toEqual(["무대", "트러스 설치", "1,234,567", "2", "3", "7,654,321", "가나업체", "비고 글"]);
+    for (const td of html.split("<td").slice(1).filter((x) => /<(input|select)[^>]*class="cell/.test(x))) expect(td).toContain('class="printonly');
+  });
+  it("업체명만 고치는 칸도 같다", () => {
+    expect(printed(renderToStaticMarkup(createElement(CompanyFix, { num: 1, company: "다라업체", label: "1번째" })))).toEqual(["다라업체"]);
+  });
+  it("종이에서는 적는 칸을 빼고, 업체명은 다 보이고, 결재 상태(단추 모양)는 글자로 찍는다", () => {
+    const P = "@media print";
+    expect(val(".lines-tbl .cell.in", "display", P)).toBe("none");
+    expect(val(".lines-tbl .cell.co", "white-space", P)).toBe("normal");
+    expect(val(".lines-tbl .cell.co", "max-width", P)).toBe("none");
+    expect(val(".lines-tbl .btn.pay.primary", "display", P)).toBe("inline !important");
+    expect(val(".lines-tbl tfoot", "display", P)).toBe("table-row-group");
+  });
+});
