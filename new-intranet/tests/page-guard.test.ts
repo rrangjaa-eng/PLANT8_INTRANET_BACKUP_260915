@@ -47,8 +47,9 @@ const PAGES: Record<string, Level> = {
   "settings/sync/after-cutover": "AdminTeam",
 };
 
-/** 내려받기 등 화면 밖 주소(route.ts)의 동작(GET·POST …)도 화면과 같이 스스로 막아야 한다 */
-const ROUTES: Record<string, Level> = {
+/** 내려받기 등 화면 밖 주소(route.ts)의 동작(GET·POST …)도 화면과 같이 스스로 막아야 한다. null: 로그인 없이 열어 둔 주소(자료를 내보내지 않는 것만) */
+const ROUTES: Record<string, Level | null> = {
+  "../api/ready GET": null, // 표 맞추기가 끝났는지만 답한다. 되살리기 스크립트가 로그인 없이 부른다
   "settings/sync/after-cutover/csv GET": "AdminTeam",
 };
 

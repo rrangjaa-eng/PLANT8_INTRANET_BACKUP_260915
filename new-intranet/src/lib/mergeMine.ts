@@ -16,5 +16,12 @@ export function mergeMine<T>(orig: T, mine: T, now: T, same: (a: T, b: T) => boo
   return { value: mine, clash: now };
 }
 
+/**
+ * 되돌아온 화면에서 이 칸의 「지금 저장된 값」. 화면에 보이는 값(shown)이 내 값과 같으면 서버 값이 아니라 내가 적은 글자가 그대로 남은 것일 수 있다
+ * (React 가 쥔 칸은 다시 그려도 값을 들고 있다). 그때는 서버가 그려 준 값으로 적어 둔 것(known)을 쓴다.
+ * 예전엔 내 글자를 서버 값으로 알고 「이미 겹침이 풀렸다」고 보거나, 처음 연 때의 값을 새 기준으로 적어 다음 저장에서 엉뚱하게 겹쳤다(2차 검토 1·9).
+ */
+export const savedNow = <T>(shown: T, mine: T, known: T | undefined): T => (known !== undefined && Object.is(shown, mine) ? known : shown);
+
 /** 두 사람이 같은 칸을 고쳤을 때 칸 옆에 보이는 말 (폼·표 줄 공통) */
 export const clashText = (other: string) => `다른 사람이 저장한 값: ${other === "" ? "(빈칸)" : other}`;

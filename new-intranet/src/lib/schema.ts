@@ -79,25 +79,40 @@ export function createTableSql(table: string, db: string, dir = sqlDir()): strin
   throw new Error(`sql/ 에 ${table} 표 정의가 없습니다`);
 }
 
-/** 칸 더하기만 하는 문장(ALTER TABLE x ADD COLUMN a …, ADD COLUMN b …)이면 표와 칸 이름. 다른 일이 섞였으면 null */
-export function addedColumns(stmt: string): { table: string; cols: string[] } | null {
-  const s = stmt.replace(/^\s*--.*$/gm, "").replace(/'(?:[^']|'')*'/g, "''").replace(/\s+/g, " ").trim();
-  const m = /^ALTER TABLE `?(\w+)`? (.+)$/i.exec(s);
+/** 쉼표로 나눈다. 괄호 안(DECIMAL(10,2) 등)과 따옴표 안(COMMENT 'a, b')의 쉼표는 나누지 않는다 */
+function splitTop(s: string): string[] {
+  const out = [""];
+  let depth = 0, quoted = false;
+  for (const ch of s) {
+    if (ch === "'") quoted = !quoted;
+    else if (!quoted && ch === "(") depth++;
+    else if (!quoted && ch === ")") depth--;
+    if (ch === "," && !quoted && !depth) out.push("");
+    else out[out.length - 1] += ch;
+  }
+  return out.map((x) => x.trim());
+}
+/** 칸 더하기만 하는 문장(ALTER TABLE x ADD COLUMN a …, ADD COLUMN b …)이면 표와, 칸마다 이름과 그 칸을 더하는 토막. 다른 일이 섞였으면 null */
+export function addedColumns(stmt: string): { table: string; cols: { name: string; add: string }[] } | null {
+  const m = /^ALTER TABLE\s+`?(\w+)`?\s+([\s\S]+)$/i.exec(stmt.replace(/^\s*--.*$/gm, "").trim());
   if (!m) return null;
-  // 괄호 안(DECIMAL(10,2) 등) 쉼표는 나누지 않는다
-  const parts = m[2].split(/,(?![^(]*\))/).map((x) => /^ADD COLUMN `?(\w+)`? /i.exec(`${x.trim()} `)?.[1]);
-  return parts.every(Boolean) ? { table: m[1], cols: parts as string[] } : null;
+  const cols = splitTop(m[2]).map((add) => ({ name: /^ADD\s+COLUMN\s+`?(\w+)`?\s/i.exec(add)?.[1] ?? "", add }));
+  return cols.every((c) => c.name) ? { table: m[1], cols } : null;
 }
 /**
- * 표 바꾸기는 문장마다 바로 굳고(되돌릴 수 없음) 실행 기록은 그 뒤에 적는다. 그 사이에 서버가 끊기면 다음에 켤 때 같은 문장이 다시 돌아
- * 「이미 있는 칸」(1060)으로 매번 멈춘다(1차 검토 16). 칸 더하기만 하는 문장이고 그 칸이 모두 있으면 끝난 문장으로 본다. 하나라도 없으면 그대로 멈춘다.
+ * 표 바꾸기는 문장마다 바로 굳고(되돌릴 수 없음) 실행 기록은 그 뒤에 적는다. 그래서 칸은 있는데 기록이 없는 DB 가 생긴다
+ * (그 사이에 서버가 끊김, 같은 칸을 더하던 파일이 다른 이름·다른 묶음으로 이미 돎). 그대로 다시 돌리면 「이미 있는 칸」(1060)으로 매번 멈춘다.
+ * MySQL 은 한 칸이라도 있으면 문장 전체를 물리므로, 칸 더하기만 하는 문장이면 지금 없는 칸만 골라 더한다.
+ * 돌려주는 값: 이렇게 끝냈으면 true, 이 까닭의 오류가 아니면 false(그대로 멈춘다).
  */
-async function alreadyAdded(run: (sql: string, params?: unknown[]) => Promise<unknown>, stmt: string, e: unknown): Promise<boolean> {
+async function addMissing(run: (sql: string, params?: unknown[]) => Promise<unknown>, stmt: string, e: unknown): Promise<boolean> {
   if ((e as { errno?: number })?.errno !== 1060) return false;
   const add = addedColumns(stmt);
   if (!add) return false;
   const have = new Set(rowsOf(await run("SELECT COLUMN_NAME c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?", [add.table])).map((r) => String(r.c).toLowerCase()));
-  return add.cols.every((x) => have.has(x.toLowerCase()));
+  const missing = add.cols.filter((c) => !have.has(c.name.toLowerCase()));
+  if (missing.length) await run(`ALTER TABLE \`${add.table}\` ${missing.map((c) => c.add).join(", ")}`);
+  return true;
 }
 
 type Queryable = Pool | PoolConnection | Connection;
@@ -137,8 +152,8 @@ export async function applySchema(db: Queryable, log: (m: string) => void = () =
           try {
             await run(stmt);
           } catch (e) {
-            if (!(await alreadyAdded(run, stmt, e))) throw e;
-            log(`이미 더한 칸(앞서 기록 전에 끊김): ${f.file}`);
+            if (!(await addMissing(run, stmt, e))) throw e;
+            log(`이미 있는 칸은 두고 없는 칸만 더함: ${f.file}`);
           }
         }
         await run("INSERT INTO app_migration (file, applied_at) VALUES (?, ?)", [f.file, nowKst()]);

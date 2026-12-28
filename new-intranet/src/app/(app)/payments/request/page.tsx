@@ -30,6 +30,7 @@ import { PaymentPrint } from "@/components/PaymentPrint";
 import { PopClose, PopIdentity } from "@/components/Pop";
 import { ConfirmButton } from "@/components/Confirm";
 import { PayDueField } from "@/components/PayDueField";
+import { dueKeep } from "@/lib/keepForm";
 import { PayeeFields } from "@/components/PayeeFields";
 import { Once } from "@/components/Once";
 import { getSettings } from "@/lib/settings";
@@ -288,7 +289,7 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
           <div className="row-actions noprint">
             <PaymentButtons me={me} p={existing} back={back} reasons={rejectReasons} dueDefault={adminTeam ? due || toIso(existing.pay_date) : undefined} dueSaved={due} />
             {paymentDueEditable(me, existing) && !paymentActions(me, existing).includes("adminApprove") && (
-              <ActionForm action={savePayDue} className="due-edit">
+              <ActionForm action={savePayDue} data-keep={dueKeep(existing.num)} className="due-edit">
                 <input type="hidden" name="num" value={existing.num} />
                 <input type="hidden" name="back" value={back} />
                 <label>지급예정일 <PayDueField saved={due} shown={due} /></label>

@@ -8,16 +8,24 @@ import { withoutFlash } from "./flashParams";
 export const IDENT_FIELDS = ["num", "pro_num", "id", "neo_no", "bill_id", "reserve_id", "c1", "level", "action", "section", "year", "line"] as const;
 
 export type FormMark = {
-  /** 어느 자료의 폼인가: 폼 id 가 있으면 그것, 없으면 식별 숨은 칸들의 값 */ ident: string;
+  /** 어느 자료의 폼인가: data-keep, 없으면 폼 id, 없으면 식별 숨은 칸들의 값 */ ident: string;
   /** 보이는 칸 이름(정렬) */ names: string[];
 };
 
-/** hidden: 폼의 숨은 칸 [이름, 값] */
-export function identOf(id: string, hidden: [string, string][]): string {
+/**
+ * id: 폼의 html id, hidden: 폼의 숨은 칸 [이름, 값], keep: 폼에 단 data-keep.
+ * 같은 일을 하는 폼이 결재 단계나 화면에 따라 id·숨은 칸이 달라지면(지급예정일은 승인 단추가 있으면 승인 폼, 없으면 날짜만 저장하는 폼에 들어간다)
+ * data-keep 으로 「무엇을 고치는 폼인가」를 바로 적는다. 있으면 이것만 본다(2차 검토 11).
+ */
+export function identOf(id: string, hidden: [string, string][], keep = ""): string {
+  if (keep) return `@${keep}`;
   if (id) return `#${id}`;
   const known = new Set<string>(IDENT_FIELDS);
   return JSON.stringify(hidden.filter(([n]) => known.has(n)));
 }
+
+/** 지급예정일을 고치는 폼의 data-keep: 승인 폼에 함께 있든 날짜만 저장하는 폼이든, 목록이든 요청서든 같은 이름이다 */
+export const dueKeep = (num: number) => `pay-due:${num}`;
 
 const sameNames = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
