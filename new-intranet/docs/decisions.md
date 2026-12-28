@@ -727,3 +727,7 @@
 | 2026-12-29 | 모은 검토-31 | 15분 가져오기는 자료·바뀐 비밀번호·「여기까지 반영함」을 한 트랜잭션으로 확정한다. 실패할 수 있는 버킷 복사는 반영하기 전에 한다. 예전엔 반영한 뒤 따로 적어, 그 사이 회차가 실패하면 다음 회차가 같은 덤프를 다시 반영해 직원이 고친 새 줄·지운 줄·바꾼 비밀번호를 되돌렸다. 반영한 뒤 기준 올리기가 실패하면 다음 새 덤프 때 반영한 덤프로 기준을 다시 만든다 | scripts/sync-job.ts, scripts/syncMerge.ts, tests/sync-commit.test.ts |
 | 2026-12-29 | 모은 검토-32 | 전환이 중간에 멈춰 옛 표가 온전하지 않은 동안에는 15분 작업이 업체 계좌를 나누거나 지우지 않는다. 판단은 배포 때(scripts/migrate.ts)와 같은 schema.oldTablesWhole 한 벌 | scripts/sync-job.ts, tests/sync-commit.test.ts |
 | 2026-12-29 | 모은 검토-33 | 가져오기도 견적 항목의 실행가와 조정 여부를 화면 병합과 같은 한 묶음으로 본다: 실행가를 받은 쪽의 조정 여부가 되게 한다. 한쪽은 실행가를, 다른 쪽은 「조정」을 고쳤으면 둘 다 새 인트라넷 값을 두고 그 항목 화면 띠로 알린다. 상태를 받지 않은 항목의 페이먼트 결재도 함께 받지 않는다. 예전엔 금액 칸과 상태 칸을 따로 받아 아무도 정하지 않은 「지급 없는 200원」이 됐다 | scripts/syncMerge.ts adjustPairing, src/lib/syncDrop.ts, tests/sync-merge-units.test.ts |
+| 2026-12-29 | 모은 검토-35 | 가져오기가 「팀장 결재를 한 팀」 기록을 지우는 것은 팀장 승인 칸이나 승인한 사람이 바뀐 때만이다. 예전엔 관리팀·대표 승인만 넘어와도 지웠다 | scripts/syncMerge.ts dropStaleTeams, tests/sync-merge.test.ts |
+| 2026-12-29 | 모은 검토-37 | 자동 작업이 남기는 변경 기록의 아이디는 audit.SYSTEM_ACTOR(system) 하나다. 이름은 「예전 인트라넷」 그대로. 이미 「-」로 적힌 가져오기 기록도 바꾼다. 예전엔 「최근 저장한 사람」에 한 명으로 셌다 | scripts/syncMerge.ts, sql/105_audit_sync_actor.sql, tests/sync-merge.test.ts |
+| 2026-12-29 | 모은 검토-38 | 빈 날짜·바꿔 적은 기호 맞추기는 고칠 줄을 잠그지 않고 찾은 뒤 번호로만 고친다. 예전엔 고칠 것이 없어도 회차마다 표 전체를 훑어 직원의 저장을 기다렸다 | scripts/syncMerge.ts fixCells, tests/sync-merge.test.ts |
+| 2026-12-29 | 모은 검토-42 | 가져온 뒤 정리에서 이월·지급예정일을 치울지는 지우는 문장 하나가 정하고, 실제로 지웠을 때만 변경 기록을 남긴다 | scripts/syncMerge.ts tidyAfterMerge, tests/sync-merge.test.ts |

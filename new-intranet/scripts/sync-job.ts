@@ -37,6 +37,7 @@ import {
 import { dumpRefAt, dumpWhen, sourceSilent } from "../src/lib/syncDump";
 import { cutoverReport, dumpRefOf, markDump, snapshotLegacy, syncDbs, watchDiff } from "../src/lib/afterCutover";
 import { DumpRejected, safeDump } from "./dumpGuard";
+import { SYSTEM_ACTOR } from "../src/lib/audit";
 import { errorSummary, logError, logWarn } from "../src/lib/log";
 import { rebuildPaymentLines } from "../src/lib/repo/paymentLines";
 import { dropCutoverConstraints, ensureCutoverConstraints } from "../src/lib/constraints";
@@ -726,8 +727,8 @@ export async function cutoverBody(
   await tx(async (c) => {
     await noteCutoverResult(a.ref, at, JSON.stringify(report), c);
     await c.query(
-      "INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail) VALUES (?, 'system', '시스템', 'setting', '수정', NULL, NULL, ?, ?)",
-      [kst(new Date()), "전환 실행: 이 기록보다 앞선 기록은 시험 기간의 것", JSON.stringify({ note: msg })],
+      "INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail) VALUES (?, ?, '시스템', 'setting', '수정', NULL, NULL, ?, ?)",
+      [kst(new Date()), SYSTEM_ACTOR, "전환 실행: 이 기록보다 앞선 기록은 시험 기간의 것", JSON.stringify({ note: msg })],
     );
   });
   log(`끝: ${msg}`);
