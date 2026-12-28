@@ -55,7 +55,7 @@ describe("표 만들기(마이그레이션)", () => {
 describe("전환 상태", () => {
   const setCut = (status: string, message: string | null, fromBroken = 0) =>
     exec(
-      "INSERT INTO app_cutover (id, status, message, from_broken) VALUES (1, ?, ?, ?) AS n ON DUPLICATE KEY UPDATE status = n.status, message = n.message, from_broken = n.from_broken",
+      "INSERT INTO app_cutover (id, status, message, from_broken, base_ref) VALUES (1, ?, ?, ?, '') AS n ON DUPLICATE KEY UPDATE base_ref = n.base_ref, status = n.status, message = n.message, from_broken = n.from_broken",
       [status, message, fromBroken],
     );
 

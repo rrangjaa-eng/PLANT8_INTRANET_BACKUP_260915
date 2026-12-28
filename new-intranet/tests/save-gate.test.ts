@@ -42,7 +42,7 @@ beforeAll(async () => {
   admin = await mysql.createConnection(connectionOptions({ database: undefined }));
   for (const d of [DB, HOLD]) await admin.query(`DROP DATABASE IF EXISTS \`${d}\``);
   await admin.query(`CREATE DATABASE \`${DB}\` DEFAULT CHARACTER SET utf8mb4`);
-  for (const t of ["app_cutover", "app_sync_state", "app_save_running", "app_saver", "app_audit_log"]) await admin.query(`CREATE TABLE \`${DB}\`.${t} LIKE \`${SRC}\`.${t}`);
+  for (const t of ["app_cutover", "app_sync_state", "app_sync_log", "app_save_running", "app_saver", "app_audit_log"]) await admin.query(`CREATE TABLE \`${DB}\`.${t} LIKE \`${SRC}\`.${t}`);
 });
 afterAll(async () => {
   if (!up) return;
