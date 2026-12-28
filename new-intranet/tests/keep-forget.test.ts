@@ -42,6 +42,12 @@ describe("적어 둔 것을 버린다", () => {
     expect(src("app/login/actions.ts").match(/endSession\(\);\s*redirect\("\/login"\);/g)).toHaveLength(2); // 안내·돌아갈 곳을 붙이면 지우지 않게 된다
     expect(src("lib/session.ts")).toMatch(/redirect\("\/login" \+ qs\(\{ next: [^\n]*expired: ended \}\)\)/);
   });
+  it("로그인 칸에 적은 것은 적던 내용으로 담지 않는다: 로그인 뒤 주소가 먼저 바뀌면 새 화면에 적던 것으로 보여 아이디가 「다시 채우지 못한 것」에 떴다. 실패했을 때의 되채우기는 보낸 폼(KEY_LOGIN)이 맡는다", () => {
+    const fk = src("components/FormKeeper.tsx");
+    expect(fk).toMatch(/function hold\(form: HTMLFormElement\) \{\s*if \(!form\.isConnected \|\| isGet\(form\) \|\| form\.closest\("\.login"\)\) return;/);
+    expect(fk).toMatch(/store\(p\.path === "\/login" \? KEY_LOGIN : KEY, p\)/);
+    expect(src("app/login/page.tsx")).toMatch(/<div className="login">\s*<ActionForm/);
+  });
   it("다른 사람이 로그인했거나 누가 적었는지 모르면 채우지 않고, 어느 화면에서든 지운다", () => {
     const fk = src("components/FormKeeper.tsx");
     const at = fk.indexOf("const p = load(KEY);\n    // 저장하는 순간");

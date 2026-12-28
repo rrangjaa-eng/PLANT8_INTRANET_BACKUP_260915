@@ -508,9 +508,12 @@ export async function asking<T>(act: () => Promise<T>, job: string): Promise<T> 
  */
 type Held = { rec: Rec; own: WeakSet<object>; els: El[]; items: KeepItem[] };
 const held = new Map<HTMLFormElement, Held>();
-/** 폼에 적은 것을 보관한다. 부품이 새 값으로 다시 그린 뒤에 부른다 */
+/**
+ * 폼에 적은 것을 보관한다. 부품이 새 값으로 다시 그린 뒤에 부른다.
+ * 로그인 폼은 담지 않는다(주소가 아니라 폼으로 가린다): 로그인한 뒤 주소가 먼저 바뀐 사이에 담기면 새 화면에서 적던 것이 되어 아이디가 못 채운 글로 떴다.
+ */
 function hold(form: HTMLFormElement) {
-  if (!form.isConnected || isGet(form)) return;
+  if (!form.isConnected || isGet(form) || form.closest(".login")) return;
   const own = new WeakSet<object>();
   const rec = snapshot(form);
   const typed = new Set(rec.fields.filter((f) => f[5]).map((f) => f[0]));
@@ -544,7 +547,7 @@ function pack(main: Rec | null): Pack | null {
 }
 const keep = () => {
   const p = pack(sentRec);
-  if (p) store(location.pathname === "/login" ? KEY_LOGIN : KEY, p);
+  if (p) store(p.path === "/login" ? KEY_LOGIN : KEY, p);
 };
 
 /** 화면이 서 있는가: 저장 뒤 화면 이동(redirect) 때 Next 는 화면을 통째로 떼었다 새로 붙인다. 빈 사이와 오류 화면에서는 없어진 것을 가릴 수 없다 */
