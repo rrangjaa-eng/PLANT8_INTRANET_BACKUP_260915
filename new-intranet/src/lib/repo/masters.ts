@@ -1,4 +1,4 @@
-import { exec, nowKst, one, pool, rows, snapshot, tx, type Db } from "../db";
+import { exec, heldPartners, nowKst, one, pool, rows, snapshot, tx, type Db } from "../db";
 import { josa } from "../josa";
 import { FormError } from "../form";
 import { yesSql } from "../flags";
@@ -138,12 +138,12 @@ async function holdByNum<T = { num: number }>(c: Db, table: "fone_client", cols:
 /**
  * 저장이 고른 이름의 등록 행을 모두 번호 순으로 FOR SHARE 로 잡고, 그 등록이 모두 「사용 중지」인지 지금 값으로 본다(holdCard·holdPartner).
  * 「사용 중지」(setCardOff·setPartnerOff·setCateOff)는 같은 행을 FOR UPDATE 로 잡으므로 둘 중 늦은 쪽이 먼저 끝난 쪽을 본다.
- * 예전엔 저장 전에만 살펴, 그 뒤 저장하기 전에 사용 중지한 것이 새 내역에 적힐 수 있었다. found: 잠그기 전에 찾은 수, held: 잠근 뒤에도 그 이름인 수
+ * 예전엔 저장 전에만 살펴, 그 뒤 저장하기 전에 사용 중지한 것이 새 내역에 적힐 수 있었다. known: 이 트랜잭션이 이미 찾아 잡은 번호(db.heldPartners). found: 잠그기 전에 찾은 수, held: 잠근 뒤에도 그 이름인 수
  */
-async function holdNamed(c: Db, table: "fone_partners" | "fone_card", where: string, params: unknown[], isOff: string) {
-  const found = await rows<{ num: number }>(`SELECT num FROM ${table} WHERE ${where} ORDER BY num ASC`, params, c);
+async function holdNamed(c: Db, table: "fone_partners" | "fone_card", where: string, params: unknown[], isOff: string, known?: number[]) {
+  const found = known ?? (await rows<{ num: number }>(`SELECT num FROM ${table} WHERE ${where} ORDER BY num ASC`, params, c)).map((r) => r.num);
   let held = 0, off = 0;
-  for (const { num } of found) {
+  for (const num of found) {
     if (!(await one(`SELECT num FROM ${table} WHERE num = ? AND ${where} FOR SHARE`, [num, ...params], c))) continue;
     held++;
     if (await one(`${isOff} FOR SHARE`, [num], c)) off++;
@@ -161,15 +161,17 @@ export async function holdRefs(c: Db, v: { cates?: { cate1: number; cate2: numbe
   const hold = async (table: string, key: string, nums: number[]) => {
     for (const n of [...new Set(nums.map(Number))].filter(Boolean).sort((a, b) => a - b)) await one(`SELECT ${key} FROM ${table} WHERE ${key} = ? FOR SHARE`, [n], c);
   };
-  const find = async (table: "fone_partners" | "fone_client", col: string, names: (string | null | undefined)[]) => {
-    const nums: number[] = [];
-    for (const name of new Set(names.map(teamName))) if (name) nums.push(...(await rows<{ num: number }>(`SELECT num FROM ${table} WHERE ${copyIsSql(col)}`, [name], c)).map((r) => r.num));
-    return nums;
-  };
+  const find = async (table: "fone_partners" | "fone_client", col: string, name: string) =>
+    name ? (await rows<{ num: number }>(`SELECT num FROM ${table} WHERE ${copyIsSql(col)} ORDER BY num ASC`, [name], c)).map((r) => r.num) : [];
   await hold("REPORT_CATEGORY1", "cate_num", (v.cates ?? []).map((x) => x.cate1));
   await hold("REPORT_CATEGORY2", "NUM", (v.cates ?? []).map((x) => x.cate2));
-  await hold("fone_partners", "num", await find("fone_partners", "company", v.companies ?? []));
-  await hold("fone_client", "num", await find("fone_client", "partner_id", [v.client]));
+  // 처음 찾은 업체를 적어 두고 뒤의 확인(heldPartnerStopped)도 그것만 본다
+  const known = heldPartners.get(c) ?? new Map<string, number[]>();
+  heldPartners.set(c, known);
+  const names = [...new Set((v.companies ?? []).map(teamName))].filter(Boolean);
+  for (const name of names) if (!known.has(name)) known.set(name, await find("fone_partners", "company", name));
+  await hold("fone_partners", "num", names.flatMap((name) => known.get(name)!));
+  await hold("fone_client", "num", await find("fone_client", "partner_id", teamName(v.client)));
 }
 
 /* ───── 클라이언트 fone_client ───── */
@@ -461,7 +463,7 @@ export async function holdPartner(company: string, c: Db, keep?: string | null):
 export async function heldPartnerStopped(company: string, c: Db, keep?: string | null): Promise<boolean> {
   const name = teamName(company);
   if (!name || name === teamName(keep)) return false;
-  const r = await holdNamed(c, "fone_partners", copyIsSql("company"), [name], "SELECT partner_num FROM app_partner_info WHERE partner_num = ? AND off_at IS NOT NULL");
+  const r = await holdNamed(c, "fone_partners", copyIsSql("company"), [name], "SELECT partner_num FROM app_partner_info WHERE partner_num = ? AND off_at IS NOT NULL", heldPartners.get(c)?.get(name));
   if (r.found && !r.held) throw new FormError(`업체 「${name}」의 이름이 그사이 바뀌었거나 삭제되었습니다. 화면을 새로 불러와 다시 골라 주세요.`);
   return r.stopped;
 }

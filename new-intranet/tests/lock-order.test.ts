@@ -43,7 +43,7 @@ import { SECTION_KEYS } from "@/lib/settingsRules";
 import { STALE_SAVE, verOf } from "@/lib/ver";
 import { isFreeCate2 } from "@/lib/cateRules";
 import { CARD_VER, getCardUse, insertCardUses, returnCardUse, updateCardUse, type CardUseInput } from "@/lib/repo/cards";
-import { CLIENT_VER, getClient, getPartner, PARTNER_VER, pickableCates, updateClient, updatePartner } from "@/lib/repo/masters";
+import { CLIENT_VER, getClient, getPartner, holdPartner, holdRefs, PARTNER_VER, pickableCates, updateClient, updatePartner } from "@/lib/repo/masters";
 import { getLine, LINE_VER } from "@/lib/repo/lines";
 import { copyProject, getProject, PROJECT_VER, updateProject } from "@/lib/repo/projects";
 import { addQuoteLines, saveLinesBulk } from "@/app/(app)/projects/lineActions";
@@ -265,6 +265,53 @@ describe("여러 항목을 한 번에 적는 저장은 고른 값을 처음에 �
     await line(`${T}업체`);
     const r = await waitsBefore(lockNow("fone_partners", "num", p), lockNow("fone_client", "num", client), copy);
     expect(r.lines).toBe(1);
+  });
+  it("프로젝트 복사: 클라이언트를 잡은 뒤 그 이름의 업체가 새로 등록돼도 그 업체를 뒤늦게 잡지 않는다(삼-15)", async (ctx) => {
+    if (!up) return ctx.skip();
+    await line(`${T}업체`);
+    let late = 0, other: Promise<unknown> | undefined;
+    // 복사가 새 프로젝트를 적는 순간(업체·클라이언트를 이미 잡음) 업체가 등록되고, 그 업체를 쥔 저장이 가져오기처럼 클라이언트를 기다린다
+    const alongside = async () => {
+      late = await partner(`${T}업체`);
+      const held = new Promise<void>((ok) => {
+        other = tx(async (c) => {
+          await one("SELECT 1 FROM fone_partners WHERE num = ? FOR UPDATE", [late], c);
+          ok();
+          await one("SELECT 1 FROM fone_client WHERE num = ? FOR UPDATE", [client], c);
+        }, undefined, RC);
+      });
+      await held;
+      await wait(200);
+    };
+    const get = pool().getConnection.bind(pool());
+    const spy = vi.spyOn(pool(), "getConnection").mockImplementationOnce(async () => {
+      const c = await get(), real = Object.getPrototypeOf(c).query.bind(c), q = vi.spyOn(c, "query");
+      q.mockImplementation((async (...a: unknown[]) => {
+        if (!late && /INSERT INTO fone_project/.test(JSON.stringify(a[0]))) { late = -1; spy.mockRestore(); await alongside(); q.mockRestore(); }
+        return real(...a);
+      }) as never);
+      return c;
+    });
+    const r = await copy();
+    await other;
+    expect(late).toBeGreaterThan(0);
+    expect(r.lines).toBe(1);
+  });
+  it("견적 등록·일괄 저장: 처음에 모아 잡은 뒤 등록된 같은 이름의 업체는 항목을 적을 때 잡지 않는다(삼-15)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const name = `${T}뒤늦은 업체`;
+    await tx(async (c) => {
+      await holdRefs(c, { companies: [name] });
+      const late = await partner(name);
+      await holdPartner(name, c);
+      await tx((o) => lockNow("fone_partners", "num", late)(o), undefined, RC);
+    }, undefined, RC);
+    // 다음 저장은 새로 찾는다
+    await tx(async (c) => {
+      await holdPartner(name, c);
+      const { num } = (await one<{ num: number }>("SELECT num FROM fone_partners WHERE company = ?", [name]))!;
+      await expect(tx((o) => lockNow("fone_partners", "num", num)(o), undefined, RC)).rejects.toMatchObject({ errno: 3572 });
+    }, undefined, RC);
   });
   it("프로젝트 복사: 업체 여럿은 이름 순이 아니라 번호 순으로", async (ctx) => {
     if (!up) return ctx.skip();
