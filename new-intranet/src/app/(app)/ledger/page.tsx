@@ -11,7 +11,7 @@ import { getSettings } from "@/lib/settings";
 import { PrintFoot, PrintHead } from "@/components/PrintHead";
 import { baseYearOf, ledgerCalc, REASON_ADVANCE_MISSING, REASON_UNEXPLAINED, ledgerTotals, salesByBasis, type LedgerCalc, type LedgerTotals } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
-import { findForLedger, LEDGER_FIND_MAX, ledgerSig, listBasis, listLedger, type LedgerRow } from "@/lib/repo/ledger";
+import { findForLedger, GAP_SORT, LEDGER_FIND_MAX, MISMATCH_SORT, ledgerSig, listBasis, listLedger, type LedgerRow } from "@/lib/repo/ledger";
 import { projectYears } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { MoneyInput } from "@/components/AmountInput";
@@ -297,6 +297,10 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
     storedTotal: Number(r.invoice_price ?? 0),
   })));
   const basisDiff = basis.issue - basis.event;
+  const sort = parseSort(q, { ...GAP_SORT, ...MISMATCH_SORT });
+  const gaps = sortList(basis.gaps, sort, GAP_SORT);
+  const mismatches = sortList(basis.mismatches, sort, MISMATCH_SORT);
+  const sc: SortCtx = { base: "/ledger", params: { tab: "basis", year }, sort };
   return (
     <div className="report ledger m-page">
       <div className="head"><h1>회계 원장 대조표</h1></div>
@@ -307,6 +311,7 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
         <label>연도
           <select name="year" defaultValue={String(year)}>{years.map((y) => <option key={y}>{y}</option>)}</select>
         </label>
+        {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>
       </form>
       <section className="panel basis" aria-label={`${year}년 매출 두 기준 합계`}>
@@ -327,9 +332,9 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
             <div className="tbl-wrap m-cards">
               <table className="cols-mismatch">
                 <ListCols of="mismatch" />
-                <thead><tr><th>번호</th><th>행사명</th><th>계산서 항목 금액의 합</th><th>예전 인트라넷 합계 칸</th><th>차이</th></tr></thead>
+                <thead><tr><SortTh k="m_code" ctx={sc}>번호</SortTh><SortTh k="m_name" ctx={sc}>행사명</SortTh><SortTh k="m_lines" ctx={sc}>계산서 항목 금액의 합</SortTh><SortTh k="m_total" ctx={sc}>예전 인트라넷 합계 칸</SortTh><SortTh k="m_diff" ctx={sc}>차이</SortTh></tr></thead>
                 <tbody>
-                  {basis.mismatches.map((m) => (
+                  {mismatches.map((m) => (
                     <tr key={m.pro_num}>
                       <td className="nowrap code m-no">{listCode(m.name).code || "-"}</td>
                       <td className="wrap name m-title"><Link href={`/projects/${m.pro_num}/edit`}>{shownName(m.name)}</Link></td>
@@ -348,10 +353,10 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
       <div className="tbl-wrap m-cards">
         <table className="basis-gaps cols-gaps">
           <ListCols of="gaps" />
-          <thead><tr><th>번호</th><th>행사명</th><th>프로젝트 해</th><th>구분</th><th>계산서 (발행일 금액)</th><th>차이에 미치는 금액</th></tr></thead>
+          <thead><tr><SortTh k="code" ctx={sc}>번호</SortTh><SortTh k="name" ctx={sc}>행사명</SortTh><SortTh k="year" ctx={sc}>프로젝트 해</SortTh><SortTh k="kind" ctx={sc}>구분</SortTh><SortTh k="issued" ctx={sc}>계산서 (발행일 금액)</SortTh><SortTh k="effect" ctx={sc}>차이에 미치는 금액</SortTh></tr></thead>
           <tbody>
-            {basis.gaps.map((g, i) => (
-              <tr key={i}>
+            {gaps.map((g) => (
+              <tr key={`${g.pro_num}-${g.label}`}>
                 <td className="nowrap code m-no">{listCode(g.name).code || "-"}</td>
                 <td className="wrap name m-title"><Link href={`/projects/${g.pro_num}/edit`}>{shownName(g.name)}</Link></td>
                 <td className="nowrap" data-l="프로젝트 해">{g.projYear ?? "-"}</td>

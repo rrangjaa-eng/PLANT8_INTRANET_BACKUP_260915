@@ -15,7 +15,8 @@ import { exec, one, pool } from "@/lib/db";
 import type { Member } from "@/lib/roles";
 import { deleteProject, insertProject, listProjects, projectYears } from "@/lib/repo/projects";
 import { getCarry, listCarry, projectYearOf, setCarry, setKept, withCarry } from "@/lib/repo/carry";
-import { deleteLedger, findForLedger, getLedger, listBasis, listLedger, saveLedger } from "@/lib/repo/ledger";
+import { deleteLedger, findForLedger, GAP_SORT, getLedger, listBasis, listLedger, MISMATCH_SORT, saveLedger } from "@/lib/repo/ledger";
+import { sortList } from "@/lib/sort";
 import { dueOf, saveDue } from "@/lib/repo/paymentDue";
 import { applyPaymentAction, getPayment as getPay, PAYMENT_BODY, deletePayment, PAYMENT_DELETE_VER, listPayments, saveDueChecked } from "@/lib/repo/payments";
 import { ACTOR_CHANGED } from "@/lib/audit";
@@ -385,6 +386,42 @@ describe("두 기준 매출 합계", () => {
     expect(s.mismatches.map((m) => [m.pro_num, m.lines, m.total])).toEqual([[1, 105, 104]]);
     // 두 기준의 차이는 차이 묶음만으로 다 설명된다 (합계 칸 차이가 끼어들지 않는다)
     expect(s.gaps.reduce((a, g) => a + g.effect, 0)).toBe(s.issue - s.event);
+  });
+
+  it("두 표 모두 모든 칸으로 정렬한다. 빈 값은 늘 맨 뒤, 정렬이 없으면 금액이 큰 차이부터", () => {
+    const named = (p: ReturnType<typeof P>, name: string) => ({ ...p, name });
+    const s = salesByBasis(2026, [
+      named(P(1, 2026, 2026, [["30", "2027-02-10"], ["10", "2027-01-05"]], 41), "[26010] 나 행사"),
+      named(P(2, 2026, 2026, [["70", "2025-12-24"]], 60), "[26002] 다 행사"),
+      named(P(3, 2027, 2026, [["50", ""]]), "가 행사"), // 번호도 발행일도 없음
+    ]);
+    const gaps = (key: string, dir: "asc" | "desc") => sortList(s.gaps, { key, dir }, GAP_SORT).map((g) => g.pro_num);
+    expect(sortList(s.gaps, undefined, GAP_SORT).map((g) => g.pro_num)).toEqual([2, 3, 1]);
+    expect(Object.fromEntries(Object.keys(GAP_SORT).map((k) => [k, [gaps(k, "asc"), gaps(k, "desc")]]))).toEqual({
+      code: [[2, 1, 3], [1, 2, 3]],
+      name: [[3, 1, 2], [2, 1, 3]],
+      year: [[2, 1, 3], [3, 2, 1]],
+      kind: [[3, 1, 2], [2, 1, 3]],
+      issued: [[2, 1, 3], [1, 2, 3]],
+      effect: [[2, 1, 3], [3, 1, 2]],
+    });
+    expect(s.gaps.find((g) => g.pro_num === 1)?.firstIssued).toBe("2027.01.05"); // 적은 차례가 아니라 가장 이른 날
+    // 발행일은 글자가 아니라 날짜로 견준다: 한 자리 달·다른 구분자도 제 차례, 날짜로 읽을 수 없는 옛 글은 발행일이 없는 것과 같다
+    const d = salesByBasis(2025, [
+      P(1, 2026, 2025, [["1", "2025-10-01"], ["1", "2025.2.01"]]), P(2, 2026, 2025, [["3", "2025/9/5"]]), P(3, 2026, 2025, [["4", "6월 중"]]),
+    ]).gaps;
+    expect(Object.fromEntries(d.map((g) => [g.pro_num, g.firstIssued]))).toEqual({ 1: "2025.02.01", 2: "2025.09.05", 3: null });
+    for (const [dir, want] of [["asc", [1, 2, 3]], ["desc", [2, 1, 3]]] as const) expect(sortList(d, { key: "issued", dir }, GAP_SORT).map((g) => g.pro_num)).toEqual(want);
+    const mis = (key: string, dir: "asc" | "desc") => sortList(s.mismatches, { key, dir }, MISMATCH_SORT).map((m) => m.pro_num);
+    expect(Object.fromEntries(Object.keys(MISMATCH_SORT).map((k) => [k, [mis(k, "asc"), mis(k, "desc")]]))).toEqual({
+      m_code: [[2, 1], [1, 2]],
+      m_name: [[1, 2], [2, 1]],
+      m_lines: [[1, 2], [2, 1]],
+      m_total: [[1, 2], [2, 1]],
+      m_diff: [[1, 2], [2, 1]],
+    });
+    // 한 화면의 두 표라 칸 이름이 겹치면 함께 뒤섞인다
+    expect(Object.keys(GAP_SORT).filter((k) => k in MISMATCH_SORT)).toEqual([]);
   });
 
   it("조회: 그 해 프로젝트와 그 해에 발행한 다른 해 프로젝트만 가져오고, 계산서가 없는 프로젝트는 뺀다 (로컬 DB)", async (ctx) => {
