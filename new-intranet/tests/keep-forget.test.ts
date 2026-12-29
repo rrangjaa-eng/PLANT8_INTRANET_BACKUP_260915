@@ -55,8 +55,9 @@ describe("적어 둔 것을 버린다", () => {
     const at = fk.indexOf("const p = load(KEY);\n    // 저장하는 순간");
     const rest = fk.slice(at);
     expect(at).toBeGreaterThan(0);
-    expect(rest.indexOf("store(KEY, null);")).toBeLessThan(rest.indexOf("p.who !== who")); // 화면 주소와 상관없이 먼저 지운다
-    expect(rest).toMatch(/if \(p && !\(who && p\.who !== who\) &&/);
+    expect(rest.indexOf("store(KEY, null);")).toBeLessThan(rest.indexOf("p.who === who")); // 화면 주소와 상관없이 먼저 지운다
+    expect(rest).toMatch(/if \(p && \(nobody \? p\.path === pathname : !who \|\| p\.who === who\) &&/);
+    expect(rest).toMatch(/if \(nobody \|\| stale\(p\)\) leave\("old", because\("old", oldTexts\(p, who\)\)\);\s*else/); // 누가 적었는지 모르면 알리기만 한다(오-08)
     expect(src("app/(app)/layout.tsx")).toMatch(/data-who=\{me\.neo_no\}/);
   });
 });

@@ -14,12 +14,14 @@ type Payee = { num: number; name: string; phone: string; bank: string; account: 
  * 업체명이 같은 등록 업체가 여럿이고 계좌가 서로 다르면 아무 것이나 조용히 채우지 않고 고르게 한다.
  * of: 입금 계좌를 정하는 업체. 그사이 견적 항목의 업체가 바뀌면 예전 업체에서 고른 계좌·담당자는 되돌려 넣지 않고 새 업체 것으로 다시 정하게 한다:
  * 예전엔 업체 이름은 새 업체, 계좌는 예전 업체 것인 페이먼트가 저장될 수 있었다(4차 검토 1).
+ * 고를 목록(choices)이 바뀌어도 같다: 목록을 보고 고른 것이라, 그대로 넣으면 이제 업체 등록에 없는 계좌로 저장됐다(오-01).
  * cut: 업체 등록의 담당자·연락처가 이 칸보다 길어 앞부분만 채웠다.
  */
 export function PayeeFields(props: { of: string; name: string; phone: string; bank: string; account: string; holder: string; cut: boolean; choices: Payee[] }) {
-  const acc = useKeptAccount({ bank: props.bank, account: props.account, holder: props.holder }, props.of);
+  const from = JSON.stringify([props.of, props.choices]);
+  const acc = useKeptAccount({ bank: props.bank, account: props.account, holder: props.holder }, props.of, from);
   const { box, val, setVal, clash, take } = useKeptValue<Owned<Contact>>({
-    key: "contact", now: { name: props.name, phone: props.phone, of: props.of }, same: sameContact, of: props.of,
+    key: "contact", now: { name: props.name, phone: props.phone, of: props.of }, same: sameContact, of: from,
     tell: (v) => `${ownerTag(v)}업체 담당자·연락처: ${[v.name, v.phone].filter(Boolean).join(" ") || "(빈칸)"}`,
   });
   // 고른 업체는 따로 들고 있지 않고 지금 계좌 칸에서 찾는다: 다시 채우거나 손으로 고친 뒤에도 고른 표시와 계좌가 어긋나지 않게

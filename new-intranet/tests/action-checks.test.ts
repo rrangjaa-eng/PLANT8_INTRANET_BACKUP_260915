@@ -243,6 +243,33 @@ describe("페이먼트를 두 사람이 다룰 때 (5차 검토)", () => {
       await reg("111-22-444");
     }
   });
+  it("등록 계좌가 둘인 업체: 고른 뒤 목록이 바뀌었으면 묶음도, 업체가 바뀐 페이먼트도 저장하지 않는다. 새 목록에서 고르면 저장된다(오-01)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { savePaymentAction } = await act();
+    const other = Number((await exec("INSERT INTO fone_partners (company, contact_name) VALUES (?, '둘째')", [CO])).insertId);
+    const reg = (account: string) => savePartnerAccount(other, { bank: "KB국민은행", account, holder: "검사업체" });
+    const now = async () => payeesVer((await payeesOf(CO)).payees);
+    try {
+      await reg("333-44-555");
+      const was = await now(), pick = { account_no: "333-44-555", _payee_seen: was };
+      const [a, b] = [await newLine(), await newLine()];
+      const group = (o: Record<string, string>) => { const fd = payForm(a, { _line_sum: "200000", pay_money: "200,000", supply: "200,000", ...o }); fd.append("line", String(b)); return fd; };
+      await reg("666-77-888");
+      expect((await moved(savePaymentAction(group(pick)))).error).toMatch(/등록 계좌가 바뀌었습니다/);
+      expect([await payOf(a), await payOf(b)]).toEqual([0, 0]);
+      expect((await moved(savePaymentAction(group({ account_no: "666-77-888", _payee_seen: await now() })))).error).toBeUndefined();
+      const n = await payOf(a);
+      expect([await payOf(b), (await getPayment(n))!.pay_account]).toEqual([n, expect.stringContaining("666-77-888")]);
+      // 항목의 업체가 이 업체로 바뀐 페이먼트
+      await exec("UPDATE QUOTATION_PAYMENT SET com_name = '__a옛업체' WHERE num = ?", [n]);
+      const edit = async (o: Record<string, string>) => moved(savePaymentAction(group({ num: String(n), _ver: verOf(await getPayment(n), PAYMENT_VER), ...o })));
+      expect((await edit(pick)).error).toMatch(/등록 계좌가 바뀌었습니다/);
+      expect((await edit({ account_no: "666-77-888", _payee_seen: await now() })).error).toBeUndefined();
+      expect((await getPayment(n))!.com_name).toBe(CO);
+    } finally {
+      await exec("DELETE FROM fone_partners WHERE num = ?", [other]);
+    }
+  });
   it("같은 등록이 다시 오면 그사이 실행가가 바뀌었어도 먼저 저장된 페이먼트로 보낸다", async (ctx) => {
     if (!up) return ctx.skip();
     const { savePaymentAction } = await act();

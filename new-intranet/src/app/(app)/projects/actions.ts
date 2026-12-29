@@ -291,5 +291,5 @@ export async function copyProjectAction(fd: FormData): Promise<Reply> {
     // 목록에서 복사한 뒤 뒤로 가면 새 프로젝트가 빠진 옛 목록이 보이지 않게
     revalidatePath("/projects");
     return { ok: true, msg, href: withMsg(`/projects/${made.id}/edit`, msg) };
-  });
+  }, fd.get("_once"));
 }

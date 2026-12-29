@@ -229,6 +229,36 @@ describe("답을 못 받은 등록 (삼-03)", () => {
   });
 });
 
+describe("누가 적었는지 모르는 옛 화면의 보관 (오-08)", () => {
+  /** 사람(who)·판(fmt)·글(texts)을 적지 않던 화면이 남긴 꼴 */
+  const old = (x: object = {}) => JSON.stringify({ path: "/reserve/new", idx: 0, sig: "memo", fields: [["memo", 0, "비밀 글", null]], at: Date.now(), retry: true, ...x });
+  const memo = () => new Form("reserve-new", new Input("memo", ""));
+  const open = async (kept: string, path = "/reserve/new", query = "") => {
+    vi.resetModules();
+    box = { p8keep: kept };
+    const f = memo(), a = await start(path, query, f);
+    const seen = [a.left(), f.get("memo"), box.p8keep];
+    a.leave();
+    return seen;
+  };
+  it("적던 화면으로 돌아오면 채우지 않고 내용 없이 다시 채우지 못했다고만 알린다", async () => {
+    for (const [kept, q] of [[old(), ""], [old({ retry: undefined, viaLogin: true }), ""], [old({ retry: undefined }), "error=거절"], [old({ fmt: 8, texts: ["비고: 비밀 글"], main: null, others: [] }), ""]]) {
+      const [left, now, box] = await open(kept, undefined, q);
+      expect(left, kept).toEqual([expect.stringMatching(/^old\|적던 내용은 남아 있지 않습니다/)]);
+      expect(JSON.stringify(left)).not.toContain("비밀 글");
+      expect([now, box]).toEqual(["", undefined]);
+    }
+  });
+  it("다른 사람이 적던 것, 다른 화면, 되채울 일이 없는 화면에는 뜨지 않는다", async () => {
+    const nothing = [[], "", undefined];
+    expect(await open(old({ who: "11" }))).toEqual(nothing);
+    expect(await open(old(), "/projects")).toEqual(nothing);
+    expect(await open(old({ retry: undefined }))).toEqual(nothing);
+    expect(await open(old(), undefined, "msg=저장")).toEqual(nothing);
+    expect((await open(old(), "/login", "next=/reserve/new"))[0]).toEqual([]);
+  });
+});
+
 describe("다시 채우는 기한 (삼-08)", () => {
   it("화면을 그대로 두어도 두 시간이 지나면 「다시 열면 채웁니다」를 거둔다", async () => {
     const x = new Form("x", new Input("memo", "")), a = await start("/a", "", x);

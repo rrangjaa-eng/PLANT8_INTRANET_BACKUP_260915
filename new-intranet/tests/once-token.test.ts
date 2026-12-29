@@ -12,7 +12,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-p8-path": "/form" }) }));
 import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
-import { claimRow, firstTime, noteRow, newOnce, reply, run } from "@/lib/action";
+import { claimRow, firstTime, noteRow, newOnce, reply, run, usedRow } from "@/lib/action";
 import { isOnceToken as isToken, newOnceToken as newToken } from "@/lib/onceToken";
 import { FormError } from "@/lib/form";
 import { DuplicateSubmit, holdToken, keepResult } from "@/lib/once";
@@ -409,6 +409,18 @@ describe("두 번 눌림 방지 표", () => {
     await exec("INSERT INTO app_submit_token (token, created_at) VALUES (?, '2099-01-01 00:00:00')", [saved]);
     const busy = await urlOf(run(form(saved), async () => { holdToken(saved, "s"); throw new PoolBusy(); }));
     expect(busy).toMatch(/error=(?!.*free=)/);
+    // 글도 같은 판단이다: 저장돼 있는데 「저장되지 않았으니」라고 하지 않는다. 표를 맡기기 전(관문)에 멈춘 것도, 줄의 「등록」도 같다(오-02)
+    const row = await reply([], async () => { await usedRow(saved, "s"); throw new PoolBusy(); }, saved);
+    const before = await urlOf(run(form(saved), async () => { throw new PoolBusy(); }));
+    for (const said of [busy, before].map(decodeURIComponent).concat(row.msg)) {
+      expect(said).toContain("일이 몰려");
+      expect(said).toMatch(/저장됐는지 확인하지 못했으니.*두 번 저장되지는 않습니다/);
+      expect(said).not.toMatch(/저장되지 않았으니|저장하지 못했습니다/);
+    }
+    // 없음을 확인했거나 등록이 아니면 저장되지 않았다고 분명히 알린다
+    const none = await stop(fresh(), new PoolBusy());
+    expect(none).toContain("free=1");
+    for (const said of [none, await urlOf(run(new FormData(), async () => { throw new PoolBusy(); }))]) expect(decodeURIComponent(said)).toContain("저장되지 않았으니");
     // 같은 표의 앞 전송이 표를 적고 아직 확정하지 않았다
     const t = fresh(), c = await pool().getConnection();
     try {
