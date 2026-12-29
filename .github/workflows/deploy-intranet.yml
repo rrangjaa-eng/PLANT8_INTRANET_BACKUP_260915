@@ -39,7 +39,7 @@ jobs:
     outputs:
       go: ${{ steps.decide.outputs.go }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: 배포 설정 읽기
@@ -119,7 +119,7 @@ jobs:
     steps:
       # 저장소의 큰 백업 파일(LFS)은 받지 않는다(기본값). 아래에서 시험용 백업 하나만 받는다.
       # 커밋 기록은 모두 받는다: 이미 돈 sql 파일을 고치지 않았는지 main 과 견준다(tests/schema-lock.test.ts, K4-03)
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: 배포 설정 읽기(DB 이름·계정)
@@ -191,7 +191,7 @@ jobs:
       id-token: write
     steps:
       # 커밋 기록은 모두 받는다: 운영 커밋과 앞뒤를 견준다(common.sh deploy_skip)
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
