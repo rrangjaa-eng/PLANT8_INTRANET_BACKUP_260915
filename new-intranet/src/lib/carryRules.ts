@@ -29,7 +29,7 @@ export const CARRY_FROM = 2026;
 
 import { leadingAmount, signedAmount } from "./money";
 import { splitCode } from "./projectCode";
-import { yearInRange, yearOfDate, yearOfDateSql } from "./dates";
+import { toDot, yearInRange, yearOfDate, yearOfDateSql } from "./dates";
 
 export { yearOfDate };
 
@@ -125,7 +125,7 @@ export type LedgerCalc = {
 
 const dot = (d: string) => d.replace(/[-/]/g, ".");
 const listOf = (items: Invoice[]) => items.map((i) => `${i.date ? dot(i.date) + " " : ""}${i.amount.toLocaleString("ko-KR")}`).join(" · ");
-const firstOf = (items: Invoice[]) => items.map((i) => (i.date ? dot(i.date) : "")).filter(Boolean).sort()[0] ?? null;
+const firstOf = (items: Invoice[]) => items.map((i) => toDot(i.date)).filter(Boolean).sort()[0] ?? null;
 const sum = (items: Invoice[]) => items.reduce((s, i) => s + i.amount, 0);
 
 /** 대조표 차이 이유 가운데 관리팀이 꼭 봐야 하는 둘 (화면이 경고 색으로 보인다). 이름은 여기 한 곳 */
@@ -205,7 +205,7 @@ export type BasisGap = {
   effect: number;
   label: "이전 해 발행" | "다음 해 발행" | "다른 해 프로젝트, 올해 발행";
   detail: string;
-  /** 묶음에서 가장 이른 발행일(YYYY.MM.DD). 발행일이 하나도 없으면 null. detail 글자 대신 이것으로 정렬한다 */
+  /** 묶음에서 가장 이른 발행일(YYYY.MM.DD). 날짜로 읽을 수 있는 발행일이 없으면 null. detail 글자 대신 이것으로 정렬한다 */
   firstIssued: string | null;
 };
 export type BasisSummary = {

@@ -406,6 +406,12 @@ describe("두 기준 매출 합계", () => {
       effect: [[2, 1, 3], [3, 1, 2]],
     });
     expect(s.gaps.find((g) => g.pro_num === 1)?.firstIssued).toBe("2027.01.05"); // 적은 차례가 아니라 가장 이른 날
+    // 발행일은 글자가 아니라 날짜로 견준다: 한 자리 달·다른 구분자도 제 차례, 날짜로 읽을 수 없는 옛 글은 발행일이 없는 것과 같다
+    const d = salesByBasis(2025, [
+      P(1, 2026, 2025, [["1", "2025-10-01"], ["1", "2025.2.01"]]), P(2, 2026, 2025, [["3", "2025/9/5"]]), P(3, 2026, 2025, [["4", "6월 중"]]),
+    ]).gaps;
+    expect(Object.fromEntries(d.map((g) => [g.pro_num, g.firstIssued]))).toEqual({ 1: "2025.02.01", 2: "2025.09.05", 3: null });
+    for (const [dir, want] of [["asc", [1, 2, 3]], ["desc", [2, 1, 3]]] as const) expect(sortList(d, { key: "issued", dir }, GAP_SORT).map((g) => g.pro_num)).toEqual(want);
     const mis = (key: string, dir: "asc" | "desc") => sortList(s.mismatches, { key, dir }, MISMATCH_SORT).map((m) => m.pro_num);
     expect(Object.fromEntries(Object.keys(MISMATCH_SORT).map((k) => [k, [mis(k, "asc"), mis(k, "desc")]]))).toEqual({
       m_code: [[2, 1], [1, 2]],
