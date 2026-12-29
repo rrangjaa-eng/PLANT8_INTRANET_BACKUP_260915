@@ -27,6 +27,7 @@ const REF = "sync/20261217T010203Z.fp.txt";
 let admin: mysql.Connection | undefined;
 let up = false;
 const q = async <T = Record<string, unknown>>(sql: string, p: unknown[] = []) => (await pool().query(sql, p))[0] as T[];
+const add = async (sql: string, p: unknown[] = []) => ((await pool().query(sql, p))[0] as mysql.ResultSetHeader).insertId;
 const one = async <T = Record<string, unknown>>(sql: string, p: unknown[] = []) => (await q<T>(sql, p))[0];
 
 beforeAll(async () => {
@@ -87,18 +88,18 @@ describe("전환 본체", () => {
     //   new_one: 예전 인트라넷에만 있는 새 직원(해시 없음) → 예전 비밀번호로 해시를 만든다
     //   kept:    이 시스템에서 바꾼 직원(지문 = 덤프 값) → 이 시스템의 해시를 둔다
     //   changed: 마지막 가져오기 뒤 예전 인트라넷에서 바꾼 직원(지문 ≠ 덤프 값) → 새 값으로 맞춘다
-    const add = (id: string, pass: string) =>
+    const member = (id: string, pass: string) =>
       q("INSERT INTO fone_member (neo_id, neo_name, neo_pass, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?, ?, ?, '기획실', '기획1팀', '', 1)", [id, id, pass]);
-    await add("__cb_new", "dump-pass-1");
-    await add("__cb_kept", "dump-pass-2");
-    await add("__cb_changed", "changed-in-old");
+    await member("__cb_new", "dump-pass-1");
+    await member("__cb_kept", "dump-pass-2");
+    await member("__cb_changed", "changed-in-old");
     await q("INSERT INTO app_member_auth (neo_id, pass_hash, updated_at) VALUES (?, ?, NOW()), (?, ?, NOW())",
       ["__cb_kept", await bcrypt.hash("set-here-2", 4), "__cb_changed", await bcrypt.hash("set-here-3", 4)]);
     await q("INSERT INTO app_cutover_pass (neo_id, pass_sha) VALUES ('__cb_kept', SHA2('dump-pass-2', 256)), ('__cb_changed', SHA2('before-change', 256))");
     //   both: 마지막 가져오기 뒤 양쪽에서 바꾼 직원 → 이 시스템의 것을 둔다
     //   redo: 멈춘 앞 시도가 예전 값(redo-1)으로 맞춘 뒤 예전 쪽에서 또 바꾼 직원 → 직원이 이 시스템에서 바꾼 것이 아니므로 예전 새 값으로 맞춘다
-    await add("__cb_both", "both-old-1");
-    await add("__cb_redo", "redo-2");
+    await member("__cb_both", "both-old-1");
+    await member("__cb_redo", "redo-2");
     await q("INSERT INTO app_member_auth (neo_id, pass_hash, updated_at) VALUES (?, ?, NOW()), (?, ?, NOW())",
       ["__cb_both", await bcrypt.hash("both-mine", 4), "__cb_redo", await bcrypt.hash("redo-1", 4)]);
     await q("INSERT INTO app_cutover_pass (neo_id, pass_sha) VALUES ('__cb_both', SHA2('both-old-0', 256)), ('__cb_redo', SHA2('redo-1', 256))");
@@ -106,14 +107,33 @@ describe("전환 본체", () => {
     await q(`UPDATE \`${names.base}\`.fone_member SET neo_pass = IF(neo_id = '__cb_both', 'both-old-0', 'redo-0')`);
     await markDump(names.base, "sync/20261216T010203Z.fp.txt");
 
+    // 시험 기간에 지웠던 프로젝트: 예전 자료로 바꾼 뒤라 표에는 되살아나 있고, 지운 기록만 남아 있다.
+    // 하나는 cafe24 자료를 다시 넣을 때 되살아난다. 행사일 없는 것도 똑같다(사용자 결정 2026-12-29)
+    const back = (await q<{ pro_num: number }>("SELECT pro_num FROM fone_project ORDER BY pro_num LIMIT 2")).map((x) => x.pro_num);
+    back.push(await add("INSERT INTO fone_project (project_name) VALUES ('[26999] 행사일 없이 저장')"));
+    const cafe = await add("INSERT INTO fone_project (project_name) VALUES ('[26998] cafe24 프로젝트')");
+    await q("INSERT INTO app_project_gone (pro_num, project_name, noted_at) SELECT pro_num, project_name, NOW() FROM fone_project WHERE pro_num IN (?)", [[...back, cafe]]);
+    await q("DELETE FROM fone_project WHERE pro_num = ?", [cafe]);
+    const before = Number((await one<{ n: number }>("SELECT COUNT(*) n FROM fone_project"))!.n);
+
     const called: string[] = [];
     const msg = await cutoverBody({ database: LIVE, ref: REF, names }, {
-      cafe24: async () => (called.push("cafe24"), { state: "ok", mismatch: null }),
+      cafe24: async () => {
+        called.push("cafe24");
+        await q("INSERT INTO fone_project (pro_num, project_name) VALUES (?, 'cafe24 프로젝트')", [cafe]);
+        return { state: "ok", mismatch: null };
+      },
     });
 
     expect(called).toEqual(["cafe24"]);
     expect(msg).toMatch(/^2026\.12\.17 10:02 \(한국 시간\) 시점의 예전 인트라넷 자료/);
     expect(msg).toMatch(/30일 동안 예전 인트라넷에 입력이 들어오는지만 살핍니다/);
+
+    // 지웠던 프로젝트가 모두 있고, 지운 기록은 비었다. 다시 지웠다는 말도 하지 않는다
+    expect(await q("SELECT pro_num FROM fone_project WHERE pro_num IN (?)", [[...back, cafe]])).toHaveLength(4);
+    expect(Number((await one<{ n: number }>("SELECT COUNT(*) n FROM fone_project"))!.n)).toBe(before + 1);
+    expect(await q("SELECT pro_num FROM app_project_gone")).toEqual([]);
+    expect(msg).not.toMatch(/지웠/);
 
     // 빈 날짜(0000-00-00)는 NULL 로
     const [{ z }] = await q<{ z: number }>("SELECT COUNT(*) z FROM fone_project WHERE CAST(project_edate AS CHAR) LIKE '0000%'");

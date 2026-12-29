@@ -117,13 +117,13 @@ export const CLIENT_NATIVE_WAIT =
 export const PROJECT_NATIVE_WAIT =
   "새 인트라넷에서만 만든 프로젝트는 전환 때 없어지므로, 전환 전에는 리저브에 선택할 수 없습니다. 예전 인트라넷의 프로젝트를 선택해 주세요.";
 
-/**
- * 리저브 장부에서 프로젝트를 가리키는 칸(발생 프로젝트 · 사용 프로젝트 · 이관한 예전 리저브 계산서). 이 목록 한 곳을
- * 프로젝트 지우기 막기(repo/projects.childCounts·목록), SQL 판(rules.projectChildBlockSql), 15분 가져오기·전환 정리(syncMerge)가 같이 쓴다.
- */
 /** 리저브 장부가 클라이언트(fone_client.num)를 가리키는 칸. 화면 삭제·15분 가져오기 삭제·전환 뒤 제약이 이 목록 하나를 본다 */
 export const RESERVE_CLIENT_REFS = [{ table: "app_reserve_bill", col: "client_num" }] as const;
 
+/**
+ * 리저브 장부에서 프로젝트를 가리키는 칸(발생 프로젝트 · 사용 프로젝트 · 이관한 예전 리저브 계산서). 이 목록 한 곳을
+ * 프로젝트 지우기 막기(repo/projects.childCounts·목록), SQL 판(rules.projectChildBlockSql), 15분 가져오기(syncMerge), 전환 뒤 제약(constraints)이 같이 쓴다.
+ */
 export const RESERVE_PROJECT_REFS = [
   { table: "app_reserve", col: "from_pro_num" },
   { table: "app_reserve_use", col: "pro_num" },
