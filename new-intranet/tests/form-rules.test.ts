@@ -166,7 +166,15 @@ describe("답을 못 받은 등록을 되채우는 폼 (삼-03)", () => {
     expect(files.filter((f) => /_auto_|autoField/.test(tsx.get(f)!))).toEqual([]);
     const act = src("src/lib/action.ts");
     expect(act).not.toMatch(/_auto_|autoField/);
-    expect(act.match(/&free=1/g), "저장된 것 없음은 읽어 확인하는 freeNote 한 곳만 알린다(사-04)").toHaveLength(1);
+    expect(act.match(/&free=1/g), "저장된 것 없음은 읽어 확인하는 noneMade 의 답으로 한 곳만 알린다(사-04)").toHaveLength(1);
+    // 안내 글도 같은 답으로 정하고, 저장되지 않았다는 글은 한 곳에서만 만든다(오-02)
+    expect(act.match(/저장되지 않았으니 /g)).toHaveLength(1);
+    expect(act.match(/\bdbMessage\(e, [^;]*none/g)).toHaveLength(2);
+    // 그 자리 저장(reply)으로 등록하는 것은 보낸 표를 넘긴다: 빠지면 확인하지 못한 때에도 저장되지 않았다고 한다
+    const replies = (readdirSync("src/app", { recursive: true }) as string[]).filter((f) => f.endsWith(".ts")).flatMap((f) => src(`src/app/${f}`).split(/(?=\breply\(\[|\breply\(Object)/).slice(1).map((x) => x.slice(0, x.search(/\n  \}.*\);/) + 40)));
+    const makes = replies.filter((x) => /\b(?:firstTime|usedRow)\(/.test(x));
+    expect([replies.length, makes.length]).toEqual([6, 4]);
+    expect(makes.filter((x) => !/\n  \}, (?:input\?\.once|fd\.get\("_once"\))\);/.test(x))).toEqual([]);
   });
   it("값을 쥔 부품은 useKeptValue 를 쓴다(보낸 값 그대로 담고 되돌리는 일을 맡는다). 직접 맡는 곳은 화면이 바꿔 넣는 기본값이 없거나 늘 되돌리는 곳뿐이다", () => {
     expect(files.filter((f) => /\buseKeepGroup\(\{/.test(tsx.get(f)!)).sort()).toEqual([

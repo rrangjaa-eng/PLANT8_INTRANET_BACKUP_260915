@@ -70,7 +70,7 @@ export async function registerClient(fd: FormData): Promise<ClientReply> {
     needClient(name, code);
     await addClient(me, name, code, takenCheck(name, code, similarOk(fd), undefined, similarInAsk), () => keepResult("등록했습니다."));
     return { ok: true, msg: "등록했습니다." };
-  });
+  }, fd.get("_once"));
   if (!name || !code) return r;
   if (r.ok) return { ...r, pick: { code, name } };
   // 다른 사람이 막 등록했거나, 앞서 등록되고 답만 끊긴 것일 수 있다

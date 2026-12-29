@@ -33,6 +33,8 @@ export async function comingFrom(fallback: string): Promise<string> {
 
 /** 화면을 다시 불러 입력값을 채워 주는 저장이 실패했을 때 붙이는 말 */
 const REFILL_NOTE = " 입력한 내용은 화면에 다시 채워 두었습니다.";
+/** 등록이 저장됐는지 모를 때: 같은 표로 다시 보내면 서버가 알아본다 */
+const UNREAD = "저장됐는지 확인하지 못했으니 잠시 뒤 다시 저장해 주세요. 두 번 저장되지는 않습니다.";
 type DbErr = { errno?: number; code?: string; sqlMessage?: string };
 
 /** 보내던 도중 끊겨 저장됐는지 모르는 오류인가. 되돌려진 것을 아는 저장(db.isUndone)은 아니다 */
@@ -41,12 +43,14 @@ const cutOff = (e: unknown) => connLost(e) && !isUndone(e);
 /**
  * DB가 거부한 까닭을 직원이 알아볼 수 있는 말로. 오류 번호(errno)·연결 오류 코드(code)로만 가르고, DB 원문은 보여 주지 않는다
  * (칸 이름만 원문에서 읽어 화면 이름(auditLabels)으로 바꿔 붙인다. 화면 이름이 없는 칸이면 붙이지 않는다). refilled: 화면을 다시 불러 입력값을 채워 주는 저장인가(run). 표의 줄 저장(reply)은 화면을 그대로 둔다.
+ * unread: 등록인데 저장된 것이 없음을 확인하지 못했다(noneMade). 답이 끊긴 앞 전송이 저장됐을 수 있어 저장되지 않았다고 하지 않는다
  */
-export function dbMessage(e: unknown, refilled = true): string {
+export function dbMessage(e: unknown, refilled = true, unread = false): string {
   const d = (e ?? {}) as DbErr;
   const col = /column '([^']+)'/i.exec(d.sqlMessage ?? "")?.[1];
   const label = col ? anyFieldLabel(col) : null;
   const at = label ? ` (칸: ${label})` : "";
+  const again = (unread ? UNREAD : "저장되지 않았으니 잠시 뒤 다시 시도해 주세요.") + (refilled ? REFILL_NOTE : "");
   switch (d.errno) {
     case 1406:
       return `입력한 글자가 너무 길어 저장하지 못했습니다${at}. 줄여서 다시 저장해 주세요.`;
@@ -59,9 +63,9 @@ export function dbMessage(e: unknown, refilled = true): string {
         : `저장할 수 없는 글자나 값이 들어 있습니다${at}. 이모지 같은 그림 글자를 지우고 다시 저장해 주세요.`;
     // 1205: 앞선 저장이 끝나기를 15초(db.DB_LIMITS.lockWaitSec) 기다렸지만 끝나지 않음. 1213: 교착을 한 번 다시 했는데도 또 교착(db.tx)
     case 1205:
-      return `같은 자료를 바꾸는 다른 저장이나 예전 인트라넷 자료 가져오기를 ${DB_LIMITS.lockWaitSec}초 기다렸지만 끝나지 않았습니다. 저장되지 않았으니 잠시 뒤 다시 저장해 주세요.${refilled ? REFILL_NOTE : ""}`;
+      return `같은 자료를 바꾸는 다른 저장이나 예전 인트라넷 자료 가져오기를 ${DB_LIMITS.lockWaitSec}초 기다렸지만 끝나지 않았습니다. ${again}`;
     case 1213:
-      return `같은 자료를 바꾸는 다른 저장이나 가져오기와 겹쳐 두 번 시도했지만 저장하지 못했습니다. 저장되지 않았으니 잠시 뒤 다시 저장해 주세요.${refilled ? REFILL_NOTE : ""}`;
+      return `같은 자료를 바꾸는 다른 저장이나 가져오기와 겹쳐 두 번 시도했지만 끝내지 못했습니다. ${again}`;
     case 1062:
       return "같은 내용이 이미 등록되어 있습니다.";
     // 전환 뒤 연결 제약(src/lib/constraints.ts): 화면 검사와 저장 사이에 다른 사람이 바꾼 때
@@ -76,19 +80,19 @@ export function dbMessage(e: unknown, refilled = true): string {
   // 한 질의 한도(db.DB_LIMITS.queryMs)를 넘긴 때: 그 연결은 버리고, 트랜잭션은 DB가 되돌린다
   // 연결 묶음이 한도(db.DB_LIMITS.acquireMs)까지 다 쓰이고 있던 때(db.takeConn)
   if (d.code === "POOL_WAIT_TIMEOUT")
-    return `지금 서버에 일이 몰려 ${DB_LIMITS.acquireMs / 1000}초 안에 처리하지 못했습니다. 저장되지 않았으니 잠시 뒤 다시 시도해 주세요.${refilled ? REFILL_NOTE : ""}`;
+    return `지금 서버에 일이 몰려 ${DB_LIMITS.acquireMs / 1000}초 안에 처리하지 못했습니다. ${again}`;
   if (d.code === "COMMIT_UNKNOWN")
     return `저장하는 순간 서버 연결이 끊겨, 저장됐는지 확인하지 못했습니다. 화면을 새로 불러와 저장됐는지 먼저 확인해 주세요.${refilled ? REFILL_NOTE : ""}`;
   // 저장이 몇 분이나 걸려 진행 중 표시가 치워진 때(db.keepGate). 그사이 전환이 시작됐을 수 있어 되돌렸다
   if (d.code === "SAVE_EXPIRED")
-    return `저장이 너무 오래 걸려 멈췄습니다. 저장되지 않았으니 다시 저장해 주세요.${refilled ? REFILL_NOTE : ""}`;
+    return `저장이 너무 오래 걸려 멈췄습니다. ${again}`;
   if (d.code === "PROTOCOL_SEQUENCE_TIMEOUT")
-    return `서버가 너무 오래 답하지 않아 멈췄습니다. 저장되지 않았으니 잠시 뒤 다시 시도해 주세요.${refilled ? REFILL_NOTE : ""}`;
+    return `서버가 너무 오래 답하지 않아 멈췄습니다. ${again}`;
   // 보내던 도중 끊겼으면 저장됐는지 모른다. 되돌려진 것을 아는 저장(db.isUndone)과 처음부터 닿지 못한 것은 저장되지 않았다
   if (cutOff(e))
     return `서버 연결이 잠깐 끊겨 저장됐는지 확인하지 못했습니다. 저장됐는지 먼저 보고, 되지 않았으면 다시 저장해 주세요.${refilled ? REFILL_NOTE : ""}`;
   if (connLost(e) || ["ECONNREFUSED", "ENOENT"].includes(d.code ?? ""))
-    return `서버 연결이 잠깐 끊겼습니다. 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.${refilled ? REFILL_NOTE : ""}`;
+    return unread ? `서버 연결이 잠깐 끊겼습니다. ${again}` : `서버 연결이 잠깐 끊겼습니다. 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.${refilled ? REFILL_NOTE : ""}`;
   return "저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요. 계속되면 관리팀에 알려 주세요.";
 }
 
@@ -115,17 +119,20 @@ export async function timed<T>(what: string, fn: (done: (o: Outcome) => void) =>
 const outcomeOf = (url: string): Outcome => (/[?&]error=/.test(url) || /^\/(login|denied)\b/.test(url) ? "거절" : "됨");
 
 /**
- * 거절하며 폼으로 돌려보낼 때: 보낸 표로 저장된 것이 없음을 지금 읽어 확인했으면 주소에 알린다(free). 답이 끊긴 앞 전송도 없었다는 뜻이라, 화면은 손대지 않은 칸을 새 기본값으로 바꿔도 된다(FormKeeper).
+ * 저장이 안 된 등록: 보낸 표로 저장된 것이 없음을 지금 읽어 확인했으면 true, 확인하지 못했으면 false, 등록이 아니거나 저장된 것을 이미 아는 표면 null. sent: 아직 맡기지 않은(firstTime 전에 멈춤, 줄 표) 보낸 표.
+ * 안내 글(dbMessage 의 unread)과 주소의 표시(free)를 이 판단 하나로 정한다: 예전엔 글이 따로 정해, 확인하지 못한 때에도 「저장되지 않았으니」라고 했다(오-02).
+ * run 은 확인했으면 주소에 알린다(free). 답이 끊긴 앞 전송도 없었다는 뜻이라, 화면은 손대지 않은 칸을 새 기본값으로 바꿔도 된다(FormKeeper).
  * 표를 맡긴 것(firstTime)만으로는 알 수 없다: 저장된 표인지 읽다가 실패해도 맡긴 채로 남는다. 앞 전송이 아직 저장하는 중일 수 있어 진행 중인 저장을 먼저 보고
  * (누구의 것인지는 가리지 않는다) 그다음 표를 본다. 읽지 못했거나 그 표를 적는 중이면(NOWAIT) 알리지 않는다: 화면은 보낸 값을 두고 달라진 것을 보인다
  */
-async function freeNote(e: unknown): Promise<string> {
-  const t = unusedToken();
-  if (!t || cutOff(e) || (e as DbErr | null)?.code === "COMMIT_UNKNOWN") return "";
+async function noneMade(e: unknown, sent?: string): Promise<boolean | null> {
+  const t = unusedToken() ?? sent;
+  if (!t || !isOnceToken(t) || tokenUsed()) return null;
+  if (cutOff(e) || (e as DbErr | null)?.code === "COMMIT_UNKNOWN") return false;
   try {
-    return !(await othersSaving()) && !(await one("SELECT token FROM app_submit_token WHERE token = ? FOR SHARE NOWAIT", [t])) ? "&free=1" : "";
+    return !(await othersSaving()) && !(await one("SELECT token FROM app_submit_token WHERE token = ? FOR SHARE NOWAIT", [t]));
   } catch {
-    return "";
+    return false;
   }
 }
 
@@ -234,10 +241,11 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       if (e instanceof OldData) redirect(withMsg("/projects", e.message, "error"));
       // 비밀번호는 브라우저에 보관하지 않아 다시 채워지지 않는다. 적었던 사람에게만 알린다(빈칸으로 다시 저장하면 바꾸지 않고 끝난다)
       const pass = fd && !back.startsWith("/login") && [...SKIP].some((k) => fd.get(k)) ? " 비밀번호는 다시 채워지지 않으니 한 번 더 적어 주세요." : "";
+      const none = await noneMade(e, String(fd?.get("_once") ?? "")), free = none && unusedToken() ? "&free=1" : "";
       // 그 자료가 없어져 다른 화면으로 돌아가면 비밀번호를 다시 적을 칸도 없다
-      if (e instanceof FormError) redirect(withMsg(e instanceof GoneForm ? e.backFrom(back) : back, e instanceof GoneForm ? e.message : e.message + pass, "error") + (await freeNote(e)));
+      if (e instanceof FormError) redirect(withMsg(e instanceof GoneForm ? e.backFrom(back) : back, e instanceof GoneForm ? e.message : e.message + pass, "error") + free);
       logError("action", "저장 실패", e, { path: back });
-      redirect(withMsg(back, dbMessage(e) + pass, "error") + (await freeNote(e)));
+      redirect(withMsg(back, dbMessage(e, true, none === false) + pass, "error") + free);
     } finally {
       await leave?.();
     }
@@ -247,6 +255,7 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
 /**
  * 화면을 옮기지 않고 그 자리에서 답을 돌려주는 저장 동작 감싸개 (표의 줄 「저장」 단추).
  * run 과 같은 검사를 하되, 실패해도 다른 줄에 적던 내용이 남도록 화면을 다시 불러오지 않는다.
+ * once: 보낸 한 번용 표(등록이면). 저장이 안 됐을 때 그 표로 저장된 것이 있는지 본다(noneMade)
  */
 export type Reply = {
   ok: boolean; msg: string; ver?: string;
@@ -268,7 +277,7 @@ export type Reply = {
   /** 항목의 순서를 옮긴 저장: 옮기기 전·후 몇 번째인가(1부터). 같으면 이미 그쪽에 있어 옮기지 않았다 */
   moved?: Moved;
 };
-export async function reply(values: unknown[], fn: () => Promise<Reply>): Promise<Reply> {
+export async function reply(values: unknown[], fn: () => Promise<Reply>, once?: unknown): Promise<Reply> {
   return timed("항목 저장", (done) => withOnceSlot(async () => {
     let leave: (() => Promise<void>) | undefined;
     try {
@@ -297,7 +306,7 @@ export async function reply(values: unknown[], fn: () => Promise<Reply>): Promis
         });
       if (e instanceof FormError) return settle({ ok: false, msg: e.message, ...(e instanceof StaleForm ? { stale: true } : {}) });
       logError("action", "항목 저장 실패", e, { path: await comingFrom("") });
-      return settle({ ok: false, msg: dbMessage(e, false) });
+      return settle({ ok: false, msg: dbMessage(e, false, (await noneMade(e, String(once ?? ""))) === false) });
     } finally {
       await leave?.();
     }
@@ -316,7 +325,7 @@ const NO_TOKEN = "저장 확인 표시가 빠져 저장하지 않았습니다. �
 const AGAIN = "이미 저장되었습니다. 저장이 두 번 전송되어 한 번만 저장했습니다. 그 뒤에 고친 내용이 있으면 이 화면에서 다시 고쳐 주세요.";
 
 /** 이미 저장된 표인데 첫 저장의 결과를 읽지 못했다 */
-const AGAIN_UNREAD = "서버 연결이 잠깐 끊겼습니다. 앞서 보낸 저장의 결과를 확인하지 못했으니 잠시 뒤 다시 저장해 주세요. 두 번 저장되지는 않습니다.";
+const AGAIN_UNREAD = `서버 연결이 잠깐 끊겼습니다. ${UNREAD}`;
 
 /** 같은 표가 왔는데 보낸 내용이 첫 전송과 다를 때: 다시 저장하면 두 번 등록되므로 받지 않되, 저장된 것처럼 알리지 않는다 */
 export const CHANGED = "처음 보낸 내용은 이미 저장되었습니다. 이번에 보낸 내용은 처음 것과 달라, 두 번 등록되지 않게 저장하지 않았습니다. 저장된 내용을 열어 필요한 곳만 고쳐 주세요.";

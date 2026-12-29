@@ -242,7 +242,7 @@ export async function addLineRow(input: { pro_num: number; once: string } & Reco
     });
     if (done.again) return done.again;
     return { ok: true, msg: done.msg };
-  });
+  }, input?.once);
 }
 
 type Cells = { price: number; qty: number; days: number; execute: number; company: string; remark: string; adjust: boolean };
@@ -564,7 +564,7 @@ export async function copyLine(input: { pro_num: number; num: number; once: stri
       const msg = await keepResult((input?.sorted ? "복사했습니다. 기본 순서에서는 원본 바로 아래에 있습니다." : "바로 아래에 복사했습니다.") + copyStopNote(made) + (re ? REOPEN_NOTE : ""), undefined, made.firstId);
       return { ok: true, msg, num: made.firstId };
     }, undefined, { readCommitted: true });
-  });
+  }, input?.once);
   // 다시 온 전송: 복사한 항목이 그사이 지워졌으면 없는 줄로 가는 링크를 주지 않는다
   // 저장은 이미 끝났으니, 있는지 보지 못했으면 저장 결과를 그대로 알린다
   const here = !r.num || (await getLine(r.num).catch((e) => (logError("action", "복사한 항목이 남아 있는지 보지 못함", e), true)));
