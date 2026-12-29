@@ -3,6 +3,10 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { vi } from "vitest";
+
+// 이 도우미를 쓰는 시험은 배포 스크립트(bash)를 시험 하나에서 여러 번 띄운다. 일반 시험의 한도(20초)로는 컴퓨터가 바쁠 때 내용과 상관없이 떨어지므로 여기 한 곳에서 늘린다
+vi.setConfig({ testTimeout: 90_000 });
 
 export const root = process.cwd();
 export const read = (p: string) => fs.readFileSync(path.join(root, p), "utf8");
