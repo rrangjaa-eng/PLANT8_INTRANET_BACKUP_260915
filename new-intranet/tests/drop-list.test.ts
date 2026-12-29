@@ -40,6 +40,35 @@ describe("펼침 목록은 한 곳에서만 그린다", () => {
   });
 });
 
+describe("모든 드롭다운에 같은 규칙(사용자 지시 12-30)", () => {
+  const drop = read("components/DropList.tsx");
+  it("항목이 여덟 개 이상이면 검색 칸을 두고, 화면·기기에 따라 달라지지 않는다", () => {
+    expect(drop).not.toMatch(/PHONE_QUERY|matchMedia/);
+    expect(drop).toContain("const SEARCH_FROM = 8;");
+    expect(drop).toContain('"touchend"');
+  });
+  it("실행가를 입력하는 업체명 칸은 모두 등록된 업체에서 찾아 추천한다", () => {
+    for (const f of ["components/LineCells.tsx", "components/NewLineRows.tsx"]) {
+      const boxes = [...read(f).matchAll(/<input\b[^]*?name="(?:l_company|n_company|company)"[^]*?\/>/g)].map((m) => m[0]);
+      expect(boxes.length, f).toBeGreaterThan(0);
+      for (const b of boxes) expect(b, f).toContain("data-list={PARTNER_LIST}");
+    }
+  });
+  it("목록 위 검색의 업체 칸도 추천하고, 볼 수 있는 자료의 업체명만 쓴다", () => {
+    const at: [string, string, string][] = [["payments/page", "partner", "pay-companies"], ["projects/[id]/lines/page", "company", "line-companies"], ["projects/page", "search", "project-companies"], ["cards/page", "text", "card-companies"]];
+    for (const [f, name, id] of at) expect(read(`app/(app)/${f}.tsx`), f).toMatch(new RegExp(`name="${name}"[^>]*data-list="${id}"`));
+    expect(read("app/(app)/partners/page.tsx")).toMatch(/name="q"[^>]*data-list=\{PARTNER_LIST\}/);
+    for (const [f, fn] of [["payments", "paymentCompanies"], ["projects", "projectCompanies"], ["cards", "cardCompanies"]])
+      expect(read(`lib/repo/${f}.ts`), fn).toMatch(new RegExp(`function ${fn}\\(me?: Member\\)[^]{0,80}?where\\(`));
+  });
+  it("data-list 가 가리키는 목록이 어딘가에 있다", () => {
+    const all = walk(SRC).map((f) => fs.readFileSync(f, "utf8")).join("\n");
+    const ids = [...all.matchAll(/data-list="([a-z0-9-]+)"/g)].map((m) => m[1]);
+    expect(ids.length).toBeGreaterThan(1);
+    expect(ids.filter((id) => !all.includes(`<datalist id="${id}"`) && id !== "partner-names")).toEqual([]);
+  });
+});
+
 describe("페이먼트 등록일의 시각", () => {
   it("시각이 있으면 시:분만, 날짜만 저장된 옛 자료는 비운다", () => {
     expect(showTime("2026-12-29 09:05:07")).toBe("09:05");

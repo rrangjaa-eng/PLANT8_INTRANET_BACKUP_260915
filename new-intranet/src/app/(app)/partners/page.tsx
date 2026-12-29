@@ -15,6 +15,7 @@ import { getSettings } from "@/lib/settings";
 import { removePartner, savePartner, togglePartner } from "./actions";
 import { DelButton } from "@/components/DelButton";
 import { ConfirmButton } from "@/components/Confirm";
+import { PARTNER_LIST, PartnerNames } from "@/components/PartnerNames";
 import { SimilarNameInput } from "@/components/SimilarNameInput";
 import { paymentCounts } from "@/lib/repo/payments";
 import { showBizNo } from "@/lib/partnerRules";
@@ -103,7 +104,8 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
         </ActionForm>
       </div>}
       <form className="filters one" method="get">
-        <label className="wide">검색<input name="q" defaultValue={q.q ?? ""} placeholder="업체명·담당자·예금주·계좌·전화·사업자번호" size={34} maxLength={100} /></label>
+        <label className="wide">검색<input name="q" defaultValue={q.q ?? ""} data-list={PARTNER_LIST} placeholder="업체명·담당자·예금주·계좌·전화·사업자번호" size={34} maxLength={100} /></label>
+        <PartnerNames />
         <label className="inline"><input type="checkbox" name="noacc" value="1" defaultChecked={!!noacc} /> 입금 계좌 없는 업체만</label>
         {q.any && <input type="hidden" name="any" value={q.any} />}
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}

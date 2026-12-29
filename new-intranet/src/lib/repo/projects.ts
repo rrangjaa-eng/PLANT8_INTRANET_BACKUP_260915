@@ -942,6 +942,14 @@ export async function toFilterOptions(list: { writer: string | null; team: strin
   };
 }
 
+/** 「행사명·장소·업체명」 검색 칸의 추천: 이 사람이 볼 수 있는 프로젝트의 견적 항목에 실제로 있는 업체명만 */
+export async function projectCompanies(m: Member): Promise<string[]> {
+  const w = where({ gyear: "all" }, m, "p");
+  return (await rows<{ name: string }>(
+    `SELECT DISTINCT TRIM(${lineCompanySql("fl.")}) name FROM QUOTATION_LINE fl JOIN fone_project p ON p.pro_num = fl.pro_num
+     WHERE (${w.sql}) AND TRIM(COALESCE(${lineCompanySql("fl.")}, '')) <> '' ORDER BY name`, w.params)).map((r) => r.name);
+}
+
 /**
  * 프로젝트 검색 칸(국·팀·등록자)에 넣을 목록: 이 사람이 볼 수 있는 프로젝트에 실제로 있는 값만.
  * 전 직원·전 팀을 늘어놓으면, 다른 팀 사람을 골랐을 때 공통 프로젝트가 나와 「다른 팀 것이 보인다」는 오해가 생긴다.

@@ -531,6 +531,14 @@ export async function cardYearOptions(me: Member, thisYear: number, picked?: str
   return [...new Set([...list.map((r) => String(r.y ?? "")), String(thisYear), picked ?? ""].filter(ok))].sort();
 }
 
+/** 「업체·사용 내용」 검색 칸의 추천: 내가 볼 수 있는 사용 내역에 적힌 업체만 */
+export async function cardCompanies(me: Member): Promise<string[]> {
+  const w = where({}, me);
+  return (await rows<{ name: string }>(
+    `SELECT DISTINCT TRIM(A.used_reason) name FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num
+     WHERE (${w.sql}) AND TRIM(COALESCE(A.used_reason, '')) <> '' ORDER BY name`, w.params)).map((r) => r.name);
+}
+
 /** 검색 칸의 「사용자」·「등록자」 목록: 내가 볼 수 있는 사용 내역에 적힌 이름만 */
 export const cardUserOptions = (me: Member) => cardNameOptions(me, "A.used_name");
 export const cardWriterOptions = (me: Member) => cardNameOptions(me, "A.writer");

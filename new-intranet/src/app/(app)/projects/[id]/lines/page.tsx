@@ -128,7 +128,7 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
       <form className="panel filters lines-filter" method="get">
         <select name="cate1" defaultValue={f.cate1 ?? ""} aria-label="대분류"><option value="">대분류 전체</option>{cate1Names.map((n) => <option key={n} value={n}>{n}</option>)}</select>
         <select name="cate2" defaultValue={f.cate2 ?? ""} aria-label="소분류"><option value="">소분류 전체</option>{cate2Names.map((n) => <option key={n} value={n}>{n}</option>)}</select>
-        <label className="inline">업체명<input name="company" defaultValue={f.company ?? ""} size={24} /></label>
+        <label className="inline">업체명<input name="company" defaultValue={f.company ?? ""} data-list="line-companies" size={24} /><datalist id="line-companies">{names(all.map((l) => l.quo_company)).map((n) => <option key={n} value={n} />)}</datalist></label>
         <label className="inline"><input type="checkbox" name="todo" value="1" defaultChecked={todo} />페이먼트 미등록 항목만</label>
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn" type="submit">검색</button>

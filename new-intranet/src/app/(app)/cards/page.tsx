@@ -10,7 +10,7 @@ import { idOf, qs, sp, withMsg } from "@/lib/form";
 import { won, cases } from "@/lib/money";
 import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
 import { CARD_EVENT_LABEL, CARD_RETURN } from "@/lib/cardKinds";
-import { CARD_GENERAL, CARD_SORT, cardDeleteSeen, cardProjectOf, cardTeamOptions, cardUserOptions, cardWriterOptions, cardYearOptions, kindOf, countReturned, listCardUses, type CardFilter } from "@/lib/repo/cards";
+import { CARD_GENERAL, CARD_SORT, cardDeleteSeen, cardProjectOf, cardCompanies, cardTeamOptions, cardUserOptions, cardWriterOptions, cardYearOptions, kindOf, countReturned, listCardUses, type CardFilter } from "@/lib/repo/cards";
 import { listCards } from "@/lib/repo/masters";
 import { getProject } from "@/lib/repo/projects";
 import { GoneOption } from "@/components/GoneOption";
@@ -58,12 +58,13 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   };
   const sort = parseSort(q, CARD_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
-  const [{ list, total, money }, cards, teams, users, writers, years, eventRaw, waiting] = await Promise.all([
+  const [{ list, total, money }, cards, teams, users, writers, companies, years, eventRaw, waiting] = await Promise.all([
     listCardUses(f, me, (page - 1) * PER, PER, sort),
     listCards(),
     cardTeamOptions(me),
     cardUserOptions(me),
     cardWriterOptions(me),
+    cardCompanies(me),
     cardYearOptions(me, thisYear, f.year === "all" ? undefined : f.year),
     f.event_num ? getProject(Number(f.event_num)) : undefined,
     f.returned ? 0 : countReturned(me),
@@ -102,7 +103,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         <label>기간 시작<DateInput name="start_date" defaultValue={f.start_date ?? ""} /></label>
         <label>기간 끝<DateInput name="end_date" defaultValue={f.end_date ?? ""} /></label>
         <label>행사명<input name="search" defaultValue={f.search ?? ""} size={14} maxLength={100} /></label>
-        <label>업체·사용 내용<input name="text" defaultValue={f.text ?? ""} size={14} maxLength={100} /></label>
+        <label>업체·사용 내용<input name="text" defaultValue={f.text ?? ""} data-list="card-companies" size={14} maxLength={100} /><datalist id="card-companies">{companies.map((n) => <option key={n} value={n} />)}</datalist></label>
         <label>금액<input name="money" defaultValue={f.money ?? ""} size={10} maxLength={20} inputMode="numeric" pattern="[0-9０-９,，\-－\s]*원?" title="숫자와 쉼표만 입력해 주세요. 입력한 금액과 일치하는 건을 검색합니다." /></label>
         <label>사용자<select name="user" defaultValue={f.user ?? ""}><option value="">전체</option>{[...new Set([...users, f.user ?? ""].filter(Boolean))].map((u) => <option key={u} value={u}>{u}</option>)}</select></label>
         <label>등록자<select name="writer" defaultValue={f.writer ?? ""}><option value="">전체</option>{[...new Set([...writers, f.writer ?? ""].filter(Boolean))].map((u) => <option key={u} value={u}>{u}</option>)}</select></label>

@@ -10,7 +10,7 @@ export const isFilter = (f: HTMLFormElement | null | undefined): f is HTMLFormEl
 /** 이벤트마다 받는 꼴이 달라(KeyboardEvent·SubmitEvent…) 넓게 받는다 */
 type Handler = (e: any) => void;
 /** 이벤트를 한꺼번에 달고, 떼는 함수를 돌려준다(useEffect 정리용). 대상이 없으면(옛 브라우저의 navigation) 건너뛴다 */
-export function listen(list: [target: EventTarget | null | undefined, type: string, fn: Handler, capture?: boolean][]) {
+export function listen(list: [target: EventTarget | null | undefined, type: string, fn: Handler, capture?: boolean | AddEventListenerOptions][]) {
   for (const [t, type, fn, capture] of list) t?.addEventListener(type, fn, capture);
   return () => {
     for (const [t, type, fn, capture] of list) t?.removeEventListener(type, fn, capture);
