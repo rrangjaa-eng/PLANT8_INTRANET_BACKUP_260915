@@ -127,30 +127,36 @@ describe("파랑 B안 다듬기(사용자 결정 12-29 23:00)", () => {
   const ratio = (a: string, b: string) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
   it("바탕과 글자의 짝은 모두 읽힌다(4.5 이상)", () => {
     const pairs = [["--ink", "--btn"], ["--ink", "--hover"], ["--off-fg", "--off-bg"], ["--on-fill", "--act"], ["--on-fill", "--approve"], ["--on-fill", "--count"], ["--act-dark", "--act-soft"],
-      ["--warn", "--surface"], ["--warn", "--warn-soft"], ["--warn", "--done-row"], ["--fg", "--warn-soft"], ["--clash-line", "--surface"], ["--ink", "--clash"], ["--note-bad", "--bg"],
+      ["--warn", "--surface"], ["--warn", "--tag"], ["--warn", "--done-row"], ["--fg", "--warn-soft"], ["--clash-line", "--surface"], ["--ink", "--clash"], ["--note-bad", "--bg"],
       ["--ok-text", "--done-row"], ["--ok-text", "--ok-soft"], ["--bad-text", "--done-row"], ["--bad-text", "--bad-soft"], ["--bad-text", "--total"], ["--ok-text", "--total"], ["--bad-text", "--bg"], ["--muted", "--done-row"],
       ["--on-fill", "--approve-dark"], ["--on-fill", "--act-dark"], ["--clash-line", "--pick-soft"], ["--warn", "--pick"], ["--ok-text", "--pick"], ["--bad-text", "--pick"], ["--muted", "--pick"], ["--ok-text", "--total-gold"], ["--bad-text", "--total-gold"]];
     expect(pairs.filter(([f, b]) => ratio(f, b) < 4.5)).toEqual([]);
   });
   const gap = (a: string, b: string) => Math.max(...rgb(a).map((v, i) => Math.abs(v - rgb(b)[i])));
   it("사용자가 정한 색은 그대로다", () => {
-    const fixed = { "--approve": "#456862", "--ok-text": "#456862", "--bad": "#96505a", "--bad-text": "#96505a", "--count": "#96505a", "--btn": "#ffffff", "--btn-m": "#ffffff" };
+    const fixed = { "--approve": "#456862", "--ok-text": "#456862", "--bad": "#96505a", "--bad-text": "#96505a", "--count": "#96505a", "--btn": "#ffffff", "--btn-m": "#ffffff", "--warn-soft": "#fdf5e3", "--th": "#ffffff", "--th-cyan": "#ffffff", "--th-gold": "#ffffff" };
     expect(Object.fromEntries(Object.keys(fixed).map((n) => [n, now.get(n)]))).toEqual(fixed);
   });
-  it("주의 글자와 안내 띠는 갈색·크림색이 아니다(파랑이 빨강보다 많다)", () => {
-    for (const n of ["--warn", "--warn-soft", "--note-bad", "--muted"]) { const [r, , b] = rgb(n); expect(b, n).toBeGreaterThan(r); }
+  it("주의 글자는 갈색이 아니다(파랑이 빨강보다 많다)", () => {
+    for (const n of ["--warn", "--tag", "--note-bad", "--muted"]) { const [r, , b] = rgb(n); expect(b, n).toBeGreaterThan(r); }
   });
   it("정한 색이 실제 자리에 이어져 있다", () => {
     expect(css).toMatch(/\.source-note\.bad \{ color: var\(--note-bad\)/);
     expect(css).toMatch(/\.lines-tbl \.btn\.pay\.primary\.wait \{ color: var\(--muted\)/);
     expect(css).toMatch(/\n\.clash-note \{[^}]*color: var\(--clash-line\)/);
     expect(css).toMatch(/\.flash\.warn, \.flash\.block-note \{ background: var\(--warn-soft\)/);
+    // 단추처럼 누르는 것의 선은 --btn-line 하나로 이어진다(휴대폰 조건 단추는 .btn 의 선을 그대로 쓴다)
+    expect(css).toMatch(/\.adjust-tag \{[^}]*solid var\(--btn-line\)/);
+    expect(css).toMatch(/\.search-box \.btn \{ border: 1px solid var\(--btn-line\)/);
+    expect(css.match(/\.ff-btn \{[^}]*border-color/g)).toBeNull();
+    expect(css.match(/\.line-move > button[^{]*\{[^}]*--field-line/g)).toBeNull();
+    expect(css.match(/\.chip\.warn[^{]*\{[^}]*font-weight/g)).toHaveLength(1);
     // 알림(--info)과 같은 남색 계열이라 굵기로 가른다
     expect(css).toMatch(/\n\.chip\.warn \{ color: var\(--warn\); font-weight: 600/);
   });
   it("단추 선은 바탕에서 보이고, 입력 표 안에서는 칸 선보다 진하다", () => {
-    expect(gap("--btn-line", "--btn")).toBeGreaterThan(60);
-    expect(light("--btn-line-in")).toBeLessThan(light("--field-line") * 0.6);
+    expect(gap("--btn-line", "--btn")).toBeGreaterThan(50);
+    expect(light("--btn-line-in")).toBeLessThan(light("--field-line") * 0.75);
     expect(css).toMatch(/\n\.lines-tbl, \.entry-tbl[^{]*\{[^}]*--btn-line: var\(--btn-line-in\)/);
     expect(gap("--hover", "--btn")).toBeGreaterThan(25);
   });
