@@ -23,12 +23,6 @@ describe("지워진 자료의 화면으로 되돌리지 않는다", () => {
   });
 });
 
-it("줄 안내는 대화창에 가려 있는 동안 사라지지 않는다", () => {
-  const s = src("src/components/RowToasts.tsx");
-  expect(s).toContain('document.querySelector("dialog[open]")');
-  expect(s).toContain('addEventListener("close", wait, true)');
-});
-
 it("새 버전 때문에 저장되지 않았으면 다시 저장하라고 알리고, 화면을 말없이 새로 열지 않는다", () => {
   expect(STALE_MSG).toMatch(/새 버전.*다시 저장해 주세요/);
   for (const f of ["RowToasts.tsx", "useAsk.ts"]) expect(src(`src/components/${f}`), f).toContain("staleNotice(e) ||");

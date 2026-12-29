@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 
 /**
@@ -7,12 +7,12 @@ import { createPortal } from "react-dom";
  * 자리는 이 상자(.toasts) 하나고, 안내는 그 안에 차례로 쌓인다. 안내를 띄우는 부품은 모두 이것을 쓴다(row-toast 를 직접 그리지 않는다).
  * tone: msg 는 잘됨(읽어 주기만 함), error 는 알아야 할 것(바로 읽어 줌)
  */
-export function Toast({ tone, className = "", onClose, children }: { tone: "msg" | "error"; className?: string; /** 있으면 × 단추 */ onClose?: () => void; children: ReactNode }) {
+export function Toast({ box, tone, className = "", onClose, children }: { box?: Ref<HTMLDivElement>; tone: "msg" | "error"; className?: string; /** 있으면 × 단추 */ onClose?: () => void; children: ReactNode }) {
   const [host, setHost] = useState<HTMLElement | null>(null);
   useEffect(() => setHost(hostOf()), []);
   if (!host) return null;
   return createPortal(
-    <div className={`row-toast flash ${tone} ${className}`.trim()} role={tone === "error" ? "alert" : "status"}>
+    <div ref={box} className={`row-toast flash ${tone} ${className}`.trim()} role={tone === "error" ? "alert" : "status"}>
       {children}
       {onClose && <button type="button" className="row-toast-x" onClick={onClose} aria-label="안내 닫기">×</button>}
     </div>,

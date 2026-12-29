@@ -156,6 +156,10 @@ html[data-other] body { display: none; }
 html[data-other]::before { content: "로그인한 직원이 바뀌어 화면을 새로 여는 중입니다. 새로 열리지 않으면 새로 고쳐 주세요."; display: block; padding: 24px; font-family: var(--font); }
 .flash.msg { background: var(--ok-soft); color: #2e6b1a; }
 .flash.error { background: var(--bad-soft); color: var(--bad-text); }
+/* 화면 위 완료 안내(DoneNote): 시간이 지나면 글과 색만 거두고 자리는 남긴다(아래 표가 밀리지 않게) */
+.done-note { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; transition: opacity .3s, visibility .3s; }
+.done-note > span { min-width: 0; }
+.done-note.past { opacity: 0; visibility: hidden; }
 
 /* 직원·내정보·설정 양식: 입력 칸이 화면 끝까지 늘어나지 않게 */
 /* 둘째 칸은 상자 끝까지(균형-19): 예전엔 둘째 칸이 340px에서 끝나 「전체 폭」 줄(세금 구분 표)도 448px 안에 갇혀,
@@ -943,6 +947,7 @@ html { scroll-padding-bottom: calc(var(--dock-h, 0px) + var(--toast-h, 0px)); }
 @media screen { body { padding-bottom: var(--toast-h, 0px); } }
 .lines-tbl tr[inert], .lines-tbl tbody[inert] { opacity: .6; }
 .row-toast-x { margin-left: 10px; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; cursor: pointer; padding: 0 2px; }
+@media screen and (max-width: 760px) { .row-toast-x { position: relative; } .row-toast-x::after { content: ""; position: absolute; inset: -10px -12px; } } /* 손가락으로 누를 자리 */
 /* 실행가 화면을 찍을 때: 아래 자리·순서 단추·선택 칸·단추 줄은 화면 조작용이라 뺀다 */
 @media print { .toasts, .line-dock, .line-move, .lines-bar, .lines-tbl .pick-cell > *, .lines-tbl .new-row, .adjust-pick:not(:has(:checked)) { display: none !important; } }
 /* 적는 칸은 종이에서 빼고 그 값을 글자로 찍는다(LineCells 의 Printed): 칸은 브라우저가 정한 폭을 차지해 표가 종이 밖으로 나갔다.
