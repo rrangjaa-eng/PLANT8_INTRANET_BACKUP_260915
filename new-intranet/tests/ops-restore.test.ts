@@ -301,7 +301,8 @@ describe("DB 되살리기 스크립트", () => {
       const run = (f: string) => runRestore(["--release"], "풀기\n", "", { hold: true, lock: "restore-1-1", state: restoreState("data-in"), [how]: f });
       const lost = run("-lost.csv"), mail = run("-mail.csv");
       expect([lost.status, lost.holdLeft, mail.status, mail.holdLeft], lost.stdout + lost.stderr + mail.stderr).toEqual([0, false, 0, false]);
-      expect(lost.stdout).toMatch(/할 일: 먼저 직원 현황에서[^\n]*로그인[^\n]*비밀번호[^\n]*\n할 일: 사라진 입력을 변경 기록에 넣지 못했습니다/);
+      expect(lost.stdout).toMatch(/할 일: 먼저 직원 현황에서[^\n]*로그인[^\n]*비밀번호[^\n]*\n할 일: 사라진 입력을 변경 기록에 넣었는지 확인하지 못했습니다[^\n]*「\[되살리기로 사라짐\]」으로 검색/);
+      expect(lost.stdout).not.toMatch(/넣지 못했습니다|보이지 않습니다/);
       expect(lost.calls).not.toContain("--table=app_audit_restore_tmp");
       expect(mail.stdout).toMatch(/할 일: 먼저 아래 직원 계정/);
       expect(mail.stdout).toMatch(/할 일: 반려 메일 보내는 곳을[^\n]*시스템 설정/);
@@ -334,6 +335,28 @@ describe("DB 되살리기 스크립트", () => {
       expect(r.stdout).toContain("자동 가져오기가 없어 저절로 가져오지 않습니다");
       expect(r.stdout).not.toMatch(/다음 가져오기 회차가|다시 켰습니다/);
     }
+  });
+  it("자동 가져오기 작업이 없을 때의 할 일은 되살린 자료가 전환의 어디쯤인지로 가른다. 풀다가 멈춰 --release 로 이어도 같다", () => {
+    const closed = "2027-02-01 10:00:00", gone = { hold: true, lock: "restore-1-1", sched: "none" }, ask = "시스템 담당에게 알려";
+    const line = (out: string) => /^예전 인트라넷 자료: .*$/m.exec(out)?.[0] ?? "";
+    for (const [name, start, failOn, says, todo] of [
+      ["전환 전", { notDone: true }, "", "전환 전의 것이라", true],
+      ["전환 뒤 정리 전", {}, "", "한 달 정리 전이라", true],
+      ["정리 끝", { closed }, "", "할 일이 없습니다", false],
+      ["정리한 적은 있지만 전환 전 자료", { closed, notDone: true }, "", "전환 전의 것이라", true],
+      ["정리했는지 모름", { closed: null }, "", "확인하지 못했습니다", true],
+      ["되살린 DB 를 읽지 못함", {}, "-closed-now.csv", "확인하지 못했습니다", true],
+    ] as const) {
+      const r = runRestore(["--release"], "풀기\n", failOn, { ...gone, ...start, state: restoreState("data-in") });
+      expect([name, r.status, r.holdLeft], r.stdout + r.stderr).toEqual([name, 0, false]);
+      expect(line(r.stdout), name).toContain(says);
+      expect([name, line(r.stdout).includes(ask), line(r.stdout).includes("할 일이 없습니다")]).toEqual([name, todo, !todo]);
+      if (failOn) continue;
+      const stuck = runRestore(["--release"], "풀기\n", `databases delete ${HOLD}`, { ...gone, ...start, state: restoreState("data-in") });
+      expect(line(runRestore(["--release"], "풀기\n", "", { ...gone, lock: stuck.lock, state: stuck.state }).stdout), name).toBe(line(r.stdout));
+    }
+    // 앞 버전이 남긴 기록에는 어디쯤인지가 없다
+    expect(line(runRestore(["--release"], "풀기\n", "", { ...gone, state: restoreState("ready") }).stdout)).toContain("확인하지 못했습니다");
   });
   it("끝 안내는 처음 상태가 아니라 끝날 때의 상태를 말한다: 그사이 켰으면 다음 회차를, 확인하지 못했으면 확인하지 못했다고 한다", () => {
     const start = { hold: true, lock: "restore-1-1", state: restoreState("data-in", { sched: "PAUSED" }) };
@@ -376,6 +399,8 @@ describe("DB 되살리기 스크립트", () => {
       const ok = runRestore(["--release"], "풀기\n", failOn, { ...start, gone: `-${file}.csv` });
       expect([ok.status, ok.holdLeft, ok.state], ok.stdout + ok.stderr).toEqual([0, false, ""]);
       expect(ok.stdout).toContain(todo);
+      // 넣기는 됐는데 건수만 못 읽은 때도 이 길로 온다: 넣지 못했다고 잘라 말하지 않는다
+      expect(ok.stdout).not.toMatch(/변경 기록에 넣지 못했|화면에는 보이지 않/);
     }
   });
   it.each(["--after-restore ", "-closed.sql --database"])("건너뛰면 안 되는 단계(%s)에서 멈추면 파일을 옮기라고 하지 않는다", (failOn) => {
