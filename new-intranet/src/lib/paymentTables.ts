@@ -10,6 +10,13 @@
  *   savedApart: 페이먼트 저장 단추와 따로 그 자리에서 저장되는 내용이면 켠다. 결재 지문에는 들어가지만 저장 충돌 지문(PAYMENT_VER)에는 넣지 않는다:
  *   저장이 이 내용을 덮어쓰지 않으므로 막을 것이 없고, 넣으면 파일을 올린 뒤 같은 화면의 저장이 「그사이 바뀜」으로 거절된다.
  */
+import { FILE_KEEP_YEARS } from "./fileKinds";
+
+/** 증빙 파일(app_file)의 보관 기간이 지났는가. 올린 때(uploaded_at)는 한국 시간으로 적혀 있어 DB의 시각도 한국 시간으로 맞춰 견준다 */
+export const expiredSql = (f: string) => `${f}.uploaded_at <= DATE_SUB(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 9 HOUR), INTERVAL ${FILE_KEEP_YEARS} YEAR)`;
+/** 증빙 파일을 열 수 없는가: 내용을 지웠거나(purged_at) 보관 기간이 지났다. 정리는 조금씩 해서, 아직 차례가 오지 않은 파일도 기간이 지나면 열지 않는다. 보이는 곳·여는 곳·결재 지문이 모두 이 한 규칙을 쓴다 */
+export const goneSql = (f: string) => `(${f}.purged_at IS NOT NULL OR ${expiredSql(f)})`;
+
 export type PaymentTable = { table: string; label: string; body?: { as: string; cols: string[]; sql?: string; savedApart?: boolean } };
 export const PAYMENT_TABLES: PaymentTable[] = [
   { table: "app_payment_due", label: "지급예정일" },
@@ -28,7 +35,7 @@ export const PAYMENT_TABLES: PaymentTable[] = [
     table: "app_payment_file", label: "증빙 파일",
     body: {
       as: "body_files", cols: ["file_id"], savedApart: true,
-      sql: `(SELECT CONCAT(COUNT(*), ':', COALESCE(BIT_XOR(CAST(CONV(LEFT(SHA1(CONCAT(BF.id, ':', BF.kind, IF(BF.purged_at IS NULL, '', ':x'))), 15), 16, 10) AS UNSIGNED)), 0))
+      sql: `(SELECT CONCAT(COUNT(*), ':', COALESCE(BIT_XOR(CAST(CONV(LEFT(SHA1(CONCAT(BF.id, ':', BF.kind, IF(${goneSql("BF")}, ':x', ''))), 15), 16, 10) AS UNSIGNED)), 0))
         FROM app_payment_file BPF JOIN app_file BF ON BF.id = BPF.file_id WHERE BPF.pay_num = A.num)`,
     },
   },

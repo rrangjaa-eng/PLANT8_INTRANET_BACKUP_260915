@@ -1,6 +1,6 @@
 import { addDaysIso, cmpYmd, isoOf, kstTodayIso, parseYmd } from "../dates";
 import { exec, nowKst, one, rows, snapshot, tx, type Db, pool } from "../db";
-import { amountMatchSql, PAYMENT_TABLES } from "../paymentTables";
+import { amountMatchSql, goneSql, PAYMENT_TABLES } from "../paymentTables";
 import { amountIs } from "../money";
 import { filesSeen } from "../fileKinds";
 import { anyOf, looseIs, orderRange, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
@@ -886,8 +886,8 @@ export async function deletePayment(num: number, actor: Member, seen: string, fi
     if (!paymentActions(actor, p).includes("delete")) return null;
     checkSeen(seen, p, PAYMENT_DELETE_VER, STALE_DELETE);
     if (!sameVer(files, p.body_files ?? "")) {
-      const now = await rows<{ id: number; kind: string; purged_at: string | null }>("SELECT F.id, F.kind, F.purged_at FROM app_file F JOIN app_payment_file L ON L.file_id = F.id WHERE L.pay_num = ?", [p.num], c);
-      if (!sameVer(files, filesSeen(now.map((f) => ({ id: Number(f.id), kind: f.kind, gone: !!f.purged_at }))))) throw new StaleForm(FILES_GREW);
+      const now = await rows<{ id: number; kind: string; gone: number }>(`SELECT F.id, F.kind, ${goneSql("F")} gone FROM app_file F JOIN app_payment_file L ON L.file_id = F.id WHERE L.pay_num = ?`, [p.num], c);
+      if (!sameVer(files, filesSeen(now.map((f) => ({ id: Number(f.id), kind: f.kind, gone: !!Number(f.gone) }))))) throw new StaleForm(FILES_GREW);
     }
     // 붙은 기록은 페이먼트보다 먼저 읽고 적는다: 전환 뒤에는 페이먼트를 지우는 순간 DB가 연결 기록도 함께 지운다(constraints.ts)
     const names = await fileNames(p.num, c);

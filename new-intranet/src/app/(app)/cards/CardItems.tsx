@@ -69,7 +69,7 @@ export function CardItems({ first, names, add, oldDate }: { first: CardRowVals; 
   return (
     <div className="wide" ref={box} data-keep-own={add ? "" : undefined}>
       <table className="entry">
-        <thead><tr><th style={add ? { width: 64 } : undefined}>#</th><th style={{ width: 150 }}>사용일 *</th><th style={{ width: 150 }}>사용자 *</th><th>업체 *</th><th className="n">금액 *</th><th>사용 내용</th></tr></thead>
+        <thead><tr><th className={add ? "no-del" : undefined}>#</th><th style={{ width: 150 }}>사용일 *</th><th style={{ width: 150 }}>사용자 *</th><th>업체 *</th><th className="n">금액 *</th><th>사용 내용</th></tr></thead>
         <tbody>
           {rows.map(({ id, v }, i) => {
             const row = rowName(i);
@@ -77,7 +77,7 @@ export function CardItems({ first, names, add, oldDate }: { first: CardRowVals; 
             const must = written(v) || (i === 0 && !rows.some((r) => written(r.v)));
             return (
               <tr key={id}>
-                <td className="c">{i + 1}{rows.length > 1 && <> <button type="button" className="btn small" onClick={() => setRows((all) => all.filter((r) => r.id !== id))} aria-label={rowLabel(row, "빼기")}>빼기</button></>}</td>
+                <td className="c nowrap"><span className="row-no">{i + 1}</span>{rows.length > 1 && <> <button type="button" className="btn small" onClick={() => setRows((all) => all.filter((r) => r.id !== id))} aria-label={rowLabel(row, "빼기")}>빼기</button></>}</td>
                 <td data-l="사용일"><DateInput name="used_date" value={v.date} onChange={(e) => set(id, { date: e.target.value })} required={must} aria-label={rowLabel(row, "사용일")} {...DATE_RANGE} />{oldDate && !v.date && <small className="muted">저장된 사용일: 「{oldDate}」. 날짜를 골라 주세요.</small>}</td>
                 <td data-l="사용자">
                   {add ? <UserFields v={v} onSet={(part) => set(id, part)} names={names} must={must} row={row} /> : <KeptUser now={first} names={names} row={row} />}

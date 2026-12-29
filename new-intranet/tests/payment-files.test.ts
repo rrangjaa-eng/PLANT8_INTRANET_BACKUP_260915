@@ -474,11 +474,24 @@ describe("페이먼트에 붙이고 빼기", () => {
     await old(b.id);
     expect(await pruneSoon(t + 29 * 60_000)).toBe(false);
     expect(await col(b.id, "wiped_at")).toBeNull();
-    // 아직 정리 차례가 오지 않아도 기간이 지났으면 열지 않고, 한 번에 받기에도 담지 않는다
+    // 아직 정리 차례가 오지 않아도 기간이 지났으면 열지 않고, 한 번에 받기에도 담지 않는다. 목록·지문·종류 바꾸기도 같은 규칙이다
+    expect((await filesOfPayment(pay)).map((f) => f.gone)).toEqual([true, true]);
+    await expect(setFileKind(me, { pay }, b.id, "견적서")).rejects.toThrow("보관 기간");
+    const mark = async () => [(await getPayment(pay))!.body_files, filesSeen(await filesOfPayment(pay))];
+    const before = await mark();
     await expect(visibleFile(me, b.id)).rejects.toThrow("보관 기간");
     expect((await projectFiles(me, (await getProject(pro))!)).find((x) => x.name === "b.pdf" && x.pay === pay)?.gone).toBe(true);
     expect(await pruneSoon(t + 30 * 60_000)).toBe(true);
     expect(await col(b.id, "wiped_at")).not.toBeNull();
+    expect(await mark()).toEqual(before); // 이미 「열 수 없음」으로 보였으니 지워도 본 것과 같다
+    expect(await delPay(pay, mgmt, before[1]!)).not.toBeNull();
+  });
+
+  it("열 수 없는 파일인지는 goneSql 한 곳에서 정한다", () => {
+    const src = (f: string) => fs.readFileSync(path.join(__dirname, "../src", f), "utf8");
+    expect(src("lib/repo/payments.ts")).not.toContain("purged_at");
+    expect(src("lib/paymentTables.ts").match(/purged_at IS NOT NULL/g)).toHaveLength(1);
+    expect(src("lib/repo/paymentFiles.ts")).not.toMatch(/gone: !!f\.purged_at|if \(f\.purged_at\)/);
   });
 
   it("승인과 겹치지 않게 페이먼트를 잠근 뒤 지우고, 못 지운 파일이 다른 파일을 막지 않는다", async (ctx) => {

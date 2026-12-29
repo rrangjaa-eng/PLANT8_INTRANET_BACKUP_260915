@@ -17,6 +17,7 @@ import { newOnceToken } from "@/lib/onceToken";
 import { FileViewer } from "./FileViewer";
 
 const STALE = "증빙이 바뀌었습니다. 승인하려면 화면을 새로 불러와 내용을 확인해 주세요.";
+const LEFT = "이 화면을 떠나 올리지 않았습니다.";
 type Job = {
   key: number; file: File; name: string;
   /** 다시 올려도 같은 번호: 답만 못 받은 것이면 서버가 알아보고 두 번 붙이지 않는다 */ token: string;
@@ -81,6 +82,8 @@ function Box({ target, pay, files, canAdd, canEdit: could, approving }: Props) {
   // 떠나면 올리던 것을 멈추고 서버에도 취소를 알린다(이미 받은 파일이 떠난 뒤 붙지 않게)
   const sent = useRef<Job[]>([]);
   sent.current = jobs.filter((j) => j.unknown || j.key === now);
+  /** 브라우저가 떠난 화면을 그대로 두었다가 뒤로 가기로 되살린 횟수 */
+  const [back, setBack] = useState(0);
   useEffect(() => {
     alive.current = true;
     const drop = () => {
@@ -88,9 +91,17 @@ function Box({ target, pay, files, canAdd, canEdit: could, approving }: Props) {
       for (const j of sent.current) void cancelFile(j.token);
       sent.current = [];
     };
-    window.addEventListener("pagehide", drop);
+    // 브라우저는 떠난 화면을 그대로 두었다가 뒤로 가기로 되살리기도 한다. 떠난 것으로 끝내 두어, 돌아왔을 때 기다리던 파일이 이어 올라가지 않게 한다
+    const hide = () => {
+      drop();
+      setJobs((x) => x.map((j) => (j.error ? j : { ...j, ...failedJob(j, { ok: false, msg: LEFT, again: true }) })));
+    };
+    const show = (e: PageTransitionEvent) => e.persisted && setBack((n) => n + 1);
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", show);
     return () => {
-      window.removeEventListener("pagehide", drop);
+      window.removeEventListener("pagehide", hide);
+      window.removeEventListener("pageshow", show);
       alive.current = false;
       drop();
     };
@@ -103,6 +114,10 @@ function Box({ target, pay, files, canAdd, canEdit: could, approving }: Props) {
     if (canAdd) void read();
     else setList(files);
   }, [files, canAdd, read]);
+  // 되살아난 화면은 떠날 때의 목록을 보인다: 지금 목록을 읽는다
+  useEffect(() => {
+    if (back && (canAdd || pay)) void read();
+  }, [back, canAdd, pay, read]);
 
   /** 화면을 그릴 때의 증빙과 지금 증빙이 다른가. 다르면 승인 단추의 결재 지문이 옛것이다 */
   const touched = filesSeen(list) !== filesSeen(files);
@@ -123,7 +138,7 @@ function Box({ target, pay, files, canAdd, canEdit: could, approving }: Props) {
     filesHold.setSeen(filesSeen(list));
     return () => filesHold.setSeen();
   }, [list]);
-  useEffect(() => (lose ? holdLeave(lose) : undefined), [lose]);
+  useEffect(() => (lose ? holdLeave(lose) : undefined), [lose, back]); // 떠나겠다고 답하면 등록이 비워진다(passLeave). 돌아왔으면 다시 등록한다
 
   const tooLate = (name: string) => `${name}${josa(name, "은는")} 이미 첨부되어 취소하지 못했습니다. 증빙 목록에서 확인해 주세요.`;
   /**
@@ -334,7 +349,7 @@ function Box({ target, pay, files, canAdd, canEdit: could, approving }: Props) {
                 <button type="button" className="fv-open" onClick={() => setView(f.id)} title={f.name}>{f.name}</button>
                 <small className="muted">{showBytes(f.bytes)} · {f.by} {f.at.replace(/-/g, ".")}{f.late ? <>{" "}<span className="chip warn">· 승인 뒤 추가</span></> : null}</small>
                 <span className="pf-tools">
-                  {canEdit ? (
+                  {canEdit && !f.gone ? (
                     <select form="" value={(saving?.id === f.id && saving.kind) || f.kind} aria-disabled={!!saving || undefined} aria-label={`${f.name} 증빙 종류`} onChange={(e) => edit(f, e.target.value)}>
                       {FILE_KINDS.map((k) => <option key={k}>{k}</option>)}
                     </select>

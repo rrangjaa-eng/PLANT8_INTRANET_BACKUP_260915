@@ -63,6 +63,13 @@ export function FileViewer({ pay, files, start, onClose }: { /** 저장된 페�
     };
   }, [pay, asked, files]);
 
+  // 떠난 화면을 브라우저가 뒤로 가기로 되살리면 창도 떠날 때 모습 그대로다: 지금 증빙·금액·계좌를 다시 묻는다
+  useEffect(() => {
+    const show = (e: PageTransitionEvent) => e.persisted && setAsked((n) => n + 1);
+    window.addEventListener("pageshow", show);
+    return () => window.removeEventListener("pageshow", show);
+  }, []);
+
   const at = fileAt(list, id);
   const f = at < 0 ? undefined : list[at];
   const key = f ? `${f.id}:${tries}` : "";
