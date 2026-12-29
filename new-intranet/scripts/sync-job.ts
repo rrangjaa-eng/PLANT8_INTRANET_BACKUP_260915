@@ -646,10 +646,10 @@ async function fullReplace(
   const cafe24 = await readObject(a.bucket, CAFE24_OBJECT);
   if (cafe24 === null) throw new Error(`cafe24 인트라넷(2025·2026) 자료 파일(gs://${a.bucket}/${CAFE24_OBJECT})이 없어 전환을 시작하지 않았습니다`);
   checkCafe24(cafe24); // 다른 파일이면 운영 표를 바꾸기 전에 멈춘다
-  // 구버전 자료의 번호 기록이 있어야 아래에서 새 인트라넷 자료와 가려 지운다. 기록은 회차 첫머리(work)가 적는다.
+  // 구버전 자료의 번호 기록이 있어야 아래에서 새 인트라넷 자료와 가려 지운다. 기록은 자동 가져오기 회차(work)가 합치기 전에 적는다.
   // 멈춘 전환을 다시 하는 때는 앞 회차가 이미 비웠을 수 있다(구버전 페이먼트 기록은 파일 번호로 옮겨 둔 채라 그대로 이어진다)
   if (!a.resuming && !(await cafe24Recorded()))
-    throw new Error("cafe24 인트라넷(2025·2026) 자료의 번호 기록이 없어 전환을 시작하지 않았습니다. 자동 가져오기 기록에서 cafe24 인트라넷 자료 오류를 먼저 확인해 주세요");
+    throw new Error("cafe24 인트라넷(2025·2026) 자료의 번호 기록이 없어 전환을 시작하지 않았습니다. 다음 자동 가져오기 회차가 적은 뒤 다시 예약해 주세요. 또 이렇게 나오면 자동 가져오기 기록에서 cafe24 인트라넷 자료 오류를 확인해 주세요");
   // 견줄 기준을 맞추고, 덤프를 먼저 따로 받아 원본 지문과 견준다. 다르면 운영 DB에는 손대지 않고 멈춘다
   log(`먼저 따로 받아 확인: gs://${a.bucket}/${a.files.dump}`);
   await cutoverSources(a, a.ref, a.last, a.resuming);
@@ -910,6 +910,7 @@ export async function checkDeployLag(now = new Date(), get: typeof fetch = fetch
 let booking: string | null | undefined;
 export async function work(project: string, bucket: string, instance: string, database: string) {
   booking = undefined;
+  replaced = false; // 앞 회차의 것을 물려받지 않는다
   // 새 표(app_*)를 먼저 맞춘다. 아래에서 읽고 쓰는 전환 상태·가져오기 기록 표가 늘 있게 한다
   await applyAppTables(log, { job: true });
   // sql/105 는 웹이 새로 뜰 때 한 번 돈다. 작업은 그 뒤에 배포되어 그 사이 옛 작업이 '-' 기록을 다시 남길 수 있으므로 회차마다 맞춘다(색인으로 찾아 없으면 바로 끝난다)
@@ -978,9 +979,6 @@ export async function work(project: string, bucket: string, instance: string, da
     if (taken) await finishCutover(false, `전환하지 못했습니다. 아무것도 바뀌지 않았습니다.\n${m}`);
     throw new Error(m);
   }
-  // 구버전 자료 번호 기록을 자료를 바꾸거나 합치기 전에 갖춘다: 합치기의 중복 의심 찾기가 이 기록으로 구버전 자료와 새 입력을 가르고, 전환도 이것이 있어야 시작한다.
-  // 전환이면 예약한 자료인지 확인한 뒤에 넣는다: 먼저 넣으면 「아무것도 바뀌지 않았습니다」가 틀린다(팔-04). 반쯤 바뀐 DB에는 넣지 않는다(전환이 처음부터 다시 넣는다)
-  const fillCafe24 = (): Promise<Cafe24Result> => applyCafe24(() => readObject(bucket, CAFE24_OBJECT), log);
   if (forced || taken) {
     try {
       // 「진행 중」으로 적어 그동안 화면이 저장을 받지 않게 한다. 견줄 기준은 이 전환이 처음 시작할 때 적은 것이다(cutover.startSet)
@@ -988,7 +986,6 @@ export async function work(project: string, bucket: string, instance: string, da
       booking = cur.requested_at;
       if (cur.base_ref == null) throw new NoCutoverBase();
       await settleSaves();
-      if (!halfway) await fillCafe24();
       // 옛 표를 갈아 끼우는 동안 새로 켜지는 서버가 표 맞추기(schema.applySchema)를 하지 못하게 같은 잠금을 쥔다
       const schemaLock = await takeLock(MIGRATE_LOCK, MIGRATE_WAIT_SEC);
       if (!schemaLock) throw new Error("다른 곳에서 표를 맞추는 중입니다. 잠시 뒤 다시 하세요");
@@ -1013,7 +1010,9 @@ export async function work(project: string, bucket: string, instance: string, da
     }
     return;
   }
-  const c24 = await fillCafe24();
+  // 구버전 자료 번호 기록을 합치기 전에 갖춘다: 합치기의 중복 의심 찾기가 이 기록으로 구버전 자료와 새 입력을 가른다.
+  // 전환 회차는 넣지 않는다: 전환은 이 기록이 없으면 시작하지 않고(fullReplace), 넣은 뒤 멈추면 「아무것도 바뀌지 않았습니다」가 틀린다(팔-04, 구-01)
+  const c24 = await applyCafe24(() => readObject(bucket, CAFE24_OBJECT), log);
   if (last === ref) {
     // 반영한 덤프는 keep/ 에 한 벌 둔다(예전 인트라넷이 이틀 넘게 바뀌지 않아 sync/ 에서 지워져도 쓸 수 있게)
     await keepDump(bucket, d, last);

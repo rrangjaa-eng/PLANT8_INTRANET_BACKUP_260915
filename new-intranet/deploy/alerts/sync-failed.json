@@ -1,6 +1,6 @@
 {
   "displayName": "인트라넷: 자동 가져오기 실패",
-  "documentation": { "mimeType": "text/markdown", "content": "15분 자동 가져오기(예전 인트라넷 → 새 인트라넷) 한 회차가 실패했습니다. 다음 회차가 다시 시도합니다. 연달아 오면 docs/operations.md 「가져오기가 계속 실패할 때」를 따르세요." },
+  "documentation": { "mimeType": "text/markdown", "content": "가져오기(예전 인트라넷 → 새 인트라넷) 작업이 실패로 끝났습니다. 방금 사람이 Cloud Shell에서 전환·정리·설치 스크립트(cutover.sh·stop-sync.sh·setup-sync.sh)를 돌렸으면 그 실행이 거절되거나 실패한 것이니 그 창의 글을 보세요. 아니면 15분 자동 회차의 실패이고, 다음 회차가 다시 시도합니다. 연달아 오면 docs/operations.md 「가져오기가 계속 실패할 때」를 따르세요." },
   "combiner": "OR",
   "conditions": [{
     "displayName": "가져오기 작업 실패",

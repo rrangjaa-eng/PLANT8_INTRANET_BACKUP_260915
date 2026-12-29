@@ -14,11 +14,16 @@ const LIVE = "__t_cutres";
 const ORIGIN = "__t_cutres_src"; // 예전 인트라넷 쪽 DB(덤프를 뜨는 곳)
 process.env.DB_NAME = LIVE;
 
+/** 구버전 자료: 번호 기록이 있는가, 전환이 옛 표를 바꾸기 전에(replaced 없이) 넣으려 한 횟수 */
+const cafe = vi.hoisted(() => ({ recorded: true, early: 0 }));
 vi.mock("../scripts/cafe24", async (real) => ({
   ...(await real<typeof import("../scripts/cafe24")>()),
   checkCafe24: () => undefined,
-  cafe24Recorded: async () => true,
-  applyCafe24: async () => ({ state: "ok", mismatch: null }),
+  cafe24Recorded: async () => cafe.recorded,
+  applyCafe24: async (_load: unknown, _log: unknown, o?: { replaced?: boolean }) => {
+    if (!o?.replaced) cafe.early++;
+    return { state: "ok", mismatch: null };
+  },
 }));
 
 /** 켜 두면 「완료」를 DB 에 적은 바로 뒤 응답만 끊긴 것처럼 한 번 던진다 */
@@ -253,23 +258,22 @@ describe("화면 예약이 기다리는데 명령줄로 시작할 때(칠-02)", 
     expect(String(busy)).toContain("아직 진행 중");
     await job.noteRunFail(busy);
     expect([await fails(), await status()]).toEqual([n, "requested"]);
-    const cafe = await q("SELECT * FROM app_cafe24_row LIMIT 5");
-    await q("CREATE TABLE __cr_c24 AS SELECT * FROM app_cafe24_row");
-    await q("DELETE FROM app_cafe24_row");
+    cafe.early = 0;
     const err = await forced().then(() => null, (e: Error) => e);
     expect(err?.message).toMatch(/바뀌었습니다|바뀌지 않았습니다/);
     expect([await status(), fake.calls]).toEqual(["failed", []]);
-    expect(await q("SELECT * FROM app_cafe24_row LIMIT 1")).toEqual([]); // 구버전 자료도 넣지 않았다(팔-04)
-    await q("INSERT INTO app_cafe24_row SELECT * FROM __cr_c24");
-    await q("DROP TABLE __cr_c24");
-    expect((await q("SELECT * FROM app_cafe24_row LIMIT 5")).length).toBe(cafe.length);
     // 멈추게 한 새 자료를 화면도 안다: 같은 옛 자료로 다시 예약받지 않는다(팔-01)
     expect((await getSyncState())!.pending_ref).toBe(ref(C));
     expect(await requestCutover({ neo_id: "__cr" }, ref(B), cutoverSeen(await getCutover()))).toContain("아직 반영 전");
     // 실패 기록에 그 예약의 번호가 남아 전환 화면이 다음 예약의 것과 가른다(칠-03)
     await job.noteRunFail(err);
     expect((await q("SELECT pk FROM app_sync_log WHERE kind = '실패' ORDER BY id DESC LIMIT 1"))[0].pk).toBe(booked);
+    // 구버전 자료 기록이 없으면 전환이 넣지 않고, 바꾸기 전에 멈춘다: 「아무것도 바뀌지 않았습니다」가 맞다(팔-04, 구-01)
+    cafe.recorded = false;
+    await expect(forced().finally(() => (cafe.recorded = true))).rejects.toThrow("번호 기록이 없어");
+    expect([(await getCutover())!.message, fake.calls]).toEqual([expect.stringContaining("아무것도 바뀌지 않았습니다"), []]);
     await forced();
+    expect(cafe.early).toBe(0);
     expect([await status(), (await getSyncState())!.imported_ref]).toEqual(["done", ref(C)]);
     log.mockRestore();
   }, 120_000);
