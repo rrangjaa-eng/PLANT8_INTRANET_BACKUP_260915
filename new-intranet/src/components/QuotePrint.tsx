@@ -5,7 +5,7 @@ import { PrintInfo } from "./PrintInfo";
 
 /**
  * 견적서 인쇄용 문서. 완료보고서(ReportPrint)와 같은 머리·행사 정보·항목 표·꼬리를 쓴다.
- * 클라이언트에게 나가는 문서라 실행가·매출이익·업체는 받지 않는다(찍을 항목은 lib/quotePrint 가 고른다).
+ * 클라이언트에게 나가는 문서라 실행가·매출이익·업체는 받지 않는다(찍을 값은 lib/quotePrint 가 고른다).
  */
 export function QuotePrint(props: PrintStamp & { code: string; info: ReportItem[]; lines: QuotePrintLine[]; sumExpect: string }) {
   const p = props;
@@ -23,7 +23,7 @@ export function QuotePrint(props: PrintStamp & { code: string; info: ReportItem[
             <tr key={l.num}>
               <td className="l">{l.cate1}</td><td className="l">{l.cate2}</td>
               <td className="n">{l.price}</td><td className="n">{l.qty}</td><td className="n">{l.day}</td>
-              <td className="n">{l.expect}</td><td className="l">{l.remark}</td>
+              <td className="n">{l.expect}</td><td className="l memo">{l.remark}</td>
             </tr>
           ))}
         </tbody>

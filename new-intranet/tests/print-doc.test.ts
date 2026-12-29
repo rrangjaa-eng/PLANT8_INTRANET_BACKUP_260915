@@ -169,12 +169,19 @@ describe("견적서 인쇄 문서", () => {
     const t = text(print([line({})]));
     for (const s of ["실행", "이익", "수익률", "업체", "상태", "페이먼트", "7,777"]) expect(t).not.toContain(s);
   });
-  it("견적가 0원 항목(법인카드·추가 지출)은 단가에 지출액이 있어도 찍지 않는다. 할인처럼 마이너스 견적은 찍는다", () => {
+  it("견적가 0원 항목(법인카드·추가 지출)도 화면처럼 모두 찍는다", () => {
     const got = quotePrintLines([line({ num: 1 }), line({ num: 2, quo_price: 615454, quo_day: 0, quo_expect: 0 }), line({ num: 3, card_num: 7, quo_expect: null }), line({ num: 4, quo_expect: -500 })]);
-    expect(got.map((l) => l.num)).toEqual([1, 4]);
+    expect(got.map((l) => l.num)).toEqual([1, 2, 3, 4]);
   });
   it("조정 항목의 비고(내부 사유)는 찍지 않는다", () => {
     expect(quotePrintLines([line({ pay_status: "조정" }), line({ quo_execute: -1 })]).map((l) => l.remark)).toEqual(["", ""]);
+  });
+});
+
+describe("견적서 항목 표의 비고", () => {
+  it("띄어쓰기 없는 긴 비고도 칸 안에서 줄을 바꿔 표가 종이 밖으로 나가지 않는다", () => {
+    expect(printCss).toMatch(/\.quote-print \.rp-lines td\.memo \{[^}]*min-width: \d+mm;[^}]*overflow-wrap: anywhere/);
+    expect(src("src/components/QuotePrint.tsx")).toContain('<td className="l memo">{l.remark}</td>');
   });
 });
 
@@ -222,7 +229,7 @@ describe("완료보고서 화면과 인쇄본의 정보", () => {
 
 describe("견적서 화면", () => {
   const page = src("src/app/(app)/projects/[id]/quotation/page.tsx");
-  it("인쇄 단추가 있고, 항목이 없으면 까닭과 함께 막는다", () => expect(page).toMatch(/<PrintButton off=\{printLines\.length \?/));
+  it("인쇄 단추가 있고, 항목이 없으면 까닭과 함께 막는다", () => expect(page).toMatch(/<PrintButton off=\{lines\.length \?/));
   it("고칠 수 있는 항목만 실행가 화면의 그 항목으로 가는 링크를 둔다", () => expect(page).toMatch(/lineEditable\(l, p, pay\) &&[\s\S]*lineHref\(p\.pro_num, l\.num\)/));
 });
 

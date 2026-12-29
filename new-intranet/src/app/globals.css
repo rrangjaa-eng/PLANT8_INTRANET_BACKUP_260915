@@ -543,6 +543,9 @@ html[data-pop] .main { padding: 10px; }
   .print-doc table.rp-lines { font-size: 9pt; line-height: 1.35; table-layout: auto; }
   .print-doc .rp-lines th, .print-doc .rp-lines td { padding: 3pt 4pt; word-break: keep-all; overflow-wrap: break-word; }
   .print-doc .rp-lines th, .print-doc .rp-lines td.n { white-space: nowrap; }
+  /* 견적서 비고는 띄어쓰기 없는 긴 글(인터넷 주소 등)도 들어온다: 비고 칸만 글자에서도 줄을 바꾸고 최소 폭을 둔다. 안 그러면 표가 종이 밖으로 잘리고 문서 전체가 작아진다.
+     완료보고서는 칸이 열 개라 같은 규칙을 쓰면 짧은 비고까지 좁게 꺾인다 */
+  .quote-print .rp-lines td.memo { min-width: 20mm; overflow-wrap: anywhere; }
   .rp-lines thead { display: table-header-group; }
   .rp-lines tfoot { display: table-row-group; }
   .rp-lines tfoot td { font-weight: 700; background: #f4f4f4; }
