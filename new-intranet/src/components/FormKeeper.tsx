@@ -66,7 +66,7 @@ type Rec = {
    */
   once?: string;
   /**
-   * 그 표로 이미 보냈는데 저장됐는지 모른다(답이 끊김, free 없는 거절). 저장된 것이 없음을 서버가 확인하면(주소의 free, action.freeNote) 푼다.
+   * 그 표로 이미 보냈는데 저장됐는지 모른다(답이 끊김, free 없는 거절). 저장된 것이 없음을 서버가 확인하면(주소의 free, action.noneMade) 푼다.
    *                    | 모름·저장됨(고쳐서 다시 보냄)            | 저장된 것 없음 확인(free)·보통 거절
    *   손댄 칸          | 내 값. 새로 불러온 값이 바뀌었으면 겹침  | 같음
    *   손대지 않은 칸   | 보낸 값. 새 기본값이 다르면 겹침         | 새 기본값(말없이)
@@ -969,9 +969,10 @@ export function FormKeeper() {
     // 로그인·오류 화면을 거쳤으면 이 창의 기억(held)이 없을 수 있어 보관한 것으로 채운다. 바로 돌아왔으면 함께 적던 폼은 settle 이 채운다
     const back = !!(p?.viaLogin || p?.retry);
     let restoring = false;
-    // 공용 PC: 앞사람이 적던 내용이거나 누가 적었는지 모르면 채우지 않고 버린다(동시-19)
-    if (p && !(who && p.who !== who) && how !== "saved" && (hasErr || back)) {
-      if (stale(p)) leave("old", because("old", oldTexts(p, who)));
+    // 공용 PC: 앞사람이 적던 것은 버린다(동시-19). 누가 적었는지 모르면(사람을 적지 않던 옛 화면의 보관) 채우지도 내용을 보이지도 않고, 적던 그 화면에서만 다시 채우지 못했다고 알린다(오-08)
+    const nobody = !!who && !!p && !p.who;
+    if (p && (nobody ? p.path === pathname : !who || p.who === who) && how !== "saved" && (hasErr || back)) {
+      if (nobody || stale(p)) leave("old", because("old", oldTexts(p, who)));
       else {
         const recs = [p.main, ...(back ? p.others : [])].filter((r) => r !== null);
         for (const r of recs) {
