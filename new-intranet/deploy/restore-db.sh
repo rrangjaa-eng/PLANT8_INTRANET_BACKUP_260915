@@ -19,6 +19,7 @@
 #   sched: 되살리기 전 자동 가져오기 상태(ENABLED·PAUSED·none). 처음 한 번만 정하고, 켜기까지 끝나 기록이 지워질 때까지 다시 되살려도 이어 쓴다.
 #          켤지 말지만 이것으로 정하고, 지금 상태를 말할 때는 늘 실제로 읽는다(sched_now)  stopped: 1 = 스크립트가 멈추며 적음(0 이면 아직 도는 중이거나 창이 닫힘)
 #   todo: 되살린 뒤 사람이 할 일(줄마다 하나). 창이 닫혀 못 봤어도 --release 가 다시 보인다
+#   cut: 되살린 자료가 전환의 어디쯤인가(put_closed 가 되살린 DB 에서 읽음). before = 전환 전, after = 전환 뒤 한 달 정리 전, closed = 정리까지 끝남, 빈 값 = 모름
 #   files: 비우기 전에 받아 둔 변경 기록·메일 보내는 곳·전환 뒤 정리를 마친 때 파일의 앞 이름  backup: 비우기 전 백업 번호
 # 비운 뒤 멈춘 것은 같은 명령을 다시 돌리면 된다. 그때의 운영 DB 는 반쯤 바뀐 것이라 백업·변경 기록을 새로 받지 않고 처음 받아 둔 것을 쓴다.
 # 운영 DB 이름·주소가 그대로라 웹·가져오기 설정을 바꿀 일이 없다. 그 시각 뒤에 들어온 입력은 사라진다(백업에는 남는다).
@@ -41,7 +42,7 @@ gcloud config set project "$PROJECT_ID" >/dev/null
 
 # ── 어디까지 했나 ──
 STATE="$BUCKET/state/restore.txt"
-S_stage=""; S_sched=""; S_stopped=0; S_run=""; S_files=""; S_backup=""; S_what=""
+S_stage=""; S_sched=""; S_stopped=0; S_run=""; S_files=""; S_backup=""; S_what=""; S_cut=""
 # 되살린 뒤 사람이 할 일. 기록과 함께 적고 함께 읽는다(state_write·state_read)
 TODO=()
 # 버킷 파일의 내용. 0 = 읽음, 2 = 파일이 없음, 1 = 읽지 못함(권한·네트워크). 없음은 공통 판정(common.sh gtry)으로만 가린다
@@ -71,7 +72,7 @@ state_read() {
   out="$(obj_read "$STATE")" || return
   S_stage=""; TODO=()
   while IFS='=' read -r k v; do
-    case "$k" in stage|sched|stopped|run|files|backup|what) printf -v "S_$k" '%s' "$v" ;; todo) TODO+=("$v") ;; esac
+    case "$k" in stage|sched|stopped|run|files|backup|what|cut) printf -v "S_$k" '%s' "$v" ;; todo) TODO+=("$v") ;; esac
   done <<<"$out"
   STATE_TEXT="$out"
   case "$S_stage" in before|wiped|data-in|ready) return 0 ;; *) echo "되살리기 기록을 알아볼 수 없습니다: $STATE" >&2; return 1 ;; esac
@@ -81,7 +82,7 @@ state_write() {
   lock_mine || return 1
   local i
   for i in 1 2 3; do
-    { printf 'stage=%s\nsched=%s\nstopped=%s\nrun=%s\nfiles=%s\nbackup=%s\nwhat=%s\n' "$S_stage" "$S_sched" "$S_stopped" "$S_run" "$S_files" "$S_backup" "$S_what"
+    { printf 'stage=%s\nsched=%s\nstopped=%s\nrun=%s\nfiles=%s\nbackup=%s\nwhat=%s\ncut=%s\n' "$S_stage" "$S_sched" "$S_stopped" "$S_run" "$S_files" "$S_backup" "$S_what" "$S_cut"
       [ "${#TODO[@]}" = 0 ] || printf 'todo=%s\n' "${TODO[@]//$'\n'/ }"; } \
       | gcloud storage cp - "$STATE" >/dev/null && return 0
     [ "$i" = 3 ] || sleep "${READ_WAIT_SEC:-10}"
@@ -223,6 +224,7 @@ closed_parse() {
 }
 put_closed() {
   local all got now fin at rc=0 bad=0
+  S_cut=""
   all="$(obj_read "$CLOSINGS")" || rc=$?
   [ "$rc" != 1 ] || return 1
   rc=0; got="$(saved_read "$S_files-closed.csv" 끝)" || rc=$?
@@ -232,10 +234,13 @@ put_closed() {
     all="${all:+$all$'\n'}$CLOSED"
     gcloud storage cp - "$CLOSINGS" <<<"$all" >/dev/null || return 1
   fi
+  [ -z "$all" ] || while IFS='|' read -r fin at; do closed_sql "$fin" "$at"; done <<<"$all" | run_sql closed || return 1
+  # 되살린 DB 에서 다시 읽어, 정말 적혔는지와 전환의 어디쯤인지(S_cut)를 알린다. 같은 이름의 파일이 있으면 내보내기가 실패하므로 이번 실행 번호를 붙인다
+  export_csv "$S_files-$S_run-closed-now.csv" "$(closed_query)" && now="$(saved_read "$S_files-$S_run-closed-now.csv" 끝)" && closed_parse "$now" \
+    || { [ -z "$all" ] || return 1; return "$bad"; } # 적을 것이 없었으면 안내에만 쓰므로 멈추지 않고 모름으로 둔다
+  # 정리를 마쳤었는지 모르면(bad) 정리 전이라고 하지 않는다
+  if [ -n "$CLOSED" ]; then S_cut=closed; elif [ "$CUT" != done ]; then S_cut=before; elif [ "$bad" = 0 ]; then S_cut=after; fi
   [ -n "$all" ] || return "$bad"
-  while IFS='|' read -r fin at; do closed_sql "$fin" "$at"; done <<<"$all" | run_sql closed || return 1
-  # 정말 적혔는지 되살린 DB 에서 다시 읽어 알린다. 같은 이름의 파일이 있으면 내보내기가 실패하므로 이번 실행 번호를 붙인다
-  export_csv "$S_files-$S_run-closed-now.csv" "$(closed_query)" && now="$(saved_read "$S_files-$S_run-closed-now.csv" 끝)" && closed_parse "$now" || return 1
   if [ -n "$CLOSED" ]; then
     echo "전환 뒤 한 달 정리를 마친 상태(${CLOSED#*|})를 되살린 자료에도 적고, 함께 돌아온 예전 비밀번호 지문과 떠 둔 업체 계좌를 비웠습니다."
   elif [ "$CUT" != done ]; then
@@ -286,8 +291,9 @@ finish() {
       if grep -q '^계정,' <<<"$who"; then
         TODO=("먼저 아래 직원 계정의 로그인 막기·비밀번호·권한을 다시 하세요. 직원 계정에 한 일도 되돌아가, 막은 계정이 다시 열리고 비밀번호가 예전 것으로 돌아갔을 수 있습니다: $(sed -n 's/^계정,\(.*\),\([^,]*\),\([0-9: -]*\)$/\3 \1: \2/p' <<<"$who" | sort | paste -sd'|' | sed 's/|/ \/ /g')" "${TODO[@]}")
       fi ;;
-    2) TODO=("먼저 직원 현황에서 로그인 막기·비밀번호·팀·결재 역할을 한 사람씩 확인하세요. 직원 계정에 한 일도 되돌아가, 막은 계정이 다시 열리고 비밀번호가 예전 것으로 돌아갔을 수 있는데 누구인지 알 수 없습니다." "${TODO[@]}"
-        "사라진 입력을 변경 기록에 넣지 못했습니다(받아 둔 파일이 없거나 온전하지 않음). 그래서 변경 기록 화면에는 보이지 않습니다. 되살리기 전 백업(${S_backup:-번호 모름})에는 남아 있으니 시스템 담당에게 알려 주세요.") ;;
+    # 앞 회차가 넣은 뒤 건수만 읽지 못해 파일을 옮긴 것일 수 있다: 넣었는지 단정하지 않고 찾아보게 한다
+    2) TODO=("먼저 직원 현황에서 로그인 막기·비밀번호·팀·결재 역할을 한 사람씩 확인하세요. 직원 계정에 한 일도 되돌아가, 막은 계정이 다시 열리고 비밀번호가 예전 것으로 돌아갔을 수 있는데 누구인지 확인하지 못했습니다." "${TODO[@]}"
+        "사라진 입력을 변경 기록에 넣었는지 확인하지 못했습니다(받아 둔 파일이 없거나 온전하지 않음). 인트라넷 → 시스템 설정 → 변경 기록에서 되살린 시각 뒤를 「${LOST_MARK% }」으로 검색해, 나오면 그 줄을 입력한 사람에게 다시 입력해 달라고 알리세요. 나오지 않으면 되살리기 전 백업(${S_backup:-번호 모름})에 남아 있으니 시스템 담당에게 알려 주세요.") ;;
     *) echo "사라진 입력을 변경 기록에 넣지 못했습니다(위 오류 참고)."; exit 1 ;;
   esac
   STUCK=""
@@ -302,7 +308,14 @@ import_note() {
   now="$(sched_now)" || now=""
   case "$now" in
     ENABLED) echo "$how 되살린 시각이 전환 전이면 $next" ;;
-    none) echo "$how 자동 가져오기가 없어 저절로 가져오지 않습니다. 전환 뒤면 할 일이 없습니다. 되살린 시각이 전환 전이면 그 뒤 예전 인트라넷 변경이 빠져 있으니 시스템 담당에게 알려 주세요." ;;
+    none)
+      how="$how 자동 가져오기가 없어 저절로 가져오지 않습니다."
+      case "$S_cut" in
+        before) echo "$how 되살린 자료는 전환 전의 것이라 그 뒤 예전 인트라넷 변경이 빠져 있으니 시스템 담당에게 알려 주세요." ;;
+        after) echo "$how 전환 뒤 한 달 정리 전이라 예전 인트라넷에 입력이 들어오는지 살피는 자동 가져오기가 있어야 하니 시스템 담당에게 알려 주세요." ;;
+        closed) echo "$how 전환 뒤 한 달 정리까지 마친 자료라 할 일이 없습니다." ;;
+        *) echo "$how 되살린 자료가 전환 전의 것인지, 전환 뒤 한 달 정리까지 마친 것인지 확인하지 못했습니다. 정리까지 마쳤으면 없는 것이 맞고, 아니면 자동 가져오기가 있어야 하니 시스템 담당에게 알려 주세요." ;;
+      esac ;;
     "") echo "$how 자동 가져오기가 켜져 있는지 확인하지 못했습니다. 콘솔 → Cloud Scheduler 에서 $JOB 의 상태를 보세요." ;;
     *) if [ "$S_sched" = ENABLED ]; then echo "$how 되살린 시각이 전환 전이면 자동 가져오기를 켠 뒤 $next"
       else echo "$how 자동 가져오기가 꺼져 있어 저절로 가져오지 않습니다. 켜도 되면 켜세요: gcloud scheduler jobs resume $JOB --location=$REGION"; fi ;;
