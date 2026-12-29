@@ -11,7 +11,7 @@ describe("DB 되살리기 스크립트", () => {
     const r = runRestore(["--practice", "2026-12-20 15:00"]);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain("2026-12-20T06:00:00Z");
-    expect(r.calls).toMatch(/sql instances clone \S+ \S+-at-12201500-r\d{11} --point-in-time=2026-12-20T06:00:00Z --async/);
+    expect(r.calls).toMatch(/sql instances clone \S+ \S+-at-12201500-r\d{8}-[0-9a-f]{8} --point-in-time=2026-12-20T06:00:00Z --async/);
   });
   it("연습은 저장을 막지도 가져오기를 멈추지도 않는다", () => {
     const r = runRestore(["--practice", "2026-12-20 15:00"]);
@@ -200,7 +200,7 @@ describe("DB 되살리기 스크립트", () => {
   it("백업 번호로도 같은 길을 간다: 운영에 바로 덮지 않고 복제본에 되살려 쓴다", () => {
     const r = runRestore(["--backup", "123"], "되살리기\n");
     expect(r.status, r.stderr).toBe(0);
-    expect(r.calls).toMatch(/sql backups restore 123 --restore-instance=\S+-at-12010305-r\d{11} --backup-instance=\S+/);
+    expect(r.calls).toMatch(/sql backups restore 123 --restore-instance=\S+-at-12010305-r\d{8}-[0-9a-f]{8} --backup-instance=\S+/);
     expect(r.calls).not.toContain("--point-in-time");
     expect(r.calls).toContain("backups create");
     expect(r.stdout).toContain("8일보다 전 자료");

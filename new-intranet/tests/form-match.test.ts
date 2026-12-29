@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ActionForm } from "@/components/ActionForm";
-import { fieldKeys, FORM_KEYS, NOT_KEYS, withoutOf, addOwnOf, ownKey } from "@/lib/formMatch";
+import { fieldKeys, FORM_KEYS, NOT_KEYS, withoutOf, ownKey } from "@/lib/formMatch";
 import { findForm, identOf } from "@/lib/keepForm";
 import { ROUND_FIELD } from "@/lib/round";
 
@@ -101,16 +101,17 @@ describe("적던 폼 찾기", () => {
 });
 
 describe("내가 저장해 바뀐 것과 남이 바꾼 것(불편-2)", () => {
-  const key = (of: string, n = 0) => `pick=7\n${of}#${n}`;
-  it("내가 바꾼 지급예정일이면 새 날짜의 칸을 찾고, 남이 바꾼 것이면 옛 이름표 그대로라 다시 고르지 않는다", () => {
-    const own = addOwnOf([], { box: "pick=7", from: "1/2027-01-05", to: "1/2027-01-09" });
+  const key = (of: string) => `pick=7\n${of}#0`;
+  it("내가 바꾼 지급예정일이면 새 날짜의 칸을 찾고, 남이 바꾼 것·다른 건이면 이름표 그대로다", () => {
+    const own = { box: "pick=7", from: "1/2027-01-05", to: "1/2027-01-09" };
     expect(ownKey(key("1/2027-01-05"), own)).toBe(key("1/2027-01-09"));
-    expect(ownKey(key("1/2027-01-07"), own)).toBe(key("1/2027-01-07"));
-    expect(ownKey("pick=77\n1/2027-01-05#0", own)).toBe("pick=77\n1/2027-01-05#0");
+    for (const k of [key("1/2027-01-07"), "pick=77\n1/2027-01-05#0"]) expect(ownKey(k, own)).toBe(k);
   });
-  it("잇따라 두 번 저장해도 처음 본 날짜에서 마지막 날짜로 잇고, 사이에 남이 바꿨으면 잇지 않는다", () => {
-    const one = addOwnOf([], { box: "pick=7", from: "가", to: "나" });
-    expect(ownKey(key("가"), addOwnOf(one, { box: "pick=7", from: "나", to: "다" }))).toBe(key("다"));
-    expect(ownKey(key("가"), addOwnOf(one, { box: "pick=7", from: "라", to: "다" }))).toBe(key("가"));
+  it("서버는 이 저장으로 날짜가 실제로 바뀐 때만 own 을 붙인다: 남이 먼저 같은 날짜로 저장했으면(그대로입니다) 붙이지 않는다", () => {
+    const s = src("app/(app)/payments/actions.ts"), one = s.slice(s.indexOf("export async function savePayDue("), s.indexOf("export async function savePayDues("));
+    expect(s.match(/own=1/g)).toHaveLength(1);
+    expect(one.search(/if \(saved\.kept\) redirect/)).toBeGreaterThan(0);
+    expect(one.search(/if \(saved\.before === after\) redirect/)).toBeGreaterThan(0);
+    expect(one.indexOf("own=1")).toBeGreaterThan(one.indexOf("saved.before === after"));
   });
 });

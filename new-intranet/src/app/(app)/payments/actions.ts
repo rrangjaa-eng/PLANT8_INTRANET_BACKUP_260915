@@ -326,7 +326,7 @@ export async function savePayDue(fd: FormData) {
     const { after } = saved;
     if (saved.kept) redirect(withMsg(back, `${dueKeptText(after)} (P.NO ${p.num})`));
     if (saved.before === after) redirect(withMsg(back, after ? `지급예정일이 그대로입니다: ${showDate(after)} (P.NO ${p.num})` : "지급예정일이 그대로입니다."));
-    redirect(withMsg(back, after ? `지급예정일을 저장했습니다: ${showDate(after)} (P.NO ${p.num})` : `지급예정일을 지웠습니다. (P.NO ${p.num})`));
+    redirect(withMsg(back, after ? `지급예정일을 저장했습니다: ${showDate(after)} (P.NO ${p.num})` : `지급예정일을 지웠습니다. (P.NO ${p.num})`) + "&own=1");
   }, "/payments");
 }
 

@@ -28,18 +28,10 @@ export function fieldKeys() {
 }
 /** 내가 저장해 바뀐 of: 그 칸(name=value)을 고를 때 본 것(from)과 저장한 뒤의 것(to) */
 export type OwnOf = { box: string; from: string; to: string };
-/** 잇따라 저장했으면(가→나→다) 처음 본 것에서 마지막 것으로 잇는다. 칸마다 하나만 둔다 */
-export function addOwnOf(all: OwnOf[], x: OwnOf): OwnOf[] {
-  const was = all.find((y) => y.box === x.box);
-  return [...all.filter((y) => y !== was), { ...x, from: was && was.to === x.from ? was.from : x.from }];
-}
-/**
- * 고른 표시를 새 화면에서 찾을 이름표. of 가 바뀐 것이 내 저장 때문이면 바뀐 뒤의 이름으로 찾는다. 다른 사람이 바꿨으면 그대로 두어 다시 고르지 않는다.
- * 예전엔 누가 바꿨는지 보지 않아, 여러 건을 골라 둔 채 한 건의 지급예정일을 저장하면 그 건이 풀리고 업체·계좌가 바뀌었다고 알렸다.
- */
-export function ownKey(key: string, all: OwnOf[]): string {
-  const x = all.find((y) => key.startsWith(`${y.box}\n${y.from}#`));
-  return x ? `${x.box}\n${x.to}${key.slice(`${x.box}\n${x.from}`.length)}` : key;
+/** 고른 표시를 새 화면에서 찾을 이름표. of 가 바뀐 것이 내 저장 때문이면 바뀐 뒤의 이름으로 찾는다. 다른 사람이 바꿨으면 그대로 두어 다시 고르지 않는다 */
+export function ownKey(key: string, x: OwnOf): string {
+  const was = `${x.box}\n${x.from}`;
+  return key.startsWith(`${was}#`) ? `${x.box}\n${x.to}${key.slice(was.length)}` : key;
 }
 /** of 를 뺀 이름표: 건은 그대로인데 of 가 바뀐 칸을 알아본다 */
 export const withoutOf = (key: string) => key.replace(/\n.*(?=#\d+$)/, "");

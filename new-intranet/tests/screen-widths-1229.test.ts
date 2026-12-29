@@ -63,6 +63,12 @@ describe("좁은 PC의 입력 표", () => {
     expect(few).toBeGreaterThanOrEqual(42); // 「1,600」
     // 선택 22, 견적가 70, 매출이익 74, 페이먼트 72 는 글자가 정한다. 여백은 2px 둘과 줄 1px
     expect(money * 2 + few * 2 + pick * 2 + co + remark + acts + 22 + 70 + 74 + 72 + 12 * 5).toBeLessThanOrEqual(NARROW);
+    // 폭 숫자만으로는 알 수 없는 것: 위아래로 놓고 줄을 바꾸는 규칙이 빠지면 칸이 다시 넓어진다
+    for (const [sel, p, v] of [
+      [".lines-tbl td.row-actions", "white-space", "normal"], [".lines-tbl td.row-actions", "width", "80px"], [".lines-tbl td", "padding", "3px 2px"], [".lines-tbl .cell.calc:not(input)", "padding", "3px 0"],
+      [".lines-tbl span.cell:not(.n)", "white-space", "normal"], [".lines-tbl span.cell:not(.n)", "overflow-wrap", "anywhere"], [".lines-tbl td.pick-cell .line-move", "display", "flex"], [".lines-tbl td.pick-cell .line-move", "width", "22px"],
+      ['.lines-tbl td.pick-cell input[type="checkbox"]', "display", "block"], [".lines-tbl .adjust-remark > input.cell.in", "flex-basis", "100%"],
+    ]) expect(val(sel, p, AT), `${sel} ${p}`).toBe(v);
     const byWindow = rules.filter((r) => /max-width/.test(r.ctx) && !r.ctx.includes("@container") && r.ctx !== PHONE && r.sel.some((x) => x.startsWith(".lines-tbl")));
     expect(byWindow.map((r) => r.sel[0])).toEqual([]);
   });

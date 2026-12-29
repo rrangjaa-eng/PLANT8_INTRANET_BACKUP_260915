@@ -68,17 +68,18 @@ class Target extends EventTarget {
   removeEventListener(type: string, f: EventListenerOrEventListenerObject | null, o?: boolean | EventListenerOptions) { super.removeEventListener(type, f, typeof o === "boolean" ? { capture: o } : o); }
 }
 
-let forms: Form[], box: Record<string, string>, frames: Map<number, () => void>, watch: Set<() => void>, stands: boolean, doc: EventTarget;
+let forms: Form[], box: Record<string, string>, frames: Map<number, () => void>, watch: Set<() => void>, stands: boolean, who: string, doc: EventTarget;
 beforeEach(() => {
   vi.resetModules();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   [forms, box, frames, watch, stands] = [[], {}, new Map(), new Set(), true];
+  who = "10";
   let n = 0;
   vi.stubGlobal("window", Object.assign(new Target(), { name: "" }));
   vi.stubGlobal("location", { get pathname() { return at.path; }, get search() { return at.query && `?${at.query}`; } });
   doc = Object.assign(new Target(), {
     title: "시험 화면", body: {}, documentElement: { hasAttribute: () => false, toggleAttribute: () => {} }, getElementById: () => null, createElement: () => new Note(),
-    querySelector: (s: string) => (s.includes("data-oops") ? null : s.includes("#main") ? (stands ? {} : null) : { dataset: { who: "10" } }),
+    querySelector: (s: string) => (s.includes("data-oops") ? null : s.includes("#main") ? (stands ? {} : null) : { dataset: { who } }),
     querySelectorAll: () => forms.filter((f) => f.dataset.busy),
   });
   Object.defineProperty(doc, "forms", { get: () => forms });
@@ -328,19 +329,72 @@ describe("저장하고 돌아와도 고른 것이 남는다(불편-1~3)", () => 
     expect(on(next)).toBe("");
     a.leave();
   });
-  it("페이먼트 목록: 내가 지급예정일을 바꾼 건은 고른 채로 두고, 남이 바꾼 건은 풀고 알린다", async () => {
-    const list = (a: string, b: string) => new Form("due-many", new Box_("pick", "7", `1/${a}`), new Box_("pick", "8", `1/${b}`));
-    const one = (d: string) => new Form("due-7", new Input("num", "7", "hidden"), new Input("_due_seen", `1/${d}`, "hidden"), new Input("due_date", d, "date"));
-    const l = list("2027-01-05", "2027-01-05"), f = one("2027-01-05"), a = await start("/payments", "", l, f);
-    await tick(l, "7", "8");
-    await a.type(f, "due_date", "2027-01-09");
+  it("그 사이 다른 직원으로 로그인했으면 앞 직원이 고른 것을 잊는다", async () => {
+    const next = group("1", "2", "3"), g = group("1", "2", "3"), f = bulk(), a = await start("/projects/1/lines", "", g, f);
+    await tick(g, "1", "3");
     await a.send(f);
     await show();
-    await a.go("/payments", "msg=ok");
-    const next = list("2027-01-09", "2027-01-06");
-    await show(next, one("2027-01-09"));
-    expect(on(next)).toBe("7");
-    expect(a.left().join()).toMatch(/pick/);
+    who = "11";
+    await a.go("/projects/1/lines", "msg=ok");
+    await show(next, bulk());
+    expect(on(next)).toBe("");
     a.leave();
+  });
+
+  const list = (a: string, b = "05") => new Form("due-many", new Box_("pick", "7", `1/2027-01-${a}`), new Box_("pick", "8", `1/2027-01-${b}`));
+  const one = (d: string, n = "7") => new Form(`due-${n}`, new Input("num", n, "hidden"), new Input("_due_seen", `1/2027-01-${d}`, "hidden"), new Input("due_date", `2027-01-${d}`, "date"));
+  type Page = Awaited<ReturnType<typeof start>>;
+  /** f 의 날짜를 저장하고 새 화면(next)이 선다 */
+  const save = async (a: Page, f: Form, d: string, flash: string, ...next: Form[]) => {
+    await a.type(f, "due_date", `2027-01-${d}`);
+    await a.send(f);
+    await show();
+    await a.go("/payments", flash);
+    await show(...next);
+    await a.go("/payments", ""); // 안내를 주소에서 뗀다
+  };
+  it("페이먼트 목록: 내가 지급예정일을 바꾼 건은 이어서 두 번 바꿔도 고른 채로 두고, 남이 바꾼 건은 풀고 알린다", async () => {
+    const l = list("05"), f = one("05"), a = await start("/payments", "", l, f);
+    await tick(l, "7", "8");
+    const l2 = list("09", "06"), f2 = one("09"), l3 = list("12", "06");
+    await save(a, f, "09", "msg=ok&own=1", l2, f2);
+    expect(on(l2)).toBe("7");
+    expect(a.left().join()).toMatch(/pick/);
+    await save(a, f2, "12", "msg=ok&own=1", l3, one("12"));
+    expect(on(l3)).toBe("7");
+    a.leave();
+  });
+  it("남이 먼저 같은 날짜로 저장해 바뀐 것이 없으면(own 없음) 풀고 알린다", async () => {
+    const l = list("05"), f = one("05"), a = await start("/payments", "", l, f), l2 = list("09");
+    await tick(l, "7", "8");
+    await save(a, f, "09", "msg=그대로", l2, one("09"));
+    expect(on(l2)).toBe("8");
+    a.leave();
+  });
+  it("앞서 내가 바꾼 기록이 남아, 나중에 남이 같은 날짜로 바꾼 것까지 내 것으로 보지 않는다", async () => {
+    const l = list("05"), f = one("05"), a = await start("/payments", "", l, f);
+    await tick(l, "7");
+    const l2 = list("09"), other = one("05", "8");
+    await save(a, f, "09", "msg=ok&own=1", l2, other);
+    const l3 = list("05"), other2 = one("06", "8"); // 남이 5일로 되돌렸다
+    await save(a, other, "06", "msg=ok&own=1", l3, other2);
+    expect(on(l3)).toBe("");
+    await tick(l3, "7");
+    const l4 = list("09"); // 남이 다시 9일로 바꿨다
+    await save(a, other2, "07", "msg=ok&own=1", l4, one("07", "8"));
+    expect(on(l4)).toBe("");
+    a.leave();
+  });
+  it("팝업에서 저장하면 같은 직원의 알림만 받는다", async () => {
+    for (const from of ["10", "11"]) {
+      const l = list("05"), a = await start("/payments", "", l), l2 = list("09");
+      await tick(l, "7");
+      window.dispatchEvent(new CustomEvent("p8:owndue", { detail: JSON.stringify({ who: from, x: { box: "pick=7", from: "1/2027-01-05", to: "1/2027-01-09" } }) }));
+      await show(l2);
+      expect(on(l2), from).toBe(from === "10" ? "7" : "");
+      a.leave();
+      vi.resetModules();
+      box = {};
+    }
   });
 });
