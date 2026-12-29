@@ -64,6 +64,8 @@ describe("좁은 PC의 입력 표", () => {
     const pick = Math.max(w(".lines-tbl td.pick :is(select, input).cell.in"), w(".lines-tbl span.cell:not(.n)")), co = w('.lines-tbl input.cell.in[name$="company"]'), remark = w(".lines-tbl input.cell.in:not(.n)"), acts = w(".lines-tbl td.row-actions");
     for (const x of [money, few, pick, co, remark, acts]) expect(x).toBeGreaterThan(0);
     expect(few).toBeGreaterThanOrEqual(42); // 「1,600」
+    expect(money).toBeGreaterThanOrEqual(82); // 아홉 자리
+    expect(co).toBeGreaterThanOrEqual(96); // 여덟 자
     // 선택 22, 견적가 70, 매출이익 74, 페이먼트 72 는 글자가 정한다. 여백은 2px 둘과 줄 1px
     expect(money * 2 + (fewCol - 5) * 2 + pick * 2 + co + remark + acts + 22 + 70 + 74 + 72 + 12 * 5).toBeLessThanOrEqual(NARROW);
     // 폭 숫자만으로는 알 수 없는 것: 위아래로 놓고 줄을 바꾸는 규칙이 빠지면 칸이 다시 넓어진다

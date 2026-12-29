@@ -1,5 +1,6 @@
 "use client";
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import type { Reply } from "@/lib/action";
 import { asking, movedAway, staleNotice } from "./FormKeeper";
 import { askOneMore } from "./oneMore";
@@ -14,6 +15,7 @@ const LOST = "응답을 받지 못했습니다. 인터넷 연결을 확인하고
  * 같은 표를 쓰고, show 가 적었던 값을 돌려준다(sendOnce).
  */
 export function useAsk<R extends Reply>(kind: string, action: (fd: FormData) => Promise<R>, done: (r: R) => void, refused?: (r: R) => void) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, start] = useTransition();
@@ -50,6 +52,7 @@ export function useAsk<R extends Reply>(kind: string, action: (fd: FormData) => 
         if (!r) return;
         if (!r.ok) {
           setError(r.msg);
+          if (r.stale) router.refresh(); // 줄 저장(RowToasts)과 같다: 다른 직원이 연 화면이면 새 틀이 와서 새로 연다(DataEpoch)
           return refused?.(r);
         }
         setOpen(false);

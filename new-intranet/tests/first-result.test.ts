@@ -101,6 +101,7 @@ beforeAll(async () => {
   const used = new Set((await rows<{ n: number }>("SELECT pro_num n FROM fone_project WHERE pro_num BETWEEN 900000 AND 999999")).map((r) => r.n));
   let free = 999999;
   while (used.has(free)) free--;
+  if (free < 900000) throw new Error("시험에 쓸 빈 프로젝트 번호(900000~999999)가 없습니다. 시험 DB를 새로 만드세요.");
   pro = (await exec("INSERT INTO fone_project (pro_num, project_name, writeid, subteam, common_project, project_date) VALUES (?, ?, ?, ?, 'common', '2026.11.20')", [free, T, owner.neo_id, staff.neo_subteam])).insertId;
   await exec("INSERT INTO fone_card (card_name, card_num) VALUES ('__t카드', ?)", [T]);
   cardName = T;

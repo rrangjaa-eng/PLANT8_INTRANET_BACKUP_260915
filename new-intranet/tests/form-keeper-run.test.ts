@@ -309,6 +309,8 @@ describe("다른 직원으로 바뀐 화면", () => {
     t.put("10"); // 같은 직원이 다른 탭을 열었다
     window.dispatchEvent(new Event("focus"));
     expect([t.went, t.html, a.left()]).toEqual([[], [], ["gone|가"]]);
+    t.put(""); // 다른 탭에서 로그인 단추를 눌렀다. 누구인지는 화면을 받아야 안다
+    expect(t.went).toEqual([]);
     t.put("11");
     expect([t.went, t.html, a.left(), isDirty(), ownerNow()]).toEqual([[expect.stringMatching(/^\/projects\?error=로그인한 직원이 바뀌어/)], ["data-other"], [], false, "10"]);
     const next = new Form("bulk-due", new Input("due", "")); // 새로 열리기 전에 화면이 또 바뀌어도 되살리지 않는다
@@ -347,6 +349,8 @@ describe("다른 직원으로 바뀐 화면", () => {
     t.put("11"); // 다른 탭에서 로그인했다 나갔다
     vi.setSystemTime(Date.now() + 1000);
     await a.send(login);
+    expect(t.now().who).toBe(""); // 다른 탭에 알렸다
+    vi.setSystemTime(Date.now() + 1000);
     const again = new Form("memo", new Input("m", ""));
     run.mount(Page, { of: "10" });
     await a.go("/payments", "");
@@ -374,14 +378,14 @@ describe("다른 직원으로 바뀐 화면", () => {
     a.leave();
   });
   it("다른 직원이 로그인한 뒤에 늦게 뜬 앞 직원의 화면은 다른 탭에 알리지 않고 저만 새로 연다. 그 뒤에 부른 화면은 알린다", async () => {
-    for (const [at, late] of [[5, true], [-5, false], [HOURS, false]] as const) { // 이 문서를 부른 때와 견준 때(ms). 앞으로 간 시계로 적힌 것은 믿지 않는다
+    for (const [at, late, who = "11"] of [[5, true], [-5, false], [HOURS, false], [5, true, ""]] as const) { // 이 문서를 부른 때와 견준 때(ms). 앞으로 간 시계로 적힌 것은 믿지 않는다
       vi.resetModules();
       vi.stubGlobal("performance", { timeOrigin: Date.now() - 100 });
       const t = shared();
-      t.put("11", performance.timeOrigin + at);
+      t.put(who, performance.timeOrigin + at); // "": 다른 탭에서 로그인 단추를 눌렀다
       const { useOwner } = await import("@/components/DataEpoch");
       run.mount(({ of }: { of: string }) => (useOwner(of), null), { of: "10" }).unmount();
-      expect([t.went.length, t.now().who], String(at)).toEqual(late ? [1, "11"] : [0, "10"]);
+      expect([t.went.length, t.now().who], String(at)).toEqual(late ? [1, who] : [0, "10"]);
     }
   });
   it("자료 판이 바뀐 뒤 같은 탭에서 처음 연 문서도 화면을 연 직원 번호를 보낸다. 저장소를 못 쓰면 틀을 새로 받은 때만 안다", async () => {
