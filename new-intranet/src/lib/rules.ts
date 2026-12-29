@@ -267,7 +267,7 @@ export function projectDeleteBlock(m: Member, p: ProjectFlags, n: ProjectChildre
 
 /**
  * SQL 판: 딸린 것 때문에 프로젝트를 지울 수 없는가 (projectDeleteBlock 의 페이먼트·법카·리저브·견적 줄 막기와 같은 답. 권한·회계 원장은 부르는 곳이 따로 본다).
- * 화면 삭제·15분 가져오기(예전 인트라넷에서 지운 프로젝트)·전환 정리(새 인트라넷에서 지운 프로젝트)가 같은 규칙으로 지운다.
+ * 화면 삭제·15분 가져오기(예전 인트라넷에서 지운 프로젝트)가 같은 규칙으로 지운다.
  * p: 프로젝트 줄 별칭. tables: 쓸 표 이름(없는 표는 빼면 그 막기를 보지 않는다). flags: 프로젝트 표에 있는 승인 칸.
  */
 export function projectChildBlockSql(
