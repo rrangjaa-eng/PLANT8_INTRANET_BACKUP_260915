@@ -182,6 +182,9 @@ describe("견적서 항목 표의 비고", () => {
   it("띄어쓰기 없는 긴 비고도 칸 안에서 줄을 바꿔 표가 종이 밖으로 나가지 않는다", () => {
     expect(printCss).toMatch(/\.quote-print \.rp-lines td\.memo \{[^}]*min-width: \d+mm;[^}]*overflow-wrap: anywhere/);
     expect(src("src/components/QuotePrint.tsx")).toContain('<td className="l memo">{l.remark}</td>');
+    // 금액 칸은 비고 칸 규칙이 닿지 않고 한 줄로 남는다
+    expect(printCss).toMatch(/\.print-doc \.rp-lines td\.n \{[^}]*white-space: nowrap/);
+    expect(src("src/components/QuotePrint.tsx")).not.toMatch(/className="[^"]*\bn\b[^"]*\bmemo\b|className="[^"]*\bmemo\b[^"]*\bn\b/);
   });
 });
 
@@ -189,7 +192,7 @@ describe("목록 인쇄", () => {
   it("목록 인쇄에서 숫자·낱말을 가운데서 끊지 않는다 (anywhere 는 칸을 한 글자 폭까지 줄인다)", () => {
     expect(printCss).toMatch(/\.box:not\(:has\(\.report\)\) \.tbl-wrap td \{[^}]*overflow-wrap: break-word/);
     // 인쇄 문서·목록 표 어디에도 anywhere 가 숫자 칸에 닿지 않게: 쓰는 곳은 금액 칸(td.n)을 따로 nowrap 으로 둔다
-    for (const m of printCss.matchAll(/([^{}]+)\{[^}]*overflow-wrap: anywhere[^}]*\}/g)) expect(m[1].trim(), "anywhere 를 쓰는 표 규칙").toMatch(/m-lines|print-doc|pd-remark|wrap/);
+    for (const m of printCss.matchAll(/([^{}]+)\{[^}]*overflow-wrap: anywhere[^}]*\}/g)) expect(m[1].trim(), "anywhere 를 쓰는 표 규칙").toMatch(/m-lines|print-doc|pd-remark|wrap|^\.quote-print \.rp-lines td\.memo$/);
   });
   it("인쇄에서 빼는 칸은 칸 폭 정의(col)까지 함께 뺀다: 표에 col 이 있으면 print-drop col 이 있다", () => {
     expect(printCss).toMatch(/\.print-drop \{ display: none !important; \}/);
