@@ -15,7 +15,7 @@ export function Flash({ q }: { q: Record<string, string> }) {
   return (
     <>
       <StayNote text={reopened ? REOPEN_NOTE.trim() : ""} />
-      <DoneNote text={msg ?? ""} />
+      <DoneNote text={msg ?? ""} failed={!!q.error} />
       {q.error && <div className="flash error" role="alert" data-flash="error">{q.error}</div>}
       {(q.msg || q.error) && <FlashUrl />}
     </>

@@ -10,7 +10,7 @@ import { useNoticeLife } from "./useNoticeLife";
  * 더 할 일이 있다는 등 놓치면 안 되는 안내(noticeMs 가 null)는 다음 입력을 시작하거나 화면을 새로 받아도 남는다: 닫거나, 다음 결과가 오거나, 다른 화면으로 갈 때까지.
  * 같은 글이 연달아 와도 다시 보이게, 주소에 안내가 새로 붙을 때마다 새로 만든다(주소의 안내는 FlashUrl 이 뗀다).
  */
-export function DoneNote({ text }: { text: string }) {
+export function DoneNote({ text, failed = false }: { text: string; /** 이번 결과가 오류: 앞 결과의 안내를 함께 남기지 않는다 */ failed?: boolean }) {
   const path = usePathname();
   const query = useSearchParams().toString();
   const [n, setN] = useState(0);
@@ -20,7 +20,7 @@ export function DoneNote({ text }: { text: string }) {
     first.current = false;
   }, [query]);
   const [last, setLast] = useState({ path, text });
-  if (last.path !== path || (text && last.text !== text)) setLast({ path, text });
+  if (last.path !== path || ((text || failed) && last.text !== text)) setLast({ path, text });
   const shown = text || (last.path === path && noticeMs(last.text) === null ? last.text : "");
   return shown ? <Line key={`${n} ${shown}`} text={shown} /> : null;
 }

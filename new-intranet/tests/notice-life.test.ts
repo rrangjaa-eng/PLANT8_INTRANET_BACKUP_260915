@@ -39,6 +39,9 @@ describe("얼마나 보일까", () => {
       "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다.",
       "이미 삭제된 카드입니다.",
       "김하나 직원의 로그인 잠금을 풀었습니다. 지금 비밀번호로 다시 로그인할 수 있습니다.",
+      "김하나 직원 정보를 저장했습니다. 기획1 팀장은 김둘 님이 이어받았습니다.",
+      "이미 저장되었습니다. 저장이 두 번 전송되어 한 장만 만들었습니다.",
+      "「법인카드 1」은 이미 사용 중입니다.",
       "기록을 지웠습니다. 잔액이 그만큼 늘었습니다.",
     ]) expect(noticeMs(m), m).not.toBeNull();
   });
@@ -57,6 +60,8 @@ describe("얼마나 보일까", () => {
       "저장했습니다. 이 항목이 묶인 페이먼트(P.NO 12)를 열면 금액 칸이 새 실행가로 다시 채워집니다. 확인하고 저장(승인요청)해야 요청 금액이 바뀝니다.",
       "프로젝트를 수정했습니다. 행사일이 2027년으로 바뀌어 이월 표시는 지웠습니다. (행사)",
       "저장했습니다. 다만 저장한 뒤 처리에서 오류가 났습니다.",
+      "이 항목은 이미 페이먼트가 있어 그 페이먼트를 열었습니다.",
+      "관리팀 승인했습니다. 대표가 올린 페이먼트라 결재가 모두 끝났습니다. 지급예정일 2026.12.30. (P.NO 12)",
       "처음 보는 안내 문장입니다.",
       REOPEN_NOTE,
     ]) expect(noticeMs(m), m).toBeNull();
@@ -70,7 +75,7 @@ describe("언제 사라질까", () => {
     hidden: false,
     addEventListener: (k: string, f: (e: unknown) => void) => (on[k] ??= []).push(f),
     removeEventListener: (k: string, f: (e: unknown) => void) => { on[k] = (on[k] ?? []).filter((x) => x !== f); },
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }),
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 100, bottom: 100 }),
     contains: (x: unknown) => x === "안내",
     matches: (q: string) => (state.hover && q.includes(":hover")) || (state.focused && q.includes(":focus-within")),
   }) as unknown as HTMLElement;
@@ -86,7 +91,7 @@ describe("언제 사라질까", () => {
     el = make();
     for (const k of Object.keys(on)) delete on[k];
     Object.assign(state, { hidden: false, focus: true, dialog: false, hover: false, focused: false, covered: false });
-    vi.stubGlobal("document", { get hidden() { return state.hidden; }, hasFocus: () => state.focus, querySelector: () => (state.dialog ? {} : null), elementFromPoint: () => (state.covered ? "고정 메뉴" : "안내") });
+    vi.stubGlobal("document", { get hidden() { return state.hidden; }, hasFocus: () => state.focus, querySelector: () => (state.dialog ? {} : null), elementFromPoint: (_: number, y: number) => (state.covered && y < 10 ? "고정 메뉴" : "안내") });
   });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -125,6 +130,19 @@ describe("언제 사라질까", () => {
     state.hover = true;
     vi.advanceTimersByTime(6000);
     expect(gone).toHaveBeenCalledTimes(1);
+  });
+  it("두 번 보는 사이에 잠깐 올리거나 초점이 들어왔다 나가도 새로 잰다", () => {
+    for (const [k, e] of [["pointerover", { pointerType: "mouse" }], ["focusin", {}]] as const) {
+      gone.mockClear();
+      const p = mount(Part, { el, text: OK, on: k });
+      vi.advanceTimersByTime(5900);
+      on[k].forEach((f) => f(e));
+      vi.advanceTimersByTime(5800);
+      expect(gone, k).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(300);
+      expect(gone, k).toHaveBeenCalledTimes(1);
+      p.unmount();
+    }
   });
   it("상자가 늦게 붙어도(팝업이 넘긴 안내) 마우스를 올리면 남는다", () => {
     const p = mount(Part, { el: null, text: OK, on: 1 } as P);
@@ -184,12 +202,17 @@ describe("어느 안내에 쓰는가", () => {
   });
   it("놓치면 안 되는 안내는 화면을 새로 받아도 남고, 다음 입력이 치우지 않으며, 다음 결과가 오면 바뀐다", () => {
     const must = "저장했습니다. 아직 승인요청 전입니다.";
-    const p = mount(DoneNote, { text: must });
+    const p = mount(DoneNote, { text: must } as { text: string; failed?: boolean });
     p.update({ text: "" });
     expect(p.all()[0].props.text).toBe(must);
     const Line = p.all()[0].type as (x: { text: string }) => unknown;
     expect(mount(Line, { text: must }).all()[0].props["data-flash"]).toBeUndefined();
     expect(mount(Line, { text: "저장했습니다." }).all()[0].props["data-flash"]).toBe("msg");
+    p.update({ text: "", failed: true }); // 다음 저장이 실패: 오류만 남는다
+    expect(p.all()).toEqual([]);
+    p.update({ text: "" });
+    expect(p.all()).toEqual([]);
+    p.update({ text: must });
     p.update({ text: "저장했습니다." });
     expect(p.all()[0].props.text).toBe("저장했습니다.");
     p.update({ text: "" });

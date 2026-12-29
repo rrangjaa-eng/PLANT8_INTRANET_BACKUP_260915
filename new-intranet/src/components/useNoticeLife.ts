@@ -27,18 +27,21 @@ export function useNoticeLife(el: HTMLElement | null, text: string, on: unknown,
       clearInterval(t);
       now.current.gone();
     }, TICK);
-    const over = (e: PointerEvent) => { touched.current = e.pointerType === "touch"; };
+    const over = (e: PointerEvent) => { touched.current = e.pointerType === "touch"; if (!touched.current) seen = 0; };
+    const into = () => { seen = 0; };
     el.addEventListener("pointerover", over);
+    el.addEventListener("focusin", into);
     return () => {
       clearInterval(t);
       el.removeEventListener("pointerover", over);
+      el.removeEventListener("focusin", into);
     };
   }, [el, text, on]);
 }
 
-/** 지금 사람 눈에 보이는가: 상자 한가운데에 있는 것이 이 안내인가 */
+/** 지금 사람 눈에 보이는가: 상자의 첫 줄·가운데·끝 줄 자리에 있는 것이 모두 이 안내인가(고정된 메뉴가 한 줄만 가려도 다 읽을 수 없다) */
 function visible(el: HTMLElement): boolean {
   if (document.hidden || !document.hasFocus() || document.querySelector("dialog[open]")) return false;
   const r = el.getBoundingClientRect();
-  return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  return [r.top + 2, r.top + r.height / 2, r.bottom - 2].every((y) => el.contains(document.elementFromPoint(r.left + r.width / 2, y)));
 }
