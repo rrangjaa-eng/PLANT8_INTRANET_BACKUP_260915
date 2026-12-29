@@ -37,7 +37,6 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
   await requireAdminTeam();
   const q = sp(await searchParams);
   const [cut, log, health, state] = await Promise.all([getCutover(), recentSyncLog(200), syncHealth(), getSyncState()]);
-  const failing = syncFailing(health);
   // 전환·자동 실행을 말하는 글은 모두 여기서 받는다. 한 달 뒤 정리를 마치면 자동 실행이 없는 것이 정상이다
   const pace = syncPaceOf(cut, state, health);
   // 전환 뒤 예전 인트라넷 비교가 어떤지는 한 달 뒤 정리와 같은 함수로 본다
@@ -46,6 +45,8 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
   const notes = log.filter((r) => r.kind !== "실행").slice(0, 100);
   const pending = cut?.status === "requested" || cut?.status === "running";
   const done = cut?.status === "done";
+  // 예약하기 전에 난 실패·멈춤의 글은 예약·진행 중에는 보이지 않는다: 거기 적힌 할 일(「다시 예약해 주세요」)을 이미 했다. 예약한 뒤에 난 실패는 보인다
+  const failing = syncFailing(health) && !(pending && health.failed!.run_at < (cut.requested_at ?? ""));
   const wipes = done || pending ? [] : await cutoverWipeCounts();
   // 예약하는 순간 모두의 저장이 막힌다: 방금까지 저장하던 사람이 있으면 예약 전에 보여 준다(근무 시간 중 예약으로 여러 사람이 막히지 않게)
   const editors = done || pending ? [] : await recentEditors(CUTOVER_QUIET_MIN);
@@ -191,7 +192,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             {cut.finished_at && <> · 끝 {showStamp(cut.finished_at)}</>}
           </p>
         )}
-        {lost ? <p className="chip bad prewrap">{BASE_LOST_DO}</p> : cut?.message && <p className={`${cut.status === "failed" || cut.status === "broken" ? "chip bad" : "muted"} prewrap`}>{cut.message}</p>}
+        {lost ? <p className="chip bad prewrap">{BASE_LOST_DO}</p> : !pending && cut?.message && <p className={`${cut.status === "failed" || cut.status === "broken" ? "chip bad" : "muted"} prewrap`}>{cut.message}</p>}
         {done ? (
           <>
             <p>새 인트라넷은 이제 예전 인트라넷 자료와 cafe24 인트라넷 자료로 운영 중입니다. 다시 전환할 수 없습니다.</p>

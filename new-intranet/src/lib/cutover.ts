@@ -216,7 +216,7 @@ async function requestOn(c: PoolConnection, by: { neo_id: string; neo_name?: str
     status: "requested",
     from_broken: fromBroken ? 1 : 0,
     dump_ref: target.ref,
-    message: fromBroken ? cur.message : null, // 왜 멈췄는지는 그대로 보여 준다
+    message: fromBroken ? cur.message : null, // 취소하거나 시작 전에 그만둬 멈춤으로 돌아가면 다시 보인다(예약·진행 중에는 화면이 보이지 않는다)
     requested_by: by.neo_id,
     requested_name: by.neo_name ?? null,
     requested_at: nextRequestedAt(cur.requested_at),

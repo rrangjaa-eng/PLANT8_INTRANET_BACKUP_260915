@@ -1,6 +1,6 @@
 /**
  * 모든 화면에 띄우는 안내의 글과 규칙(순수 함수, DB를 쓰지 않는다). 값을 모으는 곳은 lib/siteNotes.ts, 그리는 곳은 components/SiteNotes.tsx.
- *   blocked = 지금 저장할 수 없는 까닭(cutover.savesBlocked) · trial = 전환 전 「시험 기간」 · notice = 관리팀 공지 · source = 맨 아래 「예전 인트라넷 자료 …까지」
+ *   blocked = 지금 저장할 수 없는 까닭 · trial = 전환 전 「시험 기간」 · notice = 관리팀 공지 · source = 맨 아래 「예전 인트라넷 자료 …까지」
  */
 import type { Settings } from "./settingsRules";
 import { dumpTimeKst, sourceSilent } from "./syncDump";
@@ -9,9 +9,13 @@ import { nowKst, showStamp } from "./dates";
 export type SourceNote = { text: string; bad: boolean };
 export type SiteNotes = { blocked: string | null; trial: string | null; notice: string | null; source: SourceNote | null };
 
-/** 전환 전 모든 화면 위에 늘 있는 안내(불편-7·48). 전환이 끝나면(cutoverDone) 저절로 사라진다. 남는 것은 cutover.ts CUTOVER_KEEP 과 맞춘다 */
-export const TRIAL_NOTE =
-  "시험 기간입니다. 프로젝트·페이먼트·법인카드·업체·클라이언트는 예전 인트라넷에 입력해 주세요. 새 인트라넷에만 입력한 이 자료는 전환할 때 지워집니다. 업체에 나눠 채운 은행·계좌번호·예금주는 남습니다.";
+/**
+ * 전환 전 모든 화면 위에 늘 있는 안내(불편-7·48). 어느 글을 보일지는 syncPace 가 정하고, 전환이 끝나면 저절로 사라진다. 남는 것은 cutover.ts CUTOVER_KEEP 과 맞춘다.
+ * 전환 때문에 저장이 막힌 동안(예약·진행·멈춤)에는 예전 인트라넷에도 입력하면 안 되므로 TRIAL_STOP 을 보인다
+ */
+const trialText = (where: string) => `시험 기간입니다. ${where} 새 인트라넷에만 입력한 이 자료는 전환할 때 지워집니다. 업체에 나눠 채운 은행·계좌번호·예금주는 남습니다.`;
+export const TRIAL_NOTE = trialText("프로젝트·페이먼트·법인카드·업체·클라이언트는 예전 인트라넷에 입력해 주세요.");
+export const TRIAL_STOP = trialText("전환이 끝날 때까지 예전 인트라넷과 새 인트라넷 모두 입력하지 마세요.");
 
 /** 관리팀 공지(불편-119). 종료일은 그날까지 보이고, 비워 두면 지울 때까지 보인다 */
 export function noticeText(st: Pick<Settings, "notice" | "noticeUntil">, todayIso: string): string | null {
@@ -45,8 +49,8 @@ export type SyncPace = {
   stopped: string | null; every: string; next: string;
   /** 설정 화면: 맨 위(무엇을 가져오는지) · 전환 상태 줄 · 실패 뒤에 어떻게 되는지 */
   lead: string; status: string; retry: string;
-  /** 모든 화면: 저장 막힘 띠(막지 않으면 null) · 맨 아래 한 줄(전환과 자동 실행 때문에 할 말이 없으면 null) */
-  blocked: string | null; foot: SourceNote | null;
+  /** 모든 화면: 저장 막힘 띠(막지 않으면 null) · 시험 기간 띠(전환이 끝났으면 null) · 맨 아래 한 줄(전환과 자동 실행 때문에 할 말이 없으면 null) */
+  blocked: string | null; trial: string | null; foot: SourceNote | null;
 };
 
 /** 기준을 모르는 멈춘 전환에서 할 일. 설정 화면과 가져오기 작업의 실패 기록이 함께 쓴다 */
@@ -72,13 +76,15 @@ export function syncPace({ checkedAt, failedAt, failing, cut, baseLost }: SyncSe
     : cut?.status === "canceled" || !cut ? "none" : (cut.status as CutPhase);
   // 버킷을 본 지 오래면 예약을 받지 않는다(cutover.cutoverRef)
   const redo = !checkedAt || syncLate(checkedAt, now) ? "자동 가져오기가 다시 된 뒤 아래에서 다시 예약하세요" : "아래에서 다시 예약하세요";
+  const say = words(phase, { every, next, redo, off, failing: !!failing });
   return {
     phase,
     state: running ? "running" : off ? "stopped" : failing ? "failing" : "ok",
     stopped: off ? `자동 가져오기가 지금 돌지 않습니다(${last ? `마지막으로 돈 때 ${showStamp(last)}` : "아직 한 번도 돌지 않음"}). 일부러 꺼 둔 것이 아니면 시스템 담당에게 알려 주세요.` : null,
     every,
     next,
-    ...words(phase, { every, next, redo, off, failing: !!failing }),
+    trial: phase === "done" ? null : say.blocked ? TRIAL_STOP : TRIAL_NOTE,
+    ...say,
   };
 }
 

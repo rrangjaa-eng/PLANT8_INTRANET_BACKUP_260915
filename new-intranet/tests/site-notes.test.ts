@@ -4,23 +4,23 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const user = vi.hoisted(() => ({ now: null as object | null }));
-const state = vi.hoisted(() => ({ blocked: null as string | null, done: false, syncFails: false, sync: null as object | null, cut: null as object | null, settings: { notice: "", noticeUntil: "" } }));
+const state = vi.hoisted(() => ({ held: false, syncFails: false, sync: null as object | null, cut: null as object | null, settings: { notice: "", noticeUntil: "" } }));
 vi.mock("@/lib/session", () => ({ currentUser: async () => user.now }));
 vi.mock("server-only", () => ({}));
 const old = vi.hoisted(() => ({ is: false }));
 vi.mock("@/lib/dataEpoch", () => ({ fromOldData: async () => old.is, OLD_DATA: "자료가 바뀜" }));
 vi.mock("@/lib/settings", () => ({ getSettings: async () => state.settings }));
-vi.mock("@/lib/cutover", () => ({
-  savesBlocked: async () => state.blocked,
-  cutoverDone: async () => state.done,
+vi.mock("@/lib/restoreHold", async (orig) => ({ ...(await orig<typeof import("@/lib/restoreHold")>()), restoreHeld: async () => state.held }));
+vi.mock("@/lib/cutover", async (orig) => ({
+  ...(await orig<typeof import("@/lib/cutover")>()),
   getCutover: async () => state.cut,
   getSyncState: async () => { if (state.syncFails) throw new Error("표 읽기 실패"); return state.sync; },
   syncHealth: async () => ({ checked: null, failed: null }),
-  syncPaceOf: () => syncPace({ checkedAt: (state.sync as { checked_at?: string } | null)?.checked_at }),
 }));
 import { GET } from "@/app/(app)/site-notes/route";
+import { RESTORE_HOLD_MSG } from "@/lib/restoreHold";
 import { forgetSiteNotes } from "@/lib/siteNotes";
-import { noticeText, sourceNote, SYNC_JOB_MAX_MIN, SYNC_LATE_MIN, SYNC_NEXT, syncPace, type SyncSeen, TRIAL_NOTE } from "@/lib/siteNotesText";
+import { noticeText, sourceNote, SYNC_JOB_MAX_MIN, SYNC_LATE_MIN, SYNC_NEXT, syncPace, type SyncSeen, TRIAL_NOTE, TRIAL_STOP } from "@/lib/siteNotesText";
 import { deviceName } from "@/lib/deviceName";
 import { whoLabel } from "@/lib/roles";
 
@@ -30,26 +30,26 @@ describe("모든 화면의 안내", () => {
   beforeEach(() => {
     user.now = { neo_num: 1 };
     old.is = false;
-    Object.assign(state, { blocked: null, done: false, syncFails: false, sync: null, cut: null, settings: { notice: "", noticeUntil: "" } });
+    Object.assign(state, { held: false, syncFails: false, sync: null, cut: null, settings: { notice: "", noticeUntil: "" } });
     forgetSiteNotes();
   });
   it("로그인한 사람에게 지금 막힌 까닭을 그대로 주고, 풀리면 null(남겨 두지 않는다). 브라우저에도 남기지 않는다", async () => {
-    state.blocked = "전환이 예약되어 있어 저장할 수 없습니다.";
+    state.cut = { status: "requested" };
     const r = await GET();
-    expect((await r.json()).blocked).toBe(state.blocked);
+    expect((await r.json()).blocked).toContain("전환이 예약되어 있어 저장할 수 없습니다.");
     expect(r.headers.get("cache-control")).toBe("no-store");
-    state.blocked = null;
+    state.cut = { status: "canceled" };
     expect((await (await GET()).json()).blocked).toBeNull();
   });
   it("자료가 통째로 바뀌기 전에 연 화면이면 그 까닭을 준다. 저장이 막힌 동안에는 막힌 까닭이 먼저다", async () => {
     old.is = true;
     expect((await (await GET()).json()).blocked).toBe("자료가 바뀜");
-    state.blocked = "막힘";
-    expect((await (await GET()).json()).blocked).toBe("막힘");
+    state.held = true;
+    expect((await (await GET()).json()).blocked).toBe(RESTORE_HOLD_MSG);
   });
   it("로그인하지 않았으면 아무것도 주지 않는다", async () => {
     user.now = null;
-    state.blocked = "막힘";
+    state.held = true;
     const r = await GET();
     expect(r.status).toBe(401);
     expect(await r.json()).toEqual({});
@@ -59,7 +59,7 @@ describe("모든 화면의 안내", () => {
     let j = await (await GET()).json();
     expect(j.trial).toBe(TRIAL_NOTE);
     expect(j.source.text).toContain("14:15까지");
-    state.done = true; // 보관한 자료 시각이 남아 있어도(30초) 바로 사라진다
+    state.cut = { status: "done" }; // 보관한 자료 시각이 남아 있어도(30초) 바로 사라진다
     j = await (await GET()).json();
     expect([j.trial, j.source]).toEqual([null, null]);
   });
@@ -70,10 +70,18 @@ describe("모든 화면의 안내", () => {
     log.mockRestore();
     expect([j.trial, j.source]).toEqual([TRIAL_NOTE, null]);
   });
+  it("막혀 있는데 가져오기 기록만 읽지 못해도, 저장 막힘과 입력하지 말라는 안내는 보인다", async () => {
+    Object.assign(state, { syncFails: true, cut: { status: "requested" } });
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const j = await (await GET()).json();
+    log.mockRestore();
+    expect([j.trial, j.source]).toEqual([TRIAL_STOP, null]);
+    expect(j.blocked).toContain("전환이 예약되어 있어");
+  });
   it("시험 기간 안내가 남는다고 한 것은 전환이 남기는 것이다", async () => {
     const { CUTOVER_KEEP } = await vi.importActual<typeof import("@/lib/cutover")>("@/lib/cutover");
     const kept = "업체에 나눠 채운 은행·계좌번호·예금주";
-    expect(TRIAL_NOTE).toContain(kept);
+    for (const t of [TRIAL_NOTE, TRIAL_STOP]) expect(t).toContain(kept);
     expect(CUTOVER_KEEP).toContain(kept);
   });
   it("틀은 처음 값만 그리지 않고 다시 묻는 안내를 쓴다", () => {
