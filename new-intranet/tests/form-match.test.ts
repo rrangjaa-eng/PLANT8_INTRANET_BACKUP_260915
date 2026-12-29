@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ActionForm } from "@/components/ActionForm";
-import { fieldKeys, FORM_KEYS, NOT_KEYS, withoutOf } from "@/lib/formMatch";
+import { fieldKeys, FORM_KEYS, NOT_KEYS } from "@/lib/formMatch";
 import { findForm, identOf } from "@/lib/keepForm";
 import { ROUND_FIELD } from "@/lib/round";
 
@@ -60,18 +60,6 @@ describe("적던 폼 찾기", () => {
       expect(s.match(new RegExp(`<ActionForm [^>]*round=\\{p\\.round\\} action=\\{${act}\\}`, "g")), f).toHaveLength(n);
       expect(s.match(new RegExp(`action=\\{${act}\\}`, "g")), f).toHaveLength(n);
     }
-  });
-  it("여러 건을 고르는 칸은 본 차례·날짜까지 이름이다: 바뀐 건은 다시 고르지 않고, 건은 있다는 것을 안다", () => {
-    const k = (of: string, n = "12") => fieldKeys()("pick", "checkbox", n, of);
-    expect(k("3/")).toBe(k("3/"));
-    expect(k("3/")).not.toBe(k("5/"));
-    expect(k("3/")).not.toBe(k("3/2026-12-24"));
-    expect(withoutOf(k("3/"))).toBe(withoutOf(k("5/")));
-    expect(withoutOf(k("3/"))).not.toBe(withoutOf(k("3/", "13")));
-    expect(withoutOf("money#1")).toBe("money#1");
-    const s = src("components/PayCells.tsx");
-    expect(s).toMatch(/<input key=\{dueSeenOf\(p\)\} type="checkbox"[^>]*name="pick"[^>]*data-of=\{dueSeenOf\(p\)\}/); // key: 화면만 다시 읽혀도 고른 표시가 풀린다
-    expect(src("components/FormKeeper.tsx")).toMatch(/keyOf\(el\.name, type, el\.value, el\.dataset\.of\)/);
   });
   it("새 등록 양식은 주소로 미리 고른 대상까지 같아야 다시 채운다: 다른 프로젝트의 영수증을 넣지 않는다", () => {
     const f = (pro: string) => ({ ident: identOf("", [["num", ""]], `card-new:${pro}`), names: ["used_date", "event_num"] });

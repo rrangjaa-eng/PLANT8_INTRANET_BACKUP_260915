@@ -50,18 +50,6 @@ describe("지급예정일 저장·승인", () => {
       expect(src(f), f).not.toMatch(/>저장 전</);
     }
   });
-  it("여러 건 저장: 고른 줄마다 저장된 날짜를 그 폼으로 함께 보내고, 저장되면 적던 날짜 대신 저장된 날짜를 보인다", () => {
-    const html = renderToStaticMarkup(createElement(PayDueField, { seen: "3/", saved: "", wish: A, form: "due-7", bulk: { pick: "pick-7", name: "_due_seen_7", form: "due-many" } }));
-    const sent = (name: string) => html.match(/<input type="hidden"[^>]*>/g)!.filter((x) => x.includes(`name="${name}"`));
-    for (const [name, form, value] of [["_due_seen", "due-7", "3/"], ["_due_shown", "due-7", A], ["_due_seen_7", "due-many", "3/"]]) {
-      expect(sent(name), name).toHaveLength(1);
-      expect(sent(name)[0]).toContain(`form="${form}"`);
-      expect(sent(name)[0]).toContain(`value="${value}"`); // 미리 넣은 희망일이 아니라 저장된 값
-    }
-    expect(html).toContain("저장 전");
-    expect(fs.readFileSync("src/components/PayDueField.tsx", "utf8")).toMatch(/also: picked/);
-    expect(fs.readFileSync("src/components/keepGroup.ts", "utf8")).toMatch(/e\.target === alsoNow\.current\?\.\(\)/);
-  });
   it("지급예정일 칸은 PayDueField 로만 그린다", () => {
     const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
     const at = walk("src").filter((f) => f.endsWith(".tsx") && fs.readFileSync(f, "utf8").includes('name="due_date"'));

@@ -21,7 +21,7 @@ const ACTIONS: Record<string, Kind> = {
   "projects/lineActions copyLine": "make", "projects/lineActions moveLine": "other", // 순서만 바꾼다: 옆 항목(beside)을 보내 서버가 지금 자리에서 옮긴다
   "projects/actions saveProject": "make+edit", "projects/actions projectApprove": "approve", "projects/actions removeProject": "delete", "projects/actions copyProjectAction": "make",
   "projects/carryActions carryDecide": "edit",
-  "payments/actions savePaymentAction": "make+edit", "payments/actions decidePayment": "approve", "payments/actions removePayment": "delete", "payments/actions savePayDue": "edit", "payments/actions savePayDues": "edit",
+  "payments/actions savePaymentAction": "make+edit", "payments/actions decidePayment": "approve", "payments/actions removePayment": "delete", "payments/actions savePayDue": "edit",
   "payments/actions notePaymentPrint": "other",
   "cards/actions saveCardUse": "make+edit", "cards/actions removeCardUse": "delete",
   "cards/actions returnCard": "make", // 프로젝트에서 뺀다. 늦게 다시 온 전송이 다시 붙인 것을 또 빼지 않게 등록과 같은 표를 쓴다

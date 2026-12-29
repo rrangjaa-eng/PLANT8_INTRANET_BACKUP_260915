@@ -94,8 +94,6 @@ type Kept<T, S extends T> = {
   start?: T;
   /** 무엇에 딸린 값인가(계좌·담당자는 그 업체와 고를 등록 계좌 목록, 지급예정일은 그 승인요청). 이것이 바뀌면 적던 값은 다른 것에 딸린 값이라 버리고 새 값으로 시작한다(4차 검토 1) */
   of?: string;
-  /** 이 값을 자기 폼 말고도 함께 저장하는 폼(지급예정일을 여러 건 골라 저장). 지금 이 줄을 고르지 않았으면 null */
-  also?: () => HTMLFormElement | null;
 };
 
 /**
@@ -103,7 +101,7 @@ type Kept<T, S extends T> = {
  * 지문이 바뀌면 ActionForm 이 폼을 새로 그리므로 저장 뒤에는 now 로 다시 시작한다. 폼을 그대로 둔 채 화면만 다시 불러와 now 가 바뀌어도 같은 규칙으로 합친다.
  * 지문이 없는 폼(지급예정일 칸)은 새로 서지 않으므로, 그 폼의 저장이 끝났다는 알림(FORM_SAVED)에 보낸 값을 저장된 것으로 친다.
  */
-export function useKeptValue<T, S extends T = T>({ key, now, same, tell, load = (v) => v as S, start = now, of = "", also }: Kept<T, S>) {
+export function useKeptValue<T, S extends T = T>({ key, now, same, tell, load = (v) => v as S, start = now, of = "" }: Kept<T, S>) {
   /** kept: 답을 못 받은 등록에서 되돌린, 사람이 고치지 않은 값. 화면이 새 기본값(start)을 보내도 두고, 저장된 것이 없음이 확인되면 새 기본값을 받는다 */
   type Seen = { saved: T; start: T; of: string; kept?: T };
   const box = useRef<HTMLElement>(null);
@@ -149,10 +147,9 @@ export function useKeptValue<T, S extends T = T>({ key, now, same, tell, load = 
     };
   }, [val, now, start, of]);
   const latest = useRef(val);
-  const alsoNow = useRef(also);
-  useLayoutEffect(() => { latest.current = val; alsoNow.current = also; }, [val, also]);
+  useLayoutEffect(() => { latest.current = val; }, [val]);
   useEffect(() => listen([
-    [window, "submit", (e: Event) => { sent.current = e.target === form() || e.target === alsoNow.current?.() ? { v: latest.current, form: e.target } : null; }, true],
+    [window, "submit", (e: Event) => { sent.current = e.target === form() ? { v: latest.current, form: e.target } : null; }, true],
     [window, FORM_SAVED, (e: Event) => { if ((e as CustomEvent<HTMLFormElement>).detail === (sent.current?.form ?? form())) saved.current(); }],
   ]), []);
   useKeepGroup({

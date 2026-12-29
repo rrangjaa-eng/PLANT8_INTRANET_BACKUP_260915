@@ -1289,8 +1289,6 @@ details.turn[open] > summary { font-weight: 600; }
   details.turn > summary { display: inline-block; position: relative; }
   details.turn > summary::before { content: ""; position: absolute; inset: -12px; }
   details.more > summary { line-height: var(--touch); }
-  .due-many label { min-height: var(--touch); }
-  .due-edit label.pick { min-width: var(--touch); min-height: var(--touch); justify-content: center; }
 }
 /* 결재란 아래 결재 단추: 표에 붙지 않게 띄우고, 날짜 칸과 단추의 글자 줄을 맞춘다 */
 table.sign + .row-actions { margin-top: 8px; }
@@ -1462,19 +1460,6 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-ledger input.num { width: 92px; }
 }
 
-/* 고르기 칸이 있는 줄도 날짜와 저장이 한 줄에. 폼은 칸을 차지하지 않는다(단추는 form 으로 이어져 있다) */
-td.due .due-edit:has(input[name=pick]) { display: grid; grid-template-columns: repeat(3, auto); justify-content: center; align-items: center; gap: 2px 4px; }
-td.due input[name=pick] { width: 16px; height: 16px; margin: 0; }
-td.due .due-edit:has(input[name=pick]) form { grid-column: 1 / -1; order: 1; }
-td.due .due-edit:has(input[name=pick]) form:not(:has(.error)) { position: absolute; }
-td.due .due-edit:has(input[name=pick]) :is(.due-unsaved, .clash-note) { grid-column: 2 / -1; order: 1; }
-@media screen and (max-width: 760px) {
-  .m-cards td.due .due-edit:has(input[name=pick]) { grid-template-columns: auto minmax(0, 1fr) auto; justify-content: stretch; gap: 4px 10px; }
-  .m-cards td.due input[name=pick] { width: 22px; height: 22px; }
-  .m-cards td.due .due-edit:has(input[name=pick]) input[type=date] { width: 100%; min-width: 0; }
-}
-.due-many { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 8px; }
-.due-many label { display: inline-flex; align-items: center; gap: 6px; }
 .pre { white-space: pre-wrap; }
 .tbl-diff td { white-space: normal; overflow-wrap: anywhere; }
 @media print {

@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import { AmountInput, MoneyInput } from "@/components/AmountInput";
 import { DateInput } from "@/components/DateInput";
 import { GoneOption } from "@/components/GoneOption";
-import { PayDueField, PayDueManyField } from "@/components/PayDueField";
+import { PayDueField } from "@/components/PayDueField";
 import { ProjectPick } from "@/components/ProjectPick";
 
 const SRC = path.resolve(__dirname, "../src");
@@ -28,7 +28,6 @@ const PARTS: Record<string, [ComponentType<never>, object]> = {
   DateInput: [DateInput as never, { name: "a" }],
   MoneyInput: [MoneyInput as never, { name: "a" }],
   PayDueField: [PayDueField as never, { seen: "0/", saved: "", wish: "" }],
-  PayDueManyField: [PayDueManyField as never, {}],
   ProjectPick: [ProjectPick as never, { name: "a", options: [], defaultValue: "", empty: "없음" }],
 };
 /** 이름표 안에 쓰지만 칸이 아닌 부품(고르는 칸 안의 선택지). 그려서 칸이 없는지 본다 */

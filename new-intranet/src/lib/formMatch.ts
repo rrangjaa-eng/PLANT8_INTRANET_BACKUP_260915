@@ -17,14 +17,11 @@ export const NOT_KEYS = new Set([
 
 /**
  * 칸의 이름표. 체크·고르기 칸은 값으로 부른다: 줄 차례가 바뀌어도 고른 건을 알아본다.
- * of(칸의 data-of): 무엇을 보고 고른 것인가. 여러 건을 골라 지급예정일을 넣는 칸은 건 번호가 같아도 승인요청 차례나 저장된 날짜가 바뀌면 다른 칸이다.
  */
 export function fieldKeys() {
   const count: Record<string, number> = {};
-  return (name: string, type: string, value: string, of = ""): string => {
-    const key = type === "checkbox" || type === "radio" ? `${name}=${value}${of && `\n${of}`}` : name;
+  return (name: string, type: string, value: string): string => {
+    const key = type === "checkbox" || type === "radio" ? `${name}=${value}` : name;
     return `${key}#${(count[key] = (count[key] ?? -1) + 1)}`;
   };
 }
-/** of 를 뺀 이름표: 건은 그대로인데 of 가 바뀐 칸을 알아본다 */
-export const withoutOf = (key: string) => key.replace(/\n.*(?=#\d+$)/, "");
