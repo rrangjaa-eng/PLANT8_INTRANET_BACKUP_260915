@@ -1,3 +1,4 @@
+import { ListCols } from "@/components/ListCols";
 import { Why } from "@/components/Why";
 import { DateInput } from "@/components/DateInput";
 import { ProjectApprove } from "@/components/ProjectApprove";
@@ -36,14 +37,17 @@ import { yes } from "@/lib/flags";
 export const metadata = { title: "프로젝트" };
 
 
-/** 「2027.01.01부터」를 날짜 / 부터 두 줄로: 승인 네 칸을 같은 폭으로 두려고(균형-14, 예전엔 이 글자 때문에 담당자 칸만 90px) */
-const waitLines = (chip: string) => (chip.endsWith("부터") ? <>{chip.slice(0, -2)}<wbr />부터</> : chip);
+/** 「2027.01.01부터」를 해 / 월.일 / 부터에서만 꺾는다: 승인 네 칸을 같은 좁은 폭으로 두려고(균형-14) */
+const waitLines = (chip: string) => {
+  const m = /^(\d{4}\.)?(.+)부터$/.exec(chip);
+  return m ? <>{m[1]}{m[1] && <wbr className="y" />}{m[2]}<wbr />부터</> : chip;
+};
 
 function Flag({ v }: { v: string | null }) {
   return yes(v) ? <span className="chip yes">승인</span> : <span className="chip no">미승인</span>;
 }
 
-function TotalRow({ label, t, tail }: { label: string; t: Totals; tail: number }) {
+function TotalRow({ label, t }: { label: string; t: Totals }) {
   return (
     <tr className="total">
       <td colSpan={6} className="l m-title">{label}</td>
@@ -51,7 +55,7 @@ function TotalRow({ label, t, tail }: { label: string; t: Totals; tail: number }
       <td colSpan={4} className="step-all" />
       <td className="step-now" />
       {/* 바로가기·삭제 칸 자리: 인쇄 때는 버튼 칸이 빠지므로 같이 뺀다(print-drop) */}
-      <td colSpan={tail - 4} className="print-drop" />
+      <td colSpan={2} className="print-drop" />
     </tr>
   );
 }
@@ -98,8 +102,6 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const canDel = list.filter((p) => !projectDeleteBlock(me, p, childrenOf(p)));
   // 삭제 확인창의 글과 단추가 보낼 지문: 함께 지워지는 것을 한 번 읽어 둘 다 만든다
   const toDelete = await projectDeleteSeen(canDel);
-  // 지울 수 있는 줄이 하나도 없으면 「삭제」 칸째 그리지 않는다(균형-06)
-  const delCol = canDel.length > 0;
   // 검색 칸의 국·팀·등록자는 내가 볼 수 있는 프로젝트에 있는 값만 (주소로 들어온 값은 고른 채로 보이게 더한다. 등록자는 아이디 그대로: 이름을 찾아 주면 볼 수 없는 직원의 이름을 알려 주게 된다)
   const withPicked = (xs: string[], v?: string) => (v && !xs.includes(v) ? [...xs, v] : xs);
   const people = await personNames(list.map((p) => p.writeid));
@@ -113,6 +115,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const mgmt = isMgmt(me);
   const filtered = Object.entries(f).some(([k, v]) => v && !(k === "gyear" && v === "all"));
   const clientNames = [...new Set(clients.map((c) => c.partner_name ?? "").filter(Boolean))];
+
+  const none = turn && f.gyear === "all" && Object.entries(f).every(([k, v]) => !v || k === "gyear" || k === "awaitsMe") ? "지금 내 차례인 프로젝트가 없습니다." : filtered ? f.gyear === "all" ? "검색 조건에 맞는 프로젝트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "검색 조건에 맞는 프로젝트가 없습니다. 연도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 프로젝트가 없습니다. 「프로젝트 등록」으로 시작하세요.";
 
   return (
     <div className="m-page">
@@ -175,20 +179,21 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       <p className={f.client_id ? "muted" : "muted f-count-m"}><span className="f-count-m">{total.toLocaleString()}건{f.client_id ? " · " : null}</span>{f.client_id ? <>클라이언트 「{clients.filter((c) => sameName(c.partner_id, f.client_id)).map((c) => c.partner_name).join(", ") || f.client_id}」만 보는 중 <Link href="/projects">전체 보기</Link></> : null}</p>
 
       <div className="tbl-wrap m-cards m-projects">
-        <table>
+        <table className="cols-projects">
+          <ListCols of="projects" />
           <thead>
             <tr>
               <SortTh k="code" ctx={sc} rowSpan={2} title="프로젝트 번호">번호</SortTh><SortTh k="client" ctx={sc} rowSpan={2}>클라이언트<br /><span className="sub">담당자</span></SortTh><SortTh k="date" ctx={sc} rowSpan={2}>행사일</SortTh><SortTh k="name" ctx={sc} rowSpan={2}>행사명</SortTh><SortTh k="team" ctx={sc} rowSpan={2}>국 · 팀</SortTh><SortTh k="writer" ctx={sc} rowSpan={2}>등록자</SortTh>
               <SortTh k="invoice" ctx={sc} rowSpan={2}>계산서</SortTh><SortTh k="quotation" ctx={sc} rowSpan={2} className="gold">사전견적</SortTh><SortTh k="expect" ctx={sc} rowSpan={2} className="gold">견적금액</SortTh><SortTh k="execute" ctx={sc} rowSpan={2} className="gold">실행금액</SortTh><SortTh k="rate" ctx={sc} rowSpan={2} className="gold">수익률</SortTh>
-              <th colSpan={4} className="grp step-all">승인</th><th rowSpan={2} className="step-now">결재 차례</th><th rowSpan={2} className="print-drop">바로가기</th>{delCol && <th rowSpan={2} className="print-drop">삭제</th>}
+              <th colSpan={4} className="grp step-all">승인</th><th rowSpan={2} className="step-now">결재 차례</th><th rowSpan={2} className="print-drop">바로가기</th><th rowSpan={2} className="print-drop">삭제</th>
             </tr>
             <tr>
               <SortTh k="manager" ctx={sc} className="step-all">담당자</SortTh><SortTh k="leader" ctx={sc} className="step-all">팀장</SortTh><SortTh k="admin" ctx={sc} className="step-all">관리팀</SortTh><SortTh k="ceo" ctx={sc} className="step-all">대표</SortTh>
             </tr>
           </thead>
           <tbody>
-            <TotalRow label={mgmt ? "합계" : "합계 (내 팀·공통 프로젝트)"} t={all} tail={delCol ? 6 : 5} />
-            <TotalRow label={mgmt ? "최종완료건(관리팀 승인)" : "최종완료건(관리팀 승인, 내 팀·공통)"} t={admin} tail={delCol ? 6 : 5} />
+            <TotalRow label={mgmt ? "합계" : "합계 (내 팀·공통 프로젝트)"} t={all} />
+            <TotalRow label={mgmt ? "최종완료건(관리팀 승인)" : "최종완료건(관리팀 승인, 내 팀·공통)"} t={admin} />
             {list.map((p) => {
               const del = toDelete.get(p.pro_num);
               /* 맨 앞 칸은 순번 대신 프로젝트 번호. 번호는 번호 칸과 행사명 앞 [번호] 두 곳에 보인다 (옛 3자리 번호도 인식) */
@@ -224,8 +229,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                     {isCommon(p.common_project) ? <> <Why className="chip info" text="모든 팀이 보는 공통 프로젝트">공통</Why></> : null}
                     {p.po_number ? <span className="sub">PO {p.po_number}</span> : null}
                   </td>
-                  <td className="nowrap" data-l="국 · 팀">{teamName(p.subteam)}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
-                  <td className="nowrap" data-l="등록자" title={p.writeid ?? undefined}>{people.get(nameKey(p.writeid))?.name}</td>
+                  <td className="nowrap name-cell" data-l="국 · 팀">{teamName(p.subteam)}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
+                  <td className="nowrap name-cell" data-l="등록자" title={p.writeid ?? undefined}>{people.get(nameKey(p.writeid))?.name}</td>
                   <ProjectFigureCells f={{ invoice: invoiceTotalOf(p), quotation: Number(p.project_quotation ?? 0), expect: Number(p.expect_total), execute: Number(p.execute_total) }} />
                   <td className="c m-step m-first step-all" data-l="담당자">{step.manager ?? <Flag v={p.confirm_manager} />}</td>
                   <td className="c m-step step-all" data-l="팀장">{step.leader ?? <Flag v={p.confirm_kuckjang} />}</td>
@@ -242,7 +247,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                       <CopyProject pro={p.pro_num} name={shownName(p.project_name)} />
                     </div>
                   </td>
-                  {delCol && <td className="m-del print-drop">
+                  <td className="m-del print-drop">
                     {del && (
                       <ActionForm action={removeProject} ver={del.ver}>
                         <input type="hidden" name="pro_num" value={p.pro_num} />
@@ -250,14 +255,16 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                         <DelButton message={projectDeleteMessage(del)} what={p.project_name ?? "프로젝트"} />
                       </ActionForm>
                     )}
-                  </td>}
+                  </td>
                 </tr>
               );
             })}
             {!list.length && (
-              <tr><td colSpan={delCol ? 18 : 17} className="c muted m-full">
-                {turn && f.gyear === "all" && Object.entries(f).every(([k, v]) => !v || k === "gyear" || k === "awaitsMe") ? "지금 내 차례인 프로젝트가 없습니다." : filtered ? f.gyear === "all" ? "검색 조건에 맞는 프로젝트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "검색 조건에 맞는 프로젝트가 없습니다. 연도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 프로젝트가 없습니다. 「프로젝트 등록」으로 시작하세요."}
-              </td></tr>
+              <tr>
+                {/* 칸 폭을 고정한 표는 보이는 칸보다 넓게 걸치면 없던 칸이 생겨 폭이 어긋난다. 보이는 칸 수가 둘이라(승인 4칸·결재 차례 1칸) 두 벌 */}
+                <td colSpan={17} className="c muted m-full step-all">{none}</td>
+                <td colSpan={14} className="c muted step-now">{none}</td>
+              </tr>
             )}
           </tbody>
         </table>

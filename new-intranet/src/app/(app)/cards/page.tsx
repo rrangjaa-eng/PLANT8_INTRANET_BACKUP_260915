@@ -1,3 +1,4 @@
+import { ListCols } from "@/components/ListCols";
 import { verOf } from "@/lib/ver";
 import { DateInput } from "@/components/DateInput";
 import Link from "next/link";
@@ -82,9 +83,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   const yearOnly = f.year === String(thisYear); // 처음 연 그대로 올해만 보는 중
   const teamOptions = teamChoices([], [...teams, f.team]); // 같은 팀(대소문자·빈칸만 다름)은 한 번만
   const eventLocked = !!event && projectLocked(event);
-  // 지울 수 있는 줄이 하나도 없으면 「삭제」 칸째 그리지 않는다(균형-06)
   const delVer = await cardDeleteSeen(list.filter((c) => canDeleteCardUse(me, c, cardProjectOf(c))));
-  const delCol = delVer.size > 0;
   return (
     <div className="m-page">
       <div className="head">
@@ -139,7 +138,8 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         )}
       </div>
       <div className="tbl-wrap tbl-cyan m-cards m-carduses">
-        <table>
+        <table className="cols-cards">
+          <ListCols of="cards" />
           <thead>
             <tr>
               <th>번호</th>
@@ -154,7 +154,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
               <SortTh k="event" ctx={sc}>행사명</SortTh>
               <SortTh k="money" ctx={sc} className="n">금액</SortTh>
               <th>사용 내용</th>
-              {delCol && <th className="print-drop">삭제</th>}
+              <th className="print-drop">삭제</th>
             </tr>
           </thead>
           <tbody>
@@ -168,7 +168,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                   <td data-l="분류">{c.cate1_name}{c.cate2_name ? <span className="sub">{c.cate2_name}</span> : null}</td><td className="nowrap" data-l="사용일">{showDates(c.used_date)}</td>
                   <td className="wrap m-title">{canEdit ? <Link href={`/cards/${c.num}/edit${qs({ back })}`}>{c.used_reason || "(업체 없음)"}</Link> : c.used_reason}</td>
                   <td data-l="카드">{cards.find((k) => (k.card_num ?? "").trim() === (c.card_gbn ?? "").trim())?.card_name ?? c.card_gbn}</td>
-                  <td className="nowrap" data-l="등록자">{c.writer}</td><td className="nowrap" data-l="사용자">{c.used_name}</td><td className="nowrap" data-l="행사일">{showDates(c.project_name != null ? eventDateOf(c.project_date) : c.event_date)}</td>
+                  <td className="nowrap name-cell" data-l="등록자">{c.writer}</td><td className="nowrap name-cell" data-l="사용자">{c.used_name}</td><td className="nowrap" data-l="행사일">{showDates(c.project_name != null ? eventDateOf(c.project_date) : c.event_date)}</td>
                   <td className="wrap m-full" data-l="행사명">{c.project_num ? <Link href={`/projects/${c.project_num}/lines`}>{c.project_name ?? c.event_tit}</Link> : c.event_tit}
                     {canReturnCardUse(me, c, flags) && (
                       <ActionForm action={returnCard} className="print-drop">
@@ -183,7 +183,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                   </td>
                   <td className="n m-money"><span className="amt">{won(c.used_money)}</span></td>
                   <td className="wrap m-full" data-l="사용 내용">{c.used_remark}</td>
-                  {delCol && <td className="m-del print-drop">
+                  <td className="m-del print-drop">
                     {delVer.has(c.num) && (
                       <ActionForm action={removeCardUse} ver={delVer.get(c.num) ?? ""}>
                         <input type="hidden" name="num" value={c.num} />
@@ -191,11 +191,11 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                         <DelButton message={c.event_num ? "삭제하시겠습니까? 프로젝트 실행가에 들어 있는 금액도 함께 빠집니다." : "삭제하시겠습니까?"} what={`${c.used_reason ?? ""} 사용 내역`.trim()} />
                       </ActionForm>
                     )}
-                  </td>}
+                  </td>
                 </tr>
               );
             })}
-            {!list.length && <tr><td colSpan={delCol ? 13 : 12} className="c muted m-full">{filtered ? `조건에 맞는 사용 내역이 없습니다. ${yearOnly ? "올해 사용일만 찾았습니다. 연도를 「전체」로 바꾸거나 " : ""}「초기화」를 눌러 조건을 지워 보세요.` : "올해 사용한 내역이 없습니다. 지난해 내역은 연도를 「전체」로 바꿔 검색해 주세요."}</td></tr>}
+            {!list.length && <tr><td colSpan={13} className="c muted m-full">{filtered ? `조건에 맞는 사용 내역이 없습니다. ${yearOnly ? "올해 사용일만 찾았습니다. 연도를 「전체」로 바꾸거나 " : ""}「초기화」를 눌러 조건을 지워 보세요.` : "올해 사용한 내역이 없습니다. 지난해 내역은 연도를 「전체」로 바꿔 검색해 주세요."}</td></tr>}
           </tbody>
         </table>
       </div>

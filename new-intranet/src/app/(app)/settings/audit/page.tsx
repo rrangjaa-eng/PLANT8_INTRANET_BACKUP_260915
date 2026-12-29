@@ -1,3 +1,4 @@
+import { ListCols } from "@/components/ListCols";
 import { DateInput } from "@/components/DateInput";
 import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
@@ -93,7 +94,8 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
       {f.pro ? <p className="muted">{proName?.trim() ? `「${proName.trim()}」` : "삭제된 프로젝트"}에 딸린 기록만 보는 중입니다.</p> : null}
       <p className="muted">모두 {total.toLocaleString("ko-KR")}건</p>
       <div className="tbl-wrap">
-        <table>
+        <table className="cols-audit">
+          <ListCols of="audit" />
           <thead><tr><SortTh k="at" ctx={sc}>일시</SortTh><SortTh k="actor" ctx={sc}>누가</SortTh><SortTh k="kind" ctx={sc}>종류</SortTh><SortTh k="action" ctx={sc}>작업</SortTh><th>대상</th><th>내용</th></tr></thead>
           <tbody>
             {list.map((r) => {
@@ -105,7 +107,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
               return (
                 <tr key={r.id} className="vtop">
                   <td className="nowrap">{showStamp(r.created_at)}</td>
-                  <td className="nowrap">{r.actor_name || r.actor_id}{r.actor_name ? <small className="muted"> ({r.actor_id})</small> : null}</td>
+                  <td className="nowrap name-cell">{r.actor_name || r.actor_id}{r.actor_name ? <small className="muted"> ({r.actor_id})</small> : null}</td>
                   <td className="nowrap">{KIND_LABEL[r.kind as keyof typeof KIND_LABEL] ?? r.kind}</td>
                   <td className="nowrap"><span className={`chip ${CHIP[r.action] ?? ""}`}>{r.action}</span></td>
                   <td>

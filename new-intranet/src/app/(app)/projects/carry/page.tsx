@@ -1,9 +1,10 @@
+import { ListCols } from "@/components/ListCols";
 import { invoiceItems } from "@/lib/invoices";
 import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
-import { eventDateOf, kstYear, showDate, showDates } from "@/lib/dates";
+import { eventDateOf, kstYear, projectDateLines, showDate, showDates } from "@/lib/dates";
 import { advanceOf, baseYearOf, CARRY_FROM, carryAllowed, carryBasis, carryGap, carrySeen, carryUndoTo } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
 import { carriedBy, listCarry, type CarryRow } from "@/lib/repo/carry";
@@ -119,7 +120,8 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
       <p className="muted">{year}년 프로젝트 가운데 그해 말까지 발행한 계산서가 견적금액보다 적은 프로젝트입니다. {canCarry ? `「이월 확정」하면 ${year + 1}년 프로젝트 목록과 합계로 옮겨집니다. 프로젝트 번호와 행사일은 바뀌지 않습니다.` : `${year}년 뒤로는 이월할 수 없습니다.`}</p>
       <p className="muted f-count-m">{list.length.toLocaleString()}건</p>
       <div className="tbl-wrap m-cards m-carry">
-        <table>
+        <table className="cols-carry">
+          <ListCols of="carry" />
           <thead>
             <tr>
               <SortTh k="code" ctx={sc} rowSpan={2}>번호</SortTh><SortTh k="name" ctx={sc} rowSpan={2}>행사명</SortTh><SortTh k="date" ctx={sc} rowSpan={2}>행사일</SortTh><SortTh k="expect" ctx={sc} rowSpan={2} className="gold">견적금액</SortTh>
@@ -132,7 +134,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
               <tr key={x.r.pro_num} className={x.state === "wait" ? undefined : "done"}>
                 <td className="nowrap code m-no">{x.code || "-"}</td>
                 <td className="wrap name m-title"><Link href={`/projects/${x.r.pro_num}/edit`}>{shownName(x.r.project_name)}</Link></td>
-                <td className="nowrap m-date">{showDates(x.r.project_date)}</td>
+                <td className="dates m-date">{projectDateLines(x.r.project_date).map((d, i) => <span key={i}>{d}</span>)}</td>
                 <td className="n" data-l="견적금액">{won(x.expect)}</td>
                 <td className="n" data-l="계산서 발행">{won(x.total)}</td>
                 <td className="n" data-l="미발행 잔액">{won(Math.max(0, x.left))}</td>

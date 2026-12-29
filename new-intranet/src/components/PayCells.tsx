@@ -104,7 +104,7 @@ export function DueMoved({ c }: { c: DueChange }) {
 /** 등록자 칸. team: 이름 아래에 팀을 작게 */
 export function PayWriterCell({ p, team = false }: { p: PaymentRow; team?: boolean }) {
   const t = team ? (p.writer_team ?? "").trim() : "";
-  return <td className="nowrap" data-l="등록자">{personName(p.writer_name, p.pay_wirteid)}{t ? <span className="sub">{t}</span> : null}</td>;
+  return <td className="nowrap name-cell" data-l="등록자">{personName(p.writer_name, p.pay_wirteid)}{t ? <span className="sub">{t}</span> : null}</td>;
 }
 
 /** 반려 표시: 반려한 단계는 결재 기록(옛 자료는 묶인 줄 상태)으로 안다(rules.rejectedStepOf). 이름표는 rules.rejectLabel 한 곳 */

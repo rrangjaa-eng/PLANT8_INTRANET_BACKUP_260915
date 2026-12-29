@@ -1,3 +1,4 @@
+import { ListCols } from "@/components/ListCols";
 import { Why } from "@/components/Why";
 import { kstYear, parseYmd } from "@/lib/dates";
 import Link from "next/link";
@@ -127,8 +128,6 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
   const DUES = "due-many";
   const duesOn = list.some((p) => paymentDueEditable(me, p));
   const sumText = `합계 ${won(sum)}원`;
-  // 지울 수 있는 줄이 하나도 없으면 「삭제」 칸째 그리지 않는다(균형-06: 직원은 빈 칸만 남아 다른 칸이 좁아졌다)
-  const delCol = list.some((p) => paymentActions(me, p).some((a) => END.includes(a)));
   const filtered = Object.entries(f).some(([k, v]) => v && !(k === "gyear" && v === "all"));
   const mgmt = isMgmt(me);
   const adminTeam = isAdminTeam(me);
@@ -199,11 +198,12 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
         </ActionForm>
       )}
       <div className="tbl-wrap m-cards m-payments">
-        <table>
+        <table className={adminTeam ? "cols-payments dues" : "cols-payments"}>
+          <ListCols of="payments" />
           <thead>
             <tr>
               <SortTh k="num" ctx={sc}>P.NO</SortTh><SortTh k="project" ctx={sc}>행사명</SortTh><SortTh k="company" ctx={sc} className="co">업체(페이먼트)</SortTh><SortTh k="app" ctx={sc}>등록일</SortTh><SortTh k="pdate" ctx={sc}>행사일</SortTh><SortTh k="money" ctx={sc} className="n">금액</SortTh><SortTh k="paydate" ctx={sc}>지급희망일</SortTh><SortTh k="due" ctx={sc}>지급예정일</SortTh><SortTh k="writer" ctx={sc}>등록자</SortTh>
-              <SortTh k="leader" ctx={sc} className="c">팀장</SortTh><SortTh k="admin" ctx={sc} className="c">관리팀</SortTh><SortTh k="ceo" ctx={sc} className="c">대표</SortTh>{delCol && <th className="print-drop">취소·삭제</th>}
+              <SortTh k="leader" ctx={sc} className="c">팀장</SortTh><SortTh k="admin" ctx={sc} className="c">관리팀</SortTh><SortTh k="ceo" ctx={sc} className="c">대표</SortTh><th className="print-drop">취소·삭제</th>
             </tr>
           </thead>
           <tbody>
@@ -223,11 +223,11 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
                   <PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["leaderApprove", "leaderReject"]} /></td>
                 <td className="c step m-step" data-l="관리팀"><Step p={p} step="admin" names={names} /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["adminApprove", "adminReject"]} approveFormId={`adm-${p.num}`} /></td>
                 <td className="c step m-step" data-l="대표"><Step p={p} step="ceo" names={names} /><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={["ceoApprove", "ceoReset"]} /></td>
-                {delCol && <td className="c m-del print-drop"><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={END} /></td>}
+                <td className="c m-del print-drop"><PaymentButtons me={me} p={p} back={back} reasons={st.rejectReasons} compact only={END} /></td>
               </tr>
               );
             })}
-            {!list.length && <tr><td colSpan={delCol ? 13 : 12} className="c muted m-full">{turn && f.gyear === "all" && Object.entries(f).every(([k, v]) => !v || k === "gyear" || k === "myTurn") ? "지금 내 차례인 페이먼트가 없습니다." : filtered ? f.gyear === "all" ? "조건에 맞는 페이먼트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "조건에 맞는 페이먼트가 없습니다. 연도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 페이먼트가 없습니다."}</td></tr>}
+            {!list.length && <tr><td colSpan={13} className="c muted m-full">{turn && f.gyear === "all" && Object.entries(f).every(([k, v]) => !v || k === "gyear" || k === "myTurn") ? "지금 내 차례인 페이먼트가 없습니다." : filtered ? f.gyear === "all" ? "조건에 맞는 페이먼트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "조건에 맞는 페이먼트가 없습니다. 연도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 페이먼트가 없습니다."}</td></tr>}
           </tbody>
         </table>
       </div>

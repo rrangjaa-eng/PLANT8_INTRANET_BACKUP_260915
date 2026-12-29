@@ -1,3 +1,4 @@
+import { ListCols } from "@/components/ListCols";
 import { orDash } from "@/components/Dash";
 import { requireUser } from "@/lib/session";
 import { CLIENT_SORT, CLIENT_VER, clientNames, clientRenamePreview, listClients, getClient } from "@/lib/repo/masters";
@@ -69,7 +70,8 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
       </form>
       <p className="muted f-count-m">{list.length.toLocaleString()}건</p>
       <div className="tbl-wrap m-cards">
-        <table>
+        <table className="cols-clients">
+          <ListCols of="clients" />
           <thead><tr><th>번호</th><SortTh k="name" ctx={sc}>클라이언트명</SortTh><SortTh k="code" ctx={sc}>코드</SortTh><SortTh k="projects" ctx={sc} className="c">프로젝트</SortTh><th>관리</th></tr></thead>
           <tbody>
             {list.map((c, i) => (

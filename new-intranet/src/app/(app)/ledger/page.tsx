@@ -1,10 +1,11 @@
+import { ListCols } from "@/components/ListCols";
 import { invoiceItems } from "@/lib/invoices";
 import Link from "next/link";
 import { Once } from "@/components/Once";
 import { requireMgmt } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { signedAmount, won } from "@/lib/money";
-import { eventDateOf, kstYear, showDates } from "@/lib/dates";
+import { eventDateOf, kstYear, projectDateLines, showDates } from "@/lib/dates";
 import { isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { PrintFoot, PrintHead } from "@/components/PrintHead";
@@ -236,7 +237,8 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
       )}
       <p className="muted">{lines.length.toLocaleString()}건 · 관리팀이 회계 원장 금액을 적은 프로젝트만 나옵니다. 차이 = 회계 원장 − 인트라넷.</p>
       <div className="tbl-wrap m-cards">
-        <table className="ledger-tbl">
+        <table className="ledger-tbl cols-ledger">
+          <ListCols of="ledger" />
           {head(false)}
           <tbody>
             {lines.map((l) => (
@@ -244,7 +246,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
               <tr key={`${l.r.pro_num}-${ledgerSig(l.r)}`}>
                 <td className="nowrap code m-no">{l.code || "-"}</td>
                 <td className="wrap name m-title"><Link href={`/projects/${l.r.pro_num}/edit`}>{shownName(l.r.project_name)}</Link></td>
-                <td className="nowrap m-date">{showDates(l.r.project_date)}</td>
+                <td className="dates m-date">{projectDateLines(l.r.project_date).map((d, i) => <span key={i}>{d}</span>)}</td>
                 <td className="n" data-l="인트라넷 매출"><Sys v={l.c.sysSales} l={l} /></td>
                 <td className="n" data-l="회계 원장 매출">{canEdit ? <><input type="hidden" name="pro" value={l.r.pro_num} form="ledger-all" /><input type="hidden" name={`was_${l.r.pro_num}`} value={ledgerSig(l.r)} form="ledger-all" /><MoneyInput name={`sales_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.sales} allowNegative size={13} aria-label={`${shownName(l.r.project_name)} 회계 원장 매출`} /></> : amt(l.r.sales)}</td>
                 <td className={`${diffCls(l.c.salesDiff)} m-full`} data-l="매출 차이">{l.c.salesDiff === null ? "" : signedAmount(l.c.salesDiff)}</td>
@@ -323,7 +325,8 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
           <details className="basis-mismatch">
             <summary>예전 합계 칸이 항목 합과 다른 프로젝트 {basis.mismatches.length.toLocaleString()}건 보기</summary>
             <div className="tbl-wrap m-cards">
-              <table>
+              <table className="cols-mismatch">
+                <ListCols of="mismatch" />
                 <thead><tr><th>번호</th><th>행사명</th><th>계산서 항목 금액의 합</th><th>예전 인트라넷 합계 칸</th><th>차이</th></tr></thead>
                 <tbody>
                   {basis.mismatches.map((m) => (
@@ -343,7 +346,8 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
       </section>
       <p className="muted">차이가 나는 프로젝트 {basis.gaps.length.toLocaleString()}건</p>
       <div className="tbl-wrap m-cards">
-        <table className="basis-gaps">
+        <table className="basis-gaps cols-gaps">
+          <ListCols of="gaps" />
           <thead><tr><th>번호</th><th>행사명</th><th>프로젝트 해</th><th>구분</th><th>계산서 (발행일 금액)</th><th>차이에 미치는 금액</th></tr></thead>
           <tbody>
             {basis.gaps.map((g, i) => (

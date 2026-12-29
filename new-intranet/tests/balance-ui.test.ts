@@ -4,7 +4,7 @@
  * - 「승인」 단추 색은 components/btnTone.ts 한 곳에서 정한다
  * - 날짜 칸은 DateInput 한 부품(브라우저마다 다른 「mm/dd/yyyy」 대신 「연도.월.일」)
  * - 견적서 두 표는 QuoteCols 한 곳의 칸 폭을 함께 쓴다
- * - 지울 줄이 없으면 「삭제」 칸을 만들지 않는다(빈 칸이 표 오른쪽을 차지하지 않게)
+ * - 「삭제」 칸은 지울 줄이 없는 쪽에도 늘 같은 자리에 둔다(쪽을 넘길 때 다른 칸이 밀리지 않게, 2026-12-29에 균형-06을 바꿈)
  */
 import { describe, expect, it } from "vitest";
 import fs from "node:fs";
@@ -64,7 +64,6 @@ describe("좁은 PC 왼쪽 메뉴", () => {
     expect(src).toMatch(/matchMedia\(FOLD_QUERY\)/);
     expect(src).toMatch(/addEventListener\("change"/);
     expect(src).not.toMatch(/innerWidth/);
-    expect(read("src/app/globals.css")).toMatch(/\.m-projects td\.m-step \{ width: 54px;/);
   });
 });
 
@@ -108,11 +107,11 @@ describe("좁은 PC 결재 차례 한 칸", () => {
     expect(projectStepNow(f("Y", "Y", "Y", "N"))).toBe("ceo");
     expect(projectStepNow(f("Y", "Y", "Y", "Y"))).toBe("done");
   });
-  it("승인 4칸과 결재 차례 칸은 같은 내용(step)을 쓰고, 좁은 PC(1280px 미만)에서만 바뀐다", () => {
+  it("승인 4칸과 결재 차례 칸은 같은 내용(step)을 쓰고, 표가 놓인 자리가 좁을 때만 바뀐다", () => {
     const page = read("src/app/(app)/projects/page.tsx");
     expect(page.match(/className="c m-step[^"]*step-all"/g)?.length).toBe(4);
     expect(page).toMatch(/className="c step-now"/);
-    expect(read("src/app/globals.css")).toMatch(/min-width: 761px\) and \(max-width: 1279px\) \{\n  \.m-projects \.step-all \{ display: none; \}/);
+    expect(read("src/app/globals.css")).toContain(`@container list (width < ${BREAKPOINTS.stepOneRoom}px) {\n  .m-projects .step-all { display: none; }`);
   });
 });
 
@@ -137,12 +136,15 @@ describe("견적서 두 표", () => {
 });
 
 describe("삭제 칸", () => {
-  it.each(["src/app/(app)/projects/page.tsx", "src/app/(app)/payments/page.tsx", "src/app/(app)/cards/page.tsx"])("%s: 지울 줄이 있을 때만 삭제 칸을 만든다", (f) => {
+  it.each(["src/app/(app)/projects/page.tsx", "src/app/(app)/payments/page.tsx", "src/app/(app)/cards/page.tsx"])("%s: 지울 줄이 있든 없든 삭제 칸을 늘 그린다", (f) => {
     const s = read(f);
-    expect(s).toMatch(/const delCol = /);
+    expect(s).not.toMatch(/delCol/);
     const ths = s.match(/.{0,12}<th[^>]*>(?:취소·)?삭제<\/th>/g) ?? [];
-    expect(ths.length).toBeGreaterThan(0);
-    for (const t of ths) expect(t).toMatch(/delCol && <th[^>]*className="print-drop"/);  // 인쇄 땐 버튼 칸이 빠진다(출력 스레드 규칙 .print-drop)
+    expect(ths.length).toBe(1);
+    for (const t of ths) {
+      expect(t).not.toMatch(/&& <th/);
+      expect(t).toMatch(/className="print-drop"/); // 인쇄 땐 버튼 칸이 빠진다(출력 스레드 규칙 .print-drop)
+    }
   });
 });
 
