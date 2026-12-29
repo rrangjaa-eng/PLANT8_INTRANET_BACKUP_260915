@@ -136,6 +136,12 @@ describe("노랑 조합(12-29)", () => {
     expect(rules.filter((d) => /(?<![\w-])color:\s*var\(--act\)/.test(d))).toEqual([]);
     expect(rules.filter((d) => /box-shadow:[^;]*var\(--act\)/.test(d))).toEqual([]);
   });
+  it("남겨 둔 파랑 조합은 지금 쓰는 색 이름을 모두 갖고 있다(되돌릴 수 있다)", () => {
+    const blue = val(fs.readFileSync(path.join(ROOT, "docs/design/palettes/2026-12-29-blue.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[\s\S]*?(?=:root)/, ""));
+    const color = [...now].filter(([k, v]) => /^#[0-9a-f]{6}$/.test(v) && k !== "--veil").map(([k]) => k);
+    expect(color.length).toBeGreaterThan(40);
+    expect(color.filter((k) => !blue.has(k))).toEqual([]);
+  });
   it("누를 수 있는 보조 단추는 막힌 단추와 바탕이 다르다", () => {
     expect(now.get("--btn")).not.toBe(now.get("--off-bg"));
     expect(css).toMatch(/\.btn \{[^}]*border: 1px solid var\(--btn-line\)/);
