@@ -236,6 +236,11 @@ describe("견적서 인쇄 문서", () => {
 });
 
 describe("목록 인쇄", () => {
+  it("인쇄하는 표의 오른쪽 끝 선이 쪽 경계에서 잘리지 않는다: 감싼 상자가 표만큼 늘고 여유를 남긴다(표마다 폭을 줄여 맞추지 않는다)", () => {
+    const rules = css.match(/:is\(\.print-doc, \.tbl-wrap\) \{[^}]*\}/g) ?? [];
+    expect(rules).toEqual([":is(.print-doc, .tbl-wrap) { box-sizing: border-box; min-width: min-content; padding-right: 2px; }"]);
+    expect(css).not.toMatch(/table[^{}]*\{[^}]*width: calc\(100% - [\d.]+(pt|px)\)/);
+  });
   it("목록 인쇄에서 숫자·낱말을 가운데서 끊지 않는다 (anywhere 는 칸을 한 글자 폭까지 줄인다)", () => {
     expect(printCss).toMatch(/\.box:not\(:has\(\.report\)\) \.tbl-wrap td \{[^}]*overflow-wrap: break-word/);
     // 인쇄 문서·목록 표 어디에도 anywhere 가 숫자 칸에 닿지 않게: 쓰는 곳은 금액 칸(td.n)을 따로 nowrap 으로 둔다
