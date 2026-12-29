@@ -375,7 +375,7 @@ td.step { position: relative; white-space: nowrap; }
 @media screen and (min-width: 761px) {
   :is(td.step, .step-set) > :not(.printonly, .step-set) { display: inline-block; vertical-align: middle; }
   td.step .row-actions.tight { display: inline-flex; flex-wrap: nowrap; gap: 3px; margin: 0; }
-  :is(td.step, .step-set) > :not(.chip.no, .turn) + .row-actions.tight { margin-left: 4px; } /* 숨는 「대기」 뒤에는 띄우지 않는다 */
+  :is(td.step, .step-set) > :not(.chip.no, .turn) + .row-actions.tight { margin-left: var(--step-gap, 4px); } /* 숨는 「대기」 뒤에는 띄우지 않는다 */
   td details.reject summary::-webkit-details-marker { display: none; }
 }
 /* 반려 사유 칸: 좁은 칸을 밀어내지 않고 단추 아래에 작은 창으로 뜬다.
@@ -1443,9 +1443,6 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-inpay .c-amt { width: calc(100px + var(--room) * .09); }
   .cols-inpay .c-due { width: calc(167px + var(--room) * .05); }
   .cols-inpay .c-act { width: clamp(104px, 104px + var(--room) * .22, 200px); }
-  /* 「관리팀 · 팀장 승인 완료」가 단추와 한 줄에 들지 않으면 단추 위로 올라간다. 글 길이가 달라 폭으로 정하지 않는다 */
-  .cols-inpay .step-set { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; column-gap: 4px; }
-  .cols-inpay .step-set > * { margin: 0; white-space: normal; }
   .cols-inpro .c-client { width: calc(76px + var(--room) * .08); }
   .cols-inpro .c-team { width: calc(46px + var(--room) * .03); }
   .cols-inpro .c-amt { width: calc(91px + var(--room) * .05); }
@@ -1460,10 +1457,18 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-backpro, .cols-minepay, .cols-minepro) .c-amt { width: max(100px, 10cqw); }
   :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-backpro, .cols-minepay, .cols-minepro) :is(.c-team, .c-writer) { width: max(56px, 7cqw); }
   :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-backpro, .cols-minepay, .cols-minepro) .c-act { width: max(130px, 17cqw); }
+  /* 결재 칸의 글(「관리팀 · 팀장 승인 완료」, 「김민수 팀장 차례, 12일째」)은 사람 이름과 날수에 따라 길이가 달라 폭으로 정하지 않는다.
+     단추와 한 줄에 들지 않으면 글이 단추 위로 올라가고, 그래도 길면 글이 꺾인다 */
+  :is(.cols-inpay, .cols-minepay) .step-set { --step-gap: 0px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; column-gap: 4px; }
+  :is(.cols-inpay, .cols-minepay) .step-set > * { margin: 0; white-space: normal; }
   .cols-minepay .c-due { width: max(112px, 9cqw); } /* 「2026.12.10에서 바뀜」이 한 줄에 든다 */
   :is(.cols-inpay, .cols-inpro, .cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-backpro, .cols-minepay, .cols-minepro) td.n { padding-left: 0; white-space: normal; overflow-wrap: anywhere; }
   :is(.cols-inpay, .cols-inpro, .cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-backpro, .cols-minepay, .cols-minepro) td.name-cell { white-space: normal; overflow-wrap: anywhere; }
   .cols-inpay .sub.gap { white-space: normal; }
+}
+/* 고정하지 않는 좁은 자리에서는 「저장」을 날짜 아래에 두어 표가 덜 밀리게 한다 */
+@container list (max-width: 929px) {
+  .cols-inpay td.due .due-edit { grid-template-columns: auto; justify-items: center; }
 }
 /* 상자 1029px 이하: 1093px 창(1366 화면의 125% 확대), 1440px 창에서 「크게 보기」 */
 @container list (max-width: 1029px) {

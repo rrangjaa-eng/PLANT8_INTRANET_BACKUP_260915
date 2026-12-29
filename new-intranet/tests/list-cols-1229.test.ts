@@ -256,6 +256,28 @@ describe("목록 칸 폭", () => {
       each(t, (v, at) => { const l = layout(t, v); if (v.box >= 1000 && (v.box - l.sum) / l.free > v.box * (LIST_COLS[t].length < 7 ? 0.5 : 0.4)) bad.push(`${t} ${at}: ${v.box - l.sum}`); });
     expect(bad.slice(0, 5)).toEqual([]);
   });
+  it("결재 대기의 결재 칸에서 글과 단추는 한 줄로 묶이지 않는다: 사람 이름·날수·단계에 따라 글이 길어지면 단추가 표 밖으로 나간다", () => {
+    const s = read("src/app/(app)/inbox/parts.tsx");
+    // 한 줄로 묶는 칸(td.step)은 글을 .step-set 안에 두거나, 단추만 담는다
+    const cells = [...s.matchAll(/<table className="cols-(\w+)">|<td className="(?:[^"]* )?step(?: [^"]*)?"[^>]*>([\s\S]*?)<\/td>/g)];
+    let t = "";
+    const sets = new Set<string>();
+    // PayRow 는 표보다 위에 적혀 있다
+    for (const m of cells) {
+      if (m[1]) { t = m[1]; continue; }
+      if (m[2].includes('className="step-set"')) sets.add(t || "inpay");
+      else expect(m[2].trim(), t).toMatch(/^<div className="row-actions tight">/);
+    }
+    expect([...sets].sort()).toEqual(["inpay", "minepay"]);
+    const sel = `:is(${[...sets].sort().map((x) => `.cols-${x}`).join(", ")}) .step-set`;
+    const of = (x: string) => rules.filter((r) => r.sel.includes(x) && r.ctx === "@container list (min-width: 930px)").flatMap((r) => r.decls);
+    expect(of(sel)).toEqual(expect.arrayContaining([{ p: "display", v: "flex" }, { p: "flex-wrap", v: "wrap" }, { p: "--step-gap", v: "0px" }]));
+    expect(of(`${sel} > *`)).toContainEqual({ p: "white-space", v: "normal" });
+  });
+  it("폭을 고정하지 않는 좁은 자리에서 결재 대기의 지급예정일은 「저장」을 날짜 아래에 둔다: 나란히 두면 표가 45px쯤 더 밀린다", () => {
+    const r = rules.filter((x) => x.sel.includes(".cols-inpay td.due .due-edit"));
+    expect(r.map((x) => [x.ctx, x.decls[0]])).toEqual([["@container list (max-width: 929px)", { p: "grid-template-columns", v: "auto" }]]);
+  });
   it("「삭제」 칸은 지울 줄이 없어도 줄마다 그린다: 쪽마다 칸 수가 다르면 폭이 흔들린다", () => {
     for (const f of ["projects", "payments", "cards"]) {
       const s = read(`src/app/(app)/${f}/page.tsx`);

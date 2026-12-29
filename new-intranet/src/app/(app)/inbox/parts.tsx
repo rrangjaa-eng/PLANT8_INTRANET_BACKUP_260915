@@ -297,8 +297,10 @@ export function InFlightSection({ me, st, box }: Ctx) {
                 <PayMoneyCell p={p} />
                 <PayDueCell p={p} editable={false} approveForm={false} back={BACK} moved={box.dueMoved.get(p.num)} />
                 <td className="c step m-step m-first" data-l="지금 차례">
-                  <span>{turnText(p, box.writerName)}</span>
-                  <PaymentButtons me={me} p={p} back={BACK} reasons={st.rejectReasons} compact only={["requestCancel"]} />
+                  <div className="step-set">
+                    <span>{turnText(p, box.writerName)}</span>
+                    <PaymentButtons me={me} p={p} back={BACK} reasons={st.rejectReasons} compact only={["requestCancel"]} />
+                  </div>
                 </td>
               </tr>
             ))}
