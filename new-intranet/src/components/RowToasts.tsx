@@ -1,10 +1,11 @@
 "use client";
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, useTransition } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { Reply } from "@/lib/action";
 import { nextToast, NO_TOAST, type Toast } from "@/lib/lineNotes";
 import { asking, movedAway, staleNotice } from "./FormKeeper";
 import { rowAt } from "./rowArrival";
+import { useNoticeLife } from "./useNoticeLife";
 
 /**
  * 실행가 화면의 결과 안내는 모두 여기 하나에 뜬다(항목 이동·복사·수정·등록·한 번에 더할 수 있는 수).
@@ -97,25 +98,10 @@ export function RowToasts({ reopen, children }: { reopen: string; children?: Rea
     };
   }, []);
 
-  // 잘된 결과 한 줄은 잠시 뒤 스스로 사라진다. 오류와 꼭 볼 안내는 닫을 때까지 남는다
-  useEffect(() => {
-    if (!toast.ok || !toast.msg) return;
-    const { href } = toast;
-    let t: ReturnType<typeof setTimeout>;
-    // 링크가 가리키는 줄이 아직 화면에 없으면(새 내용을 받는 중) 링크를 치우지 않고 더 기다린다
-    // 휴대폰 「전체」 메뉴 같은 대화창이 열려 있으면 안내가 그 뒤에 가려 있다: 닫힌 뒤부터 다시 잰다
-    const hidden = () => (href && !rowAt(href)) || document.querySelector("dialog[open]");
-    const wait = () => {
-      clearTimeout(t);
-      t = setTimeout(() => (hidden() ? wait() : hush()), toast.msg.length > 20 || href ? 12000 : 2500);
-    };
-    wait();
-    document.addEventListener("close", wait, true); // 대화창의 close 는 위로 올라오지 않아 내려가는 길에서 듣는다
-    return () => {
-      clearTimeout(t);
-      document.removeEventListener("close", wait, true);
-    };
-  }, [toast]);
+  // 잘된 결과 한 줄은 잠시 뒤 스스로 사라진다(다른 완료 안내와 같은 규칙). 오류와 꼭 볼 안내는 닫을 때까지 남는다.
+  // 링크가 가리키는 줄이 아직 화면에 없으면(새 내용을 받는 중) 재지 않는다: 줄이 나타난 때부터 온전히 보인다
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  useNoticeLife(box, toast.ok ? toast.msg : "", toast, () => hush(), () => !!toast.href && !rowAt(toast.href));
 
   const line = toast.quiet ? "" : toast.msg;
   return (
@@ -123,7 +109,7 @@ export function RowToasts({ reopen, children }: { reopen: string; children?: Rea
       <span className="sr" role="status">{toast.quiet ? toast.msg : ""}</span>
       <div aria-live="polite">
         {(line || toast.notes.length > 0) && (
-          <div className={`row-toast flash ${toast.ok || !line ? "msg" : "error"}`} role={toast.ok || !line ? undefined : "alert"}>
+          <div ref={setBox} className={`row-toast flash ${toast.ok || !line ? "msg" : "error"}`} role={toast.ok || !line ? undefined : "alert"}>
             <span>
               {line}
               {line && toast.href && <> <a href={toast.href}>복사한 항목 보기</a></>}
