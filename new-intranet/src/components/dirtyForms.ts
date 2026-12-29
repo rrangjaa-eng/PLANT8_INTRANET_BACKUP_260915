@@ -46,6 +46,8 @@ export function dropDirty() {
   passLeave();
   window.dispatchEvent(new Event(DROPPED));
 }
+/** 떠나면 잃는 것이 있는가 */
+export const losing = () => !!leaveAsk(isDirty(), leaveHeld());
 /** 이 화면을 떠나도 되는가. 잃을 것이 있으면 묻고, 떠난다고 하면 버린다 */
 export function leaveOk(): boolean {
   const why = leaveAsk(isDirty(), leaveHeld());

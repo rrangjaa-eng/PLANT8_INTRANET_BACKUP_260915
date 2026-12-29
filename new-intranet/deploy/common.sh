@@ -906,6 +906,14 @@ file_bucket_exists() {
   fi
   exit 1
 }
+# 웹 전용 계정에 파일 권한이 들어갔는지 버킷의 권한 목록으로 확인하고, 자동 배포가 볼 표시를 붙인다(check_file_bucket 이 이 표시를 본다).
+# 버킷을 준비하는 곳(setup-files.sh·setup-gcp.sh)이 file_bucket_protect 다음에 부른다. 읽은 권한 목록은 POLICY 에 남긴다
+file_bucket_web_ok() {
+  POLICY="$(gcloud storage buckets get-iam-policy "gs://$FILE_BUCKET" --format=json)" || return 1
+  jq -e --arg m "serviceAccount:$WEB_SA" 'any(.bindings[]?; .role == "roles/storage.objectUser" and any(.members[]; . == $m))' <<<"$POLICY" >/dev/null \
+    || { echo "웹 전용 계정에 파일 권한이 들어가지 않았습니다." >&2; return 1; }
+  gcloud storage buckets update "gs://$FILE_BUCKET" --update-labels="web-access=$FILE_WEB_OK" >/dev/null
+}
 # 첨부 파일 버킷 만들기·설정·권한. 여러 번 돌려도 같은 값으로 맞춘다. 웹 전용 계정이 먼저 있어야 한다
 file_bucket_protect() {
   file_bucket_exists \

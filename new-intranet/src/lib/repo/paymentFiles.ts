@@ -257,7 +257,7 @@ export class SameFile extends FormError {}
 const SAME = "이미 첨부한 것과 같은 파일이라 한 번만 첨부했습니다.";
 const notSame = async (me: Member, t: Target, d: { bytes: number; crc: number }, db?: Db) => {
   const [where, args] = "pay" in t ? ["L.pay_num = ?", [t.pay]] : ["F.draft_key = ? AND F.by_no = ? AND L.file_id IS NULL", [draftKey(t.pro, t.lines), me.neo_no]];
-  if (await one(`SELECT 1 FROM app_file F LEFT JOIN app_payment_file L ON L.file_id = F.id WHERE ${where} AND F.purged_at IS NULL AND F.bytes = ? AND F.crc32 = ? LIMIT 1`, [...args, d.bytes, d.crc], db)) throw new SameFile(SAME);
+  if (await one(`SELECT 1 FROM app_file F LEFT JOIN app_payment_file L ON L.file_id = F.id WHERE ${where} AND NOT ${goneSql("F")} AND F.bytes = ? AND F.crc32 = ? LIMIT 1`, [...args, d.bytes, d.crc], db)) throw new SameFile(SAME);
 };
 const DROPPED = "보내던 화면이 올리기를 멈춰 첨부하지 않았습니다. 다시 눌러 주세요.";
 

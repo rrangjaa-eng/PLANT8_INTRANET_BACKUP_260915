@@ -8,7 +8,7 @@
  *   - 목록은 늘 서버가 답한 것만 쓴다. 답을 못 받았으면 다시 읽는다(됐는데 안 됐다고 보이지 않게).
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { cancelUpload, forgetCancel } from "@/lib/cancels";
+import { cancelling, cancelUpload, forgetCancel } from "@/lib/cancels";
 import { askAdd, callFiles, CANCELLED, failedJob, fullMsg, roomMsg, sendFile, type CallReply } from "@/lib/fileClient";
 import { FILE_ACCEPT, FILE_KEEP_YEARS, FILE_KINDS, filesSeen, LATE_LABEL, MAX_FILE_MB, maxFiles, showBytes, UNLINKED_KEEP_DAYS, type FileView } from "@/lib/fileKinds";
 import { filesHold, holdLabel } from "@/lib/filesHold";
@@ -25,6 +25,7 @@ const SETTLE_MS = 500;
 type Job = {
   key: number; file: File; name: string;
   /** 다시 올려도 같은 번호: 답만 못 받은 것이면 서버가 알아보고 두 번 붙이지 않는다 */ token: string;
+  /** 파일을 고를 때 화면에 보이던 업체. 차례를 기다리거나 다시 올리는 사이 화면의 업체가 바뀌어도 이것으로 견준다 */ party?: string;
   error?: string; /** 그대로 다시 올려 볼 만한 실패 */ again?: boolean; /** 됐을 수도 있다 */ unknown?: boolean;
   /** 그사이 승인이 나 서버가 되물었다 */ late?: boolean; /** 첨부하면 뺄 수 없음을 안다 */ lateOk?: boolean;
   /** 지우기 전에 목록을 다시 읽는 중 */ checking?: boolean;
@@ -245,7 +246,7 @@ function Box({ target, pay, party, files, canAdd, canEdit: could, approving }: P
     const sending = inTurn(async () => {
       if (c.signal.aborted) return cut;
       begun = true;
-      return sendFile(target, { ...job, party }, c.signal);
+      return sendFile(target, job, c.signal);
     }).catch((): CallReply => ({ ok: false, unknown: true, again: true }));
     void Promise.race([sending, waiting]).then((r) => {
       running.current = false;
@@ -273,7 +274,7 @@ function Box({ target, pay, party, files, canAdd, canEdit: could, approving }: P
         void read(); // 답만 못 받고 올라갔을 수 있다. 개수 한도에 걸렸으면 다른 창에서 올린 것이 보인다
       }
     });
-  }, [jobs, target, party, inTurn, read]);
+  }, [jobs, target, inTurn, read]);
 
   /** 자리가 없다고 알리고 목록을 다시 읽는다: 다른 창에서 제외했으면 자리가 난다 */
   const noRoom = () => {
@@ -287,8 +288,10 @@ function Box({ target, pay, party, files, canAdd, canEdit: could, approving }: P
     if (j.late && !window.confirm(askAdd([j.name]))) return;
     setErr("");
     setQuit(false);
-    forgetCancel(j.token);
-    setJobs((x) => x.map((y) => (y.key === j.key ? { ...y, error: undefined, again: undefined, late: undefined, lateOk: y.lateOk || j.late } : y)));
+    // 이 번호의 취소가 이미 가고 있으면 새 번호로 올린다(앞 것이 첨부됐으면 서버가 같은 파일임을 알아본다). 아직 안 갔으면 취소를 거둔다
+    const token = cancelling(j.token) ? newOnceToken() : j.token;
+    if (token === j.token) forgetCancel(token);
+    setJobs((x) => x.map((y) => (y.key === j.key ? { ...y, token, error: undefined, again: undefined, late: undefined, lateOk: y.lateOk || j.late } : y)));
   };
   /** 올리기 취소. 지금 올리는 것은 연결부터 끊고 끝난 뒤 지운다(서버에도 바로 알린다). 차례를 기다리던 것은 바로 지운다 */
   const cancel = (j: Job) => {
@@ -305,7 +308,7 @@ function Box({ target, pay, party, files, canAdd, canEdit: could, approving }: P
     if (!put.length) return void read(); // 다른 창에서 제외했으면 자리가 난다
     if (how !== "pick" && !canEdit && !window.confirm(askAdd(put.map((f) => f.name)))) return setErr(""); // 올리지 않으니 몇 개만 올린다는 말도 거둔다
     setQuit(false);
-    setJobs((x) => [...x, ...put.map((f) => ({ ...f, key: ++seq.current, token: newOnceToken(), lateOk: !canEdit }))]);
+    setJobs((x) => [...x, ...put.map((f) => ({ ...f, key: ++seq.current, token: newOnceToken(), party, lateOk: !canEdit }))]);
   };
   const addRef = useRef(add);
   addRef.current = add;
@@ -404,7 +407,7 @@ function Box({ target, pay, party, files, canAdd, canEdit: could, approving }: P
   const names = [...list.map((f) => f.name), ...jobs.map((j) => j.name)];
   const called = (i: number) => (names.indexOf(names[i]) === names.lastIndexOf(names[i]) ? names[i] : `${names[i]} (${names.slice(0, i + 1).filter((n) => n === names[i]).length}번째)`);
 
-  if (!canAdd && !list.length) return null;
+  if (!canAdd && !list.length && !unread) return null;
   return (
     <section ref={box} className={over ? "wide pf noprint over" : "wide pf noprint"} aria-label="증빙">
       <div className="pf-head">

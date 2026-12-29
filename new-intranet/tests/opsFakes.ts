@@ -36,7 +36,7 @@ export const BUCKET_OK = {
   labels: { "web-access": "checked" },
 };
 /** 가짜 gcloud(bash)에 넣는, 이미 준비된 첨부 파일 버킷. 설정은 fakeCurl 이 답한다 */
-export const fakeBucket = `case "$*" in "storage buckets list "*) echo ${BUCKET}; exit 0 ;; esac
+export const fakeBucket = `case "$*" in "storage buckets list "*) echo ${BUCKET}; exit 0 ;; "storage buckets get-iam-policy "*) echo '${JSON.stringify({ bindings: BUCKET_GRANTS })}'; exit 0 ;; esac
 `;
 /** 가짜 gcloud(bash)에 넣는 잠금 흉내: 폴더의 lock 파일이 잠금이고 내용이 이름표다. 둘이 동시에 만들어도 하나만 된다(set -C) */
 export const fakeLock = (dir: string) => `case "$*" in

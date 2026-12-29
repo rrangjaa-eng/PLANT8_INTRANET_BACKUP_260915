@@ -61,6 +61,15 @@ describe("첨부 파일 버킷 이름·날수", () => {
   });
 });
 
+describe("웹 계정 권한 확인 표시", () => {
+  it("버킷을 준비하는 두 설치 스크립트가 모두 배포 확인보다 먼저 붙인다", () => {
+    for (const f of ["deploy/setup-files.sh", "deploy/setup-gcp.sh"]) {
+      const at = (w: string) => read(f).search(new RegExp(`^\\s*${w}$`, "m"));
+      expect([f, at("file_bucket_protect") > 0, at("file_bucket_web_ok") > at("file_bucket_protect"), at("check_file_bucket") > at("file_bucket_web_ok")]).toEqual([f, true, true, true]);
+    }
+  });
+});
+
 describe("setup-files.sh", () => {
   it("버킷이 없으면 공개 차단으로 만들고, 보관 규칙과 버킷 단위 권한을 넣는다", () => {
     const r = run(setup, { json: good });
@@ -102,7 +111,7 @@ describe("setup-files.sh", () => {
   it("웹 전용 계정 권한이 들어가지 않았으면 완료라고 하지 않는다", () => {
     const r = run(setup, { json: good, policy: granted.slice(1) });
     expect(r.status).toBe(1);
-    expect(r.stdout).toContain("웹 전용 계정에 파일 권한이 들어가지 않았습니다");
+    expect(r.stderr).toContain("웹 전용 계정에 파일 권한이 들어가지 않았습니다");
     expect(r.stdout).not.toContain("완료:");
     expect(r.calls).not.toContain("--update-labels"); // 표시가 없으니 자동 배포도 멈춘다
   });

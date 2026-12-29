@@ -4,7 +4,7 @@ import { newOnceToken as uuid } from "@/lib/onceToken";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { askAdd, bigMsg, callFiles, cancelFile, CANCELLED, failedJob, fullMsg, PREPARE_MS, roomMsg, sendFile, SLOW_FILE, UNREADABLE } from "@/lib/fileClient";
 import { BAD_TYPE, FILE_NAME_HEADER, FILE_TOKEN, HEIC_TYPE, MAX_FILE_BYTES, TOO_BIG } from "@/lib/fileKinds";
-import { cancelUpload, cancelsFlying, forgetCancel, retryCancels } from "@/lib/cancels";
+import { cancelling, cancelUpload, cancelsFlying, forgetCancel, retryCancels } from "@/lib/cancels";
 import { LOOK_AGAIN, viewed } from "@/lib/viewed";
 import { filesHold, holdLabel } from "@/lib/filesHold";
 import { delAsk } from "@/components/PayDelButton";
@@ -185,6 +185,23 @@ describe("올리기 취소를 확인하지 못했을 때", () => {
     await cancelUpload("t2", "가.pdf");
     forgetCancel("t2");
     expect(m.size).toBe(0);
+  });
+  it("앞 취소의 답을 기다리는 사이 거둔 취소는 보내지 않고, 가고 있는 취소는 알아본다", async () => {
+    shelf();
+    answer(() => { throw new TypeError("net"); });
+    await cancelUpload("t5", "가.pdf");
+    await cancelUpload("t6", "나.pdf");
+    let open!: (r: Response) => void;
+    const f = vi.fn((_u: string, _i?: RequestInit) => new Promise<Response>((ok) => (open = ok)));
+    vi.stubGlobal("fetch", f);
+    const all = retryCancels();
+    await vi.waitFor(() => expect(f).toHaveBeenCalledTimes(1));
+    expect([cancelling("t5"), cancelling("t6")]).toEqual([true, false]);
+    forgetCancel("t6");
+    open(Response.json({ ok: true, files: [] }));
+    await all;
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(cancelling("t5")).toBe(false);
   });
   it("하루가 지난 것은 다시 보내지 않는다", async () => {
     shelf();

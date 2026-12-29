@@ -5,17 +5,33 @@
  */
 import { submitForm } from "@/lib/browser";
 import { cancelsDone, cancelsFlying } from "@/lib/cancels";
-import { leaveOk } from "./dirtyForms";
+import { leaveOk, losing } from "./dirtyForms";
+
+let waiting = false;
+/** 물어보고, 취소가 닿기를 기다린 뒤 go. 기다리는 사이 새로 적거나 고른 것이 있으면 다시 묻는다(남겠다고 하면 가지 않는다) */
+export async function leaveThen(go: () => void) {
+  if (waiting) return;
+  waiting = true;
+  try {
+    for (let first = true, asks = losing(); first || asks; first = false, asks = losing()) {
+      if (!leaveOk()) return;
+      if (cancelsFlying()) await cancelsDone();
+    }
+    go();
+  } finally {
+    waiting = false;
+  }
+}
 
 export function LogoutButton({ children, ...props }: Omit<React.ComponentProps<"button">, "type" | "onClick">) {
   return (
     <button type="submit" {...props}
       onClick={(e) => {
         const b = e.currentTarget, f = b.form;
-        if (!leaveOk()) return e.preventDefault();
-        if (!f || !cancelsFlying()) return;
+        if (!f) return;
+        if (!waiting && !losing() && !cancelsFlying()) return; // 기다릴 것이 없으면 그대로 보낸다
         e.preventDefault();
-        void cancelsDone().then(() => submitForm(f, b));
+        void leaveThen(() => submitForm(f, b));
       }}
     >
       {children}

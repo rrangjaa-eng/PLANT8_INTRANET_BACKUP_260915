@@ -29,6 +29,7 @@ import { uniqueNames, zipFits, zipStream, type ZipEntry } from "@/lib/zip";
 import { addFile, attachDrafts, cancelUpload, checkFilesSeen, draftKey, LateAsk, partyOf, SameFile, filesOfDraft, filesOfPayment, projectFiles, pruneFiles, pruneSoon, setFileKind, takeOffFile, viewPayment, visibleFile } from "@/lib/repo/paymentFiles";
 import { CUTOVER_CONSTRAINTS } from "@/lib/constraints";
 import { CUTOVER_WIPE, getCutover, wipeSql } from "@/lib/cutover";
+import { goneSql } from "@/lib/paymentTables";
 import { dropCutoverFiles, dropLeftFiles } from "@/lib/cutoverFiles";
 import { applyPaymentAction, deletePayment, getPayment, lockLines, lockPayment, PAYMENT_BODY, PAYMENT_DELETE_VER, PAYMENT_LOCK_TX, PAYMENT_VER } from "@/lib/repo/payments";
 import { getProject } from "@/lib/repo/projects";
@@ -860,6 +861,25 @@ describe("페이먼트에 붙이고 빼기", () => {
     // 제외한 뒤에는 다시 첨부할 수 있다
     await takeOffFile(me, { pay }, (await filesOfPayment(pay))[0].id);
     expect(await put(me, pay, "계산서.pdf", data)).toHaveLength(2);
+  });
+
+  it("보관 기간이 지나 열 수 없는 증빙과 같은 파일은 다시 첨부된다. 기간은 DB 시간대 설정과 상관없이 한국 시간으로 센다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const [l] = await addLines(1), pay = await newPay(l), data = pdf(), [f] = await put(me, pay, "a.pdf", data);
+    const edge = async (sec: number) => {
+      await exec(`UPDATE app_file SET uploaded_at = DATE_ADD(DATE_SUB(?, INTERVAL ${FILE_KEEP_YEARS} YEAR), INTERVAL ? SECOND) WHERE id = ?`, [nowKst(), sec, f.id]);
+      const out: number[] = [];
+      for (const zone of ["+00:00", "+09:00", "-05:00"])
+        await tx(async (c) => {
+          await exec("SET time_zone = ?", [zone], c);
+          try { out.push(Number((await one<{ g: number }>(`SELECT ${goneSql("F")} g FROM app_file F WHERE id = ?`, [f.id], c))!.g)); }
+          finally { await exec("SET time_zone = '+09:00'", [], c); }
+        });
+      return out;
+    };
+    expect(await edge(60)).toEqual([0, 0, 0]);
+    expect(await edge(-1)).toEqual([1, 1, 1]);
+    expect(await put(me, pay, "a.pdf", data)).toHaveLength(2);
   });
 
   it("화면을 연 뒤 업체가 바뀌었으면 앞 업체의 증빙을 붙이지 않는다", async (ctx) => {

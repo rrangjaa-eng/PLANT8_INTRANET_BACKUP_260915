@@ -183,6 +183,7 @@ db_protect >/dev/null
 check_db_protection
 # 첨부 파일 버킷도 같은 값으로 맞추고 확인한다. 준비가 안 됐으면 배포하지 않는다
 file_bucket_protect
+file_bucket_web_ok
 check_file_bucket
 
 step "8/8 Cloud Run 배포"

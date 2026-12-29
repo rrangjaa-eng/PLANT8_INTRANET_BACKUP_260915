@@ -11,7 +11,7 @@ import { exec, one, rows } from "@/lib/db";
 import { nowKst } from "@/lib/dates";
 import { FILE_KEEP_YEARS } from "@/lib/fileKinds";
 import { audit, auditView, diffRows, KEEP, listAudit, maskDetail, maskStoredAccounts, pruneAudit, valuesOf, VIEW_ACTION } from "@/lib/audit";
-import { maskAccountNo, maskFileName } from "@/lib/bankAccount";
+import { maskAccountNo, maskFileName, maskNumbersIn } from "@/lib/bankAccount";
 import { pool } from "@/lib/db";
 
 const ME = { neo_id: "__t_keep", neo_name: "시험" };
@@ -30,6 +30,8 @@ afterAll(async () => {
 describe("계좌는 끝 4자리만", () => {
   it("파일 이름 속 계좌번호는 가리고, 사진·스캔 이름의 날짜와 시각은 둔다", () => {
     expect(maskFileName("신한_110-123-456789_통장.pdf")).toBe("신한_***-***-**6789_통장.pdf");
+    for (const d of ["–", "—", "−", "·", " – "]) expect(maskFileName(`신한_110${d}123${d}456789.pdf`)).toMatch(/^신한_[*\s-]*\*\*6789\.pdf$/);
+    expect(maskNumbersIn("신한 110–123–456789")).not.toContain("110");
     for (const n of ["IMG_20261229_153012.jpg", "20261229153012.png", "2026-12-29 견적서.pdf", "세금계산서 1204.pdf"]) expect(maskFileName(n)).toBe(n);
   });
   it("숫자 끝 4자리만 두고, 은행·예금주·「-」 모양은 그대로, 두 번 가려도 같다", () => {

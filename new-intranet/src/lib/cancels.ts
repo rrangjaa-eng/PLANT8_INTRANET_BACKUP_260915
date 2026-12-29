@@ -31,10 +31,11 @@ function write(all: Left[]) {
 /** 이 번호로 다시 올리기로 했다: 남은 취소가 뒤늦게 그것을 취소하지 않게 지운다 */
 export const forgetCancel = (token: string) => write(read().filter((l) => l.token !== token));
 
-const flying = new Set<Promise<unknown>>();
+/** 답을 기다리는 취소와 그 번호 */
+const flying = new Map<Promise<unknown>, string>();
 async function send(token: string): Promise<CallReply> {
   const p = cancelFile(token);
-  flying.add(p);
+  flying.set(p, token);
   try {
     const r = await p;
     if (r.ok) forgetCancel(token);
@@ -51,9 +52,15 @@ export function cancelUpload(token: string, name: string): Promise<CallReply> {
 /** 남은 취소를 다시 보낸다. 돌려주는 것 = 이미 첨부되어 취소하지 못한 파일 이름 */
 export async function retryCancels(): Promise<string[]> {
   const late: string[] = [];
-  for (const l of read()) if (l.who === ownerNow() && (await send(l.token)).attached) late.push(l.name);
+  for (const l of read()) {
+    // 앞 취소의 답을 기다리는 사이 「다시 올리기」를 눌러 거둔 것은 보내지 않는다
+    if (l.who !== ownerNow() || !read().some((x) => x.token === l.token)) continue;
+    if ((await send(l.token)).attached) late.push(l.name);
+  }
   return late;
 }
+/** 이 번호의 취소가 가고 있는가 */
+export const cancelling = (token: string) => [...flying.values()].includes(token);
 export const cancelsFlying = () => flying.size > 0;
 /** 보낸 취소의 답이 다 올 때까지(길어도 ms) 기다린다: 로그인이 끊긴 뒤에 닿으면 받아 주지 않는다 */
-export const cancelsDone = (ms = 3000) => Promise.race([Promise.allSettled([...flying]), new Promise((ok) => setTimeout(ok, ms))]);
+export const cancelsDone = (ms = 3000) => Promise.race([Promise.allSettled([...flying.keys()]), new Promise((ok) => setTimeout(ok, ms))]);

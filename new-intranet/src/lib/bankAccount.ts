@@ -90,17 +90,19 @@ export function maskAccountNo(s: string): string {
   return out.join("");
 }
 
+/** 숫자 사이의 여러 줄표(문서에서 복사한 – — − 등)와 가운뎃점을 「-」로 맞춘다. 맞추지 않으면 끊긴 짧은 숫자로 보여 가려지지 않는다 */
+const plainDash = (s: string) => halfWidth(s).replace(/(?<=\d\s*)[‐-―−﹘﹣·](?=\s*\d)/g, "-");
 /**
  * 증빙 파일 이름 속 계좌번호(「신한_110-123-456789_통장.pdf」)를 가린다. 변경 기록에 이름을 적을 때 쓴다(fileLog.fileSay).
  * 숫자 아홉 자리부터만 보고, 사진·스캔 이름의 날짜·시각(20261229, 20261229_153012)은 둔다: 어느 파일인지 찾는 단서다
  */
 const DATE_TIME = /^(19|20)\d\d[\s._-]*(0[1-9]|1[0-2])[\s._-]*(0[1-9]|[12]\d|3[01])([\s._-]+\d{1,9}|\d{6})?$/;
-export const maskFileName = (s: string) => halfWidth(s).replace(/\d(?:[\s._-]*\d){8,}/g, (n) => (DATE_TIME.test(n) ? n : maskAccountNo(n)));
+export const maskFileName = (s: string) => plainDash(s).replace(/\d(?:[\s._-]*\d){8,}/g, (n) => (DATE_TIME.test(n) ? n : maskAccountNo(n)));
 /**
  * 자유롭게 적은 글(열람 기록의 검색어) 안의 계좌번호: 「-」·빈칸·점으로 이어진 숫자가 5자리 이상이면 끝 4자리만 남긴다.
  * 어느 숫자가 계좌번호인지 글만으로는 모르므로 전화·사업자등록번호도 함께 가려진다. 「3페이지」·「2026년」 같은 짧은 숫자는 그대로다.
  */
-export const maskNumbersIn = (s: string) => halfWidth(s).replace(/\d(?:[\s.-]*\d){4,}/g, maskAccountNo);
+export const maskNumbersIn = (s: string) => plainDash(s).replace(/\d(?:[\s.-]*\d){4,}/g, maskAccountNo);
 
 export function parseAccount(raw: string | null | undefined): Parsed {
   const text = clean(raw ?? "");
