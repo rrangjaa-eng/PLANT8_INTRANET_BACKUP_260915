@@ -58,11 +58,11 @@ describe("좁은 PC의 입력 표", () => {
   it("자리가 좁으면 실행가 표를 줄여 1024px 에서도 옆으로 밀리지 않는다. 창 폭으로 가르지 않는다", () => {
     expect(val(".tbl-wrap.lines-tbl", "container", `@media screen and (min-width: ${BREAKPOINTS.phoneMax + 1}px)`)).toBe("lines / inline-size");
     const w = (sel: string, ctx = AT) => px(val(sel, "min-width", ctx));
-    const money = w(".lines-tbl input.cell.n.in", ""), few = w(".lines-tbl td.few input.cell.n.in"), pick = w(".lines-tbl td.pick :is(select, input).cell.in"), co = w('.lines-tbl input.cell.in[name$="company"]', ""), remark = w(".lines-tbl input.cell.in:not(.n)", ""), acts = w(".lines-tbl td.row-actions");
+    const money = w(".lines-tbl input.cell.n.in", ""), few = w(".lines-tbl td.few input.cell.n.in"), fewCol = Math.max(few + 5, px(val(".lines-tbl td.few", "width")), px(val(".lines-tbl td.few", "width", AT))), pick = w(".lines-tbl td.pick :is(select, input).cell.in"), co = w('.lines-tbl input.cell.in[name$="company"]', ""), remark = w(".lines-tbl input.cell.in:not(.n)", ""), acts = w(".lines-tbl td.row-actions");
     for (const x of [money, few, pick, co, remark, acts]) expect(x).toBeGreaterThan(0);
     expect(few).toBeGreaterThanOrEqual(42); // 「1,600」
     // 선택 22, 견적가 70, 매출이익 74, 페이먼트 72 는 글자가 정한다. 여백은 2px 둘과 줄 1px
-    expect(money * 2 + few * 2 + pick * 2 + co + remark + acts + 22 + 70 + 74 + 72 + 12 * 5).toBeLessThanOrEqual(NARROW);
+    expect(money * 2 + (fewCol - 5) * 2 + pick * 2 + co + remark + acts + 22 + 70 + 74 + 72 + 12 * 5).toBeLessThanOrEqual(NARROW);
     // 폭 숫자만으로는 알 수 없는 것: 위아래로 놓고 줄을 바꾸는 규칙이 빠지면 칸이 다시 넓어진다
     for (const [sel, p, v] of [
       [".lines-tbl td.row-actions", "white-space", "normal"], [".lines-tbl td.row-actions", "width", "80px"], [".lines-tbl td", "padding", "3px 2px"], [".lines-tbl .cell.calc:not(input)", "padding", "3px 0"],

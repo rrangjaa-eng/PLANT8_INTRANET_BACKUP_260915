@@ -14,27 +14,48 @@ let opened: string | null = null;
 
 /** 새로 연 화면에 보일 말(안내 칸 error 로 싣는다) */
 const CHANGED = "로그인한 직원이 바뀌어 화면을 새로 열었습니다. 앞 직원이 적거나 체크하고 저장하지 않은 것은 지웠습니다.";
-let why = CHANGED;
+/** 이 브라우저에 마지막으로 로그인한 직원(localStorage). 로그인은 탭끼리 함께 쓰므로, 한 탭이 새 직원의 화면을 받으면 다른 탭도 바로 안다(storage 알림) */
+const NOW = "p8:who";
+/** 앞 직원의 화면이라 떠나는 중이면 새 화면에 보일 말 */
+let leaving = "";
 /**
- * who(서버가 지금 확인한 직원)가 이 문서를 연 직원과 다르면 앞 직원이 체크하고 적고 안내받은 것을 모두 버리고 문서를 새로 연다.
- * 새로 읽기만 하면 바뀌지 않은 칸은 그대로 남아, 앞 직원이 체크한 건이 새 직원의 여러 건 저장에 들어갔다. 기능마다 따로 가리지 않고 여기 한 곳에서 한다.
- * 문서의 주인은 바꾸지 않는다: 새로 여는 것을 멈추거나 그 전에 저장을 누르면 서버가 받지 않는다(WHO_HEADER, action.ownScreen).
- * 부르는 곳은 둘이다: 화면 틀을 새로 받은 때(useOwner), 그리고 메뉴로 옮기거나 탭으로 돌아온 때(SiteNotes. 메뉴로 옮기면 틀은 다시 오지 않는다)
+ * 지금 로그인한 직원(who)이 이 문서를 연 직원과 다르면 내용을 바로 가리고(globals.css 의 html[data-other]: 인쇄해도 안내만 나온다),
+ * 앞 직원이 체크하고 적고 안내받은 것을 모두 버리고 프로젝트 목록으로 문서를 새로 연다. 기능마다 따로 가리지 않고 여기 한 곳에서 한다.
+ * 같은 주소로 열지 않는다: 주소에도 앞 직원이 고른 것이 있다(그룹페이먼트의 line). 저장이 거절됐을 때 가는 곳과 같다(action.run).
+ * 문서의 주인은 바꾸지 않는다: 새로 여는 것이 멈추거나 이 알림이 닿지 않아도 서버가 저장을 받지 않는다(WHO_HEADER, action.ownScreen).
  */
 export function leaveIfOther(who: string) {
   const was = ownerNow();
-  if (!was || was === who) return;
+  // 떠나던 화면으로 되돌아왔으면(뒤로 가기) 그사이 같은 직원이 되었어도 가려져 있으니 다시 연다
+  if (!leaving && (!was || was === who)) return;
+  leaving = new URLSearchParams(location.search).get("error") || leaving || CHANGED; // 방금 저장이 거절된 안내가 있으면 그것
+  document.documentElement.setAttribute("data-other", "");
   forgetKept();
   dropDirty(); // 「떠날까요?」를 묻지 않는다
-  // 방금 저장이 거절된 안내가 주소에 있으면 그것을 보인다. 새로 열리기 전에 다시 불려도(두 곳이 부른다) 그 안내를 덮지 않는다
-  why = new URLSearchParams(location.search).get("error") ?? why;
-  location.replace(withMsg(location.pathname + location.search, why, "error"));
+  location.replace(withMsg("/projects", leaving, "error"));
 }
 /** 화면에 그려지기 전에 한다(useLayoutEffect): 그 뒤에 도는 되채우기(FormKeeper)가 앞 직원 것을 쓰지 않게 */
 export function useOwner(who: string) {
   useLayoutEffect(() => {
     if (!ownerNow()) setOwner(who);
+    try {
+      localStorage.setItem(NOW, who);
+    } catch {
+      return leaveIfOther(who); // 저장소를 못 쓰는 브라우저: 적힌 번호를 믿을 수 없으니 틀을 새로 받은 때만 안다
+    }
     leaveIfOther(who);
+    const look = () => leaveIfOther(localStorage.getItem(NOW) || who);
+    // 다른 탭이 알린 때. 잠든 탭·뒤로 가기로 되살아난 화면은 알림을 못 받았을 수 있어 돌아온 때도 본다
+    window.addEventListener("storage", look);
+    window.addEventListener("focus", look);
+    window.addEventListener("pageshow", look);
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      window.removeEventListener("storage", look);
+      window.removeEventListener("focus", look);
+      window.removeEventListener("pageshow", look);
+      document.removeEventListener("visibilitychange", look);
+    };
   }, [who]);
 }
 
