@@ -52,6 +52,15 @@ function Busy({ form, turn, look }: { form: RefObject<HTMLFormElement | null>; t
   const out = useRef<HTMLElement[] | null>(null);
   /** 여기까지의 차례에서 들은 「끝났다」는 아직 확인하지 않은 것이다 */
   const known = useRef(0);
+  /** 누른 저장 단추: 보내는 동안 이 단추에만 「저장 중」을 보인다(어느 단추를 눌렀는지는 submit 알림만 안다) */
+  const pressed = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const f = form.current;
+    if (!f) return;
+    const see = (e: SubmitEvent) => { pressed.current = e.submitter; };
+    f.addEventListener("submit", see, true);
+    return () => f.removeEventListener("submit", see, true);
+  }, [form]);
   useEffect(() => {
     const f = form.current;
     if (!f) return;
@@ -59,6 +68,7 @@ function Busy({ form, turn, look }: { form: RefObject<HTMLFormElement | null>; t
       known.current = turn;
       if (out.current) return;
       f.dataset.busy = "1";
+      if (pressed.current) pressed.current.dataset.wait = waitWord(pressed.current.textContent ?? "");
       const at = document.activeElement;
       const fields = Array.from(f.elements);
       from.current = at instanceof HTMLElement && (f.contains(at) || fields.includes(at)) ? at : null;
@@ -70,6 +80,7 @@ function Busy({ form, turn, look }: { form: RefObject<HTMLFormElement | null>; t
       known.current = turn;
       free(out);
       delete f.dataset.busy;
+      delete pressed.current?.dataset.wait;
       f.inert = false;
       // 잠그느라 빠진 초점을 있던 칸으로 돌려놓는다(다른 곳으로 옮겨 가 있으면 그대로)
       if (from.current?.isConnected && document.activeElement === document.body) from.current.focus({ preventScroll: true });
@@ -83,6 +94,8 @@ function Busy({ form, turn, look }: { form: RefObject<HTMLFormElement | null>; t
   }, []);
   return null;
 }
+/** 누른 단추에 보일 말: 적은 것을 남기는 단추는 「저장 중」, 승인·삭제 같은 나머지는 「처리 중」 */
+export const waitWord = (label: string) => (/저장|수정|등록|추가/.test(label) ? "저장 중" : "처리 중");
 const free = (out: { current: HTMLElement[] | null }) => {
   for (const el of out.current ?? []) el.inert = false;
   out.current = null;

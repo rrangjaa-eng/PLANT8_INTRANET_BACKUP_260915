@@ -33,11 +33,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
         <Link className="btn" href="/settings">시스템 설정으로</Link>
       </div>
       <Flash q={q} />
-      <p className="muted">
-        견적 항목과 법인카드 내역에서 선택하는 대분류·소분류입니다.
-        이름을 바꾸면 그 이름을 사용하던 항목·법인카드 내역도 새 이름으로 바뀝니다(관리팀·대표 승인이 끝난 프로젝트는 그대로). 사용 중인 분류는 삭제할 수 없습니다.
-        더 이상 사용하지 않는 분류는 「사용 중지」를 누르면 선택 목록에서 제외됩니다. 이미 입력한 항목은 그대로 유지되고, 「다시 사용」으로 되돌릴 수 있습니다.
-      </p>
+      <p className="muted">이름을 바꾸면 이미 입력한 항목과 법인카드 내역에도 새 이름으로 표시됩니다(관리팀·대표 승인이 끝난 프로젝트는 그대로).</p>
       <div className="panel">
         <ActionForm action={addCate1} className="filters">
           <Once />

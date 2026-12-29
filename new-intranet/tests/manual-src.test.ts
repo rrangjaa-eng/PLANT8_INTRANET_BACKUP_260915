@@ -21,7 +21,9 @@ const CODE = files(path.join(ROOT, "src"))
   .filter((f) => !f.endsWith("glossary.ts"))
   .map((f) => fs.readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1"))
   .join("\n")
-  .replace(/\s+/g, " ");
+  .replace(/\s+/g, " ")
+  // 건수는 money.cases 한 곳이 「○건」으로 그린다: 설명서의 「○건」과 견줄 수 있게 풀어 적는다
+  .replace(/\{cases\((?:[^()]|\([^()]*\))*\)\}/g, "{n}건");
 const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
 /** 설명서의 숫자·○·○○팀 자리는 화면이 값을 끼우는 자리(${…}·{…})로도 본다: 「2027년으로 이월」·「페이먼트 ○건」·「○○팀 팀장은 지금」 */
 const loose = (x: string) => x.split(/\d[\d.]*|「○+팀」|○+팀|○+/).map(esc).join("(?:「?\\$?\\{[^{}]*\\}」?|\\d[\\d.]*|○+)");

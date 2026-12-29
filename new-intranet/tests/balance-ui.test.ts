@@ -38,7 +38,7 @@ describe("버튼 색 네 가지", () => {
     const css = read("src/app/globals.css").replace(/\/\*[\s\S]*?\*\//g, "");
     const off = css.match(/^[^\n{}]*(\.btn|\.row-save)[^\n{}]*disabled[^\n{}]*\{[^}]*\}/gm) ?? [];
     expect(off).toHaveLength(1);
-    expect(off[0]).toMatch(/^\.btn\.btn:is\(:disabled, \[aria-disabled="true"\]\) \{ background: #\w+; border-color: #\w+; color: #\w+; cursor: not-allowed; \}/);
+    expect(off[0]).toMatch(/^\.btn\.btn:is\(:disabled, \[aria-disabled="true"\]\) \{ background: var\(--off-bg\); border-color: transparent; color: var\(--off-fg\); cursor: not-allowed; \}/);
     for (const c of [".btn:hover", ".btn.primary:hover", ".btn.approve:hover", ".btn.danger:hover"]) expect(css.indexOf(`${c} {`), c).toBeLessThan(css.indexOf(off[0] ?? "없음"));
   });
 

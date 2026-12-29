@@ -3,7 +3,7 @@ import { invoiceItems } from "@/lib/invoices";
 import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
-import { won } from "@/lib/money";
+import { won, cases } from "@/lib/money";
 import { eventDateOf, kstYear, projectDateLines, showDate, showDates } from "@/lib/dates";
 import { advanceOf, baseYearOf, CARRY_FROM, carryAllowed, carryBasis, carryGap, carrySeen, carryUndoTo } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
@@ -114,20 +114,20 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>
         <Link className="btn" href={"/projects/carry" + qs({ year })}>초기화</Link>
-        <span className="f-count"><b>{list.length.toLocaleString()}건</b></span>
+        <span className="f-count"><b>{cases(list.length)}</b></span>
       </form>
       </FilterFold>
-      <p className="muted">{year}년 프로젝트 가운데 그해 말까지 발행한 계산서가 견적금액보다 적은 프로젝트입니다. {canCarry ? `「이월 확정」하면 ${year + 1}년 프로젝트 목록과 합계로 옮겨집니다. 프로젝트 번호와 행사일은 바뀌지 않습니다.` : `${year}년 뒤로는 이월할 수 없습니다.`}</p>
-      <p className="muted f-count-m">{list.length.toLocaleString()}건</p>
+      <p className="muted">{canCarry ? `${year}년 말까지 발행한 계산서가 견적금액보다 적은 프로젝트입니다.` : `${year}년 뒤로는 이월할 수 없습니다.`}</p>
+      <p className="muted f-count-m">{cases(list.length)}</p>
       <div className="tbl-wrap m-cards m-carry">
         <table className="cols-carry">
           <ListCols of="carry" />
           <thead>
             <tr>
-              <SortTh k="code" ctx={sc} rowSpan={2}>번호</SortTh><SortTh k="name" ctx={sc} rowSpan={2}>행사명</SortTh><SortTh k="date" ctx={sc} rowSpan={2}>행사일</SortTh><SortTh k="expect" ctx={sc} rowSpan={2} className="gold">견적금액</SortTh>
-              <th colSpan={2} className="grp">계산서</th><SortTh k="reason" ctx={sc} rowSpan={2}>이월 사유</SortTh><SortTh k="advance" ctx={sc} rowSpan={2} className="gold">이월하면 선수금</SortTh><th rowSpan={2}>확인</th>
+              <SortTh k="code" ctx={sc} rowSpan={2}>번호</SortTh><SortTh k="name" ctx={sc} rowSpan={2} className="l">행사명</SortTh><SortTh k="date" ctx={sc} rowSpan={2}>행사일</SortTh><SortTh k="expect" ctx={sc} rowSpan={2} className="gold n">견적금액</SortTh>
+              <th colSpan={2} className="grp">계산서</th><SortTh k="reason" ctx={sc} rowSpan={2}>이월 사유</SortTh><SortTh k="advance" ctx={sc} rowSpan={2} className="gold n">이월하면 선수금</SortTh><th rowSpan={2} className="l">확인</th>
             </tr>
-            <tr><SortTh k="issued" ctx={sc}><span className="sr grp-of">계산서 </span>발행</SortTh><SortTh k="left" ctx={sc}>미발행 잔액</SortTh></tr>
+            <tr><SortTh k="issued" ctx={sc} className="n"><span className="sr grp-of">계산서 </span>발행</SortTh><SortTh k="left" ctx={sc} className="n">미발행 잔액</SortTh></tr>
           </thead>
           <tbody>
             {list.map((x) => (
@@ -168,8 +168,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
         </table>
       </div>
       <p className="muted">{year}년 말 선수금 합계: 이월 확정 {won(sumOf("carried"))}원 · 미확인 후보를 모두 이월하면 {won(sumOf("carried") + sumOf("wait"))}원</p>
-      {canCarry && <p className="muted">계산서는 모두 발행했고 비용만 다음 해에 나오는 프로젝트는 여기에 자동으로 표시되지 않습니다. 그 프로젝트의 수정 화면 「계산서 발행」 칸에서 「{year + 1}년으로 이월」을 눌러 주세요. 이미 한 번 이월한 프로젝트의 수정 화면에는 이 단추가 없습니다.</p>}
-      <p className="muted">이월 확정을 되돌리려면 상태를 「이월 확정」으로 바꿔 검색한 뒤 「이월 되돌리기」를 눌러 주세요. 프로젝트 수정 화면의 「계산서 발행」 칸에도 같은 단추가 있습니다.</p>
+      {canCarry && <p className="muted">비용만 {year + 1}년에 나오는 프로젝트는 그 프로젝트의 수정 화면 「계산서 발행」 칸에서 이월합니다.</p>}
     </div>
   );
 }

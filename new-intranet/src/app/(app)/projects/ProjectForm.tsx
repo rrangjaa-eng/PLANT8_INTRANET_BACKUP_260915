@@ -78,23 +78,21 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
               <option value="">선택</option>
               {teams.map((t) => <option key={t} value={t}>{teamOfSubteam(t)} · {t}</option>)}
             </select>
-            <small className="muted">이 팀 직원과 팀장에게 표시됩니다.</small>
           </label>
         ) : (
           <label>담당 팀
             <input value={myTeam} readOnly disabled />
-            <small className="muted">{p ? "팀은 관리팀·대표만 바꿀 수 있습니다." : "내 팀으로 등록됩니다."}</small>
           </label>
         )}
         <label>공개 범위
           <select name="common_project" defaultValue={commonValue(p?.common_project)}>
-            <option value={TEAM_ONLY}>팀 프로젝트</option>
+            <option value={TEAM_ONLY}>팀 프로젝트(담당 팀에만 보임)</option>
             <option value={COMMON}>공통 프로젝트(모든 팀에 보임)</option>
           </select>
         </label>
         {p && <label>프로젝트 번호<input value={code || "없음"} readOnly disabled /></label>}
         <label className={p ? "span3" : "wide"}>행사명 *<input name="projectname" defaultValue={rest} maxLength={480} required /></label>
-        <small className="wide muted hint">{p ? "프로젝트 번호는 한 번 정해지면 바꿀 수 없습니다." : "프로젝트 번호는 저장할 때 자동으로 부여됩니다. 앞 두 자리는 행사 시작일의 해입니다(내년 행사는 내년 번호)."}</small>
+        {!p && <small className="wide muted hint">프로젝트 번호는 저장할 때 자동으로 부여됩니다.</small>}
         <EventDates start={start} end={end} odd={oddDate ? p?.project_date ?? "" : undefined} />
         <label className="span2">장소<input name="place" defaultValue={p?.project_place ?? ""} maxLength={500} /></label>
         <label>규모<input name="targetsize" defaultValue={p?.project_target ?? ""} maxLength={500} /></label>

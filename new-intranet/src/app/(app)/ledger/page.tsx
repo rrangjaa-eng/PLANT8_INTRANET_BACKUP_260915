@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Once } from "@/components/Once";
 import { requireMgmt } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
-import { signedAmount, won } from "@/lib/money";
+import { signedAmount, won, cases } from "@/lib/money";
 import { eventDateOf, kstYear, projectDateLines, showDates } from "@/lib/dates";
 import { isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
@@ -73,7 +73,7 @@ function TotalRow({ t, print }: { t: LedgerTotals; print: boolean }) {
   return (
     <tfoot>
       <tr className="total">
-        <td colSpan={3} className="m-title">합계 ({t.count.toLocaleString()}건)</td>
+        <td colSpan={3} className="m-title">합계 ({cases(t.count)})</td>
         <td className="n" data-l="인트라넷 매출">{won(t.sysSales)}</td><td className="n" data-l="회계 원장 매출">{won(t.sales)}</td><td className={`${diff(t.salesDiff)} m-full`} data-l="매출 차이">{signedAmount(t.salesDiff)}</td>
         <td className="n" data-l="인트라넷 비용">{won(t.sysCost)}</td><td className="n" data-l="회계 원장 비용">{won(t.cost)}</td><td className={`${diff(t.costDiff)} m-full`} data-l="비용 차이">{signedAmount(t.costDiff)}</td>
         <td className={print ? "l" : "wrap why m-full"}>{blank ? `${blank}은 합계에서 제외` : ""}</td>
@@ -123,12 +123,12 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
   const head = (print: boolean) => (
     <thead>
       <tr>
-        {th("code", "번호", { rowSpan: 2 }, print)}{th("name", "행사명", { rowSpan: 2 }, print)}{th("date", "행사일", { rowSpan: 2 }, print)}
-        <th colSpan={3} className="grp">매출</th><th colSpan={3} className="grp gold">비용</th><th rowSpan={2}>차이가 나는 이유</th>
+        {th("code", "번호", { rowSpan: 2 }, print)}{th("name", "행사명", { rowSpan: 2, className: "l" }, print)}{th("date", "행사일", { rowSpan: 2 }, print)}
+        <th colSpan={3} className="grp">매출</th><th colSpan={3} className="grp gold">비용</th><th rowSpan={2} className="l">차이가 나는 이유</th>
       </tr>
       <tr>
-        {th("sysSales", of("매출", "인트라넷"), {}, print)}{th("sales", of("매출", "회계 원장"), {}, print)}{th("salesDiff", of("매출", "차이"), {}, print)}
-        {th("sysCost", of("비용", "인트라넷"), { className: "gold" }, print)}{th("cost", of("비용", "회계 원장"), { className: "gold" }, print)}{th("costDiff", of("비용", "차이"), { className: "gold" }, print)}
+        {th("sysSales", of("매출", "인트라넷"), { className: "n" }, print)}{th("sales", of("매출", "회계 원장"), { className: "n" }, print)}{th("salesDiff", of("매출", "차이"), { className: "n" }, print)}
+        {th("sysCost", of("비용", "인트라넷"), { className: "gold n" }, print)}{th("cost", of("비용", "회계 원장"), { className: "gold n" }, print)}{th("costDiff", of("비용", "차이"), { className: "gold n" }, print)}
       </tr>
     </thead>
   );
@@ -192,7 +192,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
           {find && (
             <div className="tbl-wrap m-cards">
               <table className="ledger-find">
-                <thead><tr><th>번호</th><th>행사명</th><th>행사일</th><th>인트라넷 매출</th><th>인트라넷 비용</th><th>회계 원장 매출</th><th>회계 원장 비용</th><th>비용 메모</th><th>추가</th></tr></thead>
+                <thead><tr><th>번호</th><th className="l">행사명</th><th>행사일</th><th className="n">인트라넷 매출</th><th className="n">인트라넷 비용</th><th>회계 원장 매출</th><th>회계 원장 비용</th><th>비용 메모</th><th>추가</th></tr></thead>
                 <tbody>
                   {found.slice(0, LEDGER_FIND_MAX).map((r) => {
                     const c = calcOf(r, year);
@@ -235,7 +235,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
           <input type="hidden" name="back" value={back} />
         </ActionForm>
       )}
-      <p className="muted">{lines.length.toLocaleString()}건 · 관리팀이 회계 원장 금액을 입력한 프로젝트만 표시됩니다. 차이 = 회계 원장 − 인트라넷.</p>
+      <p className="muted">{cases(lines.length)} · 관리팀이 회계 원장 금액을 입력한 프로젝트만 표시됩니다. 차이 = 회계 원장 − 인트라넷.</p>
       <div className="tbl-wrap m-cards">
         <table className="ledger-tbl cols-ledger">
           <ListCols of="ledger" />
@@ -316,23 +316,23 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
       </form>
       <section className="panel basis" aria-label={`${year}년 매출 두 기준 합계`}>
         <dl className="basis-sum">
-          <div><dt>행사일 기준 매출</dt><dd>{won(basis.event)}</dd><dd className="sub">{year}년 프로젝트 {basis.eventCount.toLocaleString()}건의 계산서 합계</dd></div>
-          <div><dt>계산서 발행일 기준 매출</dt><dd>{won(basis.issue)}</dd><dd className="sub">{year}년에 발행한 계산서 · 프로젝트 {basis.issueCount.toLocaleString()}건</dd></div>
+          <div><dt>행사일 기준 매출</dt><dd>{won(basis.event)}</dd><dd className="sub">{year}년 프로젝트 {cases(basis.eventCount)}의 계산서 합계</dd></div>
+          <div><dt>계산서 발행일 기준 매출</dt><dd>{won(basis.issue)}</dd><dd className="sub">{year}년에 발행한 계산서 · 프로젝트 {cases(basis.issueCount)}</dd></div>
           <div><dt>차이 (발행일 − 행사일)</dt><dd className={basisDiff ? (basisDiff < 0 ? "minus" : "plus") : ""}>{signedAmount(basisDiff)}</dd></div>
         </dl>
         {(basis.undated > 0 || basis.mismatches.length > 0) && (
           <p className="muted">
-            {basis.undated > 0 && `발행일이 없는 계산서 ${basis.undated.toLocaleString()}건은 행사한 해에 발행한 것으로 계산했습니다. `}
-            {basis.mismatches.length > 0 && `매출은 계산서 항목 금액으로 셉니다. 예전 인트라넷에 저장된 계산서 합계가 항목 금액의 합과 다른 프로젝트가 ${basis.mismatches.length.toLocaleString()}건 있습니다${basis.rounding !== 0 ? ` (모두 더해 ${signedAmount(basis.rounding)})` : " (서로 상쇄되어 합은 같음)"}.`}
+            {basis.undated > 0 && `발행일이 없는 계산서 ${cases(basis.undated)}은 행사한 해에 발행한 것으로 계산했습니다. `}
+            {basis.mismatches.length > 0 && `매출은 계산서 항목 금액으로 셉니다. 예전 인트라넷에 저장된 계산서 합계가 항목 금액의 합과 다른 프로젝트가 ${cases(basis.mismatches.length)} 있습니다${basis.rounding !== 0 ? ` (모두 더해 ${signedAmount(basis.rounding)})` : " (서로 상쇄되어 합은 같음)"}.`}
           </p>
         )}
         {basis.mismatches.length > 0 && (
           <details className="basis-mismatch">
-            <summary>예전 합계 칸이 항목 합과 다른 프로젝트 {basis.mismatches.length.toLocaleString()}건 보기</summary>
+            <summary>예전 합계 칸이 항목 합과 다른 프로젝트 {cases(basis.mismatches.length)} 보기</summary>
             <div className="tbl-wrap m-cards">
               <table className="cols-mismatch">
                 <ListCols of="mismatch" />
-                <thead><tr><SortTh k="m_code" ctx={sc}>번호</SortTh><SortTh k="m_name" ctx={sc}>행사명</SortTh><SortTh k="m_lines" ctx={sc}>계산서 항목 금액의 합</SortTh><SortTh k="m_total" ctx={sc}>예전 인트라넷 합계 칸</SortTh><SortTh k="m_diff" ctx={sc}>차이</SortTh></tr></thead>
+                <thead><tr><SortTh k="m_code" ctx={sc}>번호</SortTh><SortTh k="m_name" ctx={sc} className="l">행사명</SortTh><SortTh k="m_lines" ctx={sc} className="n">계산서 항목 금액의 합</SortTh><SortTh k="m_total" ctx={sc} className="n">예전 인트라넷 합계 칸</SortTh><SortTh k="m_diff" ctx={sc} className="n">차이</SortTh></tr></thead>
                 <tbody>
                   {mismatches.map((m) => (
                     <tr key={m.pro_num}>
@@ -349,11 +349,11 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
           </details>
         )}
       </section>
-      <p className="muted">차이가 나는 프로젝트 {basis.gaps.length.toLocaleString()}건</p>
+      <p className="muted">차이가 나는 프로젝트 {cases(basis.gaps.length)}</p>
       <div className="tbl-wrap m-cards">
         <table className="basis-gaps cols-gaps">
           <ListCols of="gaps" />
-          <thead><tr><SortTh k="code" ctx={sc}>번호</SortTh><SortTh k="name" ctx={sc}>행사명</SortTh><SortTh k="year" ctx={sc}>프로젝트 해</SortTh><SortTh k="kind" ctx={sc}>구분</SortTh><SortTh k="issued" ctx={sc}>계산서 (발행일 금액)</SortTh><SortTh k="effect" ctx={sc}>차이에 미치는 금액</SortTh></tr></thead>
+          <thead><tr><SortTh k="code" ctx={sc}>번호</SortTh><SortTh k="name" ctx={sc} className="l">행사명</SortTh><SortTh k="year" ctx={sc}>프로젝트 해</SortTh><SortTh k="kind" ctx={sc}>구분</SortTh><SortTh k="issued" ctx={sc} className="l">계산서 (발행일 금액)</SortTh><SortTh k="effect" ctx={sc} className="n">차이에 미치는 금액</SortTh></tr></thead>
           <tbody>
             {gaps.map((g) => (
               <tr key={`${g.pro_num}-${g.label}`}>

@@ -1,4 +1,5 @@
 import { ListCols } from "@/components/ListCols";
+import { cases } from "@/lib/money";
 import { keepNum } from "@/lib/keepNum";
 import { Why } from "@/components/Why";
 import { orDash } from "@/components/Dash";
@@ -76,7 +77,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
       <Flash q={q} />
       {showForm && <div className="panel">
         <h2>{edit ? "업체 수정" : "새 업체"}</h2>
-        <p className="muted mt0 mb8">페이먼트의 은행·계좌번호·예금주는 여기 값으로 채워집니다. 셋 중 하나라도 비면 그 계좌로는 페이먼트를 만들 수 없습니다. 업체명은 견적 항목과 똑같이 입력해 주세요.</p>
+        <p className="muted mt0 mb8">은행·계좌번호·예금주를 모두 입력해야 페이먼트를 만들 수 있습니다.</p>
         {/* 등록 양식(균형-05): 다른 등록 화면과 같은 4칸 격자, 버튼은 맨 아래 줄에 따로(예전엔 검정 저장 단추가 입력칸 사이에 끼어 있었다) */}
         <ActionForm data-keep={edit ? undefined : `partner-new:${q.new ?? ""}`} ver={edit ? verOf(edit, PARTNER_VER) : undefined} action={savePartner} className="form-grid">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
@@ -108,19 +109,18 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn" type="submit">검색</button>
         {(q.q || q.any || noacc) && <a className="btn" href={"/partners" + qs(sp2)}>전체 보기</a>}
-        <span className="f-count"><b>{total.toLocaleString()}건</b></span>
+        <span className="f-count"><b>{cases(total)}</b></span>
       </form>
-      <p className="muted f-count-m">{total.toLocaleString()}건</p>
-      <p className="muted">더 이상 사용하지 않는 업체는 「사용 중지」를 누르면 새 견적 항목에서 선택할 수 없습니다. 이미 입력된 견적 항목과 페이먼트는 그대로 유지되고, 「다시 사용」으로 되돌릴 수 있습니다. 견적 항목이나 페이먼트에 사용된 업체는 삭제할 수 없습니다(같은 업체명의 다른 등록에 사용할 수 있는 계좌가 남으면 삭제할 수 있습니다).</p>
+      <p className="muted f-count-m">{cases(total)}</p>
       <div className="tbl-wrap m-cards">
         <table className="cols-partners">
           <ListCols of="partners" />
-          <thead><tr><th>번호</th><SortTh k="company" ctx={sc}>업체명</SortTh><SortTh k="contact" ctx={sc}>담당자</SortTh><th>전화</th><th>휴대폰</th><SortTh k="bank" ctx={sc}>은행</SortTh><th>계좌번호</th><SortTh k="holder" ctx={sc}>예금주</SortTh><th>사업자등록번호</th><th className="c">페이먼트</th><th>관리</th></tr></thead>
+          <thead><tr><th>번호</th><SortTh k="company" ctx={sc} className="l">업체명</SortTh><SortTh k="contact" ctx={sc}>담당자</SortTh><th>전화</th><th>휴대폰</th><SortTh k="bank" ctx={sc}>은행</SortTh><th>계좌번호</th><SortTh k="holder" ctx={sc} className="l">예금주</SortTh><th>사업자등록번호</th><th className="c">페이먼트</th><th className="l">관리</th></tr></thead>
           <tbody>
             {list.map((p, i) => (
               <tr key={p.num}>
                 <td className="m-no keep" data-l="번호">{total - (page - 1) * PER - i}</td>
-                <td className="m-title">{p.company}{Number(p.stopped) ? <span className="sub">사용 중지</span> : null}</td>
+                <td className="l m-title">{p.company}{Number(p.stopped) ? <span className="sub">사용 중지</span> : null}</td>
                 <td data-l="담당자">{orDash(p.contact_name)}</td>
                 <td className={keepNum(p.contact_phone, 13)} data-l="전화">{orDash(p.contact_phone)}</td>
                 <td className={keepNum(p.contact_hphone, 13)} data-l="휴대폰">{orDash(p.contact_hphone)}</td>
@@ -136,7 +136,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                   );
                 })()}
                 <td className="nowrap keep" data-l="사업자등록번호">{p.biz_no ? showBizNo(p.biz_no) : Number(p.no_biz) ? "사업자 아님" : orDash("")}</td>
-                <td className="c" data-l="페이먼트">{pays(p.company) ? <a href={"/payments" + qs({ company: p.company ?? "", gyear: "all" })} aria-label={`${p.company ?? ""} 페이먼트 ${pays(p.company)}건 보기`}>{pays(p.company).toLocaleString()}건</a> : orDash("")}</td>
+                <td className="c" data-l="페이먼트">{pays(p.company) ? <a href={"/payments" + qs({ company: p.company ?? "", gyear: "all" })} aria-label={`${p.company ?? ""} 페이먼트 ${pays(p.company)}건 보기`}>{cases(pays(p.company))}</a> : orDash("")}</td>
                 <td className="row-actions m-acts">
                   <a className="btn mini" href={"/partners" + qs({ ...keep, edit: p.num })} aria-label={`${p.company ?? ""} 수정`}>수정</a>
                   <ActionForm action={togglePartner}>

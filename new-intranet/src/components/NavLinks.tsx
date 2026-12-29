@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ICON } from "@/lib/icons";
+import { Icon } from "./Icon";
 import { LinkWait } from "./LinkWait";
 import { AwaitingBadge } from "./Awaiting";
 
@@ -17,7 +18,7 @@ export function NavLinks({ items }: { items: { href: string; label: string; icon
       {items.map((i) => (
         <li key={i.href} className={i.href === cur ? "on" : undefined}>
           <Link href={i.href} aria-current={i.href === cur ? "page" : undefined}>
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d={ICON[i.icon]} /></svg>
+            <Icon of={i.icon} />
             <span className="label">{i.label}</span>
             {i.href === "/inbox" ? <AwaitingBadge /> : null}
             <LinkWait />

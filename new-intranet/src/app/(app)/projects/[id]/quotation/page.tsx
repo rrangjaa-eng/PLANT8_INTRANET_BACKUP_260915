@@ -110,7 +110,6 @@ async function quotationView(me: Member, id: number, q: Record<string, string>, 
           <tfoot><tr className="total"><td colSpan={5}>합계</td><td className="n">{won(sum)}</td><td /><td /></tr></tfoot>
         </table>
       </div>
-      <p className="muted">항목 수정·삭제와 실행가 입력은 실행가·페이먼트 등록 화면에서 합니다.</p>
     </div>
   );
 }

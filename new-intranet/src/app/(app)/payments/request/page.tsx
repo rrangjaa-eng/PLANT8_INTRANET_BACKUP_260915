@@ -232,7 +232,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
       {existing && (await LastEdit({ of: "payment", num: existing.num }))}
       {existing && <FilesMoved />}
       {rejected && lastReject && (
-        <div className="flash error" role="alert">반려됨 · {lastReject.actor_name} · {showStamp(lastReject.created_at)}<br />사유: {lastReject.reason}<br />내용을 수정한 뒤 「저장하고 승인요청」을 누르면 다시 결재가 시작됩니다.</div>
+        <div className="flash error" role="alert">반려됨 · {lastReject.actor_name} · {showStamp(lastReject.created_at)}<br />사유: {lastReject.reason}</div>
       )}
       {existing && paymentStuckNoLeader(existing) && <div className="flash error noprint" role="alert">{noLeaderText(existing.approver_team, "stuck")}</div>}
       {existing && editable && (form.refill || companyDiffers) && (

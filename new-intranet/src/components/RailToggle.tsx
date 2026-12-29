@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef } from "react";
+import { Icon } from "./Icon";
 import { BREAKPOINTS, PC_MIN_QUERY } from "@/lib/breakpoints";
 
 /**
@@ -37,7 +38,7 @@ export function RailToggle({ chosen }: { chosen: boolean }) {
   }
   return (
     <button type="button" className="rail-toggle" onClick={toggle} aria-label="왼쪽 메뉴 접기/펴기" title="메뉴 접기/펴기">
-      <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
+      <Icon of="menu" />
     </button>
   );
 }

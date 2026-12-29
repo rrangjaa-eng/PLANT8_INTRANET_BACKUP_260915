@@ -2,7 +2,6 @@
 import { ClashNote } from "./ClashNote";
 import { GoneOption } from "./GoneOption";
 import { useKeptValue } from "./keepGroup";
-import { MGMT_SUBTEAMS } from "@/lib/roles";
 import { sameTeamPick, type TeamPick } from "@/lib/sameSaved";
 
 /**
@@ -23,7 +22,6 @@ export function TeamFields({ teams, ...now }: TeamPick & { teams: string[] }) {
           <GoneOption value={val.team} list={teams} name={val.team} />
           {teams.map((t) => <option key={t}>{t}</option>)}
         </select>
-        <small className="muted"> 국은 팀에 따라 정해집니다 (대표·관리팀은 경영관리, 나머지는 기획실).</small>
       </span>
       <label className="label" htmlFor="mb-role">팀장 여부</label>
       <span {...own}>
@@ -31,7 +29,6 @@ export function TeamFields({ teams, ...now }: TeamPick & { teams: string[] }) {
           <option value="">팀장아님</option>
           <option value="Y">팀장</option>
         </select>
-        <small className="muted"> 선택한 팀의 팀장이 됩니다. {MGMT_SUBTEAMS.join("·")}은 「팀장」이면 자기 건이 그 단계까지 바로 넘어갑니다.</small>
       </span>
       {clash && <div className="full"><ClashNote box={box} label="팀·팀장 여부" other={say(clash)} onTake={take} /></div>}
     </>

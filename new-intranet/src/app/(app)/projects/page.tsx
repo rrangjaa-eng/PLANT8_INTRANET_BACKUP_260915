@@ -1,4 +1,5 @@
 import { ListCols } from "@/components/ListCols";
+import { cases } from "@/lib/money";
 import { Why } from "@/components/Why";
 import { DateInput } from "@/components/DateInput";
 import { ProjectApprove } from "@/components/ProjectApprove";
@@ -171,20 +172,20 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>
         <Link className="btn" href="/projects">초기화</Link>
-        <span className="f-count"><b>{total.toLocaleString()}건</b></span>
+        <span className="f-count"><b>{cases(total)}</b></span>
       </form>
       </FilterFold>
       <AnyNote base="/projects" params={params} />
       {/* 건수는 PC에서 검색 조건 줄 끝에, 휴대폰에서는 예전처럼 아래 줄에 보인다 */}
-      <p className={f.client_id ? "muted" : "muted f-count-m"}><span className="f-count-m">{total.toLocaleString()}건{f.client_id ? " · " : null}</span>{f.client_id ? <>클라이언트 「{clients.filter((c) => sameName(c.partner_id, f.client_id)).map((c) => c.partner_name).join(", ") || f.client_id}」만 표시 중 <Link href="/projects">전체 보기</Link></> : null}</p>
+      <p className={f.client_id ? "muted" : "muted f-count-m"}><span className="f-count-m">{cases(total)}{f.client_id ? " · " : null}</span>{f.client_id ? <>클라이언트 「{clients.filter((c) => sameName(c.partner_id, f.client_id)).map((c) => c.partner_name).join(", ") || f.client_id}」만 표시 중 <Link href="/projects">전체 보기</Link></> : null}</p>
 
       <div className="tbl-wrap m-cards m-projects">
         <table className="cols-projects">
           <ListCols of="projects" />
           <thead>
             <tr>
-              <SortTh k="code" ctx={sc} rowSpan={2} title="프로젝트 번호">번호</SortTh><SortTh k="client" ctx={sc} rowSpan={2}>클라이언트<br /><span className="sub">담당자</span></SortTh><SortTh k="date" ctx={sc} rowSpan={2}>행사일</SortTh><SortTh k="name" ctx={sc} rowSpan={2}>행사명</SortTh><SortTh k="team" ctx={sc} rowSpan={2}>국 · 팀</SortTh><SortTh k="writer" ctx={sc} rowSpan={2}>등록자</SortTh>
-              <SortTh k="invoice" ctx={sc} rowSpan={2}>계산서</SortTh><SortTh k="quotation" ctx={sc} rowSpan={2} className="gold">사전견적</SortTh><SortTh k="expect" ctx={sc} rowSpan={2} className="gold">견적금액</SortTh><SortTh k="execute" ctx={sc} rowSpan={2} className="gold">실행금액</SortTh><SortTh k="rate" ctx={sc} rowSpan={2} className="gold">수익률</SortTh>
+              <SortTh k="code" ctx={sc} rowSpan={2} title="프로젝트 번호">번호</SortTh><SortTh k="client" ctx={sc} rowSpan={2}>클라이언트<br /><span className="sub">담당자</span></SortTh><SortTh k="date" ctx={sc} rowSpan={2}>행사일</SortTh><SortTh k="name" ctx={sc} rowSpan={2} className="l">행사명</SortTh><SortTh k="team" ctx={sc} rowSpan={2}>국 · 팀</SortTh><SortTh k="writer" ctx={sc} rowSpan={2}>등록자</SortTh>
+              <SortTh k="invoice" ctx={sc} rowSpan={2} className="n">계산서</SortTh><SortTh k="quotation" ctx={sc} rowSpan={2} className="gold n">사전견적</SortTh><SortTh k="expect" ctx={sc} rowSpan={2} className="gold n">견적금액</SortTh><SortTh k="execute" ctx={sc} rowSpan={2} className="gold n">실행금액</SortTh><SortTh k="rate" ctx={sc} rowSpan={2} className="gold n">수익률</SortTh>
               <th colSpan={4} className="grp step-all">승인</th><th rowSpan={2} className="step-now">결재 차례</th><th rowSpan={2} className="print-drop">바로가기</th><th rowSpan={2} className="print-drop">삭제</th>
             </tr>
             <tr>

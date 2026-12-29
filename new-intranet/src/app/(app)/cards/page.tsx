@@ -7,7 +7,7 @@ import { eventDateOf, kstYear, showDates, toIso } from "@/lib/dates";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { idOf, qs, sp, withMsg } from "@/lib/form";
-import { won } from "@/lib/money";
+import { won, cases } from "@/lib/money";
 import { canDeleteCardUse, canEditCardUse, canReturnCardUse, projectLocked } from "@/lib/rules";
 import { CARD_EVENT_LABEL, CARD_RETURN, CARD_RETURN_ASK } from "@/lib/cardKinds";
 import { CARD_GENERAL, CARD_SORT, cardDeleteSeen, cardProjectOf, cardTeamOptions, cardUserOptions, cardWriterOptions, cardYearOptions, kindOf, countReturned, listCardUses, type CardFilter } from "@/lib/repo/cards";
@@ -116,13 +116,13 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>
         <Link className="btn" href="/cards">초기화</Link>
-        <span className="f-count"><b>{total.toLocaleString()}건</b><span>합계 <b>{won(money)}</b></span></span>
+        <span className="f-count"><b>{cases(total)}</b><span>합계 <b>{won(money)}</b></span></span>
       </form>
       </FilterFold>
       <AnyNote base="/cards" params={params} />
       {/* 건수·합계는 PC에서 검색 조건 줄 끝에, 휴대폰에서는 예전처럼 아래 칸에 보인다 */}
       <div className={f.event_num || f.returned ? "stats" : "stats f-count-m"}>
-        <div className="stat f-count-m"><span>건수</span><b>{total.toLocaleString()}건</b></div>
+        <div className="stat f-count-m"><span>건수</span><b>{cases(total)}</b></div>
         <div className="stat f-count-m"><span>사용 금액 합계</span><b>{won(money)}</b></div>
         {f.returned && (
           <div className="stat">
@@ -146,14 +146,14 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
               <SortTh k="kind" ctx={sc}>구분</SortTh>
               <SortTh k="cate" ctx={sc}>대분류<br /><span className="sub">소분류</span></SortTh>
               <SortTh k="used" ctx={sc}>사용일</SortTh>
-              <SortTh k="company" ctx={sc}>업체</SortTh>
+              <SortTh k="company" ctx={sc} className="l">업체</SortTh>
               <SortTh k="card" ctx={sc}>카드</SortTh>
               <SortTh k="writer" ctx={sc}>등록자</SortTh>
               <SortTh k="user" ctx={sc}>사용자</SortTh>
               <SortTh k="edate" ctx={sc}>행사일</SortTh>
-              <SortTh k="event" ctx={sc}>행사명</SortTh>
+              <SortTh k="event" ctx={sc} className="l">행사명</SortTh>
               <SortTh k="money" ctx={sc} className="n">금액</SortTh>
-              <th>사용 내용</th>
+              <th className="l">사용 내용</th>
               <th className="print-drop">삭제</th>
             </tr>
           </thead>

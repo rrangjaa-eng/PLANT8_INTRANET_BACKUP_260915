@@ -75,8 +75,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
         {!showForm && <a className="btn primary" href={"/members" + qs({ ...keep, new: 1 })}>직원 등록</a>}
       </div>
       <Flash q={q} />
-      {noMail > 0 && <p className="muted">메일 주소가 비어 있는 직원이 {noMail}명 있습니다. 반려 메일은 메일 주소가 있어야 발송됩니다.</p>}
-      <p className="muted">업무 기록이 있는 직원은 삭제할 수 없습니다. 퇴사하면 「수정」에서 로그인을 「차단」으로 바꿔 주세요. 한 번 사용한 아이디는 다시 사용할 수 없습니다.</p>
+      {noMail > 0 && <p className="muted">메일 주소가 없어 반려 메일을 받지 못하는 직원이 {noMail}명 있습니다.</p>}
       {showForm && (
         <div className="panel">
           <h2>{edit ? `${edit.neo_name} 수정` : "새 직원"}</h2>
@@ -93,9 +92,8 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
             <span>
               <select id="mb-auth" name="neo_auth" defaultValue={String(edit?.neo_auth ?? 1)}>
                 <option value="1">허용</option>
-                <option value="0">차단</option>
+                <option value="0">차단 (팀장 해제)</option>
               </select>
-              <small className="muted"> 「차단」이면 「팀장」을 선택해도 「팀장아님」으로 저장됩니다.</small>
             </span>
             {(seat || lead) && <LeaderGap seat={seat} waits={waits} lead={lead} />}
             <div className="full inline">
@@ -107,7 +105,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
       )}
       <div className="tbl-wrap m-cards">
         <table>
-          <thead><tr><SortTh k="name" ctx={sc}>이름</SortTh><SortTh k="id" ctx={sc}>아이디</SortTh><SortTh k="team" ctx={sc}>국</SortTh><SortTh k="subteam" ctx={sc}>팀</SortTh><SortTh k="role" ctx={sc}>결재 역할</SortTh><SortTh k="mail" ctx={sc}>메일</SortTh><SortTh k="auth" ctx={sc}>로그인</SortTh><SortTh k="enter" ctx={sc}>마지막 로그인</SortTh><th>관리</th></tr></thead>
+          <thead><tr><SortTh k="name" ctx={sc}>이름</SortTh><SortTh k="id" ctx={sc}>아이디</SortTh><SortTh k="team" ctx={sc}>국</SortTh><SortTh k="subteam" ctx={sc}>팀</SortTh><SortTh k="role" ctx={sc}>결재 역할</SortTh><SortTh k="mail" ctx={sc}>메일</SortTh><SortTh k="auth" ctx={sc}>로그인</SortTh><SortTh k="enter" ctx={sc}>마지막 로그인</SortTh><th className="l">관리</th></tr></thead>
           <tbody>
             {list.map((m) => (
               <tr key={m.neo_no}>
