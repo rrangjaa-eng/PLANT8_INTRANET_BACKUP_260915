@@ -13,6 +13,12 @@ export function dropAt(rows: { num: number; top: number; bottom: number }[], fro
   return k < from ? { by: -1, beside: rows[k].num, to: k + 1 } : { by: 1, beside: rows[k - 1].num, to: k };
 }
 
+/**
+ * 끄는 손이 굴림을 부르는 위·아래 끝. 표 틀이 굴러가면 틀의 보이는 범위, 창이 굴러가면 창의 끝이다.
+ * 창이 굴러가는데 표의 끝을 쓰면, 짧은 표의 마지막 항목을 잡기만 해도 표가 달아나며 쪽 끝까지 굴러간다
+ */
+export const scrollEnds = (inner: boolean, view: { lo: number; hi: number }, win: number): [number, number] => (inner ? [view.lo, view.hi] : [0, win]);
+
 /** 화면 위·아래 가장자리(edge px)에 다가간 만큼 한 번에 굴릴 거리. 가장자리 밖이면 가장 빠르다 */
 export function edgeScroll(y: number, top: number, bottom: number, edge = 70, max = 18): number {
   const part = (d: number) => Math.ceil(Math.min(1, d / edge) * max);

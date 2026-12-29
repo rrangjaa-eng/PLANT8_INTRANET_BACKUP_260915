@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { dropAt, edgeScroll } from "@/lib/lineDrag";
+import { dropAt, edgeScroll, scrollEnds } from "@/lib/lineDrag";
 
 const read = (f: string) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
 
@@ -42,6 +42,14 @@ describe("끌어서 놓을 자리", () => {
     expect(edgeScroll(-20, 0, 800)).toBe(-18);
     expect(edgeScroll(830, 0, 800)).toBe(18);
     expect(Math.abs(edgeScroll(60, 0, 800))).toBeLessThan(edgeScroll(790, 0, 800));
+  });
+});
+
+describe("굴림을 부르는 끝", () => {
+  it("창이 굴러가는 표는 표가 짧아도 창의 끝이 기준이다(표 끝에 손이 가도 굴리지 않는다). 표 틀이 굴러가면 틀의 끝이다", () => {
+    const short = { lo: 100, hi: 498 };
+    expect(edgeScroll(450, ...scrollEnds(false, short, 700))).toBe(0);
+    expect(edgeScroll(450, ...scrollEnds(true, short, 700))).toBeGreaterThan(0);
   });
 });
 

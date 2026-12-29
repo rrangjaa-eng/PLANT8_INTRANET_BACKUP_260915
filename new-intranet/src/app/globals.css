@@ -1317,8 +1317,9 @@ td.pick-cell:has(> .line-move) { text-align: left; }
 @media screen and (min-width: 761px) and (hover: hover) and (pointer: fine) {
   /* ▲▼ 는 키보드(Tab)와 화면 읽기 프로그램이 쓰게 남기고, 키보드로 고른 때만 손잡이 자리에 보인다 */
   .line-move { position: relative; }
-  .line-move > button { position: absolute; inset: 0; width: 100%; height: 100%; border: 1px solid #aaa; }
-  .line-move > button:not(:focus-visible) { opacity: 0; clip-path: inset(50%); pointer-events: none; }
+  .line-move > button { position: absolute; inset: 0; width: 100%; height: 100%; border: 1px solid #aaa; pointer-events: none; } /* 초점이 남아 보이는 때에도 마우스는 밑의 손잡이를 잡는다 */
+  .line-move > button + button { border-top: 1px solid #aaa; }
+  .line-move > button:not(:focus-visible) { opacity: 0; clip-path: inset(50%); }
   .line-move > button:focus-visible { z-index: 1; }
   .line-move > .line-grip { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 26px; border: 1px solid transparent; border-radius: 3px; background: none; color: #6b7480; cursor: grab; touch-action: none; user-select: none; }
   .line-move > .line-grip:hover { border-color: #aaa; background: #fff; color: #1f2d3a; }

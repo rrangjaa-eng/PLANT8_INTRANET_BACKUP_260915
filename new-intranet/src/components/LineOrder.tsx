@@ -3,7 +3,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { copyLine, moveLine } from "@/app/(app)/projects/lineActions";
 import { lineAnchor } from "@/lib/lineAnchor";
-import { dropAt, edgeScroll, type Drop } from "@/lib/lineDrag";
+import { dropAt, edgeScroll, scrollEnds, type Drop } from "@/lib/lineDrag";
 import { moveNote } from "@/lib/lineNotes";
 import { LineBoard } from "./LineCells";
 import { useRowAct } from "./RowToasts";
@@ -27,7 +27,7 @@ function view(grip: HTMLElement) {
 /** 끄는 손을 따라 굴린다. 표 틀이 먼저 굴러가고, 틀이 끝까지 갔는데 창 밖에 남은 부분이 있으면 창이 굴러간다 */
 function follow(grip: HTMLElement, y: number) {
   const { inner, r, lo, hi } = view(grip);
-  const by = edgeScroll(y, inner ? lo : 0, hi);
+  const by = edgeScroll(y, ...scrollEnds(!!inner, { lo, hi }, window.innerHeight));
   if (!by) return;
   if (inner) {
     const was = inner.scrollTop;
@@ -153,7 +153,7 @@ export function LineMove({ pro, num, label, pos, above, below }: { pro: number; 
       {drag && createPortal(
         <>
           {drag.line && <span className="line-drop" style={drag.line} />}
-          <span className="line-drag" style={{ top: drag.y + 44 > window.innerHeight ? drag.y - 38 : drag.y + 14, left: Math.max(0, Math.min(drag.x + 14, window.innerWidth - 330)) }}>{drag.drop ? `${drag.drop.to}번째로` : "제자리"} · {label}</span>
+          <span className="line-drag" style={{ top: Math.max(0, Math.min(drag.y + 44 > window.innerHeight ? drag.y - 38 : drag.y + 14, window.innerHeight - 30)), left: Math.max(0, Math.min(drag.x + 14, window.innerWidth - 330)) }}>{drag.drop ? `${drag.drop.to}번째로` : "제자리"} · {label}</span>
         </>, document.body)}
     </span>
   );
