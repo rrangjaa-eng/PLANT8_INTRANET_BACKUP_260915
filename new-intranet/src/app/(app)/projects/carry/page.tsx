@@ -4,7 +4,7 @@ import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { won } from "@/lib/money";
-import { eventDateOf, kstYear, showDate, showDates } from "@/lib/dates";
+import { eventDateOf, kstYear, projectDateLines, showDate, showDates } from "@/lib/dates";
 import { advanceOf, baseYearOf, CARRY_FROM, carryAllowed, carryBasis, carryGap, carrySeen, carryUndoTo } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
 import { carriedBy, listCarry, type CarryRow } from "@/lib/repo/carry";
@@ -134,7 +134,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
               <tr key={x.r.pro_num} className={x.state === "wait" ? undefined : "done"}>
                 <td className="nowrap code m-no">{x.code || "-"}</td>
                 <td className="wrap name m-title"><Link href={`/projects/${x.r.pro_num}/edit`}>{shownName(x.r.project_name)}</Link></td>
-                <td className="nowrap m-date">{showDates(x.r.project_date)}</td>
+                <td className="dates m-date">{projectDateLines(x.r.project_date).map((d, i) => <span key={i}>{d}</span>)}</td>
                 <td className="n" data-l="견적금액">{won(x.expect)}</td>
                 <td className="n" data-l="계산서 발행">{won(x.total)}</td>
                 <td className="n" data-l="미발행 잔액">{won(Math.max(0, x.left))}</td>

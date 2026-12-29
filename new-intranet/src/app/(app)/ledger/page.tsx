@@ -5,7 +5,7 @@ import { Once } from "@/components/Once";
 import { requireMgmt } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { signedAmount, won } from "@/lib/money";
-import { eventDateOf, kstYear, showDates } from "@/lib/dates";
+import { eventDateOf, kstYear, projectDateLines, showDates } from "@/lib/dates";
 import { isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { PrintFoot, PrintHead } from "@/components/PrintHead";
@@ -246,7 +246,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
               <tr key={`${l.r.pro_num}-${ledgerSig(l.r)}`}>
                 <td className="nowrap code m-no">{l.code || "-"}</td>
                 <td className="wrap name m-title"><Link href={`/projects/${l.r.pro_num}/edit`}>{shownName(l.r.project_name)}</Link></td>
-                <td className="nowrap m-date">{showDates(l.r.project_date)}</td>
+                <td className="dates m-date">{projectDateLines(l.r.project_date).map((d, i) => <span key={i}>{d}</span>)}</td>
                 <td className="n" data-l="인트라넷 매출"><Sys v={l.c.sysSales} l={l} /></td>
                 <td className="n" data-l="회계 원장 매출">{canEdit ? <><input type="hidden" name="pro" value={l.r.pro_num} form="ledger-all" /><input type="hidden" name={`was_${l.r.pro_num}`} value={ledgerSig(l.r)} form="ledger-all" /><MoneyInput name={`sales_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.sales} allowNegative size={13} aria-label={`${shownName(l.r.project_name)} 회계 원장 매출`} /></> : amt(l.r.sales)}</td>
                 <td className={`${diffCls(l.c.salesDiff)} m-full`} data-l="매출 차이">{l.c.salesDiff === null ? "" : signedAmount(l.c.salesDiff)}</td>

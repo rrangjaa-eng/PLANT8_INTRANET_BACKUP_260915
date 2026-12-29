@@ -129,7 +129,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                   return (
                     <>
                       <td className="nowrap name-cell" data-l="은행">{miss(a.bank)}</td>
-                      <td className="nowrap" data-l="계좌번호">{miss(a.account)}</td>
+                      <td className="nowrap name-cell" data-l="계좌번호">{miss(a.account)}</td>
                       <td className="wrap" data-l="예금주">{miss(a.holder)}{raw ? <Why className="sub error" text={raw}>확인 필요</Why> : null}</td>
                     </>
                   );
