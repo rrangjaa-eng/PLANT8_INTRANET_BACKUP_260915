@@ -1295,6 +1295,9 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   /* 이름·은행은 길면 칸 안에서 꺾는다: 폭이 정해진 칸에서 한 줄로 두면 옆 칸을 덮는다 */
   :is(.cols-projects, .cols-payments, .cols-cards, .cols-partners, .cols-audit) td.name-cell { white-space: normal; overflow-wrap: anywhere; }
 
+  /* 금액은 왼쪽 여백까지 쓰고, 그래도 넘는 큰 금액은 옆 칸을 덮는 대신 칸 안에서 꺾는다. 폭을 고정한 표에만: 자동 배치에서는 보통 금액까지 꺾인다 */
+  :is(.cols-projects, .cols-payments, .cols-ledger) td.n { padding-left: 0; white-space: normal; overflow-wrap: anywhere; }
+
   .cols-projects { min-width: 933px; }
   .cols-projects :is(td, th).n { padding-right: 5px; }
   .cols-projects tr > th:last-child { padding-left: 0; padding-right: 0; }
@@ -1310,7 +1313,7 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-projects .c-go { width: 132px; }
   .cols-projects .c-del { width: 26px; }
 
-  .cols-payments { min-width: 936px; }
+  .cols-payments { min-width: 937px; }
   .cols-payments .c-no { width: 38px; }
   .cols-payments .c-co { width: 150px; }
   .cols-payments .c-date { width: 75px; }
@@ -1360,7 +1363,7 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-ledger { min-width: 921px; }
   .cols-ledger .c-no { width: 44px; }
   .cols-ledger .c-date { width: 74px; }
-  .cols-ledger .c-amt { width: calc(101px + var(--grow) * .05); }
+  .cols-ledger .c-amt { width: calc(107px + var(--grow) * .05); }
   .cols-ledger .c-fill { width: 116px; }
 
   .cols-gaps .c-no { width: 60px; }
@@ -1382,6 +1385,7 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
 @container list (width < 870px) { :is(.cols-cards, .cols-carry, .cols-partners, .cols-clients, .cols-gaps, .cols-audit) > .list-cols > col[class] { width: auto; } }
 /* 띄어쓰기 없는 긴 글자 하나가 표를 밀지 않게, 긴 글 칸은 어디서나 꺾는다 */
 @container list (width < 870px) { :is(.cols-cards, .cols-carry, .cols-partners, .cols-clients, .cols-gaps, .cols-audit) td.wrap { min-width: 64px; overflow-wrap: anywhere; } }
+@container list (min-width: 870px) { :is(.cols-cards, .cols-carry, .cols-gaps) td.n { padding-left: 0; white-space: normal; overflow-wrap: anywhere; } }
 @container list (min-width: 700px) { .cols-mismatch { table-layout: fixed; } }
 /* 자리가 줄면 칸 여백과 폭을 단계로 줄인다. 상자 1189px 이하: 1280px 창(메뉴 접힘), 1366px 창(메뉴 펼침) */
 @container list (max-width: 1189px) {
@@ -1401,9 +1405,8 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
 /* 상자 1029px 이하: 1093px 창(1366 화면의 125% 확대), 1440px 창에서 「크게 보기」 */
 @container list (max-width: 1029px) {
   :is(.cols-projects, .cols-payments, .cols-cards, .cols-carry, .cols-partners, .cols-ledger) :is(td, th):not(.n) { padding-left: 1px; padding-right: 1px; }
-  .cols-projects :is(td, th).n { padding-left: 1px; padding-right: 2px; }
-  .cols-ledger :is(td, th).n { padding-left: 1px; }
-  .cols-projects .total td.n { letter-spacing: -.3px; } /* 백억대 합계까지 들어가게 */
+  .cols-projects :is(td, th).n { padding-right: 2px; }
+  .cols-projects td.n { letter-spacing: -.4px; } /* 백억대 금액까지 들어가게 */
   .cols-projects .c-client { width: 62px; }
   .cols-projects .c-date { width: 71px; }
   .cols-projects .c-team { width: 42px; }
@@ -1415,7 +1418,7 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-payments { --co-w: 130px; }
   .cols-payments .c-co { width: 130px; }
   .cols-payments .c-date { width: 71px; }
-  .cols-payments .c-amt { width: 90px; }
+  .cols-payments .c-amt { width: 91px; }
   .cols-payments .c-no { width: 34px; }
   .cols-payments .c-writer { width: 34px; }
   .cols-payments.dues .c-due { width: 179px; }

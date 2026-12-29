@@ -112,27 +112,53 @@ describe("목록 칸 폭", () => {
       each(t, (v, at) => expect(fixed(t, v) || (on(loose[0].ctx, v.box) && loose[0].sel[0].includes(`.cols-${t}`)), `${t} ${at}`).toBe(true));
     }
   });
-  it("한 줄로 두는 글자는 가장 긴 값도 칸 선을 넘지 않는다", () => {
-    // 브라우저에서 잰 글자 폭(2026-12-29). 여백은 넘어도 되지만 선(1px)을 넘으면 옆 칸을 덮는다
-    const pad = (box: number) => (box <= 1029 ? 1 : box <= 1189 ? 2 : 3); // 두 줄 날짜는 왼쪽 여백 안에서 시작한다
-    const DAY = 64.5, RANGE = 69.7, BIG = 89.4; // 「2026.10.22」, 기간의 첫 줄 「2026.10.22-」, 「99,999,999,999」
-    const need: [ListName, string, number][] = [
-      ["projects", "amt", BIG], ["ledger", "amt", BIG], ["carry", "amt", BIG], ["cards", "amt", 87.3], // 법인카드는 「-2,147,483,647」까지
-      ["projects", "date", RANGE], ["payments", "date", RANGE], ["ledger", "date", RANGE], ["carry", "date", RANGE], ["cards", "date", DAY],
-      ["projects", "team", 38.3], ["projects", "now", 54.6], // 「기획2팀」, 「담당자 차례」
+  it("칸 여백은 이 파일이 아는 규칙뿐이다(아래 글자 폭 계산이 이 값을 쓴다. 바꾸면 PAD 도 고친다)", () => {
+    const pads = rules.filter((r) => r.sel.some((x) => /\.cols-/.test(x)) && r.decls.some((d) => /^padding/.test(d.p)));
+    expect(pads.map((r) => [r.ctx.replace("@container list ", ""), r.sel.join(), r.decls.filter((d) => /^padding/.test(d.p)).map((d) => `${d.p.slice(8)} ${d.v}`).join()])).toEqual([
+      ["(width > 0px)", ":is(.cols-projects, .cols-payments, .cols-ledger) td.n", "left 0"],
+      ["(width > 0px)", ".cols-projects :is(td, th).n", "right 5px"],
+      ["(width > 0px)", ".cols-projects tr > th:last-child", "left 0,right 0"],
+      ["(width > 0px)", ":is(.cols-projects, .cols-payments) :is(.m-step, .step-now, .m-del) .btn.mini", " 0 4px"],
+      ["(min-width: 870px)", ":is(.cols-cards, .cols-carry, .cols-gaps) td.n", "left 0"],
+      ["(max-width: 1189px)", ":is(.cols-projects, .cols-payments, .cols-cards, .cols-carry, .cols-partners, .cols-ledger) :is(td, th):not(.n)", "left 2px,right 2px"],
+      ["(max-width: 1029px)", ":is(.cols-projects, .cols-payments, .cols-cards, .cols-carry, .cols-partners, .cols-ledger) :is(td, th):not(.n)", "left 1px,right 1px"],
+      ["(max-width: 1029px)", ".cols-projects :is(td, th).n", "right 2px"],
+    ]);
+    expect(read("src/app/globals.css")).toMatch(/\nth, td \{ padding: 4px 3px; [^}]*\}/);
+    expect(read("src/app/globals.css")).toMatch(/\ntd\.n, th\.n \{ [^}]*padding-right: 7px; \}/);
+  });
+  it("한 줄로 두는 글자는 정한 크기까지 칸 안에 들어간다. 더 큰 금액은 칸 안에서 꺾인다", () => {
+    const left = (box: number) => (box <= 1029 ? 1 : box <= 1189 ? 2 : 3);
+    const right = (t: ListName, box: number) => (t === "projects" ? (box <= 1029 ? 2 : 5) : 7);
+    // 브라우저에서 잰 글자 폭(2026-12-29)
+    const money: [ListName, number, string][] = [
+      ["projects", 89.4, "99,999,999,999"], ["ledger", 89.4, "99,999,999,999"], ["carry", 89.4, "99,999,999,999"],
+      ["payments", 82.1, "9,999,999,999"], ["cards", 80, "-999,999,999"],
+    ];
+    const text: [ListName, string, number, string][] = [
+      ["projects", "date", 69.7, "2026.10.22-"], ["payments", "date", 69.7, "2026.10.22-"], ["ledger", "date", 69.7, "2026.10.22-"], ["carry", "date", 69.7, "2026.10.22-"],
+      ["cards", "date", 64.5, "2026.10.22"], ["projects", "team", 38.3, "기획2팀"], ["projects", "now", 54.6, "담당자 차례"],
     ];
     const bad: string[] = [];
-    for (const [t, k, w] of need)
+    for (const [t, w, what] of money)
       each(t, (v, at) => {
         if (!fixed(t, v)) return;
-        const have = px(value(t, k, "width", v)!, v.box);
-        // 1029px 이하의 프로젝트 합계 줄은 글자 14자의 사이를 0.3px 씩 좁힌다
-        const text = t === "projects" && k === "amt" && v.box <= 1029 ? w - 14 * 0.3 : w;
-        const edge = w === RANGE ? pad(v.box) : 1;
-        if (have < text + edge) bad.push(`${t} ${k} ${at}: 칸 ${have} < 글자 ${text} + ${edge}`);
+        const tight = t === "projects" && v.box <= 1029 ? 0.4 * what.length : 0;
+        const have = px(value(t, "amt", "width", v)!, v.box) - 1 - right(t, v.box);
+        if (have < w - tight) bad.push(`${t} ${what} ${at}: ${have} < ${w - tight}`);
+      });
+    // 가운데로 맞춘 글자는 오른쪽 여백까지 써도 옆 칸을 덮지 않는다
+    for (const [t, k, w, what] of text)
+      each(t, (v, at) => {
+        if (!fixed(t, v)) return;
+        const have = px(value(t, k, "width", v)!, v.box) - left(v.box);
+        if (have < w) bad.push(`${t} ${what} ${at}: ${have} < ${w}`);
       });
     expect(bad.slice(0, 5)).toEqual([]);
-    expect(rules.filter((r) => r.sel.includes(".cols-projects .total td.n")).map((r) => [r.ctx, r.decls])).toEqual([["@container list (max-width: 1029px)", [{ p: "letter-spacing", v: "-.3px" }]]]);
+    expect(rules.filter((r) => r.decls.some((d) => d.p === "letter-spacing") && r.sel.some((x) => x.includes(".cols-"))).map((r) => [r.ctx, r.sel.join(), r.decls])).toEqual([["@container list (max-width: 1029px)", ".cols-projects td.n", [{ p: "letter-spacing", v: "-.4px" }]]]);
+    const fold = rules.filter((r) => r.sel.some((x) => /^:is\([^)]*\.cols-[^)]*\) td\.n$/.test(x)));
+    expect(fold.length).toBe(2);
+    for (const r of fold) expect(r.decls).toEqual(expect.arrayContaining([{ p: "white-space", v: "normal" }, { p: "overflow-wrap", v: "anywhere" }]));
   });
   it("폭을 정한 목록에서 행사 기간은 두 줄로 나눠 그리고, 길이를 모르는 이름·계좌·메일 칸은 안에서 꺾는다", () => {
     for (const f of ["projects", "projects/carry", "ledger"]) {
