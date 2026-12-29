@@ -22,6 +22,9 @@ export type ReportPrintLine = {
   remark: string;
 };
 
+/** 띄어쓰기 없이 20자를 넘는 글이 있으면 그 칸만 글자에서도 줄을 바꾼다(globals.css .rp-lines td.any) */
+const textCell = (s: string) => (/\S{21}/.test(s) ? "l any" : "l");
+
 export function ReportPrint(props: PrintStamp & {
   code: string;
   /** 머리 정보(reportInfo): 첫 줄은 전체 폭, 나머지는 둘씩 */
@@ -59,10 +62,10 @@ export function ReportPrint(props: PrintStamp & {
         <tbody>
           {p.lines.map((l) => (
             <tr key={l.num}>
-              <td className="l">{l.cate1}</td><td className="l">{l.cate2}</td>
+              <td className="l">{l.cate1}</td><td className={textCell(l.cate2)}>{l.cate2}</td>
               <td className="n">{l.price}</td><td className="n">{l.qty}</td><td className="n">{l.day}</td>
               <td className="n">{l.expect}</td><td className="n">{l.execute}</td><td className="n">{l.benefit}</td>
-              <td className="l co" title={l.company || undefined}>{l.company}</td><td className="l">{l.remark}</td>
+              <td className="l co" title={l.company || undefined}>{l.company}</td><td className={textCell(l.remark)}>{l.remark}</td>
             </tr>
           ))}
           {!p.lines.length && <tr><td colSpan={10} className="c">등록된 견적 항목이 없습니다.</td></tr>}

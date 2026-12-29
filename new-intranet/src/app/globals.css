@@ -491,6 +491,9 @@ html[data-pop] .main { padding: 10px; }
   .print-doc th { background: #eee; font-weight: 600; text-align: center; }
   .print-doc h2 { font-size: 10.5pt; font-weight: 700; margin: 12pt 0 4pt; padding-left: 6pt; border-left: 3pt solid #000; line-height: 1.2; }
   .print-doc .n { text-align: right; font-variant-numeric: tabular-nums; }
+  /* 숫자(금액·번호)는 종이에서 꺾지 않는다. 위 anywhere 는 긴 글 칸을 위한 것이다: 일곱 자리 번호가 「1001/001」로 꺾였다.
+     그래서 숫자 칸이 있는 표는 폭을 고정하지 않는다(table-layout: auto): 정한 %는 보통 때의 폭이고, 숫자가 더 길면 그 칸이 늘고 긴 글 칸이 준다 */
+  .print-doc :is(.n, .keep) { white-space: nowrap; overflow-wrap: normal; }
   .print-doc .l { text-align: left; }
   .print-doc .strong { font-weight: 700; }
   /* 머리(PrintHead): 왼쪽 제목, 오른쪽 결재란(칸 4개 고정 폭) 또는 회사명·출력일. 제목은 줄바꿈하지 않는다(결재란에 밀려 「페 이 먼 / 트」로 꺾였다) */
@@ -524,8 +527,9 @@ html[data-pop] .main { padding: 10px; }
   .pd-info small { font-size: 9pt; color: #333; }
   /* 줄 명세: 항목 칸을 넓혀 항목 이름이 한 줄에 들어가게 한다(좁아서 두 줄로 꺾여 8줄도 두 쪽으로 넘어갔다).
      합계 줄은 마지막 쪽에 한 번만 찍는다(쪽마다 되풀이되면 합계가 두 번 있는 것처럼 보인다) */
-  .print-doc table.pd-lines { font-size: 9.5pt; line-height: 1.35; }
-  .print-doc .pd-lines th, .print-doc .pd-lines td { padding: 4pt 6pt; }
+  .print-doc table.pd-lines { font-size: 9.5pt; line-height: 1.35; table-layout: auto; }
+  .print-doc .pd-lines th, .print-doc .pd-lines td { padding: 2.5pt 6pt; }
+  .print-doc .pd-lines th { white-space: nowrap; }
   .pd-lines th:nth-child(1) { width: 7%; } .pd-lines th:nth-child(2) { width: auto; } .pd-lines th:nth-child(3) { width: 11%; }
   .pd-lines th:nth-child(4) { width: 7%; } .pd-lines th:nth-child(5) { width: 5%; } .pd-lines th:nth-child(6), .pd-lines th:nth-child(7) { width: 12%; }
   .pd-lines td:first-child { text-align: center; }
@@ -535,7 +539,18 @@ html[data-pop] .main { padding: 10px; }
   .pd-lines tfoot td:first-child { text-align: center; }
   .pd-lines tr, .pd-info tr, .pr-head { break-inside: avoid; }
   .print-doc h2 { break-after: avoid; }
-  .pd-remark { border: 1px solid #555; padding: 7pt; min-height: 60pt; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .pd-remark { border: 1px solid #555; padding: 5pt 7pt; min-height: 36pt; white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* 페이먼트는 되도록 한 쪽(사용자 결정 2026-12-29): 줄 사이를 좁히고, 항목이나 세부사항이 많으면(lib/payPrint) 글자도 한 단계 줄인다. 그래도 넘치면 두 쪽이다 */
+  .pay-print .pr-head { margin-bottom: 9pt; }
+  .pay-print h2 { margin: 8pt 0 3pt; }
+  .pay-print .pd-info :is(th, td) { padding: 3pt 7pt; }
+  .print-doc.pay-print.dense { font-size: 9pt; line-height: 1.35; }
+  .pay-print.dense h2 { margin: 6pt 0 2pt; font-size: 9.5pt; }
+  .print-doc.dense table.pd-info { font-size: 9pt; line-height: 1.35; }
+  .print-doc.dense .pd-info :is(th, td) { padding: 1.5pt 6pt; }
+  .print-doc.dense table.pd-lines { font-size: 8.5pt; line-height: 1.3; }
+  .print-doc.dense .pd-lines :is(th, td) { padding: 1.2pt 5pt; }
+  .dense .pd-remark { min-height: 0; padding: 3pt 6pt; }
   /* 완료보고서(ReportPrint): 칸 폭은 문서가 정하고(빈 등록일 칸은 없다), 낱말은 가운데서 자르지 않는다
      (「DECORATION(Gr / aphic)」처럼 끊겼다: 한 낱말이 칸보다 길 때만 그 낱말을 나눈다). 합계 줄은 마지막 쪽에 한 번만 */
   /* 칸 폭은 글자에 맞춰 브라우저가 나눈다(table-layout: auto). 고정 폭(%)이면 「DECORATION(Graphic)」처럼 긴 낱말이
@@ -543,6 +558,8 @@ html[data-pop] .main { padding: 10px; }
   .print-doc table.rp-lines { font-size: 9pt; line-height: 1.35; table-layout: auto; }
   .print-doc .rp-lines th, .print-doc .rp-lines td { padding: 3pt 4pt; word-break: keep-all; overflow-wrap: break-word; }
   .print-doc .rp-lines th, .print-doc .rp-lines td.n { white-space: nowrap; }
+  /* 띄어쓰기 없는 긴 글(인터넷 주소 등)이 든 칸만 글자에서도 줄을 바꾼다: 그대로 두면 표가 종이 밖으로 나가고 문서 전체가 작아진다. 모든 칸에 주면 짧은 비고까지 좁게 꺾인다 */
+  .print-doc .rp-lines td.any { min-width: 20mm; overflow-wrap: anywhere; }
   .rp-lines thead { display: table-header-group; }
   .rp-lines tfoot { display: table-row-group; }
   .rp-lines tfoot td { font-weight: 700; background: #f4f4f4; }
@@ -618,7 +635,8 @@ td.n.plus { color: #1e7a12; }
 @media print {
   .ledger-print { font-size: 9pt; }
   .ledger-print th, .ledger-print td { padding: 4pt 5pt; text-align: center; }
-  .print-doc.ledger-print table { font-size: 9pt; width: calc(100% - 1pt); }
+  .print-doc.ledger-print table { font-size: 9pt; width: calc(100% - 1pt); table-layout: auto; }
+  .ledger-print td:last-child { min-width: 8.5em; } /* 차이 이유에 적힌 금액도 한 줄에 */
   .ledger-print th.gold { background: #eee; color: #000; }
   .ledger-print thead { display: table-header-group; }
   .ledger-print tfoot { display: table-row-group; } /* 합계 줄은 마지막 쪽에 한 번만 */
@@ -630,7 +648,6 @@ td.n.plus { color: #1e7a12; }
 @media print and (orientation: portrait) {
   .ledger-print, .print-doc.ledger-print table { font-size: 7pt; }
   .ledger-print th, .ledger-print td { padding: 3pt 1.5pt; }
-  .ledger-print td.n { white-space: nowrap; overflow-wrap: normal; }
   .ledger-print td.d { overflow-wrap: normal; } /* 날짜는 기간의 「-」에서만 줄을 바꾼다(숫자 가운데서 끊지 않게) */
   .ledger-print tfoot td { font-size: 6pt; }
   .ledger-print col.c-code { width: 5%; } .ledger-print col.c-name { width: 11%; } .ledger-print col.c-date { width: 9%; } .ledger-print col.c-n { width: 11%; }
@@ -1114,6 +1131,9 @@ td small, th small { font-size: 11px; }
 .vtop { vertical-align: top; }
 .prewrap { white-space: pre-wrap; }
 .nowrap { white-space: nowrap; }
+/* 숫자 하나(건수 번호·전화·계좌번호)인 칸: 화면에서도 종이에서도 가운데나 「-」에서 꺾지 않는다(업체 목록의 좁은 자리만 「-」에서 나눈다). 칸 폭보다 길 수 있는 글(메일이 섞인 전화 등)에는 붙이지 않는다(lib/keepNum) */
+td.keep { white-space: nowrap; overflow-wrap: normal; }
+@media print { .box:not(:has(.report)) .tbl-wrap td.keep { white-space: nowrap; } }
 .anchor { scroll-margin-top: 8px; }
 tr.picked { background: #fffbe6; }
 /* 조정 줄: 비고 칸 앞의 「조정」 고르기, 페이먼트 칸의 「조정」 표시 */
@@ -1461,7 +1481,8 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-payments .m-del .row-actions.tight { flex-wrap: wrap; }
   .cols-payments .sub.gap { white-space: normal; }
 
-  .cols-cards :is(.c-no, .c-kind) { width: 34px; }
+  .cols-cards .c-no { width: 41px; } /* 건수를 세는 번호: 다섯 자리까지 */
+  .cols-cards .c-kind { width: 34px; }
   .cols-cards .c-cate { width: calc(112px + var(--grow) * .1); }
   .cols-cards .c-date { width: 71px; }
   .cols-cards .c-co { width: calc(140px + var(--grow) * .1); }
@@ -1478,7 +1499,7 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-carry .c-acts { width: 134px; }
   .cols-carry td.m-acts { white-space: normal; }
 
-  .cols-partners .c-no { width: 34px; }
+  .cols-partners .c-no { width: 41px; }
   .cols-partners .c-person { width: calc(76px + var(--grow) * .1); }
   .cols-partners .c-tel { width: 100px; }
   .cols-partners .c-bank { width: 72px; }
@@ -1517,6 +1538,8 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
 @container list (width < 870px) { :is(.cols-cards, .cols-carry, .cols-partners, .cols-clients, .cols-gaps, .cols-audit) > .list-cols > col[class] { width: auto; } }
 /* 띄어쓰기 없는 긴 글자 하나가 표를 밀지 않게, 긴 글 칸은 어디서나 꺾는다 */
 @container list (width < 870px) { :is(.cols-cards, .cols-carry, .cols-partners, .cols-clients, .cols-gaps, .cols-audit) td.wrap { min-width: 64px; overflow-wrap: anywhere; } }
+/* 이 좁은 자리에서만 전화·계좌번호를 「-」 뒤에서 나눈다: 한 줄로 두면 표가 200px 쯤 옆으로 밀린다. 줄 번호는 「-」가 없어 갈라지지 않는다 */
+@container list (width < 870px) { .cols-partners td.keep { white-space: normal; } }
 @container list (min-width: 870px) { :is(.cols-cards, .cols-carry, .cols-gaps) td.n { padding-left: 0; white-space: normal; overflow-wrap: anywhere; } }
 @container list (min-width: 700px) { .cols-mismatch { table-layout: fixed; } }
 /* 자리가 줄면 칸 여백과 폭을 단계로 줄인다. 상자 1189px 이하: 1280px 창(메뉴 접힘), 1366px 창(메뉴 펼침) */
@@ -1600,17 +1623,18 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-payments:not(.dues) .c-step { width: 46px; }
   .cols-payments:not(.dues) .m-step .row-actions.tight { flex-direction: column; align-items: center; }
   .cols-payments .c-del { width: 58px; }
+  .cols-cards .c-no { width: 39px; }
   .cols-cards .c-cate { width: 102px; }
   .cols-cards .c-co { width: 114px; }
-  .cols-cards .c-memo { width: clamp(100px, 100cqw - 770px, 118px); }
-  .cols-partners .c-no { width: 28px; }
-  .cols-partners .c-person { width: 56px; }
-  .cols-partners .c-tel { width: 84px; }
+  .cols-cards .c-memo { width: clamp(95px, 100cqw - 775px, 118px); }
+  .cols-partners .c-no { width: 39px; }
+  .cols-partners .c-person { width: 52px; }
+  .cols-partners .c-tel { width: 92px; } /* 010-0000-0000 이 한 줄에 */
   .cols-partners .c-bank { width: 62px; }
-  .cols-partners .c-acc { width: 122px; }
-  .cols-partners .c-holder { width: 104px; }
+  .cols-partners .c-acc { width: 120px; }
+  .cols-partners .c-holder { width: 93px; }
   .cols-partners .c-biz { width: 80px; }
-  .cols-partners .c-count { width: 46px; }
+  .cols-partners .c-count { width: 44px; }
   .cols-ledger .c-date { width: 71px; }
   .cols-ledger .c-amt { width: 98px; }
   .cols-ledger .c-fill { width: 102px; }
