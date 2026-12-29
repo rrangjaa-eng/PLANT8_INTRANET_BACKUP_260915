@@ -16,7 +16,7 @@ import { PayDateReason } from "@/components/PayDateReason";
 import { parts } from "@/lib/repo/paymentAudit";
 import { accountComplete, paymentAccount, payeesOf, payeesVer, registeredAccountCheck } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
-import { accountEdits, dueChanges, sameMoneyOf, SIGN } from "@/lib/repo/paymentSigns";
+import { accountEdits, dueChanges, SIGN } from "@/lib/repo/paymentSigns";
 import { changedSinceReject } from "@/lib/repo/paymentReject";
 import { CopyButton } from "@/components/CopyButton";
 import { DueMoved } from "@/components/PayCells";
@@ -168,12 +168,12 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   // 입금 계좌가 업체 등록 계좌와 다르면 결재자가 알 수 있게 크게 보여 준다 (표시만 하고 승인은 막지 않는다)
   // 승인·이체는 저장된 요청서로 하므로 저장된 업체와 저장된 계좌를 짝지어 견준다(업체가 바뀐 화면에서도 새 업체와 옛 계좌를 섞지 않는다)
   const regCheck = savedAcc && accountComplete(savedAcc) ? await registeredAccountCheck(company, savedAcc) : undefined;
-  // 결재자에게 보이는 표시: 업체 계좌가 최근 바뀜, 같은 업체·금액이 다른 건에도 있음, 반려 뒤 바뀐 것. 보이기만 하고 승인을 막지 않는다
+  // 결재자에게 보이는 표시: 업체 계좌가 최근 바뀜, 반려 뒤 바뀐 것. 보이기만 하고 승인을 막지 않는다
   // 업체가 바뀐 화면은 새로 채운 업체(payeeOf)의 계좌가 바뀐 것도 따로 보인다
   const payCompanies = [...new Set([company, payeeOf].map((x) => x.trim()))];
-  const [edits, same, changed, movedDue, next] = existing
-    ? await Promise.all([accountEdits(payCompanies), sameMoneyOf(me, existing), stage === "open" ? changedSinceReject(existing) : null, dueChanges([existing]), nextAwaiting(existing.num, me)])
-    : [null, null, null, null, null];
+  const [edits, changed, movedDue, next] = existing
+    ? await Promise.all([accountEdits(payCompanies), stage === "open" ? changedSinceReject(existing) : null, dueChanges([existing]), nextAwaiting(existing.num, me)])
+    : [null, null, null, null];
   const canDecide = !!existing && paymentActions(me, existing).some((a) => a.endsWith("Approve"));
   const companyDiffers = !!existing && (lineCompany.length !== 1 || lineCompany[0] !== (existing.com_name ?? "").trim());
   // 지금 견적 줄의 업체가 저장된 업체와 다르다(줄이 모두 지워진 것은 따로 알린다)
@@ -288,13 +288,6 @@ async function requestView(me: Member, raw: Query, st: Settings) {
           : <>업체 등록 계좌가 {showDate(edited.at)}에 {edited.who} 님에 의해 바뀌었습니다{edited.before || edited.after ? ` (${edited.before || "없음"} → ${edited.after || "없음"})` : ""}</>
         }. 업체에 맞는 계좌인지 확인해 주세요.</p>
       ))}
-      {same && same.list.length + same.hidden > 0 && (
-        <p className="pay-gap noprint" role="note">
-          <span className="chip danger">{SIGN.same}</span> 같은 업체에 같은 금액의 페이먼트가 다른 건에도 있습니다. 나눠 낸 것인지 확인해 주세요.{" "}
-          {same.list.slice(0, 5).map((x, i) => <span key={x.num}>{i ? ", " : ""}<Link href={`/payments/request?num=${x.num}`}>P.NO {x.num}</Link> {x.project_name} ({showDate(x.app_date)})</span>)}
-          {same.list.length > 5 ? ` 그 밖에 ${same.list.length - 5}건` : ""}{same.hidden ? `${same.list.length ? " · " : ""}볼 수 없는 페이먼트 ${same.hidden}건` : ""}
-        </p>
-      )}
       {notes.map((n) => (
         <p key={n.label} className="pay-gap noprint" role="note"><span className="chip danger">{n.label}</span> {n.text}</p>
       ))}

@@ -18,33 +18,22 @@ import { useKeptValue } from "./keepGroup";
  * 날짜만 저장하는 칸이면 저장된 값과 같은 칸에는 저장할 것이 없다. 다른 사람이 지운 것을 「그 값으로」 받아들인 것도 같다(at).
  * 예전엔 넣어 준 희망일과만 견줘, 비우고 승인했거나 남이 지운 것을 받아들인 칸을 계속 저장 안 한 것으로 들고 있었다(5차 검토 23).
  * 「저장 전」도 여기서 붙인다: 칸의 날짜가 저장된 날짜와 다르면(미리 넣은 희망일·고친 날짜·비운 칸) 늘 보인다(5차 검토 74).
- *
- * bulk: 여러 건을 골라 한 날짜로 저장하는 폼(form). 거기에도 이 건의 본 값(seen)을 name 으로 보낸다. 고르기 칸(pick)이 체크된 채 저장되면 적던 날짜 대신 저장된 날짜를 보인다.
  */
-export function PayDueField({ seen, saved, wish, form, label, approve = false, bulk }: {
+export function PayDueField({ seen, saved, wish, form, label, approve = false }: {
   /** 화면이 본 값: 승인요청 차례와 저장된 날짜(round.dueSeenOf) */ seen: string; saved: string; wish: string; form?: string; label?: string; approve?: boolean;
-  bulk?: { pick: string; name: string; form: string };
 }) {
   // 저장된 그대로 두기로 정한 때의 본 값. 저장된 값이나 승인요청 차례가 바뀌면 뜻이 없다
   const [at, setAt] = useState<string | null>(null);
   const shown = at === seen ? saved : saved || wish;
-  const picked = () => {
-    const el = bulk ? document.getElementById(bulk.pick) : null;
-    return el instanceof HTMLInputElement && el.checked ? el.form : null;
-  };
-  const { box, val, setVal, clash, take } = useKeptValue<string>({ key: "due", now: saved, of: splitDueSeen(seen).round, same: Object.is, start: shown, also: picked, tell: (v) => `${label ?? "지급예정일"}: ${showDate(v) || "(빈칸)"}` });
+  const { box, val, setVal, clash, take } = useKeptValue<string>({ key: "due", now: saved, of: splitDueSeen(seen).round, same: Object.is, start: shown, tell: (v) => `${label ?? "지급예정일"}: ${showDate(v) || "(빈칸)"}` });
   if (!approve && clash === null && val === saved && at !== seen) setAt(seen);
   return (
     <span className="keep-own" data-keep-own="">
       <input type="hidden" name="_due_seen" value={seen} form={form} ref={box as React.Ref<HTMLInputElement>} />
       <input type="hidden" name="_due_shown" value={shown} form={form} />
-      {bulk && <input type="hidden" name={bulk.name} value={seen} form={bulk.form} />}
       {val !== saved && <span className="due-unsaved">저장 전</span>}
       <DateInput name="due_date" form={form} value={val} onChange={(e) => setVal(e.target.value)} {...DATE_RANGE} aria-label={label} data-clash={clash !== null ? "1" : undefined} />
       {clash !== null && <ClashNote label={label ?? "지급예정일"} other={showDate(clash)} onTake={() => { setAt(seen); take(); }} />}
     </span>
   );
 }
-
-/** 고른 여러 건에 넣을 날짜 칸. 건마다 본 날짜는 각 줄의 PayDueField(bulk)가 보낸다 */
-export const PayDueManyField = () => <DateInput name="due_date" required {...DATE_RANGE} />;

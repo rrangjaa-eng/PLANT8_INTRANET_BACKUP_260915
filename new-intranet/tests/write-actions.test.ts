@@ -21,7 +21,7 @@ const ACTIONS: Record<string, Kind> = {
   "projects/lineActions copyLine": "make", "projects/lineActions moveLine": "other", // 순서만 바꾼다: 옆 항목(beside)을 보내 서버가 지금 자리에서 옮긴다
   "projects/actions saveProject": "make+edit", "projects/actions projectApprove": "approve", "projects/actions removeProject": "delete", "projects/actions copyProjectAction": "make",
   "projects/carryActions carryDecide": "edit",
-  "payments/actions savePaymentAction": "make+edit", "payments/actions decidePayment": "approve", "payments/actions removePayment": "delete", "payments/actions savePayDue": "edit", "payments/actions savePayDues": "edit",
+  "payments/actions savePaymentAction": "make+edit", "payments/actions decidePayment": "approve", "payments/actions removePayment": "delete", "payments/actions savePayDue": "edit",
   "payments/actions notePaymentPrint": "other",
   "cards/actions saveCardUse": "make+edit", "cards/actions removeCardUse": "delete",
   "cards/actions returnCard": "make", // 프로젝트에서 뺀다. 늦게 다시 온 전송이 다시 붙인 것을 또 빼지 않게 등록과 같은 표를 쓴다
@@ -98,7 +98,7 @@ describe("쓰기 동작 전수 검사", () => {
     expect([...bodies].filter(([k, b]) => /\b(?:insert|add|copy)[A-Z]\w*\(/.test(b.replace(/export async function \w+/, "")) && !makes.has(k)).map(([k]) => k)).toEqual([]);
   });
   it("(나) 고치기·지우기·결재는 화면이 본 지문을 받는다", () => {
-    const seen = /"_ver"|"_seen"|"was"|`was_|"l_ver"|input\?\.ver|_carry_seen|readDue\(|`_due_seen_/;
+    const seen = /"_ver"|"_seen"|"was"|`was_|"l_ver"|input\?\.ver|_carry_seen|readDue\(/;
     expect(of("edit", "delete", "approve").filter((k) => !seen.test(bodyOf(k))).sort()).toEqual(Object.keys(NO_VER).sort());
   });
   it("(나) 켜고끄기는 누를 때의 반대가 아니라 갈 상태를 보낸다", () => {

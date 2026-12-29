@@ -86,7 +86,7 @@ describe("사용설명서 원본과 화면", () => {
     const common = SRC.slice(0, SRC.indexOf("def book_mgmt("))
       .replace(/if aud == 'mgmt':\n(?: {8}.*\n)+/g, "")
       .split("\n");
-    const only = /이 묶음 저장|자료 가져오기·전환|변경 기록|이월 후보|선택 건 일괄 저장|지급예정일 저장|팀 이름 바꾸기|비용 분류 관리/;
+    const only = /이 묶음 저장|자료 가져오기·전환|변경 기록|이월 후보|지급예정일 저장|팀 이름 바꾸기|비용 분류 관리/;
     expect(common.filter((l) => only.test(l)).map((l) => l.trim().slice(0, 80))).toEqual([]);
   });
   it("용어집에서 쓰지 않기로 한 말이 없다", () => {
