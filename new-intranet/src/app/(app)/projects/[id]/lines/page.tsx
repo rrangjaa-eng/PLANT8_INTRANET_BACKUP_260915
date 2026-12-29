@@ -154,11 +154,6 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
       {await SyncDropNote({ refs: [{ tbl: "fone_project", pk: p.pro_num, what: "이 프로젝트", ...projectDropFix({ can: canEditProject(me, p), here: false, invoice: isMgmt(me) }) }, ...[...lineTitles(all)].map(([pk, t]) => ({ tbl: "QUOTATION_LINE", pk, what: `견적 항목 [${t}]${match && !match.has(pk) ? "(검색 조건 밖)" : ""}`, fix: fixOf.get(pk) ?? "" }))] })}
       {await CarryNote({ p })}
       {await LastEdit({ of: "lines", num: p.pro_num })}
-      <p className="note">
-        {locked
-          ? `*${lockedProject(p)}라 항목을 추가하거나 수정할 수 없습니다. 이미 등록된 항목의 페이먼트는 올릴 수 있습니다. 업체명은 관리팀·대표만 수정할 수 있습니다(페이먼트를 올리기 전인 항목).${adjustOnly ? " 관리팀은 「조정 항목 추가」로 합계를 정정할 수 있습니다(지급 없음, 비고에 사유)." : ""}`
-          : "*흰 칸을 수정한 뒤 「수정」은 그 항목만, 「일괄 저장」은 모두 저장합니다. 새 항목은 「항목 추가」로 등록합니다. 「조정」 항목(실행가 마이너스 포함)은 합계만 조정하므로 페이먼트로 올리지 않고, 비고에 사유를 입력합니다."}
-      </p>
 
       {tooLong.length > 0 && (
         <div className="flash warn long-names" role="note">
@@ -306,6 +301,14 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
         </div>
         </LineCates>
       </form>
+      {/* 안내문은 단추 줄에 넣지 않고 표 바로 밑에 한 줄로 둔다(사용자 결정 12-29). 폭에 맞춰 글자를 11~12px 로 맞추는 것은 globals.css .lines-note */}
+      <div className="lines-note">
+        <p className="note">
+          {locked
+            ? `*${lockedProject(p)}라 항목을 추가하거나 수정할 수 없습니다. 이미 등록된 항목의 페이먼트는 올릴 수 있습니다. 업체명은 관리팀·대표만 수정할 수 있습니다(페이먼트를 올리기 전인 항목).${adjustOnly ? " 관리팀은 「조정 항목 추가」로 합계를 정정할 수 있습니다(지급 없음, 비고에 사유)." : ""}`
+            : "*흰 칸을 수정한 뒤 「수정」은 그 항목만, 「일괄 저장」은 모두 저장합니다. 새 항목은 「항목 추가」로 등록합니다. 「조정」 항목(실행가 마이너스 포함)은 합계만 조정하므로 페이먼트로 올리지 않고, 비고에 사유를 입력합니다."}
+        </p>
+      </div>
 
       {/* 표 안의 흰 칸은 이 폼에 속한다 (form 속성) */}
       {/* 새 줄은 줄마다 제 표(n_once)로 두 번 등록을, 고친 줄은 줄마다 지문(l_ver)으로 덮어쓰기를 막는다. 전송 전체의 표는 응답이 끊긴 뒤 다시 누른 사람에게 첫 저장의 결과를 알린다 */}
@@ -322,16 +325,16 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
       </RowToasts>
       <div className="btnbar lines-bar">
         {(anyEditable || canAdd) && <BulkSave form="bulk" />}
-        {canAdd && <AddRowButton form="bulk">{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
         <button className="btn primary group-go" type="submit" form="group" title="체크한 항목을 한 페이먼트로 묶습니다">그룹페이먼트</button>
-        <span className="sp" />
-        <ListLink className="btn" base="/projects">프로젝트 목록보기</ListLink>
-        <PopLink kind="report" className="btn" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
-        <Link className="btn" href={`/projects/${p.pro_num}/quotation`}>견적서 작성</Link>
-        <Link className="btn" href={`/payments?pro_num=${p.pro_num}`}>요청된 페이먼트</Link>
-        <Link className="btn" href={`/cards?event_num=${p.pro_num}`}>등록된 법인카드</Link>
+        {canAdd && <AddRowButton form="bulk">{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
+        <div className="btnbar go">
+          <ListLink className="btn" base="/projects">프로젝트 목록보기</ListLink>
+          <PopLink kind="report" className="btn" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
+          <Link className="btn" href={`/projects/${p.pro_num}/quotation`}>견적서 작성</Link>
+          <Link className="btn" href={`/payments?pro_num=${p.pro_num}`}>요청된 페이먼트</Link>
+          <Link className="btn" href={`/cards?event_num=${p.pro_num}`}>등록된 법인카드</Link>
+        </div>
       </div>
-
 
       {all.filter((l) => lineEditable(l, p, null) && !payOf.has(l.num)).map((l) => (
         <ActionForm key={l.num} id={`del-${l.num}`} ver={verOf(l, LINE_DELETE_VER)} action={removeLine} hidden data-nokeep data-drops={`line:${l.num}`}>

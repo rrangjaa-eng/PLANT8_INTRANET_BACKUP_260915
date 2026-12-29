@@ -506,11 +506,12 @@ export async function saveLineRow(input: { pro_num: number; num: number; ver: st
 const lockedOrder = (p: Locked) => `${lockedProject(p)}는 항목의 순서를 바꾸거나 복사할 수 없습니다.`;
 
 /**
- * 항목을 한 칸 위나 아래로 옮긴다. 바꾼 순서는 실행가·견적서·완료보고서 화면과 인쇄에 똑같이 쓰인다(lineOrder.ts).
- * beside: 화면에서 바로 위(아래)에 보이던 항목. 「한 칸」 대신 「이 항목의 위(아래)」로 받아, 응답이 끊겨 다시 보내도 두 칸 옮겨지지 않는다.
+ * 항목을 beside 의 바로 위나 아래로 옮긴다(▲▼는 한 칸, 끌기는 여러 칸). 바꾼 순서는 실행가·견적서·완료보고서 화면과 인쇄에 똑같이 쓰인다(lineOrder.ts).
+ * beside: 화면에서 놓을 자리에 보이던 항목. 「몇 칸」 대신 「이 항목의 위(아래)」로 받아, 응답이 끊겨 다시 보내도 두 번 옮겨지지 않는다.
+ * to: 화면이 보던 대로면 몇 번째가 되는가. 안내에만 쓴다(놓인 자리가 다르면 그사이 순서가 바뀐 것이다).
  * 금액·내용은 바뀌지 않으므로 팀장 승인은 풀지 않는다. 화면을 옮기지 않아 다른 항목에 적던 내용이 남는다.
  */
-export async function moveLine(input: { pro_num: number; num: number; by: number; beside: number }): Promise<Reply> {
+export async function moveLine(input: { pro_num: number; num: number; by: number; beside: number; to: number }): Promise<Reply> {
   return reply([], async () => {
     const me = await requireUser();
     const p = await projectFor(me, idOf(input?.pro_num));
@@ -528,8 +529,8 @@ export async function moveLine(input: { pro_num: number; num: number; by: number
       const [now, beside] = [await getLine(line.num, c), await getLine(idOf(input?.beside), c)];
       const at = `「${lineTitle(beside)}」 바로 ${side}(${moved.to}번째)`;
       await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(now), note: `항목 순서를 ${moved.from}번째에서 ${at}로 옮김` }, c);
-      // 그사이 다른 사람이 순서를 바꿔 한 칸보다 많이 옮겨졌으면 어디에 놓였는지 알린다
-      return { ok: true, msg: Math.abs(moved.to - moved.from) === 1 ? "" : `그사이 순서가 바뀌어 있어 ${at}에 놓았습니다.`, moved };
+      // 그사이 다른 사람이 순서를 바꿔 화면에서 본 자리와 다른 자리에 놓였으면 어디에 놓였는지 알린다
+      return { ok: true, msg: moved.to === Number(input?.to) ? "" : `그사이 순서가 바뀌어 있어 ${at}에 놓았습니다.`, moved };
     }, undefined, { readCommitted: true });
   });
 }
