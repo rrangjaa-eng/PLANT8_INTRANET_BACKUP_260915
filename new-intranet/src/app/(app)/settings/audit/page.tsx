@@ -60,7 +60,8 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
       </div>
       <Flash q={q} />
       <p className="muted">
-        보관 기간: {KEEP.otherYears}년 (페이먼트 {KEEP.paymentYears}년, 열람 {KEEP.viewYears}년)
+        보관 기간: {KEEP.otherYears}년 (페이먼트 {KEEP.paymentYears}년, 열람 {KEEP.viewYears}년)<br />
+        예전 인트라넷에서 바꾼 것은 업체 등록·업체명·계좌만 기록됩니다.
       </p>
       <form method="get" className="panel filters">
         <label>종류

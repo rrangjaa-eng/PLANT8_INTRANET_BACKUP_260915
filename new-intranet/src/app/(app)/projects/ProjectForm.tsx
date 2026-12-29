@@ -82,6 +82,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         ) : (
           <label>담당 팀
             <input value={myTeam} readOnly disabled />
+            {p && <small className="muted">팀은 관리팀·대표만 바꿀 수 있습니다.</small>}
           </label>
         )}
         <label>공개 범위
@@ -92,7 +93,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         </label>
         {p && <label>프로젝트 번호<input value={code || "없음"} readOnly disabled /></label>}
         <label className={p ? "span3" : "wide"}>행사명 *<input name="projectname" defaultValue={rest} maxLength={480} required /></label>
-        {!p && <small className="wide muted hint">프로젝트 번호는 저장할 때 자동으로 부여됩니다.</small>}
+        {!p && <small className="wide muted hint">프로젝트 번호는 행사 시작일의 연도로 부여되며 바꿀 수 없습니다.</small>}
         <EventDates start={start} end={end} odd={oddDate ? p?.project_date ?? "" : undefined} />
         <label className="span2">장소<input name="place" defaultValue={p?.project_place ?? ""} maxLength={500} /></label>
         <label>규모<input name="targetsize" defaultValue={p?.project_target ?? ""} maxLength={500} /></label>

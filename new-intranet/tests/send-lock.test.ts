@@ -97,7 +97,8 @@ describe("폼 밖에 있는 칸(form 속성으로 이은 칸)", () => {
       on.update(props());
       while (asked) { asked = false; turn++; send.pending = real; on.update(props()); }
     };
-    return { form, inside, date, set, leave: on.unmount };
+    const trash = Object.assign(new El("trash"), { textContent: "삭제" });
+    return { form, inside, date, trash, set, leave: on.unmount };
   }
   it("보내는 동안 함께 잠그고, 끝나면 알리기 전에 풀고 초점을 돌려놓는다. 보낼 자료에서 빠지는 disabled 는 쓰지 않는다", () => {
     const a = open();
@@ -141,8 +142,11 @@ describe("폼 밖에 있는 칸(form 속성으로 이은 칸)", () => {
     const a = open(), other = new El("other");
     other.inert = true;
     a.form.elements.push(other);
+    a.form.dispatchEvent(Object.assign(new Event("submit"), { submitter: a.trash }));
     a.set(true);
+    expect(a.trash.dataset.wait).toBe("처리 중");
     a.leave();
     expect([a.date.inert, other.inert]).toEqual([false, true]);
+    expect(a.trash.dataset).not.toHaveProperty("wait"); // 폼 밖 휴지통에 「처리 중」이 남아 멈춘 것처럼 보이던 것
   });
 });

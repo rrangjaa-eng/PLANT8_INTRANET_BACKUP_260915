@@ -97,7 +97,26 @@ describe("안내문구는 최소로(사용자 결정 12-29)", () => {
   });
 });
 
+describe("바탕과 글자가 같은 색이 되지 않는다", () => {
+  it("고르기 칸의 화살표(배경 그림)를 화면 규칙이 지우지 않는다", () => {
+    const bad = [...screenOnly(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, sel, d]) => /\bselect\b|\.lines-tbl \.cell\s*$/.test(sel.replace(/:not\([^)]*select[^)]*\)+/g, "")) && /(^|;)\s*background:/.test(d) && !/appearance: none|--field/.test(d) && !sel.includes("fieldset[disabled]"));
+    expect(bad.map((m) => m[1].trim())).toEqual([]);
+  });
+  it("표 안의 연한 주 단추와 로그인 단추의 처리 중 글자, 끌기 안내", () => {
+    expect(css).toMatch(/td \.btn\.primary:not\(\.row-save\)\[data-wait\] \{ --wait-fg: var\(--act-dark\)/);
+    expect(css).toMatch(/\.login button\[data-wait\] \{ --wait-fg: var\(--on-fill\)/);
+    // 흰 글자(--on-fill)를 흰색일 수 있는 이름 위에 놓지 않는다
+    const white = new Set([...css.matchAll(/(--[\w-]+)\s*:\s*#ffffff/g)].map((m) => m[1]));
+    const bad = [...css.matchAll(/\{([^{}]*)\}/g)].map((m) => m[1]).filter((d) => /(?<!-)color:\s*var\(--on-fill\)/.test(d) && white.has(/background(?:-color)?:\s*var\((--[\w-]+)\)/.exec(d)?.[1] ?? ""));
+    expect(bad).toEqual([]);
+  });
+});
+
 describe("종이에는 화면 색이 비치지 않는다", () => {
+  it("실행가 상태 색은 화면에서만 칠한다", () => {
+    const print = screenOnly(css);
+    expect(print).toMatch(/@media screen \{\s*\.lines-tbl \.btn\.pay\.primary\.wait/);
+  });
   it("글자색 이름을 종이에서 검정 계열로 되돌린다", () => {
     const paper = css.match(/@media print \{ :root \{([^}]*)\}/)?.[1] ?? "";
     for (const n of ["--fg", "--ink", "--muted", "--th-fg", "--th-gold-fg"]) expect(paper).toMatch(new RegExp(`${n}: #(\\w\\w)\\1\\1;`));

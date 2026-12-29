@@ -1,4 +1,5 @@
 "use client";
+import { MGMT_SUBTEAMS } from "@/lib/roles";
 import { ClashNote } from "./ClashNote";
 import { GoneOption } from "./GoneOption";
 import { useKeptValue } from "./keepGroup";
@@ -29,6 +30,7 @@ export function TeamFields({ teams, ...now }: TeamPick & { teams: string[] }) {
           <option value="">팀장아님</option>
           <option value="Y">팀장</option>
         </select>
+        {val.leader === "Y" && (MGMT_SUBTEAMS as readonly string[]).includes(val.team) && <small className="muted"> 자기 건은 이 단계까지 자동으로 승인됩니다.</small>}
       </span>
       {clash && <div className="full"><ClashNote box={box} label="팀·팀장 여부" other={say(clash)} onTake={take} /></div>}
     </>

@@ -252,7 +252,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
               <thead><tr><th className="w150">전환하면</th><th className="l">무엇이</th></tr></thead>
               <tbody>
                 <tr><td><span className="chip yes">그대로 남음</span></td><td className="wrap">{CUTOVER_KEEP}</td></tr>
-                <tr><td><span className="chip warn">예전 인트라넷 것으로 바뀜</span></td><td className="wrap">프로젝트, 견적 항목, 페이먼트, 법인카드 사용, 직원, 업체, 클라이언트, 법인카드, 비용 분류. 새 인트라넷에서 삭제한 프로젝트도 예전 인트라넷이나 cafe24 인트라넷에 있던 것이면 모두 복구됩니다. 필요 없는 프로젝트는 전환 뒤에 다시 삭제하세요(행사일과 번호가 없는 것은 목록의 연도를 「전체」로 바꿔야 표시됩니다). {2000 + RENUMBER_FROM_YY}년 번호부터 겹치거나 누락된 프로젝트 번호에는 새 번호가 붙습니다.</td></tr>
+                <tr><td><span className="chip warn">예전 인트라넷 것으로 바뀜</span></td><td className="wrap">프로젝트, 견적 항목, 페이먼트, 법인카드 사용, 직원, 업체, 클라이언트, 법인카드, 비용 분류. 새 인트라넷에서 새로 만든 것은 사라집니다. 새 인트라넷에서 삭제한 프로젝트도 예전 인트라넷이나 cafe24 인트라넷에 있던 것이면 모두 복구됩니다. 필요 없는 프로젝트는 전환 뒤에 다시 삭제하세요(행사일과 번호가 없는 것은 목록의 연도를 「전체」로 바꿔야 표시됩니다). {2000 + RENUMBER_FROM_YY}년 번호부터 겹치거나 누락된 프로젝트 번호에는 새 번호가 붙습니다.</td></tr>
                 <tr>
                   <td><span className="chip bad">모두 삭제됨</span></td>
                   <td className="wrap">

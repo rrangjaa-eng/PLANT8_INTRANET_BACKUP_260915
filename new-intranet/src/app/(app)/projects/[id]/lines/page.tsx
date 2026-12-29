@@ -304,7 +304,7 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
       {/* 안내문은 단추 줄에 넣지 않고 표 바로 밑에 한 줄로 둔다(사용자 결정 12-29). 폭에 맞춰 글자를 11~12px 로 맞추는 것은 globals.css .lines-note */}
       {locked && (
         <div className="lines-note">
-          <p className="note">{`*${lockedProject(p)}라 항목을 추가하거나 수정할 수 없습니다.`}</p>
+          <p className="note">{`*${lockedProject(p)}라 ${adjustOnly ? "조정 항목만 추가할 수 있습니다" : "항목을 추가하거나 수정할 수 없습니다"}. ${lines.some((l) => !payOf.has(l.num) && canFixCompany(me, l, p)) ? "업체명 입력과 페이먼트 등록은" : "페이먼트 등록은"} 할 수 있습니다.`}</p>
         </div>
       )}
 
