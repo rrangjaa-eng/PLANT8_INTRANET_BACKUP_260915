@@ -97,7 +97,8 @@ beforeAll(async () => {
   await wipe();
   for (const m of [owner, staff])
     await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?, ?, ?, ?, ?, 1)", [m.neo_id, m.neo_name, m.neo_team, m.neo_subteam, m.neo_manager]);
-  pro = (await exec("INSERT INTO fone_project (project_name, writeid, subteam, common_project, project_date) VALUES (?, ?, ?, 'common', '2026.11.20')", [T, owner.neo_id, staff.neo_subteam])).insertId;
+  // 번호를 직접 정한다: 오래 쓴 시험 DB 는 자동 번호가 1,000,000 을 넘어 새 인트라넷에서만 만든 것이 되고, 전환 전에는 리저브에 고를 수 없다
+  pro = (await exec("INSERT INTO fone_project (pro_num, project_name, writeid, subteam, common_project, project_date) VALUES (990731, ?, ?, ?, 'common', '2026.11.20')", [T, owner.neo_id, staff.neo_subteam])).insertId;
   await exec("INSERT INTO fone_card (card_name, card_num) VALUES ('__t카드', ?)", [T]);
   cardName = T;
   wasOn = (await readSettingsNow()).reserveOn;

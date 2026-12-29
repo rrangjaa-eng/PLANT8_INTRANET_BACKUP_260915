@@ -10,7 +10,7 @@ import { bulkProblem } from "@/lib/ver";
 import { nowKst, pool, tx, type Db } from "@/lib/db";
 import { adjustPicked, adjustReasonProblem, adjustStatusOf, canAddLine, countInput, isCardLine, lineAmounts, LINE_STATUS, lineEditable, lineStateOf, lockedProject, NEW_LINE_MAX, projectLocked, type LinePay } from "@/lib/rules";
 import { isMgmt, teamName } from "@/lib/roles";
-import { copyLines, copyStopNote, deleteLine, getLine, insertLine, LINE_VER, lineTitle, updateLine, updateLineCells, type Line, type LineInput, type LockedLine } from "@/lib/repo/lines";
+import { copyLines, copyStopNote, deleteLine, getLine, insertLine, LINE_VER, lineTitle, ownLines, updateLine, updateLineCells, type Line, type LineInput, type LockedLine } from "@/lib/repo/lines";
 import { linePayments, paymentForLine } from "@/lib/repo/payments";
 import { linePos, moveBeside, placeAfter } from "@/lib/repo/lineOrder";
 import { fixLineCompany, GONE_LINE, isOrphanCardLine, lockLineForEdit, lockLinesForEdit, offMsg, offWhy } from "@/lib/repo/lineLock";
@@ -20,6 +20,7 @@ import { cateChoiceNote, findCate2ByName, holdRefs, stoppedPartnerNote } from "@
 import { audit } from "@/lib/audit";
 import { MAX_LINE } from "@/lib/money";
 import { newLineTouched } from "@/lib/lineMerge";
+import { withOwn } from "@/lib/formMatch";
 
 /** 한 줄 금액의 위 끝: 100억 원 미만 (자릿수를 잘못 적은 값이 그대로 저장되지 않게. 지금까지 가장 큰 줄은 1억 원 안쪽) */
 const MAX_AMOUNT = MAX_LINE;
@@ -415,6 +416,7 @@ export async function saveLinesBulk(fd: FormData) {
       dropToken(); // 저장할 것이 없어 표를 쓰지 않는다
       redirect(withMsg(back, againNote(known) || "바뀐 내용이 없습니다."));
     }
+    let own: [Line, Line | undefined][] = [];
     const msg = await tx(async (c) => {
       // 잠긴 프로젝트는 고칠 줄이 없고(lineEditable) 관리팀의 조정 줄만 들어온다(canAddLine)
       const still = await lockOpenProject(p.pro_num, me, c, locked && !changes.length);
@@ -436,8 +438,12 @@ export async function saveLinesBulk(fd: FormData) {
         } else again.push(claim);
       }
       const reopened = changes.length || out.length ? await reopenLeaderReview(p.pro_num, me, "견적 항목 수정", c) : false;
-      for (const ch of changes)
-        await audit(me, { kind: "line", action: "수정", num: ch.line.num, pro: p.pro_num, title: lineTitle(ch.line), before: { ...ch.line, ...held.get(Number(ch.line.num)) }, after: await getLine(ch.line.num, c) }, c);
+      own = [];
+      for (const ch of changes) {
+        const before = { ...ch.line, ...held.get(Number(ch.line.num)) }, after = await getLine(ch.line.num, c);
+        own.push([before, after]);
+        await audit(me, { kind: "line", action: "수정", num: ch.line.num, pro: p.pro_num, title: lineTitle(ch.line), before, after }, c);
+      }
       await auditNew(me, p.pro_num, out.map((x) => x.id), still, c);
       // 결과 안내도 저장과 함께 확정한다: 커밋 뒤에 찾다 실패하면 저장된 것을 실패로 알리고(5차 검토 56), 다시 보낸 사람은 풀린 승인·다시 채워질 금액을 듣지 못한다
       const note = (reopened ? REOPEN_NOTE : "") + (await boundNote(p.pro_num, changes, c));
@@ -448,7 +454,7 @@ export async function saveLinesBulk(fd: FormData) {
       if (e instanceof LineTaken) return taken(e);
       throw e;
     });
-    redirect(withMsg(back, msg));
+    redirect(withOwn(withMsg(back, msg), ownLines(own)));
   }, "/projects");
 }
 
@@ -491,15 +497,15 @@ export async function saveLineRow(input: { pro_num: number; num: number; ver: st
       const reopened = await reopenLeaderReview(p.pro_num, me, "견적 항목 수정", c);
       const after = await getLine(line.num, c);
       await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(line), before: { ...line, ...held }, after }, c);
-      return { reopened, after, bound: await boundNote(p.pro_num, [ch], c) };
+      return { reopened, after, bound: await boundNote(p.pro_num, [ch], c), own: ownLines([[{ ...line, ...held }, after]]) };
     }).catch((e) => {
       // 잠근 뒤 다시 보니 그사이 누가 고쳤다(lineLock): 줄을 새로 받아 내가 고친 칸만 남기도록 줄 저장 안내로 돌려준다
       if (e instanceof FormError && e.message === STALE_SAVE) return null;
       throw e;
     });
     if (done === null) return staleRow;
-    const { reopened, after, bound } = done;
-    return { ok: true, msg: "저장했습니다." + (reopened ? REOPEN_NOTE : "") + bound, ver: verOf(after, LINE_VER) };
+    const { reopened, after, bound, own } = done;
+    return { ok: true, msg: "저장했습니다." + (reopened ? REOPEN_NOTE : "") + bound, ver: verOf(after, LINE_VER), own };
   });
 }
 
@@ -585,11 +591,14 @@ export async function fixCompany(fd: FormData) {
     if (company === (line.quo_company ?? "").trim()) redirect(withMsg(back, "바뀐 내용이 없습니다."));
     const stopCo = await stoppedPartnerNote(company, line.quo_company);
     if (stopCo) throw new FormError(stopCo);
+    let own = "";
     const r = await fixLineCompany(me, p.pro_num, line.num, String(fd.get("was") ?? ""), company, async (c, before) => {
-      await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(before), before, after: await getLine(line.num, c), note: "승인이 끝난 프로젝트의 업체명만 고침" }, c);
+      const after = await getLine(line.num, c);
+      own = ownLines([[before, after]]);
+      await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(before), before, after, note: "승인이 끝난 프로젝트의 업체명만 고침" }, c);
     });
     if (r === "changed") throw new FormError(STALE_SAVE); // 화면(CompanyFix)이 내가 적은 이름과 다른 사람이 저장한 이름을 함께 보인다(5차 검토 14)
-    redirect(withMsg(back, "업체명을 저장했습니다."));
+    redirect(withOwn(withMsg(back, "업체명을 저장했습니다."), own));
   }, "/projects");
 }
 

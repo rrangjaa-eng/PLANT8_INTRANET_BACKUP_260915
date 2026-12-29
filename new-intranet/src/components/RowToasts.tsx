@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, useTransition
 import { useRouter } from "next/navigation";
 import type { Reply } from "@/lib/action";
 import { nextToast, NO_TOAST, type Toast } from "@/lib/lineNotes";
-import { asking, movedAway, staleNotice } from "./FormKeeper";
+import { asking, movedAway, staleNotice, tellOwn } from "./FormKeeper";
 import { rowAt } from "./rowArrival";
 
 /**
@@ -61,7 +61,7 @@ export function useRowAct() {
       // 화면에 남아 있던 이전 안내(「삭제했습니다」·빨간 오류)를 치운다
       if (r.ok) window.dispatchEvent(new Event("p8:saved"));
       o.done?.(r);
-      if (r.ok || r.stale) router.refresh();
+      if (!tellOwn(r.own) && (r.ok || r.stale)) router.refresh(); // 알렸으면 PopBridge 가 새로 읽는다
     });
   };
   return { busy, run };

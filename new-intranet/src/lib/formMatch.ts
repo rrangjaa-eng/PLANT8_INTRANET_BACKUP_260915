@@ -26,16 +26,24 @@ export function fieldKeys() {
     return `${key}#${(count[key] = (count[key] ?? -1) + 1)}`;
   };
 }
-/** 내가 저장해 바뀐 of: 그 칸(name=value)을 고를 때 본 것(from)과 저장한 뒤의 것(to) */
+/**
+ * 고른 표시(체크)를 이어 가는 규칙은 하나다: 체크한 때 본 것(data-of)과 지금 것이 같을 때만 이어 간다.
+ * 내 저장으로 바뀐 것은 서버가 「어느 칸이(box) 무엇에서(from) 무엇으로(to)」를 답한다(주소의 own, 줄 저장은 답의 own). 화면은 적힌 값으로 짐작하지 않고 이것만 쓴다.
+ */
 export type OwnOf = { box: string; from: string; to: string };
-/** 팝업이 내 저장(OwnOf)을 원래 창에 알리는 이벤트: FormKeeper 가 고른 표시의 이름표를 옮기고, PopBridge 가 화면을 새로 읽는다 */
+/** 서버가 적는다: 실제로 바뀐 것만. 주소에 실으므로 앞의 50건까지고, 넘는 것은 남이 바꾼 것처럼 체크를 풀고 알린다 */
+export const ownMark = (list: readonly OwnOf[]) => list.filter((x) => x.from !== x.to).slice(0, 50).map((x) => `${x.box}~${x.from}~${x.to}`).join(",");
+/** 안내와 함께 옮겨 갈 주소에 붙인다 */
+export const withOwn = (href: string, mark: string) => (mark ? `${href}&own=${encodeURIComponent(mark)}` : href);
+export const readOwn = (mark: string | null | undefined): OwnOf[] =>
+  (mark ?? "").split(",").map((x) => x.split("~")).flatMap(([box, from, to]) => (to === undefined ? [] : [{ box, from, to }]));
+/** 본 것(of)에 내 저장을 온 차례대로 옮긴 것 */
+export const ownSeen = (box: string, of: string, own: readonly OwnOf[]) => own.reduce((v, x) => (x.box === box && x.from === v ? x.to : v), of);
+/** 화면을 그대로 둔 내 저장(OwnOf)을 창에 알리는 이벤트(줄의 「수정」은 이 창, 팝업은 원래 창에): FormKeeper 가 고른 표시를 잇고, PopBridge 가 화면을 새로 읽는다 */
 export const OWN_DUE = "p8:owndue";
 /** 그 새로 읽기가 화면에 다 들어왔다(PopBridge → FormKeeper) */
 export const OWN_SEEN = "p8:ownseen";
-/** 고른 표시를 새 화면에서 찾을 이름표. of 가 바뀐 것이 내 저장 때문이면 바뀐 뒤의 이름으로 찾는다. 다른 사람이 바꿨으면 그대로 두어 다시 고르지 않는다 */
-export function ownKey(key: string, x: OwnOf): string {
-  const was = `${x.box}\n${x.from}`;
-  return key.startsWith(`${was}#`) ? `${x.box}\n${x.to}${key.slice(was.length)}` : key;
-}
+/** 고른 표시(fieldKeys 의 이름표)를 새 화면에서 찾을 이름표 */
+export const ownKey = (key: string, own: readonly OwnOf[]) => key.replace(/^(.*)\n(.*)(?=#\d+$)/, (_, box: string, of: string) => `${box}\n${ownSeen(box, of, own)}`);
 /** of 를 뺀 이름표: 건은 그대로인데 of 가 바뀐 칸을 알아본다 */
 export const withoutOf = (key: string) => key.replace(/\n.*(?=#\d+$)/, "");

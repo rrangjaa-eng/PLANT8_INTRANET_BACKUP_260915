@@ -262,6 +262,8 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
  */
 export type Reply = {
   ok: boolean; msg: string; ver?: string;
+  /** 이 저장으로 업체·실행가가 바뀐 견적 항목(repo/lines.ownLines): 그룹페이먼트로 고른 표시를 그대로 둔다 */
+  own?: string;
   /** 화면이 옛것이라 받지 않았다(남이 고침·지움·승인): 화면이 새 내용을 받아 와야 한다. 저장 앞에서 알았든 잠근 뒤에 알았든 늘 단다(form.StaleForm) */
   stale?: boolean;
   /** 만든 자료의 화면 주소(안내 문구 포함). 화면이 그리로 옮긴다 */

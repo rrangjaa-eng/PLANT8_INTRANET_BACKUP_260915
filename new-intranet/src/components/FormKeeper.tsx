@@ -4,11 +4,10 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { rememberList } from "./ListLink";
 import { REFILLED, SENT } from "./ActionForm";
 import { DROPPED, markDirty, unmarkDirty } from "./dirtyForms";
-import { fieldKeys, OWN_DUE, OWN_SEEN, ownKey, withoutOf, type OwnOf } from "@/lib/formMatch";
+import { fieldKeys, OWN_DUE, OWN_SEEN, ownKey, ownSeen, readOwn, withoutOf, type OwnOf } from "@/lib/formMatch";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { EDITED, FORM_SAVED, groupsOf, isLive, keptOf, type KeepItem, type KeptGroup } from "./keepGroup";
 import { goneText } from "./GoneOption";
-import { pickSeen } from "./pickSeen";
 import { askOneMore } from "./oneMore";
 import { giveOnce } from "./OnceField";
 import { because, dropLeft, expireLeft, forgetLeft, hasLeft, leave, LeftOver, ownLeft, type Left, type Why } from "./leftOver";
@@ -19,9 +18,9 @@ import { showDate } from "@/lib/dates";
 import { sameField } from "@/lib/sameSaved";
 import { isStaleVersion, STALE_MSG } from "@/lib/staleVersion";
 import { newOnceToken } from "@/lib/onceToken";
-import { withoutFlash } from "@/lib/flashParams";
+import { listCond, withoutFlash } from "@/lib/flashParams";
 import { baseAfter, findForm, identOf, inTime, MAX_AGE, oldTexts, ordOf, type FormMark } from "@/lib/keepForm";
-import { ROUND_FIELD, splitDueSeen } from "@/lib/round";
+import { ROUND_FIELD } from "@/lib/round";
 
 /**
  * 모든 화면에 깔리는 보이지 않는 도우미.
@@ -566,8 +565,6 @@ export function freeWaiting(forms: Marked[]) {
 let lastSent: HTMLFormElement | null = null;
 /** 그때 적던 것 */
 let sentRec: Rec | null = null;
-/** 그때 보낸 지급예정일 */
-let sentDue: OwnOf | undefined;
 /** 보낸 저장의 답을 기다리는 중: 그동안 화면에서 빠진 것은 저장돼 빠진 것인지 아직 모른다(5차 검토 62) */
 let waiting = false;
 /** 폼을 보내지 않는 저장(줄의 「수정」「등록」·작은 창) 가운데 답을 기다리는 수와, 답이 끊긴 일들. 끊긴 일은 바로 그 일의 답을 받아야 풀린다: 예전엔 다른 줄이 저장되면 앞 줄도 된 것으로 봤다 */
@@ -668,30 +665,34 @@ function settle() {
     keepPicks(form, h);
     if (!lost(form, h)) continue;
     held.delete(form);
-    const rec = popDue ? withOwn(recOf(h), popDue) : recOf(h);
+    const rec = coming.length ? movedOf(recOf(h), coming) : recOf(h);
     if ((!rec.who || !who || rec.who === who) && textsOf(rec).length) restore(rec, { form, own: h.own }, undefined, "away");
     hold(form);
   }
 }
 /**
- * 내가 지급예정일을 저장한 건은 여러 건 고르기에서 고른 채로 둔다(그 칸은 본 날짜까지 같아야 다시 고른다).
- * 내가 바꾼 것인지는 서버가 답한다(주소의 own=1: 이 저장으로 실제로 바뀜). 그때 골라 둔 것의 날짜만 한 번 옮기고 기록은 남기지 않는다:
- * 화면이 짐작해 쌓아 두면, 나중에 남이 같은 날짜로 바꾼 것까지 내 것으로 본다.
- * 목록에서 띄운 페이먼트 팝업에서 저장한 것은 팝업이 이 창에 알린다(OWN_DUE). 이 창은 바로 새로 읽는데(PopBridge), 그 한 번에만 쓰고(popDue) 다 읽히면 버린다(OWN_SEEN).
+ * 내 저장으로 바뀌었다고 서버가 답한 것(own, 규칙은 formMatch.OwnOf)으로 고른 표시를 잇는다. 한 번만 쓰고 버린다: 쌓아 두면 나중에 남이 같은 값으로 바꾼 것까지 내 것으로 본다.
+ *  - 저장하며 화면을 옮겼으면(주소의 own) 새 화면이 이미 섰으므로 바로 옮긴다(takeOwn).
+ *  - 화면을 그대로 둔 저장(줄의 「수정」, 팝업)은 이제 새로 읽는다(PopBridge). 다 읽힐 때까지(OWN_SEEN) coming 에 두고 옛 화면과도 새 화면과도 견준다.
+ *    그사이 온 것은 온 차례대로 모두 쓴다(팝업은 여럿 띄울 수 있다).
  */
-let popDue: OwnOf | null = null;
-/** 보내는 지급예정일: 화면이 본 차례와 날짜(_due_seen)에서, 적은 날짜로 */
-function dueSent(form: HTMLFormElement): OwnOf | undefined {
-  const of = (name: string) => { const el = form.elements.namedItem(name); return el instanceof HTMLInputElement ? el.value : undefined; };
-  const [num, from, due] = [of("num"), of("_due_seen"), of("due_date")];
-  return num && from !== undefined && due !== undefined ? { box: `pick=${num}`, from, to: `${splitDueSeen(from).round}/${due}` } : undefined;
+let coming: OwnOf[] = [];
+const movedOf = (rec: Rec, own: readonly OwnOf[]): Rec => ({ ...rec, fields: rec.fields.map(([key, ...f]): Field => [ownKey(key, own), ...f]) });
+/** 이 창(줄의 「수정」)이나 팝업을 연 창(win)에 알려 새로 읽게 한다. 알릴 것이 없으면 false */
+export function tellOwn(mark: string | null | undefined, win: Window = window): boolean {
+  const x = readOwn(mark);
+  if (!x.length) return false;
+  win.dispatchEvent(new (win as typeof globalThis & Window).CustomEvent(OWN_DUE, { detail: JSON.stringify({ who: whoNow(), x }) }));
+  return true;
 }
-const withOwn = (rec: Rec, x: OwnOf): Rec => ({ ...rec, fields: rec.fields.map(([key, ...f]): Field => [ownKey(key, x), ...f]) });
-function tellOwnDue(x: OwnOf) {
-  held.forEach((h) => (h.rec = withOwn(h.rec, x)));
+function takeOwn(mark: string | null) {
+  const x = readOwn(mark);
+  if (!x.length) return;
+  held.forEach((h) => (h.rec = movedOf(h.rec, x)));
+  picks?.on.forEach((p, box) => (p.of = ownSeen(box, p.of, x)));
   try {
-    const o = window.opener as (Window & typeof globalThis) | null;
-    if (o && !o.closed && o.location.origin === location.origin) o.dispatchEvent(new o.CustomEvent(OWN_DUE, { detail: JSON.stringify({ who: whoNow(), x }) }));
+    const o = window.opener as Window | null;
+    if (o && !o.closed && o.location.origin === location.origin) tellOwn(mark, o);
   } catch {
     /* 다른 사이트로 옮긴 창에는 알릴 것이 없다 */
   }
@@ -699,16 +700,25 @@ function tellOwnDue(x: OwnOf) {
 
 /**
  * 저장하지 않는 고르기: 다른 화면으로 보내려고 고른 것(실행가 화면에서 그룹페이먼트로 묶을 항목). 저장 폼이 아니라 held 에 들지 않는다.
- * 저장하고 돌아오면 Next 가 화면을 통째로 새로 붙여(standing) 고른 표시가 사라지므로, 같은 화면이 새로 서면 다시 고른다.
- * 고른 것은 「이 직원이 이 업체·실행가로 본 이 항목」이다. 그 사이 남이 업체나 실행가를 바꾼 항목은 고르지 않고 알린다(내가 이 저장으로 바꾼 것은 그대로 고른다).
- * 없어졌거나 이제 고를 수 없는 항목은 칸이 없어 빠지고, 고른 건수와 합계는 화면(PickSum)이 다시 센다. 다른 화면으로 옮기거나 다른 직원으로 로그인했으면 잊는다.
+ * 저장하고 돌아오면 Next 가 화면을 통째로 새로 붙여(standing) 고른 표시가 사라지므로 다시 고른다. 줄만 새로 읽힌 때도 같은 규칙이다.
+ * 고른 것은 「이 직원이 이 업체·실행가로 본 이 항목」이다. 본 것(of)은 체크한 때의 것을 그대로 지키고, 내 저장이 바꾼 항목만 서버의 답으로 옮긴다(takeOwn·coming).
  */
-let picks: { who: string; path: string; form: HTMLFormElement; on: Map<string, string[]> } | null = null;
+/** cond: 체크한 때의 검색 조건. sent: 그룹페이먼트로 보냈다 */
+type Picked = { of: string; name: string; cond: string; sent?: boolean };
+let picks: { who: string; path: string; form: HTMLFormElement; on: Map<string, Picked> } | null = null;
 const pickBoxes = (form: HTMLFormElement) => Array.from(form.elements).filter((x): x is HTMLInputElement => x instanceof HTMLInputElement && isBox(x.type) && !!x.name);
 const pickKey = (x: HTMLInputElement) => `${x.name}=${x.value}`;
 const isPicks = (f: HTMLFormElement): boolean => isGet(f) && !!f.getAttribute("id") && !isFilter(f);
-function notePicks(form: HTMLFormElement) {
-  picks = { who: whoNow(), path: location.pathname, form, on: new Map(pickBoxes(form).filter((x) => x.checked).map((x) => [pickKey(x), pickSeen(x)])) };
+/** 사람이 한 칸(only)을 눌렀거나, 단추로 여럿을 골랐다(「같은 업체 모두 고르기」는 고르기만 한다) */
+function notePicks(form: HTMLFormElement, only?: HTMLInputElement) {
+  if (picks?.form !== form) repick();
+  if (picks?.form !== form) picks = { who: whoNow(), path: location.pathname, form, on: new Map() };
+  const { on } = picks;
+  for (const x of only ? [only] : pickBoxes(form)) {
+    const key = pickKey(x);
+    if (!x.checked) { if (only) on.delete(key); }
+    else if (!on.has(key)) on.set(key, { of: x.dataset.of ?? "", name: x.getAttribute("aria-label") ?? "", cond: listCond(location.search) });
+  }
 }
 /** 다른 탭에서 다른 직원으로 로그인했으면 앞 직원이 고른 것을 화면에서도 지우고 잊는다 */
 function ownPicks() {
@@ -721,17 +731,30 @@ function ownPicks() {
 }
 function repick() {
   ownPicks();
-  if (!picks || picks.form.isConnected || picks.path !== location.pathname) return;
+  if (!picks || picks.path !== location.pathname) return;
   const { on, form: old } = picks;
-  const form = Array.from(document.forms).find((f) => isPicks(f) && f.getAttribute("id") === old.getAttribute("id"));
+  const form = old.isConnected ? old : Array.from(document.forms).find((f) => isPicks(f) && f.getAttribute("id") === old.getAttribute("id"));
   if (!form) return;
-  const was = pickBoxes(form).filter((x) => on.has(pickKey(x)) && !locked(x));
-  const hit = was.filter((x) => on.get(pickKey(x))!.includes(pickSeen(x)[0]));
-  hit.forEach((x) => (x.checked = true));
-  const other = was.filter((x) => !x.checked);
-  if (other.length) leave({}, because("base", other.map((x) => `${x.getAttribute("aria-label")}: 체크함`)));
-  notePicks(form);
-  if (hit.length) form.dispatchEvent(new Event("change", { bubbles: true }));
+  picks.form = form;
+  const now = new Map(pickBoxes(form).filter((x) => !locked(x)).map((x) => [pickKey(x), x]));
+  const other: string[] = [], gone: string[] = [];
+  let again = false;
+  for (const [key, p] of [...on]) {
+    const x = now.get(key), of = x?.dataset.of ?? "";
+    if (x && (of === p.of || of === ownSeen(key, p.of, coming))) {
+      p.of = of;
+      again ||= !x.checked;
+      x.checked = true;
+      continue;
+    }
+    on.delete(key);
+    if (x) x.checked = false;
+    // 내가 검색 조건을 바꿔 숨었거나 그룹페이먼트로 보낸 항목은 알리지 않는다
+    if (x || !(p.sent || p.cond !== listCond(location.search))) (x ? other : gone).push(`${p.name}: 체크함`);
+    again = true;
+  }
+  if (other.length || gone.length) leave({}, [...because("base", other), ...because("gone", gone)]);
+  if (again) form.dispatchEvent(new Event("change", { bubbles: true })); // 고른 건수와 합계를 다시 센다(PickSum)
 }
 let settling = 0;
 /** 사람이 줄을 빼거나 고르는 값을 바꿔 칸이 빠진 것이면 그 사이 hold 가 먼저 불려 빠진 칸을 잊는다 */
@@ -843,7 +866,8 @@ export function forgetKept() {
   [...stops].forEach((stop) => stop());
   looking.clear();
   held.clear();
-  picks = popDue = null;
+  picks = null;
+  coming = [];
   sentRec = null;
   store(KEY, null);
   store(KEY_LOGIN, null);
@@ -886,7 +910,10 @@ export function FormKeeper() {
     const onSubmit = (e: Event) => {
       const form = e.target;
       if (!(form instanceof HTMLFormElement)) return;
-      if (isGet(form)) return;
+      if (isGet(form)) {
+        if (picks?.form === form) picks.on.forEach((p) => (p.sent = true)); // 내가 그룹페이먼트로 보냈다: 묶여서 칸이 없어져도 알리지 않는다
+        return;
+      }
       if (sendingOf(posts())) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -900,9 +927,7 @@ export function FormKeeper() {
       const once = onceInput(form)?.value;
       if (once) sentOnce.add(once);
       sentRec = snapshot(form);
-      sentDue = dueSent(form);
       ownPicks();
-      if (picks?.form.isConnected) notePicks(picks.form); // 고른 뒤 페이먼트로 올라가 칸이 없어진 항목은 여기서 빠진다
       const by = (e as SubmitEvent).submitter;
       if (by instanceof HTMLButtonElement) sentRec.by = [by.name, by.value, by.textContent];
       store(location.pathname === "/login" ? KEY_LOGIN : KEY, null);
@@ -924,7 +949,7 @@ export function FormKeeper() {
       const form = isEl(el) ? el.form : el; // 「같은 업체 모두 고르기」는 폼에 바로 알린다(PickSum)
       if (form instanceof HTMLFormElement && isPicks(form)) {
         ownPicks();
-        notePicks(form);
+        notePicks(form, el instanceof HTMLInputElement ? el : undefined);
       }
       if (!(el instanceof HTMLSelectElement) || !e.isTrusted) return;
       if (isFilter(el.form)) el.form.requestSubmit();
@@ -953,8 +978,8 @@ export function FormKeeper() {
       [window, "click", onClick],
       // 줄 삭제·순서 바꾸기·「그 값으로」처럼 단추로 고친 것(input 이벤트가 없다)
       [window, EDITED, (e: CustomEvent<HTMLFormElement>) => edited(e.detail)],
-      [window, OWN_DUE, (e: CustomEvent<string>) => { const { who, x } = JSON.parse(e.detail) as { who: string; x: OwnOf }; if (who && who === whoNow()) popDue = x; }],
-      [window, OWN_SEEN, () => { if (popDue) settle(); popDue = null; }],
+      [window, OWN_DUE, (e: CustomEvent<string>) => { const { who, x } = JSON.parse(e.detail) as { who: string; x: OwnOf[] }; if (who && who === whoNow()) coming.push(...x); }],
+      [window, OWN_SEEN, () => { if (coming.length) settle(); coming = []; }],
       // 「떠날까요?」에 떠난다고 답했다
       [window, DROPPED, () => held.clear()],
       // beforeunload 를 주지 않는 휴대폰 브라우저도 있다
@@ -988,11 +1013,9 @@ export function FormKeeper() {
     clashes.forEach((off, el) => !el.isConnected && off());
     const sent = lastSent;
     const drops = sent?.dataset.drops;
-    const due = sentDue;
     if (moved) picks = null;
     if (how !== "keep" || hasErr) {
       [...stops].forEach((stop) => stop());
-      sentDue = undefined;
       lastSent = sentRec = null;
       waiting = false;
       const left = [...looking];
@@ -1006,7 +1029,8 @@ export function FormKeeper() {
       if (how === "saved") {
         unmarkDirty(sent);
         clearClash(sent);
-        if (due && q.has("own")) tellOwnDue(due);
+        takeOwn(q.get("own"));
+        if (drops) picks?.on.delete(drops.replace(":", "="));
         // 내가 지운 줄에 적던 것은 알리지 않는다(삭제 폼의 data-drops)
         if (drops) held.forEach((h) => { h.items = h.items.filter((it) => it.now.key !== drops); });
         if (sent.isConnected) window.dispatchEvent(new CustomEvent<HTMLFormElement>(FORM_SAVED, { detail: sent }));

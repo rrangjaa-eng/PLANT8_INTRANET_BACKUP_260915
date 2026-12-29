@@ -36,7 +36,8 @@ import { findRule, payAmountProblem, taxNameOf } from "@/lib/taxFormula";
 import { logError } from "@/lib/log";
 import { DUE_OLD_SCREEN, dueKeptText, dueLateText, type DueAsk } from "@/lib/payDue";
 import { dueOf } from "@/lib/repo/paymentDue";
-import { ROUND_FIELD } from "@/lib/round";
+import { dueSeenOf, ROUND_FIELD, splitDueSeen } from "@/lib/round";
+import { ownMark, withOwn } from "@/lib/formMatch";
 import type { Db } from "@/lib/db";
 
 /**
@@ -226,8 +227,11 @@ async function landing(me: Member, back: string, num: number): Promise<string> {
   return p && canSeePayment(me, p) ? back : "/inbox";
 }
 
-/** 이 저장으로 지급예정일이 실제로 바뀌었다는 표시(안내와 함께 주소에 붙는다). 화면은 이것이 있을 때만 골라 둔 건의 날짜를 새 날짜로 옮긴다(FormKeeper.tellOwnDue) */
-const OWN_CHANGED = "&own=1";
+/** 이 저장으로 지급예정일이 바뀐 건(formMatch.ownMark). 저장이 받아들여졌으므로 차례는 화면이 본 것(ask.seen)과 같다(round.checkRound) */
+const ownDue = (num: number, ask: DueAsk, before: string, after: string) => {
+  const round = Number(splitDueSeen(ask.seen).round), of = (due_date: string) => dueSeenOf({ round, due_date });
+  return ownMark([{ box: `pick=${num}`, from: of(before), to: of(after) }]);
+};
 
 /** 화면의 지급예정일 칸(components/PayDueField): 날짜와, 화면이 본 값(round.dueSeenOf 「차례/날짜」)·칸에 미리 넣어 준 날짜 */
 function readDue(fd: FormData): DueAsk {
@@ -278,9 +282,10 @@ export async function decidePayment(fd: FormData) {
     if (due) {
       const after = done.dueAfter ?? "";
       // 보낸 날짜와 다르면 다른 사람이 바꾼 날짜를 그대로 둔 것이다(payDue.decideDue)
-      if (after !== due.iso) dueMsg = ` ${dueKeptText(after)}`;
+      const kept = after !== due.iso;
+      if (kept) dueMsg = ` ${dueKeptText(after)}`;
       else if (after) dueMsg = ` 지급예정일 ${showDate(after)}.`;
-      if (after === due.iso && after !== (done.dueBefore ?? "")) own = OWN_CHANGED;
+      if (!kept) own = ownDue(p.num, due, done.dueBefore ?? "", after);
     }
     let mail = "";
     if (needsReason) {
@@ -291,7 +296,7 @@ export async function decidePayment(fd: FormData) {
         mail = MAIL.failed;
       }
     }
-    redirect(withMsg(await landing(me, back, done.num), DONE[action] + (done.ceoPassed ? " 대표가 올린 페이먼트라 결재가 모두 끝났습니다." : "") + dueMsg + mail + nameOf(done)) + own);
+    redirect(withOwn(withMsg(await landing(me, back, done.num), DONE[action] + (done.ceoPassed ? " 대표가 올린 페이먼트라 결재가 모두 끝났습니다." : "") + dueMsg + mail + nameOf(done)), own));
   }, "/payments");
 }
 
@@ -330,7 +335,7 @@ export async function savePayDue(fd: FormData) {
     const { after } = saved;
     if (saved.kept) redirect(withMsg(back, `${dueKeptText(after)} (P.NO ${p.num})`));
     if (saved.before === after) redirect(withMsg(back, after ? `지급예정일이 그대로입니다: ${showDate(after)} (P.NO ${p.num})` : "지급예정일이 그대로입니다."));
-    redirect(withMsg(back, after ? `지급예정일을 저장했습니다: ${showDate(after)} (P.NO ${p.num})` : `지급예정일을 지웠습니다. (P.NO ${p.num})`) + OWN_CHANGED);
+    redirect(withOwn(withMsg(back, after ? `지급예정일을 저장했습니다: ${showDate(after)} (P.NO ${p.num})` : `지급예정일을 지웠습니다. (P.NO ${p.num})`), ownDue(p.num, ask, saved.before, after)));
   }, "/payments");
 }
 
