@@ -100,7 +100,7 @@ export function PaySection(c: Sorted) {
         <table className="cols-inpay">
           <ListCols of="inpay" />
           <thead>
-            <tr><SortTh k="num" ctx={c.sc}>P.NO</SortTh><SortTh k="project" ctx={c.sc}>행사명</SortTh><SortTh k="company" ctx={c.sc} className="co">업체(페이먼트)</SortTh><SortTh k="req" ctx={c.sc}>승인요청</SortTh><SortTh k="pdate" ctx={c.sc}>행사일</SortTh><SortTh k="money" ctx={c.sc} className="n">금액</SortTh><SortTh k="paydate" ctx={c.sc}>지급희망일</SortTh><SortTh k="due" ctx={c.sc}>지급예정일</SortTh><SortTh k="writer" ctx={c.sc}>등록자</SortTh><th className="c">결재</th></tr>
+            <tr><SortTh k="num" ctx={c.sc}>P.NO</SortTh><SortTh k="project" ctx={c.sc} className="l">행사명</SortTh><SortTh k="company" ctx={c.sc} className="co">업체(페이먼트)</SortTh><SortTh k="req" ctx={c.sc}>승인요청</SortTh><SortTh k="pdate" ctx={c.sc}>행사일</SortTh><SortTh k="money" ctx={c.sc} className="n">금액</SortTh><SortTh k="paydate" ctx={c.sc}>지급희망일</SortTh><SortTh k="due" ctx={c.sc}>지급예정일</SortTh><SortTh k="writer" ctx={c.sc}>등록자</SortTh><th className="c">결재</th></tr>
           </thead>
           <tbody>{pays.map((item) => <PayRow key={item.p.num} {...c} item={item} mixed={mixed} />)}</tbody>
         </table>
@@ -127,7 +127,7 @@ export function ProSection({ st, box, sc }: Sorted) {
         <table className="cols-inpro">
           <ListCols of="inpro" />
           <thead>
-            <tr><ProTh k="code" ctx={sc}>번호</ProTh><ProTh k="client" ctx={sc}>클라이언트<span className="sub">담당자</span></ProTh><ProTh k="date" ctx={sc}>행사일</ProTh><ProTh k="name" ctx={sc}>행사명</ProTh><ProTh k="req" ctx={sc}>승인요청</ProTh><ProTh k="team" ctx={sc}>국 · 팀</ProTh><ProTh k="writer" ctx={sc}>등록자</ProTh><ProTh k="invoice" ctx={sc} className="n">계산서</ProTh><ProTh k="expect" ctx={sc} className="n">견적금액</ProTh><ProTh k="execute" ctx={sc} className="n">실행금액</ProTh><ProTh k="rate" ctx={sc} className="n">수익률</ProTh><th className="c print-drop">완료보고서</th><th className="c">승인</th></tr>
+            <tr><ProTh k="code" ctx={sc}>번호</ProTh><ProTh k="client" ctx={sc}>클라이언트<span className="sub">담당자</span></ProTh><ProTh k="date" ctx={sc}>행사일</ProTh><ProTh k="name" ctx={sc} className="l">행사명</ProTh><ProTh k="req" ctx={sc}>승인요청</ProTh><ProTh k="team" ctx={sc}>국 · 팀</ProTh><ProTh k="writer" ctx={sc}>등록자</ProTh><ProTh k="invoice" ctx={sc} className="n">계산서</ProTh><ProTh k="expect" ctx={sc} className="n">견적금액</ProTh><ProTh k="execute" ctx={sc} className="n">실행금액</ProTh><ProTh k="rate" ctx={sc} className="n">수익률</ProTh><th className="c print-drop">완료보고서</th><th className="c">승인</th></tr>
           </thead>
           <tbody>
             {pros.map(({ p, acts, seen }: ProItem) => {
@@ -168,7 +168,7 @@ export function StuckSection({ box }: { box: Inbox }) {
       <div className="tbl-wrap m-cards">
         <table className="cols-stuckpro">
           <ListCols of="stuckpro" />
-          <thead><tr><th>번호</th><th>행사일</th><th>행사명</th><th>국 · 팀</th><th>등록자</th><th className="c">팀장</th></tr></thead>
+          <thead><tr><th>번호</th><th>행사일</th><th className="l">행사명</th><th>국 · 팀</th><th>등록자</th><th className="c">팀장</th></tr></thead>
           <tbody>
             {list.map((p) => (
               <tr key={p.pro_num}>
@@ -195,11 +195,11 @@ export function StuckPaySection({ box }: { box: Inbox }) {
   return (
     <section aria-labelledby="inbox-stuck-pay">
       <h2 id="inbox-stuck-pay">팀장이 없어 보류된 페이먼트 <span className="count">{total}건</span></h2>
-      <p className="muted">{noLeaderText(null, "stuck", "결재할 팀")} 결재할 팀은 등록자의 팀이고, 등록자가 팀을 옮겨 그 프로젝트를 볼 수 없으면 프로젝트 담당 팀입니다. 예전 팀장은 결재할 수 없습니다. <Link href="/members">직원 현황 바로 가기</Link></p>
+      <p className="muted">{noLeaderText(null, "stuck", "결재할 팀")} <Link href="/members">직원 현황 바로 가기</Link></p>
       <div className="tbl-wrap m-cards">
         <table className="cols-stuckpay">
           <ListCols of="stuckpay" />
-          <thead><tr><th>P.NO</th><th>행사명</th><th className="co">업체(페이먼트)</th><th>등록일</th><th>행사일</th><th className="n">금액</th><th>등록자</th><th>결재할 팀</th><th className="c">팀장</th></tr></thead>
+          <thead><tr><th>P.NO</th><th className="l">행사명</th><th className="co">업체(페이먼트)</th><th>등록일</th><th>행사일</th><th className="n">금액</th><th>등록자</th><th>결재할 팀</th><th className="c">팀장</th></tr></thead>
           <tbody>
             {list.map((p) => (
               <tr key={p.num}>
@@ -228,11 +228,10 @@ export function ReturnedSection({ me, box }: Pick<Ctx, "me" | "box">) {
   return (
     <section aria-labelledby="inbox-back">
       <h2 id="inbox-back">반려된 내 페이먼트 <span className="count">{returned.total}건</span></h2>
-      <p className="muted">페이먼트를 열어 사유를 보고 수정한 뒤 다시 승인요청해 주세요.</p>
       <div className="tbl-wrap m-cards">
         <table className="cols-backpay">
           <ListCols of="backpay" />
-          <thead><tr><th>P.NO</th><th>행사명</th><th className="co">업체(페이먼트)</th><th>등록일</th><th>행사일</th><th className="n">금액</th><th className="c">반려</th></tr></thead>
+          <thead><tr><th>P.NO</th><th className="l">행사명</th><th className="co">업체(페이먼트)</th><th>등록일</th><th>행사일</th><th className="n">금액</th><th className="c">반려</th></tr></thead>
           <tbody>
             {returned.list.map((p) => (
               <tr key={p.num}>
@@ -256,11 +255,10 @@ export function ReturnedProSection({ me, box }: Pick<Ctx, "me" | "box">) {
   return (
     <section aria-labelledby="inbox-back-pro">
       <h2 id="inbox-back-pro">반려된 내 프로젝트 <span className="count">{total}건</span></h2>
-      <p className="muted">사유를 보고 수정한 뒤 프로젝트 목록에서 다시 승인요청해 주세요.</p>
       <div className="tbl-wrap m-cards">
         <table className="cols-backpro">
           <ListCols of="backpro" />
-          <thead><tr><th>번호</th><th>행사일</th><th>행사명</th><th className="c">반려</th><th>사유</th></tr></thead>
+          <thead><tr><th>번호</th><th>행사일</th><th className="l">행사명</th><th className="c">반려</th><th>사유</th></tr></thead>
           <tbody>
             {list.map((p) => (
               <tr key={p.pro_num}>
@@ -289,7 +287,7 @@ export function InFlightSection({ me, st, box }: Ctx) {
       <div className="tbl-wrap m-cards">
         <table className="cols-minepay">
           <ListCols of="minepay" />
-          <thead><tr><th>P.NO</th><th>행사명</th><th className="co">업체(페이먼트)</th><th>승인요청</th><th>행사일</th><th className="n">금액</th><th>지급예정일</th><th className="c">결재 차례</th></tr></thead>
+          <thead><tr><th>P.NO</th><th className="l">행사명</th><th className="co">업체(페이먼트)</th><th>승인요청</th><th>행사일</th><th className="n">금액</th><th>지급예정일</th><th className="c">결재 차례</th></tr></thead>
           <tbody>
             {list.map((p) => (
               <tr key={p.num}>
@@ -322,7 +320,7 @@ export function InFlightProSection({ me, box }: Pick<Ctx, "me" | "box">) {
       <div className="tbl-wrap m-cards">
         <table className="cols-minepro">
           <ListCols of="minepro" />
-          <thead><tr><th>번호</th><th>행사일</th><th>행사명</th><th>승인요청</th><th className="c">결재 차례</th></tr></thead>
+          <thead><tr><th>번호</th><th>행사일</th><th className="l">행사명</th><th>승인요청</th><th className="c">결재 차례</th></tr></thead>
           <tbody>
             {list.map((p) => (
               <tr key={p.pro_num}>

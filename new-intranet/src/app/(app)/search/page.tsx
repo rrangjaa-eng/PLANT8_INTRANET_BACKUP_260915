@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { requireUser } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
-import { won } from "@/lib/money";
+import { won, cases } from "@/lib/money";
 import { projectDateLines, showDates } from "@/lib/dates";
 import { listCode, shownName } from "@/lib/projectCode";
 import { teamName } from "@/lib/roles";
@@ -22,7 +22,7 @@ function Group({ name, total, href, head, children }: { name: string; total: num
   if (!total) return null;
   return (
     <section>
-      <h2>{name} <span className="count">{total.toLocaleString()}건</span> <Link className="btn small noprint" href={href} aria-label={`${name} 모두 보기`}>모두 보기</Link></h2>
+      <h2>{name} <span className="count">{cases(total)}</span> <Link className="btn small noprint" href={href} aria-label={`${name} 모두 보기`}>모두 보기</Link></h2>
       <div className="tbl-wrap m-cards">
         <table>
           <thead><tr>{head}</tr></thead>
@@ -46,12 +46,11 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       <div className="head"><h1>통합 검색</h1></div>
       <Flash q={params} />
       <SearchBox q={q} label="검색어" />
-      <p className="muted">프로젝트(행사명·번호·클라이언트), 페이먼트(업체·행사명·P.NO·금액), 업체(업체명·담당자·예금주), 법인카드(사용자·업체·사용 내용·금액)를 모든 연도에서 검색합니다. 금액은 정확히 일치하는 건만 검색합니다.</p>
       {!found && <p role="status">{q ? `${SEARCH_MIN}글자 이상 입력해 주세요.` : "검색어를 입력하고 「검색」을 눌러 주세요."}</p>}
       {none && <p role="status">「{q}」에 맞는 자료가 없습니다.</p>}
       {found && (
         <>
-          <Group name="프로젝트" {...found.projects} head={<><th>번호</th><th>클라이언트</th><th>행사일</th><th>행사명</th><th>팀</th></>}>
+          <Group name="프로젝트" {...found.projects} head={<><th>번호</th><th>클라이언트</th><th>행사일</th><th className="l">행사명</th><th>팀</th></>}>
             {found.projects.list.map((p) => (
               <tr key={p.pro_num}>
                 <td className="nowrap code m-no" data-l="번호">{listCode(p.project_name).code || "-"}</td>
@@ -62,10 +61,10 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
               </tr>
             ))}
           </Group>
-          <Group name="페이먼트" {...found.payments} head={<><th>P.NO</th><th>행사명</th><th className="co">업체(페이먼트)</th><th>등록일</th><th>행사일</th><th className="n">금액</th><th>등록자</th></>}>
+          <Group name="페이먼트" {...found.payments} head={<><th>P.NO</th><th className="l">행사명</th><th className="co">업체(페이먼트)</th><th>등록일</th><th>행사일</th><th className="n">금액</th><th>등록자</th></>}>
             {found.payments.list.map((p) => <tr key={p.num}><PayLeadCells p={p} /><PayMoneyCell p={p} /><PayWriterCell p={p} /></tr>)}
           </Group>
-          <Group name="업체" {...found.partners} head={<><th>업체명</th><th>담당자</th><th>전화</th></>}>
+          <Group name="업체" {...found.partners} head={<><th className="l">업체명</th><th>담당자</th><th>전화</th></>}>
             {found.partners.list.map((p) => (
               <tr key={p.num}>
                 <td className="wrap m-title"><Link href={"/partners" + qs({ q: p.company })}>{p.company || "(업체명 없음)"}</Link></td>
@@ -74,7 +73,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
               </tr>
             ))}
           </Group>
-          <Group name="법인카드" {...found.cards} head={<><th>구분</th><th>사용일</th><th>업체</th><th>사용자</th><th>행사명</th><th className="n">금액</th><th>사용 내용</th></>}>
+          <Group name="법인카드" {...found.cards} head={<><th>구분</th><th>사용일</th><th>업체</th><th>사용자</th><th className="l">행사명</th><th className="n">금액</th><th>사용 내용</th></>}>
             {found.cards.list.map((c) => (
               <tr key={c.num}>
                 <td className="nowrap m-no">{kindOf(c.gubun) || "행사"}</td>

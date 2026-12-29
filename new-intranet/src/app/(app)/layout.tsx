@@ -2,7 +2,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { requireUser } from "@/lib/session";
 import { isAdminTeam, isMgmt, whoLabel } from "@/lib/roles";
-import { ICON } from "@/lib/icons";
+import { Icon } from "@/components/Icon";
 import { NavLinks } from "@/components/NavLinks";
 import { getSettings } from "@/lib/settings";
 import { RailToggle } from "@/components/RailToggle";
@@ -23,9 +23,9 @@ import { BigToggle } from "@/components/BigToggle";
 function Avatar({ size }: { size: number }) {
   return (
     <svg className="avatar" width={size} height={size} viewBox="0 0 40 40" aria-hidden="true">
-      <circle cx="20" cy="20" r="20" fill="#d2d6de" />
-      <circle cx="20" cy="15" r="7" fill="#fff" />
-      <path d="M7 34c2-7 7-10 13-10s11 3 13 10a20 20 0 0 1-26 0z" fill="#fff" />
+      <circle cx="20" cy="20" r="20" fill="var(--face)" />
+      <circle cx="20" cy="15" r="7" fill="var(--on-fill)" />
+      <path d="M7 34c2-7 7-10 13-10s11 3 13 10a20 20 0 0 1-26 0z" fill="var(--on-fill)" />
     </svg>
   );
 }
@@ -107,7 +107,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
         <NavLinks items={items} />
         <a className="manual-link" href="/manual" target="_blank" rel="noopener" title="사용설명서 (PDF, 새 탭)">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d={ICON.book} /></svg>
+          <Icon of="book" />
           <span className="label">사용설명서</span>
         </a>
       </nav>

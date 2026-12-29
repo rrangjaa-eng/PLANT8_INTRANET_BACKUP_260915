@@ -46,6 +46,11 @@ export function typedAmount(s: string, neg = false): number {
 /** 계산된 금액을 쉼표 넣어 보인다. 빈 값·읽을 수 없는 값은 0 */
 export const fmtAmount = (n: number | null | undefined) => (Number(n) || 0).toLocaleString("ko-KR");
 
+/** 건수를 화면에 쓰는 글자: 1234 → 「1,234건」. 화면 파일은 toLocaleString 을 직접 부르지 않는다(tests/colors-1229.test.ts) */
+export const cases = (n: number | string) => `${count(n)}건`;
+/** 「건」을 붙이지 않는 개수(칸 이름에 이미 건수라고 적힌 표) */
+export const count = (n: number | string) => Number(n).toLocaleString("ko-KR");
+
 /**
  * 저장된 금액(숫자 칸이나 옛 글자 칸)을 화면에 보인다. 소수점 뒤는 버린다: 옛 자료 "1000.50"이 100,050으로 보이지 않게.
  * 읽을 수 없으면 빈 글자.

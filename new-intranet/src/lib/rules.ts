@@ -318,6 +318,12 @@ export const NEW_LINE_MAX = 30;
 export const PARTNER_NAME_MAX = 100;
 
 export const REJECTED_LINE: string[] = [LINE_STATUS.leaderRejected, LINE_STATUS.adminRejected, LINE_STATUS.ceoRejected];
+/** 항목 상태 글자의 색 이름(globals.css .lines-tbl .btn.pay): 반려 bad · 결재 중 wait · 승인 ok · 그 밖 없음 */
+export function lineTone(st: string): "bad" | "wait" | "ok" | "" {
+  if (REJECTED_LINE.includes(st)) return "bad";
+  if (st === LINE_STATUS.requested) return "wait";
+  return ([LINE_STATUS.leader, LINE_STATUS.admin, LINE_STATUS.ceo] as string[]).includes(st) ? "ok" : "";
+}
 
 export type LineState = { pay_status: string | null; card_num?: number | null; quo_execute: number | string | null };
 

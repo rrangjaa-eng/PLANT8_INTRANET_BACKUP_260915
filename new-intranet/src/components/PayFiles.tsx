@@ -420,9 +420,9 @@ function Box({ target, pay, party, files, canAdd, canEdit: could, approving }: P
             {why && <input ref={(el) => el?.setCustomValidity(why)} type="checkbox" className="sr pf-hold" tabIndex={-1} aria-label={holdLabel(why)} checked={false} onChange={() => {}} />}
           </>
         )}
-        {canAdd && <small className="muted pf-tip"><span className="pf-drop">파일을 화면에 끌어다 놓거나 캡처를 붙여넣기(Ctrl+V) 해도 됩니다. </span>PDF·사진, 한 개 {MAX_FILE_MB}MB·{max}개까지, {pay ? `${FILE_KEEP_YEARS}년 보관` : `저장한 뒤 ${FILE_KEEP_YEARS}년 보관. 저장하기 전에는 같은 항목을 다시 선택했을 때만 표시되고, ${UNLINKED_KEEP_DAYS}일 안에 저장하지 않으면 삭제됩니다.`}</small>}
+        {canAdd && <small className="muted pf-tip"><span className="pf-drop">끌어다 놓기·붙여넣기(Ctrl+V) · </span>PDF·사진, 한 개 {MAX_FILE_MB}MB·{max}개까지, {pay ? `${FILE_KEEP_YEARS}년 보관` : `${UNLINKED_KEEP_DAYS}일 안에 저장하지 않으면 삭제`}</small>}
       </div>
-      {canAdd && !canEdit && <small className="muted">승인이 난 페이먼트라 증빙을 추가만 할 수 있고, 추가한 파일에는 「{LATE_LABEL}」로 표시됩니다.</small>}
+      {canAdd && !canEdit && <small className="muted">승인이 난 페이먼트라 추가만 할 수 있습니다.</small>}
       {canAdd && full && err !== FULL && <small className="muted">{FULL}</small>}
       {over && <div className="pf-drophint" aria-hidden="true">{full ? FULL : "여기에 놓으면 증빙으로 첨부합니다"}</div>}
       {err && <p className="error" role="alert">{err}</p>}

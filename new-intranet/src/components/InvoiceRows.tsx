@@ -36,7 +36,7 @@ export function InvoiceRows({ rows, advance = [] }: {
     <div className="keep-own" data-keep-own="" data-clash={clash ? "1" : undefined} ref={box as React.Ref<HTMLDivElement>}>
       {list.map((r, i) => (
         <div key={i} className="inline">
-          <label>금액<input className="num" name="invoice_money" value={r.money} onChange={(e) => set(i, { money: e.target.value })} maxLength={60} size={26} title="숫자로 시작. 메모는 숫자 뒤 괄호 안에" /></label>
+          <label>금액<input className="num" name="invoice_money" value={r.money} onChange={(e) => set(i, { money: e.target.value })} maxLength={60} size={26} placeholder="금액 (메모)" title="숫자로 시작. 메모는 숫자 뒤 괄호 안에" /></label>
           <label>발행일<DateInput name="invoice_date" value={r.date} onChange={(e) => set(i, { date: e.target.value, raw: undefined })} {...DATE_RANGE} /></label>
           <input type="hidden" name="invoice_raw" value={keptRaw(r)} />
           {advance[i] && kept(i) ? <span className="chip info">선수금</span> : null}
@@ -46,7 +46,6 @@ export function InvoiceRows({ rows, advance = [] }: {
       {clash && <ClashNote label="계산서" other={say(clash)} onTake={take} />}
       <div className="inline">
         <button type="button" className="btn small" onClick={() => setList((l) => [...l, EMPTY])}>계산서 항목 추가</button>
-        <small className="muted">금액 뒤에 (카결 28,999,000)처럼 메모를 추가할 수 있습니다. 합계에는 맨 앞 숫자만 반영됩니다.</small>
       </div>
     </div>
   );

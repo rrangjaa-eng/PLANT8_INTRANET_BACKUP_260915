@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ICON } from "@/lib/icons";
+import { Icon } from "./Icon";
 import { LinkWait } from "./LinkWait";
 import { AwaitingBadge } from "./Awaiting";
 
@@ -64,7 +65,7 @@ export function TabBar({ tabs, more, who, children }: {
           {more.map((i) => (
             <li key={i.href} className={i.href === cur ? "on" : undefined}>
               <Link href={i.href} aria-current={i.href === cur ? "page" : undefined} onClick={() => { if (isHere(i.href)) setOpen(false); }}>
-                <svg viewBox="0 0 20 20" aria-hidden="true"><path d={ICON[i.icon]} /></svg>
+                <Icon of={i.icon} />
                 {i.label}
                 <LinkWait />
               </Link>
@@ -73,7 +74,7 @@ export function TabBar({ tabs, more, who, children }: {
           {/* 사용설명서는 PDF 라 새 탭으로 연다 */}
           <li>
             <a href="/manual" target="_blank" rel="noopener">
-              <svg viewBox="0 0 20 20" aria-hidden="true"><path d={ICON.book} /></svg>
+              <Icon of="book" />
               사용설명서
             </a>
           </li>
@@ -83,7 +84,7 @@ export function TabBar({ tabs, more, who, children }: {
       <nav className="tabbar" aria-label="아래쪽 메뉴">
         {tabs.map((i) => (
           <Link key={i.href} href={i.href} className={!open && i.href === cur ? "on" : undefined} aria-current={i.href === cur ? "page" : undefined}>
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d={ICON[i.icon]} /></svg>
+            <Icon of={i.icon} />
             <span>{i.label}</span>
             {i.href === "/inbox" ? <AwaitingBadge /> : null}
             <LinkWait />
@@ -91,7 +92,7 @@ export function TabBar({ tabs, more, who, children }: {
         ))}
         {more.length > 0 && (
           <button type="button" className={open || inMore ? "on" : undefined} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d={ICON.menu} /></svg>
+            <Icon of="menu" />
             <span>전체</span>
           </button>
         )}

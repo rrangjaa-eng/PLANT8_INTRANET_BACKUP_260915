@@ -14,9 +14,9 @@ describe("아래 단추 줄", () => {
     expect(at.every((n) => n > 0)).toBe(true);
     expect(at).toEqual([...at].sort((a, b) => a - b));
   });
-  it("안내문은 단추 줄이 아니라 표 바로 밑에 하나만 있고, 인쇄에는 나오지 않는다", () => {
+  it("안내문은 잠긴 때만 표 바로 밑에 한 줄로 나오고, 인쇄에는 나오지 않는다", () => {
     expect(page.match(/className="note"/g)).toHaveLength(1);
-    expect(page).toMatch(/<\/table>\s*<\/div>\s*<\/LineCates>\s*<\/form>\s*(\{\/\*.*\*\/\}\s*)?<div className="lines-note">\s*<p className="note">/);
+    expect(page).toMatch(/<\/table>\s*<\/div>\s*<\/LineCates>\s*<\/form>\s*(\{\/\*.*\*\/\}\s*)?\{locked && \(\s*<div className="lines-note">\s*<p className="note">/);
     expect(read("src/app/globals.css")).toMatch(/@media print \{[^}]*\.lines-note[^}]*display: none/);
   });
   it("위·아래 「항목 추가」는 같은 부품이고, 주 단추 색에 + 를 붙인다", () => {

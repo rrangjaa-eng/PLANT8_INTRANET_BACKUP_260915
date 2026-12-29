@@ -21,7 +21,9 @@ const rules = rulesOf(src("app/globals.css"));
 const PHONE = `@media screen and (max-width: ${BREAKPOINTS.phoneMax}px)`;
 /** ctx(@media 머리, 없으면 "") 안에서 그 선택자가 정한 값 */
 const val = (sel: string, p: string, ctx = "") => rules.filter((r) => r.ctx === ctx && r.sel.includes(sel)).flatMap((r) => r.decls.filter((d) => d.p === p).map((d) => d.v)).at(-1);
-const px = (v?: string) => Number(/^(\d+)px$/.exec(v ?? "")?.[1] ?? 0);
+/** 크기는 globals.css 맨 위 이름(--f-body 등)으로 적으므로 이름이면 정한 값을 찾는다 */
+const named = (v?: string) => { const n = /^var\((--[\w-]+)\)$/.exec(v ?? "")?.[1]; return n ? val(":root", n) : v; };
+const px = (v?: string) => Number(/^(\d+)px$/.exec(named(v) ?? "")?.[1] ?? 0);
 
 describe("좁은 PC의 입력 표", () => {
   it("견적서 새 항목 칸의 최소 폭을 푸는 규칙이 .entry-tbl 의 숫자 칸 최소 폭보다 우선이다", () => {

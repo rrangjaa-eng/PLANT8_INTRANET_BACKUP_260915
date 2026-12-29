@@ -93,7 +93,7 @@ export function CardItems({ first, names, add, oldDate }: { first: CardRowVals; 
       {add && (
         <p>
           <button type="button" className="btn" onClick={more} disabled={rows.length >= CARD_ITEM_MAX}>항목 추가</button>{" "}
-          <small className="muted">{rows.length >= CARD_ITEM_MAX ? `한 번에 ${CARD_ITEM_MAX}건까지 등록할 수 있습니다. 등록한 뒤 이어서 입력해 주세요.` : "영수증마다 한 항목씩 입력합니다. 비워 둔 항목은 등록하지 않습니다."}</small>
+          {rows.length >= CARD_ITEM_MAX && <small className="muted">한 번에 {CARD_ITEM_MAX}건까지 등록할 수 있습니다.</small>}
         </p>
       )}
     </div>

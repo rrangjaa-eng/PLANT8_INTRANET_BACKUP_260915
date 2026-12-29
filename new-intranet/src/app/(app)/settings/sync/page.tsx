@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { cases, count } from "@/lib/money";
 import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
 import { showStamp } from "@/lib/dates";
@@ -20,7 +21,7 @@ export const metadata = { title: "자료 가져오기·전환" };
 
 export const dynamic = "force-dynamic";
 
-const n = (v: number) => v.toLocaleString("ko-KR");
+const n = count;
 /** 대조표 한 칸: 건수와 금액 합계 */
 const TotalsCell = ({ t }: { t: Totals | null }) =>
   t ? <>{n(t.n)}건{t.sums.map((s) => <div key={s.label}><small className="muted">{s.label} {n(s.v)}</small></div>)}</> : <span className="muted">-</span>;
@@ -132,7 +133,6 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             반영된 예전 인트라넷 자료: <b>{shown ? dumpWhen(shown) : "아직 없음"}</b>
             {state?.pending_ref && <> · <span className="chip warn">반영 전</span> 새 자료 {dumpWhen(state.pending_ref)}</>}
             {state && <> <span className="muted">(마지막으로 살펴본 때 {showStamp(state.checked_at)})</span></>}
-            <br /><small className="muted">예전 인트라넷 서버는 자료가 바뀌었을 때만 15분마다 자료를 떠서 보냅니다. 이 시각은 그 자료를 뜬 때입니다.</small>
           </p>
         )}
         {!done && (health.checked || health.failed) && (
@@ -148,7 +148,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
           </p>
         )}
         {runs.length === 0 ? (
-          <p className="muted">아직 가져온 기록이 없습니다. (예전 인트라넷에 바뀐 것이 있을 때만 기록이 남습니다.)</p>
+          <p className="muted">아직 가져온 기록이 없습니다.</p>
         ) : (
           <div className="tbl-wrap"><table>
             <thead><tr><th className="w130">언제</th><th>결과</th></tr></thead>
@@ -160,13 +160,13 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
       <section className="panel">
         <h2>확인이 필요한 건</h2>
         <p className="muted">
-          양쪽에서 같은 건을 수정했거나, 양쪽에 따로 입력한 것으로 보이는 건입니다. 자동으로 합치거나 삭제하지 않으니 직접 확인해 주세요.
+          양쪽에서 수정했거나 따로 입력한 것으로 보이는 건입니다. 자동으로 합치지 않으니 직접 확인해 주세요.
         </p>
         {notes.length === 0 ? (
           <p className="muted">없습니다.</p>
         ) : (
           <div className="tbl-wrap"><table>
-            <thead><tr><th className="w130">언제</th><th className="w80">구분</th><th className="w110">자료</th><th className="w90">번호</th><th>내용</th></tr></thead>
+            <thead><tr><th className="w130">언제</th><th className="w80">구분</th><th className="w110">자료</th><th className="w90">번호</th><th className="l">내용</th></tr></thead>
             <tbody>
               {notes.map((r) => (
                 <tr key={r.id}>
@@ -238,28 +238,26 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
           /* data-nokeep: 확인 글자는 지금 보이는 자료를 보고 적는 것이라 되돌아온 화면에 다시 채우지 않는다. 그사이 대상 자료가 바뀌었을 수 있다(5차 검토 30) */
           <ActionForm action={requestCutoverAction} data-nokeep>
             <p>
-              새 인트라넷을 예전 인트라넷 대신 사용하기 시작하는 날 누릅니다. 실행되면 <b>지금까지 새 인트라넷에서 시험 삼아 입력·수정한 업무 자료(프로젝트·견적 항목·페이먼트·법인카드 사용 등)가 사라지고</b>,
-              그 자리에 예전 인트라넷의 마지막 자료와 cafe24 인트라넷(2025·2026) 자료가 들어갑니다. 그대로 남는 것은 아래 표에 있습니다. 그 뒤로는 예전 인트라넷 자료를 가져오지 않고, {AFTER_CUTOVER_DAYS}일 동안 예전 인트라넷에 입력이 들어오는지만 살핍니다. <b>시험 자료는 되돌릴 수 없습니다</b>(실행 직전에 백업은 만들어 둡니다). 전환 직후 모습은 {AFTER_CUTOVER_DAYS}일 동안 남겨 「전환 뒤 바뀐 것」을 엑셀로 받을 수 있습니다.
+              <b>지금까지 새 인트라넷에서 시험 삼아 입력·수정한 업무 자료(프로젝트·견적 항목·페이먼트·법인카드 사용 등)가 사라지고</b>, 예전 인트라넷의 마지막 자료와 cafe24 인트라넷(2025·2026) 자료로 바뀝니다. <b>시험 자료는 되돌릴 수 없습니다.</b>
             </p>
             <ol>
-              <li>먼저 예전 인트라넷 입력과 새 인트라넷 입력을 모두 멈추고 <b>{CUTOVER_QUIET_MIN}분 이상</b> 기다립니다. (마지막 입력까지 자동으로 넘어오는 시간)</li>
+              <li>예전 인트라넷과 새 인트라넷 입력을 모두 멈추고 <b>{CUTOVER_QUIET_MIN}분 이상</b> 기다립니다.</li>
               <li>
-                아래 <b>반영된 예전 인트라넷 자료</b> 시각이 예전 인트라넷에서 <b>마지막으로 입력한 시각보다 뒤</b>인지 봅니다. 뒤면 마지막 입력까지 들어 있습니다.
-                앞이면 아직 넘어오지 않은 것이니 {pace.next} 뒤에 화면을 새로고침해 다시 봅니다.
+                아래 <b>반영된 예전 인트라넷 자료</b> 시각이 예전 인트라넷에서 <b>마지막으로 입력한 시각보다 뒤</b>인지 확인합니다. 앞이면 {pace.next} 뒤에 새로고침해 다시 확인합니다.
                 <br /><small className="muted">예) 마지막 입력 14:02 → 「2026.12.20 14:15」면 들어 있음, 「2026.12.20 13:45」면 아직 안 넘어옴</small>
               </li>
-              <li>아래 표를 확인하고, 확인 칸에 「전환」이라고 입력한 뒤 단추를 누릅니다. {pace.next} 때 <b>이 화면에 보인 그 자료로</b> 바꿉니다. 예약 뒤 예전 인트라넷에 입력이 있어 새 자료가 올라오면 아무것도 바꾸지 않고 「{ends}」로 끝납니다. 이 화면에서 상태가 「완료」가 되면 입력을 시작합니다. 예약한 때부터 끝날 때까지 새 인트라넷은 저장을 받지 않습니다(로그인과 조회는 됩니다).</li>
+              <li>아래 표를 확인하고 「전환」을 입력해 예약합니다. 이 화면의 상태가 「완료」가 될 때까지 새 인트라넷은 저장을 받지 않습니다. 그 사이 예전 인트라넷에 새 자료가 올라오면 아무것도 바꾸지 않고 「{ends}」로 끝납니다.</li>
             </ol>
             <div className="tbl-wrap"><table>
-              <thead><tr><th className="w150">전환하면</th><th>무엇이</th></tr></thead>
+              <thead><tr><th className="w150">전환하면</th><th className="l">무엇이</th></tr></thead>
               <tbody>
                 <tr><td><span className="chip yes">그대로 남음</span></td><td className="wrap">{CUTOVER_KEEP}</td></tr>
-                <tr><td><span className="chip warn">예전 인트라넷 것으로 바뀜</span></td><td className="wrap">프로젝트, 견적 항목, 페이먼트, 법인카드 사용, 직원, 업체, 클라이언트, 법인카드, 비용 분류. 새 인트라넷에서 시험으로 새로 만들거나 수정한 것은 사라집니다(새로 만든 비용 분류 포함). 새 인트라넷에서 삭제한 프로젝트도 예전 인트라넷이나 cafe24 인트라넷에 있던 것이면 모두 복구됩니다. 필요 없는 프로젝트는 전환 뒤에 다시 삭제하세요(행사일과 번호가 없는 것은 목록의 연도를 「전체」로 바꿔야 표시됩니다). {2000 + RENUMBER_FROM_YY}년 번호부터 겹치거나 누락된 프로젝트 번호에는 새 번호가 붙습니다.</td></tr>
+                <tr><td><span className="chip warn">예전 인트라넷 것으로 바뀜</span></td><td className="wrap">프로젝트, 견적 항목, 페이먼트, 법인카드 사용, 직원, 업체, 클라이언트, 법인카드, 비용 분류. 새 인트라넷에서 새로 만든 것은 사라집니다. 새 인트라넷에서 삭제한 프로젝트도 예전 인트라넷이나 cafe24 인트라넷에 있던 것이면 모두 복구됩니다. 필요 없는 프로젝트는 전환 뒤에 다시 삭제하세요(행사일과 번호가 없는 것은 목록의 연도를 「전체」로 바꿔야 표시됩니다). {2000 + RENUMBER_FROM_YY}년 번호부터 겹치거나 누락된 프로젝트 번호에는 새 번호가 붙습니다.</td></tr>
                 <tr>
                   <td><span className="chip bad">모두 삭제됨</span></td>
                   <td className="wrap">
-                    {wipes.map((w) => `${w.label} ${w.n.toLocaleString("ko-KR")}건`).join(" · ")}
-                    <br /><small className="muted">시험 자료의 번호에 붙은 기록이라 남기면 다른 자료에 잘못 붙습니다. 전환 뒤에 다시 입력해야 하는 것이 있으면 전환 전에 따로 기록해 두세요.</small>
+                    {wipes.map((w) => `${w.label} ${cases(w.n)}`).join(" · ")}
+                    <br /><small className="muted">전환 뒤에 다시 입력해야 하는 것이 있으면 전환 전에 따로 기록해 두세요.</small>
                   </td>
                 </tr>
               </tbody>

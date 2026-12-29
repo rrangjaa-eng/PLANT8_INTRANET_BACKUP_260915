@@ -6,7 +6,7 @@ import { projectFor } from "@/lib/guards";
 import { idOf, qs, rowName, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { adjustOnlyAdd, adjustPicked, canEditProject, canFixCompany, canReturnCardUse, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineEditable, lineStateOf, lineTotals, lockedProject, PAY_COMPANY_MAX, projectLocked, rateText } from "@/lib/rules";
+import { adjustOnlyAdd, adjustPicked, canEditProject, canFixCompany, canReturnCardUse, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineTone, lineEditable, lineStateOf, lineTotals, lockedProject, PAY_COMPANY_MAX, projectLocked, rateText } from "@/lib/rules";
 import { LINE_DELETE_VER, LINE_SORT, LINE_VER, lineTitles, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -133,9 +133,9 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
       {/* 제목이 맨 위, 그 아래 거르개(균형-12: 예전엔 「:::: 대분류 ::::」 거르개가 제목 위에 있었다) */}
       <h1 className="lines-title">실행가·페이먼트 등록</h1>
       <form className="panel filters lines-filter" method="get">
-        <select name="cate1" defaultValue={f.cate1 ?? ""} aria-label="대분류"><option value="">:::::::::: 대분류 ::::::::::</option>{cate1Names.map((n) => <option key={n} value={n}>{n}</option>)}</select>
-        <select name="cate2" defaultValue={f.cate2 ?? ""} aria-label="소분류"><option value="">:::::::::: 소분류 ::::::::::</option>{cate2Names.map((n) => <option key={n} value={n}>{n}</option>)}</select>
-        <label className="inline"><b>업체명:</b><input name="company" defaultValue={f.company ?? ""} size={24} /></label>
+        <select name="cate1" defaultValue={f.cate1 ?? ""} aria-label="대분류"><option value="">대분류 전체</option>{cate1Names.map((n) => <option key={n} value={n}>{n}</option>)}</select>
+        <select name="cate2" defaultValue={f.cate2 ?? ""} aria-label="소분류"><option value="">소분류 전체</option>{cate2Names.map((n) => <option key={n} value={n}>{n}</option>)}</select>
+        <label className="inline">업체명<input name="company" defaultValue={f.company ?? ""} size={24} /></label>
         <label className="inline"><input type="checkbox" name="todo" value="1" defaultChecked={todo} />페이먼트 미등록 항목만</label>
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn" type="submit">검색</button>
@@ -177,8 +177,8 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
           <table>
             <thead>
               <tr>
-                <th className="c">선택</th><SortTh k="cate1" ctx={sc}>대분류</SortTh><SortTh k="cate2" ctx={sc}>소분류</SortTh><SortTh k="price" ctx={sc}>단가</SortTh><SortTh k="qty" ctx={sc}>수량</SortTh><SortTh k="day" ctx={sc}>일</SortTh>
-                <SortTh k="expect" ctx={sc}>견적가</SortTh><SortTh k="execute" ctx={sc}>실행가</SortTh><SortTh k="benefit" ctx={sc}>매출이익</SortTh><SortTh k="company" ctx={sc}>업체명</SortTh><th>비고</th><th>수정</th><SortTh k="status" ctx={sc}>페이먼트</SortTh>
+                <th className="c">선택</th><SortTh k="cate1" ctx={sc} className="l">대분류</SortTh><SortTh k="cate2" ctx={sc} className="l">소분류</SortTh><SortTh k="price" ctx={sc} className="n">단가</SortTh><SortTh k="qty" ctx={sc} className="n">수량</SortTh><SortTh k="day" ctx={sc} className="n">일</SortTh>
+                <SortTh k="expect" ctx={sc} className="n">견적가</SortTh><SortTh k="execute" ctx={sc} className="n">실행가</SortTh><SortTh k="benefit" ctx={sc} className="n">매출이익</SortTh><SortTh k="company" ctx={sc} className="l">업체명</SortTh><th className="l">비고</th><th className="l">수정</th><SortTh k="status" ctx={sc}>페이먼트</SortTh>
               </tr>
             </thead>
             <LineBody form="bulk" show={idOf(q.showline)}>
@@ -264,19 +264,19 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
                         <Why className="adjust-tag" text="조정 항목: 지급 없이 합계만 정정하므로 페이먼트로 올리지 않습니다">{LINE_STATUS.adjust}</Why>
                       ) : card ? (
                         <>
-                          {cardUses.has(Number(l.card_num)) ? <Link className="btn small primary pay" href={`/cards?event_num=${p.pro_num}`}>{st}</Link> : <Why className="muted" text="이 항목과 연결된 법인카드 사용 내역이 없습니다">{st}</Why>}
+                          {cardUses.has(Number(l.card_num)) ? <Link className={`btn small primary pay ${lineTone(st)}`} href={`/cards?event_num=${p.pro_num}`}>{st}</Link> : <Why className="muted" text="이 항목과 연결된 법인카드 사용 내역이 없습니다">{st}</Why>}
                           {canReturn(l) && <ConfirmButton className="btn small pay" form={`retc-${l.num}`} message={CARD_RETURN_ASK} title="잘못 등록된 법인카드 사용이면 등록자에게 반환합니다">{CARD_RETURN}</ConfirmButton>}
                         </>
                       ) : payNum && !canOpenPay.has(payNum) ? (
-                        <><Why className="btn small primary pay" text={`페이먼트 P.NO ${payNum}. 조회 권한이 없어 열 수 없습니다. 등록자에게 문의해 주세요.`}>{st}</Why><span className="sub">{madeByOf.get(payNum)}</span></>
+                        <><Why className={`btn small primary pay ${lineTone(st)}`} text={`페이먼트 P.NO ${payNum}. 조회 권한이 없어 열 수 없습니다. 등록자에게 문의해 주세요.`}>{st}</Why><span className="sub">{madeByOf.get(payNum)}</span></>
                       ) : payNum ? (
-                        <PopLink kind="pay" className="btn small primary pay" href={`/payments/request?num=${payNum}`} title={`페이먼트 P.NO ${payNum}`}>{st}</PopLink>
+                        <PopLink kind="pay" className={`btn small primary pay ${lineTone(st)}`} href={`/payments/request?num=${payNum}`} title={`페이먼트 P.NO ${payNum}`}>{st}</PopLink>
                       ) : free ? (
                         <PopLink kind="pay" className="btn small pay" href={`/payments/request?pro_num=${p.pro_num}&line=${l.num}`}>페이먼트등록</PopLink>
                       ) : open ? (
                         <Why className="muted" text={fill ? "업체명을 입력하고 저장하면 페이먼트를 올릴 수 있습니다." : "업체명이 비어 있어 페이먼트를 올릴 수 없습니다. 승인이 끝난 프로젝트라 관리팀·대표만 업체명을 수정할 수 있습니다."}>업체명 없음</Why>
                       ) : (
-                        <Why className="btn small primary pay" text="이 항목의 페이먼트를 찾을 수 없습니다. 관리팀에 문의해 주세요.">{st}</Why>
+                        <Why className={`btn small primary pay ${lineTone(st)}`} text="이 항목의 페이먼트를 찾을 수 없습니다. 관리팀에 문의해 주세요.">{st}</Why>
                       )}
                     </td>
                   </>
@@ -302,13 +302,11 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
         </LineCates>
       </form>
       {/* 안내문은 단추 줄에 넣지 않고 표 바로 밑에 한 줄로 둔다(사용자 결정 12-29). 폭에 맞춰 글자를 11~12px 로 맞추는 것은 globals.css .lines-note */}
-      <div className="lines-note">
-        <p className="note">
-          {locked
-            ? `*${lockedProject(p)}라 항목을 추가하거나 수정할 수 없습니다. 이미 등록된 항목의 페이먼트는 올릴 수 있습니다. 업체명은 관리팀·대표만 수정할 수 있습니다(페이먼트를 올리기 전인 항목).${adjustOnly ? " 관리팀은 「조정 항목 추가」로 합계를 정정할 수 있습니다(지급 없음, 비고에 사유)." : ""}`
-            : "*흰 칸을 수정한 뒤 「수정」은 그 항목만, 「일괄 저장」은 모두 저장합니다. 새 항목은 「항목 추가」로 등록합니다. 「조정」 항목(실행가 마이너스 포함)은 합계만 조정하므로 페이먼트로 올리지 않고, 비고에 사유를 입력합니다."}
-        </p>
-      </div>
+      {locked && (
+        <div className="lines-note">
+          <p className="note">{`*${lockedProject(p)}라 ${adjustOnly ? "조정 항목만 추가할 수 있습니다" : "항목을 추가하거나 수정할 수 없습니다"}. ${all.some((l) => !payOf.has(l.num) && canFixCompany(me, l, p)) ? "업체명 입력과 페이먼트 등록은" : "페이먼트 등록은"} 할 수 있습니다.`}</p>
+        </div>
+      )}
 
       {/* 표 안의 흰 칸은 이 폼에 속한다 (form 속성) */}
       {/* 새 줄은 줄마다 제 표(n_once)로 두 번 등록을, 고친 줄은 줄마다 지문(l_ver)으로 덮어쓰기를 막는다. 전송 전체의 표는 응답이 끊긴 뒤 다시 누른 사람에게 첫 저장의 결과를 알린다 */}

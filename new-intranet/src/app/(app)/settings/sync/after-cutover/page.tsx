@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { count } from "@/lib/money";
 import { requireAdminTeam } from "@/lib/session";
 import { afterCutoverDiff, AFTER_PART_LABEL, type AfterPart, type RowDiff, type TableDiff } from "@/lib/afterCutover";
 import { getCutover, getSyncState, OLD_UNSURE_NOTE, oldCompareUnsure, syncHealth } from "@/lib/cutover";
@@ -56,9 +57,9 @@ async function Part({ part, id, unsure }: { part: AfterPart; id: string; unsure:
               {diff.map((d) => (
                 <tr key={d.table}>
                   <td className="wrap">{d.label}{d.note && <small className="muted"> ({d.note})</small>}</td>
-                  <td>{d.added.toLocaleString("ko-KR")}</td>
-                  <td>{d.changed.toLocaleString("ko-KR")}</td>
-                  <td>{d.deleted.toLocaleString("ko-KR")}</td>
+                  <td>{count(d.added)}</td>
+                  <td>{count(d.changed)}</td>
+                  <td>{count(d.deleted)}</td>
                 </tr>
               ))}
             </tbody>

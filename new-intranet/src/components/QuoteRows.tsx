@@ -63,7 +63,7 @@ export function QuoteRows({ cate1, cate2 }: { cate1: C1[]; cate2: C2[] }) {
       <div className="inline">
         <button className="btn primary" type="submit">입력한 항목 모두 등록</button>
         <button type="button" className="btn" onClick={() => setN((x) => Math.min(NEW_LINE_MAX, x + 5))}>항목 5개 추가</button>
-        <small className="muted">대분류와 단가를 입력한 항목만 등록됩니다. 수량·일수를 비우면 1로 봅니다.</small>
+        <small className="muted">수량·일수를 비우면 1로 봅니다.</small>
       </div>
     </>
   );

@@ -26,7 +26,7 @@ import { ListTabs } from "@/components/ListTabs";
 import { FilterFold } from "@/components/FilterFold";
 import { AnyNote } from "@/components/AnyNote";
 import { yes } from "@/lib/flags";
-import { won } from "@/lib/money";
+import { won, cases } from "@/lib/money";
 import { WaitingChip } from "@/components/Turn";
 import { DateInput } from "@/components/DateInput";
 import { PayDueCell, PayLeadCells, PayMoneyCell, PayWishCell, PayWriterCell } from "@/components/PayCells";
@@ -178,18 +178,18 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>
         <Link className="btn" href="/payments">초기화</Link>
-        <span className="f-count"><b>{total.toLocaleString()}건</b><span>{sumText}</span></span>
+        <span className="f-count"><b>{cases(total)}</b><span>{sumText}</span></span>
       </form>
       </FilterFold>
       <AnyNote base="/payments" params={params} />
       {/* 건수는 PC에서 검색 조건 줄 끝에, 휴대폰에서는 예전처럼 아래 줄에 보인다 */}
-      <p className={only ? "muted" : "muted f-count-m"}><span className="f-count-m">{total.toLocaleString()}건 · {sumText}{only ? " · " : null}</span>{only ? <>{only}만 표시 중 <Link href="/payments">전체 보기</Link></> : null}</p>
+      <p className={only ? "muted" : "muted f-count-m"}><span className="f-count-m">{cases(total)} · {sumText}{only ? " · " : null}</span>{only ? <>{only}만 표시 중 <Link href="/payments">전체 보기</Link></> : null}</p>
       <div className="tbl-wrap m-cards m-payments">
         <table className={adminTeam ? "cols-payments dues" : "cols-payments"}>
           <ListCols of="payments" />
           <thead>
             <tr>
-              <SortTh k="num" ctx={sc}>P.NO</SortTh><SortTh k="project" ctx={sc}>행사명</SortTh><SortTh k="company" ctx={sc} className="co">업체(페이먼트)</SortTh><SortTh k="app" ctx={sc}>등록일</SortTh><SortTh k="pdate" ctx={sc}>행사일</SortTh><SortTh k="money" ctx={sc} className="n">금액</SortTh><SortTh k="paydate" ctx={sc}>지급희망일</SortTh><SortTh k="due" ctx={sc}>지급예정일</SortTh><SortTh k="writer" ctx={sc}>등록자</SortTh>
+              <SortTh k="num" ctx={sc}>P.NO</SortTh><SortTh k="project" ctx={sc} className="l">행사명</SortTh><SortTh k="company" ctx={sc} className="co">업체(페이먼트)</SortTh><SortTh k="app" ctx={sc}>등록일</SortTh><SortTh k="pdate" ctx={sc}>행사일</SortTh><SortTh k="money" ctx={sc} className="n">금액</SortTh><SortTh k="paydate" ctx={sc}>지급희망일</SortTh><SortTh k="due" ctx={sc}>지급예정일</SortTh><SortTh k="writer" ctx={sc}>등록자</SortTh>
               <SortTh k="leader" ctx={sc} className="c">팀장</SortTh><SortTh k="admin" ctx={sc} className="c">관리팀</SortTh><SortTh k="ceo" ctx={sc} className="c">대표</SortTh><th className="print-drop">취소·삭제</th>
             </tr>
           </thead>

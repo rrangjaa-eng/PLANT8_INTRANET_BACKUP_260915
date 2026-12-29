@@ -51,10 +51,9 @@ export default async function CardMasterPage({ searchParams }: { searchParams: P
           </div>
         </ActionForm>
       </div>}
-      <p className="muted">더 이상 사용하지 않는 카드는 「사용 중지」를 누르면 사용 등록 화면의 카드 선택에서 제외됩니다. 이미 등록된 사용 내역은 그대로 유지되고, 「다시 사용」으로 되돌릴 수 있습니다. 사용 내역이 있는 카드는 삭제할 수 없습니다.</p>
       <div className="tbl-wrap m-cards">
         <table>
-          <thead><tr><th>번호</th><SortTh k="name" ctx={sc}>카드명</SortTh><SortTh k="num" ctx={sc}>카드번호</SortTh><SortTh k="stopped" ctx={sc}>상태</SortTh><th>관리</th></tr></thead>
+          <thead><tr><th>번호</th><SortTh k="name" ctx={sc}>카드명</SortTh><SortTh k="num" ctx={sc}>카드번호</SortTh><SortTh k="stopped" ctx={sc}>상태</SortTh><th className="l">관리</th></tr></thead>
           <tbody>
             {list.map((c, i) => (
               <tr key={c.num}>

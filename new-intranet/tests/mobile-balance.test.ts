@@ -88,7 +88,7 @@ describe("쪽 번호 (균형-21)", () => {
     expect(html).toMatch(/<span class="cur" aria-current="page">11<\/span>/);
   });
   it("현재 쪽 칸 바탕을 흰색으로 덮는 휴대폰 규칙이 없다", () => {
-    expect(phone).toMatch(/\.pager span\.cur\s*\{[^}]*background:\s*var\(--top\)/);
+    expect(phone).toMatch(/\.pager span\.cur\s*\{[^}]*background:\s*var\(--act\)/);
     expect(phone).not.toMatch(/\.pager a, [^{]*\.pager span\s*\{[^}]*background/);
   });
 });

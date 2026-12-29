@@ -52,6 +52,15 @@ function Busy({ form, turn, look }: { form: RefObject<HTMLFormElement | null>; t
   const out = useRef<HTMLElement[] | null>(null);
   /** 여기까지의 차례에서 들은 「끝났다」는 아직 확인하지 않은 것이다 */
   const known = useRef(0);
+  /** 누른 저장 단추: 보내는 동안 이 단추에만 「저장 중」을 보인다(어느 단추를 눌렀는지는 submit 알림만 안다) */
+  const pressed = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const f = form.current;
+    if (!f) return;
+    const see = (e: SubmitEvent) => { pressed.current = e.submitter; };
+    f.addEventListener("submit", see, true);
+    return () => f.removeEventListener("submit", see, true);
+  }, [form]);
   useEffect(() => {
     const f = form.current;
     if (!f) return;
@@ -59,6 +68,7 @@ function Busy({ form, turn, look }: { form: RefObject<HTMLFormElement | null>; t
       known.current = turn;
       if (out.current) return;
       f.dataset.busy = "1";
+      if (pressed.current) pressed.current.dataset.wait = pressed.current.offsetWidth < WAIT_ROOM ? "…" : waitWord(pressed.current.textContent ?? "");
       const at = document.activeElement;
       const fields = Array.from(f.elements);
       from.current = at instanceof HTMLElement && (f.contains(at) || fields.includes(at)) ? at : null;
@@ -68,7 +78,7 @@ function Busy({ form, turn, look }: { form: RefObject<HTMLFormElement | null>; t
     } else if (out.current) {
       if (turn <= known.current) return look();
       known.current = turn;
-      free(out);
+      free(out, pressed);
       delete f.dataset.busy;
       f.inert = false;
       // 잠그느라 빠진 초점을 있던 칸으로 돌려놓는다(다른 곳으로 옮겨 가 있으면 그대로)
@@ -78,12 +88,18 @@ function Busy({ form, turn, look }: { form: RefObject<HTMLFormElement | null>; t
   }, [pending, turn, form]);
   // 보내는 중에 폼이 화면에서 빠질 때(지문이 바뀌어 새로 그려짐): 위의 알림이 나가지 못하므로 떠난 폼의 「저장 전」 표시를 다시 세게 해 인쇄가 막히지 않게 한다
   useEffect(() => () => {
-    free(out);
+    free(out, pressed);
     window.dispatchEvent(new Event(UNSAVED_RECHECK));
   }, []);
   return null;
 }
-const free = (out: { current: HTMLElement[] | null }) => {
+/** 「저장 중」 석 자가 들어가는 단추 폭(px). 이보다 좁은 휴지통·목록의 작은 단추에는 「…」만 보인다 */
+const WAIT_ROOM = 46;
+/** 누른 단추에 보일 말: 적은 것을 남기는 단추는 「저장 중」, 승인·삭제 같은 나머지는 「처리 중」 */
+export const waitWord = (label: string) => (/저장|수정|등록|추가/.test(label) ? "저장 중" : "처리 중");
+/** 폼 밖의 단추·칸은 폼이 새로 서도 그대로 남으므로, 잠금과 「처리 중」 표시를 늘 함께 푼다 */
+const free = (out: { current: HTMLElement[] | null }, pressed: { current: HTMLElement | null }) => {
+  delete pressed.current?.dataset.wait;
   for (const el of out.current ?? []) el.inert = false;
   out.current = null;
 };
