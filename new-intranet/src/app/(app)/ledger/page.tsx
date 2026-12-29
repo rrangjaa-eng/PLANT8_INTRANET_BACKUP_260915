@@ -1,3 +1,4 @@
+import { ListCols } from "@/components/ListCols";
 import { invoiceItems } from "@/lib/invoices";
 import Link from "next/link";
 import { Once } from "@/components/Once";
@@ -236,7 +237,8 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
       )}
       <p className="muted">{lines.length.toLocaleString()}건 · 관리팀이 회계 원장 금액을 적은 프로젝트만 나옵니다. 차이 = 회계 원장 − 인트라넷.</p>
       <div className="tbl-wrap m-cards">
-        <table className="ledger-tbl">
+        <table className="ledger-tbl cols-ledger">
+          <ListCols of="ledger" />
           {head(false)}
           <tbody>
             {lines.map((l) => (
@@ -343,7 +345,8 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
       </section>
       <p className="muted">차이가 나는 프로젝트 {basis.gaps.length.toLocaleString()}건</p>
       <div className="tbl-wrap m-cards">
-        <table className="basis-gaps">
+        <table className="basis-gaps cols-gaps">
+          <ListCols of="gaps" />
           <thead><tr><th>번호</th><th>행사명</th><th>프로젝트 해</th><th>구분</th><th>계산서 (발행일 금액)</th><th>차이에 미치는 금액</th></tr></thead>
           <tbody>
             {basis.gaps.map((g, i) => (

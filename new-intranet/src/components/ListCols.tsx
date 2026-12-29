@@ -1,0 +1,34 @@
+/**
+ * 쪽이나 연도를 넘겨 보는 목록 표의 칸 차례. 폭은 globals.css 「목록 칸 폭」 한 곳이 칸 이름으로 정한다.
+ * 예전엔 브라우저가 그 쪽에 나온 글자(특히 합계의 자릿수)에 맞춰 폭을 나눠, 연도나 쪽을 넘기면 칸이 움직이고
+ * 합계가 십억대인 해에는 표가 상자보다 넓어져 가로 스크롤이 생겼다(2026-12-29).
+ * 표에 칸을 더하거나 빼면 여기와 CSS 폭을 같이 고친다(tests/list-cols-1229.test.ts 가 본다).
+ */
+export const LIST_COLS = {
+  projects: ["no", "client", "date", "name", "team", "writer", "amt", "amt", "amt", "amt", "rate", "step", "step", "step", "step", "now", "go", "del"],
+  payments: ["no", "name", "co", "date", "date", "amt", "date", "due", "writer", "step", "step", "step", "del"],
+  cards: ["no", "kind", "cate", "date", "co", "card", "writer", "writer", "date", "name", "amt", "memo", "del"],
+  carry: ["no", "name", "date", "amt", "amt", "amt", "why", "amt", "acts"],
+  partners: ["no", "name", "person", "tel", "tel", "bank", "acc", "holder", "biz", "count", "acts"],
+  clients: ["no", "name", "code", "count", "acts"],
+  ledger: ["no", "name", "date", "amt", "fill", "amt", "amt", "fill", "amt", "why"],
+  gaps: ["no", "name", "year", "kind", "detail", "amt"],
+  audit: ["at", "who", "kind", "act", "target", "detail"],
+} as const;
+export type ListName = keyof typeof LIST_COLS;
+
+/** 인쇄 때 칸째 빠지는 것(.print-drop)은 폭 정의도 함께 뺀다 */
+const DROP: Partial<Record<ListName, readonly string[]>> = { projects: ["go", "del"], payments: ["del"], cards: ["del"] };
+/** 프로젝트 승인 4칸과 「결재 차례」 한 칸은 화면 폭에 따라 한쪽만 보인다. 폭 정의도 같이 숨긴다 */
+const SWAP: Record<string, string> = { step: "step-all", now: "step-now" };
+
+/** 표 바로 안 첫머리에 넣는다: <table className="cols-projects"><ListCols of="projects" /> */
+export function ListCols({ of }: { of: ListName }) {
+  return (
+    <colgroup>
+      {LIST_COLS[of].map((k, i) => (
+        <col key={i} className={[`c-${k}`, of === "projects" ? SWAP[k] : "", DROP[of]?.includes(k) ? "print-drop" : ""].filter(Boolean).join(" ")} />
+      ))}
+    </colgroup>
+  );
+}

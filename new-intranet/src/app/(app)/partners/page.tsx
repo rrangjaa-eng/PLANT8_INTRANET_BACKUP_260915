@@ -1,3 +1,4 @@
+import { ListCols } from "@/components/ListCols";
 import { Why } from "@/components/Why";
 import { orDash } from "@/components/Dash";
 import { requireUser } from "@/lib/session";
@@ -111,7 +112,8 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
       <p className="muted f-count-m">{total.toLocaleString()}건</p>
       <p className="muted">더 쓰지 않는 업체는 「사용 중지」를 누르면 새 견적 항목에서 고를 수 없습니다. 이미 적힌 견적 항목과 페이먼트는 그대로 남고, 「다시 사용」으로 되돌릴 수 있습니다. 견적 항목이나 페이먼트에 쓰인 업체는 삭제할 수 없습니다(같은 업체명의 다른 등록에 쓸 수 있는 계좌가 남으면 삭제할 수 있습니다).</p>
       <div className="tbl-wrap m-cards">
-        <table>
+        <table className="cols-partners">
+          <ListCols of="partners" />
           <thead><tr><th>번호</th><SortTh k="company" ctx={sc}>업체명</SortTh><SortTh k="contact" ctx={sc}>담당자</SortTh><th>전화</th><th>휴대폰</th><SortTh k="bank" ctx={sc}>은행</SortTh><th>계좌번호</th><SortTh k="holder" ctx={sc}>예금주</SortTh><th>사업자등록번호</th><th className="c">페이먼트</th><th>관리</th></tr></thead>
           <tbody>
             {list.map((p, i) => (

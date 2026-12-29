@@ -1,3 +1,4 @@
+import { ListCols } from "@/components/ListCols";
 import { invoiceItems } from "@/lib/invoices";
 import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
@@ -119,7 +120,8 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
       <p className="muted">{year}년 프로젝트 가운데 그해 말까지 발행한 계산서가 견적금액보다 적은 프로젝트입니다. {canCarry ? `「이월 확정」하면 ${year + 1}년 프로젝트 목록과 합계로 옮겨집니다. 프로젝트 번호와 행사일은 바뀌지 않습니다.` : `${year}년 뒤로는 이월할 수 없습니다.`}</p>
       <p className="muted f-count-m">{list.length.toLocaleString()}건</p>
       <div className="tbl-wrap m-cards m-carry">
-        <table>
+        <table className="cols-carry">
+          <ListCols of="carry" />
           <thead>
             <tr>
               <SortTh k="code" ctx={sc} rowSpan={2}>번호</SortTh><SortTh k="name" ctx={sc} rowSpan={2}>행사명</SortTh><SortTh k="date" ctx={sc} rowSpan={2}>행사일</SortTh><SortTh k="expect" ctx={sc} rowSpan={2} className="gold">견적금액</SortTh>
