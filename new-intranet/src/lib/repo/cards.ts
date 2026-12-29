@@ -1,3 +1,4 @@
+import { NAMES_SHOWN } from "../namesFrom";
 import { exec, nowKst, one, pool, rows, snapshot, tx, type Db } from "../db";
 import type { PoolConnection } from "mysql2/promise";
 import { holdActing } from "../actorRole";
@@ -532,11 +533,12 @@ export async function cardYearOptions(me: Member, thisYear: number, picked?: str
 }
 
 /** 「업체·사용 내용」 검색 칸의 추천: 내가 볼 수 있는 사용 내역에 적힌 업체만 */
-export async function cardCompanies(me: Member): Promise<string[]> {
+export async function cardCompanies(me: Member, q: string): Promise<string[]> {
+  if (!q.trim()) return [];
   const w = where({}, me);
   return (await rows<{ name: string }>(
     `SELECT DISTINCT TRIM(A.used_reason) name FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num
-     WHERE (${w.sql}) AND TRIM(COALESCE(A.used_reason, '')) <> '' ORDER BY name`, w.params)).map((r) => r.name);
+     WHERE (${w.sql}) AND ${looseSql("A.used_reason")} ORDER BY CHAR_LENGTH(name), name LIMIT ?`, [...w.params, looseOf(q), NAMES_SHOWN])).map((r) => r.name);
 }
 
 /** 검색 칸의 「사용자」·「등록자」 목록: 내가 볼 수 있는 사용 내역에 적힌 이름만 */

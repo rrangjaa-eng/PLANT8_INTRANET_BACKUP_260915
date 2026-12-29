@@ -1,3 +1,4 @@
+import { NAMES_SHOWN } from "../namesFrom";
 import { exec, heldPartners, nowKst, one, pool, rows, snapshot, tx, type Db } from "../db";
 import { josa } from "../josa";
 import { FormError } from "../form";
@@ -419,7 +420,6 @@ export async function getPartner(num: number, db: Db = pool()): Promise<PartnerF
   return p;
 }
 
-/** 등록된 업체 이름 전부 (비슷한 이름 묻기, 견적 항목의 업체명 고르기) */
 /** 등록된 업체 전부의 번호·업체명·사용 중지 (비슷한 이름 묻기) */
 export const partnerList = (db: Db = pool()) =>
   rows<{ num: number; company: string; stopped: number }>(
@@ -427,13 +427,13 @@ export const partnerList = (db: Db = pool()) =>
      WHERE COALESCE(P.company, '') <> '' ORDER BY P.company, P.num`, [], db);
 /**
  * 견적 항목에서 새로 고를 수 있는 업체명 가운데 적은 글자가 든 것(업체명 칸의 고르기 목록). 짧은 이름부터, 이름의 앞뒤 빈칸은 떼고 준다.
- * 사용 중지한 업체는 뺀다(같은 이름의 등록 가운데 하나라도 사용 중이면 고를 수 있다)
+ * 사용 중지한 업체는 뺀다(업체 등록 화면의 검색(all)은 넣는다. 같은 이름의 등록 가운데 하나라도 사용 중이면 고를 수 있다)
  */
-export const partnerNames = async (q: string, limit = 30) =>
+export const partnerNames = async (q: string, limit = NAMES_SHOWN, all = false) =>
   q.trim()
     ? [...new Set((await rows<{ company: string }>(
         `SELECT company FROM fone_partners P WHERE company <> '' AND ${looseSql("company")}
-           AND NOT EXISTS (SELECT 1 FROM app_partner_info I WHERE I.partner_num = P.num AND I.off_at IS NOT NULL)
+           ${all ? "" : "AND NOT EXISTS (SELECT 1 FROM app_partner_info I WHERE I.partner_num = P.num AND I.off_at IS NOT NULL)"}
          GROUP BY company ORDER BY CHAR_LENGTH(company), company LIMIT ?`,
         [looseOf(q), limit],
       )).map((r) => r.company.trim()))]

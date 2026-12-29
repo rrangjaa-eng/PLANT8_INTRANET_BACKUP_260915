@@ -55,11 +55,23 @@ describe("모든 드롭다운에 같은 규칙(사용자 지시 12-30)", () => {
     }
   });
   it("목록 위 검색의 업체 칸도 추천하고, 볼 수 있는 자료의 업체명만 쓴다", () => {
-    const at: [string, string, string][] = [["payments/page", "partner", "pay-companies"], ["projects/[id]/lines/page", "company", "line-companies"], ["projects/page", "search", "project-companies"], ["cards/page", "text", "card-companies"]];
-    for (const [f, name, id] of at) expect(read(`app/(app)/${f}.tsx`), f).toMatch(new RegExp(`name="${name}"[^>]*data-list="${id}"`));
-    expect(read("app/(app)/partners/page.tsx")).toMatch(/name="q"[^>]*data-list=\{PARTNER_LIST\}/);
+    for (const [from, name] of [["payments", "partner"], ["projects", "search"], ["cards", "text"], ["partners", "q"]]) {
+      const page = read(`app/(app)/${from}/page.tsx`);
+      expect(page, from).toMatch(new RegExp(`name="${name}"[^>]*data-list=\\{namesList\\("${from}"\\)\\}`));
+      expect(page, from).toContain(`<PartnerNames from="${from}" />`);
+    }
+    // 실행가 표 위의 검색은 그 프로젝트의 항목에서만 찾는다. 법인카드 항목은 화면에 표시되는 이름(「법인카드 4444」)으로
+    expect(read("app/(app)/projects/[id]/lines/page.tsx")).toMatch(/name="company"[^>]*data-list="line-companies"[^]{0,120}l\.company_text/);
     for (const [f, fn] of [["payments", "paymentCompanies"], ["projects", "projectCompanies"], ["cards", "cardCompanies"]])
-      expect(read(`lib/repo/${f}.ts`), fn).toMatch(new RegExp(`function ${fn}\\(me?: Member\\)[^]{0,80}?where\\(`));
+      expect(read(`lib/repo/${f}.ts`), fn).toMatch(new RegExp(`function ${fn}\\(me?: Member, q: string\\)[^]{0,120}?where\\([^]{0,500}?LIMIT \\?[^]{0,80}?NAMES_SHOWN`)); // 업체가 늘어도 목록 화면이 무거워지지 않게 30곳까지만
+  });
+  it("잠긴 칸은 펴지 않고, 떠 있는 목록의 높이를 풀었다 다시 재지 않는다(내려 둔 자리가 맨 위로 돌아간다)", () => {
+    expect(drop).toContain('el.matches(":disabled")');
+    expect(drop).not.toMatch(/\b(?:to|f|el)\.disabled/);
+    expect(drop).not.toContain('maxHeight = ""');
+  });
+  it("잠긴 양식의 빈 칸에는 입력 예시가 값처럼 표시되지 않는다", () => {
+    expect(read("app/globals.css")).toMatch(/\.fields\[disabled\] ::placeholder \{ color: transparent;/);
   });
   it("data-list 가 가리키는 목록이 어딘가에 있다", () => {
     const all = walk(SRC).map((f) => fs.readFileSync(f, "utf8")).join("\n");

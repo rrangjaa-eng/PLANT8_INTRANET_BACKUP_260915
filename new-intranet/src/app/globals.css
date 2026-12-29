@@ -552,6 +552,7 @@ fieldset[disabled] input, fieldset[disabled] select, fieldset[disabled] textarea
   .main .fields[disabled] textarea { resize: none; field-sizing: content; } /* 여덟 줄을 기본으로, 더 길면 길이만큼 키워 안에서 넘기지 않고 다 읽는다 */
   /* 정하지 않은 칸의 「선택」·「연도.월.일」은 입력하라는 말이라 읽기 전용에서는 비운다 */
   .main .fields[disabled] select:has(> option[value=""]:checked) { color: transparent; -webkit-text-fill-color: transparent; }
+  .main .fields[disabled] ::placeholder { color: transparent; -webkit-text-fill-color: transparent; }
   .main .fields[disabled] .date-show.empty { display: none; }
   .meta { gap: 0; }
   .meta > :is(dt, dd) { padding: 2px 12px 2px 0; border-bottom: 1px solid var(--line); }
@@ -727,7 +728,7 @@ td.dates > span { display: block; white-space: nowrap; }
 td.wrap.name { overflow-wrap: anywhere; }
 
 /* ───── 이월·지급예정일·회계 원장 대조표. 새 색은 쓰지 않고 위의 색 값만 쓴다 ───── */
-/* 회청 안내 띠: 이월 안내, 비슷한 업체 이름, 화면 맨 위 「지금은 저장할 수 없음」(전환·되살리기, app layout) */
+/* 크림색 안내 띠: 이월 안내, 비슷한 업체 이름, 화면 맨 위 「지금은 저장할 수 없음」(전환·되살리기, app layout) */
 .flash.carry-note, .flash.warn, .flash.block-note { background: var(--warn-soft); color: var(--fg); }
 .flash.block-note { margin-bottom: 8px; font-weight: 600; }
 .sync-drop ul { margin: 4px 0; padding-left: 18px; }

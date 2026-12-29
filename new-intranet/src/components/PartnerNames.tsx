@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { NAMES_MAX } from "@/lib/rules";
+import { namesList, type NamesFrom } from "@/lib/namesFrom";
 
 /** 업체명 칸이 data-list 로 가리키는 고르기 목록의 id */
 export const PARTNER_LIST = "partner-names";
@@ -8,22 +9,24 @@ export const PARTNER_LIST = "partner-names";
 /**
  * 업체명 칸의 고르기 목록. 화면에 하나만 두고, data-list="partner-names" 인 칸에 글자를 적으면 그 글자가 든 업체만 서버에서 받아 채운다.
  * 예전에는 화면을 열 때마다 업체 이름을 5,000곳까지 한꺼번에 받아, 업체가 늘면 입력 화면이 무거워졌다.
+ * from: 목록 위 검색의 업체 칸. 등록된 업체 대신 그 목록에서 내가 볼 수 있는 자료의 업체명을 받는다.
  * 새로 물으면 앞 요청을 버리고, 답도 실패도 마지막 요청의 것만 받는다. 글자로 견주면 같은 글자를 다시 물었을 때 버린 요청의 실패가 새 답까지 버리게 했다.
  */
-export function PartnerNames() {
+export function PartnerNames({ from }: { from?: NamesFrom }) {
+  const id = from ? namesList(from) : PARTNER_LIST;
   const [names, setNames] = useState<string[]>([]);
   useEffect(() => {
     let asked = "", ctl: AbortController | null = null;
     const look = (e: Pick<Event, "target">) => {
       const el = e.target;
-      if (!(el instanceof HTMLInputElement) || el.dataset.list !== PARTNER_LIST) return;
+      if (!(el instanceof HTMLInputElement) || el.dataset.list !== id) return;
       const q = el.value.trim();
       if (q === asked) return;
       asked = q;
       ctl?.abort();
       if (!q) return setNames([]);
       const mine = (ctl = new AbortController());
-      fetch(`/partners/names?q=${encodeURIComponent(q)}`, { signal: mine.signal })
+      fetch(`/partners/names?q=${encodeURIComponent(q)}${from ? `&from=${from}` : ""}`, { signal: mine.signal })
         .then((r) => {
           if (!r.ok || !r.headers.get("content-type")?.includes("json")) throw new Error("업체 목록을 받지 못함");
           return r.json();
@@ -46,8 +49,8 @@ export function PartnerNames() {
       document.removeEventListener("focusin", look);
       window.removeEventListener("focus", back);
     };
-  }, []);
-  return <datalist id={PARTNER_LIST}>{names.map((n) => <option key={n} value={n} />)}</datalist>;
+  }, [id, from]);
+  return <datalist id={id}>{names.map((n) => <option key={n} value={n} />)}</datalist>;
 }
 
 /**

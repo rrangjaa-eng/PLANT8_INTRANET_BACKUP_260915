@@ -1,3 +1,5 @@
+import { PartnerNames } from "@/components/PartnerNames";
+import { namesList } from "@/lib/namesFrom";
 import { ListCols } from "@/components/ListCols";
 import { Why } from "@/components/Why";
 import { kstYear, parseYmd } from "@/lib/dates";
@@ -13,7 +15,7 @@ import type { Settings } from "@/lib/settingsRules";
 import { payGap } from "@/lib/payAmount";
 import { dateReasons } from "@/lib/repo/paymentNotes";
 import { accountMismatch } from "@/lib/repo/accounts";
-import { listPayments, PAYMENT_SORT, paymentCompanies, paymentFilterOptions, type PaymentFilter, type PaymentRow } from "@/lib/repo/payments";
+import { listPayments, PAYMENT_SORT, paymentFilterOptions, type PaymentFilter, type PaymentRow } from "@/lib/repo/payments";
 import { getProject, projectYears } from "@/lib/repo/projects";
 import { dueChanges, listSigns } from "@/lib/repo/paymentSigns";
 import { personNames } from "@/lib/repo/members";
@@ -102,9 +104,8 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
     ]);
     return { list, total, sum, why, accDiff, moved, signs };
   });
-  const [opt, companies, years, onlyRaw, members] = await Promise.all([
+  const [opt, years, onlyRaw, members] = await Promise.all([
     paymentFilterOptions(me),
-    paymentCompanies(me),
     projectYears(Number(thisYear), f.gyear?.replace("+", "")),
     f.pro_num ? getProject(Number(f.pro_num)) : undefined,
     personNames(),
@@ -148,7 +149,7 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
             <label>팀<select name="subteam" defaultValue={f.subteam ?? ""}><option value="">전체</option>{withPicked(opt.subteams, f.subteam).map((t) => <option key={t}>{t}</option>)}</select></label>
           </>
         )}
-        <label>업체<input name="partner" defaultValue={f.partner ?? ""} data-list="pay-companies" size={12} maxLength={100} /><datalist id="pay-companies">{companies.map((n) => <option key={n} value={n} />)}</datalist></label>
+        <label>업체<input name="partner" defaultValue={f.partner ?? ""} data-list={namesList("payments")} size={12} maxLength={100} /><PartnerNames from="payments" /></label>
         <label>등록자
           <select name="writer" defaultValue={f.writer ?? ""}>
             <option value="">전체</option>

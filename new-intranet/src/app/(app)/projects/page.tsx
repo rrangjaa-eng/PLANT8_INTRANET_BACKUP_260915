@@ -1,3 +1,5 @@
+import { PartnerNames } from "@/components/PartnerNames";
+import { namesList } from "@/lib/namesFrom";
 import { ListCols } from "@/components/ListCols";
 import { cases } from "@/lib/money";
 import { Why } from "@/components/Why";
@@ -16,7 +18,7 @@ import { deptLabel, isAdminTeam, isCeo, isCommon, isMgmt, nameKey, roleOf, sameI
 import { getSettings } from "@/lib/settings";
 import { noLeaderText, projectDeleteBlock, projectActions, projectRequestWaitFor, projectStepNow, PROJECT_REJECT_LABEL, PROJECT_STEP_LABEL, projectReturned, stuckNoLeader, type ProjectAction, type ProjectRejectAction, type ProjectStep } from "@/lib/rules";
 import { leaderMap, leaderOf, personNames } from "@/lib/repo/members";
-import { childrenOf, listProjects, PROJECT_SORT, projectDeleteMessage, projectDeleteSeen, projectSeen, projectFilterOptions, projectCompanies, projectTotals, projectYears, withCompanyMatch, type ProjectFilter, type Totals } from "@/lib/repo/projects";
+import { childrenOf, listProjects, PROJECT_SORT, projectDeleteMessage, projectDeleteSeen, projectSeen, projectFilterOptions, projectTotals, projectYears, withCompanyMatch, type ProjectFilter, type Totals } from "@/lib/repo/projects";
 import { clientChoices } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { RenumberNote } from "@/components/RenumberNote";
@@ -90,14 +92,13 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const sort = parseSort(q, PROJECT_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
   const found = await withCompanyMatch(f);
-  const [[{ list, total }, all, admin], clients, leaders, years, opt, companies] = await Promise.all([
+  const [[{ list, total }, all, admin], clients, leaders, years, opt] = await Promise.all([
     // 목록·건수·합계는 같은 시점에서 읽는다
     snapshot(async (c) => [await listProjects(found, me, (page - 1) * PER, PER, sort, undefined, c), await projectTotals(found, me, false, c), await projectTotals(found, me, true, c)] as const),
     clientChoices(),
     leaderMap(),
     projectYears(Number(thisYear), f.gyear),
     projectFilterOptions(me),
-    projectCompanies(me),
   ]);
   // 승인 단추가 보낼 「본 내용」 지문 (프로젝트 + 견적 줄). 승인할 때 지금 내용과 같아야 받는다
   const seen = await projectSeen(list);
@@ -152,7 +153,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             {writerOpts.map((w) => <option key={w.neo_id} value={w.neo_id}>{w.neo_name}</option>)}
           </select>
         </label>
-        <label>행사명·장소·업체명<input name="search" defaultValue={f.search ?? ""} data-list="project-companies" size={16} maxLength={100} /><datalist id="project-companies">{companies.map((n) => <option key={n} value={n} />)}</datalist></label>
+        <label>행사명·장소·업체명<input name="search" defaultValue={f.search ?? ""} data-list={namesList("projects")} size={16} maxLength={100} /><PartnerNames from="projects" /></label>
         <label>PO번호<input name="po_number" defaultValue={f.po_number ?? ""} size={10} maxLength={100} /></label>
         <label>계산서<select name="invoice" defaultValue={f.invoice ?? ""}><option value="">전체</option><option>발행</option><option>미발행</option></select></label>
         <label>승인 구분

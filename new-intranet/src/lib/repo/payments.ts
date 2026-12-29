@@ -1,9 +1,10 @@
+import { NAMES_SHOWN } from "../namesFrom";
 import { addDaysIso, cmpYmd, isoOf, kstTodayIso, parseYmd } from "../dates";
 import { exec, nowKst, one, rows, snapshot, tx, type Db, pool } from "../db";
 import { amountMatchSql, goneSql, PAYMENT_TABLES } from "../paymentTables";
 import { amountIs } from "../money";
 import { filesSeen } from "../fileKinds";
-import { anyOf, looseIs, orderRange, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
+import { anyOf, looseIs, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
 import { canSeeProject, isAdminTeam, isCeo, isMgmt, nameKey, roleOf, roleTeam, sameId, sameName, teamName, type Member } from "../roles";
 import { activeSql, deptIsSql, deptSql, idIsSql, isLeaderSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { AUTO_PASS_ACTION, CEO_OWN_REQUEST, finishesPayment, PAYMENT_ACTION_LABEL, lineStatusSql, OLD_INTRANET_ACTION, groupPickProblem, ownPaymentRule, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, paymentActions, paymentDueEditable, paymentEditable, paymentStage, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
@@ -1003,11 +1004,12 @@ export const recentMailLog = (limit = 10) =>
   rows<MailLog>("SELECT payment_num, to_addr, subject, status, error, created_at FROM app_mail_log ORDER BY id DESC LIMIT ?", [limit]);
 
 /** 「업체」 검색 칸의 추천: 이 사람이 볼 수 있는 페이먼트에 실제로 있는 업체명만 */
-export async function paymentCompanies(m: Member): Promise<string[]> {
+export async function paymentCompanies(m: Member, q: string): Promise<string[]> {
+  if (!q.trim()) return [];
   const w = where({}, m);
   return (await rows<{ name: string }>(
     `SELECT DISTINCT TRIM(A.com_name) name FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num
-     WHERE (${w.sql}) AND TRIM(COALESCE(A.com_name, '')) <> '' ORDER BY name`, w.params)).map((r) => r.name);
+     WHERE (${w.sql}) AND ${looseSql("A.com_name")} ORDER BY CHAR_LENGTH(name), name LIMIT ?`, [...w.params, looseOf(q), NAMES_SHOWN])).map((r) => r.name);
 }
 /** 지급요청 검색 칸(국·팀·등록자)에 넣을 목록: 이 사람이 볼 수 있는 지급요청에 실제로 있는 값만. 팀은 프로젝트 담당 팀, 등록자는 요청서를 쓴 사람 */
 export async function paymentFilterOptions(m: Member): Promise<FilterOptions> {

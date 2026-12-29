@@ -20,6 +20,9 @@ type Item = { value: string; label: string; off: boolean };
 const fieldOf = (t: EventTarget | null): Field | null =>
   t instanceof HTMLSelectElement ? (t.multiple || t.size > 1 ? null : t) : t instanceof HTMLInputElement && t.dataset.list ? t : null;
 
+/** 칸에 직접 건 disabled 뿐 아니라 잠긴 양식(<fieldset disabled>) 안의 칸도 */
+const locked = (el: Field) => el.matches(":disabled");
+
 function itemsOf(el: Field): Item[] {
   const opts = el instanceof HTMLSelectElement ? el.options : (document.getElementById(el.dataset.list!) as HTMLDataListElement | null)?.options;
   return [...(opts ?? [])].filter((o) => !o.hidden).map((o) => ({ value: o.value, label: o.label || o.value, off: o.disabled }));
@@ -76,12 +79,12 @@ function start() {
     if ((r.bottom < 0 || r.top > innerHeight) && document.activeElement !== find) return close();
     // 휴대폰 자판이 올라오면 그 위까지만 쓴다(아이폰은 innerHeight 가 줄지 않는다)
     const vv = window.visualViewport, end = vv ? Math.min(innerHeight, vv.offsetTop + vv.height) : innerHeight;
-    inner.style.maxHeight = ""; // 앞 목록의 높이로 재지 않게 비우고 잰다
     const gap = 3, edge = 8, low = Math.max(0, Math.min(r.bottom, end)), high = Math.max(0, Math.min(r.top, end)); // 자판에 가린 칸은 자판 바로 위에 선 것으로 본다
+    const z = zoomOf(el), full = box.offsetHeight + (list.scrollHeight - list.clientHeight) * z; // 높이 제한을 풀고 재면 내려 둔 목록이 맨 위로 돌아간다
     const below = end - low - gap - edge, above = high - gap - edge;
-    const up = below < Math.min(box.scrollHeight, 220) && above > below;
+    const up = below < Math.min(full, 220) && above > below;
     const max = Math.min(320, up ? above : below);
-    inner.style.maxHeight = `${Math.floor(max / zoomOf(el))}px`;
+    inner.style.maxHeight = `${Math.floor(max / z)}px`;
     box.style.minWidth = `${Math.round(r.width)}px`;
     box.style.left = `${Math.round(Math.max(edge, Math.min(r.left, innerWidth - box.offsetWidth - edge)))}px`;
     box.style.top = up ? "auto" : `${Math.round(low + gap)}px`;
@@ -126,11 +129,14 @@ function start() {
     el.setAttribute("aria-expanded", String(!empty));
     const first = shown.findIndex((i) => !items[i].off);
     const stay = was === undefined ? -1 : shown.findIndex((i) => items[i].value === was);
-    if (stay >= 0) {
-      mark(stay, false);
-      list.scrollTop = top;
-    } else mark(!(el instanceof HTMLSelectElement) ? -1 : word.trim() ? first : Math.max(first, shown.findIndex((i) => items[i].value === now)));
+    // 지금 값이 막히거나 숨긴 「선택」이면 아무것도 짚지 않는다: 짚어 두면 펴기만 하고 Tab 을 눌러도 첫 항목이 들어간다
+    const cur = shown.findIndex((i) => items[i].value === now);
+    if (stay >= 0) mark(stay, false);
+    else mark(!(el instanceof HTMLSelectElement) ? -1 : word.trim() ? first : cur < 0 || items[shown[cur]].off ? -1 : cur, false);
     place();
+    if (stay >= 0) list.scrollTop = top;
+    else if (at >= 0) list.children[at].scrollIntoView({ block: "nearest" });
+    else list.scrollTop = 0;
   };
 
   function close(back = false) {
@@ -154,7 +160,7 @@ function start() {
   const open = (to: Field, first = "") => {
     if (el === to) return;
     close();
-    if (to.disabled || (to instanceof HTMLInputElement && to.readOnly)) return;
+    if (locked(to) || (to instanceof HTMLInputElement && to.readOnly)) return;
     el = to;
     word = first;
     typed = "";
@@ -163,8 +169,8 @@ function start() {
     (to.closest("dialog") ?? document.body).append(box);
     inner.style.setProperty("zoom", String(zoomOf(to)));
     to.setAttribute("aria-controls", "drop-list");
-    // 짚은 것이 있을 때의 Enter 와 Esc 만 목록이 받는다
-    holdKeys((key) => key === "Escape" ? box.matches(":popover-open") : key === "Enter" && (at >= 0 || searching()));
+    // Esc 와 Enter 는 목록이 받는다. 추천 칸의 Enter 는 짚은 것이 있을 때만(없으면 전처럼 저장·검색)
+    holdKeys((key) => key === "Escape" ? box.matches(":popover-open") : key === "Enter" && (at >= 0 || to instanceof HTMLSelectElement));
     draw();
     if (searching() && !touch) find.focus({ preventScroll: true });
     // 업체명은 입력할 때마다 서버가 목록을 새로 보내고, select 도 떠 있는 동안 항목이 바뀔 수 있다
@@ -179,7 +185,7 @@ function start() {
     const it = items[shown[n]], to = el;
     if (!to || !it || it.off) return;
     close(true);
-    if (!to.isConnected || (to instanceof HTMLSelectElement && ![...to.options].some((o) => o.value === it.value))) return; // 그사이 없어진 칸·항목
+    if (!to.isConnected || locked(to) || (to instanceof HTMLSelectElement && ![...to.options].some((o) => o.value === it.value))) return; // 그사이 없어진 칸·항목
     // 한글은 마지막 글자가 조합 중일 때 누르는 일이 많다. 조합을 먼저 끝내야 선택한 이름 뒤에 그 글자가 덧붙지 않는다
     if (composing) { to.blur(); to.focus({ preventScroll: true }); }
     if (to.value === it.value) return;
@@ -261,7 +267,7 @@ function start() {
         return;
       }
       const f = fieldOf(e.target);
-      if (!(f instanceof HTMLSelectElement) || f.disabled || touch) return;
+      if (!(f instanceof HTMLSelectElement) || locked(f) || touch) return;
       e.preventDefault(); // 브라우저 목록을 띄우지 않는다
       if (el === f) return close(true);
       f.focus({ preventScroll: true });
@@ -270,7 +276,7 @@ function start() {
     // 손가락: 화면을 미는 것이 아니라 누른 것일 때만 편다. touchend 를 막아야 기기의 선택 창이 뜨지 않는다
     [window, "touchstart", (e: TouchEvent) => {
       const f = fieldOf(e.target), t = e.touches[0];
-      from = f instanceof HTMLSelectElement && !f.disabled && e.touches.length === 1 ? { el: f, x: t.clientX, y: t.clientY } : null;
+      from = f instanceof HTMLSelectElement && !locked(f) && e.touches.length === 1 ? { el: f, x: t.clientX, y: t.clientY } : null;
     }, { capture: true, passive: true }],
     [window, "touchend", (e: TouchEvent) => {
       const s = from, t = e.changedTouches[0];
@@ -321,7 +327,7 @@ function start() {
     }, true],
     [window, "compositionstart", () => { composing = true; }, true],
     [window, "compositionend", () => { composing = false; }, true],
-    [window, "blur", () => close()],
+    [window, "blur", () => close(document.activeElement === find)],
     [window, "scroll", (e: Event) => { if (el && !(e.target instanceof Node && box.contains(e.target))) place(); }, true],
     [window, "resize", () => place()],
     [window.visualViewport, "resize", () => place()],

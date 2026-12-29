@@ -1,3 +1,4 @@
+import { NAMES_SHOWN } from "../namesFrom";
 import { exec, nowKst, one, rows, snapshot, tx, type Db, pool } from "../db";
 import { canSeeProject, commonValue, isAdminTeam, isCeo, isMgmt, nameKey, sameId, teamName, teamOfSubteam, type Member } from "../roles";
 import { RESERVE_PROJECT_REFS } from "../reserveRules";
@@ -943,11 +944,12 @@ export async function toFilterOptions(list: { writer: string | null; team: strin
 }
 
 /** 「행사명·장소·업체명」 검색 칸의 추천: 이 사람이 볼 수 있는 프로젝트의 견적 항목에 실제로 있는 업체명만 */
-export async function projectCompanies(m: Member): Promise<string[]> {
+export async function projectCompanies(m: Member, q: string): Promise<string[]> {
+  if (!q.trim()) return [];
   const w = where({ gyear: "all" }, m, "p");
   return (await rows<{ name: string }>(
     `SELECT DISTINCT TRIM(${lineCompanySql("fl.")}) name FROM QUOTATION_LINE fl JOIN fone_project p ON p.pro_num = fl.pro_num
-     WHERE (${w.sql}) AND TRIM(COALESCE(${lineCompanySql("fl.")}, '')) <> '' ORDER BY name`, w.params)).map((r) => r.name);
+     WHERE (${w.sql}) AND ${looseSql(lineCompanySql("fl."))} ORDER BY CHAR_LENGTH(name), name LIMIT ?`, [...w.params, looseOf(q), NAMES_SHOWN])).map((r) => r.name);
 }
 
 /**
