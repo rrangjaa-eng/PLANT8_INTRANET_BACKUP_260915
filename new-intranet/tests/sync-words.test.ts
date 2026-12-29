@@ -1,11 +1,11 @@
 /**
  * 전환 상태 × 자동 실행마다 각 화면의 글. 글은 모두 siteNotesText.syncPace 가 정하고, 여기서는 실제 설정 화면과 모든 화면의 안내(siteNotes)로 모든 칸을 돈다.
- * 시험 기간 띠: 저장이 막힌 칸은 모두 「입력하지 마세요」, 막히지 않은 칸은 「예전 인트라넷에 입력」, 완료는 없음.
+ * 시험 기간 띠: 저장이 막힌 칸은 모두 「입력도 결재도 하지 마세요」, 막히지 않은 칸은 「예전 인트라넷에 입력」, 완료는 없음.
  *
  * | 전환 상태            | 화면 위          | 상태 줄                     | 실패 뒤 안내         | 예약 단추   | 저장 막힘 띠        | 맨 아래 한 줄                  |
  * |---|---|---|---|---|---|---|
  * | 없음·취소·실패        | 가져온다          | 취소됨 / 실패                | 저절로 다시 시도      | 있음       | 없음              | 15분쯤 뒤 / 실패하고 있음 / 멈춤  |
- * | 예약됨               | 쉰다(예약)        | 예약됨, 언제 시작              | 예약한 전환을 시작     | 취소만      | 예약되어 있어       | 예약됨, 입력하지 마세요          |
+ * | 예약됨               | 쉰다(예약)        | 예약됨, 언제 시작              | 예약한 전환을 시작     | 취소만      | 예약되어 있어       | 예약됨, 입력도 결재도 하지 마세요          |
  * | 멈춘 것을 다시 예약     | 위와 같음         | 위와 같음                    | 위와 같음            | 취소만      | 위와 같음          | 위와 같음                     |
  * | 진행 중              | 쉰다(전환 중)      | 진행 중                     | 전환하는 중          | 없음       | 진행 중            | 진행 중                       |
  * | 한도를 넘긴 진행 중     | 쉰다(끊긴 듯)      | 끊긴 것으로 보임              | 「멈춤」으로 바뀜       | 없음       | 멈춤, 상태 확인      | 멈춤                         |
@@ -41,7 +41,7 @@ import { TRIAL_NOTE, TRIAL_STOP } from "@/lib/siteNotesText";
 const REF = "sync/20261228T020000Z.fp.txt"; // 2026-12-28(월) 11:00 한국 시간
 const NOW = "2026-12-28T15:00:00+09:00", FRESH = "2026-12-28 14:50:00", OLD = "2026-12-28 11:10:00";
 const cut = (status: string, more: object = {}) => ({ status, from_broken: 0, base_ref: REF, started_at: null, requested_at: OLD, message: null, dump_ref: REF, ...more });
-const log = (id: number, run_at: string, detail: string) => ({ id, run_at, kind: "", tbl: "", pk: "", detail });
+const log = (id: number, run_at: string, detail: string, pk = OLD) => ({ id, run_at, kind: "", tbl: "", pk, detail });
 
 /** 가져오기 작업이 멈춘 전환에 실제로 남기는 글 */
 const LEFT = /finishCutover\(false, "([^"]*다시 예약하면[^"]*)", true\)/.exec(fs.readFileSync("scripts/sync-job.ts", "utf8"))![1];
@@ -49,7 +49,7 @@ const LEFT = /finishCutover\(false, "([^"]*다시 예약하면[^"]*)", true\)/.e
 type Want = { status: RegExp; lead: RegExp; retry: RegExp; book: boolean; blocked: RegExp | null; foot: RegExp | null };
 const IMPORTS = { lead: /마다 예전 인트라넷에서 추가·수정·삭제된 것만 가져옵니다/, retry: /저절로 다시 시도합니다/, book: true, blocked: null, foot: null };
 const REDO = /다시 예약/, RESTORE = /DB를 되살려야 합니다/, STOPPED = /전환이 멈춰 있어/;
-const BOOKED = { lead: /예약되어 있어 .*쉬고/, status: /^예약됨 \(.* 때 시작/, retry: /때 예약한 전환을 시작합니다/, book: false, blocked: /예약되어 있어 저장할 수 없/, foot: /전환이 예약되어.*입력하지 마세요/ };
+const BOOKED = { lead: /예약되어 있어 .*쉬고/, status: /^예약됨 \(.* 때 시작/, retry: /때 예약한 전환을 시작합니다/, book: false, blocked: /예약되어 있어 저장할 수 없/, foot: /전환이 예약되어.*입력도 결재도 하지 마세요/ };
 const CUTS: Record<string, { cut: object | null; checked?: null; want: Want }> = {
   "전환 없음": { cut: null, want: { ...IMPORTS, status: /^$/ } },
   취소됨: { cut: cut("canceled"), want: { ...IMPORTS, status: /^취소됨$/ } },
@@ -121,16 +121,17 @@ describe("전환 상태 × 자동 실행: 화면마다 같은 말을 한다", ()
 it("예약하기 전에 난 실패의 글은 예약·진행 중에는 보이지 않고, 예약한 뒤에 난 실패는 보인다", async () => {
   vi.useFakeTimers({ now: new Date(NOW), toFake: ["Date"] });
   const state = { imported_ref: REF, pending_ref: null, checked_at: FRESH };
-  const draw = async (c: object, failedAt: string) => {
-    Object.assign(s, { cut: c, state, health: { checked: null, failed: log(9, failedAt, "시각을 확인하고 다시 예약해 주세요.") } });
+  const draw = async (c: object, of: string) => {
+    Object.assign(s, { cut: c, state, health: { checked: null, failed: log(9, at.requested_at, "시각을 확인하고 다시 예약해 주세요.", of) } });
     return renderToStaticMarkup((await SyncPage({ searchParams: Promise.resolve({}) })) as ReactElement);
   };
   const at = { requested_at: "2026-12-28 14:30:00", started_at: "2026-12-28 14:35:00" };
   for (const status of ["requested", "running"]) {
-    expect(await draw(cut(status, at), "2026-12-28 14:20:00")).not.toContain("다시 예약해 주세요");
-    expect(await draw(cut(status, at), "2026-12-28 14:50:00")).toContain("다시 예약해 주세요");
+    // 같은 초에 났어도 어느 예약의 회차였는지로 가른다(칠-03)
+    for (const of of ["", "2026-12-28 14:20:00"]) expect(await draw(cut(status, at), of)).not.toContain("다시 예약해 주세요");
+    expect(await draw(cut(status, at), at.requested_at)).toContain("다시 예약해 주세요");
   }
-  expect(await draw(cut("failed", at), "2026-12-28 14:20:00")).toContain("다시 예약해 주세요");
+  expect(await draw(cut("failed", at), "")).toContain("다시 예약해 주세요");
 });
 
 it("예전 인트라넷에 입력하라는 고정 글은 전환 상태로 고르는 siteNotesText 에만 있다", () => {

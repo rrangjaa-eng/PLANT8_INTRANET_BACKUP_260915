@@ -143,10 +143,11 @@ describe("검토 12-16 반영 (로컬 DB)", () => {
       await markCutoverRunning();
       await finishCutover(false, "백업 실패");
       expect((await getCutover())?.status).toBe("broken");
-      // 멈춘 뒤 화면에서 다시 예약해 둔 상태에서 명령줄로 해도 같다
+      // 멈춘 뒤 화면에서 다시 예약해 둔 것은 명령줄도 예약으로 집는다(sync-job.ts work)
       await exec("UPDATE app_cutover SET status = 'broken', message = '시험 멈춤' WHERE id = 1");
       expect(await reqCut({ neo_id: "__t", neo_name: "시험" })).toBeNull();
-      await markCutoverRunning();
+      await expect(markCutoverRunning()).rejects.toThrow("예약");
+      expect(await takeCutover()).not.toBeNull();
       await finishCutover(false, "백업 실패");
       expect((await getCutover())?.status).toBe("broken");
       // 멈춘 적 없는 예약의 실패는 「실패」

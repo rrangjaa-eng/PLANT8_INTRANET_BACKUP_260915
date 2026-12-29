@@ -15,7 +15,7 @@ export type SiteNotes = { blocked: string | null; trial: string | null; notice: 
  */
 const trialText = (where: string) => `시험 기간입니다. ${where} 새 인트라넷에만 입력한 이 자료는 전환할 때 지워집니다. 업체에 나눠 채운 은행·계좌번호·예금주는 남습니다.`;
 export const TRIAL_NOTE = trialText("프로젝트·페이먼트·법인카드·업체·클라이언트는 예전 인트라넷에 입력해 주세요.");
-export const TRIAL_STOP = trialText("전환이 끝날 때까지 예전 인트라넷과 새 인트라넷 모두 입력하지 마세요.");
+export const TRIAL_STOP = trialText("전환이 끝날 때까지 예전 인트라넷과 새 인트라넷 모두 입력도 결재도 하지 마세요.");
 
 /** 관리팀 공지(불편-119). 종료일은 그날까지 보이고, 비워 두면 지울 때까지 보인다 */
 export function noticeText(st: Pick<Settings, "notice" | "noticeUntil">, todayIso: string): string | null {
@@ -110,7 +110,7 @@ function words(phase: CutPhase, a: { every: string; next: string; redo: string; 
       status: `예약됨 (${a.next} 때 시작. 앞 가져오기가 길어지거나 실패하면 늦어질 수 있음)`,
       retry: `${a.next} 때 예약한 전환을 시작합니다.`,
       blocked: "전환이 예약되어 있어 저장할 수 없습니다. 지금 저장하면 전환 때 사라집니다. 전환이 끝난 뒤 다시 저장해 주세요.",
-      foot: { text: "전환이 예약되어 있습니다. 지금 예전 인트라넷에 입력하면 전환을 하지 못하니 입력하지 마세요." + (a.off ? " 자동 가져오기가 돌지 않아 전환이 시작되지 않고 있으니 관리팀에 알려 주세요." : ""), bad: a.off },
+      foot: { text: "전환이 예약되어 있습니다. 전환이 끝날 때까지 예전 인트라넷에 입력도 결재도 하지 마세요. 자료가 바뀌면 전환하지 못합니다." + (a.off ? " 자동 가져오기가 돌지 않아 전환이 시작되지 않고 있으니 관리팀에 알려 주세요." : ""), bad: a.off },
     };
     case "running": return {
       lead: `전환하는 중이라 ${rests}`,

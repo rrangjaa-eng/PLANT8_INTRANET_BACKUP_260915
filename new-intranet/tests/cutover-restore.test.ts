@@ -232,6 +232,28 @@ describe("기준이 적히지 않은 채 멈춘 전환(예전 버전)을 이어�
   }, 60_000);
 });
 
+describe("화면 예약이 기다리는데 명령줄로 시작할 때(칠-02)", () => {
+  it("예약에서 확인한 자료로 하고, 그 뒤 새 자료가 올라왔으면 아무것도 바꾸지 않고 멈춘다. 다시 돌리면 새 자료로 한다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const forced = () => { process.env.FULL_REPLACE = "1"; return work().finally(() => delete process.env.FULL_REPLACE); };
+    await q("UPDATE app_cutover SET status = 'canceled', from_broken = 0 WHERE id = 1");
+    await q("UPDATE app_sync_state SET imported_ref = ?, pending_ref = ?, checked_at = ? WHERE id = 1", [ref(A), ref(B), nowKst()]);
+    await q("INSERT INTO app_cutover (id, status, dump_ref, requested_at, requested_by) VALUES (1, 'requested', ?, ?, '__cr') ON DUPLICATE KEY UPDATE status = 'requested', dump_ref = VALUES(dump_ref), requested_at = VALUES(requested_at), requested_by = '__cr'", [ref(B), nowKst()]);
+    const booked = (await getCutover())!.requested_at;
+    fake.calls.length = 0;
+    const err = await forced().then(() => null, (e: Error) => e);
+    expect(err?.message).toMatch(/바뀌었습니다|바뀌지 않았습니다/);
+    expect([await status(), fake.calls]).toEqual(["failed", []]);
+    // 실패 기록에 그 예약의 번호가 남아 전환 화면이 다음 예약의 것과 가른다(칠-03)
+    await job.noteRunFail(err);
+    expect((await q("SELECT pk FROM app_sync_log WHERE kind = '실패' ORDER BY id DESC LIMIT 1"))[0].pk).toBe(booked);
+    await forced();
+    expect([await status(), (await getSyncState())!.imported_ref]).toEqual(["done", ref(C)]);
+    log.mockRestore();
+  }, 120_000);
+});
+
 describe("끝난 전환을 뒤이은 실패가 덮지 못한다", () => {
   it("「완료」를 적은 응답만 끊겨도 완료로 끝나고 다시 예약되지 않는다(화면 예약·명령줄)", async (ctx) => {
     if (!up) return ctx.skip();

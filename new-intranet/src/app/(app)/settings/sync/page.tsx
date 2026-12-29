@@ -3,7 +3,7 @@ import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
 import { showStamp } from "@/lib/dates";
 import { RENUMBER_FROM_YY } from "@/lib/projectCode";
-import { AFTER_CUTOVER_DAYS, CUTOVER_KEEP, CUTOVER_QUIET_MIN, cutoverRef, cutoverSeen, cutoverWipeCounts, daysSinceCutover, getCutover, getSyncState, oldInputWatch, recentSyncLog, syncFailing, syncHealth, syncPaceOf } from "@/lib/cutover";
+import { AFTER_CUTOVER_DAYS, CUTOVER_KEEP, CUTOVER_QUIET_MIN, cutoverRef, cutoverSeen, cutoverWipeCounts, daysSinceCutover, getCutover, getSyncState, oldInputWatch, recentSyncLog, showsFail, syncHealth, syncPaceOf } from "@/lib/cutover";
 import { BASE_LOST_DO } from "@/lib/siteNotesText";
 import { dumpWhen, sourceSilent } from "@/lib/syncDump";
 import { legacyLabel } from "@/lib/legacyTables";
@@ -45,8 +45,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
   const notes = log.filter((r) => r.kind !== "실행").slice(0, 100);
   const pending = cut?.status === "requested" || cut?.status === "running";
   const done = cut?.status === "done";
-  // 예약하기 전에 난 실패·멈춤의 글은 예약·진행 중에는 보이지 않는다: 거기 적힌 할 일(「다시 예약해 주세요」)을 이미 했다. 예약한 뒤에 난 실패는 보인다
-  const failing = syncFailing(health) && !(pending && health.failed!.run_at < (cut.requested_at ?? ""));
+  const failing = showsFail(cut, health);
   const wipes = done || pending ? [] : await cutoverWipeCounts();
   // 예약하는 순간 모두의 저장이 막힌다: 방금까지 저장하던 사람이 있으면 예약 전에 보여 준다(근무 시간 중 예약으로 여러 사람이 막히지 않게)
   const editors = done || pending ? [] : await recentEditors(CUTOVER_QUIET_MIN);

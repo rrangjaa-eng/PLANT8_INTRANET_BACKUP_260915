@@ -533,6 +533,14 @@ describe("저장한 뒤의 일이 실패했을 때의 답", () => {
     const r = await reply([], async () => { await fn(); return { ok: true, msg: "됨" }; });
     return [{ ok: !url.includes("error="), msg: url }, r];
   };
+  it("로그인하다 난 오류와 적은 칸이 없는 단추의 오류는 적은 것을 다시 채웠다고 하지 않는다(칠-05)", async () => {
+    const at = async (fd: FormData | null, what?: string) => decodeURIComponent(await urlOf(run(fd, async () => boom(), "/form", { what })));
+    const login = await at(new FormData(), "로그인");
+    expect(login).toContain("로그인하지 못했습니다");
+    expect(login).not.toMatch(/저장|다시 채/);
+    expect(await at(null)).not.toMatch(/다시 채/);
+    expect(await at(new FormData())).toMatch(/다시 채/);
+  });
   it("표 없는 저장(고치기·결재)도 저장된 것은 저장됐다고 답한다", async (ctx) => {
     if (!up) return ctx.skip();
     for (const r of await both(async () => { await write(fresh()); boom(); })) {

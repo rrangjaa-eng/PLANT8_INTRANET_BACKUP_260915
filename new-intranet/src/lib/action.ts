@@ -96,6 +96,9 @@ export function dbMessage(e: unknown, refilled = true, unread = false): string {
   return `서버에 문제가 생겼습니다. ${again} 계속되면 관리팀에 알려 주세요.`;
 }
 
+/** 로그인은 저장이 아니고 비밀번호는 다시 채우지 않는다: 저장·되채우기를 말하는 글(dbMessage)을 쓰지 않는다(칠-05) */
+export const LOGIN_ERROR = "서버에 문제가 생겨 로그인하지 못했습니다. 잠시 뒤 다시 로그인해 주세요. 계속되면 관리팀에 알려 주세요.";
+
 /** 옛 표(utf8mb3)는 이모지 같은 4바이트 글자를 저장하지 못한다 */
 const ASTRAL = /[\u{10000}-\u{10FFFF}]/u;
 const SKIP = new Set(["pass", "neo_pass", "current", "next", "next2"]);
@@ -245,7 +248,9 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       // 그 자료가 없어져 다른 화면으로 돌아가면 비밀번호를 다시 적을 칸도 없다
       if (e instanceof FormError) redirect(withMsg(e instanceof GoneForm ? e.backFrom(back) : back, e instanceof GoneForm ? e.message : e.message + pass, "error") + free);
       logError("action", "저장 실패", e, { path: back });
-      redirect(withMsg(back, dbMessage(e, true, none === false) + pass, "error") + free);
+      if (opts.what === "로그인") redirect(withMsg(back, LOGIN_ERROR, "error"));
+      // 적은 칸이 없는 단추(폼 없이 부른 것)는 다시 채운 것도 없다
+      redirect(withMsg(back, dbMessage(e, !!fd, none === false) + pass, "error") + free);
     } finally {
       await leave?.();
     }

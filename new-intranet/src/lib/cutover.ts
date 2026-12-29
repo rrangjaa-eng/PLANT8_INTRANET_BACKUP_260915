@@ -319,19 +319,24 @@ const NOT_RUNNING = "진행 중인 전환이 아니어서 결과를 적지 않�
 export async function settleSaves() {
   if (!(await waitSavesDone((SAVE_MAX_MIN + 1) * 60_000))) throw new Error("진행 중인 직원 저장이 끝나지 않아 전환을 시작하지 않았습니다. 잠시 뒤 다시 하세요");
 }
-/** 명령줄(deploy/cutover.sh)로 전환을 시작할 때도 '진행 중'으로 적어, 그동안 화면이 저장을 받지 않게 한다. 적은 내용을 돌려준다 */
+/** 예약이 기다리는데 명령줄이 그것을 집지 않고 시작하려 했다 */
+export const BOOKED_MEANWHILE = "그사이 화면에서 전환이 예약되었습니다. 아무것도 바꾸지 않았습니다. 다시 실행하면 그 예약에서 확인한 자료로 합니다";
+/** 예약 없이 명령줄(deploy/cutover.sh)로 전환을 시작할 때도 '진행 중'으로 적어, 그동안 화면이 저장을 받지 않게 한다. 적은 내용을 돌려준다. 기다리는 예약은 takeCutover 가 집는다(칠-02) */
 export async function markCutoverRunning(): Promise<Cutover> {
   await ensureRow();
   // 화면에서 같은 때 예약·취소하면 상태가 바뀌어 0건이 된다. 다시 읽어 몇 번 해 본다
   for (let i = 0; i < 5; i++) {
     const cur = (await getCutover())!;
+    if (cur.status === "requested") throw new Error(BOOKED_MEANWHILE);
     const set = await startSet(cur);
     const n = await moveCutover(cur, {
       ...set,
       dump_ref: null, // 명령줄 전환은 그때 버킷의 최신 덤프로 한다
       message: null,
-      // 기다리던 예약을 시작한 것이 아니면 새 예약으로 적는다: 앞 예약의 시각이 남으면 그 뒤에 난 지난 실패의 글이 이번 전환의 것처럼 보인다(육-03)
-      ...(cur.status === "requested" ? {} : { requested_at: nextRequestedAt(cur.requested_at), requested_by: null, requested_name: null }),
+      // 새 예약으로 적는다: 앞 예약의 번호가 남으면 지난 실패의 글이 이번 전환의 것처럼 보인다(육-03)
+      requested_at: nextRequestedAt(cur.requested_at),
+      requested_by: null,
+      requested_name: null,
       finished_at: null,
     });
     if (n > 0) return (await getCutover())!;
@@ -350,9 +355,9 @@ export async function recentSyncLog(limit = 100): Promise<SyncLogRow[]> {
 export async function noteSyncRun(detail: string) {
   await exec("INSERT INTO app_sync_log (run_at, kind, tbl, pk, detail) VALUES (?, '실행', '', '', ?)", [now(), detail.slice(0, 500)]);
 }
-/** 가져오기 작업이 실패하면 까닭을 한 줄 남긴다(화면에서 '바뀐 것 없음'과 '실패'를 가려 볼 수 있게) */
-export async function noteSyncFail(detail: string) {
-  await exec("INSERT INTO app_sync_log (run_at, kind, tbl, pk, detail) VALUES (?, '실패', '', '', ?)", [now(), detail.slice(0, 500)]);
+/** 가져오기 작업이 실패하면 까닭을 한 줄 남긴다(화면에서 '바뀐 것 없음'과 '실패'를 가려 볼 수 있게). booking: 그 회차가 맡은 전환의 예약 번호(requested_at), 전환을 맡지 않았으면 빈 값 */
+export async function noteSyncFail(detail: string, booking: string | null = null) {
+  await exec("INSERT INTO app_sync_log (run_at, kind, tbl, pk, detail) VALUES (?, '실패', '', ?, ?)", [now(), booking ?? "", detail.slice(0, 500)]);
 }
 /** 가져오기 작업이 마지막으로 무사히 돈 시각. 바뀐 것이 없어도 적는다(한 줄만 두고 고쳐 쓴다) */
 export async function noteSyncCheck(detail: string) {
@@ -370,6 +375,13 @@ export async function syncHealth(db: Db = pool()): Promise<SyncHealth> {
 /** 마지막 가져오기가 실패했고 그 뒤 성공한 적이 없나(「자료 가져오기·전환」 화면과 모든 화면 아래 안내가 같이 쓴다) */
 export const syncFailing = ({ checked: c, failed: f }: SyncHealth): boolean =>
   !!f && (!c || f.run_at > c.run_at || (f.run_at === c.run_at && f.id > c.id)); // 같은 초면 나중에 적은 줄
+
+/**
+ * 마지막 실패의 글을 전환 화면에 보일까. 전환이 예약·진행 중이면 그 전환을 맡은 회차의 실패만 보인다: 그 앞의 실패에 적힌 할 일(「다시 예약해 주세요」)은 이미 했다.
+ * 시각으로 견주면 같은 초의 실패와 예약을 가르지 못해 예약 번호로 본다(칠-03)
+ */
+export const showsFail = (cut: Pick<Cutover, "status" | "requested_at"> | null, h: SyncHealth): boolean =>
+  syncFailing(h) && (!(cut?.status === "requested" || cut?.status === "running") || h.failed!.pk === cut.requested_at);
 
 /** 지금 전환·자동 실행의 상태와 그 글(siteNotesText.syncPace)을 DB 의 기록으로 */
 export const syncPaceOf = (cut: Pick<Cutover, "status" | "started_at" | "base_ref"> | null, st: Pick<SyncState, "checked_at" | "imported_ref"> | null, h: SyncHealth): SyncPace =>

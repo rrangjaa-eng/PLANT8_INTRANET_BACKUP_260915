@@ -340,10 +340,12 @@ describe("DB 되살리기 스크립트", () => {
     for (const sched of ["ENABLED", "PAUSED", "none"]) {
       const start = { hold: true, lock: "restore-1-1", sched, notDone: "broken" as const, state: restoreState("data-in", { sched }) };
       const stuck = runRestore(["--release"], "풀기\n", `databases delete ${HOLD}`, start);
-      for (const r of [runRestore(["--release"], "풀기\n", "", start), runRestore(["--release"], "풀기\n", "", { hold: true, lock: stuck.lock, state: stuck.state, sched })]) {
+      for (const r of [runRestore(["--release"], "풀기\n", "", start), runRestore(["--release"], "풀기\n", "", { hold: true, lock: stuck.lock, state: stuck.state, sched }),
+        // 저장 막기는 풀렸고 자동 가져오기 켜기만 남았던 것: 그사이 전환을 끝냈을 수 있다(칠-04)
+        runRestore(["--release"], "풀기\n", "", { sched, state: `${restoreState("ready", { sched }).trimEnd()}\ncut=broken\n` })]) {
         expect([sched, r.status], r.stdout + r.stderr).toEqual([sched, 0]);
         const line = /^예전 인트라넷 자료: .*$/m.exec(r.stdout)?.[0] ?? "";
-        expect(line).toMatch(/전환이 자료를 바꾸던 도중.*저장이 계속 막혀.*다시 되살리거나.*전환 상태에 적힌 대로/);
+        expect(line).toMatch(/전환이 자료를 바꾸던 도중.*안내가 보이는 동안은 저장도, 자동 가져오기도 되지 않습니다.*다시 되살리거나.*전환 상태에 적힌 대로.*이미 끝냈으면 할 일이 없습니다/);
         expect(line).not.toMatch(/전환 전의 것|다음 가져오기 회차|resume/);
       }
     }

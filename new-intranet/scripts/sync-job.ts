@@ -908,13 +908,17 @@ export async function checkDeployLag(now = new Date(), get: typeof fetch = fetch
   if (lag) warn(lag);
 }
 
+/** 이 회차가 맡은 전환의 예약 번호(app_cutover.requested_at). null = 전환을 맡지 않음, undefined = 전환 상태를 아직 읽지 못함. 실패 기록에 함께 적는다(cutover.showsFail) */
+let booking: string | null | undefined;
 export async function work(project: string, bucket: string, instance: string, database: string) {
+  booking = undefined;
   // 새 표(app_*)를 먼저 맞춘다. 아래에서 읽고 쓰는 전환 상태·가져오기 기록 표가 늘 있게 한다
   await applyAppTables(log, { job: true });
   // sql/105 는 웹이 새로 뜰 때 한 번 돈다. 작업은 그 뒤에 배포되어 그 사이 옛 작업이 '-' 기록을 다시 남길 수 있으므로 회차마다 맞춘다(색인으로 찾아 없으면 바로 끝난다)
   await pool().query("UPDATE app_audit_log SET actor_id = ? WHERE actor_id = '-' AND actor_name = ?", [SYSTEM_ACTOR, OLD_INTRANET_NAME]);
   // 전환이 끝났으면 더는 가져오지 않는다. 예약이 있으면 이번 회차가 전환을 실행한다
   const cut = await getCutover();
+  booking = cut?.status === "requested" ? cut.requested_at : null;
   const forced = process.env.FULL_REPLACE === "1";
   // 한 달 뒤 정리(deploy/stop-sync.sh 가 이 값을 주고 한 번 돌린다)
   if (process.env.CLOSE_ROLLBACK === "1") return closeAfterCutover(project, bucket, instance, database, cut);
@@ -950,7 +954,9 @@ export async function work(project: string, bucket: string, instance: string, da
   // 반쯤 바뀐 DB에는 넣지 않는다(전환이 처음부터 다시 넣는다)
   const c24: Cafe24Result = halfway ? { state: "ok", mismatch: null } : await applyCafe24(() => readObject(bucket, CAFE24_OBJECT), log);
   // 전환은 예약할 때 화면에 보인 자료(dump_ref)로만 한다. 그 뒤 자료가 바뀌었으면 아무것도 바꾸지 않고 실패로 끝낸다
-  const taken = forced ? null : await takeCutover();
+  // 명령줄(forced)도 기다리는 예약이 있으면 그 예약을 집어 같은 검사를 거친다: 관리팀이 확인한 자료와 다른 자료로 바꾸지 않는다(칠-02)
+  const taken = forced && cut?.status !== "requested" ? null : await takeCutover();
+  if (forced && cut?.status === "requested" && !taken) throw new Error("그사이 화면에서 전환 예약이 바뀌었습니다. 아무것도 바꾸지 않았습니다. 상태를 확인하고 다시 실행하세요");
   // 멈춘 전환을 다시 예약했다가 그 사이 취소했으면(다시 「멈춤」) 반쯤 바뀐 DB이므로 바뀐 것만 가져오기를 하지 않는다
   if (halfway && !taken && !forced) return log("전환이 중간에 멈춘 상태라 가져오지 않습니다. 할 일은 「자료 가져오기·전환」 화면의 전환 상태에 있습니다");
   let ref = latest;
@@ -977,6 +983,7 @@ export async function work(project: string, bucket: string, instance: string, da
     try {
       // 「진행 중」으로 적어 그동안 화면이 저장을 받지 않게 한다. 견줄 기준은 이 전환이 처음 시작할 때 적은 것이다(cutover.startSet)
       const cur = taken ?? (await markCutoverRunning());
+      booking = cur.requested_at;
       if (cur.base_ref == null) throw new NoCutoverBase();
       await settleSaves();
       // 옛 표를 갈아 끼우는 동안 새로 켜지는 서버가 표 맞추기(schema.applySchema)를 하지 못하게 같은 잠금을 쥔다
@@ -1286,7 +1293,12 @@ export async function noteRunFail(e: unknown) {
   if (process.env.CLOSE_ROLLBACK === "1" || e instanceof RestoreHeld) return;
   // 도는 사이 되살리기가 시작됐으면 운영 DB 에 적지 않는다(다시 들어오는 표와 부딪히거나 지워진다). 작업 기록에는 남아 있다
   if (await restoreHeldNoDb().catch(() => false)) return;
-  await noteSyncFail(errorSummary(e));
+  // 전환 상태를 읽기 전에 멈췄으면 지금 기다리는 예약이 이 회차가 맡을 것이었다
+  if (booking === undefined) {
+    const cut = await getCutover();
+    booking = cut?.status === "requested" ? cut.requested_at : null;
+  }
+  await noteSyncFail(errorSummary(e), booking);
 }
 
 if (require.main === module) {

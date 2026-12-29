@@ -74,11 +74,12 @@ describe("사용설명서 원본과 화면", () => {
   it("어디에 입력하는지는 한 문장(WHERE)에만 적고, 예약한 뒤에는 멈추라는 말까지 화면과 같다. 세 권 첫 쪽이 그것을 쓴다(육-01)", () => {
     const where = /^WHERE = '(.*)'$/m.exec(SRC)![1];
     expect(TRIAL_NOTE).toContain("예전 인트라넷에 입력");
-    expect(TRIAL_STOP).toContain("예전 인트라넷과 새 인트라넷 모두 입력하지 마세요");
-    expect(where).toMatch(/전환 전까지는 예전 인트라넷에 입력하세요.*예약한 뒤에는 끝날 때까지 두 인트라넷 모두 입력을 멈춥니다/);
+    expect(TRIAL_STOP).toContain("예전 인트라넷과 새 인트라넷 모두 입력도 결재도 하지 마세요");
+    expect(where).toMatch(/전환 전까지는 입력과 결재를 예전 인트라넷에서 하세요.*예약한 뒤에는 끝날 때까지 두 인트라넷 모두 입력과 결재를 멈춥니다/);
     expect(/^SWITCH = NOTE\(.*\n.*$/m.exec(SRC)![0]).toContain("+ WHERE +");
     expect(SRC.match(/^    s = SWITCH$/gm)).toHaveLength(3);
-    expect(SRC.replace(where, "").split("\n").filter((l) => /예전 인트라넷에(서)? ?(입력하세요|합니다|넣으세요)/.test(l)).map((l) => l.trim().slice(0, 80))).toEqual([]);
+    expect(SRC.match(/\('지금 새 인트라넷(에 입력|에서 결재)해도 되나요\?', '아직 안 됩니다\. ' \+ WHERE \+ /g)).toHaveLength(3); // 세 권의 자주 묻는 질문
+    expect(SRC.replace(where, "").split("\n").filter((l) => /(?<!새 인트라넷, |받아 )예전 인트라넷에서? ?[^.<]{0,12}(하세요|합니다|해 주세요|넣으세요)/.test(l)).map((l) => l.trim().slice(0, 80))).toEqual([]);
   });
   it("직원·대표용에 관리팀만 쓰는 화면을 알리지 않는다", () => {
     // 관리팀 책(book_mgmt) 앞이 모두 직원·대표도 읽는 글이다. 관리팀에게만 붙는 글은 aud == 'mgmt'·if admin 으로 가린다
