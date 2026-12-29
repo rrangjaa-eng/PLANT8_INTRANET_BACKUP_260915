@@ -592,7 +592,7 @@ describe("저장한 뒤의 일이 실패했을 때의 답", () => {
 });
 
 describe("두 번 눌림 방지 표를 받는 동작", () => {
-  // 서버만 표를 받게 바꾸고 화면에 넣지 않으면 그 단추는 늘 「저장 확인 표시가 빠져」로 막힌다(법인카드 목록의 「내 행사 아님」이 그랬다)
+  // 서버만 표를 받게 바꾸고 화면에 넣지 않으면 그 단추는 늘 「저장 확인 표시가 빠져」로 막힌다(법인카드 목록에서 그런 일이 있었다)
   // 저장 뒤 따로 적으면(action.noteMade) 그 사이 끊기거나 동시에 온 같은 전송이 첫 저장의 안내(풀린 승인·빈 계좌 등)를 듣지 못한다. 행동은 tests/first-result.test.ts
   it("표를 받는 저장은 모두 첫 결과를 저장과 같은 트랜잭션에 남긴다(keepResult)", () => {
     const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
@@ -606,7 +606,7 @@ describe("두 번 눌림 방지 표를 받는 동작", () => {
     const files = walk(path.resolve(__dirname, "../src"));
     const need = files.filter((f) => /ctions\.ts$/.test(f)).flatMap((f) =>
       fs.readFileSync(f, "utf8").split(/^export async function /m).slice(1).filter((x) => /firstTime\(fd[,)]/.test(x)).map((x) => x.match(/^\w+/)![0]));
-    expect(need).toEqual(expect.arrayContaining(["returnCard", "saveLinesBulk", "copyLine"]));
+    expect(need).toEqual(expect.arrayContaining(["saveLinesBulk", "copyLine"]));
     // 물음 창으로 부르는 동작의 표는 useAsk 가 붙인다
     expect(fs.readFileSync(path.resolve(__dirname, "../src/components/useAsk.ts"), "utf8")).toContain('fd.set("_once", once);');
     // 만들기와 고치기를 함께 하는 동작을 고치기로만 부르는 폼(고칠 번호를 보낸다)

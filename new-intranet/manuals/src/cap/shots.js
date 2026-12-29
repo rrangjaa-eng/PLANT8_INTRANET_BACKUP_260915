@@ -53,11 +53,15 @@ const STEP = {
     await L.go(p, '/projects/1/quotation'); await shot(p, 'quotation');
     await L.go(p, '/projects/1/lines'); await shot(p, 'lines');
     await addRow(p, 0, { c2: '통역 장비', price: 1500000, days: 2, exe: 2400000, company: '샘플영상' }); await shot(p, 'lines-new');
+    // 저장하지 않은 항목의 파란 선과 「일괄 저장 n건」
+    await L.go(p, '/projects/1/lines'); for (const [i, v] of [[1, '현수막 4장'], [2, '기획료']]) await p.locator('[name=l_remark]').nth(i).fill(v).catch(e => log('unsaved', i, e.message.slice(0, 80)));
+    await shot(p, 'lines-unsaved');
     await L.go(p, '/payments/request?num=11');
     await p.fill('[name=pay_date]', '2026-12-31'); await p.waitForTimeout(200); await p.selectOption('[name=date_reason_pick]', '행사 전에 지급 필요');
     await shot(p, 'request');
     await L.go(p, '/payments/request?num=11'); await p.selectOption('[name=tax]', '사업소득'); await clipU(p, money4, 'request-tax-biz');
     await p.selectOption('[name=tax]', T); await clipU(p, money4, 'request-tax-vat');
+    await L.go(p, '/payments/request?num=8'); await shot(p, 'request-files', { sel: 'section.pf' });
     await L.go(p, '/payments/request?num=10'); await shot(p, 'request-rejected');
     await L.go(p, '/payments?gyear=2026'); await shot(p, 'payments-staff');
     await L.go(p, '/projects/2/preview'); await shot(p, 'report');
@@ -69,6 +73,7 @@ const STEP = {
   }, PC),
   lead: () => L.as('lead1', async p => {
     await L.go(p, '/inbox'); await shot(p, 'inbox-lead2');
+    await p.locator('button.fv-open').first().click(); await p.waitForSelector('dialog.fv[open] .fv-side dl'); await p.waitForTimeout(800); await shot(p, 'file-viewer', { sel: 'dialog.fv[open]' });
     await L.go(p, '/payments?gyear=2026'); await L.payRow(p, 8).locator('details.reject summary').click(); await L.payRow(p, 8).locator('[name=reason_pick]').selectOption('금액이 견적·계약과 다름'); await shot(p, 'payments-lead-reject');
     await L.go(p, '/projects?gyear=2026'); await shot(p, 'projects-lead');
   }, PC),

@@ -6,6 +6,7 @@ import { rememberList } from "./ListLink";
 import { REFILLED, SENT } from "./ActionForm";
 import { DROPPED, markDirty, unmarkDirty } from "./dirtyForms";
 import { fieldKeys } from "@/lib/formMatch";
+import { byHand } from "./dropState";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { EDITED, FORM_SAVED, groupsOf, isLive, keptOf, type KeepItem, type KeptGroup } from "./keepGroup";
 import { goneText } from "./GoneOption";
@@ -728,7 +729,7 @@ function restore(rec: Rec, other?: Other, full?: () => void, gone: "form" | "awa
     if (missing === 0) stop();
   }
   const byUser = (e: Event) => {
-    if (e.isTrusted && standing()) stop();
+    if (byHand(e) && standing()) stop();
   };
   off = listen([
     [window, "pointerdown", byUser, true],
@@ -802,10 +803,11 @@ export function staleNotice(e: unknown): string {
  * 새 버전 안내를 봤거나 저장됐는지 모르는 채로(unsure) 화면을 떠나는 순간(beforeunload·pagehide): 지금 적힌 것을 새로고침 뒤 채울 것으로 모두 적는다. 적었으면 true(「떠날까요?」를 묻지 않는다).
  * 저장이 실은 됐어도 두 번 저장되지 않는다: 고친 칸은 지금 값과 견주어 같으면 고친 것이 아니고, 새 등록은 보낸 표로 다시 보내 서버가 알아본다.
  * 오류 화면이면 markRetry 가 적어 둔 것을 그대로 둔다: 보낸 폼은 거기에만 있다.
+ * 보낸 폼이 로그인 폼이면 담지 않는다(주소가 아니라 폼으로 가린다, hold 와 같다): 로그인하자마자 주소만 바뀌고 화면이 서기 전에 다른 화면을 열면, 아이디가 다음 화면에 못 채운 글로 떴다.
  */
 export function keptForReload(): boolean {
   if (!(old || unsure()) || location.pathname === "/login" || document.querySelector("[data-oops]")) return false;
-  const p = pack(waiting ? sentRec : null);
+  const p = pack(waiting && sentRec?.path !== "/login" ? sentRec : null);
   return !!p && store(KEY, { ...p, retry: true });
 }
 
@@ -840,7 +842,7 @@ export function FormKeeper() {
       keep();
     };
     const onTouch = (e: Event) => {
-      if (!e.isTrusted || !isEl(e.target) || !e.target.form || isGet(e.target.form)) return;
+      if (!byHand(e) || !isEl(e.target) || !e.target.form || isGet(e.target.form)) return;
       // 글자 칸은 적을 때마다 input 이 온다. change 는 칸을 떠날 때 오는데, 적던 채로 화면이 새로 붙으면 폼이 떼어지는 도중에 와서
       // 이미 사라진 부품(keepGroup)의 값을 빈 것으로 덮어썼다
       if (e.type === "change" && !(e.target instanceof HTMLSelectElement || e.target.type === "checkbox" || e.target.type === "radio")) return;
@@ -848,11 +850,11 @@ export function FormKeeper() {
     };
     // 단추로 칸을 빼거나(줄 빼기) 접은 것은 사람이 한 일이다: 남은 것으로 다시 적어 둔다
     const onClick = (e: Event) => {
-      if (e.isTrusted && !waiting) queueMicrotask(() => [...held.keys()].forEach(hold));
+      if (byHand(e) && !waiting) queueMicrotask(() => [...held.keys()].forEach(hold));
     };
     const onChange = (e: Event) => {
       const el = e.target;
-      if (!(el instanceof HTMLSelectElement) || !e.isTrusted) return;
+      if (!(el instanceof HTMLSelectElement) || !byHand(e)) return;
       if (isFilter(el.form)) submitForm(el.form);
     };
     // 늦게 생기는 칸(줄 추가·고르면 열리는 칸)도 처음 보일 때 기준값을 적는다. 되채우기의 감시보다 먼저 만들어 먼저 불린다

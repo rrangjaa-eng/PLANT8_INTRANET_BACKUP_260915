@@ -121,9 +121,9 @@ afterAll(async () => {
 const approved = () => exec("UPDATE fone_project SET confirm_manager = 'Y', confirm_kuckjang = 'Y', confirm_admin = 'N', confirm_ceo = 'N' WHERE pro_num = ?", [pro]);
 
 describe("첫 저장의 결과는 저장과 함께 적힌다", () => {
-  it("법인카드 등록과 「내 행사 아님」: 풀린 팀장 승인까지", async (ctx) => {
+  it("법인카드 등록: 풀린 팀장 승인까지", async (ctx) => {
     if (!up) return ctx.skip();
-    const { saveCardUse, returnCard } = await import("@/app/(app)/cards/actions");
+    const { saveCardUse } = await import("@/app/(app)/cards/actions");
     await approved();
     who.me = staff;
     const c = (await one<{ c1: string; c2: number }>("SELECT CATE_NUM c1, NUM c2 FROM REPORT_CATEGORY2 B WHERE EXISTS (SELECT 1 FROM REPORT_CATEGORY1 A WHERE A.cate_num = B.CATE_NUM) LIMIT 1"))!;
@@ -132,10 +132,6 @@ describe("첫 저장의 결과는 저장과 함께 적힌다", () => {
       used_date: "2026-11-20", used_name: staff.neo_name, used_name_text: "", used_reason: "식대", used_money: "30,000", used_remark: "",
     });
     expect(said).toBe(`「${T}」에 1건 등록했습니다. 프로젝트 실행가에도 반영됐습니다.${REOPEN_NOTE}`);
-
-    const n = (await one<{ num: number }>("SELECT num FROM CARD_USED WHERE card_gbn = ?", [T]))!.num;
-    who.me = owner;
-    expect(await save(returnCard, { num: String(n), pro_num: String(pro) })).toBe("프로젝트에서 제외하고 첫결과직원님에게 반환했습니다. 프로젝트 실행가에서도 제외했습니다.");
   });
   it("대조표 추가", async (ctx) => {
     if (!up) return ctx.skip();

@@ -2,7 +2,7 @@
  * 저장들이 같은 차례(db.ts 의 tx 주석)로 잠그는가를 실제 연결 두 개로 겹쳐 본다.
  *   - 설정을 한 번도 저장하지 않아 줄이 없어도 설정 저장과 그 설정을 쓰는 저장은 서로 기다린다(settingGate)
  *   - 리저브·세금 구분 저장: 설정 문 → 직원 → 페이먼트
- *   - 법인카드 수정·「내 행사 아님」: 견적 항목 → 법인카드 사용
+ *   - 법인카드 수정: 견적 항목 → 법인카드 사용
  *   - 화면의 고른 값과 가져오기: 분류 → 업체 → 클라이언트 → 보유 카드
  *   - 여러 항목을 한 번에 적는 저장(프로젝트·항목 복사, 견적 등록, 일괄 저장): 고른 값을 처음에 모아 같은 차례와 번호 순으로
  * 교착은 db.tx 가 한 번 다시 해서 가려지므로, 시험마다 다시 하기가 한 번도 없었는지 본다. 로컬 DB 에 닿지 않으면 건너뛴다.
@@ -42,7 +42,7 @@ import { holdReserveSwitch, inReserveLock, lockTaxRules, readSettingsNow, settin
 import { SECTION_KEYS } from "@/lib/settingsRules";
 import { STALE_SAVE, verOf } from "@/lib/ver";
 import { isFreeCate2 } from "@/lib/cateRules";
-import { CARD_VER, getCardUse, insertCardUses, returnCardUse, updateCardUse, type CardUseInput } from "@/lib/repo/cards";
+import { CARD_VER, getCardUse, insertCardUses, updateCardUse, type CardUseInput } from "@/lib/repo/cards";
 import { CLIENT_VER, getClient, getPartner, holdPartner, holdRefs, PARTNER_VER, pickableCates, updateClient, updatePartner } from "@/lib/repo/masters";
 import { getLine, LINE_VER } from "@/lib/repo/lines";
 import { copyProject, getProject, PROJECT_VER, updateProject } from "@/lib/repo/projects";
@@ -206,12 +206,6 @@ describe("견적 항목 → 법인카드 사용 차례", () => {
     await waitsBefore(lockNow("QUOTATION_LINE", "num", line), lockNow("CARD_USED", "num", n), () => updateCardUse(n, seen, v, { ...item, money: 40000 }, staff));
     expect(await one("SELECT quo_execute e FROM QUOTATION_LINE WHERE num = ?", [line])).toEqual({ e: 40000 });
   });
-  it("「내 행사 아님」", async (ctx) => {
-    if (!up) return ctx.skip();
-    const { n, line } = await add();
-    await waitsBefore(lockNow("QUOTATION_LINE", "num", line), lockNow("CARD_USED", "num", n), () => returnCardUse(n, pro, owner));
-    expect((await getCardUse(n))?.event_num).toBeNull();
-  });
   it("같은 프로젝트의 상관없는 항목은 기다리지 않는다(가져오기가 그 항목을 쥐고 법인카드를 기다리면 서로 막힌다)", async (ctx) => {
     if (!up) return ctx.skip();
     const { n, seen } = await add();
@@ -221,10 +215,6 @@ describe("견적 항목 → 법인카드 사용 차례", () => {
       await lockNow("QUOTATION_LINE", "num", other)(c);
       const done = await Promise.race([updateCardUse(n, seen, v, { ...item, money: 50000 }, staff).then(() => "끝"), wait(3000).then(() => "기다림")]);
       expect(done).toBe("끝");
-    }, undefined, RC);
-    await tx(async (c) => {
-      await lockNow("QUOTATION_LINE", "num", other)(c);
-      expect(await Promise.race([returnCardUse(n, pro, owner).then(() => "끝"), wait(3000).then(() => "기다림")])).toBe("끝");
     }, undefined, RC);
   });
   it("가져오기는 화면처럼 분류 → 업체 → 클라이언트 → 보유 카드 차례로 잠근다. 화면의 등록은 분류를 기다리는 동안 보유 카드를 쥐고 있지 않는다", async (ctx) => {

@@ -24,7 +24,6 @@ const ACTIONS: Record<string, Kind> = {
   "payments/actions savePaymentAction": "make+edit", "payments/actions decidePayment": "approve", "payments/actions removePayment": "delete", "payments/actions savePayDue": "edit",
   "payments/actions notePaymentPrint": "other",
   "cards/actions saveCardUse": "make+edit", "cards/actions removeCardUse": "delete",
-  "cards/actions returnCard": "make", // 프로젝트에서 뺀다. 늦게 다시 온 전송이 다시 붙인 것을 또 빼지 않게 등록과 같은 표를 쓴다
   "cards/master/actions saveCard": "make+edit", "cards/master/actions removeCard": "delete", "cards/master/actions toggleCard": "toggle",
   "partners/actions savePartner": "make+edit", "partners/actions removePartner": "delete", "partners/actions togglePartner": "toggle",
   "clients/actions saveClient": "make+edit", "clients/actions removeClient": "delete", "clients/actions registerClient": "make",

@@ -1,5 +1,5 @@
 /**
- * 법인카드 사용: 영수증마다 사용일·사용자를 따로 적기, 미리 채울 카드, 「내 행사 아님」으로 돌려보내기.
+ * 법인카드 사용: 영수증마다 사용일·사용자를 따로 적기, 미리 채울 카드, 앞서 「내 행사 아님」(없앤 단추)으로 반환된 내역.
  * DB 시험은 로컬 DB에 닿지 않으면 건너뛴다. 만든 자료는 끝에 지운다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -10,16 +10,15 @@ import { deleteLine, getLine, LINE_DELETE_VER } from "@/lib/repo/lines";
 import { NOT_SEEN } from "@/lib/repo/projects";
 import type { Member } from "@/lib/roles";
 import { CARD_USER_ETC, cardUserName, cardUserPick } from "@/lib/cardKinds";
-import { canReturnCardUse } from "@/lib/rules";
 import { STALE_DELETE, verOf } from "@/lib/ver";
-import { CARD_VER, cardDeleteSeen, cardUserNames, cardUsesForProject, deleteCardUse, getCardReturn, getCardUse, insertCardUses, lastCardOf, listCardUses, returnCardUse, updateCardUse, type CardUseInput } from "@/lib/repo/cards";
+import { CARD_VER, cardDeleteSeen, cardUserNames, cardUsesForProject, deleteCardUse, getCardReturn, getCardUse, insertCardUses, lastCardOf, listCardUses, updateCardUse, type CardUseInput } from "@/lib/repo/cards";
 import { likeStart } from "./likeStart";
+import { markReturned } from "./returnedCard";
 
 const T = "__t_ret";
 const base: Member = { neo_no: 0, neo_id: "", neo_name: "", neo_team: "기획실", neo_subteam: "__t팀가", neo_manager: "", neo_auth: 1, neo_mail: null };
 const owner: Member = { ...base, neo_id: `${T}_owner`, neo_name: "프로젝트등록자" };
 const user: Member = { ...base, neo_id: `${T}_user`, neo_name: "카드등록자", neo_subteam: "__t팀나" };
-const other: Member = { ...base, neo_id: `${T}_other`, neo_name: "다른사람" };
 const ver = async (n: number) => verOf(await getCardUse(n), CARD_VER);
 /** 삭제 단추가 보내는 지문: 내역과 딸린 견적 항목 */
 const delVer = async (n: number) => (await cardDeleteSeen([(await getCardUse(n))!])).get(n)!;
@@ -38,17 +37,6 @@ describe("사용자 고르기", () => {
     expect(cardUserName(CARD_USER_ETC, "박외부", names)).toBe("박외부");
     expect(cardUserName(CARD_USER_ETC, " 이 두리 ", names)).toBe("이두리");
     expect(cardUserName(CARD_USER_ETC, "", names)).toBe("");
-  });
-});
-
-describe("「내 행사 아님」 규칙", () => {
-  const p = { writeid: owner.neo_id, confirm_admin: null, confirm_ceo: null };
-  it("프로젝트 등록자가 남이 붙인 것만, 관리팀·대표 승인 전까지", () => {
-    expect(canReturnCardUse(owner, { writeID: user.neo_id }, p)).toBe(true);
-    expect(canReturnCardUse(owner, { writeID: owner.neo_id }, p)).toBe(false);
-    expect(canReturnCardUse(other, { writeID: user.neo_id }, p)).toBe(false);
-    expect(canReturnCardUse(owner, { writeID: user.neo_id }, { ...p, confirm_admin: "Y" })).toBe(false);
-    expect(canReturnCardUse(owner, { writeID: user.neo_id }, null)).toBe(false);
   });
 });
 
@@ -91,23 +79,16 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
     for (const n of ids) await deleteCardUse(n, await delVer(n));
   });
 
-  it("돌려보내면 견적 항목이 빠지고, 등록한 사람이 다시 고르면 새 프로젝트에 항목이 생긴다", async (ctx) => {
+  it("앞서 반환된 내역은 안내에 보이고, 등록한 사람이 다시 고르면 새 프로젝트에 항목이 생긴다", async (ctx) => {
     if (!up) return ctx.skip();
     const [n] = await insertCardUses(v, [item], user);
     const seen = verOf(await getCardUse(n), CARD_VER);
-    await expect(returnCardUse(n, pros[0], other)).rejects.toThrow("프로젝트 등록자만");
-    expect(await lines(n)).toHaveLength(1);
-    // 변경 기록이 실패하면 아무것도 바뀌지 않는다
-    await expect(returnCardUse(n, pros[0], owner, async () => { throw new Error("기록 실패"); })).rejects.toThrow("기록 실패");
-    expect((await getCardUse(n))?.event_num).toBe(pros[0]);
-
-    await returnCardUse(n, pros[0], owner);
+    await markReturned(n, pros[0], owner.neo_name);
     const c = await getCardUse(n);
     expect([c?.event_num, c?.event_tit]).toEqual([null, `${T}가`]);
     expect(await lines(n)).toEqual([]);
     expect(await getCardReturn(n)).toMatchObject({ pro_num: pros[0], returned_by: owner.neo_name });
-    // 이미 뗀 것은 다시 떼지 않고, 떼기 전에 열어 둔 수정 화면의 저장도 막는다
-    await expect(returnCardUse(n, pros[0], owner)).rejects.toThrow("그사이");
+    // 반환되기 전에 열어 둔 수정 화면의 저장은 막는다
     await expect(updateCardUse(n, seen, v, item, user)).rejects.toThrow();
 
     expect((await listCardUses({ returned: "1" }, user, 0, 10)).list.map((x) => [x.num, x.returned_by, x.returned_from])).toEqual([[n, owner.neo_name, `${T}가`]]);
@@ -121,15 +102,12 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
     expect((await lines(n)).map((l) => l.e)).toEqual([32000]);
   });
 
-  it("돌아온 내역을 지우면 표시도 지우고, 승인이 끝난 프로젝트에서는 떼지 못한다", async (ctx) => {
+  it("반환된 내역을 지우면 표시도 지운다", async (ctx) => {
     if (!up) return ctx.skip();
-    const [a, b] = await insertCardUses(v, [item, item], user);
-    await returnCardUse(a, pros[0], owner);
+    const [a] = await insertCardUses(v, [item], user);
+    await markReturned(a, pros[0], owner.neo_name);
     expect(await deleteCardUse(a, await delVer(a), user)).toBe(true);
     expect(await getCardReturn(a)).toBeUndefined();
-    await exec("UPDATE fone_project SET confirm_admin = 'Y' WHERE pro_num = ?", [pros[0]]);
-    await expect(returnCardUse(b, pros[0], owner)).rejects.toThrow("승인");
-    expect(await lines(b)).toHaveLength(1);
   });
 
   it("팀장 승인은 직원이 프로젝트에 새로 붙여 실행가가 바뀐 때만 풀린다(사용자 결정 2026-12-28)", async (ctx) => {
@@ -154,9 +132,8 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
     expect([(await lines(n)).map((l) => l.pro_num), await leader(), told]).toEqual([[pros[1]], "YY", false]);
     expect(await deleteCardUse(m, await delVer(m), admin, note)).toBe(true);
     expect([await leader(), told]).toEqual(["YY", false]);
-    // 「내 행사 아님」으로 빠질 때도 그대로, 돌려받은 직원이 다른 프로젝트에 다시 붙이면 붙은 쪽만 풀린다
-    await returnCardUse(n, pros[1], owner, note);
-    expect([await leader(), told]).toEqual(["YY", false]);
+    // 앞서 반환된 내역을 직원이 다른 프로젝트에 다시 붙이면 붙은 쪽만 풀린다
+    await markReturned(n, pros[1], owner.neo_name);
     await updateCardUse(n, await ver(n), v, { ...item, money: 31000 }, user, note);
     expect([await leader(), told]).toEqual(["NY", true]);
     const log = await rows<{ reason: string }>("SELECT reason FROM app_approval_log WHERE target = 'project' AND pro_num IN (?, ?) AND action = 'reopen' ORDER BY id", pros);
@@ -179,7 +156,7 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
     await deleteCardUse(n, await delVer(n));
   });
 
-  it("지울 견적 항목이 없던 내역을 지우거나 돌려보내면 팀장 승인을 풀지 않는다", async (ctx) => {
+  it("지울 견적 항목이 없던 내역을 지우면 팀장 승인을 풀지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const leader = async () => (await one<{ k: string }>("SELECT confirm_kuckjang k FROM fone_project WHERE pro_num = ?", [pros[1]]))?.k;
     let told = true;
@@ -187,9 +164,6 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
     const ids = await insertCardUses({ ...v, event_num: pros[1] }, [item, item], user);
     await exec("DELETE FROM QUOTATION_LINE WHERE card_num IN (?, ?)", ids);
     await exec("UPDATE fone_project SET confirm_manager = 'Y', confirm_kuckjang = 'Y', confirm_admin = 'N', confirm_ceo = 'N' WHERE pro_num = ?", [pros[1]]);
-    await returnCardUse(ids[0], pros[1], owner, note);
-    expect([await leader(), told]).toEqual(["Y", false]);
-    told = true;
     await deleteCardUse(ids[1], await delVer(ids[1]), { ...base, neo_id: `${T}_admin`, neo_team: "관리팀", neo_subteam: "관리팀", neo_manager: "관리팀" }, note);
     expect([await leader(), told]).toEqual(["Y", false]);
     await deleteCardUse(ids[0], await delVer(ids[0]));
@@ -217,13 +191,13 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
       return (await getLine(r.insertId))!;
     };
     const kept = async (n: number) => (await lines(n)).filter((l) => l.pro_num === pros[0]).map((l) => Number(l.e));
-    // 고치기·돌려보내기·지우기 모두 카드가 붙은 프로젝트의 항목만 바꾼다. 남은 항목의 프로젝트는 그사이 승인이 끝났다
+    // 고치기·지우기 모두 카드가 붙은 프로젝트의 항목만 바꾼다. 남은 항목의 프로젝트는 그사이 승인이 끝났다
     await exec("UPDATE fone_project SET confirm_admin = 'Y' WHERE pro_num = ?", [pros[0]]);
     const [a, b] = await insertCardUses(at1, [item, item], user);
     const old = [await stray(a), await stray(b)];
     await updateCardUse(a, verOf(await getCardUse(a), CARD_VER), at1, { ...item, money: 5 }, user);
     expect((await lines(a)).map((l) => [l.pro_num, Number(l.e)]).sort()).toEqual([[pros[0], 777], [pros[1], 5]].sort());
-    await returnCardUse(a, pros[1], owner);
+    await markReturned(a, pros[1], owner.neo_name);
     await deleteCardUse(b, await delVer(b), user);
     expect([await kept(a), await kept(b)]).toEqual([[777], [777]]);
     expect(await Promise.all(old.map((l) => isOrphanCardLine(l)))).toEqual([true, true]);
@@ -279,7 +253,7 @@ describe("영수증마다 따로 저장·돌려보내기 (로컬 DB)", () => {
     };
     await updateCardUse(n, await ver(n), { ...v, event_num: pros[1] }, item, admin);
     await stale(pros[1]);
-    await returnCardUse(n, pros[1], owner);
+    await markReturned(n, pros[1], owner.neo_name);
     await stale(null);
     await updateCardUse(n, await ver(n), v, item, user);
     await stale(pros[0]);

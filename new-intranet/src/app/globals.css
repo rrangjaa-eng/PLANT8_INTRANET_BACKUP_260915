@@ -97,6 +97,7 @@
   --l-text: 1.6;          /* 여러 줄로 읽는 글 */
   /* 그림자 */
   --sh-box: 0 1px 2px rgba(0,0,0,.1);      /* 내용 상자 */
+  --sh-grid: 1px 0 0 var(--line), 0 1px 0 var(--line); /* 수정할 수 없는 양식의 칸 선(오른쪽·아래) */
   --sh-pop: 0 2px 8px rgba(0,0,0,.25);     /* 단추 옆에 뜨는 것 */
   --sh-win: 0 8px 30px rgba(0,0,0,.25);    /* 가운데 뜨는 창 */
   --sh-sheet: 0 -4px 20px rgba(0,0,0,.25); /* 휴대폰에서 아래에서 올라오는 창 */
@@ -104,6 +105,7 @@
   /* 겹치는 순서: 뒤에 적은 것이 위에 보인다 */
   --z-cell: 1; --z-head: 5; --z-stick: 15; --z-pop: 20; --z-rail: 30; --z-top: 40; --z-bar: 50; --z-over: 60; --z-over2: 61; --z-why: 70; --z-win: 100;
   --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%235c5c5c' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1 1 4 4 4-4'/%3E%3C/svg%3E");
+  --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='8' fill='none' stroke='%232a5fb0' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 4l2.8 3L9 1'/%3E%3C/svg%3E"); /* 펼침 목록에서 지금 선택된 항목 */
   --font: "Pretendard Variable", Pretendard, "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", sans-serif;
   --mono: ui-monospace, Consolas, monospace;
   /* 크기: 여러 규칙이 같이 맞춰야 하는 길이는 여기 한 곳(한 곳만 고치면 짝이 어긋나던 숫자) */
@@ -535,6 +537,27 @@ table.entry th.no-del { width: 80px; } /* 번호와 「빼기」가 함께 있�
 @media print { .fields > .gap { display: none; } }
 /* 잠긴 양식(승인 뒤 읽기 전용): 흐린 글자 대신 읽을 수 있는 진한 글자 */
 fieldset[disabled] input, fieldset[disabled] select, fieldset[disabled] textarea { color: var(--ink); opacity: 1; -webkit-text-fill-color: var(--ink); background: transparent; border-color: transparent; font-weight: 500; }
+/* 잠긴 양식의 구분선: 입력 상자가 없어져 어느 값이 어느 이름의 것인지 가려지지 않았다. 칸 자리는 그대로 두고 칸마다 오른쪽·아래에 표와 같은 선을 긋는다.
+   선은 칸 바깥에 그려(그림자) 맨 오른쪽·맨 아래 것은 바깥 선 안에서 잘린다. 한 줄의 칸은 키를 맞춰 선이 이어진다 */
+@media screen {
+  .main .form-grid fieldset.fields[disabled] { gap: 0; padding: 0; align-items: stretch; border: 1px solid var(--line); border-radius: var(--r); overflow: clip; }
+  .main .fields[disabled] > :not(.keep-own), .main .fields[disabled] > .keep-own > * { margin: 0; padding: 4px 10px; box-shadow: var(--sh-grid); }
+  .main .fields[disabled] :is(label, .field-view > span) { gap: 0; font-weight: 500; color: var(--muted); }
+  .main .form-grid fieldset.fields[disabled] label :is(input:not([type=checkbox]):not([type=radio]), select, textarea) { padding-left: 0; padding-right: 0; font-weight: 600; }
+  .main .fields[disabled] > .gap { display: none; } /* 자리만 채우는 빈 칸이 다음 줄로 밀리면 빈 줄이 생긴다 */
+  .main .fields[disabled] > fieldset { border: 0; border-radius: 0; }
+  .main .fields[disabled] > fieldset > legend { float: left; width: 100%; padding: 0; color: var(--muted); }
+  .main .fields[disabled] .date-in > .date-show { left: 0; font-weight: 600; }
+  .main .fields[disabled] textarea { min-height: 168px; resize: none; field-sizing: content; } /* 여덟 줄을 기본으로, 더 길면 길이만큼 키워 안에서 넘기지 않고 다 읽는다 */
+  /* 정하지 않은 칸의 「선택」·「연도.월.일」은 입력하라는 말이라 읽기 전용에서는 비운다 */
+  .main .fields[disabled] select:has(> option[value=""]:checked) { color: transparent; -webkit-text-fill-color: transparent; }
+  .main .fields[disabled] .date-show.empty { display: none; }
+  .meta { gap: 0; }
+  .meta > :is(dt, dd) { padding: 2px 12px 2px 0; border-bottom: 1px solid var(--line); }
+}
+@media screen and (min-width: 761px) { /* 읽기만 하는 칸은 누르는 높이(29px)가 필요 없다. 줄인 만큼 세부사항이 더 보인다 */
+  .main .form-grid fieldset.fields[disabled] :is(input:not([type=checkbox]):not([type=radio]), select) { height: 22px; padding-top: 0; padding-bottom: 0; }
+}
 /* 목록의 「관리」 칸은 단추 폭만큼만 */
 td.row-actions:not(.go) { width: 1%; white-space: nowrap; text-align: left; } /* 균형-26: 줄마다 버튼 수가 달라도 첫 버튼이 같은 자리에서 시작(가운데 정렬이라 버튼 하나뿐인 줄만 어긋났다) */
 
@@ -1013,7 +1036,7 @@ td.n.plus { color: var(--ok-text); }
 
   /* 지급요청서·완료보고서(보기) */
   .m-page.report { gap: 10px; }
-  .m-page .meta { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r2); padding: 12px; grid-template-columns: 76px minmax(0, 1fr); gap: 6px 10px; }
+  .m-page .meta { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r2); padding: 6px 12px; grid-template-columns: 76px minmax(0, 1fr); gap: 0; }
   .m-page .meta dd { overflow-wrap: anywhere; }
   .m-page table.sign { font-size: var(--f-lead); }
   .m-page table.sign th, .m-page table.sign td { min-width: 0; padding: 6px 2px; }
@@ -1442,6 +1465,21 @@ button.why:not(.btn) { font-family: inherit; line-height: inherit; text-align: i
 button.why:not(.btn, .adjust-tag) { border: 0; padding: 0; background: none; font-size: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
 button.why.sub { font-size: var(--f-body); }
 td.n button.why.sub { margin-left: auto; } /* 단추는 display: block 이어도 글자 폭만큼이라, 금액은 오른쪽인데 표시만 왼쪽에 붙었다 */
+/* 펼침 목록(components/DropList): 모든 고르는 칸과 추천 칸이 함께 쓴다. 맨 위 층에 떠서 표·작은 창에 잘리지 않는다 */
+.drop { position: fixed; inset: auto; margin: 0; padding: 0; border: 1px solid var(--field-line); border-radius: var(--r); background: var(--surface); color: var(--ink); box-shadow: var(--sh-pop); max-width: min(440px, calc(100vw - 16px)); overflow: hidden; }
+.drop > div { display: flex; flex-direction: column; font-size: var(--f-body); line-height: var(--l18); }
+.drop input { flex: none; margin: 6px 6px 2px; height: 28px; }
+.drop ul { list-style: none; margin: 0; padding: 4px; overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+.drop li { padding: 5px 24px 5px 8px; border-radius: var(--r-s); cursor: pointer; overflow-wrap: anywhere; }
+.drop li.blank { color: var(--muted); }
+.drop li b { font-weight: 700; color: var(--act-text); }
+.drop li.at { background: var(--act-soft); }
+.drop li[aria-selected=true] { font-weight: 600; color: var(--act-text); background-image: var(--tick); background-repeat: no-repeat; background-position: right 8px center; }
+.drop li[aria-disabled=true] { color: var(--off-fg); cursor: default; }
+.drop p { margin: 0; padding: 6px 12px 10px; color: var(--muted); }
+select[aria-expanded=true] { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media screen and (max-width: 760px) { .drop > div { font-size: var(--f-m); } .drop li { padding-top: 11px; padding-bottom: 11px; } }
+
 .why-box { position: fixed; z-index: var(--z-why); max-width: min(320px, calc(100vw - 16px)); padding: 8px 10px; background: var(--surface); border: 0; border-radius: var(--r); box-shadow: var(--sh-pop); font-size: var(--f-lead); line-height: var(--l20); font-weight: 400; color: var(--fg); white-space: normal; word-break: keep-all; overflow-wrap: anywhere; overflow-y: auto; overscroll-behavior: contain; }
 @media print { button.why { text-decoration: none; } }
 /* 실행가 표: 항목 순서 단추, 고른 항목 합계, 견적서에서 온 줄 */

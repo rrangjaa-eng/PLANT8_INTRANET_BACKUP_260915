@@ -7,7 +7,7 @@ import { sameVer, STALE_DELETE, verJoin, verOf } from "../ver";
 import { canSeeProject, isMgmt, teamName, teamOfSubteam, type Member } from "../roles";
 import { activeSql, idIsSql, roleTeamSql, seeCardWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { CARD_GENERAL, cardEventOf, KIND_ALIAS, kindOf } from "../cardKinds";
-import { canReturnCardUse, canSeeCardUse, cardUseBlock, LINE_STATUS, lockedProject, projectLocked, lineAmounts, lineTotals, type CardProject } from "../rules";
+import { cardUseBlock, LINE_STATUS, lockedProject, projectLocked, lineAmounts, lineTotals, type CardProject } from "../rules";
 import { keepCateNames, LINE_DELETE_VER, type LineRow } from "./lines";
 import { dropOrder } from "./lineOrder";
 import { copyIsSql, holdCard, resolveCategory } from "./masters";
@@ -324,7 +324,7 @@ const holdCardLines = async (num: number, pros: (number | null | undefined)[], c
   const at = [...new Set(pros.map(Number).filter((n) => n > 0))];
   return at.length ? rows<LineRow>(`SELECT * FROM QUOTATION_LINE WHERE card_num = ? AND pro_num IN (${at.map(() => "?").join(", ")}) ORDER BY num FOR UPDATE`, [num, ...at], conn) : [];
 };
-/** 카드 사용을 고치기 전의 잠금(수정·삭제·「내 행사 아님」): 딸린 견적 항목부터 잠그고 카드 행을 잠근다. 차례는 db.ts 의 tx 주석. lines: 잠근 항목 */
+/** 카드 사용을 고치기 전의 잠금(수정·삭제): 딸린 견적 항목부터 잠그고 카드 행을 잠근다. 차례는 db.ts 의 tx 주석. lines: 잠근 항목 */
 function cardWithLines(num: number, pros: (number | null | undefined)[], conn: Db) {
   let held: LineRow[] = [];
   return {
@@ -442,7 +442,7 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
       ],
       conn,
     );
-    // 행사에 붙은 카드 사용은 늘 견적 항목 하나와 짝이다. 「내 행사 아님」으로 떼면서 지운 항목은 새 프로젝트에 다시 만들고,
+    // 행사에 붙은 카드 사용은 늘 견적 항목 하나와 짝이다. 「내 행사 아님」(없앤 단추)으로 떼면서 지운 항목은 새 프로젝트에 다시 만들고,
     // 두 프로젝트에 하나씩 있던 옛 자료면 같은 사용이 두 번 더해지지 않게 나머지를 지운다. 행사 없는 사용(일반관리비·접대비)에 남은 옛 항목도 지운다
     const at = [old.event_num, v.event_num];
     const was = lines().filter((l) => at.some((n) => Number(n) === Number(l.pro_num)));
@@ -499,44 +499,6 @@ export async function deleteCardUse(num: number, seen: string, me?: Member, also
 export type CardReturn = { pro_num: number; returned_at: string; returned_by: string };
 /** 「내 행사 아님」으로 돌아온 내역이면 그 기록 */
 export const getCardReturn = (num: number, db: Db = pool()) => one<CardReturn>("SELECT pro_num, returned_at, returned_by FROM app_card_return WHERE card_use_num = ?", [num], db);
-
-/**
- * 「내 행사 아님」: 프로젝트에서 떼고(견적 항목 삭제, 행사 번호 비움) 붙인 사람이 다시 고르도록 표시를 남긴다. 떼기 전 행사명은 내역에 그대로 남는다.
- * proNum: 화면에서 본 프로젝트. 그사이 다른 프로젝트로 옮겨졌거나 이미 떼어졌으면 멈춘다.
- * alsoDo: 같은 트랜잭션에서 할 일(변경 기록·결과 안내). before 는 떼기 전 모습, received 는 등록한 사람이 「돌아온 내역」에서 볼 수 있는지
- */
-export async function returnCardUse(num: number, proNum: number, me: Member, alsoDo?: AlsoDo<CardResult & { received: boolean }>): Promise<void> {
-  await tx(async (conn) => {
-    const moved = () => new FormError("그사이 이 프로젝트에서 제외되었거나 삭제된 내역입니다. 화면을 새로 불러와 확인해 주세요.");
-    if (Number(await peekCardEvent(num, conn)) !== proNum) throw moved();
-    let before: CardUse | undefined;
-    const { lines, lockCard } = cardWithLines(num, [proNum], conn);
-    await lockCardProjects([proNum], conn, { target: { num: proNum }, owner: { lockCard: async () => {
-      before = await lockCard();
-      if (!before || Number(before.event_num) !== proNum) throw moved();
-      return before;
-    } } });
-    const p = await one<CardProject>(`SELECT ${CARD_PROJECT_COLS} FROM fone_project WHERE pro_num = ?`, [proNum], conn);
-    if (!canReturnCardUse(me, before!, p ?? null)) throw new FormError("프로젝트 등록자만 관리팀·대표 승인 전까지 「내 행사 아님」으로 반환할 수 있습니다.");
-    const was = lines();
-    await dropLines(was, conn);
-    await exec("UPDATE CARD_USED SET event_num = NULL WHERE num = ?", [num], conn);
-    // 행사 없는 사용(일반관리비·접대비)에 프로젝트 번호가 남아 있던 옛 자료는 떼면 끝이다: 다시 고를 프로젝트가 없다
-    if (!kindOf(before!.gubun))
-      await exec("REPLACE INTO app_card_return (card_use_num, pro_num, returned_at, returned_by) VALUES (?, ?, ?, ?)",
-        [num, proNum, nowKst(), me.neo_name], conn);
-    // 「내 행사 아님」으로 빠져 실행가가 줄어도 팀장 승인은 둔다(2026-12-29 사용자 결정): 다음 결재자인 관리팀이 줄어든 금액을 본다
-    if (alsoDo) await alsoDo(conn, before!, { reopened: false, was, now: [], received: await canReceive(before!, conn) });
-  }, undefined, { readCommitted: true });
-}
-
-/** 등록한 사람이 지금 로그인할 수 있고, 프로젝트에서 빠진 이 내역을 볼 수 있는가(퇴사했거나 등록자가 빈 옛 내역은 관리팀만 본다) */
-async function canReceive(c: CardUse, conn: Db): Promise<boolean> {
-  if (!teamName(c.writeID)) return false;
-  const who = idIsSql("M.neo_id", c.writeID!);
-  const m = await one<Member>(`SELECT neo_no, neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth, neo_mail FROM fone_member M WHERE ${who.sql} AND ${activeSql("M.")} LIMIT 1`, who.params, conn);
-  return !!m && canSeeCardUse(m, c, null);
-}
 
 /** 「사용자」 칸에서 고르는 이름: 로그인할 수 있는 직원 */
 export const cardUserNames = async () =>

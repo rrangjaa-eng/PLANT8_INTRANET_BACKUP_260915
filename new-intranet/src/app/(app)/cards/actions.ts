@@ -13,7 +13,7 @@ import { isMgmt, sameName, teamName, teamOfSubteam, type Member } from "@/lib/ro
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { cardUseBlock, lockedProject, projectLocked } from "@/lib/rules";
-import { CARD_VER, cardUserNames, kindOf, deleteCardUse, getCardUse, insertCardUses, returnCardUse, updateCardUse, type CardItem, type CardResult, type CardUseInput } from "@/lib/repo/cards";
+import { CARD_VER, cardUserNames, kindOf, deleteCardUse, getCardUse, insertCardUses, updateCardUse, type CardItem, type CardResult, type CardUseInput } from "@/lib/repo/cards";
 import { lineTitle } from "@/lib/repo/lines";
 import { checkSeen } from "@/lib/fresh";
 import type { Db } from "@/lib/db";
@@ -179,24 +179,5 @@ export async function removeCardUse(fd: FormData) {
     });
     if (!done) redirect(withMsg(back, GONE));
     redirect(withMsg(back, (cut ? "삭제했습니다. 프로젝트 실행가에서도 제외했습니다." : "삭제했습니다.") + note));
-  }, "/cards");
-}
-
-/** 「내 행사 아님」: 프로젝트 등록자가 자기 프로젝트에 잘못 붙은 법인카드 사용을 떼어 등록한 사람에게 돌려보낸다 */
-export async function returnCard(fd: FormData) {
-  return run(fd, async () => {
-    const me = await requireUser();
-    const back = backOf(fd, "/cards");
-    // 같은 전송이 늦게 다시 오면, 그사이 등록자가 이 프로젝트에 다시 붙인 내역을 또 빼지 않게 한 번만 받는다
-    if (!(await firstTime(fd, { single: true }))) redirect(withMsg(back, "이미 프로젝트에서 제외했습니다."));
-    const pro = num(fd, "pro_num");
-    let said = "";
-    await returnCardUse(num(fd, "num"), pro, me, async (conn, before, r) => {
-      await auditLines(me, r, conn);
-      await audit(me, { kind: "card", action: CARD_RETURN, num: before.num, pro, title: `${before.card_gbn ?? ""} · ${before.used_reason ?? ""}`, before, after: await getCardUse(before.num, conn) }, conn);
-      const to = r.received ? `프로젝트에서 제외하고 ${before.writer || "등록자"}님에게 반환했습니다.` : "프로젝트에서 제외했습니다. 등록자가 지금은 이 내역을 볼 수 없어 관리팀이 프로젝트를 다시 선택해야 합니다.";
-      said = keepResult(`${to}${r.was.length ? " 프로젝트 실행가에서도 제외했습니다." : ""}${r.reopened ? REOPEN_NOTE : ""}`, back);
-    });
-    redirect(withMsg(back, said));
   }, "/cards");
 }

@@ -3,7 +3,7 @@ import { PayDueField } from "./PayDueField";
 import { dueKeep } from "@/lib/keepForm";
 import Link from "next/link";
 import { signedAmount, won } from "@/lib/money";
-import { projectDateLines, showDate, showDates } from "@/lib/dates";
+import { projectDateLines, showDate, showDates, showTime } from "@/lib/dates";
 import type { AccountMatch } from "@/lib/bankAccount";
 import { duePrefill, rejectLabel, rejectedStepOf } from "@/lib/rules";
 import { dueSeenOf } from "@/lib/round";
@@ -39,7 +39,7 @@ export function PayLeadCells({ p, waiting = false, signs }: { p: PaymentRow; wai
         {signs?.length ? <span className="sub signs"><PopLink kind="pay" href={`/payments/request?num=${p.num}`} title="페이먼트를 열어 확인해 주세요">{signs.join(" · ")}</PopLink></span> : null}</td>
       {waiting
         ? <td className="nowrap" data-l="승인요청">{orDash(showDate(requestedAt(p)))}<span className="sub">{daysText(requestedAt(p))}</span></td>
-        : <td className="nowrap" data-l="등록일">{showDate(p.app_date)}</td>}
+        : <td className="nowrap" data-l="등록일">{showDate(p.app_date)}{showTime(p.app_date) ? <span className="sub">{showTime(p.app_date)}</span> : null}</td>}
       {/* 행사일은 프로젝트 목록처럼 늘 시작일·끝일 두 줄 */}
       <td className="dates" data-l="행사일">{projectDateLines(p.project_date).map((d, i) => <span key={i}>{d}</span>)}</td>
     </>

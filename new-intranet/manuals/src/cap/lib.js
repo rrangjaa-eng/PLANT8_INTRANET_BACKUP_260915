@@ -17,15 +17,30 @@ async function dump(page) {
   });
 }
 module.exports = { open, dump, B };
-async function request(page, pro, line, { tax, date, reason, remark, intent = '저장하고 승인요청' }) {
+async function request(page, pro, line, { tax, date, reason, remark, intent = '저장하고 승인요청', files }) {
   await page.goto(B + `/payments/request?pro_num=${pro}&line=${line}`); await page.waitForLoadState('networkidle');
   if (!(await page.locator('[name=tax]').count())) console.log('REQ-BLOCKED', page.url(), (await page.evaluate(() => document.querySelector('main, .main')?.innerText || '')).slice(0, 400));
   if (tax) await page.selectOption('[name=tax]', tax);
   if (date) { await page.fill('[name=pay_date]', date); await page.waitForTimeout(200); await page.selectOption('[name=date_reason_pick]', reason || '업체 요청'); }
   await page.fill('[name=pay_remark]', remark);
+  if (files) await attach(page, files);
   await sub(page, `button:has-text("${intent}")`);
 }
 module.exports.request = request;
+// 증빙으로 붙일 가짜 파일. 상호·번호·금액은 지어낸 것이다. .png 는 스캔한 모습의 그림, .pdf 는 PDF
+const PAPER = (title, rows) => `<meta charset="utf-8"><style>body{margin:0;padding:56px 60px;font:19px "Noto Sans KR","Noto Sans CJK KR",sans-serif;color:#222;background:#fff}h1{text-align:center;letter-spacing:.5em;font-size:34px;margin:0 0 36px}table{width:100%;border-collapse:collapse}td{border:1px solid #888;padding:13px 14px}td:first-child{background:#f1f1f1;width:32%}p{text-align:center;margin-top:44px;color:#777}</style><h1>${title}</h1><table>${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table><p>설명용으로 만든 가짜 문서입니다</p>`;
+async function paper(name, title, rows) {
+  const browser = await chromium.launch(); const page = await browser.newPage({ viewport: { width: 760, height: 960 } });
+  await page.setContent(PAPER(title, rows));
+  const pdf = name.endsWith('.pdf'); const buffer = pdf ? await page.pdf({ format: 'A4', printBackground: true }) : await page.screenshot();
+  await browser.close(); return { name, mimeType: pdf ? 'application/pdf' : 'image/png', buffer };
+}
+async function attach(page, files) {
+  const n = await page.locator('.pf-list .pf-thumb').count();
+  await page.setInputFiles('input[aria-label="증빙 파일"]', files);
+  await page.waitForFunction(c => document.querySelectorAll('.pf-list button.pf-thumb').length === c && !document.querySelector('.pf-list li.up, .pf-list li.bad'), n + files.length, { timeout: 30000 });
+}
+Object.assign(module.exports, { paper, attach });
 async function sub(page, loc) { const l = typeof loc === 'string' ? page.locator(loc) : loc; await Promise.all([page.waitForResponse(r => r.request().method() === 'POST', { timeout: 20000 }), l.click()]); await page.waitForLoadState('networkidle'); await page.waitForTimeout(150); }
 async function go(page, p) { await page.goto(B + p); await page.waitForLoadState('networkidle'); }
 async function newProject(page, v) {

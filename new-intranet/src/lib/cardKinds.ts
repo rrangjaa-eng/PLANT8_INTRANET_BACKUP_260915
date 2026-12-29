@@ -56,6 +56,5 @@ export function cardUserName(pick: string, typed: string, names: readonly string
   return p !== CARD_USER_ETC ? p : pick === CARD_USER_ETC ? t : "";
 }
 
-/** 프로젝트 등록자가 잘못 붙은 법인카드 사용을 돌려보내는 단추 (프로젝트 화면과 법인카드 목록이 같은 말을 쓴다) */
+/** 없앤 단추의 이름(2026-12-29 사용자 결정). 그 전에 이 단추로 반환된 내역은 프로젝트를 다시 고를 때까지 안내에 이 이름이 보인다 */
 export const CARD_RETURN = "내 행사 아님";
-export const CARD_RETURN_ASK = "이 법인카드 사용을 내 프로젝트에서 제외하고 등록자에게 반환하시겠습니까? 프로젝트 실행가에 포함된 금액도 함께 제외됩니다.";

@@ -142,7 +142,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
           </>
         )}
         <label>클라이언트
-          <input name="client" defaultValue={f.client ?? ""} list="client-names" size={14} placeholder="이름 일부" />
+          <input name="client" defaultValue={f.client ?? ""} data-list="client-names" size={14} placeholder="이름 일부" />
           <datalist id="client-names">{clientNames.map((n) => <option key={n} value={n} />)}</datalist>
         </label>
         <label>등록자

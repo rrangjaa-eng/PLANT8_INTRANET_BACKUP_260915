@@ -20,19 +20,20 @@ vi.mock("next/navigation", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/session", () => ({ requireUser: async () => who.me, requireAdminTeam: async () => who.me, currentUser: async () => who.me }));
 
+import { markReturned } from "./returnedCard";
 import { dbUp } from "./dbUp";
 import { exec, one, pool, rows, tx } from "@/lib/db";
 import { newOnceToken } from "@/lib/onceToken";
 import type { Member } from "@/lib/roles";
 import { LINE_STATUS } from "@/lib/rules";
 import { STALE_DELETE, STALE_SAVE, verOf } from "@/lib/ver";
-import { CARD_VER, cardDeleteSeen, countReturned, deleteCardUse, getCardUse, insertCardUses, listCardUses, returnCardUse, updateCardUse, type CardUseInput } from "@/lib/repo/cards";
+import { CARD_VER, cardDeleteSeen, countReturned, deleteCardUse, getCardUse, insertCardUses, listCardUses, updateCardUse, type CardUseInput } from "@/lib/repo/cards";
 import { getLine, LINE_DELETE_VER, LINE_VER, listLines, type LineRow } from "@/lib/repo/lines";
 import { pickableCates } from "@/lib/repo/masters";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
 import { isFreeCate2 } from "@/lib/cateRules";
 import { lockLinesForEdit } from "@/lib/repo/lineLock";
-import { removeCardUse, returnCard, saveCardUse } from "@/app/(app)/cards/actions";
+import { removeCardUse, saveCardUse } from "@/app/(app)/cards/actions";
 import { addQuoteLines, removeLine, saveLinesBulk } from "@/app/(app)/projects/lineActions";
 
 const T = "__c1228";
@@ -107,14 +108,13 @@ const bind = async (proNum: number, line: number) => {
 };
 
 describe("카드 사용과 견적 항목", () => {
-  it("페이먼트에 묶인 항목이면 지우기·옮기기·돌려보내기를 막는다", async (ctx) => {
+  it("페이먼트에 묶인 항목이면 지우기·옮기기를 막는다", async (ctx) => {
     if (!up) return ctx.skip();
     const [n] = await insertCardUses(v, [item], staff);
     const pay = await bind(pro, (await linesOf(n))[0].num);
     const why = `P.NO ${pay}`;
     await expect(deleteCardUse(n, await delVer(n), admin)).rejects.toThrow(why);
     await expect(updateCardUse(n, await ver(n), { ...v, event_num: pro2 }, item, admin)).rejects.toThrow(why);
-    await expect(returnCardUse(n, pro, owner)).rejects.toThrow(why);
     expect((await linesOf(n)).map((l) => l.pro_num)).toEqual([pro]);
     expect((await getCardUse(n))?.event_num).toBe(pro);
   });
@@ -257,20 +257,12 @@ describe("등록·수정 화면에서 보낸 것", () => {
   });
 });
 
-describe("「내 행사 아님」", () => {
-  it("등록한 사람이 퇴사했으면 관리팀이 다시 골라야 한다고 알리고, 지울 때 누가 돌려보냈는지 기록에 남긴다", async (ctx) => {
+describe("앞서 「내 행사 아님」으로 반환된 내역", () => {
+  it("등록한 사람에게 건수를 알리고, 지울 때 누가 반환했는지 기록에 남긴다", async (ctx) => {
     if (!up) return ctx.skip();
-    const [a, b] = await insertCardUses(v, [item, item], staff);
-    const once = newOnceToken();
-    expect(await say(returnCard, owner, { num: a, pro_num: pro, _once: once })).toContain(`${staff.neo_name}님에게 반환했습니다. 프로젝트 실행가에서도 제외했습니다.`);
+    const [a] = await insertCardUses(v, [item], staff);
+    await markReturned(a, pro, owner.neo_name);
     expect(await countReturned(staff)).toBe(1);
-    // 등록한 사람이 같은 프로젝트에 다시 붙인 뒤 앞 전송이 또 와도 다시 빼지 않는다
-    await exec("UPDATE CARD_USED SET event_num = ? WHERE num = ?", [pro, a]);
-    expect(await say(returnCard, owner, { num: a, pro_num: pro, _once: once })).toContain("이미");
-    expect((await getCardUse(a))?.event_num).toBe(pro);
-    await exec("UPDATE CARD_USED SET event_num = NULL WHERE num = ?", [a]);
-    await exec("UPDATE fone_member SET neo_auth = 0 WHERE neo_id = ?", [staff.neo_id]);
-    expect(await say(returnCard, owner, { num: b, pro_num: pro, _once: newOnceToken() })).toContain("관리팀이 프로젝트를 다시 선택해야 합니다");
     const msg = await say(removeCardUse, admin, { num: a, _ver: await delVer(a) });
     expect(msg).toBe("삭제했습니다."); // 프로젝트에서 이미 빠져 있어 실행가 이야기를 하지 않는다
     const del = (await logs("card")).find((l) => l.action === "삭제");

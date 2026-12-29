@@ -47,6 +47,8 @@ describe("적어 둔 것을 버린다", () => {
   it("로그인 칸에 적은 것은 적던 내용으로 담지 않는다: 로그인 뒤 주소가 먼저 바뀌면 새 화면에 적던 것으로 보여 아이디가 「다시 채우지 못한 것」에 떴다. 실패했을 때의 되채우기는 보낸 폼(KEY_LOGIN)이 맡는다", () => {
     const fk = src("components/FormKeeper.tsx");
     expect(fk).toMatch(/function hold\(form: HTMLFormElement\) \{\s*if \(!form\.isConnected \|\| isGet\(form\) \|\| form\.closest\("\.login"\)\) return;/);
+    // 로그인하자마자 화면이 서기 전에 다른 화면을 열어도(답을 기다리는 중이고 주소만 바뀌었다) 보낸 로그인 폼을 새 화면에 채울 것으로 적지 않는다
+    expect(fk).toMatch(/const p = pack\(waiting && sentRec\?\.path !== "\/login" \? sentRec : null\);/);
     expect(fk).toMatch(/store\(p\.path === "\/login" \? KEY_LOGIN : KEY, p\)/);
     expect(src("app/login/page.tsx")).toMatch(/<div className="login">\s*<ActionForm/);
   });
@@ -122,7 +124,7 @@ describe("저장됐는지 모르는 채로 새로고침", () => {
   it("보낸 폼은 보낸 때의 내용과 표로, 함께 적던 것은 지금 내용으로 넘긴다. 폼을 보내지 않는 저장도 모두 asking 을 거친다", () => {
     const fk = src("components/FormKeeper.tsx");
     expect(fk).toMatch(/unsure = \(\) => waiting \|\| asked > 0 \|\| cuts\.size > 0/);
-    expect(fk).toMatch(/const p = pack\(waiting \? sentRec : null\);\s*return !!p && store\(KEY, \{ \.\.\.p, retry: true \}\);/);
+    expect(fk).toMatch(/const p = pack\(waiting && sentRec\?\.path !== "\/login" \? sentRec : null\);\s*return !!p && store\(KEY, \{ \.\.\.p, retry: true \}\);/);
     expect(fk).toMatch(/lastSent = sentRec = null;\s*waiting = false;/); // 답을 받아 화면이 바뀌면 푼다
     expect(fk).toMatch(/if \(moved\) cuts\.clear\(\);/); // 끊긴 줄은 그 화면을 떠날 때 잊는다
     expect(src("components/RowToasts.tsx")).toMatch(/r = await asking\(act, o\.job\);/);
