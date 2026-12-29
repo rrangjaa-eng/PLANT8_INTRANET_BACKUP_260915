@@ -1,6 +1,6 @@
 /**
  * 전환 때 프로젝트 번호를 다시 매긴 기록(app_sync_log 의 「번호부여」) 한 줄의 글과, 그 글에서 예전·새 번호를 읽는 법.
- * 쓰는 곳(scripts/syncMerge.settleImportedProjects)과 읽는 곳(repo/renumber)이 이 파일 하나를 쓴다: 글만 바뀌면 알림이 조용히 비지 않게.
+ * 쓰는 곳(scripts/syncMerge.renumberImported)과 읽는 곳(repo/renumber)이 이 파일 하나를 쓴다: 글만 바뀌면 알림이 조용히 비지 않게.
  */
 export const RENUMBER_KIND = "번호부여";
 /** 바뀐 번호를 프로젝트 목록 위에 알리는 날수 (사용자 결정 2026-12-28) */

@@ -25,7 +25,7 @@
 import { rebuildPaymentLines } from "../src/lib/repo/paymentLines";
 import type { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
 import { RENUMBER_KIND, renumberDetail } from "../src/lib/renumber";
-import { ANY_CODE_SQL, codeReader, planImportedCodes, withoutAnyCode, type ImportedRow } from "../src/lib/projectCode";
+import { ANY_CODE_SQL, planImportedCodes, withoutAnyCode, type ImportedRow } from "../src/lib/projectCode";
 import { amountMatchSql, NATIVE_ID_START } from "../src/lib/paymentTables";
 import { awsSql, cafe24Sql, nativeSql } from "../src/lib/origin";
 import { nowKst, projectDateKeySql, toIso, yearOfDateSql } from "../src/lib/dates";
@@ -1058,43 +1058,42 @@ async function noteApprovalChanges(c: PoolConnection, live: string, snaps: Snaps
 
 /**
  * 지운 예전 프로젝트 기록(app_project_gone)에서, 예전 인트라넷에서도 지워진 프로젝트를 뺀다.
- * 기록을 적는 곳은 화면의 프로젝트 삭제 한 곳이다(src/lib/repo/projects.ts deleteProject). 전환 때 이 표를 보고 다시 지운다(settleImportedProjects).
+ * 기록을 적는 곳은 화면의 프로젝트 삭제 한 곳이다(src/lib/repo/projects.ts deleteProject). 15분 가져오기가 이 표를 보고 다시 넣지 않는다.
+ * 전환 때는 보지 않고 비운다: 지웠던 프로젝트도 예전 자료대로 되살아난다(cutover.CUTOVER_WIPE).
  * 구버전(cafe24) 프로젝트는 예전 인트라넷 덤프에 원래 없으므로 빼지 않는다.
  */
 async function noteGone(c: PoolConnection, live: string, stage: string) {
   const G = t(live, "app_project_gone"), N = t(stage, "fone_project");
-  // live 에 다시 있다고 잊으면, 전환이 중간에 실패해 통째로 들어온 뒤 다음 회차에 기억이 전부 사라진다.
   await c.query(`DELETE g FROM ${G} g WHERE NOT EXISTS (SELECT 1 FROM ${N} x WHERE x.pro_num = g.pro_num) AND NOT ${cafe24Sql("fone_project", "g.pro_num", live)}`);
 }
 
-async function importedRows(c: PoolConnection, from: string, where = "1"): Promise<ImportedRow[]> {
+async function importedRows(c: PoolConnection, from: string): Promise<ImportedRow[]> {
   const has = async (col: string) =>
     (await rowsOf(c, `SELECT 1 FROM information_schema.COLUMNS WHERE CONCAT('\`', TABLE_SCHEMA, '\`.\`', TABLE_NAME, '\`') = ? AND COLUMN_NAME = ?`, [from, col])).length > 0;
   const y = (await has("project_edate")) ? `COALESCE(${yearOfDateSql("x.project_edate")}, 0)` : "0";
   const ry = (await has("project_appdate")) ? `COALESCE(${yearOfDateSql("x.project_appdate")}, 0)` : "0";
-  const r = await rowsOf<{ pro_num: number; name: string | null; y: number; ry: number }>(c, `SELECT x.pro_num, x.project_name name, ${y} y, ${ry} ry FROM ${from} x WHERE ${where}`);
+  const r = await rowsOf<{ pro_num: number; name: string | null; y: number; ry: number }>(c, `SELECT x.pro_num, x.project_name name, ${y} y, ${ry} ry FROM ${from} x`);
   return r.map((x) => ({ pro_num: Number(x.pro_num), name: x.name, year: Number(x.y), regYear: Number(x.ry) }));
 }
 
 /**
  * 번호가 다른 프로젝트와 겹치거나 없는 예전 인트라넷 프로젝트(2027년 번호부터)를 기록한다. 번호는 여기서 바꾸지 않는다.
  * 예전 인트라넷에서 번호를 손으로 적는 동안 새 번호를 붙이면 다음 손번호와 또 겹치므로, 새 번호는 전환 때 한 번에 붙인다(renumberImported).
- * 새 인트라넷에서 지운 프로젝트는 세지 않는다.
+ * 새 인트라넷에서 지운 프로젝트도 센다: 전환 때 되살아나 번호를 함께 쓴다. 지금은 화면에 없으므로 그렇다고 적는다.
  */
 async function noteCodeDup(c: PoolConnection, live: string, stage: string, runAt: string): Promise<number> {
-  const rows = await importedRows(
-    c, t(stage, "fone_project"),
-    `EXISTS (SELECT 1 FROM ${t(live, "fone_project")} l WHERE l.pro_num = x.pro_num) AND NOT EXISTS (SELECT 1 FROM ${t(live, "app_project_gone")} g WHERE g.pro_num = x.pro_num)`,
-  );
+  const rows = await importedRows(c, t(stage, "fone_project"));
+  const gone = new Set((await rowsOf<{ n: number }>(c, `SELECT pro_num n FROM ${t(live, "app_project_gone")}`)).map((x) => Number(x.n)));
   let n = 0;
   for (const p of planImportedCodes(rows)) {
     const rest = withoutAnyCode(p.name);
     // 예전 번호가 있었는지는 전환 때 기록(renumber.renumberDetail)과 같이 oldCode 로만 본다
-    const detail = (!p.oldCode
+    const back = gone.has(p.pro_num) ? "새 인트라넷에서 지웠지만 전환 때 되살아남. " : "";
+    const detail = (back + (!p.oldCode
       ? `번호가 없음. 전환 때 새 번호를 붙임: ${rest}`
       : p.holder === null
       ? `[${p.oldCode}] 번호가 다섯 자리가 아님. 전환 때 새 번호를 붙임: ${rest}`
-      : `[${p.oldCode}] 번호를 다른 프로젝트(안에서 쓰는 번호 ${p.holder})와 같이 씀. 전환 때 새 번호를 붙임: ${rest}`).slice(0, 500);
+      : `[${p.oldCode}] 번호를 다른 프로젝트(안에서 쓰는 번호 ${p.holder}${gone.has(p.holder) ? ", 새 인트라넷에서 지웠지만 전환 때 되살아남" : ""})와 같이 씀. 전환 때 새 번호를 붙임: ${rest}`)).slice(0, 500);
     // 전에 적은 기록은 그때의 모습이라 지우지 않는다: 지금 번호가 있다고 그때 「번호가 없음」이 틀린 기록이었는지는 알 수 없다. 지금 모습은 새 줄로 더한다
     n += await affected(
       c,
@@ -1130,80 +1129,43 @@ async function reservesOf(c: PoolConnection, db: string, have: Set<string>): Pro
 }
 
 /**
- * 전환 때, 예전 자료로 통째로 바꾼 바로 뒤에 부른다(구버전 자료를 다시 넣기 전).
- *   1) 새 인트라넷에서 지웠던 프로젝트를 다시 지운다. 화면의 삭제 규칙과 같게, 페이먼트·법인카드가 붙었거나
- *      승인요청·승인된 프로젝트에 견적 줄이 있으면 지우지 않고 기록한다.
- *   2) 번호가 겹치거나 없는 프로젝트(2027년 번호부터)에 그해 가장 큰 번호 뒤로 등록 순서대로 새 번호를 붙이고
- *      「예전 번호 → 새 번호」를 기록한다. 법인카드 내역에 복사해 둔 행사명도 맞춘다.
+ * 전환 때, 예전 자료로 통째로 바꾸고 구버전 자료를 다시 넣은 뒤에 부른다.
+ * 번호가 겹치거나 없는 프로젝트(2027년 번호부터)에 그해 가장 큰 번호 뒤로 등록 순서대로 새 번호를 붙이고
+ * 「예전 번호 → 새 번호」를 기록한다. 법인카드 내역에 복사해 둔 행사명도 맞춘다. 붙인 건수를 돌려준다.
+ * 새 인트라넷에서 지웠던 프로젝트도 다른 자료처럼 되살아난 채 둔다(사용자 결정 2026-12-29). 번호도 지웠던 일과 상관없이 같은 규칙으로 붙인다.
  */
-export async function settleImportedProjects(c: PoolConnection, db: string, log: (m: string) => void = () => {}): Promise<{ dropped: number; kept: number; renumbered: number }> {
+export async function renumberImported(c: PoolConnection, db: string, log: (m: string) => void = () => {}): Promise<number> {
   const runAt = nowKst();
   const have = new Set(await tablesOf(c, db));
   const P = t(db, "fone_project");
-  const note = (kind: string, pk: number, detail: string) =>
-    c.query(`INSERT INTO ${t(db, "app_sync_log")} (run_at, kind, tbl, pk, detail) VALUES (?, ?, 'fone_project', ?, ?)`, [runAt, kind, String(pk), detail.slice(0, 500)]);
-  const out = { dropped: 0, kept: 0, renumbered: 0 };
+  let renumbered = 0;
   await c.beginTransaction();
   try {
-    const cnt = (table: string, col: string, id: number) => (have.has(table) ? count(c, `SELECT COUNT(*) n FROM ${t(db, table)} WHERE ${q(col)} = ${id}`) : Promise.resolve(0));
-    const cols = new Set((await columnsOf(c, db, "fone_project")).map((x) => x.name));
-    // 지울 수 있는지는 화면 삭제·15분 가져오기와 같은 규칙 하나(rules.projectChildBlockSql)
-    const blocked = projectChildBlockSql("p", await childTables(c, db, have), [...cols]);
-    const gone = await rowsOf<{ pro_num: number; project_name: string | null; blocked: number }>(
-      c,
-      `SELECT p.pro_num, p.project_name, ${blocked} blocked
-       FROM ${P} p JOIN ${t(db, "app_project_gone")} g ON g.pro_num = p.pro_num ORDER BY p.pro_num`,
-  );
-    const droppedNames: (string | null)[] = [];
-    const codeOf = codeReader((await importedRows(c, P)).map((x) => x.name));
-    const seq = async (code: string) => {
-      if (!have.has("app_project_code_seq")) return;
-      await c.query(
-        `INSERT INTO ${t(db, "app_project_code_seq")} (prefix, last_no, updated_at) VALUES (?,?,?) AS new_row
-         ON DUPLICATE KEY UPDATE last_no = GREATEST(${t(db, "app_project_code_seq")}.last_no, new_row.last_no), updated_at = new_row.updated_at`,
-        [code.slice(0, 2), Number(code), runAt],
-  );
-    };
-    for (const g of gone) {
-      const id = Number(g.pro_num);
-      const pays = await cnt("QUOTATION_PAYMENT", "pro_num", id), cards = await cnt("CARD_USED", "event_num", id), lines = await cnt("QUOTATION_LINE", "pro_num", id);
-      if (Number(g.blocked)) {
-        let reserve = 0;
-        for (const r of RESERVE_PROJECT_REFS) reserve += await cnt(r.table, r.col, id);
-        await note("삭제안함", id, `새 인트라넷에서 지웠던 프로젝트지만 예전 인트라넷에 페이먼트 ${pays}건·법인카드 ${cards}건·견적 항목 ${lines}건${reserve ? `, 리저브 장부 기록 ${reserve}건` : ""}이 있어 남김: ${g.project_name ?? ""}`);
-        out.kept++;
-        continue;
-      }
-      if (lines) await c.query(`DELETE FROM ${t(db, "QUOTATION_LINE")} WHERE pro_num = ?`, [id]);
-      await c.query(`DELETE FROM ${P} WHERE pro_num = ?`, [id]);
-      // 화면에서 지울 때처럼 그 번호는 다시 쓰지 않는다.
-      const code = codeOf(g.project_name);
-      if (code) { droppedNames.push(g.project_name); await seq(code); }
-      out.dropped++;
-    }
     // 번호를 붙여 행사명 칸 폭을 넘으면 끝을 잘라 넣고 뺀 글자를 기록에 남긴다. 그대로 넣으면 DB 가 거절해 전환이 통째로 멈춘다
     const [{ width }] = await rowsOf<{ width: number }>(
       c, "SELECT CHARACTER_MAXIMUM_LENGTH width FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'fone_project' AND COLUMN_NAME = 'project_name'", [db]);
-    for (const p of planImportedCodes(await importedRows(c, P), droppedNames)) {
+    for (const p of planImportedCodes(await importedRows(c, P))) {
       const chars = [...p.name], cut = chars.slice(Number(width)).join("");
       p.name = chars.slice(0, Number(width)).join("");
       await c.query(`UPDATE ${P} SET project_name = ? WHERE pro_num = ?`, [p.name, p.pro_num]);
       if (have.has("CARD_USED")) await c.query(`UPDATE ${t(db, "CARD_USED")} SET event_tit = ? WHERE event_num = ?`, [cardEventOf({ project_name: p.name, project_date: null }).event_tit, p.pro_num]);
-      await seq(p.newCode);
-      const rest = withoutAnyCode(p.name);
-      await note(
-        RENUMBER_KIND, p.pro_num,
-        renumberDetail({ oldCode: p.oldCode, newCode: p.newCode, holder: p.holder, name: rest, cut }),
-  );
-      out.renumbered++;
+      if (have.has("app_project_code_seq"))
+        await c.query(
+          `INSERT INTO ${t(db, "app_project_code_seq")} (prefix, last_no, updated_at) VALUES (?,?,?) AS new_row
+           ON DUPLICATE KEY UPDATE last_no = GREATEST(${t(db, "app_project_code_seq")}.last_no, new_row.last_no), updated_at = new_row.updated_at`,
+          [p.newCode.slice(0, 2), Number(p.newCode), runAt],
+        );
+      const detail = renumberDetail({ oldCode: p.oldCode, newCode: p.newCode, holder: p.holder, name: withoutAnyCode(p.name), cut });
+      await c.query(`INSERT INTO ${t(db, "app_sync_log")} (run_at, kind, tbl, pk, detail) VALUES (?, ?, 'fone_project', ?, ?)`, [runAt, RENUMBER_KIND, String(p.pro_num), detail.slice(0, 500)]);
+      renumbered++;
     }
     await c.commit();
   } catch (e) {
     await c.rollback();
     throw e;
   }
-  log(`지웠던 프로젝트 ${out.dropped}건 다시 지움${out.kept ? `(딸린 자료가 있어 남긴 것 ${out.kept}건)` : ""}, 번호가 겹치거나 없던 프로젝트 ${out.renumbered}건에 새 번호를 붙임`);
-  return out;
+  log(`번호가 겹치거나 없던 프로젝트 ${renumbered}건에 새 번호를 붙임`);
+  return renumbered;
 }
 
 /**
