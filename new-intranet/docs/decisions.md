@@ -454,6 +454,7 @@
 | 2026-12-29 | 검토 | 「반려 뒤 바뀐 것」에 증빙(추가·제외·종류 바꿈)도 보인다. 증빙 첨부가 생기기 전에 반려한 사본에는 증빙이 없어 견주지 않는다 | src/lib/repo/paymentReject.ts, tests/payment-files.test.ts |
 | 2026-12-29 | 검토 | 저장 뒤에 파일을 치우는 트랜잭션(notSave)은 저장으로 세지 않고 누른 사람의 자격도 다시 보지 않는다: 치우다 실패해도 앞의 저장이 실패한 것처럼 답하지 않는다 | src/lib/db.ts, src/lib/repo/paymentFiles.ts |
 | 2026-12-29 | 검토 | 같은 브라우저에서 다른 직원으로 로그인하면 앞 직원이 고르거나 올리던 증빙도 화면에서 지운다 | src/lib/action.ts, src/components/FilesHold.tsx |
+| 2026-12-29 | 검토 | 지난 증빙 치우기는 직원의 저장이 아니다: 저장 감싸개(change·reply)를 쓰지 않고, 치울 때만 직원을 적지 않은 채 저장 관문을 지난다. 화면만 연 직원이 「최근 저장한 사람」에 나와 전환 예약을 막지 않게 | src/lib/repo/paymentFiles.ts, src/app/(app)/files/prune/route.ts |
 | 2026-12-29 | 검토 | 오래된 휴대폰에 없는 브라우저 기능은 lib/browser.ts·lib/onceToken.ts 에서만 부른다. 화면 코드가 바로 부르면 시험이 막는다 | src/lib/browser.ts, tests/old-browser.test.ts |
 | 2026-12-28 | 불편-114, 115 | 이월 후보에 행사명 검색·머리글 정렬·건수, 확정한 줄에 「이월 되돌리기」(수정 화면과 같은 carryDecide). 확정은 한 건씩 그대로. 화면이 계산하는 금액으로 정렬하므로 SQL 대신 orderSql 과 같은 규칙의 sort.sortList 를 쓴다 | (app)/projects/carry/page.tsx, src/lib/sort.ts |
 | 2026-12-28 | 불편-116 | 대조표 머리글 정렬(출력도 같은 순서)과 화면 아래에 늘 보이는 저장 단추(.actions.stick) | (app)/ledger/page.tsx, src/app/globals.css |

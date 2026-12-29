@@ -22,6 +22,8 @@ import { storedAmount, won } from "../money";
 import { QUO_NUM_LEN } from "../schema";
 import { getSettings } from "../settings";
 import { savesBlocked } from "../cutover";
+import { withOnceSlot } from "../once";
+import { enterSave } from "../saveGate";
 import { taxNameOf } from "../taxFormula";
 import { savedAmounts } from "../payAmount";
 import { sameVer } from "../ver";
@@ -432,8 +434,18 @@ const WIPE_AFTER_MIN = 10;
  *   - 떨어진 지 UNLINKED_KEEP_DAYS 일이 지난 파일을 지운다.
  *   - 올린 지 FILE_KEEP_YEARS 년이 지난 파일은 내용만 지운다. 이름은 페이먼트에 남아 「무엇이 있었는지」는 알 수 있다.
  */
-export async function pruneFiles(): Promise<number> {
-  if (await savesBlocked()) return 0; // 전환·DB 되살리기 중에는 연결이 잠시 비어 보인다
+export const pruneFiles = (): Promise<number> => withOnceSlot(async () => {
+  // 전환·DB 되살리기 중에는 연결이 잠시 비어 보여 치우지 않고, 치우는 동안에는 전환이 시작되지 않게 저장 관문을 지난다.
+  // 누가 저장한 것이 아니므로 직원은 적지 않는다: 적으면 화면만 연 직원이 「최근 저장한 사람」에 나와 전환 예약을 막는다
+  const leave = await enterSave();
+  if (!leave) return 0;
+  try {
+    return await pruneNow();
+  } finally {
+    await leave();
+  }
+});
+async function pruneNow(): Promise<number> {
   const now = nowKst();
   const ago = async (n: number, unit: "DAY" | "MINUTE" | "YEAR") => (await one<{ d: string }>(`SELECT DATE_FORMAT(DATE_SUB(?, INTERVAL ${n} ${unit}), '%Y-%m-%d %H:%i:%s') d`, [now]))!.d;
   const lost = await rows<{ id: number; name: string; kind: string; last_pay: number | null }>(`SELECT F.id, F.name, F.kind, F.last_pay FROM app_file F WHERE F.unlinked_at IS NULL AND ${LOOSE} LIMIT 500`);

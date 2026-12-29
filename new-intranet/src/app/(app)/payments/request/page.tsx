@@ -77,7 +77,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   const existing = got?.p;
   if (first(raw.num) && !existing) redirect(withMsg("/payments", "페이먼트를 찾을 수 없습니다. 이미 삭제되었을 수 있습니다.", "error"));
   if (existing && !canSeePayment(me, existing)) redirect(withMsg("/payments", PAYMENT_HIDDEN, "error"));
-  const p = existing ? await projectOfPayment(me, existing) : await projectFor(me, idOf(first(raw.pro_num)));
+  const p = existing ? await projectOfPayment(me, existing, got.project) : await projectFor(me, idOf(first(raw.pro_num)));
   const proNum = p.pro_num;
   const linesPage = `/projects/${proNum}/lines`;
   const lineNums = existing

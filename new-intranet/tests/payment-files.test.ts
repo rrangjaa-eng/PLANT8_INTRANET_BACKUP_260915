@@ -423,8 +423,14 @@ describe("페이먼트에 붙이고 빼기", () => {
     const [a] = await put(me, pay);
     const old = (id: number) => exec(`UPDATE app_file SET uploaded_at = DATE_SUB(uploaded_at, INTERVAL ${FILE_KEEP_YEARS} YEAR) WHERE id = ?`, [id]);
     await old(a.id);
+    // 화면만 연 직원을 「최근 저장한 사람」으로 적지 않는다: 적으면 전환 예약이 막힌다
+    await exec("DELETE FROM app_saver WHERE actor_id = ?", [me.neo_id]);
     const t = Date.now();
-    expect(await pruneSoon(t)).toBe(true);
+    const route = fs.readFileSync(path.join(__dirname, "../src/app/(app)/files/prune/route.ts"), "utf8");
+    expect(route).not.toMatch(/\b(change|reply|run)\(/);
+    expect(await as(me, () => pruneSoon(t))).toBe(true);
+    expect(await one("SELECT 1 x FROM app_saver WHERE actor_id = ?", [me.neo_id])).toBeUndefined();
+    expect(await one("SELECT 1 x FROM app_save_running")).toBeUndefined();
     expect(await col(a.id, "wiped_at")).not.toBeNull(); // 돌아왔을 때 이미 지워져 있다
     const b = (await put(me, pay, "b.pdf"))[1];
     await old(b.id);

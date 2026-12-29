@@ -24,9 +24,9 @@ export const PAYMENT_HIDDEN = "볼 수 없는 페이먼트입니다. 본인이 �
  * 이미 올린 페이먼트의 프로젝트. 본인이 올린 페이먼트는 다른 팀으로 옮겨 그 프로젝트를 볼 수 없게 됐어도 열고 고칠 수 있다
  * (프로젝트 화면 자체는 여전히 열리지 않는다). 볼 수 없는 페이먼트면 까닭을 알린다. 페이먼트를 여는 곳은 모두 이 함수를 지난다.
  */
-export async function projectOfPayment(me: Member, pay: Payment): Promise<Project> {
+export async function projectOfPayment(me: Member, pay: Payment, read?: Project): Promise<Project> {
   if (!canSeePayment(me, pay)) throw new FormError(PAYMENT_HIDDEN);
-  const p = await getProject(pay.pro_num);
+  const p = read ?? (await getProject(pay.pro_num));
   if (p && canHandlePayment(me, pay, p)) return p;
   return projectFor(me, pay.pro_num);
 }
