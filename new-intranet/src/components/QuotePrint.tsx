@@ -1,5 +1,6 @@
 import { REPORT_TOTAL, type ReportItem } from "@/lib/reportInfo";
 import type { QuotePrintLine } from "@/lib/quotePrint";
+import { textCell } from "@/lib/payPrint";
 import { PrintFoot, PrintHead, type PrintStamp } from "./PrintHead";
 import { PrintInfo } from "./PrintInfo";
 
@@ -21,9 +22,9 @@ export function QuotePrint(props: PrintStamp & { code: string; info: ReportItem[
         <tbody>
           {p.lines.map((l) => (
             <tr key={l.num}>
-              <td className="l">{l.cate1}</td><td className="l">{l.cate2}</td>
+              <td className="l">{l.cate1}</td><td className={textCell(l.cate2)}>{l.cate2}</td>
               <td className="n">{l.price}</td><td className="n">{l.qty}</td><td className="n">{l.day}</td>
-              <td className="n">{l.expect}</td><td className="l memo">{l.remark}</td>
+              <td className="n">{l.expect}</td><td className={textCell(l.remark)}>{l.remark}</td>
             </tr>
           ))}
         </tbody>
