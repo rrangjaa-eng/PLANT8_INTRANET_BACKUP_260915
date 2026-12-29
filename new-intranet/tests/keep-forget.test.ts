@@ -40,7 +40,7 @@ describe("적어 둔 것을 버린다", () => {
   });
   it("자료 판이 바뀐 탭과 스스로 로그아웃한 로그인 화면이 그것을 부른다. 로그인이 풀린 것은 주소에 까닭·돌아갈 곳이 붙어 와 지우지 않는다", () => {
     expect(src("components/DataEpoch.tsx")).toMatch(/seen !== value\) forgetKept\(\)/);
-    expect(src("components/FormKeeper.tsx")).toMatch(/if \(pathname === "\/login"\) \{\s*markBase\(true\);[^\n]*\n[^\n]*\n\s*if \(!query\) return forgetKept\(\);/);
+    expect(src("components/FormKeeper.tsx")).toMatch(/if \(pathname === "\/login"\) \{\s*markBase\(true\);[^\n]*\n[^\n]*\n\s*if \(!query\) \{\s*setOwner\(""\);[^\n]*\n\s*return forgetKept\(\);/);
     expect(src("app/login/actions.ts").match(/endSession\(\);\s*redirect\("\/login"\);/g)).toHaveLength(2); // 안내·돌아갈 곳을 붙이면 지우지 않게 된다
     expect(src("lib/session.ts")).toMatch(/redirect\("\/login" \+ qs\(\{ next: [^\n]*expired: ended \}\)\)/);
   });

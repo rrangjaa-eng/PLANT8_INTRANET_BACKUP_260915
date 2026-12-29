@@ -3,6 +3,7 @@ import { createHmac } from "node:crypto";
 import { savesBlocked } from "./cutover";
 import { enterSave, othersSaving } from "./saveGate";
 import { fromOldData, OLD_DATA } from "./dataEpoch";
+import { WHO_HEADER } from "./dataEpochHeader";
 import { currentUser } from "./session";
 import { RESTORE_HOLD_MSG, restoreHeld } from "./restoreHold";
 import { headers } from "next/headers";
@@ -148,16 +149,23 @@ async function saver() {
   }
 }
 
-/** 자료가 통째로 바뀌기 전에 연 화면에서 온 저장(lib/dataEpoch.ts) */
-class OldData extends FormError {
-  constructor() {
-    super(OLD_DATA);
-  }
+/** 이 화면에서는 저장할 수 없다: 자료가 통째로 바뀌기 전에 연 화면(lib/dataEpoch.ts)이거나 다른 직원이 연 화면이다. 새로 읽어야 하므로 stale 로 답한다 */
+class OldData extends StaleForm {}
+
+/**
+ * 저장하는 직원이 그 화면을 연 직원인가. 다른 탭에서 다른 직원으로 로그인하면 로그인은 바로 바뀌는데 열어 둔 화면은 앞 직원의 것이라,
+ * 앞 직원이 적거나 체크한 것이 새 직원의 이름으로 저장됐다. 번호를 보내지 않은 요청(화면이 켜지기 전에 브라우저가 보낸 폼)은 막 연 화면이다
+ */
+async function ownScreen(me: Awaited<ReturnType<typeof saver>>) {
+  const sent = (await headers()).get(WHO_HEADER);
+  if (me && sent && sent !== String(me.neo_no))
+    throw new OldData(`다른 직원이 열어 둔 화면이라 저장하지 않았습니다. 지금은 ${me.neo_name} 님으로 로그인되어 있습니다. 화면을 새로 열었으니 내용을 확인하고 다시 적어 주세요.`);
 }
 
 /** 저장 관문(saveGate.ts)을 지난다. 막혀 있으면 까닭을 안내한다. 돌려준 함수는 저장이 어떻게 끝나든 부른다 */
 async function enter(): Promise<() => Promise<void>> {
   const who = await saver();
+  await ownScreen(who);
   // 물어보는 사이 막힘이 풀렸으면 까닭이 없다: 한 번 더 들어가 본다
   for (let i = 0; i < 2; i++) {
     const leave = await enterSave(who);
@@ -169,7 +177,7 @@ async function enter(): Promise<() => Promise<void>> {
       });
       if (!old) return leave;
       await leave();
-      throw new OldData();
+      throw new OldData(OLD_DATA);
     }
     const blocked = await savesBlocked();
     if (blocked) throw new FormError(blocked);
@@ -204,7 +212,10 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       // 전환이 예약됐거나 진행 중이면 저장을 받지 않는다(저장해도 전환 때 사라진다). 로그인·예약 취소만 예외(duringCutover)
       // DB 되살리기는 따로 본다: 전환 중에 되는 일도 되살리는 동안 저장하면 사라진다(5차 검토 60)
       if (!opts.duringCutover) leave = await enter();
-      else if (!opts.duringRestore && (await restoreHeld())) throw new FormError(RESTORE_HOLD_MSG);
+      else if (!opts.duringRestore) {
+        await ownScreen(await saver());
+        if (await restoreHeld()) throw new FormError(RESTORE_HOLD_MSG);
+      }
       if (fd)
         for (const [k, v] of fd.entries())
           if (typeof v === "string" && !SKIP.has(k) && !k.startsWith("$") && ASTRAL.test(v))

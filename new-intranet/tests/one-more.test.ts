@@ -6,6 +6,8 @@ import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("react", async (real) => ({ ...(await real<typeof import("react")>()), ...(await import("./runHooks")).hooks }));
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
 import { useAsk } from "@/components/useAsk";
 import type { Reply } from "@/lib/action";
@@ -18,6 +20,7 @@ beforeEach(() => {
   box = {};
   say = [];
   confirm.mockClear();
+  refresh.mockClear();
   vi.stubGlobal("window", { confirm, addEventListener: () => {}, dispatchEvent: () => true });
   vi.stubGlobal("location", { pathname: "/projects" });
   vi.stubGlobal("document", { querySelector: () => ({ dataset: { who: "10" } }), forms: [] });
@@ -76,6 +79,12 @@ describe("작은 창(useAsk)", () => {
     expect(confirm).not.toHaveBeenCalled();
     expect(s.used.size).toBe(1);
     expect(a.done).toHaveBeenCalledTimes(1);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+  it("다른 직원으로 바뀌어 거절되면(stale) 안내하고 화면 틀을 다시 받는다", async () => {
+    const s = server(), a = open({ ...s, action: async () => ({ ok: false, stale: true, msg: "직원이 바뀜" }) }, { on: false });
+    await a.press("가");
+    expect([a.error(), refresh.mock.calls.length, a.done.mock.calls.length]).toEqual(["직원이 바뀜", 1, 0]);
   });
 });
 

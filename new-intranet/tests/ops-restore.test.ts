@@ -1,6 +1,6 @@
 /** DB 되살리기 스크립트(deploy/restore-db.sh)를 가짜 gcloud 로 돌림 */
 import { describe, expect, it } from "vitest";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { CUT_AT, DB, HOLD, LOCK, PROJECT, read, restoreFakes, restoreState, runRestore } from "./opsFakes";
 
 /** 운영 DB 로 들여오기(복제본에 로그인 끊기를 적는 들여오기와 구분) */
@@ -11,7 +11,14 @@ describe("DB 되살리기 스크립트", () => {
     const r = runRestore(["--practice", "2026-12-20 15:00"]);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain("2026-12-20T06:00:00Z");
-    expect(r.calls).toMatch(/sql instances clone \S+ \S+-at-12201500-r\d{8} --point-in-time=2026-12-20T06:00:00Z --async/);
+    expect(r.calls).toMatch(/sql instances clone \S+ \S+-at-12201500-r\d{8}-[0-9a-f]{8} --point-in-time=2026-12-20T06:00:00Z --async/);
+  });
+  it("같은 때 시작한 두 실행도 복제본 이름이 다르다: 겹치면 만들지 못한 쪽이 끝날 때 다른 쪽 복제본을 지운다", () => {
+    const line = read("deploy/restore-db.sh").match(/^CLONE="\$\{INSTANCE\}.*$/m)![0];
+    const r = spawnSync("bash", ["-c", `date() { echo 1; }; INSTANCE=db; WHEN_SEC=1; for i in 1 2 3; do ${line}; echo "$CLONE"; done`], { encoding: "utf8" });
+    const names = r.stdout.trim().split("\n");
+    expect(names, r.stderr).toHaveLength(3);
+    expect(new Set(names).size, r.stdout).toBe(3);
   });
   it("연습은 저장을 막지도 가져오기를 멈추지도 않는다", () => {
     const r = runRestore(["--practice", "2026-12-20 15:00"]);
@@ -200,7 +207,7 @@ describe("DB 되살리기 스크립트", () => {
   it("백업 번호로도 같은 길을 간다: 운영에 바로 덮지 않고 복제본에 되살려 쓴다", () => {
     const r = runRestore(["--backup", "123"], "되살리기\n");
     expect(r.status, r.stderr).toBe(0);
-    expect(r.calls).toMatch(/sql backups restore 123 --restore-instance=\S+-at-12010305-r\d{8} --backup-instance=\S+/);
+    expect(r.calls).toMatch(/sql backups restore 123 --restore-instance=\S+-at-12010305-r\d{8}-[0-9a-f]{8} --backup-instance=\S+/);
     expect(r.calls).not.toContain("--point-in-time");
     expect(r.calls).toContain("backups create");
     expect(r.stdout).toContain("8일보다 전 자료");

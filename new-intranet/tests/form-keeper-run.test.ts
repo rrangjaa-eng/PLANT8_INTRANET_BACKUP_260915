@@ -285,3 +285,124 @@ describe("다시 채우는 기한 (삼-08)", () => {
     a.leave();
   });
 });
+
+describe("다른 직원으로 바뀐 화면", () => {
+  /** 탭들이 함께 쓰는 저장소. put: 다른 탭이 적고 알린다 */
+  const shared = () => {
+    const kept: Record<string, string> = {}, went: string[] = [], html: string[] = [];
+    vi.stubGlobal("localStorage", { getItem: (k: string) => kept[k] ?? null, setItem: (k: string, v: string) => void (kept[k] = v) });
+    Object.assign(location, { origin: "http://h.test", replace: (u: string) => void went.push(decodeURIComponent(u)) });
+    Object.assign((doc as unknown as Document).documentElement, { setAttribute: (k: string) => void html.push(k) });
+    return { kept, went, html, now: () => JSON.parse(kept["p8:who"]) as { who: string; at: number },
+      put: (who: string, at = Date.now()) => { kept["p8:who"] = JSON.stringify({ who, at }); window.dispatchEvent(new Event("storage")); } };
+  };
+  it("다른 탭에서 다른 직원으로 로그인하면 바로 내용을 가리고 적던 것을 버리고 프로젝트 목록으로 새로 연다(앞 직원이 고른 것이 든 주소로 열지 않는다). 멈춰도 화면의 주인은 그대로다", async () => {
+    const t = shared();
+    const f = new Form("bulk-due", new Input("due", "")), a = await start("/payments/request", "pro_num=1&line=10&line=11", f);
+    const { useOwner } = await import("@/components/DataEpoch"), { isDirty, markDirty } = await import("@/components/dirtyForms"), { leave } = await import("@/components/leftOver");
+    const { ownerNow } = await import("@/components/tabStore");
+    const page = run.mount(({ of }: { of: string }) => (useOwner(of), null), { of: "10" });
+    expect(t.now().who).toBe("10"); // 이 탭도 다른 탭에 알린다
+    await a.type(f, "due", "2027-01-05");
+    markDirty(f as never);
+    leave("x", [{ why: "gone", text: "가" }]);
+    t.put("10"); // 같은 직원이 다른 탭을 열었다
+    window.dispatchEvent(new Event("focus"));
+    expect([t.went, t.html, a.left()]).toEqual([[], [], ["gone|가"]]);
+    t.put(""); // 다른 탭에서 로그인 단추를 눌렀다. 누구인지는 화면을 받아야 안다
+    expect(t.went).toEqual([]);
+    t.put("11");
+    expect([t.went, t.html, a.left(), isDirty(), ownerNow()]).toEqual([[expect.stringMatching(/^\/projects\?error=로그인한 직원이 바뀌어/)], ["data-other"], [], false, "10"]);
+    const next = new Form("bulk-due", new Input("due", "")); // 새로 열리기 전에 화면이 또 바뀌어도 되살리지 않는다
+    await show(next);
+    expect(next.get("due")).toBe("");
+    t.put("10"); // 새로 여는 것이 멈춘 뒤 앞 직원이 다시 로그인했다: 가려진 채 두지 않는다
+    expect(t.went).toHaveLength(2);
+    page.unmount();
+    t.put("12");
+    expect(t.went).toHaveLength(2);
+    a.leave();
+  });
+  it("저장이 거절돼 새 직원의 틀을 받았으면 새로 열고 안내한다. 주소에 있던 앞 직원의 안내는 넘기지 않는다", async () => {
+    const t = shared();
+    Object.assign(at, { path: "/projects", query: "error=앞 직원의 오류" });
+    const { useOwner } = await import("@/components/DataEpoch");
+    const page = run.mount(({ of }: { of: string }) => (useOwner(of), null), { of: "10" });
+    page.update({ of: "11" });
+    expect(t.went).toEqual([expect.stringMatching(/^\/projects\?error=로그인한 직원이 바뀌어.*누른 저장은 받지 않았습니다\.$/)]);
+    expect(t.now().who).toBe("10"); // 알리는 것은 새로 연 문서가 한다
+    page.unmount();
+  });
+  it("로그인이 풀린 동안 다른 직원이 다녀갔어도, 같은 직원이 다시 로그인하면 적던 것을 그대로 채운다", async () => {
+    const t = shared();
+    vi.stubGlobal("performance", { timeOrigin: Date.now() - 1 });
+    const f = new Form("memo", new Input("m", "")), a = await start("/payments", "", f);
+    const { useOwner } = await import("@/components/DataEpoch");
+    const Page = ({ of }: { of: string }) => (useOwner(of), null), page = run.mount(Page, { of: "10" });
+    await a.type(f, "m", "적던 글");
+    await a.send(f);
+    page.unmount();
+    const login = new Form("login", new Input("id", ""));
+    await a.go("/login", "next=%2Fpayments");
+    await show(login);
+    vi.setSystemTime(Date.now() + 1000);
+    t.put("11"); // 다른 탭에서 로그인했다 나갔다
+    vi.setSystemTime(Date.now() + 1000);
+    await a.send(login);
+    expect(t.now().who).toBe(""); // 다른 탭에 알렸다
+    vi.setSystemTime(Date.now() + 1000);
+    const again = new Form("memo", new Input("m", ""));
+    run.mount(Page, { of: "10" });
+    await a.go("/payments", "");
+    await show(again);
+    expect([t.went, again.get("m"), t.now().who]).toEqual([[], "적던 글", "10"]);
+    a.leave();
+  });
+  it("로그인이 풀린 화면에 다른 직원이 로그인하면 새로 열고, 스스로 로그아웃한 뒤면 새로 열지 않는다", async () => {
+    const t = shared(), a = await start("/payments", "", new Form("f", new Input("m", "")));
+    const { useOwner } = await import("@/components/DataEpoch"), { ownerNow } = await import("@/components/tabStore");
+    const Page = ({ of }: { of: string }) => (useOwner(of), null);
+    run.mount(Page, { of: "10" }).unmount();
+    await a.go("/login", "next=%2Fpayments");
+    expect(ownerNow()).toBe("10");
+    await a.go("/login", ""); // 스스로 로그아웃
+    vi.setSystemTime(Date.now() + 1000);
+    const login = new Form("login", new Input("id", ""));
+    await show(login);
+    await a.send(login);
+    run.mount(Page, { of: "13" }).unmount();
+    expect([t.went, ownerNow(), t.now().who]).toEqual([[], "13", "13"]);
+    await a.go("/login", "next=%2Fpayments");
+    run.mount(Page, { of: "14" }).unmount();
+    expect([t.went.length, ownerNow()]).toEqual([1, "13"]);
+    a.leave();
+  });
+  it("다른 직원이 로그인한 뒤에 늦게 뜬 앞 직원의 화면은 다른 탭에 알리지 않고 저만 새로 연다. 그 뒤에 부른 화면은 알린다", async () => {
+    for (const [at, late, who = "11"] of [[5, true], [-5, false], [HOURS, false], [5, true, ""]] as const) { // 이 문서를 부른 때와 견준 때(ms). 앞으로 간 시계로 적힌 것은 믿지 않는다
+      vi.resetModules();
+      vi.stubGlobal("performance", { timeOrigin: Date.now() - 100 });
+      const t = shared();
+      t.put(who, performance.timeOrigin + at); // "": 다른 탭에서 로그인 단추를 눌렀다
+      const { useOwner } = await import("@/components/DataEpoch");
+      run.mount(({ of }: { of: string }) => (useOwner(of), null), { of: "10" }).unmount();
+      expect([t.went.length, t.now().who], String(at)).toEqual(late ? [1, who] : [0, "10"]);
+    }
+  });
+  it("자료 판이 바뀐 뒤 같은 탭에서 처음 연 문서도 화면을 연 직원 번호를 보낸다. 저장소를 못 쓰면 틀을 새로 받은 때만 안다", async () => {
+    const t = shared(), sent: (string | null)[] = [];
+    vi.stubGlobal("localStorage", { getItem: () => '{"who":"99","at":1}', setItem: () => { throw new Error("막힘"); } });
+    Object.assign(window, { fetch: async (_: string, i: RequestInit) => { sent.push(new Headers(i.headers).get("x-p8-who")); return new Response(); } });
+    box["p8:epoch"] = "1.0";
+    Object.assign(at, { path: "/payments", query: "" });
+    const { DataEpoch } = await import("@/components/DataEpoch");
+    const frame = run.mount(DataEpoch, { value: "2.0", who: "10" });
+    window.dispatchEvent(new Event("focus"));
+    await window.fetch("/payments");
+    expect([sent, t.went]).toEqual([["10"], []]);
+    frame.unmount();
+  });
+  it("가린 화면은 화면에도 종이에도 안내만 보인다", () => {
+    const css = readFileSync("src/app/globals.css", "utf8");
+    expect(css).toMatch(/\nhtml\[data-other\] body \{ display: none; \}\nhtml\[data-other\]::before \{ content: "로그인한 직원이 바뀌어/);
+  });
+});

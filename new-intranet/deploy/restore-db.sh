@@ -425,8 +425,8 @@ else
   WHEN_SEC="$(TZ=Asia/Seoul date -d "$WHEN_KST" +%s)" || { echo "시각을 읽지 못했습니다: $WHEN_KST"; exit 1; }
 fi
 WHEN_UTC="$(date -u -d "@$WHEN_SEC" +%Y-%m-%dT%H:%M:%SZ)"
-# 지운 인스턴스 이름은 한동안 다시 못 쓰므로(연습 뒤 실제 실행 등) 실행 시각을 붙여 늘 새 이름
-CLONE="${INSTANCE}-at-$(TZ=Asia/Seoul date -d "@$WHEN_SEC" +%m%d%H%M)-r$(date +%d%H%M%S)"
+# 지운 인스턴스 이름은 한동안 다시 못 쓰고 받아 둔 파일(restore/이름…)도 겹치므로, 실행 시각과 무작위 여덟 글자를 붙여 늘 새 이름. 시각만 붙이면 같은 때 시작한 두 실행의 이름이 겹쳐, 만들지 못한 쪽이 끝날 때 다른 쪽 복제본을 지운다
+CLONE="${INSTANCE}-at-$(TZ=Asia/Seoul date -d "@$WHEN_SEC" +%m%d%H%M)-r$(date +%d%H%M%S)-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
 echo "되살릴 때: $WHEN_KST (한국) = $WHEN_UTC (UTC), 복제본 이름: $CLONE"
 
 # 1 = 앞선 되살리기가 운영 DB 를 비운 뒤 멈춘 것을 다시 한다: 지금 운영 DB 는 반쯤 바뀐 것이라 백업·변경 기록은 처음 받아 둔 것을 쓴다

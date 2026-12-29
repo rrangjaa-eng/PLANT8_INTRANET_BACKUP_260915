@@ -150,6 +150,9 @@ tfoot td.g { background: var(--total-gold); }
 .chip.info { color: #1f6f8b; }
 
 .flash { padding: 8px 12px; overflow-wrap: anywhere; } /* 띄어쓰기 없는 긴 행사명·업체명이 띠 밖으로 나가지 않게 */
+/* 다른 직원으로 로그인해 새로 여는 중인 화면(DataEpoch.leaveIfOther): 앞 직원의 화면을 보이지도 누르지도 인쇄하지도 못하게 한다 */
+html[data-other] body { display: none; }
+html[data-other]::before { content: "로그인한 직원이 바뀌어 화면을 새로 여는 중입니다. 새로 열리지 않으면 새로 고쳐 주세요."; display: block; padding: 24px; font-family: var(--font); }
 .flash.msg { background: var(--ok-soft); color: #2e6b1a; }
 .flash.error { background: var(--bad-soft); color: var(--bad-text); }
 
@@ -1103,6 +1106,22 @@ tr.picked { background: #fffbe6; }
 .lines-tbl .adjust-remark > .clash-note { flex: 1 0 100%; order: 1; }
 .lines-tbl .adjust-pick { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; font-size: 12px; }
 .lines-tbl input.cell.in.need { border-color: #c0392b; background: #fff5f5; }
+/* 실행가 표가 놓인 자리가 1200px 보다 좁은 PC(1366 화면 125% = 1093, 1280 화면 125% = 1024, 왼쪽 메뉴를 펼쳤거나 「크게 보기」를 켠 때): 글자와 금액(아홉 자리)·업체명(여덟 자) 칸은 그대로 두고,
+   나란히 놓던 것을 위아래로 놓고 긴 글은 줄을 바꿔 옆으로 밀리지 않게 한다. 자리는 창 폭만으로 정해지지 않아 @media 폭이 아니라 표 상자의 폭(@container)으로 가른다 */
+@media screen and (min-width: 761px) {
+  .tbl-wrap.lines-tbl { container: lines / inline-size; }
+  @container lines (max-width: 1199px) {
+    .lines-tbl td { padding: 3px 2px; }
+    .lines-tbl .cell.calc:not(input) { padding: 3px 0; }
+    .lines-tbl span.cell:not(.n) { min-width: 60px; white-space: normal; overflow-wrap: anywhere; }
+    .lines-tbl td.pick :is(select, input).cell.in { min-width: 76px; }
+    .lines-tbl td.few input.cell.n.in { min-width: 42px; } /* 「1,600」이 들어가는 폭 */
+    .lines-tbl td.pick-cell .line-move { display: flex; width: 22px; margin: 0 auto; }
+    .lines-tbl td.pick-cell input[type="checkbox"] { display: block; margin: 4px auto 0; }
+    .lines-tbl .adjust-remark > input.cell.in { flex-basis: 100%; }
+    .lines-tbl td.row-actions { width: 80px; min-width: 80px; white-space: normal; }
+  }
+}
 .adjust-tag { display: inline-block; padding: 1px 8px; border: 1px solid #b08900; background: #fff8e1; color: #6b5200; font-size: 12px; white-space: nowrap; }
 /* 전환 뒤 예전 인트라넷 입력 안내: 문단과 같은 위아래 여백(안에 「확인함」 양식이 있어 p 대신 div) */
 .old-input{margin:1em 0}

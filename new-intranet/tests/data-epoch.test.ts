@@ -7,14 +7,14 @@ import mysql from "mysql2/promise";
 import fs from "node:fs";
 import { dbUp } from "./dbUp";
 vi.mock("server-only", () => ({}));
-const req = vi.hoisted(() => ({ h: {} as Record<string, string> }));
+const req = vi.hoisted(() => ({ h: {} as Record<string, string>, me: null as { neo_no: number; neo_id: string; neo_name: string } | null }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-p8-path": "/payments/1000005", ...req.h }) }));
-vi.mock("@/lib/session", () => ({ currentUser: async () => null }));
+vi.mock("@/lib/session", () => ({ currentUser: async () => req.me }));
 import { connectionOptions, exec, one, pool } from "@/lib/db";
 import { reply, run } from "@/lib/action";
 import { cancelCutover, cutoverSeen, finishCutover, getCutover } from "@/lib/cutover";
 import { dataEpoch, OLD_DATA } from "@/lib/dataEpoch";
-import { EPOCH_HEADER, withEpoch } from "@/lib/dataEpochHeader";
+import { EPOCH_HEADER, WHO_HEADER, withEpoch } from "@/lib/dataEpochHeader";
 import { cutAllSessions, cutSessions } from "@/lib/repo/members";
 
 const SRC = process.env.DB_NAME || "PLANT8_INTRANET";
@@ -43,6 +43,7 @@ beforeEach(async () => {
   await exec("DELETE FROM app_session_cut");
   await exec("INSERT INTO app_cutover (id, status) VALUES (1, 'canceled')");
   req.h = {};
+  req.me = null;
 });
 
 /** 진행 중이던 전환이 끝난 모습(끝내기는 진행 중일 때만 된다) */
@@ -107,6 +108,27 @@ describe("자료 판", () => {
   });
 });
 
+describe("다른 직원이 연 화면", () => {
+  const seen = (who?: string) => (req.h = { "next-action": "x", [EPOCH_HEADER]: ".0", ...(who === undefined ? {} : { [WHO_HEADER]: who }) });
+  it("다른 탭에서 다른 직원으로 로그인했으면 앞 직원이 열어 둔 화면의 저장을 받지 않고 새로 읽게 한다. 같은 직원·번호를 모르는 화면은 받는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    req.me = { neo_no: 11, neo_id: "b", neo_name: "나직원" };
+    for (const who of ["11", undefined]) { seen(who); expect(await save()).toEqual(OK); }
+    seen("10");
+    let ran = false;
+    const fn = async () => { ran = true; return { ok: true, msg: "" }; };
+    expect(await reply([], fn)).toMatchObject({ ok: false, stale: true, msg: expect.stringMatching(/^다른 직원이 열어 둔 화면이라 저장하지 않았습니다.*나직원/) });
+    for (const opts of [{}, { duringCutover: true }]) {
+      const e = await run(new FormData(), fn, "/payments", opts).catch((x) => x as { digest?: string });
+      expect(decodeURIComponent((e as { digest: string }).digest)).toMatch(/;\/projects\?error=다른 직원이 열어 둔/);
+    }
+    expect(ran).toBe(false);
+    // 로그인은 직원을 바꾸는 일이라 받는다
+    expect(await run(new FormData(), async () => "들어감", "/login", { duringCutover: true, duringRestore: true })).toBe("들어감");
+    expect(Number((await one<{ n: number }>("SELECT COUNT(*) n FROM app_save_running"))!.n)).toBe(0);
+  });
+});
+
 describe("화면이 판을 붙이는 곳", () => {
   it("이 사이트로 가는 요청에만 붙이고, 있던 머리글과 보낼 내용은 그대로 둔다", async () => {
     const seen: [string, RequestInit | undefined][] = [];
@@ -116,9 +138,16 @@ describe("화면이 판을 붙이는 곳", () => {
     const h = new Headers(seen[0][1]!.headers);
     expect([h.get(EPOCH_HEADER), h.get("next-action"), seen[0][1]!.method, seen[0][1]!.body]).toEqual(["7.0", "a", "POST", "b"]);
     expect(seen[1][1]).toBeUndefined();
+    expect(h.has(WHO_HEADER)).toBe(false);
+    let who = "10";
+    const g = withEpoch((async (u: string, i?: RequestInit) => { seen.push([String(u), i]); return new Response(); }) as typeof fetch, "7.0", "http://h.test", () => who);
+    await g("/a");
+    who = "11";
+    await g("/a");
+    expect(seen.slice(2).map(([, i]) => new Headers(i!.headers).get(WHO_HEADER))).toEqual(["10", "11"]);
   });
-  it("저장 함수가 있는 모든 화면의 틀이 판을 준다", () => {
-    expect(fs.readFileSync("src/app/(app)/layout.tsx", "utf8")).toContain("<DataEpoch value={epoch} />");
+  it("저장 함수가 있는 모든 화면의 틀이 판과 직원을 준다", () => {
+    expect(fs.readFileSync("src/app/(app)/layout.tsx", "utf8")).toContain("<DataEpoch value={epoch} who={String(me.neo_no)} />");
     // 틀 밖의 저장 함수는 로그인·로그아웃뿐이다(자료 번호를 보내지 않는다)
     const out = fs.readdirSync("src/app", { recursive: true, encoding: "utf8" }).filter((p) => p.endsWith("actions.ts") && !p.startsWith("(app)/"));
     expect(out).toEqual(["login/actions.ts"]);

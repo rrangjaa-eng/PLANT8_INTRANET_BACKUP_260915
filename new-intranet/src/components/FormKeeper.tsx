@@ -12,7 +12,7 @@ import { askOneMore } from "./oneMore";
 import { giveOnce } from "./OnceField";
 import { because, dropLeft, expireLeft, forgetLeft, hasLeft, leave, LeftOver, ownLeft, type Left, type Why } from "./leftOver";
 import { forgetValues } from "./sendOnce";
-import { readTab, whoNow, writeTab } from "./tabStore";
+import { loginSent, readTab, setOwner, whoNow, writeTab } from "./tabStore";
 import { clashNoteName, clashText, mergeMine, savedNow, takeName } from "@/lib/mergeMine";
 import { showDate } from "@/lib/dates";
 import { sameField } from "@/lib/sameSaved";
@@ -772,7 +772,7 @@ export function keptForm(): boolean {
   return !!p && p.path === location.pathname && store(KEY, p);
 }
 /**
- * 적어 둔 것을 모두 버린다: 로그아웃했을 때, 그리고 전환·되살리기로 자료가 통째로 바뀌었을 때(DataEpoch). 같은 번호가 다른 자료일 수 있어 채우면 안 된다.
+ * 적어 둔 것을 모두 버린다: 로그아웃했을 때, 그리고 전환·되살리기로 자료가 통째로 바뀌었거나 화면을 연 직원이 바뀌었을 때(DataEpoch). 같은 번호가 다른 자료이거나 남이 적은 것이라 채우면 안 된다.
  * 보낸 등록의 표(p8once)는 남기고 적은 내용만 지운다: 답이 끊긴 등록을 다시 눌러도 한 번만 등록되게.
  */
 export function forgetKept() {
@@ -830,6 +830,7 @@ export function FormKeeper() {
       // 전송이 끝나면 ActionForm 이 실제 전송 상태(useFormStatus)를 보고 뗀다. 화면이 바뀌면 아래에서 모두 뗀다
       markSending(form, posts());
       lastSent = form;
+      if (location.pathname === "/login") loginSent();
       waiting = true;
       // data-nokeep(줄 삭제 등)은 「이 폼의 칸은 되채우지 않는다」는 뜻이다. 함께 적던 다른 폼은 똑같이 지킨다
       const once = onceInput(form)?.value;
@@ -948,7 +949,10 @@ export function FormKeeper() {
     if (pathname === "/login") {
       markBase(true);
       // 주소에 아무것도 없으면 스스로 로그아웃한 것이다(login/actions.logoutAction). 로그인이 풀린 것이면 돌아갈 곳(next)·까닭(expired)이 붙어 온다
-      if (!query) return forgetKept();
+      if (!query) {
+        setOwner(""); // 이어서 로그인한 사람은 바뀐 것이 아니라 새로 온 것이다. 화면의 주인을 비우는 곳은 여기뿐이다
+        return forgetKept();
+      }
       const mine = load(KEY_LOGIN);
       if (mine?.main && !stale(mine) && hasErr) restore(mine.main);
       store(KEY_LOGIN, null);

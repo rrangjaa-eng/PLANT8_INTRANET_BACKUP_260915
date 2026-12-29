@@ -19,7 +19,7 @@ vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/session", () => ({ requireUser: async () => who.me, requireMgmt: async () => who.me, requireAdminTeam: async () => who.me, currentUser: async () => who.me }));
 
 import type { PoolConnection } from "mysql2/promise";
-import { exec, one, pool } from "@/lib/db";
+import { exec, one, pool, rows } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
 import { dbUp } from "./dbUp";
 import type { Member } from "@/lib/roles";
@@ -32,7 +32,7 @@ const YEAR = 2026;
 const owner: Member = { neo_no: 0, neo_id: `${T}_a`, neo_name: "첫결과관리", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1, neo_mail: null };
 const staff: Member = { ...owner, neo_id: `${T}_b`, neo_name: "첫결과직원", neo_team: "기획실", neo_subteam: "__t첫팀", neo_manager: "" };
 const tokens: string[] = [];
-let up = false, pro = 0, cardName = "", wasOn = false;
+let up = false, pro = 0, cardName = "", wasOn: boolean | undefined;
 
 /** 저장 하나를 부르고, 커밋하는 순간 표에 적혀 있던 글(kept)과 처음 누른 사람이 본 글(said)·간 화면을 돌려준다 */
 async function save(act: (fd: FormData) => Promise<unknown>, v: Record<string, string>) {
@@ -97,7 +97,12 @@ beforeAll(async () => {
   await wipe();
   for (const m of [owner, staff])
     await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?, ?, ?, ?, ?, 1)", [m.neo_id, m.neo_name, m.neo_team, m.neo_subteam, m.neo_manager]);
-  pro = (await exec("INSERT INTO fone_project (project_name, writeid, subteam, common_project, project_date) VALUES (?, ?, ?, 'common', '2026.11.20')", [T, owner.neo_id, staff.neo_subteam])).insertId;
+  // 비어 있는 번호를 직접 정한다: 오래 쓴 시험 DB 는 자동 번호가 1,000,000 을 넘어 새 인트라넷에서만 만든 것이 되고, 전환 전에는 리저브에 고를 수 없다
+  const used = new Set((await rows<{ n: number }>("SELECT pro_num n FROM fone_project WHERE pro_num BETWEEN 900000 AND 999999")).map((r) => r.n));
+  let free = 999999;
+  while (used.has(free)) free--;
+  if (free < 900000) throw new Error("시험에 쓸 빈 프로젝트 번호(900000~999999)가 없습니다. 시험 DB를 새로 만드세요.");
+  pro = (await exec("INSERT INTO fone_project (pro_num, project_name, writeid, subteam, common_project, project_date) VALUES (?, ?, ?, ?, 'common', '2026.11.20')", [free, T, owner.neo_id, staff.neo_subteam])).insertId;
   await exec("INSERT INTO fone_card (card_name, card_num) VALUES ('__t카드', ?)", [T]);
   cardName = T;
   wasOn = (await readSettingsNow()).reserveOn;
@@ -106,7 +111,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   if (up) {
-    await saveSettings({ reserveOn: wasOn }, owner, undefined, null);
+    if (wasOn !== undefined) await saveSettings({ reserveOn: wasOn }, owner, undefined, null);
     await wipe();
     if (tokens.length) await exec(`DELETE FROM app_submit_token WHERE token IN (${tokens.map(() => "?").join(",")})`, tokens);
   }
