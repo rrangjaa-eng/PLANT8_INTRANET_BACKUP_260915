@@ -107,11 +107,14 @@ describe("내가 저장해 바뀐 것과 남이 바꾼 것(불편-2)", () => {
     expect(ownKey(key("1/2027-01-05"), own)).toBe(key("1/2027-01-09"));
     for (const k of [key("1/2027-01-07"), "pick=77\n1/2027-01-05#0"]) expect(ownKey(k, own)).toBe(k);
   });
-  it("서버는 이 저장으로 날짜가 실제로 바뀐 때만 own 을 붙인다: 남이 먼저 같은 날짜로 저장했으면(그대로입니다) 붙이지 않는다", () => {
+  it("서버는 이 저장으로 날짜가 실제로 바뀐 때만 표시를 붙인다: 날짜만 저장할 때와 승인하며 저장할 때 모두", () => {
     const s = src("app/(app)/payments/actions.ts"), one = s.slice(s.indexOf("export async function savePayDue("), s.indexOf("export async function savePayDues("));
     expect(s.match(/own=1/g)).toHaveLength(1);
     expect(one.search(/if \(saved\.kept\) redirect/)).toBeGreaterThan(0);
-    expect(one.search(/if \(saved\.before === after\) redirect/)).toBeGreaterThan(0);
-    expect(one.indexOf("own=1")).toBeGreaterThan(one.indexOf("saved.before === after"));
+    expect(one.indexOf("OWN_CHANGED")).toBeGreaterThan(one.search(/if \(saved\.before === after\) redirect/));
+    expect(s).toContain('if (after === due.iso && after !== (done.dueBefore ?? "")) own = OWN_CHANGED;');
+  });
+  it("팝업에서 저장하면 원래 창은 닫기를 기다리지 않고 새로 읽는다", () => {
+    expect(src("components/Pop.tsx")).toMatch(/\[window, OWN_DUE, \(\) => router\.refresh\(\)\]/);
   });
 });

@@ -1,4 +1,5 @@
 "use client";
+import { OWN_DUE } from "@/lib/formMatch";
 import { PHONE_QUERY } from "@/lib/breakpoints";
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
@@ -187,7 +188,8 @@ export function PopBridge() {
       onClosed(e);
     };
     const onHide = () => { if (POP.test(window.name)) tellOpener(POP_CLOSED); };
-    return listen([[window, POP_CLOSED, onClosed], [window, POP_BACK, onBack], [window, "pagehide", onHide]]);
+    // 팝업에서 지급예정일을 저장하면 닫기를 기다리지 않고 새로 읽는다: 목록이 옛 날짜를 쥐고 있으면 여러 건 저장이 그 옛 날짜를 본 것으로 보낸다
+    return listen([[window, POP_CLOSED, onClosed], [window, POP_BACK, onBack], [window, OWN_DUE, () => router.refresh()], [window, "pagehide", onHide]]);
   }, [router]);
   useEffect(() => setNote(null), [pathname]);
   useEffect(() => {

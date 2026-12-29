@@ -4,7 +4,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { rememberList } from "./ListLink";
 import { REFILLED, SENT } from "./ActionForm";
 import { DROPPED, markDirty, unmarkDirty } from "./dirtyForms";
-import { fieldKeys, ownKey, withoutOf, type OwnOf } from "@/lib/formMatch";
+import { fieldKeys, OWN_DUE, ownKey, withoutOf, type OwnOf } from "@/lib/formMatch";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { EDITED, FORM_SAVED, groupsOf, isLive, keptOf, type KeepItem, type KeptGroup } from "./keepGroup";
 import { goneText } from "./GoneOption";
@@ -678,7 +678,6 @@ function settle() {
  * 화면이 짐작해 쌓아 두면, 나중에 남이 같은 날짜로 바꾼 것까지 내 것으로 본다.
  * 목록에서 띄운 페이먼트 팝업에서 저장한 것은 팝업이 이 창에 알린다(OWN_DUE).
  */
-const OWN_DUE = "p8:owndue";
 /** 보내는 지급예정일: 화면이 본 차례와 날짜(_due_seen)에서, 적은 날짜로 */
 function dueSent(form: HTMLFormElement): OwnOf | undefined {
   const of = (name: string) => { const el = form.elements.namedItem(name); return el instanceof HTMLInputElement ? el.value : undefined; };

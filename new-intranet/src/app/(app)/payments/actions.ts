@@ -226,6 +226,9 @@ async function landing(me: Member, back: string, num: number): Promise<string> {
   return p && canSeePayment(me, p) ? back : "/inbox";
 }
 
+/** 이 저장으로 지급예정일이 실제로 바뀌었다는 표시(안내와 함께 주소에 붙는다). 화면은 이것이 있을 때만 골라 둔 건의 날짜를 새 날짜로 옮긴다(FormKeeper.tellOwnDue) */
+const OWN_CHANGED = "&own=1";
+
 /** 화면의 지급예정일 칸(components/PayDueField): 날짜와, 화면이 본 값(round.dueSeenOf 「차례/날짜」)·칸에 미리 넣어 준 날짜 */
 function readDue(fd: FormData): DueAsk {
   const seen = str(fd, "_due_seen", 40);
@@ -271,12 +274,13 @@ export async function decidePayment(fd: FormData) {
       if (now) return refuse(now);
       return redirect(withMsg(back.startsWith("/payments/request") ? "/payments" : back, "페이먼트가 이미 삭제되었습니다.", "error"));
     }
-    let dueMsg = "";
+    let dueMsg = "", own = "";
     if (due) {
       const after = done.dueAfter ?? "";
       // 보낸 날짜와 다르면 다른 사람이 바꾼 날짜를 그대로 둔 것이다(payDue.decideDue)
       if (after !== due.iso) dueMsg = ` ${dueKeptText(after)}`;
       else if (after) dueMsg = ` 지급예정일 ${showDate(after)}.`;
+      if (after === due.iso && after !== (done.dueBefore ?? "")) own = OWN_CHANGED;
     }
     let mail = "";
     if (needsReason) {
@@ -287,7 +291,7 @@ export async function decidePayment(fd: FormData) {
         mail = MAIL.failed;
       }
     }
-    redirect(withMsg(await landing(me, back, done.num), DONE[action] + (done.ceoPassed ? " 대표가 올린 페이먼트라 결재가 모두 끝났습니다." : "") + dueMsg + mail + nameOf(done)));
+    redirect(withMsg(await landing(me, back, done.num), DONE[action] + (done.ceoPassed ? " 대표가 올린 페이먼트라 결재가 모두 끝났습니다." : "") + dueMsg + mail + nameOf(done)) + own);
   }, "/payments");
 }
 
@@ -326,7 +330,7 @@ export async function savePayDue(fd: FormData) {
     const { after } = saved;
     if (saved.kept) redirect(withMsg(back, `${dueKeptText(after)} (P.NO ${p.num})`));
     if (saved.before === after) redirect(withMsg(back, after ? `지급예정일이 그대로입니다: ${showDate(after)} (P.NO ${p.num})` : "지급예정일이 그대로입니다."));
-    redirect(withMsg(back, after ? `지급예정일을 저장했습니다: ${showDate(after)} (P.NO ${p.num})` : `지급예정일을 지웠습니다. (P.NO ${p.num})`) + "&own=1");
+    redirect(withMsg(back, after ? `지급예정일을 저장했습니다: ${showDate(after)} (P.NO ${p.num})` : `지급예정일을 지웠습니다. (P.NO ${p.num})`) + OWN_CHANGED);
   }, "/payments");
 }
 

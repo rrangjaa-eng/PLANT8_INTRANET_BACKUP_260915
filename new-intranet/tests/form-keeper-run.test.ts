@@ -390,8 +390,9 @@ describe("저장하고 돌아와도 고른 것이 남는다(불편-1~3)", () => 
       const l = list("05"), a = await start("/payments", "", l), l2 = list("09");
       await tick(l, "7");
       window.dispatchEvent(new CustomEvent("p8:owndue", { detail: JSON.stringify({ who: from, x: { box: "pick=7", from: "1/2027-01-05", to: "1/2027-01-09" } }) }));
+      await tick(l, "8"); // 새로 읽히기 전에 다른 건을 더 골라도 앞의 것이 풀리지 않는다
       await show(l2);
-      expect(on(l2), from).toBe(from === "10" ? "7" : "");
+      expect(on(l2), from).toBe(from === "10" ? "7,8" : "8");
       a.leave();
       vi.resetModules();
       box = {};
