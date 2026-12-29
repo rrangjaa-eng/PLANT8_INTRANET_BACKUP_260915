@@ -11,7 +11,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { PaymentPrint } from "@/components/PaymentPrint";
 import { ReportPrint } from "@/components/ReportPrint";
+import { reportInfo, reportRate } from "@/lib/reportInfo";
 import { PrintButton } from "@/components/PrintButton";
+import { personName } from "@/lib/personName";
 
 const ROOT = path.resolve(__dirname, "..");
 const css = fs.readFileSync(path.join(ROOT, "src/app/globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -20,7 +22,7 @@ const ledger = fs.readFileSync(path.join(ROOT, "src/app/(app)/ledger/page.tsx"),
 const base = {
   no: 1, registered: "2026.12.01", client: "가", project: "나", eventDate: "", place: "", company: "다", writer: "라",
   supply: "1,000", tax: "부가세", taxAmount: "100", pay: "1,100", payDate: "2026.12.20", bank: "", account: "", holder: "", contact: "", phone: "",
-  lines: [], sumExpect: "0", sumExecute: "0", remark: "", signs: [], site: "PLANT8", printed: "2026.12.24",
+  lines: [], sumExpect: "0", sumExecute: "0", remark: "", signs: [], site: "PLANT8", printed: { at: Date.UTC(2026, 11, 24, 6, 30), by: "홍길동" },
 };
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
@@ -49,8 +51,8 @@ describe("대조표 가로 인쇄", () => {
   });
 });
 
-/** @media print 블록들의 본문만 이어 붙인다(인쇄 문서 규칙이 여러 블록에 흩어져 있다) */
-const printCss = [...css.matchAll(/@media print \{([\s\S]*?)\n\}/g)].map((m) => m[1]).join("\n");
+/** @media print 블록들의 본문만 이어 붙인다(인쇄 문서 규칙이 여러 블록에 흩어져 있다). 한 줄짜리 블록은 그 줄까지만: 아래 화면용 규칙이 섞이지 않게 */
+const printCss = [...css.matchAll(/@media print \{(?:([^\n]+)\}|\s*\n([\s\S]*?)\n\})/g)].map((m) => m[1] ?? m[2]).join("\n");
 
 describe("페이먼트 인쇄본의 균형", () => {
   it("목록 인쇄용 표 폭 규칙이 인쇄 문서에 닿지 않는다(결재란이 종이 폭으로 늘어나 제목을 밀어냈다)", () => {
@@ -77,9 +79,9 @@ describe("입력 양식이 위아래 표와 같은 폭을 쓴다", () => {
 
 const src = (f: string) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const report = {
-  site: "PLANT8", printed: "2026.12.24", code: "[26048]", project: "행사", target: "", eventDate: "2026.07.01", place: "", client: "가",
+  site: "PLANT8", printed: { at: Date.UTC(2026, 11, 24, 6, 30), by: "홍길동" }, code: "[26048]", info: reportInfo({ project_name: "행사", client_kor: "가", project_date: "2026-07-01", project_place: "", project_target: "300명" }),
   lines: [{ num: 1, cate1: "DECORATION(Graphic)", cate2: "현수막", price: "1,000", qty: "1", day: "1", expect: "1,000", execute: "800", benefit: "200", company: "법인카드 7564", remark: "" }],
-  sumExpect: "1,000", sumExecute: "800", sumBenefit: "200", rate: "20.00%",
+  sumExpect: "1,000", sumExecute: "800", sumBenefit: "200", rate: reportRate(1000, 800),
 };
 
 describe("출력물 서식 한 벌", () => {
@@ -87,7 +89,7 @@ describe("출력물 서식 한 벌", () => {
     for (const html of [renderToStaticMarkup(createElement(PaymentPrint, { ...base, dueDate: "" })), renderToStaticMarkup(createElement(ReportPrint, report))]) {
       expect(html).toContain('class="pr-head"');
       expect(html).toContain('class="pr-foot"');
-      expect(text(html)).toContain("PLANT8 · 출력일 2026.12.24");
+      expect(text(html)).toContain("PLANT8 · 출력일 2026.12.24 15:30 · 홍길동");
     }
     expect(ledger).toMatch(/<PrintHead [^>]*site=\{st\.siteName\}/);
     expect(ledger).toMatch(/<PrintFoot /);
@@ -158,7 +160,7 @@ describe("견적서 인쇄 (전용 양식 없이 화면 인쇄만 깔끔히)", (
   });
   it("「상태」 칸은 머리·칸·합계 칸이 함께 빠지고, 합계 줄에 빠지는 칸을 걸친 칸이 없다", () => {
     expect(q).toMatch(/className="print-drop">상태</);
-    expect(q).toMatch(/<td className="print-drop">\{lineStateOf/);
+    expect(q).toMatch(/<td className="print-drop">\s*\{lineStateOf/);
     const foot = /<tfoot>([\s\S]*?)<\/tfoot>/.exec(q)?.[1] ?? "";
     expect(foot).toContain('<td className="print-drop" />');
     expect(foot).not.toMatch(/colSpan=\{2\} \/>/);
@@ -187,5 +189,41 @@ describe("대조표 0건 출력", () => {
     expect(off).toContain('title="없음"');
     expect(renderToStaticMarkup(createElement(PrintButton, { label: "출력" }))).not.toMatch(/disabled/);
     expect(ledger).toMatch(/<PrintButton label="출력" off=\{lines\.length \? undefined : /);
+  });
+});
+
+describe("완료보고서 화면과 인쇄본의 정보", () => {
+  const html = text(renderToStaticMarkup(createElement(ReportPrint, report)));
+  const page = src("src/app/(app)/projects/[id]/preview/page.tsx");
+  it("인쇄본에 머리 정보가 모두 있고 수익률을 목록과 같은 이름으로 적는다", () => {
+    for (const s of ["행사명 행사", "클라이언트 가", "행사일 2026.07.01", "장소 -", "규모 300명", "총합계 (부가세 별도)", "수익률 20.00%"]) expect(html).toContain(s);
+  });
+  it("화면도 같은 한 곳(reportInfo)에서 받고 이름표를 따로 적지 않는다", () => {
+    expect(page).toContain("info.map(");
+    expect(page).toContain("{rate}</td>");
+    expect(page).not.toMatch(/<dt>[가-힣]/);
+    expect(src("src/components/ReportPrint.tsx")).not.toMatch(/<th>(행사명|클라이언트|행사일|장소|규모|대상)</);
+  });
+});
+
+describe("견적서 화면", () => {
+  const page = src("src/app/(app)/projects/[id]/quotation/page.tsx");
+  it("인쇄 단추가 있고, 항목이 없으면 까닭과 함께 막는다", () => expect(page).toMatch(/<PrintButton off=\{lines\.length \?/));
+  it("고칠 수 있는 항목만 실행가 화면의 그 항목으로 가는 링크를 둔다", () => expect(page).toMatch(/lineEditable\(l, p, pay\) &&[\s\S]*lineHref\(p\.pro_num, l\.num\)/));
+});
+
+describe("인쇄한 사람과 긴 글자", () => {
+  it("직원 이름이 빈칸뿐이면 아이디를 쓴다", () => {
+    expect(personName(" 홍길동 ", "hong")).toBe("홍길동");
+    for (const blank of [null, "", " ", "\u3000"]) expect(personName(blank, "hong")).toBe("hong");
+    for (const f of ["src/app/(app)/ledger/page.tsx", "src/app/(app)/payments/request/page.tsx", "src/app/(app)/projects/[id]/preview/page.tsx"]) expect(src(f), f).toMatch(/at: Date\.now\(\), by: personName\(me\.neo_name, me\.neo_id\)/);
+  });
+  it("머리·꼬리의 회사명·이름·검색어는 제 몫 안에서 줄을 바꾼다", () => {
+    expect(printCss).toMatch(/:is\(\.pr-title p, \.pr-meta, \.pr-foot > span\) \{[^}]*overflow-wrap: anywhere/);
+    expect(printCss).toMatch(/\.pr-meta \{[^}]*max-width: 45%/);
+    expect(printCss).toMatch(/\.pr-foot > span:last-child \{[^}]*max-width: 60%/);
+  });
+  it("인쇄 단추와 「인쇄 안 되는 원인」은 함께 인쇄에서 빠진다", () => {
+    expect(renderToStaticMarkup(createElement(PrintButton, { off: "없음" }))).toMatch(/^<span class="print-act noprint">/);
   });
 });

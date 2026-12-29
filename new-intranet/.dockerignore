@@ -9,3 +9,4 @@ deploy/cafe24
 *.sql.gz
 *.fingerprint.txt
 .files
+/manuals/src

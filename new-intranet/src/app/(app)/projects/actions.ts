@@ -1,26 +1,48 @@
 "use server";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { all, checkLen, FormError, intOf, num, qs, safePath, str, text, withMsg } from "@/lib/form";
-import { firstTime, run } from "@/lib/action";
+import { all, backOf, checkLen, FormError, intOf, num, qs, str, text, withMsg } from "@/lib/form";
+import { firstTime, reply, run, type Reply } from "@/lib/action";
+import { keepResult } from "@/lib/once";
 import { cmpYmd, dotOf, parseYmd, splitProjectDate, yearOfDate } from "@/lib/dates";
 import { MAX_INVOICE, MAX_QUOTATION, splitInvoiceAmount } from "@/lib/money";
-import { commonValue, isAdminTeam, isMgmt, sameId, sameName, teamName, teamOfSubteam, type Member } from "@/lib/roles";
+import { invoiceItems } from "@/lib/invoices";
+import { canSeeProject, commonValue, isAdminTeam, isMgmt, sameName, teamName, teamOfSubteam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { audit } from "@/lib/audit";
 import { allSubteamsOf } from "@/lib/settingsRules";
-import { canEditProject, noLeaderText, projectActions, projectDeleteBlock, projectRequestWaitFor, stuckNoLeader, type ProjectAction } from "@/lib/rules";
+import { canEditProject, isProjectReject, lockedProject, noLeaderText, projectDeleteBlock, projectReturned, projectStateReason, projectWaits, stuckNoLeader, type ProjectAction, type ProjectRejectAction } from "@/lib/rules";
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
+import { TEAM_GONE } from "@/lib/repo/teamGate";
 import {
-  childCounts, copyProject, deleteProject, getProject, insertProject, REOPEN_NOTE, resetProjectFlags, setProjectFlag, updateProject, writerGone,
+  approvalLog, childCounts, copyProject, deleteProject, insertProject, NOT_SEEN, OTHER_REJECTED, projectReasonName, projectRejectedText, rejectedByMe, REOPEN_NOTE, rejectProject, setProjectFlag, updateProject, writerGone,
   type InvoiceItem, type Project, type ProjectInput,
 } from "@/lib/repo/projects";
 import { clientByCode } from "@/lib/repo/masters";
+import { copyStopNote, lineTitle } from "@/lib/repo/lines";
 import { listCode, splitCode } from "@/lib/projectCode";
-import { getCarry, setCarry } from "@/lib/repo/carry";
+import { ROUND_FIELD } from "@/lib/round";
+import { carryLog, getCarry, setCarry, type Carry } from "@/lib/repo/carry";
 import { baseYearOf, carryReleased } from "@/lib/carryRules";
 import { yes } from "@/lib/flags";
+import { reasonMissing, resolveReason } from "@/lib/reasons";
+import { poOf } from "@/lib/po";
+
+/** 행사 시작일·종료일: 달력에서 고른 날짜만. 등록·수정·복사가 같은 검사를 쓴다. mayEmpty: 시작일을 비워 둘 수 있는가 */
+function readDates(fd: FormData, mayEmpty = false): { start_date: string; end_date: string } {
+  const startRaw = str(fd, "start_date", 20);
+  const endRaw = str(fd, "end_date", 20);
+  const start = parseYmd(startRaw);
+  const end = parseYmd(endRaw);
+  if (startRaw && !start) throw new FormError("행사 시작일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
+  if (endRaw && !end) throw new FormError("행사 종료일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
+  if (!start && !mayEmpty) throw new FormError("행사 시작일을 골라 주세요.");
+  if (!start && end) throw new FormError("행사 종료일만 있습니다. 시작일도 골라 주세요.");
+  if (start && end && cmpYmd(end, start) < 0) throw new FormError("행사 종료일이 시작일보다 앞섭니다. 날짜를 확인해 주세요.");
+  return { start_date: start ? dotOf(start) : "", end_date: end ? dotOf(end) : "" };
+}
 
 async function readProject(fd: FormData, me: Member, cur: Project | undefined): Promise<ProjectInput> {
   const clientCode = text(fd, "client", 45, "클라이언트");
@@ -34,7 +56,8 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
     subteam = teamName(str(fd, "subteam", 45));
     // 고를 수 있는 팀은 고르는 칸(ProjectForm teamChoices)과 같은 규칙: 같은 팀(sameName)이면 글자 모양이 달라도 받는다
     const allowed = [...(await activeSubteams()), ...allSubteamsOf(await getSettings()), cur?.subteam];
-    if (!subteam || !allowed.some((t) => sameName(t, subteam))) throw new FormError("담당 팀을 골라 주세요.");
+    if (!subteam) throw new FormError("담당 팀을 골라 주세요.");
+    if (!allowed.some((t) => sameName(t, subteam))) throw new FormError(TEAM_GONE); // 골랐는데 목록에 없으면 그사이 없어진 팀이다
   } else if (cur) {
     subteam = teamName(cur.subteam);
   } else {
@@ -56,19 +79,9 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
   if (!cur && sent) throw new FormError("프로젝트 번호는 저장할 때 자동으로 매깁니다. 행사명 앞의 [번호]는 빼고 적어 주세요.");
   const code = "";
 
-  // 행사일: 달력에서 고른 날짜만. 옛 자료 중 행사일이 비어 있던 건을 고칠 때만 비워 둘 수 있다.
-  const startRaw = str(fd, "start_date", 20);
-  const endRaw = str(fd, "end_date", 20);
-  const start = parseYmd(startRaw);
-  const end = parseYmd(endRaw);
-  const hadDate = !!parseYmd(splitProjectDate(cur?.project_date ?? null).start);
-  if (startRaw && !start) throw new FormError("행사 시작일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
-  if (endRaw && !end) throw new FormError("행사 종료일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
-  if (!start && (!cur || hadDate)) throw new FormError("행사 시작일을 골라 주세요.");
-  if (!start && end) throw new FormError("행사 종료일만 있습니다. 시작일도 골라 주세요.");
-  if (start && end && cmpYmd(end, start) < 0) throw new FormError("행사 종료일이 시작일보다 앞섭니다. 날짜를 확인해 주세요.");
+  // 옛 자료 중 행사일이 비어 있던 건을 고칠 때만 비워 둘 수 있다.
+  const dates = readDates(fd, !!cur && !parseYmd(splitProjectDate(cur.project_date ?? null).start));
 
-  const poGbn = str(fd, "po_gbn", 1) === "Y" ? "Y" : "N";
   return {
     client: clientCode,
     client_kor: client.partner_name ?? "",
@@ -76,14 +89,11 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
     team,
     subteam,
     project_quotation: intOf(fd.get("quotation"), "사전견적", { max: MAX_QUOTATION }),
-    start_date: start ? dotOf(start) : "",
-    end_date: end ? dotOf(end) : "",
+    ...dates,
     project_place: text(fd, "place", 500, "장소"),
     project_target: text(fd, "targetsize", 500, "규모"),
     project_name: name,
-    po_gbn: poGbn,
-    // PO 「없음」이면 번호를 남기지 않는다 (PO번호 검색에 잘못 걸리지 않게)
-    po_number: poGbn === "Y" ? text(fd, "po_number", 45, "PO 번호") : "",
+    ...poOf(str(fd, "po_gbn", 1), text(fd, "po_number", 45, "PO 번호")),
     description: text(fd, "description", 5000, "설명"),
     common_project: commonValue(str(fd, "common_project")),
     code,
@@ -93,15 +103,21 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
 /**
  * 계산서 줄. 금액 칸에는 옛 자료처럼 "22,629,017(카결 28,999,000)" 같은 메모를 뒤에 붙일 수 있고,
  * 합계에는 맨 앞 숫자만 더한다. 발행일은 옛 형식(2026.06.16)으로 저장한다.
+ * 날짜로 읽을 수 없는 옛 발행일(invoice_raw)은 날짜 칸을 건드리지 않은 줄이면 원문 그대로 둔다. 저장된 글과 같을 때만 받는다.
  */
-function readInvoices(fd: FormData): InvoiceItem[] {
+function readInvoices(fd: FormData, cur?: Project): InvoiceItem[] {
   const money = all(fd, "invoice_money");
   const dates = all(fd, "invoice_date");
+  const raws = all(fd, "invoice_raw");
+  const odd = new Set(cur ? invoiceItems(cur).map((x) => x.date).filter((d) => d && !parseYmd(d)) : []);
+  // 칸 수가 어긋난 전송은 발행일이 다른 줄에 붙으므로 저장하지 않는다
+  if (dates.length !== money.length || (raws.length && raws.length !== money.length)) throw new FormError("계산서 입력 칸이 어긋났습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.");
   const out: InvoiceItem[] = [];
   let total = 0;
   money.forEach((m, i) => {
     const d = dates[i] ?? "";
-    if (!m && !d) return;
+    const raw = d ? "" : raws[i] ?? "";
+    if (!m && !d && !raw) return;
     const label = `계산서 ${i + 1}번째 항목`;
     let amount = "";
     if (m) {
@@ -114,7 +130,8 @@ function readInvoices(fd: FormData): InvoiceItem[] {
     }
     const p = parseYmd(d);
     if (d && !p) throw new FormError(`${label}: 발행일이 달력에 없는 날짜입니다.`);
-    out.push({ money: amount, date: p ? dotOf(p) : "" });
+    if (raw && !odd.has(raw)) throw new FormError(`${label}: 저장된 발행일이 바뀌었습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.`);
+    out.push({ money: amount, date: p ? dotOf(p) : raw });
   });
   if (Math.abs(total) > MAX_INVOICE) throw new FormError(`계산서 합계가 너무 큽니다. ${MAX_INVOICE.toLocaleString("ko-KR")}원까지 넣을 수 있습니다.`);
   if (JSON.stringify(out.map((x) => x.money)).length > 500 || JSON.stringify(out.map((x) => x.date)).length > 1000)
@@ -126,29 +143,40 @@ export async function saveProject(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
     const proNum = num(fd, "pro_num");
+    // 새 등록은 이미 저장한 전송인지부터 본다: 첫 저장 뒤 클라이언트가 지워지거나 팀이 바뀌었다고 등록 안 된 것처럼 알리지 않게
+    if (!proNum && !(await firstTime(fd))) redirect(withMsg("/projects", "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const cur = proNum ? await projectFor(me, proNum) : undefined;
     if (cur && !canEditProject(me, cur))
-      throw new FormError("관리팀·대표 승인이 끝난 프로젝트는 관리팀·대표만 고칠 수 있습니다. 고쳐야 하면 관리팀에 요청해 주세요.");
+      throw new FormError(`${lockedProject(cur)}는 관리팀·대표만 고칠 수 있습니다. 고쳐야 하면 관리팀에 요청해 주세요.`);
     const v = await readProject(fd, me, cur);
-    const invoices = isMgmt(me) && fd.has("invoice_money") ? readInvoices(fd) : null;
+    const invoices = isMgmt(me) && fd.has("invoice_money") ? readInvoices(fd, cur) : null;
     const year = String(yearOfDate(v.start_date) ?? "all");
     // 등록·수정한 프로젝트가 바로 보이도록 그 행사 연도의 목록으로 돌아간다
     const list = "/projects" + qs({ gyear: year });
     if (cur) {
       // 이월은 관리팀이 정한 것이라, 이월이 풀리는 행사일 변경도 관리팀만 한다
-      const carry = await getCarry(cur.pro_num);
       // 이월된 프로젝트: 이월된 해의 목록으로 돌아간다. 행사일을 이월된 해나 그 뒤로 옮기면 이월이 풀리므로(carryReleased)
       // 관리팀만 그렇게 옮길 수 있고, 프로젝트 저장과 같은 트랜잭션에서 이월을 지운다 (중간에 실패해 이월 표시만 남지 않게)
       const eventYear = Number(year) || 0;
-      const uncarry = carryReleased(carry?.to_year, eventYear);
-      if (uncarry && !isAdminTeam(me))
-        throw new FormError(`${carry?.to_year}년으로 이월된 프로젝트입니다. 행사 시작일을 ${carry?.to_year}년 이후로 옮기면 이월이 풀리므로 관리팀만 바꿀 수 있습니다. 관리팀에 요청해 주세요.`);
-      const { reopened, before } = await updateProject(cur.pro_num, str(fd, "_ver", 40), v, invoices, me, uncarry ? (c) => setCarry(cur.pro_num, null, me, c) : undefined);
+      let carry: Carry | undefined;
+      let uncarry = false;
+      let title = ""; // 저장한 뒤의 이름: 안내와 변경 기록 제목이 옛 이름이 되지 않게
+      // 이월 지우기·변경 기록은 저장과 같은 트랜잭션에서, 저장한 바로 그 모습으로 남긴다(동시-16: 예전엔 트랜잭션 밖에서 다시 읽었다)
+      const { reopened } = await updateProject(cur.pro_num, str(fd, "_ver", 40), v, invoices, me, async (c, r) => {
+        title = r.after?.project_name ?? "";
+        // 이월은 프로젝트를 잠근 뒤에 읽는다(이월 확정도 같은 행을 먼저 잠근다, repo/carry.withCarry). 예전엔 잠그기 전에 읽어 그사이 확정된 이월이 남았다
+        carry = await getCarry(cur.pro_num, c);
+        uncarry = carryReleased(carry?.to_year, eventYear);
+        if (uncarry && !isAdminTeam(me))
+          throw new FormError(`${carry?.to_year}년으로 이월된 프로젝트입니다. 행사 시작일을 ${carry?.to_year}년 이후로 옮기면 이월이 풀리므로 관리팀만 바꿀 수 있습니다. 관리팀에 요청해 주세요.`);
+        if (uncarry) await setCarry(cur.pro_num, null, me, c);
+        await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title, before: r.before, after: r.after }, c);
+        if (uncarry)
+          await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title, before: carryLog(carry), after: carryLog(undefined), note: `행사 시작일이 ${eventYear}년으로 바뀌어 이월(${carry?.to_year}년)을 지움` }, c);
+      });
       const note = reopened ? REOPEN_NOTE : "";
-      await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before, after: await getProject(cur.pro_num) });
       if (carry?.to_year && uncarry) {
-        await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title: cur.project_name ?? "", before: { carry_year: carry.to_year }, after: { carry_year: "" }, note: `행사 시작일이 ${eventYear}년으로 바뀌어 이월(${carry.to_year}년)을 지움` });
-        redirect(withMsg(list, `프로젝트를 수정했습니다. 행사일이 ${eventYear}년으로 바뀌어 이월 표시는 지웠습니다. (${cur.project_name ?? ""})${note}`));
+        redirect(withMsg(list, `프로젝트를 수정했습니다. 행사일이 ${eventYear}년으로 바뀌어 이월 표시는 지웠습니다. (${title})${note}`));
       }
       const shown = carry?.to_year ? "/projects" + qs({ gyear: String(carry.to_year) }) : list;
       // 행사일을 다른 해로 옮겼으면 번호는 그대로이고 목록의 해만 바뀐다는 것을 알려 준다 (번호는 한 번 받으면 못 바꾼다)
@@ -156,56 +184,60 @@ export async function saveProject(fd: FormData) {
       const moved = !carry?.to_year && eventYear && beforeYear && eventYear !== beforeYear;
       const { code } = splitCode(cur.project_name);
       redirect(withMsg(shown, moved
-        ? `프로젝트를 수정했습니다. 행사일이 ${eventYear}년으로 바뀌어 ${eventYear}년 목록에 나옵니다.${code ? ` 프로젝트 번호 [${code}]는 그대로입니다.` : ""} (${cur.project_name ?? ""})${note}`
-        : `프로젝트를 수정했습니다. (${cur.project_name ?? ""})${note}`));
+        ? `프로젝트를 수정했습니다. 행사일이 ${eventYear}년으로 바뀌어 ${eventYear}년 목록에 나옵니다.${code ? ` 프로젝트 번호 [${code}]는 그대로입니다.` : ""} (${title})${note}`
+        : `프로젝트를 수정했습니다. (${title})${note}`));
     }
-    if (!(await firstTime(fd))) redirect(withMsg(list, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
-    const made = await insertProject(v, me.neo_id, invoices);
-    const neo = await getProject(made.id);
-    await audit(me, { kind: "project", action: "추가", num: made.id, pro: made.id, title: neo?.project_name ?? v.project_name, after: neo });
-    redirect(withMsg(list, `프로젝트를 등록했습니다. 번호 [${made.code}]`));
+    const done = (code: string) => `프로젝트를 등록했습니다. 번호 [${code}]`;
+    const made = await insertProject(v, me.neo_id, invoices, undefined, async (c, neo) => {
+      await audit(me, { kind: "project", action: "추가", num: neo?.pro_num ?? 0, pro: neo?.pro_num, title: neo?.project_name ?? v.project_name, after: neo }, c);
+      keepResult(done(splitCode(neo?.project_name).code), list);
+    });
+    redirect(withMsg(list, done(made.code)));
   }, "/projects");
 }
 
-const STEP: Record<Exclude<ProjectAction, "ceoCancel">, "manager" | "leader" | "admin" | "ceo"> = {
+const STEP: Record<Exclude<ProjectAction, ProjectRejectAction>, "manager" | "leader" | "admin" | "ceo"> = {
   manager: "manager",
   leader: "leader",
   admin: "admin",
   ceo: "ceo",
 };
-/** 그 승인이 이미 되어 있는가 (다른 창·다른 사람이 먼저 누른 경우) */
-const already = (p: Project, a: ProjectAction) =>
-  a === "manager" ? yes(p.confirm_manager) : a === "leader" ? yes(p.confirm_kuckjang) : a === "admin" ? yes(p.confirm_admin) : a === "ceo" ? yes(p.confirm_ceo) : !yes(p.confirm_ceo);
+/** 누른 결재가 이미 되어 있는가 (다른 창·다른 사람이 먼저 누른 경우). 반려는 반려되어 돌아온 때만이다: 승인요청 칸이 비어 있기만 해도 된 것으로 보면, 반려되지 않았는데 완료 안내가 나온다 */
+const already = (p: Project & { last_action?: string | null }, a: ProjectAction) =>
+  a === "manager" ? yes(p.confirm_manager) : a === "leader" ? yes(p.confirm_kuckjang) : a === "admin" ? yes(p.confirm_admin) : a === "ceo" ? yes(p.confirm_ceo) : projectReturned(p);
 
 export async function projectApprove(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
     const proNum = num(fd, "pro_num");
     const action = str(fd, "action") as ProjectAction;
-    const back = safePath(str(fd, "back", 1000), "/projects");
+    const back = backOf(fd, "/projects");
     const p = await projectFor(me, proNum);
-    const leader = await leaderIdForSubteam(p.subteam);
-    const gone = await writerGone(proNum);
-    if (!projectActions(me, p, leader, gone).includes(action)) {
-      if (action in STEP || action === "ceoCancel") {
-        if (already(p, action)) redirect(withMsg(back, "이미 처리된 승인입니다. 화면을 새로 불러왔습니다."));
-      }
-      // 행사가 아직 안 끝났거나 행사일이 없어 승인요청을 못 하는 경우는 그 까닭을 그대로 알린다
-      const wait = action === "manager" ? projectRequestWaitFor(me, p, leader, gone) : null;
-      if (wait) throw new FormError(wait.text);
-      if (action === "admin" && stuckNoLeader(p, leader))
-        throw new FormError(noLeaderText(p.subteam, "stuck"));
-      throw new FormError("지금은 이 승인을 할 수 없습니다. 앞 단계 승인이 끝났는지 확인해 주세요.");
+    let name = `(${p.project_name ?? ""})`;
+    const seen = (x: Project) => void (name = `(${x.project_name ?? ""})`); // 잠근 뒤의 이름
+    // 할 수 있는 승인인지(차례·지금 팀장·행사일·팀장 없음)는 저장하는 함수가 프로젝트를 잠그고 본다. 못 했으면 지금 상태를 그대로 알린다
+    let ok: boolean, reason = "";
+    if (isProjectReject(action)) {
+      // 반려·승인 취소: 사유는 페이먼트 반려와 같은 목록에서 고른다
+      const what = projectReasonName(action);
+      const pick = str(fd, "reason_pick", 80);
+      reason = resolveReason(pick, text(fd, "reason", 1000, what), (await getSettings()).rejectReasons);
+      if (!reason) throw new FormError(reasonMissing(pick, what));
+      ok = await rejectProject(proNum, action, me, reason, str(fd, ROUND_FIELD, 20), seen);
+    } else ok = await setProjectFlag(proNum, STEP[action], me, str(fd, "_seen", 40), str(fd, ROUND_FIELD, 20), seen);
+    if (!ok) {
+      const now = { ...(await projectFor(me, proNum)), last_action: (await approvalLog("project", proNum)).at(-1)?.action };
+      if (action === "admin" && stuckNoLeader(now, await leaderIdForSubteam(now.subteam))) throw new FormError(noLeaderText(now.subteam, "stuck"));
+      // 차례는 맞는데 못 했으면 그사이 담당이 바뀐 것(팀장이 바뀜, 등록자가 아님)
+      const waits = projectWaits(now);
+      const denied = action === "manager" ? !yes(now.confirm_manager) : waits[action.replace("Reject", "") as "leader" | "admin" | "ceo"];
+      // 이미 그렇게 처리돼 있을 때만 안내로, 아니면 오류로 알린다. 다음 결재를 기다리는 중이면 이미 처리됐다는 말부터 한다(페이먼트 refusal 과 같다)
+      const done = already(now, action);
+      if (done && isProjectReject(action) && !(await rejectedByMe("project", proNum, me, reason))) throw new FormError(OTHER_REJECTED);
+      const first = done && (waits.leader || waits.admin || waits.ceo) ? "이미 처리된 결재입니다. " : "";
+      redirect(withMsg(back, `${first}${projectStateReason(now)}${denied ? " 지금 이 단계를 맡은 사람만 할 수 있습니다." : ""} 화면을 새로 불러왔습니다. ${name}`, done ? "msg" : "error"));
     }
-    // 팀장이 없는 팀은 승인요청부터 막는다 (페이먼트와 같게)
-    if (action === "manager" && !leader)
-      throw new FormError(noLeaderText(p.subteam, "request"));
-    const ok =
-      action === "ceoCancel"
-        ? await resetProjectFlags(proNum, me)
-        : await setProjectFlag(proNum, STEP[action], me, action === "manager" && sameId(leader, me.neo_id), str(fd, "_seen", 40));
-    if (!ok) redirect(withMsg(back, "이미 처리됐거나 그사이 앞 단계 승인이 바뀌었습니다. 화면을 새로 불러왔습니다."));
-    redirect(withMsg(back, action === "ceoCancel" ? "승인을 취소했습니다. 담당 승인요청부터 다시 진행합니다." : action === "manager" ? "승인요청했습니다." : "승인했습니다."));
+    redirect(withMsg(back, `${isProjectReject(action) ? projectRejectedText(action, await writerGone(proNum)) : action === "manager" ? "승인요청했습니다." : "승인했습니다."} ${name}`));
   }, "/projects");
 }
 
@@ -213,27 +245,51 @@ export async function removeProject(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
     const proNum = num(fd, "pro_num");
-    const back = safePath(str(fd, "back", 1000), "/projects");
+    const back = backOf(fd, "/projects");
     const p = await projectFor(me, proNum);
-    const c = await childCounts(proNum);
-    const why = projectDeleteBlock(me, p, c);
+    const why = projectDeleteBlock(me, p, await childCounts(proNum));
     if (why) throw new FormError(why);
     // 잠근 최신 행과 다시 센 수에 같은 규칙을 적용한다: 그사이 승인요청·페이먼트가 생기면 견적 줄까지 지우지 않게
-    await deleteProject(proNum, (now, n) => projectDeleteBlock(me, now, n));
-    await audit(me, { kind: "project", action: "삭제", num: proNum, pro: proNum, title: p.project_name ?? "", before: p, note: c.lines ? `견적 항목 ${c.lines}건도 함께 지움` : undefined });
-    redirect(withMsg(back, c.lines ? `삭제했습니다. 견적 항목 ${c.lines}건도 함께 지웠습니다.` : "삭제했습니다."));
+    let lines = 0;
+    await deleteProject(proNum, { guard: (now, n) => (canSeeProject(me, now) ? projectDeleteBlock(me, now, n) : NOT_SEEN), seen: str(fd, "_ver", 40) }, async (c, b) => {
+      lines = b.lines.length;
+      // 함께 지운 것도 하나하나 남긴다: 예전엔 건수만 적어, 잘못 지운 견적·이월·대조표 값을 기록에서 되살릴 수 없었다
+      const { carry, ledger } = b.side;
+      await audit(me, {
+        kind: "project", action: "삭제", num: proNum, pro: proNum, title: b.project.project_name ?? "",
+        before: { ...b.project, carry_year: carry?.to_year, kept_year: carry?.kept_year, ...(ledger.length ? { ledger_rows: ledger } : {}) },
+        note: lines ? `견적 항목 ${lines}건도 함께 지움` : undefined,
+      }, c);
+      for (const [i, l] of b.lines.entries())
+        await audit(me, { kind: "line", action: "삭제", num: l.num, pro: proNum, title: lineTitle(l), before: l, note: `프로젝트 삭제로 함께 지움 (${i + 1}번째 항목)` }, c);
+    });
+    redirect(withMsg(back, lines ? `삭제했습니다. 견적 항목 ${lines}건도 함께 지웠습니다.` : "삭제했습니다."));
   }, "/projects");
 }
 
-/** 프로젝트 복사 (옛 「프로젝트 복사」): 내용과 견적 줄을 새 번호의 프로젝트로 복사한다 */
-export async function copyProjectAction(fd: FormData) {
-  return run(fd, async () => {
+/**
+ * 프로젝트 복사 (옛 「프로젝트 복사」): 내용과 견적 항목을 새 행사일의 프로젝트로 복사한다.
+ * 번호의 해가 행사 시작일로 정해지므로 새 행사일을 먼저 받는다(CopyProject 창). 화면은 답의 주소로 옮긴다.
+ */
+export async function copyProjectAction(fd: FormData): Promise<Reply> {
+  return reply([...fd.values()], async () => {
     const me = await requireUser();
-    const back = safePath(str(fd, "back", 1000), "/projects");
+    // 이미 복사한 전송인지부터 본다: 그사이 원본이 지워지거나 볼 수 없게 됐어도 만들어 둔 복사본으로 간다(그 화면이 권한을 다시 본다)
+    if (!(await firstTime(fd))) return { ok: true, msg: "이미 복사했습니다." };
     const p = await projectFor(me, num(fd, "pro_num"));
-    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 복사했습니다. 목록에서 새 프로젝트를 확인해 주세요."));
-    const made = await copyProject(p, me.neo_id);
-    await audit(me, { kind: "project", action: "복사", num: made.id, pro: made.id, title: (await getProject(made.id))?.project_name ?? "", note: `원본: ${p.project_name ?? ""} (번호 ${p.pro_num}), 견적 항목 ${made.lines}건 복사` });
-    redirect(withMsg(`/projects/${made.id}/edit`, `복사했습니다. 새 번호 [${made.code}], 견적 항목 ${made.lines}건(금액·실행가·업체명 포함). 행사명·행사일을 고쳐 저장해 주세요. 잘못 복사했으면 목록에서 바로 삭제할 수 있습니다.`));
-  }, "/projects");
+    let msg = "";
+    const made = await copyProject(p.pro_num, me, readDates(fd), undefined, async (c, r) => {
+      const left = r.noReason.length;
+      await audit(me, {
+        kind: "project", action: "복사", num: r.id, pro: r.id, title: r.name, after: r.after,
+        note: `원본: ${r.from} (번호 ${p.pro_num}), 견적 항목 ${r.lines}건 복사` + (left ? `, 사유 없는 조정 항목 ${left}건 제외 (항목 번호 ${r.noReason.join(", ")})` : "") +
+          (r.stoppedPartners.length ? `, 사용 중지한 업체 ${r.stoppedPartners.join(", ")}의 업체명은 비움` : ""),
+      }, c);
+      const skipped = left ? ` 비고에 사유가 없는 조정 항목 ${left}건은 제외했습니다.` : "";
+      msg = keepResult(`복사했습니다. 새 번호 [${r.code}], 견적 항목 ${r.lines}건(금액·실행가·업체명 포함).${skipped}${copyStopNote(r)} 행사명을 확인하고, 고쳤으면 저장해 주세요. 잘못 복사했으면 목록에서 바로 삭제할 수 있습니다.`, `/projects/${r.id}/edit`);
+    });
+    // 목록에서 복사한 뒤 뒤로 가면 새 프로젝트가 빠진 옛 목록이 보이지 않게
+    revalidatePath("/projects");
+    return { ok: true, msg, href: withMsg(`/projects/${made.id}/edit`, msg) };
+  }, fd.get("_once"));
 }

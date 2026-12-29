@@ -10,9 +10,10 @@ import { reqCut } from "./cutover-req";
 
 import { exec, one } from "@/lib/db";
 import { OLD_INTRANET_SIGN, signers } from "@/lib/repo/payments";
-import { deleteProject, issuedMax } from "@/lib/repo/projects";
+import { deleteProject, getProject, issuedMax, projectDeleteSeen, type DeletedProject } from "@/lib/repo/projects";
 import { sendRejectMail } from "@/lib/mail";
 import { DEFAULTS } from "@/lib/settingsRules";
+import { STALE_DELETE } from "@/lib/ver";
 
 let up = false;
 let payNum = 0;
@@ -106,18 +107,18 @@ describe("지급예정일과 자기 건(관리팀 자기 승인 막은 뒤)", ()
 describe("검토 12-16 반영 (로컬 DB)", () => {
   it("멈춘 전환을 다시 예약했다가 취소하면 다시 멈춤으로 돌아가 저장을 계속 막는다", async (ctx) => {
     if (!up) return ctx.skip();
-    const { cancelCutover, getCutover } = await import("@/lib/cutover");
+    const { cancelCutover, cutoverSeen, getCutover } = await import("@/lib/cutover");
     const saved = await one<Record<string, unknown>>("SELECT * FROM app_cutover WHERE id = 1");
     try {
-      await exec("INSERT INTO app_cutover (id, status, message) VALUES (1, 'broken', '시험 멈춤') AS n ON DUPLICATE KEY UPDATE status = n.status, message = n.message");
+      await exec("INSERT INTO app_cutover (id, status, message, base_ref) VALUES (1, 'broken', '시험 멈춤', '') AS n ON DUPLICATE KEY UPDATE base_ref = n.base_ref, status = n.status, message = n.message");
       expect(await reqCut({ neo_id: "__t", neo_name: "시험" })).toBeNull();
       expect((await getCutover())?.status).toBe("requested");
-      expect(await cancelCutover()).toBe(true);
+      expect(await cancelCutover(cutoverSeen(await getCutover()))).toBeNull();
       expect((await getCutover())?.status).toBe("broken");
       // 멈춤이 아니던 예약은 취소하면 「취소」
       await exec("UPDATE app_cutover SET status = 'failed', message = NULL WHERE id = 1");
       expect(await reqCut({ neo_id: "__t", neo_name: "시험" })).toBeNull();
-      expect(await cancelCutover()).toBe(true);
+      expect(await cancelCutover(cutoverSeen(await getCutover()))).toBeNull();
       expect((await getCutover())?.status).toBe("canceled");
     } finally {
       await exec("DELETE FROM app_cutover WHERE id = 1");
@@ -133,7 +134,7 @@ describe("검토 12-16 반영 (로컬 DB)", () => {
     const { takeCutover, finishCutover, markCutoverRunning, getCutover } = await import("@/lib/cutover");
     const saved = await one<Record<string, unknown>>("SELECT * FROM app_cutover WHERE id = 1");
     try {
-      await exec("INSERT INTO app_cutover (id, status, message) VALUES (1, 'broken', '시험 멈춤') AS n ON DUPLICATE KEY UPDATE status = n.status, message = n.message");
+      await exec("INSERT INTO app_cutover (id, status, message, base_ref) VALUES (1, 'broken', '시험 멈춤', '') AS n ON DUPLICATE KEY UPDATE base_ref = n.base_ref, status = n.status, message = n.message");
       expect(await reqCut({ neo_id: "__t", neo_name: "시험" })).toBeNull();
       expect(await takeCutover()).not.toBeNull();
       await finishCutover(false, "덤프 없음");
@@ -142,10 +143,11 @@ describe("검토 12-16 반영 (로컬 DB)", () => {
       await markCutoverRunning();
       await finishCutover(false, "백업 실패");
       expect((await getCutover())?.status).toBe("broken");
-      // 멈춘 뒤 화면에서 다시 예약해 둔 상태에서 명령줄로 해도 같다
+      // 멈춘 뒤 화면에서 다시 예약해 둔 것은 명령줄도 예약으로 집는다(sync-job.ts work)
       await exec("UPDATE app_cutover SET status = 'broken', message = '시험 멈춤' WHERE id = 1");
       expect(await reqCut({ neo_id: "__t", neo_name: "시험" })).toBeNull();
-      await markCutoverRunning();
+      await expect(markCutoverRunning()).rejects.toThrow("예약");
+      expect(await takeCutover()).not.toBeNull();
       await finishCutover(false, "백업 실패");
       expect((await getCutover())?.status).toBe("broken");
       // 멈춘 적 없는 예약의 실패는 「실패」
@@ -170,11 +172,22 @@ describe("검토 12-16 반영 (로컬 DB)", () => {
     if ((await one("SELECT pro_num FROM fone_project WHERE pro_num = ?", [id])) || (await one("SELECT pro_num FROM app_project_gone WHERE pro_num = ?", [id]))) return ctx.skip();
     await exec("INSERT INTO fone_project (pro_num, project_name, confirm_manager) VALUES (?, '[시험] 삭제 재확인', 'Y')", [id]);
     try {
-      await expect(deleteProject(id, (p) => (p.confirm_manager === "Y" ? "승인요청됨" : null))).rejects.toThrow("승인요청됨");
+      await expect(deleteProject(id, { guard: (p) => (p.confirm_manager === "Y" ? "승인요청됨" : null), seen: "" })).rejects.toThrow("승인요청됨");
       expect(await one("SELECT pro_num FROM fone_project WHERE pro_num = ?", [id])).toBeTruthy();
-      await deleteProject(id, () => null);
+      const seen = (await projectDeleteSeen([(await getProject(id))!])).get(id)!.ver;
+      // 화면을 연 뒤 누가 대조표에 적었으면(함께 지워지는 값) 지우지 않는다
+      await exec("INSERT INTO app_ledger (pro_num, year, sales, cost, memo, by_id, by_name, updated_at) VALUES (?, 2026, 500, NULL, '', '__t', '시험', '2026-12-28 00:00:00')", [id]);
+      await expect(deleteProject(id, { guard: () => null, seen })).rejects.toThrow(STALE_DELETE);
+      expect(await one("SELECT pro_num FROM app_ledger WHERE pro_num = ?", [id])).toBeTruthy();
+      const now = (await projectDeleteSeen([(await getProject(id))!])).get(id)!.ver;
+      let kept: DeletedProject | undefined;
+      await deleteProject(id, { guard: () => null, seen: now }, async (_c, b) => void (kept = b));
+      // 변경 기록으로 되살릴 수 있게 딸린 값까지 받는다
+      expect(kept?.side.ledger).toMatchObject([{ year: 2026, sales: 500 }]);
+      expect(await one("SELECT pro_num FROM app_ledger WHERE pro_num = ?", [id])).toBeUndefined();
       expect(await one("SELECT pro_num FROM app_project_gone WHERE pro_num = ?", [id])).toBeTruthy();
     } finally {
+      await exec("DELETE FROM app_ledger WHERE pro_num = ?", [id]);
       await exec("DELETE FROM fone_project WHERE pro_num = ?", [id]);
       await exec("DELETE FROM app_project_gone WHERE pro_num = ?", [id]);
     }
@@ -188,9 +201,9 @@ describe("검토 12-16 반영 (로컬 DB)", () => {
     const before = await one<{ n: number }>("SELECT COUNT(*) n FROM CARD_USED WHERE event_num = ?", [gone]);
     await expect(
       insertCardUses(
-        { gubun: "", cate1: 0, cate2: 0, cate1_text: "", cate2_text: "", neo_team: "", neo_subteam: "", card_gbn: "시험", event_num: gone, event_tit: "", event_date: "", writer: "시험", used_name: "시험", used_date: "2026-12-16" } as never,
-        [{ reason: "시험", money: 1000, remark: "" }],
-        "__t",
+        { gubun: "", cate1: 0, cate2: 0, cate1_text: "", cate2_text: "", neo_team: "", neo_subteam: "", card_gbn: "시험", event_num: gone },
+        [{ used_date: "2026.12.16", used_name: "시험", reason: "시험", money: 1000, remark: "" }],
+        { neo_no: 0, neo_id: "__t", neo_name: "시험", neo_team: "", neo_subteam: "", neo_manager: "", neo_auth: 1, neo_mail: null },
       ),
     ).rejects.toThrow("삭제되었습니다");
     expect((await one<{ n: number }>("SELECT COUNT(*) n FROM CARD_USED WHERE event_num = ?", [gone]))?.n).toBe(before?.n);

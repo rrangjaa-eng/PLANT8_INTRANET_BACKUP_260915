@@ -18,11 +18,13 @@ function files(dir: string): string[] {
 }
 
 /** 주석을 지운 코드에서 글자열('…' "…" `…`)과 JSX 글자(>…<)만 꺼낸다 */
-export function screenTexts(src: string): string[] {
-  const code = src
+const noComments = (src: string) =>
+  src
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
+export function screenTexts(src: string): string[] {
+  const code = noComments(src);
   const out: string[] = [];
   const re = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`|>([^<>{}\n]*[가-힣][^<>{}\n]*)</g;
   for (const m of code.matchAll(re)) {
@@ -49,6 +51,23 @@ describe("화면 용어집", () => {
       expect(hits).toEqual([]);
     });
   }
+
+  // 글자열로 꺼내면 `…${x ? `…` : ""}…` 처럼 겹친 글을 놓쳐, 주석만 뺀 코드를 줄째로 본다
+  const hits = (re: RegExp) => SOURCES.flatMap((f) => noComments(f.src).split("\n").filter((s) => re.test(s)).map((s) => `${f.rel}: ${s.trim().slice(0, 120)}`));
+  it("조사를 「(으)로」「이(가)」처럼 둘 다 적지 않는다(josa 로 고른다)", () => {
+    expect(hits(/\(으\)로|[이은을]\([가는를]\)|[가는를]\([이은을]\)|[과와]\([과와]\)/)).toEqual([]);
+  });
+  it("지문·잠금은 누가 했는지 모른다: 「다른 사람이」라고 단정하지 않는다", () => {
+    // 남이 붙인 법인카드 사용에만 나오는 단추의 설명은 아는 것이라 둔다
+    expect(hits(/다른 사람(?!이 잘못 붙인 법인카드 사용이면)|두 사람이/)).toEqual([]);
+  });
+
+  it("양식의 저장 단추 이름은 새로 만들 때 「등록」, 고칠 때 「저장」(불편-125. 표의 항목마다 있는 「수정」은 제출 단추가 아니라 그대로)", () => {
+    const hits = SOURCES.filter((f) => f.rel.startsWith("src/app/")).flatMap((f) =>
+      [...f.src.matchAll(/<button\b[^>]*type="submit"[^>]*>([^<\n]*)<\/button>/g)].filter((m) => /(^|")수정("|$)|추가("|$)/.test(m[1].trim())).map((m) => `${f.rel}: ${m[1]}`),
+    );
+    expect(hits).toEqual([]);
+  });
 
   it("사람이 읽는 표(docs/glossary.md)에 목록의 말이 모두 있다", () => {
     const doc = fs.readFileSync(path.join(ROOT, "docs/glossary.md"), "utf8");

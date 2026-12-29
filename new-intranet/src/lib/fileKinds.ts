@@ -74,7 +74,7 @@ export type FilesReply = { ok: boolean; msg?: string; files?: FileView[]; facts?
 export const filesSeen = (list: Pick<FileView, "id" | "kind" | "gone">[]) => list.length + ":" + [...list].sort((a, b) => a.id - b.id).map((f) => `${f.id}-${(FILE_KINDS as readonly string[]).indexOf(f.kind)}${f.gone ? "x" : ""}`).join(",");
 /** 올리는 파일의 이름(encodeURIComponent). 주소에 실으면 접속 기록에 이름이 남는다 */
 export const FILE_NAME_HEADER = "x-p8-name";
-/** 파일을 고를 때마다 한 번 만드는 번호(uuid.ts). 답을 못 받아 다시 올려도 서버가 같은 파일로 안다 */
+/** 파일을 고를 때마다 한 번 만드는 번호(onceToken.ts). 답을 못 받아 다시 올려도 서버가 같은 파일로 안다 */
 export const FILE_TOKEN = "x-p8-token";
 /** 다른 사이트가 로그인된 브라우저로 몰래 올리거나 지우지 못하게: 우리 화면만 붙이는 머리글(다른 사이트는 허락 없이 못 붙인다) */
 export const FILE_HEADER = "x-p8-file";

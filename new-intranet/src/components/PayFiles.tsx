@@ -13,7 +13,7 @@ import { FILE_ACCEPT, FILE_KEEP_YEARS, FILE_KINDS, filesSeen, MAX_FILE_MB, maxFi
 import { filesHold, holdLabel } from "@/lib/filesHold";
 import { josa } from "@/lib/josa";
 import { holdLeave } from "@/lib/unsaved";
-import { uuid } from "@/lib/uuid";
+import { newOnceToken } from "@/lib/onceToken";
 import { FileViewer } from "./FileViewer";
 
 const STALE = "증빙이 바뀌었습니다. 승인하려면 화면을 새로 불러와 내용을 확인해 주세요.";
@@ -207,7 +207,7 @@ function Box({ target, pay, files, canAdd, canEdit: could, approving }: Props) {
     setErr(roomMsg(!!pay, canEdit, room, all.length));
     const put = all.slice(0, Math.max(0, room)).map((file, i) => ({ file, name: how === "paste" && /^image\.\w+$/.test(file.name) ? pasted(i) : file.name }));
     if (!put.length || (how !== "pick" && !canEdit && !window.confirm(askAdd(put.map((f) => f.name))))) return;
-    setJobs((x) => [...x, ...put.map((f) => ({ ...f, key: ++seq.current, token: uuid(), lateOk: !canEdit }))]);
+    setJobs((x) => [...x, ...put.map((f) => ({ ...f, key: ++seq.current, token: newOnceToken(), lateOk: !canEdit }))]);
   };
   const addRef = useRef(add);
   addRef.current = add;
@@ -310,7 +310,7 @@ function Box({ target, pay, files, canAdd, canEdit: could, approving }: Props) {
             <input ref={shot} form="" type="file" hidden accept="image/*" capture="environment" onChange={pick} aria-label="증빙 사진 찍기" />
             {/* 화면에 보이는 증빙의 지문: 저장할 때 서버가 지금 붙은 것과 견준다 */}
             <input type="hidden" name="_files" value={filesSeen(list)} />
-            {why && <input ref={(el) => el?.setCustomValidity(why)} type="checkbox" className="pf-hold" tabIndex={-1} aria-label={holdLabel(why)} checked={false} onChange={() => {}} />}
+            {why && <input ref={(el) => el?.setCustomValidity(why)} type="checkbox" className="sr pf-hold" tabIndex={-1} aria-label={holdLabel(why)} checked={false} onChange={() => {}} />}
           </>
         )}
         {canAdd && <small className="muted pf-tip"><span className="pf-drop">파일을 화면에 끌어다 놓거나 캡처를 붙여넣기(Ctrl+V) 해도 됩니다. </span>PDF·사진, 한 개 {MAX_FILE_MB}MB·{max}개까지, {FILE_KEEP_YEARS}년 보관{pay ? "" : ". 저장하기 전에는 같은 항목을 다시 골랐을 때만 남아 있습니다."}</small>}
@@ -367,7 +367,7 @@ function Box({ target, pay, files, canAdd, canEdit: could, approving }: Props) {
           ))}
         </ul>
       )}
-      <span className="pf-hold" role="status">{say}</span>
+      <span className="sr" role="status">{say}</span>
       {view !== undefined && <FileViewer pay={pay} files={list} start={view} onClose={() => setView(undefined)} />}
     </section>
   );

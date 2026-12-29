@@ -1,33 +1,34 @@
-import { DateInput } from "@/components/DateInput";
-import { choiceOf, COMMON, commonValue, deptLabel, isAdminTeam, isMgmt, TEAM_ONLY, teamChoices, teamName, teamOfSubteam, type Member } from "@/lib/roles";
-import { yes } from "@/lib/flags";
+import { choiceOf, COMMON, commonValue, deptLabel, isAdminTeam, isMgmt, sameName, seesInvoices, TEAM_ONLY, teamChoices, teamName, teamOfSubteam, type Member } from "@/lib/roles";
+import { poOf } from "@/lib/po";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
-import { canEditProject } from "@/lib/rules";
+import { canEditProject, lockedProject } from "@/lib/rules";
 import { PROJECT_VER, type Project } from "@/lib/repo/projects";
 import { activeSubteams } from "@/lib/repo/members";
 import { listCode } from "@/lib/projectCode";
-import { DATE_RANGE, splitProjectDate, toIso } from "@/lib/dates";
+import { splitProjectDate, toIso } from "@/lib/dates";
 import { verOf } from "@/lib/action";
-import { listClients } from "@/lib/repo/masters";
+import { clientChoices } from "@/lib/repo/masters";
 import { MoneyInput } from "@/components/AmountInput";
 import { InvoiceRows } from "@/components/InvoiceRows";
+import { ClientFields, EventDates, PoFields } from "@/components/ProjectPairs";
 import { Once } from "@/components/Once";
 import { saveProject } from "./actions";
 import { carryDecide } from "./carryActions";
-import { advanceFlags, baseYearOf, carryAllowed, carryGap } from "@/lib/carryRules";
+import { advanceFlags, baseYearOf, carryAllowed, carryGap, carrySeen } from "@/lib/carryRules";
 import { getCarry } from "@/lib/repo/carry";
 import { lineSums } from "@/lib/repo/lines";
 import { won } from "@/lib/money";
 import { ConfirmButton } from "@/components/Confirm";
 import { invoiceTotalOf, readInvoices } from "@/lib/invoices";
+import { invoiceView } from "@/lib/invoiceView";
 import { ListLink } from "@/components/ListLink";
 import { ActionForm } from "@/components/ActionForm";
 
 /** 프로젝트 등록·수정 공통 양식 (옛 project/write) */
 export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const mgmt = isMgmt(me);
-  const [clients, active] = await Promise.all([listClients(), mgmt ? activeSubteams() : Promise.resolve([] as string[])]);
+  const [clients, active] = await Promise.all([clientChoices(), mgmt ? activeSubteams() : Promise.resolve([] as string[])]);
   const d = splitProjectDate(p?.project_date ?? null);
   const start = toIso(d.start);
   const end = toIso(d.end);
@@ -52,29 +53,25 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const gap = carryGap(sums.expect, inv?.items ?? [], projYear, eventYear);
   // 줄마다 선수금 표시: 선수금 합(advanceOf, 위 이월 안내)과 같은 판단
   const advance = carriedTo && inv ? advanceFlags(inv.items, carriedTo, eventYear) : [];
-  const clientGone = !!p?.client && !clients.some((c) => c.partner_id === p.client);
+  const client = clients.find((c) => sameName(c.partner_id, p?.client));
+  const clientGone = !!teamName(p?.client) && !client;
   return (
     <>
-    {/* 이월 단추는 따로 둔 폼으로 보낸다: 수정 폼 안의 제출 단추가 되면 Enter 키가 「수정」 대신 이월을 누르게 된다 */}
+    {/* 이월 단추는 따로 둔 폼으로 보낸다: 수정 폼 안의 제출 단추가 되면 Enter 키가 「저장」 대신 이월을 누르게 된다 */}
     {p && isAdminTeam(me) && (
       <ActionForm id="carry-form" action={carryDecide} hidden>
         <input type="hidden" name="pro_num" value={p.pro_num} />
         <input type="hidden" name="from_year" value={projYear ?? ""} />
+        <input type="hidden" name="_carry_seen" value={carrySeen(carry)} />
       </ActionForm>
     )}
-    <ActionForm action={saveProject} className="panel form-grid">
+    <ActionForm ver={p ? verOf(p, PROJECT_VER) : undefined} action={saveProject} className="panel form-grid">
       <input type="hidden" name="pro_num" value={p?.pro_num ?? ""} />
-      {p ? <input type="hidden" name="_ver" value={verOf(p, PROJECT_VER)} /> : <Once />}
-      {!can && <p className="wide flash error">관리팀·대표 승인이 끝난 프로젝트입니다. 내용은 관리팀·대표만 고칠 수 있습니다.</p>}
+      {!p && <Once />}
+      {!can && <p className="wide flash error">{lockedProject(p)}입니다. 내용은 관리팀·대표만 고칠 수 있습니다.</p>}
       <fieldset disabled={!can} className="wide fields">
-        <label>클라이언트 *
-          <select name="client" defaultValue={clientGone ? "" : p?.client ?? ""} required>
-            <option value="">선택</option>
-            {clients.map((c) => <option key={c.num} value={c.partner_id ?? ""}>{c.partner_name}</option>)}
-          </select>
-          {clientGone && <small className="muted">저장된 클라이언트 「{p?.client_kor}」가 목록에서 지워졌습니다. 다시 골라 주세요.</small>}
-        </label>
-        <label>클라이언트 담당자<input name="client_name" defaultValue={p?.client_name ?? ""} maxLength={45} /></label>
+        <ClientFields client={client?.partner_id ?? ""} name={p?.client_name ?? ""} gone={clientGone ? p?.client_kor ?? "" : undefined} locked={!can}
+          clients={clients.map((c) => ({ code: c.partner_id ?? "", name: c.partner_name ?? "" }))} />
         {mgmt ? (
           <label>담당 팀 *
             <select name="subteam" defaultValue={choiceOf(teams, p ? p.subteam : me.neo_subteam)} required>
@@ -98,21 +95,11 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         {p && <label>프로젝트 번호<input value={code || "없음"} readOnly disabled /></label>}
         <label className={p ? "span3" : "wide"}>행사명 *<input name="projectname" defaultValue={rest} maxLength={480} required /></label>
         <small className="wide muted hint">{p ? "프로젝트 번호는 한 번 정해지면 바꿀 수 없습니다." : "프로젝트 번호는 저장할 때 자동으로 매깁니다. 앞 두 자리는 행사 시작일의 해입니다(내년 행사는 내년 번호)."}</small>
-        <label>행사 시작일 {oddDate ? "" : "*"}
-          <DateInput name="start_date" defaultValue={start} required={!oddDate} {...DATE_RANGE} />
-          {oddDate && <small className="muted">저장된 행사일: {p?.project_date ? `「${p.project_date}」` : "없음"}. 날짜를 고르면 바뀌고, 비워 두면 그대로 둡니다.</small>}
-        </label>
-        <label>행사 종료일<DateInput name="end_date" defaultValue={end} {...DATE_RANGE} /></label>
+        <EventDates start={start} end={end} odd={oddDate ? p?.project_date ?? "" : undefined} />
         <label className="span2">장소<input name="place" defaultValue={p?.project_place ?? ""} maxLength={500} /></label>
         <label>규모<input name="targetsize" defaultValue={p?.project_target ?? ""} maxLength={500} /></label>
         <label>사전견적<MoneyInput name="quotation" defaultValue={p?.project_quotation ?? ""} /></label>
-        <label>PO 여부
-          <select name="po_gbn" defaultValue={yes(p?.po_gbn) ? "Y" : "N"}>
-            <option value="N">없음</option>
-            <option value="Y">있음</option>
-          </select>
-        </label>
-        <label>PO 번호<input name="po_number" defaultValue={p?.po_number ?? ""} maxLength={45} placeholder="PO 여부가 「있음」일 때만 저장" /></label>
+        <PoFields saved={poOf(p?.po_gbn ?? "", p?.po_number ?? "")} />
         <label className="wide">설명<textarea name="description" defaultValue={p?.description ?? ""} rows={4} maxLength={5000} /></label>
         {mgmt && (
           <fieldset className="wide">
@@ -137,9 +124,26 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
             )}
           </fieldset>
         )}
+        {!mgmt && p && inv && seesInvoices(me, p) && (
+          <fieldset className="wide">
+            <legend>계산서 발행 (보기만 · 입력은 관리팀·대표)</legend>
+            {inv.broken ? <p className="muted">저장된 계산서 값을 읽을 수 없습니다. 관리팀에 문의해 주세요.</p>
+              : !inv.items.length ? <p className="muted">발행한 계산서가 없습니다.</p>
+              : (
+                <>
+                {inv.fromTotal && <p className="muted">예전 인트라넷에 합계만 저장된 계산서입니다. 금액은 전체 합계이고, 항목별 금액은 알 수 없습니다.</p>}
+                <table className="inv-view">
+                  <thead><tr><th>발행일</th><th className="n">금액</th></tr></thead>
+                  <tbody>{inv.items.map(invoiceView).map((r, i) => <tr key={i}><td>{r.date}</td><td className="n">{r.amount}{r.memo && <small className="muted">{r.memo}</small>}</td></tr>)}</tbody>
+                  <tfoot><tr><td>합계</td><td className="n">{won(invoiceTotal)}</td></tr></tfoot>
+                </table>
+                </>
+              )}
+          </fieldset>
+        )}
       </fieldset>
       <div className="wide actions">
-        {can && <button className="btn primary" type="submit">{p ? "수정" : "등록"}</button>}
+        {can && <button className="btn primary" type="submit">{p ? "저장" : "등록"}</button>}
         <ListLink className="btn" base="/projects">목록</ListLink>
       </div>
     </ActionForm>

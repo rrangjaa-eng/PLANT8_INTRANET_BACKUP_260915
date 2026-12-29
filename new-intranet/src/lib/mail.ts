@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import { getMemberById } from "./repo/members";
-import { logMail, type Payment } from "./repo/payments";
+import { logError } from "./log";
+import { logMail as writeMailLog, type Payment } from "./repo/payments";
 import { getProject } from "./repo/projects";
 import { getSettings } from "./settings";
 import { isMailPort, MAIL_PORTS, type Settings } from "./settingsRules";
@@ -103,6 +104,18 @@ async function deliver(s: Settings, to: string, subject: string, text: string) {
     socketTimeout: 15000,
   });
   await t.sendMail({ from: c.from, to, subject, text });
+}
+
+/**
+ * 발송 기록. 기록에 실패해도 던지지 않는다: 메일은 이미 갔는데(또는 안 보내기로 했는데) 기록 때문에 「보내지 못했다」고 알리면 같은 메일을 다시 보내게 된다.
+ * 못 남긴 기록은 서버 오류 기록에 남는다.
+ */
+async function logMail(...a: Parameters<typeof writeMailLog>) {
+  try {
+    await writeMailLog(...a);
+  } catch (e) {
+    logError("mail", `메일 발송 기록을 남기지 못함 (P.NO ${a[0]}, 결과 ${a[3]})`, e);
+  }
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 500);

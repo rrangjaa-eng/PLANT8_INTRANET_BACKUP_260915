@@ -7,7 +7,7 @@ import { COMMON, MGMT_SUBTEAMS, MGMT_TEAM, nameKey, PLAN_TEAM, ROLE_ADMIN, ROLE_
 import { DEFAULT_PAY_DATE_REASONS, DEFAULT_REJECT_REASONS } from "./reasons";
 import { checkTaxRules, DEFAULT_TAX_RULES, findRule, OTHER_INCOME, rulesOf, type TaxRule } from "./taxFormula";
 import { josa } from "./josa";
-import { YEAR_MAX, YEAR_MIN, yearInRange } from "./dates";
+import { toIso, YEAR_MAX, YEAR_MIN, yearInRange } from "./dates";
 import { logError } from "./log";
 
 /** 메일 서버 포트로 쓸 수 있는 값 (아무 포트로나 접속해 보는 데 쓰이지 않게) */
@@ -49,6 +49,10 @@ export type Settings = {
   /** 변경 기록 한 쪽 줄 수 */
   perAudit: number;
   siteName: string;
+  /** 모든 화면 위에 보이는 관리팀 공지. "" = 없음 */
+  notice: string;
+  /** 공지를 보일 마지막 날(2026-12-31). "" = 지울 때까지 */
+  noticeUntil: string;
   /** 좁은 왼쪽 메뉴에 보이는 짧은 이름 */
   siteShort: string;
   /**
@@ -88,6 +92,8 @@ export const DEFAULTS: Settings = {
   perAudit: 50,
   siteName: "PLANT8",
   siteShort: "P8",
+  notice: "",
+  noticeUntil: "",
   // 12-24 사용자 결정: 리저브 메뉴는 닫힌 채로 배포한다
   reserveOn: false,
 };
@@ -100,6 +106,8 @@ export type SettingsPatch = Partial<Omit<Settings, NumberDefaultKey>> & Partial<
 
 /** 화면에 값을 되돌려 보여 주지 않고, 변경 기록에도 남기지 않는 키 */
 export const SECRET_KEYS = new Set(["smtpPass"]);
+/** 메일 보내는 곳 한 벌(서로 짝이 맞아야 하는 칸). DB 를 되살려도 지금 것을 그대로 둔다(deploy/common.sh KEEP_SETTINGS, tests/restore-hold.test.ts) */
+export const MAIL_LINK_KEYS = ["smtpHost", "smtpPort", "smtpUser", "smtpPass", "mailFrom"] as const satisfies readonly (keyof Settings)[];
 
 const intIn = (v: string | undefined, min: number, max: number): number | null => {
   if (v === undefined || !/^\d{1,6}$/.test(v.trim())) return null;
@@ -204,6 +212,8 @@ export function parseSettings(raw: Record<string, string>): Settings {
     perPartners: intIn(s("perPartners"), 5, 200) ?? d.perPartners,
     perAudit: intIn(s("perAudit"), 5, 200) ?? d.perAudit,
     siteName,
+    notice: (s("notice") ?? "").trim(),
+    noticeUntil: toIso(s("noticeUntil")),
     siteShort: (s("siteShort") ?? "").trim() || d.siteShort,
     reserveOn: s("reserveOn") === undefined ? d.reserveOn : s("reserveOn") === "Y",
   };
@@ -215,6 +225,7 @@ export function parseSettings(raw: Record<string, string>): Settings {
  * 저장(settings/actions.ts)은 묶음이 돌려준 칸이 이 목록 밖이면 멈춘다: 확인 칸과 저장 칸이 늘 같은 목록이다.
  */
 export const SECTION_KEYS = {
+  notice: ["notice", "noticeUntil"],
   years: ["yearFrom", "yearTo"],
   teams: ["teams"],
   payment: ["taxRules", "payDateReasons", "rejectReasons"],
@@ -236,10 +247,7 @@ export function encodeSetting(k: keyof Settings, v: Settings[keyof Settings]): s
   return v === null ? "" : String(v);
 }
 
-/** 한 줄에 하나씩 적은 목록 → 배열 (빈 줄·앞뒤 공백·중복 제거) */
-export function linesOf(v: string): string[] {
-  return [...new Set(v.split(/\r?\n/).map((x) => x.trim()).filter(Boolean))];
-}
+export { linesOf } from "./textLines";
 
 /** 팀 이름으로 쓸 수 없는 말: 대표·관리팀은 고정 팀이고 admin·ceo는 결재 역할 값이다 */
 /** 전환 전 팀 이름 바꾸기를 막을 때 화면과 서버가 같이 쓰는 안내 (settings/actions.renameTeamAction) */

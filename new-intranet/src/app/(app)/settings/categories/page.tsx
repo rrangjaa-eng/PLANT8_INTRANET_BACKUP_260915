@@ -1,7 +1,8 @@
+import { verOf } from "@/lib/ver";
 import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { idOf, sp } from "@/lib/form";
-import { categoryUsage, listCate1, listCate2 } from "@/lib/repo/masters";
+import { CATE1_VER, CATE2_VER, categoryUsage, listCate1, listCate2 } from "@/lib/repo/masters";
 import { isFixedCate1, isFixedCate2 } from "@/lib/cateRules";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
@@ -41,7 +42,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
         <ActionForm action={addCate1} className="filters">
           <Once />
           <label>새 대분류 이름<input name="title" required maxLength={45} /></label>
-          <button className="btn primary" type="submit">대분류 추가</button>
+          <button className="btn primary" type="submit">대분류 등록</button>
         </ActionForm>
       </div>
       <div className="tbl-wrap">
@@ -68,7 +69,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                     </ActionForm>
                   )}
                   {!isFixedCate1(c.cate_num) && (
-                    <ActionForm action={removeCate1}>
+                    <ActionForm ver={verOf(c, CATE1_VER)} action={removeCate1}>
                       <input type="hidden" name="num" value={c.cate_num} />
                       <DelButton message={`대분류 「${c.cate_title}」${josa(String(c.cate_title), "을를")} 지우시겠습니까?`} what={`대분류 ${c.cate_title}`} />
                     </ActionForm>
@@ -89,7 +90,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
             <p className="muted">「기타」는 견적 항목에서 분류 이름을 직접 적게 하는 고정 분류라 바꿀 수 없습니다.</p>
           ) : (
             <>
-              <ActionForm action={renameCate1Action} className="filters">
+              <ActionForm ver={verOf(sel, CATE1_VER)} action={renameCate1Action} className="filters">
                 <input type="hidden" name="num" value={sel.cate_num} />
                 <label>대분류 이름<input name="title" defaultValue={sel.cate_title} required maxLength={45} className="minw260" /></label>
                 <button className="btn" type="submit">이름 바꾸기</button>
@@ -99,7 +100,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                 <input type="hidden" name="c1" value={sel.cate_num} />
                 <label>새 소분류 이름<input name="title" required maxLength={45} className="minw260" /></label>
                 <label>순서<input name="align" type="number" min={0} max={9999} defaultValue={nextAlign} className="w80" /></label>
-                <button className="btn primary" type="submit">소분류 추가</button>
+                <button className="btn primary" type="submit">소분류 등록</button>
               </ActionForm>
               {twice.size > 0 && (
                 <p className="muted">
@@ -116,7 +117,8 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                   const lock = fixed || isFixedCate2(x.NUM);
                   const fid = `c2-${x.NUM}`;
                   return (
-                    <tr key={x.NUM}>
+                    // 이름·순서 칸은 폼(c2-번호) 바깥에 있어 ActionForm 의 ver 로는 다시 서지 않는다. 줄을 지문으로 새로 그린다(동시-12)
+                    <tr key={`${x.NUM}-${verOf(x, CATE2_VER)}`}>
                       <td className="c">{x.NUM}</td>
                       <td>{lock ? x.SUBCATE_TIT : <input form={fid} name="title" defaultValue={x.SUBCATE_TIT} required maxLength={45} aria-label={`소분류 ${x.SUBCATE_TIT} 이름`} className="cate2-name" />}</td>
                       <td className="c">{lock ? x.SUBCATE_ALIGN : <input form={fid} name="align" type="number" min={0} max={9999} defaultValue={x.SUBCATE_ALIGN ?? 0} aria-label={`소분류 ${x.SUBCATE_TIT} 순서`} className="w80" />}</td>
@@ -125,7 +127,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                       <td className="row-actions">
                         {lock ? <span className="muted">고정</span> : (
                           <>
-                            <ActionForm id={fid} action={saveCate2}>
+                            <ActionForm id={fid} ver={verOf(x, CATE2_VER)} action={saveCate2}>
                               <input type="hidden" name="num" value={x.NUM} />
                               <button className="btn small" type="submit" aria-label={`소분류 ${x.SUBCATE_TIT} 저장`}>저장</button>
                             </ActionForm>
@@ -137,7 +139,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                                 ? <button className="btn small" type="submit" aria-label={`소분류 ${x.SUBCATE_TIT} 다시 사용`}>다시 사용</button>
                                 : <ConfirmButton className="btn small" message={`소분류 「${x.SUBCATE_TIT}」${josa(String(x.SUBCATE_TIT), "을를")} 사용 중지하시겠습니까?\n이미 적은 항목은 그대로 남고, 새로 고르는 칸에서만 빠집니다.`}>사용 중지</ConfirmButton>}
                             </ActionForm>
-                            <ActionForm action={removeCate2}>
+                            <ActionForm ver={verOf(x, CATE2_VER)} action={removeCate2}>
                               <input type="hidden" name="num" value={x.NUM} />
                               <DelButton message={`소분류 「${x.SUBCATE_TIT}」${josa(String(x.SUBCATE_TIT), "을를")} 지우시겠습니까?`} what={`소분류 ${x.SUBCATE_TIT}`} />
                             </ActionForm>

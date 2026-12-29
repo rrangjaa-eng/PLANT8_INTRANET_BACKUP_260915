@@ -61,13 +61,16 @@ export function signedAmount(n: number): string {
   return (n < 0 ? "−" : "+") + Math.abs(n).toLocaleString("ko-KR");
 }
 
-/** 적는 대로 쉼표를 다시 넣는다. 금액으로 읽을 수 없는 글자는 적은 그대로 둔다(저장은 막힌다) */
+/**
+ * 적는 대로 쉼표를 다시 넣는다. 금액으로 읽을 수 없는 글자는 적은 그대로 둔다(저장은 막힌다).
+ * 자릿수는 자르지 않는다: 예전엔 앞 15자리만 남겨, 앞에 0이 붙은 금액(0000000000123456)을 붙여넣으면 12,345가 됐다. 너무 큰 금액은 저장할 때 알린다(form.intOf).
+ */
 export function tidyAmount(raw: string, neg = false): string {
   const t = halfWidth(raw).trim();
   if (!isAmountText(t, neg)) return raw;
   const minus = neg && t.startsWith("-") ? "-" : "";
-  const d = t.replace(/[^0-9]/g, "").slice(0, 15);
-  return d ? minus + Number(d).toLocaleString("ko-KR") : minus;
+  const d = t.replace(/[^0-9]/g, "").replace(/^0+(?=\d)/, "");
+  return minus + d.replace(/\B(?=(\d{3})+$)/g, ",");
 }
 
 /**
@@ -116,6 +119,13 @@ export function readAmount(raw: unknown): number | null {
  * 「22,629,017(카결 28,999,000)」이 2262901728999000이 됐다). 「1,000원」「₩1,000」도 1000.
  */
 export const toInt = (v: unknown): number => storedAmount(v) ?? 0;
+
+/** 검색의 「금액」 칸 → SQL 조건. 적지 않았으면 null, 금액으로 읽을 수 없으면 한 건도 나오지 않는 조건 (P.NO 칸과 같게) */
+export function amountIs(moneySql: string, raw: string | undefined): { sql: string; params: number[] } | null {
+  const n = readAmount(raw);
+  if (n === null) return null;
+  return Number.isSafeInteger(n) ? { sql: `${moneySql} = ?`, params: [n] } : { sql: "1=0", params: [] };
+}
 
 /**
  * 저장된 금액 읽기 (toInt·won·sqlMoney 의 공통 규칙). 읽을 수 없으면 null.

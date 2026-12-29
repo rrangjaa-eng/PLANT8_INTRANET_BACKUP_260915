@@ -11,3 +11,4 @@ tests
 dist
 deploy/cafe24
 .files
+/manuals/src

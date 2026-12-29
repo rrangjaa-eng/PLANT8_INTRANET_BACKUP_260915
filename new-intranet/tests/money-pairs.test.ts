@@ -5,12 +5,14 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
-import { exec, one, pool, rows } from "@/lib/db";
+import { exec, one, pool, rows, tx } from "@/lib/db";
 import { cardLineSql, countInput, lineAmounts, lineExpectSql, lineSumSql, lineTotals, previewAmounts } from "@/lib/rules";
 import { baseYearOf } from "@/lib/carryRules";
 import { baseYearSql } from "@/lib/repo/extraTables";
 import { yearOfDate, yearOfDateSql } from "@/lib/dates";
-import { copyProject, getProject } from "@/lib/repo/projects";
+import { copyProject } from "@/lib/repo/projects";
+import { copyLines } from "@/lib/repo/lines";
+import { setCateOff, setPartnerOff } from "@/lib/repo/masters";
 import { intOf } from "@/lib/form";
 
 describe("줄 금액: 미리보기와 서버가 같은 계산", () => {
@@ -78,10 +80,41 @@ describe("JS·SQL 짝 (로컬 DB)", () => {
     const src = Number((await exec("INSERT INTO fone_project (project_name, project_date, project_edate, subteam) VALUES ('__t_복사원본', '2026.12.01', '2026-12-01', '기획1팀')")).insertId);
     made.push(src);
     await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_price, quo_soo, quo_day, quo_expect, quo_execute, quo_benefit) VALUES (?, 100000, 2, 1, 150000, 50000, 100000)", [src]);
-    const r = await copyProject((await getProject(src))!, "__tester");
+    const r = await copyProject(src, { neo_id: "__tester", neo_name: "시험", neo_subteam: "관리팀", neo_manager: "" } as never, { start_date: "2026.12.01", end_date: "" });
     made.push(r.id);
     const line = await one<{ quo_expect: string; quo_benefit: string }>("SELECT quo_expect, quo_benefit FROM QUOTATION_LINE WHERE pro_num = ?", [r.id]);
     expect([Number(line?.quo_expect), Number(line?.quo_benefit)]).toEqual([200000, 150000]);
+  });
+
+  it("프로젝트 복사: 사용 중지한 업체는 비우고 사용 중지한 분류는 알린다. 원본은 그대로다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const src = Number((await exec("INSERT INTO fone_project (project_name, project_date, project_edate, subteam) VALUES ('__t_복사원본2', '2026.12.01', '2026-12-01', '기획1팀')")).insertId);
+    made.push(src);
+    const co = async (name: string) => Number((await exec("INSERT INTO fone_partners (company) VALUES (?)", [name])).insertId);
+    const [off, on] = [await co("__t중지업체"), await co("__t사용업체")];
+    const c1 = Number((await exec("INSERT INTO REPORT_CATEGORY1 (cate_title) VALUES ('__t중지분류')")).insertId);
+    try {
+      await setPartnerOff(off, true, "t");
+      await setCateOff(1, c1, true, "t");
+      for (const [company, cate] of [["__t중지업체 ", 0], ["__t사용업체", 0], ["__t없는업체", c1]] as const)
+        await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_price, quo_soo, quo_day, quo_execute, quo_company, cate1_num, cate1_name) VALUES (?, 1000, 1, 1, 500, ?, ?, ?)", [src, company, cate, cate ? "__t중지분류" : "가"]);
+      const r = await copyProject(src, { neo_id: "__tester", neo_name: "시험", neo_subteam: "관리팀", neo_manager: "" } as never, { start_date: "2026.12.01", end_date: "" });
+      made.push(r.id);
+      expect([r.lines, r.stoppedPartners, r.stoppedCates]).toEqual([3, ["__t중지업체"], ["__t중지분류"]]);
+      const cos = async (n: number) => (await rows<{ c: string }>("SELECT quo_company c FROM QUOTATION_LINE WHERE pro_num = ? ORDER BY num", [n])).map((x) => x.c);
+      expect(await cos(r.id)).toEqual(["", "__t사용업체", "__t없는업체"]);
+      expect((await cos(src))[0].trim()).toBe("__t중지업체");
+      // 항목 하나만 복사할 때도 같다
+      const [first] = await rows<{ num: number }>("SELECT num FROM QUOTATION_LINE WHERE pro_num = ? ORDER BY num", [src]);
+      const single = await tx((c) => copyLines({ pro: src, num: first.num }, src, "__tester", "2026-12-01 00:00:00", c));
+      expect([single.count, single.stoppedPartners, single.stoppedCates]).toEqual([1, ["__t중지업체"], []]);
+      expect((await cos(src)).map((x) => x.trim())).toEqual(["__t중지업체", "__t사용업체", "__t없는업체", ""]);
+    } finally {
+      await exec("DELETE FROM app_partner_info WHERE partner_num IN (?, ?)", [off, on]);
+      await exec("DELETE FROM fone_partners WHERE num IN (?, ?)", [off, on]);
+      await exec("DELETE FROM app_cate_off WHERE level = 1 AND cate_id = ?", [c1]);
+      await exec("DELETE FROM REPORT_CATEGORY1 WHERE cate_num = ?", [c1]);
+    }
   });
 
   it("날짜의 해: yearOfDateSql = yearOfDate (끝값·모양별)", async (ctx) => {

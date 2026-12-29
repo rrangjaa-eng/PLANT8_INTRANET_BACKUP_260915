@@ -9,15 +9,15 @@ import { DelButton } from "./DelButton";
 
 /** files: 서버가 화면을 그릴 때의 증빙 지문(body_files, 「개수:…」). 증빙 칸이 없는 목록에서 쓴다 */
 const seenNow = (files: string) => filesHold.seen() ?? files;
-export const delAsk = (files: string) => {
+export const delAsk = (message: string, files: string) => {
   const n = parseInt(seenNow(files), 10) || 0;
-  return `페이먼트를 삭제하시겠습니까?${n ? ` 첨부한 증빙 ${n}개도 함께 제외됩니다.` : ""}`;
+  return `${message}${n ? ` 첨부한 증빙 ${n}개도 함께 제외됩니다.` : ""}`;
 };
-export function PayDelButton({ files, label, what }: { files: string; label?: boolean; what?: string }) {
+export function PayDelButton({ message, files, label, what }: { message: string; files: string; label?: boolean; what?: string }) {
   const box = useRef<HTMLInputElement>(null);
   const ask = () => {
     if (box.current) box.current.value = seenNow(files);
-    return delAsk(files);
+    return delAsk(message, files);
   };
   return (
     <>

@@ -1,7 +1,7 @@
 /** 첨부 파일: 브라우저가 하는 일(사진 줄이기·주소 부르기·올리기) */
 import { BAD_TYPE, FILE_HEADER, FILE_MIMES, FILE_NAME_HEADER, FILE_TOKEN, HEIC_TYPE, isHeic, MAX_FILE_BYTES, sniffMime, TOO_BIG, tooMany, type FilesReply } from "./fileKinds";
 import { josa } from "./josa";
-import { uuid } from "./uuid";
+import { newOnceToken } from "./onceToken";
 
 /** 짧은 변을 이만큼까지 줄인다(긴 캡처 화면도 글자가 읽히게 긴 변이 아니라 짧은 변으로 잰다) */
 const SHORT_SIDE = 1800;
@@ -113,7 +113,7 @@ export async function sendFile(target: string, f: { file: File; name: string; to
 export const failedJob = (before: { unknown?: boolean }, r: CallReply) => ({
   error: r.msg || "첨부하지 못했습니다.", again: r.again || r.late || r.closed, late: r.late, unknown: !r.closed && (before.unknown || r.unknown),
   // 닫힌 번호로는 절대 붙지 않았고 붙지도 않는다: 다시 올리기는 새 번호로
-  ...(r.closed ? { token: uuid() } : {}),
+  ...(r.closed ? { token: newOnceToken() } : {}),
 });
 
 /** 올리기를 서버에서도 취소한다. 답의 attached: 이미 붙어 있어 취소하지 못했다. 연결을 끊는 것만으로는 서버가 이미 받은 파일이 뒤늦게 붙는다. 화면을 떠나는 중에도 가게 keepalive */

@@ -3,7 +3,7 @@
 # 새 인트라넷에서 입력한 자료와 구버전(cafe24) 자료는 지우지 않는다(scripts/syncMerge.ts).
 # AWS 설정(RDS·보안 그룹·DB 계정)은 바꾸지 않는다. EC2에는 cron 하나만 설치한다(붙여넣기 한 번).
 #   bash deploy/setup-sync.sh <PROJECT_ID>              # 처음 만들기·다시 만들기
-#   bash deploy/setup-sync.sh <PROJECT_ID> --job-only   # 작업 코드만 다시 올리기(EC2는 그대로)
+#   bash deploy/setup-sync.sh <PROJECT_ID> --job-only   # 작업만 지금 웹과 같은 버전으로 다시 올리기(EC2는 그대로)
 #   bash deploy/setup-sync.sh <PROJECT_ID> --role-only  # 작업 계정 권한만 좁히기(예전 Cloud SQL 관리자 권한을 뗌, EC2는 그대로)
 # 먼저 setup-gcp.sh로 DB와 서비스가 만들어져 있어야 한다. 여러 번 돌려도 된다. 업로드 토큰은 처음 한 번만 만들고 그대로 쓰므로
 # 다시 돌려도 EC2는 그대로 둔다(토큰을 바꿀 때만 ROTATE_TOKEN=1 bash deploy/setup-sync.sh <PROJECT_ID>, 그때는 EC2 명령도 다시 붙여 넣는다). 끄기: bash deploy/stop-sync.sh <PROJECT_ID>, 넘어가는 날: bash deploy/cutover.sh <PROJECT_ID>
@@ -17,7 +17,7 @@ PROJECT_ID="${1:?PROJECT_ID}"
 # shellcheck source=common.sh
 . "$(dirname "$0")/common.sh"
 # 계정·비밀 이름(EC2_SA·SIGN_SA·JOB_SA·SECRET_*)도 common.sh 가 config.env 에서 읽는다
-HERE="$(cd "$(dirname "$0")" && pwd)"; APP_DIR="$(dirname "$HERE")"
+HERE="$(cd "$(dirname "$0")" && pwd)"
 ME="$(gcloud config get-value account 2>/dev/null)"
 step() { echo; echo "■ $*"; }
 
@@ -52,21 +52,31 @@ job_role() {
     echo "예전 관리자 권한(roles/cloudsql.admin)을 떼지 못했습니다. 프로젝트 소유자 계정으로 다시 실행해 주세요."; exit 1
   fi
 }
+# 첫 변경 전부터 끝까지 운영 잠금을 쥔다: 작업 권한·작업이 읽는 비밀 판·15분 실행 상태를 비밀 바꾸기·되살리기·자동 배포가 동시에 바꾸지 않게
+trap lock_drop EXIT
+lock_take setup || exit 1
+
 if [ "${2:-}" = "--role-only" ]; then
   gexists gcloud iam service-accounts describe "$JOB_SA" || { echo "작업 계정이 아직 없습니다. --role-only 없이 먼저 실행하세요."; exit 1; }
   step "가져오기 작업 계정 권한 좁히기"
   job_role
-  echo; echo "완료: 다음 회차(매시 5·20·35·50분) 기록이 「확인」으로 남는지 화면(시스템 설정 > 자료 가져오기·전환)에서 확인하세요."
+  SCHED_OFF="$(sched_off)"
+  if [ -z "$SCHED_OFF" ]; then echo; echo "완료: 다음 회차(매시 5·20·35·50분) 기록이 「확인」으로 남는지 화면(시스템 설정 > 자료 가져오기·전환)에서 확인하세요."
+  else echo; echo "완료: 권한을 좁혔습니다. $SCHED_OFF"; echo "다시 돌기 시작하면 첫 회차 기록이 「확인」으로 남는지 화면(시스템 설정 > 자료 가져오기·전환)에서 확인하세요."; fi
   exit 0
 fi
 
-# 작업 코드만 다시 올리기(화면 「전환」 같은 새 기능 반영). 토큰·EC2 설치는 건드리지 않아 EC2에 다시 붙여 넣을 것이 없다
+# 작업만 다시 올리기. 따로 빌드하지 않고 지금 웹과 같은 이미지로 올린다: 웹·작업·받는 곳은 한 벌이라 다른 코드로 올리면 다음 배포가 도로 맞춘다. 토큰·EC2 설치는 건드리지 않아 EC2에 다시 붙여 넣을 것이 없다
 if [ "${2:-}" = "--job-only" ]; then
   gexists gcloud run jobs describe "$JOB" --region="$REGION" || { echo "작업($JOB)이 아직 없습니다. --job-only 없이 먼저 실행하세요."; exit 1; }
-  step "동기화 작업 코드만 다시 올리기(빌드 5~10분)"
+  step "동기화 작업만 웹과 같은 버전으로 다시 올리기"
+  use_web_build
   set_lifecycle || echo "  (버킷 보관 기간은 바꾸지 못했습니다. 작업 배포는 계속합니다)"
-  deploy_job --source "$APP_DIR"
-  echo; echo "완료: 다음 회차(매시 5·20·35·50분)부터 새 코드로 돕니다."
+  deploy_job --image="$WEB_IMAGE"
+  follow_web
+  SCHED_OFF="$(sched_off)"
+  if [ -z "$SCHED_OFF" ]; then echo; echo "완료: 다음 회차(매시 5·20·35·50분)부터 지금 웹과 같은 코드로 돕니다."
+  else echo; echo "완료: 작업은 지금 웹과 같은 코드입니다. $SCHED_OFF"; fi
   exit 0
 fi
 
@@ -75,8 +85,7 @@ gcloud services enable cloudscheduler.googleapis.com run.googleapis.com iam.goog
 set_lifecycle
 
 step "2/6 받는 곳 계정: 버킷의 sync/ 아래에 새 파일 만들기만 가능(읽기·덮어쓰기·삭제 불가) + 업로드 토큰"
-gexists gcloud iam service-accounts describe "$EC2_SA" \
-  || gcloud iam service-accounts create "$EC2_SA_NAME" --display-name="옛 EC2 주기 덤프 받는 곳(sync/ 쓰기 전용)" >/dev/null
+sa_make "$EC2_SA" "$EC2_SA_NAME" "옛 EC2 주기 덤프 받는 곳(sync/ 쓰기 전용)"
 retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$EC2_SA" --role=roles/storage.objectCreator \
   --condition="expression=resource.name.startsWith(\"projects/_/buckets/${BUCKET_NAME}/objects/sync/\"),title=sync-only" >/dev/null
 # 토큰은 처음 한 번만 만들고, 다시 돌릴 때는 지금 쓰는 것을 그대로 쓴다(EC2에 붙여 둔 토큰과 같아야 올리기가 된다).
@@ -84,67 +93,80 @@ retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceA
 # 있는지는 gexists 로 본다: 조회가 잠깐 실패했을 때 「없음」으로 보고 새 토큰을 만들면 EC2 올리기가 멈춘다
 TOKEN_EXISTS=0
 gexists gcloud secrets describe "$SECRET_UPLOAD_TOKEN" && TOKEN_EXISTS=1
+# 새 토큰을 EC2 에 아직 안 붙였다는 표시는 비밀의 꼬리표(ec2-paste)에 남긴다: 도중에 끊기고 그냥 다시 돌려도 붙여 넣으라고 안내하게.
+# pending = 새 토큰을 만들었고 받는 곳은 아직 옛 토큰, 숫자 = 받는 곳이 새 토큰을 받기 시작한 때(초). 그 뒤 올라온 것이 있으면 붙인 것이다
+PASTE=""
+[ "$TOKEN_EXISTS" = 0 ] || PASTE="$(gcloud secrets describe "$SECRET_UPLOAD_TOKEN" --format='value(labels.ec2-paste)')"
+pasted() {
+  local up; up="$(gcloud storage ls "$BUCKET/sync/*.fp.txt" 2>/dev/null)" || return 1   # 못 보면 붙였다고 넘겨짚지 않는다(다시 붙여 넣어도 해가 없다)
+  [[ "$(sed 's#.*/##' <<<"$up" | sort | tail -n 1)" > "$(date -u -d "@$1" +%Y%m%dT%H%M%SZ).fp.txt" ]]
+}
 if [ "$TOKEN_EXISTS" = 1 ] && [ "${ROTATE_TOKEN:-0}" != 1 ]; then
-  UPLOAD_TOKEN="$(gcloud secrets versions access latest --secret="$SECRET_UPLOAD_TOKEN")"
-  [ -n "$UPLOAD_TOKEN" ] || { echo "지금 쓰는 업로드 토큰을 읽지 못했습니다."; exit 1; }
-  echo "  업로드 토큰: 지금 쓰는 것을 그대로 씀(EC2 다시 붙여 넣을 필요 없음)"
-  TOKEN_NEW=0
+  if [[ "$PASTE" =~ ^[0-9]+$ ]] && pasted "$PASTE"; then
+    gcloud secrets update "$SECRET_UPLOAD_TOKEN" --remove-labels=ec2-paste >/dev/null; PASTE=""
+  fi
+  if [ -z "$PASTE" ]; then echo "  업로드 토큰: 지금 쓰는 것을 그대로 씀(EC2 다시 붙여 넣을 필요 없음)"
+  else echo "  업로드 토큰: 앞서 만든 새것을 그대로 씀. 그 뒤 예전 서버에서 올라온 것이 없어, 끝에 나오는 EC2 명령을 꼭 다시 붙여 넣어야 합니다"; fi
 else
-  UPLOAD_TOKEN="$(openssl rand -hex 32)"
+  PASTE=pending
+  # 표시를 새 토큰보다 먼저 적는다(바로 뒤에 끊겨도 알 수 있게)
   if [ "$TOKEN_EXISTS" = 1 ]; then
-    printf '%s' "$UPLOAD_TOKEN" | gcloud secrets versions add "$SECRET_UPLOAD_TOKEN" --data-file=- >/dev/null
+    gcloud secrets update "$SECRET_UPLOAD_TOKEN" --update-labels=ec2-paste=pending >/dev/null
+    openssl rand -hex 32 | tr -d '\n' | gcloud secrets versions add "$SECRET_UPLOAD_TOKEN" --data-file=- >/dev/null
   else
-    printf '%s' "$UPLOAD_TOKEN" | gcloud secrets create "$SECRET_UPLOAD_TOKEN" --data-file=- --replication-policy=automatic >/dev/null
+    openssl rand -hex 32 | tr -d '\n' | gcloud secrets create "$SECRET_UPLOAD_TOKEN" --data-file=- --labels=ec2-paste=pending --replication-policy=automatic >/dev/null
   fi
   echo "  업로드 토큰: 새로 만듦(끝에 나오는 EC2 명령을 꼭 다시 붙여 넣어야 올리기가 다시 됩니다)"
-  TOKEN_NEW=1
 fi
+# 받는 곳과 EC2 명령이 같은 판을 쓰게 판 번호로 읽는다. 받는 곳이 「latest」면 다시 올리기 전에 새 토큰으로 바뀌어 예전 서버 올리기가 끊긴다
+TOKEN_VER="$(gcloud secrets versions describe latest --secret="$SECRET_UPLOAD_TOKEN" --format='value(name)')"; TOKEN_VER="${TOKEN_VER##*/}"
+UPLOAD_TOKEN="$(gcloud secrets versions access "$TOKEN_VER" --secret="$SECRET_UPLOAD_TOKEN")"
+[ -n "$UPLOAD_TOKEN" ] || { echo "업로드 토큰을 읽지 못했습니다."; exit 1; }
 retry gcloud secrets add-iam-policy-binding "$SECRET_UPLOAD_TOKEN" --member="serviceAccount:$EC2_SA" --role=roles/secretmanager.secretAccessor >/dev/null
 
 step "3/6 동기화 작업 계정 권한"
-gexists gcloud iam service-accounts describe "$JOB_SA" \
-  || gcloud iam service-accounts create "$JOB_SA_NAME" --display-name="새 인트라넷 주기 동기화 작업" >/dev/null
+sa_make "$JOB_SA" "$JOB_SA_NAME" "새 인트라넷 주기 동기화 작업"
 job_role
 retry gcloud secrets add-iam-policy-binding "$SECRET_DB_PASS" --member="serviceAccount:$JOB_SA" --role=roles/secretmanager.secretAccessor >/dev/null
 retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:$JOB_SA" --role=roles/storage.objectAdmin --condition=None >/dev/null
 SQL_SA="$(gcloud sql instances describe "$INSTANCE" --format='value(serviceAccountEmailAddress)')"
 retry gcloud storage buckets add-iam-policy-binding "$BUCKET" --member="serviceAccount:${SQL_SA}" --role=roles/storage.objectViewer --condition=None >/dev/null
 
-step "4/6 동기화 작업·받는 곳 배포(빌드 5~10분)"
-deploy_job --source "$APP_DIR"
-IMAGE="$(gcloud run jobs describe "$JOB" --region="$REGION" --format='value(spec.template.spec.template.spec.containers[0].image)')"
+# 자동 배포를 먼저 설정해 두었으면 그 계정이 이 작업과 받는 곳을 갱신할 수 있게 한다(없으면 setup-github-deploy.sh 가 준다)
+deploy_acts_as "$JOB_SA"
+deploy_acts_as "$EC2_SA"
+
+step "4/6 동기화 작업·받는 곳 배포(지금 웹과 같은 이미지)"
+use_web_build
+deploy_job --image="$WEB_IMAGE"
 # 받는 곳: 같은 이미지. EC2는 Google 계정이 없어 공개 주소로 받고, 토큰이 맞을 때만 저장한다
 # 배포 옵션은 deploy/common.sh deploy_upload 한 곳(자동 배포는 update_upload 로 이미지만 바꾼다)
-deploy_upload --image="$IMAGE" \
-  --set-env-vars="BUCKET=${BUCKET_NAME},TOKEN_SET_AT=$(date +%s),APP_COMMIT=${APP_COMMIT}" --set-secrets="UPLOAD_TOKEN=${SECRET_UPLOAD_TOKEN}:latest" >/dev/null
+deploy_upload --image="$WEB_IMAGE" \
+  --set-env-vars="BUCKET=${BUCKET_NAME},TOKEN_SET_AT=$(date +%s),APP_COMMIT=${APP_COMMIT}" --set-secrets="UPLOAD_TOKEN=${SECRET_UPLOAD_TOKEN}:${TOKEN_VER}" >/dev/null
+[ "$PASTE" != pending ] || gcloud secrets update "$SECRET_UPLOAD_TOKEN" --update-labels="ec2-paste=$(date +%s)" >/dev/null
 UPLOAD_URL="$(gcloud run services describe "$UPLOAD_SVC" --region="$REGION" --format='value(status.url)')"
 [ -n "$UPLOAD_URL" ] || { echo "받는 곳 주소를 얻지 못했습니다."; exit 1; }
+follow_web
 echo "받는 곳: $UPLOAD_URL"
 
 step "5/6 15분마다 실행(매 5·20·35·50분, EC2 업로드 5분 뒤)"
 retry gcloud run jobs add-iam-policy-binding "$JOB" --region="$REGION" --member="serviceAccount:$JOB_SA" --role=roles/run.invoker >/dev/null
 gcloud iam service-accounts add-iam-policy-binding "$JOB_SA" --member="user:$ME" --role=roles/iam.serviceAccountUser >/dev/null 2>&1 || true
+SCHED_OFF=""
 SCHED_ARGS=(--location="$REGION" --schedule="5-59/15 * * * *" --time-zone=Asia/Seoul
   --uri="https://run.googleapis.com/v2/projects/${PROJECT_ID}/locations/${REGION}/jobs/${JOB}:run"
   --http-method=POST --oauth-service-account-email="$JOB_SA")
 if gexists gcloud scheduler jobs describe "$JOB" --location="$REGION"; then
   gcloud scheduler jobs update http "$JOB" "${SCHED_ARGS[@]}" >/dev/null
-  # 멈춰 있을 때만 다시 켠다. 켜기가 실패하면 넘어가지 않는다(꺼진 채 「완료」가 나오면 가져오기가 멈춘 줄 모른다).
-  # DB 되살리기가 도중에 멈춰 일부러 꺼 둔 경우(deploy/restore-db.sh 가 만든 되살리는 중 표시 DB)는 켜지 않는다
-  SCHED_STATE="$(gcloud scheduler jobs describe "$JOB" --location="$REGION" --format='value(state)')"
-  if [ "$SCHED_STATE" = PAUSED ]; then
-    if gexists gcloud sql databases describe "$HOLD_DB" --instance="$INSTANCE"; then
-      echo "  DB 되살리기가 끝나지 않아(${HOLD_DB}) 15분 실행을 켜지 않습니다. docs/operations.md 「DB 되살리기가 도중에 멈췄을 때」를 보세요."
-    else
-      gcloud scheduler jobs resume "$JOB" --location="$REGION" >/dev/null
-    fi
-  fi
+  # 꺼져 있던 것은 켜지 않는다(common.sh sched_off). 가져오기가 멈춘 줄 모르고 넘어가지 않게 여기와 맨 끝 안내에 적는다
+  SCHED_OFF="$(sched_off)"
+  [ -z "$SCHED_OFF" ] || echo "  $SCHED_OFF"
 else
   gcloud scheduler jobs create http "$JOB" "${SCHED_ARGS[@]}" >/dev/null
 fi
 
 step "6/6 EC2에 붙여 넣을 설치 명령 만들기"
-if [ "$TOKEN_NEW" = 0 ]; then
+if [ -z "$PASTE" ]; then
   echo "  업로드 토큰을 바꾸지 않았으므로 지금 돌고 있는 EC2는 그대로 두세요. 아래 명령은 EC2에 처음 설치하거나 토큰을 바꿨을 때만 붙여 넣습니다."
 fi
 STAMP="$(TZ=Asia/Seoul date +%y%m%d_%H%M)"
@@ -175,7 +197,9 @@ done
 [ -n "$GET" ] || { echo "주소를 만들지 못했습니다:"; grep -v 'impersonation' "$ERRLOG" | tail -5; exit 1; }
 printf '%s\n' "$GET" > "$HOME/.intranet-ec2-url"
 
-NEXT_HINT="EC2에서 '완료'가 나오면 여기서 바로 한 번 돌려 확인(또는 15분 안에 자동 실행):
+AUTO_HINT="(또는 15분 안에 자동 실행)"
+[ -z "$SCHED_OFF" ] || AUTO_HINT=". $SCHED_OFF"
+NEXT_HINT="EC2에서 '완료'가 나오면 여기서 바로 한 번 돌려 확인${AUTO_HINT}:
   gcloud run jobs execute $JOB --region=$REGION --wait
 기록 보기: gcloud run jobs executions list --job=$JOB --region=$REGION --limit=5" \
   bash "$HERE/show-ec2-command.sh" "$PROJECT_ID"

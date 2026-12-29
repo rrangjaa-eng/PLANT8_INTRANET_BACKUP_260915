@@ -12,24 +12,12 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { FILE_KEEP_YEARS, RESTORE_DAYS } from "@/lib/fileKinds";
+import { BUCKET, BUCKET_DAYS as DAYS, BUCKET_GRANTS as granted, BUCKET_OK as good, BUCKET_SOFT as SOFT, deployFn, sa } from "./opsFakes";
 
 const root = process.cwd();
 const read = (p: string) => fs.readFileSync(path.join(root, p), "utf8");
 const cfg = (k: string) => new RegExp(`^${k}=(\\S+)$`, "m").exec(read("deploy/config.env"))![1];
 const PROJECT = cfg("PROJECT_ID");
-const BUCKET = `${PROJECT}-${cfg("FILE_BUCKET_SUFFIX")}`;
-const DAYS = Number(cfg("FILE_DELETE_DAYS"));
-const SOFT = Number(cfg("FILE_SOFT_DELETE_DAYS"));
-const sa = (k: string) => `serviceAccount:${cfg(k)}@${PROJECT}.iam.gserviceaccount.com`;
-
-const granted = [{ role: "roles/storage.objectUser", members: [sa("WEB_SA_NAME")] }, { role: "roles/storage.legacyBucketReader", members: [sa("DEPLOY_SA_NAME")] }];
-const good = {
-  projectNumber: cfg("PROJECT_NUMBER"),
-  iamConfiguration: { publicAccessPrevention: "enforced", uniformBucketLevelAccess: { enabled: true } },
-  lifecycle: { rule: [{ action: { type: "Delete" }, condition: { age: DAYS } }] },
-  softDeletePolicy: { retentionDurationSeconds: String(SOFT * 86400) },
-};
-
 /** 버킷이 이미 있는지(exists)·남이 그 이름을 쓰는지(taken)·없는 계정(noAccount)·버킷 권한(policy)을 정해 스크립트를 돌린다. 부른 gcloud 인자와 보관 규칙 파일 내용은 calls 에 */
 function run(script: string, opt: { json?: unknown; exists?: boolean; noAccount?: string; taken?: boolean; listFails?: boolean; policy?: { role: string; members: string[] }[] } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "filebucket-"));
@@ -58,9 +46,9 @@ const setup = `bash "${path.join(root, "deploy/setup-files.sh")}" ${PROJECT}`;
 
 describe("첨부 파일 버킷 이름·날수", () => {
   it("DB 덤프가 있는 가져오기 버킷과 다르고, 웹 배포가 FILE_BUCKET 으로 넘긴다", () => {
-    const r = run(withCommon('deploy_service --image=x; echo "$BUCKET_NAME $FILE_BUCKET"'));
+    const r = deployFn('lock_take deploy && deploy_service --image=x && echo "$BUCKET_NAME $FILE_BUCKET"');
     expect(r.status, r.stderr).toBe(0);
-    const [migrate, files] = r.stdout.trim().split(" ");
+    const [migrate, files] = r.stdout.trim().split("\n").at(-1)!.split(" ");
     expect(files).toBe(BUCKET);
     expect(files).not.toBe(migrate);
     expect(r.calls).toMatch(new RegExp(`run deploy .*--update-env-vars=\\S*\\bFILE_BUCKET=${BUCKET}(,|\\s)`));

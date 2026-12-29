@@ -3,6 +3,7 @@
  * 같은 날 결정으로 범위를 「옛 값 모양이 여러 벌인 칸 전부」로 넓힘).
  * - 승인 칸(fone_project.confirm_*·po_gbn, QUOTATION_PAYMENT.REQ_*): N·NULL·빈 글자·공백·소문자 → 'Y' 또는 'N' 두 값만.
  *   판단은 flags.yesSql 과 같다(읽는 규칙과 정리 규칙이 어긋나지 않게).
+ * - PO 두 칸(fone_project.po_gbn·po_number): 번호가 있으면 「있음」(po.poOf 와 같은 답), 번호는 앞뒤 빈칸을 지운다.
  * - PAY_STATUS: Y·R 같은 상태 글자라 Y/N 으로 바꾸지 않는다. 앞뒤 빈칸과 소문자만 맞춘다(NULL 은 그대로).
  * - CARD_USED.gubun: 옛 이름(cardKinds.KIND_ALIAS)을 지금 이름으로, 앞뒤 빈칸을 지운다.
  * - 견적 줄 상태(QUOTATION_LINE.pay_status): 빈 값·「페이먼트」 → 「페이먼트등록」(rules.lineStatusOf 와 같은 답). 법카 줄(card_num 있음)은 두고,
@@ -18,7 +19,7 @@
  *   12-17 결정 「계산서는 줄이 원본」). 합계 숫자는 그대로다. 읽을 수 없는(JSON 아닌) 값은 원문을 지우지 않게 두고 관리팀 화면에 원문이 보인다.
  * - 법인카드 날짜(CARD_USED.used_date·event_date): 「2026-05-01」·「2026/5/1」 → 「2026.05.01」(카드 저장이 쓰는 dates.dotOf 모양). 날짜로 못 읽는 값은 둔다.
  * - 프로젝트 행사일(fone_project.project_date): 「2026-5-1 ~ 2026-5-3」 → 「2026.05.01-2026.05.03」, 하루면 「2026.05.01」(프로젝트 저장 projects.projectDates 모양).
- *   시작일을 못 읽는 값은 둔다. 시작일 칸(project_edate)은 건드리지 않는다(번호·중복 판단이 그 칸을 본다).
+ *   시작일이나 종료일을 못 읽는 값은 원문 그대로 둔다. 시작일 칸(project_edate)은 건드리지 않는다(번호·중복 판단이 그 칸을 본다).
  * 정리 뒤에도 읽는 규칙(yes·kindOf·lineStatusOf·isCommon·roleOf·parseQuoNums·readInvoices·parseYmd·splitProjectDate)의 답은 그대로다(tests/legacy-normalize.test.ts).
  * 전환 전(가져오기 중)에는 부르지 않는다: 옛 표 값을 바꾸면 가져오기가 「새 인트라넷에서 고친 줄」로 보고 예전 인트라넷 승인을 막는다.
  * 몇 번 불러도 같은 결과다(이미 맞는 줄은 건드리지 않는다).
@@ -27,6 +28,7 @@
 import { exec, pool, rows, type Db } from "./db";
 import { yesSql } from "./flags";
 import { KIND_ALIAS } from "./cardKinds";
+import { poYesSql } from "./po";
 import { teamNameSql } from "./roleSql";
 import { COMMON, ROLE_ADMIN, ROLE_CEO, roleTeam, sameName, teamName, teamOfSubteam, TEAM_ONLY } from "./roles";
 import { LINE_STATUS, parseQuoNums } from "./rules";
@@ -80,12 +82,13 @@ const dotDate = (v: string) => {
   const d = parseYmd(v.trim());
   return d ? dotOf(d) : v;
 };
-/** 행사일 글자 → projects.projectDates 의 project_date 모양. 시작일을 못 읽으면 그대로 */
+/** 행사일 글자 → projects.projectDates 의 project_date 모양. 시작일이나 종료일을 못 읽으면 그대로: 시작일만 남기면 잘못 적힌 종료일(2026.02.30)이 말없이 사라져 고칠 근거가 없어진다 */
 export function canonicalProjectDate(v: string): string {
   const { start, end } = splitProjectDate(v);
   const s = parseYmd(start);
   if (!s) return v;
   const e = parseYmd(end);
+  if (end && !e) return v;
   return e ? `${dotOf(s)}-${dotOf(e)}` : dotOf(s);
 }
 
@@ -112,7 +115,9 @@ async function remap(table: string, col: string, to: (v: string) => string, db: 
 }
 
 export async function normalizeLegacyValues(db: Db = pool(), teams: readonly string[] = []): Promise<NormalizeResult> {
-  let yn = 0;
+  // PO: 번호가 있는데 「없음」인 옛 값은 「있음」으로. 그대로 두면 화면은 「있음」으로 열려, 다른 칸만 고쳐 저장해도 PO 가 바뀐 것으로 보고 팀장 승인을 푼다
+  let yn = (await exec(`UPDATE fone_project SET po_gbn = 'Y' WHERE NOT ${yesSql("po_gbn")} AND ${poYesSql("po_gbn", "po_number")}`, [], db)).affectedRows;
+  yn += await remap("fone_project", "po_number", (v) => teamName(v), db);
   for (const [table, cols] of Object.entries(YN_COLUMNS))
     for (const col of cols) yn += (await exec(ynSql(table, col), [], db)).affectedRows;
 

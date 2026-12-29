@@ -73,6 +73,16 @@ export function checkUseRemoval(amount: number, rest: readonly ReserveUse[]): st
   return left < 0 ? `이 내역을 지우면 잔액이 ${left.toLocaleString("ko-KR")}원이 됩니다. 다른 사용 내역을 먼저 수정해 주세요.` : "";
 }
 
+/** 사용 내역을 지우면 잔액이 어떻게 되는가(확인 글과 결과 글이 같이 쓴다). 늘려 준 조정(마이너스)을 지우면 줄어든다 */
+export const removalEffect = (amount: number) => (amount < 0 ? { will: "줄어듭니다", done: "줄었습니다" } : { will: "늘어납니다", done: "늘었습니다" });
+
+/** 화면을 연 뒤 등록할 대상(PO별 리저브·계산서)이 다른 것으로 바뀌었을 때 */
+export const TARGET_CHANGED = "이 화면을 연 뒤에 이 리저브의 PO 번호나 클라이언트가 바뀌었습니다. 그래서 아직 등록하지 않았습니다. 바뀐 내용을 확인하고, 맞으면 한 번 더 등록해 주세요.";
+export const BILL_CHANGED = "이 화면을 연 뒤에 이 계산서의 클라이언트나 발행일이 바뀌었습니다. 그래서 아직 등록하지 않았습니다. 바뀐 내용을 확인하고, 맞으면 한 번 더 등록해 주세요.";
+/** 이미 지워진 화면 주소로 왔을 때(목록으로 보내며 알린다) */
+export const RESERVE_GONE = "삭제되었거나 없는 PO별 리저브입니다.";
+export const BILL_GONE = "삭제되었거나 없는 리저브 계산서입니다.";
+
 /** 계산서의 마지막 PO별 리저브는 따로 지우지 않는다 */
 export const LAST_RESERVE = "계산서의 마지막 PO별 리저브라 따로 지울 수 없습니다. 잘못 등록한 계산서면 계산서 화면에서 계산서를 지워 주세요.";
 
@@ -103,7 +113,7 @@ export const RESERVE_CLOSED = "리저브 메뉴가 닫혀 있습니다. 관리�
  */
 export const clientKeptOnCutover = (num: number) => num > 0 && num < NATIVE_ID_START;
 export const CLIENT_NATIVE_WAIT =
-  "새 인트라넷에서만 만든 클라이언트는 전환 때 없어지므로, 전환 전에는 리저브에 고를 수 없습니다. 예전 인트라넷에 같은 클라이언트를 등록해 15분 뒤 넘어오면 그것을 골라 주세요.";
+  "새 인트라넷에서만 만든 클라이언트는 전환 때 없어지므로, 전환 전에는 리저브에 고를 수 없습니다. 예전 인트라넷에 같은 클라이언트를 등록하고 그 자료가 넘어오면 그것을 골라 주세요.";
 export const PROJECT_NATIVE_WAIT =
   "새 인트라넷에서만 만든 프로젝트는 전환 때 없어지므로, 전환 전에는 리저브에 고를 수 없습니다. 예전 인트라넷의 프로젝트를 골라 주세요.";
 

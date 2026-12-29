@@ -1,6 +1,6 @@
 /** 증빙 칸의 브라우저 쪽 규칙: 답을 못 받은 것 가르기·읽지 못하는 파일·한도 안내·떠날까요 물음 */
 import { webcrypto } from "node:crypto";
-import { uuid } from "@/lib/uuid";
+import { newOnceToken as uuid } from "@/lib/onceToken";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { askAdd, bigMsg, callFiles, cancelFile, CANCELLED, failedJob, fullMsg, roomMsg, sendFile, UNREADABLE } from "@/lib/fileClient";
 import { BAD_TYPE, FILE_NAME_HEADER, FILE_TOKEN, HEIC_TYPE, MAX_FILE_BYTES, TOO_BIG } from "@/lib/fileKinds";
@@ -102,11 +102,11 @@ describe("올리지 못한 파일", () => {
 describe("페이먼트 삭제 확인", () => {
   afterEach(() => filesHold.setSeen());
   it("증빙 칸이 있으면 지금 개수, 없으면 서버가 그린 개수로 묻는다", () => {
-    expect(delAsk("2:55")).toContain("증빙 2개도");
+    expect(delAsk("페이먼트를 삭제하시겠습니까?", "2:55")).toContain("증빙 2개도");
     filesHold.setSeen("3:1-0,2-0,3-0");
-    expect(delAsk("0:0")).toContain("증빙 3개도");
+    expect(delAsk("페이먼트를 삭제하시겠습니까?", "0:0")).toContain("증빙 3개도");
     filesHold.setSeen("0:");
-    expect(delAsk("1:9")).toBe("페이먼트를 삭제하시겠습니까?");
+    expect(delAsk("페이먼트를 삭제하시겠습니까?", "1:9")).toBe("페이먼트를 삭제하시겠습니까?");
   });
 });
 

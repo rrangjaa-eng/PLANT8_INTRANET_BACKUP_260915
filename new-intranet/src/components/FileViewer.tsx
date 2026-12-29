@@ -122,7 +122,7 @@ export function FileViewer({ pay, files, start, onClose }: { /** 저장된 페�
     <dialog ref={dlg} className="fv noprint" aria-labelledby={title} onClose={onClose} onKeyDown={onKey}>
       <div className="fv-head">
         <div className="fv-title">
-          <b id={title} aria-live="polite" title={f?.name}>{f ? `${f.kind} · ${f.name}` : "증빙"}</b>
+          <b id={title} aria-live="polite">{f ? `${f.kind} · ${f.name}` : "증빙"}</b>
           {f && <span className="muted">{at + 1}/{list.length} · {showBytes(f.bytes)}{f.late && <> · <span className="chip warn">{LATE}</span></>}</span>}
         </div>
         <div className="fv-acts">

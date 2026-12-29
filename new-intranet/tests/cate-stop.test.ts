@@ -4,13 +4,14 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
+import { verOf } from "@/lib/ver";
 
 import { exec, one, pool } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
 import { cateOffOrphanSql } from "../scripts/syncMerge";
 import { CATE1_ETC, CATE2_ETC, CATE2_NONE } from "@/lib/cateRules";
 import {
-  cateChoiceProblem, deleteCate1, deleteCate2, findCate2ByName, getCate1, getCate2, insertCate1, insertCate2, listCate1, listCate2, pickable,
+  CATE1_VER, CATE2_VER, cateChoiceProblem, deleteCate1, deleteCate2, findCate2ByName, getCate1, getCate2, insertCate1, insertCate2, listCate1, listCate2, pickable,
   setCateOff, cateChoiceNote, usageOfCate,
 } from "@/lib/repo/masters";
 
@@ -165,9 +166,9 @@ describe("비용 분류 사용 중지 (로컬 DB)", () => {
     lineId = 0;
     await setCateOff(2, a1, true, "__t_admin");
     await setCateOff(1, a, true, "__t_admin");
-    await deleteCate2(a1, async () => "");
-    await deleteCate2(a2, async () => "");
-    await deleteCate1(a, async () => "");
+    await deleteCate2(a1, verOf(await getCate2(a1), CATE2_VER), async () => "");
+    await deleteCate2(a2, verOf(await getCate2(a2), CATE2_VER), async () => "");
+    await deleteCate1(a, verOf(await getCate1(a), CATE1_VER), async () => "");
     expect(await getCate1(a)).toBeUndefined();
     expect(await getCate2(a1)).toBeUndefined();
     expect(Number((await one<{ n: number }>("SELECT COUNT(*) n FROM app_cate_off WHERE (level = 1 AND cate_id = ?) OR (level = 2 AND cate_id = ?)", [a, a1]))?.n)).toBe(0);

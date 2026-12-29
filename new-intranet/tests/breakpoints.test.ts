@@ -21,6 +21,20 @@ export function mediaWidths(text: string): { kind: "min" | "max"; px: number; he
   return out;
 }
 
+/**
+ * 좁은 폭(max-width) 규칙인데 종이에도 걸리는 것. A4 세로는 인쇄 창의 여백을 빼면 690~720px 이라, screen 을 적지 않은 휴대폰 규칙은
+ * 인쇄에도 걸렸다(지급예정일만 16px, 금액 뒤 「원」, 한 칸으로 풀린 양식). 쉼표로 나뉜 조건마다 따로 본다.
+ */
+export const narrowOnPaper = (text: string): string[] =>
+  [...text.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/@media([^{]*)\{/g)]
+    .flatMap((m) => m[1].split(",").map((q) => q.trim()))
+    .filter((q) => /max-width/.test(q) && !/^(only\s+)?screen\b/.test(q));
+
+/** 종이에도 일부러 거는 좁은 폭 규칙과 그 까닭. 새로 더할 때는 A4 세로·가로로 찍어 보고 적는다 */
+const PAPER_OK: Record<string, string> = {
+  "print and (max-width: 900px)": "양식 칸(.form-grid·.fields)은 A4 세로에서 네 칸이면 한 칸이 150px 남짓이라 적은 글이 잘린다. 두 칸으로 찍는다",
+};
+
 describe("화면 폭 기준 한 곳", () => {
   it("globals.css 의 @media 폭 숫자는 모두 breakpoints.ts 값에서 나온다", () => {
     const maxOk = new Set<number>([B.phoneMax, B.formTwoColMax, B.narrowPcMax, B.tightPcMax, B.stepOneBelow - 1, B.railFoldBelow - 1]);
@@ -32,6 +46,17 @@ describe("화면 폭 기준 한 곳", () => {
   });
   it("검사기가 어긋난 숫자를 잡는다", () => {
     expect(mediaWidths("@media (max-width: 768px) { a { b: c } }")).toEqual([{ kind: "max", px: 768, head: "@media (max-width: 768px)" }]);
+  });
+  it("좁은 폭 규칙은 screen 을 적어 인쇄에 섞이지 않는다(인쇄에도 쓸 것은 print 를 적고 PAPER_OK 에 까닭을 남긴다)", () => {
+    const seen = narrowOnPaper(css);
+    expect(seen.filter((q) => !(q in PAPER_OK))).toEqual([]);
+    expect(Object.keys(PAPER_OK).filter((q) => !seen.includes(q)), "쓰지 않는 허용 줄").toEqual([]);
+  });
+  it("검사기가 screen 없는 좁은 폭 규칙을 잡는다", () => {
+    expect(narrowOnPaper("@media (max-width: 760px) { a { b: c } }")).toEqual(["(max-width: 760px)"]);
+    expect(narrowOnPaper("@media screen and (max-width: 760px), (max-width: 900px) { a { b: c } }")).toEqual(["(max-width: 900px)"]);
+    expect(narrowOnPaper("@media all and (max-width: 760px) { a { b: c } }")).toEqual(["all and (max-width: 760px)"]);
+    expect(narrowOnPaper("@media screen and (max-width: 760px) { a { b: c } } @media (min-width: 761px) { a { b: c } }")).toEqual([]);
   });
   it("matchMedia 조건은 breakpoints.ts 에서 만든다", () => {
     expect(PHONE_QUERY).toBe("(max-width: 760px)");

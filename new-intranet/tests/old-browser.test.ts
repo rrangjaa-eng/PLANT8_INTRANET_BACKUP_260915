@@ -1,4 +1,4 @@
-/** 오래된 휴대폰에 없는 브라우저 기능은 lib/browser.ts·lib/uuid.ts 에서만 부르고, 없을 때도 같은 일이 된다 */
+/** 오래된 휴대폰에 없는 브라우저 기능은 lib/browser.ts·lib/onceToken.ts 에서만 부르고, 없을 때도 같은 일이 된다 */
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -8,7 +8,7 @@ const ROOT = path.join(__dirname, "..", "src");
 const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
 /** iOS 15.0 에 없는 기능 */
 const NEW = /\.showModal\(|\.requestSubmit\(|\.showPicker\(|\.showPopover\(|randomUUID|structuredClone|\.at\(|\.findLast|\.toSorted\(|\.toReversed\(|\.toSpliced\(|Object\.(hasOwn|groupBy)|AbortSignal\.(timeout|any)|withResolvers|requestIdleCallback|BroadcastChannel|OffscreenCanvas|navigator\.(locks|share|clipboard)/;
-const ALLOWED = new Set(["lib/browser.ts", "lib/uuid.ts"]);
+const ALLOWED = new Set(["lib/browser.ts", "lib/onceToken.ts"]);
 
 describe("오래된 휴대폰", () => {
   it("화면에서 도는 코드는 없을 수 있는 기능을 바로 부르지 않는다", () => {

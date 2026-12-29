@@ -20,13 +20,15 @@ export type FakeGcp = {
   flaky: number;
   /** 이만큼은 작업 상태를 물어도 아무 답도 하지 않는다 */
   silent: number;
+  /** true 를 돌려주는 요청은 500 으로 실패한다(버킷 복사가 실패하는 때를 만든다) */
+  fail: ((method: string, path: string) => boolean) | null;
   /** 받은 Cloud SQL 요청(가져오기 대상 DB·백업) */
   calls: string[];
   close: () => Promise<void>;
 };
 
 export async function startFakeGcp(): Promise<FakeGcp> {
-  const fake: FakeGcp = { url: "", objects: new Map(), busy: false, flaky: 0, silent: 0, calls: [], close: async () => {} };
+  const fake: FakeGcp = { url: "", objects: new Map(), busy: false, flaky: 0, silent: 0, fail: null, calls: [], close: async () => {} };
   const run = async (sql: string) => {
     const c = await mysql.createConnection(connectionOptions({ database: undefined, multipleStatements: true }));
     try {
@@ -47,6 +49,7 @@ export async function startFakeGcp(): Promise<FakeGcp> {
         const u = new URL(req.url || "/", "http://x");
         const body = Buffer.concat(chunks);
         let m: RegExpMatchArray | null;
+        if (fake.fail?.(req.method || "", u.pathname)) return send(500, "fake gcp: 시험이 만든 실패");
         if (req.method === "GET" && /^\/storage\/v1\/b\/[^/]+\/o$/.test(u.pathname)) {
           const pre = u.searchParams.get("prefix") || "";
           return send(200, JSON.stringify({ items: [...fake.objects.keys()].filter((n) => n.startsWith(pre)).sort().map((name) => ({ name })) }));

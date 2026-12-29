@@ -11,7 +11,7 @@ import { sp } from "@/lib/form";
 import { cmpYmd, parseYmd } from "@/lib/dates";
 import { likeOf, looseOf, orderRange } from "@/lib/sort";
 import { listProjects } from "@/lib/repo/projects";
-import { listCardUses } from "@/lib/repo/cards";
+import { cardWriterOptions, listCardUses } from "@/lib/repo/cards";
 import { countPartners, listPartners } from "@/lib/repo/masters";
 import { findForLedger, LEDGER_FIND_MAX } from "@/lib/repo/ledger";
 
@@ -50,10 +50,10 @@ beforeAll(async () => {
 const n = async (sql: string, params: unknown[] = []) => Number((await one<{ n: number }>(sql, params))?.n ?? 0);
 
 describe("실제 목록에서", () => {
-  it("프로젝트: _ 나 % 만 적으면 그 글자가 든 이름만 나온다 (전부 나오지 않는다)", async (ctx) => {
+  it("프로젝트: _ 나 % 만 적으면 그 글자가 든 행사명·장소·업체명만 나온다 (전부 나오지 않는다)", async (ctx) => {
     if (!up) return ctx.skip();
     for (const ch of ["_", "%"]) {
-      const want = await n("SELECT COUNT(*) n FROM fone_project WHERE INSTR(project_name, ?) > 0", [ch]);
+      const want = await n("SELECT COUNT(*) n FROM fone_project p WHERE INSTR(project_name, ?) > 0 OR INSTR(project_place, ?) > 0 OR EXISTS (SELECT 1 FROM QUOTATION_LINE l WHERE l.pro_num = p.pro_num AND INSTR(l.quo_company, ?) > 0)", [ch, ch, ch]);
       expect((await listProjects({ gyear: "all", search: ch }, admin, 0, 1)).total).toBe(want);
     }
   });
@@ -93,6 +93,21 @@ describe("실제 목록에서", () => {
     const { list, total } = await listCardUses({ search: r.name, event_num: String(r.pro_num) }, admin, 0, 1);
     expect(total).toBe(all);
     expect(list[0]?.project_name).toBe(r.name);
+  });
+  it("법인카드: 등록자로 거르면 그 사람이 등록한 내역만, 빠짐없이 나온다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const names = await cardWriterOptions(admin);
+    expect(names.length).toBeGreaterThan(1);
+    const all = (await listCardUses({}, admin, 0, 1)).total;
+    let sum = 0;
+    for (const w of names) {
+      const { list, total } = await listCardUses({ writer: w }, admin, 0, 5);
+      expect(total, w).toBeGreaterThan(0);
+      expect(list.every((c) => (c.writer ?? "").trim() === w), w).toBe(true);
+      sum += total;
+    }
+    const blank = await n("SELECT COUNT(*) n FROM CARD_USED WHERE TRIM(COALESCE(writer, '')) = ''", []);
+    expect(sum + blank).toBe(all);
   });
   it("프로젝트: 행사일이 없으면 프로젝트 번호 앞 두 자리의 해 목록에 나온다", async (ctx) => {
     if (!up) return ctx.skip();
@@ -152,11 +167,11 @@ describe("실제 목록에서", () => {
     const r = await one<{ c: string }>("SELECT TRIM(contact_name) c FROM fone_partners WHERE CHAR_LENGTH(TRIM(contact_name)) >= 2 ORDER BY num DESC LIMIT 1");
     expect(r, "시험에 쓸 자료를 찾지 못했습니다").toBeTruthy();
     if (!r) return;
-    const list = await listPartners(r.c, 0, 5000);
+    const list = await listPartners({ q: r.c }, 0, 5000);
     expect(list.length).toBeGreaterThan(0);
     expect(list.some((p) => (p.contact_name ?? "").includes(r.c))).toBe(true);
-    expect(await countPartners(r.c)).toBe(list.length);
-    expect(await countPartners("")).toBe(await n("SELECT COUNT(*) n FROM fone_partners"));
+    expect(await countPartners({ q: r.c })).toBe(list.length);
+    expect(await countPartners({})).toBe(await n("SELECT COUNT(*) n FROM fone_partners"));
   });
   it("업체: 검색어 끝의 빈칸이 결과를 바꾸지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
@@ -164,8 +179,8 @@ describe("실제 목록에서", () => {
     expect(r, "시험에 쓸 자료를 찾지 못했습니다").toBeTruthy();
     if (!r) return;
     const word = r.company.trim().slice(0, 2);
-    const a = await listPartners(word, 0, 1000);
-    const b = await listPartners(`${word} `, 0, 1000);
+    const a = await listPartners({ q: word }, 0, 1000);
+    const b = await listPartners({ q: `${word} ` }, 0, 1000);
     expect(b.length).toBe(a.length);
     expect(a.length).toBeGreaterThan(0);
   });

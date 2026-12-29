@@ -1,12 +1,13 @@
-import { snapshot } from "@/lib/db";
 import Link from "next/link";
 import { QuoteCols } from "@/components/QuoteCols";
 import { PopLink } from "@/components/Pop";
 import { requireUser } from "@/lib/session";
+import { snapshot } from "@/lib/db";
+import type { Member } from "@/lib/roles";
 import { projectFor } from "@/lib/guards";
 import { idOf, sp } from "@/lib/form";
 import { won } from "@/lib/money";
-import { lineStateOf, lineTotals, projectLocked } from "@/lib/rules";
+import { lineEditable, lineStateOf, lineTotals, lockedProject, projectLocked } from "@/lib/rules";
 import { linePayments } from "@/lib/repo/payments";
 import { LINE_SORT, listLines } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
@@ -20,6 +21,8 @@ import { Once } from "@/components/Once";
 import { addQuoteLines } from "../../lineActions";
 import { ListLink } from "@/components/ListLink";
 import { ActionForm } from "@/components/ActionForm";
+import { PrintButton, PrintUnsaved } from "@/components/PrintButton";
+import { lineHref } from "@/lib/lineAnchor";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "견적서" };
@@ -32,15 +35,16 @@ export default async function QuotationPage(props: {
   const me = await requireUser();
   const { id } = await props.params;
   const q = sp(await props.searchParams);
+  return snapshot(() => quotationView(me, idOf(id), q)); // 읽는 것 전부를 한 시점으로(재-26)
+}
+
+async function quotationView(me: Member, id: number, q: Record<string, string>) {
+  const p = await projectFor(me, id);
   const sort = parseSort(q, LINE_SORT);
+  const sc: SortCtx = { base: `/projects/${p.pro_num}/quotation`, params: {}, sort };
   // 사용 중지한 분류는 새 줄에 고를 수 없다
   // 줄 상태는 묶인 페이먼트까지 본다(lineStateOf: 상태 칸이 '페이먼트등록'으로 남은 옛 묶인 줄)
-  const { p, lines, c1, c2, payOf } = await snapshot(async () => {
-    const p = await projectFor(me, idOf(id));
-    const [lines, { c1, c2 }, payOf] = await Promise.all([listLines(p.pro_num, {}, sort), pickableCates(), linePayments(p.pro_num)]);
-    return { p, lines, c1, c2, payOf };
-  });
-  const sc: SortCtx = { base: `/projects/${p.pro_num}/quotation`, params: {}, sort };
+  const [lines, { c1, c2 }, payOf] = await Promise.all([listLines(p.pro_num, {}, sort), pickableCates(), linePayments(p.pro_num)]);
   const locked = projectLocked(p);
   const sum = lineTotals(lines).expect;
   return (
@@ -48,16 +52,19 @@ export default async function QuotationPage(props: {
       <div className="head">
         <h1>견적서 <small className="muted">{p.project_name}</small></h1>
         <div className="row-actions">
+          <PrintButton off={lines.length ? undefined : "인쇄할 견적 항목이 없습니다"} />
           <Link className="btn" href={`/projects/${p.pro_num}/lines`}>실행가·페이먼트 등록</Link>
           <PopLink kind="report" className="btn" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
           <Link className="btn" href={`/projects/${p.pro_num}/edit`}>프로젝트 정보</Link>
           <ListLink className="btn" base="/projects">목록</ListLink>
         </div>
       </div>
+      <PrintUnsaved />
       <Flash q={q} />
-      <CarryNote p={p} />
+      {/* 스스로 DB 를 읽는 부품도 여기서 불러 같은 시점으로 읽는다(부품으로 두면 화면을 돌려준 뒤에 따로 읽는다, 삼-04) */}
+      {await CarryNote({ p })}
       {locked ? (
-        <p className="flash error">관리팀·대표 승인이 끝난 프로젝트라 견적을 더할 수 없습니다.</p>
+        <p className="flash error">{lockedProject(p)}라 견적을 더할 수 없습니다.</p>
       ) : (
         <ActionForm action={addQuoteLines} className="panel noprint quote-entry">
           <input type="hidden" name="pro_num" value={p.pro_num} />
@@ -72,13 +79,20 @@ export default async function QuotationPage(props: {
             <tr><SortTh k="cate1" ctx={sc}>대분류</SortTh><SortTh k="cate2" ctx={sc}>소분류</SortTh><SortTh k="price" ctx={sc} className="n">단가</SortTh><SortTh k="qty" ctx={sc} className="n">수량</SortTh><SortTh k="day" ctx={sc} className="n">일</SortTh><SortTh k="expect" ctx={sc} className="n">견적가</SortTh><th>비고</th><SortTh k="status" ctx={sc} className="print-drop">상태</SortTh></tr>
           </thead>
           <tbody>
-            {lines.map((l) => (
+            {lines.map((l) => {
+              const pay = payOf.get(l.num) ?? null;
+              return (
               <tr key={l.num}>
                 <td>{l.cate1_name}</td><td>{l.cate2_name}</td>
                 <td className="n">{won(l.quo_price)}</td><td className="n">{won(l.quo_soo)}</td><td className="n">{won(l.quo_day)}</td>
-                <td className="n">{won(l.quo_expect)}</td><td className="wrap">{l.remark_text}</td><td className="print-drop">{lineStateOf(l, payOf.get(l.num) ?? null)}</td>
+                <td className="n">{won(l.quo_expect)}</td><td className="wrap">{l.remark_text}</td><td className="print-drop">
+                  {lineStateOf(l, pay)}
+                  {/* 고치는 화면은 실행가·페이먼트 등록 하나다. 고칠 수 있는 항목만 그 화면의 그 항목으로 바로 간다 */}
+                  {lineEditable(l, p, pay) && <> <a className="btn mini" href={lineHref(p.pro_num, l.num)} aria-label={`${l.cate2_name ?? "항목"} 수정하러 가기`}>수정</a></>}
+                </td>
               </tr>
-            ))}
+              );
+            })}
             {!lines.length && <tr><td colSpan={8} className="c muted">등록된 견적 항목이 없습니다.</td></tr>}
           </tbody>
           <tfoot><tr className="total"><td colSpan={5}>합계</td><td className="n">{won(sum)}</td><td /><td className="print-drop" /></tr></tfoot>

@@ -33,12 +33,14 @@ describe("페이먼트에 붙는 표 목록", () => {
       e.isDirectory() ? walk(path.join(d, e.name)) : /\.(ts|tsx)$/.test(e.name) ? [path.join(d, e.name)] : []);
     const files = [...walk(path.join(__dirname, "..", "src")), ...walk(path.join(__dirname, "..", "scripts"))].filter((f) => !f.endsWith(path.join("lib", "paymentTables.ts")));
     const dropped = droppedTables();
+    // 표 바꾸기를 이어 주는 schema.ts 만, 020 이 옮기는 동안 쓰는 임시 이름을 안다(끊긴 모습을 알아보고 되돌린다. 5차 검토 61)
+    const ALLOW = ["src/lib/schema.ts: app_partner_account_keep_old"];
     expect(dropped).toContain("app_payment_sign");
     for (const t of dropped) {
       expect(listed).not.toContain(t);
       for (const f of files) if (fs.readFileSync(f, "utf8").includes(t)) hits.push(`${path.relative(path.join(__dirname, ".."), f)}: ${t}`);
     }
-    expect(hits).toEqual([]);
+    expect(hits).toEqual(ALLOW);
   });
   it("전환 때 비우는 목록에 모두 들어 있다", () => {
     const wipe = CUTOVER_WIPE.map((x) => x.table);

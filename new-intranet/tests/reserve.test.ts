@@ -2,6 +2,8 @@
  * 리저브 장부(계산서 1장 + PO별 리저브 + 사용 내역). 규칙은 lib/reserveRules.ts, 읽기·쓰기는 lib/repo/reserve.ts.
  * 앞쪽은 DB 없이 규칙만, 뒤쪽은 로컬 DB(옛 덤프를 올린 MySQL)에서 실제로 적어 본다. 닿지 않으면 건너뛴다. 만든 자료는 끝에 지운다.
  */
+import fs from "node:fs";
+import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
 import { makeClient, dropClient } from "./clientFixture";
@@ -13,13 +15,13 @@ import { NATIVE_ID_START } from "@/lib/paymentTables";
 import { childCounts } from "@/lib/repo/projects";
 import { projectChildBlockSql } from "@/lib/rules";
 import {
-  checkAmountEdit, checkSplit, checkUseRemoval, LAST_RESERVE, RESERVE_PROJECT_REFS, checkUse, closeBlock, clientKeptOnCutover, plannedOf, RESERVE_CLOSED, reserveLeft, reserveStatus,
+  BILL_CHANGED, removalEffect, TARGET_CHANGED, checkAmountEdit, checkSplit, checkUseRemoval, LAST_RESERVE, RESERVE_PROJECT_REFS, checkUse, closeBlock, clientKeptOnCutover, plannedOf, RESERVE_CLOSED, reserveLeft, reserveStatus,
 } from "@/lib/reserveRules";
 import {
-  addReserve, addUse, billVer, clientSums, deleteBill, deleteReserve, deleteUse, getBill, getReserve, insertBill, ledgerTotals, listReserves, projectSums,
+  addReserve, addUse, billDeleteVer, billTargetVer, billVer, listUses, reserveTargetVer, verOfUse, clientSums, deleteBill, deleteReserve, deleteUse, getBill, getReserve, insertBill, ledgerTotals, listReserves, projectSums,
   reserveBillsOfClient, reserveVer, setUseState, updateBill, updateReserve,
 } from "@/lib/repo/reserve";
-import { STALE_SAVE } from "@/lib/ver";
+import { STALE_DELETE, STALE_SAVE } from "@/lib/ver";
 
 describe("리저브 규칙 (DB 없음)", () => {
   const uses = [
@@ -115,6 +117,8 @@ afterAll(async () => {
   await pool().end();
 });
 
+/** 계산서 화면이 삭제 단추와 함께 보내는 지문 */
+const billSeen = async (id: number) => billDeleteVer((await getBill(id))!, await listReserves({ bill: id }));
 const setOn = (on: boolean) => saveSettings({ reserveOn: on }, ME, undefined, null);
 
 describe("리저브 장부 (로컬 DB)", () => {
@@ -139,12 +143,12 @@ describe("리저브 장부 (로컬 DB)", () => {
     const small = big === r1 ? r2 : r1;
 
     // PO별 리저브를 더해 계산서 금액을 넘기면 막는다
-    await expect(addReserve(ME, id, { po_no: "PO-3", amount: 1_000_001, from_pro_num: null, memo: "" }, noop)).rejects.toThrow("계산서 금액");
+    await expect(addReserve(ME, id, billTargetVer((await getBill(id))!), { po_no: "PO-3", amount: 1_000_001, from_pro_num: null, memo: "" }, noop)).rejects.toThrow("계산서 금액");
 
-    const u1 = await addUse(ME, big.id, { kind: "사용", amount: 2_500_000, pro_num: proB, state: "예정", basis: "견적 근거" }, noop);
-    await addUse(ME, small.id, { kind: "환불", amount: 1_000_000, pro_num: null, state: "예정", basis: "환불" }, noop);
+    const u1 = await addUse(ME, big.id, reserveTargetVer(big), { kind: "사용", amount: 2_500_000, pro_num: proB, state: "예정", basis: "견적 근거" }, noop);
+    await addUse(ME, small.id, reserveTargetVer(small), { kind: "환불", amount: 1_000_000, pro_num: null, state: "예정", basis: "환불" }, noop);
     // 잔액을 넘는 사용은 막는다
-    await expect(addUse(ME, big.id, { kind: "사용", amount: 3_500_001, pro_num: proB, state: "예정", basis: "" }, noop)).rejects.toThrow("잔액");
+    await expect(addUse(ME, big.id, reserveTargetVer(big), { kind: "사용", amount: 3_500_001, pro_num: proB, state: "예정", basis: "" }, noop)).rejects.toThrow("잔액");
 
     const b2 = (await getReserve(big.id))!;
     expect(b2.left).toBe(reserveLeft(6_000_000, [{ kind: "사용", amount: 2_500_000, state: "예정" }]));
@@ -164,6 +168,68 @@ describe("리저브 장부 (로컬 DB)", () => {
     expect((await getReserve(big.id))!.planned).toBe(0);
   });
 
+  it("이관 원본의 번호가 발생 프로젝트보다 커도 번호가 작은 프로젝트부터 잠근다(15분 가져오기와 서로 기다리지 않게)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const [lo, hi] = [proA, proB].sort((x, y) => x - y);
+    const me = await pool().getConnection();
+    try {
+      await me.beginTransaction();
+      await me.query("SELECT 1 FROM fone_project WHERE pro_num = ? FOR UPDATE", [lo]);
+      const saving = insertBill(ME, { client_num: clientNum, issue_date: "2026-12-02", total: 1000, memo: "", moved_from: hi }, [{ po_no: "PO-L", amount: 1000, from_pro_num: lo, memo: "" }], noop);
+      saving.catch((e) => e); // 아래에서 결과를 단언한다. 기다리는 사이 「처리 안 된 거절」로 멈추지 않게만 한다
+      await new Promise((r) => setTimeout(r, 800));
+      // 작은 번호를 기다리는 동안 큰 번호는 아직 잡지 않았다. 잡고 있으면 NOWAIT 가 바로 실패한다
+      await expect(me.query("SELECT 1 FROM fone_project WHERE pro_num = ? FOR UPDATE NOWAIT", [hi])).resolves.toBeTruthy();
+      await me.commit();
+      const id = await saving;
+      bills.push(id);
+      await deleteBill(id, await billSeen(id), noop);
+    } finally {
+      await me.rollback();
+      me.release();
+    }
+  });
+
+  it("PO별 리저브 추가·계산서 수정·PO별 리저브 수정·사용 등록도 프로젝트부터 잠근다: 프로젝트를 기다리는 동안 장부 행을 잡고 있지 않다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const id = await insertBill(ME, { client_num: clientNum, issue_date: "2026-12-03", total: 1000, memo: "", moved_from: null }, [{ po_no: "PO-O", amount: 500, from_pro_num: null, memo: "" }], noop);
+    bills.push(id);
+    const [r] = await listReserves({ bill: id });
+    const b = (await getBill(id))!;
+    const writes: [string, () => Promise<unknown>][] = [
+      ["addReserve", () => addReserve(ME, id, billTargetVer(b), { po_no: "PO-O2", amount: 100, from_pro_num: proA, memo: "" }, noop)],
+      ["updateBill", () => updateBill(id, billVer(b), { client_num: b.client_num, issue_date: b.issue_date, total: b.total, memo: b.memo, moved_from: proA }, noop)],
+      ["updateReserve", () => updateReserve(r.id, reserveVer(r), { po_no: r.po_no, amount: r.amount, from_pro_num: proA, memo: "" }, noop)],
+      ["addUse", () => addUse(ME, r.id, reserveTargetVer(r), { kind: "사용", amount: 100, pro_num: proA, state: "예정", basis: "" }, noop)],
+    ];
+    const me = await pool().getConnection();
+    try {
+      for (const [name, run] of writes) {
+        await me.beginTransaction();
+        await me.query("SELECT 1 FROM fone_project WHERE pro_num = ? FOR UPDATE", [proA]);
+        let done = false;
+        const saving = run().finally(() => (done = true));
+        saving.catch((e) => e); // 아래에서 결과를 단언한다. 기다리는 사이 「처리 안 된 거절」로 멈추지 않게만 한다
+        await new Promise((x) => setTimeout(x, 600));
+        expect(done, `${name}: 프로젝트를 기다린다`).toBe(false);
+        // 프로젝트 지우기(childCounts)가 하듯 프로젝트를 쥔 채 장부를 본다. 저장이 장부 행을 쥐고 있으면 NOWAIT 가 바로 실패한다
+        for (const [t, n] of [["app_reserve_bill", id], ["app_reserve", r.id]] as const)
+          await expect(me.query(`SELECT 1 FROM ${t} WHERE id = ? FOR UPDATE NOWAIT`, [n]), `${name} ${t}`).resolves.toBeTruthy();
+        await me.commit();
+        await saving;
+      }
+    } finally {
+      await me.rollback();
+      me.release();
+    }
+    const now = await listReserves({ bill: id });
+    expect((await getBill(id))!.moved.pro_num).toBe(proA);
+    expect(now.find((x) => x.id === r.id)).toMatchObject({ from_pro_num: proA, planned: 100 });
+    expect(now).toHaveLength(2);
+    await exec("DELETE FROM app_reserve_use WHERE reserve_id = ?", [r.id]);
+    expect(await deleteBill(id, await billSeen(id), noop)).toBe(true);
+  });
+
   it("잔액이나 사용 예정이 있으면 메뉴를 닫을 수 없다", async (ctx) => {
     if (!up) return ctx.skip();
     const t = await ledgerTotals();
@@ -175,8 +241,8 @@ describe("리저브 장부 (로컬 DB)", () => {
     if (!up) return ctx.skip();
     const id = bills[0];
     const big = (await listReserves({ bill: id })).find((r) => r.po_no === "PO-1")!;
-    await expect(deleteReserve(big.id, noop)).rejects.toThrow("사용 내역");
-    await expect(deleteBill(id, noop)).rejects.toThrow("사용 내역");
+    await expect(deleteReserve(big.id, reserveVer(big), noop)).rejects.toThrow("사용 내역");
+    await expect(deleteBill(id, await billSeen(id), noop)).rejects.toThrow("사용 내역");
     await expect(updateReserve(big.id, reserveVer(big), { po_no: "PO-1", amount: 2_000_000, from_pro_num: proA, memo: "" }, noop)).rejects.toThrow("이미 사용액");
     // 화면을 연 뒤 누가 고쳤으면(지문이 다르면) 저장하지 않는다
     await expect(updateReserve(big.id, "0000000000000000", { po_no: "PO-1", amount: big.amount, from_pro_num: proA, memo: "x" }, noop)).rejects.toThrow(STALE_SAVE);
@@ -197,15 +263,57 @@ describe("리저브 장부 (로컬 DB)", () => {
     if (!up) return ctx.skip();
     const id = bills[0];
     for (const r of await listReserves({ bill: id })) {
-      const list = await pool().query("SELECT id FROM app_reserve_use WHERE reserve_id = ?", [r.id]);
-      for (const u of list[0] as { id: number }[]) expect(await deleteUse(u.id, noop)).not.toBeNull();
+      for (const u of await listUses({ reserve: r.id })) expect(await deleteUse(u.id, verOfUse(u), noop)).not.toBeNull();
     }
     // 계산서의 마지막 PO별 리저브는 따로 지우지 않는다(계산서째 지운다)
     const left = await listReserves({ bill: id });
-    for (const r of left.slice(1)) expect(await deleteReserve(r.id, noop)).not.toBeNull();
-    await expect(deleteReserve(left[0].id, noop)).rejects.toThrow(LAST_RESERVE);
-    expect(await deleteBill(id, noop)).toBe(true);
+    for (const r of left.slice(1)) expect(await deleteReserve(r.id, reserveVer(r), noop)).not.toBeNull();
+    await expect(deleteReserve(left[0].id, reserveVer(left[0]), noop)).rejects.toThrow(LAST_RESERVE);
+    expect(await deleteBill(id, await billSeen(id), noop)).toBe(true);
     expect(await listReserves({ bill: id })).toEqual([]);
+  });
+
+  it("화면을 연 뒤 남이 바꾼 것: 삭제는 멈추고, 번호·클라이언트가 바뀐 대상에는 등록하지 않는다. 남이 사용을 먼저 등록한 것은 막지 않는다 (5차 검토 31·43)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const id = await insertBill(ME, { client_num: clientNum, issue_date: "2026-12-02", total: 1_000_000, memo: "", moved_from: null }, [{ po_no: "PO-가", amount: 500_000, from_pro_num: null, memo: "" }], noop);
+    bills.push(id);
+    const seenBill = await billSeen(id), seenTarget = billTargetVer((await getBill(id))!);
+    const r = (await listReserves({ bill: id }))[0];
+    const two = await addReserve(ME, id, seenTarget, { po_no: "PO-나", amount: 100_000, from_pro_num: null, memo: "" }, noop);
+    // 계산서 지우기: 그사이 더한 PO까지 함께 지우지 않는다
+    await expect(deleteBill(id, seenBill, noop)).rejects.toThrow(STALE_DELETE);
+    expect(await listReserves({ bill: id })).toHaveLength(2);
+    // PO별 리저브 지우기: 그사이 금액을 고쳤으면 멈춘다
+    const b = (await getReserve(two))!;
+    await updateReserve(two, reserveVer(b), { po_no: "PO-나", amount: 200_000, from_pro_num: null, memo: "" }, noop);
+    await expect(deleteReserve(two, reserveVer(b), noop)).rejects.toThrow(STALE_DELETE);
+    // 사용 등록: 남이 먼저 사용을 등록해 잔액만 바뀐 것은 막지 않는다
+    const minus = await addUse(ME, r.id, reserveTargetVer(r), { kind: "조정", amount: -1000, pro_num: null, state: "확정", basis: "" }, noop);
+    const plan = await addUse(ME, r.id, reserveTargetVer(r), { kind: "사용", amount: 1000, pro_num: proA, state: "예정", basis: "" }, noop);
+    const u = (await listUses({ reserve: r.id })).find((x) => x.id === plan)!;
+    await setUseState(plan, "확정", noop);
+    await expect(deleteUse(plan, verOfUse(u), noop)).rejects.toThrow(STALE_DELETE);
+    // PO 번호가 바뀌었으면 옛 화면의 사용 등록을 받지 않는다
+    await updateReserve(r.id, reserveVer(r), { po_no: "PO-다른것", amount: 500_000, from_pro_num: null, memo: "" }, noop);
+    await expect(addUse(ME, r.id, reserveTargetVer(r), { kind: "환불", amount: 1, pro_num: null, state: "확정", basis: "" }, noop)).rejects.toThrow(TARGET_CHANGED);
+    // 계산서 발행일이 바뀌었으면 옛 화면의 PO 추가를 받지 않는다
+    const bill = (await getBill(id))!;
+    await updateBill(id, billVer(bill), { client_num: clientNum, issue_date: "2026-12-03", total: 1_000_000, memo: "", moved_from: null }, noop);
+    await expect(addReserve(ME, id, seenTarget, { po_no: "PO-라", amount: 1, from_pro_num: null, memo: "" }, noop)).rejects.toThrow(BILL_CHANGED);
+    for (const x of await listUses({ reserve: r.id })) await deleteUse(x.id, verOfUse(x), noop);
+    expect(minus).toBeGreaterThan(0);
+    expect(await deleteBill(id, await billSeen(id), noop)).toBe(true);
+  });
+
+  it("사용 내역을 지울 때의 글: 늘려 준 조정(마이너스)을 지우면 줄어든다고 하고, 확인 글과 결과 글이 같은 함수를 쓴다 (5차 검토 81)", () => {
+    expect(removalEffect(1000)).toEqual({ will: "늘어납니다", done: "늘었습니다" });
+    expect(removalEffect(-1000)).toEqual({ will: "줄어듭니다", done: "줄었습니다" });
+    const src = (p: string) => fs.readFileSync(path.resolve(__dirname, "../src/app/(app)/reserve", p), "utf8");
+    expect(src("[id]/page.tsx")).toMatch(/removalEffect\(u\.amount\)\.will/);
+    expect(src("actions.ts")).toMatch(/removalEffect\(gone\.amount\)\.done/);
+    // 지워진 자료의 주소는 까닭과 함께 목록으로
+    expect(src("[id]/page.tsx")).toMatch(/if \(!r\) redirect\(withMsg\("\/reserve\?tab=each", RESERVE_GONE/);
+    expect(src("bill/[id]/page.tsx")).toMatch(/if \(!b\) redirect\(withMsg\("\/reserve\?tab=each", BILL_GONE/);
   });
 
   it("시험 기록을 다 지우면 장부 합계가 시험 전으로 돌아오고, 비어 있으면 메뉴를 닫을 수 있다", async (ctx) => {

@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
-import { REASON_ETC } from "@/lib/reasons";
+import { GoneOption } from "./GoneOption";
+import { REASON_ETC, reasonOf, type Reason } from "@/lib/reasons";
 
 /**
  * 등록된 사유에서 고르는 칸. 「기타(직접 입력)」을 고르면 적는 칸이 나온다.
@@ -9,23 +10,24 @@ import { REASON_ETC } from "@/lib/reasons";
 export function ReasonPick(props: {
   name: string; textName: string; options: readonly string[]; value?: string; required?: boolean;
   label: string; textLabel: string; maxLength: number; onKind?: (etc: boolean) => void;
+  /** 값을 바깥(다른 칸과 한 덩어리로 쥐는 부품)이 쥘 때 */
+  held?: { v: Reason; set: (v: Reason) => void };
 }) {
-  const saved = (props.value ?? "").trim();
-  const known = props.options.includes(saved);
-  const [pick, setPick] = useState(known ? saved : saved ? REASON_ETC : "");
-  const [typed, setTyped] = useState(known ? "" : saved);
+  const [mine, setMine] = useState(() => reasonOf(props.value ?? "", props.options));
+  const { v: { pick, typed }, set } = props.held ?? { v: mine, set: setMine };
   return (
     <>
       <label>{props.label}{props.required ? " *" : ""}
-        <select name={props.name} value={pick} required={props.required} onChange={(e) => { setPick(e.target.value); props.onKind?.(e.target.value === REASON_ETC); }}>
+        <select name={props.name} value={pick} required={props.required} onChange={(e) => { set({ pick: e.target.value, typed }); props.onKind?.(e.target.value === REASON_ETC); }}>
           <option value="">고르기</option>
+          <GoneOption value={pick} list={[...props.options, REASON_ETC]} name={pick} />
           {props.options.map((o) => <option key={o}>{o}</option>)}
           <option>{REASON_ETC}</option>
         </select>
       </label>
       {pick === REASON_ETC && (
         <label>{props.textLabel} *
-          <input name={props.textName} value={typed} required maxLength={props.maxLength} onChange={(e) => setTyped(e.target.value)} />
+          <input name={props.textName} value={typed} required maxLength={props.maxLength} onChange={(e) => set({ pick, typed: e.target.value })} />
         </label>
       )}
     </>

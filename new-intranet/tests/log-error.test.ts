@@ -5,7 +5,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { errorSummary, logError, logWarn } from "../src/lib/log";
+import { inspect } from "node:util";
+import { errorSummary, logError, logRequestError, logSlow, logWarn, scrubDbError } from "../src/lib/log";
 
 /** mysql2 가 실제로 던지는 오류 모양: 메시지·sqlMessage 에 값, sql 에 값을 채운 문장 */
 function dbError() {
@@ -37,6 +38,31 @@ describe("오류 기록에서 실제 값 빼기", () => {
     expect(j.message).toBe("[action] 저장 실패: DB 오류 ER_DUP_ENTRY(1062) app_partner_account.uq_acct");
     expect(j.stack).toMatch(/log-error\.test/);
   });
+  it("화면 주소의 ? 뒤(검색어·안내 글)는 어느 기록에도 남지 않는다", () => {
+    const out: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((s) => (out.push(String(s)), true));
+    const path = "/partners?q=홍길동&msg=110-123-456789#a";
+    logError("action", "저장 실패", dbError(), { path });
+    logWarn("action", "경고", { path });
+    logSlow("action", "느린 저장", { path });
+    logRequestError(new Error("x"), path, "/partners");
+    expect(out.map((x) => JSON.parse(x).path)).toEqual(Array(4).fill("/partners"));
+    for (const x of out) for (const v of SECRETS) expect(x).not.toContain(v);
+  });
+  it("DB 를 부르는 곳이 던지는 오류에는 값이 없다: 오류 객체를 통째로 찍어도(Next) 문장·값이 나오지 않고, 칸 이름 안내는 그대로", () => {
+    const e = scrubDbError(dbError());
+    for (const v of SECRETS) {
+      expect(inspect(e)).not.toContain(v);
+      expect(e.message + e.stack).not.toContain(v);
+    }
+    expect(e).toMatchObject({ code: "ER_DUP_ENTRY", errno: 1062 });
+    expect(errorSummary(e)).toBe("DB 오류 ER_DUP_ENTRY(1062) app_partner_account.uq_acct");
+    expect(e.stack).toMatch(/log-error\.test/);
+    const db = fs.readFileSync(path.resolve(__dirname, "../src/lib/db.ts"), "utf8");
+    expect(db.match(/throw scrubDbError\(e\)/g)?.length).toBe(2);
+    const plain = new Error("행사명을 입력해 주세요.");
+    expect(scrubDbError(plain).message).toBe("행사명을 입력해 주세요.");
+  });
   it("경고는 WARNING 한 줄로, 경보가 찾는 「[tag] 경고:」 글자로 남긴다", () => {
     const out: string[] = [];
     vi.spyOn(process.stderr, "write").mockImplementation((s) => (out.push(String(s)), true));
@@ -46,6 +72,25 @@ describe("오류 기록에서 실제 값 빼기", () => {
     const filter: string = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../deploy/alerts/sync-warning.json"), "utf8")).conditions[0].conditionMatchedLog.filter;
     const needle = /jsonPayload\.message:"([^"]+)"/.exec(filter)![1];
     expect(j.message.startsWith(needle)).toBe(true);
+  });
+  it("화면 오류는 오류 화면에 보이는 번호(digest)와 함께 한 줄로 남고, 값·검색어는 없다(불편-54)", async () => {
+    const out: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((s) => (out.push(String(s)), true));
+    logRequestError(Object.assign(dbError(), { digest: "1234567890" }), "/partners?q=홍길동", "/(app)/partners");
+    expect(out).toHaveLength(1);
+    for (const v of SECRETS) expect(out[0]).not.toContain(v);
+    expect(JSON.parse(out[0])).toMatchObject({ severity: "ERROR", digest: "1234567890", path: "/partners" });
+    // Next 가 부르는 자리(instrumentation)와 두 오류 화면이 같은 번호를 쓴다
+    const src = (f: string) => fs.readFileSync(path.resolve(__dirname, "../src", f), "utf8");
+    expect(src("instrumentation.ts")).toMatch(/export const onRequestError[\s\S]*logRequestError\(e, req\.path/);
+    for (const f of ["app/error.tsx", "app/global-error.tsx"]) expect(src(f)).toContain("<OopsBody error={error} />");
+    expect(src("components/OopsBody.tsx")).toContain("<ErrorRef digest={error.digest} />");
+  });
+  it("화면 주소는 「?」 앞까지만 남긴다(뒤에는 검색한 이름이 들어 있다)", () => {
+    const out: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((s) => (out.push(String(s)), true));
+    logError("action", "저장 실패", undefined, { path: "/partners?q=홍길동" });
+    expect(JSON.parse(out[0]).path).toBe("/partners");
   });
   it("코드가 만든 오류는 문구를 그대로 남긴다", () => {
     expect(errorSummary(new Error("자료 파일이 없습니다"))).toBe("자료 파일이 없습니다");

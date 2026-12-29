@@ -31,6 +31,9 @@ export type Member = {
   neo_mail: string | null;
 };
 
+/** 로그인할 수 있는 계정인가. 0 만 차단이고, 옛 자료의 빈 값(NULL)은 허용이다. SQL 판 roleSql.activeSql */
+export const canLogin = (m: Pick<Member, "neo_auth">) => Number(m.neo_auth ?? 1) !== 0;
+
 /**
  * 이름(팀·결재 역할·아이디·공통 칸)의 저장 모양: 앞뒤 빈칸을 떼고, 비었으면 "". 팀 이름을 저장하는 곳(직원·프로젝트·법인카드)과
  * 견주는 곳은 모두 이 함수를 거친다. 옛 인트라넷 자료의 ' 기획1팀'·NULL 도 여기서 같은 값이 된다.
@@ -102,6 +105,17 @@ export function leaderKeyForSubteam(subteam: string | null | undefined): string 
   return t;
 }
 
+/** 관리팀·대표 팀에서 하나뿐인 「팀장」이 그 표시를 잃을 때의 안내(members.soleLead). 직원 수정 화면과 삭제 확인 글이 같이 쓴다 */
+export const noLeadText = (team: string) =>
+  `${team} 승인은 그대로 할 수 있습니다. 다만 「${team}」 팀에 팀장 결재를 할 사람이 없어져, 담당 팀이 「${team}」인 프로젝트와 그 페이먼트는 승인요청할 수 없게 됩니다.`;
+
+/**
+ * 이렇게 저장해도 결재하던 자리(팀장 값 key)를 그대로 지키는가. 직원 현황의 안내(LeaderGap)와 저장(repo/members.updateMember)이 함께 쓴다.
+ * 대표 승인은 「팀장」 표시가 아니라 팀이 대표인 사람이 한다(isCeo): 「팀장아님」으로 바꿔도 자리는 비지 않는다.
+ */
+export const keepsSeat = (key: string, v: { subteam: string | null | undefined; leader: boolean; allowed: boolean }) =>
+  v.allowed && sameName(leaderKeyForSubteam(v.subteam), key) && (v.leader || sameName(key, ROLE_CEO));
+
 /** 지급요청을 올릴 때 본인 단계까지 자동 통과시키는 등급 */
 export type RequestLevel = "ceo" | "admin" | "leader" | "staff";
 
@@ -125,7 +139,7 @@ export function roleOf(m: Pick<Member, "neo_subteam" | "neo_manager">): Role {
   return { team, dept: teamOfSubteam(team), leader, level };
 }
 
-/** 경영관리 국(대표·관리팀): 모든 프로젝트·페이먼트 조회, 계산서 입력, 법인카드 관리. 직원현황은 관리팀만(isAdminTeam, 2026-11-26 결정) */
+/** 경영관리 국(대표·관리팀): 모든 프로젝트·페이먼트 조회, 계산서 입력, 법인카드 관리. 직원 현황은 관리팀만(isAdminTeam, 2026-11-26 결정) */
 export const isMgmt = (m: Pick<Member, "neo_subteam" | "neo_manager">) => roleOf(m).dept === MGMT_TEAM;
 /** 관리팀: 프로젝트·지급요청의 관리팀 승인 */
 export const isAdminTeam = (m: Pick<Member, "neo_subteam" | "neo_manager">) => sameName(roleOf(m).team, ADMIN_SUBTEAM);
@@ -143,12 +157,28 @@ export function canSeeProject(m: Member, p: { subteam: string | null; common_pro
 }
 
 /**
+ * 계산서 발행일·금액을 볼 수 있는가: 관리팀·대표와 담당 팀 (사용자 결정 2026-12-28 「담당 팀에게만 보이기」).
+ * 건별 내역 이야기다: 목록의 계산서 합계와 선수금 안내는 공통 프로젝트를 보는 다른 팀에도 예전처럼 보인다(사용자 결정 2026-12-28).
+ * 건별 내역은 공통 프로젝트라도 다른 팀에는 보이지 않는다(공통은 화면을 함께 볼 뿐 담당은 그대로다). 적고 고치는 것은 관리팀·대표만.
+ */
+export const seesInvoices = (m: Member, p: { subteam: string | null }) => canSeeProject(m, { subteam: p.subteam, common_project: null });
+
+/**
  * 페이먼트의 팀장 결재를 할 팀: 등록자가 그 프로젝트를 볼 수 있으면 등록자가 지금 속한 팀,
  * 등록자 계정이 없거나 다른 팀으로 옮겨 그 프로젝트를 볼 수 없으면 프로젝트 담당 팀 (2026-12-17 결정).
- * repo/payments.ts LEADER_NOW_SQL 과 같은 규칙이다.
+ * 팀장 승인이 나기 전까지의 규칙이다(repo/payments.ts APPROVER_TEAM_SQL 이 SQL 판). 승인이 난 뒤에는 등록자가 팀을 옮겨도
+ * 그때 적어 둔 결재한 팀(app_payment_team)으로 본다(repo/payments.ts SEE_TEAM_SQL).
  */
 export function approverSubteam(writer: Member | undefined, p: { subteam: string | null; common_project: string | null }) {
   return writer && canSeeProject(writer, p) ? writer.neo_subteam : p.subteam;
+}
+
+/** 화면 위에 보이는 「김○○, 기획1팀, 팀장」: 지금 어떤 자격으로 보고 있는지(불편-122). 권한과 같은 roleOf 로 만든다 */
+export function whoLabel(m: Pick<Member, "neo_name" | "neo_subteam" | "neo_manager">): string {
+  const { team, leader, level } = roleOf(m);
+  const place = team || "팀 없음";
+  // 대표 팀의 대표 본인은 「대표」 한 번만
+  return [teamName(m.neo_name), ...(level === "ceo" ? [CEO_SUBTEAM] : [isCeo(m) ? `${CEO_SUBTEAM} 팀` : place, leader ? "팀장" : "직원"])].join(", ");
 }
 
 export function managerLabel(v: string | null): string {

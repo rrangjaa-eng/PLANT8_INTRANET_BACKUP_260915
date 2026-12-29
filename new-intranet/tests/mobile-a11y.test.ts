@@ -42,3 +42,11 @@ describe("아래 메뉴 「전체」 창", () => {
     expect(files.filter((x) => /role="dialog"/.test(x.s)).map((x) => x.f)).toEqual([]);
   });
 });
+
+describe("아래쪽 고정 메뉴", () => {
+  it("키보드로 간 칸이 메뉴 뒤에 숨지 않게 메뉴 높이만큼 굴림 여백을 둔다", () => {
+    const css = fs.readFileSync(path.join(SRC, "app/globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const phone = [...css.matchAll(/@media screen and \(max-width: 760px\) \{([\s\S]*?)\n\}/g)].map((m) => m[1]).join("\n");
+    expect((phone.match(/html \{ scroll-[^}]*\}/g) ?? []).join("\n")).toMatch(/html \{ scroll-padding-bottom: calc\([^;]*var\(--tab-h\) \+ env\(safe-area-inset-bottom\)\); \}/);
+  });
+});

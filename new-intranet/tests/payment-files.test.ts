@@ -22,11 +22,17 @@ import { uniqueNames, zipFits, zipStream, type ZipEntry } from "@/lib/zip";
 import { addFile, attachDrafts, cancelUpload, checkFilesSeen, draftKey, LateAsk, filesOfDraft, filesOfPayment, projectFiles, pruneFiles, pruneSoon, setFileKind, takeOffFile, viewPayment, visibleFile } from "@/lib/repo/paymentFiles";
 import { CUTOVER_CONSTRAINTS } from "@/lib/constraints";
 import { CUTOVER_WIPE, wipeSql } from "@/lib/cutover";
-import { applyPaymentAction, deletePayment, getPayment, lockLines, lockPayment, PAYMENT_BODY, PAYMENT_LOCK_TX, PAYMENT_VER } from "@/lib/repo/payments";
+import { applyPaymentAction, deletePayment, getPayment, lockLines, lockPayment, PAYMENT_BODY, PAYMENT_DELETE_VER, PAYMENT_LOCK_TX, PAYMENT_VER } from "@/lib/repo/payments";
 import { getProject } from "@/lib/repo/projects";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
 import { openFile } from "@/lib/fileStore";
 import { startFakeGcp } from "./fakeGcp";
+import { likeStart } from "./likeStart";
+import { noteActing, savedState, withOnceSlot } from "@/lib/once";
+import { readPayment } from "@/lib/repo/paymentRead";
+
+/** 화면에서 누른 것처럼: 로그인한 사람을 적은 요청 안에서 부른다 */
+const as = <T>(m: Member, fn: () => Promise<T>) => withOnceSlot(async () => { noteActing(m); return fn(); });
 
 const PDF = Buffer.from("%PDF-1.4\n시험\n%%EOF");
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("png")]);
@@ -129,6 +135,17 @@ describe("증빙 한 번에 받기 zip", () => {
   it("같은 이름은 번호를 붙인다", () => expect(uniqueNames(["a/x.pdf", "a/X.pdf", "a/x.pdf", "b/x.pdf"])).toEqual(["a/x.pdf", "a/X (2).pdf", "a/x (3).pdf", "b/x.pdf"]));
 });
 
+/** 화면이 본 그대로(files 를 주면 그 증빙만 다르게) 삭제한다 */
+async function delPay(num: number, by: Member, files?: string) {
+  const p = (await getPayment(num))!;
+  return deletePayment(num, by, verOf(p, PAYMENT_DELETE_VER), files ?? p.body_files!);
+}
+/** 삭제 기록에 남은 증빙 이름 */
+const deletedNames = async (num: number) => {
+  const r = await one<{ detail: string }>("SELECT detail FROM app_audit_log WHERE kind = 'payment' AND action = '삭제' AND target_num = ? ORDER BY id DESC LIMIT 1", [num]);
+  return JSON.parse(r!.detail).values.file_names;
+};
+
 describe("페이먼트에 붙이고 빼기", () => {
   const me = who("__tf_me", "기획1팀"), team = who("__tf_team", "기획1팀"), other = who("__tf_other", "기획2팀"), leader = who("__tf_lead", "기획1팀", "기획1팀");
   const mgmt = { ...who("__tf_mgmt", "관리팀", "admin"), neo_team: "경영관리" } as Member;
@@ -146,7 +163,7 @@ describe("페이먼트에 붙이고 빼기", () => {
   };
   const put = (m: Member, pay: number, name = "견적서.pdf", data: Uint8Array = PDF, lateOk = true) => addFile(m, { pay }, { name, kind: guessKind(name), data, lateOk });
   /** 내용이 남아 있는(지우지 않은) 파일 */
-  const keys = async () => (await rows<{ obj_key: string }>("SELECT obj_key FROM app_file WHERE by_id LIKE '\\_\\_tf%' AND wiped_at IS NULL")).map((r) => r.obj_key);
+  const keys = async () => (await rows<{ obj_key: string }>("SELECT obj_key FROM app_file WHERE by_id LIKE ? AND wiped_at IS NULL", [likeStart("__tf")])).map((r) => r.obj_key);
   const col = async (id: number, c: string) => (await one<Record<string, string | null>>(`SELECT ${c} v FROM app_file WHERE id = ?`, [id]))?.v;
   const notes = async (pay: number) => (await rows<{ detail: string }>("SELECT detail FROM app_audit_log WHERE target_num = ? ORDER BY id", [pay])).map((r) => JSON.parse(r.detail).note as string | undefined);
 
@@ -157,7 +174,7 @@ describe("페이먼트에 붙이고 빼기", () => {
     process.env.FILE_DIR = dir;
     delete process.env.FILE_BUCKET;
     for (const m of [me, team, other, leader, mgmt])
-      await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?,?,?,?,?,1)", [m.neo_id, m.neo_name, m.neo_team, m.neo_subteam, m.neo_manager]);
+      m.neo_no = (await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?,?,?,?,?,1)", [m.neo_id, m.neo_name, m.neo_team, m.neo_subteam, m.neo_manager])).insertId;
     pro = (await exec("INSERT INTO fone_project (writeid, project_name, team, subteam) VALUES (?, '[시험] 증빙', '기획실', '기획1팀')", [me.neo_id])).insertId;
     lines.push(...(await addLines(6)));
   });
@@ -167,8 +184,8 @@ describe("페이먼트에 붙이고 빼기", () => {
       await exec("DELETE FROM app_payment_account WHERE pay_num IN (SELECT num FROM QUOTATION_PAYMENT WHERE pro_num = ?)", [pro]);
       await exec("DELETE FROM app_payment_line WHERE pay_num IN (SELECT num FROM QUOTATION_PAYMENT WHERE pro_num = ?)", [pro]);
       for (const t of ["QUOTATION_PAYMENT", "QUOTATION_LINE", "fone_project", "app_audit_log"]) await exec(`DELETE FROM ${t} WHERE pro_num = ?`, [pro]);
-      await exec("DELETE FROM app_file WHERE by_id LIKE '\\_\\_tf%'");
-      await exec("DELETE FROM fone_member WHERE neo_id LIKE '\\_\\_tf%'");
+      await exec("DELETE FROM app_file WHERE by_id LIKE ?", [likeStart("__tf")]);
+      await exec("DELETE FROM fone_member WHERE neo_id LIKE ?", [likeStart("__tf")]);
       fs.rmSync(dir, { recursive: true, force: true });
     }
     await pool().end();
@@ -205,21 +222,25 @@ describe("페이먼트에 붙이고 빼기", () => {
     const pay = await newPay(lines[3]);
     await exec("UPDATE QUOTATION_PAYMENT SET pay_money = '1,100' WHERE num = ?", [pay]);
     await savePaymentAccount(pay, { bank: "옛은행", account: "111-111", holder: "옛" });
-    // 지급예정일 표를 잠가, 바로 보기가 페이먼트를 읽은 바로 뒤에 멈추게 한다
+    const [f] = await put(me, pay);
+    // 옛 금액 표를 잠가, 바로 보기가 페이먼트를 읽은 뒤 증빙을 읽기 전에 멈추게 한다
     const c = await pool().getConnection();
     try {
-      await c.query("LOCK TABLES app_payment_due WRITE");
+      await c.query("LOCK TABLES app_payment_calc WRITE");
       const view = viewPayment(me, pay);
       for (let i = 0; ; i++) {
-        const [w] = await c.query<Row[]>("SHOW PROCESSLIST");
-        if (w.some((x) => String(x.State).includes("metadata lock") && String(x.Info).includes("app_payment_due"))) break;
+        const [w] = await c.query<Row[]>("SHOW FULL PROCESSLIST");
+        if (w.some((x) => String(x.State).includes("metadata lock") && String(x.Info).includes("app_payment_calc"))) break;
         if (i > 100) throw new Error("바로 보기가 멈추지 않음");
         await new Promise((r) => setTimeout(r, 30));
       }
       await exec("UPDATE QUOTATION_PAYMENT SET pay_money = '2,200' WHERE num = ?", [pay]);
       await exec("UPDATE app_payment_account SET bank = '새은행' WHERE pay_num = ?", [pay]);
+      await setFileKind(me, { pay }, f.id, "계약서");
       await c.query("UNLOCK TABLES");
-      expect((await view).facts).toMatchObject({ pay: "1,100", bank: "옛은행" });
+      const seen = await view;
+      expect(seen.facts).toMatchObject({ pay: "1,100", bank: "옛은행" });
+      expect(seen.files[0].kind).toBe("견적서");
     } finally {
       await c.query("UNLOCK TABLES");
       c.release();
@@ -232,7 +253,7 @@ describe("페이먼트에 붙이고 빼기", () => {
     expect(page).toContain("await readPayment(");
     expect(page).not.toMatch(/\b(getPayment|paymentAccount|paymentAmount|frozenCalcs|dueOf|dateReasonOf|filesOfPayment|signers|approvalLog)\(/);
     // 행사명·클라이언트도 따로 다시 읽지 않는다
-    expect(page).toContain("got ? projectOk(me, got.project)");
+    expect(page).toContain("return snapshot(() => requestView(me, raw, st));");
   });
 
   it("저장이 되돌아가면 저장 전 파일로 그대로 남는다", async (ctx) => {
@@ -370,7 +391,7 @@ describe("페이먼트에 붙이고 빼기", () => {
     const [gone] = await put(me, pay), [old] = await put(me, keep);
     const keyOf = async (id: number) => (await one<{ obj_key: string }>("SELECT obj_key FROM app_file WHERE id = ?", [id]))!.obj_key;
     const a = await keyOf(gone.id), b = await keyOf(old.id);
-    expect(await deletePayment(pay, mgmt)).not.toBeNull();
+    expect(await delPay(pay, mgmt)).not.toBeNull();
     await pruneFiles(); // 떨어진 때를 적어 둔다
     expect(await openFile(a)).not.toBeNull();
     const seen = verOf((await getPayment(keep))!, PAYMENT_BODY);
@@ -541,7 +562,7 @@ describe("페이먼트에 붙이고 빼기", () => {
       else if (state === "다른 페이먼트" || state === "페이먼트 삭제됨") {
         const other = await newPay((await addLines(1))[0]);
         await send({ pay: other });
-        if (state === "페이먼트 삭제됨") await deletePayment(other, mgmt);
+        if (state === "페이먼트 삭제됨") await delPay(other, mgmt);
       } else if (state !== "없음") {
         const [f] = await send();
         if (state.endsWith("제외")) await takeOffFile(me, t, f.id);
@@ -586,24 +607,24 @@ describe("페이먼트에 붙이고 빼기", () => {
     const body = async () => (await getPayment(pay))!.body_files!;
     const none = await body();
     await put(me, pay);
-    await expect(deletePayment(pay, mgmt, none)).rejects.toThrow("증빙이 바뀌어");
-    await expect(deletePayment(pay, mgmt, "0:")).rejects.toThrow("증빙이 바뀌어");
-    await expect(deletePayment(pay, mgmt, "")).rejects.toThrow("증빙이 바뀌어");
+    await expect(delPay(pay, mgmt, none)).rejects.toThrow("증빙이 바뀌어");
+    await expect(delPay(pay, mgmt, "0:")).rejects.toThrow("증빙이 바뀌어");
+    await expect(delPay(pay, mgmt, "")).rejects.toThrow("증빙이 바뀌어");
     const seen = filesSeen(await filesOfPayment(pay)), listed = await body();
     await put(me, pay, "b.pdf");
-    await expect(deletePayment(pay, mgmt, seen)).rejects.toThrow("증빙이 바뀌어");
-    await expect(deletePayment(pay, mgmt, listed)).rejects.toThrow("증빙이 바뀌어");
-    expect(await deletePayment(pay, mgmt, filesSeen(await filesOfPayment(pay)))).not.toBeNull();
+    await expect(delPay(pay, mgmt, seen)).rejects.toThrow("증빙이 바뀌어");
+    await expect(delPay(pay, mgmt, listed)).rejects.toThrow("증빙이 바뀌어");
+    expect(await delPay(pay, mgmt, filesSeen(await filesOfPayment(pay)))).not.toBeNull();
     const [l2] = await addLines(1), pay2 = await newPay(l2);
     await put(me, pay2);
-    expect(await deletePayment(pay2, mgmt, (await getPayment(pay2))!.body_files!)).not.toBeNull();
+    expect(await delPay(pay2, mgmt, (await getPayment(pay2))!.body_files!)).not.toBeNull();
   });
 
   it("운영 안내서의 「다시 붙이기」 문장대로 하면 새 페이먼트의 증빙으로 온전히 돌아온다", async (ctx) => {
     if (!up) return ctx.skip();
     const [l1, l2] = await addLines(2), old = await newPay(l1);
     const [f] = await put(me, old);
-    await deletePayment(old, mgmt);
+    await delPay(old, mgmt);
     await exec("UPDATE app_file SET purged_at = ?, wiped_at = ? WHERE id = ?", [nowKst(), nowKst(), f.id]);
     const pay = await newPay(l2);
     const sql = /START TRANSACTION;([\s\S]*?)```/.exec(fs.readFileSync("docs/operations.md", "utf8"))![1].replaceAll("<P.NO>", String(pay)).replaceAll("<id>", String(f.id));
@@ -655,7 +676,45 @@ describe("페이먼트에 붙이고 빼기", () => {
     expect((await put(me, pay))[0].late).toBe(true);
     expect(await applyPaymentAction(pay, "adminReject", mgmt, "시험", "")).not.toBeNull();
     expect((await filesOfPayment(pay))[0].late).toBe(false);
-    expect(await deletePayment(pay, mgmt)).toMatchObject({ file_names: "견적서 견적서.pdf" });
+    expect(await delPay(pay, mgmt)).not.toBeNull();
+    expect(await deletedNames(pay)).toBe("견적서 견적서.pdf");
+  });
+
+  it("반려 뒤 증빙만 바꿔도 「반려 뒤 바뀐 것」에 나온다. 증빙을 적지 않은 예전 사본이면 견주지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const [l] = await addLines(1), pay = await newPay(l);
+    const [a] = await put(me, pay);
+    const [, b] = await put(me, pay, "영수증.pdf");
+    await exec("UPDATE QUOTATION_PAYMENT SET PAY_STATUS = 'Y', REQ_MANAGER = 'Y' WHERE num = ?", [pay]);
+    expect(await applyPaymentAction(pay, "adminReject", mgmt, "시험", "")).not.toBeNull();
+    const now = async () => (await readPayment(pay))!.changed;
+    expect(await now()).toEqual([]);
+    await takeOffFile(me, { pay }, a.id);
+    await setFileKind(me, { pay }, b.id, "계약서");
+    const c = (await put(me, pay, "통장.pdf")).at(-1)!;
+    expect(await now()).toEqual([
+      { label: `증빙 (파일 ${a.id}번)`, before: "견적서 견적서.pdf", after: "제외됨" },
+      { label: `증빙 (파일 ${b.id}번)`, before: "영수증 영수증.pdf", after: "계약서 영수증.pdf" },
+      { label: `증빙 (파일 ${c.id}번)`, before: "", after: "통장 사본 통장.pdf" },
+    ]);
+    await exec("UPDATE app_payment_reject SET snap = JSON_REMOVE(snap, '$.files') WHERE pay_num = ?", [pay]);
+    expect(await now()).toEqual([]);
+  });
+
+  it("붙지 못한 파일을 치우는 것은 저장으로 세지 않는다: 답이 「저장했습니다. 다만…」으로 바뀌지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pay = await newPay(lines[2]);
+    let saved: unknown = "all";
+    await as(me, async () => {
+      await expect(addFile(me, { pay }, { name: "a.pdf", kind: "기타", data: PDF, token: randomUUID() })).resolves.toHaveLength(1);
+      expect(savedState()).toBe("all");
+    });
+    await exec("UPDATE QUOTATION_PAYMENT SET PAY_STATUS = 'Y', REQ_MANAGER = 'Y' WHERE num = ?", [pay]);
+    await as(me, async () => {
+      await expect(put(me, pay, "b.pdf", PDF, false)).rejects.toBeInstanceOf(LateAsk);
+      saved = savedState();
+    });
+    expect(saved).toBeUndefined();
   });
 
   it("전환 뒤 연결 제약(페이먼트와 함께 지워짐)이 걸려 있어도 삭제 기록에 증빙 이름과 떨어진 때가 남는다", async (ctx) => {
@@ -669,7 +728,8 @@ describe("페이먼트에 붙이고 빼기", () => {
       await exec(`ALTER TABLE app_payment_file ADD CONSTRAINT \`${rule.name}\` FOREIGN KEY (pay_num) REFERENCES QUOTATION_PAYMENT (num) ON DELETE CASCADE`);
     }
     try {
-      expect(await deletePayment(pay, mgmt)).toMatchObject({ file_names: "견적서 견적서.pdf" });
+      expect(await delPay(pay, mgmt)).not.toBeNull();
+      expect(await deletedNames(pay)).toBe("견적서 견적서.pdf");
       expect(await col(f.id, "unlinked_at")).toBeTruthy();
     } finally {
       if (!had) await exec(`ALTER TABLE app_payment_file DROP FOREIGN KEY \`${rule.name}\``);

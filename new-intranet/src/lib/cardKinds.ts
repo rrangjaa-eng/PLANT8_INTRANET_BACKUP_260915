@@ -37,3 +37,25 @@ export const kindOf = (gubun: string | null | undefined) => {
   const g = KIND_ALIAS[raw] ?? raw;
   return (CARD_GENERAL as readonly string[]).includes(g) ? g : "";
 };
+
+/** 법인카드 사용자 칸: 직원 목록에서 고르고, 외부 사람만 이 항목을 골라 이름을 적는다 */
+export const CARD_USER_ETC = "외부 사람(직접 입력)";
+/** 한 번에 등록할 수 있는 사용 내역 수 */
+export const CARD_ITEM_MAX = 30;
+const nameOf = (v: string | null | undefined) => (v ?? "").replace(/\s+/g, "");
+/** 저장된 사용자 이름을 고르는 칸의 값으로: 직원이면 그 이름, 아니면 「외부 사람」과 적힌 이름(퇴사한 직원의 옛 내역도 이쪽) */
+export function cardUserPick(saved: string | null | undefined, names: readonly string[]): { pick: string; typed: string } {
+  const v = (saved ?? "").trim();
+  if (!v) return { pick: "", typed: "" };
+  const hit = names.find((n) => nameOf(n) === nameOf(v));
+  return hit ? { pick: hit, typed: "" } : { pick: CARD_USER_ETC, typed: v };
+}
+/** 고른 값과 적은 이름 → 저장할 사용자 이름. 고르지 않았거나 목록에 없는 값이면 "". 직접 적은 이름이 직원이면 목록의 이름으로 맞춘다 */
+export function cardUserName(pick: string, typed: string, names: readonly string[]): string {
+  const { pick: p, typed: t } = cardUserPick(pick === CARD_USER_ETC ? typed : pick, names);
+  return p !== CARD_USER_ETC ? p : pick === CARD_USER_ETC ? t : "";
+}
+
+/** 프로젝트 등록자가 잘못 붙은 법인카드 사용을 돌려보내는 단추 (프로젝트 화면과 법인카드 목록이 같은 말을 쓴다) */
+export const CARD_RETURN = "내 행사 아님";
+export const CARD_RETURN_ASK = "이 법인카드 사용을 내 프로젝트에서 빼고 등록자에게 돌려보내시겠습니까? 프로젝트 실행가에 들어 있는 금액도 함께 빠집니다.";

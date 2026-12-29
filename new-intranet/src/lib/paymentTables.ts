@@ -17,6 +17,10 @@ export const PAYMENT_TABLES: PaymentTable[] = [
   { table: "app_payment_note", label: "지급희망일 사유", body: { as: "body_reason", cols: ["date_reason"] } },
   { table: "app_payment_amount", label: "페이먼트에서 확정한 공급가·세액", body: { as: "body_amount", cols: ["supply", "tax_amount"] } },
   { table: "app_payment_calc", label: "세금 식을 바꾸기 전 금액" },
+  // 팀장 결재를 한 팀. 등록자가 적는 내용이 아니라 열람 범위의 근거라 body 를 두지 않는다
+  { table: "app_payment_team", label: "팀장 결재를 한 팀" },
+  // 반려할 때 내용의 사본(결재 화면의 「반려 뒤 바뀐 것」). 등록자가 적는 내용이 아니라 body 를 두지 않는다
+  { table: "app_payment_reject", label: "반려할 때의 내용" },
   // 묶은 견적 줄. 만든 뒤에는 바뀌지 않아 결재 내용(body)에 넣지 않는다. 전환 때 비워도 옛 칸(quo_num)에서 다시 만든다(paymentLines.rebuildPaymentLines)
   { table: "app_payment_line", label: "페이먼트에 묶은 견적 항목" },
   // 증빙 파일. 결재자가 본 뒤 파일이 더해지거나 빠지거나 종류가 바뀌거나 보관 기간이 지나 내용이 지워지면 승인을 받지 않는다. 파일 자체(app_file)는 연결이 없어지면 며칠 뒤 정리된다(repo/paymentFiles.pruneFiles)

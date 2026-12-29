@@ -4,7 +4,8 @@
  * 정렬은 주소(sort·dir)에 담아 서버 쿼리에서 한다. 쪽이 나뉜 목록도 전체 자료를 기준으로 정렬되고,
  * 검색·쪽 이동·저장 뒤에도 유지된다.
  */
-import { teamNameSql } from "./roleSql";
+import { YEAR_MAX, YEAR_MIN } from "./dates";
+import { noSpaceSql, teamNameSql } from "./roleSql";
 export type SortDir = "asc" | "desc";
 export type Sort = { key: string; dir: SortDir };
 
@@ -39,6 +40,25 @@ export function orderSql(sort: Sort | undefined, cols: Record<string, string>, f
     .join(", ");
 }
 
+/** 머리글 정렬 칸 하나의 값. 여러 값이면 앞의 것부터 견준다 */
+export type SortValue = string | number | null | undefined;
+
+/**
+ * orderSql 의 JS 짝: 화면이 계산해 만든 목록(이월 후보·회계 원장 대조표)을 같은 규칙으로 정렬한다.
+ * 빈 값(null·빈 글자)은 오름차순·내림차순 모두 맨 뒤, 같은 값은 원래 순서. 정렬이 없으면 받은 순서 그대로.
+ */
+export function sortList<T>(list: T[], sort: Sort | undefined, cols: Record<string, (x: T) => SortValue>): T[] {
+  const get = sort && Object.prototype.hasOwnProperty.call(cols, sort.key) ? cols[sort.key] : undefined;
+  if (!sort || !get) return list;
+  const sign = sort.dir === "desc" ? -1 : 1;
+  const blank = (v: SortValue) => v === null || v === undefined || v === "";
+  return [...list].sort((a, b) => {
+    const [x, y] = [get(a), get(b)];
+    if (blank(x) || blank(y)) return Number(blank(x)) - Number(blank(y));
+    return sign * (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "ko"));
+  });
+}
+
 /**
  * 「일부만 적어도 찾기」(LIKE)에 넣을 값. 검색어 안의 % 와 _ 는 글자 그대로 찾는다
  * (예전에는 "_" 나 "%" 만 적으면 조건이 없는 것처럼 전부 나왔다).
@@ -49,8 +69,27 @@ export const likeOf = (v: string) => `%${v.trim().replace(/[\\%_]/g, "\\$&")}%`;
  * 띄어쓰기를 무시하고 찾기: "LGCNS" 로 "LG CNS" 를, "LG CNS" 로 "LGCNS" 를 찾는다.
  * 조건은 looseSql(칸), 값은 looseOf(검색어)로 짝지어 쓴다.
  */
-export const looseSql = (col: string) => `REPLACE(COALESCE(${col}, ''), ' ', '') LIKE ?`;
-export const looseOf = (v: string) => `%${v.replace(/\s+/g, "").replace(/[\\%_]/g, "\\$&")}%`;
+/** 띄어쓰기를 모두 지운 값. JS 의 \s 와 SQL 의 noSpaceSql(roles.EDGE_SPACE)은 같은 글자 모음이다(얇은 빈칸·전각 빈칸까지). 한쪽 모음만 좁으면 같은 이름을 못 알아본다 */
+export const tightOf = (v: string) => v.replace(/\s+/g, "");
+export const tightSql = noSpaceSql;
+export const looseSql = (col: string) => `${tightSql(col)} LIKE ?`;
+export const looseOf = (v: string) => `%${tightOf(v).replace(/[\\%_]/g, "\\$&")}%`;
+
+/** looseSql·looseOf 의 JS 짝: 띄어쓰기·대소문자를 무시하고 text 안에 q 가 있는가. q 가 비면 늘 맞다 */
+export const looseHas = (text: string | null | undefined, q: string) => {
+  const flat = (v: string) => v.replace(/\s+/g, "").toLowerCase();
+  return flat(text ?? "").includes(flat(q));
+};
+
+/** 조건 한 토막: SQL 과 그 자리의 값 */
+export type Cond = { sql: string; params: unknown[] };
+/** 띄어쓰기를 무시하고 찾는 조건 한 토막 (looseSql 과 looseOf 의 짝) */
+export const looseIs = (col: string, v: string): Cond => ({ sql: looseSql(col), params: [looseOf(v)] });
+/** 하나라도 맞으면 (목록마다 「찾는 말」 any 조건). null 은 찾지 않는 칸 */
+export function anyOf(list: (Cond | null)[]): Cond {
+  const on = list.filter((c): c is Cond => !!c);
+  return on.length ? { sql: `(${on.map((c) => c.sql).join(" OR ")})`, params: on.flatMap((c) => c.params) } : { sql: "1=0", params: [] };
+}
 
 /** 시작일·종료일을 거꾸로 넣었으면 바꿔서 돌려준다 (한 건도 안 나오는 대신 그 기간을 찾는다) */
 export function orderRange<T>(from: T | null, to: T | null, cmp: (a: T, b: T) => number): [T | null, T | null] {
@@ -67,3 +106,18 @@ export const sqlDate = (col: string) => {
 };
 /** 글자 금액을 숫자로 (규칙은 money.ts 의 storedAmount 와 한 곳) */
 export { sqlMoney } from "./money";
+
+/**
+ * 행사가 끝나는 날(DATE, 못 읽으면 NULL). dates.eventEndIso 의 SQL 짝: 기간이면 끝일, 하루면 그날. 두 판이 같은 답인지 tests/multi-user-queue.test.ts 가 본다.
+ * 모양이 맞는 값만 날짜로 바꾼다(날짜가 아닌 글자를 바꾸다 나는 경고·오류를 만들지 않게).
+ */
+export const eventEndSql = (col: string) => {
+  const D = "[0-9]{4}[./-][0-9]{1,2}[./-][0-9]{1,2}";
+  const v = teamNameSql(col);
+  // 받아들이는 해도 parseYmd 와 같게: 범위 밖이면 읽을 수 없는 날짜
+  const day = (re: string) => {
+    const s = `REGEXP_SUBSTR(${v}, '${re}')`;
+    return `CASE WHEN CAST(LEFT(${s}, 4) AS UNSIGNED) BETWEEN ${YEAR_MIN} AND ${YEAR_MAX} THEN STR_TO_DATE(REGEXP_REPLACE(${s}, '[/-]', '.'), '%Y.%m.%d') END`;
+  };
+  return `CASE WHEN ${v} REGEXP '^${D}([[:space:]]*[-~][[:space:]]*${D})?$' THEN COALESCE(${day(`${D}$`)}, ${day(`^${D}`)}) END`;
+};

@@ -13,3 +13,7 @@ __pycache__/
 deploy/cafe24/
 # 첨부 파일을 두는 로컬 폴더(FILE_BUCKET 이 없을 때)
 /.files/
+# 사용설명서를 만들 때 나오는 것(그림·기록·판). 원본만 저장소에 둔다
+/manuals/src/cap/shots/
+/manuals/src/cap/log_*.txt
+/manuals/src/out/

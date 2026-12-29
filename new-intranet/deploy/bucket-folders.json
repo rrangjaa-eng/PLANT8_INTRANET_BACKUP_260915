@@ -5,8 +5,10 @@
     { "prefix": "install/", "days": 1, "close": false, "what": "EC2 에 붙여 넣을 설치 명령(업로드 토큰 포함)" },
     { "prefix": "migrate/", "days": 30, "close": true, "what": "처음 옮길 때 쓴 덤프" },
     { "prefix": "restore/", "days": 7, "close": false, "what": "DB 되살리기 때 그 시각 자료를 내보낸 파일(평문 비밀번호·계좌 포함). 되살린 뒤 일주일이면 다시 쓸 일이 없다" },
-    { "prefix": "keep/", "days": null, "close": true, "what": "반영한 예전 인트라넷 덤프", "kept": "가져오기 작업이 가장 새 것 하나와 최근 PITR_DAYS+1일 것을 남기고 지운다(DB 를 그 기간 안 시각으로 되살려도 견줄 기준을 다시 만들 수 있게)" },
-    { "prefix": "state/", "days": null, "close": true, "what": "가져오기 실패 때 지문 차이 내용(last-error.txt). 반영 기록은 운영 DB(app_sync_state) 한 곳", "kept": "전환 한 달 뒤 정리가 지운다" },
+    { "prefix": "keep/", "days": null, "close": true, "what": "반영한 예전 인트라넷 덤프(처음 설치에 쓴 것 포함)", "kept": "가져오기 작업이 가장 새 것 하나와 최근 PITR_DAYS+1일 것을 남기고 지운다(DB 를 그 기간 안 시각으로 되살려도 견줄 기준을 다시 만들 수 있게)" },
+    { "prefix": "state/", "days": null, "close": true, "what": "가져오기 실패 때 지문 차이 내용(last-error.txt), DB 되살리기가 어디까지 됐는지(restore.txt, 끝나면 스크립트가 지움), 전환 한 달 뒤 정리를 하는 동안의 표시(close-started.txt, 남아 있으면 도중에 멈춘 것). 반영 기록은 운영 DB(app_sync_state) 한 곳", "kept": "전환 한 달 뒤 정리가 지운다(close-started.txt 는 정리를 다 마친 맨 끝에)" },
+    { "prefix": "closed/", "days": 30, "close": false, "what": "전환 한 달 뒤 정리 회차의 결과 한 줄(result.txt: 끝남·거절·지우다 멈춤과 까닭). deploy/stop-sync.sh 가 읽는다. 정리가 끝난 뒤에도 읽으므로 정리가 지우지 않는다" },
+    { "prefix": "closings/", "days": null, "close": false, "what": "한 달 뒤 정리를 마친 때의 목록(list.txt, 줄마다 전환이 끝난 때와 정리를 마친 때). DB 되살리기(deploy/restore-db.sh)가 적고 되살릴 때마다 읽는다. 직원·업체 자료는 없다", "kept": "지우지 않는다(전환 전 자료로 되살리면 운영 DB 에는 이 사실이 남지 않는다)" },
     { "prefix": "cafe24/", "days": null, "close": false, "what": "구버전(2025·2026) 자료 파일", "kept": "지우지 않는다(전환이 다시 넣는다)" }
   ]
 }

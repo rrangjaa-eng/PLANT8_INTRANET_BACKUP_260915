@@ -1,8 +1,11 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import mysql, { type ConnectionOptions, type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { nowKst } from "./dates";
-import { DuplicateSubmit, giveBack, takeToken, tokenWritten } from "./once";
-import { logWarn } from "./log";
+import { holdActing } from "./actorRole";
+import { DuplicateSubmit, gate, giveBack, heldSig, keptResult, MADE_SQL, madeParams, noteSaved, noteTxFailed, takeToken, tokenKept, tokenWritten } from "./once";
+import { errorSummary, logSlow, logWarn, scrubDbError } from "./log";
+import { SLOW, secText } from "./slow";
+import { newOnceToken } from "./onceToken";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -71,8 +74,6 @@ export const DB_LIMITS = { connectMs: 10_000, queryMs: 30_000, lockWaitSec: 15, 
  * 함께 열면 5개로는 모자랐다. 2대 × 10 + 가져오기 작업 10 = 30개로 운영 DB 연결 한도보다 훨씬 작다.
  */
 export const POOL_SIZE = 10;
-/** 연결을 이만큼 넘게 기다렸으면 기록한다(느려짐을 경보·기록으로 알아채게) */
-export const SLOW_ACQUIRE_MS = 2_000;
 
 /** 연결을 기다리다 한도(DB_LIMITS.acquireMs)를 넘긴 때. 화면 문구는 action.dbMessage 가 code 로 고른다 */
 export class PoolBusy extends Error {
@@ -80,6 +81,24 @@ export class PoolBusy extends Error {
   constructor() {
     super("DB 연결을 기다리다 한도를 넘김");
   }
+}
+
+/** 오래 걸린 저장의 진행 중 표시가 이미 치워졌다(saveGate.waitSavesDone). 그사이 전환이 시작됐을 수 있어 저장하지 않는다. 화면 문구는 action.dbMessage */
+export class SaveExpired extends Error {
+  code = "SAVE_EXPIRED";
+  constructor() {
+    super("저장이 너무 오래 걸려 진행 중 표시가 치워짐");
+  }
+}
+/** 진행 중 표시를 새로 적는 간격. 질의 한도(30초)를 더해도 saveGate.SAVE_MAX_MIN 보다 훨씬 짧다 */
+const GATE_TOUCH_MS = 60_000;
+/** 관문을 지난 저장이 오래 걸리면 진행 중 표시를 새로 적는다. 연결을 받을 때마다와 확정 직전에 부른다(보통 저장은 1분 안에 끝나 아무것도 하지 않는다) */
+async function keepGate(c: PoolConnection) {
+  const g = gate();
+  if (!g || Date.now() - g.at < GATE_TOUCH_MS) return;
+  const [r] = await c.query<ResultSetHeader>({ sql: "UPDATE app_save_running SET started_at = ? WHERE id = ?", timeout: DB_LIMITS.queryMs }, [nowKst(), g.id]);
+  if (!r.affectedRows) throw new SaveExpired();
+  g.at = Date.now();
 }
 
 function createPool(): Pool {
@@ -111,7 +130,9 @@ export async function takeConn(p: Pool = pool(), limitMs: number = DB_LIMITS.acq
   const started = Date.now();
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let received = false;
   const got = p.getConnection().then((c) => {
+    received = true;
     if (timedOut) c.release();
     return c;
   });
@@ -126,10 +147,18 @@ export async function takeConn(p: Pool = pool(), limitMs: number = DB_LIMITS.acq
       }),
     ]);
     const waited = Date.now() - started;
-    if (waited >= SLOW_ACQUIRE_MS) logWarn("db", `DB 연결을 ${waited}ms 기다림(연결 ${POOL_SIZE}개가 모두 쓰이는 중이었음)`);
+    if (waited >= SLOW.acquireMs) logSlow("db", `DB 연결을 받는 데 ${secText(waited)} 걸림(연결 ${POOL_SIZE}개가 모두 쓰이는 중이었거나 새 연결이 늦음)`);
+    try {
+      await keepGate(c);
+    } catch (e) {
+      c.release();
+      throw e;
+    }
     return c;
   } catch (e) {
-    if (e instanceof PoolBusy) logWarn("db", `DB 연결을 ${limitMs}ms 기다리다 멈춤(연결 ${POOL_SIZE}개가 모두 쓰이는 중)`);
+    const waited = Date.now() - started;
+    if (e instanceof PoolBusy) logSlow("db", `DB 연결을 ${secText(limitMs)} 기다리다 멈춤(연결 ${POOL_SIZE}개가 모두 쓰이는 중이거나 새 연결이 늦음)`);
+    else if (!received && waited >= SLOW.acquireMs) logSlow("db", `DB 연결을 ${secText(waited)} 기다렸지만 받지 못함(${errorSummary(e)})`);
     got.catch(() => undefined); // 늦게 실패한 연결 받기가 처리 안 된 오류로 남지 않게
     throw e;
   } finally {
@@ -142,12 +171,14 @@ const snaps = new AsyncLocalStorage<{ conn: PoolConnection; open: boolean }>();
 
 /** 연결 묶음(pool)으로 부른 질의도 연결 받기 한도를 지킨다. 트랜잭션 연결을 넘기면 그 연결로 바로 */
 async function onDb<T>(db: Db, run: (c: Db) => Promise<T>): Promise<T> {
-  if (!("getConnection" in db)) return run(db);
+  // 오류에 붙은 저장 문장·값은 여기서 떼고 던진다(log.scrubDbError)
+  const clean = (c: Db) => run(c).catch((e: unknown) => { throw scrubDbError(e); });
+  if (!("getConnection" in db)) return clean(db);
   const snap = snaps.getStore();
-  if (snap?.open) return run(snap.conn);
+  if (snap?.open) return clean(snap.conn);
   const c = await takeConn(db);
   try {
-    return await run(c);
+    return await clean(c);
   } finally {
     c.release();
   }
@@ -165,7 +196,19 @@ export async function one<T>(sql: string, params: unknown[] = [], db: Db = pool(
 
 export async function exec(sql: string, params: unknown[] = [], db: Db = pool()): Promise<ResultSetHeader> {
   const [r] = await onDb(db, (c) => c.query<ResultSetHeader>({ sql, timeout: DB_LIMITS.queryMs }, params));
+  if (r.affectedRows) wrote.add(db);
   return r;
+}
+/** 무엇인가 적은 연결. tx 가 커밋한 뒤 업무 자료를 저장했는지 가른다(once.noteSaved) */
+const wrote = new WeakSet<Db>();
+/**
+ * 이 트랜잭션이 처음에 찾아 잡은 업체(이름 → 번호, masters.holdRefs). 뒤에서 이름으로 다시 찾으면 그사이 등록된 업체가 더해져,
+ * 클라이언트까지 잡은 뒤 업체를 또 잡아 차례가 뒤집힌다. 연결은 다시 쓰이므로 트랜잭션을 열 때 비운다
+ */
+export const heldPartners = new WeakMap<Db, Map<string, number[]>>();
+/** 잠그려고만 적는 문장(값은 바꾸지 않음, 예: repo/teamGate.ts). exec 로 적으면 아무것도 바꾸지 않은 저장도 저장된 것으로 센다 */
+export async function execLock(sql: string, params: unknown[], c: Db): Promise<void> {
+  await onDb(c, (x) => x.query({ sql, timeout: DB_LIMITS.queryMs }, params));
 }
 
 /**
@@ -197,7 +240,17 @@ async function localTurn(name: string, limitMs: number, busy: () => Error): Prom
 }
 
 /**
- * 여러 표를 함께 바꾸는 작업은 한 트랜잭션으로 묶는다.
+ * 잠그는 차례(모든 저장과 가져오기가 같다. 거꾸로 잡으면 서로 기다린다. 다른 곳에는 이 차례를 다시 적지 않는다):
+ *   이름 잠금 → 설정 문(settingGate.ts. 팀·세금 구분·리저브) → 직원(번호 순. 저장하는 사람 포함) → 프로젝트(번호 순) → 견적 항목 → 페이먼트 → 법인카드 사용
+ *   → 고른 분류 → 업체 → 클라이언트 → 보유 카드(FOR SHARE).
+ *   업체·클라이언트·카드 이름을 바꾸는 저장은 그 원본 줄을 먼저 잡고 쓰인 줄을 고친다. 이때 생기는 교착은 tx 가 한 번 다시 한다.
+ * actorLater: 저장하는 사람의 자격을 여는 순간 보지 않고 fn 안에서 직접 본다(actorRole.holdActing·holdRole).
+ * 직원 줄을 고치거나 설정 문을 잡는 저장만 쓴다: 그 저장은 잠그는 차례(설정 문 → 직원)를 지켜야 서로 기다리다 막히지 않는다
+ * notSave: 직원이 저장한 것이 아니다(로그인의 실패 횟수·기록). 뒤이은 일이 실패해도 「저장했습니다」라고 답하지 않고, 누른 사람의 자격도 보지 않는다(붙지 못한 첨부 치우기는 그사이 팀이 바뀌었어도 해야 한다)
+ */
+type TxOpt = { readCommitted?: boolean; actorLater?: boolean; notSave?: boolean };
+/**
+ * 여러 표를 함께 바꾸는 작업은 한 트랜잭션으로 묶는다. 시작할 때 저장하는 사람의 자격이 그대로인지 먼저 본다(actorRole.holdActing).
  * lock 을 주면 그 이름의 잠금을 잡은 채로 한다 — 두 사람이 동시에 해도 차례로 돈다. 같은 서버 안에서는 연결 없이 줄을 서고(localTurn),
  * 차례가 오면 GET_LOCK 으로 다른 서버와도 차례를 지킨다. 합쳐 DB_LIMITS.nameLockSec 초 안에 못 잡으면 busy()가 만든 오류를 던진다
  * (그 사이 연결 받기는 따로 DB_LIMITS.acquireMs 까지 기다린다).
@@ -207,10 +260,11 @@ async function localTurn(name: string, limitMs: number, busy: () => Error): Prom
  * 교착(1213)으로 DB가 되돌린 트랜잭션은 한 번 다시 한다. 그래서 fn 은 DB 일만 하고(메일 보내기 같은 바깥 일은 tx 밖에서), 두 번 돌아도 같은 결과여야 한다
  * (fn 밖의 변수에 쌓는 값은 fn 처음에 비운다. 예: settings.saveSettings 의 changed).
  */
-export async function tx<T>(fn: (conn: PoolConnection) => Promise<T>, lock?: { name: string; busy: () => Error }, opt: { readCommitted?: boolean } = {}): Promise<T> {
+export async function tx<T>(fn: (conn: PoolConnection) => Promise<T>, lock?: { name: string; busy: () => Error }, opt: TxOpt = {}): Promise<T> {
   const deadline = Date.now() + DB_LIMITS.nameLockSec * 1000;
-  const leave = lock ? await localTurn(lock.name, DB_LIMITS.nameLockSec * 1000, lock.busy) : undefined;
+  let leave: (() => void) | undefined;
   try {
+    if (lock) leave = await localTurn(lock.name, DB_LIMITS.nameLockSec * 1000, lock.busy);
     try {
       return await txOn(fn, lock, opt, deadline);
     } catch (e) {
@@ -220,6 +274,9 @@ export async function tx<T>(fn: (conn: PoolConnection) => Promise<T>, lock?: { n
       logWarn("db", "교착으로 되돌려진 저장을 한 번 다시 함");
       return await txOn(fn, lock, opt, Math.max(deadline, Date.now() + 1000));
     }
+  } catch (e) {
+    noteTxFailed();
+    throw e;
   } finally {
     leave?.();
   }
@@ -228,9 +285,12 @@ export async function tx<T>(fn: (conn: PoolConnection) => Promise<T>, lock?: { n
 /**
  * 여러 표를 한 시점의 값으로 읽는다(읽기만). 표마다 따로 읽으면 그사이 끝난 저장이 끼어 옛 값과 새 값이 한 화면에 섞인다.
  * 안에서 부른 rows·one 은 연결을 넘기지 않아도 이 시점으로 읽으므로, 화면은 읽는 곳을 이것으로 감싸기만 하면 된다.
- * 저장이 아니므로 두 번 눌림 방지 표(once.ts)를 가져가지 않는다. 읽기만 열려 있어 안에서 exec 로 쓰면 DB 가 거절한다.
+ * 이미 한 시점으로 읽는 중이면 그 시점을 이어 쓴다: 화면 전체를 감싼 안에서 목록(listPayments)이 스스로 감싸도 때가 갈리지 않고 연결도 더 쓰지 않는다.
+ * 저장이 아니므로 두 번 눌림 방지 표(once.ts)를 가져가지 않고, 저장하는 사람의 직원 줄도 잠그지 않는다. 읽기만 열려 있어 안에서 exec 로 쓰면 DB 가 거절한다.
  */
 export async function snapshot<T>(fn: (conn: PoolConnection) => Promise<T>): Promise<T> {
+  const outer = snaps.getStore();
+  if (outer?.open) return fn(outer.conn);
   const conn = await takeConn();
   const at = { conn, open: true };
   let broken = false;
@@ -249,7 +309,7 @@ export async function snapshot<T>(fn: (conn: PoolConnection) => Promise<T>): Pro
   }
 }
 
-async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: string; busy: () => Error } | undefined, opt: { readCommitted?: boolean }, deadline: number): Promise<T> {
+async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: string; busy: () => Error } | undefined, opt: TxOpt, deadline: number): Promise<T> {
   const conn = await takeConn();
   let broken = false;
   let locked = false;
@@ -261,21 +321,32 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
       locked = true;
     }
     const once = takeToken();
+    const attempt = newOnceToken();
+    wrote.delete(conn);
+    heldPartners.delete(conn);
     try {
       if (opt.readCommitted) await conn.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
       await conn.beginTransaction();
       // 두 번 눌림 방지 표는 만드는 저장과 같은 트랜잭션에 적는다(once.ts). 같은 표가 먼저 커밋됐으면 멈춘다
       if (once) {
         try {
-          await conn.query("INSERT INTO app_submit_token (token, created_at) VALUES (?, ?)", [once, nowKst()]);
+          await conn.query("INSERT INTO app_submit_token (token, created_at, body_sig, attempt, kept) VALUES (?, ?, ?, ?, ?)", [once, nowKst(), heldSig() ?? null, attempt, tokenKept() ? 1 : 0]);
         } catch (e) {
           if ((e as { errno?: number }).errno === 1062) throw new DuplicateSubmit(once);
           throw e;
         }
       }
+      if (!opt.actorLater && !opt.notSave) await holdActing(conn);
       const out = await fn(conn);
-      await conn.commit();
+      const made = once && keptResult();
+      if (made) await conn.query(MADE_SQL, [...madeParams(made), once]);
+      await keepGate(conn);
+      if (!(await commit(conn, once, attempt))) {
+        broken = true;
+        conn.destroy();
+      }
       if (once) tokenWritten(once);
+      if (once || (wrote.has(conn) && !opt.notSave)) noteSaved();
       return out;
     } catch (e) {
       if (once && !(e instanceof DuplicateSubmit)) giveBack(once);
@@ -284,7 +355,8 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
         broken = true;
         conn.destroy(); // 이름 잠금(GET_LOCK)도 연결과 함께 풀린다
       });
-      throw e;
+      if (e instanceof Error && !(e instanceof CommitUnknown)) undone.add(e);
+      throw scrubDbError(e);
     }
   } finally {
     // 잠금 풀기가 실패한 연결을 묶음에 돌려보내면 그 연결이 이름 잠금을 쥔 채 남아 같은 잠금의 저장이 모두 막힌다 → 버려서 함께 푼다
@@ -297,6 +369,50 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
     if (!broken) conn.release();
   }
 }
+
+/** 쓰던 연결이 끊긴 오류인가. 트랜잭션 밖의 저장이면 저장됐는지 모른다 */
+export const connLost = (e: unknown) => ["PROTOCOL_CONNECTION_LOST", "ETIMEDOUT", "ECONNRESET", "EPIPE"].includes((e as { code?: string } | null)?.code ?? "");
+/** 이 오류로 끝난 트랜잭션은 되돌려진 것이 확실하다(커밋 전에 끊겼거나, 커밋되지 않은 것을 commit 이 확인함). 안내(action.dbMessage)가 「모른다」고 하지 않게 */
+const undone = new WeakSet<Error>();
+export const isUndone = (e: unknown) => e instanceof Error && undone.has(e);
+
+/** 커밋하는 순간 연결이 끊겨 저장됐는지 알 수 없다. 안내(action.dbMessage)는 저장되지 않았다고 단정하지 않는다 */
+export class CommitUnknown extends Error {
+  code = "COMMIT_UNKNOWN";
+  constructor() {
+    super("커밋하는 순간 연결이 끊겨 저장됐는지 알 수 없음");
+  }
+}
+
+/**
+ * 커밋한다. 연결이 살아 있으면 true. 커밋을 보낸 뒤 답만 끊기면 DB 는 저장했을 수 있다: 예전엔 저장되지 않았다고 알려, 다시 누른 등록이 두 건이 됐다.
+ * 같은 트랜잭션에 적은 한 번용 표(once)를 새 연결로 찾아 있으면 저장된 것(false: 이 연결은 버린다), 없으면 저장되지 않은 것이다
+ * 표에 적힌 시도(attempt)가 다르면 이 저장은 되돌려지고 같은 표의 다른 전송이 저장한 것이다: 되돌려진 결과로 답하지 않고 그 저장의 결과로 답하게 한다(DuplicateSubmit)
+ * (끊긴 트랜잭션이 아직 끝나지 않았으면 FOR SHARE 가 끝날 때까지 기다린다). 표가 없는 저장이거나 확인도 못 하면 CommitUnknown
+ */
+async function commit(conn: PoolConnection, once: string | undefined, attempt: string): Promise<boolean> {
+  try {
+    await conn.commit();
+    return true;
+  } catch (e) {
+    if ((e as { fatal?: boolean }).fatal !== true) throw e;
+    if (!once) throw new CommitUnknown();
+    const hit = await rows<{ attempt: string | null }>("SELECT attempt FROM app_submit_token WHERE token = ? FOR SHARE", [once]).catch(() => null);
+    if (!hit) throw new CommitUnknown();
+    if (!hit.length) throw e;
+    if (hit[0].attempt !== attempt) throw new DuplicateSubmit(once);
+    return false;
+  }
+}
+
+/**
+ * DB 가 트랜잭션을 이미 통째로 되돌린 오류인가(교착, 연결 끊김). 이런 오류를 삼키고 이어 가면 앞의 저장은 사라졌는데 저장됐다고 알린다(5차 검토 49).
+ * 트랜잭션 안에서 오류를 삼키는 곳(변경 기록 등)은 이것이면 다시 던진다.
+ */
+export const txGone = (e: unknown) => {
+  const d = (e ?? {}) as { errno?: number; fatal?: boolean };
+  return d.errno === 1213 || d.fatal === true;
+};
 
 /** 한국 시간 "YYYY-MM-DD HH:MM:SS" — 계산은 dates.ts 한 곳 */
 export { nowKst } from "./dates";

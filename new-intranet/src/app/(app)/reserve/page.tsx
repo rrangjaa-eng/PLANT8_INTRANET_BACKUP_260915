@@ -1,14 +1,15 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/session";
-import { canSeeProject, isAdminTeam } from "@/lib/roles";
+import { canSeeProject, isAdminTeam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
+import { snapshot } from "@/lib/db";
 import { qs, sp, idOf } from "@/lib/form";
 import { won } from "@/lib/money";
 import { showDate } from "@/lib/dates";
 import { shownName } from "@/lib/projectCode";
 import { statusOf } from "@/lib/reserveRules";
-import { snapshot } from "@/lib/db";
 import { clientSums, ledgerTotals, listReserves, manualReserveLines, orphanCounts, projectSums } from "@/lib/repo/reserve";
+import { LinkWait } from "@/components/LinkWait";
 import { Flash } from "@/components/Flash";
 import { ProjName, ReserveClosed } from "./parts";
 
@@ -26,16 +27,16 @@ export default async function ReservePage({ searchParams }: { searchParams: Prom
   const admin = isAdminTeam(me);
   if (!(await getSettings()).reserveOn) return <ReserveClosed admin={admin} />;
   const q = sp(await searchParams);
+  return snapshot(() => listView(me, admin, q)); // 위 합계와 아래 표를 한 시점으로(삼-04)
+}
+
+async function listView(me: Member, admin: boolean, q: Record<string, string>) {
   const tab: Tab = q.tab === "each" || q.tab === "project" || (q.tab === "manual" && admin) ? (q.tab as Tab) : "client";
   const client = idOf(q.client);
-  // 위쪽 합계와 아래 목록은 한 시점의 값으로 읽는다(그사이 등록된 사용이 한쪽에만 들어가 합계가 어긋나 보이지 않게)
-  const { t, gone, clients, each, pros } = await snapshot(async (c) => ({
-    t: await ledgerTotals(c), gone: admin ? await orphanCounts(c) : null,
-    clients: tab === "client" ? await clientSums(c) : [], each: tab === "each" ? await listReserves(client ? { client } : {}, c) : [], pros: tab === "project" ? await projectSums(c) : [],
-  }));
+  const [t, gone] = await Promise.all([ledgerTotals(), admin ? orphanCounts() : Promise.resolve(null)]);
   const goneN = gone ? gone.bills + gone.fromGone + gone.usesGone : 0;
   const tabLink = (k: Tab, label: string) => (
-    <Link href={"/reserve" + qs({ tab: k === "client" ? undefined : k })} aria-current={tab === k ? "page" : undefined}>{label}</Link>
+    <Link href={"/reserve" + qs({ tab: k === "client" ? undefined : k })} aria-current={tab === k ? "page" : undefined}>{label}<LinkWait /></Link>
   );
   return (
     <>
@@ -59,15 +60,16 @@ export default async function ReservePage({ searchParams }: { searchParams: Prom
           예전 인트라넷에서 지워진 클라이언트·프로젝트를 가리키는 기록이 있습니다: 계산서 {gone.bills}장 · 발생 프로젝트 {gone.fromGone}건 · 사용 {gone.usesGone}건. 「PO별」에서 빨간 글자를 찾아 수정해 주세요.
         </p>
       )}
-      {tab === "client" && <ClientTab list={clients} />}
-      {tab === "each" && <EachTab list={each} client={client} me={me} />}
-      {tab === "project" && <ProjectTab all={pros} me={me} />}
-      {tab === "manual" && <ManualTab />}
+      {tab === "client" && (await ClientTab())}
+      {tab === "each" && (await EachTab({ client, me }))}
+      {tab === "project" && (await ProjectTab({ me }))}
+      {tab === "manual" && (await ManualTab())}
     </>
   );
 }
 
-function ClientTab({ list }: { list: Awaited<ReturnType<typeof clientSums>> }) {
+async function ClientTab() {
+  const list = await clientSums();
   return (
     <div className="tbl-wrap">
       <table>
@@ -87,7 +89,8 @@ function ClientTab({ list }: { list: Awaited<ReturnType<typeof clientSums>> }) {
   );
 }
 
-function EachTab({ list, client, me }: { list: Awaited<ReturnType<typeof listReserves>>; client: number; me: Awaited<ReturnType<typeof requireUser>> }) {
+async function EachTab({ client, me }: { client: number; me: Awaited<ReturnType<typeof requireUser>> }) {
+  const list = await listReserves(client ? { client } : {});
   return (
     <>
       {client > 0 && (
@@ -117,8 +120,9 @@ function EachTab({ list, client, me }: { list: Awaited<ReturnType<typeof listRes
   );
 }
 
-function ProjectTab({ all, me }: { all: Awaited<ReturnType<typeof projectSums>>; me: Awaited<ReturnType<typeof requireUser>> }) {
+async function ProjectTab({ me }: { me: Awaited<ReturnType<typeof requireUser>> }) {
   // 볼 수 없는 프로젝트(다른 팀)는 프로젝트별 금액도 보이지 않게 한 줄로 합친다(프로젝트 목록과 같은 규칙 roles.canSeeProject)
+  const all = await projectSums();
   const list = all.filter((p) => p.gone || canSeeProject(me, p));
   const hidden = all.filter((p) => !p.gone && !canSeeProject(me, p));
   const sum = (k: "from_amount" | "from_n" | "used_planned" | "used_done") => hidden.reduce((s, p) => s + p[k], 0);

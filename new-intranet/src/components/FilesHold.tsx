@@ -26,5 +26,5 @@ export function FilesHold({ free }: { free?: boolean }) {
     return () => document.removeEventListener("click", which, true);
   }, [msg, lose]);
   if (!msg) return null;
-  return <input ref={box} type="checkbox" className="pf-hold" tabIndex={-1} aria-label={holdLabel(msg)} checked={false} onChange={() => {}} />;
+  return <input ref={box} type="checkbox" className="sr pf-hold" tabIndex={-1} aria-label={holdLabel(msg)} checked={false} onChange={() => {}} />;
 }
