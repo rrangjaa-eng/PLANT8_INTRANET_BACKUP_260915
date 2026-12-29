@@ -206,7 +206,7 @@ describe("등록·수정 화면에서 보낸 것", () => {
     if (!up) return ctx.skip();
     expect(await say(saveCardUse, staff, cardForm({ _once: newOnceToken() }))).toContain("1건 등록했습니다");
     const n = (await one<{ num: number }>("SELECT num FROM CARD_USED WHERE event_num = ?", [pro]))!.num;
-    expect(await say(removeCardUse, admin, { num: n, _ver: await delVer(n) })).toContain("실행가에서도 뺐습니다");
+    expect(await say(removeCardUse, admin, { num: n, _ver: await delVer(n) })).toContain("실행가에서도 제외했습니다");
     expect((await logs("line")).map((l) => [l.action, l.pro_num])).toEqual([["추가", pro], ["삭제", pro]]);
     expect(await say(removeCardUse, admin, { num: n, _ver: "x" })).toBe("이미 삭제된 내역입니다.");
   });
@@ -217,17 +217,17 @@ describe("등록·수정 화면에서 보낸 것", () => {
     await exec("UPDATE fone_project SET confirm_manager = 'Y', confirm_kuckjang = 'Y' WHERE pro_num IN (?, ?)", [pro, pro2]);
     const msg = await say(saveCardUse, admin, cardForm({ num: n, _ver: await ver(n), event_num: pro2 }));
     expect(msg).toContain("수정했습니다");
-    expect(msg).not.toContain("팀장 승인을 풀었습니다");
+    expect(msg).not.toContain("팀장 승인을 해제했습니다");
     expect((await logs("line")).map((l) => [l.action, l.pro_num])).toEqual([["삭제", pro], ["추가", pro2]]);
-    expect(await say(saveCardUse, staff, cardForm({ _once: newOnceToken() }))).toContain("팀장 승인을 풀었습니다");
+    expect(await say(saveCardUse, staff, cardForm({ _once: newOnceToken() }))).toContain("팀장 승인을 해제했습니다");
   });
 
   it("칸 수가 어긋나거나 고치면서 여러 줄을 보내면 저장하지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
-    expect(await say(saveCardUse, staff, cardForm({ _once: newOnceToken(), used_reason: ["식대", "택시"] }))).toContain("칸이 어긋났습니다");
+    expect(await say(saveCardUse, staff, cardForm({ _once: newOnceToken(), used_reason: ["식대", "택시"] }))).toContain("입력 칸 수가 일치하지 않습니다");
     const [n] = await insertCardUses(v, [item], staff);
     const two = Object.fromEntries(Object.entries(cardForm()).filter(([k]) => k.startsWith("used_")).map(([k, x]) => [k, [String(x), String(x)]]));
-    expect(await say(saveCardUse, staff, cardForm({ num: n, _ver: await ver(n), ...two }))).toContain("칸이 어긋났습니다");
+    expect(await say(saveCardUse, staff, cardForm({ num: n, _ver: await ver(n), ...two }))).toContain("입력 칸 수가 일치하지 않습니다");
   });
 
   it("남이 먼저 고쳤으면 적은 값의 잘못보다 그것을 먼저 알린다", async (ctx) => {
@@ -262,7 +262,7 @@ describe("「내 행사 아님」", () => {
     if (!up) return ctx.skip();
     const [a, b] = await insertCardUses(v, [item, item], staff);
     const once = newOnceToken();
-    expect(await say(returnCard, owner, { num: a, pro_num: pro, _once: once })).toContain(`${staff.neo_name}님에게 돌려보냈습니다. 프로젝트 실행가에서도 뺐습니다.`);
+    expect(await say(returnCard, owner, { num: a, pro_num: pro, _once: once })).toContain(`${staff.neo_name}님에게 반환했습니다. 프로젝트 실행가에서도 제외했습니다.`);
     expect(await countReturned(staff)).toBe(1);
     // 등록한 사람이 같은 프로젝트에 다시 붙인 뒤 앞 전송이 또 와도 다시 빼지 않는다
     await exec("UPDATE CARD_USED SET event_num = ? WHERE num = ?", [pro, a]);
@@ -270,7 +270,7 @@ describe("「내 행사 아님」", () => {
     expect((await getCardUse(a))?.event_num).toBe(pro);
     await exec("UPDATE CARD_USED SET event_num = NULL WHERE num = ?", [a]);
     await exec("UPDATE fone_member SET neo_auth = 0 WHERE neo_id = ?", [staff.neo_id]);
-    expect(await say(returnCard, owner, { num: b, pro_num: pro, _once: newOnceToken() })).toContain("관리팀이 프로젝트를 다시 골라야 합니다");
+    expect(await say(returnCard, owner, { num: b, pro_num: pro, _once: newOnceToken() })).toContain("관리팀이 프로젝트를 다시 선택해야 합니다");
     const msg = await say(removeCardUse, admin, { num: a, _ver: await delVer(a) });
     expect(msg).toBe("삭제했습니다."); // 프로젝트에서 이미 빠져 있어 실행가 이야기를 하지 않는다
     const del = (await logs("card")).find((l) => l.action === "삭제");
@@ -296,7 +296,7 @@ describe("견적 항목", () => {
   it("사전 견적: 빈 줄이 앞에 있어도 화면에 보이는 줄 번호로 알리고, 칸 수가 어긋나면 받지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     expect(await say(addQuoteLines, owner, quote({}))).toMatch(/^3번째 항목: /);
-    expect(await say(addQuoteLines, owner, quote({ price: ["10", "10"] }))).toContain("칸이 어긋났습니다");
+    expect(await say(addQuoteLines, owner, quote({ price: ["10", "10"] }))).toContain("입력 칸 수가 일치하지 않습니다");
     expect(await listLines(pro)).toEqual([]);
   });
   it("일괄 저장: 항목마다 있어야 할 칸이 빠지면 저장하지 않는다", async (ctx) => {
@@ -304,7 +304,7 @@ describe("견적 항목", () => {
     const [a, b] = [await add(), await add()];
     const vers = await Promise.all([a, b].map(async (n) => verOf(await getLine(n), LINE_VER)));
     const one2 = ["1", "1"];
-    expect(await say(saveLinesBulk, owner, { pro_num: pro, _once: newOnceToken(), l_num: [String(a), String(b)], l_ver: vers, l_price: ["5"], l_qty: one2, l_days: one2, l_execute: one2, l_company: ["", ""], l_remark: ["", ""] })).toContain("칸이 어긋났습니다");
+    expect(await say(saveLinesBulk, owner, { pro_num: pro, _once: newOnceToken(), l_num: [String(a), String(b)], l_ver: vers, l_price: ["5"], l_qty: one2, l_days: one2, l_execute: one2, l_company: ["", ""], l_remark: ["", ""] })).toContain("입력 칸 수가 일치하지 않습니다");
     expect((await listLines(pro)).map((l) => l.quo_price)).toEqual([100, 100]);
   });
 });

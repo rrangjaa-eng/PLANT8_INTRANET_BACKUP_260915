@@ -160,7 +160,7 @@ export type RequestWait = { text: string; chip: string };
  */
 export function projectRequestWait(p: { project_date: string | null }, today = kstTodayIso()): RequestWait | null {
   const end = eventEndIso(p.project_date);
-  if (!end) return { text: "행사일이 없어 승인요청할 수 없습니다. 프로젝트 수정에서 행사일을 넣어 주세요.", chip: "행사일 없음" };
+  if (!end) return { text: "행사일이 없어 승인요청할 수 없습니다. 프로젝트 수정에서 행사일을 입력해 주세요.", chip: "행사일 없음" };
   if (today > end) return null;
   const from = showDate(nextDayIso(end));
   /* 표시는 올해면 월.일만(「12.25부터」), 해가 다르면 해까지 */
@@ -201,9 +201,9 @@ export function projectStateReason(p: ProjectStepFlags & { last_action?: string 
   if (yes(p.confirm_ceo)) return "이미 대표 승인까지 끝난 프로젝트입니다.";
   const w = projectWaits(p);
   const step = w.leader ? "leader" : w.admin ? "admin" : w.ceo ? "ceo" : null;
-  if (step) return `지금은 ${PROJECT_STEP_LABEL[step]} 승인을 기다리는 프로젝트입니다.`;
+  if (step) return `지금은 ${PROJECT_STEP_LABEL[step]} 승인 대기 중인 프로젝트입니다.`;
   const last = (p.last_action ?? "").trim();
-  if (projectReturned(p) && isProjectReject(last)) return `「${PROJECT_REJECT_LABEL[last]}」로 담당자에게 돌아간 프로젝트입니다. 다시 승인요청하면 결재할 수 있습니다.`;
+  if (projectReturned(p) && isProjectReject(last)) return `「${PROJECT_REJECT_LABEL[last]}」 처리되어 다시 승인요청해야 하는 프로젝트입니다. 승인요청된 뒤 결재할 수 있습니다.`;
   return "아직 승인요청 전인 프로젝트입니다.";
 }
 /** projectWaits 와 같은 규칙의 SQL 조건. a: 프로젝트 표 별칭(점 포함) */
@@ -255,13 +255,13 @@ export type ProjectChildren = { lines: number; payments: number; cards: number; 
  * 지울 수 있으면 견적 줄은 함께 지운다(승인요청 전이라 줄만 있는 프로젝트). 승인요청 뒤에는 줄을 먼저 지워야 한다.
  */
 export function projectDeleteBlock(m: Member, p: ProjectFlags, n: ProjectChildren): string | null {
-  if (!canDeleteProject(m, p)) return "삭제할 권한이 없습니다. 등록자가 승인요청 전에만 지울 수 있습니다.";
+  if (!canDeleteProject(m, p)) return "삭제할 권한이 없습니다. 등록자가 승인요청 전에만 삭제할 수 있습니다.";
   // 관리팀이 적은 회계 원장 대조표가 함께 지워지므로, 적힌 프로젝트는 관리팀만 지운다
-  if (n.ledger > 0 && !isAdminTeam(m)) return "회계 원장 대조표에 적힌 프로젝트입니다. 지우면 대조표 값도 함께 지워지므로 관리팀만 삭제할 수 있습니다.";
+  if (n.ledger > 0 && !isAdminTeam(m)) return "회계 원장 대조표에 입력된 프로젝트입니다. 삭제하면 대조표 값도 함께 삭제되므로 관리팀만 삭제할 수 있습니다.";
   if (n.payments || n.cards) return `페이먼트 ${n.payments}건, 법인카드 사용 ${n.cards}건이 남아 있어 삭제할 수 없습니다. 먼저 정리해 주세요.`;
-  if (n.reserve) return `리저브 장부에 이 프로젝트를 적은 기록 ${n.reserve}건이 있어 삭제할 수 없습니다. 관리팀이 리저브 현황에서 먼저 고쳐야 합니다.`;
+  if (n.reserve) return `리저브 장부에 이 프로젝트를 입력한 기록 ${n.reserve}건이 있어 삭제할 수 없습니다. 관리팀이 리저브 현황에서 먼저 수정해야 합니다.`;
   // 승인요청이 올라갔거나 승인된 프로젝트는 줄을 먼저 정리해야 한다 (승인된 견적이 한 번에 사라지지 않게)
-  if (n.lines && projectRequested(p)) return `승인요청했거나 승인된 프로젝트입니다. 견적 항목 ${n.lines}건을 먼저 지운 뒤 삭제해 주세요.`;
+  if (n.lines && projectRequested(p)) return `승인요청했거나 승인된 프로젝트입니다. 견적 항목 ${n.lines}건을 먼저 삭제한 뒤 삭제해 주세요.`;
   return null;
 }
 
@@ -362,7 +362,7 @@ export const lineUnpaidSql = (a = "") => `(${a}card_num IS NULL AND ${lineStatus
 export const adjustStatusOf = (picked: boolean, execute: number) => (picked || execute < 0 ? LINE_STATUS.adjust : LINE_STATUS.registered);
 /** 조정 줄의 사유(비고) 검사 (사용자 지시: 조정 줄은 사유를 꼭 적는다). "" = 문제없음 */
 export const adjustReasonProblem = (adjust: boolean, remark: string, where = "") =>
-  adjust && !remark.trim() ? `${where}조정 항목은 비고에 사유를 적어 주세요 (예: 환불 받음, 실행가를 적게 넣었는데 출금은 맞게 나감).` : "";
+  adjust && !remark.trim() ? `${where}조정 항목은 비고에 사유를 입력해 주세요 (예: 환불 받음, 실행가를 적게 입력했는데 출금은 맞게 나감).` : "";
 /** 그대로 복사하면 사유 없는 조정 항목이 새로 생기는 항목(그 규칙 전에 적힌 옛 항목). 복사하는 곳(lines.copyLines)이 빼고 센다 */
 export const adjustNoReasonSql = (a = "") => `((${adjustPickedSql(a)} OR COALESCE(${a}quo_execute, 0) < 0) AND ${teamNameSql(`${a}quo_remark`)} = '')`;
 /** isCardLine 의 SQL 짝 */
@@ -547,7 +547,7 @@ export function noLeaderText(team: string | null | undefined, when: "stuck" | "r
   // column: 표 위 안내처럼 팀이 여러 개일 때, 팀 이름 대신 그 팀을 보이는 칸 이름을 가리킨다
   const who = column ? `「${column}」 칸의 팀` : t ? `「${t}」` : "결재할 팀";
   return when === "stuck"
-    ? `${who}에 지금 팀장이 없어 팀장 결재에서 멈춰 있습니다. 「직원 현황」에서 그 팀의 팀장을 지정하면 새 팀장이 이어서 결재합니다.`
+    ? `${who}에 지금 팀장이 없어 팀장 결재 단계에서 보류되어 있습니다. 「직원 현황」에서 그 팀의 팀장을 지정하면 새 팀장이 이어서 결재합니다.`
     : `${who}에 팀장이 없어 승인요청할 수 없습니다. 관리팀에 「직원 현황」에서 그 팀의 팀장 지정을 요청해 주세요.`;
 }
 
@@ -604,7 +604,7 @@ export function paymentStateReason(p: PayStepFlags & Pick<PaymentFlags, "last_ac
     return p.last_action === "requestCancel" ? "등록자가 승인요청을 취소한 페이먼트입니다. 다시 승인요청하면 결재할 수 있습니다." : "아직 승인요청 전인 페이먼트입니다.";
   const w = paymentWaits(p);
   const who = (["leader", "admin", "ceo"] as const).filter((s) => w[s]).map((s) => PAY_STEP_NAME[s]);
-  return `지금은 ${who.join("·")} 승인을 기다리는 페이먼트입니다.`;
+  return `지금은 ${who.join("·")} 승인 대기 중인 페이먼트입니다.`;
 }
 
 /** 결재 칸(팀장·관리팀·대표) 하나의 표시 상태 */
@@ -683,11 +683,11 @@ export const finishesPayment = (a: PaymentAction, p: Pick<PaymentFlags, "REQ_MAN
 /** 결재를 끝내는 승인을 물을 때 덧붙이는 말: 지급예정일이 이미 되었으면 승인하는 순간 지급한 것으로 본다(paidOut). 막지는 않는다 */
 export const paidOnApproveText = (due: string | null, today = kstTodayIso()): string =>
   paidOut({ REQ_CEO: "Y", due_date: due }, today)
-    ? `\n지급예정일(${showDate(due)})이 이미 되어, 승인하면 지급한 것으로 보고 대표가 반려할 수 없습니다. 아직 지급하지 않았다면 관리팀이 지급예정일을 뒤로 고칠 수 있습니다.`
+    ? `\n지급예정일(${showDate(due)})이 이미 되어, 승인하면 지급한 것으로 보고 대표가 반려할 수 없습니다. 아직 지급하지 않았다면 관리팀이 지급예정일을 이후 날짜로 바꿀 수 있습니다.`
     : "";
 /** 반려를 막은 까닭(결재 칸 안내와 서버 막음이 함께 쓴다) */
 export const payoutPassedText = (due: string | null) =>
-  !due ? "지급예정일이 비어 있어 반려할 수 없습니다. 관리팀이 지급예정일을 먼저 적어야 합니다(이미 보냈으면 보낸 날)." : `지급예정일(${showDate(due)})이 되어 지급한 것으로 보므로 반려할 수 없습니다. 아직 지급하지 않았다면 관리팀이 지급예정일을 뒤로 고친 뒤 반려합니다.`;
+  !due ? "지급예정일이 비어 있어 반려할 수 없습니다. 관리팀이 지급예정일을 먼저 입력해야 합니다(이미 지급했으면 지급한 날)." : `지급예정일(${showDate(due)})이 되어 지급한 것으로 보므로 반려할 수 없습니다. 아직 지급하지 않았다면 관리팀이 지급예정일을 이후 날짜로 바꾼 뒤 반려합니다.`;
 
 /**
  * 등록자가 올린 승인요청을 스스로 거둘 수 있는가(「요청 취소」, 2026-12-28 결정): 결재 중이고 다른 사람이 아직 승인하지 않았을 때.
@@ -913,11 +913,11 @@ export const PAY_CONTACT_MAX = 45;
  */
 export function groupPickProblem(companies: readonly (string | null | undefined)[]): string {
   if (!companies.length)
-    return "묶을 항목을 먼저 골라 주세요. 표 맨 왼쪽 「선택」 칸을 체크한 뒤 「그룹페이먼트」를 누릅니다. 한 항목만 올릴 때는 그 항목 오른쪽의 「페이먼트등록」을 누릅니다.";
+    return "묶을 항목을 먼저 선택해 주세요. 표 맨 왼쪽 「선택」 칸을 체크한 뒤 「그룹페이먼트」를 누릅니다. 한 항목만 올릴 때는 그 항목 오른쪽의 「페이먼트등록」을 누릅니다.";
   const names = [...new Set(companies.map((c) => (c ?? "").trim()))];
-  if (names.includes("")) return "업체명이 비어 있는 항목은 페이먼트를 올릴 수 없습니다. 표에서 업체명을 적고 저장한 뒤 다시 눌러 주세요.";
-  if (names.length > 1) return `「그룹페이먼트」는 업체명이 같은 항목끼리만 할 수 있습니다. 고른 항목의 업체: ${names.join(", ")}`;
-  if (names[0].length > PAY_COMPANY_MAX) return `업체명이 ${names[0].length}자입니다. 페이먼트에는 ${PAY_COMPANY_MAX}자까지 들어갑니다. 항목의 업체명을 줄여 주세요.`;
+  if (names.includes("")) return "업체명이 비어 있는 항목은 페이먼트를 올릴 수 없습니다. 표에서 업체명을 입력하고 저장한 뒤 다시 눌러 주세요.";
+  if (names.length > 1) return `「그룹페이먼트」는 업체명이 같은 항목끼리만 할 수 있습니다. 선택한 항목의 업체: ${names.join(", ")}`;
+  if (names[0].length > PAY_COMPANY_MAX) return `업체명이 ${names[0].length}자입니다. 페이먼트에는 ${PAY_COMPANY_MAX}자까지 저장됩니다. 항목의 업체명을 줄여 주세요.`;
   return "";
 }
 
@@ -989,12 +989,12 @@ export function canSeeCardUse(m: Member, c: CardOwner, p: Pick<CardProject, "sub
 }
 
 export function canDeleteCardUse(m: Member, c: CardOwner, p: CardProject | null) {
-  return cardUseBlock(m, c, p, "고칠") === null;
+  return cardUseBlock(m, c, p, "수정할") === null;
 }
 
 /** 법인카드 사용 수정: 지우기와 같은 잠금 (예전엔 등록자가 승인요청 뒤에도 금액·프로젝트를 고칠 수 있었다) */
 export function canEditCardUse(m: Member, c: CardOwner, p: CardProject | null) {
-  return cardUseBlock(m, c, p, "고칠") === null;
+  return cardUseBlock(m, c, p, "수정할") === null;
 }
 
 /**
@@ -1006,7 +1006,7 @@ export function canReturnCardUse(m: Member, c: Pick<CardOwner, "writeID">, p: Pi
 }
 
 /** 법인카드 사용 내역을 고치거나 지울 수 없는 까닭, 할 수 있으면 null. 막는 규칙과 그 안내 글이 여기 하나다 */
-export function cardUseBlock(m: Member, c: CardOwner, p: CardProject | null, verb: "고칠" | "지울" | "고치거나 지울"): string | null {
+export function cardUseBlock(m: Member, c: CardOwner, p: CardProject | null, verb: "수정할" | "삭제할" | "수정하거나 삭제할"): string | null {
   // 목록에서 안 보이는 내역은 등록한 본인도 다루지 않는다 (열람 규칙 하나: canSeeCardUse)
   if (!canSeeCardUse(m, c, p)) return `지금은 볼 수 없는 내역이라 ${verb} 수 없습니다.`;
   if (!isMgmt(m) && !sameId(c.writeID, m.neo_id)) return `등록자와 관리팀·대표만 ${verb} 수 있습니다.`;
@@ -1016,7 +1016,7 @@ export function cardUseBlock(m: Member, c: CardOwner, p: CardProject | null, ver
 }
 
 /** 저장이 팀장 승인을 풀었을 때 결과 글 뒤에 붙이는 말. 화면은 이 말만 떼어 닫을 때까지 남긴다(Flash·RowToasts) */
-export const REOPEN_NOTE = " 팀장 승인 뒤 내용이 바뀌어 팀장 승인을 풀었습니다. 팀장이 다시 승인해야 관리팀으로 넘어갑니다.";
+export const REOPEN_NOTE = " 팀장 승인 뒤 내용이 바뀌어 팀장 승인을 해제했습니다. 팀장이 다시 승인해야 관리팀으로 넘어갑니다.";
 
 /** 업체명이 업체등록에 있는지 한 번에 물을 수 있는 수(partners/names). 화면은 이만큼씩 나누어 묻는다 */
 export const NAMES_MAX = 1000;

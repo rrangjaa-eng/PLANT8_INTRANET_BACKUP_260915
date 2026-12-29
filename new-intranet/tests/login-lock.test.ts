@@ -148,7 +148,7 @@ describe("로그인 화면 글과 모든 기기 로그아웃 (코드 검사)", (
   const src = fs.readFileSync(path.resolve(__dirname, "../src/app/login/actions.ts"), "utf8");
   it("잠기지 않은 실패는 아이디가 있든 없든 같은 글이고, 잠금 안내를 미리 적는다", () => {
     expect(src).toMatch(/r\.locked \? LOCKED_MSG : WRONG_MSG/);
-    expect(src).toMatch(/WRONG_MSG = `아이디 또는 비밀번호가 맞지 않습니다\. 같은 아이디로 \$\{LOGIN_LOCK_AT\}번 연달아 틀리면/);
+    expect(src).toMatch(/WRONG_MSG = `아이디 또는 비밀번호가 맞지 않습니다\. 같은 아이디로 \$\{LOGIN_LOCK_AT\}번 연속으로 잘못 입력하면/);
   });
   it("모든 기기에서 로그아웃은 로그인한 사람의 로그인을 모두 끊고 기록을 남긴다", () => {
     const body = src.slice(src.indexOf("export async function logoutAllAction"));

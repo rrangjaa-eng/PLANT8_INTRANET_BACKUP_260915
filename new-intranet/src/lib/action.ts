@@ -59,8 +59,8 @@ export function dbMessage(e: unknown, unread = false): string {
     case 1292:
     case 1366:
       return /date|time/i.test(d.sqlMessage ?? "")
-        ? `날짜를 읽을 수 없어 저장하지 못했습니다${at}. 달력에 있는 날짜로 다시 넣어 주세요.`
-        : `저장할 수 없는 글자나 값이 들어 있습니다${at}. 이모지 같은 그림 글자를 지우고 다시 저장해 주세요.`;
+        ? `날짜를 읽을 수 없어 저장하지 못했습니다${at}. 달력에 있는 날짜로 다시 입력해 주세요.`
+        : `저장할 수 없는 글자나 값이 포함되어 있습니다${at}. 이모지 같은 그림 문자를 삭제한 뒤 다시 저장해 주세요.`;
     // 1205: 앞선 저장이 끝나기를 15초(db.DB_LIMITS.lockWaitSec) 기다렸지만 끝나지 않음. 1213: 교착을 한 번 다시 했는데도 또 교착(db.tx)
     case 1205:
       return `같은 자료를 바꾸는 다른 저장이나 예전 인트라넷 자료 가져오기를 ${DB_LIMITS.lockWaitSec}초 기다렸지만 끝나지 않았습니다. ${again}`;
@@ -70,34 +70,34 @@ export function dbMessage(e: unknown, unread = false): string {
       return "같은 내용이 이미 등록되어 있습니다.";
     // 전환 뒤 연결 제약(src/lib/constraints.ts): 화면 검사와 저장 사이에 다른 사람이 바꾼 때
     case 1451:
-      return "다른 자료가 이 자료를 쓰고 있어 지우거나 바꾸지 못했습니다(예: 페이먼트에 묶인 견적 항목). 화면을 새로 불러와 확인해 주세요.";
+      return "다른 자료가 이 자료를 사용하고 있어 삭제하거나 바꾸지 못했습니다(예: 페이먼트에 묶인 견적 항목). 화면을 새로 불러와 확인해 주세요.";
     case 1452:
-      return "가리키는 자료가 그사이 지워져 저장하지 못했습니다. 화면을 새로 불러와 다시 골라 주세요.";
+      return "가리키는 자료가 그사이 삭제되어 저장하지 못했습니다. 화면을 새로 불러와 다시 선택해 주세요.";
     // 운영 DB 가 잠깐 없는 때: DB 되살리기(deploy/restore-db.sh)가 비우고 다시 들여오는 몇 분 동안
     case 1049:
-      return `서버에서 자료를 찾지 못했습니다. 자료를 되살리는 중이면 끝난 뒤 저절로 풀립니다. ${again} 계속되면 관리팀에 알려 주세요.`;
+      return `서버에서 자료를 찾지 못했습니다. 자료를 되살리는 중이면 끝난 뒤 자동으로 정상화됩니다. ${again} 계속되면 관리팀에 문의해 주세요.`;
   }
   // 한 질의 한도(db.DB_LIMITS.queryMs)를 넘긴 때: 그 연결은 버리고, 트랜잭션은 DB가 되돌린다
   // 연결 묶음이 한도(db.DB_LIMITS.acquireMs)까지 다 쓰이고 있던 때(db.takeConn)
   if (d.code === "POOL_WAIT_TIMEOUT")
-    return `지금 서버에 일이 몰려 ${DB_LIMITS.acquireMs / 1000}초 안에 처리하지 못했습니다. ${again}`;
+    return `현재 서버에 요청이 많아 ${DB_LIMITS.acquireMs / 1000}초 안에 처리하지 못했습니다. ${again}`;
   if (d.code === "COMMIT_UNKNOWN")
     return `저장하는 순간 서버 연결이 끊겨, 저장됐는지 확인하지 못했습니다. 화면을 새로 불러와 저장됐는지 먼저 확인해 주세요.`;
   // 저장이 몇 분이나 걸려 진행 중 표시가 치워진 때(db.keepGate). 그사이 전환이 시작됐을 수 있어 되돌렸다
   if (d.code === "SAVE_EXPIRED")
-    return `저장이 너무 오래 걸려 멈췄습니다. ${again}`;
+    return `저장 시간이 초과되어 중단했습니다. ${again}`;
   if (d.code === "PROTOCOL_SEQUENCE_TIMEOUT")
-    return `서버가 너무 오래 답하지 않아 멈췄습니다. ${again}`;
+    return `서버가 오래 응답하지 않아 중단했습니다. ${again}`;
   // 보내던 도중 끊겼으면 저장됐는지 모른다. 되돌려진 것을 아는 저장(db.isUndone)과 처음부터 닿지 못한 것은 저장되지 않았다
   if (cutOff(e))
     return `서버 연결이 잠깐 끊겨 저장됐는지 확인하지 못했습니다. 저장됐는지 먼저 보고, 되지 않았으면 다시 저장해 주세요.`;
   if (connLost(e) || ["ECONNREFUSED", "ENOENT"].includes(d.code ?? ""))
     return `서버 연결이 잠깐 끊겼습니다. ${again}`;
-  return `서버에 문제가 생겼습니다. ${again} 계속되면 관리팀에 알려 주세요.`;
+  return `서버에 문제가 생겼습니다. ${again} 계속되면 관리팀에 문의해 주세요.`;
 }
 
 /** 로그인은 저장이 아니고 비밀번호는 다시 채우지 않는다: 저장·되채우기를 말하는 글(dbMessage)을 쓰지 않는다(칠-05) */
-export const LOGIN_ERROR = "서버에 문제가 생겨 로그인하지 못했습니다. 잠시 뒤 다시 로그인해 주세요. 계속되면 관리팀에 알려 주세요.";
+export const LOGIN_ERROR = "서버에 문제가 생겨 로그인하지 못했습니다. 잠시 뒤 다시 로그인해 주세요. 계속되면 관리팀에 문의해 주세요.";
 
 /** 옛 표(utf8mb3)는 이모지 같은 4바이트 글자를 저장하지 못한다 */
 const ASTRAL = /[\u{10000}-\u{10FFFF}]/u;
@@ -159,7 +159,7 @@ class OldData extends StaleForm {}
 async function ownScreen(me: Awaited<ReturnType<typeof saver>>) {
   const sent = (await headers()).get(WHO_HEADER);
   if (me && sent && sent !== String(me.neo_no))
-    throw new OldData(`다른 직원이 열어 둔 화면이라 저장하지 않았습니다. 지금은 ${me.neo_name} 님으로 로그인되어 있습니다. 화면을 새로 열었으니 내용을 확인하고 다시 적어 주세요.`);
+    throw new OldData(`다른 직원이 열어 둔 화면이라 저장하지 않았습니다. 지금은 ${me.neo_name} 님으로 로그인되어 있습니다. 화면을 새로 열었으니 내용을 확인하고 다시 입력해 주세요.`);
 }
 
 /** 저장 관문(saveGate.ts)을 지난다. 막혀 있으면 까닭을 안내한다. 돌려준 함수는 저장이 어떻게 끝나든 부른다 */
@@ -219,7 +219,7 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       if (fd)
         for (const [k, v] of fd.entries())
           if (typeof v === "string" && !SKIP.has(k) && !k.startsWith("$") && ASTRAL.test(v))
-            throw new FormError("이모지 같은 그림 글자(😀 등)는 저장할 수 없습니다. 지우고 다시 저장해 주세요.");
+            throw new FormError("이모지 같은 그림 문자(😀 등)는 저장할 수 없습니다. 삭제하고 다시 저장해 주세요.");
       const out = await fn();
       done("됨");
       onceLeftover();
@@ -253,7 +253,7 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       // 있던 화면으로 돌려보내지 않는다: 같은 번호의 다른 자료에 적던 내용이 다시 채워진다
       if (e instanceof OldData) redirect(withMsg("/projects", e.message, "error"));
       // 비밀번호는 브라우저에 보관하지 않아 다시 채워지지 않는다. 적었던 사람에게만 알린다(빈칸으로 다시 저장하면 바꾸지 않고 끝난다)
-      const pass = fd && !back.startsWith("/login") && [...SKIP].some((k) => fd.get(k)) ? " 비밀번호는 다시 채워지지 않으니 한 번 더 적어 주세요." : "";
+      const pass = fd && !back.startsWith("/login") && [...SKIP].some((k) => fd.get(k)) ? " 비밀번호는 다시 채워지지 않으니 한 번 더 입력해 주세요." : "";
       const none = await noneMade(e, String(fd?.get("_once") ?? "")), free = none && unusedToken() ? "&free=1" : "";
       // 그 자료가 없어져 다른 화면으로 돌아가면 비밀번호를 다시 적을 칸도 없다
       if (e instanceof FormError) redirect(withMsg(e instanceof GoneForm ? e.backFrom(back) : back, e instanceof GoneForm ? e.message : e.message + pass, "error") + free);
@@ -299,7 +299,7 @@ export async function reply<T extends Reply = Reply>(values: unknown[], fn: () =
     try {
       leave = await enter();
       if (values.some((v) => typeof v === "string" && ASTRAL.test(v)))
-        throw new FormError("이모지 같은 그림 글자(😀 등)는 저장할 수 없습니다. 지우고 다시 저장해 주세요.");
+        throw new FormError("이모지 같은 그림 문자(😀 등)는 저장할 수 없습니다. 삭제하고 다시 저장해 주세요.");
       const out = await fn();
       done(out.ok ? "됨" : "거절");
       onceLeftover();
@@ -335,16 +335,16 @@ const settle = <T extends Reply>(r: T): T => (tokenUsed() ? { ...r, settled: tru
 /** 폼에 숨겨 넣는 한 번용 표 */
 export const newOnce = newOnceToken;
 /** 표가 없거나 모양이 다른 요청: 처음 온 것인지 알 수 없으므로 저장하지 않는다(지문이 빈 저장을 받지 않는 ver.sameVer 와 같은 규칙) */
-const NO_TOKEN = "저장 확인 표시가 빠져 저장하지 않았습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.";
+const NO_TOKEN = "저장 확인 정보가 누락되어 저장하지 않았습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.";
 
 /** 같은 표가 두 번 왔을 때의 안내(첫 전송은 저장됨) */
-const AGAIN = "이미 저장되었습니다. 저장이 두 번 전송되어 한 번만 저장했습니다. 그 뒤에 고친 내용이 있으면 이 화면에서 다시 고쳐 주세요.";
+const AGAIN = "이미 저장되었습니다. 저장이 두 번 전송되어 한 번만 저장했습니다. 그 뒤에 수정한 내용이 있으면 이 화면에서 다시 수정해 주세요.";
 
 /** 이미 저장된 표인데 첫 저장의 결과를 읽지 못했다 */
 const AGAIN_UNREAD = `서버 연결이 잠깐 끊겼습니다. ${UNREAD}`;
 
 /** 같은 표가 왔는데 보낸 내용이 첫 전송과 다를 때: 다시 저장하면 두 번 등록되므로 받지 않되, 저장된 것처럼 알리지 않는다 */
-export const CHANGED = "처음 보낸 내용은 이미 저장되었습니다. 이번에 보낸 내용은 처음 것과 달라, 두 번 등록되지 않게 저장하지 않았습니다. 저장된 내용을 열어 필요한 곳만 고쳐 주세요.";
+export const CHANGED = "처음 보낸 내용은 이미 저장되었습니다. 이번에 보낸 내용은 처음 것과 달라, 두 번 등록되지 않게 저장하지 않았습니다. 저장된 내용을 열어 필요한 곳만 수정해 주세요.";
 /** 하나 더 등록할지 묻는 폼에서 「취소」한 뒤에도 할 수 있는 일을 알린다 */
 const ONE_MORE = " 이것을 따로 하나 더 등록하려면 다시 눌러 주세요.";
 
@@ -358,7 +358,7 @@ export async function pruneOnceTokens() {
   try {
     await exec("DELETE FROM app_submit_token WHERE created_at < DATE_SUB(?, INTERVAL 90 DAY)", [nowKst()]);
   } catch (e) {
-    logError("once", "지난 한 번용 표를 지우지 못함", e);
+    logError("once", "지난 한 번용 표를 삭제하지 못함", e);
   }
 }
 
@@ -366,7 +366,7 @@ export async function pruneOnceTokens() {
 function onceLeftover() {
   const t = unusedToken();
   if (!t) return;
-  const msg = "[once] firstTime 을 불렀지만 만드는 저장이 db.tx 를 쓰지 않아 표가 적히지 않았다";
+  const msg = "[once] firstTime 을 불렀지만 만드는 저장이 db.tx 를 사용하지 않아 표가 기록되지 않았다";
   if (process.env.NODE_ENV === "test") throw new OnceMisuse(msg);
   logError("once", msg);
 }
@@ -378,7 +378,7 @@ async function noteMade(url: string | undefined, msg: string, num?: number) {
   try {
     await exec(MADE_SQL, [...madeParams({ msg, url, num }), t]);
   } catch (e) {
-    logError("once", "첫 저장의 결과를 적지 못함", e);
+    logError("once", "첫 저장의 결과를 기록하지 못함", e);
   }
 }
 type Made = { made_url: string | null; made_msg: string | null; body_sig: string | null; made_ref: string | null };

@@ -116,8 +116,8 @@ async function idHasRecords(id: string, c: Db, logins = false): Promise<boolean>
  */
 const idWasUsed = async (id: string, c: Db) =>
   !!(await one("SELECT 1 FROM app_session_cut WHERE neo_id = ?", [id.trim()], c)) || (await idHasRecords(id, c, true));
-export const USED_ID = "예전에 다른 직원이 쓰던 아이디입니다. 그 직원이 남긴 기록이 새 직원 것으로 보이지 않도록 다시 쓸 수 없습니다. 다른 아이디를 적어 주세요.";
-export const DUP_ID = "이미 있는 아이디입니다. 다른 아이디를 적어 주세요.";
+export const USED_ID = "예전에 다른 직원이 사용하던 아이디입니다. 그 직원이 남긴 기록이 새 직원 것으로 보이지 않도록 다시 사용할 수 없습니다. 다른 아이디를 입력해 주세요.";
+export const DUP_ID = "이미 있는 아이디입니다. 다른 아이디를 입력해 주세요.";
 /** 혼자 팀장(대표)인 직원을 삭제하려 할 때. 대표는 「팀장」 표시가 아니라 팀이 「대표」인 사람이라 정하는 곳이 다르다 */
 export const ONLY_LEADER = "지금 팀장인 직원은 삭제할 수 없습니다. 먼저 다른 직원을 팀장으로 정해 주세요.";
 export const ONLY_CEO = "로그인할 수 있는 대표가 이 직원뿐이라 삭제할 수 없습니다. 먼저 다른 직원의 팀을 「대표」로 바꿔 주세요.";
@@ -263,8 +263,8 @@ export async function soleLead(m: Pick<Member, "neo_no" | "neo_subteam" | "neo_m
 /** 다음 팀장을 정하지 않고 저장한다는 뜻의 값 */
 export const NEXT_LATER = "later";
 /** 이어받을 직원이 없는 자리를 비우는데, 화면이 그것을 알리지 않았을 때(화면을 연 뒤 다른 대표·팀장이 자리를 비워 이 직원이 마지막이 됐다) */
-export const LAST_SEAT = (team: string) => `그사이 이 직원이 ${sameName(team, CEO_SUBTEAM) ? "마지막 대표" : `${team}의 마지막 팀장`}가 됐습니다. 저장하면 새로 정할 때까지 결재가 멈춥니다. 화면을 새로 불러왔으니 확인하고 다시 저장해 주세요.`;
-export const NEEDS_NEXT = "이 직원은 지금 팀장입니다. 결재를 이어받을 「다음 팀장」을 골라 주세요.";
+export const LAST_SEAT = (team: string) => `그사이 이 직원이 ${sameName(team, CEO_SUBTEAM) ? "마지막 대표" : `${team}의 마지막 팀장`}가 됐습니다. 저장하면 새로 정할 때까지 결재가 보류됩니다. 화면을 새로 불러왔으니 확인하고 다시 저장해 주세요.`;
+export const NEEDS_NEXT = "이 직원은 지금 팀장입니다. 결재를 이어받을 「다음 팀장」을 선택해 주세요.";
 
 /** 지금 직원이 있는 팀 (팀 선택 칸에 실제로 있는 팀만 보이게) */
 export async function activeSubteams(): Promise<string[]> {
@@ -589,7 +589,7 @@ export async function updateMember(
       if (!opts.next) throw new FormError(NEEDS_NEXT);
       if (opts.next !== NEXT_LATER) {
         const n = seat.next.find((x) => x.no === opts.next);
-        if (!n) throw new FormError(`고른 직원은 지금 ${seat.team}에서 로그인할 수 있는 직원이 아닙니다. 화면을 새로 고쳐 다음 팀장을 다시 골라 주세요.`);
+        if (!n) throw new FormError(`선택한 직원은 지금 ${seat.team}에서 로그인할 수 있는 직원이 아닙니다. 화면을 새로고침한 뒤 다음 팀장을 다시 선택해 주세요.`);
         demoted.push(...(await demoteOtherLeaders(seat.key, n, c, opts.shown)));
         await exec("UPDATE fone_member SET neo_manager = ? WHERE neo_no = ?", [seat.key, n.no], c);
         next = { ...(await getMemberByNo(n.no, c))!, key: seat.key };
@@ -651,7 +651,7 @@ export async function saveOwnProfile(
     const before = await lockFresh<Member>(c, { table: "fone_member", key: "neo_no", id: no, seen, keys: PROFILE_VER, gone: "그사이 삭제된 계정입니다.", cols: BASE_COLS });
     if (opts.by) await holdActorRole(opts.by, c);
     else await holdActing(c);
-    if (opts.pass && !(await passwordMatches(before.neo_id, opts.pass.current, c))) throw new FormError("지금 비밀번호가 맞지 않습니다.");
+    if (opts.pass && !(await passwordMatches(before.neo_id, opts.pass.current, c))) throw new FormError("현재 비밀번호가 맞지 않습니다.");
     await exec("UPDATE fone_member SET neo_name = ? WHERE neo_no = ?", [name, no], c);
     const cut = opts.pass ? await setPassword(before.neo_id, opts.pass.next, c) : undefined;
     if (opts.alsoDo) await opts.alsoDo(c, before);

@@ -124,7 +124,7 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
             </ActionForm>
             <ActionForm ver={billDeleteVer(b, list)} action={removeBill} className="actions">
               <input type="hidden" name="id" value={id} />
-              <DelButton label message={`이 계산서와 PO별 리저브 ${list.length}건을 삭제하시겠습니까?\n사용 내역이 있으면 지워지지 않습니다.`} what="리저브 계산서" />
+              <DelButton label message={`이 계산서와 PO별 리저브 ${list.length}건을 삭제하시겠습니까?\n사용 내역이 있으면 삭제되지 않습니다.`} what="리저브 계산서" />
             </ActionForm>
           </div>
         </>

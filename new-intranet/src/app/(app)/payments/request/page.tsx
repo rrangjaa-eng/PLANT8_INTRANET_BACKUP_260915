@@ -85,7 +85,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   const lineNums = existing
     ? existing.line_nums
     : [...new Set((Array.isArray(raw.line) ? raw.line : [raw.line ?? ""]).map(idOf).filter((n) => n > 0))];
-  if (!lineNums.length) redirect(withMsg(linesPage, "페이먼트로 올릴 항목을 골라 주세요. 항목 왼쪽의 선택 칸을 체크한 뒤 「그룹페이먼트」를 누르거나, 항목 오른쪽의 「페이먼트등록」을 누릅니다.", "error"));
+  if (!lineNums.length) redirect(withMsg(linesPage, "페이먼트로 올릴 항목을 선택해 주세요. 항목 왼쪽의 선택 칸을 체크한 뒤 「그룹페이먼트」를 누르거나, 항목 오른쪽의 「페이먼트등록」을 누릅니다.", "error"));
   const lines = got?.lines ?? (await getLines(proNum, lineNums));
 
   if (!existing) {
@@ -183,10 +183,10 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   const lineMoved = companyDiffers && lines.length > 0;
   // 업체가 달라졌을 때의 안내: 저장이 받는 경우(업체 하나, savePayment 와 같은 groupPickProblem·payeesOf)와 거절하는 경우를 나눠 말한다
   const pickProblem = companyDiffers ? groupPickProblem(lines.map((l) => l.quo_company)) : "";
-  const companyNote = `항목의 업체명(${lineCompany.map((c) => c || "빈칸").join(", ") || "없음"})이 이 페이먼트의 업체(${existing?.com_name ?? ""})와 다릅니다. ` +
-    (pickProblem ? `이대로는 저장되지 않습니다. ${lines.length ? pickProblem : "묶인 항목이 모두 지워졌습니다."}`
-    : (noPayee ? `이대로는 저장되지 않습니다. ${noPayee}`
-      : `저장하면 항목의 업체명으로 맞춰집니다. ${auto ? "담당자·입금 계좌(은행·계좌번호·예금주)를 새 업체 것으로 바꿔 두었으니 확인하고 저장해 주세요." : `「${payeeOf}」 이름으로 등록된 계좌가 ${distinct}개라 담당자·입금 계좌를 비워 두었습니다. 아래에서 지급할 곳을 골라 주세요.`}`)
+  const companyNote = `항목의 업체명(${lineCompany.map((c) => c || "미입력").join(", ") || "없음"})이 이 페이먼트의 업체(${existing?.com_name ?? ""})와 다릅니다. ` +
+    (pickProblem ? `현재 상태로는 저장되지 않습니다. ${lines.length ? pickProblem : "묶인 항목이 모두 삭제되었습니다."}`
+    : (noPayee ? `현재 상태로는 저장되지 않습니다. ${noPayee}`
+      : `저장하면 항목의 업체명으로 맞춰집니다. ${auto ? "담당자·입금 계좌(은행·계좌번호·예금주)를 새 업체 것으로 바꿔 두었으니 확인하고 저장해 주세요." : `「${payeeOf}」 이름으로 등록된 계좌가 ${distinct}개라 담당자·입금 계좌를 비워 두었습니다. 아래에서 지급할 곳을 선택해 주세요.`}`)
       + " 인쇄는 저장한 뒤에 할 수 있습니다.");
   // 목록에서 뺀 옛 구분이 적힌 요청서는 그 값을 그대로 보여 준다
   // 새 요청서는 설정 목록의 첫 구분이 기본값이고, 설정에 없는 이름은 나오지 않는다(설정에서 「없음」을 지우면 여기서도 사라진다).
@@ -212,9 +212,9 @@ async function requestView(me: Member, raw: Query, st: Settings) {
       {/* 줄의 실행가·업체가 바뀌어 금액·입금 계좌를 새로 채운 화면은 저장 전이다: 인쇄를 막는다 */}
       <UnsavedPage when={!!existing && (form.refill || companyChanged)} />
       <div className="head noprint">
-        <h1>페이먼트 {existing ? <small className="muted">P.NO {existing.num}</small> : <small className="muted">새로 쓰기</small>}</h1>
+        <h1>페이먼트 {existing ? <small className="muted">P.NO {existing.num}</small> : <small className="muted">등록</small>}</h1>
         <div className="row-actions">
-          {next && <Link className={canDecide ? "btn" : "btn primary"} href={`/payments/request?num=${next.num}`}>다음 결재 건 (오래 기다린 순, {next.left}건)</Link>}
+          {next && <Link className={canDecide ? "btn" : "btn primary"} href={`/payments/request?num=${next.num}`}>다음 결재 건 (대기 기간이 긴 순, {next.left}건)</Link>}
           {/* 인쇄 문서는 저장된 요청서로 만든다. 새로 쓰는 중에는 저장된 것이 없어 단추를 두지 않는다.
               칸을 고쳤거나 항목 실행가·업체가 바뀌어 다시 채운 화면은 「저장 뒤 인쇄」로 막힌다(→  lib/unsaved) */}
           {existing && <PrintButton />}
@@ -232,7 +232,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
       {existing && (await LastEdit({ of: "payment", num: existing.num }))}
       {existing && <FilesMoved />}
       {rejected && lastReject && (
-        <div className="flash error" role="alert">반려됨 · {lastReject.actor_name} · {showStamp(lastReject.created_at)}<br />사유: {lastReject.reason}<br />내용을 고친 뒤 「저장하고 승인요청」을 누르면 다시 결재가 시작됩니다.</div>
+        <div className="flash error" role="alert">반려됨 · {lastReject.actor_name} · {showStamp(lastReject.created_at)}<br />사유: {lastReject.reason}<br />내용을 수정한 뒤 「저장하고 승인요청」을 누르면 다시 결재가 시작됩니다.</div>
       )}
       {existing && paymentStuckNoLeader(existing) && <div className="flash error noprint" role="alert">{noLeaderText(existing.approver_team, "stuck")}</div>}
       {existing && editable && (form.refill || companyDiffers) && (
@@ -269,7 +269,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
           {lines.map((l) => (
             <tr key={l.num}><td className="m-hide keep">{l.num}</td><td className="m-title">{l.cate1_name} / {l.cate2_name}</td><td className="n" data-l="단가">{won(l.quo_price ?? 0)}</td><td className="n" data-l="수량">{won(l.quo_soo ?? 0)}</td><td className="n" data-l="일">{won(l.quo_day ?? 0)}</td><td className="n" data-l="견적가">{won(l.quo_expect ?? 0)}</td><td className="n" data-l="실행가">{won(l.quo_execute ?? 0)}</td></tr>
           ))}
-          {existing && lines.length !== lineNums.length && <tr><td colSpan={7} className="c error m-title">이 페이먼트에 묶인 항목 가운데 지워진 항목이 있습니다. 페이먼트를 삭제하고 다시 만들어 주세요.</td></tr>}
+          {existing && lines.length !== lineNums.length && <tr><td colSpan={7} className="c error m-title">이 페이먼트에 묶인 항목 가운데 삭제된 항목이 있습니다. 페이먼트를 삭제하고 다시 만들어 주세요.</td></tr>}
         </tbody>
         <tfoot><tr className="total"><td colSpan={5} className="m-title">합계</td><td className="n" data-l="견적가">{won(sumExpect)}</td><td className="n" data-l="실행가">{won(sumExec)}</td></tr></tfoot>
       </table>
@@ -313,7 +313,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
           <PayeeFields of={payeeOf.trim()} name={v.pay_name} phone={v.pay_phone} bank={acc.bank} account={acc.account} holder={acc.holder} cut={!!auto?.cut} choices={distinct > 1 ? payees : []} />
           <PayDateReason date={v.pay_date} reason={dateReason} options={payDateReasons} lenient={!!existing && !dateReason && !!v.pay_date} raw={oddDate} />
           <span className="gap" />
-          <label className="wide">세부사항 *<textarea name="pay_remark" defaultValue={v.remark} required rows={4} maxLength={2000} placeholder="무엇에 대한 지급인지 적어 주세요 (예: 무대 설치 2일, 인력 4명)" /></label>
+          <label className="wide">세부사항 *<textarea name="pay_remark" defaultValue={v.remark} required rows={4} maxLength={2000} placeholder="무엇에 대한 지급인지 입력해 주세요 (예: 무대 설치 2일, 인력 4명)" /></label>
         </fieldset>
         <PayFiles target={existing ? `pay=${existing.num}` : `pro=${proNum}${lineNums.map((n) => `&line=${n}`).join("")}`} pay={existing?.num} party={partyOf(existing ? [existing.com_name] : lines.map((l) => l.quo_company))} files={files} canAdd={mine} canEdit={editable} approving={canDecide} />
         {editable && !taxBlocked && (

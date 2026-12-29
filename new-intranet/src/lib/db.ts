@@ -31,7 +31,7 @@ export function missingDbEnv(env: NodeJS.ProcessEnv = process.env): string[] {
  */
 export function connectionOptions(more: ConnectionOptions = {}): ConnectionOptions {
   const miss = missingDbEnv();
-  if (miss.length) throw new Error(`DB 접속 설정이 빠졌습니다: ${miss.join(", ")}. 운영에서는 기본값으로 접속하지 않습니다.`);
+  if (miss.length) throw new Error(`DB 접속 설정이 누락되었습니다: ${miss.join(", ")}. 운영에서는 기본값으로 접속하지 않습니다.`);
   const socketPath = process.env.DB_SOCKET || undefined;
   const host = socketPath ? undefined : process.env.DB_HOST || "127.0.0.1";
   return {
@@ -147,7 +147,7 @@ export async function takeConn(p: Pool = pool(), limitMs: number = DB_LIMITS.acq
       }),
     ]);
     const waited = Date.now() - started;
-    if (waited >= SLOW.acquireMs) logSlow("db", `DB 연결을 받는 데 ${secText(waited)} 걸림(연결 ${POOL_SIZE}개가 모두 쓰이는 중이었거나 새 연결이 늦음)`);
+    if (waited >= SLOW.acquireMs) logSlow("db", `DB 연결을 받는 데 ${secText(waited)} 걸림(연결 ${POOL_SIZE}개가 모두 사용 중이었거나 새 연결이 늦음)`);
     try {
       await keepGate(c);
     } catch (e) {
@@ -157,7 +157,7 @@ export async function takeConn(p: Pool = pool(), limitMs: number = DB_LIMITS.acq
     return c;
   } catch (e) {
     const waited = Date.now() - started;
-    if (e instanceof PoolBusy) logSlow("db", `DB 연결을 ${secText(limitMs)} 기다리다 멈춤(연결 ${POOL_SIZE}개가 모두 쓰이는 중이거나 새 연결이 늦음)`);
+    if (e instanceof PoolBusy) logSlow("db", `DB 연결을 ${secText(limitMs)} 기다리다 멈춤(연결 ${POOL_SIZE}개가 모두 사용 중이거나 새 연결이 늦음)`);
     else if (!received && waited >= SLOW.acquireMs) logSlow("db", `DB 연결을 ${secText(waited)} 기다렸지만 받지 못함(${errorSummary(e)})`);
     got.catch(() => undefined); // 늦게 실패한 연결 받기가 처리 안 된 오류로 남지 않게
     throw e;

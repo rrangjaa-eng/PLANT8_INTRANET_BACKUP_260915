@@ -150,7 +150,7 @@ describe("답이 끊긴 뒤 다시 보내기: 첫 전송이 어떻게 됐든, �
       if (o.stop === "로그인") redirect("/login");
       if (o.stop === "표 보기 전 오류") throw boom("POOL_WAIT_TIMEOUT");
       if (!(await firstTime(fd))) return { ok: true, msg: "이미" };
-      if (o.stop === "거절") throw new FormError("사유를 적어 주세요");
+      if (o.stop === "거절") throw new FormError("사유를 입력해 주세요");
       const msg = await tx(async (c) => {
         await exec(`INSERT INTO ${HIT} (token) VALUES (?)`, [t], c);
         await o.gate;
@@ -181,7 +181,7 @@ describe("답이 끊긴 뒤 다시 보내기: 첫 전송이 어떻게 됐든, �
     else await exec("DELETE FROM app_cutover WHERE id = 1");
   };
   const FIRST = ["저장됨", "되돌려짐", "처리 중"] as const;
-  const AGAIN = ["같은 내용", "고친 내용", "거절", "저장 막힘", "표 보기 전 오류", "로그인"] as const;
+  const AGAIN = ["같은 내용", "수정한 내용", "거절", "저장 막힘", "표 보기 전 오류", "로그인"] as const;
   it.each(FIRST.flatMap((f) => AGAIN.map((a) => [f, a] as const)))("첫 전송 %s × 다시 보냄 %s", async (first, again) => {
     if (!up) return expect(up).toBe(false);
     const t = sendToken(KIND, { name: "가" }); // 첫 전송: 답이 오지 않으므로 화면은 아무것도 버리지 않는다
@@ -193,16 +193,16 @@ describe("답이 끊긴 뒤 다시 보내기: 첫 전송이 어떻게 됐든, �
     else await sent;
 
     if (again === "저장 막힘") await blocked(true);
-    const second = click(again === "고친 내용" ? { name: "나" } : again === "같은 내용" || again === "저장 막힘" ? {} : { stop: again });
-    if (gate && (again === "같은 내용" || again === "고친 내용")) {
+    const second = click(again === "수정한 내용" ? { name: "나" } : again === "같은 내용" || again === "저장 막힘" ? {} : { stop: again });
+    if (gate && (again === "같은 내용" || again === "수정한 내용")) {
       await new Promise((r) => setTimeout(r, 100));
       open();
     }
     const { t: t2, r } = await second.finally(() => (again === "저장 막힘" ? blocked(false) : undefined));
     expect(t2).toBe(t);
     const saved = first !== "되돌려짐";
-    if (again === "고친 내용" && saved) expect(r).toMatchObject({ ok: false, settled: true, changed: true, msg: expect.stringContaining("두 번 등록되지 않게") });
-    else if (again === "같은 내용" || again === "고친 내용") expect(r).toMatchObject({ ok: true, settled: true, num: 7 });
+    if (again === "수정한 내용" && saved) expect(r).toMatchObject({ ok: false, settled: true, changed: true, msg: expect.stringContaining("두 번 등록되지 않게") });
+    else if (again === "같은 내용" || again === "수정한 내용") expect(r).toMatchObject({ ok: true, settled: true, num: 7 });
     else if (again === "거절" && first === "저장됨") expect(r).toMatchObject({ ok: true, settled: true, num: 7 }); // 이미 저장됐으면 검사보다 먼저 안다
     else {
       if (again === "로그인") expect(r).toBeNull();
@@ -382,7 +382,7 @@ describe("두 번 눌림 방지 표", () => {
     const t = fresh();
     const stop = (e: Error, look = true) => urlOf(run(form(t), async () => { if (look) await firstTime(form(t)); throw e; }));
     const err = (code: string) => Object.assign(new Error(code), { code });
-    for (const e of [new FormError("사유를 적어 주세요"), err("ER_DATA_TOO_LONG")]) expect(await stop(e), e.message).toMatch(/error=.*&free=1;/);
+    for (const e of [new FormError("사유를 입력해 주세요"), err("ER_DATA_TOO_LONG")]) expect(await stop(e), e.message).toMatch(/error=.*&free=1;/);
     for (const e of [err("COMMIT_UNKNOWN"), err("ECONNRESET")]) expect(await stop(e), e.message).toMatch(/error=(?!.*free=)/);
     expect(await stop(new FormError("막힘"), false)).not.toContain("free=1");
     // 이미 저장된 표는 거절이 아니라 첫 저장의 결과로 답한다. 처음 보낸 날짜 그대로면 묻지 않고, 사람이 날짜를 고쳤으면 묻는다
@@ -413,7 +413,7 @@ describe("두 번 눌림 방지 표", () => {
     const row = await reply([], async () => { await usedRow(saved, "s"); throw new PoolBusy(); }, saved);
     const before = await urlOf(run(form(saved), async () => { throw new PoolBusy(); }));
     for (const said of [busy, before].map(decodeURIComponent).concat(row.msg)) {
-      expect(said).toContain("일이 몰려");
+      expect(said).toContain("요청이 많아");
       expect(said).toMatch(/저장됐는지 확인하지 못했으니.*두 번 저장되지는 않습니다/);
       expect(said).not.toMatch(/저장되지 않았으니|저장하지 못했습니다/);
     }
@@ -502,7 +502,7 @@ describe("두 번 눌림 방지 표", () => {
       await exec(`INSERT INTO ${HIT} (token) VALUES (?)`, [t]);
       return { ok: true, msg: "등록" };
     }).catch((e: Error) => ({ ok: false, msg: e.message }));
-    expect(r.msg).toMatch(/db\.tx 를 쓰지 않아/);
+    expect(r.msg).toMatch(/db\.tx 를 사용하지 않아/);
   });
 });
 
@@ -642,10 +642,10 @@ describe("표의 모양", () => {
     for (const t of ["", "row-1", "a".repeat(36), `${randomUUID()}x`]) expect(isToken(t), t).toBe(false);
   });
   it("표가 없거나 모르는 모양이면 「처음 온 것」으로 보지 않고 거절한다(예전엔 받아서 두 번 등록됐다)", async (ctx) => {
-    await expect(firstTime(new FormData())).rejects.toThrow(/저장 확인 표시/);
-    await expect(firstTime(form("row-1"))).rejects.toThrow(/저장 확인 표시/);
+    await expect(firstTime(new FormData())).rejects.toThrow(/저장 확인 정보/);
+    await expect(firstTime(form("row-1"))).rejects.toThrow(/저장 확인 정보/);
     if (!up) return ctx.skip();
-    await expect(tx((c) => claimRow("row-1", c, "a"))).rejects.toThrow(/저장 확인 표시/);
+    await expect(tx((c) => claimRow("row-1", c, "a"))).rejects.toThrow(/저장 확인 정보/);
     const t = fresh();
     expect(await tx(async (c) => {
       const r = await claimRow(t, c, "a");

@@ -244,7 +244,7 @@ describe("누가 적었는지 모르는 옛 화면의 보관 (오-08)", () => {
   it("적던 화면으로 돌아오면 채우지 않고 내용 없이 다시 채우지 못했다고만 알린다", async () => {
     for (const [kept, q] of [[old(), ""], [old({ retry: undefined, viaLogin: true }), ""], [old({ retry: undefined }), "error=거절"], [old({ fmt: 8, texts: ["비고: 비밀 글"], main: null, others: [] }), ""]]) {
       const [left, now, box] = await open(kept, undefined, q);
-      expect(left, kept).toEqual([expect.stringMatching(/^old\|적던 내용은 남아 있지 않습니다/)]);
+      expect(left, kept).toEqual([expect.stringMatching(/^old\|입력하던 내용은 남아 있지 않습니다/)]);
       expect(JSON.stringify(left)).not.toContain("비밀 글");
       expect([now, box]).toEqual(["", undefined]);
     }
@@ -281,7 +281,7 @@ describe("다시 채우는 기한 (삼-08)", () => {
     expect(a.left()[0]).toMatch(/^away\|/);
     doc.dispatchEvent(new Event("visibilitychange"));
     expect(a.left()[0]).toMatch(/^old\|/);
-    expect(readFileSync("src/components/OopsBody.tsx", "utf8")).toContain("두 시간 안에 화면이 돌아오면 적던 내용이 다시 채워집니다");
+    expect(readFileSync("src/components/OopsBody.tsx", "utf8")).toContain("두 시간 안에 화면이 돌아오면 입력하던 내용이 다시 채워집니다");
     a.leave();
   });
 });

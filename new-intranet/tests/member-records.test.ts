@@ -353,7 +353,7 @@ describe.skipIf(!up)("동시 저장·화면이 본 값·대표 자리 (DB)", () 
       mine = saveOwnProfile(me.neo_no, verOf(me as never, PROFILE_VER), "바뀐이름", { pass: { current: "old-pass-1", next: "mine-pass-3" } }).then(() => null, (e: Error) => e.message);
       await new Promise((r) => setTimeout(r, 500));
     });
-    expect(await mine).toBe("지금 비밀번호가 맞지 않습니다.");
+    expect(await mine).toBe("현재 비밀번호가 맞지 않습니다.");
     expect(await passwordMatches(me.neo_id, "admin-pass-2")).toBe(true);
     expect((await get("me")).neo_name).toBe("이름me");
   });

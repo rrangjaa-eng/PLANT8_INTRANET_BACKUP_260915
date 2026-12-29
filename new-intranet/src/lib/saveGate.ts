@@ -36,7 +36,7 @@ export async function enterSave(who?: { neo_id: string; neo_name?: string | null
   if (!r.affectedRows) return null;
   holdGate(id);
   // 못 지워도 저장은 끝났다. 남은 줄은 SAVE_MAX_MIN 뒤 없는 것으로 본다
-  const leave = () => exec("DELETE FROM app_save_running WHERE id = ?", [id]).then(() => undefined, (e) => logError("save", "끝난 저장 표시를 지우지 못함", e));
+  const leave = () => exec("DELETE FROM app_save_running WHERE id = ?", [id]).then(() => undefined, (e) => logError("save", "끝난 저장 표시를 삭제하지 못함", e));
   if (who)
     try {
       await exec("INSERT INTO app_saver (actor_id, actor_name, at) VALUES (?, ?, ?) AS n ON DUPLICATE KEY UPDATE actor_name = n.actor_name, at = n.at", [

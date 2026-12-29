@@ -34,7 +34,7 @@ function amounts(raw: { price: unknown; qty: unknown; days: unknown; execute?: u
   const execute = intOf(raw.execute ?? 0, `${where}실행가`, { min: -MAX_AMOUNT, max: MAX_AMOUNT });
   const { expect } = lineAmounts({ price, qty, days });
   if (!Number.isSafeInteger(expect) || Math.abs(expect) > MAX_AMOUNT)
-    throw new FormError(`${where}단가 × 수량 × 일수가 너무 큽니다. 한 항목은 ${MAX_AMOUNT.toLocaleString("ko-KR")}원까지 적을 수 있습니다. 숫자를 확인해 주세요.`);
+    throw new FormError(`${where}단가 × 수량 × 일수가 너무 큽니다. 한 항목은 ${MAX_AMOUNT.toLocaleString("ko-KR")}원까지 입력할 수 있습니다. 숫자를 확인해 주세요.`);
   return { price, qty, days, execute };
 }
 
@@ -43,9 +43,9 @@ function lineOf(
   where = "",
 ): LineInput {
   const cate1 = idOf(raw.cate1);
-  if (!cate1) throw new FormError(`${where}대분류를 골라 주세요.`);
+  if (!cate1) throw new FormError(`${where}대분류를 선택해 주세요.`);
   const cate1_text = checkLen(raw.cate1_text.trim(), 45, `${where}대분류 이름`);
-  if (cate1 === CATE1_ETC && !cate1_text) throw new FormError(`${where}대분류 '기타'는 대분류 이름을 직접 적어 주세요.`);
+  if (cate1 === CATE1_ETC && !cate1_text) throw new FormError(`${where}대분류 '기타'는 대분류 이름을 직접 입력해 주세요.`);
   const a = amounts(raw, where);
   const remark = checkLen(raw.remark.trim(), 500, `${where}비고`);
   const adjust = picked(raw.adjust);
@@ -78,7 +78,7 @@ export async function addQuoteLines(fd: FormData) {
     const c1 = all(fd, "cate1"), c2 = all(fd, "cate2"), t1 = all(fd, "cate1_text"), t2 = all(fd, "cate2_text");
     const price = all(fd, "price"), qty = all(fd, "qty"), days = all(fd, "days"), remark = all(fd, "remark");
     // 칸 수가 어긋나면 다른 줄의 금액·분류가 섞인다(saveLinesBulk 와 같은 규칙)
-    if ([c2, t1, t2, price, qty, days, remark].some((a) => a.length !== c1.length)) throw new FormError("견적 항목의 입력 칸이 어긋났습니다. 화면을 새로 불러온 뒤 다시 등록해 주세요.");
+    if ([c2, t1, t2, price, qty, days, remark].some((a) => a.length !== c1.length)) throw new FormError("견적 항목의 입력 칸 수가 일치하지 않습니다. 화면을 새로 불러온 뒤 다시 등록해 주세요.");
     if (c1.length > NEW_LINE_MAX) throw new FormError(`견적 항목은 한 번에 ${NEW_LINE_MAX}개까지 등록할 수 있습니다.`);
     // 안내에 적는 줄 번호는 화면에서 본 차례다: 빈 줄을 빼고 다시 세면 다른 줄을 가리킨다
     const list: { v: LineInput; where: string }[] = [];
@@ -87,10 +87,10 @@ export async function addQuoteLines(fd: FormData) {
       const touched = newLineTouched({ c1: idOf(c), t1: txt(t1[i]), t2: txt(t2[i]), price: txt(price[i]), qty: txt(qty[i]), days: txt(days[i]), exe: "", company: "", remark: txt(remark[i]) });
       if (!touched) return;
       const where = c1.length > 1 ? `${rowName(i)} 항목: ` : "";
-      if (!(price[i] ?? "")) throw new FormError(`${where}단가를 적어 주세요.`);
+      if (!(price[i] ?? "")) throw new FormError(`${where}단가를 입력해 주세요.`);
       list.push({ v: lineOf({ cate1: c, cate2: c2[i], cate1_text: t1[i] ?? "", cate2_text: t2[i] ?? "", price: price[i], qty: qty[i], days: days[i], remark: remark[i] ?? "" }, where), where });
     });
-    if (!list.length) throw new FormError("등록할 항목이 없습니다. 대분류와 단가를 적어 주세요.");
+    if (!list.length) throw new FormError("등록할 항목이 없습니다. 대분류와 단가를 입력해 주세요.");
     // 없어졌거나 짝이 안 맞거나 사용 중지한 분류는 새 줄에 고를 수 없다 (화면을 열어 둔 사이 바뀐 경우·손으로 만든 전송)
     for (const { v, where } of list) {
       const note = await cateChoiceNote(v.cate1, v.cate2);
@@ -149,11 +149,11 @@ const newSig = (r: RawNew) => {
 
 async function readNew(raw: RawNew, where: string): Promise<LineInput> {
   const cate1 = idOf(raw.cate1);
-  if (!cate1) throw new FormError(`${where}대분류를 골라 주세요.`);
+  if (!cate1) throw new FormError(`${where}대분류를 선택해 주세요.`);
   // 없어졌거나 사용 중지한 대분류는 새 줄에 고를 수 없다 (소분류는 아래에서 이름으로 찾는다)
   const stop1 = await cateChoiceNote(cate1, CATE2_NONE);
   if (stop1) throw new StaleForm(`${where}${stop1}`);
-  if (!txt(raw.price)) throw new FormError(`${where}단가를 적어 주세요.`);
+  if (!txt(raw.price)) throw new FormError(`${where}단가를 입력해 주세요.`);
   const stopCo = await stoppedPartnerNote(txt(raw.company));
   if (stopCo) throw new FormError(`${where}${stopCo}`);
   const t2 = txt(raw.cate2_text);
@@ -177,7 +177,7 @@ async function auditNew(me: Awaited<ReturnType<typeof requireUser>>, proNum: num
 /** 새 줄이 조정 줄로 저장되는가 (고른 「조정」 또는 마이너스 실행가) */
 const isAdjustInput = (v: LineInput) => adjustStatusOf(!!v.adjust, Number(v.execute ?? 0)) === LINE_STATUS.adjust;
 type Locked = Parameters<typeof lockedProject>[0];
-const lockedAdd = (p: Locked) => `${lockedProject(p)}에는 항목을 더할 수 없습니다. 이미 끝난 지급을 바로잡는 조정 항목은 관리팀이 넣을 수 있습니다.`;
+const lockedAdd = (p: Locked) => `${lockedProject(p)}에는 항목을 추가할 수 없습니다. 이미 완료된 지급을 조정하는 항목은 관리팀이 추가할 수 있습니다.`;
 
 /** 잠긴 프로젝트에 이 사람이 조정 줄조차 더할 수 없으면 적은 값을 검사하기 전에 알린다: 고쳐도 저장할 수 없는 값을 고치라고 하지 않는다(4차 검토 7) */
 const mustAdd = (me: Awaited<ReturnType<typeof requireUser>>, p: Parameters<typeof canAddLine>[1]) => {
@@ -189,8 +189,8 @@ const mustAdd = (me: Awaited<ReturnType<typeof requireUser>>, p: Parameters<type
  */
 async function takenLine({ ref, made }: UsedRow, c?: Db): Promise<{ msg: string; num?: number }> {
   const was = ref ? await getLine(Number(ref), c) : undefined;
-  if (ref && !was) return { msg: "처음 보낸 내용으로 등록한 항목은 그 뒤 지워졌습니다. 필요하면 이 새 항목을 「빼기」로 지우고 「항목 추가」로 다시 적어 주세요." + firstNote([made]) };
-  return { msg: `${CHANGED}${was ? ` 위 표의 「${lineTitle(was)}」 항목입니다.` : ""} 고친 뒤 이 새 항목은 「빼기」로 지워 주세요.${firstNote([made])}`, num: was?.num };
+  if (ref && !was) return { msg: "처음 보낸 내용으로 등록한 항목은 그 뒤 삭제되었습니다. 필요하면 이 새 항목을 「제외」로 취소하고 「항목 추가」로 다시 입력해 주세요." + firstNote([made]) };
+  return { msg: `${CHANGED}${was ? ` 위 표의 「${lineTitle(was)}」 항목입니다.` : ""} 수정한 뒤 이 새 항목은 「제외」로 취소해 주세요.${firstNote([made])}`, num: was?.num };
 }
 const ADDED = "등록했습니다.";
 /** 이미 등록된 새 항목의 첫 저장 안내. 답이 끊긴 사람은 풀린 팀장 승인을 아직 듣지 못했다. 「등록했습니다」뿐이면 더 알릴 것이 없다 */
@@ -264,12 +264,12 @@ async function readCate(line: Line, raw: RawCells, where: string): Promise<Chang
   const etc1 = cate1 === CATE1_ETC;
   const same = cate1 === Number(line.cate1_num ?? 0) && (!etc1 || t1 === (line.cate1_name ?? "").trim()) && t2 === (line.cate2_name ?? "").trim();
   if (same) return null;
-  if (!cate1) throw new FormError(`${where}대분류를 골라 주세요.`);
+  if (!cate1) throw new FormError(`${where}대분류를 선택해 주세요.`);
   // 없어졌거나 사용 중지한 대분류로는 바꿀 수 없다. 이 줄에 이미 적혀 있던 분류는 그대로 둘 수 있다
   const keep = { cate1: line.cate1_num, cate2: line.cate2_num };
   const stop1 = await cateChoiceNote(cate1, CATE2_NONE, keep);
   if (stop1) throw new StaleForm(`${where}${stop1}`);
-  if (etc1 && !t1) throw new FormError(`${where}대분류 '기타'는 대분류 이름을 직접 적어 주세요.`);
+  if (etc1 && !t1) throw new FormError(`${where}대분류 '기타'는 대분류 이름을 직접 입력해 주세요.`);
   checkLen(t1, 45, `${where}대분류 이름`);
   checkLen(t2, 500, `${where}소분류 이름`);
   if (etc1) return { cate1, cate2: CATE2_NONE, cate1_text: t1, cate2_text: t2 };
@@ -307,7 +307,7 @@ async function readRow(line: Line, raw: RawCells, pay: LinePay | null): Promise<
   // 페이먼트(임시저장·반려)에 묶인 줄은 조정 줄로 바꿀 수 없다: 지급 없는 줄이 지급 요청에 묶여 남는다. 이미 「조정」이거나 마이너스였던 옛 줄은 그대로 둔다.
   // 같은지보다 먼저 본다: 묶인 줄은 조정 여부를 견주지 않으므로, 「조정」만 켠 저장이 말없이 버려지고 저장됐다고 했다(5차 검토 9)
   if (!open && !wasAdjust && ((pick && !adjustPicked(line)) || (a.execute < 0 && Number(line.quo_execute ?? 0) >= 0)))
-    throw new FormError(`${where}페이먼트에 묶인 항목은 조정 항목으로 바꾸거나 실행가를 마이너스로 바꿀 수 없습니다. 페이먼트를 먼저 지운 뒤 고쳐 주세요.`);
+    throw new FormError(`${where}페이먼트에 묶인 항목은 조정 항목으로 바꾸거나 실행가를 마이너스로 바꿀 수 없습니다. 페이먼트를 먼저 삭제한 뒤 수정해 주세요.`);
   const same =
     v.price === Number(line.quo_price ?? 0) && v.qty === Number(line.quo_soo ?? 0) && v.days === Number(line.quo_day ?? 0) &&
     v.execute === Number(line.quo_execute ?? 0) && v.company.trim() === (line.quo_company ?? "").trim() && v.remark.trim() === (line.quo_remark ?? "").trim() &&
@@ -337,7 +337,7 @@ export async function saveLinesBulk(fd: FormData) {
     const nc1 = all(fd, "n_cate1"), nt1 = all(fd, "n_cate1_text"), nt2 = all(fd, "n_cate2_text"), nprice = all(fd, "n_price"), nqty = all(fd, "n_qty");
     const ndays = all(fd, "n_days"), nexe = all(fd, "n_execute"), nco = all(fd, "n_company"), nrm = all(fd, "n_remark"), nadj = all(fd, "n_adjust"), nonce = all(fd, "n_once");
     if ([nt1, nt2, nprice, nqty, ndays, nexe, nco, nrm, nadj, nonce].some((a) => a.length !== nc1.length))
-      throw new FormError("새 항목의 입력 칸이 어긋났습니다. 화면을 새로 불러온 뒤 다시 등록해 주세요.");
+      throw new FormError("새 항목의 입력 칸 수가 일치하지 않습니다. 화면을 새로 불러온 뒤 다시 등록해 주세요.");
     if (nc1.length > NEW_LINE_MAX) throw new FormError(`새 항목은 한 번에 ${NEW_LINE_MAX}개까지 등록할 수 있습니다.`);
     const news = nc1.map((c, i): RawNew => ({ cate1: c, cate1_text: nt1[i], cate2_text: nt2[i], price: nprice[i], qty: nqty[i], days: ndays[i], execute: nexe[i], company: nco[i], remark: nrm[i], adjust: nadj[i] }));
     const nums = all(fd, "l_num").map(idOf);
@@ -345,7 +345,7 @@ export async function saveLinesBulk(fd: FormData) {
     const exe = all(fd, "l_execute"), company = all(fd, "l_company"), remark = all(fd, "l_remark");
     const c1 = all(fd, "l_cate1"), t1 = all(fd, "l_cate1_text"), t2 = all(fd, "l_cate2_text"), adj = all(fd, "l_adjust");
     if ([ver, price, qty, days, exe, company, remark].some((a) => a.length !== nums.length))
-      throw new FormError("항목의 입력 칸이 어긋났습니다. 화면을 새로 불러온 뒤 다시 고쳐 주세요.");
+      throw new FormError("항목의 입력 칸 수가 일치하지 않습니다. 화면을 새로 불러온 뒤 다시 수정해 주세요.");
     // 줄마다 분류 칸이 정확히 하나씩 왔을 때만 분류를 읽는다 (어긋나면 다른 줄의 분류가 바뀐다)
     const withCate = c1.length === nums.length && t1.length === nums.length && t2.length === nums.length;
     // 「조정」 칸도 줄마다 하나씩 왔을 때만 읽는다 (어긋나면 다른 줄이 조정 줄이 된다)
@@ -408,7 +408,7 @@ export async function saveLinesBulk(fd: FormData) {
       mustAdd(me, p);
       fresh.push({ v: await readNew(raw, where), once: nonce[i], sig, where });
     }
-    const againNote = (list: UsedRow[]) => (list.length ? `새 항목 ${list.length}건은 이미 등록되어 있어 두 번 넣지 않았습니다.${firstNote(list.map((u) => u.made))}` : "");
+    const againNote = (list: UsedRow[]) => (list.length ? `새 항목 ${list.length}건은 이미 등록되어 있어 중복 등록하지 않았습니다.${firstNote(list.map((u) => u.made))}` : "");
     const locked = projectLocked(p);
     if (fresh.some(({ v }) => !canAddLine(me, p, isAdjustInput(v)))) throw new StaleForm(lockedAdd(p));
     if (!changes.length && !fresh.length) {
@@ -471,7 +471,7 @@ export async function saveLineRow(input: { pro_num: number; num: number; ver: st
     const now = verOf(line, LINE_VER);
     const pay = (await paymentForLine(p.pro_num, line.num)) ?? null;
     // 고칠 수 있는 항목인지 먼저 보고, 그다음 적은 값을 본다(4차 검토 7)
-    if (!lineEditable(line, p, pay)) throw new StaleForm(offMsg(p, line, "고칠"));
+    if (!lineEditable(line, p, pay)) throw new StaleForm(offMsg(p, line, "수정할"));
     const sent = String(input?.ver ?? "");
     const old = !sameVer(sent, now);
     let ch: Change | null;
@@ -523,7 +523,7 @@ export async function moveLine(input: { pro_num: number; num: number; by: number
     return tx(async (c): Promise<Reply> => {
       await lockOpenProject(p.pro_num, me, c);
       const moved = await moveBeside(p.pro_num, line.num, by, idOf(input?.beside), c);
-      if (!moved) throw new StaleForm("그사이 항목이 지워져 순서를 바꾸지 않았습니다. 화면에 새로 불러온 순서를 확인하고 다시 눌러 주세요.");
+      if (!moved) throw new StaleForm("그사이 항목이 삭제되어 순서를 바꾸지 않았습니다. 화면에 새로 불러온 순서를 확인하고 다시 눌러 주세요.");
       if (moved.from === moved.to) return { ok: true, msg: "", moved };
       // 기록에는 잠근 뒤의 항목 이름을 적는다: 잠금을 기다리는 사이 다른 사람이 고쳤을 수 있다
       const [now, beside] = [await getLine(line.num, c), await getLine(idOf(input?.beside), c)];
@@ -570,7 +570,7 @@ export async function copyLine(input: { pro_num: number; num: number; once: stri
   // 저장은 이미 끝났으니, 있는지 보지 못했으면 저장 결과를 그대로 알린다
   const here = !r.num || (await getLine(r.num).catch((e) => (logError("action", "복사한 항목이 남아 있는지 보지 못함", e), true)));
   if (here) return r;
-  return { ...r, num: undefined, msg: `${r.msg} 복사한 항목은 그 뒤 지워졌습니다.` };
+  return { ...r, num: undefined, msg: `${r.msg} 복사한 항목은 그 뒤 삭제되었습니다.` };
 }
 
 /** 승인이 끝난 프로젝트의 줄에서 경영관리가 업체명만 고친다 (비어 있거나 업체 등록의 이름과 달라 지급요청을 올릴 수 없을 때) */
@@ -580,14 +580,14 @@ export async function fixCompany(fd: FormData) {
     const p = await projectFor(me, num(fd, "pro_num"));
     const back = backOf(fd, `/projects/${p.pro_num}/lines`);
     const line = await getLine(num(fd, "num"));
-    if (!line || line.pro_num !== p.pro_num) redirect(withMsg(back, "그 항목은 이미 지워졌습니다.", "error"));
+    if (!line || line.pro_num !== p.pro_num) redirect(withMsg(back, "그 항목은 이미 삭제되었습니다.", "error"));
     const company = checkLen(String(fd.get("company") ?? "").trim(), 500, "업체명");
-    if (!company) throw new FormError("업체명을 적어 주세요.");
+    if (!company) throw new FormError("업체명을 입력해 주세요.");
     if (company === (line.quo_company ?? "").trim()) redirect(withMsg(back, "바뀐 내용이 없습니다."));
     const stopCo = await stoppedPartnerNote(company, line.quo_company);
     if (stopCo) throw new FormError(stopCo);
     const r = await fixLineCompany(me, p.pro_num, line.num, String(fd.get("was") ?? ""), company, async (c, before) => {
-      await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(before), before, after: await getLine(line.num, c), note: "승인이 끝난 프로젝트의 업체명만 고침" }, c);
+      await audit(me, { kind: "line", action: "수정", num: line.num, pro: p.pro_num, title: lineTitle(before), before, after: await getLine(line.num, c), note: "승인이 끝난 프로젝트의 업체명만 수정" }, c);
     });
     if (r === "changed") throw new FormError(STALE_SAVE); // 화면(CompanyFix)이 내가 적은 이름과 다른 사람이 저장한 이름을 함께 보인다(5차 검토 14)
     redirect(withMsg(back, "업체명을 저장했습니다."));
@@ -605,8 +605,8 @@ export async function removeLine(fd: FormData) {
     const orphanCard = isMgmt(me) && !projectLocked(p) && (await isOrphanCardLine(line));
     // 반려된 지급요청에 묶인 줄을 지우면 지급요청이 없는 줄을 가리키게 된다
     const pay = (await paymentForLine(p.pro_num, line.num)) ?? null;
-    if (!orphanCard && !lineEditable(line, p, pay)) throw new FormError(offMsg(p, line, "지울"));
-    if (pay) throw new FormError(`페이먼트(P.NO ${pay.num})에 묶인 항목입니다. 페이먼트를 먼저 지워 주세요.`);
+    if (!orphanCard && !lineEditable(line, p, pay)) throw new FormError(offMsg(p, line, "삭제할"));
+    if (pay) throw new FormError(`페이먼트(P.NO ${pay.num})에 묶인 항목입니다. 페이먼트를 먼저 삭제해 주세요.`);
     const reopened = await tx(async (c) => {
       await lockOpenProject(p.pro_num, me, c);
       // 지우기 단추가 있던 화면이 본 내용(_ver)과 견준다: 화면을 연 뒤 남이 고친 항목을 말없이 지우지 않게(5차 검토 31)

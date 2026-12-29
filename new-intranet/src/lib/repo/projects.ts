@@ -475,9 +475,9 @@ export async function updateProject(
   return tx(async (c) => {
     const listed = await teamGate(c);
     await holdActing(c);
-    const cur = await lockFresh<Project>(c, { table: "fone_project", key: "pro_num", id: proNum, seen, keys: PROJECT_VER, gone: "그사이 지워진 프로젝트입니다.", open: (p) => {
+    const cur = await lockFresh<Project>(c, { table: "fone_project", key: "pro_num", id: proNum, seen, keys: PROJECT_VER, gone: "그사이 삭제된 프로젝트입니다.", open: (p) => {
       // 화면에서 확인한 뒤 저장 전에 관리팀·대표 승인이 났으면 경영관리가 아닌 사람의 수정은 받지 않는다
-      if (actor && !isMgmt(actor) && projectLocked(p)) throw new FormError(`그사이 ${lockedProject(p)}라 고칠 수 없습니다. 화면을 새로 불러와 확인해 주세요.`);
+      if (actor && !isMgmt(actor) && projectLocked(p)) throw new FormError(`그사이 ${lockedProject(p)}라 수정할 수 없습니다. 화면을 새로 불러와 확인해 주세요.`);
     } });
     await listed(v.subteam, cur.subteam);
     // 옛 3자리 번호([131])도 번호로 보고 그대로 둔다
@@ -536,7 +536,7 @@ export async function copyProject(
   alsoDo?: (c: Db, r: CopiedProject) => Promise<unknown>,
 ): Promise<CopiedProject> {
   const d = projectDates(dates.start_date, dates.end_date);
-  if (!d) throw new FormError("행사 시작일을 골라 주세요.");
+  if (!d) throw new FormError("행사 시작일을 선택해 주세요.");
   return withCodeLock(async (conn) => {
     await keepTeams(conn); // 팀 이름을 바꾸는 중이면 기다린다: 안 그러면 옛 팀 이름으로 새 프로젝트가 생긴다
     await holdActing(conn);
@@ -641,11 +641,11 @@ export function projectDeleteMessage({ project, side, lines }: DeletedProject): 
     lines.length ? `견적 항목 ${lines.length}건` : "",
     // 합계가 0이거나 발행일만 적힌 계산서도 지워진다: 합계가 아니라 적힌 것이 있는지로 본다
     inv.items.length ? `계산서 발행 내역 ${inv.items.length}건 (합계 ${won(invoiceTotalOf(project))})` : inv.broken ? "계산서 발행 내역 (읽을 수 없는 값)" : "",
-    side.ledger.length ? `회계 원장 대조표에 적은 값 ${side.ledger.length}건` : "",
+    side.ledger.length ? `회계 원장 대조표에 입력한 값 ${side.ledger.length}건` : "",
     side.carry?.to_year ? `이월 표시 (${side.carry.to_year}년)` : "",
     side.carry?.kept_year ? `「이월 안 함」 표시 (${side.carry.kept_year}년)` : "",
   ].filter(Boolean);
-  return `「${name}」${josa(name, "을를")} 삭제하시겠습니까?` + (gone.length ? `\n\n함께 지워집니다:\n· ${gone.join("\n· ")}\n\n지운 뒤에는 되돌릴 수 없습니다.` : "");
+  return `「${name}」${josa(name, "을를")} 삭제하시겠습니까?` + (gone.length ? `\n\n함께 삭제됩니다:\n· ${gone.join("\n· ")}\n\n삭제한 뒤에는 되돌릴 수 없습니다.` : "");
 }
 
 /**
@@ -745,7 +745,7 @@ export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, ac
       // 완료 승인요청 뒤 행사일을 미래로(또는 빈 값으로) 고쳤으면 아직 끝나지 않은 행사다. 요청 때 행사일을 본 건(새 인트라넷에서 요청)만 본다:
       // 예전 인트라넷에서 올라온 건은 행사 전에도 요청할 수 있었고 행사일을 읽을 수 없는 것도 있어, 막으면 결재가 멈춘다
       if (req?.action === "manager" && projectRequestWait(cur))
-        throw new FormError("승인요청 뒤에 행사일이 바뀌어 아직 끝나지 않은 행사이거나 행사일이 비어 있습니다. 행사가 끝난 다음 날부터 승인할 수 있습니다. 행사일이 잘못되었으면 프로젝트 수정에서 고쳐 주세요.");
+        throw new FormError("승인요청 뒤에 행사일이 바뀌어 아직 끝나지 않은 행사이거나 행사일이 비어 있습니다. 행사가 끝난 다음 날부터 승인할 수 있습니다. 행사일이 잘못되었으면 프로젝트 수정 화면에서 바꿔 주세요.");
     }
     // 팀장이 없는 팀은 승인요청부터 막는다 (페이먼트와 같게)
     if (step === "manager" && !leader) throw new FormError(noLeaderText(cur.subteam, "request"));
@@ -803,8 +803,8 @@ export const projectReasonName = (a: ProjectRejectAction) => (a === "ceoCancel" 
 /** 반려·승인 취소 뒤의 안내: 누가 다시 승인요청하는지까지(등록자가 할 수 없게 됐으면 rules.projectActions 처럼 담당 팀 팀장·관리팀) */
 export const projectRejectedText = (a: ProjectRejectAction, writerGone: boolean) =>
   (a === "ceoCancel" ? "승인을 취소했습니다. " : "반려했습니다. ") +
-  (writerGone ? "등록자가 승인요청할 수 없는 프로젝트라 담당 팀 팀장이나 관리팀이 고쳐 다시 승인요청합니다."
-    : a === "ceoCancel" ? "담당자 승인요청부터 다시 진행합니다." : "담당자가 고쳐 다시 승인요청합니다.");
+  (writerGone ? "등록자가 승인요청할 수 없는 프로젝트라 담당 팀 팀장이나 관리팀이 수정해 다시 승인요청합니다."
+    : a === "ceoCancel" ? "담당자 승인요청부터 다시 진행합니다." : "담당자가 수정해 다시 승인요청합니다.");
 
 /**
  * 프로젝트 반려·대표 승인 취소: 승인 칸을 모두 풀어 담당자 승인요청부터 다시 하게 한다. 사유는 결재 기록에 남아 목록·수정 화면·결재 대기에 보인다.
@@ -880,7 +880,7 @@ const APPROVAL_STEP: Record<string, { action: string; label: string }> = {
   adminReject: { action: "반려", label: PROJECT_REJECT_LABEL.adminReject },
   ceoReject: { action: "반려", label: PROJECT_REJECT_LABEL.ceoReject },
   ceoCancel: { action: "승인취소", label: "대표가 승인을 모두 취소" },
-  reopen: { action: "승인취소", label: "팀장 승인 뒤 내용이 바뀌어 팀장 승인을 풂" },
+  reopen: { action: "승인취소", label: "팀장 승인 뒤 내용이 바뀌어 팀장 승인을 해제함" },
   request: { action: "승인요청", label: "지급 승인요청" },
   [CEO_OWN_REQUEST]: { action: "승인요청", label: CEO_OWN_LABEL },
   [OLD_INTRANET_ACTION]: { action: "가져오기", label: OLD_INTRANET_LABEL },
@@ -912,7 +912,7 @@ export async function rejectedByMe(target: "project" | "payment", num: number, m
   return !!last && sameId(last.actor_id, me.neo_id) && (last.reason ?? "") === reason;
 }
 /** 먼저 한 반려가 남의 것일 수도, 내가 다른 사유로 한 것일 수도 있다: 누가 했는지 짚지 않고 두 경우 모두 맞는 말만 한다 */
-export const OTHER_REJECTED = "이미 반려된 건입니다. 방금 고른 반려 사유는 저장하지 않았습니다. 먼저 저장된 반려 사유는 그대로 있습니다.";
+export const OTHER_REJECTED = "이미 반려된 건입니다. 방금 선택한 반려 사유는 저장하지 않았습니다. 먼저 저장된 반려 사유는 그대로 있습니다.";
 
 /** 법인카드 등록 때 고를 수 있는 행사: 내가 볼 수 있고 승인으로 잠기지 않은 프로젝트 (rules.projectLocked 와 같은 조건) */
 export async function openProjectsFor(m: Member) {

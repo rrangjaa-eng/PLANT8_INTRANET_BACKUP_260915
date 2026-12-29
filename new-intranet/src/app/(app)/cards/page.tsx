@@ -92,7 +92,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
       </div>
       <Flash q={q} />
       {waiting > 0 && (
-        <div className="flash" role="status">프로젝트를 다시 골라야 하는 법인카드 사용이 {waiting}건 있습니다. 프로젝트 등록자가 「{CARD_RETURN}」으로 돌려보냈습니다. <Link href="/cards?returned=1">돌아온 내역 보기</Link></div>
+        <div className="flash" role="status">프로젝트를 다시 선택해야 하는 법인카드 사용이 {waiting}건 있습니다. 프로젝트 등록자가 「{CARD_RETURN}」으로 반환했습니다. <Link href="/cards?returned=1">반환된 내역 보기</Link></div>
       )}
       <ListTabs base="/cards" view={f.mine ? "mine" : "all"} year={{ year: f.year !== String(thisYear) ? f.year : undefined }} mine={{ view: "mine" }} />
       <FilterFold on={filtered}>
@@ -105,7 +105,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         <label>기간 끝<DateInput name="end_date" defaultValue={f.end_date ?? ""} /></label>
         <label>행사명<input name="search" defaultValue={f.search ?? ""} size={14} maxLength={100} /></label>
         <label>업체·사용 내용<input name="text" defaultValue={f.text ?? ""} size={14} maxLength={100} /></label>
-        <label>금액<input name="money" defaultValue={f.money ?? ""} size={10} maxLength={20} inputMode="numeric" pattern="[0-9０-９,，\-－\s]*원?" title="숫자와 쉼표만 적어 주세요. 적은 금액과 똑같은 건을 찾습니다." /></label>
+        <label>금액<input name="money" defaultValue={f.money ?? ""} size={10} maxLength={20} inputMode="numeric" pattern="[0-9０-９,，\-－\s]*원?" title="숫자와 쉼표만 입력해 주세요. 입력한 금액과 일치하는 건을 검색합니다." /></label>
         <label>사용자<select name="user" defaultValue={f.user ?? ""}><option value="">전체</option>{[...new Set([...users, f.user ?? ""].filter(Boolean))].map((u) => <option key={u} value={u}>{u}</option>)}</select></label>
         <label>등록자<select name="writer" defaultValue={f.writer ?? ""}><option value="">전체</option>{[...new Set([...writers, f.writer ?? ""].filter(Boolean))].map((u) => <option key={u} value={u}>{u}</option>)}</select></label>
         <label>카드<select name="card" defaultValue={f.card ?? ""}><option value="">전체</option><GoneOption value={f.card ?? ""} list={cards.map((c) => (c.card_num ?? "").trim())} name={`${f.card} (보유 법인카드에 없음)`} saved />{cards.map((c) => <option key={c.num} value={(c.card_num ?? "").trim()}>{c.card_name}{c.stopped ? " (사용 중지)" : ""}</option>)}</select></label>
@@ -126,14 +126,14 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         <div className="stat f-count-m"><span>사용 금액 합계</span><b>{won(money)}</b></div>
         {f.returned && (
           <div className="stat">
-            <span>돌아온 내역</span>
-            <b>프로젝트를 다시 고를 것만 보는 중 <Link href="/cards">전체 보기</Link></b>
+            <span>반환된 내역</span>
+            <b>프로젝트를 다시 선택해야 하는 내역만 표시 중 <Link href="/cards">전체 보기</Link></b>
           </div>
         )}
         {f.event_num && (
           <div className="stat">
             <span>프로젝트</span>
-            <b>{event?.project_name ?? `#${f.event_num}`}만 보는 중 <Link href="/cards">전체 보기</Link></b>
+            <b>{event?.project_name ?? `#${f.event_num}`}만 표시 중 <Link href="/cards">전체 보기</Link></b>
           </div>
         )}
       </div>
@@ -176,10 +176,10 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                         <input type="hidden" name="num" value={c.num} />
                         <input type="hidden" name="pro_num" value={c.event_num ?? ""} />
                         <input type="hidden" name="back" value={back} />
-                        <ConfirmButton message={CARD_RETURN_ASK} ariaLabel={`${c.used_reason ?? ""} 사용 내역 ${CARD_RETURN}`} title="다른 사람이 잘못 붙인 법인카드 사용이면 붙인 사람에게 돌려보냅니다">{CARD_RETURN}</ConfirmButton>
+                        <ConfirmButton message={CARD_RETURN_ASK} ariaLabel={`${c.used_reason ?? ""} 사용 내역 ${CARD_RETURN}`} title="잘못 등록된 법인카드 사용이면 등록자에게 반환합니다">{CARD_RETURN}</ConfirmButton>
                       </ActionForm>
                     )}
-                    {c.returned_by !== null && <span className="sub"><span className="chip bad">돌려보냄</span> ({c.returned_by}) {canEdit && <Link className="print-drop" href={`/cards/${c.num}/edit${qs({ back })}`}>프로젝트 다시 고르기</Link>}</span>}
+                    {c.returned_by !== null && <span className="sub"><span className="chip bad">반환</span> ({c.returned_by}) {canEdit && <Link className="print-drop" href={`/cards/${c.num}/edit${qs({ back })}`}>프로젝트 다시 선택</Link>}</span>}
                   </td>
                   <td className="n m-money"><span className="amt">{won(c.used_money)}</span></td>
                   <td className="wrap m-full" data-l="사용 내용">{c.used_remark}</td>
@@ -188,14 +188,14 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                       <ActionForm action={removeCardUse} ver={delVer.get(c.num) ?? ""}>
                         <input type="hidden" name="num" value={c.num} />
                         <input type="hidden" name="back" value={back} />
-                        <DelButton message={c.event_num ? "삭제하시겠습니까? 프로젝트 실행가에 들어 있는 금액도 함께 빠집니다." : "삭제하시겠습니까?"} what={`${c.used_reason ?? ""} 사용 내역`.trim()} />
+                        <DelButton message={c.event_num ? "삭제하시겠습니까? 프로젝트 실행가에 포함된 금액도 함께 제외됩니다." : "삭제하시겠습니까?"} what={`${c.used_reason ?? ""} 사용 내역`.trim()} />
                       </ActionForm>
                     )}
                   </td>
                 </tr>
               );
             })}
-            {!list.length && <tr><td colSpan={13} className="c muted m-full">{filtered ? `조건에 맞는 사용 내역이 없습니다. ${yearOnly ? "올해 사용일만 찾았습니다. 연도를 「전체」로 바꾸거나 " : ""}「초기화」를 눌러 조건을 지워 보세요.` : "올해 사용한 내역이 없습니다. 지난해 내역은 연도를 「전체」로 바꿔 검색해 주세요."}</td></tr>}
+            {!list.length && <tr><td colSpan={13} className="c muted m-full">{filtered ? `조건에 맞는 사용 내역이 없습니다. ${yearOnly ? "올해 사용일만 검색했습니다. 연도를 「전체」로 바꾸거나 " : ""}「초기화」를 눌러 검색 조건을 해제해 보세요.` : "올해 사용한 내역이 없습니다. 지난해 내역은 연도를 「전체」로 바꿔 검색해 주세요."}</td></tr>}
           </tbody>
         </table>
       </div>

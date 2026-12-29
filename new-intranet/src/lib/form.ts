@@ -15,7 +15,7 @@ export const rowLabel = (row: string, what: string) => `${row} 항목 ${what}`;
  */
 export function str(fd: FormData, k: string, max = 1000): string {
   const v = String(fd.get(k) ?? "").trim();
-  if (v.length > max) throw new FormError(`적은 값 하나가 너무 깁니다(${max}자까지, 지금 ${v.length}자). 줄여서 다시 저장해 주세요.`);
+  if (v.length > max) throw new FormError(`입력한 값 하나가 너무 깁니다(${max}자까지, 지금 ${v.length}자). 줄여서 다시 저장해 주세요.`);
   return v;
 }
 /** 번호(ID)용: 숫자가 아니면 0 */
@@ -57,7 +57,7 @@ export function text(fd: FormData, k: string, max: number, label: string): strin
   return checkLen(v, max, label);
 }
 export function checkLen(v: string, max: number, label: string): string {
-  if (v.length > max) throw new FormError(`「${label}」 칸은 ${max}자까지 적을 수 있습니다. 지금 ${v.length}자입니다. 줄여서 다시 저장해 주세요.`);
+  if (v.length > max) throw new FormError(`「${label}」 칸은 ${max}자까지 입력할 수 있습니다. 지금 ${v.length}자입니다. 줄여서 다시 저장해 주세요.`);
   return v;
 }
 
@@ -68,11 +68,11 @@ export function checkLen(v: string, max: number, label: string): string {
 export function intOf(raw: unknown, label: string, opt: { min?: number; max?: number; empty?: number } = {}): number {
   const n = readAmount(raw);
   if (n === null) return opt.empty ?? 0;
-  if (Number.isNaN(n)) throw new FormError(`「${label}」 칸에는 숫자만 적어 주세요. 소수점이나 글자는 넣을 수 없습니다. (입력한 값: ${String(raw ?? "").trim().slice(0, 30)})`);
+  if (Number.isNaN(n)) throw new FormError(`「${label}」 칸에는 숫자만 입력해 주세요. 소수점이나 글자는 입력할 수 없습니다. (입력한 값: ${String(raw ?? "").trim().slice(0, 30)})`);
   const min = opt.min ?? 0;
   const max = opt.max ?? MAX_BIG;
-  if (!Number.isSafeInteger(n) || n > max) throw new FormError(`「${label}」 값이 너무 큽니다. ${max.toLocaleString("ko-KR")}까지 넣을 수 있습니다.`);
-  if (n < min) throw new FormError(min === 0 ? `「${label}」 칸에는 0 이상의 숫자를 적어 주세요.` : `「${label}」 값은 ${min.toLocaleString("ko-KR")} 이상이어야 합니다.`);
+  if (!Number.isSafeInteger(n) || n > max) throw new FormError(`「${label}」 값이 너무 큽니다. ${max.toLocaleString("ko-KR")}까지 입력할 수 있습니다.`);
+  if (n < min) throw new FormError(min === 0 ? `「${label}」 칸에는 0 이상의 숫자를 입력해 주세요.` : `「${label}」 값은 ${min.toLocaleString("ko-KR")} 이상이어야 합니다.`);
   return n;
 }
 export const INT_MAX = 2_147_483_647;

@@ -75,7 +75,7 @@ describe("전환 뒤 예전 인트라넷 비교 표시", () => {
     s.health.failed = log(6, "2026-12-28 10:35:00", "이유");
     const f = await html();
     expect(f).not.toContain('name="ref"');
-    expect(f).toContain("비교를 마친 뒤에 「확인함」 단추가 보입니다");
+    expect(f).toContain("비교를 마친 뒤에 「확인함」 단추가 표시됩니다");
     s.health.failed = null;
     // 지문이 아직 없는(sql/098 전에 적힌) 경고도 화면이 보인 그 경고로 확인할 수 있다
     s.state.old_input_sig = null;
@@ -128,7 +128,7 @@ describe("자동 실행이 꺼져 있으면 화면이 15분마다 돈다고 하�
     const h = await html();
     expect(h).toContain("버킷 권한 없음");
     expect(h).not.toContain("돌지 않");
-    expect(h).toContain("매시 5·20·35·50분) 때 저절로 다시 시도합니다");
+    expect(h).toContain("매시 5·20·35·50분) 때 자동으로 다시 시도합니다");
   });
   it("전환이 50분을 넘겨 도는 중에는 돌지 않는다고 하지 않는다", async () => {
     s.cut = { status: "running", started_at: "2026-12-28 11:50:00" };

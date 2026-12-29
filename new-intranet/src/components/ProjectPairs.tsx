@@ -43,7 +43,7 @@ export function PoFields({ saved }: { saved: Po }) {
         </select>
       </label>
       <label {...own(clash)}>PO 번호
-        <input name="po_number" value={val.po_number} maxLength={45} placeholder="적으면 PO 여부가 「있음」"
+        <input name="po_number" value={val.po_number} maxLength={45} placeholder="입력하면 PO 여부가 「있음」"
           onChange={(e) => {
             last.current = e.target.value;
             setVal({ po_gbn: poOf(val.po_gbn, e.target.value).po_gbn, po_number: e.target.value });
@@ -64,7 +64,7 @@ export function EventDates({ start, end, odd }: DatePair & { odd?: string }) {
       <input type="hidden" ref={box as React.Ref<HTMLInputElement>} />
       <label {...own(clash)}>행사 시작일 {odd === undefined ? "*" : ""}
         <DateInput name="start_date" value={val.start} onChange={(e) => setVal({ ...val, start: e.target.value })} required={odd === undefined} {...DATE_RANGE} />
-        {odd !== undefined && <small className="muted">저장된 행사일: {odd ? `「${odd}」` : "없음"}. 날짜를 고르면 바뀌고, 비워 두면 그대로 둡니다.</small>}
+        {odd !== undefined && <small className="muted">저장된 행사일: {odd ? `「${odd}」` : "없음"}. 날짜를 선택하면 바뀌고, 비워 두면 그대로 둡니다.</small>}
       </label>
       <label {...own(clash)}>행사 종료일<DateInput name="end_date" value={val.end} onChange={(e) => setVal({ ...val, end: e.target.value })} {...DATE_RANGE} /></label>
       {clash && <div className="wide"><ClashNote box={box} label="행사일" other={sayDates(clash)} onTake={take} /></div>}
@@ -85,7 +85,7 @@ export function ClientFields(props: ClientPick & { clients: Item[]; gone?: strin
   const sel = useRef<HTMLSelectElement>(null);
   const list = [...added.filter((a) => !props.clients.some((c) => c.code === a.code)), ...props.clients];
   const nameOf = (c: string) => list.find((x) => x.code === c)?.name;
-  const say = (v: ClientPick) => [nameOf(v.client) ?? (v.client ? "고른 클라이언트" : "클라이언트 고르지 않음"), v.name.trim()].filter(Boolean).join(" · ");
+  const say = (v: ClientPick) => [nameOf(v.client) ?? (v.client ? "선택한 클라이언트" : "클라이언트 미선택"), v.name.trim()].filter(Boolean).join(" · ");
   const { box, val, setVal, clash, take } = useKeptValue<ClientPick>({
     key: "client", now: { client: props.client, name: props.name }, same: sameClient, tell: (v) => `클라이언트·담당자: ${say(v)}`,
   });
@@ -94,7 +94,7 @@ export function ClientFields(props: ClientPick & { clients: Item[]; gone?: strin
     const it = r.pick ?? { code: code.trim(), name: name.trim() };
     add([it]);
     setVal((o) => ({ ...o, client: it.code }));
-    setSaid(`「${it.name}」 ${r.msg} 이 프로젝트의 클라이언트로 골라 두었습니다. 프로젝트는 아직 저장 전입니다.`);
+    setSaid(`「${it.name}」 ${r.msg} 이 프로젝트의 클라이언트로 선택해 두었습니다. 프로젝트는 아직 저장 전입니다.`);
   }, (r) => add(r.taken ?? []));
   useEffect(() => { if (said) sel.current?.focus(); }, [said]);
   const full = nameOf(val.client);
@@ -106,13 +106,13 @@ export function ClientFields(props: ClientPick & { clients: Item[]; gone?: strin
           <span className="pick-add">
             <select ref={sel} name="client" value={val.client} required aria-label="클라이언트" title={full || undefined} onChange={(e) => { setSaid(""); setVal({ ...val, client: e.target.value }); }}>
               <option value="">선택</option>
-              <GoneOption value={val.client} list={list.map((c) => c.code)} name="고른 클라이언트" />
+              <GoneOption value={val.client} list={list.map((c) => c.code)} name="선택한 클라이언트" />
               {list.map((c, i) => <option key={`${i}-${c.code}`} value={c.code}>{c.name}</option>)}
             </select>
             <button type="button" className="btn small" onClick={() => { const was = ask.show(); setName(was?.partner_name ?? ""); setCode(was?.partner_id ?? ""); }}>새로 등록</button>
           </span>
           {said && <small className="muted" role="status">{said}</small>}
-          {props.gone !== undefined && <small className="muted">저장된 클라이언트 「{props.gone}」가 목록에서 지워졌습니다. 다시 골라 주세요.</small>}
+          {props.gone !== undefined && <small className="muted">저장된 클라이언트 「{props.gone}」가 목록에서 삭제되었습니다. 다시 선택해 주세요.</small>}
         </label>
       )}
       <label {...own(clash)}>클라이언트 담당자<input name="client_name" value={val.name} onChange={(e) => setVal({ ...val, name: e.target.value })} maxLength={45} /></label>

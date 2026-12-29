@@ -33,4 +33,4 @@ export const savedNow = <T>(shown: T, mine: T, known: T | undefined): T => (know
 export const takeName = (label: string) => `${label} 그 값으로`;
 export const clashNoteName = (label: string) => `${label} 겹침`;
 /** 칸의 값과 새로 불러온 값(저장된 값, 등록 양식이면 화면이 넣어 주는 값)이 다를 때 칸 옆에 보이는 말 (폼·표 줄 공통) */
-export const clashText = (other: string) => `새로 불러온 값: ${other === "" ? "(빈칸)" : other}`;
+export const clashText = (other: string) => `새로 불러온 값: ${other === "" ? "(미입력)" : other}`;

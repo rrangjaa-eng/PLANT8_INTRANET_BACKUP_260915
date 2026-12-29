@@ -26,7 +26,7 @@ export type Key = "cate" | "price" | "qty" | "days" | "exe" | "company" | "remar
  */
 export const isAdjust = (v: Pick<Vals, "exe" | "adj">) => adjustStatusOf(v.adj, typedAmount(v.exe, true) || 0) === LINE_STATUS.adjust;
 /** 대분류 이름: 지금 목록(name)에 있으면 그 이름, 없으면 고를 때의 이름 */
-export const cate1Of = (v: Vals, name?: (n: number) => string | undefined) => (v.c1 === ETC1 ? v.t1 : name?.(v.c1) || v.n1 || (v.c1 ? "고른 대분류" : ""));
+export const cate1Of = (v: Vals, name?: (n: number) => string | undefined) => (v.c1 === ETC1 ? v.t1 : name?.(v.c1) || v.n1 || (v.c1 ? "선택한 대분류" : ""));
 export const KEYS: { k: Key; label: string; same: (a: Vals, b: Vals) => boolean; take: (to: Vals, from: Vals) => Vals; show: (x: Vals, cateName?: (n: number) => string | undefined) => string }[] = [
   {
     k: "cate", label: "대분류·소분류",
@@ -95,6 +95,6 @@ export const BLANK: Vals = { c1: 0, t1: "", t2: "", price: "", qty: "1", days: "
  * 저장되는 값은 같아도 빈칸에 0 을 적은 것은 적은 것이라 함께 보인다(5차 검토 63) */
 export function tellRow(name: string, orig: Vals, mine: Vals, cateName: (n: number) => string | undefined): string {
   const zero = (k: Key) => (k === "price" || k === "exe") && !orig[k].trim() && !!mine[k].trim();
-  const parts = KEYS.filter((x) => !x.same(orig, mine) || zero(x.k)).map((x) => `${x.label} ${x.show(mine, cateName) || "(빈칸)"}`);
+  const parts = KEYS.filter((x) => !x.same(orig, mine) || zero(x.k)).map((x) => `${x.label} ${x.show(mine, cateName) || "(미입력)"}`);
   return parts.length ? `「${name}」 항목: ${parts.join(", ")}` : "";
 }

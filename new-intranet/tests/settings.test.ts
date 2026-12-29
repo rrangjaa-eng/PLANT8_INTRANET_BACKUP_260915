@@ -120,7 +120,7 @@ describe("세금 계산식", () => {
     expect(checkTaxRules(DEFAULTS.taxRules)).toBe("");
     expect(checkTaxRules([])).not.toBe("");
     expect(checkTaxRules([rule("pay", "")])).toContain("계산식");
-    expect(checkTaxRules([rule("none", ""), rule("none", "")])).toContain("두 번");
+    expect(checkTaxRules([rule("none", ""), rule("none", "")])).toContain("중복");
     expect(checkTaxRules([{ name: "", mode: "none", formula: "" }])).toContain("이름");
     expect(rulesOf([{ name: " a ", mode: "none", formula: "쓰레기" }])).toEqual([{ id: "n:a", name: "a", mode: "none", formula: "" }]);
     expect(rulesOf([{ name: "a", mode: "eval" }])).toBeNull();
@@ -159,9 +159,9 @@ describe("사유 고르기", () => {
     expect(resolveReason(REASON_ETC, "x", [])).toBe("x");
   });
   it("사유가 빈 까닭: 안 고름·기타인데 안 적음·설정에서 빠짐을 나눠 알린다", () => {
-    expect(reasonMissing("", "반려 사유")).toBe("반려 사유를 골라 주세요.");
-    expect(reasonMissing(REASON_ETC, "반려 사유")).toBe("반려 사유를 적어 주세요.");
-    expect(reasonMissing("중복 요청", "반려 사유")).toMatch(/「중복 요청」은 그사이 설정에서 빠졌습니다. 다시 골라/);
+    expect(reasonMissing("", "반려 사유")).toBe("반려 사유를 선택해 주세요.");
+    expect(reasonMissing(REASON_ETC, "반려 사유")).toBe("반려 사유를 입력해 주세요.");
+    expect(reasonMissing("중복 요청", "반려 사유")).toMatch(/「중복 요청」은 그사이 설정에서 제외되었습니다. 다시 선택/);
   });
   it("목록 검사와 저장 → 읽기", () => {
     expect(checkReasons(list, "사유")).toBe("");
@@ -184,7 +184,7 @@ describe("세금 식 (점검)", () => {
     expect(ruleCalc(vat, 100_000)).toEqual({ kind: "vat", amount: 10_000, pay: 110_000 });
   });
   it("빼기 식이 공급가보다 크면 저장 검사에서 거른다 (읽을 때는 그대로 둔다)", () => {
-    expect(checkFormula("공급가*2", "sub")).toMatch(/지급 금액이 0보다 작게/);
+    expect(checkFormula("공급가*2", "sub")).toMatch(/지급 금액이 0보다 작아/);
     expect(checkFormula("공급가*2")).toBe("");
     expect(checkFormula("반올림(공급가 * 3.3%)", "sub")).toBe("");
     const list = [{ name: "이상한 빼기", mode: "sub" as TaxMode, formula: "공급가*2" }];

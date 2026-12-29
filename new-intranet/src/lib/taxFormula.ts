@@ -28,7 +28,7 @@ export type TaxRule = { id?: string; name: string; mode: TaxMode; formula: strin
 export const TAX_NONE = "없음";
 export const taxNameOf = (v: string | null | undefined) => (v ?? "").trim() || TAX_NONE;
 
-export const TAX_MODE_LABEL: Record<TaxMode, string> = { add: "세액을 더하기", sub: "세액을 빼기", pay: "지급 금액을 식으로", none: "계산 없음" };
+export const TAX_MODE_LABEL: Record<TaxMode, string> = { add: "세액 가산", sub: "세액 차감", pay: "지급 금액 계산식", none: "계산 없음" };
 export const FORMULA_MAX = 200;
 
 export const FORMULA_VAT = "반올림(공급가 * 10%)";
@@ -73,9 +73,9 @@ function tokens(src: string): Tok[] {
     if (s.startsWith("공급가", i)) { out.push({ t: "var" }); i += 3; continue; }
     const fn = FUNC_NAMES.find((f) => s.startsWith(f, i));
     if (fn) { out.push({ t: "fn", v: fn }); i += fn.length; continue; }
-    if (c === ",") throw new FormulaError("숫자에 쉼표를 쓰지 말아 주세요. (예: 1000000)");
-    if (c === "%") throw new FormulaError("% 는 숫자 바로 뒤에만 쓸 수 있습니다. (예: 공급가 * 10%)");
-    throw new FormulaError(`「${s.slice(i, i + 6)}」 부분을 읽을 수 없습니다. 공급가·숫자·+ - * /·괄호·반올림·올림·버림·절사10 만 쓸 수 있습니다.`);
+    if (c === ",") throw new FormulaError("숫자에 쉼표를 사용하지 말아 주세요. (예: 1000000)");
+    if (c === "%") throw new FormulaError("% 는 숫자 바로 뒤에만 사용할 수 있습니다. (예: 공급가 * 10%)");
+    throw new FormulaError(`「${s.slice(i, i + 6)}」 부분을 읽을 수 없습니다. 공급가·숫자·+ - * /·괄호·반올림·올림·버림·절사10 만 사용할 수 있습니다.`);
   }
   return out;
 }
@@ -83,12 +83,12 @@ function tokens(src: string): Tok[] {
 /** 식을 계산한다. 읽을 수 없으면 FormulaError */
 function evaluate(src: string, supply: number): number {
   const tk = tokens(src);
-  if (!tk.length) throw new FormulaError("계산식을 적어 주세요.");
+  if (!tk.length) throw new FormulaError("계산식을 입력해 주세요.");
   let p = 0;
   let depth = 0;
   const peekOp = (v: string) => { const t = tk[p]; return !!t && t.t === "op" && t.v === v; };
   const need = (v: string) => {
-    if (!peekOp(v)) throw new FormulaError(v === ")" ? "닫는 괄호 ) 가 빠졌습니다." : `「${v}」 가 있어야 할 자리입니다.`);
+    if (!peekOp(v)) throw new FormulaError(v === ")" ? "닫는 괄호 ) 가 누락되었습니다." : `「${v}」 가 있어야 할 자리입니다.`);
     p++;
   };
   const expr = (): number => {
@@ -143,7 +143,7 @@ function evaluate(src: string, supply: number): number {
   const v = expr();
   if (p < tk.length) {
     const t = tk[p];
-    throw new FormulaError(t.t === "op" && t.v === ")" ? "여는 괄호 ( 가 빠졌습니다." : "식 사이에 + - * / 가 빠진 곳이 있습니다.");
+    throw new FormulaError(t.t === "op" && t.v === ")" ? "여는 괄호 ( 가 누락되었습니다." : "식 사이에 + - * / 가 누락된 곳이 있습니다.");
   }
   if (!Number.isFinite(v)) throw new FormulaError("계산 결과가 숫자가 아닙니다.");
   return v;
@@ -154,14 +154,14 @@ function evaluate(src: string, supply: number): number {
  * mode 가 「세액을 빼기」면 빼는 세액이 공급가보다 커서 지급 금액이 0보다 작아지는 식도 거른다 (예: 「공급가*2」).
  */
 export function checkFormula(src: string, mode?: TaxMode): string {
-  if (src.length > FORMULA_MAX) return `계산식이 너무 깁니다. ${FORMULA_MAX}자 안으로 적어 주세요.`;
+  if (src.length > FORMULA_MAX) return `계산식이 너무 깁니다. ${FORMULA_MAX}자 안으로 입력해 주세요.`;
   try {
     for (const n of [0, 1, 9, 12_345, 1_000_000, 987_654_321]) {
       const v = evaluate(src, n);
-      if (v < 0) return `공급가 ${n.toLocaleString("ko-KR")}원일 때 계산 결과가 0보다 작게 나옵니다. 식을 확인해 주세요.`;
+      if (v < 0) return `공급가 ${n.toLocaleString("ko-KR")}원일 때 계산 결과가 0보다 작습니다. 식을 확인해 주세요.`;
       if (Math.abs(v) > MAX_BIG) return "계산 결과가 너무 큽니다. 식을 확인해 주세요.";
       if (mode === "sub" && Math.round(tidy(v)) > n)
-        return `공급가 ${n.toLocaleString("ko-KR")}원일 때 빼는 세액이 공급가보다 커서 지급 금액이 0보다 작게 나옵니다. 식을 확인해 주세요.`;
+        return `공급가 ${n.toLocaleString("ko-KR")}원일 때 차감하는 세액이 공급가보다 커서 지급 금액이 0보다 작아집니다. 식을 확인해 주세요.`;
     }
     return "";
   } catch (e) {
@@ -260,19 +260,19 @@ export const taxCalcBy = (rules: readonly TaxRule[], tax: string | null | undefi
  */
 export function checkTaxRules(list: TaxRule[], strict = true): string {
   const active = list.filter((r) => !r.off);
-  if (!active.length) return "세금 구분을 하나 이상 두어 주세요.";
-  if (active.length > 20) return "세금 구분은 20개까지 둘 수 있습니다.";
-  if (list.length > 60) return "지운 세금 구분이 너무 많이 쌓였습니다. 시스템 담당에게 정리를 요청해 주세요.";
+  if (!active.length) return "세금 구분을 하나 이상 등록해 주세요.";
+  if (active.length > 20) return "세금 구분은 20개까지 등록할 수 있습니다.";
+  if (list.length > 60) return "삭제한 세금 구분이 너무 많이 쌓였습니다. 시스템 담당에게 정리를 요청해 주세요.";
   const seen = new Set<string>();
   for (const r of list) {
     if (!r.name) return "이름이 비어 있는 세금 구분이 있습니다.";
     // QUOTATION_PAYMENT.tax 칸이 45자
-    if (r.name.length > 45) return `세금 구분 「${r.name}」${josa(String(r.name), "이가")} 너무 깁니다. 45자 안으로 적어 주세요.`;
-    if (seen.has(r.name)) return `세금 구분 「${r.name}」${josa(String(r.name), "이가")} 두 번 들어 있습니다.`;
+    if (r.name.length > 45) return `세금 구분 「${r.name}」${josa(String(r.name), "이가")} 너무 깁니다. 45자 안으로 입력해 주세요.`;
+    if (seen.has(r.name)) return `세금 구분 「${r.name}」${josa(String(r.name), "이가")} 중복되어 있습니다.`;
     seen.add(r.name);
-    if (!(r.mode in TAX_MODE_LABEL)) return `세금 구분 「${r.name}」의 계산 방식을 다시 골라 주세요.`;
+    if (!(r.mode in TAX_MODE_LABEL)) return `세금 구분 「${r.name}」의 계산 방식을 다시 선택해 주세요.`;
     if (r.mode !== "none") {
-      if (!r.formula.trim()) return `세금 구분 「${r.name}」의 계산식을 적어 주세요. 계산하지 않으려면 방식을 「계산 없음」으로 골라 주세요.`;
+      if (!r.formula.trim()) return `세금 구분 「${r.name}」의 계산식을 입력해 주세요. 계산하지 않으려면 방식을 「계산 없음」으로 선택해 주세요.`;
       const bad = checkFormula(r.formula, strict ? r.mode : undefined);
       if (bad) return `세금 구분 「${r.name}」의 계산식: ${bad}`;
     }

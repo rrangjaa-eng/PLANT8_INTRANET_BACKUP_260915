@@ -34,9 +34,9 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
       </div>
       <Flash q={q} />
       <p className="muted">
-        견적 항목과 법인카드 내역에서 고르는 대분류·소분류입니다.
-        이름을 바꾸면 그 이름이 적혀 있던 항목·법인카드 내역도 새 이름으로 바뀝니다(관리팀·대표 승인이 끝난 프로젝트는 그대로). 쓰이고 있는 분류는 지울 수 없습니다.
-        더 쓰지 않는 분류는 「사용 중지」를 누르면 새로 고르는 칸에서 빠집니다. 이미 적은 항목은 그대로 남고, 「다시 사용」으로 되돌릴 수 있습니다.
+        견적 항목과 법인카드 내역에서 선택하는 대분류·소분류입니다.
+        이름을 바꾸면 그 이름을 사용하던 항목·법인카드 내역도 새 이름으로 바뀝니다(관리팀·대표 승인이 끝난 프로젝트는 그대로). 사용 중인 분류는 삭제할 수 없습니다.
+        더 이상 사용하지 않는 분류는 「사용 중지」를 누르면 선택 목록에서 제외됩니다. 이미 입력한 항목은 그대로 유지되고, 「다시 사용」으로 되돌릴 수 있습니다.
       </p>
       <div className="panel">
         <ActionForm action={addCate1} className="filters">
@@ -47,12 +47,12 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
       </div>
       <div className="tbl-wrap">
         <table>
-          <thead><tr><th>번호</th><th>대분류</th><th>소분류</th><th>쓰인 항목</th><th>상태</th><th>관리</th></tr></thead>
+          <thead><tr><th>번호</th><th>대분류</th><th>소분류</th><th>사용 항목</th><th>상태</th><th>관리</th></tr></thead>
           <tbody>
             {c1s.map((c) => (
               <tr key={c.cate_num} className={sel?.cate_num === c.cate_num ? "picked" : undefined}>
                 <td className="c">{c.cate_num}</td>
-                <td>{c.cate_title}{isFixedCate1(c.cate_num) && <small className="muted"> (고정: 직접 적는 칸)</small>}</td>
+                <td>{c.cate_title}{isFixedCate1(c.cate_num) && <small className="muted"> (고정: 직접 입력하는 칸)</small>}</td>
                 <td className="c">{subsOf(c.cate_num).length}개</td>
                 <td className="c">{usage.c1.get(c.cate_num) ?? 0}건</td>
                 <td className="c nowrap">{c.stopped ? <span className="muted">사용 중지</span> : "사용 중"}</td>
@@ -65,13 +65,13 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                       <input type="hidden" name="stop" value={c.stopped ? "0" : "1"} />
                       {c.stopped
                         ? <button className="btn small" type="submit" aria-label={`대분류 ${c.cate_title} 다시 사용`}>다시 사용</button>
-                        : <ConfirmButton className="btn small" message={`대분류 「${c.cate_title}」${josa(String(c.cate_title), "을를")} 사용 중지하시겠습니까?\n이미 적은 항목은 그대로 남고, 이 대분류와 그 아래 소분류가 새로 고르는 칸에서 빠집니다.`}>사용 중지</ConfirmButton>}
+                        : <ConfirmButton className="btn small" message={`대분류 「${c.cate_title}」${josa(String(c.cate_title), "을를")} 사용 중지하시겠습니까?\n이미 입력한 항목은 그대로 유지되고, 이 대분류와 그 아래 소분류가 선택 목록에서 제외됩니다.`}>사용 중지</ConfirmButton>}
                     </ActionForm>
                   )}
                   {!isFixedCate1(c.cate_num) && (
                     <ActionForm ver={verOf(c, CATE1_VER)} action={removeCate1}>
                       <input type="hidden" name="num" value={c.cate_num} />
-                      <DelButton message={`대분류 「${c.cate_title}」${josa(String(c.cate_title), "을를")} 지우시겠습니까?`} what={`대분류 ${c.cate_title}`} />
+                      <DelButton message={`대분류 「${c.cate_title}」${josa(String(c.cate_title), "을를")} 삭제하시겠습니까?`} what={`대분류 ${c.cate_title}`} />
                     </ActionForm>
                   )}
                 </td>
@@ -85,9 +85,9 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
       {sel && (
         <div className="panel mt12 anchor" id="detail">
           <h2>「{sel.cate_title}」 소분류</h2>
-          {!!sel.stopped && <p className="muted">이 대분류는 사용 중지되어 있어, 아래 소분류도 모두 새로 고르는 칸에 나오지 않습니다.</p>}
+          {!!sel.stopped && <p className="muted">이 대분류는 사용 중지되어 있어, 아래 소분류도 모두 선택 목록에 표시되지 않습니다.</p>}
           {fixed ? (
-            <p className="muted">「기타」는 견적 항목에서 분류 이름을 직접 적게 하는 고정 분류라 바꿀 수 없습니다.</p>
+            <p className="muted">「기타」는 견적 항목에서 분류 이름을 직접 입력하게 하는 고정 분류라 바꿀 수 없습니다.</p>
           ) : (
             <>
               <ActionForm ver={verOf(sel, CATE1_VER)} action={renameCate1Action} className="filters">
@@ -104,14 +104,14 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
               </ActionForm>
               {twice.size > 0 && (
                 <p className="muted">
-                  같은 이름이 두 번 들어 있는 소분류가 있습니다({[...twice].join(", ")}). 옛 자료에 그대로 있던 것으로, 쓰인 항목이 0건인 쪽은 지워도 됩니다.
+                  이름이 중복된 소분류가 있습니다({[...twice].join(", ")}). 예전 자료에 있던 것으로, 사용 항목이 0건인 쪽은 삭제해도 됩니다.
                 </p>
               )}
             </>
           )}
           <div className="tbl-wrap mt8">
             <table>
-              <thead><tr><th>번호</th><th>소분류 이름</th><th>순서</th><th>쓰인 항목</th><th>상태</th><th>관리</th></tr></thead>
+              <thead><tr><th>번호</th><th>소분류 이름</th><th>순서</th><th>사용 항목</th><th>상태</th><th>관리</th></tr></thead>
               <tbody>
                 {subs.map((x) => {
                   const lock = fixed || isFixedCate2(x.NUM);
@@ -137,11 +137,11 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                               <input type="hidden" name="stop" value={x.stopped ? "0" : "1"} />
                               {x.stopped
                                 ? <button className="btn small" type="submit" aria-label={`소분류 ${x.SUBCATE_TIT} 다시 사용`}>다시 사용</button>
-                                : <ConfirmButton className="btn small" message={`소분류 「${x.SUBCATE_TIT}」${josa(String(x.SUBCATE_TIT), "을를")} 사용 중지하시겠습니까?\n이미 적은 항목은 그대로 남고, 새로 고르는 칸에서만 빠집니다.`}>사용 중지</ConfirmButton>}
+                                : <ConfirmButton className="btn small" message={`소분류 「${x.SUBCATE_TIT}」${josa(String(x.SUBCATE_TIT), "을를")} 사용 중지하시겠습니까?\n이미 입력한 항목은 그대로 유지되고, 선택 목록에서만 제외됩니다.`}>사용 중지</ConfirmButton>}
                             </ActionForm>
                             <ActionForm ver={verOf(x, CATE2_VER)} action={removeCate2}>
                               <input type="hidden" name="num" value={x.NUM} />
-                              <DelButton message={`소분류 「${x.SUBCATE_TIT}」${josa(String(x.SUBCATE_TIT), "을를")} 지우시겠습니까?`} what={`소분류 ${x.SUBCATE_TIT}`} />
+                              <DelButton message={`소분류 「${x.SUBCATE_TIT}」${josa(String(x.SUBCATE_TIT), "을를")} 삭제하시겠습니까?`} what={`소분류 ${x.SUBCATE_TIT}`} />
                             </ActionForm>
                           </>
                         )}
@@ -153,7 +153,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
               </tbody>
             </table>
           </div>
-          <p className="muted mb0">순서는 고르는 칸에 나오는 차례입니다(작은 수가 먼저).</p>
+          <p className="muted mb0">순서 숫자가 작을수록 선택 목록에서 먼저 표시됩니다.</p>
         </div>
       )}
     </>

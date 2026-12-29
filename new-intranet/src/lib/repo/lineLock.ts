@@ -18,11 +18,11 @@ export const isOrphanCardLine = async (line: Pick<LineRow, "card_num" | "pro_num
 type ProjectState = Parameters<typeof lineEditable>[1];
 
 /** 그사이 지워진 항목 */
-export const GONE_LINE = "그사이 지워진 항목입니다. 화면을 새로 불러와 확인해 주세요.";
+export const GONE_LINE = "그사이 삭제된 항목입니다. 화면을 새로 불러와 확인해 주세요.";
 /** 고칠 수 없는 항목(lineEditable 이 거짓)의 까닭 */
 export const offWhy = (p: ProjectState, line: Parameters<typeof isCardLine>[0]): OffWhy => (projectLocked(p) ? "locked" : isCardLine(line) ? "card" : "stuck");
 /** 항목 하나를 고치거나 지울 수 없다는 안내 */
-export const offMsg = (p: ProjectState, line: Parameters<typeof isCardLine>[0], verb: "고칠" | "지울") => `${offWhyText(offWhy(p, line), p)} ${verb} 수 없습니다. 화면을 새로 불러와 확인해 주세요.`;
+export const offMsg = (p: ProjectState, line: Parameters<typeof isCardLine>[0], verb: "수정할" | "삭제할") => `${offWhyText(offWhy(p, line), p)} ${verb} 수 없습니다. 화면을 새로 불러와 확인해 주세요.`;
 
 /**
  * 견적 줄을 고치거나 지우기 직전의 잠금·재확인. 줄을 바꾸는 쓰기(lines.updateLine·updateLineCells·deleteLine)는
@@ -46,7 +46,7 @@ type LockOpts = { forDelete?: false; mayDropOrphanCard?: false } | { forDelete: 
 /** 줄을 잠그고 고쳐도 되는지 본다. 안 되면 까닭을 돌려준다: 여러 줄을 함께 저장할 때는 하나에서 멈추지 않고 모두 모아 알려야 한다 */
 async function holdLine(line: LineRow, c: Db, opts: LockOpts): Promise<{ held: LockedLine } | { why: "gone" | "stale" | OffWhy; msg: string; p?: ProjectState }> {
   const p = await one<ProjectState>("SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE", [line.pro_num], c);
-  if (!p) throw new StaleForm("그사이 지워진 프로젝트입니다.");
+  if (!p) throw new StaleForm("그사이 삭제된 프로젝트입니다.");
   // 지울 때는 몇 번째 항목이었는지도 읽으므로(lineOrder.linePos) 프로젝트의 항목을 모두 번호 순으로 잠근다
   if (opts.forDelete) await lockProjectLines(line.pro_num, c);
   const now = await one<LineRow>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [line.num], c);
@@ -56,8 +56,8 @@ async function holdLine(line: LineRow, c: Db, opts: LockOpts): Promise<{ held: L
   const orphanCard =
     !!opts.mayDropOrphanCard &&
     (await isOrphanCardLine(now, c, true));
-  if (orphanCard ? projectLocked(p) : !lineEditable(now, p, pay)) return { why: offWhy(p, now), msg: offMsg(p, now, opts.forDelete ? "지울" : "고칠"), p };
-  if (opts.forDelete && pay) return { why: "stuck", msg: `그사이 페이먼트(P.NO ${pay.num})에 묶였습니다. 페이먼트를 먼저 지워 주세요.` };
+  if (orphanCard ? projectLocked(p) : !lineEditable(now, p, pay)) return { why: offWhy(p, now), msg: offMsg(p, now, opts.forDelete ? "삭제할" : "수정할"), p };
+  if (opts.forDelete && pay) return { why: "stuck", msg: `그사이 페이먼트(P.NO ${pay.num})에 묶였습니다. 페이먼트를 먼저 삭제해 주세요.` };
   // 고칠 수 있는 줄인지 먼저 본 뒤에 지문을 본다: 승인요청도 지문(상태)을 바꾸므로, 지문을 먼저 보면 더는 고칠 수 없는 줄에 「다시 채웠으니 한 번 더 저장」이라고 알렸다(3차 검토 4)
   if (!sameVer(opts.forDelete ? opts.seen : verOf(line, LINE_VER), verOf(now, opts.forDelete ? LINE_DELETE_VER : LINE_VER))) return { why: "stale", msg: opts.forDelete ? STALE_DELETE : STALE_SAVE };
   return { held: now as LockedLine };
@@ -105,9 +105,9 @@ export async function fixLineCompany(
     const p = await one<ProjectState>("SELECT confirm_admin, confirm_ceo FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
     const line = await one<LineRow>("SELECT * FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [num], c);
     if (!p || !line || line.pro_num !== proNum) throw new StaleForm(GONE_LINE);
-    if (!projectLocked(p)) throw new FormError("그사이 승인이 풀린 프로젝트입니다. 항목 「수정」으로 고쳐 주세요.");
+    if (!projectLocked(p)) throw new FormError("그사이 승인이 해제된 프로젝트입니다. 항목의 「수정」 단추로 저장해 주세요.");
     if (!canFixCompany(me, line, p) || (await paymentForLine(proNum, num, c)))
-      throw new FormError("승인이 끝난 프로젝트의 업체명은 아직 페이먼트를 올리지 않은 항목에서만 관리팀·대표가 고칠 수 있습니다.");
+      throw new FormError("승인이 끝난 프로젝트의 업체명은 아직 페이먼트를 올리지 않은 항목에서만 관리팀·대표가 수정할 수 있습니다.");
     if ((line.quo_company ?? "").trim() !== was.trim()) return "changed";
     await holdPartner(company, c, line.quo_company);
     const before = (await getLine(num, c))!;

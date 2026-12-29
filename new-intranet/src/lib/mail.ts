@@ -41,7 +41,7 @@ export function rejectMail(opts: {
     ["업체", t(opts.payment.com_name)],
     ["금액", money],
     ["지급희망일", showDate(opts.payment.pay_date)],
-    ["반려한 사람", t(opts.actorName)],
+    ["반려자", t(opts.actorName)],
     ["반려 사유", t(opts.reason).replace(/\r\n?/g, "\n").split("\n").map((x) => x.trimEnd()).join(`\n${indent}`)],
   ];
   const writer = t(opts.writerName);
@@ -53,7 +53,7 @@ export function rejectMail(opts: {
     "",
     ...items.filter(([, v]) => v).map(([k, v]) => `- ${k}: ${v}`),
     "",
-    "인트라넷의 페이먼트 화면에서 내용을 고친 뒤 다시 승인요청해 주세요.",
+    "인트라넷의 페이먼트 화면에서 내용을 수정한 뒤 다시 승인요청해 주세요.",
     ...(opts.siteUrl ? [`바로가기: ${opts.siteUrl.replace(/\/+$/, "")}/payments/request?num=${opts.payment.num}`] : []),
     "",
     `${site || "인트라넷"}에서 자동으로 보낸 메일입니다.`,
@@ -92,7 +92,7 @@ export function smtpConfig(s: Settings) {
 async function deliver(s: Settings, to: string, subject: string, text: string) {
   const c = smtpConfig(s);
   if (!c) throw new Error("SMTP 설정 없음");
-  if (!isMailPort(c.port)) throw new Error(`메일 포트는 ${MAIL_PORTS.join("·")} 가운데 하나만 쓸 수 있습니다. (지금 ${c.port})`);
+  if (!isMailPort(c.port)) throw new Error(`메일 포트는 ${MAIL_PORTS.join("·")} 가운데 하나만 사용할 수 있습니다. (지금 ${c.port})`);
   const t = nodemailer.createTransport({
     host: c.host,
     port: c.port,
@@ -161,7 +161,7 @@ export async function sendRejectMail(p: Payment, step: string, actorName: string
 export async function sendTestMail(to: string, actorName: string): Promise<{ ok: boolean; error: string }> {
   const s = await getSettings();
   const subject = `${s.mailPrefix.trim()} 메일 발송 시험`.trim();
-  const text = [`${actorName}님이 시스템 설정 화면에서 보낸 시험 메일입니다.`, "", "이 메일이 보이면 반려 메일도 같은 설정으로 나갑니다."].join("\n");
+  const text = [`${actorName}님이 시스템 설정 화면에서 보낸 시험 메일입니다.`, "", "이 메일을 받았다면 반려 메일도 같은 설정으로 발송됩니다."].join("\n");
   try {
     await deliver(s, to, subject, text);
     await logMail(0, to, subject, "sent");

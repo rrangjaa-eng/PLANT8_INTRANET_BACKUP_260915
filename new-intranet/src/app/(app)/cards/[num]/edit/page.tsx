@@ -30,7 +30,7 @@ async function editView(me: Member, num: number, q: Record<string, string>) {
   const p = c.event_num ? await getProject(c.event_num) : undefined;
   // 목록에서 안 보이는 내역은 없는 것으로 본다 (열람 규칙 하나: rules.canSeeCardUse)
   if (!canSeeCardUse(me, c, p ?? null)) redirect(withMsg("/cards", "사용 내역을 찾을 수 없습니다.", "error"));
-  const why = cardUseBlock(me, c, p ?? null, "고칠");
+  const why = cardUseBlock(me, c, p ?? null, "수정할");
   if (why) redirect(withMsg("/cards", why, "error"));
   return (
     <div className="m-page">

@@ -5,7 +5,7 @@ import { parseDetail } from "../auditLabels";
 import { nameKey, sameName, teamName, type Member } from "../roles";
 import { teamNameSql } from "../roleSql";
 import { paymentStage } from "../rules";
-import { DUE_WITH_APPROVAL } from "./paymentAudit";
+import { dueByApproval } from "./paymentAudit";
 import { changedSinceRejects } from "./paymentReject";
 import { getPayments, type Payment } from "./payments";
 
@@ -55,7 +55,7 @@ export async function dueChanges(pays: { num: number; due_date: string | null }[
     if (!c) continue;
     out.set(n, { before: out.get(n)?.before || c[0] || c[1], after: c[1], at: l.created_at });
     const note = noteOf(l.detail);
-    if (!c[1] && note && note !== DUE_WITH_APPROVAL) cleared.add(n);
+    if (!c[1] && note && !dueByApproval(note)) cleared.add(n);
     else cleared.delete(n);
   }
   for (const [n, x] of out) if (x.after !== now.get(n) || x.before === x.after || cleared.has(n)) out.delete(n);

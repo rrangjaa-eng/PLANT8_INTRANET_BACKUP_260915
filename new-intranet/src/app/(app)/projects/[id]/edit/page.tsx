@@ -47,7 +47,7 @@ async function editView(me: Member, id: number, q: Record<string, string>) {
       {/* 스스로 DB 를 읽는 부품은 여기서 불러 같은 시점으로 읽는다(부품으로 두면 화면을 돌려준 뒤에 따로 읽는다, 삼-04) */}
       {await SyncDropNote({ refs: [{ tbl: "fone_project", pk: p.pro_num, what: "이 프로젝트", ...projectDropFix({ can: canEditProject(me, p), here: true, invoice: isMgmt(me) }) }] })}
       {last && projectReturned({ ...p, last_action: last.action }) && (
-        <div className="flash error" role="alert">{PROJECT_REJECT_LABEL[last.action as ProjectRejectAction]} · {last.actor_name} · {showStamp(last.created_at)}{last.reason ? <><br />사유: {last.reason}</> : null}<br />고친 뒤 프로젝트 목록의 담당자 칸에서 다시 승인요청해 주세요.</div>
+        <div className="flash error" role="alert">{PROJECT_REJECT_LABEL[last.action as ProjectRejectAction]} · {last.actor_name} · {showStamp(last.created_at)}{last.reason ? <><br />사유: {last.reason}</> : null}<br />수정한 뒤 프로젝트 목록의 담당자 칸에서 다시 승인요청해 주세요.</div>
       )}
       {await CarryNote({ p })}
       {await LastEdit({ of: "project", num: p.pro_num })}

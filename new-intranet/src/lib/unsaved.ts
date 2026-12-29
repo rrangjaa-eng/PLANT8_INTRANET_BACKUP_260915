@@ -17,9 +17,9 @@ export const UNSAVED_ATTR = "data-unsaved";
 export const UNSAVED_EVENT = "p8:unsaved";
 /** 「다시 채운 화면」 수가 바뀜 → InputGuard 가 표시를 다시 맞춘다 */
 export const UNSAVED_RECHECK = "p8:unsaved-recheck";
-export const PRINT_BLOCKED = "저장하지 않은 고침이 있습니다. 저장한 뒤 인쇄해 주세요.";
+export const PRINT_BLOCKED = "저장하지 않은 수정 내용이 있습니다. 저장한 뒤 인쇄해 주세요.";
 export const STALE_ATTR = "data-stale";
-export const PRINT_STALE = "화면을 새로 받는 중입니다. 잠시 뒤 다시 인쇄해 주세요.";
+export const PRINT_STALE = "화면을 새로 불러오는 중입니다. 잠시 뒤 다시 인쇄해 주세요.";
 
 /** 옛 모습으로 되살아난 화면을 새로 받는 중이라는 표시 */
 export function markStale(on: boolean): void {
@@ -73,7 +73,7 @@ export const leaveHeld = () => [...new Set(leaves.values())].join("\n");
 /** 떠나겠다고 답했다: 이어지는 beforeunload 가 한 번 더 묻지 않게 비운다. 화면에 남아 상태가 바뀌면 다시 등록된다 */
 export const passLeave = () => leaves.clear();
 
-const LEAVE = "저장하지 않은 입력이 있습니다. 이 화면을 떠나면 적은 내용이 사라집니다.";
+const LEAVE = "저장하지 않은 입력이 있습니다. 이 화면을 떠나면 입력한 내용이 사라집니다.";
 /** 떠나기 전에 물을 말. 물을 것이 없으면 "" */
 export const leaveAsk = (dirty: boolean, held: string) => {
   const why = [held, dirty ? LEAVE : ""].filter(Boolean).join("\n");

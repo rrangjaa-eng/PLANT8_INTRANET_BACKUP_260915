@@ -43,7 +43,7 @@ export async function GET(req: Request, { params }: Ctx) {
 export async function PATCH(req: Request, { params }: Ctx) {
   return change(req, async (me) => {
     const q = new URL(req.url).searchParams, kind = q.get("kind"), t = targetOf(q);
-    if (!isFileKind(kind)) throw new FormError("증빙 종류를 다시 골라 주세요.");
+    if (!isFileKind(kind)) throw new FormError("증빙 종류를 다시 선택해 주세요.");
     return { ok: true, msg: "", files: await setFileKind(me, t, idOf((await params).id), kind, q.get("was") ?? undefined), edit: await editableAt(t) };
   });
 }

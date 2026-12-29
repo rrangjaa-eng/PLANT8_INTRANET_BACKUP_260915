@@ -50,5 +50,7 @@ export const auditPayment = (me: Member, before: Payment | undefined, after: Pay
  */
 export const auditDue = (me: Member, p: Named, before: string, after: string, db: Db = pool(), note?: string) =>
   audit(me, { ...entryOf(p), action: "수정", before: { pay_due: showDate(before) }, after: { pay_due: showDate(after) }, note }, db);
-/** 관리팀 승인과 함께 적은 날짜의 메모 */
-export const DUE_WITH_APPROVAL = "관리팀 승인과 함께 적음";
+/** 관리팀 승인과 함께 적은 날짜의 메모. 2026-12-29 전 기록은 끝말이 달라, 읽을 때는 앞머리로 견준다(dueByApproval) */
+const BY_APPROVAL = "관리팀 승인과 함께 ";
+export const DUE_WITH_APPROVAL = `${BY_APPROVAL}입력`;
+export const dueByApproval = (note: string) => note.startsWith(BY_APPROVAL);

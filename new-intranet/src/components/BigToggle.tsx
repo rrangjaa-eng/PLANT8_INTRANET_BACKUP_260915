@@ -14,5 +14,5 @@ export function BigToggle({ on }: { on: boolean }) {
     }
     document.cookie = `big=${next ? "1" : "0"}; path=/; max-age=31536000; samesite=lax`;
   }
-  return <button type="button" className="big-toggle" aria-pressed={big} onClick={toggle} title="글자와 단추를 크게 봅니다">{big ? "기본 크기" : "크게 보기"}</button>;
+  return <button type="button" className="big-toggle" aria-pressed={big} onClick={toggle} title="글자와 단추를 크게 표시합니다">{big ? "기본 크기" : "크게 보기"}</button>;
 }

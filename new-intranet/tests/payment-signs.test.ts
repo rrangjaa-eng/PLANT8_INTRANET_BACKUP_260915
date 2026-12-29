@@ -242,7 +242,7 @@ describe("요청서 화면", () => {
     const h = await page(n, admin);
     expect(h).not.toMatch(/같은 업체|같은 금액/);
     expect(h).not.toContain(`P.NO ${twin}`);
-    expect(h).toMatch(/다음 결재 건 \(오래 기다린 순, \d+건\)/);
+    expect(h).toMatch(/다음 결재 건 \(대기 기간이 긴 순, \d+건\)/);
   });
 });
 

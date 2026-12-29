@@ -207,7 +207,7 @@ function snapshot(form: HTMLFormElement): Rec {
     if (SKIP.has(type)) return;
     const v = valueOf(el, type);
     const orig = base.get(el);
-    const text = locked(el) || (orig !== undefined && sameField(orig, v, el.name)) ? undefined : `${labelOf(el)}: ${shown(el, type, v) || "(빈칸)"}`;
+    const text = locked(el) || (orig !== undefined && sameField(orig, v, el.name)) ? undefined : `${labelOf(el)}: ${shown(el, type, v) || "(미입력)"}`;
     const kept = asSent.get(el), asIs = kept !== undefined && sameField(kept, v, el.name);
     fields.push([key, typeof v === "string" ? v : el.value, typeof v === "boolean" ? v : null, kept ?? orig, clashes.has(el) && !asIs, text]);
   });
@@ -318,7 +318,7 @@ function markClash(el: El, type: string, other: string | boolean) {
 function notePass(el: El) {
   if (el.dataset.passNote) return;
   el.dataset.passNote = "1";
-  const { remove } = noteAt(el, el, "비밀번호는 보관하지 않아 비워졌습니다. 바꾸려면 다시 적어 주세요.");
+  const { remove } = noteAt(el, el, "비밀번호는 보관하지 않아 비워졌습니다. 바꾸려면 다시 입력해 주세요.");
   el.addEventListener("input", () => { delete el.dataset.passNote; remove(); }, { once: true });
 }
 /** 채운 칸이 접힌 곳(반려 사유 창, 접어 둔 목록) 안에 있으면 펼친다: 접힌 채로는 채운 것이 보이지 않는다(5차 검토 17) */

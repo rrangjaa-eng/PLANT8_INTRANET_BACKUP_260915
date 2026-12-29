@@ -37,8 +37,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const missing = (list: string[]): ZipEntry | null => {
     if (!list.length) return null;
     // 메모장이 한글을 바로 읽게 BOM 을 붙인다
-    const b = Buffer.from(`\ufeff아래 파일은 담지 못했습니다. 보관 기간(${FILE_KEEP_YEARS}년)이 지났거나 파일을 찾을 수 없습니다.\r\n\r\n${list.join("\r\n")}\r\n`, "utf8");
-    return { name: "담지 못한 파일.txt", bytes: b.length, crc32: crc32(b), open: async () => (async function* () { yield b; })() };
+    const b = Buffer.from(`\ufeff아래 파일은 포함하지 못했습니다. 보관 기간(${FILE_KEEP_YEARS}년)이 지났거나 파일을 찾을 수 없습니다.\r\n\r\n${list.join("\r\n")}\r\n`, "utf8");
+    return { name: "포함하지 못한 파일.txt", bytes: b.length, crc32: crc32(b), open: async () => (async function* () { yield b; })() };
   };
   const it = zipStream(entries, missing);
   const body = new ReadableStream<Uint8Array>({
@@ -56,7 +56,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   });
   // 10분 안에 같은 글이면 한 번만 적는다(auditView). 그사이 증빙이 바뀌었으면 다른 것을 받은 것이라 따로 남게 목록의 지문을 함께 적는다
   const gone = files.filter((f) => f.gone).length, mark = verOf({ list: files.map((f) => `${f.id}:${f.kind}:${f.gone}`).join() }, ["list"]).slice(0, 8);
-  await auditView(me, { kind: "payment", pro: p.pro_num, title: p.project_name ?? "", note: `증빙 모두 받기 요청: 담는 것 ${files.length - gone}개${gone ? `, 보관 기간이 지나 못 담는 것 ${gone}개` : ""} (목록 ${mark})` });
+  await auditView(me, { kind: "payment", pro: p.pro_num, title: p.project_name ?? "", note: `증빙 모두 받기 요청: 포함 ${files.length - gone}개${gone ? `, 보관 기간이 지나 제외 ${gone}개` : ""} (목록 ${mark})` });
   return new Response(body, {
     headers: {
       "Content-Type": "application/zip",

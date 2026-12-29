@@ -12,7 +12,7 @@ export function CopyButton({ text, what }: { text: string; what: string }) {
   return (
     <>
       <button type="button" className="btn mini noprint" onClick={copy} aria-label={`${what} 복사`}>복사</button>
-      <span className="copy-state noprint" role="status">{state === "done" ? "복사했습니다" : state === "fail" ? "복사하지 못했습니다. 직접 골라 복사해 주세요." : ""}</span>
+      <span className="copy-state noprint" role="status">{state === "done" ? "복사했습니다" : state === "fail" ? "복사하지 못했습니다. 직접 선택해 복사해 주세요." : ""}</span>
     </>
   );
 }

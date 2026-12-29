@@ -7,7 +7,7 @@ import { askOneMore } from "./oneMore";
 import { sendDone, sendToken, sentValues, type Values } from "./sendOnce";
 
 /** 응답만 끊겼을 때의 안내: 서버는 이미 처리했을 수 있다. 같은 한 번용 표로 다시 보내므로 두 번 만들어지지 않는다 */
-const LOST = "응답을 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요. 이미 처리됐으면 한 번만 들어갑니다.";
+const LOST = "응답을 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요. 이미 처리됐어도 두 번 처리되지 않습니다.";
 
 /**
  * 작은 창(AskDialog)에서 서버 동작을 부르고 답을 기다리는 일. 값은 칸 이름 → 글자, 한 번용 표(_once)는 여기서 붙인다.

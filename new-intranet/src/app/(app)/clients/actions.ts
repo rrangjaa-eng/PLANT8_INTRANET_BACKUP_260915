@@ -31,11 +31,11 @@ function needClient(name: string, code: string) {
 const takenCheck = (name: string, code: string, ok: string, cur?: { num: number; partner_name: string | null }, similar = (names: string[]) => similarNote(names, "클라이언트")) => async (c: Db) => {
   const id = cur?.num ?? 0;
   const dup = await clientByCode(code, id, c);
-  if (dup) throw new FormError(`코드 「${code}」${josa(code, "은는")} 이미 「${dup.partner_name ?? ""}」${josa(String(dup.partner_name ?? ""), "이가")} 쓰고 있습니다. 다른 코드를 적어 주세요.`);
+  if (dup) throw new FormError(`코드 「${code}」${josa(code, "은는")} 이미 「${dup.partner_name ?? ""}」${josa(String(dup.partner_name ?? ""), "이가")} 사용하고 있습니다. 다른 코드를 입력해 주세요.`);
   // 이름은 새로 적었거나 바꿨을 때만 본다 (예전부터 이름이 겹치던 클라이언트도 코드는 고칠 수 있게)
   if (name === (cur?.partner_name ?? "").trim()) return;
   const sameName = await clientByName(name, id, c);
-  if (sameName) throw new FormError(`「${name}」${josa(name, "은는")} 이미 등록된 클라이언트입니다 (코드 ${sameName.partner_id ?? "없음"}). 목록에서 찾아 써 주세요.`);
+  if (sameName) throw new FormError(`「${name}」${josa(name, "은는")} 이미 등록된 클라이언트입니다 (코드 ${sameName.partner_id ?? "없음"}). 새로 등록하지 말고 목록에 있는 클라이언트를 사용해 주세요.`);
   const left = similarLeft(await similarClients(name, id, c), ok);
   if (left.length) throw new FormError(similar(left.map((x) => x.name)));
 };
@@ -54,7 +54,7 @@ export type ClientItem = { code: string; name: string };
 
 /** 「새로 등록」 창에는 비슷한 이름을 확인하는 표시 칸이 없으므로, 다른 곳이면 표시 칸이 있는 클라이언트 화면으로 안내한다 */
 const similarInAsk = (names: string[]) =>
-  `비슷한 이름의 클라이언트가 이미 있습니다: ${[...new Set(names)].slice(0, 5).map((n) => `「${n}」`).join(", ")}. 같은 클라이언트면 목록에서 골라 주시고, 다른 클라이언트면 「클라이언트」 화면에서 등록해 주세요.`;
+  `비슷한 이름의 클라이언트가 이미 있습니다: ${[...new Set(names)].slice(0, 5).map((n) => `「${n}」`).join(", ")}. 같은 클라이언트면 목록에서 선택해 주시고, 다른 클라이언트면 「클라이언트」 화면에서 등록해 주세요.`;
 
 /** 프로젝트 등록 화면의 「새로 등록」 창: 화면을 옮기지 않고 등록만 한다(ProjectPairs) */
 export async function registerClient(fd: FormData): Promise<ClientReply> {
@@ -120,10 +120,10 @@ export async function removeClient(fd: FormData) {
     // 쓰는 프로젝트는 지우는 트랜잭션 안에서 클라이언트 행을 잠근 뒤 센다 (masters.deleteUnused)
     const gone = !(await deleteClient(c.num, str(fd, "_ver", 40), async (db, c) => {
       const used = await clientProjectCount(c.partner_id, db);
-      if (used) return `「${c.partner_name ?? ""}」${josa(String(c.partner_name ?? ""), "은는")} 프로젝트 ${used}건에 쓰이고 있어 삭제할 수 없습니다. 지우면 그 프로젝트를 고칠 때 클라이언트를 다시 골라야 합니다.`;
+      if (used) return `「${c.partner_name ?? ""}」${josa(String(c.partner_name ?? ""), "은는")} 프로젝트 ${used}건에 사용 중이어서 삭제할 수 없습니다. 삭제하면 그 프로젝트를 수정할 때 클라이언트를 다시 선택해야 합니다.`;
       // 리저브 장부는 클라이언트를 번호로 가리키고 전환 때도 비우지 않는다: 지우면 그 클라이언트의 잔액을 볼 곳이 없어진다
       const bills = await reserveBillsOfClient(c.num, db);
-      return bills ? `「${c.partner_name ?? ""}」${josa(String(c.partner_name ?? ""), "은는")} 리저브 장부 계산서 ${bills}장에 적혀 있어 삭제할 수 없습니다.` : "";
+      return bills ? `「${c.partner_name ?? ""}」${josa(String(c.partner_name ?? ""), "은는")} 리저브 장부 계산서 ${bills}장에 입력되어 있어 삭제할 수 없습니다.` : "";
     }, (db, c) => audit(me, { kind: "client", action: "삭제", num: c.num, title: c.partner_name ?? "", before: c }, db)));
     if (gone) redirect(withMsg(back, "이미 삭제된 클라이언트입니다."));
     redirect(withMsg(back, "삭제했습니다."));

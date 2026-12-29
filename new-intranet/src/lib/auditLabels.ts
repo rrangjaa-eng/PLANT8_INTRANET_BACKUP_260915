@@ -16,8 +16,11 @@ export const KIND_LABEL: Record<AuditKind, string> = {
   login: "로그인",
 };
 
-/** 검색 칸에 보여 줄 작업 이름 */
-export const ACTIONS = ["추가", "수정", "삭제", "복사", "승인요청", "요청 취소", "승인", "승인취소", "반려", "사용 중지", "다시 사용", "내 행사 아님", "로그인", "로그인 실패", "로그인 잠김", "잠금 풀기", "모든 기기 로그아웃", "열람", "증빙 정리", "기록 실패"] as const;
+/** 저장되는 값은 12-28 첫 기록 그대로 두고(바꾸면 예전 기록이 검색에서 갈린다) 화면 이름만 업무 용어로 */
+export const UNLOCK_ACTION = "잠금 풀기";
+export const actionLabel = (a: string) => (a === UNLOCK_ACTION ? "잠금 해제" : a);
+/** 검색 칸에 표시할 작업 이름 */
+export const ACTIONS = ["추가", "수정", "삭제", "복사", "승인요청", "요청 취소", "승인", "승인취소", "반려", "사용 중지", "다시 사용", "내 행사 아님", "로그인", "로그인 실패", "로그인 잠김", UNLOCK_ACTION, "모든 기기 로그아웃", "열람", "증빙 정리", "기록 실패"] as const;
 
 const COMMON: Record<string, string> = {
   num: "번호", pro_num: "프로젝트 번호", writeid: "등록자 아이디", writeID: "등록자 아이디", writer: "등록자",
@@ -64,7 +67,7 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
     yearFrom: "연도 칸 첫 해", yearTo: "연도 칸 마지막 해",
     teams: "기획실 팀 목록", signAdmin: "결재란 이름(관리팀)", signCeo: "결재란 이름(대표)", taxOptions: "세금 구분", taxRules: "세금 구분·계산식", payDateReasons: "지급희망일 사유 목록", rejectReasons: "반려 사유 목록",
     mailOn: "반려 메일 발송", mailPrefix: "메일 제목 머리말", smtpHost: "메일 서버 주소", smtpPort: "메일 포트", smtpUser: "메일 계정",
-    smtpPass: "메일 비밀번호", mailFrom: "보내는 주소", siteUrl: "인트라넷 주소", sessionHours: "로그인 유지 시간",
+    smtpPass: "메일 비밀번호", mailFrom: "발신 주소", siteUrl: "인트라넷 주소", sessionHours: "로그인 유지 시간",
     passMin: "비밀번호 최소 글자 수", perProjects: "프로젝트 목록 페이지당 건수", perPayments: "페이먼트 목록 페이지당 건수", perCards: "법인카드 목록 페이지당 건수",
     perPartners: "업체 목록 페이지당 건수", perAudit: "변경 기록 페이지당 건수", siteName: "화면 이름", notice: "공지", noticeUntil: "공지 종료일", siteShort: "짧은 이름", reserveOn: "리저브 메뉴",
   },

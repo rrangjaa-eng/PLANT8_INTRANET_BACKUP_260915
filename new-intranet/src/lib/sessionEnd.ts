@@ -32,5 +32,5 @@ export async function sessionEnd(token: string, secret: Uint8Array): Promise<str
 /** 로그인 화면의 안내 글. 모르는 값이면 안내하지 않는다 */
 export function sessionEndText(expired: string | undefined): string {
   if (/^\d{1,4}$/.test(expired ?? "")) return `로그인한 지 ${Number(expired)}시간이 지나 다시 로그인해 주세요.`;
-  return expired === "cut" ? "로그인이 풀렸습니다. 다시 로그인해 주세요." : "";
+  return expired === "cut" ? "로그아웃되었습니다. 다시 로그인해 주세요." : "";
 }

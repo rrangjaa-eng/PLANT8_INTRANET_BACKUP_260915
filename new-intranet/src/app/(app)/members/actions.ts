@@ -1,5 +1,6 @@
 "use server";
 import { audit, PASS_CHANGED_NOTE } from "@/lib/audit";
+import { UNLOCK_ACTION } from "@/lib/auditLabels";
 import { redirect } from "next/navigation";
 import { requireAdminTeam, resumeSession } from "@/lib/session";
 import { deleteMember, insertMember, unlockLogin, updateMember, getMemberByNo, NEXT_LATER, type Demoted, type ShownLeaders } from "@/lib/repo/members";
@@ -20,7 +21,7 @@ function read(fd: FormData, st: Settings, cur?: { neo_subteam: string | null }) 
   const keep = cur && sameName(cur.neo_subteam, str(fd, "neo_subteam", 45)) ? [cur.neo_subteam] : [];
   const neo_subteam = choiceOf(teamChoices(allSubteamsOf(st), [...allSubteamsOf(st), ...keep]), str(fd, "neo_subteam", 45));
   // 골랐는데 목록에 없으면 그사이 없어진 팀이다: 고르지 않은 것과 다른 글로 알린다
-  if (!neo_subteam) throw new FormError(str(fd, "neo_subteam", 45) ? TEAM_GONE : "팀을 골라 주세요.");
+  if (!neo_subteam) throw new FormError(str(fd, "neo_subteam", 45) ? TEAM_GONE : "팀을 선택해 주세요.");
   // 팀장 여부는 「팀장」(Y)·「팀장아님」 둘뿐이고, 결재 역할 값은 팀에서 정한다(roles.ts: 자기 팀의 팀장 값만 팀장으로 본다)
   const neo_manager = str(fd, "neo_leader") === "Y" ? leaderKeyForSubteam(neo_subteam) : "";
   const v = {
@@ -83,7 +84,7 @@ export async function saveMember(fd: FormData) {
       const stays = isAdminTeam({ ...cur, neo_subteam: v.neo_subteam }) && v.neo_auth !== 0;
       // 자기 계정을 막거나 관리팀에서 빼면 저장하자마자 이 화면에서 쫓겨난다 (자기 계정 삭제를 막는 것과 같은 까닭)
       if (!stays && no === me.neo_no)
-        throw new FormError("자기 계정은 로그인을 막거나 관리팀 밖의 팀으로 옮길 수 없습니다. 다른 관리팀 직원에게 부탁해 주세요.");
+        throw new FormError("자기 계정은 로그인을 막거나 관리팀 밖의 팀으로 옮길 수 없습니다. 다른 관리팀 직원에게 요청해 주세요.");
       // 「관리팀이 하나는 남는다」는 저장 트랜잭션 안에서 잠근 뒤 센다(updateMember)
       // 직원·비밀번호·팀장 정리·변경 기록을 한 트랜잭션으로, 잠근 뒤 지문을 견주고 저장한다
       const picked = str(fd, "neo_next", 20);
@@ -105,7 +106,7 @@ export async function saveMember(fd: FormData) {
       redirect(withMsg(back, `${v.neo_name} 직원 정보를 저장했습니다.${pass ? " 비밀번호도 바꿨습니다." : ""}${was}${relogin}`));
     }
     if (!v.neo_id || !pass) throw new FormError("새 직원은 아이디와 비밀번호가 필요합니다.");
-    if (!/^[A-Za-z0-9._-]+$/.test(v.neo_id)) throw new FormError("아이디는 영문·숫자와 . _ - 만 쓸 수 있습니다.");
+    if (!/^[A-Za-z0-9._-]+$/.test(v.neo_id)) throw new FormError("아이디는 영문·숫자와 . _ - 만 사용할 수 있습니다.");
     let msg = "";
     await insertMember(v, pass, async (c, r) => {
       await audit(me, { kind: "member", action: "추가", num: r.no, title: `${v.neo_name} (${v.neo_id})`, after: await getMemberByNo(r.no, c) }, c); // 저장된 모양으로(차단이면 「팀장」을 골랐어도 「팀장아님」으로 저장된다)
@@ -146,10 +147,10 @@ export async function unlockLoginAction(fd: FormData) {
     let blocked = false;
     const r = await unlockLogin(cur.neo_id, str(fd, "_ver", 40), async (c, who = cur) => {
       blocked = !canLogin(who);
-      await audit(me, { kind: "member", action: "잠금 풀기", num: who.neo_no, title: `${who.neo_name} (${who.neo_id})`, note: "비밀번호를 연달아 틀려 잠긴 로그인을 풀었습니다." }, c);
+      await audit(me, { kind: "member", action: UNLOCK_ACTION, num: who.neo_no, title: `${who.neo_name} (${who.neo_id})`, note: "비밀번호를 연속으로 잘못 입력해 잠긴 로그인을 해제했습니다." }, c);
     });
-    if (r === "again") throw new FormError(`이 화면을 연 뒤에 ${cur.neo_name} 직원의 로그인이 다시 잠겼습니다. 그래서 풀지 않았습니다. 잠긴 때를 확인하고, 그래도 풀려면 다시 눌러 주세요.`);
-    redirect(withMsg(back, r === "free" ? `${cur.neo_name} 직원은 이미 잠겨 있지 않습니다.`
-      : `${cur.neo_name} 직원의 로그인 잠금을 풀었습니다. ${blocked ? "로그인이 「차단」된 계정이라, 「수정」에서 「허용」으로 바꿔야 로그인할 수 있습니다." : "지금 비밀번호로 다시 로그인할 수 있습니다."}`));
+    if (r === "again") throw new FormError(`이 화면을 연 뒤에 ${cur.neo_name} 직원의 로그인이 다시 잠겼습니다. 그래서 해제하지 않았습니다. 잠긴 시각을 확인하고, 그래도 해제하려면 다시 눌러 주세요.`);
+    redirect(withMsg(back, r === "free" ? `${cur.neo_name} 직원은 이미 잠금이 해제되어 있습니다.`
+      : `${cur.neo_name} 직원의 로그인 잠금을 해제했습니다. ${blocked ? "로그인이 「차단」된 계정이라, 「수정」에서 「허용」으로 바꿔야 로그인할 수 있습니다." : "현재 비밀번호로 다시 로그인할 수 있습니다."}`));
   }, "/members");
 }

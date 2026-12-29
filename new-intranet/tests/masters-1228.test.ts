@@ -151,7 +151,7 @@ describe("사용 중지·다시 사용 안내", () => {
     await setCateOff(2, c2, true, "t");
     await setCateOff(1, c1, true, "t");
     const r = await send(toggleCate, { level: "2", num: String(c2), stop: "0" });
-    expect(r.msg).toContain("아직 고를 수 없습니다");
+    expect(r.msg).toContain("아직 선택할 수 없습니다");
     expect(r.msg).toContain(`${T}윗분류`);
     expect(r.msg).not.toContain("다시 사용할 수 있게 했습니다");
     await setCateOff(2, c2, true, "t");
@@ -210,7 +210,7 @@ describe("옛 자료의 빈칸·겹친 번호", () => {
     if (!up) return ctx.skip();
     expect(await stoppedCardNote(`${T}-없음`, `${T}-없음\t`)).toBe("");
     expect(await stoppedCardNote(`${T}-없음`)).toContain("등록되어 있지 않습니다");
-    expect(await stoppedCardNote("")).toBe("사용한 카드를 골라 주세요.");
+    expect(await stoppedCardNote("")).toBe("사용한 카드를 선택해 주세요.");
   });
   it("대분류 번호가 「07」처럼 적힌 옛 소분류도 세고 이름을 함께 바꾼다", async (ctx) => {
     if (!up) return ctx.skip();

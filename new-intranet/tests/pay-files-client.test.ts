@@ -59,7 +59,7 @@ describe("callFiles: 됐는지 모르는 것과 안 된 것", () => {
     hang();
     const p = callFiles("/files", undefined, 1000);
     await vi.advanceTimersByTimeAsync(1000);
-    expect(await p).toMatchObject({ unknown: true, msg: expect.stringContaining("너무 늦어") });
+    expect(await p).toMatchObject({ unknown: true, msg: expect.stringContaining("응답이 지연되어") });
   });
 });
 
@@ -256,7 +256,7 @@ describe("떠날까요 등록", () => {
   });
   it("묻는 말", () => {
     expect(leaveAsk(false, "")).toBe("");
-    expect(leaveAsk(true, "")).toBe("저장하지 않은 입력이 있습니다. 이 화면을 떠나면 적은 내용이 사라집니다. 떠날까요?");
-    expect(leaveAsk(true, "가.")).toBe("가.\n저장하지 않은 입력이 있습니다. 이 화면을 떠나면 적은 내용이 사라집니다. 떠날까요?");
+    expect(leaveAsk(true, "")).toBe("저장하지 않은 입력이 있습니다. 이 화면을 떠나면 입력한 내용이 사라집니다. 떠날까요?");
+    expect(leaveAsk(true, "가.")).toBe("가.\n저장하지 않은 입력이 있습니다. 이 화면을 떠나면 입력한 내용이 사라집니다. 떠날까요?");
   });
 });

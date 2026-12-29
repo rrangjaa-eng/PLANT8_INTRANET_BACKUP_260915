@@ -25,7 +25,7 @@ export function PayDueField({ seen, saved, wish, form, label, approve = false }:
   // 저장된 그대로 두기로 정한 때의 본 값. 저장된 값이나 승인요청 차례가 바뀌면 뜻이 없다
   const [at, setAt] = useState<string | null>(null);
   const shown = at === seen ? saved : saved || wish;
-  const { box, val, setVal, clash, take } = useKeptValue<string>({ key: "due", now: saved, of: splitDueSeen(seen).round, same: Object.is, start: shown, tell: (v) => `${label ?? "지급예정일"}: ${showDate(v) || "(빈칸)"}` });
+  const { box, val, setVal, clash, take } = useKeptValue<string>({ key: "due", now: saved, of: splitDueSeen(seen).round, same: Object.is, start: shown, tell: (v) => `${label ?? "지급예정일"}: ${showDate(v) || "(미입력)"}` });
   if (!approve && clash === null && val === saved && at !== seen) setAt(seen);
   return (
     <span className="keep-own" data-keep-own="">

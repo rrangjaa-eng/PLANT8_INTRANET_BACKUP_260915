@@ -61,7 +61,7 @@ async function assertTeamsEmpty(c: Db, was: string[], teams: string[]) {
   const counts = await memberCountBySubteam(c);
   const gone = was.filter((t) => !teams.some((x) => sameName(x, t)) && (counts.get(nameKey(t)) ?? 0) > 0);
   if (gone.length)
-    throw new FormError(`「${gone.join("」, 「")}」에는 아직 직원(또는 그 팀 팀장 역할인 직원)이 있어 뺄 수 없습니다. 「직원 현황」에서 먼저 다른 팀으로 옮겨 주세요.`);
+    throw new FormError(`「${gone.join("」, 「")}」에는 아직 직원(또는 그 팀 팀장 역할인 직원)이 있어 제외할 수 없습니다. 「직원 현황」에서 먼저 다른 팀으로 옮겨 주세요.`);
 }
 
 async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<SettingsPatch> {
@@ -70,7 +70,7 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<S
       const notice = text(fd, "notice", 300, "공지");
       const noticeUntil = digits(fd, "noticeUntil");
       if (noticeUntil && !parseYmd(noticeUntil)) throw new FormError("공지 종료일을 확인해 주세요.");
-      if (notice && noticeUntil && noticeUntil < kstTodayIso()) throw new FormError("공지 종료일이 지난 날입니다. 오늘이나 그 뒤 날짜로 적어 주세요.");
+      if (notice && noticeUntil && noticeUntil < kstTodayIso()) throw new FormError("공지 종료일이 지난 날입니다. 오늘이나 그 뒤 날짜로 입력해 주세요.");
       return { notice, noticeUntil: notice ? noticeUntil : "" };
     }
     case "years": {
@@ -93,7 +93,7 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<S
       } catch {
         /* 아래에서 안내 */
       }
-      if (!inputs) throw new FormError("세금 구분을 읽지 못했습니다. 화면을 새로 고친 뒤 다시 적어 주세요.");
+      if (!inputs) throw new FormError("세금 구분을 읽지 못했습니다. 화면을 새로고침한 뒤 다시 입력해 주세요.");
       // 이름이 바뀐 구분·지운 구분은 서버가 번호로 알아낸다 (화면이 보낸 「예전 이름」을 믿지 않는다)
       const taxRules = mergeTaxRules(cur.taxRules, inputs);
       const bad = checkTaxRules(taxRules);
@@ -106,15 +106,15 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<S
     }
     case "mail": {
       const smtpHost = text(fd, "smtpHost", 200, "메일 서버 주소");
-      if (smtpHost && !/^[A-Za-z0-9.-]+$/.test(smtpHost)) throw new FormError("메일 서버 주소는 smtp.gmail.com 처럼 영문·숫자·점만 적어 주세요. (https:// 나 포트 번호는 빼고)");
+      if (smtpHost && !/^[A-Za-z0-9.-]+$/.test(smtpHost)) throw new FormError("메일 서버 주소는 smtp.gmail.com 처럼 영문·숫자·점만 입력해 주세요. (https:// 나 포트 번호는 제외하고)");
       const smtpPort = intOf(digits(fd, "smtpPort") || "587", "포트", { min: 1, max: 65535 });
-      if (!isMailPort(smtpPort)) throw new FormError(`포트는 ${MAIL_PORTS.join("·")} 가운데 하나를 골라 주세요.`);
+      if (!isMailPort(smtpPort)) throw new FormError(`포트는 ${MAIL_PORTS.join("·")} 가운데 하나를 선택해 주세요.`);
       const smtpUser = text(fd, "smtpUser", 200, "메일 계정");
-      const mailFrom = text(fd, "mailFrom", 200, "보내는 주소");
-      if (mailFrom && !EMAIL.test(mailFrom)) throw new FormError("보내는 주소는 메일 주소 하나로 적어 주세요. (예: intranet@plant8.co.kr)");
+      const mailFrom = text(fd, "mailFrom", 200, "발신 주소");
+      if (mailFrom && !EMAIL.test(mailFrom)) throw new FormError("발신 주소는 메일 주소 하나로 입력해 주세요. (예: intranet@plant8.co.kr)");
       const mailPrefix = text(fd, "mailPrefix", 50, "제목 머리말");
       const siteUrl = text(fd, "siteUrl", 200, "인트라넷 주소").replace(/\/+$/, "");
-      if (siteUrl && !/^https?:\/\/[^\s/]+(\/[^\s]*)?$/.test(siteUrl)) throw new FormError("인트라넷 주소는 https:// 로 시작하는 주소로 적어 주세요.");
+      if (siteUrl && !/^https?:\/\/[^\s/]+(\/[^\s]*)?$/.test(siteUrl)) throw new FormError("인트라넷 주소는 https:// 로 시작하는 주소로 입력해 주세요.");
       const pass = String(fd.get("pass") ?? "");
       if (pass.length > 200) throw new FormError("메일 비밀번호가 너무 깁니다.");
       const clear = fd.get("passClear") === "Y";
@@ -132,10 +132,10 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<S
       };
     case "screen": {
       const siteName = text(fd, "siteName", 20, "화면 이름");
-      if (!siteName) throw new FormError("화면 이름을 적어 주세요.");
+      if (!siteName) throw new FormError("화면 이름을 입력해 주세요.");
       const per = (k: string, label: string) => intOrDefault(fd, k, label, 5, 200);
       const siteShort = text(fd, "siteShort", 4, "짧은 이름");
-      if (!siteShort) throw new FormError("짧은 이름을 적어 주세요.");
+      if (!siteShort) throw new FormError("짧은 이름을 입력해 주세요.");
       return {
         siteName,
         siteShort,
@@ -190,8 +190,8 @@ export async function testMailAction(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
     await inSection("mail", async () => {
-      const addr = text(fd, "to", 200, "받을 주소");
-      if (!EMAIL.test(addr)) throw new FormError("시험 메일을 받을 주소를 메일 주소 형식으로 적어 주세요.");
+      const addr = text(fd, "to", 200, "수신 주소");
+      if (!EMAIL.test(addr)) throw new FormError("시험 메일 수신 주소를 메일 주소 형식으로 입력해 주세요.");
       const cfg = smtpConfig(await getSettings());
       if (!cfg) throw new FormError("메일 서버 주소가 아직 없습니다. 위 칸을 채우고 저장한 뒤 시험해 주세요.");
       if (!isMailPort(cfg.port)) throw new FormError(`메일 포트가 ${cfg.port}입니다. ${MAIL_PORTS.join("·")} 가운데 하나로 저장한 뒤 시험해 주세요.`);
@@ -215,13 +215,13 @@ export async function renameTeamAction(fd: FormData) {
       if (!(await cutoverDone())) throw new FormError(TEAM_RENAME_WAIT);
       const from = str(fd, "from", 45);
       const next = text(fd, "to", 20, "새 팀 이름");
-      if (!next) throw new FormError("새 팀 이름을 적어 주세요.");
+      if (!next) throw new FormError("새 팀 이름을 입력해 주세요.");
       if (next === from) throw new FormError("지금 이름과 같습니다.");
       // 팀 목록은 설정 잠금을 잡은 뒤 다시 읽은 지금 값으로 만든다 (그사이 다른 관리팀이 더한 팀을 지우지 않게)
       // 적힌 이름 바꾸기·팀 목록 저장·변경 기록은 한 트랜잭션: 하나만 되면 권한이 반쯤 바뀐 상태가 남는다
       let n = { members: 0, leaders: 0, projects: 0, payments: 0, cards: 0 };
       await saveSettings((cur) => {
-        if (!cur.teams.includes(from)) throw new FormError("이름을 바꿀 팀을 골라 주세요. (그사이 팀 목록이 바뀌었으면 화면을 새로 불러와 주세요)");
+        if (!cur.teams.includes(from)) throw new FormError("이름을 바꿀 팀을 선택해 주세요. (그사이 팀 목록이 바뀌었으면 화면을 새로 불러와 주세요)");
         // 대소문자만 다른 이름도 같은 팀으로 본다(DB가 가리지 않음). 바꾼 뒤의 전체 목록으로 확인한다
         if (allSubteamsOf(cur).some((t) => t !== from && sameName(t, next)))
           throw new FormError(`「${next}」 팀이 이미 있습니다. 두 팀을 합치려면 「직원 현황」에서 직원을 옮겨 주세요.`);
@@ -231,9 +231,9 @@ export async function renameTeamAction(fd: FormData) {
         return { teams };
       }, me, async (c) => {
         n = await renameSubteam(from, next, c);
-        await audit(me, { kind: "setting", action: "수정", title: `팀 이름 바꾸기: ${from} → ${next}`, note: `직원 ${n.members}명, 팀장 ${n.leaders}명, 프로젝트 ${n.projects}건, 페이먼트의 결재한 팀 ${n.payments}건, 법인카드 ${n.cards}건에 적힌 팀 이름을 함께 바꿨습니다.` }, c);
+        await audit(me, { kind: "setting", action: "수정", title: `팀 이름 바꾸기: ${from} → ${next}`, note: `직원 ${n.members}명, 팀장 ${n.leaders}명, 프로젝트 ${n.projects}건, 페이먼트의 결재 팀 ${n.payments}건, 법인카드 ${n.cards}건의 팀 이름을 함께 바꿨습니다.` }, c);
       }, null);
-      redirect(to("teams", `「${from}」 팀 이름을 「${next}」${josa(next, "으로")} 바꿨습니다. 직원 ${n.members}명, 프로젝트 ${n.projects}건, 페이먼트의 결재한 팀 ${n.payments}건, 법인카드 ${n.cards}건에 적힌 이름도 함께 바꿨습니다.`));
+      redirect(to("teams", `「${from}」 팀 이름을 「${next}」${josa(next, "으로")} 바꿨습니다. 직원 ${n.members}명, 프로젝트 ${n.projects}건, 페이먼트의 결재 팀 ${n.payments}건, 법인카드 ${n.cards}건의 이름도 함께 바꿨습니다.`));
     });
   }, "/settings");
 }
@@ -252,7 +252,7 @@ export async function reserveMenuAction(fd: FormData) {
         const why = closeBlock(await ledgerTotals(c));
         if (why) throw new FormError(why);
       }, null);
-      redirect(to("reserve", !changed.length ? (on ? "이미 열려 있습니다." : "이미 닫혀 있습니다.") : on ? "리저브 메뉴를 열었습니다. 왼쪽 메뉴에 「리저브 현황」이 보입니다." : "리저브 메뉴를 닫았습니다. 적어 둔 기록은 그대로 남아 있고, 다시 열면 그대로 보입니다."));
+      redirect(to("reserve", !changed.length ? (on ? "이미 열려 있습니다." : "이미 닫혀 있습니다.") : on ? "리저브 메뉴를 열었습니다. 왼쪽 메뉴에 「리저브 현황」이 표시됩니다." : "리저브 메뉴를 닫았습니다. 입력해 둔 기록은 그대로 남아 있고, 다시 열면 그대로 표시됩니다."));
     });
   }, "/settings");
 }

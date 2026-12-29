@@ -115,7 +115,7 @@ describe("업체 저장 (로컬 DB)", () => {
     const other = await make("");
     await savePartnerAccount(other, { bank: "우리은행", account: "1002-333-444444", holder: "홍길동" });
     const msg = (await save(id, none)).get("msg");
-    expect(msg).toContain("같은 업체명의 다른 등록에 있는 계좌는 쓸 수 있습니다");
+    expect(msg).toContain("같은 업체명의 다른 등록에 있는 계좌는 사용할 수 있습니다");
     expect(msg).not.toContain("만들 수 없습니다");
   });
 });

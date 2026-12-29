@@ -100,7 +100,7 @@ function diff(was: Snap, now: Snap): Changed[] {
     const b = was.lines[n], a = now.lines[n];
     // 분류가 같은 줄이 여럿이어도 어느 줄인지 알게 화면 표의 번호를 함께 적는다
     const at = `(${n}번 ${(a ?? b).name})`;
-    if (!a || !b) out.push({ label: `항목 ${at}`, before: b ? `실행가 ${b.execute}` : "", after: a ? `실행가 ${a.execute}` : "항목 지워짐" });
+    if (!a || !b) out.push({ label: `항목 ${at}`, before: b ? `실행가 ${b.execute}` : "", after: a ? `실행가 ${a.execute}` : "항목 삭제됨" });
     // 예전 사본에 없는 칸은 그때 값을 모르므로 견주지 않는다
     else for (const [k, label] of Object.entries(LINE_LABEL) as [keyof LineSnap, string][])
       if (b[k] !== undefined && b[k] !== a[k]) out.push({ label: `${label} ${at}`, before: b[k]!, after: a[k] ?? "" });

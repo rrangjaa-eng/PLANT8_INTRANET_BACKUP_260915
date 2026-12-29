@@ -26,7 +26,7 @@ export async function POST(req: Request) {
     await checkTarget(me, t, party);
     const name = nameOf(req), token = tokenOf(req);
     const kind = q.get("kind") || guessKind(name);
-    if (!isFileKind(kind)) throw new FormError("증빙 종류를 다시 골라 주세요.");
+    if (!isFileKind(kind)) throw new FormError("증빙 종류를 다시 선택해 주세요.");
     try {
       return { ok: true, msg: "", files: await withBody(req, (data) => addFile(me, t, { name, kind, data, token, lateOk: q.get("late") === "1", party, signal: req.signal })), edit: await editableAt(t) };
     } catch (e) {

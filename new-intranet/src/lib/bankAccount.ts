@@ -144,7 +144,7 @@ export function parseAccount(raw: string | null | undefined): Parsed {
 
   const notes: string[] = [];
   if (!bank) notes.push("은행 이름을 찾지 못함");
-  if (!holder) notes.push("예금주가 적혀 있지 않음");
+  if (!holder) notes.push("예금주 미입력");
   if (runs.filter((r) => r.n >= 8).length > 1) notes.push("계좌번호로 보이는 숫자가 둘 이상");
   if (best.n > 16) notes.push("계좌번호 자리수가 너무 김");
   if (/\d{4,}/.test(holder)) notes.push("예금주에 숫자가 섞임");

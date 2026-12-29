@@ -23,12 +23,12 @@ export function OopsBody({ error }: { error: Error & { digest?: string } }) {
   return (
     <>
       <h1>{stale ? STALE_TITLE : "화면을 불러오지 못했습니다"}</h1>
-      {notRun ? <p data-stale-version>{STALE_DO} 방금 누른 저장은 들어가지 않았습니다.</p>
+      {notRun ? <p data-stale-version>{STALE_DO} 방금 요청한 저장은 반영되지 않았습니다.</p>
         : stale ? <p data-stale-version>「새로고침」을 눌러 주세요. {UNSURE}</p>
         : <p>연결이 잠깐 끊겼을 수 있습니다. 잠시 뒤 「다시 시도」를 눌러 주세요. {UNSURE}</p>}
       {kept
-        ? <p>두 시간 안에 화면이 돌아오면 적던 내용이 다시 채워집니다. 비밀번호와 첨부 파일은 보관하지 않으니 다시 넣어 주세요.</p>
-        : <p>저장하던 중이었다면 적던 내용이 이 브라우저에 보관되지 않아 다시 채워지지 않을 수 있습니다. 화면이 돌아온 뒤 빠진 칸이 없는지 봐 주세요.</p>}
+        ? <p>두 시간 안에 화면이 돌아오면 입력하던 내용이 다시 채워집니다. 비밀번호와 첨부 파일은 보관하지 않으니, 비밀번호는 다시 입력하고 파일은 다시 첨부해 주세요.</p>
+        : <p>저장하던 중이었다면 입력하던 내용이 이 브라우저에 보관되지 않아 다시 채워지지 않을 수 있습니다. 화면이 돌아온 뒤 누락된 칸이 없는지 확인해 주세요.</p>}
       {/* 새 버전 안내는 새로고침하면 되는 일이라 알려 달라고 하지 않는다 */}
       {!stale && <ErrorRef digest={error.digest} />}
       <div className="row-actions">

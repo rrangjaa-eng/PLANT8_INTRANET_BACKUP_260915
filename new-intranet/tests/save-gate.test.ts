@@ -123,7 +123,7 @@ describe("오래 걸리는 저장", () => {
     const r = await slowSave(7, async () => admin!.query(`DELETE FROM \`${DB}\`.app_save_running`));
     err.mockRestore();
     expect(r.ok).toBe(false);
-    expect(r.msg).toContain("너무 오래 걸려");
+    expect(r.msg).toContain("저장 시간이 초과되어");
     vi.restoreAllMocks();
     expect(await saved()).toBe(0);
   });

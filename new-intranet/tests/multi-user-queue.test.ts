@@ -43,7 +43,7 @@ import { TAX_NONE } from "@/lib/taxFormula";
 import { applyPaymentAction, deletePayment, PAYMENT_DELETE_VER, dropFrozenCalc, freezePayCalcs, countPayments, getPayment, LinesMoved, listPayments, lockPaymentWithLines, madeBy, nextAwaiting, PAYMENT_LOCK_TX, PAYMENT_BODY, PAYMENT_VER, paymentUnfinished, QUEUE_ORDER, requestedAt, saveDueChecked, savePayment } from "@/lib/repo/payments";
 import { dueSeenOf } from "@/lib/round";
 import { accountEdited, auditDue, dueChanges } from "@/lib/repo/paymentSigns";
-import { payRecord } from "@/lib/repo/paymentAudit";
+import { DUE_WITH_APPROVAL, dueByApproval, payRecord } from "@/lib/repo/paymentAudit";
 import { changedSinceReject } from "@/lib/repo/paymentReject";
 import { awaitingCount } from "@/lib/repo/awaiting";
 import { countProjects, deleteProject, getProject, insertProject, listProjects, projectSeen, rejectProject, setProjectFlag } from "@/lib/repo/projects";
@@ -391,6 +391,10 @@ describe("결재 흐름 (로컬 DB)", () => {
     await act(n, "requestCancel", staff);
     expect((await dueLogs(n)).at(-1)).toEqual([showDate(d3), ""]);
   });
+  it("승인과 함께 입력한 날짜의 메모는 말투를 바꾸기 전(「…적음」) 기록도 같은 뜻으로 읽는다", () => {
+    for (const note of [DUE_WITH_APPROVAL, "관리팀 승인과 함께 적음"]) expect(dueByApproval(note), note).toBe(true);
+    for (const note of ["", "반려로 지움", "요청 취소로 삭제"]) expect(dueByApproval(note), note).toBe(false);
+  });
   it("누른 결재를 할 수 없으면 지금 상태를 까닭으로 알린다", async (ctx) => {
     if (!up) return ctx.skip();
     const { decidePayment } = await actions();
@@ -404,7 +408,7 @@ describe("결재 흐름 (로컬 DB)", () => {
     expect(await press(admin, r, "adminApprove")).toMatch(/error=이미 반려된/);
     expect(await press(staff, r, "requestCancel")).toMatch(/error=이미 반려된/);
     const w = await pay(staff);
-    expect(await press(ceo, w, "ceoApprove")).toMatch(/error=지금은 팀장·관리팀 승인을 기다리는/);
+    expect(await press(ceo, w, "ceoApprove")).toMatch(/error=지금은 팀장·관리팀 승인 대기 중인/);
     await act(w, "leaderApprove", lead);
     expect(await press(staff, w, "requestCancel")).toMatch(/error=이미 승인되어/);
     await act(w, "adminApprove", admin);

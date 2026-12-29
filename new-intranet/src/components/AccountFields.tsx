@@ -14,7 +14,7 @@ export const ownerTag = (v: { of: string }) => (v.of ? `「${v.of}」 ` : "");
 
 /** 은행·계좌번호·예금주를 한 덩어리로 쥔다. now: 지금 저장된 계좌, owner: 어느 업체의 계좌인가, of: 무엇에 딸린 값인가(바뀌면 적던 계좌를 넣지 않는다, keepGroup) */
 export const useKeptAccount = (now: Account, owner = "", of = owner) =>
-  useKeptValue<Owned<Account>>({ key: "account", now: { ...now, of: owner }, same: sameAccount, of, tell: (v) => `${ownerTag(v)}입금 계좌: ${joinAccount(v) || "(빈칸)"}` });
+  useKeptValue<Owned<Account>>({ key: "account", now: { ...now, of: owner }, same: sameAccount, of, tell: (v) => `${ownerTag(v)}입금 계좌: ${joinAccount(v) || "(미입력)"}` });
 
 /**
  * 은행·계좌번호·예금주 칸 (업체등록·지급요청서가 함께 쓴다). 셋은 늘 한 덩어리다: 두 사람이 고친 것을 칸마다 따로 합치면
@@ -30,7 +30,7 @@ export function AccountFields({ k, required, holderClass, placeholders }: { k: R
     <>
       <input type="hidden" ref={box as Ref<HTMLInputElement>} />
       <label {...own}>은행{star}<input name="bank" list="bank-names" value={val.bank} onChange={set("bank")} maxLength={30} required={required} placeholder={placeholders ? "예: 신한은행" : undefined} /></label>
-      <label {...own}>계좌번호{star}<input name="account_no" value={val.account} onChange={set("account")} maxLength={40} required={required} inputMode="numeric" pattern="\s*[0-9][0-9\s\-]*\s*" title="숫자와 - 만 적어 주세요." placeholder={placeholders ? "숫자와 - 만" : undefined} /></label>
+      <label {...own}>계좌번호{star}<input name="account_no" value={val.account} onChange={set("account")} maxLength={40} required={required} inputMode="numeric" pattern="\s*[0-9][0-9\s\-]*\s*" title="숫자와 - 만 입력해 주세요." placeholder={placeholders ? "숫자와 - 만" : undefined} /></label>
       <label className={holderClass} {...own}>예금주{star}<input name="holder" value={val.holder} onChange={set("holder")} maxLength={100} required={required} /></label>
       {clash && <div className="wide"><ClashNote box={box} label="입금 계좌" other={joinAccount(clash)} onTake={take} /></div>}
       <datalist id="bank-names">{BANK_NAMES.map((b) => <option key={b} value={b} />)}</datalist>

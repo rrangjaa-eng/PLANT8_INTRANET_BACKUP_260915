@@ -25,7 +25,7 @@ export function PrintButton({ label = "인쇄", off }: { label?: string; off?: s
   useEffect(() => (off ? holdEmpty(off) : undefined), [off]);
   return (
     <button type="button" className="btn noprint" disabled={!!(off || block)} onClick={() => window.print()}>
-      {off ? label : block === PRINT_STALE ? "새로 받는 중" : block ? "저장 뒤 인쇄" : label}
+      {off ? label : block === PRINT_STALE ? "새로 불러오는 중" : block ? "저장 뒤 인쇄" : label}
     </button>
   );
 }

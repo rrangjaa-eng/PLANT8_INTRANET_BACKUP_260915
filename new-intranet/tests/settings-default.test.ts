@@ -54,7 +54,7 @@ describe("설정 저장이 놓치던 것 (5차 검토 41·79)", () => {
     await saveSettings({ taxRules: mergeTaxRules([], [{ id: "", name: "__t남김", mode: "none", formula: "" }, { id: "", name: "__t지울것", mode: "none", formula: "" }]) }, actor, undefined, null);
     await saveSettings((cur) => ({ taxRules: mergeTaxRules(cur.taxRules, cur.taxRules.filter((r) => r.name === "__t남김").map((r) => ({ id: r.id ?? "", name: r.name, mode: r.mode, formula: r.formula }))) }), actor, undefined, null);
     const last = await one<{ detail: string }>("SELECT detail FROM app_audit_log WHERE actor_id = ? ORDER BY id DESC LIMIT 1", [actor.neo_id]);
-    expect(last?.detail).toMatch(/__t지울것\(계산 없음\)\(지움\)/);
+    expect(last?.detail).toMatch(/__t지울것\(계산 없음\)\(삭제함\)/);
   });
   it("메일 비밀번호만 바뀌어도 앞서 연 화면의 저장은 멈춘다", async (ctx) => {
     if (!up) return ctx.skip();

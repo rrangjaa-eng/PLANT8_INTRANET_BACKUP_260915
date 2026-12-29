@@ -158,7 +158,7 @@ describe("항목을 잠그는 차례", () => {
 describe("프로젝트 삭제", () => {
   it("확인창은 함께 지워지는 것을 빠짐없이 알린다: 발행일만 적힌 계산서, 합계 0, 읽을 수 없는 계산서, 이월 안 함", async (ctx) => {
     if (!up) return ctx.skip();
-    expect(projectDeleteMessage(await view())).not.toContain("함께 지워집니다");
+    expect(projectDeleteMessage(await view())).not.toContain("함께 삭제됩니다");
     await line("가");
     await exec("INSERT INTO app_project_carry (pro_num, to_year, kept_year, by_id, by_name, updated_at) VALUES (?, NULL, 2026, '', '', ?)", [pro, AT]);
     await exec("INSERT INTO app_ledger (pro_num, year, sales, cost, memo, by_id, by_name, updated_at) VALUES (?, 2026, 5, NULL, '', '', '', ?)", [pro, AT]);
@@ -169,7 +169,7 @@ describe("프로젝트 삭제", () => {
     ]) {
       await exec("UPDATE fone_project SET invoice_money = ?, invoice_date = ?, invoice_price = 0 WHERE pro_num = ?", [money, date, pro]);
       const text = projectDeleteMessage(await view());
-      for (const x of ["견적 항목 1건", says!, "대조표에 적은 값 1건", "「이월 안 함」 표시 (2026년)"]) expect(text).toContain(x);
+      for (const x of ["견적 항목 1건", says!, "대조표에 입력한 값 1건", "「이월 안 함」 표시 (2026년)"]) expect(text).toContain(x);
     }
   });
 
@@ -197,7 +197,7 @@ describe("프로젝트 삭제", () => {
     for (const [sql, args] of changes) {
       const { ver } = await view();
       await exec(sql, args);
-      await expect(deleteProject(pro, { guard: () => null, seen: ver }), sql).rejects.toThrow(/지우지 않았습니다/);
+      await expect(deleteProject(pro, { guard: () => null, seen: ver }), sql).rejects.toThrow(/삭제하지 않았습니다/);
     }
     expect(await count("QUOTATION_LINE")).toBe(2);
     await deleteProject(pro, { guard: () => null, seen: (await view()).ver });
@@ -213,7 +213,7 @@ describe("프로젝트 삭제", () => {
       hook.sql = null;
       await line("새로 들어옴");
     };
-    expect((await removeProject(ver)).error).toMatch(/지우지 않았습니다/);
+    expect((await removeProject(ver)).error).toMatch(/삭제하지 않았습니다/);
     expect((await listLines(pro)).map((l) => l.cate2_name)).toEqual(["가", "새로 들어옴"]);
     expect(await count("fone_project")).toBe(1);
     expect(await logs()).toEqual([]);
@@ -230,7 +230,7 @@ describe("프로젝트 삭제", () => {
     const [p, l1, l2] = await logs();
     expect(p).toMatchObject({ kind: "project", num: pro, values: { invoice_money: '["1,000"]', invoice_date: '["2026-12-01"]', invoice_price: "1000", carry_year: "2027", kept_year: "2026" } });
     expect(JSON.parse(p.values.ledger_rows)).toMatchObject([{ year: 2026, sales: 5, cost: 3, memo: "메모" }]);
-    expect([l1, l2].map((l) => [l.num, l.note])).toEqual([[b, "프로젝트 삭제로 함께 지움 (1번째 항목)"], [a, "프로젝트 삭제로 함께 지움 (2번째 항목)"]]);
+    expect([l1, l2].map((l) => [l.num, l.note])).toEqual([[b, "프로젝트 삭제로 함께 삭제함 (1번째 항목)"], [a, "프로젝트 삭제로 함께 삭제함 (2번째 항목)"]]);
     expect(l2.values).toMatchObject({ cate2_name: "가", quo_price: "1000", quo_expect: "1000", quo_execute: "500", quo_remark: " 앞뒤 빈칸 ", quo_company: "", app_date: AT });
     expect(l1.values).not.toHaveProperty("quo_remark");
   });
@@ -243,7 +243,7 @@ describe("항목 삭제", () => {
     for (const set of ["quo_expect = 7", "quo_benefit = 7", "card_num = 0"]) {
       const ver = verOf(await getLine(n), LINE_DELETE_VER);
       await exec(`UPDATE QUOTATION_LINE SET ${set} WHERE num = ?`, [n]);
-      expect((await removeLine(n, ver)).error, set).toMatch(/지우지 않았습니다/);
+      expect((await removeLine(n, ver)).error, set).toMatch(/삭제하지 않았습니다/);
     }
     expect((await removeLine(n)).msg).toMatch(/삭제했습니다/);
   });
@@ -261,10 +261,10 @@ describe("법인카드 사용 삭제", () => {
     expect(await seen(card, shown)).toBe(list); // 카드 목록과 실행가 화면의 지문은 같다
     await updateCardUse(card, verOf(await getCardUse(card), CARD_VER), input(pro), { ...item, money: 2000 });
     expect(await seen(card, shown)).toBe(""); // 실행가 화면에 보인 항목이 이미 옛것이다
-    for (const ver of [list, ""]) expect((await removeCard(card, ver)).error).toMatch(/지우지 않았습니다/);
+    for (const ver of [list, ""]) expect((await removeCard(card, ver)).error).toMatch(/삭제하지 않았습니다/);
     const before = await seen(card);
     await exec("UPDATE QUOTATION_LINE SET quo_execute = 7 WHERE card_num = ?", [card]);
-    expect((await removeCard(card, before)).error).toMatch(/지우지 않았습니다/);
+    expect((await removeCard(card, before)).error).toMatch(/삭제하지 않았습니다/);
     expect(await getCardUse(card)).toBeTruthy();
     expect((await removeCard(card, await seen(card))).msg).toMatch(/삭제했습니다/);
     expect(await count("QUOTATION_LINE")).toBe(0);

@@ -2,7 +2,7 @@
  * 전환 뒤 한 달.
  *   - 전환 직후 옛 표 사진(<DB>_cutover): 전환 마지막에 뜬다. 「전환 뒤 새 인트라넷에서 바뀐 것」 = 사진과 지금(운영 DB)의 차이.
  *     예전 인트라넷으로 되돌아가야 할 때 이 목록(엑셀)을 보고 예전 인트라넷에 다시 입력한다(README 「전환 뒤 되돌리기」).
- *   - 전환에 쓴 예전 인트라넷 자료(<DB>_aws_new, 걸러 받은 덤프 그대로): 전환 뒤에도 남겨 두고, 예전 서버가 새 자료를 보내면
+ *   - 전환에 사용한 예전 인트라넷 자료(<DB>_aws_new, 걸러 받은 덤프 그대로): 전환 뒤에도 남겨 두고, 예전 서버가 새 자료를 보내면
  *     그 자료(<DB>_old_input)와 견준다. 다르면 「전환 뒤 예전 인트라넷에 입력이 있음」(감시).
  *   - 한 달 뒤 정리(가져오기 작업 CLOSE_ROLLBACK=1)가 이 DB들을 지운다.
  * 견주기는 diffTables 한 곳이다(두 쓰임이 같은 규칙: 기본 키로 줄을 맞추고, 칸 값은 글자 대소문자·끝 공백까지 구분).
@@ -22,7 +22,7 @@ export function syncDbs(live: string) {
     live,
     /** 바뀐 것만 가져오기의 지난 기준 */
     base: `${live}_aws`,
-    /** 이번 덤프를 걸러 받은 곳. 전환 뒤에는 「전환에 쓴 예전 인트라넷 자료」로 한 달 남는다 */
+    /** 이번 덤프를 걸러 받은 곳. 전환 뒤에는 「전환에 사용한 예전 인트라넷 자료」로 한 달 남는다 */
     stage: `${live}_aws_new`,
     /** 전환 직후 옛 표 사진 */
     snapshot: `${live}_cutover`,
@@ -137,7 +137,7 @@ export async function diffTables(before: string, after: string, rowLimit: number
     const pk = ac.filter((c) => c.pk).map((c) => c.name);
     const pkB = bc.filter((c) => c.pk).map((c) => c.name);
     if (!pk.length || pk.join() !== pkB.join()) {
-      base.note = !bc.length ? "전환 때 없던 목록" : !ac.length ? "지금은 없는 목록" : "번호가 없는 목록이라 고친 건은 삭제 1·추가 1로 셈";
+      base.note = !bc.length ? "전환 때 없던 목록" : !ac.length ? "지금은 없는 목록" : "번호가 없는 목록이라 수정한 건은 삭제 1·추가 1로 셈";
       const same = (ac.length ? ac : bc).map((c) => c.name).filter((c) => !isLocalOnlyCol(n, c) && (!ac.length || !bc.length || bc.some((b) => b.name === c)));
       const read = async (dbName: string, has: boolean) =>
         (has ? await list<Record<string, unknown>>(db, `SELECT * FROM ${t(dbName, n)}`) : [])
@@ -277,7 +277,7 @@ export type Totals = { n: number; sums: { label: string; v: number }[] };
 export type ReportRow = {
   table: string;
   label: string;
-  /** 전환에 쓴 예전 인트라넷 자료 */
+  /** 전환에 사용한 예전 인트라넷 자료 */
   before: Totals;
   /** 전환 뒤 옛 표 전체 */
   after: Totals;
@@ -300,7 +300,7 @@ async function totals(dbName: string, table: string, where: string | null, db: D
   const [r] = await list<Record<string, unknown>>(db, `SELECT ${exprs.join(", ")} FROM ${t(dbName, table)}${where ? ` WHERE ${where}` : ""}`);
   return { n: Number(r?.n ?? 0), sums: money.map((m, i) => ({ label: m.label, v: Number(r?.[`s${i}`] ?? 0) })) };
 }
-/** 전환에 쓴 예전 인트라넷 자료(before)와 전환 뒤 운영 DB(live)의 옛 표 표별 건수·금액 합계 */
+/** 전환에 사용한 예전 인트라넷 자료(before)와 전환 뒤 운영 DB(live)의 옛 표 표별 건수·금액 합계 */
 export async function cutoverReport(before: string, live: string, ref: string, at: string, notes: string[], db: Db = pool()): Promise<CutoverReport> {
   const names = [...new Set([...(await legacyTablesOf(before, db)), ...(await legacyTablesOf(live, db))])].sort();
   const rows: ReportRow[] = [];
@@ -309,7 +309,7 @@ export async function cutoverReport(before: string, live: string, ref: string, a
   const tablesLive = new Set(await legacyTablesOf(live, db));
   for (const n of names) {
     // 출처 가르기: 번호 기록이 있는 표(ORIGIN)는 그 기록으로. 나머지(직원·업체·클라이언트 등 cafe24 인트라넷 자료가 「없는 것만 추가」한 표)는
-    // 전환에 쓴 예전 자료에 같은 기본 키가 있는지로 가른다. 전환 직후 옛 표에는 예전 자료와 cafe24 인트라넷 자료만 있기 때문이다(시험 입력은 전환이 지운다)
+    // 전환에 사용한 예전 자료에 같은 기본 키가 있는지로 가른다. 전환 직후 옛 표에는 예전 자료와 cafe24 인트라넷 자료만 있기 때문이다(시험 입력은 전환이 지운다)
     const o = ORIGIN[n];
     let split: [string, string] | null = null;
     if (o) split = [awsSql(o.tbl, q(o.col), live), cafe24Sql(o.tbl, q(o.col), live)];
@@ -340,15 +340,15 @@ export async function cutoverReport(before: string, live: string, ref: string, a
 export type AfterPart = "live" | "old";
 export const AFTER_PART_LABEL: Record<AfterPart, string> = { live: "전환 뒤 새 인트라넷에서 바뀐 것", old: "전환 뒤 예전 인트라넷에 들어온 것" };
 /** 견줄 두 자료가 온전하지 않거나 화면에 적힌 비교 결과와 다른 덤프일 때(비교를 마무리하는 중이거나 운영 DB 만 되살린 때) */
-export const oldApart = (next: string) => `견줄 자료를 다시 준비하고 있습니다. ${next} 뒤에 새로 고쳐 주세요. 계속 이러면 예전 인트라넷 자료 파일이 이미 지워진 것이니 시스템 담당에게 알려 주세요.`;
+export const oldApart = (next: string) => `비교할 자료를 다시 준비하고 있습니다. ${next} 뒤에 새로고침해 주세요. 계속 이러면 예전 인트라넷 자료 파일이 이미 삭제된 것이니 시스템 담당에게 문의해 주세요.`;
 export async function afterCutoverDiff(part: AfterPart, rowLimit: number | null): Promise<{ diff: TableDiff[] } | { why: string }> {
   const names = syncDbs(await liveDb());
   if (part === "live") {
-    if (!(await dbExists(names.snapshot))) return { why: "전환 직후 사진이 없습니다(전환 전이거나, 한 달 뒤 정리로 지웠습니다)." };
+    if (!(await dbExists(names.snapshot))) return { why: "전환 직후 사진이 없습니다(전환 전이거나, 한 달 뒤 정리로 삭제했습니다)." };
     return { diff: await diffTables(names.snapshot, names.live, rowLimit) };
   }
   const [cut, st] = [await getCutover(), await getSyncState()];
-  if (cut?.status !== "done" || cut.closed_at) return { why: "전환에 쓴 예전 인트라넷 자료가 없습니다(전환 전이거나, 한 달 뒤 정리로 지웠습니다)." };
+  if (cut?.status !== "done" || cut.closed_at) return { why: "전환에 사용한 예전 인트라넷 자료가 없습니다(전환 전이거나, 한 달 뒤 정리로 삭제했습니다)." };
   if (!st?.old_watched_ref) return { why: "전환 뒤 예전 인트라넷에서 온 새 자료가 없습니다." };
   // 온전히 받은 것끼리, 화면에 적힌 비교 결과(old_watched_ref)와 같은 덤프일 때만 보인다. 반쯤 받은 것과 견주면 있던 자료가 모두 새 입력처럼 보인다.
   // 읽는 사이 바뀌었으면 두 자료가 섞였을 수 있어 이것도 보이지 않는다

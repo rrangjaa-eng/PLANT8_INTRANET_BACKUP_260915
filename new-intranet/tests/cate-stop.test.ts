@@ -46,10 +46,10 @@ describe("새로 저장하는 분류 검사 하나로 (cateChoiceProblem)", () =
     expect(check(CATE1_ETC, CATE2_NONE)).toBe("");
   });
   it("없는 대분류·없는 소분류·다른 대분류의 소분류는 막는다", () => {
-    expect(check(999, CATE2_NONE)).toContain("없어졌습니다");
-    expect(check(1, 999)).toContain("없어졌습니다");
+    expect(check(999, CATE2_NONE)).toContain("삭제되었습니다");
+    expect(check(1, 999)).toContain("삭제되었습니다");
     expect(check(1, 21)).toContain("그 대분류 아래의 것이 아닙니다");
-    expect(check(CATE1_ETC, 11)).toContain("직접 적습니다");
+    expect(check(CATE1_ETC, 11)).toContain("직접 입력합니다");
   });
   it("고치는 내역에 이미 적힌 짝(옛 자료)은 그대로 둘 수 있다", () => {
     expect(check(999, 998, { cate1: 999, cate2: 998 })).toBe("");
@@ -134,7 +134,7 @@ describe("비용 분류 사용 중지 (로컬 DB)", () => {
     expect(await cateChoiceNote(a, a1, { cate1: a, cate2: a1 })).toBe("");
     // 그 대분류가 적힌 줄에서 소분류만 다른 것으로 바꾸는 것은 안 된다(함께 중지)
     const under = await cateChoiceNote(a, a2, { cate1: a, cate2: a1 });
-    expect(under).toContain("그 아래 소분류는 새로 고를 수 없습니다");
+    expect(under).toContain("그 아래 소분류는 새로 선택할 수 없습니다");
     expect(under).not.toContain("「__t_소2」");
     expect((await findCate2ByName(a, "__t_소2", { cate1: a, cate2: a1 })).note).toBe(under);
     expect(await usageOfCate(1, a)).toBe(1);

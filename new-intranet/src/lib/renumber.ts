@@ -11,8 +11,8 @@ const NONE = "번호가 없던 프로젝트";
 
 /** 예전 번호가 있었는지는 oldCode 로만 본다(없으면 비운다). holder 는 그 번호를 그대로 쓰는 다른 프로젝트: 번호는 있었지만 다섯 자리가 아니라서 새로 받은 프로젝트는 null */
 export function renumberDetail(x: { oldCode: string; newCode: string; holder: number | null; name: string; /** 새 번호를 붙이니 칸 폭을 넘어 뺀 행사명 끝 글자 */ cut?: string }): string {
-  const why = x.oldCode && x.holder !== null ? ` (${x.oldCode}번은 다른 프로젝트가 그대로 씀, 안에서 쓰는 번호 ${x.holder})` : "";
-  return `${x.oldCode ? `예전 번호 ${x.oldCode}` : NONE} → 새 번호 ${x.newCode}${why}${x.cut ? ` (행사명이 길어 끝의 「${x.cut}」 글자를 뺌)` : ""}: ${x.name}`;
+  const why = x.oldCode && x.holder !== null ? ` (${x.oldCode}번은 다른 프로젝트가 그대로 사용, 내부 번호 ${x.holder})` : "";
+  return `${x.oldCode ? `예전 번호 ${x.oldCode}` : NONE} → 새 번호 ${x.newCode}${why}${x.cut ? ` (행사명이 길어 끝의 「${x.cut}」 글자를 제외함)` : ""}: ${x.name}`;
 }
 
 /** oldKnown: 예전 번호(또는 번호가 없었음)를 아는가. 전에 적은 「번호 없음」 기록은 정말 없었는지 알 수 없어 false */

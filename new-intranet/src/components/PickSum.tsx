@@ -34,9 +34,9 @@ export function PickSum({ formId, rev }: { formId: string; rev: string }) {
   if (!s.n) return null;
   return (
     <div className="pick-sum">
-      <span role="status">고른 항목 <b>{s.n}건</b> · 실행가 합계 <b>{won(s.sum)}원</b>
+      <span role="status">선택한 항목 <b>{s.n}건</b> · 실행가 합계 <b>{won(s.sum)}원</b>
       {s.cos.length > 1 && <span className="warn-text"> · 업체가 {s.cos.length}곳이라 묶을 수 없습니다</span>}</span>
-      {s.more > 0 && <button type="button" className="btn small" onClick={all}>같은 업체 모두 고르기 (+{s.more})</button>}
+      {s.more > 0 && <button type="button" className="btn small" onClick={all}>같은 업체 모두 선택 (+{s.more})</button>}
       <button className="btn small primary" type="submit" form={formId} title="체크한 항목을 한 페이먼트로 묶습니다">그룹페이먼트</button>
     </div>
   );

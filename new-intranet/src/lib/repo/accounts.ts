@@ -227,7 +227,7 @@ export async function payeesOf(company: string, db: Db = pool()): Promise<{ paye
   if (payees.length) return { payees, problem: null };
   const unsure = partners.some(waits);
   const problem = !co
-    ? "항목에 업체명이 없어 입금 계좌를 정할 수 없습니다. 항목의 업체명을 먼저 적어 주세요."
+    ? "항목에 업체명이 없어 입금 계좌를 정할 수 없습니다. 항목의 업체명을 먼저 입력해 주세요."
     : unsure
     ? `업체 「${co}」의 계좌는 예전 자료를 자동으로 나눈 값이라 확인이 필요합니다. 「업체 등록」에서 은행·계좌번호·예금주를 확인하고 저장한 뒤 다시 눌러 주세요.`
     : partners.length

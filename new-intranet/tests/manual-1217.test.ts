@@ -69,8 +69,8 @@ describe("화면 안내가 서버 규칙과 같다", () => {
   it("지급 금액 칸은 읽기 전용(자동 계산)이고 「직접 고칠 수 있음」 안내가 없다", () => {
     const src = fs.readFileSync("src/components/TaxMoney.tsx", "utf8");
     expect(src).toMatch(/name="pay_money"[^>]*readOnly/);
-    expect(src).not.toContain("직접 고칠 수 있음");
-    expect(fs.readFileSync("src/app/(app)/settings/page.tsx", "utf8")).not.toContain("계산된 금액을 손으로 고칠 수도");
+    expect(src).not.toMatch(/직접 (고칠|수정할) 수 있음/);
+    expect(fs.readFileSync("src/app/(app)/settings/page.tsx", "utf8")).not.toMatch(/(계산된|지급) 금액[은을] (손으로|직접) (고칠|수정할) 수/);
   });
   it("보유 법인카드 화면 안내가 승인 끝난 내역은 그대로라고 알린다", () => {
     expect(fs.readFileSync("src/app/(app)/cards/master/page.tsx", "utf8")).toContain("승인이 끝난 프로젝트의 내역은 예전 번호 그대로");

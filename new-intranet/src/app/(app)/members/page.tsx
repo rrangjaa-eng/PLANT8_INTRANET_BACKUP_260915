@@ -75,8 +75,8 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
         {!showForm && <a className="btn primary" href={"/members" + qs({ ...keep, new: 1 })}>직원 등록</a>}
       </div>
       <Flash q={q} />
-      {noMail > 0 && <p className="muted">메일 주소가 비어 있는 직원이 {noMail}명 있습니다. 반려 메일은 메일 주소가 있어야 나갑니다.</p>}
-      <p className="muted">업무 기록이 있는 직원은 삭제할 수 없습니다. 퇴사하면 「수정」에서 로그인을 「차단」으로 바꿔 주세요. 한 번 쓴 아이디는 다시 쓸 수 없습니다.</p>
+      {noMail > 0 && <p className="muted">메일 주소가 비어 있는 직원이 {noMail}명 있습니다. 반려 메일은 메일 주소가 있어야 발송됩니다.</p>}
+      <p className="muted">업무 기록이 있는 직원은 삭제할 수 없습니다. 퇴사하면 「수정」에서 로그인을 「차단」으로 바꿔 주세요. 한 번 사용한 아이디는 다시 사용할 수 없습니다.</p>
       {showForm && (
         <div className="panel">
           <h2>{edit ? `${edit.neo_name} 수정` : "새 직원"}</h2>
@@ -87,7 +87,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
             <label className="label" htmlFor="mb-name">이름</label><input id="mb-name" name="neo_name" defaultValue={edit?.neo_name ?? ""} required maxLength={45} />
             <label className="label" htmlFor="mb-id">아이디</label><input id="mb-id" name="neo_id" defaultValue={edit?.neo_id ?? ""} readOnly={!!edit} required={!edit} maxLength={45} pattern="[A-Za-z0-9._\-]+" title="영문·숫자와 . _ - 만" autoComplete="off" />
             <label className="label" htmlFor="mb-pass">비밀번호</label><input id="mb-pass" name="neo_pass" type="password" autoComplete="new-password" placeholder={edit ? `바꿀 때만 입력 (${st.passMin}자 이상)` : `${st.passMin}자 이상`} required={!edit} minLength={st.passMin} />
-            <label className="label" htmlFor="mb-mail">메일</label><input id="mb-mail" name="neo_mail" type="email" pattern="[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+" title="예: hong@plant8.co.kr" defaultValue={edit?.neo_mail ?? ""} maxLength={45} placeholder="반려 메일을 받을 주소" />
+            <label className="label" htmlFor="mb-mail">메일</label><input id="mb-mail" name="neo_mail" type="email" pattern="[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+" title="예: hong@plant8.co.kr" defaultValue={edit?.neo_mail ?? ""} maxLength={45} placeholder="반려 메일 수신 주소" />
             <TeamFields team={choiceOf(ALL_SUBTEAMS, edit?.neo_subteam)} leader={edit && roleOf(edit).leader ? "Y" : ""} teams={ALL_SUBTEAMS} />
             <label className="label" htmlFor="mb-auth">로그인</label>
             <span>
@@ -95,7 +95,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                 <option value="1">허용</option>
                 <option value="0">차단</option>
               </select>
-              <small className="muted"> 「차단」이면 「팀장」을 골라도 「팀장아님」으로 저장됩니다.</small>
+              <small className="muted"> 「차단」이면 「팀장」을 선택해도 「팀장아님」으로 저장됩니다.</small>
             </span>
             {(seat || lead) && <LeaderGap seat={seat} waits={waits} lead={lead} />}
             <div className="full inline">
@@ -119,7 +119,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                 <td data-l="메일">{m.neo_mail || <span className="chip warn">없음</span>}</td>
                 <td className="m-date">
                   <span className="m-only">로그인 </span>{canLogin(m) ? <span className="chip ok">허용</span> : <span className="chip bad">차단</span>}
-                  {locked.has(nameKey(m.neo_id)) && <> <Why className="chip bad" text={`${showStamp(locked.get(nameKey(m.neo_id))!)} 비밀번호를 5번 연달아 틀려 잠김`}>잠김</Why></>}
+                  {locked.has(nameKey(m.neo_id)) && <> <Why className="chip bad" text={`${showStamp(locked.get(nameKey(m.neo_id))!)} 비밀번호를 5번 연속으로 잘못 입력해 잠김`}>잠김</Why></>}
                 </td>
                 <td data-l="마지막 로그인">{m.enter_date ? showStamp(String(m.enter_date)) : <span className="muted">없음</span>}</td>
                 <td className="row-actions m-acts">
@@ -127,7 +127,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                     <ActionForm ver={locked.get(nameKey(m.neo_id))} action={unlockLoginAction}>
                       <input type="hidden" name="neo_no" value={m.neo_no} />
                       <input type="hidden" name="back" value={backOf(m.neo_no)} />
-                      <button className="btn mini" aria-label={`${m.neo_name} 로그인 잠금 풀기`}>잠금 풀기</button>
+                      <button className="btn mini" aria-label={`${m.neo_name} 로그인 잠금 해제`}>잠금 해제</button>
                     </ActionForm>
                   )}
                   <a className="btn mini" href={"/members" + qs({ ...keep, edit: m.neo_no })} aria-label={`${m.neo_name} 수정`}>수정</a>

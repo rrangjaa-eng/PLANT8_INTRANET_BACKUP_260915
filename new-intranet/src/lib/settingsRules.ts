@@ -177,7 +177,7 @@ function taxRulesOf(raw: Record<string, string>): { rules: TaxRule[]; broken: st
  */
 export function taxSaveBlock(st: Pick<Settings, "taxRulesBroken">): string {
   if (!st.taxRulesBroken) return "";
-  return `시스템 설정의 세금 구분을 읽지 못해(${st.taxRulesBroken}) 지금은 페이먼트를 저장할 수 없습니다. 관리팀에 「시스템 설정 → 페이먼트」를 확인해 다시 저장해 달라고 알려 주세요.`;
+  return `시스템 설정의 세금 구분을 읽지 못해(${st.taxRulesBroken}) 지금은 페이먼트를 저장할 수 없습니다. 관리팀에 「시스템 설정 → 페이먼트」를 확인하고 다시 저장하도록 요청해 주세요.`;
 }
 
 /** DB에 저장된 글자 값 → 설정. 없거나 읽을 수 없는 값은 기본값(화면이 깨지지 않게). */
@@ -252,26 +252,26 @@ export { linesOf } from "./textLines";
 /** 팀 이름으로 쓸 수 없는 말: 대표·관리팀은 고정 팀이고 admin·ceo는 결재 역할 값이다 */
 /** 전환 전 팀 이름 바꾸기를 막을 때 화면과 서버가 같이 쓰는 안내 (settings/actions.renameTeamAction) */
 export const TEAM_RENAME_WAIT =
-  "예전 인트라넷과 함께 쓰는 동안(전환 전)에는 팀 이름을 바꿀 수 없습니다. 예전 인트라넷에서 들어오는 자료와 전환이 옛 이름을 다시 넣기 때문입니다. 전환을 마친 뒤 바꿔 주세요.";
+  "예전 인트라넷과 함께 사용하는 동안(전환 전)에는 팀 이름을 바꿀 수 없습니다. 예전 인트라넷에서 들어오는 자료와 전환이 예전 이름을 다시 가져오기 때문입니다. 전환을 마친 뒤 바꿔 주세요.";
 
 /** 팀 이름으로 못 쓰는 값. 견줄 때는 sameName(대소문자 무시): DB가 「Admin」을 admin 과 같게 보아 「Admin」 팀이 관리팀 팀장 값과 겹쳤다 */
 const RESERVED_TEAM = [...MGMT_SUBTEAMS, MGMT_TEAM, PLAN_TEAM, ROLE_ADMIN, ROLE_CEO, COMMON];
 
 /** 팀 목록 검사. 문제가 있으면 안내 문구, 없으면 "" */
 export function checkTeams(teams: string[]): string {
-  if (!teams.length) return "팀을 하나 이상 적어 주세요.";
-  if (teams.length > 30) return "팀은 30개까지 둘 수 있습니다.";
+  if (!teams.length) return "팀을 하나 이상 입력해 주세요.";
+  if (teams.length > 30) return "팀은 30개까지 등록할 수 있습니다.";
   // DB는 대소문자를 가리지 않고 비교하므로 Brand·BRAND는 같은 팀이 된다(목록과 상세 권한이 어긋남)
   const low = new Map<string, string>();
   for (const t of teams) {
     const k = nameKey(t);
-    if (low.has(k)) return `「${low.get(k)}」${josa(String(low.get(k)), "과와")} 「${t}」${josa(String(t), "은는")} 대소문자만 달라 같은 팀으로 봅니다. 하나만 적어 주세요.`;
+    if (low.has(k)) return `「${low.get(k)}」${josa(String(low.get(k)), "과와")} 「${t}」${josa(String(t), "은는")} 대소문자만 달라 같은 팀으로 봅니다. 하나만 입력해 주세요.`;
     low.set(k, t);
   }
   for (const t of teams) {
-    if (t.length > 20) return `팀 이름 「${t}」${josa(String(t), "이가")} 너무 깁니다. 20자 안으로 적어 주세요.`;
-    if (RESERVED_TEAM.some((r) => sameName(r, t))) return `「${t}」${josa(String(t), "은는")} 팀 이름으로 쓸 수 없습니다. (대표·관리팀은 이미 고정으로 들어 있습니다)`;
-    if (/[,<>"'%]/.test(t)) return `팀 이름 「${t}」에 쓸 수 없는 기호가 있습니다. (, < > " ' % 제외)`;
+    if (t.length > 20) return `팀 이름 「${t}」${josa(String(t), "이가")} 너무 깁니다. 20자 안으로 입력해 주세요.`;
+    if (RESERVED_TEAM.some((r) => sameName(r, t))) return `「${t}」${josa(String(t), "은는")} 팀 이름으로 사용할 수 없습니다. (대표·관리팀은 이미 고정으로 등록되어 있습니다)`;
+    if (/[,<>"'%]/.test(t)) return `팀 이름 「${t}」에 사용할 수 없는 기호가 있습니다. (, < > " ' % 제외)`;
   }
   return "";
 }

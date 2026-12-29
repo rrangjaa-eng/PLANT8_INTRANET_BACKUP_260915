@@ -71,7 +71,7 @@ export function useRowAct() {
 /** 「일괄 저장」 단추. 줄 하나를 저장·등록하는 동안에는 막는다: 같은 새 항목이 두 길로 두 번 등록되던 것 */
 export function BulkSave({ form }: { form: string }) {
   const busy = use((s) => s.flying > 0);
-  return <button className="btn primary" type="submit" form={form} disabled={busy} title="표에서 고친 항목과 새로 적은 항목을 모두 저장합니다">일괄 저장</button>;
+  return <button className="btn primary" type="submit" form={form} disabled={busy} title="표에서 수정한 항목과 새로 입력한 항목을 모두 저장합니다">일괄 저장</button>;
 }
 
 /** 화면 아래 자리. reopen: 닫을 때까지 남길 안내 문장(팀장 승인을 풂). children: 선택 합계 */

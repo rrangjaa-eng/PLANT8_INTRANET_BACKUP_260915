@@ -87,7 +87,7 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
                       <input type="hidden" name="id" value={u.id} />
                       <input type="hidden" name="back" value={back} />
                       <input type="hidden" name="reserve_id" value={id} />
-                      <DelButton message={`이 ${u.kind} 내역(${u.kind === "조정" ? signedAmount(u.amount) : won(u.amount)}원)을 지우시겠습니까?\n잔액이 그만큼 ${removalEffect(u.amount).will}.`} what={`${u.kind} 내역`} />
+                      <DelButton message={`이 ${u.kind} 내역(${u.kind === "조정" ? signedAmount(u.amount) : won(u.amount)}원)을 삭제하시겠습니까?\n잔액이 그만큼 ${removalEffect(u.amount).will}.`} what={`${u.kind} 내역`} />
                     </ActionForm>
                   </td>
                 )}

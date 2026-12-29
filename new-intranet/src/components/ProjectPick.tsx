@@ -31,12 +31,12 @@ export function ProjectPick({ name, options, defaultValue, required, empty, labe
         onChange={(e) => setWord(e.target.value)}
         // 찾는 칸에서 Enter 를 눌러도 등록이 되어 버리지 않게 한다
         onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
-        placeholder="행사명이나 번호로 찾기"
-        aria-label="행사명이나 번호로 찾기"
+        placeholder="행사명 또는 번호 검색"
+        aria-label="행사명 또는 번호 검색"
         maxLength={100}
       />
       <select name={name} aria-label={label} value={picked} onChange={(e) => setPicked(e.target.value)} required={required}>
-        <option value="">{w ? (hits ? `맞는 프로젝트 ${hits}개 중에서 고르기` : "맞는 프로젝트가 없습니다") : empty}</option>
+        <option value="">{w ? (hits ? `맞는 프로젝트 ${hits}개 중에서 선택` : "맞는 프로젝트가 없습니다") : empty}</option>
         {shown.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
     </>

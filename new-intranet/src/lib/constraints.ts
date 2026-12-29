@@ -42,7 +42,7 @@ const fk = (table: string, col: string, ref: string, refCol: string, onDelete: L
   kind: "fk", table, col, ref, refCol, onDelete, label, orphans, report, name: `fk_${table.replace(/^app_/, "")}_${col}`.slice(0, 64),
 });
 
-const reserveOrphan = (gone: string) => ({ gone, fix: "리저브 현황(관리팀)에서 그 기록의 클라이언트·프로젝트를 다시 고르면 다음 회차에 걸립니다." });
+const reserveOrphan = (gone: string) => ({ gone, fix: "리저브 현황(관리팀)에서 그 기록의 클라이언트·프로젝트를 다시 선택하면 다음 회차에 걸립니다." });
 
 export const CUTOVER_CONSTRAINTS: ConstraintRule[] = [
   { kind: "unique", table: "fone_member", name: "uq_member_id", cols: ["neo_id"], label: "직원 아이디" },
@@ -54,14 +54,14 @@ export const CUTOVER_CONSTRAINTS: ConstraintRule[] = [
   fk("app_partner_info", "partner_num", "fone_partners", "num", "CASCADE", "업체 사업자등록번호·사용 중지"),
   fk("app_card_return", "card_use_num", "CARD_USED", "num", "CASCADE", "프로젝트에서 떼어 낸 법인카드 표시"),
   ...PAYMENT_TABLES.map((t) => fk(t.table, "pay_num", "QUOTATION_PAYMENT", "num", "CASCADE", t.label)),
-  fk("app_payment_line", "line_num", "QUOTATION_LINE", "num", "RESTRICT", "페이먼트에 묶인 견적 항목", "report", { gone: "지워진 견적 항목", fix: "그 페이먼트의 항목을 다시 고르면 다음 회차에 걸립니다." }),
+  fk("app_payment_line", "line_num", "QUOTATION_LINE", "num", "RESTRICT", "페이먼트에 묶인 견적 항목", "report", { gone: "삭제된 견적 항목", fix: "그 페이먼트의 항목을 다시 선택하면 다음 회차에 걸립니다." }),
   fk("app_line_order", "num", "QUOTATION_LINE", "num", "CASCADE", "견적 항목 순서"),
   fk("app_project_carry", "pro_num", "fone_project", "pro_num", "CASCADE", "이월 기록"),
   fk("app_ledger", "pro_num", "fone_project", "pro_num", "CASCADE", "회계 원장 대조표"),
   fk("app_card_off", "card_id", "fone_card", "num", "CASCADE", "카드 사용 중지 표시"),
   // 리저브 장부는 돈 기록이라 가리키는 클라이언트·프로젝트가 없어져도 지우지 않는다(RESTRICT · report). 화면 삭제는 repo 쪽이 먼저 막는다
-  ...RESERVE_CLIENT_REFS.map((r) => fk(r.table, r.col, "fone_client", "num", "RESTRICT", "리저브 계산서의 클라이언트", "report", reserveOrphan("지워진 클라이언트"))),
-  ...RESERVE_PROJECT_REFS.map((r) => fk(r.table, r.col, "fone_project", "pro_num", "RESTRICT", `리저브 장부의 프로젝트(${r.table}.${r.col})`, "report", reserveOrphan("지워진 프로젝트"))),
+  ...RESERVE_CLIENT_REFS.map((r) => fk(r.table, r.col, "fone_client", "num", "RESTRICT", "리저브 계산서의 클라이언트", "report", reserveOrphan("삭제된 클라이언트"))),
+  ...RESERVE_PROJECT_REFS.map((r) => fk(r.table, r.col, "fone_project", "pro_num", "RESTRICT", `리저브 장부의 프로젝트(${r.table}.${r.col})`, "report", reserveOrphan("삭제된 프로젝트"))),
 ];
 
 async function tablesOf(c: Queryable): Promise<Set<string>> {
@@ -98,7 +98,7 @@ export async function ensureCutoverConstraints(c: Queryable): Promise<Constraint
         `SELECT CONCAT_WS(' / ', ${ks}) v, COUNT(*) n FROM (SELECT ${key} FROM \`${r.table}\` WHERE ${r.cols.map((x) => `\`${x}\` IS NOT NULL`).join(" AND ")}) x GROUP BY ${ks} HAVING COUNT(*) > 1 ORDER BY ${ks} LIMIT 20`,
       );
       if (dup.length) {
-        out.problems.push(`${r.label}${josa(r.label, "이가")} 겹쳐 「${r.label} 하나에 한 건」 장치를 걸지 못했습니다: ${dup.map((d) => `「${d.v}」 ${d.n}건`).join(", ")}. 한 건만 남도록 고치면 다음 회차에 걸립니다.`);
+        out.problems.push(`${r.label}${josa(r.label, "이가")} 겹쳐 「${r.label} 하나에 한 건」 장치를 걸지 못했습니다: ${dup.map((d) => `「${d.v}」 ${d.n}건`).join(", ")}. 한 건만 남도록 수정하면 다음 회차에 걸립니다.`);
         continue;
       }
       await c.query(`ALTER TABLE \`${r.table}\` ADD UNIQUE KEY \`${r.name}\` (${cols})`);
@@ -108,7 +108,7 @@ export async function ensureCutoverConstraints(c: Queryable): Promise<Constraint
         `SELECT x.\`${r.col}\` v, COUNT(*) n FROM \`${r.table}\` x LEFT JOIN \`${r.ref}\` p ON p.\`${r.refCol}\` = x.\`${r.col}\` WHERE x.\`${r.col}\` IS NOT NULL AND p.\`${r.refCol}\` IS NULL GROUP BY x.\`${r.col}\` ORDER BY x.\`${r.col}\` LIMIT 20`,
       );
       if (lost.length) {
-        out.problems.push(`${r.label}: ${r.report?.gone ?? `지워진 ${r.ref}`}(${lost.map((d) => `${d.v}번`).join(", ")})을 가리키는 기록이 있어 「가리키는 곳은 못 지움」 장치를 걸지 못했습니다. ${r.report?.fix ?? ""}`.trim());
+        out.problems.push(`${r.label}: ${r.report?.gone ?? `삭제된 ${r.ref}`}(${lost.map((d) => `${d.v}번`).join(", ")})을 가리키는 기록이 있어 「연결된 자료 삭제 방지」 장치를 걸지 못했습니다. ${r.report?.fix ?? ""}`.trim());
         continue;
       }
       await c.query(

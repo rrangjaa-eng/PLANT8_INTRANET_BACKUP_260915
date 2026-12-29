@@ -39,26 +39,26 @@ export type DropRef = { tbl: string; pk: string | number; what: string; fix: str
 
 /* ── 띠 끝의 「어떻게 고치나」 (5차 검토 83). 예전엔 고칠 수 없는 화면·건에서도 「이 화면에서 다시 고쳐 저장」이라고 했다 ── */
 const IF_OLD = "예전 인트라넷 값이 맞으면";
-export const FIX_HERE = `${IF_OLD} 이 화면에서 다시 고쳐 저장해 주세요.`;
+export const FIX_HERE = `${IF_OLD} 이 화면에서 다시 수정해 주세요.`;
 /** 화면에 적는 칸이 아닌 것(승인·지급 상태, 등록자 등) */
-export const FIX_ASK = "승인·지급 상태처럼 직접 적지 않는 칸은 예전 인트라넷과 견주어 보고, 맞지 않으면 관리팀에 알려 주세요.";
+export const FIX_ASK = "승인·지급 상태처럼 직접 입력하지 않는 칸은 예전 인트라넷과 비교해 보고, 맞지 않으면 관리팀에 수정을 요청해 주세요.";
 /** 프로젝트. can: 이 사람이 고칠 수 있는가(canEditProject), here: 지금 프로젝트 수정 화면인가, invoice: 계산서 칸이 보이는 사람인가(isMgmt) */
 export function projectDropFix(o: { can: boolean; here: boolean; invoice: boolean }): Pick<DropRef, "fix" | "fixInvoice"> {
-  const edit = o.here ? FIX_HERE : `프로젝트 내용은 ${IF_OLD} 프로젝트 수정 화면에서 다시 고쳐 저장해 주세요.`;
+  const edit = o.here ? FIX_HERE : `프로젝트 내용은 ${IF_OLD} 프로젝트 수정 화면에서 다시 수정해 주세요.`;
   return {
-    fix: o.can ? edit : `${lockedProject()}의 내용은 관리팀·대표가 고칩니다. ${IF_OLD} 관리팀에 알려 주세요.`,
-    fixInvoice: o.invoice ? edit : `계산서는 관리팀이 고칩니다. ${IF_OLD} 관리팀에 알려 주세요.`,
+    fix: o.can ? edit : `${lockedProject()}의 내용은 관리팀·대표가 수정합니다. ${IF_OLD} 관리팀에 수정을 요청해 주세요.`,
+    fixInvoice: o.invoice ? edit : `계산서는 관리팀이 수정합니다. ${IF_OLD} 관리팀에 수정을 요청해 주세요.`,
   };
 }
 /** 견적 항목. why: 고칠 수 없는 까닭(lineLock.offWhy), 고칠 수 있으면 null */
 export const lineDropFix = (why: "locked" | "card" | "stuck" | null): string =>
   why === null ? FIX_HERE
-  : why === "locked" ? `${lockedProject()}의 항목은 고칠 수 없습니다. ${IF_OLD} 관리팀이 「조정 항목 추가」로 바로잡습니다.`
-  : why === "card" ? `법인카드로 쓴 항목은 ${IF_OLD} 법인카드 화면에서 그 사용 내역을 고쳐 주세요.`
-  : `페이먼트 결재 중인 항목은 ${IF_OLD} 그 페이먼트가 반려된 뒤 고칠 수 있습니다.`;
+  : why === "locked" ? `${lockedProject()}의 항목은 수정할 수 없습니다. ${IF_OLD} 관리팀이 「조정 항목 추가」로 조정합니다.`
+  : why === "card" ? `법인카드 사용 항목은 ${IF_OLD} 법인카드 화면에서 그 사용 내역을 수정해 주세요.`
+  : `페이먼트 결재 중인 항목은 ${IF_OLD} 그 페이먼트가 반려된 뒤 수정할 수 있습니다.`;
 /** 페이먼트. open: 아직 고칠 수 있는 단계인가(paymentEditable), mine: 이 사람이 고칠 수 있는 건인가 */
 export const payDropFix = (o: { open: boolean; mine: boolean }): string =>
-  !o.open ? `승인이 난 페이먼트는 ${IF_OLD} 반려된 뒤 고칠 수 있습니다.` : o.mine ? FIX_HERE : `${IF_OLD} 등록자에게 알려 다시 고치게 해 주세요.`;
+  !o.open ? `승인이 난 페이먼트는 ${IF_OLD} 반려된 뒤 수정할 수 있습니다.` : o.mine ? FIX_HERE : `${IF_OLD} 등록자에게 알려 다시 수정하게 해 주세요.`;
 
 /** 화면에 적는 칸(가져오기 기록의 앞머리: DB 칸 이름이나 묶음 이름). 여기 없는 칸은 화면에서 고칠 수 없다 */
 const TYPED: Record<string, readonly string[]> = {
@@ -97,6 +97,6 @@ export function dropLines(drops: readonly SyncDrop[], refs: readonly Pick<DropRe
 export function dropLine(runAt: string, what: string, detail: string): string {
   const f = dropField(detail);
   const held = HELD.find((x) => detail.includes(x));
-  const why = held ? `${held} 함께 받지 않았습니다.` : "새 인트라넷에서도 고친 칸이라 새 인트라넷 값을 두었습니다.";
-  return `${showStamp(runAt)} 예전 인트라넷에서 ${what}의 「${f}」${josa(f, "을를")} 고쳤지만, ${why}`;
+  const why = held ? `${held} 함께 받지 않았습니다.` : "새 인트라넷에서도 수정한 칸이라 새 인트라넷 값을 두었습니다.";
+  return `${showStamp(runAt)} 예전 인트라넷에서 ${what}의 「${f}」${josa(f, "을를")} 수정했지만, ${why}`;
 }

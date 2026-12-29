@@ -55,7 +55,7 @@ const STEP_FILTER: Record<StepName, string> = { 팀장: "K", 관리팀: "A", 대
 const restHref = (base: string, steps: ReadonlySet<StepName>) => base + qs({ gyear: "all", confirm: steps.size === 1 ? STEP_FILTER[[...steps][0]] : undefined });
 /** 묶음 아래 안내: 다 못 보일 때만 전체·보이는 건수와 나머지를 볼 곳(children). oldest: 「오래 기다린 것부터」는 그 차례로 보일 때만 맞는 말이다 */
 function Rest({ total, shown, oldest = false, children }: { total: number; shown: number; oldest?: boolean; children: ReactNode }) {
-  return total > shown ? <p className="muted">모두 {total}건 가운데 {oldest ? "오래 기다린 것부터 " : ""}{shown}건만 보입니다. 나머지는 {children}</p> : null;
+  return total > shown ? <p className="muted">모두 {total}건 가운데 {oldest ? "대기 기간이 긴 순으로 " : ""}{shown}건만 표시됩니다. 나머지는 {children}</p> : null;
 }
 
 /** 페이먼트 한 줄: 칸과 부품은 페이먼트 목록과 같다 */
@@ -105,7 +105,7 @@ export function PaySection(c: Sorted) {
           <tbody>{pays.map((item) => <PayRow key={item.p.num} {...c} item={item} mixed={mixed} />)}</tbody>
         </table>
       </div>
-      <Rest total={payCount} shown={pays.length} oldest={!sorted}><Link href={restHref("/payments", steps)}>페이먼트 목록</Link>의 「결재 구분」으로 찾아 주세요.</Rest>
+      <Rest total={payCount} shown={pays.length} oldest={!sorted}><Link href={restHref("/payments", steps)}>페이먼트 목록</Link>의 「결재 구분」으로 검색해 주세요.</Rest>
     </section>
   );
 }
@@ -149,7 +149,7 @@ export function ProSection({ st, box, sc }: Sorted) {
           </tbody>
         </table>
       </div>
-      <Rest total={proCount} shown={pros.length} oldest={!sc.sort?.key.startsWith(PRO_KEY)}><Link href={restHref("/projects", steps)}>프로젝트 목록</Link>의 「승인 구분」으로 찾아 주세요.</Rest>
+      <Rest total={proCount} shown={pros.length} oldest={!sc.sort?.key.startsWith(PRO_KEY)}><Link href={restHref("/projects", steps)}>프로젝트 목록</Link>의 「승인 구분」으로 검색해 주세요.</Rest>
     </section>
   );
 }
@@ -163,7 +163,7 @@ export function StuckSection({ box }: { box: Inbox }) {
   if (!list.length) return null;
   return (
     <section aria-labelledby="inbox-stuck">
-      <h2 id="inbox-stuck">팀장이 없어 멈춘 프로젝트 <span className="count">{total}건</span></h2>
+      <h2 id="inbox-stuck">팀장이 없어 보류된 프로젝트 <span className="count">{total}건</span></h2>
       <p className="muted">{noLeaderText(null, "stuck", "국 · 팀")} <Link href="/members">직원 현황 바로 가기</Link></p>
       <div className="tbl-wrap m-cards">
         <table className="cols-stuckpro">
@@ -183,7 +183,7 @@ export function StuckSection({ box }: { box: Inbox }) {
           </tbody>
         </table>
       </div>
-      <Rest total={total} shown={list.length}><Link href={restHref("/projects", TEAM_LEAD)}>프로젝트 목록</Link>에 「팀장 없음」으로 보입니다.</Rest>
+      <Rest total={total} shown={list.length}><Link href={restHref("/projects", TEAM_LEAD)}>프로젝트 목록</Link>에 「팀장 없음」으로 표시됩니다.</Rest>
     </section>
   );
 }
@@ -194,7 +194,7 @@ export function StuckPaySection({ box }: { box: Inbox }) {
   if (!list.length) return null;
   return (
     <section aria-labelledby="inbox-stuck-pay">
-      <h2 id="inbox-stuck-pay">팀장이 없어 멈춘 페이먼트 <span className="count">{total}건</span></h2>
+      <h2 id="inbox-stuck-pay">팀장이 없어 보류된 페이먼트 <span className="count">{total}건</span></h2>
       <p className="muted">{noLeaderText(null, "stuck", "결재할 팀")} 결재할 팀은 등록자의 팀이고, 등록자가 팀을 옮겨 그 프로젝트를 볼 수 없으면 프로젝트 담당 팀입니다. 예전 팀장은 결재할 수 없습니다. <Link href="/members">직원 현황 바로 가기</Link></p>
       <div className="tbl-wrap m-cards">
         <table className="cols-stuckpay">
@@ -213,7 +213,7 @@ export function StuckPaySection({ box }: { box: Inbox }) {
           </tbody>
         </table>
       </div>
-      <Rest total={total} shown={list.length}><Link href={restHref("/payments", TEAM_LEAD)}>페이먼트 목록</Link>에 「팀장 없음」으로 보입니다.</Rest>
+      <Rest total={total} shown={list.length}><Link href={restHref("/payments", TEAM_LEAD)}>페이먼트 목록</Link>에 「팀장 없음」으로 표시됩니다.</Rest>
     </section>
   );
 }
@@ -227,8 +227,8 @@ export function ReturnedSection({ me, box }: Pick<Ctx, "me" | "box">) {
   if (!returned.list.length) return null;
   return (
     <section aria-labelledby="inbox-back">
-      <h2 id="inbox-back">반려되어 돌아온 내 페이먼트 <span className="count">{returned.total}건</span></h2>
-      <p className="muted">페이먼트를 열어 사유를 보고 고친 뒤 다시 승인요청해 주세요.</p>
+      <h2 id="inbox-back">반려된 내 페이먼트 <span className="count">{returned.total}건</span></h2>
+      <p className="muted">페이먼트를 열어 사유를 보고 수정한 뒤 다시 승인요청해 주세요.</p>
       <div className="tbl-wrap m-cards">
         <table className="cols-backpay">
           <ListCols of="backpay" />
@@ -255,8 +255,8 @@ export function ReturnedProSection({ me, box }: Pick<Ctx, "me" | "box">) {
   if (!list.length) return null;
   return (
     <section aria-labelledby="inbox-back-pro">
-      <h2 id="inbox-back-pro">반려되어 돌아온 내 프로젝트 <span className="count">{total}건</span></h2>
-      <p className="muted">사유를 보고 고친 뒤 프로젝트 목록에서 다시 승인요청해 주세요.</p>
+      <h2 id="inbox-back-pro">반려된 내 프로젝트 <span className="count">{total}건</span></h2>
+      <p className="muted">사유를 보고 수정한 뒤 프로젝트 목록에서 다시 승인요청해 주세요.</p>
       <div className="tbl-wrap m-cards">
         <table className="cols-backpro">
           <ListCols of="backpro" />
@@ -289,14 +289,14 @@ export function InFlightSection({ me, st, box }: Ctx) {
       <div className="tbl-wrap m-cards">
         <table className="cols-minepay">
           <ListCols of="minepay" />
-          <thead><tr><th>P.NO</th><th>행사명</th><th className="co">업체(페이먼트)</th><th>승인요청</th><th>행사일</th><th className="n">금액</th><th>지급예정일</th><th className="c">지금 차례</th></tr></thead>
+          <thead><tr><th>P.NO</th><th>행사명</th><th className="co">업체(페이먼트)</th><th>승인요청</th><th>행사일</th><th className="n">금액</th><th>지급예정일</th><th className="c">결재 차례</th></tr></thead>
           <tbody>
             {list.map((p) => (
               <tr key={p.num}>
                 <PayLeadCells p={p} waiting />
                 <PayMoneyCell p={p} />
                 <PayDueCell p={p} editable={false} approveForm={false} back={BACK} moved={box.dueMoved.get(p.num)} />
-                <td className="c step m-step m-first" data-l="지금 차례">
+                <td className="c step m-step m-first" data-l="결재 차례">
                   <div className="step-set">
                     <span>{turnText(p, box.writerName)}</span>
                     <PaymentButtons me={me} p={p} back={BACK} reasons={st.rejectReasons} compact only={["requestCancel"]} />
@@ -322,7 +322,7 @@ export function InFlightProSection({ me, box }: Pick<Ctx, "me" | "box">) {
       <div className="tbl-wrap m-cards">
         <table className="cols-minepro">
           <ListCols of="minepro" />
-          <thead><tr><th>번호</th><th>행사일</th><th>행사명</th><th>승인요청</th><th className="c">지금 차례</th></tr></thead>
+          <thead><tr><th>번호</th><th>행사일</th><th>행사명</th><th>승인요청</th><th className="c">결재 차례</th></tr></thead>
           <tbody>
             {list.map((p) => (
               <tr key={p.pro_num}>
@@ -330,7 +330,7 @@ export function InFlightProSection({ me, box }: Pick<Ctx, "me" | "box">) {
                 <td className="dates m-date">{dateLines(p.project_date)}</td>
                 <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link></td>
                 <RequestedCell p={p} />
-                <td className="c" data-l="지금 차례">{projectTurnText(p, leaderOf(box.leaders, p.subteam), box.writerName)}</td>
+                <td className="c" data-l="결재 차례">{projectTurnText(p, leaderOf(box.leaders, p.subteam), box.writerName)}</td>
               </tr>
             ))}
           </tbody>

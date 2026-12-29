@@ -34,7 +34,7 @@ async function auditLines(me: Member, r: Pick<CardResult, "was" | "now">, conn: 
   const at = (list: CardResult["was"], l: CardResult["was"][number]) => list.find((x) => x.num === l.num && x.pro_num === l.pro_num);
   for (const l of r.was) {
     const neo = at(r.now, l);
-    if (!neo) await audit(me, { kind: "line", action: "삭제", num: l.num, pro: l.pro_num, title: lineTitle(l), before: l, note: "법인카드 사용과 함께 빠짐" }, conn);
+    if (!neo) await audit(me, { kind: "line", action: "삭제", num: l.num, pro: l.pro_num, title: lineTitle(l), before: l, note: "법인카드 사용과 함께 제외됨" }, conn);
     else if (Number(neo.quo_execute) !== Number(l.quo_execute)) await audit(me, { kind: "line", action: "수정", num: l.num, pro: l.pro_num, title: lineTitle(l), before: l, after: neo, note: "법인카드 사용과 함께 바뀜" }, conn);
   }
   for (const l of r.now)
@@ -53,17 +53,17 @@ export async function saveCardUse(fd: FormData) {
     const c = cardNum ? await getCardUse(cardNum) : undefined;
     if (cardNum && !c) redirect(withMsg(back, GONE, "error"));
     // 고칠 수 있는지를 적은 값보다 먼저 본다: 그사이 승인된 내역에 「금액을 적어 주세요」라고 하면 고쳐도 저장되지 않는 칸을 고치게 된다(4차 검토 7)
-    const block = c && cardUseBlock(me, c, (c.event_num ? await getProject(c.event_num) : undefined) ?? null, "고칠");
+    const block = c && cardUseBlock(me, c, (c.event_num ? await getProject(c.event_num) : undefined) ?? null, "수정할");
     if (block) throw new FormError(block);
     // 그사이 남이 고쳤는지도 적은 값보다 먼저 본다: 옛 화면의 값(그새 중지된 카드 등)으로 거절하면 남이 고친 것을 모른다(5차 검토 80). 저장할 때 잠근 뒤 다시 본다
     if (c) checkSeen(str(fd, "_ver", 40), c, CARD_VER);
     // 구분: 새로 쓸 때는 고른 값, 고칠 때는 처음 등록한 구분 그대로 (구분을 바꾸면 행사 실행가에 붙은 줄이 어긋난다)
     const rawKind = str(fd, "gubun", 45);
-    if (!c && rawKind && kindOf(rawKind) !== rawKind) throw new FormError("구분을 다시 골라 주세요.");
+    if (!c && rawKind && kindOf(rawKind) !== rawKind) throw new FormError("구분을 다시 선택해 주세요.");
     const gubun = c ? kindOf(c.gubun) : rawKind;
     const general = gubun !== "";
     const eventNum = general ? 0 : num(fd, "event_num");
-    if (!general && !eventNum) throw new FormError("프로젝트를 골라 주세요.");
+    if (!general && !eventNum) throw new FormError("프로젝트를 선택해 주세요.");
     const p = general ? null : await projectFor(me, eventNum);
 
     // 팀: 경영관리만 고를 수 있고, 다른 사람은 자기 팀으로 고정
@@ -73,7 +73,7 @@ export async function saveCardUse(fd: FormData) {
       // 고를 수 있는 팀: 시스템 설정의 팀 목록과 지금 직원이 있는 팀 (고치는 내역의 지금 팀은 목록에서 빠졌어도 그대로 둘 수 있다).
       // 고르는 칸(CardForm teamChoices)과 같은 규칙: 같은 팀(sameName)이면 받는다
       const allowed = [...(await activeSubteams()), ...allSubteamsOf(await getSettings()), c?.neo_subteam];
-      if (!subteam) throw new FormError("사용한 팀을 골라 주세요.");
+      if (!subteam) throw new FormError("사용한 팀을 선택해 주세요.");
       if (!allowed.some((t) => sameName(t, subteam))) throw new FormError(TEAM_GONE); // 골랐는데 목록에 없으면 그사이 없어진 팀이다
     } else {
       // 고칠 때는 처음 적힌 팀 그대로, 새로 쓸 때는 내 팀
@@ -84,12 +84,12 @@ export async function saveCardUse(fd: FormData) {
 
     const cardGbn = str(fd, "card_gbn", 45);
     // 사용 중지한 카드는 새로 고를 수 없다. 이미 그 카드로 등록된 내역을 고칠 때만 그대로 둘 수 있다(고르는 칸과 같은 pickableCards 규칙)
-    const cardNote = cardGbn ? await stoppedCardNote(cardGbn, c?.card_gbn) : "사용한 카드를 골라 주세요.";
+    const cardNote = cardGbn ? await stoppedCardNote(cardGbn, c?.card_gbn) : "사용한 카드를 선택해 주세요.";
     if (cardNote) throw new FormError(cardNote);
     const cate1 = general ? 0 : idOf(fd.get("cate1"));
-    if (!general && !cate1) throw new FormError("대분류를 골라 주세요.");
+    if (!general && !cate1) throw new FormError("대분류를 선택해 주세요.");
     const cate1Text = general ? "" : text(fd, "cate1_text", 45, "대분류 이름");
-    if (cate1 === CATE1_ETC && !cate1Text) throw new FormError("대분류 '기타'는 대분류 이름을 직접 적어 주세요.");
+    if (cate1 === CATE1_ETC && !cate1Text) throw new FormError("대분류 '기타'는 대분류 이름을 직접 입력해 주세요.");
     // 없어졌거나 짝이 안 맞거나 사용 중지한 분류는 새로 고를 수 없다(견적 줄과 같은 cateChoiceNote 규칙). 이미 그 분류로 등록된 내역을 고칠 때만 그대로 둘 수 있다.
     const stopNote = general ? "" : await cateChoiceNote(cate1, idOf(fd.get("cate2")), { cate1: c?.cate1_num, cate2: c?.cate2_num });
     if (stopNote) throw new FormError(stopNote);
@@ -111,7 +111,7 @@ export async function saveCardUse(fd: FormData) {
     const dates = col("used_date"), picks = col("used_name"), typed = col("used_name_text");
     // 칸 수가 어긋나면 다른 줄의 금액·사용자가 섞인다
     if ([moneys, remarks, dates, picks, typed].some((a) => a.length !== reasons.length) || (c && reasons.length !== 1))
-      throw new FormError("사용 내역의 입력 칸이 어긋났습니다. 화면을 새로 불러온 뒤 다시 적어 주세요.");
+      throw new FormError("사용 내역의 입력 칸 수가 일치하지 않습니다. 화면을 새로 불러온 뒤 다시 입력해 주세요.");
     const names = await cardUserNames();
     const items: CardItem[] = [];
     reasons.forEach((r, i) => {
@@ -119,17 +119,17 @@ export async function saveCardUse(fd: FormData) {
       if (!r && !m && !k) return;
       const where = reasons.length > 1 ? `${i + 1}번째 항목: ` : "";
       const used = parseYmd(dates[i] ?? "");
-      if (!used) throw new FormError(`${where}사용일을 달력에서 골라 주세요.`);
+      if (!used) throw new FormError(`${where}사용일을 달력에서 선택해 주세요.`);
       const usedName = checkLen(cardUserName(picks[i] ?? "", typed[i] ?? "", names), 45, `${where}사용자`);
-      if (!usedName) throw new FormError(picks[i] === CARD_USER_ETC ? `${where}외부 사람의 이름을 적어 주세요.` : `${where}사용자를 직원 목록에서 고르거나 「${CARD_USER_ETC}」를 골라 이름을 적어 주세요.`);
-      if (!r) throw new FormError(`${where}업체를 적어 주세요.`);
-      if (!m) throw new FormError(`${where}금액을 적어 주세요.`);
+      if (!usedName) throw new FormError(picks[i] === CARD_USER_ETC ? `${where}외부 사람의 이름을 입력해 주세요.` : `${where}사용자를 직원 목록에서 선택하거나 「${CARD_USER_ETC}」를 선택해 이름을 입력해 주세요.`);
+      if (!r) throw new FormError(`${where}업체를 입력해 주세요.`);
+      if (!m) throw new FormError(`${where}금액을 입력해 주세요.`);
       // 취소·환불은 음수(-)로 적는다
       const money = intOf(m, `${where}금액`, { min: -MAX_CARD, max: MAX_CARD });
-      if (money === 0) throw new FormError(`${where}금액이 0입니다. 쓴 금액을 적어 주세요. 취소·환불은 -50,000처럼 앞에 - 를 붙입니다.`);
+      if (money === 0) throw new FormError(`${where}금액이 0입니다. 사용한 금액을 입력해 주세요. 취소·환불은 -50,000처럼 앞에 - 를 붙입니다.`);
       items.push({ used_date: dotOf(used), used_name: usedName, reason: checkLen(r, 200, `${where}업체`), money, remark: checkLen(k, 1000, `${where}사용 내용`) });
     });
-    if (!items.length) throw new FormError("사용 내역을 한 건 이상 적어 주세요.");
+    if (!items.length) throw new FormError("사용 내역을 한 건 이상 입력해 주세요.");
     let note = "", event = "";
 
     if (c) {
@@ -142,7 +142,7 @@ export async function saveCardUse(fd: FormData) {
       });
       redirect(withMsg(back, (p ? "수정했습니다. 프로젝트 실행가에도 반영됐습니다." : "수정했습니다.") + note));
     }
-    if (p && projectLocked(p)) throw new FormError(`${lockedProject(p)}에는 법인카드 사용을 붙일 수 없습니다. 다른 프로젝트를 고르거나 관리팀에 문의해 주세요.`);
+    if (p && projectLocked(p)) throw new FormError(`${lockedProject(p)}에는 법인카드 사용을 등록할 수 없습니다. 다른 프로젝트를 선택하거나 관리팀에 문의해 주세요.`);
     if (items.length > CARD_ITEM_MAX) throw new FormError(`한 번에 ${CARD_ITEM_MAX}건까지 등록할 수 있습니다.`);
     let said = "";
     await insertCardUses(v, items, me, async (conn, ids, r) => {
@@ -165,7 +165,7 @@ export async function removeCardUse(fd: FormData) {
     const c = await getCardUse(num(fd, "num"));
     if (!c) redirect(withMsg(back, GONE));
     const p = c.event_num ? await getProject(c.event_num) : undefined;
-    const block = cardUseBlock(me, c, p ?? null, "지울");
+    const block = cardUseBlock(me, c, p ?? null, "삭제할");
     if (block) throw new FormError(block);
     let note = "", cut = false;
     // 변경 기록은 지우기와 같은 트랜잭션에서, 지운 바로 그 모습으로
@@ -174,11 +174,11 @@ export async function removeCardUse(fd: FormData) {
       cut = r.was.length > 0;
       await auditLines(me, r, conn);
       // 돌아온 내역이면 누가 언제 어느 프로젝트에서 돌려보냈는지도 남긴다: 그 표시는 내역과 함께 지워져 다시 볼 수 없다
-      const from = r.returned && `「${CARD_RETURN}」으로 돌아온 내역 (프로젝트 ${r.returned.pro_num}, ${r.returned.returned_by}, ${r.returned.returned_at})`;
+      const from = r.returned && `「${CARD_RETURN}」으로 반환된 내역 (프로젝트 ${r.returned.pro_num}, ${r.returned.returned_by}, ${r.returned.returned_at})`;
       await audit(me, { kind: "card", action: "삭제", num: before.num, pro: before.event_num, title: `${before.card_gbn ?? ""} · ${before.used_reason ?? ""}`, before, note: from }, conn);
     });
     if (!done) redirect(withMsg(back, GONE));
-    redirect(withMsg(back, (cut ? "삭제했습니다. 프로젝트 실행가에서도 뺐습니다." : "삭제했습니다.") + note));
+    redirect(withMsg(back, (cut ? "삭제했습니다. 프로젝트 실행가에서도 제외했습니다." : "삭제했습니다.") + note));
   }, "/cards");
 }
 
@@ -188,14 +188,14 @@ export async function returnCard(fd: FormData) {
     const me = await requireUser();
     const back = backOf(fd, "/cards");
     // 같은 전송이 늦게 다시 오면, 그사이 등록자가 이 프로젝트에 다시 붙인 내역을 또 빼지 않게 한 번만 받는다
-    if (!(await firstTime(fd, { single: true }))) redirect(withMsg(back, "이미 프로젝트에서 뺐습니다."));
+    if (!(await firstTime(fd, { single: true }))) redirect(withMsg(back, "이미 프로젝트에서 제외했습니다."));
     const pro = num(fd, "pro_num");
     let said = "";
     await returnCardUse(num(fd, "num"), pro, me, async (conn, before, r) => {
       await auditLines(me, r, conn);
       await audit(me, { kind: "card", action: CARD_RETURN, num: before.num, pro, title: `${before.card_gbn ?? ""} · ${before.used_reason ?? ""}`, before, after: await getCardUse(before.num, conn) }, conn);
-      const to = r.received ? `프로젝트에서 빼고 ${before.writer || "등록자"}님에게 돌려보냈습니다.` : "프로젝트에서 뺐습니다. 등록자가 지금은 이 내역을 볼 수 없어 관리팀이 프로젝트를 다시 골라야 합니다.";
-      said = keepResult(`${to}${r.was.length ? " 프로젝트 실행가에서도 뺐습니다." : ""}${r.reopened ? REOPEN_NOTE : ""}`, back);
+      const to = r.received ? `프로젝트에서 제외하고 ${before.writer || "등록자"}님에게 반환했습니다.` : "프로젝트에서 제외했습니다. 등록자가 지금은 이 내역을 볼 수 없어 관리팀이 프로젝트를 다시 선택해야 합니다.";
+      said = keepResult(`${to}${r.was.length ? " 프로젝트 실행가에서도 제외했습니다." : ""}${r.reopened ? REOPEN_NOTE : ""}`, back);
     });
     redirect(withMsg(back, said));
   }, "/cards");

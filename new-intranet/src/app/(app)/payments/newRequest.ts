@@ -17,9 +17,9 @@ export async function newRequestStop(o: {
   me: Member; project: Parameters<typeof projectLocked>[0]; proNum: number; lineNums: number[]; lines: Awaited<ReturnType<typeof getLines>>; typed: boolean;
 }): Promise<string | null> {
   const { me, proNum, lineNums, lines } = o;
-  const unsaved = o.typed ? " 적던 페이먼트는 저장하지 않았습니다." : "";
+  const unsaved = o.typed ? " 입력하던 페이먼트는 저장하지 않았습니다." : "";
   const toLines = (why: string) => withMsg(`/projects/${proNum}/lines`, why + unsaved, "error");
-  if (lines.length !== lineNums.length) return toLines("고른 항목을 찾을 수 없습니다. 이미 지워졌을 수 있습니다. 다시 골라 주세요.");
+  if (lines.length !== lineNums.length) return toLines("선택한 항목을 찾을 수 없습니다. 이미 삭제되었을 수 있습니다. 다시 선택해 주세요.");
   for (const l of lines) {
     const made = await paymentForLine(proNum, l.num);
     if (made) {
@@ -29,15 +29,15 @@ export async function newRequestStop(o: {
         const own = sameId(made.pay_wirteid, me.neo_id);
         if (own && !o.typed) return withMsg(to, "이 항목은 이미 페이먼트가 있어 그 페이먼트를 열었습니다.");
         const by = own ? "이미 만든 페이먼트" : `이미 다른 페이먼트(${await madeBy(made)})`;
-        return withMsg(to, `고른 항목은 ${by}가 있어 그 페이먼트를 열었습니다.${unsaved}`, "error");
+        return withMsg(to, `선택한 항목은 ${by}가 있어 그 페이먼트를 열었습니다.${unsaved}`, "error");
       }
       if (lines.length === 1) return toLines(`이 항목은 이미 페이먼트(${await madeBy(made)})가 있습니다.`);
-      return toLines(`고른 항목 가운데 이미 페이먼트(${await madeBy(made)})가 있는 항목이 있습니다. 그 항목을 빼고 다시 골라 주세요.`);
+      return toLines(`선택한 항목 가운데 이미 페이먼트(${await madeBy(made)})가 있는 항목이 있습니다. 그 항목을 제외하고 다시 선택해 주세요.`);
     }
-    if (!isOpenLine(l)) return toLines(`고른 항목 가운데 페이먼트로 올릴 수 없는 항목(${lineStatusOf(l)})이 있습니다.`);
+    if (!isOpenLine(l)) return toLines(`선택한 항목 가운데 페이먼트로 올릴 수 없는 항목(${lineStatusOf(l)})이 있습니다.`);
   }
   const why = groupPickProblem(lines.map((l) => l.quo_company));
-  if (why) return toLines(why + (projectLocked(o.project) && lines.some((l) => !(l.quo_company ?? "").trim()) ? ` ${lockedProject(o.project)}라 항목을 고칠 수 없습니다.` : ""));
+  if (why) return toLines(why + (projectLocked(o.project) && lines.some((l) => !(l.quo_company ?? "").trim()) ? ` ${lockedProject(o.project)}라 항목을 수정할 수 없습니다.` : ""));
   if (lineNums.join(",").length > QUO_NUM_LEN) return toLines(`한 페이먼트에 묶은 항목이 너무 많습니다(${lineNums.length}건). 항목을 나눠 두 장으로 요청해 주세요.`);
   const { problem } = await payeesOf(lines[lines.length - 1]?.quo_company ?? "");
   return problem ? toLines(problem) : null;

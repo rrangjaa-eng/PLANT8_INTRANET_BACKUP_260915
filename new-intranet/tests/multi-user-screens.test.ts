@@ -83,7 +83,7 @@ describe("결재 대기 휴대폰 카드", () => {
     const cells = [...src.matchAll(/<td([^>]*)>\s*(<PopLink kind="report"|<div className="row-actions)?/g)];
     expect(cells.length).toBeGreaterThan(25);
     expect(cells.filter((m) => !/data-l=/.test(m[1]) && !/\bm-(title|client|date|sub|money)\b/.test(m[1]) && !m[2]).map((m) => m[0])).toEqual([]);
-    expect(html(InFlightSection as never)).toMatch(/<td class="c step m-step m-first" data-l="지금 차례">/);
+    expect(html(InFlightSection as never)).toMatch(/<td class="c step m-step m-first" data-l="결재 차례">/);
   });
   it("이름표 없는 칸의 단추 묶음은 옆 칸 단추와 윗줄이 맞고, 여러 단추는 좁으면 아래로 내려간다", () => {
     expect(decl(".m-cards td.m-step:not([data-l]) > .row-actions.tight:first-child", PHONE)["margin-top"]).toBe("0");
@@ -112,7 +112,7 @@ describe("결재 대기 휴대폰 카드", () => {
 
 describe("결재 대기 안내", () => {
   it("「오래 기다린 것부터」는 그 표를 따로 정렬하지 않았을 때만 적는다", () => {
-    const old = "모두 130건 가운데 오래 기다린 것부터 1건만";
+    const old = "모두 130건 가운데 대기 기간이 긴 순으로 1건만";
     expect(html(PaySection as never)).toContain(old);
     expect(html(PaySection as never, { key: "money", dir: "asc" })).not.toContain(old);
     expect(html(PaySection as never, { key: "pro-code", dir: "asc" })).toContain(old);
@@ -130,7 +130,7 @@ describe("결재 대기 안내", () => {
     for (const [k, S] of all) {
       const h = html(S as never);
       expect(h, k).toMatch(/<span class="count">130건/);
-      expect(h, k).toMatch(/모두 130건 가운데 (오래 기다린 것부터 )?1건만 보입니다\. 나머지는 [^<]*<a href="\/(payments|projects)\?gyear=all&amp;confirm=/);
+      expect(h, k).toMatch(/모두 130건 가운데 (대기 기간이 긴 순으로 )?1건만 표시됩니다\. 나머지는 [^<]*<a href="\/(payments|projects)\?gyear=all&amp;confirm=/);
     }
     expect(html(parts.StuckSection as never, undefined, { box: { ...box, stuck: { list: [pro], total: 1 } } })).not.toContain("나머지는");
   });
@@ -165,7 +165,7 @@ describe("결재 중인 내 프로젝트", () => {
     expect(projectTurnText(at("N", "N"), null, names)).toBe("결재할 팀장 없음");
     expect(projectTurnText(at("Y", "N"), "l1", names)).toBe("관리팀 차례");
     expect(projectTurnText(at("Y", "Y"), "l1", names)).toBe("대표 차례");
-    expect(html(parts.InFlightProSection as never)).toContain('data-l="지금 차례">대표 차례</td>');
+    expect(html(parts.InFlightProSection as never)).toContain('data-l="결재 차례">대표 차례</td>');
   });
 });
 

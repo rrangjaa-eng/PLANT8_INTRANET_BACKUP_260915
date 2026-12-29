@@ -22,9 +22,9 @@ export async function saveProfile(fd: FormData) {
       const min = (await getSettings()).passMin;
       if (next.length < min) throw new FormError(`새 비밀번호는 ${min}자 이상으로 해 주세요.`);
       if (Buffer.byteLength(next, "utf8") > 72) throw new FormError("새 비밀번호가 너무 깁니다. 72자(한글은 24자) 안으로 해 주세요.");
-      if (!cur) throw new FormError("비밀번호를 바꾸려면 지금 비밀번호도 적어 주세요.");
+      if (!cur) throw new FormError("비밀번호를 바꾸려면 현재 비밀번호도 입력해 주세요.");
     } else if (cur) {
-      throw new FormError("새 비밀번호 칸이 비어 있습니다. 비밀번호를 바꾸지 않으려면 지금 비밀번호 칸도 비워 주세요.");
+      throw new FormError("새 비밀번호 칸이 비어 있습니다. 비밀번호를 바꾸지 않으려면 현재 비밀번호 칸도 비워 주세요.");
     }
     // 이름·비밀번호·변경 기록을 한 트랜잭션으로, 잠근 뒤 화면 지문을 견주고 저장한다 (직원 저장과 같은 규칙)
     const { cut } = await saveOwnProfile(me.neo_no, str(fd, "_ver", 40), name, {

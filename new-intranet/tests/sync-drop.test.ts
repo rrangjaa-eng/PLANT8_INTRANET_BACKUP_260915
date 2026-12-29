@@ -21,7 +21,7 @@ describe("띠 글", () => {
     expect(dropField("quo_company: 양쪽에서 다르게 고쳐 새 인트라넷 값을 둠")).not.toMatch(/quo_company/);
     expect(dropField("zz_unknown_col: …")).toBe("한 칸");
     expect(dropLine("2026-12-28 14:15", "이 프로젝트", "행사일 칸: …")).toBe(
-      "2026.12.28 14:15 예전 인트라넷에서 이 프로젝트의 「행사일 칸」을 고쳤지만, 새 인트라넷에서도 고친 칸이라 새 인트라넷 값을 두었습니다.",
+      "2026.12.28 14:15 예전 인트라넷에서 이 프로젝트의 「행사일 칸」을 수정했지만, 새 인트라넷에서도 수정한 칸이라 새 인트라넷 값을 두었습니다.",
     );
   });
 });
@@ -66,14 +66,14 @@ describe("까닭과 고치는 방법 (5차 검토 83)", () => {
   const drop = (tbl: string, pk: string, detail: string) => ({ run_at: at, tbl, pk, detail });
   it("짝인 자료 때문에 받지 않은 것은 「새 인트라넷에서도 고친 칸」이라고 하지 않는다", () => {
     const both = dropLine(at, "이 항목", "quo_remark: 양쪽에서 다르게 고쳐 새 인트라넷 값을 둠");
-    expect(both).toContain("새 인트라넷에서도 고친 칸이라");
+    expect(both).toContain("새 인트라넷에서도 수정한 칸이라");
     for (const [d, why] of [
       [`항목 상태: ${HELD_BY_PAY} 항목 상태도 받지 않음 (…)`, HELD_BY_PAY],
       [`금액·계좌·결재 칸: ${HELD_BY_LINE} 결재도 받지 않음 (…)`, HELD_BY_LINE],
       [`금액 칸: ${HELD_BY_CARD} 항목도 받지 않음 (…)`, HELD_BY_CARD],
     ]) {
       expect(dropLine(at, "이 건", d)).toContain(`${why} 함께 받지 않았습니다.`);
-      expect(dropLine(at, "이 건", d)).not.toContain("고친 칸이라");
+      expect(dropLine(at, "이 건", d)).not.toContain("수정한 칸이라");
     }
   });
   it("고칠 수 있는 건·화면에서만 「이 화면에서 다시 고쳐」라고 한다", () => {
@@ -81,7 +81,7 @@ describe("까닭과 고치는 방법 (5차 검토 83)", () => {
       dropFixes([drop("fone_project", "1", `${head}: …`)], [{ tbl: "fone_project", pk: 1, what: "이 프로젝트", ...projectDropFix(o) }]);
     expect(project({ can: true, here: true, invoice: false }, "project_place")).toEqual([FIX_HERE]);
     expect(project({ can: true, here: false, invoice: false }, "project_place")[0]).toMatch(/프로젝트 수정 화면에서/);
-    expect(project({ can: false, here: true, invoice: false }, "project_place")[0]).toMatch(/관리팀에 알려/);
+    expect(project({ can: false, here: true, invoice: false }, "project_place")[0]).toMatch(/관리팀에 수정을 요청해/);
     expect(project({ can: true, here: true, invoice: false }, "계산서 칸")[0]).toMatch(/^계산서는 관리팀이/);
     expect(project({ can: true, here: true, invoice: true }, "계산서 칸")).toEqual([FIX_HERE]);
     expect(project({ can: true, here: true, invoice: true }, "승인 칸")).toEqual([FIX_ASK]);

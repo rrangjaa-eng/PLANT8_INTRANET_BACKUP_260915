@@ -126,7 +126,7 @@ export function AdjustRemark(props: {
     <span className="adjust-remark">
       <input type="hidden" form={props.form} name={`${props.prefix}_adjust`} value={can && on ? "Y" : ""} />
       {can && (
-        <label className="adjust-pick" {...props.mark?.("adj")} title={props.negative ? "실행가가 마이너스인 항목은 조정 항목입니다" : props.fixed ? "승인이 끝난 프로젝트에는 조정 항목만 더할 수 있습니다" : "지급 없이 합계만 바로잡는 항목 (페이먼트로 올리지 않습니다)"}>
+        <label className="adjust-pick" {...props.mark?.("adj")} title={props.negative ? "실행가가 마이너스인 항목은 조정 항목입니다" : props.fixed ? "승인이 끝난 프로젝트에는 조정 항목만 추가할 수 있습니다" : "지급 없이 합계만 조정하는 항목 (페이먼트로 올리지 않습니다)"}>
           <input type="checkbox" form={props.form} checked={on} disabled={props.negative || props.fixed} onChange={(e) => props.onAdj(e.target.checked)} aria-label={rowLabel(props.label, "조정 항목으로")} />
           조정
         </label>
@@ -138,7 +138,7 @@ export function AdjustRemark(props: {
         value={props.remark}
         onChange={(e) => props.onRemark(e.target.value)}
         maxLength={500}
-        placeholder={can && on ? "사유 꼭 적기" : undefined}
+        placeholder={can && on ? "사유 입력(필수)" : undefined}
         aria-label={rowLabel(props.label, can && on ? "조정 사유" : "비고")}
         {...props.mark?.("remark")}
       />
@@ -203,7 +203,7 @@ export function LineCells(props: Props) {
     const m = mergeRow(orig, mine, now, before, props.canAdjust);
     setV(m.vals);
     setClash(m.clash);
-    if (m.adjLost) setAdjLost(mine.adj ? "조정 항목으로 바꾸기" : "조정 항목에서 빼기");
+    if (m.adjLost) setAdjLost(mine.adj ? "조정 항목으로 바꾸기" : "조정 항목에서 제외");
   };
   // 그사이 페이먼트에 묶여 바꿀 수 없게 된 「조정」: 바꾸려던 것을 못 채운 내용으로 알린다
   const [adjLost, setAdjLost] = useState("");
@@ -335,14 +335,14 @@ export function LineCells(props: Props) {
           onChange={text("t2")}
           list={etc1 ? undefined : `sub-${v.c1}`}
           maxLength={200}
-          title={v.t2 || "목록에서 고르거나 이름을 직접 적습니다"}
+          title={v.t2 || "목록에서 선택하거나 이름을 직접 입력합니다"}
           placeholder="소분류"
           aria-label={rowLabel(L, "소분류")}
           {...mark("cate")}
         />
         <Printed>{v.t2}</Printed>
         {clashNote("cate")}
-        {props.out && <small className="muted">검색 조건에 맞지 않는 항목입니다.{dirty ? " 적던 내용이 있어 함께 보입니다." : ""}</small>}
+        {props.out && <small className="muted">검색 조건에 맞지 않는 항목입니다.{dirty ? " 입력하던 내용이 있어 함께 표시됩니다." : ""}</small>}
       </td>
       <td><AmountInput className="cell n in" form={f} name="l_price" value={v.price} onValue={set("price")} neg aria-label={rowLabel(L, "단가")} {...mark("price")} /><Printed n>{v.price}</Printed>{clashNote("price")}</td>
       <td className="few"><AmountInput className="cell n in" form={f} name="l_qty" value={v.qty} onValue={set("qty")} aria-label={rowLabel(L, "수량")} {...mark("qty")} /><Printed n>{v.qty}</Printed>{clashNote("qty")}</td>
@@ -362,7 +362,7 @@ export function LineCells(props: Props) {
           onClick={save}
           disabled={busy}
           data-unsaved={dirty ? f : undefined}
-          title={dirty ? "이 항목에 고친 내용을 바로 저장합니다" : "이 항목만 바로 저장합니다 (고친 내용이 있으면 단추가 남색으로 바뀝니다)"}
+          title={dirty ? "이 항목에 수정한 내용을 바로 저장합니다" : "이 항목만 바로 저장합니다 (수정한 내용이 있으면 단추가 남색으로 바뀝니다)"}
           aria-label={rowLabel(L, "수정 저장")}
         >
           {busy ? "저장 중" : "수정"}
@@ -378,13 +378,13 @@ export function LineCells(props: Props) {
  * 다른 묶음 값과 같은 규칙(useKeptValue)으로 되채우고 겹침을 보인다: 예전엔 남이 먼저 고치면 적던 이름이 말없이 사라졌다(5차 검토 14).
  */
 export function CompanyFix({ num, company, label }: { num: number; company: string; label: string }) {
-  const tell = (x: string) => `「${label}」 항목: 업체명 ${x.trim() || "(빈칸)"}`;
+  const tell = (x: string) => `「${label}」 항목: 업체명 ${x.trim() || "(미입력)"}`;
   const same = (a: string, b: string) => a.trim() === b.trim();
   const { box, val, setVal, clash, take } = useKeptValue<string>({ key: `co:${num}`, now: company, same, tell });
   return (
     <>
       <span className="inline" data-keep-own="">
-        <input ref={box as React.RefObject<HTMLInputElement>} className="cell in" form={`co-${num}`} name="company" value={val} onChange={(e) => setVal(e.target.value)} list={PARTNER_LIST} maxLength={45} required placeholder="업체명" title="승인이 끝난 프로젝트라 관리팀·대표만 업체명을 고칠 수 있습니다" aria-label={`${label} 항목 업체명`} {...(clash === null ? {} : { "data-clash": "1" })} />
+        <input ref={box as React.RefObject<HTMLInputElement>} className="cell in" form={`co-${num}`} name="company" value={val} onChange={(e) => setVal(e.target.value)} list={PARTNER_LIST} maxLength={45} required placeholder="업체명" title="승인이 끝난 프로젝트라 관리팀·대표만 업체명을 수정할 수 있습니다" aria-label={`${label} 항목 업체명`} {...(clash === null ? {} : { "data-clash": "1" })} />
         <Printed>{val}</Printed>
         <button className="btn small" type="submit" form={`co-${num}`} aria-label={`${label} 항목 업체명 저장`}>저장</button>
       </span>

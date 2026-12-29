@@ -36,7 +36,7 @@ export function projectTurnText(p: ProjectRow, leaderId: string | null, names: R
 export function WaitingChip({ p, names }: { p: PaymentRow; names: ReadonlyMap<string, string> }) {
   return (
     <FloatDetails className="turn">
-      <summary className="chip no" title="누르면 지금 누구 차례인지 보입니다">대기</summary>
+      <summary className="chip no" title="누르면 현재 결재 차례가 표시됩니다">대기</summary>
       <span className="sub">{turnText(p, names)}</span>
     </FloatDetails>
   );

@@ -14,7 +14,7 @@ const bucket = () => process.env.FILE_BUCKET || "";
 const TIMEOUT = 25_000;
 
 function localPath(key: string): string {
-  if (process.env.K_SERVICE) throw new FormError("첨부 파일을 둘 곳이 아직 준비되지 않았습니다. 관리팀에 알려 주세요.");
+  if (process.env.K_SERVICE) throw new FormError("첨부 파일 저장소가 아직 준비되지 않았습니다. 관리팀에 문의해 주세요.");
   if (!KEY.test(key)) throw new Error("첨부 파일 이름이 올바르지 않습니다");
   return path.join(process.env.FILE_DIR || ".files", ...key.split("/"));
 }

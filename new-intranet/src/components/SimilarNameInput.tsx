@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { REFILLED } from "./ActionForm";
+import { josa } from "@/lib/josa";
 import { flatName, readBizNo, SIMILAR_OK, similarMark, similarName } from "@/lib/partnerRules";
 
 /** 적은 이름(now)과 견줘, 이미 있어 저장되지 않는 곳(taken)이나 다른 곳인지 물을 비슷한 곳(hits)을 고른다 */
@@ -61,7 +62,7 @@ export function SimilarNameInput({ label, name, defaultValue, prefill, maxLength
       <label className="span2">{label}<input ref={box} name={name} defaultValue={prefill ?? defaultValue} required maxLength={maxLength} /></label>
       {taken && (
         <div className="wide note-box" role="status">
-          이미 등록된 {what}입니다: <b>{taken.name}</b>{taken.note && ` (${taken.note})`}. 목록에서 찾아 써 주세요.
+          이미 등록된 {what}입니다: <b>{taken.name}</b>{taken.note && ` (${taken.note})`}. 새로 등록하지 말고 목록에 있는 {what}{josa(what, "을를")} 사용해 주세요.
         </div>
       )}
       {hits.length > 0 && (

@@ -23,7 +23,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         {q.error && <><div className="flash error" role="alert">{q.error}</div><FlashUrl /></>}
         {!q.error && ended && (
           <div className="flash msg" role="status">
-            {ended}{next ? " 로그인하면 하던 화면으로 돌아갑니다." : ""}
+            {ended}{next ? " 로그인하면 이전 화면으로 돌아갑니다." : ""}
           </div>
         )}
         <input type="hidden" name="next" value={next} />
@@ -33,7 +33,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <label htmlFor="pass">비밀번호</label>
         <PasswordInput id="pass" name="pass" />
         <button type="submit">로그인 하기</button>
-        <p className="help">비밀번호를 잊었거나 계정이 잠겼으면 관리팀에 말해 주세요.</p>
+        <p className="help">비밀번호를 잊었거나 계정이 잠겼으면 관리팀에 문의해 주세요.</p>
       </ActionForm>
     </div>
   );

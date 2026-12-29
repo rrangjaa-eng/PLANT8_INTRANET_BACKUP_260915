@@ -50,6 +50,6 @@ const Radios = ({ cards, val, onPick }: { cards: CardChoice[]; val: string; onPi
         <input type="radio" name="card_gbn" value={k.value} checked={val === k.value} onChange={() => onPick(k.value)} required /> {k.label}
       </label>
     ))}
-    {!cards.length && <span className="muted">고를 수 있는 법인카드가 없습니다. 관리팀에 「보유 법인카드」 등록을 요청해 주세요.</span>}
+    {!cards.length && <span className="muted">선택할 수 있는 법인카드가 없습니다. 관리팀에 「보유 법인카드」 등록을 요청해 주세요.</span>}
   </>
 );

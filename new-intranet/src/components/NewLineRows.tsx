@@ -97,7 +97,7 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
   const cateName = (c: number) => cates.c1.find((x) => x.cate_num === c)?.cate_title;
   /** 지금 적혀 있는 새 줄들 */
   const listed = () => rows.flatMap((r) => typed.current.get(r.id) ?? []).filter((k) => !registered.has(k.once));
-  const tellAll = () => listed().filter((k) => newLineTouched(k.v)).map((k) => tellRow("새로 적던", BLANK, k.v, cateName)).join(" / ");
+  const tellAll = () => listed().filter((k) => newLineTouched(k.v)).map((k) => tellRow("새로 입력하던", BLANK, k.v, cateName)).join(" / ");
 
   // 저장이 거절되거나 로그인이 풀렸다 돌아오면 적던 새 줄을 통째로 다시 만든다(줄 수·「조정」까지)
   useKeepGroup({
@@ -206,7 +206,7 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone }: 
         )}
       </td>
       <td className="pick">
-        <input className="cell in" form={f} name="n_cate2_text" value={v.t2} onChange={text("t2")} list={etc1 || !v.c1 ? undefined : `sub-${v.c1}`} maxLength={200} placeholder="소분류" title={v.t2 || "목록에서 고르거나 이름을 직접 적습니다"} aria-label={rowLabel(row, "소분류")} />
+        <input className="cell in" form={f} name="n_cate2_text" value={v.t2} onChange={text("t2")} list={etc1 || !v.c1 ? undefined : `sub-${v.c1}`} maxLength={200} placeholder="소분류" title={v.t2 || "목록에서 선택하거나 이름을 직접 입력합니다"} aria-label={rowLabel(row, "소분류")} />
       </td>
       <td><AmountInput className="cell n in" form={f} name="n_price" value={v.price} onValue={set("price")} neg aria-label={rowLabel(row, "단가")} /></td>
       <td className="few"><AmountInput className="cell n in" form={f} name="n_qty" value={v.qty} onValue={set("qty")} aria-label={rowLabel(row, "수량")} /></td>
@@ -223,7 +223,7 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone }: 
         <button ref={btn} type="button" className={`btn small row-save${touched ? " primary" : ""}`} onClick={save} disabled={busy} data-unsaved={touched ? f : undefined} title="이 항목만 바로 등록합니다" aria-label={rowLabel(row, "등록")}>
           {busy ? "등록 중" : "등록"}
         </button>
-        <button type="button" className="btn small" onClick={() => { renameToast(who, null); onGone(); }} disabled={busy} aria-label={rowLabel(row, "빼기")}>빼기</button>
+        <button type="button" className="btn small" onClick={() => { renameToast(who, null); onGone(); }} disabled={busy} aria-label={rowLabel(row, "제외")}>제외</button>
       </td>
       <td />
     </tr>

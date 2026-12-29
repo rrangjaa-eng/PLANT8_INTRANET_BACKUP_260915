@@ -65,7 +65,7 @@ export function TaxRulesEditor(props: { rules: TaxRule[] }) {
         </thead>
         <tbody>
           {rows.map((r, i) => {
-            const bad = r.mode === "none" ? "" : !r.formula.trim() ? "계산식을 적어 주세요." : checkFormula(r.formula, r.mode);
+            const bad = r.mode === "none" ? "" : !r.formula.trim() ? "계산식을 입력해 주세요." : checkFormula(r.formula, r.mode);
             return (
               <tr key={r.key}>
                 <td><input value={r.name} maxLength={45} required aria-label={rowLabel(rowName(i), "구분 이름")} onChange={(e) => set(r.key, { name: e.target.value })} />{!!r.was?.length && <small className="muted">예전 이름: {r.was.join(", ")}</small>}</td>
@@ -99,7 +99,7 @@ export function TaxRulesEditor(props: { rules: TaxRule[] }) {
       {clash && <ClashNote label="세금 구분" other={clash.map((r) => `${r.name} — ${TAX_MODE_LABEL[r.mode]}${r.mode === "none" ? "" : ` ${r.formula}`}`).join(", ")} onTake={() => { refocus.current = 0; take(); }} />}
       <button ref={add} type="button" className="btn small" disabled={rows.length >= 20}
         onClick={() => { const key = next.current++; setRows((list) => [...list, { name: "", mode: "none", formula: "", key }]); }}>
-        구분 더하기
+        구분 추가
       </button>
     </div>
   );

@@ -77,7 +77,7 @@ export function oldTexts(kept: unknown, who: string): string[] {
   const k = (kept ?? {}) as { who?: unknown; texts?: unknown };
   const texts = Array.isArray(k.texts) ? k.texts.filter((t): t is string => typeof t === "string" && t !== "") : null;
   if (texts && !texts.length) return [];
-  return texts && who && k.who === who ? texts : ["적던 내용은 남아 있지 않습니다. 저장돼 있는지 확인하고 다시 적어 주세요."];
+  return texts && who && k.who === who ? texts : ["입력하던 내용은 남아 있지 않습니다. 저장돼 있는지 확인하고 다시 입력해 주세요."];
 }
 
 /** 적던 것을 다시 채워 주는 기한 */

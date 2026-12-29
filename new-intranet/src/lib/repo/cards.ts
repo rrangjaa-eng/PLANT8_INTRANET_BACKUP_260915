@@ -270,7 +270,7 @@ async function lockCardProjects<T extends CardOwnerRow & { event_num: number | n
     const p = await one<LockedProject>(`SELECT ${CARD_PROJECT_COLS} FROM fone_project WHERE pro_num = ? FOR UPDATE`, [n], conn);
     const isTarget = n === Number(opt.target?.num);
     // 붙일 행사가 그사이 지워졌으면 없는 행사에 카드·견적 줄이 생기지 않게 멈춘다
-    if (!p && isTarget) throw new FormError("그사이 프로젝트가 삭제되었습니다. 화면을 새로 불러와 다른 프로젝트를 골라 주세요.");
+    if (!p && isTarget) throw new FormError("그사이 프로젝트가 삭제되었습니다. 화면을 새로 불러와 다른 프로젝트를 선택해 주세요.");
     // 고른 뒤 저장 전에 다른 팀 프로젝트로 바뀌었으면 볼 수 없는 프로젝트에 붙이지 않는다(이름도 드러내지 않는다)
     if (p && isTarget && opt.target?.me && !canSeeProject(opt.target.me, p))
       throw new FormError(NOT_SEEN);
@@ -285,10 +285,10 @@ async function lockCardProjects<T extends CardOwnerRow & { event_num: number | n
   if (!card) return { target }; // 카드 행을 기다리는 사이 지워졌다
   const old = Number(card.event_num) > 0 ? Number(card.event_num) : null;
   // 카드 행을 잠그기 전에 다른 사람이 행사를 옮겼으면 잠근 프로젝트가 맞지 않는다
-  if (old !== null && !found.has(old)) throw new FormError("그사이 내역이 바뀌어 고치거나 지울 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
+  if (old !== null && !found.has(old)) throw new FormError("그사이 내역이 바뀌어 수정하거나 삭제할 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
   // 원래 행사에서 그사이 승인요청이 올라갔으면 등록한 직원은 더 고치거나 지울 수 없다(화면에서 확인한 규칙을 잠근 행에 다시 적용).
   // 행사 없는 내역(일반관리비·접대비)도 잠근 카드 행으로 한 번 더 본다(그사이 사용 팀이 「대표」로 바뀐 경우)
-  const block = opt.owner.me && cardUseBlock(opt.owner.me, card, old === null ? null : (found.get(old) ?? null), "고치거나 지울");
+  const block = opt.owner.me && cardUseBlock(opt.owner.me, card, old === null ? null : (found.get(old) ?? null), "수정하거나 삭제할");
   if (block) throw new FormError(`${block} 화면을 새로 불러와 확인해 주세요.`);
   return { card, target };
 }
@@ -342,7 +342,7 @@ function cardWithLines(num: number, pros: (number | null | undefined)[], conn: D
 async function mustBeFree(lines: LineRow[], conn: Db) {
   for (const l of lines) {
     const pay = await paymentForLine(l.pro_num, l.num, conn);
-    if (pay) throw new FormError(`이 법인카드 사용의 견적 항목이 페이먼트(P.NO ${pay.num})에 묶여 있어 프로젝트에서 뺄 수 없습니다. 페이먼트를 먼저 지워 주세요.`);
+    if (pay) throw new FormError(`이 법인카드 사용의 견적 항목이 페이먼트(P.NO ${pay.num})에 묶여 있어 프로젝트에서 제외할 수 없습니다. 페이먼트를 먼저 삭제해 주세요.`);
   }
 }
 async function dropLines(lines: LineRow[], conn: Db) {
@@ -507,7 +507,7 @@ export const getCardReturn = (num: number, db: Db = pool()) => one<CardReturn>("
  */
 export async function returnCardUse(num: number, proNum: number, me: Member, alsoDo?: AlsoDo<CardResult & { received: boolean }>): Promise<void> {
   await tx(async (conn) => {
-    const moved = () => new FormError("그사이 이 프로젝트에서 빠졌거나 삭제된 내역입니다. 화면을 새로 불러와 확인해 주세요.");
+    const moved = () => new FormError("그사이 이 프로젝트에서 제외되었거나 삭제된 내역입니다. 화면을 새로 불러와 확인해 주세요.");
     if (Number(await peekCardEvent(num, conn)) !== proNum) throw moved();
     let before: CardUse | undefined;
     const { lines, lockCard } = cardWithLines(num, [proNum], conn);
@@ -517,7 +517,7 @@ export async function returnCardUse(num: number, proNum: number, me: Member, als
       return before;
     } } });
     const p = await one<CardProject>(`SELECT ${CARD_PROJECT_COLS} FROM fone_project WHERE pro_num = ?`, [proNum], conn);
-    if (!canReturnCardUse(me, before!, p ?? null)) throw new FormError("프로젝트 등록자만 관리팀·대표 승인 전까지 「내 행사 아님」으로 돌려보낼 수 있습니다.");
+    if (!canReturnCardUse(me, before!, p ?? null)) throw new FormError("프로젝트 등록자만 관리팀·대표 승인 전까지 「내 행사 아님」으로 반환할 수 있습니다.");
     const was = lines();
     await dropLines(was, conn);
     await exec("UPDATE CARD_USED SET event_num = NULL WHERE num = ?", [num], conn);

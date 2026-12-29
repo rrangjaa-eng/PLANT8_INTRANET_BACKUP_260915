@@ -18,7 +18,7 @@ describe("칸 하나 합치기", () => {
   });
   it("둘이 다르게 고친 칸은 내 값을 두고 다른 사람 값을 함께 돌려준다", () => {
     expect(mergeMine("100", "200", "300")).toEqual({ value: "200", clash: "300" });
-    expect(clashText("")).toBe("새로 불러온 값: (빈칸)");
+    expect(clashText("")).toBe("새로 불러온 값: (미입력)");
   });
   it("답을 못 받은 등록(sent)은 손대지 않은 칸도 보낸 값을 두고, 새 기본값이 다르면 겹침으로 알린다(사-03)", () => {
     const sent = (orig: string, mine: string, now: string, open = false) => mergeMine(orig, mine, now, Object.is, open, orig, now, true);
@@ -132,11 +132,11 @@ describe("일괄 저장을 받지 못한 까닭(bulkProblem)", () => {
   const none = { gone: [], locked: [], card: [], stuck: [], stale: [], bad: [], rest: true, p: { confirm_admin: "Y", confirm_ceo: "N" } };
   it("남이 고친 항목과 지운 항목이 함께 있으면 둘 다 알린다", () => {
     const m = bulkProblem({ ...none, gone: ["「가」"], stale: ["「나」"] })!;
-    expect(m).toContain("「가」 항목은 그사이 지워졌습니다");
+    expect(m).toContain("「가」 항목은 그사이 삭제되었습니다");
     expect(m).toContain("「나」 항목:");
   });
   it("잘못 적은 항목이 있어도 지운 항목을 알린다", () => {
-    expect(bulkProblem({ ...none, gone: ["「가」"], bad: ["금액이 이상합니다."] })).toMatch(/지워졌습니다.*금액이 이상합니다/);
+    expect(bulkProblem({ ...none, gone: ["「가」"], bad: ["금액이 이상합니다."] })).toMatch(/삭제되었습니다.*금액이 이상합니다/);
   });
   it("많으면 다섯만 적고, 없으면 null", () => {
     expect(bulkProblem({ ...none, stuck: Array.from({ length: 7 }, (_, i) => `「${i}」`) })).toContain("외 2건");

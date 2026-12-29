@@ -15,14 +15,14 @@ import { isFixedCate1, isFixedCate2 } from "@/lib/cateRules";
 
 const BASE = "/settings/categories";
 const at = (c1: number) => `${BASE}?c1=${c1}`;
-const FIXED = "「기타」·소분류 미선택은 직접 적는 칸을 여는 고정 분류라 바꾸거나 지우거나 사용 중지할 수 없습니다.";
-const RENAMED = (n: number) => `이 이름이 적혀 있던 견적 항목·법인카드 내역 ${n.toLocaleString("ko-KR")}건도 새 이름으로 바꿨습니다. 관리팀·대표 승인이 끝난 프로젝트와 이름을 직접 적은 항목은 그대로 둡니다.`;
-const KEPT = "이미 적은 견적 항목·법인카드 내역은 그대로 남고, 새로 고르는 칸에서만 빠집니다.";
+const FIXED = "「기타」·소분류 미선택은 직접 입력하는 칸을 여는 고정 분류라 바꾸거나 삭제하거나 사용 중지할 수 없습니다.";
+const RENAMED = (n: number) => `이 이름을 사용하던 견적 항목·법인카드 내역 ${n.toLocaleString("ko-KR")}건도 새 이름으로 바꿨습니다. 관리팀·대표 승인이 끝난 프로젝트와 이름을 직접 입력한 항목은 그대로 둡니다.`;
+const KEPT = "이미 입력한 견적 항목·법인카드 내역은 그대로 유지되고, 선택 목록에서만 제외됩니다.";
 
 function nameOf(fd: FormData, label: string): string {
   // 저장 칸이 45자다 (REPORT_CATEGORY1.cate_title, REPORT_CATEGORY2.SUBCATE_TIT, QUOTATION_LINE.cate1_name)
   const v = text(fd, "title", 45, label);
-  if (!v) throw new FormError(`${label}을 적어 주세요.`);
+  if (!v) throw new FormError(`${label}을 입력해 주세요.`);
   return v;
 }
 
@@ -71,12 +71,12 @@ export async function removeCate1(fd: FormData) {
     // 남은 소분류·쓰는 곳은 지우는 트랜잭션 안에서 대분류를 잠근 뒤 센다 (masters.deleteUnused)
     const gone = !(await deleteCate1(cur.cate_num, str(fd, "_ver", 40), async (c, cur) => {
       const subs = await cate2CountOf(cur.cate_num, c);
-      if (subs) return `「${cur.cate_title}」에 소분류 ${subs}개가 남아 있어 지울 수 없습니다. 소분류를 먼저 지워 주세요.`;
+      if (subs) return `「${cur.cate_title}」에 소분류 ${subs}개가 남아 있어 삭제할 수 없습니다. 소분류를 먼저 삭제해 주세요.`;
       const used = await usageOfCate(1, cur.cate_num, c);
-      return used ? `「${cur.cate_title}」${josa(String(cur.cate_title), "은는")} 견적 항목·법인카드 내역 ${used}건에 쓰이고 있어 지울 수 없습니다.${Number(cur.stopped) ? " 이미 사용 중지한 분류라 새로 고르는 칸에는 나오지 않습니다." : ` 더 쓰지 않는 분류면 「사용 중지」를 눌러 주세요. ${KEPT}`}` : "";
+      return used ? `「${cur.cate_title}」${josa(String(cur.cate_title), "은는")} 견적 항목·법인카드 내역 ${used}건에 사용 중이어서 삭제할 수 없습니다.${Number(cur.stopped) ? " 이미 사용 중지한 분류라 선택 목록에는 표시되지 않습니다." : ` 더 이상 사용하지 않는 분류면 「사용 중지」를 눌러 주세요. ${KEPT}`}` : "";
     }, (c, now) => audit(me, { kind: "category", action: "삭제", num: now.cate_num, title: `대분류 ${now.cate_title}`, before: now }, c)));
     if (gone) redirect(withMsg(BASE, "이미 삭제된 대분류입니다."));
-    redirect(withMsg(BASE, `대분류 「${cur.cate_title}」${josa(String(cur.cate_title), "을를")} 지웠습니다.`));
+    redirect(withMsg(BASE, `대분류 「${cur.cate_title}」${josa(String(cur.cate_title), "을를")} 삭제했습니다.`));
   }, BASE);
 }
 
@@ -126,10 +126,10 @@ export async function removeCate2(fd: FormData) {
     if (isFixedCate2(cur.NUM)) throw new FormError(FIXED);
     const gone = !(await deleteCate2(cur.NUM, str(fd, "_ver", 40), async (c, cur) => {
       const used = await usageOfCate(2, cur.NUM, c);
-      return used ? `「${cur.SUBCATE_TIT}」${josa(String(cur.SUBCATE_TIT), "은는")} 견적 항목·법인카드 내역 ${used}건에 쓰이고 있어 지울 수 없습니다.${Number(cur.stopped) ? " 이미 사용 중지한 분류라 새로 고르는 칸에는 나오지 않습니다." : ` 더 쓰지 않는 분류면 「사용 중지」를 눌러 주세요. ${KEPT}`}` : "";
+      return used ? `「${cur.SUBCATE_TIT}」${josa(String(cur.SUBCATE_TIT), "은는")} 견적 항목·법인카드 내역 ${used}건에 사용 중이어서 삭제할 수 없습니다.${Number(cur.stopped) ? " 이미 사용 중지한 분류라 선택 목록에는 표시되지 않습니다." : ` 더 이상 사용하지 않는 분류면 「사용 중지」를 눌러 주세요. ${KEPT}`}` : "";
     }, (c, now) => audit(me, { kind: "category", action: "삭제", num: now.NUM, title: `소분류 ${now.SUBCATE_TIT}`, before: now }, c)));
     if (gone) redirect(withMsg(at(c1), "이미 삭제된 소분류입니다."));
-    redirect(withMsg(at(c1), `소분류 「${cur.SUBCATE_TIT}」${josa(String(cur.SUBCATE_TIT), "을를")} 지웠습니다.`));
+    redirect(withMsg(at(c1), `소분류 「${cur.SUBCATE_TIT}」${josa(String(cur.SUBCATE_TIT), "을를")} 삭제했습니다.`));
   }, BASE);
 }
 
@@ -149,13 +149,13 @@ export async function toggleCate(fd: FormData) {
     let name = "", under = "";
     const done = await setCateOff(level, n, on, me.neo_id, (c, title, up = "") => {
       [name, under] = [title, up];
-      return audit(me, { kind: "category", action: on ? "사용 중지" : "다시 사용", num: n, title: `${level === 1 ? "대분류" : "소분류"} ${title}`, note: on ? "새로 고르는 칸에서 제외(이미 적은 항목은 그대로)" : up ? `대분류 「${up}」${josa(up, "이가")} 사용 중지라 아직 새로 고르는 칸에는 나오지 않음` : "새로 고르는 칸에 다시 넣음" }, c);
+      return audit(me, { kind: "category", action: on ? "사용 중지" : "다시 사용", num: n, title: `${level === 1 ? "대분류" : "소분류"} ${title}`, note: on ? "선택 목록에서 제외(이미 입력한 항목은 그대로)" : up ? `대분류 「${up}」${josa(up, "이가")} 사용 중지라 아직 선택 목록에는 표시되지 않음` : "선택 목록에 다시 추가함" }, c);
     });
     if (!done) name = String((level === 1 ? (await getCate1(n))?.cate_title : (await getCate2(n))?.SUBCATE_TIT) ?? "");
     if (!done) redirect(withMsg(back, on ? `「${name}」${josa(name, "은는")} 이미 사용 중지되어 있습니다.` : `「${name}」${josa(name, "은는")} 이미 사용 중입니다.`));
-    const sub = level === 1 ? " 그 아래 소분류도 함께 고를 수 없습니다." : "";
+    const sub = level === 1 ? " 그 아래 소분류도 함께 선택할 수 없습니다." : "";
     redirect(withMsg(back, on ? `「${name}」${josa(name, "을를")} 사용 중지했습니다.${sub} ${KEPT}` : under
-      ? `소분류 「${name}」의 사용 중지를 풀었습니다. 대분류 「${under}」${josa(under, "이가")} 사용 중지되어 있어 아직 고를 수 없습니다. 고르려면 대분류도 「다시 사용」을 눌러 주세요.`
+      ? `소분류 「${name}」의 사용 중지를 해제했습니다. 대분류 「${under}」${josa(under, "이가")} 사용 중지되어 있어 아직 선택할 수 없습니다. 선택하려면 대분류도 「다시 사용」을 눌러 주세요.`
       : `「${name}」${josa(name, "을를")} 다시 사용할 수 있게 했습니다.`));
   }, BASE);
 }

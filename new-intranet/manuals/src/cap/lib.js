@@ -49,7 +49,7 @@ async function quote(page, pro, lines) {
     const row = page.locator(`#q${i}-1`).locator('xpath=ancestor::tr');
     await row.locator('[name=price]').fill(String(pr)); await row.locator('[name=qty]').fill(String(q)); await row.locator('[name=days]').fill(String(d)); await row.locator('[name=remark]').fill(rm || '');
   }
-  await sub(page, 'button:has-text("적은 항목 모두 등록")');
+  await sub(page, 'button:has-text("입력한 항목 모두 등록")');
 }
 async function execs(page, pro, lines) {
   await go(page, `/projects/${pro}/lines`);
