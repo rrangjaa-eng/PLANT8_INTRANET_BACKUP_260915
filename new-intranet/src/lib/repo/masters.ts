@@ -230,12 +230,12 @@ export async function holdClient(code: string, c: Db, keep?: { code?: string | n
   // 코드가 같은 클라이언트가 둘이면(옛 자료) 어느 쪽을 골랐는지 알 수 없다. 예전엔 늘 먼저 등록된 쪽 이름을 적어 다른 클라이언트의 프로젝트가 됐다
   if ((await rows(`SELECT num FROM fone_client WHERE ${copyIsSql("partner_id")} LIMIT 2`, [teamName(code)], c)).length > 1) {
     if (kept) return keep.name ?? "";
-    throw new FormError(`코드 「${code}」${josa(code, "을를")} 쓰는 클라이언트가 둘 이상이라 어느 클라이언트인지 알 수 없습니다. 「클라이언트 등록」에서 한쪽의 코드를 바꾼 뒤 다시 골라 주세요.`);
+    throw new FormError(`코드 「${code}」${josa(code, "을를")} 사용하는 클라이언트가 둘 이상이라 어느 클라이언트인지 알 수 없습니다. 「클라이언트 등록」에서 한쪽의 코드를 바꾼 뒤 다시 선택해 주세요.`);
   }
   const hit = await holdByNum<{ partner_name: string | null }>(c, "fone_client", "partner_name", copyIsSql("partner_id"), [teamName(code)]);
   if (hit) return hit.partner_name ?? "";
   if (kept) return keep.name ?? "";
-  throw new FormError("고른 클라이언트가 그사이 삭제되었습니다. 화면을 새로 불러와 다시 골라 주세요.");
+  throw new FormError("선택한 클라이언트가 그사이 삭제되었습니다. 화면을 새로 불러와 다시 선택해 주세요.");
 }
 /** 클라이언트 지문에 쓰는 칸  */
 export const CLIENT_VER = ["partner_name", "partner_id"];
@@ -450,7 +450,7 @@ export async function stoppedPartnerNote(company: string, keep?: string | null):
   if (!Number(r?.n) || Number(r?.off) < Number(r?.n)) return "";
   return partnerStopNote(name);
 }
-const partnerStopNote = (name: string) => `「${name}」${josa(name, "은는")} 사용 중지한 업체입니다. 다른 업체를 적거나, 업체 등록에서 「다시 사용」을 눌러 주세요.`;
+const partnerStopNote = (name: string) => `「${name}」${josa(name, "은는")} 사용 중지한 업체입니다. 다른 업체를 입력하거나, 업체 등록에서 「다시 사용」을 눌러 주세요.`;
 /**
  * 견적 항목을 저장하는 트랜잭션 안에서, 새로 적은 업체명의 등록을 잡고 stoppedPartnerNote 와 같은 규칙을 다시 본다.
  * 업체명을 적는 쓰기(lines.insertLine·updateLine·updateLineCells, lineLock.fixLineCompany)가 모두 부른다. 잠그는 차례의 맨 끝(참조 자료).
@@ -464,7 +464,7 @@ export async function heldPartnerStopped(company: string, c: Db, keep?: string |
   const name = teamName(company);
   if (!name || name === teamName(keep)) return false;
   const r = await holdNamed(c, "fone_partners", copyIsSql("company"), [name], "SELECT partner_num FROM app_partner_info WHERE partner_num = ? AND off_at IS NOT NULL", heldPartners.get(c)?.get(name));
-  if (r.found && !r.held) throw new FormError(`업체 「${name}」의 이름이 그사이 바뀌었거나 삭제되었습니다. 화면을 새로 불러와 다시 골라 주세요.`);
+  if (r.found && !r.held) throw new FormError(`업체 「${name}」의 이름이 그사이 바뀌었거나 삭제되었습니다. 화면을 새로 불러와 다시 선택해 주세요.`);
   return r.stopped;
 }
 /**
@@ -500,7 +500,7 @@ async function bizNoTaken(bizNo: string, company: string, exceptNum: number, db:
   const dup = await one<{ company: string }>(
     `SELECT P.company FROM app_partner_info I JOIN fone_partners P ON P.num = I.partner_num WHERE I.biz_no = ? AND P.num <> ? AND NOT (${copyIsSql("P.company")}) ORDER BY P.num ASC LIMIT 1`,
     [bizNo, exceptNum, teamName(company)], db);
-  return dup ? `사업자등록번호 ${showBizNo(bizNo)}${josa(showBizNo(bizNo), "은는")} 이미 「${dup.company}」${josa(dup.company, "으로")} 등록되어 있습니다. 업체 목록에서 그 업체를 찾아 써 주세요.` : "";
+  return dup ? `사업자등록번호 ${showBizNo(bizNo)}${josa(showBizNo(bizNo), "은는")} 이미 「${dup.company}」${josa(dup.company, "으로")} 등록되어 있습니다. 업체 목록에서 그 업체를 찾아 선택해 주세요.` : "";
 }
 /** 사업자등록번호·「사업자 아님」 저장 (업체 저장과 같은 트랜잭션) */
 async function savePartnerBiz(num: number, v: PartnerInput, was: Pick<Partner, "biz_no" | "company"> | undefined, c: Db) {
@@ -652,9 +652,9 @@ export async function deletePartner(num: number, seen: string, alsoDo?: (c: Pool
       const lines = await partnerLineCount(name, c), pays = await partnerPayCount(name, c);
       const used = [lines ? `견적 항목 ${lines}건` : "", pays ? `페이먼트 ${pays}건` : ""].filter(Boolean).join(", ");
       if (used && lastAcc)
-        throw new FormError(`「${name}」${josa(name, "은는")} ${used}에 쓰이고 있고, 같은 업체명의 다른 등록에는 페이먼트에 쓸 수 있는 계좌가 없어 삭제할 수 없습니다. 다른 등록의 은행·계좌번호·예금주를 먼저 채우거나 「사용 중지」를 눌러 주세요.`);
+        throw new FormError(`「${name}」${josa(name, "은는")} ${used}에서 사용 중이고, 같은 업체명의 다른 등록에는 페이먼트에 사용할 수 있는 계좌가 없어 삭제할 수 없습니다. 다른 등록의 은행·계좌번호·예금주를 먼저 채우거나 「사용 중지」를 눌러 주세요.`);
       if (used)
-        throw new FormError(`「${name}」${josa(name, "은는")} ${used}에 쓰이고 있어 삭제할 수 없습니다.${Number(before.stopped) ? " 이미 사용 중지한 업체라 새 항목에는 고를 수 없습니다." : " 더 쓰지 않는 업체면 「사용 중지」를 눌러 주세요. 이미 적힌 항목은 그대로 남고 새 항목에서만 고를 수 없게 됩니다."}`);
+        throw new FormError(`「${name}」${josa(name, "은는")} ${used}에 사용 중이어서 삭제할 수 없습니다.${Number(before.stopped) ? " 이미 사용 중지한 업체라 새 항목에는 선택할 수 없습니다." : " 더 이상 사용하지 않는 업체면 「사용 중지」를 눌러 주세요. 이미 입력된 항목은 그대로 유지되고 새 항목에서만 선택할 수 없게 됩니다."}`);
     }
     checkSeen(seen, before, PARTNER_VER, STALE_DELETE);
     await exec("DELETE FROM app_partner_account WHERE partner_num = ?", [num], c);
@@ -687,10 +687,10 @@ export async function stoppedCardNote(cardNum: string, keep?: string | null): Pr
   if (n && n === (keep ?? "").trim()) return "";
   if ((await pickableCards()).some((c) => (c.card_num ?? "").trim() === n)) return "";
   const off = (await listCards()).find((c) => (c.card_num ?? "").trim() === n);
-  if (!off) return n ? `카드번호 「${n}」${josa(n, "은는")} 등록되어 있지 않습니다. 그사이 번호가 바뀌었거나 삭제되었을 수 있으니 카드를 다시 골라 주세요.` : "사용한 카드를 골라 주세요.";
+  if (!off) return n ? `카드번호 「${n}」${josa(n, "은는")} 등록되어 있지 않습니다. 그사이 번호가 바뀌었거나 삭제되었을 수 있으니 카드를 다시 선택해 주세요.` : "사용한 카드를 선택해 주세요.";
   return cardStopNote(String(off.card_name ?? n));
 }
-const cardStopNote = (name: string) => `「${name}」${josa(name, "은는")} 사용 중지한 카드입니다. 다른 카드를 골라 주세요.`;
+const cardStopNote = (name: string) => `「${name}」${josa(name, "은는")} 사용 중지한 카드입니다. 다른 카드를 선택해 주세요.`;
 /** 사용 중지(on=true)·다시 사용(on=false). 이미 그 상태면 false. */
 export async function setCardOff(num: number, on: boolean, by: string, alsoDo?: OffDo): Promise<boolean> {
   return tx(async (c) => {
@@ -775,7 +775,7 @@ export async function holdCard(cardNum: string, c: Db, keep?: string | null) {
   const kept = n === (keep ?? "").trim();
   const r = await holdNamed(c, "fone_card", copyIsSql("card_num"), [n], "SELECT card_id FROM app_card_off WHERE card_id = ?");
   if (r.stopped && !kept) throw new FormError(cardStopNote((await one<{ card_name: string | null }>(`SELECT card_name FROM fone_card WHERE ${copyIsSql("card_num")} LIMIT 1`, [n], c))?.card_name || n));
-  if (!r.held && !kept) throw new FormError("고른 카드가 그사이 삭제되었습니다. 화면을 새로 불러와 다른 카드를 골라 주세요.");
+  if (!r.held && !kept) throw new FormError("선택한 카드가 그사이 삭제되었습니다. 화면을 새로 불러와 다른 카드를 선택해 주세요.");
 }
 /** 번호가 비었으면 0 (clientProjectCount 와 같은 까닭) */
 export const cardUseCount = async (cardNum: string | null, db: Db = pool()) =>
@@ -819,15 +819,15 @@ export async function pickableCates(keep?: { cate1?: number | null; cate2?: numb
   const [c1, c2] = await Promise.all([listCate1(), listCate2()]);
   return pickable(c1, c2, keep);
 }
-const STOP1 = (name: string) => `대분류 「${name}」${josa(name, "은는")} 사용 중지한 분류입니다. 다른 대분류를 골라 주세요.`;
-const STOP2 = (name: string) => `소분류 「${name}」${josa(name, "은는")} 사용 중지한 분류입니다. 다른 소분류를 골라 주세요.`;
+const STOP1 = (name: string) => `대분류 「${name}」${josa(name, "은는")} 사용 중지한 분류입니다. 다른 대분류를 선택해 주세요.`;
+const STOP2 = (name: string) => `소분류 「${name}」${josa(name, "은는")} 사용 중지한 분류입니다. 다른 소분류를 선택해 주세요.`;
 /** 소분류 자체는 쓰는 중인데 그 위 대분류를 중지한 경우 (적혀 있던 소분류만 그대로 둘 수 있다) */
-const STOP_UNDER = (name1: string) => `대분류 「${name1}」${josa(name1, "을를")} 사용 중지해서 그 아래 소분류는 새로 고를 수 없습니다. 적혀 있던 소분류를 그대로 두거나 다른 대분류를 골라 주세요.`;
+const STOP_UNDER = (name1: string) => `대분류 「${name1}」${josa(name1, "을를")} 사용 중지해서 그 아래 소분류는 새로 선택할 수 없습니다. 입력되어 있던 소분류를 그대로 두거나 다른 대분류를 선택해 주세요.`;
 const stop2Note = (all1: Cate1[], x: Pick<Cate2, "CATE_NUM" | "SUBCATE_TIT" | "stopped">) => {
   const up = all1.find((c) => c.cate_num === Number(x.CATE_NUM));
   return !Number(x.stopped) && up && Number(up.stopped) ? STOP_UNDER(up.cate_title) : STOP2((x.SUBCATE_TIT ?? "").trim());
 };
-const GONE = (what: string) => `고른 ${what}가 그사이 없어졌습니다. 화면을 새로 불러와 다시 골라 주세요.`;
+const GONE = (what: string) => `선택한 ${what}가 그사이 삭제되었습니다. 화면을 새로 불러와 다시 선택해 주세요.`;
 /**
  * 새로 저장하려는 분류를 고를 수 있는지 따지는 하나뿐인 규칙. 문제가 있으면 안내 문구, 괜찮으면 "".
  * 견적 줄(사전 견적·페이먼트 표 새 줄·줄 수정)과 법인카드 내역이 모두 이것을 거친다 (곳마다 검사가 달라 없는 분류가 저장되던 것을 막는다).
@@ -846,10 +846,10 @@ export function cateChoiceProblem(
   if (!c1 && !keep1) return GONE("대분류");
   const free2 = isFreeCate2(cate2);
   if (!free2 && !keepPair) {
-    if (cate1 === CATE1_ETC) return "대분류 '기타'는 소분류를 고르지 않고 소분류 이름을 직접 적습니다. 화면을 새로 불러와 다시 적어 주세요.";
+    if (cate1 === CATE1_ETC) return "대분류 '기타'는 소분류를 선택하지 않고 소분류 이름을 직접 입력합니다. 화면을 새로 불러와 다시 입력해 주세요.";
     const c2 = all2.find((x) => x.NUM === cate2);
     if (!c2) return GONE("소분류");
-    if (Number(c2.CATE_NUM) !== cate1) return "고른 소분류가 그 대분류 아래의 것이 아닙니다. 대분류를 다시 고른 뒤 소분류를 골라 주세요.";
+    if (Number(c2.CATE_NUM) !== cate1) return "선택한 소분류가 그 대분류 아래의 것이 아닙니다. 대분류를 다시 선택한 뒤 소분류를 선택해 주세요.";
   }
   const ok = pickable(all1, all2, keep);
   if (c1 && !ok.c1.includes(c1)) return STOP1(c1.cate_title);

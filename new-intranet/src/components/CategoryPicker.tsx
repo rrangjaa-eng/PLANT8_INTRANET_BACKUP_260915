@@ -39,7 +39,7 @@ export function CategoryPicker(props: {
   const { box, val, setVal, clash, take } = useKeptValue<Val>({
     key: `cate:${props.idPrefix ?? "cat"}`, now, same,
     // 구분을 일반관리비·접대비로 바꾸면 분류 칸이 묶음째 꺼진다(CardKind). 내가 숨긴 칸이라 「다시 넣지 못했다」고 알리지 않는다
-    tell: (x): string => inLocked(box.current) ? "" : `${props.row !== undefined ? rowLabel(props.row, "대분류·소분류") : "대분류·소분류"}: ${say(x) || "(빈칸)"}`,
+    tell: (x): string => inLocked(box.current) ? "" : `${props.row !== undefined ? rowLabel(props.row, "대분류·소분류") : "대분류·소분류"}: ${say(x) || "(미입력)"}`,
   });
   const { c1, t1, c2, t2 } = val;
   const subs = props.cate2.filter((x) => Number(x.CATE_NUM) === c1);
@@ -61,7 +61,7 @@ export function CategoryPicker(props: {
       required={!props.optional}
     >
       <option value={props.optional ? 0 : ""}>대분류 선택</option>
-      {c1 !== 0 && <GoneOption value={c1} list={props.cate1.map((c) => c.cate_num)} name={(c1 === v?.cate1 && v.cate1_name) || "고른 대분류"} saved={c1 === v?.cate1} />}
+      {c1 !== 0 && <GoneOption value={c1} list={props.cate1.map((c) => c.cate_num)} name={(c1 === v?.cate1 && v.cate1_name) || "선택한 대분류"} saved={c1 === v?.cate1} />}
       {props.cate1.map((c) => (
         <option key={c.cate_num} value={c.cate_num}>{c.cate_title}</option>
       ))}
@@ -77,7 +77,7 @@ export function CategoryPicker(props: {
   ) : (
     <select id={`${p}-2`} name="cate2" value={c2} onChange={(e) => { const n = Number(e.target.value); setVal((o) => ({ ...o, c2: n })); }} aria-label={named("소분류")}>
       <option value={NONE2}>소분류 선택(직접 입력)</option>
-      {!isFreeCate2(c2) && <GoneOption value={c2} list={subs.map((c) => c.NUM)} name={(c2 === v?.cate2 && v.cate2_name) || "고른 소분류"} saved={c1 === v?.cate1 && c2 === v?.cate2} />}
+      {!isFreeCate2(c2) && <GoneOption value={c2} list={subs.map((c) => c.NUM)} name={(c2 === v?.cate2 && v.cate2_name) || "선택한 소분류"} saved={c1 === v?.cate1 && c2 === v?.cate2} />}
       {subs.map((c) => (
         <option key={c.NUM} value={c.NUM}>{c.SUBCATE_TIT}</option>
       ))}

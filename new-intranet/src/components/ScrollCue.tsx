@@ -1,7 +1,7 @@
 "use client";
 import { useEffect } from "react";
 
-const TEXT = "표를 옆으로 밀면 나머지 칸이 보입니다 →";
+const TEXT = "표를 옆으로 밀면 나머지 칸이 표시됩니다 →";
 const WRAPS = ".tbl-wrap, .taxrules";
 
 /** 표 틀 하나를 보고 안내를 붙이거나 숨긴다 */

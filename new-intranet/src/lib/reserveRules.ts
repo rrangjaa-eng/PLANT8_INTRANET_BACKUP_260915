@@ -57,11 +57,11 @@ export function checkSplit(total: number, reserves: readonly number[]): string {
  *   - 조정은 마이너스(잔액이 늘어남)도 받는다. 더해서 잔액이 마이너스가 되면 막는다
  */
 export function checkUse(u: { kind: string; amount: number; proNum: number | null }, left: number): string {
-  if (!(USE_KINDS as readonly string[]).includes(u.kind)) return "종류를 다시 골라 주세요.";
+  if (!(USE_KINDS as readonly string[]).includes(u.kind)) return "종류를 다시 선택해 주세요.";
   if (u.kind === "사용" && !u.proNum) return "사용 프로젝트를 선택해 주세요.";
   if (u.kind !== "사용" && u.proNum) return "프로젝트는 「사용」에만 선택합니다.";
-  if (!u.amount) return "금액을 적어 주세요.";
-  if (u.kind !== "조정" && u.amount < 0) return "금액은 0보다 커야 합니다. 바로잡을 때는 「조정」을 고릅니다.";
+  if (!u.amount) return "금액을 입력해 주세요.";
+  if (u.kind !== "조정" && u.amount < 0) return "금액은 0보다 커야 합니다. 정정할 때는 「조정」을 선택합니다.";
   if (Math.abs(u.amount) > RESERVE_MAX) return "금액이 너무 큽니다.";
   if (left - u.amount < 0) return `잔액(${left.toLocaleString("ko-KR")}원)보다 많이 등록할 수 없습니다.`;
   return "";
@@ -70,7 +70,7 @@ export function checkUse(u: { kind: string; amount: number; proNum: number | nul
 /** 사용 내역을 지울 때: 남은 기록만으로 잔액이 0 밑이면 안 된다(늘려 준 조정을 지우는 경우). 문제가 없으면 "" */
 export function checkUseRemoval(amount: number, rest: readonly ReserveUse[]): string {
   const left = reserveLeft(amount, rest);
-  return left < 0 ? `이 내역을 지우면 잔액이 ${left.toLocaleString("ko-KR")}원이 됩니다. 다른 사용 내역을 먼저 수정해 주세요.` : "";
+  return left < 0 ? `이 내역을 삭제하면 잔액이 ${left.toLocaleString("ko-KR")}원이 됩니다. 다른 사용 내역을 먼저 수정해 주세요.` : "";
 }
 
 /** 사용 내역을 지우면 잔액이 어떻게 되는가(확인 글과 결과 글이 같이 쓴다). 늘려 준 조정(마이너스)을 지우면 줄어든다 */
@@ -84,7 +84,7 @@ export const RESERVE_GONE = "삭제되었거나 없는 PO별 리저브입니다.
 export const BILL_GONE = "삭제되었거나 없는 리저브 계산서입니다.";
 
 /** 계산서의 마지막 PO별 리저브는 따로 지우지 않는다 */
-export const LAST_RESERVE = "계산서의 마지막 PO별 리저브라 따로 지울 수 없습니다. 잘못 등록한 계산서면 계산서 화면에서 계산서를 지워 주세요.";
+export const LAST_RESERVE = "계산서의 마지막 PO별 리저브라 따로 삭제할 수 없습니다. 잘못 등록한 계산서면 계산서 화면에서 계산서를 삭제해 주세요.";
 
 /** 배정액을 고칠 때: 이미 사용액(예정 포함)보다 작게 줄일 수 없다. 문제가 없으면 "" */
 export function checkAmountEdit(next: number, uses: readonly ReserveUse[]): string {
@@ -105,7 +105,7 @@ export function closeBlock(s: { left: number; leftCount: number; planned: number
 }
 
 /** 메뉴가 닫혀 있을 때 쓰기를 막는 안내 (화면·서버가 같이 쓴다) */
-export const RESERVE_CLOSED = "리저브 메뉴가 닫혀 있습니다. 관리팀이 「시스템 설정 → 리저브 메뉴」에서 열면 다시 쓸 수 있습니다(닫기 전 기록은 그대로 남아 있습니다).";
+export const RESERVE_CLOSED = "리저브 메뉴가 닫혀 있습니다. 관리팀이 「시스템 설정 → 리저브 메뉴」에서 열면 다시 사용할 수 있습니다(닫기 전 기록은 그대로 남아 있습니다).";
 
 /**
  * 전환 전에는 예전 인트라넷에 있는 클라이언트만 고른다. 새 인트라넷에서만 만든 클라이언트는 전환 때 예전 인트라넷 자료로 바뀌며 없어진다
@@ -113,9 +113,9 @@ export const RESERVE_CLOSED = "리저브 메뉴가 닫혀 있습니다. 관리�
  */
 export const clientKeptOnCutover = (num: number) => num > 0 && num < NATIVE_ID_START;
 export const CLIENT_NATIVE_WAIT =
-  "새 인트라넷에서만 만든 클라이언트는 전환 때 없어지므로, 전환 전에는 리저브에 고를 수 없습니다. 예전 인트라넷에 같은 클라이언트를 등록하고 그 자료가 넘어오면 그것을 골라 주세요.";
+  "새 인트라넷에서만 만든 클라이언트는 전환 때 없어지므로, 전환 전에는 리저브에 선택할 수 없습니다. 예전 인트라넷에 같은 클라이언트를 등록하고 그 자료가 넘어오면 그것을 선택해 주세요.";
 export const PROJECT_NATIVE_WAIT =
-  "새 인트라넷에서만 만든 프로젝트는 전환 때 없어지므로, 전환 전에는 리저브에 고를 수 없습니다. 예전 인트라넷의 프로젝트를 골라 주세요.";
+  "새 인트라넷에서만 만든 프로젝트는 전환 때 없어지므로, 전환 전에는 리저브에 선택할 수 없습니다. 예전 인트라넷의 프로젝트를 선택해 주세요.";
 
 /**
  * 리저브 장부에서 프로젝트를 가리키는 칸(발생 프로젝트 · 사용 프로젝트 · 이관한 예전 리저브 계산서). 이 목록 한 곳을

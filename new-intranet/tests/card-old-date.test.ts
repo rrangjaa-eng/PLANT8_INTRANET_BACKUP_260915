@@ -28,7 +28,7 @@ const shown = async (used_date: string) => {
 
 describe("법인카드 수정 화면의 사용일", () => {
   it("읽을 수 없으면 저장된 글을 보이고 날짜를 고르게 한다", async () => {
-    expect(await shown("4월말쯤")).toContain("저장된 사용일: 「4월말쯤」. 날짜를 골라 주세요.");
+    expect(await shown("4월말쯤")).toContain("저장된 사용일: 「4월말쯤」. 날짜를 선택해 주세요.");
   });
   it("읽을 수 있거나 비어 있으면 알리지 않는다", async () => {
     for (const d of ["2026.04.01", " "]) expect(await shown(d)).not.toContain("저장된 사용일");

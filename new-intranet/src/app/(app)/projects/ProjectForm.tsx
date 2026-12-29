@@ -68,7 +68,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
     <ActionForm ver={p ? verOf(p, PROJECT_VER) : undefined} action={saveProject} className="panel form-grid">
       <input type="hidden" name="pro_num" value={p?.pro_num ?? ""} />
       {!p && <Once />}
-      {!can && <p className="wide flash error">{lockedProject(p)}입니다. 내용은 관리팀·대표만 고칠 수 있습니다.</p>}
+      {!can && <p className="wide flash error">{lockedProject(p)}입니다. 내용은 관리팀·대표만 수정할 수 있습니다.</p>}
       <fieldset disabled={!can} className="wide fields">
         <ClientFields client={client?.partner_id ?? ""} name={p?.client_name ?? ""} gone={clientGone ? p?.client_kor ?? "" : undefined} locked={!can}
           clients={clients.map((c) => ({ code: c.partner_id ?? "", name: c.partner_name ?? "" }))} />
@@ -78,7 +78,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
               <option value="">선택</option>
               {teams.map((t) => <option key={t} value={t}>{teamOfSubteam(t)} · {t}</option>)}
             </select>
-            <small className="muted">이 팀 직원과 팀장에게 보입니다.</small>
+            <small className="muted">이 팀 직원과 팀장에게 표시됩니다.</small>
           </label>
         ) : (
           <label>담당 팀
@@ -94,7 +94,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         </label>
         {p && <label>프로젝트 번호<input value={code || "없음"} readOnly disabled /></label>}
         <label className={p ? "span3" : "wide"}>행사명 *<input name="projectname" defaultValue={rest} maxLength={480} required /></label>
-        <small className="wide muted hint">{p ? "프로젝트 번호는 한 번 정해지면 바꿀 수 없습니다." : "프로젝트 번호는 저장할 때 자동으로 매깁니다. 앞 두 자리는 행사 시작일의 해입니다(내년 행사는 내년 번호)."}</small>
+        <small className="wide muted hint">{p ? "프로젝트 번호는 한 번 정해지면 바꿀 수 없습니다." : "프로젝트 번호는 저장할 때 자동으로 부여됩니다. 앞 두 자리는 행사 시작일의 해입니다(내년 행사는 내년 번호)."}</small>
         <EventDates start={start} end={end} odd={oddDate ? p?.project_date ?? "" : undefined} />
         <label className="span2">장소<input name="place" defaultValue={p?.project_place ?? ""} maxLength={500} /></label>
         <label>규모<input name="targetsize" defaultValue={p?.project_target ?? ""} maxLength={500} /></label>
@@ -104,8 +104,8 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         {mgmt && (
           <fieldset className="wide">
             <legend>계산서 발행 (관리팀·대표만)</legend>
-            {inv?.broken ? <p className="flash error">저장된 계산서 값을 읽을 수 없습니다: 「{inv.raw.slice(0, 200)}」. 아래 칸에 다시 적어 저장해 주세요(저장하면 이 값은 아래 칸 내용으로 바뀝니다).</p> : null}
-            {inv?.fromTotal ? <p className="muted">예전 인트라넷에 항목 없이 합계만 저장된 계산서라 발행일이 없는 항목 하나로 보여 줍니다. 발행일을 골라 저장하면 그 항목으로 바뀝니다.</p> : null}
+            {inv?.broken ? <p className="flash error">저장된 계산서 값을 읽을 수 없습니다: 「{inv.raw.slice(0, 200)}」. 아래 칸에 다시 입력해 저장해 주세요(저장하면 이 값은 아래 칸 내용으로 바뀝니다).</p> : null}
+            {inv?.fromTotal ? <p className="muted">예전 인트라넷에 항목 없이 합계만 저장된 계산서라 발행일이 없는 항목 하나로 표시합니다. 발행일을 선택해 저장하면 그 항목으로 바뀝니다.</p> : null}
             <InvoiceRows rows={invoices} advance={advance} />
             {p && (
               <div className="inline carry-line">
@@ -115,10 +115,10 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
                 {sums.expect > 0 ? <small className="muted">{projYear ? `${projYear}년 말까지 발행한 계산서 기준(이월 후보와 같음)` : "발행한 계산서 전체 기준"}</small> : null}
                 {carriedTo ? <span className="chip info">{carriedTo}년으로 이월됨</span> : null}
                 {isAdminTeam(me) && carriedTo ? (
-                  <ConfirmButton message={`이월을 되돌리시겠습니까?\n이 화면에서 고치던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="undo">이월 되돌리기</ConfirmButton>
+                  <ConfirmButton message={`이월을 되돌리시겠습니까?\n이 화면에서 수정하던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="undo">이월 되돌리기</ConfirmButton>
                 ) : null}
                 {isAdminTeam(me) && !carriedTo && carryAllowed(projYear) ? (
-                  <ConfirmButton message={`이 프로젝트를 ${projYear + 1}년으로 이월하시겠습니까?\n${projYear + 1}년 프로젝트 목록과 합계로 옮겨지고, 그 전에 발행한 계산서는 선수금으로 표시됩니다.\n이 화면에서 고치던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="carry">{projYear + 1}년으로 이월</ConfirmButton>
+                  <ConfirmButton message={`이 프로젝트를 ${projYear + 1}년으로 이월하시겠습니까?\n${projYear + 1}년 프로젝트 목록과 합계로 옮겨지고, 그 전에 발행한 계산서는 선수금으로 표시됩니다.\n이 화면에서 수정하던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="carry">{projYear + 1}년으로 이월</ConfirmButton>
                 ) : null}
               </div>
             )}
@@ -126,7 +126,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         )}
         {!mgmt && p && inv && seesInvoices(me, p) && (
           <fieldset className="wide">
-            <legend>계산서 발행 (보기만 · 입력은 관리팀·대표)</legend>
+            <legend>계산서 발행 (조회 전용 · 입력은 관리팀·대표)</legend>
             {inv.broken ? <p className="muted">저장된 계산서 값을 읽을 수 없습니다. 관리팀에 문의해 주세요.</p>
               : !inv.items.length ? <p className="muted">발행한 계산서가 없습니다.</p>
               : (

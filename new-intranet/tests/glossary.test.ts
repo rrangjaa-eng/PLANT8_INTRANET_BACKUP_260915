@@ -6,7 +6,8 @@
 import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { GLOSSARY, RESERVE_OLD_WORDS, RESERVE_TERMS } from "@/lib/glossary";
+import ts from "typescript";
+import { GLOSSARY, RESERVE_OLD_WORDS, RESERVE_TERMS, STYLE_TERMS, type Term } from "@/lib/glossary";
 import { USE_KINDS } from "@/lib/reserveRules";
 
 const ROOT = path.resolve(__dirname, "..");
@@ -17,26 +18,40 @@ function files(dir: string): string[] {
   });
 }
 
-/** 주석을 지운 코드에서 글자열('…' "…" `…`)과 JSX 글자(>…<)만 꺼낸다 */
+/** 주석을 지운 코드(겹친 글을 줄째로 볼 때) */
 const noComments = (src: string) =>
   src
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
-export function screenTexts(src: string): string[] {
-  const code = noComments(src);
+
+/**
+ * 코드에서 글자열·템플릿 조각·JSX 글자만 꺼낸다(주석·정규식은 문법에서 갈린다).
+ * 전에는 정규식으로 꺼내 여러 줄에 걸친 안내문, `<b>…</b>` 나 `{값}` 옆의 글, 겹친 템플릿 안의 글을 놓쳤다(2026-12-29).
+ */
+const TEXT_KINDS = new Set([
+  ts.SyntaxKind.StringLiteral, ts.SyntaxKind.NoSubstitutionTemplateLiteral, ts.SyntaxKind.JsxText,
+  ts.SyntaxKind.TemplateHead, ts.SyntaxKind.TemplateMiddle, ts.SyntaxKind.TemplateTail,
+]);
+export function screenTexts(src: string, tsx = true): string[] {
   const out: string[] = [];
-  const re = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`|>([^<>{}\n]*[가-힣][^<>{}\n]*)</g;
-  for (const m of code.matchAll(re)) {
-    const s = m[1] ?? m[2] ?? m[3] ?? m[4] ?? "";
-    if (/[가-힣]/.test(s)) out.push(s);
-  }
+  const visit = (n: ts.Node) => {
+    if (TEXT_KINDS.has(n.kind)) {
+      const s = (n as ts.LiteralLikeNode).text.replace(/\s+/g, " ").trim();
+      if (/[가-힣]/.test(s)) out.push(s);
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(ts.createSourceFile("x", src, ts.ScriptTarget.Latest, true, tsx ? ts.ScriptKind.TSX : ts.ScriptKind.TS));
   return out;
 }
 
 const SOURCES = [...files(path.join(ROOT, "src")), ...files(path.join(ROOT, "scripts"))]
   .map((f) => ({ rel: path.relative(ROOT, f).split(path.sep).join("/"), src: fs.readFileSync(f, "utf8") }))
-  .filter((f) => f.rel !== "src/lib/glossary.ts");
+  .filter((f) => f.rel !== "src/lib/glossary.ts")
+  .map((f) => ({ ...f, texts: screenTexts(f.src, f.rel.endsWith("x")) }));
+
+const allowed = (t: Term, rel: string) => !!t.allow?.some((a) => (a.endsWith("/") ? rel.startsWith(a) : a === rel));
 
 describe("화면 용어집", () => {
   it("글자열 꺼내기: 주석은 빼고 글자열·JSX 글자만", () => {
@@ -45,8 +60,8 @@ describe("화면 용어집", () => {
 
   for (const t of GLOSSARY) {
     it(`「${t.avoidText}」 대신 「${t.use}」`, () => {
-      const hits = SOURCES.filter((f) => !t.allow?.includes(f.rel)).flatMap((f) =>
-        screenTexts(f.src).filter((s) => t.avoid.test(s)).map((s) => `${f.rel}: ${s.slice(0, 80)}`),
+      const hits = SOURCES.filter((f) => !allowed(t, f.rel)).flatMap((f) =>
+        f.texts.filter((s) => t.avoid.test(s)).map((s) => `${f.rel}: ${s.slice(0, 80)}`),
       );
       expect(hits).toEqual([]);
     });
@@ -58,8 +73,7 @@ describe("화면 용어집", () => {
     expect(hits(/\(으\)로|[이은을]\([가는를]\)|[가는를]\([이은을]\)|[과와]\([과와]\)/)).toEqual([]);
   });
   it("지문·잠금은 누가 했는지 모른다: 「다른 사람이」라고 단정하지 않는다", () => {
-    // 남이 붙인 법인카드 사용에만 나오는 단추의 설명은 아는 것이라 둔다
-    expect(hits(/다른 사람(?!이 잘못 붙인 법인카드 사용이면)|두 사람이/)).toEqual([]);
+    expect(hits(/다른 사람|두 사람이/)).toEqual([]);
   });
 
   it("양식의 저장 단추 이름은 새로 만들 때 「등록」, 고칠 때 「저장」(불편-125. 표의 항목마다 있는 「수정」은 제출 단추가 아니라 그대로)", () => {

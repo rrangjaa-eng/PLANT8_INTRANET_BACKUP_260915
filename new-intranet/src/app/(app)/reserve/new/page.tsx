@@ -39,7 +39,7 @@ export default async function NewReserveBill({ searchParams }: { searchParams: P
           <legend>계산서</legend>
           <label className="span2">클라이언트
             <select name="client_num" required defaultValue="">
-              <option value="" disabled>클라이언트 고르기</option>
+              <option value="" disabled>클라이언트 선택</option>
               {clients.map((c) => <option key={c.num} value={c.num}>{c.name}</option>)}
             </select>
           </label>

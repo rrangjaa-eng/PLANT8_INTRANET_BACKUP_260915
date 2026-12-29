@@ -5,7 +5,7 @@
  */
 const seen = new Map<number, string>();
 const subs = new Set<() => void>();
-export const LOOK_AGAIN = "본 뒤에 내용이나 증빙이 바뀌었습니다. 「첨부」를 다시 열어 지금 증빙을 확인해 주세요. 그래도 이 안내가 나오면 화면을 새로 불러와 주세요.";
+export const LOOK_AGAIN = "본 뒤에 내용이나 증빙이 바뀌었습니다. 「첨부」를 다시 열어 지금 증빙을 확인해 주세요. 그래도 이 안내가 표시되면 화면을 새로 불러와 주세요.";
 export const viewed = {
   note(num: number, ver: string) {
     if (seen.get(num) === ver) return;

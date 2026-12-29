@@ -16,13 +16,13 @@ const MAX = MAX_LEDGER;
 
 async function gate(): Promise<Member> {
   const me = await requireUser();
-  if (!isAdminTeam(me)) throw new FormError("회계 원장 금액은 관리팀만 적을 수 있습니다.");
+  if (!isAdminTeam(me)) throw new FormError("회계 원장 금액은 관리팀만 입력할 수 있습니다.");
   return me;
 }
 
 function yearOf(fd: FormData): number {
   const y = num(fd, "year");
-  if (!yearInRange(y)) throw new FormError("연도를 다시 골라 주세요.");
+  if (!yearInRange(y)) throw new FormError("연도를 다시 선택해 주세요.");
   return y;
 }
 
@@ -42,7 +42,7 @@ const shown = (v: LedgerValue | undefined) => ({
  */
 async function saveOne(me: Member, year: number, proNum: number, v: LedgerValue, label: string, db: Db, was: string, stale?: string): Promise<boolean> {
   if (v.sales === null && v.cost === null)
-    throw new FormError(`${label}: 회계 원장 매출이나 비용을 적어 주세요. 대조표에서 제외하려면 그 프로젝트의 휴지통을 누릅니다.`);
+    throw new FormError(`${label}: 회계 원장 매출이나 비용을 입력해 주세요. 대조표에서 제외하려면 그 프로젝트의 휴지통을 누릅니다.`);
   // 프로젝트가 있는지와 행사명은 잠근 뒤의 것만 쓴다
   const { before, title } = await lockLedger(year, proNum, was, label, db, stale);
   if (ledgerSig(before) === ledgerSig(v)) return false;
@@ -55,7 +55,7 @@ async function saveOne(me: Member, year: number, proNum: number, v: LedgerValue,
 }
 
 /** 넣기가 늦었을 때: 그 줄은 찾기 결과에서 빠져 적은 금액을 되채울 칸이 없다 */
-const ADDED_FIRST = "이미 대조표에 추가된 프로젝트입니다. 지금 적은 금액은 저장되지 않았습니다. 대조표에 있는 금액을 확인하고 다르면 거기서 고쳐 주세요.";
+const ADDED_FIRST = "이미 대조표에 추가된 프로젝트입니다. 지금 입력한 금액은 저장되지 않았습니다. 대조표에 있는 금액을 확인하고 다르면 대조표에서 수정해 주세요.";
 
 /** 대조표에 프로젝트 넣기 (찾기 결과의 한 줄) */
 export async function addLedger(fd: FormData) {
@@ -80,8 +80,8 @@ function clashMsg(clash: LedgerClash[]): string {
   const names = (kind: LedgerClash["kind"]) => clash.filter((x) => x.kind === kind).map((x) => `「${x.title}」`).join(", ");
   const gone = names("gone"), stale = names("stale");
   return [
-    gone && `${gone}: 그사이 대조표에서 제외되었거나 프로젝트가 지워졌습니다. 거기에 적은 내용은 저장되지 않습니다.`,
-    stale ? `${stale}: ${STALE_SAVE}` : "아직 아무것도 저장하지 않았습니다. 나머지 프로젝트는 적은 내용을 다시 채웠습니다. 확인하고 한 번 더 저장해 주세요.",
+    gone && `${gone}: 그사이 대조표에서 제외되었거나 프로젝트가 삭제되었습니다. 그 항목에 입력한 내용은 저장되지 않습니다.`,
+    stale ? `${stale}: ${STALE_SAVE}` : "아직 아무것도 저장하지 않았습니다. 나머지 프로젝트는 입력한 내용을 다시 채웠습니다. 확인하고 한 번 더 저장해 주세요.",
   ].filter(Boolean).join(" ");
 }
 
@@ -102,10 +102,10 @@ export async function saveLedgerAll(fd: FormData) {
       v: { sales: amount(fd.get(`sales_${n}`), `${i + 1}번째 프로젝트 회계 원장 매출`), cost: amount(fd.get(`cost_${n}`), `${i + 1}번째 프로젝트 회계 원장 비용`), memo: text(fd, `memo_${n}`, 300, `${i + 1}번째 프로젝트 비용 메모`) },
       label: `${i + 1}번째 프로젝트`,
     }));
-    for (const x of vals) if (x.v.sales === null && x.v.cost === null) throw new FormError(`${x.label}: 회계 원장 매출이나 비용을 적어 주세요. 대조표에서 제외하려면 그 프로젝트의 휴지통을 누릅니다.`);
+    for (const x of vals) if (x.v.sales === null && x.v.cost === null) throw new FormError(`${x.label}: 회계 원장 매출이나 비용을 입력해 주세요. 대조표에서 제외하려면 그 프로젝트의 휴지통을 누릅니다.`);
     // 지문(was_번호)이 없는 줄은 받지 않는다: 예전엔 지문이 없으면 견주지 않고 덮었다 (ver.sameVer 와 같은 규칙)
     const wasOf = (n: number) => str(fd, `was_${n}`, 40);
-    for (const x of vals) if (!wasOf(x.n)) throw new FormError(`${x.label}: 화면 정보가 빠져 저장하지 않았습니다. 화면을 새로 불러와 다시 적어 주세요.`);
+    for (const x of vals) if (!wasOf(x.n)) throw new FormError(`${x.label}: 화면 정보가 누락되어 저장하지 않았습니다. 화면을 새로 불러와 다시 입력해 주세요.`);
     const mine = vals.filter((x) => wasOf(x.n) !== ledgerSig(x.v));
     if (!mine.length) redirect(withMsg(back, "바뀐 내용이 없습니다."));
     const changed = await tx(async (c) => {
@@ -134,13 +134,13 @@ export async function removeLedger(fd: FormData) {
     const year = yearOf(fd);
     const proNum = num(fd, "pro_num");
     const back = backOf(fd, "/ledger" + qs({ year }));
-    if (!(await getLedger(year, proNum))) redirect(withMsg(back, "이미 대조표에서 뺀 프로젝트입니다."));
+    if (!(await getLedger(year, proNum))) redirect(withMsg(back, "이미 대조표에서 제외한 프로젝트입니다."));
     // 잠그고 다시 확인: 화면을 연 뒤 그 줄이 고쳐졌으면 빼지 않는다. 빼기와 변경 기록은 한 트랜잭션
     await tx(async (c) => {
       const { before, title } = await lockLedger(year, proNum, str(fd, "was", 40), "제외할 프로젝트", c, STALE_DELETE);
       await deleteLedger(year, proNum, c);
       await audit(me, { kind: "project", action: "수정", num: proNum, pro: proNum, title, before: shown(before), after: shown(undefined), note: `${ledgerNote(year)}에서 제외 (프로젝트 기록은 그대로)` }, c);
     });
-    redirect(withMsg(back, "대조표에서 뺐습니다. 프로젝트 기록은 그대로입니다."));
+    redirect(withMsg(back, "대조표에서 제외했습니다. 프로젝트 기록은 그대로입니다."));
   }, "/ledger");
 }

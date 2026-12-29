@@ -60,7 +60,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
   ]);
   const ea = edit?.acc;
   // 계좌가 보이는 화면을 연 기록(「열람」): 목록은 무엇을 찾아 몇 쪽을 봤는지, 수정 화면은 어느 업체인지
-  await auditView(me, { kind: "partner", title: "업체 목록", note: `${q.q ? `검색어 「${q.q.slice(0, 100)}」 · ` : ""}${q.any ? `전체 찾기 「${q.any.slice(0, 100)}」 · ` : ""}${noacc ? "입금 계좌 없는 업체만 · " : ""}${page}페이지 · ${list.length}곳` });
+  await auditView(me, { kind: "partner", title: "업체 목록", note: `${q.q ? `검색어 「${q.q.slice(0, 100)}」 · ` : ""}${q.any ? `통합 검색 「${q.any.slice(0, 100)}」 · ` : ""}${noacc ? "입금 계좌 없는 업체만 · " : ""}${page}페이지 · ${list.length}곳` });
   if (edit) await auditView(me, { kind: "partner", num: edit.num, title: edit.company ?? "", note: "업체 수정 화면" });
   // 저장·삭제 뒤에도 보던 검색·쪽으로 돌아온다
   const keep = { q: q.q, any: q.any, noacc, ...sp2, page: page > 1 ? page : undefined };
@@ -75,7 +75,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
       <Flash q={q} />
       {showForm && <div className="panel">
         <h2>{edit ? "업체 수정" : "새 업체"}</h2>
-        <p className="muted mt0 mb8">페이먼트의 은행·계좌번호·예금주는 여기 값으로 채워집니다. 셋 중 하나라도 비면 그 계좌로는 페이먼트를 만들 수 없습니다. 업체명은 견적 항목과 똑같이 적어 주세요.</p>
+        <p className="muted mt0 mb8">페이먼트의 은행·계좌번호·예금주는 여기 값으로 채워집니다. 셋 중 하나라도 비면 그 계좌로는 페이먼트를 만들 수 없습니다. 업체명은 견적 항목과 똑같이 입력해 주세요.</p>
         {/* 등록 양식(균형-05): 다른 등록 화면과 같은 4칸 격자, 버튼은 맨 아래 줄에 따로(예전엔 검정 저장 단추가 입력칸 사이에 끼어 있었다) */}
         <ActionForm data-keep={edit ? undefined : `partner-new:${q.new ?? ""}`} ver={edit ? verOf(edit, PARTNER_VER) : undefined} action={savePartner} className="form-grid">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
@@ -101,7 +101,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
         </ActionForm>
       </div>}
       <form className="filters one" method="get">
-        <label className="wide">찾기<input name="q" defaultValue={q.q ?? ""} placeholder="업체명·담당자·예금주·계좌·전화·사업자번호" size={34} maxLength={100} /></label>
+        <label className="wide">검색<input name="q" defaultValue={q.q ?? ""} placeholder="업체명·담당자·예금주·계좌·전화·사업자번호" size={34} maxLength={100} /></label>
         <label className="inline"><input type="checkbox" name="noacc" value="1" defaultChecked={!!noacc} /> 입금 계좌 없는 업체만</label>
         {q.any && <input type="hidden" name="any" value={q.any} />}
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
@@ -110,7 +110,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
         <span className="f-count"><b>{total.toLocaleString()}건</b></span>
       </form>
       <p className="muted f-count-m">{total.toLocaleString()}건</p>
-      <p className="muted">더 쓰지 않는 업체는 「사용 중지」를 누르면 새 견적 항목에서 고를 수 없습니다. 이미 적힌 견적 항목과 페이먼트는 그대로 남고, 「다시 사용」으로 되돌릴 수 있습니다. 견적 항목이나 페이먼트에 쓰인 업체는 삭제할 수 없습니다(같은 업체명의 다른 등록에 쓸 수 있는 계좌가 남으면 삭제할 수 있습니다).</p>
+      <p className="muted">더 이상 사용하지 않는 업체는 「사용 중지」를 누르면 새 견적 항목에서 선택할 수 없습니다. 이미 입력된 견적 항목과 페이먼트는 그대로 유지되고, 「다시 사용」으로 되돌릴 수 있습니다. 견적 항목이나 페이먼트에 사용된 업체는 삭제할 수 없습니다(같은 업체명의 다른 등록에 사용할 수 있는 계좌가 남으면 삭제할 수 있습니다).</p>
       <div className="tbl-wrap m-cards">
         <table className="cols-partners">
           <ListCols of="partners" />
@@ -144,7 +144,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                     <input type="hidden" name="stop" value={Number(p.stopped) ? "0" : "1"} />
                     {Number(p.stopped)
                       ? <button className="btn mini" type="submit" aria-label={`${p.company ?? ""} 다시 사용`}>다시 사용</button>
-                      : <ConfirmButton className="btn mini" ariaLabel={`${p.company ?? ""} 사용 중지`} message={`「${p.company ?? ""}」 업체를 사용 중지하시겠습니까?\n이미 적힌 견적 항목과 페이먼트는 그대로 남고, 새 견적 항목에서만 고를 수 없게 됩니다.\n같은 업체명의 다른 등록이 사용 중이면 계속 고를 수 있습니다.`}>사용 중지</ConfirmButton>}
+                      : <ConfirmButton className="btn mini" ariaLabel={`${p.company ?? ""} 사용 중지`} message={`「${p.company ?? ""}」 업체를 사용 중지하시겠습니까?\n이미 입력된 견적 항목과 페이먼트는 그대로 유지되고, 새 견적 항목에서만 선택할 수 없게 됩니다.\n같은 업체명의 다른 등록이 사용 중이면 계속 선택할 수 있습니다.`}>사용 중지</ConfirmButton>}
                   </ActionForm>
                   <ActionForm ver={verOf(p, PARTNER_VER)} action={removePartner}>
                     <input type="hidden" name="num" value={p.num} />

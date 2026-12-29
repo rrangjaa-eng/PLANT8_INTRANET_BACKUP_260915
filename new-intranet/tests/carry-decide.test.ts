@@ -81,7 +81,7 @@ describe("이월 결정: 낡은 화면이 남의 결정을 덮지 않는다 (로
   it("한 사람이 「이월 안 함」으로 정한 뒤 옛 화면의 「이월 확정」은 누가 정했는지 알리고 멈춘다", async (ctx) => {
     if (!up) return ctx.skip();
     const ver = await see();
-    expect((await press(first, "keep", 2026, ver)).msg).toContain("2026년에 두기로");
+    expect((await press(first, "keep", 2026, ver)).msg).toContain("2026년 매출로 유지합니다");
     const r = await press(second, "carry", 2026, ver);
     expect(r.error).toContain("이월 안 함");
     expect(r.error).toContain("관리하나");
@@ -154,9 +154,9 @@ describe("이월 결정: 낡은 화면이 남의 결정을 덮지 않는다 (로
 
   it("후보 화면의 지문이나 해가 빠진 전송은 받지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
-    expect((await press(first, "keep", 2026)).error).toContain("화면 정보가 빠져");
+    expect((await press(first, "keep", 2026)).error).toContain("화면 정보가 누락되어");
     expect((await press(first, "carry", 2026, "")).error).not.toBe("");
-    expect((await press(first, "carry", 0)).error).toContain("화면 정보가 빠져");
+    expect((await press(first, "carry", 0)).error).toContain("화면 정보가 누락되어");
     expect(await getCarry(pro)).toBeUndefined();
   });
 
@@ -208,7 +208,7 @@ describe("회계 원장 대조표: 프로젝트를 잠근 뒤의 모습으로 �
     const title = async () => (await one<{ title: string }>("SELECT title FROM app_audit_log WHERE pro_num = ? ORDER BY id DESC LIMIT 1", [pro]))?.title;
     expect(await title()).toBe(`${P} 새이름`);
     const now = ledgerSig(await getLedger(2026, pro));
-    expect((await call(first, removeLedger, { year: 2026, pro_num: pro, was: now })).msg).toContain("뺐습니다");
+    expect((await call(first, removeLedger, { year: 2026, pro_num: pro, was: now })).msg).toContain("제외했습니다");
     expect(await title()).toBe(`${P} 새이름`);
     expect(await getLedger(2026, pro)).toBeUndefined();
   });

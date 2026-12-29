@@ -125,7 +125,7 @@ describe("새 항목은 한 번만 등록된다", () => {
     const t = uuid();
     expect(await row(t, "가")).toMatchObject({ ok: true });
     const r = await bulk(uuid(), [{ once: t, name: "가" }, { once: uuid(), name: "나" }]);
-    expect(r.msg).toMatch(/새 항목 1건을 등록.*새 항목 1건은 이미 등록되어 있어 두 번 넣지 않았습니다/);
+    expect(r.msg).toMatch(/새 항목 1건을 등록.*새 항목 1건은 이미 등록되어 있어 중복 등록하지 않았습니다/);
     expect([await count("가"), await count("나")]).toEqual([1, 1]);
   });
   it("「일괄 저장」한 뒤 「등록」이나 새 표의 「일괄 저장」을 다시 눌러도 그렇다", async (ctx) => {
@@ -167,14 +167,14 @@ describe("새 항목은 한 번만 등록된다", () => {
   });
   it("표 모양이 아니면 저장하지 않는다(두 번 보낸 것을 가를 수 없다)", async (ctx) => {
     if (!up) return ctx.skip();
-    expect(await row("0.123", "모양")).toMatchObject({ ok: false, msg: expect.stringMatching(/^저장 확인 표시가 빠져/) });
-    expect((await bulk(uuid(), [{ once: "0.123", name: "모양" }])).error).toMatch(/^저장 확인 표시가 빠져/);
+    expect(await row("0.123", "모양")).toMatchObject({ ok: false, msg: expect.stringMatching(/^저장 확인 정보가 누락되어/) });
+    expect((await bulk(uuid(), [{ once: "0.123", name: "모양" }])).error).toMatch(/^저장 확인 정보가 누락되어/);
     expect(await count("모양")).toBe(0);
   });
   it("수량만 적은 새 항목을 말없이 빼지 않고, 빠진 칸을 알리며 함께 보낸 것도 저장하지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const only = { cate1: "", cate1_text: "", cate2_text: "", price: "", execute: "", remark: "", qty: "3" };
-    expect((await bulk(uuid(), [{ once: uuid(), name: "수량만옆" }, { once: uuid(), name: "", ...only }])).error).toMatch(/대분류를 골라/);
+    expect((await bulk(uuid(), [{ once: uuid(), name: "수량만옆" }, { once: uuid(), name: "", ...only }])).error).toMatch(/대분류를 선택해/);
     expect(await count("수량만옆")).toBe(0);
     // 아무것도 적지 않은 항목(수량을 비워도 1과 같다)은 그대로 건너뛴다
     expect((await bulk(uuid(), [{ once: uuid(), name: "수량만옆" }, { once: uuid(), name: "", ...only, qty: "" }])).msg).toMatch(/1건을 등록/);
@@ -185,9 +185,9 @@ describe("새 항목은 한 번만 등록된다", () => {
     const sign = async () => (await rows<{ v: string }>("SELECT confirm_kuckjang v FROM fone_project WHERE pro_num = ?", [pro]))[0].v;
     await row(t, "승인");
     await exec("UPDATE fone_project SET confirm_manager = 'Y', confirm_kuckjang = 'Y' WHERE pro_num = ?", [pro]);
-    expect((await bulk(uuid(), [{ once: t, name: "승인" }])).msg).toMatch(/두 번 넣지 않았습니다/);
+    expect((await bulk(uuid(), [{ once: t, name: "승인" }])).msg).toMatch(/중복 등록하지 않았습니다/);
     expect(await sign()).toBe("Y");
-    expect((await bulk(uuid(), [{ once: uuid(), name: "승인2" }])).msg).toMatch(/팀장 승인을 풀었습니다/);
+    expect((await bulk(uuid(), [{ once: uuid(), name: "승인2" }])).msg).toMatch(/팀장 승인을 해제했습니다/);
     expect(await sign()).toBe("N");
   });
   // 첫 전송의 답이 끊긴 사람은 팀장 승인이 풀린 것을 아직 듣지 못했다(모은 검토 12)
@@ -204,7 +204,7 @@ describe("새 항목은 한 번만 등록된다", () => {
     expect(await row(byRow, "풀림1")).toMatchObject({ ok: true, msg: `이미 등록되었습니다. 첫 저장 결과: 등록했습니다.${REOPEN_NOTE}` });
     expect((await row(byBulk, "풀림2")).msg).toBe(`이미 등록되었습니다. 첫 저장 결과: ${first}`);
     // 보낼 것이 없을 때와, 다른 새 항목을 함께 보낼 때
-    const said = `새 항목 2건은 이미 등록되어 있어 두 번 넣지 않았습니다. 첫 저장 결과: 등록했습니다.${REOPEN_NOTE} ${first}`;
+    const said = `새 항목 2건은 이미 등록되어 있어 중복 등록하지 않았습니다. 첫 저장 결과: 등록했습니다.${REOPEN_NOTE} ${first}`;
     expect((await bulk(uuid(), both)).msg).toBe(said);
     expect((await bulk(uuid(), [...both, { once: uuid(), name: "풀림3" }])).msg).toBe(`새 항목 1건을 등록했습니다. ${said}`);
     // 고쳐 보냈을 때

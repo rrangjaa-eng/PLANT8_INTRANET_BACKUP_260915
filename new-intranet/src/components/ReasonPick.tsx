@@ -19,7 +19,7 @@ export function ReasonPick(props: {
     <>
       <label>{props.label}{props.required ? " *" : ""}
         <select name={props.name} value={pick} required={props.required} onChange={(e) => { set({ pick: e.target.value, typed }); props.onKind?.(e.target.value === REASON_ETC); }}>
-          <option value="">고르기</option>
+          <option value="">선택</option>
           <GoneOption value={pick} list={[...props.options, REASON_ETC]} name={pick} />
           {props.options.map((o) => <option key={o}>{o}</option>)}
           <option>{REASON_ETC}</option>

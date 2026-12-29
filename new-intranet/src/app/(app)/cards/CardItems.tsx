@@ -21,7 +21,7 @@ function UserFields({ v, onSet, names, must, row }: { v: User; onSet: (part: Par
   return (
     <>
       <select name="used_name" value={v.pick} onChange={(e) => onSet({ pick: e.target.value })} required={must} aria-label={rowLabel(row, "사용자")} style={{ width: "100%" }}>
-        <option value="">고르기</option>
+        <option value="">선택</option>
         <GoneOption value={v.pick} list={[...names, CARD_USER_ETC]} name={v.pick} />
         {names.map((n) => <option key={n} value={n}>{n}</option>)}
         <option value={CARD_USER_ETC}>{CARD_USER_ETC}</option>
@@ -33,7 +33,7 @@ function UserFields({ v, onSet, names, must, row }: { v: User; onSet: (part: Par
 }
 /** 고칠 때의 사용자: 두 칸을 한 덩어리로 되살린다. 칸마다 되살리면 두 사람이 고친 「외부 사람」과 이름이 섞인다 */
 function KeptUser({ now, names, row }: { now: User; names: string[]; row: string }) {
-  const { box, val, setVal, clash, take } = useKeptValue<User>({ key: "card-user", now: { pick: now.pick, typed: now.typed }, same: (a, b) => a.pick === b.pick && userName(a) === userName(b), tell: (v) => `사용자: ${userName(v) || "(빈칸)"}` });
+  const { box, val, setVal, clash, take } = useKeptValue<User>({ key: "card-user", now: { pick: now.pick, typed: now.typed }, same: (a, b) => a.pick === b.pick && userName(a) === userName(b), tell: (v) => `사용자: ${userName(v) || "(미입력)"}` });
   return (
     <div className="keep-own" data-keep-own="" data-clash={clash ? "1" : undefined} ref={box as React.Ref<HTMLDivElement>}>
       <UserFields v={val} onSet={(part) => setVal((o) => ({ ...o, ...part }))} names={names} must row={row} />
@@ -77,8 +77,8 @@ export function CardItems({ first, names, add, oldDate }: { first: CardRowVals; 
             const must = written(v) || (i === 0 && !rows.some((r) => written(r.v)));
             return (
               <tr key={id}>
-                <td className="c nowrap"><span className="row-no">{i + 1}</span>{rows.length > 1 && <> <button type="button" className="btn small" onClick={() => setRows((all) => all.filter((r) => r.id !== id))} aria-label={rowLabel(row, "빼기")}>빼기</button></>}</td>
-                <td data-l="사용일"><DateInput name="used_date" value={v.date} onChange={(e) => set(id, { date: e.target.value })} required={must} aria-label={rowLabel(row, "사용일")} {...DATE_RANGE} />{oldDate && !v.date && <small className="muted">저장된 사용일: 「{oldDate}」. 날짜를 골라 주세요.</small>}</td>
+                <td className="c nowrap"><span className="row-no">{i + 1}</span>{rows.length > 1 && <> <button type="button" className="btn small" onClick={() => setRows((all) => all.filter((r) => r.id !== id))} aria-label={rowLabel(row, "제외")}>제외</button></>}</td>
+                <td data-l="사용일"><DateInput name="used_date" value={v.date} onChange={(e) => set(id, { date: e.target.value })} required={must} aria-label={rowLabel(row, "사용일")} {...DATE_RANGE} />{oldDate && !v.date && <small className="muted">저장된 사용일: 「{oldDate}」. 날짜를 선택해 주세요.</small>}</td>
                 <td data-l="사용자">
                   {add ? <UserFields v={v} onSet={(part) => set(id, part)} names={names} must={must} row={row} /> : <KeptUser now={first} names={names} row={row} />}
                 </td>
@@ -93,7 +93,7 @@ export function CardItems({ first, names, add, oldDate }: { first: CardRowVals; 
       {add && (
         <p>
           <button type="button" className="btn" onClick={more} disabled={rows.length >= CARD_ITEM_MAX}>항목 추가</button>{" "}
-          <small className="muted">{rows.length >= CARD_ITEM_MAX ? `한 번에 ${CARD_ITEM_MAX}건까지 등록할 수 있습니다. 등록한 뒤 이어서 적어 주세요.` : "영수증마다 한 항목씩 적습니다. 비워 둔 항목은 등록하지 않습니다."}</small>
+          <small className="muted">{rows.length >= CARD_ITEM_MAX ? `한 번에 ${CARD_ITEM_MAX}건까지 등록할 수 있습니다. 등록한 뒤 이어서 입력해 주세요.` : "영수증마다 한 항목씩 입력합니다. 비워 둔 항목은 등록하지 않습니다."}</small>
         </p>
       )}
     </div>

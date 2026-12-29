@@ -110,7 +110,7 @@ describe("업체 삭제는 한 트랜잭션", () => {
     expect(await partnerLineCount(`${CO}삭제`)).toBe(1);
     expect(Number((await one<{ n: number }>("SELECT COUNT(*) n FROM app_partner_account WHERE partner_num = ?", [id]))?.n)).toBe(1);
     // 견적 항목에 쓰인 업체는 지우지 않는다. 항목이 없어지면 지울 수 있다
-    await expect(deletePartner(id, seen)).rejects.toThrow("견적 항목 1건에 쓰이고 있어");
+    await expect(deletePartner(id, seen)).rejects.toThrow("견적 항목 1건에 사용 중이어서");
     expect(await getPartner(id)).toBeTruthy();
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ? AND quo_company = ?", [proNum, `${CO}삭제\t`]);
     await expect(deletePartner(id, seen, async () => { throw new Error("기록 실패"); })).rejects.toThrow("기록 실패");
@@ -143,11 +143,11 @@ describe("줄 쓰기는 잠근 줄만", () => {
       await exec("UPDATE QUOTATION_LINE SET card_num = ?, pay_status = '법카사용' WHERE num = ?", [use.insertId, n]);
       const seen = (await getLine(n))!;
       const ver = verOf(seen, LINE_DELETE_VER);
-      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, seen: ver, mayDropOrphanCard: true }))).rejects.toThrow(`${offWhyText("card", { confirm_admin: "Y", confirm_ceo: "N" })} 지울 수 없습니다`);
+      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, seen: ver, mayDropOrphanCard: true }))).rejects.toThrow(`${offWhyText("card", { confirm_admin: "Y", confirm_ceo: "N" })} 삭제할 수 없습니다`);
       await exec("DELETE FROM CARD_USED WHERE num = ?", [use.insertId]);
-      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, seen: "옛 화면", mayDropOrphanCard: true }))).rejects.toThrow(/지우지 않았습니다/);
+      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, seen: "옛 화면", mayDropOrphanCard: true }))).rejects.toThrow(/삭제하지 않았습니다/);
       await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, seen: ver, mayDropOrphanCard: true }))).resolves.toMatchObject({ num: n });
-      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, seen: ver }))).rejects.toThrow(`${offWhyText("card", { confirm_admin: "Y", confirm_ceo: "N" })} 지울 수 없습니다`);
+      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, seen: ver }))).rejects.toThrow(`${offWhyText("card", { confirm_admin: "Y", confirm_ceo: "N" })} 삭제할 수 없습니다`);
     } finally {
       await exec("DELETE FROM CARD_USED WHERE num = ?", [use.insertId]);
       await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [n]);

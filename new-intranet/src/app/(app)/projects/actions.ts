@@ -36,19 +36,19 @@ function readDates(fd: FormData, mayEmpty = false): { start_date: string; end_da
   const endRaw = str(fd, "end_date", 20);
   const start = parseYmd(startRaw);
   const end = parseYmd(endRaw);
-  if (startRaw && !start) throw new FormError("행사 시작일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
-  if (endRaw && !end) throw new FormError("행사 종료일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
-  if (!start && !mayEmpty) throw new FormError("행사 시작일을 골라 주세요.");
-  if (!start && end) throw new FormError("행사 종료일만 있습니다. 시작일도 골라 주세요.");
+  if (startRaw && !start) throw new FormError("행사 시작일이 달력에 없는 날짜입니다. 다시 선택해 주세요.");
+  if (endRaw && !end) throw new FormError("행사 종료일이 달력에 없는 날짜입니다. 다시 선택해 주세요.");
+  if (!start && !mayEmpty) throw new FormError("행사 시작일을 선택해 주세요.");
+  if (!start && end) throw new FormError("행사 종료일만 있습니다. 시작일도 선택해 주세요.");
   if (start && end && cmpYmd(end, start) < 0) throw new FormError("행사 종료일이 시작일보다 앞섭니다. 날짜를 확인해 주세요.");
   return { start_date: start ? dotOf(start) : "", end_date: end ? dotOf(end) : "" };
 }
 
 async function readProject(fd: FormData, me: Member, cur: Project | undefined): Promise<ProjectInput> {
   const clientCode = text(fd, "client", 45, "클라이언트");
-  if (!clientCode) throw new FormError("클라이언트를 골라 주세요.");
+  if (!clientCode) throw new FormError("클라이언트를 선택해 주세요.");
   const client = await clientByCode(clientCode);
-  if (!client) throw new FormError("등록된 클라이언트를 골라 주세요. 목록에 없으면 「클라이언트 등록」에서 먼저 등록합니다.");
+  if (!client) throw new FormError("등록된 클라이언트를 선택해 주세요. 목록에 없으면 「클라이언트 등록」에서 먼저 등록합니다.");
 
   // 팀: 경영관리만 고를 수 있다. 다른 사람은 자기 팀으로 고정(잘못 골라 내 목록에서 사라지는 일을 막는다).
   let subteam: string;
@@ -56,7 +56,7 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
     subteam = teamName(str(fd, "subteam", 45));
     // 고를 수 있는 팀은 고르는 칸(ProjectForm teamChoices)과 같은 규칙: 같은 팀(sameName)이면 글자 모양이 달라도 받는다
     const allowed = [...(await activeSubteams()), ...allSubteamsOf(await getSettings()), cur?.subteam];
-    if (!subteam) throw new FormError("담당 팀을 골라 주세요.");
+    if (!subteam) throw new FormError("담당 팀을 선택해 주세요.");
     if (!allowed.some((t) => sameName(t, subteam))) throw new FormError(TEAM_GONE); // 골랐는데 목록에 없으면 그사이 없어진 팀이다
   } else if (cur) {
     subteam = teamName(cur.subteam);
@@ -71,12 +71,12 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
   // 고칠 때는 옛 3자리 번호([131])도 번호로 본다
   const typed = (cur ? listCode : splitCode)(String(fd.get("projectname") ?? "").trim());
   const name = checkLen(typed.rest.trim(), 480, "행사명");
-  if (!name) throw new FormError("행사명을 적어 주세요.");
+  if (!name) throw new FormError("행사명을 입력해 주세요.");
   const curCode = listCode(cur?.project_name).code;
   // 번호는 시스템만 정한다: 등록 때는 자동으로 매기고, 한 번 정해지면 누구도 바꿀 수 없다
   const sent = str(fd, "code", 30).replace(/[\[\]\s]/g, "") || typed.code;
-  if (cur && sent && sent !== curCode) throw new FormError("프로젝트 번호는 한 번 정해지면 바꿀 수 없습니다. 행사명만 고쳐 주세요.");
-  if (!cur && sent) throw new FormError("프로젝트 번호는 저장할 때 자동으로 매깁니다. 행사명 앞의 [번호]는 빼고 적어 주세요.");
+  if (cur && sent && sent !== curCode) throw new FormError("프로젝트 번호는 한 번 정해지면 바꿀 수 없습니다. 행사명만 수정해 주세요.");
+  if (!cur && sent) throw new FormError("프로젝트 번호는 저장할 때 자동으로 부여됩니다. 행사명 앞의 [번호]는 제외하고 입력해 주세요.");
   const code = "";
 
   // 옛 자료 중 행사일이 비어 있던 건을 고칠 때만 비워 둘 수 있다.
@@ -111,7 +111,7 @@ function readInvoices(fd: FormData, cur?: Project): InvoiceItem[] {
   const raws = all(fd, "invoice_raw");
   const odd = new Set(cur ? invoiceItems(cur).map((x) => x.date).filter((d) => d && !parseYmd(d)) : []);
   // 칸 수가 어긋난 전송은 발행일이 다른 줄에 붙으므로 저장하지 않는다
-  if (dates.length !== money.length || (raws.length && raws.length !== money.length)) throw new FormError("계산서 입력 칸이 어긋났습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.");
+  if (dates.length !== money.length || (raws.length && raws.length !== money.length)) throw new FormError("계산서 입력 칸이 일치하지 않습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.");
   const out: InvoiceItem[] = [];
   let total = 0;
   money.forEach((m, i) => {
@@ -123,7 +123,7 @@ function readInvoices(fd: FormData, cur?: Project): InvoiceItem[] {
     if (m) {
       const hit = splitInvoiceAmount(m);
       if (!hit)
-        throw new FormError(`${label}: 금액은 숫자로만 적어 주세요. 소수점이나 「만원」 같은 글자는 쓸 수 없고, 메모는 22,629,017(카결 28,999,000)처럼 숫자 뒤 괄호 안에 적습니다. (입력한 값: ${m.slice(0, 30)})`);
+        throw new FormError(`${label}: 금액은 숫자로만 입력해 주세요. 소수점이나 「만원」 같은 글자는 사용할 수 없고, 메모는 22,629,017(카결 28,999,000)처럼 숫자 뒤 괄호 안에 입력합니다. (입력한 값: ${m.slice(0, 30)})`);
       const n = intOf(hit.amount, `${label} 금액`, { min: -MAX_INVOICE, max: MAX_INVOICE });
       total += n;
       amount = n.toLocaleString("ko-KR") + hit.memo;
@@ -133,7 +133,7 @@ function readInvoices(fd: FormData, cur?: Project): InvoiceItem[] {
     if (raw && !odd.has(raw)) throw new FormError(`${label}: 저장된 발행일이 바뀌었습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.`);
     out.push({ money: amount, date: p ? dotOf(p) : raw });
   });
-  if (Math.abs(total) > MAX_INVOICE) throw new FormError(`계산서 합계가 너무 큽니다. ${MAX_INVOICE.toLocaleString("ko-KR")}원까지 넣을 수 있습니다.`);
+  if (Math.abs(total) > MAX_INVOICE) throw new FormError(`계산서 합계가 너무 큽니다. ${MAX_INVOICE.toLocaleString("ko-KR")}원까지 입력할 수 있습니다.`);
   if (JSON.stringify(out.map((x) => x.money)).length > 500 || JSON.stringify(out.map((x) => x.date)).length > 1000)
     throw new FormError("계산서 항목이 너무 많거나 메모가 깁니다. 메모를 줄여 주세요.");
   return out;
@@ -147,7 +147,7 @@ export async function saveProject(fd: FormData) {
     if (!proNum && !(await firstTime(fd))) redirect(withMsg("/projects", "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const cur = proNum ? await projectFor(me, proNum) : undefined;
     if (cur && !canEditProject(me, cur))
-      throw new FormError(`${lockedProject(cur)}는 관리팀·대표만 고칠 수 있습니다. 고쳐야 하면 관리팀에 요청해 주세요.`);
+      throw new FormError(`${lockedProject(cur)}는 관리팀·대표만 수정할 수 있습니다. 수정해야 하면 관리팀에 요청해 주세요.`);
     const v = await readProject(fd, me, cur);
     const invoices = isMgmt(me) && fd.has("invoice_money") ? readInvoices(fd, cur) : null;
     const year = String(yearOfDate(v.start_date) ?? "all");
@@ -168,15 +168,15 @@ export async function saveProject(fd: FormData) {
         carry = await getCarry(cur.pro_num, c);
         uncarry = carryReleased(carry?.to_year, eventYear);
         if (uncarry && !isAdminTeam(me))
-          throw new FormError(`${carry?.to_year}년으로 이월된 프로젝트입니다. 행사 시작일을 ${carry?.to_year}년 이후로 옮기면 이월이 풀리므로 관리팀만 바꿀 수 있습니다. 관리팀에 요청해 주세요.`);
+          throw new FormError(`${carry?.to_year}년으로 이월된 프로젝트입니다. 행사 시작일을 ${carry?.to_year}년 이후로 옮기면 이월이 해제되므로 관리팀만 바꿀 수 있습니다. 관리팀에 요청해 주세요.`);
         if (uncarry) await setCarry(cur.pro_num, null, me, c);
         await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title, before: r.before, after: r.after }, c);
         if (uncarry)
-          await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title, before: carryLog(carry), after: carryLog(undefined), note: `행사 시작일이 ${eventYear}년으로 바뀌어 이월(${carry?.to_year}년)을 지움` }, c);
+          await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title, before: carryLog(carry), after: carryLog(undefined), note: `행사 시작일이 ${eventYear}년으로 바뀌어 이월(${carry?.to_year}년)을 삭제함` }, c);
       });
       const note = reopened ? REOPEN_NOTE : "";
       if (carry?.to_year && uncarry) {
-        redirect(withMsg(list, `프로젝트를 수정했습니다. 행사일이 ${eventYear}년으로 바뀌어 이월 표시는 지웠습니다. (${title})${note}`));
+        redirect(withMsg(list, `프로젝트를 수정했습니다. 행사일이 ${eventYear}년으로 바뀌어 이월 표시는 해제했습니다. (${title})${note}`));
       }
       const shown = carry?.to_year ? "/projects" + qs({ gyear: String(carry.to_year) }) : list;
       // 행사일을 다른 해로 옮겼으면 번호는 그대로이고 목록의 해만 바뀐다는 것을 알려 준다 (번호는 한 번 받으면 못 바꾼다)
@@ -184,7 +184,7 @@ export async function saveProject(fd: FormData) {
       const moved = !carry?.to_year && eventYear && beforeYear && eventYear !== beforeYear;
       const { code } = splitCode(cur.project_name);
       redirect(withMsg(shown, moved
-        ? `프로젝트를 수정했습니다. 행사일이 ${eventYear}년으로 바뀌어 ${eventYear}년 목록에 나옵니다.${code ? ` 프로젝트 번호 [${code}]는 그대로입니다.` : ""} (${title})${note}`
+        ? `프로젝트를 수정했습니다. 행사일이 ${eventYear}년으로 바뀌어 ${eventYear}년 목록에 표시됩니다.${code ? ` 프로젝트 번호 [${code}]는 그대로입니다.` : ""} (${title})${note}`
         : `프로젝트를 수정했습니다. (${title})${note}`));
     }
     const done = (code: string) => `프로젝트를 등록했습니다. 번호 [${code}]`;
@@ -258,12 +258,12 @@ export async function removeProject(fd: FormData) {
       await audit(me, {
         kind: "project", action: "삭제", num: proNum, pro: proNum, title: b.project.project_name ?? "",
         before: { ...b.project, carry_year: carry?.to_year, kept_year: carry?.kept_year, ...(ledger.length ? { ledger_rows: ledger } : {}) },
-        note: lines ? `견적 항목 ${lines}건도 함께 지움` : undefined,
+        note: lines ? `견적 항목 ${lines}건도 함께 삭제함` : undefined,
       }, c);
       for (const [i, l] of b.lines.entries())
-        await audit(me, { kind: "line", action: "삭제", num: l.num, pro: proNum, title: lineTitle(l), before: l, note: `프로젝트 삭제로 함께 지움 (${i + 1}번째 항목)` }, c);
+        await audit(me, { kind: "line", action: "삭제", num: l.num, pro: proNum, title: lineTitle(l), before: l, note: `프로젝트 삭제로 함께 삭제함 (${i + 1}번째 항목)` }, c);
     });
-    redirect(withMsg(back, lines ? `삭제했습니다. 견적 항목 ${lines}건도 함께 지웠습니다.` : "삭제했습니다."));
+    redirect(withMsg(back, lines ? `삭제했습니다. 견적 항목 ${lines}건도 함께 삭제했습니다.` : "삭제했습니다."));
   }, "/projects");
 }
 
@@ -286,7 +286,7 @@ export async function copyProjectAction(fd: FormData): Promise<Reply> {
           (r.stoppedPartners.length ? `, 사용 중지한 업체 ${r.stoppedPartners.join(", ")}의 업체명은 비움` : ""),
       }, c);
       const skipped = left ? ` 비고에 사유가 없는 조정 항목 ${left}건은 제외했습니다.` : "";
-      msg = keepResult(`복사했습니다. 새 번호 [${r.code}], 견적 항목 ${r.lines}건(금액·실행가·업체명 포함).${skipped}${copyStopNote(r)} 행사명을 확인하고, 고쳤으면 저장해 주세요. 잘못 복사했으면 목록에서 바로 삭제할 수 있습니다.`, `/projects/${r.id}/edit`);
+      msg = keepResult(`복사했습니다. 새 번호 [${r.code}], 견적 항목 ${r.lines}건(금액·실행가·업체명 포함).${skipped}${copyStopNote(r)} 행사명을 확인하고, 수정한 내용이 있으면 저장해 주세요. 잘못 복사했으면 목록에서 바로 삭제할 수 있습니다.`, `/projects/${r.id}/edit`);
     });
     // 목록에서 복사한 뒤 뒤로 가면 새 프로젝트가 빠진 옛 목록이 보이지 않게
     revalidatePath("/projects");

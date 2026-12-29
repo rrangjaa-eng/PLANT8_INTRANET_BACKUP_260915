@@ -136,7 +136,7 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
         <select name="cate1" defaultValue={f.cate1 ?? ""} aria-label="대분류"><option value="">:::::::::: 대분류 ::::::::::</option>{cate1Names.map((n) => <option key={n} value={n}>{n}</option>)}</select>
         <select name="cate2" defaultValue={f.cate2 ?? ""} aria-label="소분류"><option value="">:::::::::: 소분류 ::::::::::</option>{cate2Names.map((n) => <option key={n} value={n}>{n}</option>)}</select>
         <label className="inline"><b>업체명:</b><input name="company" defaultValue={f.company ?? ""} size={24} /></label>
-        <label className="inline"><input type="checkbox" name="todo" value="1" defaultChecked={todo} />안 올린 것만</label>
+        <label className="inline"><input type="checkbox" name="todo" value="1" defaultChecked={todo} />미등록 항목만</label>
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn" type="submit">검색</button>
         {filtered && <Link className="btn" href={base + qs(sortParams(sort))}>초기화</Link>}
@@ -156,8 +156,8 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
       {await LastEdit({ of: "lines", num: p.pro_num })}
       <p className="note">
         {locked
-          ? `*${lockedProject(p)}라 항목을 더하거나 고칠 수 없습니다. 이미 등록된 항목의 페이먼트는 올릴 수 있습니다. 업체명은 관리팀·대표만 고칠 수 있습니다(페이먼트를 올리기 전인 항목).${adjustOnly ? " 관리팀은 「조정 항목 추가」로 바로잡을 수 있습니다(지급 없음, 비고에 사유)." : ""}`
-          : "*흰 칸(분류·금액·업체명·비고)을 고친 뒤 그 항목의 「수정」을 누르면 그 항목만 바로 저장됩니다. 여러 항목은 아래 「일괄 저장」. 새 항목은 「항목 추가」. 「조정」 항목(실행가 마이너스 포함)은 지급 없이 합계만 바로잡는 항목이라 페이먼트로 올리지 않고, 비고에 사유를 적습니다."}
+          ? `*${lockedProject(p)}라 항목을 추가하거나 수정할 수 없습니다. 이미 등록된 항목의 페이먼트는 올릴 수 있습니다. 업체명은 관리팀·대표만 수정할 수 있습니다(페이먼트를 올리기 전인 항목).${adjustOnly ? " 관리팀은 「조정 항목 추가」로 조정할 수 있습니다(지급 없음, 비고에 사유)." : ""}`
+          : "*흰 칸(분류·금액·업체명·비고)을 수정한 뒤 항목별 「수정」 또는 「일괄 저장」으로 저장합니다. 「조정」 항목(실행가 마이너스 포함)은 지급 없이 합계만 조정하므로 페이먼트로 올리지 않고, 비고에 사유를 입력합니다."}
       </p>
 
       {tooLong.length > 0 && (
@@ -207,7 +207,7 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
                 const rowBtns = (
                   <>
                     {!card && !locked && <LineCopy pro={p.pro_num} num={l.num} label={label} sorted={!!sort} />}
-                    {card && cardDel && <DelButton message={cardUses.has(Number(l.card_num)) ? "이 법인카드 사용 항목을 삭제하시겠습니까? 법인카드 사용 내역에서도 함께 지워집니다." : "법인카드 사용 내역과 이어지지 않은 옛 항목이라 이 견적에서만 지워집니다. 삭제하시겠습니까?"} form={`delc-${l.num}`} what={`${label} 항목`} />}
+                    {card && cardDel && <DelButton message={cardUses.has(Number(l.card_num)) ? "이 법인카드 사용 항목을 삭제하시겠습니까? 법인카드 사용 내역에서도 함께 삭제됩니다." : "법인카드 사용 내역과 연결되지 않은 예전 항목이라 이 견적에서만 삭제됩니다. 삭제하시겠습니까?"} form={`delc-${l.num}`} what={`${label} 항목`} />}
                     {editable && (
                       <>
                         {/* 지급요청서에 묶인 줄은 지급요청서를 먼저 지워야 하므로 삭제 버튼을 보이지 않는다 */}
@@ -266,20 +266,20 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
                     {!inline && <td className="row-actions">{rowBtns}</td>}
                     <td>
                       {adjust ? (
-                        <Why className="adjust-tag" text="조정 항목: 지급 없이 합계만 바로잡는 항목이라 페이먼트로 올리지 않습니다">{LINE_STATUS.adjust}</Why>
+                        <Why className="adjust-tag" text="조정 항목: 지급 없이 합계만 조정하는 항목이라 페이먼트로 올리지 않습니다">{LINE_STATUS.adjust}</Why>
                       ) : card ? (
                         <>
-                          {cardUses.has(Number(l.card_num)) ? <Link className="btn small primary pay" href={`/cards?event_num=${p.pro_num}`}>{st}</Link> : <Why className="muted" text="이 항목과 이어진 법인카드 사용 내역이 없습니다">{st}</Why>}
-                          {canReturn(l) && <ConfirmButton className="btn small pay" form={`retc-${l.num}`} message={CARD_RETURN_ASK} title="다른 사람이 잘못 붙인 법인카드 사용이면 붙인 사람에게 돌려보냅니다">{CARD_RETURN}</ConfirmButton>}
+                          {cardUses.has(Number(l.card_num)) ? <Link className="btn small primary pay" href={`/cards?event_num=${p.pro_num}`}>{st}</Link> : <Why className="muted" text="이 항목과 연결된 법인카드 사용 내역이 없습니다">{st}</Why>}
+                          {canReturn(l) && <ConfirmButton className="btn small pay" form={`retc-${l.num}`} message={CARD_RETURN_ASK} title="잘못 등록된 법인카드 사용이면 등록자에게 반환합니다">{CARD_RETURN}</ConfirmButton>}
                         </>
                       ) : payNum && !canOpenPay.has(payNum) ? (
-                        <><Why className="btn small primary pay" text={`페이먼트 P.NO ${payNum}. 볼 수 있는 사람이 아니라 열 수 없습니다. 올린 사람에게 물어봐 주세요.`}>{st}</Why><span className="sub">{madeByOf.get(payNum)}</span></>
+                        <><Why className="btn small primary pay" text={`페이먼트 P.NO ${payNum}. 조회 권한이 없어 열 수 없습니다. 등록자에게 문의해 주세요.`}>{st}</Why><span className="sub">{madeByOf.get(payNum)}</span></>
                       ) : payNum ? (
                         <PopLink kind="pay" className="btn small primary pay" href={`/payments/request?num=${payNum}`} title={`페이먼트 P.NO ${payNum}`}>{st}</PopLink>
                       ) : free ? (
                         <PopLink kind="pay" className="btn small pay" href={`/payments/request?pro_num=${p.pro_num}&line=${l.num}`}>페이먼트등록</PopLink>
                       ) : open ? (
-                        <Why className="muted" text={fill ? "업체명을 적고 저장하면 페이먼트를 올릴 수 있습니다." : "업체명이 비어 있어 페이먼트를 올릴 수 없습니다. 승인이 끝난 프로젝트라 관리팀·대표만 업체명을 고칠 수 있습니다."}>업체명 없음</Why>
+                        <Why className="muted" text={fill ? "업체명을 입력하고 저장하면 페이먼트를 올릴 수 있습니다." : "업체명이 비어 있어 페이먼트를 올릴 수 없습니다. 승인이 끝난 프로젝트라 관리팀·대표만 업체명을 수정할 수 있습니다."}>업체명 없음</Why>
                       ) : (
                         <Why className="btn small primary pay" text="이 항목의 페이먼트를 찾을 수 없습니다. 관리팀에 문의해 주세요.">{st}</Why>
                       )}

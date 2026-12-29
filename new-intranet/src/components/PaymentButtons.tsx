@@ -56,7 +56,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
               <input type="hidden" name="action" value={a} />
               <input type="hidden" name="back" value={back} />
               <p className="reject-what">{payCompany(p)} {won(p.pay_money) || p.pay_money}원</p>
-              {p.due_date ? <p className="error">반려하면 지급예정일 {showDate(p.due_date)}도 지워집니다.</p> : null}
+              {p.due_date ? <p className="error">반려하면 지급예정일 {showDate(p.due_date)}도 삭제됩니다.</p> : null}
               <ReasonPick name="reason_pick" textName="reason" options={reasons} required label="반려 사유" textLabel="사유 직접 입력" maxLength={1000} />
               {!compact && <FilesHold free />}
               <button className="btn small danger" type="submit">{full(a)} 보내기</button>
@@ -68,7 +68,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
             <input type="hidden" name="action" value={a} />
             <input type="hidden" name="back" value={back} />
             {!compact && <FilesHold free />}
-            <ConfirmButton message={`${what} 승인요청을 취소하시겠습니까?\n승인요청 전으로 돌아가고, 고친 뒤 다시 승인요청할 수 있습니다.${p.due_date ? `\n지급예정일 ${showDate(p.due_date)}도 지워집니다.` : ""}`} className={size} title={LABEL[a]}>{name(a)}</ConfirmButton>
+            <ConfirmButton message={`${what} 승인요청을 취소하시겠습니까?\n승인요청 전 상태로 돌아가고, 수정한 뒤 다시 승인요청할 수 있습니다.${p.due_date ? `\n지급예정일 ${showDate(p.due_date)}도 삭제됩니다.` : ""}`} className={size} title={LABEL[a]}>{name(a)}</ConfirmButton>
           </ActionForm>
         ) : (
           <ActionForm key={a} round={p.round} action={decidePayment} data-keep={a === "adminApprove" ? dueKeep(p.num) : undefined} id={a === "adminApprove" ? approveFormId : undefined} className={a === "adminApprove" && dueSaved !== undefined ? "due-approve" : undefined}>

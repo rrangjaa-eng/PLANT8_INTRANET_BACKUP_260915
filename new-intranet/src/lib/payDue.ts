@@ -18,11 +18,11 @@ export type DueAsk = {
 export const DUE_OLD_SCREEN = "프로그램이 새로 바뀌기 전에 열어 둔 화면이라 저장하지 않았습니다. 화면을 새로 불러왔으니 지급예정일을 확인하고 다시 눌러 주세요.";
 
 /** 그사이 바뀐 날짜를 그대로 두었다는 말(decideDue 의 kept) */
-export const dueKeptText = (now: string) => `그사이 지급예정일이 ${now ? `${showDate(now)}로 바뀌어` : "지워져"} 그대로 두었습니다.`;
+export const dueKeptText = (now: string) => `그사이 지급예정일이 ${now ? `${showDate(now)}로 바뀌어` : "삭제되어"} 그대로 두었습니다.`;
 
 /** 결재가 먼저 끝나 함께 보낸 날짜를 저장하지 못했을 때의 말. 날짜를 고치지 않았거나 저장된 날짜와 같으면 알릴 것이 없다(빈 글) */
 export const dueLateText = (now: string, ask: DueAsk) =>
-  ask.iso === ask.shown || ask.iso === now ? "" : `이미 처리된 결재라 내가 고른 지급예정일(${showDate(ask.iso) || "빈칸"})은 저장하지 않았습니다. 지금 저장된 지급예정일은 ${showDate(now) || "빈칸"}입니다.`;
+  ask.iso === ask.shown || ask.iso === now ? "" : `이미 처리된 결재라 내가 선택한 지급예정일(${showDate(ask.iso) || "미입력"})은 저장하지 않았습니다. 지금 저장된 지급예정일은 ${showDate(now) || "미입력"}입니다.`;
 
 /**
  * 잠근 뒤 읽은 지금 날짜(now)에 이 요청을 적용한 결과. 다른 사람이 그사이 바꿨을 때
@@ -33,6 +33,6 @@ export function decideDue(now: string, ask: DueAsk): { iso: string; kept: boolea
   if (now === ask.seen || now === ask.iso) return { iso: ask.iso, kept: false };
   if (ask.iso === ask.shown) return { iso: now, kept: true };
   throw new FormError(
-    `그사이 지급예정일이 ${now ? `${showDate(now)}로 바뀌었습니다` : "지워졌습니다"}. 내가 고른 날짜는 ${ask.iso ? showDate(ask.iso) : "빈칸"}입니다. 화면을 새로 불러왔으니 날짜를 확인하고 다시 눌러 주세요.`,
+    `그사이 지급예정일이 ${now ? `${showDate(now)}로 바뀌었습니다` : "삭제되었습니다"}. 내가 선택한 날짜는 ${ask.iso ? showDate(ask.iso) : "미입력"}입니다. 화면을 새로 불러왔으니 날짜를 확인하고 다시 눌러 주세요.`,
   );
 }

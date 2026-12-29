@@ -51,4 +51,4 @@ export const auditPayment = (me: Member, before: Payment | undefined, after: Pay
 export const auditDue = (me: Member, p: Named, before: string, after: string, db: Db = pool(), note?: string) =>
   audit(me, { ...entryOf(p), action: "수정", before: { pay_due: showDate(before) }, after: { pay_due: showDate(after) }, note }, db);
 /** 관리팀 승인과 함께 적은 날짜의 메모 */
-export const DUE_WITH_APPROVAL = "관리팀 승인과 함께 적음";
+export const DUE_WITH_APPROVAL = "관리팀 승인과 함께 입력";

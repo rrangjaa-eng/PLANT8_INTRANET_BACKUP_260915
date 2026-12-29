@@ -8,7 +8,7 @@ import { AUDIT_SORT, auditActors, auditProjectName, KEEP, listAudit, type AuditF
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort } from "@/lib/sort";
 
-import { ACTIONS, fieldLabel, isDerived, isTrialRecord, KIND_LABEL, parseDetail } from "@/lib/auditLabels";
+import { actionLabel, ACTIONS, fieldLabel, isDerived, isTrialRecord, KIND_LABEL, parseDetail } from "@/lib/auditLabels";
 import { getCutover } from "@/lib/cutover";
 import { GoneOption } from "@/components/GoneOption";
 import { Flash } from "@/components/Flash";
@@ -22,7 +22,7 @@ export const metadata = { title: "변경 기록" };
 const CHIP: Record<string, string> = { 삭제: "bad", 반려: "bad", "로그인 실패": "bad", "로그인 잠김": "bad", "기록 실패": "bad", 추가: "ok", 승인: "ok" };
 /** 저장된 값을 화면의 말로: 직원의 결재 역할은 「기획2팀」이 아니라 「기획2팀 팀장」 */
 const shown = (kind: string, key: string, v: string) => (kind === "member" && key === "neo_manager" && v ? managerLabel(v) : v);
-const blank = (v: string) => (v === "" ? <span className="muted">(빈칸)</span> : v);
+const blank = (v: string) => (v === "" ? <span className="muted">(미입력)</span> : v);
 
 export default async function AuditPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireAdminTeam();
@@ -58,14 +58,14 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
         <Link className="btn" href="/settings">시스템 설정으로</Link>
       </div>
       <Flash q={q} />
-      <p>새 인트라넷에서 한 작업이 남습니다. <b>예전 인트라넷에서 바꾼 것은 업체 등록·업체명·계좌만 「예전 인트라넷」 이름으로 남습니다.</b> 자료를 가져오면서 지운 이월·지급예정일·지급희망일 사유도 같은 이름으로 남습니다.</p>
+      <p>새 인트라넷에서 작업한 내용이 기록됩니다. <b>예전 인트라넷에서 바꾼 것은 업체 등록·업체명·계좌만 「예전 인트라넷」 이름으로 남습니다.</b> 자료를 가져오면서 삭제한 이월·지급예정일·지급희망일 사유도 같은 이름으로 남습니다.</p>
       <p className="muted">
-        누가 언제 무엇을 추가·수정·삭제했는지 남긴 기록입니다. 관리팀만 볼 수 있고, 고치거나 지울 수 없습니다. 계좌번호는 끝 4자리만 남기고, 기록은 {KEEP.otherYears}년(페이먼트는 {KEEP.paymentYears}년, 업체 계좌 화면·페이먼트 인쇄·「증빙 모두 받기」의 「열람」은 {KEEP.viewYears}년) 뒤 지웁니다.
+        직원별 추가·수정·삭제 이력입니다. 관리팀만 볼 수 있고, 수정하거나 삭제할 수 없습니다. 계좌번호는 끝 4자리만 남기고, 기록은 {KEEP.otherYears}년(페이먼트는 {KEEP.paymentYears}년, 업체 계좌 화면·페이먼트 인쇄·「증빙 모두 받기」의 「열람」은 {KEEP.viewYears}년) 뒤 삭제합니다.
       </p>
       <form method="get" className="panel filters">
         <label>종류
           <select name="kind" defaultValue={q.kind === "all" ? "all" : kind}>
-            <option value="">전체 (로그인·열람 빼고)</option>
+            <option value="">전체 (로그인·열람 제외)</option>
             {Object.entries(KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             <option value="all">전체 (로그인·열람 포함)</option>
           </select>
@@ -73,10 +73,10 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
         <label>작업
           <select name="action" defaultValue={f.action}>
             <option value="">전체</option>
-            {ACTIONS.map((a) => <option key={a}>{a}</option>)}
+            {ACTIONS.map((a) => <option key={a} value={a}>{actionLabel(a)}</option>)}
           </select>
         </label>
-        <label>누가
+        <label>작업자
           <select name="actor" defaultValue={f.actor}>
             <option value="">전체</option>
             <GoneOption value={f.actor ?? ""} list={actors.map((a) => a.actor_id)} name={f.actor ?? ""} saved />
@@ -91,12 +91,12 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
         <button className="btn primary" type="submit">검색</button>
         {filtered && <Link className="btn" href="/settings/audit">초기화</Link>}
       </form>
-      {f.pro ? <p className="muted">{proName?.trim() ? `「${proName.trim()}」` : "삭제된 프로젝트"}에 딸린 기록만 보는 중입니다.</p> : null}
+      {f.pro ? <p className="muted">{proName?.trim() ? `「${proName.trim()}」` : "삭제된 프로젝트"}에 딸린 기록만 표시 중입니다.</p> : null}
       <p className="muted">모두 {total.toLocaleString("ko-KR")}건</p>
       <div className="tbl-wrap">
         <table className="cols-audit">
           <ListCols of="audit" />
-          <thead><tr><SortTh k="at" ctx={sc}>일시</SortTh><SortTh k="actor" ctx={sc}>누가</SortTh><SortTh k="kind" ctx={sc}>종류</SortTh><SortTh k="action" ctx={sc}>작업</SortTh><th>대상</th><th>내용</th></tr></thead>
+          <thead><tr><SortTh k="at" ctx={sc}>일시</SortTh><SortTh k="actor" ctx={sc}>작업자</SortTh><SortTh k="kind" ctx={sc}>종류</SortTh><SortTh k="action" ctx={sc}>작업</SortTh><th>대상</th><th>내용</th></tr></thead>
           <tbody>
             {list.map((r) => {
               const d = parseDetail(r.detail);
@@ -109,7 +109,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                   <td className="nowrap">{showStamp(r.created_at)}</td>
                   <td className="nowrap name-cell">{r.actor_name || r.actor_id}{r.actor_name ? <small className="muted"> ({r.actor_id})</small> : null}</td>
                   <td className="nowrap">{KIND_LABEL[r.kind as keyof typeof KIND_LABEL] ?? r.kind}</td>
-                  <td className="nowrap"><span className={`chip ${CHIP[r.action] ?? ""}`}>{r.action}</span></td>
+                  <td className="nowrap"><span className={`chip ${CHIP[r.action] ?? ""}`}>{actionLabel(r.action)}</span></td>
                   <td>
                     {/* 프로젝트 기록은 제목이 곧 프로젝트 이름이라 제목을 눌러 모아 보게 하고, 나머지는 딸린 프로젝트 이름을 옆에 보인다 */}
                     {/* 전환 전 기록은 번호가 같은 지금 프로젝트에 잇지 않는다(시험 자료라 다른 프로젝트일 수 있다) */}
@@ -128,7 +128,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                     {d.note && <div>{d.note}</div>}
                     {values.length > 0 && (
                       <details>
-                        <summary>{r.action === "삭제" ? "지운 내용" : "내용"} {values.length}칸 보기</summary>
+                        <summary>{r.action === "삭제" ? "삭제한 내용" : "내용"} {values.length}칸 보기</summary>
                         {values.map(([k, v]) => <div key={k}><b>{fieldLabel(r.kind, k)}</b>: {blank(shown(r.kind, k, v))}</div>)}
                       </details>
                     )}

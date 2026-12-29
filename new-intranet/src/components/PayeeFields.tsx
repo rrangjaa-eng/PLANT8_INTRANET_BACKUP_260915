@@ -22,14 +22,14 @@ export function PayeeFields(props: { of: string; name: string; phone: string; ba
   const acc = useKeptAccount({ bank: props.bank, account: props.account, holder: props.holder }, props.of, from);
   const { box, val, setVal, clash, take } = useKeptValue<Owned<Contact>>({
     key: "contact", now: { name: props.name, phone: props.phone, of: props.of }, same: sameContact, of: from,
-    tell: (v) => `${ownerTag(v)}업체 담당자·연락처: ${[v.name, v.phone].filter(Boolean).join(" ") || "(빈칸)"}`,
+    tell: (v) => `${ownerTag(v)}업체 담당자·연락처: ${[v.name, v.phone].filter(Boolean).join(" ") || "(미입력)"}`,
   });
   // 고른 업체는 따로 들고 있지 않고 지금 계좌 칸에서 찾는다: 다시 채우거나 손으로 고친 뒤에도 고른 표시와 계좌가 어긋나지 않게
   const picked = props.choices.find((x) => sameAccount(x, acc.val));
   return (
     <>
       {props.choices.length > 1 && (
-        <label className="wide" data-keep-own="">같은 이름으로 등록된 업체가 {props.choices.length}곳입니다. 지급할 곳을 골라 주세요 *
+        <label className="wide" data-keep-own="">같은 이름으로 등록된 업체가 {props.choices.length}곳입니다. 지급할 곳을 선택해 주세요 *
           <select
             value={picked ? String(picked.num) : ""}
             required={!acc.val.account}

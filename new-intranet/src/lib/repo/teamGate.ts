@@ -20,7 +20,7 @@ export const holdTeams = (c: Db) => holdSettingGate(c, "teamsGate", "혼자");
 export const keepTeams = (c: Db) => holdSettingGate(c, "teamsGate", "함께");
 
 /** 고른 팀이 그사이 없어졌을 때 */
-export const TEAM_GONE = "고른 팀의 이름이 그사이 바뀌었거나 목록에서 지워졌습니다. 그래서 아직 저장하지 않았습니다. 팀을 다시 골라 주세요.";
+export const TEAM_GONE = "선택한 팀의 이름이 그사이 바뀌었거나 목록에서 삭제되었습니다. 그래서 아직 저장하지 않았습니다. 팀을 다시 선택해 주세요.";
 
 /**
  * 팀을 적는 저장(직원·프로젝트·법인카드)이 트랜잭션 맨 앞에서 부른다: 문을 잡고, 고른 팀이 지금도 있는지 보는 함수를 돌려준다(보는 것은 고칠 줄을 잠근 뒤에).

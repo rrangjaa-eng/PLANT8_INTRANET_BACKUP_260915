@@ -96,7 +96,7 @@ describe("뒤로·앞으로 가서 되살아난 화면", () => {
   it("새로 받을 때까지 막고, 다 받으면 푼다", async () => {
     window.dispatchEvent(new Event("popstate"));
     const said = keep(mount(PrintUnsaved, {})), b = keep(button());
-    expect(b.now()).toEqual([true, "새로 받는 중"]);
+    expect(b.now()).toEqual([true, "새로 불러오는 중"]);
     expect(said.all()[0].props.children).toBe(PRINT_STALE);
     await next();
     expect(at.refresh).toHaveBeenCalledTimes(1);

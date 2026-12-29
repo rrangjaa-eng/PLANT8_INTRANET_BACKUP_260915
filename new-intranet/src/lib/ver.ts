@@ -27,15 +27,15 @@ export const busyText = (what: string) => `앞서 시작한 ${what}이 아직 �
 
 /** 지문이 달라 저장을 받지 않을 때의 안내 (저장 화면 공통) */
 export const STALE_SAVE =
-  `${CHANGED} 그래서 아직 저장하지 않았습니다. 그사이 바뀐 칸은 새 값으로 두고, 내가 고친 칸만 다시 채웠습니다. 내가 고친 칸이 그사이 다르게 바뀌었으면 노란색으로 표시하고 지금 저장된 값을 칸 아래에 적습니다. 확인하고 한 번 더 저장해 주세요.`;
+  `${CHANGED} 그래서 아직 저장하지 않았습니다. 그사이 바뀐 칸은 새 값으로 두고, 내가 수정한 칸만 다시 채웠습니다. 내가 수정한 칸이 그사이 다르게 바뀌었으면 노란색으로 표시하고 현재 저장된 값을 칸 아래에 표시합니다. 확인하고 한 번 더 저장해 주세요.`;
 
 /** 지문이 달라 삭제를 받지 않을 때. 되채울 것이 없으므로 STALE_SAVE 의 「다시 채웠습니다」를 쓰지 않는다 */
 export const STALE_DELETE =
-  `${CHANGED} 그래서 지우지 않았습니다. 화면에 새로 불러온 내용을 확인하고, 그래도 지우려면 다시 눌러 주세요.`;
+  `${CHANGED} 그래서 삭제하지 않았습니다. 화면에 새로 불러온 내용을 확인하고, 그래도 삭제하려면 다시 눌러 주세요.`;
 
 /** 표의 줄 바로 저장(「수정」 단추)이 같은 까닭으로 거절될 때 (components/LineCells 가 줄을 새로 받아 내가 고친 칸만 남긴다) */
 export const STALE_ROW =
-  `${CHANGED} 그래서 아직 저장하지 않았습니다. 그사이 바뀐 칸은 새 값으로 바꾸고 내가 고친 칸은 그대로 두었습니다. 내가 고친 칸이 그사이 다르게 바뀌었으면 노란색입니다. 확인하고 「수정」을 다시 눌러 주세요.`;
+  `${CHANGED} 그래서 아직 저장하지 않았습니다. 그사이 바뀐 칸은 새 값으로 바꾸고 내가 수정한 칸은 그대로 두었습니다. 내가 수정한 칸이 그사이 다르게 바뀌었으면 노란색입니다. 확인하고 「수정」을 다시 눌러 주세요.`;
 
 /** 여러 지문을 하나로 (프로젝트 + 견적 줄처럼 여러 행을 함께 보고 승인하는 것) */
 export const verJoin = (parts: string[]) => createHash("sha1").update(parts.join(",")).digest("hex").slice(0, 16);
@@ -58,10 +58,10 @@ export const offWhyText = (why: OffWhy, p: Approved) => ({ locked: nowLocked(p),
 export function bulkProblem({ gone, locked, card, stuck, stale, bad, rest, p }: { gone: string[]; stale: string[]; bad: string[]; rest: boolean; p: Approved } & Record<OffWhy, string[]>): string | null {
   if (!gone.length && !locked.length && !card.length && !stuck.length && !stale.length && !bad.length) return null;
   return [
-    gone.length ? `${namesOf(gone)} 항목은 그사이 지워졌습니다. 그 항목에 적은 내용은 저장되지 않습니다.` : "",
+    gone.length ? `${namesOf(gone)} 항목은 그사이 삭제되었습니다. 그 항목에 입력한 내용은 저장되지 않습니다.` : "",
     ...([["locked", locked], ["card", card], ["stuck", stuck]] as const).map(([why, names]) =>
-      names.length ? `${namesOf(names)} 항목은 ${offWhyText(why, p)} 고칠 수 없습니다. 그 항목에 적은 내용은 저장되지 않습니다.` : ""),
+      names.length ? `${namesOf(names)} 항목은 ${offWhyText(why, p)} 수정할 수 없습니다. 그 항목에 입력한 내용은 저장되지 않습니다.` : ""),
     bad[0] ?? "",
-    stale.length ? `${namesOf(stale)} 항목: ${STALE_SAVE}` : bad.length || !rest ? "" : "나머지 항목은 적은 내용을 다시 채웠습니다. 확인하고 한 번 더 저장해 주세요.",
+    stale.length ? `${namesOf(stale)} 항목: ${STALE_SAVE}` : bad.length || !rest ? "" : "나머지 항목은 입력한 내용을 다시 채웠습니다. 확인하고 한 번 더 저장해 주세요.",
   ].filter(Boolean).join(" ");
 }

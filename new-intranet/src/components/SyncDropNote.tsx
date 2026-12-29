@@ -11,7 +11,7 @@ export async function SyncDropNote({ refs }: { refs: DropRef[] }) {
   const lines = dropLines(drops, refs);
   return (
     <div className="flash carry-note sync-drop" role="note">
-      <b>예전 인트라넷에서 고친 내용이 반영되지 않았습니다 (최근 {SYNC_DROP_DAYS}일)</b>
+      <b>예전 인트라넷에서 수정한 내용이 반영되지 않았습니다 (최근 {SYNC_DROP_DAYS}일)</b>
       <ul>
         {lines.map((l) => <li key={l}>{l}</li>)}
       </ul>

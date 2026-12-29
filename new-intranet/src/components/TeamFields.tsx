@@ -10,7 +10,7 @@ import { sameTeamPick, type TeamPick } from "@/lib/sameSaved";
  * 따로 합치면 한 사람이 팀을 옮기고 다른 사람이 팀장으로 정했을 때 아무도 정하지 않은 팀의 팀장이 됐다(5차 검토 19).
  */
 export function TeamFields({ teams, ...now }: TeamPick & { teams: string[] }) {
-  const say = (v: TeamPick) => `${v.team || "팀 고르지 않음"} · ${v.leader ? "팀장" : "팀장아님"}`;
+  const say = (v: TeamPick) => `${v.team || "팀 미선택"} · ${v.leader ? "팀장" : "팀장아님"}`;
   const { box, val, setVal, clash, take } = useKeptValue<TeamPick>({ key: "team", now, same: sameTeamPick, tell: (v) => `팀·팀장 여부: ${say(v)}` });
   const own = { "data-keep-own": "", "data-clash": clash ? "1" : undefined };
   return (
@@ -31,7 +31,7 @@ export function TeamFields({ teams, ...now }: TeamPick & { teams: string[] }) {
           <option value="">팀장아님</option>
           <option value="Y">팀장</option>
         </select>
-        <small className="muted"> 고른 팀의 팀장이 됩니다. {MGMT_SUBTEAMS.join("·")}은 「팀장」이면 자기 건이 그 단계까지 바로 넘어갑니다.</small>
+        <small className="muted"> 선택한 팀의 팀장이 됩니다. {MGMT_SUBTEAMS.join("·")}은 「팀장」이면 자기 건이 그 단계까지 바로 넘어갑니다.</small>
       </span>
       {clash && <div className="full"><ClashNote box={box} label="팀·팀장 여부" other={say(clash)} onTake={take} /></div>}
     </>

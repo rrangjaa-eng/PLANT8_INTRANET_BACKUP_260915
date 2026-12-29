@@ -131,7 +131,7 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
     <div className="m-page">
       <div className="head"><h1>페이먼트</h1></div>
       <Flash q={q} />
-      {[f.due_from, f.due_to].some((d) => d && !parseYmd(d)) && <p className="flash error" role="alert">지급예정일이 달력에 없는 날짜라 찾지 않았습니다. 날짜를 다시 골라 주세요.</p>}
+      {[f.due_from, f.due_to].some((d) => d && !parseYmd(d)) && <p className="flash error" role="alert">지급예정일이 달력에 없는 날짜라 검색하지 않았습니다. 날짜를 다시 선택해 주세요.</p>}
       <ListTabs base="/payments" view={turn ? "turn" : sameId(f.writer, me.neo_id) ? "mine" : "all"} year={{ gyear: f.gyear !== firstYear ? f.gyear : undefined }} mine={{ writer: me.neo_id }} turn />
       <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== (turn ? "all" : firstYear) : k !== "myTurn" && k !== "pro_num" && k !== "company" && !!v))}>
       <form className="panel filters one" method="get">
@@ -156,7 +156,7 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
         </label>
         <label>P.NO<input name="search" defaultValue={f.search ?? ""} size={6} inputMode="numeric" maxLength={12} /></label>
         <label>행사명<input name="project" defaultValue={f.project ?? ""} size={14} maxLength={100} /></label>
-        <label>금액<input name="money" defaultValue={f.money ?? ""} size={10} maxLength={20} inputMode="numeric" pattern="[0-9０-９,，\-－\s]*원?" title="숫자와 쉼표만 적어 주세요. 적은 금액과 똑같은 건을 찾습니다." /></label>
+        <label>금액<input name="money" defaultValue={f.money ?? ""} size={10} maxLength={20} inputMode="numeric" pattern="[0-9０-９,，\-－\s]*원?" title="숫자와 쉼표만 입력해 주세요. 입력한 금액과 일치하는 건을 검색합니다." /></label>
         <label>결재 구분
           <select name="confirm" defaultValue={f.confirm ?? ""}>
             <option value="">전체</option>
@@ -183,7 +183,7 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
       </FilterFold>
       <AnyNote base="/payments" params={params} />
       {/* 건수는 PC에서 검색 조건 줄 끝에, 휴대폰에서는 예전처럼 아래 줄에 보인다 */}
-      <p className={only ? "muted" : "muted f-count-m"}><span className="f-count-m">{total.toLocaleString()}건 · {sumText}{only ? " · " : null}</span>{only ? <>{only}만 보는 중 <Link href="/payments">전체 보기</Link></> : null}</p>
+      <p className={only ? "muted" : "muted f-count-m"}><span className="f-count-m">{total.toLocaleString()}건 · {sumText}{only ? " · " : null}</span>{only ? <>{only}만 표시 중 <Link href="/payments">전체 보기</Link></> : null}</p>
       <div className="tbl-wrap m-cards m-payments">
         <table className={adminTeam ? "cols-payments dues" : "cols-payments"}>
           <ListCols of="payments" />
@@ -214,7 +214,7 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
               </tr>
               );
             })}
-            {!list.length && <tr><td colSpan={13} className="c muted m-full">{turn && f.gyear === "all" && Object.entries(f).every(([k, v]) => !v || k === "gyear" || k === "myTurn") ? "지금 내 차례인 페이먼트가 없습니다." : filtered ? f.gyear === "all" ? "조건에 맞는 페이먼트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "조건에 맞는 페이먼트가 없습니다. 연도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 페이먼트가 없습니다."}</td></tr>}
+            {!list.length && <tr><td colSpan={13} className="c muted m-full">{turn && f.gyear === "all" && Object.entries(f).every(([k, v]) => !v || k === "gyear" || k === "myTurn") ? "현재 내 결재 차례인 페이먼트가 없습니다." : filtered ? f.gyear === "all" ? "조건에 맞는 페이먼트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "조건에 맞는 페이먼트가 없습니다. 연도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 페이먼트가 없습니다."}</td></tr>}
           </tbody>
         </table>
       </div>

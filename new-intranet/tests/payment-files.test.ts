@@ -458,7 +458,7 @@ describe("페이먼트에 붙이고 빼기", () => {
     // 닫을 때와 내용을 지웠을 때를 따로 적는다: 그 사이에 멈추면 아직 지우지 않은 것을 지웠다고 남기지 않는다
     for (const [n, why] of [[pay, "떨어진 지 35일이 지난 증빙의 열람 종료"], [keep, "보관 기간(7년)이 지난 증빙의 열람 종료"]] as const) {
       expect((await notes(n)).at(-2)).toContain(why);
-      expect((await notes(n)).at(-1)).toContain("증빙의 내용을 지움: 견적서 견적서.pdf");
+      expect((await notes(n)).at(-1)).toContain("증빙의 내용을 삭제함: 견적서 견적서.pdf");
     }
     expect((await filesOfPayment(keep))[0]).toMatchObject({ id: old.id, gone: true });
     await expect(visibleFile(me, old.id)).rejects.toThrow("보관 기간");
@@ -738,7 +738,7 @@ describe("페이먼트에 붙이고 빼기", () => {
     const [d] = await addFile(me, t, { name: "a.pdf", kind: "기타", data: pdf() });
     await addFile(team, t, { name: "b.pdf", kind: "기타", data: pdf() });
     const made = await newPay(l2);
-    expect(await tx((c) => attachDrafts(me, pro, t.lines, made, c))).toEqual({ n: 1, others: `${team.neo_name} 님이 올려 둔 증빙 1개` });
+    expect(await tx((c) => attachDrafts(me, pro, t.lines, made, c))).toEqual({ n: 1, others: `${team.neo_name} 님이 등록한 증빙 1개` });
     await expect(takeOffFile(me, t, d.id)).rejects.toThrow("그사이 페이먼트가 저장되었습니다");
     // 남의 파일 번호를 넣어도 있는지 알 수 없다
     expect(await takeOffFile(other, { pro, lines: [l1] }, b.id)).toEqual([]);
@@ -927,7 +927,7 @@ describe("페이먼트에 붙이고 빼기", () => {
       removing.hook = async () => { await exec("UPDATE app_file SET purged_at = NULL WHERE id = ?", [f.id]); };
       expect(await pruneFiles()).toBe(0);
       expect(await one("SELECT purged_at, wiped_at FROM app_file WHERE id = ?", [f.id])).toEqual({ purged_at: null, wiped_at: null });
-      expect((await notes(pay)).some((x) => x?.includes("내용을 지움"))).toBe(false);
+      expect((await notes(pay)).some((x) => x?.includes("내용을 삭제함"))).toBe(false);
     } finally {
       removing.hook = null;
     }

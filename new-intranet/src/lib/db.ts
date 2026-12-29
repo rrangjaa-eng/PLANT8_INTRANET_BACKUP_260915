@@ -31,7 +31,7 @@ export function missingDbEnv(env: NodeJS.ProcessEnv = process.env): string[] {
  */
 export function connectionOptions(more: ConnectionOptions = {}): ConnectionOptions {
   const miss = missingDbEnv();
-  if (miss.length) throw new Error(`DB 접속 설정이 빠졌습니다: ${miss.join(", ")}. 운영에서는 기본값으로 접속하지 않습니다.`);
+  if (miss.length) throw new Error(`DB 접속 설정이 누락되었습니다: ${miss.join(", ")}. 운영에서는 기본값으로 접속하지 않습니다.`);
   const socketPath = process.env.DB_SOCKET || undefined;
   const host = socketPath ? undefined : process.env.DB_HOST || "127.0.0.1";
   return {

@@ -238,7 +238,7 @@ const write = <T>(fn: (c: PoolConnection) => Promise<T>) =>
 
 /** 전환 전이면 새 인트라넷에서만 만든 클라이언트·프로젝트를 막는다(전환 때 없어짐) */
 async function checkClient(clientNum: number, c: Db) {
-  if (!(await one("SELECT num FROM fone_client WHERE num = ? FOR SHARE", [clientNum], c))) throw new FormError("고른 클라이언트가 없습니다. 화면을 새로 불러와 다시 골라 주세요.");
+  if (!(await one("SELECT num FROM fone_client WHERE num = ? FOR SHARE", [clientNum], c))) throw new FormError("선택한 클라이언트가 없습니다. 화면을 새로 불러와 다시 선택해 주세요.");
   if (!(await cutoverDone(c)) && !clientKeptOnCutover(clientNum)) throw new FormError(CLIENT_NATIVE_WAIT);
 }
 async function checkProject(proNum: number, c: Db, label: string) {
@@ -329,7 +329,7 @@ export async function deleteBill(id: number, seen: string, alsoDo: (c: PoolConne
     const before = (await getBill(id, c))!;
     const list = await listReserves({ bill: id }, c);
     const used = await one<{ n: number }>("SELECT COUNT(*) n FROM app_reserve_use u JOIN app_reserve r ON r.id = u.reserve_id WHERE r.bill_id = ? FOR UPDATE", [id], c);
-    if (num(used?.n)) throw new FormError(`이 계산서의 PO별 리저브에 사용 내역 ${num(used?.n)}건이 있어 지울 수 없습니다. 사용 내역을 먼저 지우거나, 환불한 금액이면 「환불」로 등록해 주세요.`);
+    if (num(used?.n)) throw new FormError(`이 계산서의 PO별 리저브에 사용 내역 ${num(used?.n)}건이 있어 삭제할 수 없습니다. 사용 내역을 먼저 삭제하거나, 환불한 금액이면 「환불」로 등록해 주세요.`);
     if (seen !== billDeleteVer(before, list)) throw new FormError(STALE_DELETE);
     await exec("DELETE FROM app_reserve WHERE bill_id = ?", [id], c);
     await exec("DELETE FROM app_reserve_bill WHERE id = ?", [id], c);
@@ -365,7 +365,7 @@ export async function deleteReserve(id: number, seen: string, alsoDo: (c: PoolCo
     if (!(await one("SELECT id FROM app_reserve WHERE id = ? FOR UPDATE", [id], c))) return null;
     const before = (await getReserve(id, c))!;
     const used = await one<{ n: number }>("SELECT COUNT(*) n FROM app_reserve_use WHERE reserve_id = ? FOR UPDATE", [id], c);
-    if (num(used?.n)) throw new FormError(`사용 내역 ${num(used?.n)}건이 있어 지울 수 없습니다. 사용 내역을 먼저 지워 주세요.`);
+    if (num(used?.n)) throw new FormError(`사용 내역 ${num(used?.n)}건이 있어 삭제할 수 없습니다. 사용 내역을 먼저 삭제해 주세요.`);
     // 계산서에는 PO별 리저브가 늘 하나 이상 있다(현황 목록이 PO별 리저브로 계산서를 찾는다). 마지막 PO별 리저브면 계산서째 지운다
     const left = await one<{ n: number }>("SELECT COUNT(*) n FROM app_reserve WHERE bill_id = ? FOR UPDATE", [before.bill_id], c);
     if (num(left?.n) <= 1) throw new FormError(LAST_RESERVE);
@@ -402,7 +402,7 @@ export async function addUse(me: Who, reserveId: number, seen: string, u: UseInp
 export async function setUseState(id: number, state: UseState, alsoDo: (c: PoolConnection, before: Use) => Promise<unknown>): Promise<boolean> {
   return write(async (c) => {
     const cur = await one<{ kind: string; state: string }>("SELECT kind, state FROM app_reserve_use WHERE id = ? FOR UPDATE", [id], c);
-    if (!cur) throw new FormError("이미 지운 사용 내역입니다.");
+    if (!cur) throw new FormError("이미 삭제한 사용 내역입니다.");
     if (cur.kind !== "사용") throw new FormError("예정·확정은 「사용」 내역에만 있습니다.");
     if (cur.state === state) return false;
     const before = await getUse(id, c);

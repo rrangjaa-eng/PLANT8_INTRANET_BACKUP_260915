@@ -135,7 +135,7 @@ describe("첫 저장의 결과는 저장과 함께 적힌다", () => {
 
     const n = (await one<{ num: number }>("SELECT num FROM CARD_USED WHERE card_gbn = ?", [T]))!.num;
     who.me = owner;
-    expect(await save(returnCard, { num: String(n), pro_num: String(pro) })).toBe("프로젝트에서 빼고 첫결과직원님에게 돌려보냈습니다. 프로젝트 실행가에서도 뺐습니다.");
+    expect(await save(returnCard, { num: String(n), pro_num: String(pro) })).toBe("프로젝트에서 제외하고 첫결과직원님에게 반환했습니다. 프로젝트 실행가에서도 제외했습니다.");
   });
   it("대조표 추가", async (ctx) => {
     if (!up) return ctx.skip();
@@ -147,7 +147,7 @@ describe("첫 저장의 결과는 저장과 함께 적힌다", () => {
     const { saveReserve, saveUse } = await import("@/app/(app)/reserve/actions");
     const cl = await exec("INSERT INTO fone_client (partner_name, partner_id) VALUES (?, ?)", [`${T}하나`, `${T}1`]);
     const bill = (await exec("INSERT INTO app_reserve_bill (client_num, issue_date, total, memo, by_id, by_name, created_at, updated_at) VALUES (?, '2026-11-20', 1000, ?, ?, ?, '2026-11-20 10:00:00', '2026-11-20 10:00:00')", [cl.insertId, T, owner.neo_id, owner.neo_name])).insertId;
-    expect(await save(saveReserve, { bill_id: String(bill), _ver: billTargetVer((await getBill(bill))!), po_no: "PO1", amount: "1000", from_pro_num: "", memo: "" })).toBe("PO별 리저브를 더했습니다.");
+    expect(await save(saveReserve, { bill_id: String(bill), _ver: billTargetVer((await getBill(bill))!), po_no: "PO1", amount: "1000", from_pro_num: "", memo: "" })).toBe("PO별 리저브를 추가했습니다.");
     const r = (await one<{ id: number }>("SELECT id FROM app_reserve WHERE bill_id = ?", [bill]))!.id;
     expect(await save(saveUse, { reserve_id: String(r), _ver: reserveTargetVer((await getReserve(r))!), kind: "사용", state: "예정", use_amount: "100", pro_num: String(pro), basis: "" })).toBe("등록했습니다.");
   });

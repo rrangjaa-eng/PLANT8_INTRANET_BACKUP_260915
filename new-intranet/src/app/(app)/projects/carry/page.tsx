@@ -95,12 +95,12 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
   const undo = (x: Row) => {
     const to = Number(x.r.to_year);
     const prev = carryUndoTo(to, x.eventYear) ?? x.eventYear;
-    return act(x, "undo", "이월 되돌리기", `「${x.rest}」의 이월을 되돌리시겠습니까?\n${to}년 목록과 합계에서 빠지고 ${prev ? `${prev}년` : "행사한 해"} 프로젝트 목록과 합계로 돌아갑니다.`, "btn mini", to);
+    return act(x, "undo", "이월 되돌리기", `「${x.rest}」의 이월을 되돌리시겠습니까?\n${to}년 목록과 합계에서 제외되고 ${prev ? `${prev}년` : "행사한 해"} 프로젝트 목록과 합계로 돌아갑니다.`, "btn mini", to);
   };
 
   return (
     <div className="m-page">
-      <div className="head"><h1>이월 후보 <small className="muted">관리팀만 보임</small></h1></div>
+      <div className="head"><h1>이월 후보 <small className="muted">관리팀에만 표시</small></h1></div>
       <Flash q={q} />
       <FilterFold on={!!search || view !== "wait"}>
       <form className="panel filters one" method="get">
@@ -110,7 +110,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
         <label>상태
           <select name="state" defaultValue={view}>{STATES.map((s) => <option key={s.v} value={s.v}>{s.label}</option>)}</select>
         </label>
-        <label>행사명<input name="search" defaultValue={search} size={16} maxLength={100} placeholder="행사명이나 번호 일부" /></label>
+        <label>행사명<input name="search" defaultValue={search} size={16} maxLength={100} placeholder="행사명 또는 번호 일부" /></label>
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn primary" type="submit">검색</button>
         <Link className="btn" href={"/projects/carry" + qs({ year })}>초기화</Link>
@@ -144,7 +144,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
                   {x.state === "wait" && (
                     <>
                       {canCarry && act(x, "carry", "이월 확정", `「${x.rest}」${josa(String(x.rest), "을를")} ${year + 1}년으로 이월하시겠습니까?\n${year + 1}년 프로젝트 목록과 합계로 옮겨집니다.`, "btn mini primary")}
-                      {act(x, "keep", "이월 안 함", `「${x.rest}」${josa(String(x.rest), "을를")} 이월하지 않고 ${year}년 매출로 두시겠습니까?`)}
+                      {act(x, "keep", "이월 안 함", `「${x.rest}」${josa(String(x.rest), "을를")} 이월하지 않고 ${year}년 매출로 유지하시겠습니까?`)}
                     </>
                   )}
                   {x.state === "carried" && (
@@ -157,19 +157,19 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
                   {x.state === "kept" && (
                     <>
                       <span className="chip no">이월 안 함</span>
-                      {act(x, "unkeep", "미확인으로 되돌리기", `「${x.rest}」${josa(String(x.rest), "을를")} 미확인으로 되돌리시겠습니까?`)}
+                      {act(x, "unkeep", "미확인으로 변경", `「${x.rest}」${josa(String(x.rest), "을를")} 미확인으로 되돌리시겠습니까?`)}
                     </>
                   )}
                 </td>
               </tr>
             ))}
-            {!list.length && <tr><td colSpan={9} className="c muted m-full">{search ? `「${search}」에 맞는 프로젝트가 없습니다. 「초기화」를 눌러 조건을 지워 보세요.` : view === "all" ? `${year}년에는 이월 후보가 없습니다.` : `${year}년에 「${STATES.find((s) => s.v === view)?.label}」 상태인 프로젝트가 없습니다. 상태를 「전체」로 바꿔 보세요.`}</td></tr>}
+            {!list.length && <tr><td colSpan={9} className="c muted m-full">{search ? `「${search}」에 맞는 프로젝트가 없습니다. 「초기화」를 눌러 검색 조건을 해제해 보세요.` : view === "all" ? `${year}년에는 이월 후보가 없습니다.` : `${year}년에 「${STATES.find((s) => s.v === view)?.label}」 상태인 프로젝트가 없습니다. 상태를 「전체」로 바꿔 보세요.`}</td></tr>}
           </tbody>
         </table>
       </div>
       <p className="muted">{year}년 말 선수금 합계: 이월 확정 {won(sumOf("carried"))}원 · 미확인 후보를 모두 이월하면 {won(sumOf("carried") + sumOf("wait"))}원</p>
-      {canCarry && <p className="muted">계산서는 모두 발행했고 비용만 다음 해에 나오는 프로젝트는 여기에 자동으로 나오지 않습니다. 그 프로젝트의 수정 화면 「계산서 발행」 칸에서 「{year + 1}년으로 이월」을 눌러 주세요. 이미 한 번 이월한 프로젝트의 수정 화면에는 이 단추가 없습니다.</p>}
-      <p className="muted">이월 확정을 되돌리려면 상태를 「이월 확정」으로 바꿔 찾은 뒤 「이월 되돌리기」를 눌러 주세요. 프로젝트 수정 화면의 「계산서 발행」 칸에도 같은 단추가 있습니다.</p>
+      {canCarry && <p className="muted">계산서는 모두 발행했고 비용만 다음 해에 나오는 프로젝트는 여기에 자동으로 표시되지 않습니다. 그 프로젝트의 수정 화면 「계산서 발행」 칸에서 「{year + 1}년으로 이월」을 눌러 주세요. 이미 한 번 이월한 프로젝트의 수정 화면에는 이 단추가 없습니다.</p>}
+      <p className="muted">이월 확정을 되돌리려면 상태를 「이월 확정」으로 바꿔 검색한 뒤 「이월 되돌리기」를 눌러 주세요. 프로젝트 수정 화면의 「계산서 발행」 칸에도 같은 단추가 있습니다.</p>
     </div>
   );
 }

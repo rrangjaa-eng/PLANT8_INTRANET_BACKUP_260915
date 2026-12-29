@@ -191,7 +191,7 @@ describe("계좌", () => {
     await make(`${T}안내`, A("888-8888-0000"));
     const r = await edit(n, { holder: "" });
     expect(r.msg).not.toContain("페이먼트를 만들 수 없습니다");
-    expect(r.msg).toContain("다른 등록에 있는 계좌는 쓸 수 있습니다");
+    expect(r.msg).toContain("다른 등록에 있는 계좌는 사용할 수 있습니다");
   });
 });
 
@@ -210,7 +210,7 @@ describe("삭제·사용 중지", () => {
     if (!up) return ctx.skip();
     const good = await make(`${T}마지막`, A("131-3131-3131")), bare = await make(`${T}마지막`);
     await line(`${T}마지막`);
-    expect((await send(removePartner, { num: String(good), _ver: await ver(good) })).error).toContain("쓸 수 있는 계좌가 없어");
+    expect((await send(removePartner, { num: String(good), _ver: await ver(good) })).error).toContain("사용할 수 있는 계좌가 없어");
     expect((await send(removePartner, { num: String(bare), _ver: await ver(bare) })).msg).toContain("삭제했습니다");
   });
   it("법인카드 줄의 카드번호는 업체를 쓴 것으로 세지 않는다", async (ctx) => {
@@ -221,11 +221,11 @@ describe("삭제·사용 중지", () => {
   it("같은 업체명의 다른 등록이 사용 중이면 계속 고를 수 있다고 알리고, 이름은 잠근 뒤의 이름으로 적는다", async (ctx) => {
     if (!up) return ctx.skip();
     const n = await make(`${T}중지`, A("141-4141-4141")), m = await make(`${T}중지`, A("151-5151-5151"));
-    expect((await send(togglePartner, { num: String(n), stop: "1" })).msg).toContain("다른 등록 1건이 사용 중이라 새 견적 항목에서 계속 고를 수 있습니다");
+    expect((await send(togglePartner, { num: String(n), stop: "1" })).msg).toContain("다른 등록 1건이 사용 중이라 새 견적 항목에서 계속 선택할 수 있습니다");
     expect(await stoppedPartnerNote(`${T}중지`)).toBe("");
-    expect(JSON.parse((await lastAudit(n)).detail).note).toContain("계속 고를 수 있음");
+    expect(JSON.parse((await lastAudit(n)).detail).note).toContain("계속 선택할 수 있음");
     const r = await send(togglePartner, { num: String(m), stop: "1" });
-    expect(r.msg).toContain("새 견적 항목에서만 고를 수 없습니다");
+    expect(r.msg).toContain("새 견적 항목에서만 선택할 수 없습니다");
     await expect(tx((c) => holdPartner(`${T}중지`, c))).rejects.toThrow("사용 중지한 업체");
     let name = "";
     await exec("UPDATE fone_partners SET company = ? WHERE num = ?", [`${T}중지새이름`, m]);

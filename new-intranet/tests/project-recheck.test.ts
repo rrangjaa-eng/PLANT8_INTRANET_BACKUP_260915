@@ -211,7 +211,7 @@ describe("처리하지 못한 프로젝트 결재의 안내", () => {
   });
   it("다른 사람이 먼저 반려했거나 내가 다른 사유로 다시 반려하면, 고른 사유는 저장되지 않았다고 오류로 알린다", async (ctx) => {
     if (!up) return ctx.skip();
-    const other = { error: expect.stringMatching(/이미 반려된 건입니다.*방금 고른 반려 사유는 저장하지 않았습니다/), msg: undefined };
+    const other = { error: expect.stringMatching(/이미 반려된 건입니다.*방금 선택한 반려 사유는 저장하지 않았습니다/), msg: undefined };
     expect((await approve(staff, "manager")).msg).toMatch(/승인요청했습니다/);
     expect((await approve(lead, "leader")).msg).toMatch(/승인했습니다/);
     expect((await approve(admin, "adminReject", why)).msg).toMatch(/반려했습니다/);
@@ -314,31 +314,31 @@ describe("프로젝트 결재 안내", () => {
   it("승인 취소는 「취소 사유」, 반려는 「반려 사유」로 묻는다", async (ctx) => {
     if (!up) return ctx.skip();
     await flags(pro, "YYYY");
-    expect((await approve(ceo, "ceoCancel")).error).toBe("취소 사유를 골라 주세요.");
+    expect((await approve(ceo, "ceoCancel")).error).toBe("취소 사유를 선택해 주세요.");
     expect((await approve(ceo, "ceoCancel", { reason_pick: REASON_ETC })).error).toBe("취소 사유를 적어 주세요.");
     await flags(pro, "YNNN");
-    expect((await approve(lead, "leaderReject")).error).toBe("반려 사유를 골라 주세요.");
+    expect((await approve(lead, "leaderReject")).error).toBe("반려 사유를 선택해 주세요.");
   });
   it("반려 안내는 다시 요청할 사람을 알린다: 등록자가 없으면 담당 팀 팀장이나 관리팀", async (ctx) => {
     if (!up) return ctx.skip();
     await flags(pro, "YNNN");
-    expect((await approve(lead, "leaderReject", why)).msg).toMatch(/담당자가 고쳐 다시 승인요청합니다/);
+    expect((await approve(lead, "leaderReject", why)).msg).toMatch(/담당자가 수정해 다시 승인요청합니다/);
     await flags(pro, "YNNN");
     await exec("UPDATE fone_project SET writeid = '__r_없는사람' WHERE pro_num = ?", [pro]);
     const r = await approve(lead, "leaderReject", why);
-    expect(r.msg).toMatch(/담당 팀 팀장이나 관리팀이 고쳐 다시 승인요청합니다/);
+    expect(r.msg).toMatch(/담당 팀 팀장이나 관리팀이 수정해 다시 승인요청합니다/);
     expect(r.msg).not.toMatch(/담당자가/);
   });
   it("늦게 누른 단추에는 지금 상태를 알린다", async (ctx) => {
     if (!up) return ctx.skip();
     await flags(pro, "YYNN");
-    expect((await approve(lead, "leader")).msg).toMatch(/관리팀 승인을 기다리는/); // 이미 승인됨
-    expect((await approve(lead, "leaderReject", why)).error).toMatch(/관리팀 승인을 기다리는/);
+    expect((await approve(lead, "leader")).msg).toMatch(/관리팀 승인 대기 중인/); // 이미 승인됨
+    expect((await approve(lead, "leaderReject", why)).error).toMatch(/관리팀 승인 대기 중인/);
     expect((await approve(admin, "adminReject", why)).msg).toMatch(/반려했습니다/);
     expect((await approve(admin, "admin")).error).toMatch(/관리팀 반려.*돌아간/);
     // 차례는 그대로인데 담당이 아니면 그렇다고 알린다
     await flags(pro, "YNNN");
-    expect((await approve(lead2, "leader")).error).toMatch(/팀장 승인을 기다리는.*맡은 사람만/);
+    expect((await approve(lead2, "leader")).error).toMatch(/팀장 승인 대기 중인.*맡은 사람만/);
     await flags(pro, "YYYY");
     expect((await approve(admin, "adminReject", why)).error).toMatch(/대표 승인까지 끝난/);
     expect((await approvalLog("project", pro)).filter((x) => x.action === "admin")).toHaveLength(0);

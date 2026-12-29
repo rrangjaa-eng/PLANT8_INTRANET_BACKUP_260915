@@ -163,7 +163,7 @@ describe("회계 원장 대조표 (로컬 DB)", () => {
     expect(both.error).toContain("가행사");
     expect(both.error).toContain("나행사");
     expect(both.error).toContain("다시 채웠습니다");
-    expect(both.error).not.toContain("새로 불러와 다시 적어");
+    expect(both.error).not.toContain("새로 불러와 다시 입력해");
     expect(Number((await getLedger(2026, c))?.sales)).toBe(100);
     await saveLedger(2026, b, v(100), second);
     await saveLedger(2026, a, v(100), second);
@@ -186,7 +186,7 @@ describe("회계 원장 대조표 (로컬 DB)", () => {
     const was = ledgerSig(v(100));
     await saveLedger(2026, a, v(5), second);
     const del = await call(first, removeLedger, { year: 2026, pro_num: a, was });
-    expect(del.error).toContain("지우지 않았습니다");
+    expect(del.error).toContain("삭제하지 않았습니다");
     expect(await getLedger(2026, a)).toBeDefined();
   });
   it("찾기·검색 양식이 서로의 조건을 지킨다", () => {

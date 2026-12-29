@@ -19,7 +19,7 @@ import type { Db } from "@/lib/db";
 function checkPhone(v: string, label: string, was?: string | null) {
   if (!v || v === (was ?? "").trim()) return;
   if (/[^0-9\s()+,/~-]/.test(v) || v.replace(/\D/g, "").length < 7)
-    throw new FormError(`${label} 칸에는 전화번호를 적어 주세요. (예: 02-1234-5678) 숫자와 - 만 쓸 수 있습니다.`);
+    throw new FormError(`${label} 칸에는 전화번호를 입력해 주세요. (예: 02-1234-5678) 숫자와 - 만 사용할 수 있습니다.`);
 }
 
 /**
@@ -43,15 +43,15 @@ async function checkSameName(company: string, acc: { bank: string; account: stri
   const no = digits(acc.account);
   const full = !!(acc.bank && acc.account && acc.holder);
   if (renamed && there.length && !full)
-    throw new FormError(`「${company}」${josa(company, "은는")} 이미 등록된 업체입니다. 업체 목록에서 그 업체를 찾아 고쳐 주세요. 같은 업체의 다른 계좌를 더 등록하려면 은행·계좌번호·예금주를 모두 적어 주세요.`);
+    throw new FormError(`「${company}」${josa(company, "은는")} 이미 등록된 업체입니다. 업체 목록에서 그 업체를 찾아 수정해 주세요. 같은 업체의 다른 계좌를 더 등록하려면 은행·계좌번호·예금주를 모두 입력해 주세요.`);
   if ((renamed && taken(no, there)) || ((!self || no !== noOf(self)) && taken(no, [...there, ...along])))
-    throw new FormError(`「${company}」${josa(company, "은는")} 같은 계좌번호로 이미 등록되어 있습니다. 업체 목록에서 그 업체를 찾아 고쳐 주세요.`);
+    throw new FormError(`「${company}」${josa(company, "은는")} 같은 계좌번호로 이미 등록되어 있습니다. 업체 목록에서 그 업체를 찾아 수정해 주세요.`);
   if (!there.length) return;
   for (const p of along) {
     const a = accs.get(p.num);
     const which = `이름이 함께 바뀌는 「${p.company}」의 다른 계좌 등록(${p.account_number || "계좌 없음"})`;
     if (!(a?.bank && a.account && a.holder))
-      throw new FormError(`${which}에 은행·계좌번호·예금주가 모두 적혀 있지 않아 이미 등록된 「${company}」${josa(company, "으로")} 바꿀 수 없습니다. 그 등록의 계좌를 먼저 채우거나, 쓰지 않으면 삭제해 주세요.`);
+      throw new FormError(`${which}에 은행·계좌번호·예금주가 모두 입력되어 있지 않아 이미 등록된 「${company}」${josa(company, "으로")} 바꿀 수 없습니다. 그 등록의 계좌를 먼저 채우거나, 사용하지 않으면 삭제해 주세요.`);
     // 어느 쪽이 옮겨 가든 같은 답이 나오게 두 쪽에서 본다
     if (there.some((t) => has(t, noOf(p)) || has(p, noOf(t))))
       throw new FormError(`${which}${josa("등록", "이가")} 이미 등록된 「${company}」의 계좌번호와 같아 업체명을 바꿀 수 없습니다. 둘 가운데 하나를 먼저 삭제해 주세요.`);
@@ -74,9 +74,9 @@ function readBiz(fd: FormData, was?: { biz_no: string; no_biz: number }): { biz_
   const biz = readBizNo(text(fd, "biz_no", 30, "사업자등록번호"));
   const none = fd.get("no_biz") === "1";
   if (biz === null) throw new FormError("사업자등록번호가 맞지 않습니다. 숫자 10자리를 다시 확인해 주세요. (예: 123-45-67891)");
-  if (biz && none) throw new FormError("사업자등록번호를 적었으면 「사업자 아님」 표시를 빼 주세요.");
+  if (biz && none) throw new FormError("사업자등록번호를 입력했으면 「사업자 아님」 체크를 해제해 주세요.");
   if (!biz && !none && (!was || was.biz_no || Number(was.no_biz)))
-    throw new FormError(`사업자등록번호를 적어 주세요. 사업자가 아니면(프리랜서 등) 「사업자 아님」에 표시해 주세요.`);
+    throw new FormError(`사업자등록번호를 입력해 주세요. 사업자가 아니면(프리랜서 등) 「사업자 아님」에 체크해 주세요.`);
   return { biz_no: biz, no_biz: none };
 }
 
@@ -97,7 +97,7 @@ export async function savePartner(fd: FormData) {
       holder: text(fd, "holder", 100, "예금주"),
     };
     const typedNo = str(fd, "account_no", 40);
-    if (typedNo && /[^0-9\s-]/.test(typedNo)) throw new FormError("계좌번호에는 숫자와 - 만 적어 주세요. 은행과 예금주는 각자 칸에 적습니다.");
+    if (typedNo && /[^0-9\s-]/.test(typedNo)) throw new FormError("계좌번호에는 숫자와 - 만 입력해 주세요. 은행과 예금주는 각자 칸에 입력합니다.");
     if (acc.account && accountDigits(acc.account) < 6) throw new FormError("계좌번호가 너무 짧습니다. 다시 확인해 주세요.");
     const v = {
       company: text(fd, "company", PARTNER_NAME_MAX, "업체명"),
@@ -110,7 +110,7 @@ export async function savePartner(fd: FormData) {
     /** 페이먼트의 업체명 칸보다 긴 이름은 견적 항목에 적어도 페이먼트를 올릴 수 없다. 예전부터 긴 이름은 고치지 않으면 그대로 둔다 */
     const checkLong = (was?: Partner) => {
       if (v.company.length > PAY_COMPANY_MAX && v.company !== (was?.company ?? "").trim())
-        throw new FormError(`업체명은 ${PAY_COMPANY_MAX}자까지 적을 수 있습니다. 지금 ${v.company.length}자입니다. 페이먼트의 업체명에 그만큼만 들어갑니다.`);
+        throw new FormError(`업체명은 ${PAY_COMPANY_MAX}자까지 입력할 수 있습니다. 지금 ${v.company.length}자입니다. 페이먼트의 업체명에 그 길이까지만 저장됩니다.`);
       // 담당자·전화도 페이먼트에 채워지는 값이라 같은 규칙이다
       for (const [k, label] of [["contact_name", "담당자"], ["contact_phone", "전화"], ["contact_hphone", "휴대폰"]] as const)
         if (v[k] !== (was?.[k] ?? "").trim()) checkLen(v[k], PAY_CONTACT_MAX, label);
@@ -129,7 +129,7 @@ export async function savePartner(fd: FormData) {
     const accNoteOf = async (c: Db) => {
       if (!missing.length) return "";
       const blank = ` ${missing.join("·")}${josa(String(missing[missing.length - 1]), "이가")} 비어 있어 `;
-      return blank + ((await payeesOf(v.company, c)).problem ? "이 업체로는 페이먼트를 만들 수 없습니다." : "이 등록의 계좌는 페이먼트에 쓰지 못합니다. 같은 업체명의 다른 등록에 있는 계좌는 쓸 수 있습니다.");
+      return blank + ((await payeesOf(v.company, c)).problem ? "이 업체로는 페이먼트를 만들 수 없습니다." : "이 등록의 계좌는 페이먼트에 사용하지 못합니다. 같은 업체명의 다른 등록에 있는 계좌는 사용할 수 있습니다.");
     };
     if (cur) {
       checkLong(cur);
@@ -147,7 +147,7 @@ export async function savePartner(fd: FormData) {
         payNote = await accNoteOf(c);
       }, checkName(id, biz.biz_no));
       const accNote = accounts.length ? ` 같은 사업자등록번호의 다른 계좌 등록 ${accounts.length}건의 업체명도 함께 바꿨습니다.` : "";
-      const lockedNote = locked ? ` 승인이 끝난 프로젝트의 항목 ${locked}건은 예전 업체명 그대로 두었습니다. 그 가운데 페이먼트를 올릴 항목은 관리팀·대표가 실행가·페이먼트 등록 화면에서 업체명을 고쳐야 합니다(조정 항목은 그대로 두면 됩니다).${Number(cur.stopped) ? " 사용 중지한 업체라 그 전에 「다시 사용」을 눌러야 합니다." : ""}` : "";
+      const lockedNote = locked ? ` 승인이 끝난 프로젝트의 항목 ${locked}건은 예전 업체명 그대로 두었습니다. 그 가운데 페이먼트를 올릴 항목은 관리팀·대표가 실행가·페이먼트 등록 화면에서 업체명을 수정해야 합니다(조정 항목은 그대로 두면 됩니다).${Number(cur.stopped) ? " 사용 중지한 업체라 그 전에 「다시 사용」을 눌러야 합니다." : ""}` : "";
       redirect(withMsg(back, (moved ? `저장했습니다. 페이먼트를 올리기 전인 견적 항목 ${moved}건의 업체명도 새 이름으로 바꿨습니다.` : "저장했습니다.") + accNote + lockedNote + payNote));
     }
     checkLong();
@@ -183,13 +183,13 @@ export async function togglePartner(fd: FormData) {
     const id = num(fd, "num");
     const on = fd.get("stop") === "1";
     /** 새 견적 항목에서 고를 수 있는지는 업체명으로 정해진다: 같은 업체명의 다른 등록이 사용 중이면 이 등록만 중지된다 */
-    const pick = ({ live }: PartnerOff) => live ? `같은 업체명의 다른 등록 ${live}건이 사용 중이라 새 견적 항목에서 계속 고를 수 있습니다.` : "새 견적 항목에서만 고를 수 없습니다.";
+    const pick = ({ live }: PartnerOff) => live ? `같은 업체명의 다른 등록 ${live}건이 사용 중이라 새 견적 항목에서 계속 선택할 수 있습니다.` : "새 견적 항목에서만 선택할 수 없습니다.";
     const { done, ...r } = await setPartnerOff(id, on, me.neo_id, (c, r) =>
-      audit(me, { kind: "partner", action: on ? "사용 중지" : "다시 사용", num: id, title: r.name, note: !on ? "새 견적 항목에서 다시 고를 수 있음" : r.live ? `같은 업체명의 다른 등록 ${r.live}건이 사용 중이라 새 견적 항목에서 계속 고를 수 있음` : "새 견적 항목에서 고를 수 없음(이미 적힌 항목·페이먼트는 그대로)" }, c));
+      audit(me, { kind: "partner", action: on ? "사용 중지" : "다시 사용", num: id, title: r.name, note: !on ? "새 견적 항목에서 다시 선택할 수 있음" : r.live ? `같은 업체명의 다른 등록 ${r.live}건이 사용 중이라 새 견적 항목에서 계속 선택할 수 있음` : "새 견적 항목에서 선택할 수 없음(이미 입력된 항목·페이먼트는 그대로)" }, c));
     const name = r.name;
     if (!done) redirect(withMsg(back, on ? `「${name}」${josa(name, "은는")} 이미 사용 중지되어 있습니다.` : `「${name}」${josa(name, "은는")} 이미 사용 중입니다.`));
     redirect(withMsg(back, on
-      ? `「${name}」${josa(name, "을를")} 사용 중지했습니다. 이미 적힌 견적 항목과 페이먼트는 그대로 남고, ${pick(r)}`
+      ? `「${name}」${josa(name, "을를")} 사용 중지했습니다. 이미 입력된 견적 항목과 페이먼트는 그대로 유지되고, ${pick(r)}`
       : `「${name}」${josa(name, "을를")} 다시 사용할 수 있게 했습니다.`));
   }, "/partners");
 }

@@ -78,9 +78,9 @@ export async function savePaymentAction(fd: FormData) {
     const proNum = p.pro_num;
     const lineNums = existing ? existing.line_nums : picked;
     const linesPage = `/projects/${proNum}/lines`;
-    if (!lineNums.length) redirect(withMsg(linesPage, "페이먼트로 올릴 항목을 골라 주세요.", "error"));
+    if (!lineNums.length) redirect(withMsg(linesPage, "페이먼트로 올릴 항목을 선택해 주세요.", "error"));
 
-    if (existing && !paymentEditable(existing)) throw new FormError("승인이 난 페이먼트는 고칠 수 없습니다.");
+    if (existing && !paymentEditable(existing)) throw new FormError("승인이 난 페이먼트는 수정할 수 없습니다.");
     if (existing && !canWritePayment(me, existing)) throw new FormError(CANNOT_WRITE);
     if (!existing && lineNums.join(",").length > QUO_NUM_LEN)
       throw new FormError(`한 페이먼트에 묶은 항목이 너무 많습니다(${lineNums.length}건). 항목을 나눠 두 장으로 요청해 주세요.`);
@@ -94,7 +94,7 @@ export async function savePaymentAction(fd: FormData) {
 
     const dateRaw = str(fd, "pay_date", 45);
     const date = parseYmd(dateRaw);
-    if (dateRaw && !date) throw new FormError("지급희망일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
+    if (dateRaw && !date) throw new FormError("지급희망일이 달력에 없는 날짜입니다. 다시 선택해 주세요.");
     // 날짜로 읽을 수 없는 옛 지급희망일은 날짜 칸을 건드리지 않았으면 원문과 사유를 그대로 둔다. 저장된 글과 같을 때만 받는다
     const oldDate = date ? "" : str(fd, "pay_date_raw", 45);
     if (oldDate && (toIso(oldDate) || oldDate !== (existing?.pay_date ?? "").trim())) throw new FormError("저장된 지급희망일이 바뀌었습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.");
@@ -104,8 +104,8 @@ export async function savePaymentAction(fd: FormData) {
       holder: text(fd, "holder", 100, "예금주"),
     };
     const typedNo = str(fd, "account_no", 40);
-    if (typedNo && /[^0-9\s-]/.test(typedNo)) throw new FormError("계좌번호에는 숫자와 - 만 적어 주세요.");
-    if (!accountComplete(acc)) throw new FormError("은행·계좌번호·예금주를 모두 적어 주세요. 셋 중 하나라도 비면 페이먼트를 저장할 수 없습니다.");
+    if (typedNo && /[^0-9\s-]/.test(typedNo)) throw new FormError("계좌번호에는 숫자와 - 만 입력해 주세요.");
+    if (!accountComplete(acc)) throw new FormError("은행·계좌번호·예금주를 모두 입력해 주세요. 셋 중 하나라도 비면 페이먼트를 저장할 수 없습니다.");
     if (accountDigits(acc.account) < 6) throw new FormError("계좌번호가 너무 짧습니다. 다시 확인해 주세요.");
     const input = {
       pay_money: intOf(fd.get("pay_money"), "지급 금액", { max: MAX_BIG }).toLocaleString("ko-KR"),
@@ -117,13 +117,13 @@ export async function savePaymentAction(fd: FormData) {
       pay_account: joinAccount(acc).slice(0, 45),
       remark: text(fd, "pay_remark", 2000, "세부사항"),
     };
-    if (input.pay_money === "0") throw new FormError("지급 금액을 적어 주세요.");
+    if (input.pay_money === "0") throw new FormError("지급 금액을 입력해 주세요.");
     // 화면에서 확정한 공급가·세액도 함께 저장한다. 다시 열었을 때와 인쇄본이 같은 숫자를 쓴다
     const BIG = MAX_BIG;
     // 공급가·세액도 지급 금액처럼 0 이상 (돌려받는 돈은 견적 줄의 조정 줄로 적는다)
     const supply = intOf(fd.get("supply"), "공급가", { max: BIG });
     const taxAmount = intOf(fd.get("tax_amount"), "세액", { max: BIG });
-    if (!input.remark) throw new FormError("세부사항을 적어 주세요. 무엇에 대한 지급인지 알 수 있어야 합니다.");
+    if (!input.remark) throw new FormError("세부사항을 입력해 주세요. 무엇에 대한 지급인지 알 수 있어야 합니다.");
     const st = await getSettings();
     const taxBlocked = taxSaveBlock(st);
     if (taxBlocked) throw new FormError(taxBlocked);
@@ -134,11 +134,11 @@ export async function savePaymentAction(fd: FormData) {
       const pick = str(fd, "date_reason_pick", 80);
       dateReason = resolveReason(pick, text(fd, "date_reason_text", 200, "지급희망일 사유"), st.payDateReasons);
       const untouchedOld = !!existing && !prevReason && toIso(existing.pay_date) === isoOf(date);
-      if (!dateReason && !untouchedOld) throw new FormError(pick ? reasonMissing(pick, "지급희망일 사유") : "지급희망일을 적으면 사유를 골라 주세요.");
+      if (!dateReason && !untouchedOld) throw new FormError(pick ? reasonMissing(pick, "지급희망일 사유") : "지급희망일을 입력하면 사유를 선택해 주세요.");
     }
     // 세금 구분은 설정 목록에 있는 이름만 받는다. 옛 요청서는 저장돼 있던 이름(비어 있었으면 「없음」)을 그대로 둘 수 있다.
     const keptTax = existing ? taxNameOf(existing.tax) : null;
-    if (!st.taxOptions.includes(input.tax) && input.tax !== keptTax) throw new FormError("세금 구분을 다시 골라 주세요.");
+    if (!st.taxOptions.includes(input.tax) && input.tax !== keptTax) throw new FormError("세금 구분을 다시 선택해 주세요.");
     const amountProblem = payAmountProblem(findRule(st.taxRules, input.tax), supply, taxAmount, toInt(input.pay_money));
     if (amountProblem) throw new FormError(amountProblem);
     // 화면을 연 뒤에 줄의 실행가가 바뀌었으면 옛 금액으로 저장하지 않는다. 돌아간 화면은 금액만 새 실행가로 채우고, 적던 다른 칸은 그대로 되채운다(payments.LinesChanged)
@@ -149,7 +149,7 @@ export async function savePaymentAction(fd: FormData) {
 
     const wantRequest = str(fd, "intent") === "request";
     const waiting = !!existing && yes(existing.PAY_STATUS);
-    const saved = wantRequest ? "저장하고 승인요청했습니다." : waiting ? "저장했습니다. 결재 대기 중인 페이먼트라 결재자는 고친 내용을 보게 됩니다." : "저장했습니다. 아직 승인요청 전입니다. 「저장하고 승인요청」을 눌러야 결재가 시작됩니다.";
+    const saved = wantRequest ? "저장하고 승인요청했습니다." : waiting ? "저장했습니다. 결재 대기 중인 페이먼트라 결재자는 수정한 내용을 보게 됩니다." : "저장했습니다. 아직 승인요청 전입니다. 「저장하고 승인요청」을 눌러야 결재가 시작됩니다.";
     let said = saved;
     const id = await savePayment({
       existing,
@@ -177,7 +177,7 @@ export async function savePaymentAction(fd: FormData) {
         const others = existing ? "" : (await attachDrafts(me, proNum, lineNums, id, c)).others;
         // 저장하는 사람이 본 증빙 그대로일 때만: 다른 기기에서 더하거나 제외한 것을 모르고 승인요청하지 않게
         await checkFilesSeen(id, str(fd, "_files", 1000), c);
-        said = saved + (others ? ` 같은 항목에 ${others}는 붙지 않았습니다. 필요하면 다시 첨부해 주세요.` : "");
+        said = saved + (others ? ` 같은 항목에 ${others}는 첨부되지 않았습니다. 필요하면 다시 첨부해 주세요.` : "");
         // 새로 만든 페이먼트로 가는 길을 저장과 함께 적는다: 다시 보낸 사람도 그 페이먼트를 본다
         if (!existing) keepResult(said, `/payments/request?num=${id}`);
       },
@@ -196,16 +196,16 @@ const DONE: Record<Exclude<PaymentAction, "delete">, string> = {
   adminApprove: "관리팀 승인했습니다.",
   adminReject: "반려했습니다.",
   ceoApprove: "대표 승인했습니다.",
-  ceoReset: "반려했습니다. 모든 단계의 승인이 풀렸습니다.",
-  requestCancel: "승인요청을 취소했습니다. 고친 뒤 다시 승인요청해 주세요.",
+  ceoReset: "반려했습니다. 모든 단계의 승인이 해제되었습니다.",
+  requestCancel: "승인요청을 취소했습니다. 수정한 뒤 다시 승인요청해 주세요.",
 };
 const MAIL: Record<MailResult, string> = {
   sent: " 등록자에게 반려 메일을 보냈습니다.",
-  noaddr: " 등록자 메일 주소가 등록되어 있지 않아 메일은 보내지 못했습니다. 등록자에게 직접 알려 주세요.",
-  nosmtp: " 메일 발송 설정이 아직 없어 메일은 보내지 않았습니다. 등록자에게 직접 알려 주세요.",
-  off: " 반려 메일을 꺼 두어 메일은 보내지 않았습니다. 등록자에게 직접 알려 주세요.",
-  unknown: " 메일 서버의 답이 끊겨 반려 메일이 갔는지 확인하지 못했습니다. 등록자에게 직접 알려 주세요.",
-  failed: " 메일 발송에 실패했습니다. 등록자에게 직접 알려 주세요.",
+  noaddr: " 등록자 메일 주소가 등록되어 있지 않아 메일은 보내지 못했습니다. 등록자에게 직접 전달해 주세요.",
+  nosmtp: " 메일 발송 설정이 아직 없어 메일은 보내지 않았습니다. 등록자에게 직접 전달해 주세요.",
+  off: " 반려 메일 발송이 꺼져 있어 메일은 보내지 않았습니다. 등록자에게 직접 전달해 주세요.",
+  unknown: " 메일 서버의 응답이 끊겨 반려 메일이 발송되었는지 확인하지 못했습니다. 등록자에게 직접 전달해 주세요.",
+  failed: " 메일 발송에 실패했습니다. 등록자에게 직접 전달해 주세요.",
 };
 const already = (p: Payment, a: PaymentAction) =>
   a === "leaderApprove" ? yes(p.REQ_MANAGER) : a === "adminApprove" ? yes(p.REQ_ADMIN) : a === "ceoApprove" ? yes(p.REQ_CEO) : a === "requestCancel" ? payStatusKind(p.PAY_STATUS) === "" : payStatusKind(p.PAY_STATUS) === "R";
@@ -217,7 +217,7 @@ function refusal(me: Member, p: Payment, a: PaymentAction): string {
   if (a === "ceoReset" && isCeo(me) && payoutPassed(p)) return payoutPassedText(p.due_date);
   if (a === "requestCancel" && paymentStage(p) === "open")
     return sameId(p.pay_wirteid, me.neo_id)
-      ? "이미 승인되어 요청을 취소할 수 없습니다. 고칠 것이 있으면 결재자에게 반려를 부탁해 주세요."
+      ? "이미 승인되어 요청을 취소할 수 없습니다. 수정할 것이 있으면 결재자에게 반려를 요청해 주세요."
       : "본인이 올린 페이먼트만 요청을 취소할 수 있습니다.";
   // 다음 결재를 기다리는 중이면 내가 누른 것이 이미 처리됐다는 말부터 한다(나머지 상태는 까닭이 스스로 말한다)
   const done = already(p, a) && paymentStage(p) === "open" ? "이미 처리된 결재입니다. " : "";
@@ -241,7 +241,7 @@ function readDue(fd: FormData): DueAsk {
   if (!/^\d+\//.test(seen) || !fd.has("_due_shown")) throw new FormError(DUE_OLD_SCREEN);
   const raw = str(fd, "due_date", 20);
   const due = parseYmd(raw);
-  if (raw && !due) throw new FormError("지급예정일이 달력에 없는 날짜입니다. 다시 골라 주세요.");
+  if (raw && !due) throw new FormError("지급예정일이 달력에 없는 날짜입니다. 다시 선택해 주세요.");
   return { iso: due ? isoOf(due) : "", seen, shown: str(fd, "_due_shown", 20) };
 }
 
@@ -308,9 +308,9 @@ export async function removePayment(fd: FormData) {
     const after = (proNum?: number) => (back.startsWith("/payments/request") ? (proNum && linesOpen ? `/projects/${proNum}/lines` : "/payments") : back);
     if (!p) redirect(withMsg(after(), "이미 삭제된 페이먼트입니다."));
     linesOpen = canSeeProject(me, await projectOfPayment(me, p));
-    if (!paymentActions(me, p).includes("delete")) throw new FormError("삭제할 수 없습니다. 등록자는 어느 단계든 승인이 나기 전까지, 관리팀·대표는 대표 승인 전까지 지울 수 있습니다.");
+    if (!paymentActions(me, p).includes("delete")) throw new FormError("삭제할 수 없습니다. 등록자는 어느 단계든 승인이 나기 전까지, 관리팀·대표는 대표 승인 전까지 삭제할 수 있습니다.");
     const done = await deletePayment(p.num, me, str(fd, "_ver", 40), str(fd, "_files", 1000));
-    if (!done) redirect(withMsg(after(p.pro_num), "이미 삭제되었거나 그사이 승인이 나서 지울 수 없습니다.", "error"));
+    if (!done) redirect(withMsg(after(p.pro_num), "이미 삭제되었거나 그사이 승인이 나서 삭제할 수 없습니다.", "error"));
     redirect(withMsg(after(p.pro_num), "페이먼트를 삭제했습니다. 항목은 다시 '페이먼트등록' 상태가 됐습니다."));
   }, "/payments");
 }
@@ -334,7 +334,7 @@ export async function savePayDue(fd: FormData) {
     const { after } = saved;
     if (saved.kept) redirect(withMsg(back, `${dueKeptText(after)} (P.NO ${p.num})`));
     if (saved.before === after) redirect(withMsg(back, after ? `지급예정일이 그대로입니다: ${showDate(after)} (P.NO ${p.num})` : "지급예정일이 그대로입니다."));
-    redirect(withMsg(back, after ? `지급예정일을 저장했습니다: ${showDate(after)} (P.NO ${p.num})` : `지급예정일을 지웠습니다. (P.NO ${p.num})`));
+    redirect(withMsg(back, after ? `지급예정일을 저장했습니다: ${showDate(after)} (P.NO ${p.num})` : `지급예정일을 삭제했습니다. (P.NO ${p.num})`));
   }, "/payments");
 }
 

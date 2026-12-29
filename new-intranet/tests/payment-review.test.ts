@@ -33,7 +33,7 @@ describe("대표 반려를 막는 규칙", () => {
   it("승인이 끝났고 지급예정일이 비었거나 되었으면 막고, 까닭이 서로 다르다", () => {
     const f = (due_date: string | null, REQ_CEO = "Y") => payoutPassed({ REQ_CEO, due_date }, today);
     expect([f(null), f(""), f("2026-12-28"), f("2026-12-29"), f(null, "N"), f("2026-12-01", "N")]).toEqual([true, true, true, false, false, false]);
-    expect(payoutPassedText(null)).toBe("지급예정일이 비어 있어 반려할 수 없습니다. 관리팀이 지급예정일을 먼저 적어야 합니다(이미 보냈으면 보낸 날).");
+    expect(payoutPassedText(null)).toBe("지급예정일이 비어 있어 반려할 수 없습니다. 관리팀이 지급예정일을 먼저 입력해야 합니다(이미 지급했으면 지급한 날).");
     expect(payoutPassedText("2026-12-28")).toMatch(/2026\.12\.28.*지급한 것으로/);
   });
 });
@@ -46,17 +46,17 @@ describe("지금 할 수 없는 까닭", () => {
     expect(f("NNN", "R")).toMatch(/이미 반려된/);
     expect(f("NNN", "N", "requestCancel")).toMatch(/등록자가 승인요청을 취소한/);
     expect(f("NNN", "N")).toMatch(/아직 승인요청 전/);
-    expect(f("NNN", "Y")).toMatch(/팀장·관리팀 승인을 기다리는/);
-    expect(f("YNN", "Y")).toMatch(/지금은 관리팀 승인을 기다리는/);
-    expect(f("YYN", "Y")).toMatch(/지금은 대표 승인을 기다리는/);
+    expect(f("NNN", "Y")).toMatch(/팀장·관리팀 승인 대기 중인/);
+    expect(f("YNN", "Y")).toMatch(/지금은 관리팀 승인 대기 중인/);
+    expect(f("YYN", "Y")).toMatch(/지금은 대표 승인 대기 중인/);
   });
   it("프로젝트: 상태마다 다른 말", () => {
     const f = (s: string, last_action: string | null = null) =>
       projectStateReason({ confirm_manager: s[0], confirm_kuckjang: s[1], confirm_admin: s[2], confirm_ceo: s[3], last_action } as never);
     expect(f("YYYY")).toMatch(/대표 승인까지 끝난/);
-    expect(f("YNNN")).toMatch(/팀장 승인을 기다리는/);
-    expect(f("YYNN")).toMatch(/관리팀 승인을 기다리는/);
-    expect(f("YYYN")).toMatch(/대표 승인을 기다리는/);
+    expect(f("YNNN")).toMatch(/팀장 승인 대기 중인/);
+    expect(f("YYNN")).toMatch(/관리팀 승인 대기 중인/);
+    expect(f("YYYN")).toMatch(/대표 승인 대기 중인/);
     expect(f("NNNN", "adminReject")).toMatch(/「관리팀 반려」/);
     expect(f("NNNN")).toMatch(/아직 승인요청 전/);
   });

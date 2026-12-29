@@ -80,7 +80,7 @@ describe("프로젝트 4단 승인", () => {
     // 행사일이 없거나 읽을 수 없으면 언제 끝났는지 몰라 막고, 행사일을 넣으라고 알린다
     expect(projectActions(staff, flags("NNNN", "staff", null), "lead", false, today)).toEqual([]);
     // 목록에는 「행사일 없음」으로 (날짜를 기다리는 「…부터」와 구분)
-    expect(projectRequestWait({ project_date: "" }, today)).toEqual({ text: "행사일이 없어 승인요청할 수 없습니다. 프로젝트 수정에서 행사일을 넣어 주세요.", chip: "행사일 없음" });
+    expect(projectRequestWait({ project_date: "" }, today)).toEqual({ text: "행사일이 없어 승인요청할 수 없습니다. 프로젝트 수정에서 행사일을 입력해 주세요.", chip: "행사일 없음" });
     expect(projectRequestWait({ project_date: "미정" }, today)?.chip).toBe("행사일 없음");
     // 등록자가 없어져 팀장·관리팀이 대신 요청할 때도 같은 날짜 규칙
     expect(projectActions(admin, flags("NNNN", "gone", "2026.12.30"), "lead", true, today)).toEqual([]);
@@ -336,12 +336,12 @@ describe("막힌 까닭의 글은 한 곳에서 만든다(lockedProject·cardUse
     expect(lockedProject()).toBe("관리팀이나 대표 승인이 끝난 프로젝트");
   });
   it("법인카드 내역: 관리팀만 승인 · 대표만 승인 · 승인요청만 · 권한 없음", () => {
-    expect(cardUseBlock(admin, mine, cp("YYYN"), "고칠")).toBe("관리팀 승인이 끝난 프로젝트의 내역이라 고칠 수 없습니다.");
-    expect(cardUseBlock(staff, mine, cp("YYNY"), "지울")).toBe("대표 승인이 끝난 프로젝트의 내역이라 지울 수 없습니다.");
-    expect(cardUseBlock(staff, mine, cp("YNNN"), "고칠")).toBe("프로젝트를 승인요청한 뒤라 고칠 수 없습니다. 바꿔야 하면 관리팀에 요청해 주세요.");
-    expect(cardUseBlock(leader, mine, cp("NNNN"), "고칠")).toBe("등록자와 관리팀·대표만 고칠 수 있습니다.");
-    expect(cardUseBlock(staff, { ...mine, neo_subteam: "대표" }, null, "고칠")).toBe("지금은 볼 수 없는 내역이라 고칠 수 없습니다.");
-    expect([cardUseBlock(staff, mine, cp("NNNN"), "고칠"), cardUseBlock(admin, mine, cp("YYNN"), "지울")]).toEqual([null, null]);
+    expect(cardUseBlock(admin, mine, cp("YYYN"), "수정할")).toBe("관리팀 승인이 끝난 프로젝트의 내역이라 수정할 수 없습니다.");
+    expect(cardUseBlock(staff, mine, cp("YYNY"), "삭제할")).toBe("대표 승인이 끝난 프로젝트의 내역이라 삭제할 수 없습니다.");
+    expect(cardUseBlock(staff, mine, cp("YNNN"), "수정할")).toBe("프로젝트를 승인요청한 뒤라 수정할 수 없습니다. 바꿔야 하면 관리팀에 요청해 주세요.");
+    expect(cardUseBlock(leader, mine, cp("NNNN"), "수정할")).toBe("등록자와 관리팀·대표만 수정할 수 있습니다.");
+    expect(cardUseBlock(staff, { ...mine, neo_subteam: "대표" }, null, "수정할")).toBe("지금은 볼 수 없는 내역이라 수정할 수 없습니다.");
+    expect([cardUseBlock(staff, mine, cp("NNNN"), "수정할"), cardUseBlock(admin, mine, cp("YYNN"), "삭제할")]).toEqual([null, null]);
   });
 });
 
@@ -447,7 +447,7 @@ describe("그룹페이먼트 묶음 검사 (줄 화면·페이먼트 화면·저
   it("업체가 하나이고 비어 있지 않고 45자 안이면 통과", async () => {
     const { groupPickProblem } = await import("@/lib/rules");
     expect(groupPickProblem(["가나상사", " 가나상사 "])).toBe("");
-    expect(groupPickProblem([])).toContain("먼저 골라");
+    expect(groupPickProblem([])).toContain("먼저 선택해");
     expect(groupPickProblem(["가나상사", ""])).toContain("비어 있는");
     expect(groupPickProblem(["가나상사", undefined])).toContain("비어 있는");
     expect(groupPickProblem(["가나상사", "다라"])).toContain("가나상사, 다라");

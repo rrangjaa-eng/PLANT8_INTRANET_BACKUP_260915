@@ -69,10 +69,10 @@ export const UPLOAD_MS = 180_000;
 /** 보내기 전에 파일을 읽고 사진을 줄이는 시간. 클라우드에만 있는 파일은 읽기가 끝나지 않기도 한다 */
 export const PREPARE_MS = 60_000;
 const OFFLINE = "연결이 끊겨 처리되었는지 확인하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.";
-const LATE = "서버의 답이 너무 늦어 멈췄습니다. 잠시 뒤 다시 눌러 주세요.";
-export const CANCELLED = "올리기를 취소했습니다.";
-export const SLOW_FILE = "파일을 읽는 데 너무 오래 걸려 멈췄습니다. 클라우드에 있는 파일이면 기기에 내려받은 뒤 다시 올려 주세요.";
-export const UNREADABLE = "폴더이거나 읽을 수 없는 파일입니다. 파일을 다시 골라 첨부해 주세요.";
+const LATE = "서버 응답이 지연되어 중단했습니다. 잠시 뒤 다시 눌러 주세요.";
+export const CANCELLED = "업로드를 취소했습니다.";
+export const SLOW_FILE = "파일을 읽는 데 시간이 초과되어 중단했습니다. 클라우드에 있는 파일이면 기기에 내려받은 뒤 다시 올려 주세요.";
+export const UNREADABLE = "폴더이거나 읽을 수 없는 파일입니다. 파일을 다시 선택해 첨부해 주세요.";
 
 /** 우리 서버가 보낸 답인가를 보고 정한다. 믿을 답이 없으면(끊김·시간 넘김·취소·서버 오류 5xx) unknown: 됐을 수도 있다 */
 export async function callFiles(url: string, init?: RequestInit, ms = CALL_MS): Promise<CallReply> {

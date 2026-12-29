@@ -48,11 +48,11 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
             <SimilarNameInput label="클라이언트명" name="partner_name" defaultValue={edit?.partner_name ?? ""} maxLength={45} what="클라이언트" unique
               others={names.filter((n) => n.num !== edit?.num).map((n) => ({ num: n.num, name: n.name, note: n.code ? `코드 ${n.code}` : "코드 없음" }))} />
             <label>코드<input name="partner_id" defaultValue={edit?.partner_id ?? ""} required maxLength={45} />
-              <small className="muted">영문 약칭으로, 다른 클라이언트와 겹치지 않게 적습니다. 예: Samsung_SDS</small></label>
+              <small className="muted">영문 약칭으로, 다른 클라이언트와 겹치지 않게 입력합니다. 예: Samsung_SDS</small></label>
             {rename && <small className="muted wide">{rename.shared
-              ? "같은 코드를 쓰는 다른 클라이언트가 있어, 여기서 이름이나 코드를 바꿔도 프로젝트에 적힌 것은 바뀌지 않습니다."
+              ? "같은 코드를 사용하는 다른 클라이언트가 있어, 여기서 이름이나 코드를 바꿔도 프로젝트에 입력된 것은 바뀌지 않습니다."
               : rename.open + rename.locked
-                ? `이 클라이언트의 프로젝트는 ${rename.open + rename.locked}건입니다.${rename.open ? ` 이름을 바꾸면 ${rename.locked ? `관리팀·대표 승인이 끝나지 않은 ${rename.open}건은` : "모두"} 새 이름으로 맞춥니다.` : ""}${rename.locked ? ` 승인이 끝난 ${rename.locked}건은 적힌 이름 그대로 둡니다.` : ""} 코드를 바꾸면 ${rename.open + rename.locked}건 모두 새 코드로 바뀝니다.`
+                ? `이 클라이언트의 프로젝트는 ${rename.open + rename.locked}건입니다.${rename.open ? ` 이름을 바꾸면 ${rename.locked ? `관리팀·대표 승인이 끝나지 않은 ${rename.open}건은` : "모두"} 새 이름으로 맞춥니다.` : ""}${rename.locked ? ` 승인이 끝난 ${rename.locked}건은 기존 이름을 유지합니다.` : ""} 코드를 바꾸면 ${rename.open + rename.locked}건 모두 새 코드로 바뀝니다.`
                 : "이 클라이언트로 등록된 프로젝트가 없습니다."}</small>}
           </fieldset>
           <div className="actions">
@@ -62,7 +62,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
         </ActionForm>
       </div>}
       <form className="filters one" method="get">
-        <label>찾기<input name="q" defaultValue={q.q ?? ""} placeholder="이름 또는 코드" maxLength={45} /></label>
+        <label>검색<input name="q" defaultValue={q.q ?? ""} placeholder="이름 또는 코드" maxLength={45} /></label>
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn" type="submit">검색</button>
         {q.q && <a className="btn" href={"/clients" + qs(sortParams(sort))}>전체 보기</a>}

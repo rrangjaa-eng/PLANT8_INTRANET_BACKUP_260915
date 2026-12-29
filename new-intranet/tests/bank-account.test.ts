@@ -20,7 +20,7 @@ describe("계좌 글자 나누기 (옛 자료 모양)", () => {
   ];
   for (const [raw, bank, account, holder] of cases)
     it(raw, () => expect(parseAccount(raw)).toMatchObject({ bank, account, holder }));
-  it("예금주가 없으면 확인 필요로 표시", () => expect(parseAccount("SC 432-20-342906")).toMatchObject({ sure: false, note: "예금주가 적혀 있지 않음" }));
+  it("예금주가 없으면 확인 필요로 표시", () => expect(parseAccount("SC 432-20-342906")).toMatchObject({ sure: false, note: "예금주 미입력" }));
   it("숫자가 둘이면 확인 필요", () => expect(parseAccount("하나 234-890028-12004 (630-009686-954)").sure).toBe(false));
   it("빈 값", () => expect(parseAccount("")).toMatchObject({ bank: "", account: "", holder: "", sure: false }));
   it("은행 이름 맞추기·합치기·완성 여부", () => {

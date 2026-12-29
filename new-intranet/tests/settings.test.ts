@@ -120,7 +120,7 @@ describe("세금 계산식", () => {
     expect(checkTaxRules(DEFAULTS.taxRules)).toBe("");
     expect(checkTaxRules([])).not.toBe("");
     expect(checkTaxRules([rule("pay", "")])).toContain("계산식");
-    expect(checkTaxRules([rule("none", ""), rule("none", "")])).toContain("두 번");
+    expect(checkTaxRules([rule("none", ""), rule("none", "")])).toContain("중복");
     expect(checkTaxRules([{ name: "", mode: "none", formula: "" }])).toContain("이름");
     expect(rulesOf([{ name: " a ", mode: "none", formula: "쓰레기" }])).toEqual([{ id: "n:a", name: "a", mode: "none", formula: "" }]);
     expect(rulesOf([{ name: "a", mode: "eval" }])).toBeNull();
@@ -159,7 +159,7 @@ describe("사유 고르기", () => {
     expect(resolveReason(REASON_ETC, "x", [])).toBe("x");
   });
   it("사유가 빈 까닭: 안 고름·기타인데 안 적음·설정에서 빠짐을 나눠 알린다", () => {
-    expect(reasonMissing("", "반려 사유")).toBe("반려 사유를 골라 주세요.");
+    expect(reasonMissing("", "반려 사유")).toBe("반려 사유를 선택해 주세요.");
     expect(reasonMissing(REASON_ETC, "반려 사유")).toBe("반려 사유를 적어 주세요.");
     expect(reasonMissing("중복 요청", "반려 사유")).toMatch(/「중복 요청」은 그사이 설정에서 빠졌습니다. 다시 골라/);
   });

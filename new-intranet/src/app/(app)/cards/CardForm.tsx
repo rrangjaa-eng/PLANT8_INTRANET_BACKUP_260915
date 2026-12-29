@@ -37,7 +37,7 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
     else {
       // 새로 등록하는데 고른 행사가 잠겼으면 미리 알려 준다 (다 적고 저장할 때 거절되지 않게)
       // 내가 볼 수 없는 프로젝트면 이름을 드러내지 않는다
-      if (p && projectLocked(p)) lockedNotice = `${canSeeProject(me, p) ? `「${p.project_name ?? ""}」${josa(p.project_name ?? "", "은는")}` : "고른 프로젝트는"} ${lockedProject(p)}라 법인카드 사용을 더 붙일 수 없습니다. 다른 프로젝트를 고르거나 관리팀에 문의해 주세요.`;
+      if (p && projectLocked(p)) lockedNotice = `${canSeeProject(me, p) ? `「${p.project_name ?? ""}」${josa(p.project_name ?? "", "은는")}` : "선택한 프로젝트는"} ${lockedProject(p)}라 법인카드 사용을 추가로 등록할 수 없습니다. 다른 프로젝트를 선택하거나 관리팀에 문의해 주세요.`;
       selected = undefined;
     }
   }
@@ -59,7 +59,7 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
       {lockedNotice && <div className="flash error" role="alert">{lockedNotice}</div>}
       {returned && (
         <div className="flash" role="status">
-          {returned.returned_by}님이 「{c?.event_tit}」 프로젝트에서 「{CARD_RETURN}」으로 돌려보낸 내역입니다. 맞는 프로젝트를 골라 「수정」을 눌러 주세요. 프로젝트 없이 쓴 것이면 이 내역을 삭제하고 일반관리비·접대비로 새로 등록해 주세요.
+          {returned.returned_by}님이 「{c?.event_tit}」 프로젝트에서 「{CARD_RETURN}」으로 반환한 내역입니다. 맞는 프로젝트를 선택해 「수정」을 눌러 주세요. 프로젝트와 관련 없는 사용이면 이 내역을 삭제하고 일반관리비·접대비로 새로 등록해 주세요.
         </div>
       )}
       {/* data-keep: 새로 쓰는 양식은 어느 프로젝트에서 연 것인지까지 같아야 적던 것을 다시 채운다 */}
@@ -73,7 +73,7 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
               name="event_num"
               defaultValue={String(selected ?? "")}
               required
-              empty="승인이 끝나지 않은 프로젝트에서 고르기"
+              empty="승인이 끝나지 않은 프로젝트에서 선택"
               options={open.map((p) => ({ value: String(p.pro_num), label: `${p.project_name} (${eventDateOf(p.project_date) || "행사일 없음"})` }))}
             />
           </label>
@@ -91,10 +91,10 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
         ) : (
           <label>사용한 팀<input value={teamName(teamNow)} readOnly disabled /></label>
         )}
-        <label>등록자<input value={c ? (c.writer ?? "").trim() || "(적혀 있지 않음)" : me.neo_name} readOnly disabled /></label>
+        <label>등록자<input value={c ? (c.writer ?? "").trim() || "(미입력)" : me.neo_name} readOnly disabled /></label>
         <CardPick cards={cardChoices} now={cardNow} add={!c} />
         <CardItems first={first} names={names} add={!c} oldDate={first.date ? "" : (c?.used_date ?? "").trim()} />
-        <small className="wide muted">취소·환불은 금액 앞에 - 를 붙여 적습니다(예: -50,000).</small>
+        <small className="wide muted">취소·환불은 금액 앞에 - 를 붙여 입력합니다(예: -50,000).</small>
         <div className="wide actions">
           <button className="btn primary" type="submit">{c ? "저장" : "등록"}</button>
           <Link className="btn" href={back}>목록</Link>

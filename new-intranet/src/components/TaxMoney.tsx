@@ -32,7 +32,7 @@ function savedTax(p: Props) {
   return p.amount ?? (p.pay !== null && c.kind !== "none" ? taxAmountOf(c.kind, p.supply, p.pay) : c.amount);
 }
 /** 세액 칸 이름은 늘 「세액」으로 두고 더하는지 빼는지만 괄호로 알린다 (세금 구분마다 이름이 바뀌어 다른 칸처럼 보였다) */
-const taxLabel = (kind: string) => (kind === "withhold" ? "세액 (뺄 금액)" : kind === "vat" ? "세액 (더할 금액)" : "세액");
+const taxLabel = (kind: string) => (kind === "withhold" ? "세액 (차감액)" : kind === "vat" ? "세액 (가산액)" : "세액");
 
 /** 결재자가 승인하는 금액은 저장된 것이다. 다시 계산하면 세금 구분이 빈 옛 요청서의 지급 금액 칸에 실행가가 나왔다(점검 18) */
 function SavedMoney(p: Props) {
@@ -90,7 +90,7 @@ function EditMoney(props: Props) {
       </label>
       <label data-keep-own="">지급 금액 *
         <input className={valid(pay) ? "num" : "num bad"} name="pay_money" value={pay} required readOnly tabIndex={-1} {...PLAIN} />
-        <small className="muted">{kind === "none" ? "공급가 그대로" : <span title={rule.formula}>공급가 {kind === "vat" ? "+" : "−"} {tax} 세액</span>} · 자동 계산{kind === "none" ? "" : " (세액을 고치면 따라 바뀜)"}</small>
+        <small className="muted">{kind === "none" ? "공급가 그대로" : <span title={rule.formula}>공급가 {kind === "vat" ? "+" : "−"} {tax} 세액</span>} · 자동 계산{kind === "none" ? "" : " (세액을 수정하면 따라 바뀜)"}</small>
         {savedPay !== null && payNow !== null && payNow !== savedPay && <small className="error">저장된 지급 금액은 {fmt(savedPay)}원입니다. 저장하면 위 금액으로 바뀝니다.</small>}
       </label>
       {clash && <div className="wide"><ClashNote box={box} label="공급가·세금·세액" other={say(clash)} onTake={take} /></div>}

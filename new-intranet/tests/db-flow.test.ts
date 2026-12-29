@@ -228,7 +228,7 @@ describe("업무 흐름 (로컬 DB)", () => {
     };
     expect(await savePayment({ ...asked, existing: await getPayment(payNum), ver: verOf(await getPayment(payNum), PAYMENT_VER) })).toBe(payNum);
     // 두 번 눌러도 요청은 한 번만 기록된다(두 번째는 거절)
-    await expect(savePayment({ ...asked, existing: await getPayment(payNum), ver: verOf(await getPayment(payNum), PAYMENT_VER) })).rejects.toThrow(/이미 승인요청|고칠 수 없습니다/);
+    await expect(savePayment({ ...asked, existing: await getPayment(payNum), ver: verOf(await getPayment(payNum), PAYMENT_VER) })).rejects.toThrow(/이미 승인요청|수정할 수 없습니다/);
     expect((await getLines(proNum, [l1]))[0].pay_status).toBe(LINE_STATUS.requested);
     // 결재자가 본 뒤 받을 계좌·공급가·세액·지급희망일 사유가 바뀌면 승인을 받지 않는다. 지문이 비어도 받지 않는다
     const seen0 = await seenOf(payNum);

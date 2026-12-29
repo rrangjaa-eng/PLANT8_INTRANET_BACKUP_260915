@@ -404,7 +404,7 @@ describe("결재 흐름 (로컬 DB)", () => {
     expect(await press(admin, r, "adminApprove")).toMatch(/error=이미 반려된/);
     expect(await press(staff, r, "requestCancel")).toMatch(/error=이미 반려된/);
     const w = await pay(staff);
-    expect(await press(ceo, w, "ceoApprove")).toMatch(/error=지금은 팀장·관리팀 승인을 기다리는/);
+    expect(await press(ceo, w, "ceoApprove")).toMatch(/error=지금은 팀장·관리팀 승인 대기 중인/);
     await act(w, "leaderApprove", lead);
     expect(await press(staff, w, "requestCancel")).toMatch(/error=이미 승인되어/);
     await act(w, "adminApprove", admin);

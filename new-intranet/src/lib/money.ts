@@ -30,7 +30,7 @@ export const isAmountText = (s: string, neg = false) => (neg ? SIGNED : PLAIN).t
 /** 입력 칸에 붙이는 속성: 금액이 아니면 브라우저가 저장을 막고 안내한다. 마이너스를 받는 칸은 글자판에 - 가 있어야 한다 */
 export const amountInput = (neg = false) => ({
   pattern: neg ? "\\s*-?[0-9,]*\\s*" : "\\s*[0-9,]*\\s*",
-  title: neg ? "숫자만 적어 주세요. 소수점이나 글자는 쓸 수 없습니다. (할인·취소·환불은 앞에 - 를 붙입니다)" : "숫자만 적어 주세요. 소수점이나 글자는 쓸 수 없습니다.",
+  title: neg ? "숫자만 입력해 주세요. 소수점이나 글자는 사용할 수 없습니다. (할인·취소·환불은 앞에 - 를 붙입니다)" : "숫자만 입력해 주세요. 소수점이나 글자는 사용할 수 없습니다.",
   inputMode: neg ? ("text" as const) : ("numeric" as const),
 });
 

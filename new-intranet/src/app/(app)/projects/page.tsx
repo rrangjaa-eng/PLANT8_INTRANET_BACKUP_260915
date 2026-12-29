@@ -116,7 +116,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const filtered = Object.entries(f).some(([k, v]) => v && !(k === "gyear" && v === "all"));
   const clientNames = [...new Set(clients.map((c) => c.partner_name ?? "").filter(Boolean))];
 
-  const none = turn && f.gyear === "all" && Object.entries(f).every(([k, v]) => !v || k === "gyear" || k === "awaitsMe") ? "지금 내 차례인 프로젝트가 없습니다." : filtered ? f.gyear === "all" ? "검색 조건에 맞는 프로젝트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "검색 조건에 맞는 프로젝트가 없습니다. 연도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 프로젝트가 없습니다. 「프로젝트 등록」으로 시작하세요.";
+  const none = turn && f.gyear === "all" && Object.entries(f).every(([k, v]) => !v || k === "gyear" || k === "awaitsMe") ? "현재 내 결재 차례인 프로젝트가 없습니다." : filtered ? f.gyear === "all" ? "검색 조건에 맞는 프로젝트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "검색 조건에 맞는 프로젝트가 없습니다. 연도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 프로젝트가 없습니다. 「프로젝트 등록」으로 시작하세요.";
 
   return (
     <div className="m-page">
@@ -176,7 +176,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       </FilterFold>
       <AnyNote base="/projects" params={params} />
       {/* 건수는 PC에서 검색 조건 줄 끝에, 휴대폰에서는 예전처럼 아래 줄에 보인다 */}
-      <p className={f.client_id ? "muted" : "muted f-count-m"}><span className="f-count-m">{total.toLocaleString()}건{f.client_id ? " · " : null}</span>{f.client_id ? <>클라이언트 「{clients.filter((c) => sameName(c.partner_id, f.client_id)).map((c) => c.partner_name).join(", ") || f.client_id}」만 보는 중 <Link href="/projects">전체 보기</Link></> : null}</p>
+      <p className={f.client_id ? "muted" : "muted f-count-m"}><span className="f-count-m">{total.toLocaleString()}건{f.client_id ? " · " : null}</span>{f.client_id ? <>클라이언트 「{clients.filter((c) => sameName(c.partner_id, f.client_id)).map((c) => c.partner_name).join(", ") || f.client_id}」만 표시 중 <Link href="/projects">전체 보기</Link></> : null}</p>
 
       <div className="tbl-wrap m-cards m-projects">
         <table className="cols-projects">
@@ -270,7 +270,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         </table>
       </div>
       <Pager base="/projects" page={page} total={total} per={PER} params={params} />
-      {!mgmt && <p className="muted">{teamOfSubteam(me.neo_subteam)} · {me.neo_subteam} 프로젝트와 공통 프로젝트만 보입니다.</p>}
+      {!mgmt && <p className="muted">{teamOfSubteam(me.neo_subteam)} · {me.neo_subteam} 프로젝트와 공통 프로젝트만 표시됩니다.</p>}
     </div>
   );
 }

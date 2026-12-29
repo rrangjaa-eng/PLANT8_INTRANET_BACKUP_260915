@@ -154,7 +154,7 @@ describe("비밀번호 바꾸기 (내 정보)", () => {
   it("지금 비밀번호가 틀리면 아무것도 바꾸지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const h = await hashOf(me.neo_id);
-    expect((await profile({ neo_name: "바뀐이름", current: "wrong-pass", next: "new-pass-12", next2: "new-pass-12" })).error).toMatch(/지금 비밀번호가 맞지/);
+    expect((await profile({ neo_name: "바뀐이름", current: "wrong-pass", next: "new-pass-12", next2: "new-pass-12" })).error).toMatch(/현재 비밀번호가 맞지/);
     expect(await hashOf(me.neo_id)).toBe(h);
     expect((await memberOf(me.neo_id)).neo_name).toBe("시험관리");
   });
@@ -279,7 +279,7 @@ describe("직원 추가·수정·삭제", () => {
       const last = await memberOf(other.neo_id);
       const base = { neo_no: String(last.neo_no), _ver: verOf(last, MEMBER_VER), neo_name: "다른관리", neo_id: last.neo_id };
       expect((await save({ ...base, neo_name: "막힌내가고침", neo_subteam: ADMIN_SUBTEAM })).error).toBe(ACTOR_CHANGED);
-      expect((await save({ neo_name: "새직원", neo_id: `${P}staff`, neo_subteam: "기획1팀", neo_pass: "new-member-1" })).error).toBe(`${ACTOR_CHANGED} 비밀번호는 다시 채워지지 않으니 한 번 더 적어 주세요.`);
+      expect((await save({ neo_name: "새직원", neo_id: `${P}staff`, neo_subteam: "기획1팀", neo_pass: "new-member-1" })).error).toBe(`${ACTOR_CHANGED} 비밀번호는 다시 채워지지 않으니 한 번 더 입력해 주세요.`);
       expect((await remove(last.neo_no)).error).toBe(ACTOR_CHANGED);
       expect(await getMemberById(`${P}staff`)).toBeUndefined();
       // other 하나만 남았을 때 other 를 막거나 옮기거나 지우면 아무도 남지 않는다: 저장하는 사람과 상관없이 저장 함수가 막는다
@@ -426,7 +426,7 @@ describe("반려 메일 (팀장 반려 서버 동작)", () => {
     if (!up) return ctx.skip();
     who.over = { mailOn: false };
     const r = await rejectOne();
-    expect(r.msg).toMatch(/반려 메일을 꺼 두어/);
+    expect(r.msg).toMatch(/반려 메일 발송이 꺼져 있어/);
     expect(await logOf(r.num)).toEqual([]);
   });
   it("작성자 메일이 없으면 「안 보냄」으로 기록하고 화면에 알린다", async (ctx) => {

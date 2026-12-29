@@ -101,8 +101,8 @@ describe("다시 채우기 — 코드 검사", () => {
   it("답을 못 받은 저장을 「저장되지 않았다」고 단정하지 않는다(5차 검토 55)", () => {
     expect(src("src/app/error.tsx")).not.toMatch(/저장은 되지 않았/);
     expect(src("src/components/OopsBody.tsx")).not.toMatch(/저장은 되지 않았/);
-    expect(src("src/components/OopsBody.tsx").match(/들어가지 않았습니다/g)).toHaveLength(1);
-    expect(src("src/components/OopsBody.tsx")).toMatch(/\{notRun \? <p[^>]*>\{STALE_DO\} 방금 누른 저장은 들어가지 않았습니다/); // 돌지 않은 것이 확실할 때만
+    expect(src("src/components/OopsBody.tsx").match(/반영되지 않았습니다/g)).toHaveLength(1);
+    expect(src("src/components/OopsBody.tsx")).toMatch(/\{notRun \? <p[^>]*>\{STALE_DO\} 방금 요청한 저장은 반영되지 않았습니다/); // 돌지 않은 것이 확실할 때만
   });
   it("비밀번호는 칸 이름만 적고 값은 보관하지 않는다. 비워진 칸에는 말을 붙인다(5차 검토 15)", () => {
     const k = src("src/components/FormKeeper.tsx");

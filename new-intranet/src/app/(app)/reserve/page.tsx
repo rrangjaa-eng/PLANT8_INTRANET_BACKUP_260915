@@ -57,7 +57,7 @@ async function listView(me: Member, admin: boolean, q: Record<string, string>) {
       </div>
       {goneN > 0 && gone && (
         <p className="error">
-          예전 인트라넷에서 지워진 클라이언트·프로젝트를 가리키는 기록이 있습니다: 계산서 {gone.bills}장 · 발생 프로젝트 {gone.fromGone}건 · 사용 {gone.usesGone}건. 「PO별」에서 빨간 글자를 찾아 수정해 주세요.
+          예전 인트라넷에서 삭제된 클라이언트·프로젝트를 가리키는 기록이 있습니다: 계산서 {gone.bills}장 · 발생 프로젝트 {gone.fromGone}건 · 사용 {gone.usesGone}건. 「PO별」에서 빨간 글자를 찾아 수정해 주세요.
         </p>
       )}
       {tab === "client" && (await ClientTab())}
@@ -95,7 +95,7 @@ async function EachTab({ client, me }: { client: number; me: Awaited<ReturnType<
     <>
       {client > 0 && (
         <p className="muted">
-          {list[0]?.client_name ?? "고른 클라이언트"}만 보는 중 · <Link href="/reserve?tab=each">전체 보기</Link>
+          {list[0]?.client_name ?? "선택한 클라이언트"}만 표시 중 · <Link href="/reserve?tab=each">전체 보기</Link>
         </p>
       )}
       <div className="tbl-wrap">
@@ -147,7 +147,7 @@ async function ProjectTab({ me }: { me: Awaited<ReturnType<typeof requireUser>> 
               <td className="n">{sum("used_done") ? won(sum("used_done")) : "-"}</td>
             </tr>
           )}
-          {!all.length && <tr><td colSpan={4} className="c muted">리저브와 이어진 프로젝트가 없습니다.</td></tr>}
+          {!all.length && <tr><td colSpan={4} className="c muted">리저브와 연결된 프로젝트가 없습니다.</td></tr>}
         </tbody>
       </table>
     </div>
@@ -159,7 +159,7 @@ async function ManualTab() {
   const list = await manualReserveLines();
   return (
     <>
-      <p className="muted">행사명에 Reserve·리저브가 든 2026년 이후 프로젝트입니다. 계산서를 등록할 때 「이관 원본 프로젝트」로 고르면 이관 완료로 봅니다. 프로젝트의 계산서 칸은 전환 때 정리합니다.</p>
+      <p className="muted">행사명에 Reserve·리저브가 포함된 2026년 이후 프로젝트입니다. 계산서를 등록할 때 「이관 원본 프로젝트」로 선택하면 이관 완료로 봅니다. 프로젝트의 계산서 칸은 전환 때 정리합니다.</p>
       <div className="tbl-wrap">
         <table>
           <thead><tr><th>프로젝트</th><th>클라이언트</th><th>계산서 내역</th><th className="n">계산서 합계</th><th className="n">이관액</th><th>이관 여부</th><th></th></tr></thead>

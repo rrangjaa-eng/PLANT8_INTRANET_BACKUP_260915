@@ -152,7 +152,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                 <td className="l">{[...l.c.reasons.map((x) => `${x.label} (${x.detail})`), l.r.memo ? `비용: ${l.r.memo}` : ""].filter(Boolean).join(" / ")}</td>
               </tr>
             ))}
-            {!lines.length && <tr><td colSpan={10}>대조표에 적은 프로젝트가 없습니다.</td></tr>}
+            {!lines.length && <tr><td colSpan={10}>대조표에 입력한 프로젝트가 없습니다.</td></tr>}
           </tbody>
           {lines.length > 0 && <TotalRow t={total} print />}
         </table>
@@ -162,7 +162,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
 
       <div className="head">
         <h1>회계 원장 대조표</h1>
-        <div className="row-actions"><PrintButton label="출력" off={lines.length ? undefined : "대조표에 적은 프로젝트가 없어 출력할 것이 없습니다"} /></div>
+        <div className="row-actions"><PrintButton label="출력" off={lines.length ? undefined : "대조표에 입력한 프로젝트가 없어 출력할 것이 없습니다"} /></div>
       </div>
       {tabs}
       <Flash q={q} />
@@ -185,8 +185,8 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
             <input type="hidden" name="year" value={year} />
             {search && <input type="hidden" name="search" value={search} />}
             {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
-            <label>대조표에 추가할 프로젝트 찾기<input name="find" defaultValue={find} size={24} maxLength={100} placeholder="행사명이나 번호 일부" required /></label>
-            <button className="btn" type="submit">찾기</button>
+            <label>대조표에 추가할 프로젝트 검색<input name="find" defaultValue={find} size={24} maxLength={100} placeholder="행사명 또는 번호 일부" required /></label>
+            <button className="btn" type="submit">검색</button>
             {find && <Link className="btn" href={"/ledger" + qs(view)}>닫기</Link>}
           </form>
           {find && (
@@ -220,8 +220,8 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                       </tr>
                     );
                   })}
-                  {found.length > LEDGER_FIND_MAX && <tr><td colSpan={9} className="c muted m-full">맞는 프로젝트가 더 있습니다. {year}년에 가까운 {LEDGER_FIND_MAX}건만 보여 드립니다. 행사명이나 번호를 더 자세히 적어 다시 찾아 주세요.</td></tr>}
-                  {!found.length && <tr><td colSpan={9} className="c muted m-full">「{find}」에 맞는 프로젝트가 없거나, 이미 {year}년 대조표에 들어 있습니다.</td></tr>}
+                  {found.length > LEDGER_FIND_MAX && <tr><td colSpan={9} className="c muted m-full">맞는 프로젝트가 더 있습니다. {year}년에 가까운 {LEDGER_FIND_MAX}건만 표시합니다. 행사명이나 번호를 더 자세히 입력해 다시 검색해 주세요.</td></tr>}
+                  {!found.length && <tr><td colSpan={9} className="c muted m-full">「{find}」에 맞는 프로젝트가 없거나, 이미 {year}년 대조표에 등록되어 있습니다.</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -235,7 +235,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
           <input type="hidden" name="back" value={back} />
         </ActionForm>
       )}
-      <p className="muted">{lines.length.toLocaleString()}건 · 관리팀이 회계 원장 금액을 적은 프로젝트만 나옵니다. 차이 = 회계 원장 − 인트라넷.</p>
+      <p className="muted">{lines.length.toLocaleString()}건 · 관리팀이 회계 원장 금액을 입력한 프로젝트만 표시됩니다. 차이 = 회계 원장 − 인트라넷.</p>
       <div className="tbl-wrap m-cards">
         <table className="ledger-tbl cols-ledger">
           <ListCols of="ledger" />
@@ -263,7 +263,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                         <input type="hidden" name="pro_num" value={l.r.pro_num} />
                         <input type="hidden" name="was" value={ledgerSig(l.r)} />
                         <input type="hidden" name="back" value={back} />
-                        <DelButton what={`${shownName(l.r.project_name)} 대조표에서`} message={`「${l.rest}」${josa(String(l.rest), "을를")} ${year}년 대조표에서 제외하시겠습니까?\n적어 둔 회계 원장 금액과 비용 메모가 지워지고 프로젝트 기록은 그대로입니다.`} />
+                        <DelButton what={`${shownName(l.r.project_name)} 대조표에서`} message={`「${l.rest}」${josa(String(l.rest), "을를")} ${year}년 대조표에서 제외하시겠습니까?\n입력해 둔 회계 원장 금액과 비용 메모가 삭제되고 프로젝트 기록은 그대로입니다.`} />
                       </ActionForm>
                     </div>
                   ) : l.r.memo ? <span className="sub">비용 메모: {l.r.memo}</span> : null}
@@ -272,7 +272,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
             ))}
             {!lines.length && (
               <tr><td colSpan={10} className="c muted m-full">
-                {search ? `「${search}」에 맞는 프로젝트가 ${year}년 대조표에 없습니다.` : canEdit ? `${year}년 대조표에 적은 프로젝트가 없습니다. 위의 「대조표에 추가할 프로젝트 찾기」로 프로젝트를 찾아 회계 원장 금액을 적어 주세요.` : `${year}년 대조표에 관리팀이 적은 프로젝트가 아직 없습니다.`}
+                {search ? `「${search}」에 맞는 프로젝트가 ${year}년 대조표에 없습니다.` : canEdit ? `${year}년 대조표에 입력한 프로젝트가 없습니다. 위의 「대조표에 추가할 프로젝트 검색」으로 프로젝트를 찾아 회계 원장 금액을 입력해 주세요.` : `${year}년 대조표에 관리팀이 입력한 프로젝트가 아직 없습니다.`}
               </td></tr>
             )}
           </tbody>
@@ -318,7 +318,7 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
         {(basis.undated > 0 || basis.mismatches.length > 0) && (
           <p className="muted">
             {basis.undated > 0 && `발행일이 없는 계산서 ${basis.undated.toLocaleString()}건은 행사한 해에 발행한 것으로 계산했습니다. `}
-            {basis.mismatches.length > 0 && `매출은 계산서 항목 금액으로 셉니다. 예전 인트라넷이 적은 계산서 합계가 항목 금액의 합과 다른 프로젝트가 ${basis.mismatches.length.toLocaleString()}건 있습니다${basis.rounding !== 0 ? ` (모두 더해 ${signedAmount(basis.rounding)})` : " (서로 상쇄되어 합은 같음)"}.`}
+            {basis.mismatches.length > 0 && `매출은 계산서 항목 금액으로 셉니다. 예전 인트라넷에 저장된 계산서 합계가 항목 금액의 합과 다른 프로젝트가 ${basis.mismatches.length.toLocaleString()}건 있습니다${basis.rounding !== 0 ? ` (모두 더해 ${signedAmount(basis.rounding)})` : " (서로 상쇄되어 합은 같음)"}.`}
           </p>
         )}
         {basis.mismatches.length > 0 && (
@@ -340,7 +340,7 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
                 </tbody>
               </table>
             </div>
-            <p className="muted">목록·대조표·두 기준 매출은 모두 항목 금액의 합을 씁니다. 프로젝트 수정 화면에서 계산서 항목을 확인하고 저장하면 합계 칸도 항목에 맞춰집니다.</p>
+            <p className="muted">목록·대조표·두 기준 매출은 모두 항목 금액의 합을 사용합니다. 프로젝트 수정 화면에서 계산서 항목을 확인하고 저장하면 합계 칸도 항목에 맞춰집니다.</p>
           </details>
         )}
       </section>

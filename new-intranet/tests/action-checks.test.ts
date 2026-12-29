@@ -211,7 +211,7 @@ describe("페이먼트를 두 사람이 다룰 때 (5차 검토)", () => {
     who.me = { ...admin, neo_id: "__a_admin2", neo_name: "검사관리2" };
     const late = await decide(n, { ...mine, reason_pick: R[1] });
     expect(late.msg).toBeUndefined();
-    expect(late.error).toMatch(/이미 반려된 건입니다.*방금 고른 반려 사유는 저장하지 않았습니다/);
+    expect(late.error).toMatch(/이미 반려된 건입니다.*방금 선택한 반려 사유는 저장하지 않았습니다/);
   });
   it("줄의 실행가·업체가 바뀌어 저장하지 않았으면 완료 안내가 아니라 오류로 돌려보낸다(완료로 보내면 적던 칸을 모두 버린다)", async (ctx) => {
     if (!up) return ctx.skip();
@@ -305,7 +305,7 @@ describe("페이먼트를 두 사람이 다룰 때 (5차 검토)", () => {
     if (!up) return ctx.skip();
     const old = async (n: number) => ({ due_date: "2099-12-28", _due_seen: await seenAt(n, "2099-12-28"), _due_shown: "2099-12-28" });
     const a = await waiting();
-    expect((await decide(a, await old(a))).msg).toMatch(/관리팀 승인했습니다.*그사이 지급예정일이 지워져/);
+    expect((await decide(a, await old(a))).msg).toMatch(/관리팀 승인했습니다.*그사이 지급예정일이 삭제되어/);
     expect(await dueNow(a)).toBe("");
     const b = await waiting("2099-12-30");
     expect((await decide(b, await old(b))).msg).toMatch(/관리팀 승인했습니다.*2099\.12\.30로 바뀌어/);
@@ -323,9 +323,9 @@ describe("페이먼트를 두 사람이 다룰 때 (5차 검토)", () => {
     if (!up) return ctx.skip();
     const { savePaymentAction } = await act();
     const l = await newLine();
-    expect((await moved(savePaymentAction(payForm(l, { pay_date: "2099-12-30", date_reason_pick: "없앤 사유" })))).error).toMatch(/「없앤 사유」는 그사이 설정에서 빠졌습니다/);
+    expect((await moved(savePaymentAction(payForm(l, { pay_date: "2099-12-30", date_reason_pick: "없앤 사유" })))).error).toMatch(/「없앤 사유」는 그사이 설정에서 제외되었습니다/);
     const n = await waiting();
-    expect((await decide(n, { action: "adminReject", reason_pick: "없앤 사유" })).error).toMatch(/반려 사유 「없앤 사유」.*다시 골라/);
+    expect((await decide(n, { action: "adminReject", reason_pick: "없앤 사유" })).error).toMatch(/반려 사유 「없앤 사유」.*다시 선택해/);
   });
 });
 
@@ -392,7 +392,7 @@ describe("조정 줄 서버 검사", () => {
     const { addLineRow } = await import("@/app/(app)/projects/lineActions");
     await exec("UPDATE fone_project SET confirm_admin = 'Y' WHERE pro_num = ?", [proNum]);
     try {
-      expect(await addLineRow(rowIn({ execute: "-100", remark: "__잠김직원" }))).toMatchObject({ ok: false, msg: expect.stringMatching(/관리팀이 넣을 수/) });
+      expect(await addLineRow(rowIn({ execute: "-100", remark: "__잠김직원" }))).toMatchObject({ ok: false, msg: expect.stringMatching(/관리팀이 추가할 수/) });
       who.me = admin;
       expect(await addLineRow(rowIn({ execute: "100", remark: "__잠김보통" }))).toMatchObject({ ok: false });
       expect(await addLineRow(rowIn({ execute: "100", adjust: "Y", remark: "__잠김조정" }))).toMatchObject({ ok: true });
@@ -532,12 +532,12 @@ describe("같은 전송이 다시 왔을 때", () => {
     expect(await one("SELECT COUNT(*) n FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = '__다시옴'", [proNum])).toEqual({ n: 2 });
     await exec("UPDATE QUOTATION_LINE SET quo_execute = -100, quo_remark = '' WHERE num = ?", [l]);
     const refused = await copyLine({ ...cp, once: crypto.randomUUID() });
-    expect(refused).toMatchObject({ ok: false, msg: expect.stringMatching(/사유를 적어/) });
+    expect(refused).toMatchObject({ ok: false, msg: expect.stringMatching(/사유를 입력해/) });
     expect(refused.settled).toBeUndefined();
     // 복사한 항목이 그 뒤 지워졌으면 없는 줄로 가는 링크를 주지 않는다
     await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [made.num]);
     const gone = await copyLine(cp);
-    expect(gone).toMatchObject({ ok: true, msg: expect.stringMatching(/그 뒤 지워졌습니다/) });
+    expect(gone).toMatchObject({ ok: true, msg: expect.stringMatching(/그 뒤 삭제되었습니다/) });
     expect(gone.num).toBeUndefined();
   });
 });
@@ -626,7 +626,7 @@ describe("변경 기록은 잠근 뒤의 내용으로", () => {
     fd.set("pro_num", String(proNum));
     fd.set("num", String(l));
     // 지문 없이(또는 화면을 연 뒤 남이 고친 채로) 온 삭제는 지우지 않는다
-    expect((await moved(removeLine(fd))).error).toMatch(/지우지 않았습니다/);
+    expect((await moved(removeLine(fd))).error).toMatch(/삭제하지 않았습니다/);
     fd.set("_ver", verOf(await getLine(l), LINE_DELETE_VER));
     expect((await moved(removeLine(fd))).msg).toMatch(/삭제했습니다/);
     expect((await logOf("삭제", l))?.title).toContain("검사소분류");
@@ -641,7 +641,7 @@ describe("변경 기록은 잠근 뒤의 내용으로", () => {
     const del = new FormData();
     del.set("pro_num", String(id));
     await exec("INSERT INTO QUOTATION_LINE (pro_num, cate2_name, quo_execute, pay_status) VALUES (?, '__딸린항목', 10, '페이먼트등록')", [id]);
-    expect((await moved(removeProject(del))).error).toMatch(/지우지 않았습니다/);
+    expect((await moved(removeProject(del))).error).toMatch(/삭제하지 않았습니다/);
     del.set("_ver", (await projectDeleteSeen([(await getProject(id))!])).get(id)!.ver);
     expect((await moved(removeProject(del))).msg).toMatch(/삭제했습니다/);
     expect(await one("SELECT COUNT(*) n FROM app_audit_log WHERE kind = 'project' AND action = '삭제' AND target_num = ? AND title LIKE '%__지울것'", [id])).toEqual({ n: 1 });
@@ -677,7 +677,7 @@ describe("페이먼트 표 저장 — 여러 명이 함께 고칠 때", () => {
     const [a, b] = await Promise.all([addLineRow(row), bulk({ n: [row as unknown as Record<string, string>] })]);
     expect(a.ok && !b.error, JSON.stringify([a, b])).toBe(true);
     expect(await count("__한번만")).toBe(1);
-    expect((await bulk({ n: [row as unknown as Record<string, string>] })).msg).toMatch(/두 번 넣지 않았습니다/);
+    expect((await bulk({ n: [row as unknown as Record<string, string>] })).msg).toMatch(/중복 등록하지 않았습니다/);
     expect(await count("__한번만")).toBe(1);
   });
   it("응답이 끊긴 뒤 고쳐서 다시 보낸 새 줄: 버리지도 두 번 넣지도 않고 어느 항목으로 등록됐는지 알린다(5차 검토 57·69)", async (ctx) => {
@@ -687,9 +687,9 @@ describe("페이먼트 표 저장 — 여러 명이 함께 고칠 때", () => {
     expect((await addLineRow(row)).ok).toBe(true);
     const num = (await one<{ num: number }>("SELECT num FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = '__끊긴뒤'", [proNum]))!.num;
     const again = { ...row, execute: "200" };
-    expect(await addLineRow(again)).toMatchObject({ ok: false, stale: true, line: num, msg: expect.stringMatching(/검사소분류.*빼기/) });
+    expect(await addLineRow(again)).toMatchObject({ ok: false, stale: true, line: num, msg: expect.stringMatching(/검사소분류.*제외/) });
     const other = rowIn({ remark: "__함께온줄", execute: "100" });
-    expect(await bulk({ n: [other, again] as unknown as Record<string, string>[] })).toMatchObject({ error: expect.stringMatching(/검사소분류.*빼기/), showline: String(num) });
+    expect(await bulk({ n: [other, again] as unknown as Record<string, string>[] })).toMatchObject({ error: expect.stringMatching(/검사소분류.*제외/), showline: String(num) });
     // 고쳤다가 처음 보낸 내용으로 되돌려 보내면 이미 들어간 그 등록이다
     expect(await addLineRow(row)).toMatchObject({ ok: true, msg: expect.stringContaining("이미 등록되었습니다.") });
     // 함께 온 다른 줄도 넣지 않았으므로, 알려 준 대로 그 줄을 빼고 다시 누르면 들어간다
@@ -716,7 +716,7 @@ describe("페이먼트 표 저장 — 여러 명이 함께 고칠 때", () => {
     const row = rowIn({ remark: "__지워진등록", execute: "100" });
     await addLineRow(row);
     await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = '__지워진등록'", [proNum]);
-    expect(await addLineRow({ ...row, execute: "200" })).toMatchObject({ ok: false, line: undefined, msg: expect.stringMatching(/그 뒤 지워졌습니다/) });
+    expect(await addLineRow({ ...row, execute: "200" })).toMatchObject({ ok: false, line: undefined, msg: expect.stringMatching(/그 뒤 삭제되었습니다/) });
   });
   it("수량만 적은 새 줄은 건너뛰지 않고 무엇이 빠졌는지 알린다(5차 검토 8)", async (ctx) => {
     if (!up) return ctx.skip();
@@ -830,7 +830,7 @@ describe("페이먼트 표 저장 — 여러 명이 함께 고칠 때", () => {
     const l = [await now(a.l.num, "__새로연화면2"), await now(made, "__새로연화면새")];
     const again = await bulk({ l, n: [n], once });
     expect(again.error).toBeUndefined();
-    expect(again.msg).toMatch(/이미 등록되어 있어 두 번 넣지 않았습니다/);
+    expect(again.msg).toMatch(/이미 등록되어 있어 중복 등록하지 않았습니다/);
     // 새로 적은 줄을 함께 보내면 그 줄은 등록된다
     const more = rowIn({ remark: "__새로연화면더", execute: "100" }) as unknown as Record<string, string>;
     expect((await bulk({ l, n: [n, more], once })).msg).toMatch(/새 항목 1건을 등록했습니다. 새 항목 1건은 이미 등록/);
@@ -881,12 +881,12 @@ describe("페이먼트 표 저장 — 여러 명이 함께 고칠 때", () => {
     expect(await save(a, { remark: "x" })).toMatchObject({ ok: false, stale: true });
     await exec("UPDATE fone_project SET confirm_admin = 'N' WHERE pro_num = ?", [proNum]);
     await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [a.l.num]);
-    expect(await save(a, { remark: "x" })).toMatchObject({ ok: false, stale: true, msg: expect.stringMatching(/지워진/) });
+    expect(await save(a, { remark: "x" })).toMatchObject({ ok: false, stale: true, msg: expect.stringMatching(/삭제된/) });
   });
   it("모르는 모양의 표로 온 새 줄은 등록하지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const { addLineRow } = await import("@/app/(app)/projects/lineActions");
-    expect(await addLineRow(rowIn({ remark: "__모르는표", once: "row-1" }))).toMatchObject({ ok: false, msg: expect.stringMatching(/저장 확인 표시/) });
+    expect(await addLineRow(rowIn({ remark: "__모르는표", once: "row-1" }))).toMatchObject({ ok: false, msg: expect.stringMatching(/저장 확인 정보/) });
     expect(await count("__모르는표")).toBe(0);
   });
   it("손대지 않은 줄은 남이 고쳤거나 지웠어도 내 저장을 막지 않고, 손댄 줄은 모두 모아 알린다", async (ctx) => {
@@ -896,7 +896,7 @@ describe("페이먼트 표 저장 — 여러 명이 함께 고칠 때", () => {
     await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [d.l.num]);
     const mine = a.row({ remark: "__묶음가2" });
     const both = await bulk({ l: [mine, b.row({ execute: "2000" }), d.row({ execute: "2000" })] });
-    expect(both.error).toMatch(/지워졌습니다/);
+    expect(both.error).toMatch(/삭제되었습니다/);
     expect(both.error).toMatch(/한 번 더 저장|다시 채/);
     expect(await count("__묶음가2")).toBe(0);
     expect((await bulk({ l: [mine, b.row({ dirty: "N" }), d.row({ dirty: "N" })] })).msg).toMatch(/1건을 저장/);
@@ -910,7 +910,7 @@ describe("페이먼트 표 저장 — 여러 명이 함께 고칠 때", () => {
     await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [a.l.num]);
     await exec("UPDATE QUOTATION_LINE SET pay_status = ?, quo_company = '바뀜' WHERE num = ?", [LINE_STATUS.requested, b.l.num]);
     const err = await tx((c) => lockLinesForEdit([a.l, b.l], c)).then(() => "", (e) => String(e.message));
-    expect(err).toMatch(/지워졌습니다.*결재가 진행되어/);
+    expect(err).toMatch(/삭제되었습니다.*결재가 진행되어/);
     await expect(tx((c) => lockLineForEdit(b.l, c))).rejects.toThrow(/결재가 진행/);
     await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [b.l.num]);
   });
@@ -926,7 +926,7 @@ describe("승인으로 잠긴 자료는 「다시 저장」이 아니라 잠겼�
       project_place: "딴곳", project_target: "", project_name: p.project_name ?? "", po_gbn: "N", po_number: "", description: "", common_project: "team" };
     await exec("UPDATE fone_project SET confirm_admin = 'Y', project_place = '남이' WHERE pro_num = ?", [proNum]);
     try {
-      await expect(updateProject(proNum, verOf(p, PROJECT_VER), v, null, staff)).rejects.toThrow(/관리팀 승인이 끝난 프로젝트라 고칠 수 없습니다/);
+      await expect(updateProject(proNum, verOf(p, PROJECT_VER), v, null, staff)).rejects.toThrow(/관리팀 승인이 끝난 프로젝트라 수정할 수 없습니다/);
     } finally {
       await exec("UPDATE fone_project SET confirm_admin = 'N', project_place = '' WHERE pro_num = ?", [proNum]);
     }
@@ -950,7 +950,7 @@ describe("이월 단추", () => {
     };
     const none = carrySeen(null);
     try {
-      expect((await press("carry", null)).error).toMatch(/화면 정보가 빠져/);
+      expect((await press("carry", null)).error).toMatch(/화면 정보가 누락되어/);
       expect(await getCarry(proNum)).toBeFalsy();
       await press("keep", none);
       // 「이월 안 함」으로 정해진 뒤 먼저 열어 둔 화면에서 이월을 누름

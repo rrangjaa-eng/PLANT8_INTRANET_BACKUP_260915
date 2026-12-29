@@ -15,7 +15,7 @@ import { PayLeadCells, PayMoneyCell, PayWriterCell } from "@/components/PayCells
 import { SearchBox } from "@/components/SearchBox";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
-export const metadata = { title: "전체 찾기" };
+export const metadata = { title: "통합 검색" };
 
 /** 묶음 하나: 이름·총 건수·「모두 보기」(같은 조건이 걸린 목록)와 표. 찾은 것이 없으면 묶음째 보이지 않는다 */
 function Group({ name, total, href, head, children }: { name: string; total: number; href: string; head: ReactNode; children: ReactNode }) {
@@ -43,11 +43,11 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   const back = "/search" + qs({ q });
   return (
     <div className="m-page inbox">
-      <div className="head"><h1>전체 찾기</h1></div>
+      <div className="head"><h1>통합 검색</h1></div>
       <Flash q={params} />
-      <SearchBox q={q} label="찾는 말" />
-      <p className="muted">프로젝트(행사명·번호·클라이언트), 페이먼트(업체·행사명·P.NO·금액), 업체(업체명·담당자·예금주), 법인카드(사용자·업체·사용 내용·금액)를 모든 연도에서 찾습니다. 금액은 똑같은 것만 찾습니다.</p>
-      {!found && <p role="status">{q ? `${SEARCH_MIN}글자 이상 적어 주세요.` : "찾는 말을 적고 「검색」을 눌러 주세요."}</p>}
+      <SearchBox q={q} label="검색어" />
+      <p className="muted">프로젝트(행사명·번호·클라이언트), 페이먼트(업체·행사명·P.NO·금액), 업체(업체명·담당자·예금주), 법인카드(사용자·업체·사용 내용·금액)를 모든 연도에서 검색합니다. 금액은 정확히 일치하는 건만 검색합니다.</p>
+      {!found && <p role="status">{q ? `${SEARCH_MIN}글자 이상 입력해 주세요.` : "검색어를 입력하고 「검색」을 눌러 주세요."}</p>}
       {none && <p role="status">「{q}」에 맞는 자료가 없습니다.</p>}
       {found && (
         <>

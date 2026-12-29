@@ -12,9 +12,9 @@ import { deviceName } from "@/lib/deviceName";
 import { logError } from "@/lib/log";
 import { restoreHeld } from "@/lib/restoreHold";
 
-const WRONG_MSG = `아이디 또는 비밀번호가 맞지 않습니다. 같은 아이디로 ${LOGIN_LOCK_AT}번 연달아 틀리면 계정이 잠깁니다.`;
-const LOCKED_MSG = `비밀번호를 ${LOGIN_LOCK_AT}번 연달아 틀려 이 계정이 잠겼습니다. 관리팀에 잠금 풀기를 부탁해 주세요.`;
-const HELD_MSG = `자료를 되살리는 중에 비밀번호를 ${LOGIN_LOCK_AT}번 연달아 틀려, 되살리기가 끝날 때까지 로그인할 수 없습니다.`;
+const WRONG_MSG = `아이디 또는 비밀번호가 맞지 않습니다. 같은 아이디로 ${LOGIN_LOCK_AT}번 연속으로 잘못 입력하면 계정이 잠깁니다.`;
+const LOCKED_MSG = `비밀번호를 ${LOGIN_LOCK_AT}번 연속으로 잘못 입력해 이 계정이 잠겼습니다. 관리팀에 잠금 해제를 요청해 주세요.`;
+const HELD_MSG = `자료를 되살리는 중에 비밀번호를 ${LOGIN_LOCK_AT}번 연속으로 잘못 입력해, 되살리기가 끝날 때까지 로그인할 수 없습니다.`;
 
 export async function loginAction(fd: FormData) {
   return run(fd, async () => {
@@ -44,7 +44,7 @@ export async function loginAction(fd: FormData) {
             {
               kind: "login", action: r.locked ? LOGIN_LOCKED : LOGIN_FAIL, num: known?.neo_no,
               title: known ? `${known.neo_name} (${known.neo_id})` : "등록되지 않은 아이디",
-              note: `${r.locked ? `비밀번호를 ${LOGIN_LOCK_AT}번 연달아 틀려 잠긴 계정` : known ? "비밀번호가 맞지 않거나 로그인이 막힌 계정" : "없는 아이디로 로그인 시도"} (${device})`,
+              note: `${r.locked ? `비밀번호를 ${LOGIN_LOCK_AT}번 연속으로 잘못 입력해 잠긴 계정` : known ? "비밀번호가 맞지 않거나 로그인이 막힌 계정" : "없는 아이디로 로그인 시도"} (${device})`,
             },
             c,
           ));
@@ -53,7 +53,7 @@ export async function loginAction(fd: FormData) {
     // 기록을 저장한 뒤에 로그인을 내준다: 먼저 내주면 그 사이 끊겼을 때 기록 없는 로그인이 남는다
     await startSession(r.member.neo_no, r.cut);
     // 보관 기간이 지난 변경 기록을 지운다(열람 1년·페이먼트 7년·나머지 5년, lib/audit KEEP). 못 지워도 로그인은 그대로
-    await pruneAudit().catch((e) => logError("audit", "지난 변경 기록을 지우지 못함", e));
+    await pruneAudit().catch((e) => logError("audit", "지난 변경 기록을 삭제하지 못함", e));
     // 첫 화면은 화면 모양과 같은 기준(폭 760px)으로 정한다(device.homePath)
     redirect(next || (await homePath(r.member, narrow)));
   }, "/login", { duringCutover: true, duringRestore: true, what: "로그인" });

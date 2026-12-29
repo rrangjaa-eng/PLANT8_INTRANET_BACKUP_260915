@@ -162,8 +162,8 @@ export async function insertLine(proNum: number, v: LineInput, writer: string, d
 export type CopiedLines = { count: number; firstId: number; noReason: number[]; stoppedPartners: string[]; stoppedCates: string[] };
 /** 사용 중지라 비웠거나 그대로 둔 것을 알리는 글(프로젝트 복사·항목 복사가 함께 쓴다). 없으면 빈 글자 */
 export const copyStopNote = (r: Pick<CopiedLines, "stoppedPartners" | "stoppedCates">) =>
-  (r.stoppedPartners.length ? ` 사용 중지한 업체(${r.stoppedPartners.join(", ")})의 항목은 업체명을 비웠으니 다시 적어 주세요.` : "") +
-  (r.stoppedCates.length ? ` 사용 중지한 분류(${r.stoppedCates.join(", ")})의 항목은 분류를 다시 골라 주세요.` : "");
+  (r.stoppedPartners.length ? ` 사용 중지한 업체(${r.stoppedPartners.join(", ")})의 항목은 업체명을 비웠으니 다시 입력해 주세요.` : "") +
+  (r.stoppedCates.length ? ` 사용 중지한 분류(${r.stoppedCates.join(", ")})의 항목은 분류를 다시 선택해 주세요.` : "");
 
 /**
  * 저장된 항목을 그대로 베껴 새 항목으로 넣는다(프로젝트 복사 = 법인카드 항목을 뺀 전부, 항목 복사 = 한 항목). 넣은 수와 첫 번호를 돌려준다.

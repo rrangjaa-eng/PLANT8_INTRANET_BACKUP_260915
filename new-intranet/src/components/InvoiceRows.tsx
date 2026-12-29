@@ -28,7 +28,7 @@ export function InvoiceRows({ rows, advance = [] }: {
   advance?: boolean[];
 }) {
   const now: Row[] = rows.map((r) => ({ money: r.money, date: r.date, ...(r.raw && { raw: r.raw, alone: !r.money }) }));
-  const { box, val: list, setVal: setList, clash, take } = useKeptValue<Row[]>({ key: "invoices", now, same: sameInvoices, load: pad, tell: (v) => `계산서: ${say(v) || "(모두 지움)"}` });
+  const { box, val: list, setVal: setList, clash, take } = useKeptValue<Row[]>({ key: "invoices", now, same: sameInvoices, load: pad, tell: (v) => `계산서: ${say(v) || "(모두 삭제)"}` });
   const set = (i: number, patch: Partial<Row>) => setList((l) => l.map((r, k) => (k === i ? { ...r, ...patch } : r)));
   // 저장된 줄의 표시(선수금)는 그 줄 내용이 저장된 그대로일 때만 맞다
   const kept = (i: number) => !!rows[i] && !!list[i] && rows[i].money === list[i].money && rows[i].date === list[i].date && (rows[i].raw || "") === (list[i].raw ?? "");
@@ -40,13 +40,13 @@ export function InvoiceRows({ rows, advance = [] }: {
           <label>발행일<DateInput name="invoice_date" value={r.date} onChange={(e) => set(i, { date: e.target.value, raw: undefined })} {...DATE_RANGE} /></label>
           <input type="hidden" name="invoice_raw" value={keptRaw(r)} />
           {advance[i] && kept(i) ? <span className="chip info">선수금</span> : null}
-          {keptRaw(r) ? <small className="muted">저장된 발행일: 「{keptRaw(r)}」. 날짜를 고르면 바뀌고, 비워 두면 그대로 둡니다.</small> : null}
+          {keptRaw(r) ? <small className="muted">저장된 발행일: 「{keptRaw(r)}」. 날짜를 선택하면 바뀌고, 비워 두면 그대로 둡니다.</small> : null}
         </div>
       ))}
       {clash && <ClashNote label="계산서" other={say(clash)} onTake={take} />}
       <div className="inline">
         <button type="button" className="btn small" onClick={() => setList((l) => [...l, EMPTY])}>계산서 항목 추가</button>
-        <small className="muted">금액 뒤에 (카결 28,999,000)처럼 메모를 붙일 수 있습니다. 합계에는 맨 앞 숫자만 들어갑니다.</small>
+        <small className="muted">금액 뒤에 (카결 28,999,000)처럼 메모를 추가할 수 있습니다. 합계에는 맨 앞 숫자만 반영됩니다.</small>
       </div>
     </div>
   );

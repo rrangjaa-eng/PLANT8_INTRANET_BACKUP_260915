@@ -87,9 +87,9 @@ afterAll(async () => {
 describe("업체 등록", () => {
   it("새 등록은 사업자등록번호나 「사업자 아님」이 있어야 하고, 번호가 틀리면 받지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
-    expect((await send(savePartner, { company: CO })).error).toContain("사업자등록번호를 적어 주세요");
+    expect((await send(savePartner, { company: CO })).error).toContain("사업자등록번호를 입력해 주세요");
     expect((await send(savePartner, { company: CO, biz_no: "123-45-67890" })).error).toContain("맞지 않습니다");
-    expect((await send(savePartner, { company: CO, biz_no: BIZ, no_biz: "1" })).error).toContain("표시를 빼");
+    expect((await send(savePartner, { company: CO, biz_no: BIZ, no_biz: "1" })).error).toContain("체크를 해제해");
     expect((await send(savePartner, { company: CO, biz_no: "123-45-67891", ...acc("110-999-888777") })).msg).toContain("등록했습니다");
     expect((await getPartner(await numOf(CO)))?.biz_no).toBe(BIZ);
   });
@@ -131,7 +131,7 @@ describe("업체 등록", () => {
     // 계좌를 비운 등록도 이미 있는 이름으로 따라가지 못한다
     const first = Number((await one<{ num: number }>("SELECT MIN(num) num FROM fone_partners WHERE company = ?", [ko]))!.num);
     await savePartnerAccount(first, { bank: "", account: "", holder: "" });
-    expect((await save({ company: neo })).error).toContain("모두 적혀 있지 않아");
+    expect((await save({ company: neo })).error).toContain("모두 입력되어 있지 않아");
     expect((await save({ contact_name: "담당" })).msg).toContain("저장했습니다");
     for (const x of await rows<{ num: number }>("SELECT num FROM fone_partners WHERE company IN (?, ?)", [ko, neo])) await drop(x.num);
   });
@@ -180,13 +180,13 @@ describe("업체 등록", () => {
   it("「사업자 아님」으로 등록한 업체는 표시와 번호를 함께 비울 수 없다", async (ctx) => {
     if (!up) return ctx.skip();
     const n = await numOf("__pc빈계좌");
-    expect((await send(savePartner, { num: String(n), company: "__pc빈계좌", _ver: verOf((await getPartner(n))!, PARTNER_VER) })).error).toContain("사업자등록번호를 적어 주세요");
+    expect((await send(savePartner, { num: String(n), company: "__pc빈계좌", _ver: verOf((await getPartner(n))!, PARTNER_VER) })).error).toContain("사업자등록번호를 입력해 주세요");
   });
   it("적힌 사업자등록번호는 비울 수 없고, 연 뒤에 남이 번호를 고쳤으면 저장을 멈춘다", async (ctx) => {
     if (!up) return ctx.skip();
     const n = await numOf(CO);
     const base = { num: String(n), company: CO, ...acc("110-999-888777"), _ver: verOf((await getPartner(n))!, PARTNER_VER) };
-    expect((await send(savePartner, base)).error).toContain("사업자등록번호를 적어 주세요");
+    expect((await send(savePartner, base)).error).toContain("사업자등록번호를 입력해 주세요");
     expect((await send(savePartner, { ...base, biz_no: BIZ2 })).msg).toContain("저장했습니다");
     expect((await send(savePartner, { ...base, biz_no: BIZ })).error).toBeTruthy();
     expect((await getPartner(n))?.biz_no).toBe(BIZ2);
@@ -253,7 +253,7 @@ describe("클라이언트 이름 바꾸기와 건수", () => {
     expect([count(CO), count("__pc없는업체")]).toEqual([2, 0]);
     expect((await listPayments({ company: CO, gyear: "all" }, admin, 0, 100)).total).toBe(2);
     const r = await send(removePartner, { num: String(await numOf(CO)) });
-    expect(r.error).toContain("페이먼트 2건에 쓰이고 있어");
+    expect(r.error).toContain("페이먼트 2건에 사용 중이어서");
     expect(r.error).toContain("사용 중지");
     expect(await numOf(CO)).toBeGreaterThan(0);
   });

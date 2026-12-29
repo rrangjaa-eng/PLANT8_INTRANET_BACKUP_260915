@@ -660,7 +660,7 @@ export async function savePayment(opts: {
     const project = existing ? await lockProject(proNum, c) : await lockSeenProject(proNum, actor, c);
     const lines = await lockLines(proNum, lineNums, c);
     if (!lines.length || lines.length !== lineNums.length)
-      throw new FormError("페이먼트로 올릴 항목을 찾을 수 없습니다. 그사이 항목이 지워졌을 수 있습니다. 실행가·페이먼트 등록 화면에서 다시 골라 주세요.");
+      throw new FormError("페이먼트로 올릴 항목을 찾을 수 없습니다. 그사이 항목이 삭제되었을 수 있습니다. 실행가·페이먼트 등록 화면에서 다시 선택해 주세요.");
     if (opts.lineSum !== undefined && execSum(lines) !== opts.lineSum) throw new LinesChanged(LINES_CHANGED);
     const why = groupPickProblem(lines.map((l) => l.quo_company));
     if (why) throw new FormError(why);
@@ -670,7 +670,7 @@ export async function savePayment(opts: {
     if (existing && !cur) throw new FormError("페이먼트가 그사이 삭제되었습니다.");
     if (cur) mustHandle(actor, cur, project);
     if (cur && !canWritePayment(actor, cur)) throw new FormError(CANNOT_WRITE);
-    if (cur && !paymentEditable(cur)) throw new FormError("그사이 승인이 나서 페이먼트를 고칠 수 없습니다.");
+    if (cur && !paymentEditable(cur)) throw new FormError("그사이 승인이 나서 페이먼트를 수정할 수 없습니다.");
     if (cur && !sameVer(opts.ver ?? "", verOf(cur, PAYMENT_VER))) throw new FormError(STALE_SAVE);
     // 입금 계좌를 새로 정하는 때(새 페이먼트, 업체가 바뀐 페이먼트)에는 그 업체에 확인된 등록 계좌가 있어야 한다
     if (!cur || company !== (cur.com_name ?? "").trim()) {
@@ -723,7 +723,7 @@ export async function savePayment(opts: {
   }, undefined, { ...PAYMENT_LOCK_TX, actorLater: true });
 }
 
-export const CANNOT_WRITE = "등록자와 관리팀·대표만 고칠 수 있습니다.";
+export const CANNOT_WRITE = "등록자와 관리팀·대표만 수정할 수 있습니다.";
 export type RequestStep = {
   REQ_MANAGER: string;
   REQ_MANAGER_ID: string | null;
@@ -847,7 +847,7 @@ export async function applyPaymentAction(
     // 반려·요청 취소면 결재가 처음부터 다시 시작되므로 관리팀이 적어 둔 지급예정일도 지운다
     if (undo && p.due_date) {
       await saveDue(p.num, "", actor, c);
-      await auditDue(actor, p, p.due_date, "", c, `${PAYMENT_ACTION_LABEL[action]}로 지급예정일을 지움`);
+      await auditDue(actor, p, p.due_date, "", c, `${PAYMENT_ACTION_LABEL[action]}로 지급예정일을 삭제함`);
     }
     // 증빙도 처음부터 다시 보므로 「승인 뒤 추가」 표시를 푼다
     if (undo) await exec("UPDATE app_payment_file SET late = 0 WHERE pay_num = ?", [p.num], c);

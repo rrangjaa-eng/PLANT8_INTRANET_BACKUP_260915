@@ -20,14 +20,14 @@ const say = (v: PayAsk) => (v.date ? [showDate(v.date), reasonShown(v)].filter(B
 export function PayDateReason(props: { date: string; reason: string; options: readonly string[]; lenient: boolean; raw?: string }) {
   const { box, val, setVal, clash, take } = useKeptValue<PayAsk>({
     key: "pay-date", now: { date: props.date, ...(props.raw && { raw: props.raw }), ...reasonOf(props.reason, props.options) }, same: samePayAsk,
-    tell: (v) => `지급희망일·사유: ${say(v) || "(빈칸)"}`,
+    tell: (v) => `지급희망일·사유: ${say(v) || "(미입력)"}`,
   });
   const must = !(props.lenient && val.date === props.date);
   return (
     <span className="keep-own" data-keep-own="" data-clash={clash ? "1" : undefined} ref={box as Ref<HTMLSpanElement>}>
       <label>지급희망일
         <DateInput name="pay_date" value={val.date} {...DATE_RANGE} onChange={(e) => setVal({ ...val, date: e.target.value, raw: undefined })} />
-        {val.raw && <small className="muted">저장된 지급희망일: 「{val.raw}」. 날짜를 고르면 바뀌고, 비워 두면 그대로 둡니다.</small>}
+        {val.raw && <small className="muted">저장된 지급희망일: 「{val.raw}」. 날짜를 선택하면 바뀌고, 비워 두면 그대로 둡니다.</small>}
       </label>
       <input type="hidden" name="pay_date_raw" value={val.raw ?? ""} />
       {val.date && (

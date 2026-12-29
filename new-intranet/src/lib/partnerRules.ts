@@ -66,5 +66,5 @@ export function similarLeft<T extends { num: number } & ({ name: string } | { co
 /** 아직 확인하지 않은 비슷한 이름이 있을 때의 안내 */
 export const similarNote = (names: string[], what: string) => {
   const u = [...new Set(names.map((n) => n.trim()))];
-  return `비슷한 이름의 ${what}가 이미 있습니다: ${u.slice(0, 5).map((n) => `「${n}」`).join(", ")}${u.length > 5 ? ` 외 ${u.length - 5}곳` : ""}. 같은 ${what}면 목록에서 찾아 써 주시고, 다른 ${what}면 이름 칸 아래의 「위와 다른 ${what}입니다」에 표시한 뒤 저장해 주세요.`;
+  return `비슷한 이름의 ${what}가 이미 있습니다: ${u.slice(0, 5).map((n) => `「${n}」`).join(", ")}${u.length > 5 ? ` 외 ${u.length - 5}곳` : ""}. 같은 ${what}면 목록에서 찾아 선택하고, 다른 ${what}면 이름 칸 아래의 「위와 다른 ${what}입니다」에 체크한 뒤 저장해 주세요.`;
 };

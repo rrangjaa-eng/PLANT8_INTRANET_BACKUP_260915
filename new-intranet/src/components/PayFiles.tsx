@@ -19,7 +19,7 @@ import { DROPPED } from "./dirtyForms";
 import { FileViewer } from "./FileViewer";
 
 const STALE = "증빙이 바뀌었습니다. 승인하려면 화면을 새로 불러와 내용을 확인해 주세요.";
-const LEFT = "이 화면을 떠나 올리기를 멈췄습니다. 이미 첨부되었으면 증빙 목록에 보입니다.";
+const LEFT = "이 화면을 떠나 업로드를 중단했습니다. 이미 첨부되었으면 증빙 목록에 표시됩니다.";
 /** 취소·지우기로 항목이 빠지면 아래 항목이 그 자리로 올라온다: 두 번 누름의 둘째가 다른 파일을 지우지 않게 이만큼은 다른 항목의 단추를 받지 않는다 */
 const SETTLE_MS = 500;
 type Job = {
@@ -175,8 +175,8 @@ function Box({ target, pay, party, files, canAdd, canEdit: could, approving }: P
   }, [jobs, list]);
 
   // 올리거나 제외·종류를 바꾸는 중이거나 못 올린 파일이 있으면 페이먼트를 저장하지 않는다(증빙이 빠진 채 올라가지 않게). 브라우저가 이 말을 단추 곁에 띄운다
-  const why = busy ? "증빙을 올리는 중입니다. 다 올라간 뒤 다시 눌러 주세요." : saving ? "증빙을 바꾸는 중입니다. 잠시 뒤 다시 눌러 주세요." : failed ? "올리지 못한 증빙이 있습니다. 다시 올리거나 지운 뒤 눌러 주세요." : "";
-  const lose = quit ? "" : busy ? "증빙을 올리는 중입니다. 이 화면을 떠나면 올리기를 멈춥니다. 그때까지 첨부된 파일은 남습니다." : saving ? "증빙을 바꾸는 중입니다. 이 화면을 떠나면 바뀌지 않을 수 있습니다." : failed ? "올리지 못한 증빙이 있습니다. 이 화면을 떠나면 다시 골라야 합니다." : "";
+  const why = busy ? "증빙을 올리는 중입니다. 다 올라간 뒤 다시 눌러 주세요." : saving ? "증빙을 바꾸는 중입니다. 잠시 뒤 다시 눌러 주세요." : failed ? "올리지 못한 증빙이 있습니다. 다시 올리거나 삭제한 뒤 눌러 주세요." : "";
+  const lose = quit ? "" : busy ? "증빙을 올리는 중입니다. 이 화면을 떠나면 업로드를 중단합니다. 그때까지 첨부된 파일은 남습니다." : saving ? "증빙을 바꾸는 중입니다. 이 화면을 떠나면 바뀌지 않을 수 있습니다." : failed ? "올리지 못한 증빙이 있습니다. 이 화면을 떠나면 다시 선택해야 합니다." : "";
   useLayoutEffect(() => filesHold.set(why || (touched ? STALE : ""), !!why), [why, touched]);
   useLayoutEffect(() => filesHold.setMoved(touched), [touched]);
   useEffect(() => () => {
@@ -209,12 +209,12 @@ function Box({ target, pay, party, files, canAdd, canEdit: could, approving }: P
       const at = r.attached && alive.current ? await read() : r;
       if (!alive.current) return;
       // 거절이든 끊김이든 「취소됐다」는 답을 받은 때만 지운다
-      if (!at.ok) return mark({ checking: false, error: `취소되었는지 확인하지 못해 지우지 않았습니다. ${at.msg ?? ""}`.trim() });
+      if (!at.ok) return mark({ checking: false, error: `취소되었는지 확인하지 못해 삭제하지 않았습니다. ${at.msg ?? ""}`.trim() });
       done = !!r.attached;
     }
     settle(j.key);
     if (done) setErr(tooLate(j.name));
-    else setSay(`${j.name}${josa(j.name, "을를")} 올리지 않고 목록에서 지웠습니다.`);
+    else setSay(`${j.name}${josa(j.name, "을를")} 올리지 않고 목록에서 삭제했습니다.`);
     setJobs((x) => x.filter((y) => y.key !== j.key));
   };
   /** 올리기를 멈춘 파일: 다시 올리지 않게 적어 두고 바로 지운다 */
@@ -412,15 +412,15 @@ function Box({ target, pay, party, files, canAdd, canEdit: could, approving }: P
         {canAdd && (
           <>
             <button ref={addBtn} type="button" className="btn small" aria-disabled={full || undefined} onClick={() => (full ? noRoom() : picks.current?.click())}>파일 첨부</button>
-            <button type="button" className="btn small pf-shot" aria-disabled={full || undefined} onClick={() => (full ? noRoom() : shot.current?.click())}>사진 찍기</button>
+            <button type="button" className="btn small pf-shot" aria-disabled={full || undefined} onClick={() => (full ? noRoom() : shot.current?.click())}>사진 촬영</button>
             <input ref={picks} form="" type="file" hidden multiple accept={FILE_ACCEPT} onChange={pick} aria-label="증빙 파일" />
-            <input ref={shot} form="" type="file" hidden accept="image/*" capture="environment" onChange={pick} aria-label="증빙 사진 찍기" />
+            <input ref={shot} form="" type="file" hidden accept="image/*" capture="environment" onChange={pick} aria-label="증빙 사진 촬영" />
             {/* 화면에 보이는 증빙의 지문: 저장할 때 서버가 지금 붙은 것과 견준다 */}
             <input type="hidden" name="_files" value={filesSeen(list)} />
             {why && <input ref={(el) => el?.setCustomValidity(why)} type="checkbox" className="sr pf-hold" tabIndex={-1} aria-label={holdLabel(why)} checked={false} onChange={() => {}} />}
           </>
         )}
-        {canAdd && <small className="muted pf-tip"><span className="pf-drop">파일을 화면에 끌어다 놓거나 캡처를 붙여넣기(Ctrl+V) 해도 됩니다. </span>PDF·사진, 한 개 {MAX_FILE_MB}MB·{max}개까지, {pay ? `${FILE_KEEP_YEARS}년 보관` : `저장한 뒤 ${FILE_KEEP_YEARS}년 보관. 저장하기 전에는 같은 항목을 다시 골랐을 때만 보이고, ${UNLINKED_KEEP_DAYS}일 안에 저장하지 않으면 지워집니다.`}</small>}
+        {canAdd && <small className="muted pf-tip"><span className="pf-drop">파일을 화면에 끌어다 놓거나 캡처를 붙여넣기(Ctrl+V) 해도 됩니다. </span>PDF·사진, 한 개 {MAX_FILE_MB}MB·{max}개까지, {pay ? `${FILE_KEEP_YEARS}년 보관` : `저장한 뒤 ${FILE_KEEP_YEARS}년 보관. 저장하기 전에는 같은 항목을 다시 선택했을 때만 표시되고, ${UNLINKED_KEEP_DAYS}일 안에 저장하지 않으면 삭제됩니다.`}</small>}
       </div>
       {canAdd && !canEdit && <small className="muted">승인이 난 페이먼트라 증빙을 추가만 할 수 있고, 추가한 파일에는 「{LATE_LABEL}」로 표시됩니다.</small>}
       {canAdd && full && err !== FULL && <small className="muted">{FULL}</small>}
@@ -464,7 +464,7 @@ function Box({ target, pay, party, files, canAdd, canEdit: could, approving }: P
                   {j.error ? (
                     <>
                       {j.again && <button type="button" className="btn mini" aria-disabled={j.checking || undefined} data-retry="1" aria-label={`${called(list.length + i)} 다시 올리기`} onClick={(e) => jobClick(e, j, () => retry(j))}>다시 올리기</button>}
-                      <button type="button" className="btn mini" aria-disabled={j.checking || undefined} aria-label={`${called(list.length + i)} 지우기`} onClick={(e) => jobClick(e, j, () => forget(j))}>{j.checking ? "확인 중" : "지우기"}</button>
+                      <button type="button" className="btn mini" aria-disabled={j.checking || undefined} aria-label={`${called(list.length + i)} 삭제`} onClick={(e) => jobClick(e, j, () => forget(j))}>{j.checking ? "확인 중" : "삭제"}</button>
                     </>
                   ) : (
                     <button type="button" className="btn mini" aria-label={`${called(list.length + i)} 올리기 취소`} onClick={(e) => jobClick(e, j, () => cancel(j))}>취소</button>

@@ -38,7 +38,7 @@ describe("지급예정일 저장·승인", () => {
   });
   it("먼저 끝난 결재: 내가 고친 날짜가 저장되지 않았을 때만 두 날짜를 알린다", () => {
     expect(dueLateText(B, { iso: C, seen: "", shown: A })).toMatch(/2026\.12\.24.*저장하지 않았습니다.*2026\.12\.20/);
-    expect(dueLateText(B, { iso: "", seen: A, shown: A })).toMatch(/빈칸.*2026\.12\.20/);
+    expect(dueLateText(B, { iso: "", seen: A, shown: A })).toMatch(/미입력.*2026\.12\.20/);
     expect(dueLateText("", { iso: C, seen: A, shown: A })).toMatch(/2026\.12\.24.*빈칸/);
     expect(dueLateText(B, { iso: A, seen: "", shown: A })).toBe(""); // 고치지 않음
     expect(dueLateText(B, { iso: B, seen: "", shown: A })).toBe(""); // 저장된 날짜와 같음

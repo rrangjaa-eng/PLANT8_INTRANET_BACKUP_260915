@@ -70,7 +70,7 @@ const lineWith = (cate: number, c: import("mysql2/promise").PoolConnection) =>
   exec("INSERT INTO QUOTATION_LINE (pro_num, cate1_num, cate2_num, quo_remark, app_date) VALUES (0, ?, ?, ?, '2026-12-17 00:00:00')", [c1, cate, T], c);
 const inUse = (n: number) => async (db: Parameters<typeof usageOfCate>[2]) => {
   const used = await usageOfCate(2, n, db);
-  return used ? `쓰이고 있어 ${used}` : "";
+  return used ? `사용 중이어서 ${used}` : "";
 };
 
 describe("분류 지우기와 줄 저장이 겹칠 때", () => {
@@ -85,7 +85,7 @@ describe("분류 지우기와 줄 저장이 겹칠 때", () => {
     await wait(300);
     save.release();
     await save.done;
-    expect(await del).toMatch(/쓰이고 있어 1/);
+    expect(await del).toMatch(/사용 중이어서 1/);
     expect(await one("SELECT NUM FROM REPORT_CATEGORY2 WHERE NUM = ?", [c2])).toBeDefined();
     await exec("DELETE FROM QUOTATION_LINE WHERE quo_remark = ?", [T]);
   });
@@ -104,14 +104,14 @@ describe("분류 지우기와 줄 저장이 겹칠 때", () => {
     await wait(300);
     release();
     expect(await del).toBe(true);
-    expect(await save).toMatch(/그사이 없어졌습니다/);
+    expect(await save).toMatch(/그사이 삭제되었습니다/);
     expect(await one("SELECT num FROM QUOTATION_LINE WHERE cate2_num = ?", [extra])).toBeUndefined();
   });
 
   it("고치는 줄에 이미 적힌(분류표에 없는) 옛 분류는 그대로 저장할 수 있다", async (ctx) => {
     if (!up) return ctx.skip();
     await expect(tx((c) => resolveCategory(c1, 987654, "", "", c, { cate1: c1, cate2: 987654 }))).resolves.toBeDefined();
-    await expect(tx((c) => resolveCategory(c1, 987654, "", "", c))).rejects.toThrow(/그사이 없어졌습니다/);
+    await expect(tx((c) => resolveCategory(c1, 987654, "", "", c))).rejects.toThrow(/그사이 삭제되었습니다/);
   });
 });
 

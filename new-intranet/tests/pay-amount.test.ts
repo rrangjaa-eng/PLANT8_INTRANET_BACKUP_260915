@@ -119,7 +119,7 @@ describe("반려 메일의 금액·날짜 표기", () => {
       rejectMail({ payment: { num: 7, com_name: "가", pay_money, pay_date }, projectName: "행사", step: "adminReject", actorName: "관리", reason: "확인", writerName: "작성" }).text;
     expect(mail("1,100,000원", "2026-12-24")).toContain("- 금액: 1,100,000원\n- 지급희망일: 2026.12.24");
     expect(mail("1100000", "2026.1.5")).toContain("- 금액: 1,100,000원\n- 지급희망일: 2026.01.05");
-    expect(mail("미정", "")).toContain("- 금액: 미정\n- 반려한 사람:");
+    expect(mail("미정", "")).toContain("- 금액: 미정\n- 반려자:");
   });
   it("빈 값 줄은 빼고, 여러 줄 사유는 들여 쓰고, 바로가기·보낸 곳 줄을 단다", async () => {
     const { rejectMail } = await import("@/lib/mail");

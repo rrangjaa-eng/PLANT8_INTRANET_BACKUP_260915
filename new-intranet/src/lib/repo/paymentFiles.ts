@@ -54,7 +54,7 @@ const viewOf = (f: FileRow): FileView => ({
 
 const NO_PAY = "페이먼트를 찾을 수 없습니다. 그사이 삭제되었을 수 있습니다.";
 const NO_FILE = "첨부 파일을 찾을 수 없습니다. 그사이 제외되었을 수 있습니다.";
-const NO_LINES = "파일을 첨부할 항목을 찾을 수 없습니다. 실행가·페이먼트 등록 화면에서 다시 골라 주세요.";
+const NO_LINES = "파일을 첨부할 항목을 찾을 수 없습니다. 실행가·페이먼트 등록 화면에서 다시 선택해 주세요.";
 const UNKNOWN = "확인할 수 없음";
 /** 저장하기 전 증빙의 변경 기록 제목 */
 const UNSAVED = "저장하지 않은 페이먼트";
@@ -144,9 +144,9 @@ export async function projectFiles(me: Member, project: Project): Promise<{ id: 
 async function linesOpen(t: { pro: number; lines: number[] }, found: (LineState & { num: number; quo_company: string | null })[], db?: Db) {
   if (found.length !== t.lines.length) throw new FormError(NO_LINES);
   if (await anyPaymentFor(t.pro, t.lines, db)) throw new FormError("그사이 이 항목의 페이먼트가 만들어졌습니다. 그 페이먼트를 열어 첨부해 주세요.");
-  if (t.lines.join(",").length > QUO_NUM_LEN) throw new FormError(`한 페이먼트에 묶은 항목이 너무 많습니다(${t.lines.length}건). 항목을 나눠 다시 골라 주세요.`);
+  if (t.lines.join(",").length > QUO_NUM_LEN) throw new FormError(`한 페이먼트에 묶은 항목이 너무 많습니다(${t.lines.length}건). 항목을 나눠 다시 선택해 주세요.`);
   const shut = found.find((l) => !isOpenLine(l));
-  if (shut) throw new FormError(`그사이 고른 항목이 페이먼트로 올릴 수 없는 상태(${lineStatusOf(shut)})로 바뀌어 첨부하지 않았습니다. 실행가·페이먼트 등록 화면에서 확인해 주세요.`);
+  if (shut) throw new FormError(`그사이 선택한 항목이 페이먼트로 올릴 수 없는 상태(${lineStatusOf(shut)})로 바뀌어 첨부하지 않았습니다. 실행가·페이먼트 등록 화면에서 확인해 주세요.`);
   const why = groupPickProblem(found.map((l) => l.quo_company));
   if (why) throw new FormError(`첨부하지 않았습니다. ${why}`);
 }
@@ -259,7 +259,7 @@ const notSame = async (me: Member, t: Target, d: { bytes: number; crc: number },
   const [where, args] = "pay" in t ? ["L.pay_num = ?", [t.pay]] : ["F.draft_key = ? AND F.by_no = ? AND L.file_id IS NULL", [draftKey(t.pro, t.lines), me.neo_no]];
   if (await one(`SELECT 1 FROM app_file F LEFT JOIN app_payment_file L ON L.file_id = F.id WHERE ${where} AND NOT ${goneSql("F")} AND F.bytes = ? AND F.crc32 = ? LIMIT 1`, [...args, d.bytes, d.crc], db)) throw new SameFile(SAME);
 };
-const DROPPED = "보내던 화면이 올리기를 멈춰 첨부하지 않았습니다. 다시 눌러 주세요.";
+const DROPPED = "보내던 화면이 업로드를 중단해 첨부하지 않았습니다. 다시 눌러 주세요.";
 
 /** 화면을 연 뒤 승인이 났다: 첨부하면 뺄 수 없으므로 올린 사람에게 묻고 다시 보내야 한다 */
 export class LateAsk extends FormError {}
@@ -428,7 +428,7 @@ export async function attachDrafts(me: Member, pro: number, lines: number[], pay
   }
   const by = new Map<string, number>();
   for (const x of list) if (!mineIs(x, me)) by.set(x.by_name || x.by_id, (by.get(x.by_name || x.by_id) ?? 0) + 1);
-  return { n: ids.length, others: [...by].map(([name, n]) => `${name} 님이 올려 둔 증빙 ${n}개`).join(", ") };
+  return { n: ids.length, others: [...by].map(([name, n]) => `${name} 님이 등록한 증빙 ${n}개`).join(", ") };
 }
 
 export const FILES_CHANGED = "이 화면을 연 뒤에 증빙이 바뀌었습니다. 저장되지 않았으니 첨부한 증빙을 확인하고 다시 저장해 주세요.";
@@ -453,7 +453,7 @@ const noteGone = async (f: Closed, why: string, c: Db) => {
   if (f.pro_num === null) return;
   // 0 = 전환 전 시험 자료(cutoverFiles). 그때의 번호는 지금 다른 자료의 것이라 적지 않는다
   const title = !Number(f.pro_num) ? "전환 전 시험 자료" : f.last_pay ? `P.NO ${f.last_pay}` : UNSAVED;
-  await audit(SYSTEM, { kind: "payment", action: FILE_SWEEP_ACTION, num: f.last_pay, pro: Number(f.pro_num) || null, title, note: `${why}: ${fileSay(f)} (올린 사람 ${f.by_name})` }, c);
+  await audit(SYSTEM, { kind: "payment", action: FILE_SWEEP_ACTION, num: f.last_pay, pro: Number(f.pro_num) || null, title, note: `${why}: ${fileSay(f)} (등록자 ${f.by_name})` }, c);
 };
 
 /** ① 붙어 있지 않은 파일. before 를 주면 그때보다 먼저 떨어진 것(저장 전 파일 포함), 없으면 아직 어디에도 붙지 못한 것만: 저장 전 칸에 이미 붙었으면 닫지 않는다. 돌려주는 값 = 이번에 닫은 파일 */
@@ -462,7 +462,7 @@ const closeLoose = (id: number, before?: string) =>
     const f = await one<Closed>(`SELECT ${CLOSED} FROM app_file WHERE id = ? AND purged_at IS NULL${before ? " AND unlinked_at <= ?" : " AND draft_key IS NULL"} FOR UPDATE`, before ? [id, before] : [id], c);
     if (!f || (await one("SELECT 1 FROM app_payment_file WHERE file_id = ?", [id], c))) return undefined;
     await exec("UPDATE app_file SET purged_at = ?, draft_key = NULL, token = NULL WHERE id = ?", [nowKst(), id], c);
-    if (before) await noteGone(f, `떨어진 지 ${UNLINKED_KEEP_DAYS}일이 지난 증빙의 열람 종료(곧 내용을 지움)`, c);
+    if (before) await noteGone(f, `떨어진 지 ${UNLINKED_KEEP_DAYS}일이 지난 증빙의 열람 종료(곧 내용을 삭제함)`, c);
     return f;
   }, undefined, CLOSE_TX);
 
@@ -473,7 +473,7 @@ const closeOld = (id: number, pay: number | null) =>
     const f = await one<Closed>(`SELECT ${CLOSED} FROM app_file WHERE id = ? AND purged_at IS NULL FOR UPDATE`, [id], c);
     if (!f) return undefined;
     await exec("UPDATE app_file SET purged_at = ? WHERE id = ?", [nowKst(), id], c);
-    await noteGone(f, `보관 기간(${FILE_KEEP_YEARS}년)이 지난 증빙의 열람 종료(곧 내용을 지움)`, c);
+    await noteGone(f, `보관 기간(${FILE_KEEP_YEARS}년)이 지난 증빙의 열람 종료(곧 내용을 삭제함)`, c);
     return f;
   }, undefined, CLOSE_TX);
 
@@ -491,13 +491,13 @@ async function wipe(id: number): Promise<boolean> {
     await removeFile(f.obj_key);
   } catch (e) {
     // purged_at 을 이미 지금으로 바꿔 두어 맨 뒤에 다시 선다
-    logError("files", "첨부 파일 내용을 지우지 못함(다음에 다시 함)", e);
+    logError("files", "첨부 파일 내용을 삭제하지 못함(다음 회차에 다시 시도)", e);
     return false;
   }
   return tx(async (c) => {
     if (!(await exec("UPDATE app_file SET wiped_at = ? WHERE id = ? AND purged_at = ? AND wiped_at IS NULL", [nowKst(), id, mine], c)).affectedRows) return false;
     const x = await one<Closed>(`SELECT ${CLOSED} FROM app_file WHERE id = ?`, [id], c);
-    if (x) await noteGone(x, "증빙의 내용을 지움", c);
+    if (x) await noteGone(x, "증빙의 내용을 삭제함", c);
     return true;
   }, undefined, CLOSE_TX);
 }
@@ -536,7 +536,7 @@ async function pruneNow(): Promise<number> {
       for (const f of list)
         if ((await exec("UPDATE app_file SET unlinked_at = ? WHERE id = ? AND unlinked_at IS NULL", [now, f.id], c)).affectedRows) names.push(fileSay(f));
       if (!num || !names.length) return;
-      await audit(SYSTEM, { kind: "payment", action: FILE_SWEEP_ACTION, num, pro: list[0].pro_num, title: `P.NO ${num}`, before: { [FILE_NAMES]: names.join(", ") }, note: `예전 인트라넷 자료 가져오기나 전환으로 페이먼트가 없어져 증빙 ${names.length}개가 떨어졌습니다. ${UNLINKED_KEEP_DAYS}일 뒤 지웁니다.` }, c);
+      await audit(SYSTEM, { kind: "payment", action: FILE_SWEEP_ACTION, num, pro: list[0].pro_num, title: `P.NO ${num}`, before: { [FILE_NAMES]: names.join(", ") }, note: `예전 인트라넷 자료 가져오기나 전환으로 페이먼트가 없어져 증빙 ${names.length}개가 떨어졌습니다. ${UNLINKED_KEEP_DAYS}일 뒤 삭제합니다.` }, c);
     }, undefined, CLOSE_TX);
   const before = await ago(UNLINKED_KEEP_DAYS, "DAY");
   const go = new Set<number>();
@@ -567,6 +567,6 @@ let pruned = -Infinity;
 export async function pruneSoon(at = Date.now()): Promise<boolean> {
   if (at - pruned < PRUNE_EVERY) return false;
   pruned = at;
-  await pruneFiles().catch((e) => logError("files", "지난 첨부 파일을 지우지 못함", e));
+  await pruneFiles().catch((e) => logError("files", "지난 첨부 파일을 삭제하지 못함", e));
   return true;
 }

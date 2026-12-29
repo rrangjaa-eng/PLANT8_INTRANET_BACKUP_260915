@@ -1,5 +1,5 @@
 /** 지금 목록에 없는 것을 골라 둔 칸에 보이는 글. 부품이 값을 쥔 칸(아래)과 그렇지 않은 칸(FormKeeper)이 함께 쓴다 */
-export const goneText = (name: string) => `${name} (지금은 고를 수 없음, 다시 골라 주세요)`;
+export const goneText = (name: string) => `${name} (지금은 선택할 수 없음, 다시 선택해 주세요)`;
 
 /**
  * 고르는 칸에 쥔 값이 지금 목록에 없으면(그사이 사용 중지·삭제) 그 값의 선택지를 그대로 둔다.

@@ -61,7 +61,7 @@ export function SimilarNameInput({ label, name, defaultValue, prefill, maxLength
       <label className="span2">{label}<input ref={box} name={name} defaultValue={prefill ?? defaultValue} required maxLength={maxLength} /></label>
       {taken && (
         <div className="wide note-box" role="status">
-          이미 등록된 {what}입니다: <b>{taken.name}</b>{taken.note && ` (${taken.note})`}. 목록에서 찾아 써 주세요.
+          이미 등록된 {what}입니다: <b>{taken.name}</b>{taken.note && ` (${taken.note})`}. 목록에서 찾아 선택해 주세요.
         </div>
       )}
       {hits.length > 0 && (

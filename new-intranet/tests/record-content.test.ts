@@ -204,7 +204,7 @@ describe("로그인 잠금 풀기 안내", () => {
   };
   it("허용된 계정은 다시 로그인할 수 있다고, 차단된 계정은 허용으로 바꿔야 한다고 알린다", async (ctx) => {
     if (!up) return ctx.skip();
-    expect(await unlock(1)).toContain("지금 비밀번호로 다시 로그인할 수 있습니다");
+    expect(await unlock(1)).toContain("현재 비밀번호로 다시 로그인할 수 있습니다");
     for (const t of ["fone_member", "app_member_auth"]) await exec(`DELETE FROM ${t} WHERE neo_id = ?`, [LOCKED]);
     const msg = await unlock(0);
     expect(msg).toContain("「허용」으로 바꿔야 로그인할 수 있습니다");
@@ -227,7 +227,7 @@ describe("기록 칸 이름표와 글", () => {
     expect(calls.filter((l) => !/\bpro: /.test(l))).toEqual([]);
   });
   it("대조표 제외 확인 창은 함께 지워지는 비용 메모도 말한다", () =>
-    expect(fs.readFileSync("src/app/(app)/ledger/page.tsx", "utf8")).toContain("금액과 비용 메모가 지워지고"));
+    expect(fs.readFileSync("src/app/(app)/ledger/page.tsx", "utf8")).toContain("금액과 비용 메모가 삭제되고"));
   it("src 의 글이 가리키는 deploy·scripts·docs·sql 파일은 실제로 있다", () => {
     const files = (fs.readdirSync("src", { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f)).map((f) => path.join("src", f));
     const bad = files.flatMap((f) =>
