@@ -2,19 +2,16 @@ import { pool, rows, type Db } from "../db";
 import { addDaysIso, kstTodayIso, showDate } from "../dates";
 import { isAccountKey, LIVE_SAVES } from "../audit";
 import { parseDetail } from "../auditLabels";
-import { sqlMoney, toInt } from "../money";
 import { nameKey, sameName, teamName, type Member } from "../roles";
 import { teamNameSql } from "../roleSql";
-import { isRequestSql } from "../round";
 import { paymentStage } from "../rules";
 import { DUE_WITH_APPROVAL } from "./paymentAudit";
 import { changedSinceRejects } from "./paymentReject";
-import { getPayments, visiblePaymentNums, type Payment } from "./payments";
+import { getPayments, type Payment } from "./payments";
 
 /**
  * 결재 화면이 결재자·등록자에게 알려 주는 것들(여러 명이 쓸 때 보고서 6·14·25번. 11번 「반려 뒤 바뀐 것」은 paymentReject.ts). 모두 보이기만 하고 승인을 막지 않는다.
  *  - 지급예정일·업체 계좌가 바뀜: 따로 적지 않고 변경 기록(app_audit_log)에서 읽는다
- *  - 같은 업체·금액이 다른 건에도 있음
  * 규칙은 여러 건을 한 번에 읽는 함수 하나씩이다: 요청서 화면은 한 건으로, 목록(listSigns)은 보이는 건 모두로 부른다.
  */
 
@@ -104,57 +101,18 @@ const firstPaidAt = async (companies: string[], db: Db) =>
     `SELECT ${teamNameSql("A.com_name")} k, MIN(A.app_date) at FROM QUOTATION_PAYMENT A WHERE ${teamNameSql("A.com_name")} IN (${marks(companies.length)}) GROUP BY k`, companies, db))
     .flatMap((x) => (x.at ? [[nameKey(x.k), String(x.at)] as const] : [])));
 
-/* ───── 같은 업체·금액 ───── */
-
-/** list: 볼 수 있는 건 모두(새것부터, 몇 개를 보일지는 화면이 정한다), hidden: 볼 수 없는 건 수 */
-export type SameMoney = { list: { num: number; project_name: string | null; app_date: string | null }[]; hidden: number };
-type Money = Pick<Payment, "num" | "com_name" | "pay_money">;
-/**
- * 업체와 지급 금액이 같은 다른 페이먼트의 번호(승인요청 전·반려된 것 포함). 나눠 낸 것일 수도 있어 막지 않고 보이기만 한다.
- * 최근 1년에 만들었거나 승인요청한 것만(매달 같은 금액을 내는 업체의 옛 건이 쌓여 표시가 뜻을 잃지 않게. 오래 임시저장했다 최근에 올린 건은 든다).
- */
-async function sameMoneyNums(pays: Money[], today: string, db: Db): Promise<Map<number, number[]>> {
-  const list = pays.filter((p) => teamName(p.com_name) && toInt(p.pay_money));
-  if (!list.length) return new Map();
-  const names = [...new Set(list.map((p) => teamName(p.com_name)))], sums = [...new Set(list.map((p) => toInt(p.pay_money)))], from = addDaysIso(today, -365);
-  const keyOf = (com: string | null, money: number) => `${money}|${nameKey(com)}`;
-  const byKey = new Map<string, number[]>();
-  for (const r of await rows<{ num: number; com_name: string | null; money: number }>(
-    `SELECT A.num, A.com_name, ${sqlMoney("A.pay_money")} money FROM QUOTATION_PAYMENT A
-      WHERE ${teamNameSql("A.com_name")} IN (${marks(names.length)}) AND ${sqlMoney("A.pay_money")} IN (${marks(sums.length)})
-        AND (A.app_date >= ? OR EXISTS (SELECT 1 FROM app_approval_log LQ WHERE LQ.target = 'payment' AND LQ.target_num = A.num AND ${isRequestSql("payment", "LQ.")} AND LQ.created_at >= ?))
-      ORDER BY A.num DESC`,
-    [...names, ...sums, from, from], db)) {
-    const k = keyOf(r.com_name, Number(r.money));
-    byKey.set(k, [...(byKey.get(k) ?? []), Number(r.num)]);
-  }
-  return new Map(list.map((p) => [Number(p.num), (byKey.get(keyOf(p.com_name, toInt(p.pay_money))) ?? []).filter((n) => n !== Number(p.num))]));
-}
-/** 볼 수 있는 건만 번호를 보이고 나머지는 수만 센다. 찾은 뒤 그사이 지워진 건은 뺀다 */
-export async function sameMoneyOf(me: Member, p: Money, today = kstTodayIso(), db: Db = pool()): Promise<SameMoney> {
-  const nums = (await sameMoneyNums([p], today, db)).get(Number(p.num)) ?? [];
-  const all = nums.length ? await getPayments(nums, db) : [];
-  if (!all.length) return { list: [], hidden: 0 };
-  const see = await visiblePaymentNums(me, all);
-  const names = new Map((await rows<{ pro_num: number; project_name: string | null }>(
-    `SELECT pro_num, project_name FROM fone_project WHERE pro_num IN (${marks(all.length)})`, all.map((x) => x.pro_num), db)).map((x) => [Number(x.pro_num), x.project_name]));
-  const list = all.filter((x) => see.has(x.num)).sort((a, b) => b.num - a.num).map((x) => ({ num: x.num, project_name: names.get(Number(x.pro_num)) ?? null, app_date: x.app_date }));
-  return { list, hidden: all.length - list.length };
-}
-
 /* ───── 목록 ───── */
 
 /** 표시 이름: 요청서 화면과 목록이 같은 말을 쓴다 */
-export const SIGN = { account: "계좌 바뀜", same: "같은 업체·금액", changed: "반려 뒤 바뀜" } as const;
+export const SIGN = { account: "계좌 바뀜", changed: "반려 뒤 바뀜" } as const;
 /**
  * 목록에서 바로 승인할 수 있는 건에 붙일 표시(페이먼트 번호 → 이름들). 요청서를 열지 않고 승인해도 놓치지 않게 요청서 화면과 같은 규칙으로 본다.
  * 표시가 없는 건은 넣지 않는다. 질의 수는 건수와 상관없다.
  */
-export async function listSigns(pays: (Money & Parameters<typeof paymentStage>[0])[], today = kstTodayIso(), db: Db = pool()): Promise<Map<number, string[]>> {
+export async function listSigns(pays: (Pick<Payment, "num" | "com_name"> & Parameters<typeof paymentStage>[0])[], today = kstTodayIso(), db: Db = pool()): Promise<Map<number, string[]>> {
   if (!pays.length) return new Map();
-  const [edits, same, changed] = await Promise.all([
+  const [edits, changed] = await Promise.all([
     accountEdits(pays.map((p) => p.com_name), today, db),
-    sameMoneyNums(pays, today, db),
     rows<{ n: number }>(`SELECT pay_num n FROM app_payment_reject WHERE pay_num IN (${marks(pays.length)})`, pays.map((p) => p.num), db)
       // 목록 줄에는 따로 둔 내용(body_*)이 없을 수 있어 다시 읽는다
       .then(async (x) => (x.length ? changedSinceRejects((await getPayments(x.map((r) => r.n), db)).filter((p) => paymentStage(p) === "open"), db) : new Map<number, unknown[]>())),
@@ -162,7 +120,7 @@ export async function listSigns(pays: (Money & Parameters<typeof paymentStage>[0
   const out = new Map<number, string[]>();
   for (const p of pays) {
     const n = Number(p.num);
-    const signs = [edits.has(nameKey(p.com_name)) && SIGN.account, !!same.get(n)?.length && SIGN.same, !!changed.get(n)?.length && SIGN.changed].filter((x) => x !== false);
+    const signs = [edits.has(nameKey(p.com_name)) && SIGN.account, !!changed.get(n)?.length && SIGN.changed].filter((x) => x !== false);
     if (signs.length) out.set(n, signs);
   }
   return out;

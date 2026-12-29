@@ -41,7 +41,7 @@ import { lockTaxRules } from "@/lib/settings";
 import { TAX_NONE } from "@/lib/taxFormula";
 import { applyPaymentAction, deletePayment, PAYMENT_DELETE_VER, dropFrozenCalc, freezePayCalcs, countPayments, getPayment, LinesMoved, listPayments, lockPaymentWithLines, madeBy, nextAwaiting, PAYMENT_LOCK_TX, PAYMENT_BODY, PAYMENT_VER, paymentUnfinished, QUEUE_ORDER, requestedAt, saveDueChecked, saveDuesChecked, savePayment } from "@/lib/repo/payments";
 import { dueSeenOf } from "@/lib/round";
-import { accountEdited, auditDue, dueChanges, sameMoneyOf } from "@/lib/repo/paymentSigns";
+import { accountEdited, auditDue, dueChanges } from "@/lib/repo/paymentSigns";
 import { payRecord } from "@/lib/repo/paymentAudit";
 import { changedSinceReject } from "@/lib/repo/paymentReject";
 import { awaitingCount } from "@/lib/repo/awaiting";
@@ -684,24 +684,6 @@ describe("결재 흐름 (로컬 DB)", () => {
     expect(await shown(10)).toBe(false);
     await exec("DELETE FROM app_payment_due WHERE pay_num = ?", [n]);
     await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [n]); // 등록일을 옛날로 바꾼 건: 다른 시험이 「전부터 거래」로 보지 않게
-  });
-  it("같은 업체·금액: 볼 수 없는 건은 번호 대신 수만", async (ctx) => {
-    if (!up) return ctx.skip();
-    const a = await pay(staff, "777,000"), b = await pay(staff, "777000"), l = await pay(lead, "777,000");
-    const of = async (m: Member) => sameMoneyOf(m, (await getPayment(a))!);
-    expect((await of(admin)).list.map((x) => x.num).sort()).toEqual([b, l].sort());
-    const s = await of(staff);
-    expect([s.list.map((x) => x.num), s.hidden]).toEqual([[b], 1]);
-    expect((await sameMoneyOf(admin, (await getPayment(await pay(staff, "778,000")))!)).list).toEqual([]);
-    // 내가 올린 건은 프로젝트를 볼 수 없게 된 뒤에도 보인다(불편-29). 남의 건은 수로만
-    const target = (await getPayment(a))!;
-    await exec("UPDATE fone_project SET subteam = '__q다른팀' WHERE pro_num = ?", [pro]);
-    try {
-      const h = await sameMoneyOf(staff, target);
-      expect([h.list.map((x) => x.num), h.hidden]).toEqual([[b], 1]);
-    } finally {
-      await exec("UPDATE fone_project SET subteam = ? WHERE pro_num = ?", [T, pro]);
-    }
   });
   it("업체 계좌를 바꾼 사람과 날을 30일 동안 보인다. 계좌번호는 가려진 채로", async (ctx) => {
     if (!up) return ctx.skip();
