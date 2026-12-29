@@ -83,11 +83,14 @@ export function cleanFileName(raw: string, mime: FileMime): string {
 
 export const showBytes = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
 
+/** 승인이 난 뒤 추가한 증빙의 표시(목록·바로 보기·「증빙 모두 받기」 파일 이름) */
+export const LATE_LABEL = "승인 뒤 추가";
+
 /** 화면에 넘기는 파일 한 개 */
-export type FileView = { id: number; name: string; mime: string; bytes: number; kind: string; by: string; at: string; late: boolean; gone: boolean };
+export type FileView = { id: number; name: string; mime: string; bytes: number; kind: string; by: string; at: string; late: boolean; gone: boolean; /** 올리기 번호(FILE_TOKEN). 답을 못 받은 올리기가 이미 붙었는지 화면이 알아본다 */ token?: string };
 /** 바로 보기에서 증빙 옆에 두는 지급 내용 */
 export type PayFacts = { num: number; company: string; project: string; supply: string; tax: string; taxAmount: string; pay: string; /** bankAccount.shownAccount */ account: Account & { sure: boolean }; remark: string };
-export type FilesReply = { ok: boolean; msg?: string; files?: FileView[]; facts?: PayFacts; /** 화면을 연 뒤 승인이 나, 첨부하면 뺄 수 없다. 물어본 뒤 late=1 로 다시 보낸다 */ late?: boolean; /** 이미 취소한 번호다. 다시 올리려면 새 번호로 보낸다 */ closed?: boolean; /** 취소하려던 파일이 이미 붙어 있다 */ attached?: boolean; /** 답을 받지 못해 됐는지 알 수 없다(브라우저가 적는다). 같은 요청을 다시 보내도 두 번 되지 않는다(FILE_TOKEN) */ unknown?: boolean };
+export type FilesReply = { ok: boolean; msg?: string; files?: FileView[]; facts?: PayFacts; /** 지금 제외·종류 바꾸기가 되는가 */ edit?: boolean; /** 결재 지문(PAYMENT_BODY) */ ver?: string; /** 화면을 연 뒤 승인이 나, 첨부하면 뺄 수 없다. 물어본 뒤 late=1 로 다시 보낸다 */ late?: boolean; /** 이미 취소한 번호다. 다시 올리려면 새 번호로 보낸다 */ closed?: boolean; /** 취소하려던 파일이 이미 붙어 있다 */ attached?: boolean; /** 답을 받지 못해 됐는지 알 수 없다(브라우저가 적는다). 같은 요청을 다시 보내도 두 번 되지 않는다(FILE_TOKEN) */ unknown?: boolean };
 /** 화면에 보이는 증빙의 지문. 승인요청 때 함께 보내, 화면에서 본 것과 지금 붙은 것이 같은지 서버가 확인한다 */
 export const filesSeen = (list: Pick<FileView, "id" | "kind" | "gone">[]) => list.length + ":" + [...list].sort((a, b) => a.id - b.id).map((f) => `${f.id}-${(FILE_KINDS as readonly string[]).indexOf(f.kind)}${f.gone ? "x" : ""}`).join(",");
 /** 올리는 파일의 이름(encodeURIComponent). 주소에 실으면 접속 기록에 이름이 남는다 */

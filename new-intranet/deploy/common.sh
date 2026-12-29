@@ -857,6 +857,7 @@ file_bucket_json() {
 }
 # 첨부 파일 버킷 확인. 자동 배포와 손 배포가 새 버전을 올리기 전에 부른다(check_db_protection 과 같은 자리).
 # 준비가 안 됐으면 무엇이 빠졌는지 적고 1을 돌려준다(배포는 멈추고 운영은 기존 버전 그대로). 만들기·고치기는 deploy/setup-files.sh
+FILE_WEB_OK=checked
 check_file_bucket() {
   local j bad=()
   if ! j="$(file_bucket_json)" || [ -z "$j" ]; then
@@ -872,6 +873,8 @@ check_file_bucket() {
       || bad+=("보관 기간 규칙이 「${FILE_DELETE_DAYS}일 뒤 삭제」 하나가 아님")
     [ "$(jq -r '.softDeletePolicy.retentionDurationSeconds // 0' <<<"$j")" -ge "$((FILE_SOFT_DELETE_DAYS * 86400))" ] \
       || bad+=("지운 파일을 되살릴 수 있는 기간이 ${FILE_SOFT_DELETE_DAYS}일보다 짧음")
+    # 자동 배포 계정은 버킷의 권한 목록을 볼 수 없다. setup-files.sh 가 웹 전용 계정의 권한까지 확인한 뒤에만 붙이는 표시로 본다
+    [ "$(jq -r '.labels["web-access"] // empty' <<<"$j")" = "$FILE_WEB_OK" ] || bad+=("웹 전용 계정의 파일 권한을 확인한 표시가 없음(setup-files.sh 를 끝까지 돌리지 않음)")
   fi
   if [ "${#bad[@]}" -gt 0 ]; then
     printf '첨부 파일 버킷이 준비되지 않아 배포하지 않습니다: %s\n' "${bad[@]}" >&2

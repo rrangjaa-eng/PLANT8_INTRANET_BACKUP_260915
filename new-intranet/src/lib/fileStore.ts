@@ -33,17 +33,34 @@ export async function putFile(key: string, data: Uint8Array, mime: string): Prom
   await r.body?.cancel();
 }
 
-/** 내용을 흘려보낸다. 없으면 null */
-export async function openFile(key: string): Promise<ReadableStream<Uint8Array> | null> {
+/**
+ * 내용을 흘려보낸다. 없으면 null. 보관함이 답하지 않거나 보내다 멈추면 TIMEOUT 뒤 끊는다(받는 쪽이 느린 것은 세지 않는다: 다음 조각을 기다리는 동안만 잰다).
+ * signal: 받는 화면이 닫혔으면 보관함에서 받는 것도 그만둔다
+ */
+export async function openFile(key: string, signal?: AbortSignal): Promise<ReadableStream<Uint8Array> | null> {
   if (!bucket()) {
     const p = localPath(key);
     if (!fs.existsSync(p)) return null;
     return Readable.toWeb(fs.createReadStream(p)) as ReadableStream<Uint8Array>;
   }
-  const r = await gcpFetch(`${objectUrl(bucket(), key)}?alt=media`);
+  const stop = new AbortController();
+  const timed = async <T>(p: Promise<T>): Promise<T> => {
+    const t = setTimeout(() => stop.abort(new Error("보관함이 답하지 않음")), TIMEOUT);
+    return p.finally(() => clearTimeout(t));
+  };
+  const r = await timed(gcpFetch(`${objectUrl(bucket(), key)}?alt=media`, { signal: AbortSignal.any([stop.signal, ...(signal ? [signal] : [])]) }));
+  if (!r.ok || !r.body) await r.body?.cancel();
   if (r.status === 404) return null;
   if (!r.ok || !r.body) throw new Error(`첨부 파일 읽기 실패 ${r.status}`);
-  return r.body;
+  const from = r.body.getReader();
+  return new ReadableStream<Uint8Array>({
+    async pull(c) {
+      const x = await timed(from.read());
+      if (x.done) c.close();
+      else c.enqueue(x.value);
+    },
+    cancel: (why) => from.cancel(why),
+  }, { highWaterMark: 0 });
 }
 
 /** 내용이 있는가(받지 않고 묻기만) */

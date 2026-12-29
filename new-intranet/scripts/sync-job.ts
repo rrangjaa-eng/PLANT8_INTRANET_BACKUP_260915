@@ -20,6 +20,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import bcrypt from "bcryptjs";
 import mysql from "mysql2/promise";
+import { dropCutoverFiles } from "../src/lib/cutoverFiles";
 import { connectionOptions, pool, nowKst, tx, type Db } from "../src/lib/db";
 import { applyAppTables, rehash } from "./dbSetup";
 import { fitOldTables, MIGRATE_LOCK, MIGRATE_WAIT_SEC, oldTablesWhole } from "../src/lib/schema";
@@ -714,6 +715,7 @@ export async function cutoverBody(
   }
   log(`비밀번호: 새 직원 ${r.made}명 만듦, 예전 인트라넷에서 방금 바뀐 ${changed}명 맞춤, 양쪽에서 바꿔 새 인트라넷 것을 둔 ${own}명, 나머지는 그대로`);
   // 시험 자료의 번호에 붙은 기록은 비운다. 시스템 설정(app_setting)·변경 기록(app_audit_log)·비밀번호(app_member_auth)는 남긴다
+  log(`시험 기간의 증빙 ${await dropCutoverFiles()}개를 뗌(내용은 며칠 뒤 지움)`);
   for (const w of CUTOVER_WIPE) {
     await pool().query(wipeSql(w));
     log(`비움: ${w.table}`);
@@ -1053,7 +1055,7 @@ export async function work(project: string, bucket: string, instance: string, da
     keepDays(); // 날수 설정이 없으면 반영하기 전에 멈춘다
     await keepDump(bucket, d, ref);
     // 비밀번호와 「여기까지 반영함」은 자료와 한 번에 확정한다: 따로 적다가 실패하면 다음 회차가 같은 덤프를 다시 반영해 그사이 직원이 고친 것을 되돌린다
-    const r = await mergeAws(conn, names, { originKnown, beforeCommit: async (c, m) => {
+    const r = await mergeAws(conn, names, { originKnown, lastDump: dumpTimeKst(last), beforeCommit: async (c, m) => {
       const own = await ownPasswords(c, names.base, m.passwordChanged);
       for (const id of m.passwordChanged) {
         if (own.has(id)) {

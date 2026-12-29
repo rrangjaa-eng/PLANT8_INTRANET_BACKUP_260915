@@ -9,7 +9,8 @@ import { duePrefill, rejectLabel, rejectedStepOf } from "@/lib/rules";
 import { dueSeenOf } from "@/lib/round";
 import { shownName } from "@/lib/projectCode";
 import { personName } from "@/lib/personName";
-import { requestedAt, type PaymentRow } from "@/lib/repo/payments";
+import { PAYMENT_BODY, requestedAt, type PaymentRow } from "@/lib/repo/payments";
+import { verOf } from "@/lib/ver";
 import type { DueChange } from "@/lib/repo/paymentSigns";
 import { daysText } from "./Turn";
 import { PopLink } from "./Pop";
@@ -34,7 +35,7 @@ export function PayLeadCells({ p, waiting = false, signs }: { p: PaymentRow; wai
     <>
       <td className="nowrap code m-no" data-l="P.NO">{p.num}</td>
       <td className="wrap ev m-sub">{p.project_open ? <Link href={`/projects/${p.pro_num}/lines`}>{shownName(p.project_name)}</Link> : shownName(p.project_name)}</td>
-      <td className="wrap co m-title" title={(p.com_name ?? "").trim() || undefined}><PopLink kind="pay" href={`/payments/request?num=${p.num}`}>{payCompany(p)}</PopLink><FilesButton num={p.num} n={Number(p.file_n)} />
+      <td className="wrap co m-title" title={(p.com_name ?? "").trim() || undefined}><PopLink kind="pay" href={`/payments/request?num=${p.num}`}>{payCompany(p)}</PopLink><FilesButton num={p.num} n={Number(p.file_n)} ver={verOf(p, PAYMENT_BODY)} />
         {signs?.length ? <span className="sub signs"><PopLink kind="pay" href={`/payments/request?num=${p.num}`} title="페이먼트를 열어 확인해 주세요">{signs.join(" · ")}</PopLink></span> : null}</td>
       {waiting
         ? <td className="nowrap" data-l="승인요청">{orDash(showDate(requestedAt(p)))}<span className="sub">{daysText(requestedAt(p))}</span></td>
@@ -86,7 +87,7 @@ export function PayDueCell({ p, editable, approveForm, back, moved }: {
           </ActionForm>
         )}
         <PayDueField form={form} seen={dueSeenOf(p)} saved={p.due_date ?? ""} wish={duePrefill(p)} approve={approveForm} label={`P.NO ${p.num} 지급예정일`} />
-        <button className="btn mini" type="submit" form={form} formAction={savePayDue} aria-label={`P.NO ${p.num} 지급예정일 저장`}>저장</button>
+        <button className="btn mini" type="submit" form={form} formAction={savePayDue} data-files-free="" aria-label={`P.NO ${p.num} 지급예정일 저장`}>저장</button>
       </span>
       {note}
     </td>

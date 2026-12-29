@@ -75,6 +75,10 @@ describe("setup-files.sh", () => {
     expect(grants[0]).toContain(`storage buckets add-iam-policy-binding gs://${BUCKET} --member=${sa("WEB_SA_NAME")} --role=roles/storage.objectUser `);
     expect(grants[1]).toContain(`storage buckets add-iam-policy-binding gs://${BUCKET} --member=${sa("DEPLOY_SA_NAME")} --role=roles/storage.legacyBucketReader `);
     expect(r.stdout).toContain("완료");
+    // 배포가 보는 표시는 웹 계정의 권한을 확인한 뒤에만 붙인다
+    const at = (s: string) => r.calls.indexOf(s);
+    expect(at("get-iam-policy")).toBeGreaterThan(at("add-iam-policy-binding"));
+    expect(at("--update-labels=web-access=checked")).toBeGreaterThan(at("get-iam-policy"));
   });
   it("이미 있으면 다시 만들지 않고 같은 값으로 맞춘다", () => {
     const r = run(setup, { json: good, exists: true });
@@ -100,6 +104,7 @@ describe("setup-files.sh", () => {
     expect(r.status).toBe(1);
     expect(r.stdout).toContain("웹 전용 계정에 파일 권한이 들어가지 않았습니다");
     expect(r.stdout).not.toContain("완료:");
+    expect(r.calls).not.toContain("--update-labels"); // 표시가 없으니 자동 배포도 멈춘다
   });
   it("그 밖에 파일에 닿는 사람·계정을 쉬운 말로 보여 주기만 하고 빼지 않는다", () => {
     const more = [...granted, { role: "roles/storage.legacyObjectReader", members: [`projectViewer:${PROJECT}`] }, { role: "roles/storage.legacyBucketOwner", members: [`projectOwner:${PROJECT}`, `projectEditor:${PROJECT}`] }, { role: "roles/storage.objectViewer", members: ["group:someone"] }];
@@ -133,6 +138,7 @@ describe("배포 전 첨부 파일 버킷 확인", () => {
     ["버킷 단위 권한 꺼짐", { ...good, iamConfiguration: { ...good.iamConfiguration, uniformBucketLevelAccess: { enabled: false } } }, "버킷 단위로만 주는 설정"],
     ["보관 규칙 없음", { ...good, lifecycle: undefined }, "보관 기간 규칙"],
     ["더 일찍 지우는 규칙이 섞임", { ...good, lifecycle: { rule: [...good.lifecycle.rule, { action: { type: "Delete" }, condition: { age: 30 } }] } }, "보관 기간 규칙"],
+    ["웹 계정 권한을 확인하지 않음(설치가 도중에 멈춤)", { ...good, labels: undefined }, "웹 전용 계정"],
     ["소프트 삭제가 짧음", { ...good, softDeletePolicy: { retentionDurationSeconds: "604800" } }, "되살릴 수 있는 기간"],
   ])("%s: 멈추고 설치 명령을 안내한다", (_name, json, why) => {
     const r = check(json);

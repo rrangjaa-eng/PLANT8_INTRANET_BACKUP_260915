@@ -17,6 +17,7 @@ import { errorSummary, logError, logWarn } from "./log";
 import { isDerived, KIND_LABEL, parseDetail } from "./auditLabels";
 import { maskAccountNo, maskNumbersIn } from "./bankAccount";
 import { FILE_KEEP_YEARS } from "./fileKinds";
+import { FILE_NAMES } from "./fileLog";
 import { RESTORE_LOST_MARK, restoreHeld } from "./restoreHold";
 
 export type AuditKind = "project" | "line" | "payment" | "card" | "cardMaster" | "client" | "partner" | "member" | "setting" | "category" | "reserve" | "login";
@@ -91,7 +92,7 @@ export function valuesOf(row: RowLike, whole = false): Record<string, string> {
     }
     if (NOISE.has(k)) continue;
     const s = safe(k, full(v));
-    if (s) out[k] = cut(s);
+    if (s) out[k] = k === FILE_NAMES ? s : cut(s);
   }
   return out;
 }

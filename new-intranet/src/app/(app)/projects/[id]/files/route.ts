@@ -7,9 +7,10 @@ import { auditView } from "@/lib/audit";
 import { logError } from "@/lib/log";
 import { kstTodayDot } from "@/lib/dates";
 import { disposition, plain, read } from "@/lib/fileHttp";
-import { FILE_KEEP_YEARS } from "@/lib/fileKinds";
+import { FILE_KEEP_YEARS, LATE_LABEL } from "@/lib/fileKinds";
 import { openFile } from "@/lib/fileStore";
 import { projectFiles } from "@/lib/repo/paymentFiles";
+import { verOf } from "@/lib/ver";
 import { uniqueNames, zipFits, zipStream, type ZipEntry } from "@/lib/zip";
 
 export const dynamic = "force-dynamic";
@@ -20,10 +21,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const me = await requireUser();
   const p = await projectFor(me, idOf((await params).id));
   const files = await projectFiles(me, p);
-  const names = uniqueNames(files.map((f) => `P.NO ${f.pay} ${safe(f.company)}`.trim() + `/${f.kind}_${f.name}`));
+  const names = uniqueNames(files.map((f) => `P.NO ${f.pay} ${safe(f.company)}`.trim() + `/${f.late ? `${LATE_LABEL}_` : ""}${f.kind}_${f.name}`));
   const entries: ZipEntry[] = files.map((f, i) => ({
     name: names[i], bytes: f.gone ? 0 : f.bytes, crc32: f.crc32,
-    open: async () => (f.gone ? null : ((await openFile(f.key)) as unknown as AsyncIterable<Uint8Array> | null)),
+    open: async () => (f.gone ? null : ((await openFile(f.key, req.signal)) as unknown as AsyncIterable<Uint8Array> | null)),
   }));
   // 받기 시작한 뒤에는 안내할 수 없으므로 먼저 크기를 본다
   const problem = !files.length ? "받을 증빙이 없습니다." : !zipFits(entries) ? "증빙이 너무 많아 한 번에 받을 수 없습니다(압축 파일 한 개는 4GB까지). 페이먼트 화면에서 나눠 받아 주세요." : "";
@@ -53,7 +54,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     },
     cancel: async () => void (await it.return(undefined)),
   });
-  await auditView(me, { kind: "payment", pro: p.pro_num, title: p.project_name ?? "", note: `증빙 모두 받기 ${files.length}개` });
+  // 10분 안에 같은 글이면 한 번만 적는다(auditView). 그사이 증빙이 바뀌었으면 다른 것을 받은 것이라 따로 남게 목록의 지문을 함께 적는다
+  const gone = files.filter((f) => f.gone).length, mark = verOf({ list: files.map((f) => `${f.id}:${f.kind}:${f.gone}`).join() }, ["list"]).slice(0, 8);
+  await auditView(me, { kind: "payment", pro: p.pro_num, title: p.project_name ?? "", note: `증빙 모두 받기 요청: 담는 것 ${files.length - gone}개${gone ? `, 보관 기간이 지나 못 담는 것 ${gone}개` : ""} (목록 ${mark})` });
   return new Response(body, {
     headers: {
       "Content-Type": "application/zip",

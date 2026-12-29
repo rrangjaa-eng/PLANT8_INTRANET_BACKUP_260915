@@ -11,6 +11,8 @@ import { AwaitingCount } from "@/components/Awaiting";
 import { logoutAction, logoutAllAction } from "../login/actions";
 import { ActionForm } from "@/components/ActionForm";
 import { FilePrune } from "@/components/FilePrune";
+import { FileCancels } from "@/components/FileCancels";
+import { LogoutButton } from "@/components/LogoutButton";
 import { SiteNotes } from "@/components/SiteNotes";
 import { siteNotes } from "@/lib/siteNotes";
 import { DataEpoch } from "@/components/DataEpoch";
@@ -72,7 +74,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // 다른 PC·휴대폰에 켜 둔 로그인까지 모두 끊는다(동시-20). 동시 로그인 자체는 그대로 둔다
   const logoutAll = (
     <ActionForm action={logoutAllAction}>
-      <button type="submit" className="all-out" title="다른 PC·휴대폰에 켜 둔 로그인까지 모두 끊습니다">모든 기기에서 로그아웃</button>
+      <LogoutButton className="all-out" title="다른 PC·휴대폰에 켜 둔 로그인까지 모두 끊습니다">모든 기기에서 로그아웃</LogoutButton>
     </ActionForm>
   );
   return (
@@ -92,7 +94,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <span className="who" title={who}><span className="full">{who}</span><span className="short">{me.neo_name}</span></span>
           <Avatar size={25} />
           <ActionForm action={logoutAction}>
-            <button type="submit">로그아웃</button>
+            <LogoutButton>로그아웃</LogoutButton>
           </ActionForm>
           {/* 휴대폰은 자리가 좁아 「전체」 메뉴 맨 아래에 둔다 */}
           <div className="all-out-bar">{logoutAll}</div>
@@ -110,7 +112,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </a>
       </nav>
       <main className="main" id="main" tabIndex={-1}>
-        <SiteNotes initial={notes}><div className="box">{children}</div></SiteNotes>
+        <SiteNotes initial={notes}><FileCancels /><div className="box">{children}</div></SiteNotes>
       </main>
       <TabBar tabs={tabs} more={more} who={who}>{logoutAll}</TabBar>
       <FilePrune />

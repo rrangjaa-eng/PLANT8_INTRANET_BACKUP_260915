@@ -18,6 +18,19 @@ export function shrinkSize(w: number, h: number): { w: number; h: number } {
   return { w: Math.max(1, Math.floor(w * k)), h: Math.max(1, Math.floor(h * k)) };
 }
 
+/** 투명한 곳이 있는 사진인가. 작게 그려 본다(휴대폰에서도 바로 끝나게) */
+function seeThrough(bmp: ImageBitmap): boolean {
+  const k = Math.min(1, 512 / Math.max(bmp.width, bmp.height));
+  const cv = document.createElement("canvas");
+  const w = (cv.width = Math.max(1, Math.round(bmp.width * k))), h = (cv.height = Math.max(1, Math.round(bmp.height * k)));
+  const g = cv.getContext("2d");
+  if (!g) return true;
+  g.drawImage(bmp, 0, 0, w, h);
+  const px = g.getImageData(0, 0, w, h).data;
+  for (let i = 3; i < px.length; i += 4) if (px[i] < 250) return true;
+  return false;
+}
+
 /**
  * 휴대폰 사진(5~10MB)을 글자가 읽히는 크기로 줄인다. PDF·작은 사진·읽지 못하는 파일은 그대로 넘겨 서버가 판단한다.
  * 줄이면 한 장만 남는다: 여러 장일 수 있는 것(움직이는 사진, GIF·TIFF 처럼 받지 않는 형식)은 말없이 첫 장만 올리지 않게 줄이지 않는다
@@ -36,12 +49,12 @@ export async function shrinkImage(file: File): Promise<Blob> {
     cv.height = h;
     const g = cv.getContext("2d");
     if (!g) return file;
-    // 투명한 곳이 검게 나오지 않게
-    g.fillStyle = "#fff";
-    g.fillRect(0, 0, w, h);
+    // 투명한 곳이 있는 사진(글자만 오린 도장·서명)은 JPG 로 바꾸면 바탕색을 정해야 해, 흰 글자가 흰 바탕에 묻혀 사라진다: 원본을 두고, 한도를 넘을 때만 투명을 지키는 PNG 로 줄인다
+    const clear = file.type !== "image/jpeg" && seeThrough(bmp);
+    if (clear && known && file.size <= MAX_FILE_BYTES) return file;
     g.imageSmoothingQuality = "high";
     g.drawImage(bmp, 0, 0, w, h);
-    const out = await new Promise<Blob | null>((ok) => cv.toBlob(ok, "image/jpeg", 0.82));
+    const out = await new Promise<Blob | null>((ok) => cv.toBlob(ok, clear ? "image/png" : "image/jpeg", 0.82));
     return out && (!known || out.size < file.size) ? out : file;
   } finally {
     bmp.close();
@@ -53,9 +66,12 @@ export type CallReply = FilesReply & { again?: boolean };
 /** 답을 기다리는 시간. 올리기는 느린 휴대폰 회선에서 10MB가 올라갈 만큼 */
 const CALL_MS = 20_000;
 export const UPLOAD_MS = 180_000;
+/** 보내기 전에 파일을 읽고 사진을 줄이는 시간. 클라우드에만 있는 파일은 읽기가 끝나지 않기도 한다 */
+export const PREPARE_MS = 60_000;
 const OFFLINE = "연결이 끊겨 처리되었는지 확인하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.";
 const LATE = "서버의 답이 너무 늦어 멈췄습니다. 잠시 뒤 다시 눌러 주세요.";
 export const CANCELLED = "올리기를 취소했습니다.";
+export const SLOW_FILE = "파일을 읽는 데 너무 오래 걸려 멈췄습니다. 클라우드에 있는 파일이면 기기에 내려받은 뒤 다시 올려 주세요.";
 export const UNREADABLE = "폴더이거나 읽을 수 없는 파일입니다. 파일을 다시 골라 첨부해 주세요.";
 
 /** 우리 서버가 보낸 답인가를 보고 정한다. 믿을 답이 없으면(끊김·시간 넘김·취소·서버 오류 5xx) unknown: 됐을 수도 있다 */
@@ -100,18 +116,25 @@ const until = <T>(p: Promise<T>, signal: AbortSignal) =>
   });
 
 /** 파일 하나를 올린다. 보내기 전에 끝까지 읽어, 읽지 못한 것과 연결이 끊긴 것을 가른다. token 은 다시 올려도 같은 것 */
-export async function sendFile(target: string, f: { file: File; name: string; token: string; lateOk?: boolean }, signal: AbortSignal): Promise<CallReply> {
+export async function sendFile(target: string, f: { file: File; name: string; token: string; lateOk?: boolean; /** 화면이 본 업체의 지문(paymentFiles.partyOf) */ party?: string }, stop: AbortSignal): Promise<CallReply> {
   let body: ArrayBuffer;
+  const prep = new AbortController(), signal = prep.signal, end = () => prep.abort();
+  const timer = setTimeout(end, PREPARE_MS);
+  if (stop.aborted) end();
+  stop.addEventListener("abort", end);
   try {
     const head = new Uint8Array(await until(f.file.slice(0, 12).arrayBuffer(), signal));
     const blob = await until(shrinkImage(f.file).catch(() => f.file), signal);
     if (blob.size > MAX_FILE_BYTES) return { ok: false, msg: bigMsg(head) };
     body = await until(blob.arrayBuffer(), signal);
   } catch {
-    return signal.aborted ? { ok: false, msg: CANCELLED, again: true } : { ok: false, msg: UNREADABLE };
+    return stop.aborted ? { ok: false, msg: CANCELLED, again: true } : signal.aborted ? { ok: false, msg: SLOW_FILE, again: true } : { ok: false, msg: UNREADABLE };
+  } finally {
+    clearTimeout(timer);
+    stop.removeEventListener("abort", end);
   }
-  return callFiles(`/files?${target}${f.lateOk ? "&late=1" : ""}`, {
-    method: "POST", body, signal,
+  return callFiles(`/files?${target}${f.lateOk ? "&late=1" : ""}${f.party ? `&party=${f.party}` : ""}`, {
+    method: "POST", body, signal: stop,
     headers: { "Content-Type": "application/octet-stream", [FILE_NAME_HEADER]: encodeURIComponent(f.name), [FILE_TOKEN]: f.token },
   }, UPLOAD_MS);
 }

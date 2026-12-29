@@ -1178,8 +1178,8 @@ button.pf-thumb { cursor: zoom-in; }
 .pf-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .pf-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; align-items: flex-start; overflow-wrap: break-word; }
 .pf-info > .fv-open { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pf-tools { display: flex; gap: 6px; align-items: center; margin-top: auto; }
-.pf-tools select { width: auto; }
+.pf-tools { display: flex; flex-wrap: wrap; max-width: 100%; gap: 6px; align-items: center; margin-top: auto; }
+.pf-tools select { width: auto; max-width: 100%; }
 .fv-open { font: inherit; border: 0; background: none; padding: 0; color: var(--link); cursor: pointer; text-align: left; }
 .fv-open:hover { text-decoration: underline; }
 /* 표 안 「첨부 n」: 줄 높이는 그대로 두고 누르는 자리만 넓힌다(PC 24px) */
@@ -1211,7 +1211,7 @@ dialog:not([open]) { display: none; }
 .fv-pdf-open { display: none; }
 .fv-img { border: 0; padding: 0; background: none; width: 100%; height: 100%; min-height: 0; display: grid; place-items: center; cursor: zoom-in; }
 .fv-img[aria-disabled] { cursor: default; }
-.fv-img img { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; background: #fff; }
+.fv-img img { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; background: repeating-conic-gradient(#fff 0 25%, #d8dce0 0 50%) 0 0 / 20px 20px; /* 투명한 사진의 흰 글자도 보이게 */ }
 /* 원래 크기: 왼쪽 위에서 시작한다. 가운데 맞춤은 창보다 큰 사진의 왼쪽·위를 스크롤로도 못 보게 자른다. 작은 쪽만 margin 이 가운데로 둔다 */
 .fv-stage.real { grid-template: auto / auto; place-items: start; }
 .fv-stage.real .fv-img { width: max-content; height: max-content; margin: auto; display: block; cursor: zoom-out; }

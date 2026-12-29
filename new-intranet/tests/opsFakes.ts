@@ -33,6 +33,7 @@ export const BUCKET_OK = {
   iamConfiguration: { publicAccessPrevention: "enforced", uniformBucketLevelAccess: { enabled: true } },
   lifecycle: { rule: [{ action: { type: "Delete" }, condition: { age: BUCKET_DAYS } }] },
   softDeletePolicy: { retentionDurationSeconds: String(BUCKET_SOFT * 86400) },
+  labels: { "web-access": "checked" },
 };
 /** 가짜 gcloud(bash)에 넣는, 이미 준비된 첨부 파일 버킷. 설정은 fakeCurl 이 답한다 */
 export const fakeBucket = `case "$*" in "storage buckets list "*) echo ${BUCKET}; exit 0 ;; esac

@@ -21,6 +21,7 @@ import { taxCalcBy, taxCalcChanged, type TaxRule } from "../taxFormula";
 import { checkSeen } from "../fresh";
 import { sameVer, STALE_DELETE, STALE_SAVE, verOf } from "../ver";
 import { payeesOf, payeesVer } from "./accounts";
+import { fileSay } from "../fileLog";
 import { auditDue, auditPayment, DUE_WITH_APPROVAL } from "./paymentAudit";
 import { dropRejected, keepRejected } from "./paymentReject";
 import { checkRound, isRequestSql, ROUND_MOVED, roundSql, splitDueSeen } from "../round";
@@ -876,7 +877,7 @@ async function ceoWriterOf(p: Payment, c: Db): Promise<Member | undefined> {
 const FILES_GREW = "이 화면을 연 뒤에 증빙이 바뀌어 삭제하지 않았습니다. 화면을 새로 불러왔으니 지금 첨부된 증빙을 확인하고 다시 삭제해 주세요.";
 /** 붙은 증빙의 이름(등록·삭제할 때 변경 기록에 남긴다) */
 const fileNames = async (num: number, c: Db) =>
-  (await rows<{ kind: string; name: string }>("SELECT F.kind, F.name FROM app_file F JOIN app_payment_file L ON L.file_id = F.id WHERE L.pay_num = ? ORDER BY F.id", [num], c)).map((f) => `${f.kind} ${f.name}`).join(", ");
+  (await rows<{ kind: string; name: string }>("SELECT F.kind, F.name FROM app_file F JOIN app_payment_file L ON L.file_id = F.id WHERE L.pay_num = ? ORDER BY F.id", [num], c)).map(fileSay).join(", ");
 /**
  * seen: 지우는 사람이 화면에서 본 내용의 지문(verOf(p, PAYMENT_DELETE_VER): 결재 상태와 함께 지워지는 지급예정일까지). 그사이 바뀌었으면 지우지 않는다.
  * files: 지우는 사람이 본 증빙의 지문(PayDelButton). 증빙 칸의 filesSeen 이거나 목록의 body_files 다

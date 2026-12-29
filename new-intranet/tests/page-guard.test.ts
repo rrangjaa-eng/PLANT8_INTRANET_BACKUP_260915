@@ -136,6 +136,8 @@ const code = (f: string) => fs.readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\/
 function levelOf(body: string, helpers: Record<string, string> = {}): Level | null {
   const bodies = [body, ...Object.entries(helpers).filter(([h]) => new RegExp(`(await|return) ${h}\\(`).test(body)).map(([, b]) => b)];
   const all = bodies.join("\n");
+  // 바꾸는 요청의 감싸개(fileHttp.change)는 저장 관문 안에서 requireUser 를 부르고 그 직원을 넘긴다
+  if (/^  return change\(req, async \(me\)/m.test(all)) return /await require\w+\(\)/.test(all) ? null : "User";
   const req = [...all.matchAll(/(?:await|return) require(User|Mgmt|AdminTeam)\(\)/g)].map((m) => m[1] as "User" | "Mgmt" | "AdminTeam");
   // 화면이 아니라 화면 코드가 부르는 주소: 로그인 화면으로 넘기지 않고 401 로 답한다
   if (/if \(!\(await currentUser\(\)\)\) return Response\.json\(\{\}, \{ status: 401/.test(all)) return "User(401)";
@@ -189,5 +191,10 @@ describe("내려받기 주소(route.ts)마다 로그인·권한 확인", () => {
   }
   it("모든 주소가 표에 있고 표의 권한으로 막는다", () => {
     expect(got).toEqual(ROUTES);
+  });
+  it("증빙을 바꾸는 주소는 저장 관문 안에서 직원을 확인한다: 밖에서 하면 올리는 사이 막힌 직원의 것도 저장된다", () => {
+    expect(fs.readFileSync("src/lib/fileHttp.ts", "utf8")).toMatch(/reply\(\[\], async \(\) => fn\(await requireUser\(\)\)\)/);
+    expect(levelOf("export async function POST(req) {\n  return change(req, async (me) => 1);\n}")).toBe("User");
+    expect(levelOf("export async function POST(req) {\n  const me = await requireUser();\n  return change(req, async (me) => 1);\n}")).toBeNull();
   });
 });

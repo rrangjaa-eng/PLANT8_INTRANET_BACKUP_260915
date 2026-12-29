@@ -76,8 +76,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
             <input type="hidden" name="action" value={a} />
             <input type="hidden" name="back" value={back} />
             <input type="hidden" name="_seen" value={verOf(p, PAYMENT_BODY)} />
-            {/* 목록에는 증빙 칸이 없어 두지 않는다 */}
-            {!compact && <FilesHold />}
+            <FilesHold num={p.num} seen={verOf(p, PAYMENT_BODY)} />
             {a === "adminApprove" && dueSaved !== undefined ? (
               <>
                 <label>지급예정일 <PayDueField seen={dueSeenOf(p)} saved={dueSaved} wish={duePrefill(p)} approve /></label>

@@ -2,6 +2,7 @@ import { audit } from "../audit";
 import { showDate } from "../dates";
 import { type Db, pool } from "../db";
 import { PAYMENT_TABLES } from "../paymentTables";
+import { FILE_NAMES } from "../fileLog";
 import type { Member } from "../roles";
 import type { Payment } from "./payments";
 
@@ -40,7 +41,7 @@ const entryOf = (p: Named, projectName?: string | null) =>
 export const auditPayment = (me: Member, before: Payment | undefined, after: Payment | undefined, db: Db, projectName?: string | null, files?: string) =>
   audit(me, {
     ...entryOf((after ?? before)!, projectName), action: !before ? "추가" : after ? "수정" : "삭제",
-    ...(before ? { before: { ...payRecord(before), ...(files ? { file_names: files } : {}) } } : {}), ...(after ? { after: { ...payRecord(after), ...(files && !before ? { file_names: files } : {}) } } : {}),
+    ...(before ? { before: { ...payRecord(before), ...(files ? { [FILE_NAMES]: files } : {}) } } : {}), ...(after ? { after: { ...payRecord(after), ...(files && !before ? { [FILE_NAMES]: files } : {}) } } : {}),
   }, db);
 
 /**

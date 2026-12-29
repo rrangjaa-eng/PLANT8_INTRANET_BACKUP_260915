@@ -218,6 +218,8 @@ git checkout -q main
 bash deploy/setup-files.sh "$PROJECT_ID"
 ```
 
+끝까지 마치면 웹 계정이 파일을 읽고 쓸 수 있는지 확인하고 버킷에 `web-access=checked` 라벨을 붙인다. 배포는 이 라벨을 보므로, 도중에 멈췄으면 「완료」가 나올 때까지 다시 돌린다.
+
 **언제 지워지나**
 
 | 무엇 | 언제 |
@@ -227,7 +229,7 @@ bash deploy/setup-files.sh "$PROJECT_ID"
 | 버킷에서 지워진 내용 | `FILE_SOFT_DELETE_DAYS`(지금 30)일 동안 아래 방법으로 되살릴 수 있다. 그 뒤로는 되살릴 수 없다 |
 
 앱은 직원이 인트라넷 화면을 열 때(서버마다 30분에 한 번) 몇 개씩 지운다. 아무도 열지 않은 날은 지우지 않으므로 위 날짜보다 조금 늦을 수 있다.
-제외한 증빙, 삭제한 페이먼트의 증빙, 앱이 지운 증빙의 이름은 변경 기록에 남는다(페이먼트의 변경 기록은 7년). 「증빙 모두 받기」로 받으면 변경 기록에 「열람」으로 남는다.
+제외한 증빙, 삭제한 페이먼트의 증빙, 앱이 지운 증빙의 이름은 변경 기록에 남는다(이름 속 계좌번호처럼 긴 숫자는 끝자리만)(페이먼트의 변경 기록은 7년). 「증빙 모두 받기」로 받으면 변경 기록에 「열람」으로 남는다.
 
 ### 지운 파일 되살리기
 
@@ -243,18 +245,19 @@ bash deploy/setup-files.sh "$PROJECT_ID"
    MYSQL_PWD="$(gcloud secrets versions access latest --secret="$SECRET_DB_PASS")" mysql --default-character-set=utf8mb4 -h127.0.0.1 -P3307 -u"$DB_USER" "$DB"
    ```
 
-2. 파일을 찾는다. `last_pay` 는 그 파일이 붙어 있던 페이먼트의 P.NO다. 저장한 적이 없는 파일은 비어 있으니 이름으로 찾는다.
+2. 파일을 찾는다. `last_pay` 는 그 파일이 붙어 있던 페이먼트의 P.NO, `pro_num` 은 올린 프로젝트다. 저장한 적이 없는 파일은 `last_pay` 가 비어 있으니 프로젝트나 이름으로 찾는다.
 
    ```sql
-   SELECT F.id, F.name, F.last_pay, L.pay_num AS now_pay, F.uploaded_at, F.unlinked_at, F.purged_at, F.wiped_at, F.obj_key
+   SELECT F.id, F.name, F.pro_num, F.last_pay, L.pay_num AS now_pay, F.uploaded_at, F.unlinked_at, F.purged_at, F.wiped_at, F.obj_key
    FROM app_file F LEFT JOIN app_payment_file L ON L.file_id = F.id
-   WHERE F.last_pay = <P.NO> OR F.name LIKE '%<파일 이름 일부>%' ORDER BY F.id DESC LIMIT 30;
+   WHERE F.last_pay = <P.NO> OR F.pro_num = <프로젝트 번호(pro_num)> OR F.name LIKE '%<파일 이름 일부>%' ORDER BY F.id DESC LIMIT 30;
    ```
 
    - 줄이 없으면 되살릴 수 있는 기간이 지난 것이다.
    - `now_pay` 에 번호가 있으면 이미 그 페이먼트에 붙어 있다. 4번은 하지 않는다.
    - `purged_at`·`wiped_at` 이 모두 `NULL` 이면 내용이 버킷에 그대로 있다(떨어진 지 35일 안). 3번을 건너뛴다.
-   - `wiped_at` 은 내용을 지운 때다. 그때부터 30일 안이면 3번부터 한다. `purged_at` 만 있으면 곧 지울 파일이다. 3번을 하고, 이미 있다는 오류가 나오면 그대로 4번으로 간다.
+   - `wiped_at` 은 내용을 지운 때다. 그때부터 30일 안이면 3번부터 한다. 
+   - `purged_at` 만 있고 `wiped_at` 이 비었으면 앱이 지금 지우는 중일 수 있다. `purged_at` 이 10분 안이면 10분 기다렸다가 2번을 다시 본다. 10분이 지났는데도 비었으면 3번의 둘째 줄로 내용이 있는지 보고, 없을 때만 첫 줄로 되살린다.
 
 3. 버킷에서 지워진 내용을 되살린다. Cloud Shell 창을 하나 더 열어 맨 위의 한 줄을 붙여 넣고, 2번에서 본 `obj_key` 를 그대로 적는다.
 
@@ -263,24 +266,30 @@ bash deploy/setup-files.sh "$PROJECT_ID"
    gcloud storage ls --long "gs://$FILE_BUCKET/<obj_key>"      # 크기가 보이면 되살아난 것
    ```
 
+   크기가 보이지 않으면 4번을 하지 않는다: 내용이 없는 파일이 붙어 열리지 않는다.
    올린 지 7년이 지나 지운 파일은 다시 붙이지 않는다(직원이 화면을 열 때 또 지운다). `gcloud storage cp "gs://$FILE_BUCKET/<obj_key>" ./증빙` 으로 내려받기만 한다.
 
 4. 페이먼트에 다시 붙인다. `mysql>` 창에 붙여 넣는다. 이미 승인이 난 페이먼트면 「승인 뒤 추가」로 표시된다.
 
    ```sql
    START TRANSACTION;
+   SELECT num, pro_num, com_name FROM QUOTATION_PAYMENT WHERE num = <P.NO> FOR UPDATE;
+   SELECT id, name, purged_at, wiped_at FROM app_file WHERE id = <id> FOR UPDATE;
    INSERT INTO app_payment_file (pay_num, file_id, late)
-     SELECT num, <id>, COALESCE(REQ_MANAGER = 'Y' OR REQ_ADMIN = 'Y' OR REQ_CEO = 'Y', 0) FROM QUOTATION_PAYMENT WHERE num = <P.NO>;
-   UPDATE app_file SET last_pay = <P.NO>, unlinked_at = NULL, draft_key = NULL, purged_at = NULL, wiped_at = NULL WHERE id = <id>;
+     SELECT num, <id>, COALESCE(REQ_MANAGER = 'Y' OR REQ_ADMIN = 'Y' OR REQ_CEO = 'Y', 0) FROM QUOTATION_PAYMENT
+     WHERE num = <P.NO> AND (SELECT COUNT(*) FROM app_payment_file WHERE pay_num = <P.NO>) < 20;
+   UPDATE app_file SET last_pay = <P.NO>, pro_num = (SELECT pro_num FROM QUOTATION_PAYMENT WHERE num = <P.NO>), unlinked_at = NULL, draft_key = NULL, purged_at = NULL, wiped_at = NULL WHERE id = <id>;
    ```
 
-   두 문장 모두 `1 row affected` 면 `COMMIT;`, 하나라도 아니면 `ROLLBACK;` 을 적는다. 앞 문장이 `0 rows` 면 그 페이먼트가 없는 것이다(삭제됨). 새 페이먼트를 만들어 그 P.NO에 붙인다.
+   업체명과 파일 이름이 맞고, `INSERT` 와 `UPDATE` 가 모두 `1 row affected` 면 `COMMIT;`, 하나라도 아니면 `ROLLBACK;` 을 적는다. 잠근 채 오래 두면 직원 저장이 기다리므로 바로 끝낸다.
+   `INSERT` 가 `0 rows` 면 그 페이먼트가 없거나(삭제됨. 새 페이먼트를 만들어 그 P.NO에 붙인다) 이미 증빙이 20개다.
 
 5. `exit` 로 나온 뒤 `kill %1` 로 접속을 끊는다. 화면에서 그 페이먼트의 증빙이 열리는지 본다. 이렇게 붙인 것은 변경 기록에 남지 않으므로 등록자와 결재자에게 알린다.
 
 ### DB를 되살린 뒤 증빙
 
 - 되살린 시각에 붙어 있던 증빙은 따로 할 일이 없다. 파일이 버킷에 남아 있어 다시 열린다.
+- 그때 이미 떨어져 있던 증빙은 지울 날(35일)을 되살린 때부터 다시 센다(`scripts/afterRestore.ts`). 되살리자마자 지워지지 않는다.
 - **되살린 시각 뒤에 올린 증빙은 기록이 사라진다.** 직원이 다시 첨부해야 한다. 그 시각 뒤에 증빙을 올린 직원에게 알린다.
 - 기록이 사라진 파일은 버킷에 남는다. 화면에는 보이지 않고 앱도 지우지 않는다. 버킷이 `FILE_DELETE_DAYS`(지금 2617)일에 지운다. 그대로 두어도 된다.
 

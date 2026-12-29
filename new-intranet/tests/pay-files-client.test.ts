@@ -2,8 +2,10 @@
 import { webcrypto } from "node:crypto";
 import { newOnceToken as uuid } from "@/lib/onceToken";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { askAdd, bigMsg, callFiles, cancelFile, CANCELLED, failedJob, fullMsg, roomMsg, sendFile, UNREADABLE } from "@/lib/fileClient";
+import { askAdd, bigMsg, callFiles, cancelFile, CANCELLED, failedJob, fullMsg, PREPARE_MS, roomMsg, sendFile, SLOW_FILE, UNREADABLE } from "@/lib/fileClient";
 import { BAD_TYPE, FILE_NAME_HEADER, FILE_TOKEN, HEIC_TYPE, MAX_FILE_BYTES, TOO_BIG } from "@/lib/fileKinds";
+import { cancelUpload, cancelsFlying, forgetCancel, retryCancels } from "@/lib/cancels";
+import { LOOK_AGAIN, viewed } from "@/lib/viewed";
 import { filesHold, holdLabel } from "@/lib/filesHold";
 import { delAsk } from "@/components/PayDelButton";
 import { holdLeave, leaveAsk, leaveHeld, pageHeld, passLeave } from "@/lib/unsaved";
@@ -126,6 +128,20 @@ describe("sendFile", () => {
     expect(await sendFile("pay=1", { file: bad, name: "폴더", token: "t" }, go().signal)).toEqual({ ok: false, msg: UNREADABLE });
     expect(f).not.toHaveBeenCalled();
   });
+  it("화면이 본 업체의 지문을 함께 보낸다", async () => {
+    const f = answer(Response.json({ ok: true, files: [] }));
+    await sendFile("pay=1", { file: pdf(), name: "가.pdf", token: "t", party: "ab12" }, go().signal);
+    expect(f.mock.calls[0][0]).toBe("/files?pay=1&party=ab12");
+  });
+  it("파일 읽기가 끝나지 않으면(클라우드에만 있는 파일) 멈추고 까닭을 말한다. 보내지 않았으니 모름이 아니다", async () => {
+    vi.useFakeTimers();
+    const f = answer(Response.json({ ok: true }));
+    const stuck = { name: "가.pdf", type: "application/pdf", size: 9, slice: () => ({ arrayBuffer: () => new Promise(() => {}) }) } as unknown as File;
+    const p = sendFile("pay=1", { file: stuck, name: "가.pdf", token: "t" }, go().signal);
+    await vi.advanceTimersByTimeAsync(PREPARE_MS);
+    expect(await p).toEqual({ ok: false, msg: SLOW_FILE, again: true });
+    expect(f).not.toHaveBeenCalled();
+  });
   it("한도를 넘으면 보내지 않는다", async () => {
     const f = answer(Response.json({ ok: true }));
     expect(await sendFile("pay=1", { file: pdf(MAX_FILE_BYTES), name: "가.pdf", token: "t" }, go().signal)).toEqual({ ok: false, msg: TOO_BIG });
@@ -140,6 +156,56 @@ describe("sendFile", () => {
     const p = callFiles("/files", { signal: b.signal });
     b.abort();
     expect(await p).toEqual({ ok: false, msg: CANCELLED, unknown: true, again: true });
+  });
+});
+
+describe("올리기 취소를 확인하지 못했을 때", () => {
+  const shelf = () => {
+    const m = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) });
+    return m;
+  };
+  it("답을 받을 때까지 적어 두었다가 다시 보내고, 이미 첨부된 것은 이름을 알린다. 계좌번호는 가려 적는다", async () => {
+    const m = shelf();
+    answer(() => { throw new TypeError("net"); });
+    const p = cancelUpload("t1", "국민 123456-04-123456.pdf");
+    expect(cancelsFlying()).toBe(true);
+    expect((await p).ok).toBe(false);
+    expect(cancelsFlying()).toBe(false);
+    expect([...m.values()].join()).toContain("t1");
+    expect([...m.values()].join()).not.toContain("123456-04-123456");
+    answer(Response.json({ ok: true, msg: "", attached: true }));
+    expect(await retryCancels()).toHaveLength(1);
+    expect(m.size).toBe(0);
+    expect(await retryCancels()).toEqual([]);
+  });
+  it("같은 번호로 다시 올리기로 했으면 뒤늦게 취소하지 않는다", async () => {
+    const m = shelf();
+    answer(() => { throw new TypeError("net"); });
+    await cancelUpload("t2", "가.pdf");
+    forgetCancel("t2");
+    expect(m.size).toBe(0);
+  });
+  it("하루가 지난 것은 다시 보내지 않는다", async () => {
+    shelf();
+    const f = answer(() => { throw new TypeError("net"); });
+    vi.useFakeTimers();
+    await cancelUpload("t3", "가.pdf");
+    vi.setSystemTime(Date.now() + 25 * 3600_000);
+    await retryCancels();
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("바로 보기에서 본 것과 승인하려는 것", () => {
+  it("본 뒤에 내용이 바뀌었으면 막고, 다시 보면 풀린다. 열어 보지 않은 건은 막지 않는다", () => {
+    expect(viewed.block(7, "a")).toBe("");
+    viewed.note(7, "a");
+    expect(viewed.block(7, "a")).toBe("");
+    expect(viewed.block(7, "b")).toBe(LOOK_AGAIN);
+    expect(viewed.block(8, "b")).toBe("");
+    viewed.note(7, "b");
+    expect(viewed.block(7, "b")).toBe("");
   });
 });
 

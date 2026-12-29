@@ -21,7 +21,7 @@ import { accountEdits, dueChanges, SIGN } from "@/lib/repo/paymentSigns";
 import { CopyButton } from "@/components/CopyButton";
 import { DueMoved } from "@/components/PayCells";
 import { canSeePayment, canWritePayment, execSum, frozenPayOf, nextAwaiting, PAYMENT_VER } from "@/lib/repo/payments";
-import { filesOfDraft } from "@/lib/repo/paymentFiles";
+import { filesOfDraft, partyOf } from "@/lib/repo/paymentFiles";
 import { getMemberById, personNames } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
 import { SyncDropNote } from "@/components/SyncDropNote";
@@ -47,6 +47,7 @@ import { josa } from "@/lib/josa";
 import { ACCOUNT_DIFF } from "@/components/AccountDiff";
 import { ListLink } from "@/components/ListLink";
 import { ActionForm } from "@/components/ActionForm";
+import { FilesMoved } from "@/components/FilesMoved";
 import { FilesHold } from "@/components/FilesHold";
 import { PayFiles } from "@/components/PayFiles";
 
@@ -229,6 +230,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
       {/* 스스로 DB 를 읽는 두 부품도 여기서 불러 같은 시점으로 읽는다(부품으로 두면 화면을 돌려준 뒤에 따로 읽는다) */}
       {existing && (await SyncDropNote({ refs: [{ tbl: "QUOTATION_PAYMENT", pk: existing.num, what: `이 페이먼트(P.NO ${existing.num})`, fix: payDropFix({ open: paymentEditable(existing), mine }) }] }))}
       {existing && (await LastEdit({ of: "payment", num: existing.num }))}
+      {existing && <FilesMoved />}
       {rejected && lastReject && (
         <div className="flash error" role="alert">반려됨 · {lastReject.actor_name} · {showStamp(lastReject.created_at)}<br />사유: {lastReject.reason}<br />내용을 고친 뒤 「저장하고 승인요청」을 누르면 다시 결재가 시작됩니다.</div>
       )}
@@ -313,7 +315,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
           <span className="gap" />
           <label className="wide">세부사항 *<textarea name="pay_remark" defaultValue={v.remark} required rows={4} maxLength={2000} placeholder="무엇에 대한 지급인지 적어 주세요 (예: 무대 설치 2일, 인력 4명)" /></label>
         </fieldset>
-        <PayFiles target={existing ? `pay=${existing.num}` : `pro=${proNum}${lineNums.map((n) => `&line=${n}`).join("")}`} pay={existing?.num} files={files} canAdd={mine} canEdit={editable} approving={canDecide} />
+        <PayFiles target={existing ? `pay=${existing.num}` : `pro=${proNum}${lineNums.map((n) => `&line=${n}`).join("")}`} pay={existing?.num} party={partyOf(existing ? [existing.com_name] : lines.map((l) => l.quo_company))} files={files} canAdd={mine} canEdit={editable} approving={canDecide} />
         {editable && !taxBlocked && (
           <div className="wide actions noprint">
             {requestable ? (
@@ -334,6 +336,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
           {changed && (
             <div className="noprint">
               <h3>반려 뒤 바뀐 것</h3>
+              <FilesMoved />
               {changed.length ? (
                 <div className="tbl-wrap"><table className="tbl-diff">
                   <thead><tr><th>칸</th><th>반려할 때</th><th>지금</th></tr></thead>

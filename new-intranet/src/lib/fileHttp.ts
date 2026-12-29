@@ -4,16 +4,19 @@ import { BusyError, FormError, idOf } from "./form";
 import { reply, type Reply } from "./action";
 import { logError } from "./log";
 import { FILE_HEADER, FILE_NAME_HEADER, MAX_FILE_BYTES, TOO_BIG } from "./fileKinds";
+import type { Member } from "./roles";
+import { requireUser } from "./session";
 import type { Target } from "./repo/paymentFiles";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 /** 잠깐 안 되는 것은 503: 화면이 「다시 올리기」를 보인다 */
 const json = (r: Reply) => Response.json(r, { status: r.ok ? 200 : r.busy ? 503 : 400, headers: NO_STORE });
 
-/** 바꾸는 요청: 우리 화면이 보낸 것만 받고, 저장을 막는 때(전환·되살리기)와 오류 안내는 다른 저장 동작(action.reply)과 같게 */
-export async function change<T extends Reply>(req: Request, fn: () => Promise<T>): Promise<Response> {
+/** 바꾸는 요청: 우리 화면이 보낸 것만 받고, 저장을 막는 때(전환·되살리기)와 오류 안내는 다른 저장 동작(action.reply)과 같게.
+ * 직원 확인(requireUser)은 저장 관문 안에서 한다: 그래야 잠근 뒤 그 직원이 아직 쓸 수 있는 계정인지 다시 본다(db.tx holdActing). 밖에서 하면 올리는 사이 막힌 직원의 것도 저장된다 */
+export async function change<T extends Reply>(req: Request, fn: (me: Member) => Promise<T>): Promise<Response> {
   if (req.headers.get(FILE_HEADER) !== "1") return json({ ok: false, msg: "이 화면에서만 첨부할 수 있습니다." });
-  return json(await reply([], fn));
+  return json(await reply([], async () => fn(await requireUser())));
 }
 /** 읽는 요청(목록, 받기 전에 받을 수 있는지 묻기 ?check=1) */
 export async function read(fn: () => Promise<object>): Promise<Response> {
@@ -41,6 +44,9 @@ export function targetOf(q: URLSearchParams): Target {
   if (pay) return { pay };
   return { pro: idOf(q.get("pro")), lines: [...new Set(q.getAll("line").map(idOf).filter((n) => n > 0))] };
 }
+
+/** 화면이 본 업체의 지문(paymentFiles.partyOf) */
+export const partyFrom = (q: URLSearchParams) => q.get("party") ?? undefined;
 
 /** 한 서버가 함께 들고 있을 올리기 본문의 합계. 웹 서버 메모리(deploy/common.sh 512MB)에서 화면이 쓸 몫을 남긴 만큼이다 */
 const HOLD_BYTES = 120 * 1024 * 1024;

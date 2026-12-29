@@ -11,6 +11,8 @@ export function ApproveButton({ message, finishes, due, className, title, childr
   return (
     <button type="submit" className={className} title={title}
       onClick={(e) => {
+        // 막힌 까닭·빈 칸을 먼저 알린다(ConfirmButton 과 같게): 「하시겠습니까?」에 답한 뒤에 거절당하지 않게
+        if (e.currentTarget.form && !e.currentTarget.form.reportValidity()) return e.preventDefault();
         const typed = e.currentTarget.form?.elements.namedItem("due_date");
         const day = typed instanceof HTMLInputElement ? typed.value : due;
         if (!window.confirm(message + (finishes ? paidOnApproveText(day) : ""))) e.preventDefault();

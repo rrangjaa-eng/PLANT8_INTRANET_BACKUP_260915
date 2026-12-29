@@ -34,10 +34,11 @@ gcloud services enable storage.googleapis.com --project="$PROJECT_ID" >/dev/null
 file_bucket_protect
 
 step "3/3 확인"
-check_file_bucket
 POLICY="$(gcloud storage buckets get-iam-policy "gs://$FILE_BUCKET" --format=json)"
 has_role() { jq -e --arg m "serviceAccount:$1" --arg r "$2" 'any(.bindings[]?; .role == $r and any(.members[]; . == $m))' <<<"$POLICY" >/dev/null; }
 has_role "$WEB_SA" roles/storage.objectUser || { echo "웹 전용 계정에 파일 권한이 들어가지 않았습니다."; exit 1; }
+gcloud storage buckets update "gs://$FILE_BUCKET" --update-labels="web-access=$FILE_WEB_OK" >/dev/null
+check_file_bucket
 echo "웹 전용 계정: 이 버킷의 파일 읽기·쓰기·지우기 가능"
 if has_role "$DEPLOY_SA" roles/storage.legacyBucketReader; then
   echo "자동 배포 계정: 버킷 설정·파일 이름 보기만 줌(웹을 배포할 수 있어 파일 내용에는 간접으로 닿음)"

@@ -76,10 +76,8 @@ export const CUTOVER_WIPE: { table: string; label: string; where?: string; /** �
   ...PAYMENT_TABLES.map((t) =>
     KEEP_OLD_ON_CUTOVER.has(t.table) ? { ...t, label: `${t.label}(새 인트라넷에서 만든 페이먼트 것만)`, where: nativeSql("QUOTATION_PAYMENT", "pay_num") } : t,
   ),
-  // 저장 전 증빙은 시험 기간의 항목 번호로 잡아 둔 것이라 끊는다. 파일은 떨어진 파일과 같이 며칠 뒤 지워진다(paymentFiles.pruneFiles)
+  // 저장 전 증빙은 시험 기간의 항목 번호로 잡아 둔 것이라 끊는다. 증빙을 떼고 기록하는 일은 전환이 이 목록을 비우기 바로 앞에 한다(cutoverFiles.dropCutoverFiles). 여기는 예약 화면에 건수를 보이고, 그 뒤 남은 것이 없게 한다
   { table: "app_file", label: "저장하지 않은 페이먼트의 증빙", where: "draft_key IS NOT NULL", set: "draft_key = NULL" },
-  // 떨어진 파일이 들고 있던 옛 P.NO. 남기면 며칠 뒤 지웠다는 기록이 같은 번호를 새로 받은 페이먼트에 붙는다
-  { table: "app_file", label: "떨어진 증빙의 옛 P.NO", where: "last_pay IS NOT NULL", set: "last_pay = NULL", quiet: true },
   { table: "app_approval_log", label: "결재 기록" },
   { table: "app_mail_log", label: "반려 메일 기록" },
   { table: "app_sync_log", label: "자료 가져오기 기록" },

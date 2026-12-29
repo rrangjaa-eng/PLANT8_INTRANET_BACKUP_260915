@@ -8,11 +8,11 @@ import { closeDialog, openDialog } from "@/lib/browser";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { callFiles } from "@/lib/fileClient";
-import { showBytes, type FileView, type PayFacts } from "@/lib/fileKinds";
+import { LATE_LABEL, showBytes, type FileView, type PayFacts } from "@/lib/fileKinds";
+import { viewed } from "@/lib/viewed";
 import { checkUrl, Download } from "./Download";
 
 const LOADING = "불러오는 중입니다.";
-const LATE = "승인 뒤 추가";
 const isPdf = (f: FileView) => f.mime === "application/pdf";
 
 /** 지금 보일 자리. 고른 파일이 목록에 없으면(그사이 제외됨) -1, 고른 것이 없으면 첫 파일 */
@@ -20,7 +20,7 @@ export const fileAt = (list: Pick<FileView, "id">[], id?: number) => (id === und
 /** 이전(-1)·다음(+1) 자리. 끝에서는 처음으로 돈다 */
 export const stepAt = (at: number, by: 1 | -1, n: number) => (at < 0 ? (by > 0 ? 0 : n - 1) : (at + by + n) % n);
 
-export function FileViewer({ pay, files, start, onClose }: { /** 저장된 페이먼트면 번호: 열 때 최신 파일·지급 내용을 읽는다 */ pay?: number; files?: FileView[]; start?: number; onClose: () => void }) {
+export function FileViewer({ pay, files, start, ver, onClose }: { /** 저장된 페이먼트면 번호: 열 때 최신 파일·지급 내용을 읽는다 */ pay?: number; /** 화면이 새로 그려진 결재 지문. 바뀌면 열린 창도 다시 읽는다 */ ver?: string; files?: FileView[]; start?: number; onClose: () => void }) {
   const dlg = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -57,11 +57,12 @@ export function FileViewer({ pay, files, start, onClose }: { /** 저장된 페�
       if (r.files) setList(r.files);
       // 다시 묻지 못했으면 앞서 받은 금액·계좌를 지금 것처럼 두지 않는다: 실패와 「다시 불러오기」를 보인다
       setFacts(r.ok ? r.facts : undefined);
+      if (r.ok && r.ver) viewed.note(pay, r.ver);
     });
     return () => {
       on = false;
     };
-  }, [pay, asked, files]);
+  }, [pay, asked, files, ver]);
 
   // 떠난 화면을 브라우저가 뒤로 가기로 되살리면 창도 떠날 때 모습 그대로다: 지금 증빙·금액·계좌를 다시 묻는다
   useEffect(() => {
@@ -80,13 +81,15 @@ export function FileViewer({ pay, files, start, onClose }: { /** 저장된 페�
   /** 파일 바꾸기는 여기 한 곳: 크기·실패 표시·스크롤 자리를 함께 처음으로 돌린다 */
   const show = (next?: number) => {
     if (next === undefined) return;
-    if (broken) setTries((n) => n + 1);
-    setId(next);
-    setReal(false);
-    setShrunk(false);
-    setBroken(undefined);
     body.current?.scrollTo(0, 0);
     stage.current?.scrollTo(0, 0);
+    setReal(false);
+    // 보고 있는 사진을 다시 고른 것이면 새로 받지 않는다: 줄어든 사진인지(shrunk)는 받은 때에만 잰다
+    if (next === f?.id && !broken) return setId(next);
+    if (broken) setTries((n) => n + 1);
+    setId(next);
+    setShrunk(false);
+    setBroken(undefined);
   };
   const go = (by: 1 | -1) => show(list[stepAt(at, by, list.length)]?.id);
 
@@ -134,7 +137,7 @@ export function FileViewer({ pay, files, start, onClose }: { /** 저장된 페�
       <div className="fv-head">
         <div className="fv-title">
           <b id={title} aria-live="polite">{f ? `${f.kind} · ${f.name}` : "증빙"}</b>
-          {f && <span className="muted">{at + 1}/{list.length} · {showBytes(f.bytes)}{f.late && <> · <span className="chip warn">{LATE}</span></>}</span>}
+          {f && <span className="muted">{at + 1}/{list.length} · {showBytes(f.bytes)}{f.late && <> · <span className="chip warn">{LATE_LABEL}</span></>}</span>}
         </div>
         <div className="fv-acts">
           {(list.length > 1 || (!f && list.length > 0)) && <><button type="button" className="btn" onClick={() => go(-1)}>이전</button><button type="button" className="btn" onClick={() => go(1)}>다음</button></>}
@@ -149,7 +152,7 @@ export function FileViewer({ pay, files, start, onClose }: { /** 저장된 페�
             wait ? <p role="status">{LOADING}</p>
               : fail ? <div className="fv-fail"><p role="alert">{fail}</p>{again}</div>
               : <p role="status">{id === undefined ? "첨부한 증빙이 없습니다." : "그사이 제외된 파일입니다."}</p>
-          ) : f.gone ? <p>보관 기간이 지나 내용을 지운 파일입니다.</p>
+          ) : f.gone ? <p>보관 기간이 지나 열 수 없는 파일입니다.</p>
             : bad ? <div className="fv-fail"><p role="alert">{bad}</p><button type="button" className="btn" onClick={() => show(f.id)}>다시 불러오기</button></div>
             : isPdf(f) ? (
               <>
@@ -184,7 +187,7 @@ export function FileViewer({ pay, files, start, onClose }: { /** 저장된 페�
           {(list.length > 1 || (!f && list.length > 0)) && (
             <ul>
               {list.map((x) => (
-                <li key={x.id}><button type="button" title={x.name} aria-current={x.id === f?.id || undefined} onClick={() => show(x.id)}><span className="fv-name">{x.kind} · {x.name}</span>{x.late && <span className="chip warn">{LATE}</span>}</button></li>
+                <li key={x.id}><button type="button" title={x.name} aria-current={x.id === f?.id || undefined} onClick={() => show(x.id)}><span className="fv-name">{x.kind} · {x.name}</span>{x.late && <span className="chip warn">{LATE_LABEL}</span>}</button></li>
               ))}
             </ul>
           )}
@@ -196,13 +199,13 @@ export function FileViewer({ pay, files, start, onClose }: { /** 저장된 페�
 }
 
 /** 목록·결재 대기의 「첨부 n」 */
-export function FilesButton({ num, n }: { num: number; n: number }) {
+export function FilesButton({ num, n, ver }: { num: number; n: number; ver: string }) {
   const [open, setOpen] = useState(false);
   if (!n) return null;
   return (
     <span className="sub">
       <button type="button" className="fv-open" onClick={() => setOpen(true)} aria-label={`P.NO ${num} 첨부 ${n}개 보기`}>첨부 {n}</button>
-      {open && <FileViewer pay={num} onClose={() => setOpen(false)} />}
+      {open && <FileViewer pay={num} ver={ver} onClose={() => setOpen(false)} />}
     </span>
   );
 }

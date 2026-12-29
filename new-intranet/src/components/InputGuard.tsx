@@ -4,15 +4,16 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { listCond, withoutFlash } from "@/lib/flashParams";
 import { SENT } from "./ActionForm";
 import { popsOut } from "./Pop";
-import { dropDirty, guarded, isDirty, markDirty, syncDirty, unmarkDirty } from "./dirtyForms";
+import { guarded, isDirty, leaveOk, markDirty, syncDirty, unmarkDirty } from "./dirtyForms";
 import { keptForReload } from "./FormKeeper";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
-import { leaveAsk, leaveHeld, UNSAVED_RECHECK } from "@/lib/unsaved";
+import { leaveHeld, UNSAVED_RECHECK } from "@/lib/unsaved";
 
 /**
  * 입력 화면 보호.
  *  1) 저장하는 입력 칸에서 엔터는 저장이 아니라 다음 칸으로 옮긴다. 저장은 단추로만 한다.
  *  2) 적고 저장하지 않은 채 다른 화면으로 가거나 창을 닫으면 한 번 묻는다.
+ *  8) 로그아웃(LogoutButton)도 2)와 같이 묻는다(dirtyForms.leaveOk).
  * 검색 상자(GET)와 로그인 화면은 그대로 엔터로 보낸다.
  *  3) 브라우저 뒤로·앞으로 가기도 2)와 같이 묻는다. 「취소」하면 있던 화면에 그대로 둔다.
  *  4) 검색·정렬·초기화는 뒤로가기 기록에 남기지 않는다. 뒤로가기는
@@ -63,6 +64,7 @@ export function InputGuard() {
     const onKey = (e: KeyboardEvent) => {
       // Esc: 표에 떠 있는 창(반려 사유, 「대기」의 지금 차례)을 닫고 연 단추로 돌아간다
       if (e.key === "Escape") {
+        if (document.querySelector("dialog[open]")) return; // 앞에 뜬 창만 닫힌다(브라우저가 닫는다)
         const open = document.querySelector<HTMLDetailsElement>("details:is(.reject, .turn)[open]");
         if (open) {
           open.open = false;
@@ -91,13 +93,6 @@ export function InputGuard() {
       if (el instanceof HTMLInputElement && (el.type === "hidden" || el.type === "submit")) return;
       // 묶음 지급요청용 선택 칸처럼 저장과 관계없는 칸은 GET 폼이라 여기서 빠진다
       if (el.form) markDirty(el.form);
-    };
-    const leaveOk = () => {
-      const why = leaveAsk(isDirty(), leaveHeld());
-      if (!why) return true;
-      if (!window.confirm(why)) return false;
-      dropDirty();
-      return true;
     };
     const onSubmit = (e: SubmitEvent) => {
       const form = e.target;

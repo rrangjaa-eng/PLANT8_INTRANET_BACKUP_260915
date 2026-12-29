@@ -1,4 +1,4 @@
-import { pageHeld, passLeave, UNSAVED_ATTR, UNSAVED_EVENT } from "@/lib/unsaved";
+import { leaveAsk, leaveHeld, pageHeld, passLeave, UNSAVED_ATTR, UNSAVED_EVENT } from "@/lib/unsaved";
 import { isGet } from "./formDom";
 
 /**
@@ -45,4 +45,12 @@ export function dropDirty() {
   unmarkDirty();
   passLeave();
   window.dispatchEvent(new Event(DROPPED));
+}
+/** 이 화면을 떠나도 되는가. 잃을 것이 있으면 묻고, 떠난다고 하면 버린다 */
+export function leaveOk(): boolean {
+  const why = leaveAsk(isDirty(), leaveHeld());
+  if (!why) return true;
+  if (!window.confirm(why)) return false;
+  dropDirty();
+  return true;
 }
