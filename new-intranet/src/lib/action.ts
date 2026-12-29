@@ -43,7 +43,7 @@ const cutOff = (e: unknown) => connLost(e) && !isUndone(e);
 /**
  * DB가 거부한 까닭을 직원이 알아볼 수 있는 말로. 오류 번호(errno)·연결 오류 코드(code)로만 가르고, DB 원문은 보여 주지 않는다
  * (칸 이름만 원문에서 읽어 화면 이름(auditLabels)으로 바꿔 붙인다. 화면 이름이 없는 칸이면 붙이지 않는다). refilled: 화면을 다시 불러 입력값을 채워 주는 저장인가(run). 표의 줄 저장(reply)은 화면을 그대로 둔다.
- * unread: 등록인데 저장된 것이 없음을 확인하지 못했다(noneMade). 답이 끊긴 앞 전송이 저장됐을 수 있어 저장되지 않았다고 하지 않는다
+ * unread(저장되지 않았다고 단정하는 글은 모두 이것을 본다. 이번에 적은 값을 DB가 거부한 글은 이번 것만 말하므로 그대로다): 등록인데 저장된 것이 없음을 확인하지 못했다(noneMade). 답이 끊긴 앞 전송이 저장됐을 수 있어 저장되지 않았다고 하지 않는다
  */
 export function dbMessage(e: unknown, refilled = true, unread = false): string {
   const d = (e ?? {}) as DbErr;
@@ -75,7 +75,7 @@ export function dbMessage(e: unknown, refilled = true, unread = false): string {
       return "가리키는 자료가 그사이 지워져 저장하지 못했습니다. 화면을 새로 불러와 다시 골라 주세요.";
     // 운영 DB 가 잠깐 없는 때: DB 되살리기(deploy/restore-db.sh)가 비우고 다시 들여오는 몇 분 동안
     case 1049:
-      return "서버에서 자료를 찾지 못해 저장하지 못했습니다. 자료를 되살리는 중이면 끝난 뒤 저절로 풀립니다. 계속되면 관리팀에 알려 주세요.";
+      return `서버에서 자료를 찾지 못했습니다. 자료를 되살리는 중이면 끝난 뒤 저절로 풀립니다. ${again} 계속되면 관리팀에 알려 주세요.`;
   }
   // 한 질의 한도(db.DB_LIMITS.queryMs)를 넘긴 때: 그 연결은 버리고, 트랜잭션은 DB가 되돌린다
   // 연결 묶음이 한도(db.DB_LIMITS.acquireMs)까지 다 쓰이고 있던 때(db.takeConn)
@@ -92,8 +92,8 @@ export function dbMessage(e: unknown, refilled = true, unread = false): string {
   if (cutOff(e))
     return `서버 연결이 잠깐 끊겨 저장됐는지 확인하지 못했습니다. 저장됐는지 먼저 보고, 되지 않았으면 다시 저장해 주세요.${refilled ? REFILL_NOTE : ""}`;
   if (connLost(e) || ["ECONNREFUSED", "ENOENT"].includes(d.code ?? ""))
-    return unread ? `서버 연결이 잠깐 끊겼습니다. ${again}` : `서버 연결이 잠깐 끊겼습니다. 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.${refilled ? REFILL_NOTE : ""}`;
-  return "저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요. 계속되면 관리팀에 알려 주세요.";
+    return `서버 연결이 잠깐 끊겼습니다. ${again}`;
+  return `서버에 문제가 생겼습니다. ${again} 계속되면 관리팀에 알려 주세요.`;
 }
 
 /** 옛 표(utf8mb3)는 이모지 같은 4바이트 글자를 저장하지 못한다 */

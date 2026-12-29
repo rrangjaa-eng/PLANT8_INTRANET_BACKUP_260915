@@ -417,6 +417,15 @@ describe("두 번 눌림 방지 표", () => {
       expect(said).toMatch(/저장됐는지 확인하지 못했으니.*두 번 저장되지는 않습니다/);
       expect(said).not.toMatch(/저장되지 않았으니|저장하지 못했습니다/);
     }
+    // 어떤 DB 오류든 같다. 이번에 적은 값을 DB가 거부한 글(1406 등)만 이번 것을 말한다(육-02)
+    for (const e of [{ code: "ER_QUERY_INTERRUPTED", errno: 1317 }, { errno: 1049 }, { errno: 1205 }, { errno: 1213 }, { code: "ECONNREFUSED" }, { code: "SAVE_EXPIRED" }, {}]) {
+      const gate = await urlOf(run(form(saved), async () => { throw Object.assign(new Error("x"), e); }));
+      const line = await reply([], async () => { throw Object.assign(new Error("x"), e); }, saved);
+      for (const said of [decodeURIComponent(gate), line.msg]) {
+        expect(said, JSON.stringify(e)).toMatch(/저장됐는지 확인하지 못했/);
+        expect(said, JSON.stringify(e)).not.toMatch(/저장되지 않았으니|저장하지 못했습니다/);
+      }
+    }
     // 없음을 확인했거나 등록이 아니면 저장되지 않았다고 분명히 알린다
     const none = await stop(fresh(), new PoolBusy());
     expect(none).toContain("free=1");

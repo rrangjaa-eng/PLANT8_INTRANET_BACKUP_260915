@@ -330,7 +330,8 @@ export async function markCutoverRunning(): Promise<Cutover> {
       ...set,
       dump_ref: null, // 명령줄 전환은 그때 버킷의 최신 덤프로 한다
       message: null,
-      requested_at: cur.requested_at ?? set.started_at,
+      // 기다리던 예약을 시작한 것이 아니면 새 예약으로 적는다: 앞 예약의 시각이 남으면 그 뒤에 난 지난 실패의 글이 이번 전환의 것처럼 보인다(육-03)
+      ...(cur.status === "requested" ? {} : { requested_at: nextRequestedAt(cur.requested_at), requested_by: null, requested_name: null }),
       finished_at: null,
     });
     if (n > 0) return (await getCutover())!;

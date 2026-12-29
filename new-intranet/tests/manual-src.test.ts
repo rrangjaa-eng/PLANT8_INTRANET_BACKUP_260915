@@ -8,6 +8,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { GLOSSARY } from "@/lib/glossary";
 import { PAYMENT_ACTION_LABEL } from "@/lib/rules";
+import { TRIAL_NOTE, TRIAL_STOP } from "@/lib/siteNotesText";
 import { STALE_SAVE } from "@/lib/ver";
 
 const ROOT = path.resolve(__dirname, "..");
@@ -69,6 +70,15 @@ describe("사용설명서 원본과 화면", () => {
     expect(q).toContain(STALE_SAVE.split(/(?<=\.) /)[0]);
     expect(q.length).toBeGreaterThan(10);
     expect(q.filter((x) => !shown(x))).toEqual([]);
+  });
+  it("어디에 입력하는지는 한 문장(WHERE)에만 적고, 예약한 뒤에는 멈추라는 말까지 화면과 같다. 세 권 첫 쪽이 그것을 쓴다(육-01)", () => {
+    const where = /^WHERE = '(.*)'$/m.exec(SRC)![1];
+    expect(TRIAL_NOTE).toContain("예전 인트라넷에 입력");
+    expect(TRIAL_STOP).toContain("예전 인트라넷과 새 인트라넷 모두 입력하지 마세요");
+    expect(where).toMatch(/전환 전까지는 예전 인트라넷에 입력하세요.*예약한 뒤에는 끝날 때까지 두 인트라넷 모두 입력을 멈춥니다/);
+    expect(/^SWITCH = NOTE\(.*\n.*$/m.exec(SRC)![0]).toContain("+ WHERE +");
+    expect(SRC.match(/^    s = SWITCH$/gm)).toHaveLength(3);
+    expect(SRC.replace(where, "").split("\n").filter((l) => /예전 인트라넷에(서)? ?(입력하세요|합니다|넣으세요)/.test(l)).map((l) => l.trim().slice(0, 80))).toEqual([]);
   });
   it("직원·대표용에 관리팀만 쓰는 화면을 알리지 않는다", () => {
     // 관리팀 책(book_mgmt) 앞이 모두 직원·대표도 읽는 글이다. 관리팀에게만 붙는 글은 aud == 'mgmt'·if admin 으로 가린다

@@ -239,7 +239,7 @@ put_closed() {
   export_csv "$S_files-$S_run-closed-now.csv" "$(closed_query)" && now="$(saved_read "$S_files-$S_run-closed-now.csv" 끝)" && closed_parse "$now" \
     || { [ -z "$all" ] || return 1; return "$bad"; } # 적을 것이 없었으면 안내에만 쓰므로 멈추지 않고 모름으로 둔다
   # 정리를 마쳤었는지 모르면(bad) 정리 전이라고 하지 않는다
-  if [ -n "$CLOSED" ]; then S_cut=closed; elif [ "$CUT" != done ]; then S_cut=before; elif [ "$bad" = 0 ]; then S_cut=after; fi
+  if [ -n "$CLOSED" ]; then S_cut=closed; elif [ "$CUT" = broken ]; then S_cut=broken; elif [ "$CUT" != done ]; then S_cut=before; elif [ "$bad" = 0 ]; then S_cut=after; fi
   [ -n "$all" ] || return "$bad"
   if [ -n "$CLOSED" ]; then
     echo "전환 뒤 한 달 정리를 마친 상태(${CLOSED#*|})를 되살린 자료에도 적고, 함께 돌아온 예전 비밀번호 지문과 떠 둔 업체 계좌를 비웠습니다."
@@ -305,6 +305,11 @@ finish() {
 # 예전 인트라넷 자료를 누가 다시 가져오나. 끝난 지금의 자동 가져오기 상태를 읽어 말한다: 한 달 정리를 마쳤거나 그사이 지웠으면 작업이 없고, 사람이 꺼 두었으면 켜지 않았다
 import_note() {
   local how="예전 인트라넷 자료:" now next="다음 가져오기 회차가 그 뒤 변경을 다시 가져옵니다. 전환 뒤면 가져오지 않고 비교만 다시 합니다(시스템 설정 > 자료 가져오기·전환에서 확인)."
+  # 전환이 자료를 바꾸다 만 것이면 자동 가져오기가 켜져 있어도 가져오지 않는다(sync-job.ts). 저장도 막혀 있다(afterRestore.ts)
+  if [ "$S_cut" = broken ]; then
+    echo "$how 되살린 자료는 전환이 자료를 바꾸던 도중의 것이라 저장이 계속 막혀 있고, 자동 가져오기도 가져오지 않습니다. 전환을 시작하기 전이나 끝난 뒤 시각으로 다시 되살리거나, 인트라넷 → 시스템 설정 → 자료 가져오기·전환의 전환 상태에 적힌 대로 끝내세요."
+    return
+  fi
   now="$(sched_now)" || now=""
   case "$now" in
     ENABLED) echo "$how 되살린 시각이 전환 전이면 $next" ;;

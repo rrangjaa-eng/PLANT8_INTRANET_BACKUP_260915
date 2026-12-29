@@ -98,6 +98,21 @@ describe("전환 상태", () => {
     expect((await getCutover())?.status).toBe("failed");
   });
 
+  it("명령줄 실행은 끝난 앞 예약의 시각을 물려받지 않고, 기다리던 예약이면 그 예약을 그대로 둔다(육-03)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { markCutoverRunning, getCutover } = await import("@/lib/cutover");
+    for (const status of ["failed", "canceled", "broken"]) {
+      await setCut(status, null);
+      await exec("UPDATE app_cutover SET requested_at = '2026-01-01 10:00:00', requested_by = '__t', requested_name = '시험' WHERE id = 1");
+      const c = await markCutoverRunning();
+      expect([status, c.requested_at! > "2026-01-01 10:00:00", c.requested_at! <= c.started_at!, c.requested_by, c.requested_name]).toEqual([status, true, true, null, null]);
+    }
+    await setCut("canceled", null);
+    expect(await reqCut({ neo_id: "__t", neo_name: "시험" })).toBeNull();
+    const at = (await getCutover())!.requested_at;
+    expect(await markCutoverRunning()).toMatchObject({ requested_at: at, requested_name: "시험" });
+  });
+
   it("옛 머리말 글자는 018 이 칸으로 옮기고 지운다", async (ctx) => {
     if (!up) return ctx.skip();
     const { getCutover } = await import("@/lib/cutover");

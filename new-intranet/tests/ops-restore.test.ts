@@ -336,6 +336,18 @@ describe("DB 되살리기 스크립트", () => {
       expect(r.stdout).not.toMatch(/다음 가져오기 회차가|다시 켰습니다/);
     }
   });
+  it("전환 도중의 자료로 되살렸으면 자동 가져오기가 켜져 있든 없든 전환 전 자료라고도, 다시 가져온다고도 하지 않는다(육-04)", () => {
+    for (const sched of ["ENABLED", "PAUSED", "none"]) {
+      const start = { hold: true, lock: "restore-1-1", sched, notDone: "broken" as const, state: restoreState("data-in", { sched }) };
+      const stuck = runRestore(["--release"], "풀기\n", `databases delete ${HOLD}`, start);
+      for (const r of [runRestore(["--release"], "풀기\n", "", start), runRestore(["--release"], "풀기\n", "", { hold: true, lock: stuck.lock, state: stuck.state, sched })]) {
+        expect([sched, r.status], r.stdout + r.stderr).toEqual([sched, 0]);
+        const line = /^예전 인트라넷 자료: .*$/m.exec(r.stdout)?.[0] ?? "";
+        expect(line).toMatch(/전환이 자료를 바꾸던 도중.*저장이 계속 막혀.*다시 되살리거나.*전환 상태에 적힌 대로/);
+        expect(line).not.toMatch(/전환 전의 것|다음 가져오기 회차|resume/);
+      }
+    }
+  });
   it("자동 가져오기 작업이 없을 때의 할 일은 되살린 자료가 전환의 어디쯤인지로 가른다. 풀다가 멈춰 --release 로 이어도 같다", () => {
     const closed = "2027-02-01 10:00:00", gone = { hold: true, lock: "restore-1-1", sched: "none" }, ask = "시스템 담당에게 알려";
     const line = (out: string) => /^예전 인트라넷 자료: .*$/m.exec(out)?.[0] ?? "";
