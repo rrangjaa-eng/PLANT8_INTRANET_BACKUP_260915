@@ -45,4 +45,10 @@ export const whoNow = () => (typeof document === "undefined" ? "" : document.que
  */
 let owner = "";
 export const ownerNow = () => owner;
-export const setOwner = (who: string) => void (owner = who);
+export const setOwner = (who: string) => {
+  if (!who) began = Date.now();
+  owner = who;
+};
+/** 이 문서를 부른 때. 스스로 로그아웃했으면 그때부터 새 문서로 친다 */
+let began = 0;
+export const ownerBegan = () => began || performance.timeOrigin;

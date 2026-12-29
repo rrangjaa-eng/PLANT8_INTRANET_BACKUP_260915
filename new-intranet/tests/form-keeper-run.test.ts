@@ -293,7 +293,8 @@ describe("다른 직원으로 바뀐 화면", () => {
     vi.stubGlobal("localStorage", { getItem: (k: string) => kept[k] ?? null, setItem: (k: string, v: string) => void (kept[k] = v) });
     Object.assign(location, { origin: "http://h.test", replace: (u: string) => void went.push(decodeURIComponent(u)) });
     Object.assign((doc as unknown as Document).documentElement, { setAttribute: (k: string) => void html.push(k) });
-    return { kept, went, html, put: (who: string) => { kept["p8:who"] = who; window.dispatchEvent(new Event("storage")); } };
+    return { kept, went, html, now: () => JSON.parse(kept["p8:who"]) as { who: string; at: number },
+      put: (who: string, at = Date.now()) => { kept["p8:who"] = JSON.stringify({ who, at }); window.dispatchEvent(new Event("storage")); } };
   };
   it("다른 탭에서 다른 직원으로 로그인하면 바로 내용을 가리고 적던 것을 버리고 프로젝트 목록으로 새로 연다(앞 직원이 고른 것이 든 주소로 열지 않는다). 멈춰도 화면의 주인은 그대로다", async () => {
     const t = shared();
@@ -301,7 +302,7 @@ describe("다른 직원으로 바뀐 화면", () => {
     const { useOwner } = await import("@/components/DataEpoch"), { isDirty, markDirty } = await import("@/components/dirtyForms"), { leave } = await import("@/components/leftOver");
     const { ownerNow } = await import("@/components/tabStore");
     const page = run.mount(({ of }: { of: string }) => (useOwner(of), null), { of: "10" });
-    expect(t.kept["p8:who"]).toBe("10"); // 이 탭도 다른 탭에 알린다
+    expect(t.now().who).toBe("10"); // 이 탭도 다른 탭에 알린다
     await a.type(f, "due", "2027-01-05");
     markDirty(f as never);
     leave("x", [{ why: "gone", text: "가" }]);
@@ -340,15 +341,26 @@ describe("다른 직원으로 바뀐 화면", () => {
     expect(ownerNow()).toBe("10");
     await a.go("/login", ""); // 스스로 로그아웃
     run.mount(Page, { of: "13" }).unmount();
-    expect([t.went, ownerNow(), t.kept["p8:who"]]).toEqual([[], "13", "13"]);
+    expect([t.went, ownerNow(), t.now().who]).toEqual([[], "13", "13"]);
     await a.go("/login", "next=%2Fpayments");
     run.mount(Page, { of: "14" }).unmount();
     expect([t.went.length, ownerNow()]).toEqual([1, "13"]);
     a.leave();
   });
+  it("다른 직원이 로그인한 뒤에 늦게 뜬 앞 직원의 화면은 다른 탭에 알리지 않고 저만 새로 연다. 그 뒤에 부른 화면은 알린다", async () => {
+    for (const [at, late] of [[5, true], [-5, false], [HOURS, false]] as const) { // 이 문서를 부른 때와 견준 때(ms). 앞으로 간 시계로 적힌 것은 믿지 않는다
+      vi.resetModules();
+      vi.stubGlobal("performance", { timeOrigin: Date.now() - 100 });
+      const t = shared();
+      t.put("11", performance.timeOrigin + at);
+      const { useOwner } = await import("@/components/DataEpoch");
+      run.mount(({ of }: { of: string }) => (useOwner(of), null), { of: "10" }).unmount();
+      expect([t.went.length, t.now().who], String(at)).toEqual(late ? [1, "11"] : [0, "10"]);
+    }
+  });
   it("자료 판이 바뀐 뒤 같은 탭에서 처음 연 문서도 화면을 연 직원 번호를 보낸다. 저장소를 못 쓰면 틀을 새로 받은 때만 안다", async () => {
     const t = shared(), sent: (string | null)[] = [];
-    vi.stubGlobal("localStorage", { getItem: () => "99", setItem: () => { throw new Error("막힘"); } });
+    vi.stubGlobal("localStorage", { getItem: () => '{"who":"99","at":1}', setItem: () => { throw new Error("막힘"); } });
     Object.assign(window, { fetch: async (_: string, i: RequestInit) => { sent.push(new Headers(i.headers).get("x-p8-who")); return new Response(); } });
     box["p8:epoch"] = "1.0";
     Object.assign(at, { path: "/payments", query: "" });

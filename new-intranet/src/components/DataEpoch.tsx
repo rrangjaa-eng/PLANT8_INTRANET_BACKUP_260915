@@ -4,7 +4,7 @@ import { withEpoch } from "@/lib/dataEpochHeader";
 import { dropDirty } from "./dirtyForms";
 import { withMsg } from "@/lib/form";
 import { forgetKept } from "./FormKeeper";
-import { ownerNow, setOwner } from "./tabStore";
+import { ownerBegan, ownerNow, setOwner } from "./tabStore";
 
 /** 이 탭이 마지막으로 본 자료 판(sessionStorage). 로그인 화면을 거쳐 문서가 새로 열려도 앞서 적어 둔 입력이 어느 판의 것인지 안다 */
 const SEEN = "p8:epoch";
@@ -16,6 +16,14 @@ let opened: string | null = null;
 const CHANGED = "로그인한 직원이 바뀌어 화면을 새로 열었습니다. 앞 직원이 적거나 체크하고 저장하지 않은 것은 지웠습니다.";
 /** 이 브라우저에 마지막으로 로그인한 직원(localStorage). 로그인은 탭끼리 함께 쓰므로, 한 탭이 새 직원의 화면을 받으면 다른 탭도 바로 안다(storage 알림) */
 const NOW = "p8:who";
+type Now = { who: string; at: number };
+const nowIn = (): Now | null => {
+  try {
+    return JSON.parse(localStorage.getItem(NOW) ?? "null") as Now | null;
+  } catch {
+    return null;
+  }
+};
 /** 앞 직원의 화면이라 떠나는 중이면 새 화면에 보일 말 */
 let leaving = "";
 /**
@@ -38,13 +46,16 @@ export function leaveIfOther(who: string) {
 export function useOwner(who: string) {
   useLayoutEffect(() => {
     if (!ownerNow()) setOwner(who);
+    if (ownerNow() !== who) return leaveIfOther(who); // 알리는 것은 새로 연 문서가 한다
+    const last = nowIn();
+    // 이 문서를 부른 뒤에 다른 탭이 새 직원의 화면을 받았으면 늦게 뜬 앞 직원의 화면이다: 다른 탭에 알리지 않고 이 화면만 새로 연다(앞으로 간 시계는 믿지 않는다)
+    if (last && last.who !== who && last.at > ownerBegan() && last.at <= Date.now()) return leaveIfOther(last.who);
     try {
-      localStorage.setItem(NOW, who);
+      localStorage.setItem(NOW, JSON.stringify({ who, at: Date.now() } satisfies Now));
     } catch {
-      return leaveIfOther(who); // 저장소를 못 쓰는 브라우저: 적힌 번호를 믿을 수 없으니 틀을 새로 받은 때만 안다
+      return; // 저장소를 못 쓰는 브라우저: 적힌 번호를 믿을 수 없으니 틀을 새로 받은 때만 안다
     }
-    leaveIfOther(who);
-    const look = () => leaveIfOther(localStorage.getItem(NOW) || who);
+    const look = () => leaveIfOther(nowIn()?.who ?? who);
     // 다른 탭이 알린 때. 잠든 탭·뒤로 가기로 되살아난 화면은 알림을 못 받았을 수 있어 돌아온 때도 본다
     window.addEventListener("storage", look);
     window.addEventListener("focus", look);

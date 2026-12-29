@@ -32,7 +32,7 @@ const YEAR = 2026;
 const owner: Member = { neo_no: 0, neo_id: `${T}_a`, neo_name: "첫결과관리", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1, neo_mail: null };
 const staff: Member = { ...owner, neo_id: `${T}_b`, neo_name: "첫결과직원", neo_team: "기획실", neo_subteam: "__t첫팀", neo_manager: "" };
 const tokens: string[] = [];
-let up = false, pro = 0, cardName = "", wasOn = false;
+let up = false, pro = 0, cardName = "", wasOn: boolean | undefined;
 
 /** 저장 하나를 부르고, 커밋하는 순간 표에 적혀 있던 글(kept)과 처음 누른 사람이 본 글(said)·간 화면을 돌려준다 */
 async function save(act: (fd: FormData) => Promise<unknown>, v: Record<string, string>) {
@@ -97,8 +97,9 @@ beforeAll(async () => {
   await wipe();
   for (const m of [owner, staff])
     await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?, ?, ?, ?, ?, 1)", [m.neo_id, m.neo_name, m.neo_team, m.neo_subteam, m.neo_manager]);
-  // 번호를 직접 정한다: 오래 쓴 시험 DB 는 자동 번호가 1,000,000 을 넘어 새 인트라넷에서만 만든 것이 되고, 전환 전에는 리저브에 고를 수 없다
-  pro = (await exec("INSERT INTO fone_project (pro_num, project_name, writeid, subteam, common_project, project_date) VALUES (990731, ?, ?, ?, 'common', '2026.11.20')", [T, owner.neo_id, staff.neo_subteam])).insertId;
+  // 비어 있는 번호를 직접 정한다: 오래 쓴 시험 DB 는 자동 번호가 1,000,000 을 넘어 새 인트라넷에서만 만든 것이 되고, 전환 전에는 리저브에 고를 수 없다
+  const free = (await one<{ n: number }>("SELECT COALESCE(MIN(pro_num), 1000000) - 1 n FROM fone_project WHERE pro_num BETWEEN 900000 AND 999999"))!.n;
+  pro = (await exec("INSERT INTO fone_project (pro_num, project_name, writeid, subteam, common_project, project_date) VALUES (?, ?, ?, ?, 'common', '2026.11.20')", [free, T, owner.neo_id, staff.neo_subteam])).insertId;
   await exec("INSERT INTO fone_card (card_name, card_num) VALUES ('__t카드', ?)", [T]);
   cardName = T;
   wasOn = (await readSettingsNow()).reserveOn;
@@ -107,7 +108,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   if (up) {
-    await saveSettings({ reserveOn: wasOn }, owner, undefined, null);
+    if (wasOn !== undefined) await saveSettings({ reserveOn: wasOn }, owner, undefined, null);
     await wipe();
     if (tokens.length) await exec(`DELETE FROM app_submit_token WHERE token IN (${tokens.map(() => "?").join(",")})`, tokens);
   }
