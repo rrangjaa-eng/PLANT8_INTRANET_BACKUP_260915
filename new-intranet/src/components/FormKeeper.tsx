@@ -4,7 +4,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { rememberList } from "./ListLink";
 import { REFILLED, SENT } from "./ActionForm";
 import { DROPPED, markDirty, unmarkDirty } from "./dirtyForms";
-import { fieldKeys, withoutOf } from "@/lib/formMatch";
+import { fieldKeys } from "@/lib/formMatch";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { EDITED, FORM_SAVED, groupsOf, isLive, keptOf, type KeepItem, type KeptGroup } from "./keepGroup";
 import { goneText } from "./GoneOption";
@@ -160,7 +160,7 @@ function each(form: HTMLFormElement, fn: (el: El, key: string, type: string) => 
       if (seenRadio.has(el.name)) continue;
       seenRadio.add(el.name);
     }
-    fn(el, keyOf(el.name, type, el.value, el.dataset.of), type);
+    fn(el, keyOf(el.name, type, el.value), type);
   }
 }
 /** 지금 보이는 폼인가. 접힌 창(details) 안의 폼은 그 창의 단추가 보이면 보이는 것으로 친다 */
@@ -391,8 +391,6 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
   const saved = new Map(rec.fields.map((f) => [f[0], f]));
   // 체크 칸은 값(「무엇에 체크했나」)까지 이름표다: 그사이 대상이 바뀌었으면(비슷한 업체가 더 생김 등) 본 적 없는 것에 체크하지 않고 글로 남긴다
   const seen = new Set<string>();
-  /** 무엇을 보고 고른 것인지(data-of)를 뺀 이름표: 건은 있는데 그사이 요청이 다시 올라왔거나 날짜가 바뀌었다 */
-  const rows = new Set<string>();
   const both = togetherClash(form, saved);
   each(form, (el, key, type) => {
     if (type === "password" && !el.value && !other?.own.has(el) && rec.pass.some(([n]) => n === el.name)) {
@@ -400,7 +398,6 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
       decided.set(key, { fill: null });
     }
     const f = saved.get(key);
-    if (el.dataset.of) rows.add(withoutOf(key));
     // 숨은 칸은 보관하지 않는다: 같은 이름의 보이는 칸이 나중에 생기는 자리(직접 적는 분류 이름)이므로 아직 안 생긴 것으로 센다
     if (!f || SKIP.has(type)) return;
     seen.add(key);
@@ -443,7 +440,7 @@ function restoreOnce(rec: Rec, decided: Decided, other?: Other): { missing: numb
     if (valueOf(el, type) !== d.fill) missing++;
   });
   missing += saved.size - seen.size;
-  for (const [key, f] of saved) if (!seen.has(key)) miss(rows.has(withoutOf(key)) ? "base" : "gone", f[5]);
+  for (const [key, f] of saved) if (!seen.has(key)) miss("gone", f[5]);
   for (const [name, label] of rec.pass) if (![...form.elements].some((e) => isEl(e) && e.name === name)) miss("gone", passText(label));
   const groups = new Map(groupsOf(form).map((x) => [x.g.key, x]));
   for (const x of rec.groups) {

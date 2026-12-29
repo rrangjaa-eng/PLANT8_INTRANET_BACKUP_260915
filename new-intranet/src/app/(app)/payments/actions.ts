@@ -15,7 +15,7 @@ import {
 } from "@/lib/rules";
 import { holdMemberById, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  applyPaymentAction, CANNOT_WRITE, canSeePayment, canWritePayment, deletePayment, dropFrozenCalc, DUE_ADMIN_ONLY, execSum, getPayment, LINES_CHANGED, paymentForLine, saveDueChecked, saveDuesChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
+  applyPaymentAction, CANNOT_WRITE, canSeePayment, canWritePayment, deletePayment, dropFrozenCalc, DUE_ADMIN_ONLY, execSum, getPayment, LINES_CHANGED, paymentForLine, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
 } from "@/lib/repo/payments";
 import { sendRejectMail, type MailResult } from "@/lib/mail";
 import { getSettings } from "@/lib/settings";
@@ -327,34 +327,6 @@ export async function savePayDue(fd: FormData) {
     if (saved.kept) redirect(withMsg(back, `${dueKeptText(after)} (P.NO ${p.num})`));
     if (saved.before === after) redirect(withMsg(back, after ? `지급예정일이 그대로입니다: ${showDate(after)} (P.NO ${p.num})` : "지급예정일이 그대로입니다."));
     redirect(withMsg(back, after ? `지급예정일을 저장했습니다: ${showDate(after)} (P.NO ${p.num})` : `지급예정일을 지웠습니다. (P.NO ${p.num})`));
-  }, "/payments");
-}
-
-/**
- * 고른 페이먼트 여러 건의 지급예정일을 같은 날로 저장 (관리팀만, 페이먼트 목록). 한 건 저장과 같은 규칙·기록이다.
- * 그사이 저장할 수 없게 된 건(반려·삭제, 다른 사람이 날짜를 바꿈)은 건너뛰고 번호를 알린다. 비운 날짜로는 저장하지 않는다(여러 건을 한꺼번에 지우는 실수를 막는다).
- */
-export async function savePayDues(fd: FormData) {
-  return run(fd, async () => {
-    const me = await requireUser();
-    const back = backOf(fd, "/payments");
-    if (!isAdminTeam(me)) throw new FormError(DUE_ADMIN_ONLY);
-    const nums = [...new Set(all(fd, "pick").map(Number))].filter((n) => Number.isInteger(n) && n > 0);
-    if (!nums.length) throw new FormError("지급예정일을 넣을 페이먼트를 먼저 골라 주세요.");
-    const due = parseYmd(str(fd, "due_date", 20));
-    if (!due) throw new FormError("넣을 지급예정일을 골라 주세요.");
-    const after = isoOf(due);
-    const r = await saveDuesChecked(nums.map((n) => ({ num: n, seen: str(fd, `_due_seen_${n}`, 40) })), after, me);
-    const day = showDate(after);
-    const skipped = [
-      r.moved.length ? `그사이 날짜가 바뀜: ${r.moved.map((x) => `P.NO ${x.num}(지금 ${x.now ? showDate(x.now) : "비어 있음"})`).join(", ")}` : "",
-      r.again.length ? `그사이 요청이 취소되었다가 다시 올라옴: P.NO ${r.again.join(", ")}` : "",
-      r.closed.length ? `승인요청 전이거나 반려됨: P.NO ${r.closed.join(", ")}` : "",
-      r.gone.length ? `삭제됨: P.NO ${r.gone.join(", ")}` : "",
-    ].filter(Boolean);
-    const msg = (r.saved.length ? `지급예정일을 ${day}${josa(day, "으로")} ${r.saved.length}건 저장했습니다.` : "저장한 지급예정일이 없습니다.")
-      + (r.same.length ? ` ${r.same.length}건은 이미 그 날짜입니다.` : "") + (skipped.length ? ` 저장하지 못한 페이먼트 — ${skipped.join(" / ")}` : "");
-    redirect(withMsg(back, msg, r.saved.length ? undefined : "error"));
   }, "/payments");
 }
 

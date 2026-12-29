@@ -5,7 +5,7 @@ import Link from "next/link";
 import { signedAmount, won } from "@/lib/money";
 import { projectDateLines, showDate, showDates } from "@/lib/dates";
 import type { AccountMatch } from "@/lib/bankAccount";
-import { duePrefill, paidOut, rejectLabel, rejectedStepOf } from "@/lib/rules";
+import { duePrefill, rejectLabel, rejectedStepOf } from "@/lib/rules";
 import { dueSeenOf } from "@/lib/round";
 import { shownName } from "@/lib/projectCode";
 import { personName } from "@/lib/personName";
@@ -68,27 +68,23 @@ export function PayWishCell({ p, why }: { p: PaymentRow; why?: string | null }) 
  * 날짜 칸을 그 승인 폼(adm-번호)에 묶어 「저장」과 「승인」이 같은 날짜를 보낸다. 아니면 날짜만 저장하는 폼을 따로 둔다.
  * 아직 저장하지 않은 날짜에는 PayDueField 가 「저장 전」을 붙인다.
  */
-export function PayDueCell({ p, editable, approveForm, back, moved, pickForm }: {
+export function PayDueCell({ p, editable, approveForm, back, moved }: {
   p: PaymentRow; editable: boolean; approveForm: boolean; back: string;
   /** 최근에 바뀌었으면 그 앞 날짜 (paymentSigns.dueChanges) */ moved?: DueChange;
-  /** 여러 건을 골라 한 번에 저장하는 폼의 id (페이먼트 목록) */ pickForm?: string;
 }) {
   const note = moved ? <DueMoved c={moved} /> : null;
   if (!editable) return <td className="due" data-l="지급예정일">{orDash(showDate(p.due_date))}{note}</td>;
   const form = approveForm ? `adm-${p.num}` : `due-${p.num}`;
-  const pick = `pick-${p.num}`;
-  // 고른 표시는 그때 본 승인요청 차례·날짜에 딸린 것이다: 바뀌면 새 칸으로 그려 고르지 않은 채로 시작한다(되채우기는 data-of 로 가린다)
   return (
     <td className="due" data-l="지급예정일">
       <span className="due-edit">
-        {pickForm ? <label className="pick"><input key={dueSeenOf(p)} type="checkbox" id={pick} name="pick" value={p.num} data-of={dueSeenOf(p)} form={pickForm} aria-label={`P.NO ${p.num} 고르기`} title="여러 건을 골라 지급예정일을 한 번에 저장" data-paid={paidOut(p) ? "" : undefined} /></label> : null}
         {!approveForm && (
           <ActionForm id={form} action={savePayDue} data-keep={dueKeep(p.num)}>
             <input type="hidden" name="num" value={p.num} />
             <input type="hidden" name="back" value={back} />
           </ActionForm>
         )}
-        <PayDueField form={form} seen={dueSeenOf(p)} saved={p.due_date ?? ""} wish={duePrefill(p)} approve={approveForm} bulk={pickForm ? { pick, name: `_due_seen_${p.num}`, form: pickForm } : undefined} label={`P.NO ${p.num} 지급예정일`} />
+        <PayDueField form={form} seen={dueSeenOf(p)} saved={p.due_date ?? ""} wish={duePrefill(p)} approve={approveForm} label={`P.NO ${p.num} 지급예정일`} />
         <button className="btn mini" type="submit" form={form} formAction={savePayDue} aria-label={`P.NO ${p.num} 지급예정일 저장`}>저장</button>
       </span>
       {note}
