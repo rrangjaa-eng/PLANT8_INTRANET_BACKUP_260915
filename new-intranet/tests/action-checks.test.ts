@@ -560,7 +560,8 @@ describe("사전견적 표와 항목 순서의 안내", () => {
     const add = (remark: string) => insertLine(proNum, { ...cat, price: 1, qty: 1, days: 1, execute: 1, company: CO, remark }, staff.neo_id, pool());
     const [a, b, c] = [await add("__옮김1"), await add("__옮김2"), await add("__옮김3")];
     const order = async () => (await listLines(proNum)).map((l) => l.num).filter((n) => [a, b, c].includes(n));
-    const go = { pro_num: proNum, num: c, by: -1, beside: b };
+    const nth = async (n: number) => (await listLines(proNum)).findIndex((l) => l.num === n) + 1;
+    const go = { pro_num: proNum, num: c, by: -1, beside: b, to: await nth(b) };
     const first = await moveLine(go), second = await moveLine(go);
     for (const r of [first, second]) expect(r).toMatchObject({ ok: true, msg: "" });
     expect(await order()).toEqual([a, c, b]);
@@ -568,6 +569,11 @@ describe("사전견적 표와 항목 순서의 안내", () => {
     const at = (await listLines(proNum)).findIndex((l) => l.num === c) + 1;
     expect(first.moved).toEqual({ from: at + 1, to: at });
     expect(second.moved).toEqual({ from: at, to: at });
+    // 끌기: 여러 칸을 한 번에 옮긴다. 화면이 보던 자리에 놓였으면 따로 알리지 않고, 그사이 순서가 바뀌었으면 놓인 자리를 알린다
+    expect(await moveLine({ pro_num: proNum, num: a, by: 1, beside: b, to: await nth(b) })).toMatchObject({ ok: true, msg: "" });
+    expect(await order()).toEqual([c, b, a]);
+    expect((await moveLine({ pro_num: proNum, num: a, by: -1, beside: c, to: (await nth(c)) + 1 })).msg).toMatch(/^그사이 순서가 바뀌어 있어/);
+    expect(await order()).toEqual([a, c, b]);
     await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [a]);
     expect(await moveLine({ ...go, beside: a })).toMatchObject({ ok: false, stale: true });
     await exec("DELETE FROM QUOTATION_LINE WHERE num IN (?)", [[b, c]]);
@@ -586,7 +592,7 @@ describe("변경 기록은 잠근 뒤의 내용으로", () => {
     try {
       await c.beginTransaction();
       await c.query("SELECT pro_num FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum]);
-      const moving = moveLine({ pro_num: proNum, num: l, by: -1, beside: (await one<{ num: number }>("SELECT num FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = '__순1'", [proNum]))!.num });
+      const moving = moveLine({ pro_num: proNum, num: l, by: -1, beside: (await one<{ num: number }>("SELECT num FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = '__순1'", [proNum]))!.num, to: 1 });
       await new Promise((r) => setTimeout(r, 200));
       await c.query("UPDATE QUOTATION_LINE SET cate2_name = '__고친이름' WHERE num = ?", [l]);
       await c.commit();

@@ -42,17 +42,19 @@ export const dropOrder = (num: number, c: Db) => exec("DELETE FROM app_line_orde
 
 /**
  * 항목을 beside 바로 위(-1)나 아래(1)에 놓는다. 화면에서 맞붙어 보이던 항목을 함께 받으므로,
- * 저장됐는데 응답만 끊겨 같은 전송이 다시 와도 한 칸만 옮겨진다(이미 그쪽에 있으면 그대로 둔다). 항목이나 beside 가 없으면 null
+ * 저장됐는데 응답만 끊겨 같은 전송이 다시 와도 한 번만 옮겨진다(이미 바로 그 옆이면 그대로 둔다).
+ * 「그쪽 어딘가」가 아니라 「바로 옆」인지 본다: 그사이 더 멀리 옮겨진 항목도 마지막에 놓은 자리로 간다. 항목이나 beside 가 없으면 null
  */
 export async function moveBeside(proNum: number, num: number, by: -1 | 1, beside: number, c: Db): Promise<Moved | null> {
   const nums = await orderedNums(proNum, c);
   const i = nums.indexOf(num), k = nums.indexOf(beside);
   if (i < 0 || k < 0 || i === k) return null;
-  if (by < 0 ? i < k : i > k) return { from: i + 1, to: i + 1 };
+  if (i === k + by) return { from: i + 1, to: i + 1 };
   nums.splice(i, 1);
-  nums.splice(k, 0, num);
+  const at = nums.indexOf(beside) + (by > 0 ? 1 : 0);
+  nums.splice(at, 0, num);
   await writeOrder(proNum, nums, c);
-  return { from: i + 1, to: k + 1 };
+  return { from: i + 1, to: at + 1 };
 }
 
 /** 새 항목(made)을 다른 항목(num) 바로 아래에 놓는다. 돌려주는 값: 놓은 자리(1부터) */

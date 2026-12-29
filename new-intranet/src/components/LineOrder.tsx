@@ -1,15 +1,116 @@
 "use client";
-import { useContext, useEffect, useRef } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { copyLine, moveLine } from "@/app/(app)/projects/lineActions";
 import { lineAnchor } from "@/lib/lineAnchor";
+import { dropAt, edgeScroll, scrollEnds, type Drop } from "@/lib/lineDrag";
 import { moveNote } from "@/lib/lineNotes";
 import { LineBoard } from "./LineCells";
 import { useRowAct } from "./RowToasts";
 import { sendDone, sendToken } from "./sendOnce";
 
+/** 끄는 동안 보이는 것: 놓일 자리의 선과 「몇 번째로」. 표 상자(@container)와 「크게 보기」(zoom) 안에서는 화면 좌표가 어긋나므로 body 바로 아래에 그린다 */
+type Drag = { drop: Drop | null; x: number; y: number; line?: { top: number; left: number; width: number } };
+
 /**
- * 항목을 한 칸 위·아래로. 바꾼 순서는 견적서·완료보고서 화면과 인쇄에도 그대로 쓰인다.
- * above·below: 화면에서 바로 위·아래에 보이는 항목 번호(맨 끝이면 없음). 함께 보내므로 응답이 끊겨 다시 눌러도 한 칸만 옮긴다
+ * 항목이 보이는 자리. 표가 옆으로 넘치면 창이 아니라 표 틀이 굴러간다(ScrollCue 의 data-head="inner").
+ * 붙은 머리글 뒤나 틀 밖에 가려진 줄에는 놓이지 않게, 보이는 위·아래 끝을 함께 돌려준다
+ */
+function view(grip: HTMLElement) {
+  const box = grip.closest<HTMLElement>(".tbl-wrap");
+  const r = box?.getBoundingClientRect() ?? new DOMRect(0, 0, window.innerWidth, window.innerHeight);
+  const head = grip.closest("table")?.tHead?.getBoundingClientRect().bottom ?? 0;
+  const hi = Math.min(window.innerHeight, r.bottom);
+  return { inner: box?.dataset.head === "inner" ? box : null, r, lo: Math.min(Math.max(0, head), hi), hi };
+}
+
+/** 끄는 손을 따라 굴린다. 표 틀이 먼저 굴러가고, 틀이 끝까지 갔는데 창 밖에 남은 부분이 있으면 창이 굴러간다 */
+function follow(grip: HTMLElement, y: number) {
+  const { inner, r, lo, hi } = view(grip);
+  const by = edgeScroll(y, ...scrollEnds(!!inner, { lo, hi }, window.innerHeight));
+  if (!by) return;
+  if (inner) {
+    const was = inner.scrollTop;
+    inner.scrollTop += by;
+    if (inner.scrollTop !== was || (by < 0 ? r.top >= 0 : r.bottom <= window.innerHeight)) return;
+  }
+  window.scrollBy(0, by);
+}
+
+/**
+ * 손잡이를 잡아 끌어 옮기기. 끄는 동안 표의 줄은 그대로 두고 놓일 자리만 선으로 보인다(적던 칸이 움직이지 않는다).
+ * 놓을 때까지 아무것도 저장하지 않는다. Esc 를 누르거나 제자리에 놓으면 그만둔다. 화면 위·아래 끝에 대고 있으면 화면이 따라 움직인다.
+ */
+function useDrag(num: number, off: boolean, onDrop: (d: Drop) => void) {
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const stop = useRef<(() => void) | null>(null);
+  useEffect(() => () => stop.current?.(), []);
+  const down = (e: React.PointerEvent<HTMLElement>) => {
+    // 맥의 Ctrl+누르기는 오른쪽 메뉴를 연다
+    if (off || e.button !== 0 || e.ctrlKey || !e.isPrimary || stop.current) return;
+    const grip = e.currentTarget, id = e.pointerId, x0 = e.clientX, y0 = e.clientY;
+    let x = x0, y = y0, on = false, frame = 0;
+    // 줄은 그때그때 다시 잰다: 끄는 사이 화면이 굴러가거나 다른 저장의 결과로 줄이 바뀔 수 있다
+    const look = () => {
+      const rows = [...(grip.closest("tbody")?.querySelectorAll<HTMLElement>(".line-grip") ?? [])].map((g) => {
+        const r = g.closest("tr")!.getBoundingClientRect();
+        return { num: Number(g.dataset.num), top: r.top, bottom: r.bottom, left: r.left, width: r.width };
+      });
+      const { r, lo, hi } = view(grip);
+      const drop = dropAt(rows, rows.findIndex((x) => x.num === num), Math.min(Math.max(y, lo), hi));
+      const at = drop && rows.find((x) => x.num === drop.beside);
+      if (!at) return { drop };
+      const left = Math.max(at.left, r.left);
+      return { drop, line: { top: Math.min(Math.max(drop.by < 0 ? at.top : at.bottom, lo), hi), left, width: Math.min(at.left + at.width, r.right) - left } };
+    };
+    const step = () => {
+      follow(grip, y);
+      setDrag({ ...look(), x, y });
+      frame = requestAnimationFrame(step);
+    };
+    const move = (m: PointerEvent) => {
+      if (m.pointerId !== id) return;
+      // 떼는 사건을 놓쳤다(오른쪽 메뉴가 뜬 때 등): 누르지 않고 움직이는 손을 따라가지 않는다
+      if (!(m.buttons & 1)) return end();
+      x = m.clientX; y = m.clientY;
+      // 누르기만 한 손의 떨림은 끌기로 보지 않는다
+      if (on || Math.hypot(x - x0, y - y0) < 5) return;
+      on = true;
+      step();
+    };
+    const end = () => {
+      cancelAnimationFrame(frame);
+      for (const [t, f] of watch) window.removeEventListener(t, f as EventListener, true);
+      stop.current = null;
+      setDrag(null);
+    };
+    const up = (u: PointerEvent) => {
+      if (u.pointerId !== id) return;
+      y = u.clientY;
+      // 끄는 사이 「일괄 저장」이 나갔으면(표가 잠김) 옮기지 않는다
+      const drop = on && grip.isConnected && !grip.closest("[inert]") ? look().drop : null;
+      end();
+      if (drop) onDrop(drop);
+    };
+    const cancel = (c: PointerEvent) => { if (c.pointerId === id) end(); };
+    const key = (k: KeyboardEvent) => {
+      if (k.key !== "Escape") return;
+      k.preventDefault();
+      end();
+    };
+    const watch = [["pointermove", move], ["pointerup", up], ["pointercancel", cancel], ["keydown", key], ["blur", (b: Event) => { if (b.target === window) end(); }]] as const;
+    for (const [t, f] of watch) window.addEventListener(t, f as EventListener, true);
+    stop.current = end;
+    // 손잡이 밖·창 밖으로 나가도 계속 받는다
+    grip.setPointerCapture(id);
+  };
+  return { drag, down };
+}
+
+/**
+ * 항목 순서 바꾸기(사용자 결정 2026-12-29 「PC는 끌기, 휴대폰은 화살표」). 바꾼 순서는 견적서·완료보고서 화면과 인쇄에도 그대로 쓰인다.
+ * 마우스를 쓰는 PC 폭에서는 손잡이로 끌고(▲▼ 는 키보드로 골랐을 때만 보인다), 휴대폰과 손가락으로 쓰는 태블릿에서는 ▲▼. 어느 쪽을 보일지는 globals.css 가 정한다.
+ * above·below: 화면에서 바로 위·아래에 보이는 항목 번호(맨 끝이면 없음). 옆 항목을 함께 보내므로 응답이 끊겨 다시 보내도 한 번만 옮긴다
  */
 export function LineMove({ pro, num, label, pos, above, below }: { pro: number; num: number; label: string; pos: number; above?: number; below?: number }) {
   const { busy, run } = useRowAct();
@@ -31,15 +132,29 @@ export function LineMove({ pro, num, label, pos, above, below }: { pro: number; 
     was.current = pos;
     if (up.current?.parentElement?.contains(document.activeElement)) up.current.closest("tr")?.scrollIntoView({ block: "nearest" });
   }, [pos]);
-  const go = (by: -1 | 1, beside?: number) => () => {
-    if (beside === undefined) return;
-    back.current = by;
-    run(() => moveLine({ pro_num: pro, num, by, beside }), { job: `line-move:${num}`, say: (r) => moveNote(label, by, r) });
+  const send = ({ by, beside, to }: Drop) => {
+    run(() => moveLine({ pro_num: pro, num, by, beside, to }), { job: `line-move:${num}`, say: (r) => moveNote(label, r) });
   };
+  const go = (by: -1 | 1) => {
+    const beside = by < 0 ? above : below;
+    if (beside === undefined || busy) return;
+    back.current = by;
+    send({ by, beside, to: pos + by });
+  };
+  const { drag, down: hold } = useDrag(num, busy, send);
   return (
     <span className="line-move">
-      <button ref={up} type="button" onClick={go(-1, above)} disabled={above === undefined || busy} aria-label={`${label} 항목 위로`} title="위로">▲</button>
-      <button ref={down} type="button" onClick={go(1, below)} disabled={below === undefined || busy} aria-label={`${label} 항목 아래로`} title="아래로">▼</button>
+      <button ref={up} type="button" onClick={() => go(-1)} disabled={above === undefined || busy} aria-label={`${label} 항목 위로`} title="위로">▲</button>
+      <button ref={down} type="button" onClick={() => go(1)} disabled={below === undefined || busy} aria-label={`${label} 항목 아래로`} title="아래로">▼</button>
+      {/* 초점을 받지 않는다: 끈 뒤 화면을 내리려고 누른 ↑·↓ 가 항목을 옮기지 않게. 키보드·화면 읽기 프로그램은 위의 ▲▼ 를 쓴다 */}
+      <span className="line-grip" data-num={num} data-on={drag || busy ? "" : undefined} onPointerDown={hold} aria-hidden="true" title="끌어서 순서를 바꿉니다">
+        <svg viewBox="0 0 10 16" width="10" height="16" aria-hidden="true"><path d="M2 2h2v2H2zM6 2h2v2H6zM2 7h2v2H2zM6 7h2v2H6zM2 12h2v2H2zM6 12h2v2H6z" fill="currentColor" /></svg>
+      </span>
+      {drag && createPortal(
+        <>
+          {drag.line && <span className="line-drop" style={drag.line} />}
+          <span className="line-drag" style={{ top: Math.max(0, Math.min(drag.y + 44 > window.innerHeight ? drag.y - 38 : drag.y + 14, window.innerHeight - 30)), left: Math.max(0, Math.min(drag.x + 14, window.innerWidth - 330)) }}>{drag.drop ? `${drag.drop.to}번째로` : "제자리"} · {label}</span>
+        </>, document.body)}
     </span>
   );
 }

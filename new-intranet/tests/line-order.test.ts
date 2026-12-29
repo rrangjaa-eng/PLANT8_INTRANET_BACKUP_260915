@@ -59,6 +59,20 @@ describe("항목 순서", () => {
     const nums = await Promise.all(["나", "다", "가"].map(id));
     expect((await getLines(pro, nums)).map((l) => l.cate2_name)).toEqual(["가", "다", "나"]);
   });
+  it("그사이 더 멀리 옮겨졌거나 옆 항목이 옮겨졌어도, 마지막에 놓은 자리(옆 항목의 바로 위·아래)로 간다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const go = async (a: string, by: -1 | 1, b: string) => { const [x, y] = [await id(a), await id(b)]; return tx((c) => moveBeside(pro, x, by, y, c)); };
+    expect(await names()).toEqual(["가", "다", "나"]);
+    // 「가」가 이미 맨 아래로 갔는데 「다」 바로 아래에 놓는다: 「나」 아래에 있다고 그대로 두지 않는다
+    await go("가", 1, "나");
+    expect(await names()).toEqual(["다", "나", "가"]);
+    expect(await go("가", 1, "다")).toEqual({ from: 3, to: 2 });
+    expect(await names()).toEqual(["다", "가", "나"]);
+    expect(await go("가", 1, "다")).toEqual({ from: 2, to: 2 });
+    // 「다」가 이미 「나」보다 위인데 「나」 바로 위에 놓는다
+    expect(await go("다", -1, "나")).toEqual({ from: 1, to: 2 });
+    expect(await names()).toEqual(["가", "다", "나"]);
+  });
   it("머리글로 정렬하면 정렬이 먼저다", async (ctx) => {
     if (!up) return ctx.skip();
     expect((await listLines(pro, {}, { key: "cate2", dir: "asc" })).map((l) => l.cate2_name)).toEqual(["가", "나", "다"]);
