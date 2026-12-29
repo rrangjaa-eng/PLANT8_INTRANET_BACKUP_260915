@@ -172,7 +172,7 @@ form.filters :is(input:not([type=checkbox], [type=hidden])[value]:not([value=""]
 input, select, textarea { font: inherit; font-size: var(--f-body); color: var(--ink); background: var(--field); border: 1px solid var(--field); border-radius: var(--r); padding: 2px 5px; min-width: 0; height: 26px; }
 /* 고르기 칸의 화살표는 브라우저마다 다른 그림 대신 한 가지로 */
 select:not([multiple]) { appearance: none; background-image: var(--arrow); background-repeat: no-repeat; background-position: right 6px center; padding-right: 20px; }
-:is(input:not([type=checkbox], [type=radio]), select, textarea):not(:disabled, [readonly]):hover { border-color: var(--field-on); }
+:is(input:not([type=checkbox], [type=radio]), select, textarea):not(:where(:disabled, [readonly])):hover { border-color: var(--field-on); }
 textarea { height: auto; width: 100%; }
 input[type=checkbox], input[type=radio] { height: auto; }
 input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

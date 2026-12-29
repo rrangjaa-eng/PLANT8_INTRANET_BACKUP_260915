@@ -30,7 +30,7 @@ export function TeamFields({ teams, ...now }: TeamPick & { teams: string[] }) {
           <option value="">팀장아님</option>
           <option value="Y">팀장</option>
         </select>
-        {val.leader === "Y" && (MGMT_SUBTEAMS as readonly string[]).includes(val.team) && <small className="muted"> 자기 건은 이 단계까지 자동으로 승인됩니다.</small>}
+        {val.leader === "Y" && (MGMT_SUBTEAMS as readonly string[]).includes(val.team) && <small className="muted"> {val.team === "대표" ? "자기 페이먼트는 관리팀이 승인하면 대표 승인까지 끝납니다." : "자기 페이먼트는 관리팀 단계까지 자동으로 승인됩니다."}</small>}
       </span>
       {clash && <div className="full"><ClashNote box={box} label="팀·팀장 여부" other={say(clash)} onTake={take} /></div>}
     </>
