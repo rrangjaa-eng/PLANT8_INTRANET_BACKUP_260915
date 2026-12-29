@@ -11,7 +11,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { crc32 } from "node:zlib";
 import { exec, nowKst, one, pool, rows, snapshot, tx, type Db } from "../db";
-import { BusyError, FormError } from "../form";
+import { BusyError, FormError, StaleForm } from "../form";
 import { canSeeProject, type Member } from "../roles";
 import { groupPickProblem, isOpenLine, lineStatusOf, linkedExecSum, paymentEditable, type LineState } from "../rules";
 import { audit, SYSTEM_ACTOR } from "../audit";
@@ -366,7 +366,7 @@ export async function attachDrafts(me: Member, pro: number, lines: number[], pay
 export const FILES_CHANGED = "이 화면을 연 뒤에 증빙이 바뀌었습니다. 저장되지 않았으니 첨부한 증빙을 확인하고 다시 저장해 주세요.";
 /** 저장하는 사람이 본 증빙(화면의 _files, fileKinds.filesSeen)과 지금 붙은 증빙이 같은가. 페이먼트를 잠근 뒤 부른다 */
 export async function checkFilesSeen(payNum: number, seen: string, c: Db) {
-  if (!sameVer(seen, filesSeen(await filesOfPayment(payNum, c)))) throw new FormError(FILES_CHANGED);
+  if (!sameVer(seen, filesSeen(await filesOfPayment(payNum, c)))) throw new StaleForm(FILES_CHANGED);
 }
 
 /* ───── 지우기 ───── */

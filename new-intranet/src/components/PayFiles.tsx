@@ -270,7 +270,7 @@ function Box({ target, pay, files, canAdd, canEdit: could, approving }: Props) {
     const to = box.current?.querySelector<HTMLElement>(o.next);
     (to ?? addBtn.current)?.focus({ preventScroll: true });
     if (to) left.current = { from: to, next: o.next }; // 옮겨 간 단추도 곧 사라질 수 있다(다시 올리기 → 취소 → 다 올라감)
-  });
+  }, [list, jobs, saving]); // 단추는 이 셋이 바뀔 때만 사라진다
   const jobClick = (e: React.MouseEvent, j: Job, fn: () => unknown) => {
     left.current = { from: e.currentTarget, next: `[data-job="${j.key}"] button` };
     fn();
@@ -332,7 +332,7 @@ function Box({ target, pay, files, canAdd, canEdit: could, approving }: Props) {
               </button>
               <div className="pf-info">
                 <button type="button" className="fv-open" onClick={() => setView(f.id)} title={f.name}>{f.name}</button>
-                <small className="muted">{showBytes(f.bytes)} · {f.by} {f.at.replace(/-/g, ".")}{f.late ? <span className="chip warn"> · 승인 뒤 추가</span> : null}</small>
+                <small className="muted">{showBytes(f.bytes)} · {f.by} {f.at.replace(/-/g, ".")}{f.late ? <>{" "}<span className="chip warn">· 승인 뒤 추가</span></> : null}</small>
                 <span className="pf-tools">
                   {canEdit ? (
                     <select form="" value={(saving?.id === f.id && saving.kind) || f.kind} aria-disabled={!!saving || undefined} aria-label={`${f.name} 증빙 종류`} onChange={(e) => edit(f, e.target.value)}>

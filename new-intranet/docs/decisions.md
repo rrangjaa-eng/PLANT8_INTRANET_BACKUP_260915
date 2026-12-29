@@ -451,6 +451,9 @@
 | 2026-12-29 | 결정 | 증빙은 「증빙 모두 받기」만 「열람」으로 남기고, 하나씩 여는 것은 남기지 않는다 | src/app/(app)/projects/[id]/files/route.ts |
 | 2026-12-29 | 검토 | 저장된 페이먼트 한 건은 화면·인쇄본·증빙 바로 보기가 모두 readPayment 하나로, 한 시점의 값으로 읽는다(db.snapshot). 견적서·실행가·결재 대기·페이먼트 목록과 리저브 화면 3곳도 같다: 함께 바뀌는 값을 보이는 곳은 읽는 곳을 snapshot 으로 감싼다 | src/lib/repo/paymentRead.ts, src/lib/db.ts |
 | 2026-12-29 | 검토 | 답이 끊긴 것은 실패가 아니라 모름으로 다룬다: 증빙 올리기, 자료 가져오기·백업이 끝났는지 묻기, 반려 메일 | src/lib/fileClient.ts, scripts/sync-job.ts waitOperation, src/lib/mail.ts mailUnsure |
+| 2026-12-29 | 검토 | 「반려 뒤 바뀐 것」에 증빙(추가·제외·종류 바꿈)도 보인다. 증빙 첨부가 생기기 전에 반려한 사본에는 증빙이 없어 견주지 않는다 | src/lib/repo/paymentReject.ts, tests/payment-files.test.ts |
+| 2026-12-29 | 검토 | 저장 뒤에 파일을 치우는 트랜잭션(notSave)은 저장으로 세지 않고 누른 사람의 자격도 다시 보지 않는다: 치우다 실패해도 앞의 저장이 실패한 것처럼 답하지 않는다 | src/lib/db.ts, src/lib/repo/paymentFiles.ts |
+| 2026-12-29 | 검토 | 같은 브라우저에서 다른 직원으로 로그인하면 앞 직원이 고르거나 올리던 증빙도 화면에서 지운다 | src/lib/action.ts, src/components/FilesHold.tsx |
 | 2026-12-29 | 검토 | 오래된 휴대폰에 없는 브라우저 기능은 lib/browser.ts·lib/onceToken.ts 에서만 부른다. 화면 코드가 바로 부르면 시험이 막는다 | src/lib/browser.ts, tests/old-browser.test.ts |
 | 2026-12-28 | 불편-114, 115 | 이월 후보에 행사명 검색·머리글 정렬·건수, 확정한 줄에 「이월 되돌리기」(수정 화면과 같은 carryDecide). 확정은 한 건씩 그대로. 화면이 계산하는 금액으로 정렬하므로 SQL 대신 orderSql 과 같은 규칙의 sort.sortList 를 쓴다 | (app)/projects/carry/page.tsx, src/lib/sort.ts |
 | 2026-12-28 | 불편-116 | 대조표 머리글 정렬(출력도 같은 순서)과 화면 아래에 늘 보이는 저장 단추(.actions.stick) | (app)/ledger/page.tsx, src/app/globals.css |

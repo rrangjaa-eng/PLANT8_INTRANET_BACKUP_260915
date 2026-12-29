@@ -10,7 +10,7 @@ import { schemaFiles } from "@/lib/schema";
 
 const read = (f: string) => fs.readFileSync(path.resolve(__dirname, "..", f), "utf8");
 const keep = CUTOVER_KEEP_LIST.flatMap((x) => x.tables);
-const wipe = CUTOVER_WIPE.map((x) => x.table);
+const wipe = [...new Set(CUTOVER_WIPE.map((x) => x.table))]; // 한 표에서 칸마다 따로 비우기도 한다(app_file)
 /** 사람이 입력한 자료가 아니라 가져오기·전환·로그인이 스스로 쓰는 표. 화면에 「남는 것」으로 보일 까닭이 없다 */
 const INNER = [
   "app_cafe24_check", "app_cafe24_row", // cafe24 자료 번호 기록: 전환이 새로 적는다

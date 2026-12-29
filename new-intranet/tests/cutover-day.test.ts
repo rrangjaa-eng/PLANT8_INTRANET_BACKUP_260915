@@ -19,6 +19,8 @@ const SCREENS = [
   "src/app/(app)/settings/sync/after-cutover/page.tsx",
   "src/lib/afterCutover.ts",
   "src/lib/siteNotesText.ts", // 전환 상태와 할 일(syncPace)
+  "src/lib/cutover.ts", // 전환 화면 「지워질 건수」의 이름
+  "src/app/(app)/projects/[id]/lines/page.tsx", // 전환 전에 누를 「증빙 모두 받기」
   "src/lib/cardKinds.ts", // 단추 이름 「내 행사 아님」(CARD_RETURN)
 ].map(code).join("\n");
 
