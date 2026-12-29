@@ -4,7 +4,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { rememberList } from "./ListLink";
 import { REFILLED, SENT } from "./ActionForm";
 import { DROPPED, markDirty, unmarkDirty } from "./dirtyForms";
-import { fieldKeys, withoutOf } from "@/lib/formMatch";
+import { addOwnOf, fieldKeys, ownKey, withoutOf, type OwnOf } from "@/lib/formMatch";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { EDITED, FORM_SAVED, groupsOf, isLive, keptOf, type KeepItem, type KeptGroup } from "./keepGroup";
 import { goneText } from "./GoneOption";
@@ -20,7 +20,7 @@ import { isStaleVersion, STALE_MSG } from "@/lib/staleVersion";
 import { newOnceToken } from "@/lib/onceToken";
 import { withoutFlash } from "@/lib/flashParams";
 import { baseAfter, findForm, identOf, inTime, MAX_AGE, oldTexts, ordOf, type FormMark } from "@/lib/keepForm";
-import { ROUND_FIELD } from "@/lib/round";
+import { ROUND_FIELD, splitDueSeen } from "@/lib/round";
 
 /**
  * 모든 화면에 깔리는 보이지 않는 도우미.
@@ -565,6 +565,8 @@ export function freeWaiting(forms: Marked[]) {
 let lastSent: HTMLFormElement | null = null;
 /** 그때 적던 것 */
 let sentRec: Rec | null = null;
+/** 그때 보낸 지급예정일 */
+let sentDue: OwnOf | undefined;
 /** 보낸 저장의 답을 기다리는 중: 그동안 화면에서 빠진 것은 저장돼 빠진 것인지 아직 모른다(5차 검토 62) */
 let waiting = false;
 /** 폼을 보내지 않는 저장(줄의 「수정」「등록」·작은 창) 가운데 답을 기다리는 수와, 답이 끊긴 일들. 끊긴 일은 바로 그 일의 답을 받아야 풀린다: 예전엔 다른 줄이 저장되면 앞 줄도 된 것으로 봤다 */
@@ -659,15 +661,61 @@ function settle() {
   if (waiting || !standing()) return;
   const who = whoNow();
   if (awayHere) bringBack(who);
+  repick();
   for (const [form, h] of [...held]) {
     if (h.rec.path !== location.pathname) continue;
     keepPicks(form, h);
     if (!lost(form, h)) continue;
     held.delete(form);
-    const rec = recOf(h);
+    const kept = recOf(h);
+    const rec = { ...kept, fields: kept.fields.map(([key, ...f]): Field => [ownKey(key, ownDues), ...f]) };
     if ((!rec.who || !who || rec.who === who) && textsOf(rec).length) restore(rec, { form, own: h.own }, undefined, "away");
     hold(form);
   }
+}
+/**
+ * 내가 저장해 바뀐 지급예정일(formMatch.OwnOf). 여러 건 고르기 칸은 본 날짜까지 같아야 다시 고르는데, 그 날짜를 바꾼 것이 나면 고른 채로 둔다.
+ * 목록에서 띄운 페이먼트 팝업에서 저장한 것은 팝업이 이 창에 알린다(OWN_DUE).
+ */
+let ownDues: OwnOf[] = [];
+const OWN_DUE = "p8:owndue";
+/** 보내는 지급예정일: 화면이 본 차례와 날짜(_due_seen)에서, 적은 날짜로 */
+function dueSent(form: HTMLFormElement): OwnOf | undefined {
+  const of = (name: string) => { const el = form.elements.namedItem(name); return el instanceof HTMLInputElement ? el.value : undefined; };
+  const [num, from, due] = [of("num"), of("_due_seen"), of("due_date")];
+  return num && from !== undefined && due !== undefined ? { box: `pick=${num}`, from, to: `${splitDueSeen(from).round}/${due}` } : undefined;
+}
+function tellOwnDue(x: OwnOf) {
+  ownDues = addOwnOf(ownDues, x);
+  try {
+    const o = window.opener as (Window & typeof globalThis) | null;
+    if (o && !o.closed && o.location.origin === location.origin) o.dispatchEvent(new o.CustomEvent(OWN_DUE, { detail: JSON.stringify(x) }));
+  } catch {
+    /* 다른 사이트로 옮긴 창에는 알릴 것이 없다 */
+  }
+}
+
+/**
+ * 저장하지 않는 고르기: 다른 화면으로 보내려고 고른 것(실행가 화면에서 그룹페이먼트로 묶을 항목). 저장 폼이 아니라 held 에 들지 않는다.
+ * 저장하고 돌아오면 Next 가 화면을 통째로 새로 붙여(standing) 고른 표시가 사라지므로, 같은 화면이 새로 서면 값(항목 번호)으로 찾아 다시 고른다.
+ * 없어졌거나 이제 고를 수 없는 항목은 칸이 없어 빠지고, 고른 건수와 합계는 화면(PickSum)이 다시 센다. 다른 화면으로 옮기면 잊는다.
+ */
+let picks: { path: string; form: HTMLFormElement; on: Set<string> } | null = null;
+const pickBoxes = (form: HTMLFormElement) => Array.from(form.elements).filter((x): x is HTMLInputElement => x instanceof HTMLInputElement && isBox(x.type) && !!x.name);
+const pickKey = (x: HTMLInputElement) => `${x.name}=${x.value}`;
+const isPicks = (f: HTMLFormElement): boolean => isGet(f) && !!f.getAttribute("id") && !isFilter(f);
+function notePicks(form: HTMLFormElement) {
+  picks = { path: location.pathname, form, on: new Set(pickBoxes(form).filter((x) => x.checked).map(pickKey)) };
+}
+function repick() {
+  if (!picks || picks.form.isConnected || picks.path !== location.pathname) return;
+  const { on, form: old } = picks;
+  const form = Array.from(document.forms).find((f) => isPicks(f) && f.getAttribute("id") === old.getAttribute("id"));
+  if (!form) return;
+  const hit = pickBoxes(form).filter((x) => on.has(pickKey(x)) && !locked(x));
+  hit.forEach((x) => (x.checked = true));
+  notePicks(form);
+  if (hit.length) form.dispatchEvent(new Event("change", { bubbles: true }));
 }
 let settling = 0;
 /** 사람이 줄을 빼거나 고르는 값을 바꿔 칸이 빠진 것이면 그 사이 hold 가 먼저 불려 빠진 칸을 잊는다 */
@@ -779,6 +827,8 @@ export function forgetKept() {
   [...stops].forEach((stop) => stop());
   looking.clear();
   held.clear();
+  picks = null;
+  ownDues = [];
   sentRec = null;
   store(KEY, null);
   store(KEY_LOGIN, null);
@@ -835,6 +885,8 @@ export function FormKeeper() {
       const once = onceInput(form)?.value;
       if (once) sentOnce.add(once);
       sentRec = snapshot(form);
+      sentDue = dueSent(form);
+      if (picks?.form.isConnected) notePicks(picks.form); // 고른 뒤 페이먼트로 올라가 칸이 없어진 항목은 여기서 빠진다
       const by = (e as SubmitEvent).submitter;
       if (by instanceof HTMLButtonElement) sentRec.by = [by.name, by.value, by.textContent];
       store(location.pathname === "/login" ? KEY_LOGIN : KEY, null);
@@ -853,6 +905,8 @@ export function FormKeeper() {
     };
     const onChange = (e: Event) => {
       const el = e.target;
+      const form = isEl(el) ? el.form : el; // 「같은 업체 모두 고르기」는 폼에 바로 알린다(PickSum)
+      if (form instanceof HTMLFormElement && isPicks(form)) notePicks(form);
       if (!(el instanceof HTMLSelectElement) || !e.isTrusted) return;
       if (isFilter(el.form)) el.form.requestSubmit();
     };
@@ -860,7 +914,7 @@ export function FormKeeper() {
     const seenObs = new MutationObserver(() => {
       freeWaiting(posts()); // 저장 중이던 폼이 화면에서 떨어졌다(화면 이동·오류 화면)
       markBase();
-      if (held.size || awayHere) settleSoon();
+      if (held.size || awayHere || picks) settleSoon();
     });
     seenObs.observe(document.body, { childList: true, subtree: true });
     markServed();
@@ -880,6 +934,7 @@ export function FormKeeper() {
       [window, "click", onClick],
       // 줄 삭제·순서 바꾸기·「그 값으로」처럼 단추로 고친 것(input 이벤트가 없다)
       [window, EDITED, (e: CustomEvent<HTMLFormElement>) => edited(e.detail)],
+      [window, OWN_DUE, (e: CustomEvent<string>) => { ownDues = addOwnOf(ownDues, JSON.parse(e.detail) as OwnOf); }],
       // 「떠날까요?」에 떠난다고 답했다
       [window, DROPPED, () => held.clear()],
       // beforeunload 를 주지 않는 휴대폰 브라우저도 있다
@@ -913,9 +968,15 @@ export function FormKeeper() {
     clashes.forEach((off, el) => !el.isConnected && off());
     const sent = lastSent;
     const drops = sent?.dataset.drops;
+    const due = sentDue;
+    if (moved) {
+      picks = null;
+      ownDues = [];
+    }
     if (how !== "keep" || hasErr) {
       [...stops].forEach((stop) => stop());
       lastSent = sentRec = null;
+      sentDue = undefined;
       waiting = false;
       const left = [...looking];
       looking.clear();
@@ -928,6 +989,7 @@ export function FormKeeper() {
       if (how === "saved") {
         unmarkDirty(sent);
         clearClash(sent);
+        if (due) tellOwnDue(due);
         // 내가 지운 줄에 적던 것은 알리지 않는다(삭제 폼의 data-drops)
         if (drops) held.forEach((h) => { h.items = h.items.filter((it) => it.now.key !== drops); });
         if (sent.isConnected) window.dispatchEvent(new CustomEvent<HTMLFormElement>(FORM_SAVED, { detail: sent }));

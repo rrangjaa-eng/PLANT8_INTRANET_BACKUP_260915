@@ -49,6 +49,23 @@ describe("좁은 PC의 입력 표", () => {
     // 이 표의 글자는 12px 밑으로 줄이지 않는다
     for (const r of rules.filter((x) => x.sel.some((s) => s.startsWith(".lines-tbl"))).flatMap((x) => x.decls)) if (r.p === "font-size") expect(px(r.v)).toBeGreaterThanOrEqual(12);
   });
+  /**
+   * 1024px(1280 화면 125%)에서 표가 놓인 자리. 같은 창이라도 왼쪽 메뉴를 펼치거나 「크게 보기」를 켜면 자리가 좁아지므로 규칙은 창 폭이 아니라 표 상자의 폭으로 가른다.
+   * 아래 숫자는 모두 브라우저에서 잰 값(2026-12-29)
+   */
+  const NARROW = 958;
+  const AT = `@media screen and (min-width: ${BREAKPOINTS.phoneMax + 1}px) / @container lines (max-width: 1199px)`;
+  it("자리가 좁으면 실행가 표를 줄여 1024px 에서도 옆으로 밀리지 않는다. 창 폭으로 가르지 않는다", () => {
+    expect(val(".tbl-wrap.lines-tbl", "container", `@media screen and (min-width: ${BREAKPOINTS.phoneMax + 1}px)`)).toBe("lines / inline-size");
+    const w = (sel: string, ctx = AT) => px(val(sel, "min-width", ctx));
+    const money = w(".lines-tbl input.cell.n.in", ""), few = w(".lines-tbl td.few input.cell.n.in"), pick = w(".lines-tbl td.pick :is(select, input).cell.in"), co = w('.lines-tbl input.cell.in[name$="company"]', ""), remark = w(".lines-tbl input.cell.in:not(.n)", ""), acts = w(".lines-tbl td.row-actions");
+    for (const x of [money, few, pick, co, remark, acts]) expect(x).toBeGreaterThan(0);
+    expect(few).toBeGreaterThanOrEqual(42); // 「1,600」
+    // 선택 22, 견적가 70, 매출이익 74, 페이먼트 72 는 글자가 정한다. 여백은 2px 둘과 줄 1px
+    expect(money * 2 + few * 2 + pick * 2 + co + remark + acts + 22 + 70 + 74 + 72 + 12 * 5).toBeLessThanOrEqual(NARROW);
+    const byWindow = rules.filter((r) => /max-width/.test(r.ctx) && !r.ctx.includes("@container") && r.ctx !== PHONE && r.sel.some((x) => x.startsWith(".lines-tbl")));
+    expect(byWindow.map((r) => r.sel[0])).toEqual([]);
+  });
   it("가장 좁은 PC 폭에서는 업체 칸을 줄여 페이먼트 목록이 옆으로 밀리지 않는다", () => {
     const w = px(val(":root", "--co-w", `@media screen and (min-width: ${BREAKPOINTS.phoneMax + 1}px) and (max-width: ${BREAKPOINTS.tightPcMax}px)`));
     expect(w).toBeGreaterThan(100);

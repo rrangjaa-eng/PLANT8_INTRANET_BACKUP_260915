@@ -285,3 +285,62 @@ describe("다시 채우는 기한 (삼-08)", () => {
     a.leave();
   });
 });
+
+describe("저장하고 돌아와도 고른 것이 남는다(불편-1~3)", () => {
+  class Box_ extends Input {
+    checked = false;
+    constructor(name: string, value: string, of?: string) { super(name, value, "checkbox"); if (of !== undefined) this.dataset.of = of; }
+  }
+  const on = (f: Form) => f.elements.filter((x) => (x as Box_).checked).map((x) => x.value).join();
+  const tick = async (f: Form, ...v: string[]) => {
+    f.elements.forEach((x) => { if (v.includes(x.value)) (x as Box_).checked = true; });
+    const e = new Event("change"); Object.defineProperty(e, "target", { value: f }); window.dispatchEvent(e);
+    window.dispatchEvent(new CustomEvent("p8:edited", { detail: f }));
+    await paint();
+  };
+  const group = (...nums: string[]) => { const f = new Form("", ...nums.map((n) => new Box_("line", n))); delete f.dataset.keep; Object.assign(f, { id: "group", method: "get", classList: { contains: () => false } }); f.attr = { id: "group", method: "get" }; return f; };
+  const bulk = () => new Form("bulk", new Input("remark", ""));
+  /** 실행가 화면에서 둘을 고르고 일괄 저장한 뒤 새로 선 화면 */
+  async function saved(next: Form, path = "/projects/1/lines") {
+    const g = group("1", "2", "3"), f = bulk(), a = await start("/projects/1/lines", "", g, f);
+    await tick(g, "1", "3");
+    await a.send(f);
+    await show();
+    await a.go(path, "msg=ok");
+    await show(next, bulk());
+    return a;
+  }
+  it("그룹페이먼트로 묶으려고 고른 항목은 화면이 새로 서도 다시 고르고, 합계를 다시 세게 알린다", async () => {
+    const next = group("1", "2", "3");
+    let told = 0;
+    next.addEventListener("change", () => told++);
+    const a = await saved(next);
+    expect([on(next), told]).toEqual(["1,3", 1]);
+    a.leave();
+  });
+  it("그 사이 없어진 항목은 빠지고 다른 항목을 고르지 않는다", async () => {
+    const next = group("2", "3", "4"), a = await saved(next);
+    expect(on(next)).toBe("3");
+    a.leave();
+  });
+  it("다른 프로젝트로 옮기면 고른 것을 잊는다", async () => {
+    const next = group("1", "2", "3"), a = await saved(next, "/projects/2/lines");
+    expect(on(next)).toBe("");
+    a.leave();
+  });
+  it("페이먼트 목록: 내가 지급예정일을 바꾼 건은 고른 채로 두고, 남이 바꾼 건은 풀고 알린다", async () => {
+    const list = (a: string, b: string) => new Form("due-many", new Box_("pick", "7", `1/${a}`), new Box_("pick", "8", `1/${b}`));
+    const one = (d: string) => new Form("due-7", new Input("num", "7", "hidden"), new Input("_due_seen", `1/${d}`, "hidden"), new Input("due_date", d, "date"));
+    const l = list("2027-01-05", "2027-01-05"), f = one("2027-01-05"), a = await start("/payments", "", l, f);
+    await tick(l, "7", "8");
+    await a.type(f, "due_date", "2027-01-09");
+    await a.send(f);
+    await show();
+    await a.go("/payments", "msg=ok");
+    const next = list("2027-01-09", "2027-01-06");
+    await show(next, one("2027-01-09"));
+    expect(on(next)).toBe("7");
+    expect(a.left().join()).toMatch(/pick/);
+    a.leave();
+  });
+});
