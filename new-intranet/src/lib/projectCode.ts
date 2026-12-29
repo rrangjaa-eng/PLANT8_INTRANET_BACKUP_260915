@@ -88,8 +88,8 @@ export const ANY_CODE_SQL = `'^[[:space:]]*\\\\[[0-9]+\\\\][[:space:]]*'`;
 /** 새 번호를 붙이기 시작하는 해(두 자리) */
 export const RENUMBER_FROM_YY = 27;
 
-export function planImportedCodes(rows: ImportedRow[], otherNames: (string | null)[] = [], fromYY = RENUMBER_FROM_YY): CodePlan[] {
-  const codeOf = codeReader([...rows.map((r) => r.name), ...otherNames]);
+export function planImportedCodes(rows: ImportedRow[], fromYY = RENUMBER_FROM_YY): CodePlan[] {
+  const codeOf = codeReader(rows.map((r) => r.name));
   const ordered = [...rows].sort((a, b) => Number(a.year <= 0) - Number(b.year <= 0) || a.pro_num - b.pro_num);
   const holderOf = new Map<string, number>();
   const need: { row: ImportedRow; yy: string; holder: number | null }[] = [];
@@ -105,7 +105,7 @@ export function planImportedCodes(rows: ImportedRow[], otherNames: (string | nul
   }
   // 그해 지금까지 쓰인 가장 큰 일련번호
   const last = new Map<string, number>();
-  for (const code of [...holderOf.keys(), ...otherNames.map(codeOf).filter(Boolean)]) {
+  for (const code of holderOf.keys()) {
     const yy = code.slice(0, 2);
     last.set(yy, Math.max(last.get(yy) ?? 0, Number(code.slice(2))));
   }
