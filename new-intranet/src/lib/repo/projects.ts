@@ -948,7 +948,7 @@ export async function projectCompanies(m: Member, q: string): Promise<string[]> 
   if (!q.trim()) return [];
   const w = where({ gyear: "all" }, m, "p");
   return (await rows<{ name: string }>(
-    `SELECT DISTINCT TRIM(${lineCompanySql("fl.")}) name FROM QUOTATION_LINE fl JOIN fone_project p ON p.pro_num = fl.pro_num
+    `SELECT DISTINCT ${teamNameSql(lineCompanySql("fl."))} name FROM QUOTATION_LINE fl JOIN fone_project p ON p.pro_num = fl.pro_num
      WHERE (${w.sql}) AND ${looseSql(lineCompanySql("fl."))} ORDER BY CHAR_LENGTH(name), name LIMIT ?`, [...w.params, looseOf(q), NAMES_SHOWN])).map((r) => r.name);
 }
 

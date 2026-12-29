@@ -135,6 +135,7 @@ describe("첫 저장의 결과는 저장과 함께 적힌다", () => {
   });
   it("대조표 추가", async (ctx) => {
     if (!up) return ctx.skip();
+    who.me = owner;
     const { addLedger } = await import("@/app/(app)/ledger/actions");
     expect(await save(addLedger, { year: String(YEAR), pro_num: String(pro), sales: "1000", cost: "", memo: "" })).toBe("대조표에 추가했습니다.");
   });

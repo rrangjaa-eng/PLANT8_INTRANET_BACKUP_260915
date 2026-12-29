@@ -104,7 +104,8 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         <label>기간 시작<DateInput name="start_date" defaultValue={f.start_date ?? ""} /></label>
         <label>기간 끝<DateInput name="end_date" defaultValue={f.end_date ?? ""} /></label>
         <label>행사명<input name="search" defaultValue={f.search ?? ""} size={14} maxLength={100} /></label>
-        <label>업체·사용 내용<input name="text" defaultValue={f.text ?? ""} data-list={namesList("cards")} size={14} maxLength={100} /><PartnerNames from="cards" /></label>
+        <label>업체·사용 내용<input name="text" defaultValue={f.text ?? ""} data-list={namesList("cards")} size={14} maxLength={100} /></label>
+        <PartnerNames from="cards" />
         <label>금액<input name="money" defaultValue={f.money ?? ""} size={10} maxLength={20} inputMode="numeric" pattern="[0-9０-９,，\-－\s]*원?" title="숫자와 쉼표만 입력해 주세요. 입력한 금액과 일치하는 건을 검색합니다." /></label>
         <label>사용자<select name="user" defaultValue={f.user ?? ""}><option value="">전체</option>{[...new Set([...users, f.user ?? ""].filter(Boolean))].map((u) => <option key={u} value={u}>{u}</option>)}</select></label>
         <label>등록자<select name="writer" defaultValue={f.writer ?? ""}><option value="">전체</option>{[...new Set([...writers, f.writer ?? ""].filter(Boolean))].map((u) => <option key={u} value={u}>{u}</option>)}</select></label>

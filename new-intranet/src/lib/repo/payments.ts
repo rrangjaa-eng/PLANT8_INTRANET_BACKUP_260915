@@ -1008,7 +1008,7 @@ export async function paymentCompanies(m: Member, q: string): Promise<string[]> 
   if (!q.trim()) return [];
   const w = where({}, m);
   return (await rows<{ name: string }>(
-    `SELECT DISTINCT TRIM(A.com_name) name FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num
+    `SELECT DISTINCT ${teamNameSql("A.com_name")} name FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num
      WHERE (${w.sql}) AND ${looseSql("A.com_name")} ORDER BY CHAR_LENGTH(name), name LIMIT ?`, [...w.params, looseOf(q), NAMES_SHOWN])).map((r) => r.name);
 }
 /** 지급요청 검색 칸(국·팀·등록자)에 넣을 목록: 이 사람이 볼 수 있는 지급요청에 실제로 있는 값만. 팀은 프로젝트 담당 팀, 등록자는 요청서를 쓴 사람 */

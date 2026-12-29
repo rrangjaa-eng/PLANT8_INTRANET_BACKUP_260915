@@ -53,7 +53,9 @@ function start() {
   let at = -1; // shown 안의 자리. -1 이면 짚은 것 없음
   let word = "";
   let watch: MutationObserver | null = null;
-  let tick = 0; // 떠 있는 동안 칸이 옮겨지거나 없어졌는지 본다
+  // 떠 있는 동안 칸이 옮겨지거나 없어졌는지 본다(목록 자신이 바뀐 것은 뺀다)
+  const moved = new MutationObserver((rs) => { if (rs.some((r) => !box.contains(r.target))) place(); });
+  const sized = new ResizeObserver(() => place());
   let rows = new Map<string, HTMLLIElement>(); // 같은 항목은 같은 li 를 다시 쓴다: 누르는 사이 서버 답이 와도 누른 것이 유지된다
   let typed = "", typedAt = 0; // 검색 칸이 없는 목록에서 이어 친 글자
   let choosing = false;
@@ -148,7 +150,8 @@ function start() {
     el = null;
     watch?.disconnect();
     watch = null;
-    clearInterval(tick);
+    moved.disconnect();
+    sized.disconnect();
     rows = new Map();
     holdKeys(null);
     if (was instanceof HTMLInputElement) was.setAttribute("aria-expanded", "false");
@@ -180,8 +183,9 @@ function start() {
     const src = to instanceof HTMLSelectElement ? to : document.getElementById(to.dataset.list!);
     watch = new MutationObserver(() => draw(true));
     if (src) watch.observe(src, { childList: true, subtree: true, characterData: true, attributes: src !== to });
-    clearInterval(tick);
-    tick = window.setInterval(place, 300);
+    moved.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class", "style", "hidden", "open"] });
+    sized.observe(document.body);
+    sized.observe(to);
   };
 
   const choose = (n: number) => {

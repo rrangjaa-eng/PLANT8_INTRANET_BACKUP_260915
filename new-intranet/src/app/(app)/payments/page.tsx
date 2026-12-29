@@ -149,7 +149,8 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
             <label>팀<select name="subteam" defaultValue={f.subteam ?? ""}><option value="">전체</option>{withPicked(opt.subteams, f.subteam).map((t) => <option key={t}>{t}</option>)}</select></label>
           </>
         )}
-        <label>업체<input name="partner" defaultValue={f.partner ?? ""} data-list={namesList("payments")} size={12} maxLength={100} /><PartnerNames from="payments" /></label>
+        <label>업체<input name="partner" defaultValue={f.partner ?? ""} data-list={namesList("payments")} size={12} maxLength={100} /></label>
+        <PartnerNames from="payments" />
         <label>등록자
           <select name="writer" defaultValue={f.writer ?? ""}>
             <option value="">전체</option>

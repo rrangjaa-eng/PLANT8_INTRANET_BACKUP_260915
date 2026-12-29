@@ -537,7 +537,7 @@ export async function cardCompanies(me: Member, q: string): Promise<string[]> {
   if (!q.trim()) return [];
   const w = where({}, me);
   return (await rows<{ name: string }>(
-    `SELECT DISTINCT TRIM(A.used_reason) name FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num
+    `SELECT DISTINCT ${teamNameSql("A.used_reason")} name FROM CARD_USED A LEFT JOIN fone_project B ON A.event_num = B.pro_num
      WHERE (${w.sql}) AND ${looseSql("A.used_reason")} ORDER BY CHAR_LENGTH(name), name LIMIT ?`, [...w.params, looseOf(q), NAMES_SHOWN])).map((r) => r.name);
 }
 

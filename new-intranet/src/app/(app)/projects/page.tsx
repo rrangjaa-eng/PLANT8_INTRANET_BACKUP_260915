@@ -153,7 +153,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             {writerOpts.map((w) => <option key={w.neo_id} value={w.neo_id}>{w.neo_name}</option>)}
           </select>
         </label>
-        <label>행사명·장소·업체명<input name="search" defaultValue={f.search ?? ""} data-list={namesList("projects")} size={16} maxLength={100} /><PartnerNames from="projects" /></label>
+        <label>행사명·장소·업체명<input name="search" defaultValue={f.search ?? ""} data-list={namesList("projects")} size={16} maxLength={100} /></label>
+        <PartnerNames from="projects" />
         <label>PO번호<input name="po_number" defaultValue={f.po_number ?? ""} size={10} maxLength={100} /></label>
         <label>계산서<select name="invoice" defaultValue={f.invoice ?? ""}><option value="">전체</option><option>발행</option><option>미발행</option></select></label>
         <label>승인 구분
