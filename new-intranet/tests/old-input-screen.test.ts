@@ -16,7 +16,7 @@ vi.mock("@/lib/cutover", async (orig) => ({
   cutoverWipeCounts: async () => [],
   getSyncState: async () => s.state,
   syncHealth: async () => s.health,
-  recentSyncLog: async () => [],
+  recentSyncLog: async () => [], loggedProjects: async () => new Set(),
 }));
 vi.mock("@/lib/audit", async (orig) => ({ ...(await orig<typeof import("@/lib/audit")>()), recentEditors: async () => [] }));
 vi.mock("@/lib/afterCutover", async (orig) => ({ ...(await orig<typeof import("@/lib/afterCutover")>()), afterCutoverDiff: async () => ({ diff: [] }) }));

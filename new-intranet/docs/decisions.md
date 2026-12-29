@@ -101,7 +101,7 @@
 | 2026-12-10 | 결정 | 결재 대기를 PC 메뉴에도 둔다. 해가 바뀌어도 지난 해 결재 건을 찾을 수 있다 | (app)/layout.tsx |
 | 2026-12-10 | 결정 | 팀장이 없는 팀은 프로젝트 승인요청을 막는다. 팀장 단계에서 멈춘 건은 관리팀 결재 대기에 보인다. ~~(페이먼트와 같게)~~ → 그때 페이먼트는 다른 팀 팀장에게 넘어갔다. 12-17 G4-06에서 페이먼트도 같은 규칙(막음)으로 맞췄다 | (app)/projects/actions.ts, src/lib/rules.ts, (app)/inbox/load.ts |
 | 2026-12-10 | 결정 | 법카 년도 칸은 처음 열면 올해를 보인다. 날짜 기준을 바꿔도 년도는 사용일로 정한다 | (app)/cards/page.tsx, src/lib/repo/cards.ts |
-| 2026-12-10 | 결정 | 새 인트라넷에서 지운 예전 프로젝트를 기록해 두고 전환 뒤 다시 지운다. 2027년 번호부터는 겹치거나 빈 번호에 새 번호를 붙인다 | src/lib/cutover.ts, src/lib/projectCode.ts, scripts/syncMerge.ts, sql/013_project_gone.sql, tests/imported-codes.test.ts, tests/sync-merge.test.ts |
+| 2026-12-10 | 결정 | 새 인트라넷에서 지운 예전 프로젝트를 기록해 두고 ~~전환 뒤 다시 지운다~~(→ 2026-12-29 결정: 전환 때 모두 되살린다). 2027년 번호부터는 겹치거나 빈 번호에 새 번호를 붙인다 | src/lib/cutover.ts, src/lib/projectCode.ts, scripts/syncMerge.ts, sql/013_project_gone.sql, tests/imported-codes.test.ts, tests/sync-merge.test.ts |
 | 2026-12-10 | 요청 | 업체 칸은 좁게 두고 넘치는 이름은 말줄임표로 줄인다 | src/app/globals.css |
 | 2026-12-10 | 작업 | 행사일 기간은 늘 두 줄로 보인다(프로젝트가 적은 해만 한 줄로 보였다) | src/app/globals.css |
 | 2026-12-10 | S·Y·R·V | 해·설정·역할이 바뀔 때의 동작 22건을 점검했다. 번호는 시험 이름에 남아 있다 | tests/year-setting.test.ts |
@@ -156,7 +156,7 @@
 | 2026-12-16 | 검토 12-16 | DB가 이미 있으면 처음 설치로 보지 않고 멈춘다 | deploy/setup-gcp.sh |
 | 2026-12-17 | G5-05 | 표 만들기·바꾸기는 시작 단계(instrumentation·db:migrate·가져오기 작업 시작) 한 곳에서만 한다. sql 파일은 한 번씩만 돌고 `app_migration`에 적는다. 이미 돈 파일은 고치지 않고 새 파일을 더한다 | src/lib/schema.ts, src/instrumentation.ts·instrumentation-node.ts, sql/000_app_migration.sql |
 | 2026-12-17 | G5-01 | 멈춘 전환을 다시 예약한 것은 안내 글 머리말이 아니라 `from_broken` 칸으로 기억한다. 상태는 읽은 상태일 때만 옮긴다 | src/lib/cutover.ts, sql/018_cutover_from_broken.sql |
-| 2026-12-17 | G3-01·G5-04·G4-17·G4-11 | cafe24 이관분은 번호 크기(1,000,000)로 가리지 않고 넣을 때 적는 `app_cafe24_row`로 가린다. 전환 때 cafe24 페이먼트 기록은 순번으로 옮겨 두었다가 새 번호에 붙이고, 지운 cafe24 프로젝트는 다시 넣은 뒤 다시 지운다. 지운 프로젝트 기록은 화면 삭제 한 곳에서만 적는다 | src/lib/origin.ts, scripts/cafe24.ts, scripts/syncMerge.ts, scripts/sync-job.ts, src/lib/repo/projects.ts, sql/019_cafe24_row.sql |
+| 2026-12-17 | G3-01·G5-04·G4-17·G4-11 | cafe24 이관분은 번호 크기(1,000,000)로 가리지 않고 넣을 때 적는 `app_cafe24_row`로 가린다. 전환 때 cafe24 페이먼트 기록은 순번으로 옮겨 두었다가 새 번호에 붙이고, ~~지운 cafe24 프로젝트는 다시 넣은 뒤 다시 지운다~~(→ 2026-12-29 결정: 모두 되살린다). 지운 프로젝트 기록은 화면 삭제 한 곳에서만 적는다 | src/lib/origin.ts, scripts/cafe24.ts, scripts/syncMerge.ts, scripts/sync-job.ts, src/lib/repo/projects.ts, sql/019_cafe24_row.sql |
 | 2026-12-17 | G5-09 | cafe24 파일 지문은 `scripts/cafe24.ts` 한 곳. 손으로 돌리는 것은 `--manual` 표시가 있을 때만, 따로 넣던 `deploy/import-cafe24.sh`는 없앤다 | scripts/cafe24.ts, deploy/upload-cafe24.sh, deploy/setup-gcp.sh |
 | 2026-12-17 | G1-02 | 전환 때 업체 계좌는 번호와 이름이 둘 다 같을 때만 다시 붙인다. 떠 두는 표는 마이그레이션으로 늘 두고(평소 비어 있음) 실행 중에 표를 만들거나 바꾸지 않는다. 다시 붙이기는 한 트랜잭션 | scripts/sync-job.ts, sql/020_partner_account_keep.sql, tests/cutover-account.test.ts |
 | 2026-12-17 | G5-03 | 기준 DB(`_aws`)의 지문이 마지막으로 받은 파일과 다르면 그 파일로 기준을 다시 만든다. 파일이 없으면 멈추고 알린다(빈 기준으로 합치지 않음) | scripts/sync-job.ts |

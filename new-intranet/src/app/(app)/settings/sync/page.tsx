@@ -3,7 +3,7 @@ import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
 import { showStamp } from "@/lib/dates";
 import { RENUMBER_FROM_YY } from "@/lib/projectCode";
-import { AFTER_CUTOVER_DAYS, CUTOVER_KEEP, CUTOVER_QUIET_MIN, cutoverRef, cutoverSeen, cutoverWipeCounts, daysSinceCutover, getCutover, getSyncState, oldInputWatch, recentSyncLog, showsFail, syncHealth, syncPaceOf } from "@/lib/cutover";
+import { AFTER_CUTOVER_DAYS, CUTOVER_KEEP, CUTOVER_QUIET_MIN, cutoverRef, cutoverSeen, cutoverWipeCounts, daysSinceCutover, getCutover, getSyncState, oldInputWatch, recentSyncLog, loggedProjects, showsFail, syncHealth, syncPaceOf } from "@/lib/cutover";
 import { BASE_LOST_DO } from "@/lib/siteNotesText";
 import { dumpWhen, sourceSilent } from "@/lib/syncDump";
 import { legacyLabel } from "@/lib/legacyTables";
@@ -43,6 +43,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
   const watch = oldInputWatch(state, health);
   const runs = log.filter((r) => r.kind === "실행").slice(0, 10);
   const notes = log.filter((r) => r.kind !== "실행").slice(0, 100);
+  const linked = await loggedProjects(notes, cut);
   const pending = cut?.status === "requested" || cut?.status === "running";
   const done = cut?.status === "done";
   const failing = showsFail(cut, health);
@@ -172,7 +173,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
                   <td>{showStamp(r.run_at)}</td>
                   <td><span className={`chip ${["중복의심", "번호중복", "번호부여", "업체명다름"].includes(r.kind) ? "warn" : "bad"}`}>{r.kind}</span></td>
                   <td>{legacyLabel(r.tbl)}</td>
-                  <td>{r.has_project ? <Link href={`/projects/${r.pk}/edit`}>{r.pk}</Link> : r.pk}</td>
+                  <td>{r.tbl === "fone_project" && linked.has(r.pk) ? <Link href={`/projects/${r.pk}/edit`}>{r.pk}</Link> : r.pk}</td>
                   <td className="wrap">{r.detail}</td>
                 </tr>
               ))}
@@ -253,7 +254,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
               <thead><tr><th className="w150">전환하면</th><th>무엇이</th></tr></thead>
               <tbody>
                 <tr><td><span className="chip yes">그대로 남음</span></td><td className="wrap">{CUTOVER_KEEP}</td></tr>
-                <tr><td><span className="chip warn">예전 인트라넷 것으로 바뀜</span></td><td className="wrap">프로젝트, 견적 항목, 페이먼트, 법인카드 사용, 직원, 업체, 클라이언트, 법인카드, 비용 분류. 새 인트라넷에서 시험으로 새로 만들거나 고친 것은 사라집니다(새로 만든 비용 분류 포함). 새 인트라넷에서 지운 프로젝트도 예전 인트라넷이나 cafe24 인트라넷에 있던 것이면 모두 되살아납니다. 필요 없는 프로젝트는 전환 뒤에 다시 지우세요. {2000 + RENUMBER_FROM_YY}년 번호부터 겹치거나 빠진 프로젝트 번호에는 새 번호가 붙습니다.</td></tr>
+                <tr><td><span className="chip warn">예전 인트라넷 것으로 바뀜</span></td><td className="wrap">프로젝트, 견적 항목, 페이먼트, 법인카드 사용, 직원, 업체, 클라이언트, 법인카드, 비용 분류. 새 인트라넷에서 시험으로 새로 만들거나 고친 것은 사라집니다(새로 만든 비용 분류 포함). 새 인트라넷에서 지운 프로젝트도 예전 인트라넷이나 cafe24 인트라넷에 있던 것이면 모두 되살아납니다. 필요 없는 프로젝트는 전환 뒤에 다시 지우세요(행사일과 번호가 없는 것은 목록의 연도를 「전체」로 바꿔야 보입니다). {2000 + RENUMBER_FROM_YY}년 번호부터 겹치거나 빠진 프로젝트 번호에는 새 번호가 붙습니다.</td></tr>
                 <tr>
                   <td><span className="chip bad">모두 지워짐</span></td>
                   <td className="wrap">

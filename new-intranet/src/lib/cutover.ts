@@ -357,10 +357,17 @@ export async function markCutoverRunning(): Promise<Cutover> {
 // 표는 서버가 켜질 때·가져오기 작업이 시작할 때 만든다(src/lib/schema.ts). 없으면 오류로 드러낸다
 
 export type SyncLogRow = { id: number; run_at: string; kind: string; tbl: string; pk: string; detail: string };
-/** has_project: 프로젝트 기록이고 그 프로젝트가 지금 있는가(지운 프로젝트의 번호 겹침도 적으므로, 없으면 화면이 링크를 걸지 않는다) */
-export async function recentSyncLog(limit = 100): Promise<(SyncLogRow & { has_project: number })[]> {
-  return rows(`SELECT g.id, g.run_at, g.kind, g.tbl, g.pk, g.detail, (g.tbl = 'fone_project' AND EXISTS (SELECT 1 FROM fone_project p WHERE p.pro_num = g.pk)) has_project
-    FROM app_sync_log g WHERE g.kind NOT IN ('확인', '실패') ORDER BY g.id DESC LIMIT ?`, [limit]);
+export async function recentSyncLog(limit = 100): Promise<SyncLogRow[]> {
+  return rows<SyncLogRow>("SELECT id, run_at, kind, tbl, pk, detail FROM app_sync_log WHERE kind NOT IN ('확인', '실패') ORDER BY id DESC LIMIT ?", [limit]);
+}
+/**
+ * 가져오기 기록의 프로젝트 가운데 지금 있는 것(기록의 pk 글자 그대로). 지운 프로젝트의 번호 겹침도 적으므로, 없으면 화면이 링크를 걸지 않는다.
+ * 전환이 옛 표를 갈아 끼우는 중이거나 그러다 멈췄으면 프로젝트 표가 없거나 잠겨 있을 수 있어 읽지 않는다: 그때도 이 화면은 떠야 다시 예약할 수 있다
+ */
+export async function loggedProjects(log: Pick<SyncLogRow, "tbl" | "pk">[], cut: Pick<Cutover, "status" | "from_broken"> | null | undefined): Promise<Set<string>> {
+  const ids = [...new Set(log.filter((r) => r.tbl === "fone_project").map((r) => Number(r.pk)))].filter(Number.isSafeInteger);
+  if (!ids.length || cut?.status === "running" || cut?.status === "broken" || (cut?.status === "requested" && cut.from_broken)) return new Set();
+  return new Set((await rows<{ pro_num: number }>("SELECT pro_num FROM fone_project WHERE pro_num IN (?)", [ids])).map((r) => String(r.pro_num)));
 }
 /** 가져오기 작업이 한 회차의 결과를 한 줄로 남긴다 */
 export async function noteSyncRun(detail: string) {
