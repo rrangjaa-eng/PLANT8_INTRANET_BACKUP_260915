@@ -36,7 +36,7 @@
   --touch-cell: 36px;     /* 휴대폰에서 옆으로 미는 표 안의 단추·입력 칸·정렬 단추 높이: 줄이 지나치게 높아지지 않게 한 단계 작게 */
   --tab-h: 56px;          /* 휴대폰 아래쪽 메뉴 높이(「전체」 목록이 그 위에 뜬다) */
 }
-/* 화면 폭 기준(760·900·1100·1280·1300·1440px)은 @media 가 변수를 못 써 숫자로 적는다.
+/* 화면 폭 기준(760·900·1100·1300·1440px)은 @media 가 변수를 못 써 숫자로 적는다.
    값과 뜻은 src/lib/breakpoints.ts 한 곳이고, tests/breakpoints.test.ts 가 여기 숫자가 그 값과 같은지 검사한다.
    좁은 폭(max-width) 규칙에는 screen 을 꼭 적는다: A4 세로는 인쇄 창의 여백을 빼면 690~720px 이라, 안 적으면 휴대폰 모양이 종이에 섞인다.
    종이에도 쓸 규칙만 print 를 함께 적고 그 시험의 PAPER_OK 에 까닭을 남긴다. */
@@ -359,15 +359,18 @@ td.row-actions.go .go-grid .btn { width: 100%; min-width: 0; padding: 0 3px; whi
 .row-actions.tight { display: flex; gap: 2px; justify-content: center; flex-wrap: nowrap; margin-top: 1px; }
 td.step { position: relative; white-space: nowrap; }
 .step-set + .step-set { margin-top: 6px; } /* 결재 대기: 한 건에서 두 단계를 결재하면 단계마다 한 줄 */
-/* 프로젝트 목록 승인 네 칸은 같은 폭(균형-14). 「2027.01.01부터」는 날짜·부터 두 줄로 꺾는다 */
-/* 프로젝트 목록 승인 칸: 메뉴를 접어도 17칸이 다 안 들어가는 좁은 PC(1280px 미만, 예: 1366 화면 125% 확대 = 1093px)에서는
-   승인 4칸(.step-all) 대신 「결재 차례」 한 칸(.step-now)만 보인다(사용자 결정 12-24). 휴대폰 카드·인쇄는 늘 4칸. 1280 = RailToggle 의 접힌 메뉴로 표가 다 들어가는 가장 좁은 폭 */
+/* 프로젝트 목록 승인 칸: 4칸이 다 안 들어가는 자리에서는 4칸(.step-all) 대신 「결재 차례」 한 칸(.step-now)만 보인다(사용자 결정 12-24).
+   창 폭이 아니라 표 상자의 폭으로 가른다: 같은 창이라도 메뉴를 펼치거나 「크게 보기」를 켜면 자리가 줄어든다(예전엔 이때 표가 밀렸다).
+   휴대폰 카드·인쇄는 늘 4칸(그때는 상자가 list 가 아니다). 「2027.01.01부터」는 좁은 칸에서만 해·월일·부터로 꺾는다 */
 .m-projects .step-now { display: none; }
-@media screen and (min-width: 761px) and (max-width: 1279px) {
+.m-projects wbr.y { display: none; }
+@container list (width > 0px) { .m-projects wbr.y { display: inline; } }
+@container list (width < 1160px) {
   .m-projects .step-all { display: none; }
-  .m-projects .step-now { display: table-cell; width: 58px; min-width: 58px; padding-left: 3px; padding-right: 3px; white-space: normal; }
+  .m-projects :is(td, th).step-now { display: table-cell; }
+  .m-projects col.step-now { display: table-column; }
 }
-@media screen and (min-width: 761px) { .m-projects td.m-step { width: 54px; min-width: 54px; max-width: 54px; white-space: normal; padding-left: 3px; padding-right: 3px; } }
+@media screen and (min-width: 761px) { .m-projects td:is(.m-step, .step-now) { white-space: normal; } }
 /* 결재 칸(균형-02): 상태 글자와 버튼을 늘 한 줄에 둔다. 예전엔 버튼 묶음이 블록이라 상태 글자가 있는 줄만 버튼이 아래로 내려가
    줄 높이가 26px·48px로 들쭉날쭉했다. 상태는 글자(초록·회색), 버튼은 파랑·빨강 테두리라 모양으로 갈린다.
    휴대폰 카드(.m-cards)는 칸 안에서 위아래로 쌓으므로 PC 폭에서만 */
@@ -1002,7 +1005,7 @@ td .sub.signs a { color: inherit; }
 /* 계산서 합계가 어긋난 프로젝트 표 */
 .basis-mismatch { margin: 6px 0 0; }
 .basis-mismatch summary { cursor: pointer; color: var(--link); }
-.basis-mismatch table { width: auto; min-width: min(560px, 100%); margin-top: 6px; }
+.basis-mismatch table { width: min(100%, 860px); margin-top: 6px; }
 /* 아직 저장하지 않은 지급예정일 */
 .due-unsaved { color: var(--warn); font-size: 11px; font-weight: 600; white-space: nowrap; margin: 0 0 0 2px; }
 td.due .due-edit { flex-wrap: wrap; }
@@ -1392,6 +1395,168 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
 .copy-state { margin-left: 6px; color: var(--muted); }
 /* 프로젝트 목록의 승인 칸(4칸·「결재 차례」 한 칸)은 좁다: 승인·반려 두 단추를 위아래로 */
 .m-projects td:is(.m-step, .step-now) .row-actions.tight { flex-direction: column; align-items: stretch; }
+
+/* ── 목록 칸 폭(2026-12-29) ──
+   쪽이나 연도를 넘겨 보는 목록은 칸 폭을 여기서 정한다. 내용에 맡기면(table-layout: auto) 합계 자릿수에 따라 해마다 칸이 달라지고 표가 상자를 넘었다.
+   칸 차례는 components/ListCols.tsx. 폭을 적지 않은 칸(행사명 같은 긴 글)이 남는 폭을 모두 받는다.
+   좁아지는 기준은 창 폭(@media)이 아니라 표 상자의 폭(@container list)이다. 메뉴를 펼쳤는지, 「크게 보기」를 켰는지에 따라 같은 창에서도 자리가 다르다.
+   화면(761px 이상)에서만 상자를 list 로 두므로 휴대폰 카드와 종이에는 아래 규칙이 걸리지 않는다. 표 상자마다 합이 드는지는 tests/list-cols-1229.test.ts 가 1px 씩 센다.
+   --grow: 1440px 창(상자 1207px)보다 넓은 만큼. 일부 칸이 나눠 받는다 */
+@media screen and (min-width: 761px) { .tbl-wrap:has(> table > .list-cols) { container: list / inline-size; } }
+@container list (width > 0px) {
+  :is(.cols-projects, .cols-payments, .cols-cards, .cols-carry, .cols-partners, .cols-clients, .cols-ledger, .cols-gaps, .cols-mismatch, .cols-audit) { --grow: max(0px, 100cqw - 1207px); }
+  :is(.cols-projects, .cols-payments, .cols-ledger) { table-layout: fixed; }
+  /* 이름·은행은 길면 칸 안에서 꺾는다: 폭이 정해진 칸에서 한 줄로 두면 옆 칸을 덮는다 */
+  :is(.cols-projects, .cols-payments, .cols-cards, .cols-partners, .cols-audit) td.name-cell { white-space: normal; overflow-wrap: anywhere; }
+
+  /* 금액은 왼쪽 여백까지 쓰고, 그래도 넘는 큰 금액은 옆 칸을 덮는 대신 칸 안에서 꺾는다. 폭을 고정한 표에만: 자동 배치에서는 보통 금액까지 꺾인다 */
+  :is(.cols-projects, .cols-payments, .cols-ledger) td.n { padding-left: 0; white-space: normal; overflow-wrap: anywhere; }
+
+  .cols-projects { min-width: 933px; }
+  .cols-projects :is(td, th).n { padding-right: 5px; }
+  .cols-projects tr > th:last-child { padding-left: 0; padding-right: 0; }
+  .cols-projects .c-no { width: 43px; }
+  .cols-projects .c-client { width: calc(72px + var(--grow) * .15); }
+  .cols-projects .c-date { width: 75px; }
+  .cols-projects .c-team { width: 46px; }
+  .cols-projects .c-writer { width: 38px; }
+  .cols-projects .c-amt { width: calc(98px + var(--grow) * .04); }
+  .cols-projects .c-rate { width: 67px; }
+  .cols-projects .c-step { width: 44px; }
+  .cols-projects .c-now { width: 62px; }
+  .cols-projects .c-go { width: 132px; }
+  .cols-projects .c-del { width: 26px; }
+
+  .cols-payments { min-width: 937px; }
+  .cols-payments .c-no { width: 38px; }
+  .cols-payments .c-co { width: 150px; }
+  .cols-payments .c-date { width: 75px; }
+  .cols-payments .c-amt { width: calc(98px + var(--grow) * .1); }
+  .cols-payments .c-due { width: 80px; }
+  .cols-payments.dues .c-due { width: 187px; }
+  .cols-payments .c-writer { width: 40px; }
+  .cols-payments .c-step { width: 76px; }
+  .cols-payments .c-del { width: 62px; }
+  /* 목록의 승인·반려·요청 단추는 바로가기의 「견적」 단추 크기로(사용자 제안 12-29). 휴대폰 단추는 그대로 */
+  :is(.cols-projects, .cols-payments) :is(.m-step, .step-now, .m-del) .btn.mini { min-width: 0; padding: 0 4px; }
+  .cols-payments td:is(.m-step, .m-del) { white-space: normal; }
+  .cols-payments .m-del .row-actions.tight { flex-wrap: wrap; }
+  .cols-payments .sub.gap { white-space: normal; }
+
+  .cols-cards :is(.c-no, .c-kind) { width: 34px; }
+  .cols-cards .c-cate { width: calc(112px + var(--grow) * .1); }
+  .cols-cards .c-date { width: 71px; }
+  .cols-cards .c-co { width: calc(140px + var(--grow) * .1); }
+  .cols-cards .c-card { width: calc(76px + var(--grow) * .05); }
+  .cols-cards .c-writer { width: 44px; }
+  .cols-cards .c-amt { width: calc(92px + var(--grow) * .05); }
+  .cols-cards .c-memo { width: calc(160px + var(--grow) * .3); }
+  .cols-cards .c-del { width: 28px; }
+
+  .cols-carry .c-no { width: 50px; }
+  .cols-carry .c-date { width: 90px; }
+  .cols-carry .c-amt { width: calc(100px + var(--grow) * .08); }
+  .cols-carry .c-why { width: calc(110px + var(--grow) * .1); }
+  .cols-carry .c-acts { width: 134px; }
+  .cols-carry td.m-acts { white-space: normal; }
+
+  .cols-partners .c-no { width: 34px; }
+  .cols-partners .c-person { width: calc(76px + var(--grow) * .1); }
+  .cols-partners .c-tel { width: 100px; }
+  .cols-partners .c-bank { width: 72px; }
+  .cols-partners .c-acc { width: 130px; }
+  .cols-partners .c-holder { width: calc(130px + var(--grow) * .2); }
+  .cols-partners .c-biz { width: 88px; }
+  .cols-partners .c-count { width: 52px; }
+  .cols-partners .c-acts { width: 136px; }
+
+  .cols-clients .c-no { width: 80px; }
+  .cols-clients .c-count { width: 160px; }
+  .cols-clients .c-acts { width: 76px; }
+
+  .cols-ledger { min-width: 921px; }
+  .cols-ledger .c-no { width: 44px; }
+  .cols-ledger .c-date { width: 74px; }
+  .cols-ledger .c-amt { width: calc(107px + var(--grow) * .05); }
+  .cols-ledger .c-fill { width: 116px; }
+
+  .cols-gaps .c-no { width: 60px; }
+  .cols-gaps .c-year { width: 80px; }
+  .cols-gaps .c-kind { width: 170px; }
+  .cols-gaps .c-amt { width: 130px; }
+
+  .cols-mismatch .c-no { width: 60px; }
+  .cols-mismatch .c-amt { width: 150px; }
+
+  .cols-audit .c-at { width: 120px; }
+  .cols-audit .c-who { width: 120px; }
+  .cols-audit .c-kind { width: 90px; }
+  .cols-audit .c-act { width: 70px; }
+  .cols-audit .c-target { width: calc(240px + var(--grow) * .2); }
+}
+/* 나머지 목록은 정한 폭이 다 들어가는 자리에서만 고정한다. 그보다 좁으면(1024px 창에 메뉴를 펼친 때) 내용에 맞춰 줄어, 옆으로 밀리지 않는 쪽을 고른다 */
+@container list (min-width: 870px) { :is(.cols-cards, .cols-carry, .cols-partners, .cols-clients, .cols-gaps, .cols-audit) { table-layout: fixed; } }
+@container list (width < 870px) { :is(.cols-cards, .cols-carry, .cols-partners, .cols-clients, .cols-gaps, .cols-audit) > .list-cols > col[class] { width: auto; } }
+/* 띄어쓰기 없는 긴 글자 하나가 표를 밀지 않게, 긴 글 칸은 어디서나 꺾는다 */
+@container list (width < 870px) { :is(.cols-cards, .cols-carry, .cols-partners, .cols-clients, .cols-gaps, .cols-audit) td.wrap { min-width: 64px; overflow-wrap: anywhere; } }
+@container list (min-width: 870px) { :is(.cols-cards, .cols-carry, .cols-gaps) td.n { padding-left: 0; white-space: normal; overflow-wrap: anywhere; } }
+@container list (min-width: 700px) { .cols-mismatch { table-layout: fixed; } }
+/* 자리가 줄면 칸 여백과 폭을 단계로 줄인다. 상자 1189px 이하: 1280px 창(메뉴 접힘), 1366px 창(메뉴 펼침) */
+@container list (max-width: 1189px) {
+  :is(.cols-projects, .cols-payments, .cols-cards, .cols-carry, .cols-partners, .cols-ledger) :is(td, th):not(.n) { padding-left: 2px; padding-right: 2px; }
+  .cols-projects .c-no { width: 41px; }
+  .cols-projects .c-date { width: 73px; }
+  .cols-projects .c-team { width: 44px; }
+  .cols-projects .c-writer { width: 36px; }
+  .cols-projects .c-amt { width: 97px; }
+  .cols-projects .c-rate { width: 65px; }
+}
+/* 페이먼트: 승인·반려 단추를 위아래로. 지급예정일을 적는 관리팀은 칸이 넓어 먼저 바뀐다 */
+@container list (max-width: 1131px) {
+  .cols-payments.dues .c-step { width: 46px; }
+  .cols-payments.dues .m-step .row-actions.tight { flex-direction: column; align-items: center; }
+}
+/* 상자 1029px 이하: 1093px 창(1366 화면의 125% 확대), 1440px 창에서 「크게 보기」 */
+@container list (max-width: 1029px) {
+  :is(.cols-projects, .cols-payments, .cols-cards, .cols-carry, .cols-partners, .cols-ledger) :is(td, th):not(.n) { padding-left: 1px; padding-right: 1px; }
+  .cols-projects :is(td, th).n { padding-right: 2px; }
+  .cols-projects td.n { letter-spacing: -.4px; } /* 백억대 금액까지 들어가게 */
+  .cols-projects .c-client { width: 62px; }
+  .cols-projects .c-date { width: 71px; }
+  .cols-projects .c-team { width: 42px; }
+  .cols-projects .c-writer { width: 34px; }
+  .cols-projects .c-amt { width: clamp(88px, 25cqw - 145.25px, 96px); } /* 네 칸이라 넓어진 만큼을 1/4씩: 행사명 칸이 줄지 않는다 */
+  .cols-projects .c-rate { width: 62px; }
+  .cols-projects .c-now { width: 57px; }
+  .cols-projects .c-go { width: 126px; }
+  .cols-payments { --co-w: 130px; }
+  .cols-payments .c-co { width: 130px; }
+  .cols-payments .c-date { width: 71px; }
+  .cols-payments .c-amt { width: 91px; }
+  .cols-payments .c-no { width: 34px; }
+  .cols-payments .c-writer { width: 34px; }
+  .cols-payments.dues .c-due { width: 179px; }
+  .cols-payments:not(.dues) .c-step { width: 46px; }
+  .cols-payments:not(.dues) .m-step .row-actions.tight { flex-direction: column; align-items: center; }
+  .cols-payments .c-del { width: 58px; }
+  .cols-cards .c-cate { width: 102px; }
+  .cols-cards .c-co { width: 114px; }
+  .cols-cards .c-memo { width: clamp(100px, 100cqw - 770px, 118px); }
+  .cols-partners .c-no { width: 28px; }
+  .cols-partners .c-person { width: 56px; }
+  .cols-partners .c-tel { width: 84px; }
+  .cols-partners .c-bank { width: 62px; }
+  .cols-partners .c-acc { width: 122px; }
+  .cols-partners .c-holder { width: 104px; }
+  .cols-partners .c-biz { width: 80px; }
+  .cols-partners .c-count { width: 46px; }
+  .cols-ledger .c-date { width: 71px; }
+  .cols-ledger .c-amt { width: 98px; }
+  .cols-ledger .c-fill { width: 102px; }
+  .cols-ledger .c-why { width: 150px; }
+  .cols-ledger input.num { width: 92px; }
+}
+
 /* 고르기 칸이 있는 줄도 날짜와 저장이 한 줄에. 폼은 칸을 차지하지 않는다(단추는 form 으로 이어져 있다) */
 td.due .due-edit:has(input[name=pick]) { display: grid; grid-template-columns: repeat(3, auto); justify-content: center; align-items: center; gap: 2px 4px; }
 td.due input[name=pick] { width: 16px; height: 16px; margin: 0; }

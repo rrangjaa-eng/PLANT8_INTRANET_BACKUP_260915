@@ -37,7 +37,7 @@ const PAPER_OK: Record<string, string> = {
 
 describe("화면 폭 기준 한 곳", () => {
   it("globals.css 의 @media 폭 숫자는 모두 breakpoints.ts 값에서 나온다", () => {
-    const maxOk = new Set<number>([B.phoneMax, B.formTwoColMax, B.narrowPcMax, B.tightPcMax, B.stepOneBelow - 1, B.railFoldBelow - 1]);
+    const maxOk = new Set<number>([B.phoneMax, B.formTwoColMax, B.narrowPcMax, B.tightPcMax]);
     const minOk = new Set<number>([B.phoneMax + 1]);
     const ws = mediaWidths(css);
     expect(ws.length).toBeGreaterThan(20);
