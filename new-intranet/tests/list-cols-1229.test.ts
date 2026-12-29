@@ -151,6 +151,9 @@ describe("목록 칸 폭", () => {
       ["cards", "date", 64.5, "2026.10.22"],
       ...INBOX.map((t): [ListName, string, number, string] => [t, "date", 69.7, "2026.10.22-"]),
       ["inpro", "team", 38.3, "기획2팀"], ["stuckpro", "team", 38.3, "기획2팀"], ["stuckpay", "team", 38.3, "기획2팀"],
+      // 새 인트라넷에서 올린 페이먼트의 P.NO 는 1,000,000번부터(paymentTables.NATIVE_ID_START), 프로젝트 번호는 연도 두 자리+세 자리
+      ...(["payments", "inpay", "stuckpay", "backpay", "minepay"] as const).map((t): [ListName, string, number, string] => [t, "no", 53, "1000123"]),
+      ...(["projects", "inpro", "stuckpro", "backpro", "minepro"] as const).map((t): [ListName, string, number, string] => [t, "no", 38, "26272"]),
       ["minepay", "due", 103, "2026.12.10에서 바뀜"], ["inpay", "act", 91, "승인 반려"], ["inpro", "act", 91, "승인 반려"], ["projects", "team", 38.3, "기획2팀"], ["projects", "now", 54.6, "담당자 차례"],
     ];
     const bad: string[] = [];
@@ -270,7 +273,7 @@ describe("목록 칸 폭", () => {
     }
     expect([...sets].sort()).toEqual(["inpay", "minepay"]);
     const sel = `:is(${[...sets].sort().map((x) => `.cols-${x}`).join(", ")}) .step-set`;
-    const of = (x: string) => rules.filter((r) => r.sel.includes(x) && r.ctx === "@container list (min-width: 930px)").flatMap((r) => r.decls);
+    const of = (x: string) => rules.filter((r) => r.sel.includes(x) && r.ctx === "@container list (width > 0px)").flatMap((r) => r.decls);
     expect(of(sel)).toEqual(expect.arrayContaining([{ p: "display", v: "flex" }, { p: "flex-wrap", v: "wrap" }, { p: "--step-gap", v: "0px" }]));
     expect(of(`${sel} > *`)).toContainEqual({ p: "white-space", v: "normal" });
   });
