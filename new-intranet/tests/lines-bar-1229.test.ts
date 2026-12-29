@@ -9,11 +9,15 @@ const read = (f: string) => fs.readFileSync(path.join(__dirname, "..", f), "utf8
 describe("아래 단추 줄", () => {
   const page = read("src/app/(app)/projects/[id]/lines/page.tsx");
   const bar = page.slice(page.indexOf('className="btnbar lines-bar"'));
-  it("일괄 저장 → 그룹페이먼트 → 항목 추가 → 안내문 → 다른 화면으로 가는 단추 차례다", () => {
-    const at = ["<BulkSave", "group-go", "<AddRowButton", 'className="note"', "프로젝트 목록보기"].map((x) => bar.indexOf(x));
+  it("일괄 저장 → 그룹페이먼트 → 항목 추가 → 다른 화면으로 가는 단추 차례다", () => {
+    const at = ["<BulkSave", "group-go", "<AddRowButton", "프로젝트 목록보기"].map((x) => bar.indexOf(x));
     expect(at.every((n) => n > 0)).toBe(true);
     expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+  it("안내문은 단추 줄이 아니라 표 바로 밑에 하나만 있고, 인쇄에는 나오지 않는다", () => {
     expect(page.match(/className="note"/g)).toHaveLength(1);
+    expect(page).toMatch(/<\/table>\s*<\/div>\s*<\/LineCates>\s*<\/form>\s*(\{\/\*.*\*\/\}\s*)?<div className="lines-note">\s*<p className="note">/);
+    expect(read("src/app/globals.css")).toMatch(/@media print \{[^}]*\.lines-note[^}]*display: none/);
   });
   it("위·아래 「항목 추가」는 같은 부품이고, 주 단추 색에 + 를 붙인다", () => {
     expect(page.match(/<AddRowButton /g)).toHaveLength(2);

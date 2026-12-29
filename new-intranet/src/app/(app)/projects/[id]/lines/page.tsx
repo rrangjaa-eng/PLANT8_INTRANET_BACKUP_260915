@@ -301,6 +301,14 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
         </div>
         </LineCates>
       </form>
+      {/* 안내문은 단추 줄에 넣지 않고 표 바로 밑에 한 줄로 둔다(사용자 결정 12-29). 폭에 맞춰 글자를 11~12px 로 맞추는 것은 globals.css .lines-note */}
+      <div className="lines-note">
+        <p className="note">
+          {locked
+            ? `*${lockedProject(p)}라 항목을 더하거나 고칠 수 없습니다. 이미 등록된 항목의 페이먼트는 올릴 수 있습니다. 업체명은 관리팀·대표만 고칠 수 있습니다(페이먼트를 올리기 전인 항목).${adjustOnly ? " 관리팀은 「조정 항목 추가」로 바로잡을 수 있습니다(지급 없음, 비고에 사유)." : ""}`
+            : "*흰 칸(분류·금액·업체명·비고)을 고친 뒤 그 항목의 「수정」을 누르면 그 항목만 바로 저장됩니다. 여러 항목은 아래 「일괄 저장」. 새 항목은 「항목 추가」. 「조정」 항목(실행가 마이너스 포함)은 지급 없이 합계만 바로잡는 항목이라 페이먼트로 올리지 않고, 비고에 사유를 적습니다."}
+        </p>
+      </div>
 
       {/* 표 안의 흰 칸은 이 폼에 속한다 (form 속성) */}
       {/* 새 줄은 줄마다 제 표(n_once)로 두 번 등록을, 고친 줄은 줄마다 지문(l_ver)으로 덮어쓰기를 막는다. 전송 전체의 표는 응답이 끊긴 뒤 다시 누른 사람에게 첫 저장의 결과를 알린다 */}
@@ -310,7 +318,7 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
         <input type="hidden" name="back" value={back} />
       </ActionForm>
 
-      {/* 아래 버튼 줄(균형-12): 왼쪽은 이 화면에서 하는 일(저장·줄 추가·묶기, 주 버튼), 오른쪽은 다른 화면으로 가는 버튼, 그 사이 빈 자리에 안내문.
+      {/* 아래 버튼 줄(균형-12): 왼쪽은 이 화면에서 하는 일(저장·줄 추가·묶기, 주 버튼), 오른쪽은 다른 화면으로 가는 버튼.
           예전엔 8개가 회색·남색 섞여 한 줄로 뒤섞여 있었다 */}
       <RowToasts reopen={REOPEN_NOTE}>
         <PickSum formId="group" rev={lines.filter(canPick).map((l) => `${l.num}:${l.quo_execute}:${l.quo_company}`).join()} />
@@ -319,11 +327,6 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
         {(anyEditable || canAdd) && <BulkSave form="bulk" />}
         <button className="btn primary group-go" type="submit" form="group" title="체크한 항목을 한 페이먼트로 묶습니다">그룹페이먼트</button>
         {canAdd && <AddRowButton form="bulk">{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
-        <p className="note">
-          {locked
-            ? `*${lockedProject(p)}라 항목을 더하거나 고칠 수 없습니다. 이미 등록된 항목의 페이먼트는 올릴 수 있습니다. 업체명은 관리팀·대표만 고칠 수 있습니다(페이먼트를 올리기 전인 항목).${adjustOnly ? " 관리팀은 「조정 항목 추가」로 바로잡을 수 있습니다(지급 없음, 비고에 사유)." : ""}`
-            : "*흰 칸(분류·금액·업체명·비고)을 고친 뒤 그 항목의 「수정」을 누르면 그 항목만 바로 저장됩니다. 여러 항목은 아래 「일괄 저장」. 새 항목은 「항목 추가」. 「조정」 항목(실행가 마이너스 포함)은 지급 없이 합계만 바로잡는 항목이라 페이먼트로 올리지 않고, 비고에 사유를 적습니다."}
-        </p>
         <div className="btnbar go">
           <ListLink className="btn" base="/projects">프로젝트 목록보기</ListLink>
           <PopLink kind="report" className="btn" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
