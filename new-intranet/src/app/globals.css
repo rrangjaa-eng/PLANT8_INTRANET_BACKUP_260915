@@ -1007,8 +1007,7 @@ td .sub.signs a { color: inherit; }
 .due-unsaved { color: var(--warn); font-size: 11px; font-weight: 600; white-space: nowrap; margin: 0 0 0 2px; }
 /* 지급예정일 칸(PayDueCell): 날짜와 「저장」이 한 줄, 「저장 전」·다른 사람 값은 그 아래 줄. 폼은 자리를 차지하지 않는다(칸과 단추는 form 으로 이어져 있다) */
 td.due .due-edit { display: grid; grid-template-columns: repeat(2, auto); justify-content: center; gap: 2px 4px; }
-td.due .due-edit form { grid-column: 1 / -1; order: 1; }
-td.due .due-edit form:not(:has(.error)) { position: absolute; }
+td.due .due-edit form { position: absolute; }
 td.due .due-edit :is(.due-unsaved, .clash-note) { grid-column: 1 / -1; order: 1; }
 td.due .clash-note { width: 0; min-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 @media screen and (max-width: 760px) { .m-cards td.due .due-edit { grid-template-columns: minmax(0, 1fr) auto; justify-content: stretch; gap: 4px 10px; } }

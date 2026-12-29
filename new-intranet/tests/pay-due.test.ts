@@ -14,7 +14,7 @@ vi.mock("react", async (real) => {
 
 import { ClashNote } from "@/components/ClashNote";
 import { DateInput } from "@/components/DateInput";
-import { groupsOf, keptOf } from "@/components/keepGroup";
+import { FORM_SAVED, groupsOf, keptOf } from "@/components/keepGroup";
 import { leftNow } from "@/components/leftOver";
 import { PayDueField } from "@/components/PayDueField";
 import { decideDue, dueLateText } from "@/lib/payDue";
@@ -77,7 +77,10 @@ describe("요청이 거둬졌다가 다시 올라왔을 때 적던 지급예정�
     const p = { seen, saved, wish, approve: true, label: "P.NO 7 지급예정일" };
     const on = mount(PayDueField, p, new Field(form));
     const date = () => on.part(DateInput)!.props;
-    return { ...on, p, group: () => groupsOf(form)[0], now: () => date().value, write: (v: string) => date().onChange({ target: { value: v } }) };
+    const other = {} as HTMLFormElement;
+    const send = (f = form) => window.dispatchEvent(Object.defineProperty(new Event("submit"), "target", { value: f }));
+    const done = (f = form) => window.dispatchEvent(new CustomEvent(FORM_SAVED, { detail: f }));
+    return { ...on, p, other, send, done, group: () => groupsOf(form)[0], now: () => date().value, write: (v: string) => date().onChange({ target: { value: v } }) };
   };
   it("적던 날짜를 새 요청에 붙이지 않고 글로 남긴다. 칸은 새 요청의 날짜로 시작한다", () => {
     const a = open("3/");
@@ -106,5 +109,31 @@ describe("요청이 거둬졌다가 다시 올라왔을 때 적던 지급예정�
     expect(note.other).toBe("2026.12.24");
     note.onTake();
     expect(a.now()).toBe("2026-12-24");
+  });
+  it("지운 날짜가 저장되면 들고 있지 않는다: 그 뒤 다른 사람이 적은 날짜와 겹쳤다고 하지 않는다", () => {
+    const a = open("3/2026-12-10", "2026-12-10", "2026-12-08");
+    a.write("");
+    a.send();
+    a.update({ ...a.p, seen: "3/", saved: "" });
+    a.done();
+    expect(keptOf(a.group().it)).toBeNull();
+    a.update({ ...a.p, seen: "3/2026-12-24", saved: "2026-12-24" });
+    expect(a.now()).toBe("2026-12-24");
+    expect(a.part(ClashNote)).toBeUndefined();
+  });
+  it("다른 줄을 저장해도 이 줄에서 적던 날짜는 그대로 들고 있다", () => {
+    const a = open("3/2026-12-10", "2026-12-10");
+    a.write("2026-12-20");
+    a.send(a.other);
+    a.done(a.other);
+    expect(a.now()).toBe("2026-12-20");
+    expect(keptOf(a.group().it)?.mine).toBe("2026-12-20");
+    // 그 저장으로 화면이 새로 그려지며 다른 사람 날짜가 함께 왔다
+    a.send(a.other);
+    a.update({ ...a.p, seen: "3/2026-12-24", saved: "2026-12-24" });
+    const orig = keptOf(a.group().it)!.orig;
+    a.done(a.other);
+    expect(keptOf(a.group().it)).toMatchObject({ orig, mine: "2026-12-20" });
+    expect(a.part(ClashNote)!.props.other).toBe("2026.12.24");
   });
 });

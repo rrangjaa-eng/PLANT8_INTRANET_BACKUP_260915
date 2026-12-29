@@ -100,6 +100,8 @@ describe("결재 대기 휴대폰 카드", () => {
   it("지급예정일 칸: 날짜와 「저장」이 한 줄, 다른 사람 값은 그 아래 줄(옆에 두면 휴대폰에서 날짜 칸이 사라진다)", () => {
     expect(decl("td.due .due-edit").display).toBe("grid");
     expect(decl("td.due .due-edit :is(.due-unsaved, .clash-note)")).toMatchObject({ "grid-column": "1 / -1", order: "1" });
+    expect(decl("td.due .due-edit form").position).toBe("absolute"); // 빈 폼이 한 칸을 차지하면 날짜와 「저장」이 밀린다
+    expect(decl("td.due .clash-note")).toMatchObject({ width: "0", "min-width": "100%", "white-space": "normal" }); // 긴 안내가 칸을 넓히지 않는다
     expect(decl(".m-cards td.due .due-edit", PHONE)["grid-template-columns"]).toBe("minmax(0, 1fr) auto");
   });
   it("누르는 자리는 손가락 크기", () => {
