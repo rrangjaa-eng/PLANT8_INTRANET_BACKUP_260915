@@ -14,6 +14,7 @@
 1. 로컬 MySQL 8.0에 빈 DB를 만들고 시험 DB의 표 구조와 `app_migration`·`REPORT_CATEGORY1`·`REPORT_CATEGORY2` 자료를 복사한다(예전 인트라넷 표와 비용 분류는 `npm run db:migrate`가 만들지 않는다. 분류가 비면 `build1.js`에서 멈춘다). **운영 DB로는 하지 않는다.** 자료를 모두 지우고 가짜 자료를 넣는다.
 2. `npm run build && PORT=4109 npm start`
 3. `MANUAL_URL=http://localhost:4109 bash manuals/src/cap/run.sh` (약 7분. Playwright 가 전역으로 깔려 있어야 한다)
+   - `shots.js`가 `mysql` 명령을 직접 부른다. `mysql` 클라이언트가 깔려 있어야 하고, `DB_HOST`·`DB_PORT`·`DB_USER`·`DB_PASSWORD`·`DB_NAME`을 환경 변수로도 내보내야 한다(`.env.local`만으로는 읽지 못한다).
    - 일부만 다시 찍기: `node manuals/src/cap/shots.js staff lead` 처럼 묶음 이름을 적는다. 이름은 `shots.js` 아래쪽에 있다.
 4. `gen.py`의 `DATE`를 새 판 날짜로 바꾸고 글을 고친다.
 5. `python3 manuals/src/gen.py manuals/src/out && node manuals/src/pdf.js "$PWD/manuals/src/out" && python3 manuals/src/sheets.py manuals/src/out`
