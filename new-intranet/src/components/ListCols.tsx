@@ -14,12 +14,21 @@ export const LIST_COLS = {
   ledger: ["no", "name", "date", "amt", "fill", "amt", "amt", "fill", "amt", "why"],
   gaps: ["no", "name", "year", "kind", "detail", "amt"],
   mismatch: ["no", "name", "amt", "amt", "amt"],
+  // 결재 대기의 여덟 묶음
+  inpay: ["no", "name", "co", "date", "date", "amt", "date", "due", "writer", "act"],
+  inpro: ["no", "client", "date", "name", "date", "team", "writer", "amt", "amt", "amt", "rate", "go", "act"],
+  stuckpro: ["no", "date", "name", "team", "writer", "act"],
+  stuckpay: ["no", "name", "co", "date", "date", "amt", "writer", "team", "act"],
+  backpay: ["no", "name", "co", "date", "date", "amt", "act"],
+  backpro: ["no", "date", "name", "act", "why"],
+  minepay: ["no", "name", "co", "date", "date", "amt", "due", "act"],
+  minepro: ["no", "date", "name", "date", "act"],
   audit: ["at", "who", "kind", "act", "target", "detail"],
 } as const;
 export type ListName = keyof typeof LIST_COLS;
 
 /** 인쇄 때 칸째 빠지는 것(.print-drop)은 폭 정의도 함께 뺀다 */
-const DROP: Partial<Record<ListName, readonly string[]>> = { projects: ["go", "del"], payments: ["del"], cards: ["del"] };
+const DROP: Partial<Record<ListName, readonly string[]>> = { projects: ["go", "del"], payments: ["del"], cards: ["del"], inpro: ["go"] };
 /** 프로젝트 승인 4칸과 「결재 차례」 한 칸은 표가 놓인 자리의 폭에 따라 한쪽만 보인다. 폭 정의도 같이 숨긴다 */
 const SWAP: Record<string, string> = { step: "step-all", now: "step-now" };
 
