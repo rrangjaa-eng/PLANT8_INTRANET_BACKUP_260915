@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import { REPORT_TOTAL, type ReportItem } from "@/lib/reportInfo";
+import { cells } from "@/lib/payPrint";
 import { PrintFoot, PrintHead, type PrintStamp } from "./PrintHead";
 
 /**
@@ -22,8 +23,8 @@ export type ReportPrintLine = {
   remark: string;
 };
 
-/** 띄어쓰기 없이 20자를 넘는 글이 있으면 그 칸만 글자에서도 줄을 바꾼다(globals.css .rp-lines td.any) */
-const textCell = (s: string) => (/\S{21}/.test(s) ? "l any" : "l");
+/** 띄어쓰기 없이 한글 10자(영문·숫자 20자) 폭을 넘는 글이 있으면 그 칸만 글자에서도 줄을 바꾼다(globals.css .rp-lines td.any) */
+const textCell = (s: string) => (s.split(/\s+/).some((w) => cells(w) > 20) ? "l any" : "l");
 
 export function ReportPrint(props: PrintStamp & {
   code: string;

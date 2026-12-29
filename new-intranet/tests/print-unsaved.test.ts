@@ -21,7 +21,7 @@ const pages = all.filter((f) => f.p.startsWith("app/"));
 
 describe("인쇄 문서가 있는 화면", () => {
   // 인쇄 문서를 그리는 부품(PaymentPrint) 또는 화면에 직접 쓴 print-doc
-  const printers = all.filter((f) => /className="print-doc(?! print-unsaved)/.test(f.s) && !f.p.endsWith("PrintButton.tsx")).map((f) => f.p);
+  const printers = all.filter((f) => /className=(?:\{[^}]*)?"print-doc(?! print-unsaved)/.test(f.s) && !f.p.endsWith("PrintButton.tsx")).map((f) => f.p);
   const usesPrint = pages.filter((f) => f.s.includes(`className="print-doc`) || printers.some((c) => f.s.includes(`<${path.basename(c, ".tsx")}`)));
 
   it("인쇄 문서를 쓰는 화면이 있다 (시험이 비어 통과하지 않게)", () => {

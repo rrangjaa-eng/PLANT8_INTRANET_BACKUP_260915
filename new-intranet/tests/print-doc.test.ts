@@ -75,9 +75,14 @@ describe("인쇄 문서의 숫자는 꺾이지 않는다", () => {
     expect(pay(1)).toContain('<td class="keep">1001001</td>');
     expect(ledger).toContain('<td className="keep">{l.code || "-"}</td>');
   });
+  it("목록을 그대로 찍을 때 한 줄이 쪽 경계에서 잘리지 않는다", () => {
+    expect(css).toMatch(/@media print \{[^\n]*\.tbl-wrap tr \{ break-inside: avoid; \}/);
+  });
   it("숫자 칸이 있는 표는 폭을 고정하지 않는다: 고정하면 일곱 자리 번호가 꺾이고 큰 금액이 옆 칸을 덮는다", () => {
     for (const t of ["pd-lines", "rp-lines"]) expect(printCss, t).toMatch(new RegExp(`\\.print-doc table\\.${t} \\{[^}]*table-layout: auto`));
     expect(printCss).toMatch(/\.print-doc\.ledger-print table \{[^}]*table-layout: auto/);
+    expect(printCss).toMatch(/\.ledger-print td:last-child \{ min-width: [\d.]+em; \}/); // 이유 칸의 금액
+    expect(printCss).toMatch(/\.print-doc \.pd-lines th \{ white-space: nowrap; \}/);
   });
   it("페이먼트는 항목·세부사항이 많을 때만 글자를 줄여 한 쪽에 담는다", () => {
     const dense = (html: string) => /class="print-doc pay-print dense"/.test(html);
@@ -92,6 +97,13 @@ describe("인쇄 문서의 숫자는 꺾이지 않는다", () => {
     const long = Array.from({ length: 9 }, (_, i) => line(1001001 + i, "DECORATION(Graphic) / Production Installation"));
     expect(dense(pay(0, "", { lines: long }))).toBe(false);
     expect(dense(pay(0, "", { lines: long.map((l) => ({ ...l, ...big })) }))).toBe(true);
+    // 행사명·장소·표시 글이 두 줄이 되면 그 줄도 센다
+    const wordy = { project: "[26117] 2026 구글코리아 마케팅 리더십 서밋 및 파트너 어워즈 Google Marketing Live Seoul 연계 부대행사 운영", place: "서울특별시 강남구 테헤란로 521 그랜드 인터컨티넨탈 서울 파르나스 5층 그랜드볼룸" };
+    expect(dense(pay(8, "", wordy))).toBe(false);
+    expect(dense(pay(14, "", wordy))).toBe(true);
+    // 작은 글자가 실제로 작다
+    const pt = (sel: string) => Number(new RegExp(`${sel} \\{[^}]*font-size: ([\\d.]+)pt`).exec(printCss)?.[1]);
+    expect(pt("\\.print-doc\\.dense table\\.pd-lines")).toBeLessThan(pt("\\.print-doc table\\.pd-lines"));
   });
 });
 
@@ -145,6 +157,9 @@ describe("완료보고서 인쇄 문서", () => {
     const of = (remark: string) => renderToStaticMarkup(createElement(ReportPrint, { ...report, lines: [{ ...report.lines[0], remark }] }));
     expect(of("https://www.example.com/a/b/c")).toContain('<td class="l any">https');
     expect(of("짧은 비고 여러 낱말로 된 긴 설명입니다 그대로 둡니다")).not.toContain("l any");
+    // 한글은 폭이 두 배라 붙여 쓴 11자부터 표를 밀었다
+    expect(of("아크릴투명수납보관트레이")).toContain("l any");
+    expect(of("현장설치철거인건비별")).not.toContain("l any");
     expect(printCss).toMatch(/\.print-doc \.rp-lines td\.any \{ min-width: 20mm; overflow-wrap: anywhere; \}/);
   });
   it("칸 폭은 글자에 맞춘다: 고정 폭(%)·col 없이 table-layout auto, 낱말은 띄어쓰기에서만 줄바꿈", () => {

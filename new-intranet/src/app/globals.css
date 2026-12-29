@@ -1131,9 +1131,9 @@ td small, th small { font-size: 11px; }
 .vtop { vertical-align: top; }
 .prewrap { white-space: pre-wrap; }
 .nowrap { white-space: nowrap; }
-/* 숫자 하나(건수 번호·전화·계좌번호)인 칸: 화면에서도 종이에서도 가운데나 「-」에서 꺾지 않는다(업체 목록의 좁은 자리만 「-」에서 나눈다). 칸 폭보다 길 수 있는 글(메일이 섞인 전화 등)에는 붙이지 않는다(lib/keepNum) */
+/* 숫자 하나(건수 번호·전화·계좌번호·사업자등록번호)인 칸: 화면에서도 종이에서도 가운데나 「-」에서 꺾지 않는다(업체 목록의 좁은 자리만 「-」에서 나눈다). 칸 폭보다 길 수 있는 글(메일이 섞인 전화 등)에는 붙이지 않는다(lib/keepNum) */
 td.keep { white-space: nowrap; overflow-wrap: normal; }
-@media print { .box:not(:has(.report)) .tbl-wrap td.keep { white-space: nowrap; } }
+@media print { .box:not(:has(.report)) .tbl-wrap td.keep { white-space: nowrap; } .box:not(:has(.report)) .tbl-wrap tr { break-inside: avoid; } } /* 한 줄이 두 쪽에 걸쳐 잘리지 않게 */
 .anchor { scroll-margin-top: 8px; }
 tr.picked { background: #fffbe6; }
 /* 조정 줄: 비고 칸 앞의 「조정」 고르기, 페이먼트 칸의 「조정」 표시 */
@@ -1534,12 +1534,16 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-audit .c-target { width: calc(240px + var(--grow) * .2); }
 }
 /* 나머지 목록은 정한 폭이 다 들어가는 자리에서만 고정한다. 그보다 좁으면(1024px 창에 메뉴를 펼친 때) 내용에 맞춰 줄어, 옆으로 밀리지 않는 쪽을 고른다 */
-@container list (min-width: 870px) { :is(.cols-cards, .cols-carry, .cols-partners, .cols-clients, .cols-gaps, .cols-audit) { table-layout: fixed; } }
-@container list (width < 870px) { :is(.cols-cards, .cols-carry, .cols-partners, .cols-clients, .cols-gaps, .cols-audit) > .list-cols > col[class] { width: auto; } }
+@container list (min-width: 870px) { :is(.cols-cards, .cols-carry, .cols-clients, .cols-gaps, .cols-audit) { table-layout: fixed; } }
+/* 업체 목록은 번호 칸이 많아 870px 에서는 업체명이 60px 남짓만 남는다: 업체명이 100px 넘게 남는 자리부터 고정한다 */
+@container list (min-width: 930px) { .cols-partners { table-layout: fixed; } }
+@container list (width < 870px) { :is(.cols-cards, .cols-carry, .cols-clients, .cols-gaps, .cols-audit) > .list-cols > col[class] { width: auto; } }
+@container list (width < 930px) { .cols-partners > .list-cols > col[class] { width: auto; } }
 /* 띄어쓰기 없는 긴 글자 하나가 표를 밀지 않게, 긴 글 칸은 어디서나 꺾는다 */
-@container list (width < 870px) { :is(.cols-cards, .cols-carry, .cols-partners, .cols-clients, .cols-gaps, .cols-audit) td.wrap { min-width: 64px; overflow-wrap: anywhere; } }
+@container list (width < 870px) { :is(.cols-cards, .cols-carry, .cols-clients, .cols-gaps, .cols-audit) td.wrap { min-width: 64px; overflow-wrap: anywhere; } }
+@container list (width < 930px) { .cols-partners td.wrap { min-width: 64px; overflow-wrap: anywhere; } }
 /* 이 좁은 자리에서만 전화·계좌번호를 「-」 뒤에서 나눈다: 한 줄로 두면 표가 200px 쯤 옆으로 밀린다. 줄 번호는 「-」가 없어 갈라지지 않는다 */
-@container list (width < 870px) { .cols-partners td.keep { white-space: normal; } }
+@container list (width < 930px) { .cols-partners td.keep:not(.nowrap) { white-space: normal; } }
 @container list (min-width: 870px) { :is(.cols-cards, .cols-carry, .cols-gaps) td.n { padding-left: 0; white-space: normal; overflow-wrap: anywhere; } }
 @container list (min-width: 700px) { .cols-mismatch { table-layout: fixed; } }
 /* 자리가 줄면 칸 여백과 폭을 단계로 줄인다. 상자 1189px 이하: 1280px 창(메뉴 접힘), 1366px 창(메뉴 펼침) */
@@ -1633,8 +1637,8 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-partners .c-bank { width: 62px; }
   .cols-partners .c-acc { width: 120px; }
   .cols-partners .c-holder { width: 93px; }
-  .cols-partners .c-biz { width: 80px; }
-  .cols-partners .c-count { width: 44px; }
+  .cols-partners .c-biz { width: 86px; } /* 000-00-00000 이 한 줄에 */
+  .cols-partners .c-count { width: 46px; }
   .cols-ledger .c-date { width: 71px; }
   .cols-ledger .c-amt { width: 98px; }
   .cols-ledger .c-fill { width: 102px; }
