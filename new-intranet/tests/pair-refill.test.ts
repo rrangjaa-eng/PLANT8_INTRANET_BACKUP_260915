@@ -14,7 +14,8 @@ import { EDITED, FORM_SAVED, groupsOf, keptOf } from "@/components/keepGroup";
 import { EventDates, PoFields } from "@/components/ProjectPairs";
 import { TaxRulesEditor } from "@/components/TaxRulesEditor";
 import { AmountInput } from "@/components/AmountInput";
-import { useKeptAccount } from "@/components/AccountFields";
+import { AccountFields, useKeptAccount } from "@/components/AccountFields";
+import { PayeeFields } from "@/components/PayeeFields";
 import { StartMoney } from "@/components/StartMoney";
 import type { TaxRule } from "@/lib/taxFormula";
 import type { Po } from "@/lib/po";
@@ -206,6 +207,65 @@ describe("답을 못 받은 등록의 기본값이 그사이 바뀜 (사-03·12)
     expect([k.val.account, k.clash?.account]).toEqual(["110-1", "999-9"]);
     back(b, sent(b), false);
     expect([k.val.account, k.clash]).toEqual(["999-9", null]);
+  });
+});
+
+describe("등록 계좌가 여럿인 업체에서 고른 뒤 목록이 바뀜 (오-01)", () => {
+  type Payee = Parameters<typeof PayeeFields>[0]["choices"][number];
+  const payee = (num: number, account: string, name = `담당${num}`): Payee => ({ num, name, phone: `010-${num}`, bank: "신한은행", account, holder: "가", cut: false });
+  const [A, B, C] = [payee(1, "110-1"), payee(2, "220-2"), payee(1, "330-3")];
+  /** 화면(payments/request)이 주는 것: 계좌가 하나면 채워 주고, 여럿이면 비워 두고 고르게 한다 */
+  const props = (list: Payee[], of = "가업체") => {
+    const one = list.length === 1 ? list[0] : undefined;
+    return { of, name: one?.name ?? "", phone: one?.phone ?? "", bank: one?.bank ?? "", account: one?.account ?? "", holder: one?.holder ?? "", cut: false, choices: one ? [] : list };
+  };
+  const pay = (list: Payee[], of?: string) => {
+    const on = open(PayeeFields, props(list, of));
+    const k = () => on.part(AccountFields)!.props.k as ReturnType<typeof useKeptAccount>;
+    k().box.current = new Field(on.form) as unknown as HTMLElement; // 안에 든 부품(AccountFields)은 그리지 않으므로 자리를 직접 준다
+    return {
+      now: () => [k().val.account, on.field("pay_name").props.value], clash: () => k().clash?.account,
+      pick: (num: number) => on.all().find((e) => e.type === "select")!.props.onChange({ target: { value: String(num) } }),
+      type: (account: string) => k().setVal({ bank: "국민은행", account, holder: "나", of: "가업체" }),
+      kept: () => groupsOf(on.form).flatMap(({ it }) => JSON.parse(JSON.stringify(keptOf(it, true) ?? []))) as NonNullable<ReturnType<typeof keptOf>>[],
+      /** 되채운다. 넣지 못한 덩어리의 글을 돌려준다 */
+      back: (kept: NonNullable<ReturnType<typeof keptOf>>[], sent: boolean) =>
+        kept.filter((x) => groupsOf(on.form).find(({ g }) => g.key === x.key)!.g.put(x.orig, x.mine, x.open, sent) === null).map((x) => x.text),
+    };
+  };
+  for (const [how, sent] of [["답이 끊겼을 때", true], ["다른 입력 오류로 거절됐을 때", false]] as const) {
+    it(`${how}: 고른 계좌가 목록에서 없어졌으면 다시 채우지 않고 글로 남긴다. 담당자도 함께다`, () => {
+      const a = pay([A, B]);
+      a.pick(1);
+      expect(a.now()).toEqual(["110-1", "담당1"]);
+      const b = pay([C, B]);
+      expect(b.back(a.kept(), sent)).toEqual([expect.stringContaining("110-1"), expect.stringContaining("담당1")]);
+      expect(b.now()).toEqual(["", ""]);
+      // 하나만 남았으면 그것이 채워진다
+      const one = pay([C]);
+      expect(one.back(a.kept(), sent)).toHaveLength(2);
+      expect(one.now()).toEqual(["330-3", "담당1"]);
+    });
+    it(`${how}: 목록이 그대로면 고른 계좌도, 일부러 적은 다른 계좌도 그대로 돌아온다`, () => {
+      const picked = pay([A, B]), typed = pay([A, B]);
+      picked.pick(2);
+      typed.type("999-9");
+      const b = pay([A, B]), c = pay([A, B]);
+      expect([...b.back(picked.kept(), sent), ...c.back(typed.kept(), sent)]).toEqual([]);
+      expect([b.now()[0], c.now()[0], b.clash()]).toEqual(["220-2", "999-9", undefined]);
+    });
+    it(`${how}: 계좌가 하나인 업체에 일부러 적은 다른 계좌는 등록 계좌가 바뀌어도 남고, 새 등록 계좌를 알린다`, () => {
+      const a = pay([A]);
+      a.type("999-9");
+      const b = pay([C]);
+      expect(b.back(a.kept(), sent)).toEqual([]);
+      expect([b.now()[0], b.clash()]).toEqual(["999-9", "330-3"]);
+    });
+  }
+  it("답이 끊긴 사이 계좌 하나인 업체가 둘이 됐으면 처음 것을 말없이 두지 않고 고르게 한다", () => {
+    const b = pay([A, B]);
+    b.back(pay([A]).kept(), true);
+    expect(b.now()).toEqual(["", ""]);
   });
 });
 

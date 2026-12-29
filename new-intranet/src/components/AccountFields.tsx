@@ -12,9 +12,9 @@ import { sameAccount } from "@/lib/sameSaved";
 export type Owned<T> = T & { of: string };
 export const ownerTag = (v: { of: string }) => (v.of ? `「${v.of}」 ` : "");
 
-/** 은행·계좌번호·예금주를 한 덩어리로 쥔다. now: 지금 저장된 계좌, of: 어느 업체의 계좌인가 */
-export const useKeptAccount = (now: Account, of = "") =>
-  useKeptValue<Owned<Account>>({ key: "account", now: { ...now, of }, same: sameAccount, of, tell: (v) => `${ownerTag(v)}입금 계좌: ${joinAccount(v) || "(빈칸)"}` });
+/** 은행·계좌번호·예금주를 한 덩어리로 쥔다. now: 지금 저장된 계좌, owner: 어느 업체의 계좌인가, of: 무엇에 딸린 값인가(바뀌면 적던 계좌를 넣지 않는다, keepGroup) */
+export const useKeptAccount = (now: Account, owner = "", of = owner) =>
+  useKeptValue<Owned<Account>>({ key: "account", now: { ...now, of: owner }, same: sameAccount, of, tell: (v) => `${ownerTag(v)}입금 계좌: ${joinAccount(v) || "(빈칸)"}` });
 
 /**
  * 은행·계좌번호·예금주 칸 (업체등록·지급요청서가 함께 쓴다). 셋은 늘 한 덩어리다: 두 사람이 고친 것을 칸마다 따로 합치면

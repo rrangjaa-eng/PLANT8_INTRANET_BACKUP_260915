@@ -130,6 +130,22 @@ describe("함께 정하는 칸", () => {
   });
 });
 
+describe("고른 것의 내용을 다른 칸에 옮겨 적는 고르는 칸 (오-01)", () => {
+  it("고른 값(열쇠)을 보내지 않는 것은 정해 둔 것뿐이다: 서버가 고른 것이 아직 있는지 알 수 없으므로, 목록이 바뀌면 옮겨 적은 내용을 다시 넣지 않아야 한다", () => {
+    const bare = tags("select").filter((t) => !/\sname=/.test(t.open)).map((t) => `${t.file.replace(/^src\/(app\/\(app\)\/|components\/)?/, "")} ${attrCode(t, "value") ?? ""}`);
+    same(bare, BARE_SELECT);
+    // 계좌·담당자는 업체와 고를 목록에 함께 딸린 값이다
+    const pf = src("src/components/PayeeFields.tsx");
+    expect(pf).toContain("const from = JSON.stringify([props.of, props.choices]);");
+    expect(pf).toMatch(/useKeptAccount\([^;]*, props\.of, from\);/);
+    expect(pf).toMatch(/key: "contact"[^;]*\bof: from,/);
+  });
+});
+const BARE_SELECT: Record<string, string> = {
+  "PayeeFields.tsx picked": "고른 업체의 계좌·담당자를 옮겨 적는다. 목록이 바뀌면 다시 넣지 않는다",
+  "TaxRulesEditor.tsx r.mode": "코드에 적힌 정해진 목록이라 빠지지 않고, 표 전체를 숨은 칸 하나로 보낸다",
+};
+
 describe("답을 못 받은 등록을 되채우는 폼 (삼-03)", () => {
   it("한 번용 표(<Once />)는 새로 등록하는 폼에만 있고, 되채우지 않는 폼이면 적는 칸이 없다: 표가 있는 폼은 보낸 값을 다른 사람이 고친 값과 합치지 않고 그대로 되돌린다", () => {
     let seen = 0;
