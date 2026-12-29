@@ -30,7 +30,7 @@ import { normalizeLegacyValues, normalizeSummary } from "../src/lib/legacyNormal
 import { teamNameSql } from "../src/lib/roleSql";
 import { getSettings } from "../src/lib/settings";
 import { allSubteamsOf } from "../src/lib/settingsRules";
-import { cateOffOrphanSql, clearFalseDuplicates, ensureIdBands, mergeAws, moveDb, OLD_INTRANET_NAME, promoteStage, settleImportedProjects, splitBizNames, zeroDatesToNull, decodeOldEntities } from "./syncMerge";
+import { cateOffOrphanSql, clearFalseDuplicates, ensureIdBands, mergeAws, moveDb, OLD_INTRANET_NAME, promoteStage, renumberImported, splitBizNames, zeroDatesToNull, decodeOldEntities } from "./syncMerge";
 import { applyCafe24, cafe24Recorded, CAFE24_OBJECT, checkCafe24, type Cafe24Result } from "./cafe24";
 import {
   AFTER_CUTOVER_DAYS, CUTOVER_KEEP, CUTOVER_WIPE, daysSinceCutover, finishCutover, getCutover, getSyncState, importedNote, markCutoverRunning, settleSaves, noteCutoverClosed, noteCutoverResult, noteOldInput, noteOldInputTold,
@@ -680,7 +680,7 @@ async function fullReplace(
 
 /**
  * 전환 본체: 덤프로 옛 표를 바꾸고 지문이 맞은 뒤의 DB 일 전부.
- * 빈 날짜·바꿔 적은 기호 → 비밀번호 맞추기 → 시험 자료 비우기 → 구버전 자료 → 새 번호 시작 → 지웠던 프로젝트·번호 → 업체 계좌 → 옛 값 정리 →
+ * 빈 날짜·바꿔 적은 기호 → 비밀번호 맞추기 → 시험 자료 비우기 → 구버전 자료 → 새 번호 시작 → 겹치거나 없는 프로젝트 번호 → 업체 계좌 → 옛 값 정리 →
  * 연결 표·전환 뒤 장치 → 평문 비밀번호 비우기 → 전환 사진·대조표 → 변경 기록. 클라우드(버킷·Cloud SQL) 일은 steps 로만 받아
  * tests/cutover-body.test.ts 가 로컬 DB 에서 이 순서 그대로 돌려 본다.
  */
@@ -735,12 +735,11 @@ export async function cutoverBody(
   } finally {
     bands.release();
   }
-  // 새 인트라넷에서 지웠던 예전·구버전 프로젝트를 다시 지우고, 번호가 겹치거나 없는 프로젝트(2027년 번호부터)에 새 번호를 붙인다.
-  // 가져오기 기록을 비운 뒤에 해야 「예전 번호 → 새 번호」 기록이 남는다. 구버전 자료를 넣은 뒤에 해야 지웠던 구버전 프로젝트도 다시 지운다
+  // 번호가 겹치거나 없는 프로젝트(2027년 번호부터)에 새 번호를 붙인다. 가져오기 기록을 비운 뒤에 해야 「예전 번호 → 새 번호」 기록이 남는다
   const settle = await pool().getConnection();
-  let settled;
+  let renumbered;
   try {
-    settled = await settleImportedProjects(settle, a.database, log);
+    renumbered = await renumberImported(settle, a.database, log);
   } finally {
     settle.release();
   }
@@ -765,17 +764,15 @@ export async function cutoverBody(
   const [wiped] = await pool().query("UPDATE fone_member m JOIN app_member_auth a ON a.neo_id = m.neo_id SET m.neo_pass = '' WHERE m.neo_pass <> ''");
   log(`옛 비밀번호 칸 비움: ${(wiped as { affectedRows: number }).affectedRows}명`);
   const msg = `${dumpWhen(a.ref)} 시점의 예전 인트라넷 자료(지문 일치)와 cafe24 인트라넷 자료로 바꿨습니다. 그대로 둔 것: ${CUTOVER_KEEP}.${
-    settled.dropped || settled.kept ? ` 새 인트라넷에서 지웠던 프로젝트 ${settled.dropped}건은 다시 지웠습니다${settled.kept ? `(딸린 자료가 있어 남긴 것 ${settled.kept}건)` : ""}.` : ""
-  }${settled.renumbered ? ` 번호가 겹치거나 없던 프로젝트 ${settled.renumbered}건에 새 번호를 붙였습니다(가져오기 기록의 「번호부여」).` : ""} ` +
+    renumbered ? ` 번호가 겹치거나 없던 프로젝트 ${renumbered}건에 새 번호를 붙였습니다(가져오기 기록의 「번호부여」).` : ""
+  } ` +
     `이제 예전 인트라넷 자료는 가져오지 않고, 자동 실행이 켜져 있으면 ${AFTER_CUTOVER_DAYS}일 동안 예전 인트라넷에 입력이 들어오는지만 살핍니다.` +
     (guard.problems.length ? `\n[확인 필요] ${guard.problems.join(" ")}` : "");
   // 전환 직후 옛 표 사진과 대조표. 사진은 모든 정리가 끝난 이 모습이다: 이 뒤로 바뀐 것은 모두 이 시스템에서 바꾼 것
   const at = kst(new Date());
   log(`전환 직후 사진: 옛 표 ${await snapshotLegacy(a.database, a.names.snapshot)}개를 ${a.names.snapshot} 에 떴습니다`);
   const notes = [
-    settled.dropped ? `새 인트라넷에서 지웠던 프로젝트 ${settled.dropped}건을 다시 지움` : "",
-    settled.kept ? `지웠던 프로젝트 가운데 딸린 자료가 있어 남긴 것 ${settled.kept}건` : "",
-    settled.renumbered ? `번호가 겹치거나 없던 프로젝트 ${settled.renumbered}건에 새 번호` : "",
+    renumbered ? `번호가 겹치거나 없던 프로젝트 ${renumbered}건에 새 번호` : "",
     ...guard.problems.map((x) => `확인 필요: ${x}`),
   ].filter(Boolean);
   const report = await cutoverReport(a.names.stage, a.database, a.ref, at, notes);

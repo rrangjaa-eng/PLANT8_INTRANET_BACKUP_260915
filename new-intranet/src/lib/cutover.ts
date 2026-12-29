@@ -7,7 +7,7 @@
  *   남김   = CUTOVER_KEEP (예약 화면도 이 글자를 그대로 보여 준다)
  *   비움   = 시험으로 입력한 업무 자료와 거기에 붙은 기록 (CUTOVER_WIPE)
  *   바뀜   = 프로젝트·견적 줄·지급요청·법인카드·직원·업체·클라이언트·비용 분류는 예전 인트라넷의 마지막 자료로
- *            (그 뒤 새 인트라넷에서 지웠던 예전 프로젝트를 다시 지우고, 2027년 번호부터 겹치거나 없는 번호에 새 번호를 붙인다)
+ *            (새 인트라넷에서 지웠던 프로젝트도 되살아난다. 그 뒤 2027년 번호부터 겹치거나 없는 번호에 새 번호를 붙인다)
  */
 import { HOLD_EXISTS_SQL, RESTORE_HOLD_MSG, restoreHeld } from "./restoreHold";
 import { FormError } from "./form";
@@ -82,6 +82,8 @@ export const CUTOVER_WIPE: { table: string; label: string; where?: string; /** �
   { table: "app_mail_log", label: "반려 메일 기록" },
   { table: "app_sync_log", label: "자료 가져오기 기록" },
   { table: "app_project_code_seq", label: "프로젝트 번호 발급 기록" },
+  // 새 인트라넷에서 지운 예전 프로젝트 기록: 15분 가져오기가 다시 넣지 않게만 쓴다. 전환하면 그 프로젝트도 모두 되살아나므로(사용자 결정 2026-12-29) 비운다
+  { table: "app_project_gone", label: "지운 예전 프로젝트 기록", quiet: true },
   // 만든 자료의 주소(/projects/12 등)가 시험 자료를 가리키므로 비운다. 리저브 장부는 남으므로 장부를 만든 표도 남긴다: 지우면 전환 전에 연 화면을 다시 보낼 때 장부에 두 번 등록된다.
   // 남길 것은 저장과 함께 적은 표시(kept, sql/099)로 정한다. 주소는 그 표시가 없던 버전이 적은 줄에만 필요하다(표는 이틀 뒤 지워진다)
   { table: "app_submit_token", label: "두 번 눌림 방지 표", where: "kept = 0 AND COALESCE(made_url, '') NOT LIKE '/reserve%'", quiet: true },
@@ -355,8 +357,10 @@ export async function markCutoverRunning(): Promise<Cutover> {
 // 표는 서버가 켜질 때·가져오기 작업이 시작할 때 만든다(src/lib/schema.ts). 없으면 오류로 드러낸다
 
 export type SyncLogRow = { id: number; run_at: string; kind: string; tbl: string; pk: string; detail: string };
-export async function recentSyncLog(limit = 100): Promise<SyncLogRow[]> {
-  return rows<SyncLogRow>("SELECT id, run_at, kind, tbl, pk, detail FROM app_sync_log WHERE kind NOT IN ('확인', '실패') ORDER BY id DESC LIMIT ?", [limit]);
+/** has_project: 프로젝트 기록이고 그 프로젝트가 지금 있는가(지운 프로젝트의 번호 겹침도 적으므로, 없으면 화면이 링크를 걸지 않는다) */
+export async function recentSyncLog(limit = 100): Promise<(SyncLogRow & { has_project: number })[]> {
+  return rows(`SELECT g.id, g.run_at, g.kind, g.tbl, g.pk, g.detail, (g.tbl = 'fone_project' AND EXISTS (SELECT 1 FROM fone_project p WHERE p.pro_num = g.pk)) has_project
+    FROM app_sync_log g WHERE g.kind NOT IN ('확인', '실패') ORDER BY g.id DESC LIMIT ?`, [limit]);
 }
 /** 가져오기 작업이 한 회차의 결과를 한 줄로 남긴다 */
 export async function noteSyncRun(detail: string) {
