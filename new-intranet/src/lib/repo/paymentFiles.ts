@@ -41,7 +41,7 @@ import { getLines } from "./lines";
 import { getProject, lockSeenProject, type Project } from "./projects";
 
 type FileRow = {
-  id: number; obj_key: string; name: string; mime: string; bytes: number; crc32: number; kind: string; draft_key: string | null;
+  id: number; obj_key: string; name: string; mime: string; bytes: number; crc32: number; kind: string; token: string | null; draft_key: string | null;
   by_no: number; by_id: string; by_name: string; uploaded_at: string; purged_at: string | null; pay_num: number | null; late: number | null;
 };
 const SELECT = "SELECT F.*, L.pay_num, L.late FROM app_file F LEFT JOIN app_payment_file L ON L.file_id = F.id";
@@ -116,7 +116,7 @@ export async function projectFiles(me: Member, project: Project): Promise<{ pay:
     if (!list.length) return [];
     const company = new Map(list.map((p) => [Number(p.num), p.com_name ?? ""]));
     return (await rows<FileRow>(`${SELECT} WHERE L.pay_num IN (${inList(list.map((p) => p.num))}) ORDER BY L.pay_num, F.id`, list.map((p) => p.num), c)).map((f) => ({
-      pay: Number(f.pay_num), company: company.get(Number(f.pay_num)) ?? "", key: f.obj_key, name: f.name, bytes: Number(f.bytes), crc32: Number(f.crc32), kind: f.kind, gone: !!f.purged_at,
+      pay: Number(f.pay_num), company: company.get(Number(f.pay_num)) ?? "", key: f.obj_key, name: f.name, bytes: Number(f.bytes), crc32: Number(f.crc32), kind: f.kind, gone: isGone(f),
     }));
   });
 }
@@ -158,12 +158,12 @@ const TOKEN_BUSY = "먼저 보낸 같은 파일을 아직 처리하고 있습니
  * 올리기 번호 하나가 지금 어디까지 갔는가. 다시 올리기(landed)와 취소(cancelUpload)는 이 상태만 보고 정한다. 화면이 짐작한 것은 쓰지 않는다.
  *
  *   상태                                          같은 번호가 또 옴              취소가 옴
- *   (없음) 온 적 없음·실패해 비움·제외함           받는다                         닫힌 줄을 적어 뒤늦게 와도 막는다
+ *   (없음) 온 적 없음·실패해 비움                 받는다                         닫힌 줄을 적어 뒤늦게 와도 막는다
  *   open   받았고 아직 붙지 않음                   기다리라고 한다(오래됐으면 닫고 새로 받음)   닫는다
  *   draft  저장 전 칸에 붙음                       그 칸이면 됐다고, 아니면 알린다    그대로 두고 붙었다고 한다
  *   pay    페이먼트에 붙음                         그 페이먼트면 됐다고, 아니면 알린다  그대로 두고 붙었다고 한다
  *   left   붙었던 페이먼트가 없어짐                 알린다                         그대로 둔다(며칠 동안 되살릴 수 있어야 한다)
- *   closed 취소함                                 취소한 것이라고 되묻는다         그대로
+ *   closed 취소함·붙은 뒤 제외함                   취소한 것이라고 되묻는다         그대로
  *
  * 붙이기(addFile 의 link)는 닫히지 않은 줄에만 되므로, 무엇이 먼저 와도 둘 가운데 하나만 된다.
  */
@@ -193,7 +193,18 @@ async function landed(me: Member, t: Target, token: string): Promise<boolean> {
 
 /** 취소한 번호로 다시 왔다(취소의 답만 못 받은 때, 떠났다가 뒤로 가기로 돌아온 때). 그래도 올리려면 화면이 새 번호로 보낸다 */
 export class ClosedAsk extends FormError {}
-const CANCELED = "취소한 파일입니다. 그래도 첨부하려면 「다시 올리기」를 눌러 주세요.";
+const CANCELED = "취소하거나 제외한 파일입니다. 그래도 첨부하려면 「다시 올리기」를 눌러 주세요.";
+/**
+ * 번호를 닫힌 줄로 적어 다시는 붙지 않게 한다. 정리가 RESTORE_DAYS 일 뒤 지운다. 돌려주는 값 = 적었는가(그 번호의 줄이 이미 있으면 false).
+ * 취소(cancelUpload)와 제외(takeOffFile)가 쓴다: 제외할 때 번호를 비우기만 하면, 답을 못 받은 다른 화면의 「다시 올리기」가 제외한 파일을 되붙인다
+ */
+const shutToken = async (by: { no: number; id: string; name: string }, token: string, db?: Db): Promise<boolean> => {
+  const now = nowKst();
+  return !!(await exec(
+    `INSERT IGNORE INTO app_file (obj_key, name, mime, bytes, crc32, kind, token, by_no, by_id, by_name, uploaded_at, unlinked_at, purged_at, wiped_at) VALUES (?,'','',0,0,'',?,?,?,?,?,?,?,?)`,
+    [`cancel/${newOnceToken()}`, token, by.no, by.id, by.name, now, now, now, now], db)).affectedRows;
+};
+
 /**
  * 올리기를 취소한다. 브라우저가 연결을 끊어도 서버가 이미 받은 파일은 뒤늦게 붙을 수 있어, 그 번호를 닫아 다시는 붙지 않게 한다(위 표).
  * 올리기보다 취소가 먼저 와도 되게, 아직 온 적 없는 번호는 닫힌 줄을 먼저 적어 둔다(정리가 RESTORE_DAYS 일 뒤 지운다).
@@ -202,14 +213,10 @@ const CANCELED = "취소한 파일입니다. 그래도 첨부하려면 「다시
 export async function cancelUpload(me: Member, token: string): Promise<boolean> {
   // 그사이 올리기가 스스로 실패해 번호를 비웠으면 한 번 더
   for (let i = 0; i < 3; i++) {
-    const now = nowKst();
-    const made = await exec(
-      `INSERT IGNORE INTO app_file (obj_key, name, mime, bytes, crc32, kind, token, by_no, by_id, by_name, uploaded_at, unlinked_at, purged_at, wiped_at) VALUES (?,'','',0,0,'',?,?,?,?,?,?,?,?)`,
-      [`cancel/${newOnceToken()}`, token, me.neo_no, me.neo_id, me.neo_name ?? "", now, now, now, now]);
-    if (made.affectedRows) return false;
+    if (await shutToken({ no: me.neo_no, id: me.neo_id, name: me.neo_name ?? "" }, token)) return false;
     const at = await tx(async (c) => {
       const f = await uploadOf(me, token, c, true);
-      if (f?.at === "open") await exec("UPDATE app_file SET purged_at = ? WHERE id = ?", [now, f.id], c);
+      if (f?.at === "open") await exec("UPDATE app_file SET purged_at = ? WHERE id = ?", [nowKst(), f.id], c);
       return f?.at;
     }, undefined, CLOSE_TX);
     if (at) return at === "pay" || at === "draft";
@@ -288,6 +295,11 @@ export async function addFile(me: Member, t: Target, raw: { name: string; kind: 
 }
 
 const fileRow = (id: number, db?: Db, lock = false) => one<FileRow>(`${SELECT} WHERE F.id = ?${lock ? " FOR UPDATE" : ""}`, [id], db);
+/** 열 수 없는가: 내용을 지웠거나(purged_at) 보관 기간이 지났다. 정리는 화면이 열릴 때 조금씩 해서, 아직 차례가 오지 않은 파일도 기간이 지나면 열지 않는다 */
+const isGone = (f: Pick<FileRow, "purged_at" | "uploaded_at">) => {
+  const now = nowKst();
+  return !!f.purged_at || String(f.uploaded_at) <= `${Number(now.slice(0, 4)) - FILE_KEEP_YEARS}${now.slice(4)}`;
+};
 const GONE = `보관 기간(${FILE_KEEP_YEARS}년)이 지나 내용을 지운 파일입니다.`;
 
 /** 파일을 열 수 있는가. 내용은 fileStore 로 따로 연다 */
@@ -300,7 +312,7 @@ export async function visibleFile(me: Member, id: number): Promise<FileRow> {
       throw e instanceof FormError ? new FormError(NO_FILE) : e;
     });
   else if (!f.draft_key || !mineIs(f, me)) throw new FormError(NO_FILE);
-  if (f.purged_at) throw new FormError(GONE);
+  if (isGone(f)) throw new FormError(GONE);
   return f;
 }
 
@@ -341,6 +353,7 @@ export const takeOffFile = (me: Member, t: Target, id: number) =>
   change(me, t, id, "ok", async (f, c) => {
     await exec("DELETE FROM app_payment_file WHERE file_id = ?", [f.id], c);
     await exec("UPDATE app_file SET unlinked_at = ?, draft_key = NULL, token = NULL WHERE id = ?", [nowKst(), f.id], c);
+    if (f.token) await shutToken({ no: f.by_no, id: f.by_id, name: f.by_name }, f.token, c);
     return `증빙 제외: ${f.kind} ${f.name}`;
   });
 export const setFileKind = (me: Member, t: Target, id: number, kind: FileKind) =>

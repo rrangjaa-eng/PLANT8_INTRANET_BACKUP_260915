@@ -474,6 +474,9 @@ describe("페이먼트에 붙이고 빼기", () => {
     await old(b.id);
     expect(await pruneSoon(t + 29 * 60_000)).toBe(false);
     expect(await col(b.id, "wiped_at")).toBeNull();
+    // 아직 정리 차례가 오지 않아도 기간이 지났으면 열지 않고, 한 번에 받기에도 담지 않는다
+    await expect(visibleFile(me, b.id)).rejects.toThrow("보관 기간");
+    expect((await projectFiles(me, (await getProject(pro))!)).find((x) => x.name === "b.pdf" && x.pay === pay)?.gone).toBe(true);
     expect(await pruneSoon(t + 30 * 60_000)).toBe(true);
     expect(await col(b.id, "wiped_at")).not.toBeNull();
   });
@@ -518,9 +521,10 @@ describe("페이먼트에 붙이고 빼기", () => {
     // 한도가 찬 뒤에 다시 보내도 「이미 붙음」이다
     for (let i = 1; i < MAX_FILES; i++) await put(me, pay);
     expect(await send()).toHaveLength(MAX_FILES);
-    // 제외한 뒤에는 새로 올린 것으로 본다
-    await takeOffFile(me, { pay }, f.id);
-    expect((await send()).map((x) => x.id)).not.toContain(f.id);
+    // 제외한 뒤에는 답을 못 받은 화면이 같은 번호로 다시 보내도 되붙지 않고, 되물은 뒤 새 번호로만 붙는다. 다른 사람이 제외해도 같다
+    await takeOffFile(mgmt, { pay }, f.id);
+    await expect(send()).rejects.toThrow("제외한 파일");
+    expect(await send(undefined, randomUUID())).toHaveLength(MAX_FILES);
     // 처리하다 멈춘 것: 잠깐은 기다리라고 하고, 오래되면 새로 받는다
     const dead = randomUUID(), t = { pro, lines: [l2] };
     const id = (await exec("INSERT INTO app_file (obj_key, name, mime, bytes, crc32, kind, token, by_no, by_id, uploaded_at, unlinked_at) VALUES (?, 'a.pdf', 'application/pdf', 1, 1, '기타', ?, ?, ?, ?, ?)", [`pay/2026/${randomUUID()}`, dead, me.neo_no, me.neo_id, nowKst(), nowKst()])).insertId;
@@ -553,7 +557,7 @@ describe("페이먼트에 붙이고 빼기", () => {
     const early = randomUUID();
     expect(await cancelUpload(me, early)).toBe(false);
     expect(await cancelUpload(me, early)).toBe(false);
-    await expect(send(early)).rejects.toThrow("취소한 파일");
+    await expect(send(early)).rejects.toThrow("취소하거나 제외한 파일");
     // 서버가 내용까지 받고 붙이려는 순간(페이먼트 자물쇠를 기다리는 중)에 취소
     const mid = randomUUID();
     let run!: Promise<unknown>;
@@ -566,7 +570,7 @@ describe("페이먼트에 붙이고 빼기", () => {
     expect(await run).not.toBe("붙음");
     expect(await filesOfPayment(pay)).toEqual([]);
     expect(await one("SELECT purged_at IS NOT NULL p, wiped_at IS NOT NULL w FROM app_file WHERE token = ?", [mid])).toEqual({ p: 1, w: 1 });
-    await expect(send(mid)).rejects.toThrow("취소한 파일");
+    await expect(send(mid)).rejects.toThrow("취소하거나 제외한 파일");
     // 이미 붙은 뒤
     const done = randomUUID();
     await send(done);
@@ -586,11 +590,11 @@ describe("페이먼트에 붙이고 빼기", () => {
       ["받는 중", BusyError.name, false, "닫힘"],
       ["받다 멈춤", "받음", false, "닫힘"],
       ["저장 전 칸", "그대로", true, "붙음"],
-      ["저장 전 칸에서 제외", "받음", false, "닫힘"],
+      ["저장 전 칸에서 제외", "ClosedAsk", false, "닫힘"],
       ["페이먼트", "그대로", true, "붙음"],
       ["다른 페이먼트", "FormError", true, "붙음"],
       ["보관 기간 지남", "그대로", true, "붙음"],
-      ["페이먼트에서 제외", "받음", false, "닫힘"],
+      ["페이먼트에서 제외", "ClosedAsk", false, "닫힘"],
       ["페이먼트 삭제됨", "FormError", false, "남음"],
       ["취소함", "ClosedAsk", false, "닫힘"],
     ];

@@ -55,7 +55,8 @@ export function FileViewer({ pay, files, start, onClose }: { /** 저장된 페�
       setWait(false);
       setFail(r.ok ? "" : r.msg || "불러오지 못했습니다.");
       if (r.files) setList(r.files);
-      if (r.ok) setFacts(r.facts);
+      // 다시 묻지 못했으면 앞서 받은 금액·계좌를 지금 것처럼 두지 않는다: 실패와 「다시 불러오기」를 보인다
+      setFacts(r.ok ? r.facts : undefined);
     });
     return () => {
       on = false;
