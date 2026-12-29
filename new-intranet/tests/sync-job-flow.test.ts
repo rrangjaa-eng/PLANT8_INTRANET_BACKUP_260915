@@ -30,7 +30,7 @@ let admin: mysql.Connection | undefined;
 let up = false;
 const names = syncDbs(LIVE);
 const ALL = [names.live, ...copyDbs(names.live), ORIGIN, `${LIVE}${HOLD_SUFFIX}`];
-const ENV = { PROJECT_ID: "p", BUCKET: "b", INSTANCE: "i", PITR_DAYS: "7", GCP_TOKEN: "t", POLL_MS: "1" };
+const ENV = { PROJECT_ID: "p", BUCKET: "b", INSTANCE: "i", PITR_DAYS: "7", GCP_TOKEN: "t", POLL_MS: "1", POLL_LIMIT_MS: "300" };
 const q = async <T = Record<string, unknown>>(sql: string, p: unknown[] = []) => (await pool().query(sql, p))[0] as T[];
 const work = () => job.work(ENV.PROJECT_ID, ENV.BUCKET, ENV.INSTANCE, LIVE);
 const ref = (stamp: string) => `sync/${stamp}.fp.txt`;
@@ -182,7 +182,10 @@ describe("가져오기 한 회차 — 갈래마다 실제로", () => {
     if (!up) return ctx.skip();
     const want = await clientName(ORIGIN);
     expect(await clientName(LIVE)).not.toBe(want);
+    fake.flaky = 2; // 끝났는지 물은 답이 두 번 끊겨도 실패로 보지 않고 다시 묻는다
+    fake.silent = 1; // 답이 아예 오지 않으면 정한 시간에 끊고 다시 묻는다
     await work();
+    expect([fake.flaky, fake.silent]).toEqual([0, 0]);
     expect(await clientName(LIVE)).toBe(want);
     expect(await clientName(names.base)).toBe(want); // 다음 회차가 견줄 기준도 이번 덤프
     const st = await getSyncState();

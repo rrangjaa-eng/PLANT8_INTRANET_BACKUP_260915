@@ -12,7 +12,7 @@ import { connLost, DB_LIMITS, exec, isUndone, nowKst, one, type Db } from "./db"
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { DuplicateSubmit, MADE_SQL, OnceMisuse, dropToken, heldSig, holdToken, keptResult, madeParams, savedState, tokenUsed, unusedToken, withOnceSlot, writtenToken } from "./once";
-import { FormError, GoneForm, StaleForm, stripMsg, withMsg } from "./form";
+import { BusyError, FormError, GoneForm, StaleForm, stripMsg, withMsg } from "./form";
 import { logError, logSlow } from "./log";
 import { isOnceToken, newOnceToken } from "./onceToken";
 import { SLOW, secText } from "./slow";
@@ -180,9 +180,9 @@ async function enter(): Promise<() => Promise<void>> {
       throw new OldData(OLD_DATA);
     }
     const blocked = await savesBlocked();
-    if (blocked) throw new FormError(blocked);
+    if (blocked) throw new BusyError(blocked);
   }
-  throw new FormError("지금 저장할 수 없습니다. 잠시 뒤 다시 저장해 주세요.");
+  throw new BusyError("지금 저장할 수 없습니다. 잠시 뒤 다시 저장해 주세요.");
 }
 
 /**
@@ -275,6 +275,8 @@ export type Reply = {
   ok: boolean; msg: string; ver?: string;
   /** 화면이 옛것이라 받지 않았다(남이 고침·지움·승인): 화면이 새 내용을 받아 와야 한다. 저장 앞에서 알았든 잠근 뒤에 알았든 늘 단다(form.StaleForm) */
   stale?: boolean;
+  /** 그대로 다시 해 볼 만한 실패(BusyError·DB가 바쁘거나 끊김). 첨부 파일 주소(lib/fileHttp)가 503 으로 답한다 */
+  busy?: boolean;
   /** 만든 자료의 화면 주소(안내 문구 포함). 화면이 그리로 옮긴다 */
   href?: string;
   /** 안내가 가리키는 견적 항목 번호: 검색 조건에 맞지 않아도 표에 보인다(components/LineCells 의 LineBody) */
@@ -291,7 +293,7 @@ export type Reply = {
   /** 항목의 순서를 옮긴 저장: 옮기기 전·후 몇 번째인가(1부터). 같으면 이미 그쪽에 있어 옮기지 않았다 */
   moved?: Moved;
 };
-export async function reply(values: unknown[], fn: () => Promise<Reply>, once?: unknown): Promise<Reply> {
+export async function reply<T extends Reply = Reply>(values: unknown[], fn: () => Promise<T>, once?: unknown): Promise<(T & Reply) | Reply> {
   return timed("항목 저장", (done) => withOnceSlot(async () => {
     let leave: (() => Promise<void>) | undefined;
     try {
@@ -318,15 +320,15 @@ export async function reply(values: unknown[], fn: () => Promise<Reply>, once?: 
           logError("once", "첫 저장의 결과를 읽지 못함", err);
           return { ok: false, msg: AGAIN_UNREAD };
         });
-      if (e instanceof FormError) return settle({ ok: false, msg: e.message, ...(e instanceof StaleForm ? { stale: true } : {}) });
+      if (e instanceof FormError) return settle({ ok: false, msg: e.message, ...(e instanceof StaleForm ? { stale: true } : {}), ...(e instanceof BusyError ? { busy: true } : {}) });
       logError("action", "항목 저장 실패", e, { path: await comingFrom("") });
-      return settle({ ok: false, msg: dbMessage(e, (await noneMade(e, String(once ?? ""))) === false) });
+      return settle({ ok: false, msg: dbMessage(e, (await noneMade(e, String(once ?? ""))) === false), busy: true });
     } finally {
       await leave?.();
     }
   }));
 }
-const settle = (r: Reply): Reply => (tokenUsed() ? { ...r, settled: true } : r);
+const settle = <T extends Reply>(r: T): T => (tokenUsed() ? { ...r, settled: true } : r);
 
 /* ───── 같은 등록이 두 번 들어오는 것 막기 (연타·두 번 전송) ───── */
 

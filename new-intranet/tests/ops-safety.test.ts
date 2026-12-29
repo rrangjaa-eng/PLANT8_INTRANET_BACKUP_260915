@@ -143,3 +143,12 @@ describe("예전 서버 업로드 통로·15분 실행", () => {
     expect(sh.split("\n").filter((l) => /^\s*(locked |gtry |retry )?gcloud scheduler jobs resume/.test(l))).toEqual([]);
   });
 });
+
+describe("응답을 보낸 뒤로 미루는 일", () => {
+  it("웹 서버 코드는 next/server 의 after 를 쓰지 않는다: 운영(Cloud Run)은 응답 뒤 CPU 를 멈춰 일이 끝나지 않을 수 있다", () => {
+    const files = fs.readdirSync("src", { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f));
+    expect(files.length).toBeGreaterThan(100);
+    const bad = files.filter((f) => /import\s*\{[^}]*\b(?:unstable_)?after\b[^}]*\}\s*from\s*["']next\/server["']/.test(fs.readFileSync(`src/${f}`, "utf8")));
+    expect(bad).toEqual([]);
+  });
+});

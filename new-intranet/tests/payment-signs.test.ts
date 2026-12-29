@@ -219,6 +219,7 @@ describe("요청서 화면", () => {
     expect(h).toContain(odd);
     expect(h).toContain("계좌번호를 확실히 가려내지 못했습니다");
     expect(h).not.toContain("계좌번호 복사");
+    expect(h).toMatch(/입금 계좌 +국민 010-1234-5678 \/ 123456-78-901234 예금주나/); // 「등록 계좌와 다름」도 원문으로
     expect(await page(good, admin)).toContain("계좌번호 복사");
     await savePaymentAccount(bad, { bank: "KB국민은행", account: "123456-78-901234", holder: "예금주나" });
     expect(paymentAccount((await getPayment(bad))!).sure).toBe(true);

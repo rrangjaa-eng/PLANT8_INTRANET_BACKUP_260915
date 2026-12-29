@@ -2,6 +2,7 @@ import { audit } from "../audit";
 import { showDate } from "../dates";
 import { type Db, pool } from "../db";
 import { PAYMENT_TABLES } from "../paymentTables";
+import { FILE_NAMES } from "../fileLog";
 import type { Member } from "../roles";
 import type { Payment } from "./payments";
 
@@ -36,11 +37,11 @@ type Named = Pick<Payment, "num" | "pro_num" | "com_name">;
 const entryOf = (p: Named, projectName?: string | null) =>
   ({ kind: "payment" as const, num: p.num, pro: p.pro_num, title: [`P.NO ${p.num}`, p.com_name ?? "", ...(projectName ? [projectName] : [])].join(" · ") });
 
-/** 추가(before 없음)·수정·삭제(after 없음) */
-export const auditPayment = (me: Member, before: Payment | undefined, after: Payment | undefined, db: Db, projectName?: string | null) =>
+/** 추가(before 없음)·수정·삭제(after 없음). files: 등록하며 함께 붙인, 또는 삭제하며 함께 떨어진 증빙의 이름 */
+export const auditPayment = (me: Member, before: Payment | undefined, after: Payment | undefined, db: Db, projectName?: string | null, files?: string) =>
   audit(me, {
     ...entryOf((after ?? before)!, projectName), action: !before ? "추가" : after ? "수정" : "삭제",
-    ...(before ? { before: payRecord(before) } : {}), ...(after ? { after: payRecord(after) } : {}),
+    ...(before ? { before: { ...payRecord(before), ...(files ? { [FILE_NAMES]: files } : {}) } } : {}), ...(after ? { after: { ...payRecord(after), ...(files && !before ? { [FILE_NAMES]: files } : {}) } } : {}),
   }, db);
 
 /**

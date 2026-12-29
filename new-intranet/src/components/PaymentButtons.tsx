@@ -11,10 +11,11 @@ import { dueSeenOf } from "@/lib/round";
 import { ConfirmButton } from "./Confirm";
 import { decidePayment, removePayment, savePayDue } from "@/app/(app)/payments/actions";
 import { ApproveButton } from "@/app/(app)/payments/ApproveButton";
-import { DelButton } from "./DelButton";
+import { PayDelButton } from "./PayDelButton";
 import { ReasonPick } from "./ReasonPick";
 import { RejectBox } from "./RejectBox";
 import { ActionForm } from "@/components/ActionForm";
+import { FilesHold } from "./FilesHold";
 import { payCompany } from "./PayCells";
 
 const LABEL = PAYMENT_ACTION_LABEL;
@@ -44,7 +45,8 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
           <ActionForm key={a} ver={verOf(p, PAYMENT_DELETE_VER)} action={removePayment}>
             <input type="hidden" name="num" value={p.num} />
             <input type="hidden" name="back" value={back} />
-            <DelButton message={`${what} 삭제하시겠습니까?`} label={!compact} what={compact ? `P.NO ${p.num} 페이먼트` : undefined} />
+            {!compact && <FilesHold free />}
+            <PayDelButton message={`${what} 삭제하시겠습니까?`} files={p.body_files ?? ""} label={!compact} what={compact ? `P.NO ${p.num} 페이먼트` : undefined} />
           </ActionForm>
         ) : isRejectAction(a) ? (
           <RejectBox key={a}>
@@ -56,6 +58,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
               <p className="reject-what">{payCompany(p)} {won(p.pay_money) || p.pay_money}원</p>
               {p.due_date ? <p className="error">반려하면 지급예정일 {showDate(p.due_date)}도 지워집니다.</p> : null}
               <ReasonPick name="reason_pick" textName="reason" options={reasons} required label="반려 사유" textLabel="사유 직접 입력" maxLength={1000} />
+              {!compact && <FilesHold free />}
               <button className="btn small danger" type="submit">{full(a)} 보내기</button>
             </ActionForm>
           </RejectBox>
@@ -64,6 +67,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
             <input type="hidden" name="num" value={p.num} />
             <input type="hidden" name="action" value={a} />
             <input type="hidden" name="back" value={back} />
+            {!compact && <FilesHold free />}
             <ConfirmButton message={`${what} 승인요청을 취소하시겠습니까?\n승인요청 전으로 돌아가고, 고친 뒤 다시 승인요청할 수 있습니다.${p.due_date ? `\n지급예정일 ${showDate(p.due_date)}도 지워집니다.` : ""}`} className={size} title={LABEL[a]}>{name(a)}</ConfirmButton>
           </ActionForm>
         ) : (
@@ -72,10 +76,11 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
             <input type="hidden" name="action" value={a} />
             <input type="hidden" name="back" value={back} />
             <input type="hidden" name="_seen" value={verOf(p, PAYMENT_BODY)} />
+            <FilesHold num={p.num} seen={verOf(p, PAYMENT_BODY)} />
             {a === "adminApprove" && dueSaved !== undefined ? (
               <>
                 <label>지급예정일 <PayDueField seen={dueSeenOf(p)} saved={dueSaved} wish={duePrefill(p)} approve /></label>
-                <button className={size} type="submit" formAction={savePayDue}>지급예정일 저장</button>
+                <button className={size} type="submit" formAction={savePayDue} data-files-free="">지급예정일 저장</button>
               </>
             ) : null}
             <ApproveButton message={`${what} ${LABEL[a]} 하시겠습니까?`} finishes={finishesPayment(a, p)} due={p.due_date} className={`${size} ${PAY_APPROVE_TONE}`} title={LABEL[a]}>{name(a)}</ApproveButton>

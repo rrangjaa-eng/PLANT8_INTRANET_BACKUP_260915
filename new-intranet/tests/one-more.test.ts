@@ -93,6 +93,6 @@ describe("폼(FormKeeper)", () => {
     const fk = readFileSync("src/components/FormKeeper.tsx", "utf8");
     expect(fk).toMatch(/if \(left\.length \|\| !full\) return;/);
     expect(fk).toMatch(/r === p\.main && q\.has\("again"\) \? \(\) => oneMore\(r\) : undefined/);
-    expect(fk).toMatch(/\|\| !askOneMore\(\)\) return;\s*giveOnce\(form, newOnceToken\(\)\);[\s\S]{0,300}form\.requestSubmit\(/);
+    expect(fk).toMatch(/\|\| !askOneMore\(\)\) return;\s*giveOnce\(form, newOnceToken\(\)\);[\s\S]{0,300}submitForm\(form, /);
   });
 });

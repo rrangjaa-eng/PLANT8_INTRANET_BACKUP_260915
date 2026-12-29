@@ -2,6 +2,7 @@
  * 여러 명이 함께 쓸 때(2026-12-28 보고서) 고친 결재·페이먼트 규칙.
  *   앞쪽: 화면 규칙(rules)과 SQL 짝이 같은 답인지, 새 규칙. 뒤쪽: 로컬 DB 로 반려·요청 취소·지급예정일·순서를 끝까지 돌린다(DB 에 닿지 않으면 건너뛴다).
  */
+import { filesSeen } from "@/lib/fileKinds";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 class Moved extends Error {
@@ -142,7 +143,7 @@ async function call(fn: (fd: FormData) => Promise<unknown>, m: Member, fields: R
 }
 const actions = () => import("@/app/(app)/payments/actions");
 /** 화면에서 삭제 단추를 누른 것처럼, 지금 내용의 지문(_ver)과 함께 지운다 */
-const delPayment = async (n: number, me: Member) => deletePayment(n, me, verOf(await getPayment(n), PAYMENT_DELETE_VER));
+const delPayment = async (n: number, me: Member) => deletePayment(n, me, verOf(await getPayment(n), PAYMENT_DELETE_VER), "0:0");
 const seenOf = async (n: number) => verOf(await getPayment(n), PAYMENT_BODY);
 /** 지금 저장된 날짜를 본 화면에서 관리팀이 지급예정일을 저장한다 */
 const putDue = async (n: number, iso: string) => { const p = (await getPayment(n))!; return saveDueChecked(n, { iso, seen: dueSeenOf(p), shown: p.due_date ?? "" }, admin); };
@@ -469,7 +470,7 @@ describe("결재 흐름 (로컬 DB)", () => {
     expect(await call(removePayment, staff, { num: String(n), back: "/payments" })).toContain(`error=${STALE_DELETE}`);
     await expect(act(n, "leaderApprove", lead).then(() => applyPaymentAction(n, "adminApprove", admin, "", seen))).rejects.toThrow(/페이먼트나 묶인 항목의 내용이 바뀌었습니다/);
     const row = (await listPayments({ gyear: "all", pro_num: String(pro), search: String(n) }, admin, 0, 10)).list[0];
-    expect(await call(removePayment, admin, { num: String(n), back: "/payments", _ver: verOf(row, PAYMENT_DELETE_VER) })).toMatch(/msg=페이먼트를 삭제/);
+    expect(await call(removePayment, admin, { num: String(n), back: "/payments", _ver: verOf(row, PAYMENT_DELETE_VER), _files: row.body_files! })).toMatch(/msg=페이먼트를 삭제/);
     expect(await getPayment(n)).toBeUndefined();
     expect(await rows("SELECT id FROM app_audit_log WHERE kind = 'payment' AND action = '삭제' AND target_num = ?", [n])).toHaveLength(1);
     await exec("DELETE FROM app_audit_log WHERE kind = 'payment' AND target_num = ?", [n]);
@@ -514,7 +515,7 @@ describe("결재 흐름 (로컬 DB)", () => {
       await conn.query("SELECT 1 FROM fone_project WHERE pro_num = ? FOR UPDATE", [pro]);
       const going = call(savePaymentAction, lead, {
         pro_num: String(pro), line: String(l), pay_money: "100,000", supply: "100,000", tax_amount: "0", tax: TAX_NONE, pay_remark: "시험", bank: "KB국민은행", account_no: "111-22-444", holder: "큐업체",
-        _line_sum: "100000", _payee_company: CO, _payee_seen: payeesVer((await payeesOf(CO)).payees), intent: "request", _once: newOnceToken(),
+        _line_sum: "100000", _payee_company: CO, _payee_seen: payeesVer((await payeesOf(CO)).payees), _files: filesSeen([]), intent: "request", _once: newOnceToken(),
       });
       await new Promise((r) => setTimeout(r, 700)); // 저장이 프로젝트 잠금을 기다리는 동안
       await setRole(staff.neo_id, T); // 결재가 가는 팀장(번호가 빠른 사람)이 바뀐다

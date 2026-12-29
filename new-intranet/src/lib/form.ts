@@ -31,6 +31,8 @@ export function idOf(v: unknown): number {
 
 /** 사용자가 고칠 수 있는 입력 오류. 저장 동작이 이 오류를 던지면 원래 화면으로 돌아가 문구를 보여 준다. */
 export class FormError extends Error {}
+/** 적은 내용 탓이 아니라 지금 잠깐 안 되는 것(전환·되살리기 중, 앞선 요청 처리 중): 그대로 다시 해 볼 만하다 */
+export class BusyError extends FormError {}
 /**
  * 화면이 옛것이라 받지 않은 저장(그사이 지워짐·승인이 남·결재가 진행됨·고른 분류가 없어짐). 고쳐 적어도 이 화면에서는 저장되지 않는다.
  * 화면을 옮기지 않는 저장(action.reply)은 답에 stale 을 달아 화면이 새 내용을 받아 오게 한다. run 은 어차피 화면을 다시 그린다.

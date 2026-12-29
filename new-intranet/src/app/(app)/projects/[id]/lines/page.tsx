@@ -36,6 +36,7 @@ import { BulkSave, RowToasts } from "@/components/RowToasts";
 import { REOPEN_NOTE } from "@/lib/repo/projects";
 import { PartnerNames, UnknownPartners } from "@/components/PartnerNames";
 import { lineAnchor } from "@/lib/lineAnchor";
+import { Download } from "@/components/Download";
 import { ListLink } from "@/components/ListLink";
 import { ActionForm } from "@/components/ActionForm";
 import { Once } from "@/components/Once";
@@ -92,6 +93,8 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
   const canOpenPay = visiblePaymentNums(me, payments);
   /** 내가 열 수 없는 페이먼트를 올린 사람: 누구에게 물어볼지 알게 */
   const madeByOf = new Map(await Promise.all(payments.filter((x) => !canOpenPay.has(x.num)).map(async (x) => [x.num, await madeBy(x)] as const)));
+  /** 「증빙 모두 받기」는 내가 열 수 있는 페이먼트에 증빙이 있을 때만 */
+  const hasFiles = payments.some((x) => canOpenPay.has(x.num) && !!x.body_files && !x.body_files.startsWith("0:"));
   // 법카사용 줄: 경영관리는 관리팀 승인 전까지 지울 수 있다. 사용 내역과 함께 지운다
   const cardUses = await cardUsesForProject(p.pro_num);
   /** 다른 사람이 내 프로젝트에 붙인 법인카드 사용: 「내 행사 아님」으로 떼어 돌려보낼 수 있다 */
@@ -143,6 +146,7 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
         <span>
           <ListLink base="/projects">프로젝트 목록</ListLink> &gt; <Link href={`/projects/${p.pro_num}/edit`}>{p.project_name}</Link> &gt; 실행가·페이먼트 등록
         </span>
+        {hasFiles && <Download className="btn" href={`/projects/${p.pro_num}/files`}>증빙 모두 받기</Download>}
         {canAdd && <AddRowButton form="bulk">{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
       </div>
       <Flash q={q} />

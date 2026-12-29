@@ -74,6 +74,8 @@ afterAll(async () => {
   await exec(`DROP TABLE IF EXISTS ${T}`);
 });
 
+const read = (f: string) => fs.readFileSync(path.join(process.cwd(), f), "utf8");
+
 describe("DB 연결 묶음", () => {
   it("연결이 다 쓰이고 있으면 한도까지만 기다리고 PoolBusy 로 멈춘다(늦게 온 연결은 돌려준다)", async (ctx) => {
     if (!up) return ctx.skip();
@@ -183,6 +185,10 @@ describe("한 시점 읽기(snapshot)", () => {
     expect(await read()).toBe("777");
     expect(await late).toBe("777"); // 끝난 뒤 늦게 온 읽기는 돌려준 연결을 쓰지 않는다
     await exec("UPDATE QUOTATION_PAYMENT SET pay_money = ? WHERE num = ?", [was, payA]);
+  });
+  it("함께 바뀌는 값을 보이는 화면은 한 시점으로 읽는다", () => {
+    for (const f of ["inbox/load.ts", "payments/page.tsx", "projects/[id]/lines/page.tsx", "projects/[id]/quotation/page.tsx", "reserve/page.tsx", "reserve/[id]/page.tsx", "reserve/bill/[id]/page.tsx"])
+      expect(read(`src/app/(app)/${f}`), f).toMatch(/\bsnapshot\(/);
   });
   it("업체·법인카드·변경 기록 목록: 줄을 읽은 뒤 늘어난 건이 건수에만 들어가지 않는다(점검 20)", async (ctx) => {
     if (!up) return ctx.skip();
@@ -356,7 +362,6 @@ describe("막혔을 때 안내", () => {
 });
 
 describe("잠그는 차례(코드)", () => {
-  const read = (f: string) => fs.readFileSync(path.join(process.cwd(), f), "utf8");
   it("여러 줄을 한 번에 잠그는 곳은 줄 번호 순 도우미(lockLinesForEdit)를 쓴다", () => {
     const s = read("src/app/(app)/projects/lineActions.ts");
     expect(s).not.toMatch(/for \([^)]*\)\s*[^\n]*lockLineForEdit\(/);

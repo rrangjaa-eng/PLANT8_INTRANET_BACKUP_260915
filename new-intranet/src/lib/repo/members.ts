@@ -83,6 +83,7 @@ export const WORK_BY_ID: [table: string, col: string][] = [
   ["app_reserve_bill", "by_id"],
   ["app_reserve", "by_id"],
   ["app_reserve_use", "by_id"],
+  ["app_file", "by_id"],
   ["app_setting", "updated_by"],
   ["app_cutover", "requested_by"],
   ["app_card_off", "off_by"],

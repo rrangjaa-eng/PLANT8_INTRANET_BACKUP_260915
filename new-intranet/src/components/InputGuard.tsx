@@ -4,15 +4,16 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { listCond, withoutFlash } from "@/lib/flashParams";
 import { SENT } from "./ActionForm";
 import { popsOut } from "./Pop";
-import { dropDirty, guarded, isDirty, markDirty, syncDirty, unmarkDirty } from "./dirtyForms";
+import { guarded, isDirty, leaveOk, markDirty, syncDirty, unmarkDirty } from "./dirtyForms";
 import { keptForReload } from "./FormKeeper";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
-import { UNSAVED_RECHECK } from "@/lib/unsaved";
+import { leaveHeld, UNSAVED_RECHECK } from "@/lib/unsaved";
 
 /**
  * 입력 화면 보호.
  *  1) 저장하는 입력 칸에서 엔터는 저장이 아니라 다음 칸으로 옮긴다. 저장은 단추로만 한다.
  *  2) 적고 저장하지 않은 채 다른 화면으로 가거나 창을 닫으면 한 번 묻는다.
+ *  8) 로그아웃(LogoutButton)도 2)와 같이 묻는다(dirtyForms.leaveOk).
  * 검색 상자(GET)와 로그인 화면은 그대로 엔터로 보낸다.
  *  3) 브라우저 뒤로·앞으로 가기도 2)와 같이 묻는다. 「취소」하면 있던 화면에 그대로 둔다.
  *  4) 검색·정렬·초기화는 뒤로가기 기록에 남기지 않는다. 뒤로가기는
@@ -21,8 +22,8 @@ import { UNSAVED_RECHECK } from "@/lib/unsaved";
  * 저장을 눌렀다고 적던 내용 표시를 바로 지우지 않는다. 저장이 끝나 오류 안내 없이 돌아왔을 때(SENT) 지운다.
  * 오류로 돌아오면 적은 내용은 아직 저장되지 않았으므로 계속 묻고, FormKeeper 가 되살려 채운 폼도 적던 중으로 센다(dirtyForms).
  *  6) 적던 폼이 있거나 서버가 다시 채워 보낸 화면(UnsavedPage)이면 <html> 에 「저장 전」 표시를 달아 인쇄를 막는다 (lib/unsaved).
+ *  7) 떠나면 잃는 일을 등록한 부품(증빙 올리는 중 등, lib/unsaved 의 holdLeave)이 있으면 2)·3)과 같은 자리에서 함께 묻는다. 인쇄는 막지 않는다.
  */
-const LEAVE = "저장하지 않은 입력이 있습니다. 이 화면을 떠나면 적은 내용이 사라집니다. 떠날까요?";
 const TEXT_SKIP = new Set(["hidden", "submit", "button", "reset", "checkbox", "radio", "file", "image"]);
 
 function nextField(all: Iterable<Element>, from: Element): El | null {
@@ -63,6 +64,7 @@ export function InputGuard() {
     const onKey = (e: KeyboardEvent) => {
       // Esc: 표에 떠 있는 창(반려 사유, 「대기」의 지금 차례)을 닫고 연 단추로 돌아간다
       if (e.key === "Escape") {
+        if (document.querySelector("dialog[open]")) return; // 앞에 뜬 창만 닫힌다(브라우저가 닫는다)
         const open = document.querySelector<HTMLDetailsElement>("details:is(.reject, .turn)[open]");
         if (open) {
           open.open = false;
@@ -91,12 +93,6 @@ export function InputGuard() {
       if (el instanceof HTMLInputElement && (el.type === "hidden" || el.type === "submit")) return;
       // 묶음 지급요청용 선택 칸처럼 저장과 관계없는 칸은 GET 폼이라 여기서 빠진다
       if (el.form) markDirty(el.form);
-    };
-    const leaveOk = () => {
-      if (!isDirty()) return true;
-      if (!window.confirm(LEAVE)) return false;
-      dropDirty();
-      return true;
     };
     const onSubmit = (e: SubmitEvent) => {
       const form = e.target;
@@ -154,9 +150,7 @@ export function InputGuard() {
     // (popstate 는 Next 가 화면을 바꾼 뒤에 오므로 쓸 수 없다. navigation 이 없는 옛 브라우저는 묻지 못한다.)
     const onTraverse = (e: NavEvent) => {
       if (e.navigationType !== "traverse" || !e.destination.sameDocument) return; // 다른 문서로 가는 경우는 beforeunload 가 묻는다
-      if (!isDirty()) return;
-      if (window.confirm(LEAVE)) dropDirty();
-      else if (e.cancelable) e.preventDefault();
+      if (!leaveOk() && e.cancelable) e.preventDefault();
     };
     const nv = (window as unknown as { navigation?: EventTarget }).navigation;
     const onShow = (e: PageTransitionEvent) => {
@@ -164,8 +158,8 @@ export function InputGuard() {
     };
 
     const onUnload = (e: BeforeUnloadEvent) => {
-      if (!isDirty()) return;
-      if (keptForReload()) return; // 새 버전 안내를 봤거나 저장의 답을 못 받고 새로고침하는 것: 적던 것은 적어 두었다가 다시 채운다
+      // 올리던 증빙은 적어 둘 수 없으므로 늘 묻는다
+      if (!leaveHeld() && (!isDirty() || keptForReload())) return; // 새 버전 안내를 봤거나 저장의 답을 못 받고 새로고침하는 것: 적던 것은 적어 두었다가 다시 채운다
       e.preventDefault();
       e.returnValue = "";
     };

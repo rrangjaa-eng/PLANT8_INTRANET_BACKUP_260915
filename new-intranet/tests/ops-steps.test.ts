@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { copyDbs, moveTemp, syncDbs } from "@/lib/afterCutover";
 import { describe, expect, it } from "vitest";
-import { HOLD, ROTATE, UPLOAD, fakeLock, fakeLockCurl } from "./opsFakes";
+import { HOLD, ROTATE, UPLOAD, fakeBucket, fakeLock, fakeLockCurl } from "./opsFakes";
 
 const root = process.cwd();
 const read = (p: string) => fs.readFileSync(path.join(root, p), "utf8");
@@ -39,6 +39,7 @@ function fakes(files: Record<string, string>) {
 }
 function sh(f: { dir: string }, args: string[], input = "", env: Record<string, string> = {}, cwd = root) {
   const r = spawnSync("bash", args, { cwd, env: { ...process.env, PATH: `${f.dir}:${process.env.PATH}`, HOME: f.dir, PROJECT_ID: "", ...env }, input, encoding: "utf8" });
+  expect(r.stderr, "없는 명령·함수를 부름").not.toContain("command not found");
   return { status: r.status, out: r.stdout + r.stderr, stdout: r.stdout };
 }
 
@@ -353,7 +354,7 @@ function gcpFakes() {
     mysql: `cat >/dev/null; cat "$D/fp"`,
     gcloud: `
 bad="$(cat "$D/fail" 2>/dev/null || true)"; [ -z "$bad" ] || case "$*" in *"$bad"*) echo "PERMISSION_DENIED" >&2; exit 1;; esac
-${LOCKS}case "$1 $2 $3" in
+${LOCKS}${fakeBucket}case "$1 $2 $3" in
   "run services describe") case "$*" in *${UPLOAD}*) echo "Cannot find service" >&2; exit 1;; *json*) echo '${SERVICE_JSON}';; *value*) echo https://web;; *) [ -e "$D/web" ] || { echo "Cannot find service" >&2; exit 1; };; esac;;
   "run revisions describe") echo '${REV_JSON}';;
   "run jobs describe") echo "Cannot find job" >&2; exit 1;;

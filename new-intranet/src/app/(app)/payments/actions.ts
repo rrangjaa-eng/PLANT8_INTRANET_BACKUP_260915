@@ -37,6 +37,7 @@ import { logError } from "@/lib/log";
 import { DUE_OLD_SCREEN, dueKeptText, dueLateText, type DueAsk } from "@/lib/payDue";
 import { dueOf } from "@/lib/repo/paymentDue";
 import { ROUND_FIELD } from "@/lib/round";
+import { attachDrafts, checkFilesSeen } from "@/lib/repo/paymentFiles";
 import type { Db } from "@/lib/db";
 
 /**
@@ -148,7 +149,8 @@ export async function savePaymentAction(fd: FormData) {
 
     const wantRequest = str(fd, "intent") === "request";
     const waiting = !!existing && yes(existing.PAY_STATUS);
-    const said = wantRequest ? "저장하고 승인요청했습니다." : waiting ? "저장했습니다. 결재 대기 중인 페이먼트라 결재자는 고친 내용을 보게 됩니다." : "저장했습니다. 아직 승인요청 전입니다. 「저장하고 승인요청」을 눌러야 결재가 시작됩니다.";
+    const saved = wantRequest ? "저장하고 승인요청했습니다." : waiting ? "저장했습니다. 결재 대기 중인 페이먼트라 결재자는 고친 내용을 보게 됩니다." : "저장했습니다. 아직 승인요청 전입니다. 「저장하고 승인요청」을 눌러야 결재가 시작됩니다.";
+    let said = saved;
     const id = await savePayment({
       existing,
       proNum,
@@ -171,6 +173,11 @@ export async function savePaymentAction(fd: FormData) {
         // 다시 저장한 페이먼트는 지금 세금 식으로 본다 (식을 바꾸기 전에 적어 둔 금액은 버린다)
         await dropFrozenCalc(id, c);
         if (dateReason !== prevReason) await saveDateReason(id, dateReason, c);
+        // 저장하기 전에 올려 둔 증빙을 이 페이먼트에 붙인다
+        const others = existing ? "" : (await attachDrafts(me, proNum, lineNums, id, c)).others;
+        // 저장하는 사람이 본 증빙 그대로일 때만: 다른 기기에서 더하거나 제외한 것을 모르고 승인요청하지 않게
+        await checkFilesSeen(id, str(fd, "_files", 1000), c);
+        said = saved + (others ? ` 같은 항목에 ${others}는 붙지 않았습니다. 필요하면 다시 첨부해 주세요.` : "");
         // 새로 만든 페이먼트로 가는 길을 저장과 함께 적는다: 다시 보낸 사람도 그 페이먼트를 본다
         if (!existing) keepResult(said, `/payments/request?num=${id}`);
       },
@@ -197,6 +204,7 @@ const MAIL: Record<MailResult, string> = {
   noaddr: " 등록자 메일 주소가 등록되어 있지 않아 메일은 보내지 못했습니다. 등록자에게 직접 알려 주세요.",
   nosmtp: " 메일 발송 설정이 아직 없어 메일은 보내지 않았습니다. 등록자에게 직접 알려 주세요.",
   off: " 반려 메일을 꺼 두어 메일은 보내지 않았습니다. 등록자에게 직접 알려 주세요.",
+  unknown: " 메일 서버의 답이 끊겨 반려 메일이 갔는지 확인하지 못했습니다. 등록자에게 직접 알려 주세요.",
   failed: " 메일 발송에 실패했습니다. 등록자에게 직접 알려 주세요.",
 };
 const already = (p: Payment, a: PaymentAction) =>
@@ -301,7 +309,7 @@ export async function removePayment(fd: FormData) {
     if (!p) redirect(withMsg(after(), "이미 삭제된 페이먼트입니다."));
     linesOpen = canSeeProject(me, await projectOfPayment(me, p));
     if (!paymentActions(me, p).includes("delete")) throw new FormError("삭제할 수 없습니다. 등록자는 어느 단계든 승인이 나기 전까지, 관리팀·대표는 대표 승인 전까지 지울 수 있습니다.");
-    const done = await deletePayment(p.num, me, str(fd, "_ver", 40));
+    const done = await deletePayment(p.num, me, str(fd, "_ver", 40), str(fd, "_files", 1000));
     if (!done) redirect(withMsg(after(p.pro_num), "이미 삭제되었거나 그사이 승인이 나서 지울 수 없습니다.", "error"));
     redirect(withMsg(after(p.pro_num), "페이먼트를 삭제했습니다. 항목은 다시 '페이먼트등록' 상태가 됐습니다."));
   }, "/payments");

@@ -2,7 +2,7 @@
 # 값은 deploy/config.env 한 곳에 있다. 스크립트에 넘긴 PROJECT_ID가 설정과 다르면 멈춘다(다른 프로젝트에 반쯤 배포되지 않게).
 _COMMON_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _cfg() { sed -n "s/^$1=\\([^[:space:]]*\\)\$/\\1/p" "$_COMMON_DIR/config.env"; }
-for _k in REGION INSTANCE SERVICE JOB UPLOAD_SVC AR_REPO DB DB_USER DB_VERSION DEPLOY_SA_NAME WIF_POOL WIF_PROVIDER JOB_SA_NAME JOB_ROLE EC2_SA_NAME SIGN_SA_NAME SECRET_DB_PASS SECRET_SESSION SECRET_UPLOAD_TOKEN WEB_SA_NAME BACKUP_DAYS PITR_DAYS CODE_REPO WORK_HOURS URGENT_LABEL; do
+for _k in REGION INSTANCE SERVICE JOB UPLOAD_SVC AR_REPO DB DB_USER DB_VERSION DEPLOY_SA_NAME WIF_POOL WIF_PROVIDER JOB_SA_NAME JOB_ROLE EC2_SA_NAME SIGN_SA_NAME SECRET_DB_PASS SECRET_SESSION SECRET_UPLOAD_TOKEN WEB_SA_NAME BACKUP_DAYS PITR_DAYS CODE_REPO WORK_HOURS URGENT_LABEL PROJECT_NUMBER FILE_BUCKET_SUFFIX FILE_DELETE_DAYS FILE_SOFT_DELETE_DAYS; do
   _v="$(_cfg "$_k")"; [ -n "$_v" ] || { echo "deploy/config.env에 $_k 값이 없습니다." >&2; exit 1; }
   printf -v "$_k" '%s' "$_v"
 done
@@ -11,6 +11,8 @@ if [ -n "${PROJECT_ID:-}" ] && [ "$PROJECT_ID" != "$(_cfg PROJECT_ID)" ]; then
 fi
 PROJECT_ID="$(_cfg PROJECT_ID)"
 BUCKET_NAME="${PROJECT_ID}-intranet-migrate"; BUCKET="gs://${BUCKET_NAME}"
+# 첨부 파일 전용 버킷. 웹이 환경 변수 FILE_BUCKET 으로 이 이름을 받는다(deploy_service)
+FILE_BUCKET="${PROJECT_ID}-${FILE_BUCKET_SUFFIX}"
 CONN="${PROJECT_ID}:${REGION}:${INSTANCE}"
 sa_email() { printf '%s@%s.iam.gserviceaccount.com' "$1" "$PROJECT_ID"; }
 JOB_SA="$(sa_email "$JOB_SA_NAME")"; DEPLOY_SA="$(sa_email "$DEPLOY_SA_NAME")"
@@ -556,10 +558,10 @@ sa_make() {
   SA_SEEN+="$1 "
 }
 
-# 웹 전용 계정 만들기·권한: 웹이 읽는 비밀과 DB 접속만 준다. 여러 번 돌려도 된다.
+# 웹 전용 계정 만들기·권한: 웹이 읽는 비밀과 DB 접속만 준다(첨부 파일 버킷 권한은 file_bucket_protect 가 그 버킷에만 준다). 여러 번 돌려도 된다.
 # 이미 돌고 있는 서비스가 따로 더 읽는 비밀(손으로 넣은 메일 비밀번호 등)이 있으면 그것도 준다(바꾸자마자 그 비밀을 못 읽어 멈추지 않게)
 # 계정만 만드는 것(web_account_new)은 잠금을 얻기 전에 부른다: 잠금 작업이 이 계정으로 만들어진다. 아직 쓰는 곳이 없어 운영에 닿지 않는다
-web_account_new() { sa_make "$WEB_SA" "$WEB_SA_NAME" "새 인트라넷 웹 서버(비밀 둘·DB 접속만)"; }
+web_account_new() { sa_make "$WEB_SA" "$WEB_SA_NAME" "새 인트라넷 웹 서버(비밀 둘·DB·첨부 파일 버킷만)"; }
 web_account() {
   web_account_new
   local s list=("$SECRET_DB_PASS" "$SECRET_SESSION")
@@ -683,7 +685,7 @@ deploy_service() {
   gcloud run deploy "$SERVICE" --project="$PROJECT_ID" --region="$REGION" \
     --service-account="$WEB_SA" \
     --add-cloudsql-instances="$CONN" \
-    --update-env-vars="DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB},APP_COMMIT=${APP_COMMIT}" \
+    --update-env-vars="DB_SOCKET=/cloudsql/${CONN},DB_USER=${DB_USER},DB_NAME=${DB},FILE_BUCKET=${FILE_BUCKET},APP_COMMIT=${APP_COMMIT}" \
     --update-secrets="SESSION_SECRET=${SECRET_SESSION}:${s},DB_PASSWORD=${SECRET_DB_PASS}:${d}${p:+,SESSION_SECRET_PREV=${SECRET_SESSION}:${p}}" \
     --min-instances=0 --max-instances=2 --memory=512Mi --quiet "$@" || return 1
   # 올리는 사이 누가 잠금을 손으로 풀었으면 접속을 넘기기 전에 멈춘다
@@ -766,6 +768,7 @@ running_execs() { local j; j="$(execs_json)" && jq -r '.[] | select(.status.comp
 gtry() {
   local out
   if out="$("$@" 2>&1 >/dev/null)"; then return 0; fi
+  # 버킷이 없을 때 gcloud storage 는 「gs://… not found: 404.」라고만 한다
   # 권한 오류는 「없거나 권한이 없습니다」처럼 없음 문구를 함께 담기도 하므로 먼저 거른다
   if ! printf '%s' "$out" | grep -qiE "PERMISSION_DENIED|permission|forbidden|unauthenticated"; then
     if printf '%s' "$out" | grep -qiE "NOT_FOUND|could not be found|cannot find|does not exist|not found: 404|matched no objects"; then return 2; fi
@@ -843,4 +846,87 @@ db_protect() {
   gcloud sql instances patch "$INSTANCE" --project="$PROJECT_ID" --quiet \
     --deletion-protection --retain-backups-on-delete \
     --backup-start-time=18:00 --retained-backups-count="$BACKUP_DAYS" --retained-transaction-log-days="$PITR_DAYS"
+}
+
+# 첨부 파일 버킷 설정 읽기(JSON). 자동 배포 계정은 버킷 단위 읽기(legacyBucketReader)만 있어 권한 목록까지 달라는
+# `gcloud storage buckets describe` 대신 권한 목록을 뺀 조회(projection=noAcl)를 쓴다
+file_bucket_json() {
+  local t; t="$(gcloud auth print-access-token)" || return 1
+  printf 'Authorization: Bearer %s\n' "$t" | curl -fsS --retry 3 --max-time 30 -H @- \
+    "https://storage.googleapis.com/storage/v1/b/${FILE_BUCKET}?projection=noAcl"
+}
+# 첨부 파일 버킷 확인. 자동 배포와 손 배포가 새 버전을 올리기 전에 부른다(check_db_protection 과 같은 자리).
+# 준비가 안 됐으면 무엇이 빠졌는지 적고 1을 돌려준다(배포는 멈추고 운영은 기존 버전 그대로). 만들기·고치기는 deploy/setup-files.sh
+FILE_WEB_OK=checked
+check_file_bucket() {
+  local j bad=()
+  if ! j="$(file_bucket_json)" || [ -z "$j" ]; then
+    bad+=("버킷($FILE_BUCKET)이 없거나 설정을 볼 권한이 없음")
+  else
+    # 버킷 이름은 전 세계가 함께 써서 남이 먼저 만들었을 수 있다. 우리 프로젝트 것인지 본다
+    [ "$(jq -r '.projectNumber // empty' <<<"$j")" = "$PROJECT_NUMBER" ] || bad+=("버킷($FILE_BUCKET)이 우리 프로젝트 것이 아님")
+    [ "$(jq -r '.iamConfiguration.publicAccessPrevention // empty' <<<"$j")" = enforced ] || bad+=("공개 차단이 꺼져 있음")
+    # 꺼져 있으면 파일마다 따로 권한을 줄 수 있어, 버킷 권한만 봐서는 누가 볼 수 있는지 알 수 없다
+    [ "$(jq -r '.iamConfiguration.uniformBucketLevelAccess.enabled // false' <<<"$j")" = true ] || bad+=("권한을 버킷 단위로만 주는 설정(균일한 버킷 수준 액세스)이 꺼져 있음")
+    # 규칙은 「올린 지 FILE_DELETE_DAYS일 지나면 삭제」 하나뿐이어야 한다(더 일찍 지우는 규칙이 섞여도 멈춘다)
+    jq -e --argjson d "$FILE_DELETE_DAYS" '.lifecycle.rule == [{action: {type: "Delete"}, condition: {age: $d}}]' <<<"$j" >/dev/null \
+      || bad+=("보관 기간 규칙이 「${FILE_DELETE_DAYS}일 뒤 삭제」 하나가 아님")
+    [ "$(jq -r '.softDeletePolicy.retentionDurationSeconds // 0' <<<"$j")" -ge "$((FILE_SOFT_DELETE_DAYS * 86400))" ] \
+      || bad+=("지운 파일을 되살릴 수 있는 기간이 ${FILE_SOFT_DELETE_DAYS}일보다 짧음")
+    # 자동 배포 계정은 버킷의 권한 목록을 볼 수 없다. setup-files.sh 가 웹 전용 계정의 권한까지 확인한 뒤에만 붙이는 표시로 본다
+    [ "$(jq -r '.labels["web-access"] // empty' <<<"$j")" = "$FILE_WEB_OK" ] || bad+=("웹 전용 계정의 파일 권한을 확인한 표시가 없음(setup-files.sh 를 끝까지 돌리지 않음)")
+  fi
+  if [ "${#bad[@]}" -gt 0 ]; then
+    printf '첨부 파일 버킷이 준비되지 않아 배포하지 않습니다: %s\n' "${bad[@]}" >&2
+    echo "Cloud Shell에서 bash deploy/setup-files.sh ${PROJECT_ID} 를 돌린 뒤 다시 배포하세요. 운영은 기존 버전 그대로입니다." >&2
+    return 1
+  fi
+  echo "첨부 파일 버킷 확인: 공개 차단·버킷 단위 권한·${FILE_DELETE_DAYS}일 뒤 삭제·지운 파일 ${FILE_SOFT_DELETE_DAYS}일 되살리기 켜짐"
+}
+# 자동 배포 계정이 첨부 파일 버킷의 설정을 볼 수 있게 한다(설정·파일 이름만. 이 권한으로 파일 내용은 못 본다).
+# 다만 자동 배포 계정은 웹을 웹 전용 계정으로 띄울 수 있어, 그 길로는 파일 내용에도 간접으로 닿는다.
+# 계정과 버킷 가운데 무엇을 먼저 만들든 되게 setup-files.sh 와 setup-github-deploy.sh 가 함께 부른다
+file_bucket_deploy_read() {
+  retry gcloud storage buckets add-iam-policy-binding "gs://$FILE_BUCKET" --member="serviceAccount:$DEPLOY_SA" --role=roles/storage.legacyBucketReader --condition=None >/dev/null
+}
+# 첨부 파일 버킷이 우리 프로젝트에 있으면 0, 아직 아무 데도 없으면 1. 남이 그 이름을 쓰고 있거나 묻지 못하면 알리고 멈춘다.
+# 버킷 이름은 전 세계가 함께 쓴다. 남의 버킷은 조회하면 「없음」이 아니라 권한 오류(403)가 나오므로 우리 프로젝트의 목록부터 본다
+file_bucket_exists() {
+  local names out rc=0
+  names="$(gcloud storage buckets list --project="$PROJECT_ID" --format='value(name)')" \
+    || { echo "우리 프로젝트의 버킷 목록을 읽지 못했습니다(권한·네트워크 문제일 수 있습니다. 아무것도 새로 만들지 않고 멈춥니다)." >&2; exit 1; }
+  if grep -qxF -- "$FILE_BUCKET" <<<"$names"; then return 0; fi
+  out="$(gtry gcloud storage buckets describe "gs://$FILE_BUCKET" 2>&1)" || rc=$?
+  [ "$rc" = 2 ] && return 1
+  if [ "$rc" = 0 ] || grep -qiE '403|permission|forbidden' <<<"$out"; then
+    echo "버킷 이름($FILE_BUCKET)을 다른 프로젝트가 쓰고 있습니다. deploy/config.env 의 FILE_BUCKET_SUFFIX 를 바꿔야 합니다(개발 담당에게 알려 주세요)." >&2
+  else
+    printf '%s\n' "$out" >&2
+    echo "첨부 파일 버킷($FILE_BUCKET)이 있는지 확인하지 못했습니다(네트워크 문제일 수 있습니다. 아무것도 새로 만들지 않고 멈춥니다)." >&2
+  fi
+  exit 1
+}
+bucket_has() { jq -e --arg m "serviceAccount:$1" --arg r "$2" 'any(.bindings[]?; .role == $r and any(.members[]; . == $m))' <<<"$POLICY" >/dev/null; } # POLICY 에 계정 $1 의 역할 $2 가 있는가
+# 웹 전용 계정에 파일 권한이 들어갔는지 버킷의 권한 목록으로 확인하고, 자동 배포가 볼 표시를 붙인다(check_file_bucket 이 이 표시를 본다).
+# 버킷을 준비하는 곳(setup-files.sh·setup-gcp.sh)이 file_bucket_protect 다음에 부른다. 읽은 권한 목록은 POLICY 에 남긴다
+file_bucket_web_ok() {
+  POLICY="$(gcloud storage buckets get-iam-policy "gs://$FILE_BUCKET" --format=json)" || return 1
+  bucket_has "$WEB_SA" roles/storage.objectUser \
+    || { echo "웹 전용 계정에 파일 권한이 들어가지 않았습니다." >&2; return 1; }
+  gcloud storage buckets update "gs://$FILE_BUCKET" --update-labels="web-access=$FILE_WEB_OK" >/dev/null
+}
+# 첨부 파일 버킷 만들기·설정·권한. 여러 번 돌려도 같은 값으로 맞춘다. 웹 전용 계정이 먼저 있어야 한다
+file_bucket_protect() {
+  file_bucket_exists \
+    || gcloud storage buckets create "gs://$FILE_BUCKET" --project="$PROJECT_ID" --location="$REGION" \
+         --uniform-bucket-level-access --public-access-prevention --soft-delete-duration="${FILE_SOFT_DELETE_DAYS}d" >/dev/null
+  local lc
+  lc="$(mktemp)"
+  jq -n --argjson d "$FILE_DELETE_DAYS" '{rule: [{action: {type: "Delete"}, condition: {age: $d}}]}' > "$lc"
+  gcloud storage buckets update "gs://$FILE_BUCKET" --uniform-bucket-level-access --public-access-prevention \
+    --soft-delete-duration="${FILE_SOFT_DELETE_DAYS}d" --lifecycle-file="$lc" >/dev/null
+  rm -f "$lc"
+  # 웹 전용 계정에는 이 버킷 권한만 준다(프로젝트 전체 권한이 아니라 버킷 단위. 파일 읽기·쓰기·지우기)
+  retry gcloud storage buckets add-iam-policy-binding "gs://$FILE_BUCKET" --member="serviceAccount:$WEB_SA" --role=roles/storage.objectUser --condition=None >/dev/null
+  if gexists gcloud iam service-accounts describe "$DEPLOY_SA" --project="$PROJECT_ID"; then file_bucket_deploy_read; fi
 }

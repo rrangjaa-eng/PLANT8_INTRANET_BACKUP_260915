@@ -52,7 +52,7 @@ export async function loginAction(fd: FormData) {
     if (!r.ok) redirect(back(r.locked ? LOCKED_MSG : WRONG_MSG));
     // 기록을 저장한 뒤에 로그인을 내준다: 먼저 내주면 그 사이 끊겼을 때 기록 없는 로그인이 남는다
     await startSession(r.member.neo_no, r.cut);
-    // 보관 기간이 지난 변경 기록을 지운다(열람 1년·나머지 5년, lib/audit KEEP). 못 지워도 로그인은 그대로
+    // 보관 기간이 지난 변경 기록을 지운다(열람 1년·페이먼트 7년·나머지 5년, lib/audit KEEP). 못 지워도 로그인은 그대로
     await pruneAudit().catch((e) => logError("audit", "지난 변경 기록을 지우지 못함", e));
     // 첫 화면은 화면 모양과 같은 기준(폭 760px)으로 정한다(device.homePath)
     redirect(next || (await homePath(r.member, narrow)));

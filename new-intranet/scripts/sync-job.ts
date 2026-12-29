@@ -20,6 +20,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import bcrypt from "bcryptjs";
 import mysql from "mysql2/promise";
+import { dropCutoverFiles } from "../src/lib/cutoverFiles";
 import { connectionOptions, pool, nowKst, tx, type Db } from "../src/lib/db";
 import { applyAppTables, rehash } from "./dbSetup";
 import { fitOldTables, MIGRATE_LOCK, MIGRATE_WAIT_SEC, oldTablesWhole } from "../src/lib/schema";
@@ -33,7 +34,7 @@ import { cateOffOrphanSql, clearFalseDuplicates, ensureIdBands, mergeAws, moveDb
 import { applyCafe24, cafe24Recorded, CAFE24_OBJECT, checkCafe24, type Cafe24Result } from "./cafe24";
 import {
   AFTER_CUTOVER_DAYS, CUTOVER_KEEP, CUTOVER_WIPE, daysSinceCutover, finishCutover, getCutover, getSyncState, importedNote, markCutoverRunning, settleSaves, noteCutoverClosed, noteCutoverResult, noteOldInput, noteOldInputTold,
-  notePendingRef, NotRun, noteSyncCheck, noteSyncFail, noteSyncRun, noteSyncState, oldInputWatch, remindOldInput, syncHealth, takeCutover, type Cutover,
+  notePendingRef, NotRun, noteSyncCheck, noteSyncFail, noteSyncRun, noteSyncState, oldInputWatch, remindOldInput, syncHealth, takeCutover, wipeSql, type Cutover,
 } from "../src/lib/cutover";
 import { dumpRefAt, dumpTimeKst, dumpWhen, sourceSilent } from "../src/lib/syncDump";
 import { SYNC_DROP_KIND } from "../src/lib/syncDrop";
@@ -46,6 +47,7 @@ import { rebuildPaymentLines } from "../src/lib/repo/paymentLines";
 import { dropCutoverConstraints, ensureCutoverConstraints } from "../src/lib/constraints";
 import { restoreHeld, restoreHeldNoDb } from "../src/lib/restoreHold";
 import bucketFolders from "../deploy/bucket-folders.json";
+import { gcpFetch, objectUrl, storageBase, uploadUrl } from "../src/lib/gcp";
 import { deployLag, type ChangedFile, type Compare } from "../src/lib/deployLag";
 import { urgentAtMerge, type LabelEvent, type MergedPull } from "../src/lib/deployWindow";
 
@@ -54,9 +56,7 @@ const env = (k: string) => {
   if (!v) throw new Error(`환경 변수 ${k}가 없습니다`);
   return v;
 };
-const STORAGE = process.env.STORAGE_BASE || "https://storage.googleapis.com";
 const SQLADMIN = process.env.SQLADMIN_BASE || "https://sqladmin.googleapis.com";
-const METADATA = process.env.METADATA_BASE || "http://metadata.google.internal";
 const log = (m: string) => console.log(`[sync] ${m}`);
 /** 사람이 봐야 하는 일(경보). logWarn 이 「[sync] 경고:」로 남기고 deploy/alerts/sync-warning.json 이 이 글자를 찾는다(실패는 logError 「[sync] 실패:」) */
 const warn = (m: string) => logWarn("sync", m);
@@ -65,30 +65,13 @@ const warn = (m: string) => logWarn("sync", m);
 const cafe24Note = (r: Cafe24Result) =>
   r.state === "none" ? " · cafe24 인트라넷 자료 파일이 버킷에 없어 확인 못 함(deploy/upload-cafe24.sh)" : r.mismatch ? ` · ${r.mismatch}` : "";
 
-let tokenCache: { v: string; exp: number } | undefined;
-async function token() {
-  if (process.env.GCP_TOKEN) return process.env.GCP_TOKEN;
-  if (tokenCache && tokenCache.exp > Date.now() + 60_000) return tokenCache.v;
-  const r = await fetch(`${METADATA}/computeMetadata/v1/instance/service-accounts/default/token`, {
-    headers: { "Metadata-Flavor": "Google" },
-  });
-  if (!r.ok) throw new Error(`토큰 실패 ${r.status}`);
-  const j = (await r.json()) as { access_token: string; expires_in: number };
-  tokenCache = { v: j.access_token, exp: Date.now() + j.expires_in * 1000 };
-  return j.access_token;
-}
-
-async function api(url: string, init: RequestInit = {}) {
-  return fetch(url, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${await token()}` } });
-}
-
 async function listPrefix(bucket: string, prefix: string): Promise<string[]> {
   const names: string[] = [];
   let page = "";
   do {
     const q = new URLSearchParams({ prefix, fields: "items(name),nextPageToken" });
     if (page) q.set("pageToken", page);
-    const r = await api(`${STORAGE}/storage/v1/b/${bucket}/o?${q}`);
+    const r = await gcpFetch(`${storageBase()}/storage/v1/b/${bucket}/o?${q}`);
     if (!r.ok) throw new Error(`버킷 목록 실패 ${r.status} ${await r.text()}`);
     const j = (await r.json()) as { items?: { name: string }[]; nextPageToken?: string };
     names.push(...(j.items || []).map((i) => i.name));
@@ -98,14 +81,14 @@ async function listPrefix(bucket: string, prefix: string): Promise<string[]> {
 }
 
 async function readObject(bucket: string, name: string): Promise<string | null> {
-  const r = await api(`${STORAGE}/storage/v1/b/${bucket}/o/${encodeURIComponent(name)}?alt=media`);
+  const r = await gcpFetch(`${objectUrl(bucket, name)}?alt=media`);
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(`읽기 실패 ${name} ${r.status}`);
   return r.text();
 }
 
 async function writeObject(bucket: string, name: string, body: string) {
-  const r = await api(`${STORAGE}/upload/storage/v1/b/${bucket}/o?uploadType=media&name=${encodeURIComponent(name)}`, {
+  const r = await gcpFetch(uploadUrl(bucket, name), {
     method: "POST",
     headers: { "Content-Type": "text/plain; charset=utf-8" },
     body,
@@ -118,7 +101,7 @@ async function copyObject(bucket: string, from: string, to: string) {
   let rewriteToken = "";
   for (;;) {
     const q = rewriteToken ? `?rewriteToken=${encodeURIComponent(rewriteToken)}` : "";
-    const r = await api(`${STORAGE}/storage/v1/b/${bucket}/o/${encodeURIComponent(from)}/rewriteTo/b/${bucket}/o/${encodeURIComponent(to)}${q}`, { method: "POST" });
+    const r = await gcpFetch(`${objectUrl(bucket, from)}/rewriteTo/b/${bucket}/o/${encodeURIComponent(to)}${q}`, { method: "POST" });
     if (!r.ok) throw new Error(`복사 실패 ${from} → ${to} ${r.status} ${await r.text()}`);
     const j = (await r.json()) as { done: boolean; rewriteToken?: string };
     if (j.done) return;
@@ -126,14 +109,44 @@ async function copyObject(bucket: string, from: string, to: string) {
   }
 }
 async function deleteObject(bucket: string, name: string) {
-  const r = await api(`${STORAGE}/storage/v1/b/${bucket}/o/${encodeURIComponent(name)}`, { method: "DELETE" });
+  const r = await gcpFetch(objectUrl(bucket, name), { method: "DELETE" });
   if (!r.ok && r.status !== 404) throw new Error(`지우기 실패 ${name} ${r.status}`);
+}
+
+/**
+ * Cloud SQL 이 시킨 일을 마칠 때까지 기다린다. 물어본 답이 끊기거나 5xx 로 오면 모르는 것이지 실패가 아니다:
+ * 일은 계속 돌고 있으므로 다시 묻는다(실패로 보고 멈추면 전환이 「실패」로 적힌 채 뒤에서 자료가 바뀐다). 실패는 끝났다는 답에 오류가 있을 때뿐이다.
+ * 횟수가 아니라 시간으로 끊고, 한 번 묻는 것도 30초까지만 기다린다(답이 늦기만 해도 정한 시간을 넘겨 작업이 통째로 꺼지지 않게).
+ */
+async function waitOperation(project: string, op: string, what: string, minutes: number) {
+  let unsure = "";
+  const until = Date.now() + minutes * 60_000;
+  for (;;) {
+    // 다시 묻기 전에 쉬는 시간도 남은 시간까지만
+    await new Promise((res) => setTimeout(res, Math.max(0, Math.min(until - Date.now(), Number(process.env.POLL_MS || 5000)))));
+    const left = until - Date.now();
+    if (left <= 0) break;
+    let j: { status: string; error?: { errors?: { message: string }[] } };
+    try {
+      const s = await gcpFetch(`${SQLADMIN}/v1/projects/${project}/operations/${op}`, { signal: AbortSignal.timeout(Math.min(left, Number(process.env.POLL_LIMIT_MS || 30_000))) });
+      if (!s.ok) throw new Error(`${s.status} ${(await s.text()).slice(0, 200)}`);
+      j = (await s.json()) as typeof j;
+      unsure = "";
+    } catch (e) {
+      unsure = e instanceof Error ? e.message : String(e);
+      continue;
+    }
+    if (j.status !== "DONE") continue;
+    if (j.error) throw new Error(`${what} 실패: ${(j.error.errors || []).map((e) => e.message).join("; ")}`);
+    return;
+  }
+  throw new Error(unsure ? `${what}가 끝났는지 ${minutes}분 동안 확인하지 못했습니다(마지막 답: ${unsure})` : `${what} 작업이 ${minutes}분 안에 끝나지 않았습니다`);
 }
 
 /** 걸러 다시 올린 덤프의 주소. prepareDump 만 만든다: 가져오기(importDump)는 이것만 받으므로 거르지 않은 덤프를 실행할 길이 없다 */
 type GuardedDump = string & { readonly __guarded: unique symbol };
 async function importDump(project: string, instance: string, uri: GuardedDump, database: string) {
-  const r = await api(`${SQLADMIN}/v1/projects/${project}/instances/${instance}/import`, {
+  const r = await gcpFetch(`${SQLADMIN}/v1/projects/${project}/instances/${instance}/import`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ importContext: { fileType: "SQL", uri, database } }),
@@ -142,16 +155,8 @@ async function importDump(project: string, instance: string, uri: GuardedDump, d
   if (r.status === 409) return "busy" as const; // 다른 가져오기·백업이 진행 중이면 다음 회차에
   if (!r.ok) throw new Error(`가져오기 요청 실패 ${r.status} ${body}`);
   const op = JSON.parse(body) as { name: string };
-  for (let i = 0; i < 180; i++) {
-    await new Promise((res) => setTimeout(res, Number(process.env.POLL_MS || 5000)));
-    const s = await api(`${SQLADMIN}/v1/projects/${project}/operations/${op.name}`);
-    const j = (await s.json()) as { status: string; error?: { errors?: { message: string }[] } };
-    if (j.status === "DONE") {
-      if (j.error) throw new Error(`가져오기 실패: ${(j.error.errors || []).map((e) => e.message).join("; ")}`);
-      return "done" as const;
-    }
-  }
-  throw new Error("가져오기가 15분 안에 끝나지 않았습니다");
+  await waitOperation(project, op.name, "가져오기", 15);
+  return "done" as const;
 }
 
 /** deploy/fingerprint.sql을 mysql --batch --skip-column-names와 같은 모양으로 낸다. */
@@ -279,7 +284,7 @@ function skip(msg: string) {
  * 모두 이 한 곳을 지난다. 받지 않는 문장이 있으면 그 회차를 통째로 멈춘다(12-17 결정).
  */
 async function prepareDump(bucket: string, dump: string, from: string, to: string): Promise<GuardedDump> {
-  const r = await api(`${STORAGE}/storage/v1/b/${bucket}/o/${encodeURIComponent(dump)}?alt=media`);
+  const r = await gcpFetch(`${objectUrl(bucket, dump)}?alt=media`);
   if (!r.ok) throw new Error(`덤프 읽기 실패 ${dump} ${r.status}`);
   // latin1로 풀면 바이트가 그대로 보존된다(한글 자료를 건드리지 않는다)
   let sql: string;
@@ -290,7 +295,7 @@ async function prepareDump(bucket: string, dump: string, from: string, to: strin
     throw e;
   }
   const staged = `sync/staged/${to}.sql.gz`;
-  const up = await api(`${STORAGE}/upload/storage/v1/b/${bucket}/o?uploadType=media&name=${encodeURIComponent(staged)}`, {
+  const up = await gcpFetch(uploadUrl(bucket, staged), {
     method: "POST",
     headers: { "Content-Type": "application/gzip" },
     body: new Uint8Array(zlib.gzipSync(Buffer.from(sql, "latin1"))),
@@ -345,7 +350,7 @@ const BASE_NAME = "견줄 기준(지난번 반영한 예전 인트라넷 자료)
 
 /** Cloud SQL 백업을 하나 만들고 끝날 때까지 기다린다 */
 async function backup(project: string, instance: string) {
-  const r = await api(`${SQLADMIN}/v1/projects/${project}/instances/${instance}/backupRuns`, {
+  const r = await gcpFetch(`${SQLADMIN}/v1/projects/${project}/instances/${instance}/backupRuns`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ description: `전환 전 자동 백업 ${kst(new Date())}` }),
@@ -353,16 +358,7 @@ async function backup(project: string, instance: string) {
   const body = await r.text();
   if (!r.ok) throw new Error(`백업 요청 실패 ${r.status} ${body}`);
   const op = JSON.parse(body) as { name: string };
-  for (let i = 0; i < 120; i++) {
-    await new Promise((res) => setTimeout(res, Number(process.env.POLL_MS || 5000)));
-    const st = await api(`${SQLADMIN}/v1/projects/${project}/operations/${op.name}`);
-    const j = (await st.json()) as { status: string; error?: { errors?: { message: string }[] } };
-    if (j.status === "DONE") {
-      if (j.error) throw new Error(`백업 실패: ${(j.error.errors || []).map((e) => e.message).join("; ")}`);
-      return;
-    }
-  }
-  throw new Error("백업이 10분 안에 끝나지 않았습니다");
+  await waitOperation(project, op.name, "백업", 10);
 }
 
 /**
@@ -719,9 +715,10 @@ export async function cutoverBody(
   }
   log(`비밀번호: 새 직원 ${r.made}명 만듦, 예전 인트라넷에서 방금 바뀐 ${changed}명 맞춤, 양쪽에서 바꿔 새 인트라넷 것을 둔 ${own}명, 나머지는 그대로`);
   // 시험 자료의 번호에 붙은 기록은 비운다. 시스템 설정(app_setting)·변경 기록(app_audit_log)·비밀번호(app_member_auth)는 남긴다
-  for (const { table, where } of CUTOVER_WIPE) {
-    await pool().query(`DELETE FROM \`${table}\`${where ? ` WHERE ${where}` : ""}`);
-    log(`비움: ${table}`);
+  log(`시험 기간의 증빙 ${await dropCutoverFiles()}개를 뗌(내용은 며칠 뒤 지움)`);
+  for (const w of CUTOVER_WIPE) {
+    await pool().query(wipeSql(w));
+    log(`비움: ${w.table}`);
   }
   // 지난 기준(base)은 여기서 버리지 않는다: 이 뒤에서 멈추면 다시 할 때 업체 계좌를 가리는 데 쓴다(finishCutoverDone 이 완료 뒤 지운다).
   // 걸러 받은 이번 덤프(stage)는 「전환에 쓴 예전 인트라넷 자료」로 한 달 남겨 대조표와 전환 뒤 감시(watchAfterCutover)가 쓴다
@@ -1058,7 +1055,7 @@ export async function work(project: string, bucket: string, instance: string, da
     keepDays(); // 날수 설정이 없으면 반영하기 전에 멈춘다
     await keepDump(bucket, d, ref);
     // 비밀번호와 「여기까지 반영함」은 자료와 한 번에 확정한다: 따로 적다가 실패하면 다음 회차가 같은 덤프를 다시 반영해 그사이 직원이 고친 것을 되돌린다
-    const r = await mergeAws(conn, names, { originKnown, beforeCommit: async (c, m) => {
+    const r = await mergeAws(conn, names, { originKnown, lastDump: dumpTimeKst(last), beforeCommit: async (c, m) => {
       const own = await ownPasswords(c, names.base, m.passwordChanged);
       for (const id of m.passwordChanged) {
         if (own.has(id)) {

@@ -1,4 +1,4 @@
-import { pageHeld, UNSAVED_ATTR, UNSAVED_EVENT } from "@/lib/unsaved";
+import { leaveAsk, leaveHeld, pageHeld, passLeave, UNSAVED_ATTR, UNSAVED_EVENT } from "@/lib/unsaved";
 import { isGet } from "./formDom";
 
 /**
@@ -40,8 +40,19 @@ export function unmarkDirty(form?: HTMLFormElement) {
   }
   syncDirty();
 }
-/** 적던 것을 버리기로 했다 */
+/** 적던 것과 올리던 증빙(holdLeave)을 버리기로 했다. 다른 직원이 로그인해 화면을 옮길 때도 부른다(DataEpoch) */
 export function dropDirty() {
   unmarkDirty();
+  passLeave();
   window.dispatchEvent(new Event(DROPPED));
+}
+/** 떠나면 잃는 것이 있는가 */
+export const losing = () => !!leaveAsk(isDirty(), leaveHeld());
+/** 이 화면을 떠나도 되는가. 잃을 것이 있으면 묻고, 떠난다고 하면 버린다 */
+export function leaveOk(): boolean {
+  const why = leaveAsk(isDirty(), leaveHeld());
+  if (!why) return true;
+  if (!window.confirm(why)) return false;
+  dropDirty();
+  return true;
 }

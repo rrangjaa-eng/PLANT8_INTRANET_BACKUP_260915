@@ -61,7 +61,18 @@ export function rejectMail(opts: {
   return { subject, text };
 }
 
-export type MailResult = "sent" | "noaddr" | "nosmtp" | "off" | "failed";
+export type MailResult = "sent" | "noaddr" | "nosmtp" | "off" | "failed" | "unknown";
+
+/**
+ * 갔는지 알 수 없는 실패인가: 서버가 거절한 것(응답 번호·로그인·주소)도, 연결조차 못 한 것도 아니면
+ * 내용을 보낸 뒤 답만 끊긴 것일 수 있다. 실패라고 알리면 등록자가 이미 받은 메일을 못 받았다고 여긴다.
+ */
+export function mailUnsure(e: unknown): boolean {
+  const x = e as { code?: string; responseCode?: number; message?: string } | null;
+  if (!x || x.responseCode || !["ETIMEDOUT", "ECONNECTION", "ESOCKET"].includes(x.code ?? "")) return false;
+  return !/connection timeout|greeting never|ECONNREFUSED|ENOTFOUND|EHOSTUNREACH|ENETUNREACH|certificate/i.test(x.message ?? "");
+}
+const UNSURE = "보냈는지 확인하지 못함: ";
 
 /**
  * 메일 서버 설정: 시스템 설정 화면에 적은 값이 먼저, 비어 있으면 배포 환경 변수(SMTP_*)를 쓴다.
@@ -141,8 +152,8 @@ export async function sendRejectMail(p: Payment, step: string, actorName: string
     await logMail(p.num, to, subject, "sent");
     return "sent";
   } catch (e) {
-    await logMail(p.num, to, subject, "failed", errText(e));
-    return "failed";
+    await logMail(p.num, to, subject, "failed", (mailUnsure(e) ? UNSURE : "") + errText(e));
+    return mailUnsure(e) ? "unknown" : "failed";
   }
 }
 
@@ -156,7 +167,7 @@ export async function sendTestMail(to: string, actorName: string): Promise<{ ok:
     await logMail(0, to, subject, "sent");
     return { ok: true, error: "" };
   } catch (e) {
-    await logMail(0, to, subject, "failed", errText(e));
-    return { ok: false, error: errText(e) };
+    await logMail(0, to, subject, "failed", (mailUnsure(e) ? UNSURE : "") + errText(e));
+    return { ok: false, error: (mailUnsure(e) ? UNSURE : "") + errText(e) };
   }
 }

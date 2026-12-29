@@ -1,4 +1,5 @@
 "use client";
+import { submitForm } from "@/lib/browser";
 import { useEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { rememberList } from "./ListLink";
@@ -280,7 +281,7 @@ function noteAt(el: El, at: HTMLElement, text: string) {
 
 /** 두 사람이 같은 칸을 고쳤다: 칸을 노랗게 칠하고(CSS [data-clash]) 아래에 다른 사람 값과 「그 값으로」 단추를 붙인다 */
 function markClash(el: El, type: string, other: string | boolean) {
-  const last = type === "radio" ? radios(el).at(-1)! : el;
+  const last = type === "radio" ? radios(el).slice(-1)[0] : el;
   const at: HTMLElement = type === "radio" || isBox(type) ? last.closest("label") ?? last : el;
   at.dataset.clash = "1";
   const { note, label, remove } = noteAt(el, at, clashText(shown(el, type, other)) + " ");
@@ -754,7 +755,7 @@ function oneMore(rec: Rec) {
   giveOnce(form, newOnceToken());
   const same = (x: Element): x is HTMLButtonElement =>
     x instanceof HTMLButtonElement && x.type === "submit" && !!rec.by && [x.name, x.value, x.textContent].every((v, i) => v === rec.by![i]);
-  form.requestSubmit(Array.from(form.elements).find(same));
+  submitForm(form, Array.from(form.elements).find(same));
 }
 
 /** 오류 화면(app/error.tsx)이 부른다: 저장하던 중 연결이 끊겼거나 화면을 다시 읽지 못했으면 「다시 시도」로 폼이 돌아올 때 채우도록 표시한다 */
@@ -852,7 +853,7 @@ export function FormKeeper() {
     const onChange = (e: Event) => {
       const el = e.target;
       if (!(el instanceof HTMLSelectElement) || !e.isTrusted) return;
-      if (isFilter(el.form)) el.form.requestSubmit();
+      if (isFilter(el.form)) submitForm(el.form);
     };
     // 늦게 생기는 칸(줄 추가·고르면 열리는 칸)도 처음 보일 때 기준값을 적는다. 되채우기의 감시보다 먼저 만들어 먼저 불린다
     const seenObs = new MutationObserver(() => {

@@ -64,10 +64,10 @@ async function reset(dbs: string[]) {
   await run(`INSERT IGNORE INTO ${T(LIVE, "app_sync_state")} (id) VALUES (1)`);
 }
 const each = async (dbs: string[], sql: (d: string) => string) => { for (const d of dbs) await run(sql(d)); };
-const merge = async () => {
+const merge = async (lastDump?: string) => {
   const c = await pool().getConnection();
   try {
-    return await mergeAws(c, names, { originKnown: true });
+    return await mergeAws(c, names, { originKnown: true, lastDump });
   } finally {
     c.release();
   }
@@ -193,6 +193,19 @@ describe("바뀐 것만 가져오기", () => {
     await run(`UPDATE ${T(names.stage, "QUOTATION_PAYMENT")} SET pay_account = '국민 12345678 ABC' WHERE num = ?`, [N0 + 1]);
     await merge();
     expect(await all(`SELECT pay_num - ${N0} n FROM ${T(LIVE, "app_payment_account")} ORDER BY pay_num`)).toEqual([{ n: 2 }, { n: 3 }]);
+  }, 120_000);
+
+  it("예전 인트라넷에서 승인이 난 페이먼트는, 지난 덤프 뒤에 첨부한 증빙만 「승인 뒤 추가」로 표시한다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await reset(THREE);
+    await each(THREE, (d) => `INSERT INTO ${T(d, "QUOTATION_PAYMENT")} (num, pro_num, PAY_STATUS, REQ_MANAGER, REQ_ADMIN, REQ_CEO) VALUES (${N0 + 1}, 1, 'Y', 'N', 'N', 'N'), (${N0 + 2}, 1, 'Y', 'N', 'N', 'N')`);
+    const at = { 1: "2026-12-29 09:00:00", 2: "2026-12-29 11:00:00", 3: "2026-12-29 11:00:00" };
+    for (const [id, when] of Object.entries(at))
+      await run(`INSERT INTO ${T(LIVE, "app_file")} (id, obj_key, name, mime, bytes, crc32, kind, by_no, by_id, by_name, uploaded_at) VALUES (?, ?, 'a.pdf', 'application/pdf', 1, 1, '기타', 1, 't', 't', ?)`, [N0 + Number(id), `t/${id}`, when]);
+    await run(`INSERT INTO ${T(LIVE, "app_payment_file")} (pay_num, file_id, late) VALUES (${N0 + 1}, ${N0 + 1}, 0), (${N0 + 1}, ${N0 + 2}, 0), (${N0 + 2}, ${N0 + 3}, 0)`);
+    await run(`UPDATE ${T(names.stage, "QUOTATION_PAYMENT")} SET REQ_MANAGER = 'Y' WHERE num = ?`, [N0 + 1]);
+    await merge("2026-12-29 10:00:00");
+    expect(await all(`SELECT file_id - ${N0} n, late FROM ${T(LIVE, "app_payment_file")} ORDER BY file_id`)).toEqual([{ n: 1, late: 0 }, { n: 2, late: 1 }, { n: 3, late: 0 }]);
   }, 120_000);
 });
 

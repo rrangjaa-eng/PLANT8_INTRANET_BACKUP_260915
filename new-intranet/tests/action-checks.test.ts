@@ -48,6 +48,7 @@ import { dueSeenOf } from "@/lib/round";
 import { getPayment, PAYMENT_VER } from "@/lib/repo/payments";
 import { editLineCells } from "./lineEdit";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
+import { filesSeen } from "@/lib/fileKinds";
 import { payeesOf, payeesVer, savePartnerAccount } from "@/lib/repo/accounts";
 import { LINE_STATUS } from "@/lib/rules";
 
@@ -122,7 +123,7 @@ const payForm = (line: number, o: Record<string, string> = {}) => {
   const fd = new FormData();
   const v: Record<string, string> = {
     pro_num: String(proNum), line: String(line), bank: "KB국민은행", account_no: "111-22-444", holder: "검사업체",
-    pay_money: "100,000", supply: "100,000", tax_amount: "0", tax: "없음", pay_remark: "무대 설치", intent: "save", _payee_company: CO, _payee_seen: seen, _line_sum: "100000", _once: crypto.randomUUID(), ...o,
+    pay_money: "100,000", supply: "100,000", tax_amount: "0", tax: "없음", pay_remark: "무대 설치", intent: "save", _payee_company: CO, _payee_seen: seen, _line_sum: "100000", _files: filesSeen([]), _once: crypto.randomUUID(), ...o,
   };
   for (const [k, x] of Object.entries(v)) fd.set(k, x);
   return fd;

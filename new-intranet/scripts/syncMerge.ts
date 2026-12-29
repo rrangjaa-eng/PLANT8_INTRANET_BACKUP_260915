@@ -33,7 +33,7 @@ import { invoiceEmptySql, invoiceTotalEmptySql } from "../src/lib/invoices";
 import { carryReleasedSql } from "../src/lib/carryRules";
 import { RESERVE_CLIENT_REFS, RESERVE_PROJECT_REFS } from "../src/lib/reserveRules";
 import { CEO_OWN_REQUEST, LINE_STATUS, lineStatusSql, OLD_INTRANET_ACTION, parseQuoNums, paymentDueKeptSql, payStatusKind, payStatusKindSql, projectChildBlockSql, quoNumHasSql, REQUEST_AGAIN } from "../src/lib/rules";
-import { yes, yesSql } from "../src/lib/flags";
+import { notYesSql, yes, yesSql } from "../src/lib/flags";
 import { flatName, nameKey as companyKey, showBizNo } from "../src/lib/partnerRules";
 import { samePoSql } from "../src/lib/po";
 import { cardEventOf } from "../src/lib/cardKinds";
@@ -549,6 +549,8 @@ export type MergeOpts = {
   originKnown: boolean;
   /** 자료 반영과 함께 확정할 일(직원 비밀번호·「여기까지 반영함」). 확정 직전에 같은 연결로 부르고, 실패하면 반영도 함께 되돌린다 */
   beforeCommit?: (c: PoolConnection, r: MergeResult) => Promise<void>;
+  /** 지난번에 반영한 덤프를 뜬 때(한국 시간). 그 뒤 예전 인트라넷에서 승인이 났을 수 있어, 그 뒤 올린 증빙을 「승인 뒤 추가」로 표시한다. 모르면 표시하지 않는다 */
+  lastDump?: string | null;
 };
 
 /**
@@ -867,7 +869,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
     const audited = liveTables.has("app_audit_log") ? runAt : null;
     if (audited) await auditPartners(c, live, snaps, audited);
     if (liveTables.has("app_payment_note")) await dropDateReasons(c, live, snaps, audited);
-    const marked = liveTables.has("app_approval_log") ? await noteApprovalChanges(c, live, snaps, runAt) : 0;
+    const marked = liveTables.has("app_approval_log") ? await noteApprovalChanges(c, live, snaps, runAt, liveTables.has("app_payment_file") ? (opts.lastDump ?? null) : null) : 0;
     if (marked) log(`예전 인트라넷에서 결재 상태나 대표 본인 건의 내용이 바뀐 ${marked}건을 결재 기록에 남김`);
     out.tidied = await tidyAfterMerge(c, live, log, audited); // 방금 남긴 결재 기록까지 보고 정리한다
     const teams = liveTables.has("app_payment_team") ? await dropStaleTeams(c, live, snaps) : 0;
@@ -1010,12 +1012,13 @@ async function dropStaleTeams(c: PoolConnection, live: string, snaps: Snaps): Pr
 /**
  * 반영이 결재 칸을 바꾼 줄(전부터 있던 줄)마다 결재 기록을 하나 남긴다. 결재란·반려 안내는 이 뒤 기록만 믿는다.
  * 다시 승인요청한 것이면 사유에 「승인요청」을 적는다: 며칠째 기다리는지(REQUEST_LOG·PROJECT_REQUESTED_SQL)가 옛 요청일부터 세지 않게.
+ * 승인이 새로 난 페이먼트에 지난 덤프 뒤에 첨부한 증빙은 「승인 뒤 추가」로 표시한다: 승인이 두 덤프 사이 언제 났는지 몰라 앞뒤를 가릴 수 없고, 승인한 사람이 보지 못했을 수 있다.
  * 다시 요청한 것 = 첫 칸(PAY_STATUS·confirm_manager)이 켜졌거나, 첫 칸은 켜진 채인데 뒤 승인 칸이 풀림(두 회차 사이에 반려하고 다시 올림).
  * 한계: 두 덤프의 끝 모습만 견준다. 승인만 취소하고 다시 올리지 않은 것도 다시 요청으로 보고, 승인 전에 반려됐다 다시 올라온 것은 칸이 그대로라 알 수 없다.
  * 결재 칸은 그대로여도 대표가 직접 올린 건(마지막 기록 CEO_OWN_REQUEST)의 내용이나 묶인 견적 줄이 바뀌었으면 기록을 남긴다:
  * 대표가 본 내용이 아니므로 관리팀 승인 때 대표 단계가 자동으로 끝나지 않는다. 다시 요청한 것은 아니라 사유는 비운다(며칠째는 처음 요청일부터).
  */
-async function noteApprovalChanges(c: PoolConnection, live: string, snaps: Snaps, runAt: string): Promise<number> {
+async function noteApprovalChanges(c: PoolConnection, live: string, snaps: Snaps, runAt: string, lastDump: string | null): Promise<number> {
   const LOG = t(live, "app_approval_log");
   let n = 0;
   const add = async (target: string, num: number, pro: unknown, again: boolean) => {
@@ -1025,13 +1028,19 @@ async function noteApprovalChanges(c: PoolConnection, live: string, snaps: Snaps
     n++;
   };
   const edited = new Map<number, unknown>(); // 결재 칸은 그대로인데 내용이 바뀐 페이먼트 → 프로젝트 번호
+  const approved: number[] = [];
   for (const a of APPROVAL_TABLES)
     for (const { num, was, now } of await changesOf(c, live, snaps[a.table])) {
       if (!was || !now) continue;
       const b = flagsOf(a.cols, was), f = flagsOf(a.cols, now);
+      // 승인 칸(첫 칸 뒤)이 하나도 없다가 켜졌다
+      if (a.target === "payment" && !b.slice(1).includes("Y") && f.slice(1).includes("Y")) approved.push(num);
       if (b.join("|") !== f.join("|")) await add(a.target, num, now.pro_num, f[0] === "Y" && (b[0] !== "Y" || b.some((x, i) => i > 0 && x === "Y" && f[i] !== "Y")));
       else if (a.target === "payment" && bodyMoved([...PAYMENT_BODY, "quo_num"], was, now)) edited.set(num, now.pro_num);
     }
+  if (lastDump)
+    for (const num of approved)
+      await c.query(`UPDATE ${t(live, "app_payment_file")} x JOIN ${t(live, "app_file")} f ON f.id = x.file_id SET x.late = 1 WHERE x.pay_num = ? AND f.uploaded_at > ?`, [num, lastDump]);
   const lines = (await changesOf(c, live, snaps.QUOTATION_LINE)).filter((x) => x.was && (!x.now || bodyMoved(LINE_BODY, x.was, x.now)));
   // 대표 본인 건으로 결재를 기다리는 페이먼트는 몇 건뿐이라, 그것만 읽어 견준다
   const cols = snaps.QUOTATION_PAYMENT?.p.cols ?? [];
@@ -1398,6 +1407,17 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
     ["pay_num"], `${t(live, "app_payment_due")} x JOIN ${Q} q ON q.num = x.pay_num`, `NOT ${paymentDueKeptSql("q.")}`,
     (at, from, params) => noteCleared(c, live, at, "pay_due", "DATE_FORMAT(x.due_date, '%Y.%m.%d')", from, "반려되었거나 승인요청이 취소되어 지급예정일을 지움", params),
   );
+  // 예전 인트라넷에서 반려해 승인이 모두 풀렸으면, 새 인트라넷에서 반려한 것(applyPaymentAction)처럼 「승인 뒤 추가」 표시를 푼다
+  // 잠그지 않고 고른 뒤 한 건씩 고치고, 고칠 때 조건을 다시 본다(run 과 같은 까닭)
+  if (have.has("app_payment_file")) {
+    const from = `${t(live, "app_payment_file")} x JOIN ${Q} q ON q.num = x.pay_num`;
+    const freed = `x.late = 1 AND ${["REQ_MANAGER", "REQ_ADMIN", "REQ_CEO"].map((k) => notYesSql(`q.${k}`)).join(" AND ")}`;
+    let k = 0;
+    for (const { file_id } of await rowsOf<{ file_id: number }>(c, `SELECT x.file_id FROM ${from} WHERE ${freed}`))
+      k += await affected(c, `UPDATE ${from} SET x.late = 0 WHERE x.file_id = ? AND ${freed}`, [file_id]);
+    if (k) log(`정리: 승인이 풀린 요청의 「승인 뒤 추가」 표시 ${k}건`);
+    n += k;
+  }
   if (have.has("app_approval_log")) {
     await run(
       "app_payment_reject", "반려한 뒤 예전 인트라넷에서 결재가 바뀐 요청의 반려할 때 내용",

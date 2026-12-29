@@ -246,7 +246,7 @@ async function localTurn(name: string, limitMs: number, busy: () => Error): Prom
  *   업체·클라이언트·카드 이름을 바꾸는 저장은 그 원본 줄을 먼저 잡고 쓰인 줄을 고친다. 이때 생기는 교착은 tx 가 한 번 다시 한다.
  * actorLater: 저장하는 사람의 자격을 여는 순간 보지 않고 fn 안에서 직접 본다(actorRole.holdActing·holdRole).
  * 직원 줄을 고치거나 설정 문을 잡는 저장만 쓴다: 그 저장은 잠그는 차례(설정 문 → 직원)를 지켜야 서로 기다리다 막히지 않는다
- * notSave: 직원이 저장한 것이 아니다(로그인의 실패 횟수·기록). 뒤이은 일이 실패해도 「저장했습니다」라고 답하지 않는다
+ * notSave: 직원이 저장한 것이 아니다(로그인의 실패 횟수·기록). 뒤이은 일이 실패해도 「저장했습니다」라고 답하지 않고, 누른 사람의 자격도 보지 않는다(붙지 못한 첨부 치우기는 그사이 팀이 바뀌었어도 해야 한다)
  */
 type TxOpt = { readCommitted?: boolean; actorLater?: boolean; notSave?: boolean };
 /**
@@ -336,7 +336,7 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
           throw e;
         }
       }
-      if (!opt.actorLater) await holdActing(conn);
+      if (!opt.actorLater && !opt.notSave) await holdActing(conn);
       const out = await fn(conn);
       const made = once && keptResult();
       if (made) await conn.query(MADE_SQL, [...madeParams(made), once]);

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { closeDialog, openDialog } from "@/lib/browser";
 
 /**
  * 몇 가지만 적어 바로 처리하는 작은 창. 브라우저 대화창(dialog, showModal)이라 초점이 창 안으로 가고, 뒤 화면은 눌리지 않으며,
@@ -16,8 +17,8 @@ export function AskDialog({ title, busy, error, onClose, children, actions }: {
   useLayoutEffect(() => {
     const d = dlg.current;
     if (!d) return;
-    if (!d.open) d.showModal();
-    return () => d.close();
+    openDialog(d);
+    return () => closeDialog(d);
   }, []);
   // 처리하느라 잠갔던 칸이 다시 열리면(거절·끊김) 초점을 창 안으로 돌려놓는다
   useEffect(() => {
@@ -31,7 +32,7 @@ export function AskDialog({ title, busy, error, onClose, children, actions }: {
       aria-label={title}
       aria-busy={busy}
       onCancel={(e) => { if (busy) e.preventDefault(); }}
-      onClose={(e) => { if (!e.currentTarget.open) onClose(); }} // 닫힘 알림은 늦게 온다: 그사이 다시 열렸으면 앞 것의 알림이다
+      onClose={(e) => { if (!e.currentTarget.hasAttribute("open")) onClose(); }} // 닫힘 알림은 늦게 온다: 그사이 다시 열렸으면 앞 것의 알림이다
       onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}
     >
       <div className="ask-body">

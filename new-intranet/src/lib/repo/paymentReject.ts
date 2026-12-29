@@ -17,7 +17,9 @@ const SNAP_LABEL: Record<string, string> = {
 /** 결재자가 보는 견적 줄의 칸 (견적가는 단가×수량×일이라 따로 두지 않는다). 업체·단가·수량·일은 뒤에 더한 칸이라 예전 사본에는 없다 */
 const LINE_LABEL = { name: "항목 분류", company: "업체", price: "단가", qty: "수량", day: "일", execute: "실행가" } as const;
 type LineSnap = Partial<Record<keyof typeof LINE_LABEL, string>>;
-type Snap = { v: Record<string, string>; lines: Record<string, LineSnap> };
+/** files: 붙은 증빙(파일 번호 → 종류·이름). 증빙 첨부가 생기기 전 사본에는 없다 */
+type Snap = { v: Record<string, string>; lines: Record<string, LineSnap>; files?: Record<string, string> };
+type Files = Record<string, string>;
 
 /** 묶인 견적 줄을 한 번에 읽는다 (줄 번호 → 줄) */
 async function linesOf(pays: Payment[], db: Db): Promise<Map<number, LineRow>> {
@@ -26,7 +28,17 @@ async function linesOf(pays: Payment[], db: Db): Promise<Map<number, LineRow>> {
   return new Map((await rows<LineRow>(`SELECT * FROM QUOTATION_LINE WHERE num IN (${nums.map(() => "?").join(",")})`, nums, db)).map((l) => [Number(l.num), l]));
 }
 
-function snapOf(p: Payment, all: Map<number, LineRow>): Snap {
+/** 붙은 증빙을 한 번에 읽는다 (페이먼트 번호 → 파일들) */
+async function filesOf(pays: Payment[], db: Db): Promise<Map<number, Files>> {
+  const nums = pays.map((p) => Number(p.num)), out = new Map<number, Files>();
+  if (!nums.length) return out;
+  const got = await rows<{ pay_num: number; id: number; kind: string; name: string }>(
+    `SELECT L.pay_num, F.id, F.kind, F.name FROM app_payment_file L JOIN app_file F ON F.id = L.file_id WHERE L.pay_num IN (${nums.map(() => "?").join(",")}) ORDER BY F.id`, nums, db);
+  for (const f of got) out.set(Number(f.pay_num), { ...out.get(Number(f.pay_num)), [f.id]: `${f.kind} ${f.name}` });
+  return out;
+}
+
+function snapOf(p: Payment, all: Map<number, LineRow>, files: Files = {}): Snap {
   const [supply = "", taxAmount = ""] = parts(p.body_amount);
   const account = (payAccountText(p) ?? "").trim();
   const t = (x: string | null) => (x ?? "").trim();
@@ -42,6 +54,7 @@ function snapOf(p: Payment, all: Map<number, LineRow>): Snap {
       name: t(p.pay_name), phone: t(p.pay_phone), account, date: showDate(p.pay_date), reason: parts(p.body_reason)[0] ?? "", remark: t(p.remark),
     },
     lines,
+    files,
   };
 }
 
@@ -50,7 +63,7 @@ export async function keepRejected(p: Payment, db: Db) {
   await exec(
     `REPLACE INTO app_payment_reject (pay_num, snap, rejected_at)
      SELECT target_num, ?, created_at FROM app_approval_log WHERE target = 'payment' AND target_num = ? ORDER BY id DESC LIMIT 1`,
-    [JSON.stringify(snapOf(p, await linesOf([p], db))), p.num],
+    [JSON.stringify(snapOf(p, await linesOf([p], db), (await filesOf([p], db)).get(Number(p.num)))), p.num],
     db,
   );
 }
@@ -73,8 +86,8 @@ export async function changedSinceRejects(pays: Payment[], db: Db = pool()): Pro
     const r = kept.get(Number(p.num));
     return r && String(lastRejectOf(logs.filter((l) => Number(l.target_num) === Number(p.num)))?.created_at) === String(r.rejected_at);
   });
-  const lines = await linesOf(fresh, db);
-  for (const p of fresh) out.set(Number(p.num), diff(JSON.parse(kept.get(Number(p.num))!.snap) as Snap, snapOf(p, lines)));
+  const lines = await linesOf(fresh, db), files = await filesOf(fresh, db);
+  for (const p of fresh) out.set(Number(p.num), diff(JSON.parse(kept.get(Number(p.num))!.snap) as Snap, snapOf(p, lines, files.get(Number(p.num)))));
   return out;
 }
 export const changedSinceReject = async (p: Payment, db: Db = pool()): Promise<Changed[] | null> => (await changedSinceRejects([p], db)).get(Number(p.num)) ?? null;
@@ -92,5 +105,9 @@ function diff(was: Snap, now: Snap): Changed[] {
     else for (const [k, label] of Object.entries(LINE_LABEL) as [keyof LineSnap, string][])
       if (b[k] !== undefined && b[k] !== a[k]) out.push({ label: `${label} ${at}`, before: b[k]!, after: a[k] ?? "" });
   }
+  // 증빙을 적지 않은 예전 사본이면 그때 무엇이 붙어 있었는지 모르므로 견주지 않는다
+  const had = was.files, has = now.files ?? {};
+  for (const id of had ? new Set([...Object.keys(had), ...Object.keys(has)]) : [])
+    if (had![id] !== has[id]) out.push({ label: `증빙 (파일 ${id}번)`, before: had![id] ?? "", after: has[id] ?? "제외됨" });
   return out;
 }

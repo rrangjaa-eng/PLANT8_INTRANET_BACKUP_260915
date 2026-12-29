@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { DB, HOLD, LOCK, PROJECT, UPLOAD, common, deployFn, fakeLock, fakeLockCurl, read, rotate, workflow } from "./opsFakes";
+import { DB, HOLD, LOCK, PROJECT, UPLOAD, common, deployFn, fakeBucket, fakeLock, fakeLockCurl, read, rotate, workflow } from "./opsFakes";
 
 describe("배포·비밀 바꾸기·되살리기가 겹치지 않게(운영 잠금 하나)", () => {
   const WEB = "deploy_service --image=x --no-traffic --tag=candidate", JOB = "deploy_job --image=x";
@@ -238,9 +238,10 @@ const s = JSON.parse(fs.readFileSync(${JSON.stringify(st)})); const save = () =>
 const say = (o) => console.log(typeof o === "string" ? o : JSON.stringify(o)); const none = () => { console.error("NOT_FOUND"); process.exit(1); };
 const no = () => { console.error("실패"); process.exit(1); };
 ${fake}`);
-  fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash\necho "$*" >> "${log}"\n${fakeLock(dir)}case "$*" in "sql databases list"*) echo mysql; exit 0 ;; esac\nexec node "${dir}/fake.js" "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, "gcloud"), `#!/usr/bin/env bash\necho "$*" >> "${log}"\n${fakeLock(dir)}${fakeBucket}case "$*" in "sql databases list"*) echo mysql; exit 0 ;; esac\nexec node "${dir}/fake.js" "$@"\n`, { mode: 0o755 });
   fakeLockCurl(dir);
   const r = spawnSync("bash", [`deploy/${file}`, PROJECT, ...args], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, READ_WAIT_SEC: "0", LOCK_WAIT_SEC: "0" }, input, encoding: "utf8" });
+  expect(r.stderr, "없는 명령·함수를 부름").not.toContain("command not found");
   return { ...r, dir, calls: fs.readFileSync(log, "utf8"), left: fs.existsSync(path.join(dir, "lock")), now: JSON.parse(fs.readFileSync(st, "utf8")) };
 }
 

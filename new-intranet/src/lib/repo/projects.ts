@@ -899,10 +899,11 @@ export const approvalStepLabel = (action: string) => (Object.hasOwn(APPROVAL_STE
 /** 변경 기록에서 결재로 남는 작업 이름(승인요청·요청 취소·승인·반려·승인취소). 내용을 저장한 기록과 가를 때 쓴다(repo/lastEdit) */
 export const APPROVAL_ACTIONS = [...new Set(Object.entries(APPROVAL_STEP).filter(([k]) => k !== OLD_INTRANET_ACTION).map(([, x]) => x.action))];
 
-export const approvalLog = (target: "project" | "payment", num: number) =>
+export const approvalLog = (target: "project" | "payment", num: number, db: Db = pool()) =>
   rows<{ action: string; actor_id: string; actor_name: string; reason: string | null; created_at: string }>(
     "SELECT action, actor_id, actor_name, reason, created_at FROM app_approval_log WHERE target = ? AND target_num = ? ORDER BY id ASC",
     [target, num],
+    db,
   );
 
 /** 누른 반려가 이미 되어 있을 때, 마지막 결재가 내가 같은 사유로 한 바로 그 반려인가(두 번 전송). 아니면 내가 고른 사유는 저장되지 않은 것이라 완료로 알리지 않는다 */

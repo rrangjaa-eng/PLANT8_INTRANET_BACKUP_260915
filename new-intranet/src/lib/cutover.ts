@@ -68,7 +68,7 @@ export type Cutover = {
  * 전환 때 비우는 표와 화면에 보여 줄 이름. 모두 시험 자료의 번호에 붙어 있어, 남기면 같은 번호의 다른 자료에 잘못 붙는다.
  * (결재 기록은 지급요청서 인쇄본의 결재란 이름에 쓰인다. 번호 발급 기록을 비우면 다음 번호는 남은 프로젝트의 가장 큰 번호 뒤로 이어진다.)
  */
-export const CUTOVER_WIPE: { table: string; label: string; where?: string }[] = [
+export const CUTOVER_WIPE: { table: string; label: string; where?: string; /** 행을 지우지 않고 이 칸만 비운다 */ set?: string; /** 지워질 건수로 보여 주지 않는다 */ quiet?: boolean }[] = [
   { table: "app_project_carry", label: "이월 확정·이월 안 함" },
   { table: "app_ledger", label: "회계 원장 대조표" },
   { table: "app_card_return", label: "프로젝트에서 떼어 낸 법인카드 표시" },
@@ -76,19 +76,24 @@ export const CUTOVER_WIPE: { table: string; label: string; where?: string }[] = 
   ...PAYMENT_TABLES.map((t) =>
     KEEP_OLD_ON_CUTOVER.has(t.table) ? { ...t, label: `${t.label}(새 인트라넷에서 만든 페이먼트 것만)`, where: nativeSql("QUOTATION_PAYMENT", "pay_num") } : t,
   ),
+  // 저장 전 증빙은 시험 기간의 항목 번호로 잡아 둔 것이라 끊는다. 증빙을 떼고 기록하는 일은 전환이 이 목록을 비우기 바로 앞에 한다(cutoverFiles.dropCutoverFiles). 여기는 예약 화면에 건수를 보이고, 그 뒤 남은 것이 없게 한다
+  { table: "app_file", label: "저장하지 않은 페이먼트의 증빙", where: "draft_key IS NOT NULL", set: "draft_key = NULL" },
   { table: "app_approval_log", label: "결재 기록" },
   { table: "app_mail_log", label: "반려 메일 기록" },
   { table: "app_sync_log", label: "자료 가져오기 기록" },
   { table: "app_project_code_seq", label: "프로젝트 번호 발급 기록" },
   // 만든 자료의 주소(/projects/12 등)가 시험 자료를 가리키므로 비운다. 리저브 장부는 남으므로 장부를 만든 표도 남긴다: 지우면 전환 전에 연 화면을 다시 보낼 때 장부에 두 번 등록된다.
   // 남길 것은 저장과 함께 적은 표시(kept, sql/099)로 정한다. 주소는 그 표시가 없던 버전이 적은 줄에만 필요하다(표는 이틀 뒤 지워진다)
-  { table: "app_submit_token", label: "두 번 눌림 방지 표", where: "kept = 0 AND COALESCE(made_url, '') NOT LIKE '/reserve%'" },
+  { table: "app_submit_token", label: "두 번 눌림 방지 표", where: "kept = 0 AND COALESCE(made_url, '') NOT LIKE '/reserve%'", quiet: true },
 ];
+/** CUTOVER_WIPE 한 항목을 비우는 문장 */
+export const wipeSql = ({ table, where, set }: (typeof CUTOVER_WIPE)[number]) =>
+  `${set ? `UPDATE \`${table}\` SET ${set}` : `DELETE FROM \`${table}\``}${where ? ` WHERE ${where}` : ""}`;
 /** 전환하면 비워질 건수 (예약 화면에 보여 준다) */
 export async function cutoverWipeCounts(): Promise<{ label: string; n: number }[]> {
   const out: { label: string; n: number }[] = [];
   for (const w of CUTOVER_WIPE) {
-    if (w.table === "app_submit_token") continue;
+    if (w.quiet) continue;
     const n = Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM \`${w.table}\`${w.where ? ` WHERE ${w.where}` : ""}`))?.n ?? 0);
     out.push({ label: w.label, n });
   }

@@ -1,7 +1,8 @@
 import { addDaysIso, cmpYmd, isoOf, kstTodayIso, parseYmd } from "../dates";
 import { exec, nowKst, one, rows, snapshot, tx, type Db, pool } from "../db";
-import { amountMatchSql, PAYMENT_TABLES } from "../paymentTables";
+import { amountMatchSql, goneSql, PAYMENT_TABLES } from "../paymentTables";
 import { amountIs } from "../money";
+import { filesSeen } from "../fileKinds";
 import { anyOf, looseIs, orderRange, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
 import { canSeeProject, isAdminTeam, isCeo, isMgmt, nameKey, roleOf, roleTeam, sameId, sameName, teamName, type Member } from "../roles";
 import { activeSql, deptIsSql, deptSql, idIsSql, isLeaderSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
@@ -20,6 +21,7 @@ import { taxCalcBy, taxCalcChanged, type TaxRule } from "../taxFormula";
 import { checkSeen } from "../fresh";
 import { sameVer, STALE_DELETE, STALE_SAVE, verOf } from "../ver";
 import { payeesOf, payeesVer } from "./accounts";
+import { fileSay } from "../fileLog";
 import { auditDue, auditPayment, DUE_WITH_APPROVAL } from "./paymentAudit";
 import { dropRejected, keepRejected } from "./paymentReject";
 import { checkRound, isRequestSql, ROUND_MOVED, roundSql, splitDueSeen } from "../round";
@@ -72,6 +74,8 @@ export type Payment = {
   body_reason: string | null;
   /** 묶인 견적 줄의 지금 내용 지문(BODY_LINES) */
   body_lines: string | null;
+  /** 붙은 증빙 파일의 지문 (paymentTables 의 app_payment_file) */
+  body_files: string | null;
   /** 결재 기록의 마지막 동작 (뜻은 rules.ts PaymentFlags.last_action) */
   last_action: string | null;
   /** 승인요청 차례 (lib/round.ts) */
@@ -116,7 +120,7 @@ const BODY_TABLES = PAYMENT_TABLES.filter((t) => t.body);
 const BODY_LINES = `(SELECT ${rowSetSig(LINE_BODY.map((c) => `BL.${c}`))}
    FROM app_payment_line BPL JOIN QUOTATION_LINE BL ON BL.num = BPL.line_num WHERE BPL.pay_num = A.num AND BL.pro_num = A.pro_num) AS body_lines`;
 const BODY_EXTRA = [
-  ...BODY_TABLES.map((t) =>
+  ...BODY_TABLES.map((t) => t.body!.sql ? `${t.body!.sql} AS ${t.body!.as}` :
     `(SELECT JSON_ARRAY(${t.body!.cols.map((c) => `BX.${c}`).join(", ")}) FROM ${t.table} BX WHERE BX.pay_num = A.num) AS ${t.body!.as}`),
   BODY_LINES,
   // 관리팀이 적는 지급예정일: 결재 내용(PAYMENT_BODY)에는 넣지 않고 삭제할 때만 견준다(PAYMENT_DELETE_VER)
@@ -134,7 +138,7 @@ export const getPayment = (num: number, db: Db = pool()) => one<Payment>(`${PAYM
 export const getPayments = async (nums: number[], db: Db = pool()) =>
   nums.length ? rows<Payment>(`${PAYMENT_SELECT} WHERE A.num IN (${inList(nums)}) ORDER BY A.num DESC`, nums, db) : [];
 /** 고치기 전에 잠그고 읽는다 (트랜잭션 안에서) */
-const lockPayment = (num: number, db: Db) => one<Payment>(`${PAYMENT_SELECT} WHERE A.num = ? FOR UPDATE`, [num], db);
+export const lockPayment = (num: number, db: Db) => one<Payment>(`${PAYMENT_SELECT} WHERE A.num = ? FOR UPDATE`, [num], db);
 
 /**
  * 결재·삭제처럼 페이먼트와 그 줄을 함께 바꿀 때의 잠금. 차례는 db.ts 의 tx 주석.
@@ -199,8 +203,10 @@ export const canWritePayment = (me: Member, p: Pick<Payment, "pay_wirteid">) => 
  */
 export const PAYMENT_BODY = ["pay_money", "tax", "pay_name", "pay_phone", "pay_date", "pay_account", "remark", "com_name", "line_nums", "body_lines", ...BODY_TABLES.map((t) => t.body!.as)];
 
-/** 지급요청서 저장 때 「그사이 남이 고쳤나」 지문에 쓰는 칸: 결재자가 보는 내용 전부 + 결재 상태 */
-export const PAYMENT_VER = [...PAYMENT_BODY, "PAY_STATUS", "REQ_MANAGER", "REQ_ADMIN", "REQ_CEO"];
+/** 저장 단추와 따로 그 자리에서 저장되는 내용 (paymentTables 의 savedApart: 증빙). 저장이 덮어쓰지 않으므로 저장·삭제 지문에 넣지 않고 따로 견준다(checkFilesSeen·deletePayment) */
+const APART = new Set(BODY_TABLES.filter((t) => t.body!.savedApart).map((t) => t.body!.as));
+/** 지급요청서 저장 때 「그사이 남이 고쳤나」 지문에 쓰는 칸: 결재자가 보는 내용(따로 저장되는 증빙은 빼고) + 결재 상태 */
+export const PAYMENT_VER = [...PAYMENT_BODY.filter((k) => !APART.has(k)), "PAY_STATUS", "REQ_MANAGER", "REQ_ADMIN", "REQ_CEO"];
 /** 삭제할 때 견주는 칸: 함께 지워지는 지급예정일까지 */
 export const PAYMENT_DELETE_VER = [...PAYMENT_VER, "due_seen"];
 
@@ -213,6 +219,10 @@ export async function paymentForLine(proNum: number, lineNum: number, db: Db = p
   );
   return list[0];
 }
+
+/** 이 항목들 가운데 하나라도 페이먼트에 묶여 있는가 */
+export const anyPaymentFor = async (proNum: number, lineNums: number[], db: Db = pool()): Promise<boolean> =>
+  !!(await one(`SELECT 1 FROM app_payment_line PL JOIN QUOTATION_PAYMENT A ON A.num = PL.pay_num WHERE A.pro_num = ? AND PL.line_num IN (${inList(lineNums)}) LIMIT 1`, [proNum, ...lineNums], db));
 
 export async function paymentsForProject(proNum: number, db: Db = pool()) {
   return rows<Payment>(`${PAYMENT_SELECT} WHERE A.pro_num = ? ORDER BY A.num ASC`, [proNum], db);
@@ -423,6 +433,8 @@ export type PaymentRow = Payment & {
   frozen_pay: number | null;
   /** 보는 사람이 이 건의 프로젝트도 열 수 있는가 (팀을 옮긴 등록자는 본인 페이먼트만 볼 수 있다: 행사명에 링크를 걸지 않는다) */
   project_open: boolean;
+  /** 붙은 증빙 파일 수 */
+  file_n: number;
 };
 
 /** 예전 인트라넷에서 승인돼 결재 기록(승인자 이름)이 없는 단계의 결재란 글자. 누가 승인했는지 모르므로 사람 이름을 짐작하지 않는다 (2026-12-17 결정) */
@@ -438,10 +450,12 @@ export const OLD_INTRANET_SIGN = "예전 인트라넷 승인";
 export async function signers(
   num: number,
   approved: { leader?: boolean; admin: boolean; ceo: boolean; leaderName?: string | null } = { admin: false, ceo: false },
+  db: Db = pool(),
 ): Promise<{ leader: string; admin: string; ceo: string }> {
   const list = await rows<{ action: string; actor_name: string }>(
     "SELECT action, actor_name FROM app_approval_log WHERE target = 'payment' AND target_num = ? ORDER BY id ASC",
     [num],
+    db,
   );
   let leader = "", admin = "", ceo = "";
   for (const l of list) {
@@ -516,6 +530,7 @@ async function readPayments(c: Db, f: PaymentFilter, m: Member, offset: number, 
        (SELECT ${lineStatusSql("QL.")} FROM app_payment_line PL JOIN QUOTATION_LINE QL ON QL.num = PL.line_num
          WHERE PL.pay_num = A.num AND QL.pro_num = A.pro_num ORDER BY PL.pos LIMIT 1) AS line_status,
        ${LAST_ACTION}, ${ROUND},
+       (SELECT COUNT(*) FROM app_payment_file PF WHERE PF.pay_num = A.num) AS file_n,
        ${REQUEST_LOG} AS requested_at,
        (SELECT MAX(LL.created_at) FROM app_approval_log LL WHERE LL.target = 'payment' AND LL.target_num = A.num) AS last_at,
        B.project_name, B.project_date, M.neo_name AS writer_name, M.neo_subteam AS writer_team, DATE_FORMAT(D.due_date, '%Y-%m-%d') AS due_date
@@ -579,7 +594,7 @@ export async function nextAwaiting(num: number, m: Member): Promise<{ num: numbe
  */
 export class LinesChanged extends FormError {}
 export const LINES_CHANGED = "이 화면을 연 뒤에 항목의 실행가가 바뀌었습니다. 새 실행가로 금액을 다시 채웠으니 확인하고 다시 저장해 주세요.";
-export const PAYEE_CHANGED = "이 화면을 연 뒤에 항목의 업체가 바뀌었습니다. 저장하지 않았으니 업체 담당자·입금 계좌(은행·계좌번호·예금주)가 새 업체 것인지 확인하고 다시 저장해 주세요.";
+export const PAYEE_CHANGED = "이 화면을 연 뒤에 항목의 업체가 바뀌었습니다. 저장하지 않았으니 업체 담당자·입금 계좌(은행·계좌번호·예금주)가 새 업체 것인지 확인하고 다시 저장해 주세요. 첨부한 증빙이 있으면 새 업체 것인지도 확인해 주세요.";
 export const ACCOUNT_CHANGED = "이 화면을 연 뒤에 업체의 등록 계좌가 바뀌었습니다. 저장하지 않았으니 입금 계좌(은행·계좌번호·예금주)를 확인하고 다시 저장해 주세요.";
 export const TAX_CHANGED = "그사이 시스템 설정에서 세금 구분의 계산이 바뀌었습니다. 새 계산으로 금액을 다시 확인하고 저장해 주세요.";
 
@@ -596,10 +611,10 @@ export type PaymentInput = {
 /** 줄의 실행가 합계 */
 export const execSum = (lines: Pick<LineRow, "quo_execute">[]) => lines.reduce((s, l) => s + Number(l.quo_execute ?? 0), 0);
 
-const inList = (nums: number[]) => nums.map(() => "?").join(",");
+export const inList = (nums: number[]) => nums.map(() => "?").join(",");
 
 /** 줄을 잠그고 읽는다. 같은 줄로 두 사람이 동시에 지급요청서를 만들지 못하게 하는 자물쇠. */
-const lockLines = (proNum: number, nums: number[], db: Db) =>
+export const lockLines = (proNum: number, nums: number[], db: Db) =>
   rows<LineRow>(`SELECT * FROM QUOTATION_LINE WHERE pro_num = ? AND num IN (${inList(nums)}) ORDER BY num ASC FOR UPDATE`, [proNum, ...nums], db);
 
 /**
@@ -699,7 +714,7 @@ export async function savePayment(opts: {
     if (opts.alsoSave) await opts.alsoSave(id, c);
     const fresh = (await getPayment(id, c))!;
     // 승인요청 전에 적는다: 결재 상태가 바뀐 것은 승인요청 기록(applyRequest)이 따로 남긴다
-    await auditPayment(actor, cur, fresh, c, project.project_name);
+    await auditPayment(actor, cur, fresh, c, project.project_name, cur ? undefined : await fileNames(id, c));
     if (opts.request) {
       if (!paymentRequestable(fresh)) throw new FormError("이미 승인요청한 페이먼트입니다.");
       await applyRequest(fresh, await opts.request(fresh, project, c), actor, c);
@@ -834,6 +849,8 @@ export async function applyPaymentAction(
       await saveDue(p.num, "", actor, c);
       await auditDue(actor, p, p.due_date, "", c, `${PAYMENT_ACTION_LABEL[action]}로 지급예정일을 지움`);
     }
+    // 증빙도 처음부터 다시 보므로 「승인 뒤 추가」 표시를 푼다
+    if (undo) await exec("UPDATE app_payment_file SET late = 0 WHERE pay_num = ?", [p.num], c);
     await logApproval("payment", p.num, p.pro_num, action, actor, reason, c);
     // 반려할 때의 내용을 남겨 다시 올라왔을 때 바뀐 것을 보인다(방금 적은 반려 기록에 맞춘다). 결재가 끝나면 지운다
     if (t.needsReason) await keepRejected(p, c);
@@ -857,18 +874,32 @@ async function ceoWriterOf(p: Payment, c: Db): Promise<Member | undefined> {
   return ownPaymentRule.ceoAfterAdmin(writer, writer) ? writer : undefined;
 }
 
-/** seen: 지우는 사람이 화면에서 본 내용의 지문(verOf(p, PAYMENT_DELETE_VER): 결재 상태와 함께 지워지는 지급예정일까지). 그사이 바뀌었으면 지우지 않는다 */
-export async function deletePayment(num: number, actor: Member, seen: string): Promise<Payment | null> {
+const FILES_GREW = "이 화면을 연 뒤에 증빙이 바뀌어 삭제하지 않았습니다. 화면을 새로 불러왔으니 지금 첨부된 증빙을 확인하고 다시 삭제해 주세요.";
+/** 붙은 증빙의 이름(등록·삭제할 때 변경 기록에 남긴다) */
+const fileNames = async (num: number, c: Db) =>
+  (await rows<{ kind: string; name: string }>("SELECT F.kind, F.name FROM app_file F JOIN app_payment_file L ON L.file_id = F.id WHERE L.pay_num = ? ORDER BY F.id", [num], c)).map(fileSay).join(", ");
+/**
+ * seen: 지우는 사람이 화면에서 본 내용의 지문(verOf(p, PAYMENT_DELETE_VER): 결재 상태와 함께 지워지는 지급예정일까지). 그사이 바뀌었으면 지우지 않는다.
+ * files: 지우는 사람이 본 증빙의 지문(PayDelButton). 증빙 칸의 filesSeen 이거나 목록의 body_files 다
+ */
+export async function deletePayment(num: number, actor: Member, seen: string, files: string): Promise<Payment | null> {
   return withLockedPayment(num, actor, async (p, c) => {
     if (!paymentActions(actor, p).includes("delete")) return null;
     checkSeen(seen, p, PAYMENT_DELETE_VER, STALE_DELETE);
+    if (!sameVer(files, p.body_files ?? "")) {
+      const now = await rows<{ id: number; kind: string; gone: number }>(`SELECT F.id, F.kind, ${goneSql("F")} gone FROM app_file F JOIN app_payment_file L ON L.file_id = F.id WHERE L.pay_num = ?`, [p.num], c);
+      if (!sameVer(files, filesSeen(now.map((f) => ({ id: Number(f.id), kind: f.kind, gone: !!Number(f.gone) }))))) throw new StaleForm(FILES_GREW);
+    }
+    // 붙은 기록은 페이먼트보다 먼저 읽고 적는다: 전환 뒤에는 페이먼트를 지우는 순간 DB가 연결 기록도 함께 지운다(constraints.ts)
+    const names = await fileNames(p.num, c);
+    await exec("UPDATE app_file F JOIN app_payment_file L ON L.file_id = F.id SET F.unlinked_at = ? WHERE L.pay_num = ?", [nowKst(), p.num], c);
     await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [p.num], c);
     // 이 번호에 붙여 둔 기록도 함께 지운다 (남으면 나중에 같은 번호의 다른 건에 붙는다)
     for (const { table } of PAYMENT_TABLES) await exec(`DELETE FROM ${table} WHERE pay_num = ?`, [p.num], c);
     // 묶였던 줄을 다시 「페이먼트등록」으로 (법인카드 줄은 setLineStatus 가 늘 뺀다)
     await setLineStatus(p.pro_num, p.line_nums, LINE_STATUS.registered, c);
     await logApproval("payment", p.num, p.pro_num, "delete", actor, "", c);
-    await auditPayment(actor, p, undefined, c);
+    await auditPayment(actor, p, undefined, c, undefined, names);
     return p;
   });
 }

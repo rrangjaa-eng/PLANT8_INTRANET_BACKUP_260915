@@ -498,7 +498,7 @@ describe("결재한 팀·저장하는 순간의 자격·변경 기록 묶음 (20
     },
     {
       name: "페이먼트 삭제(deletePayment)", by: "staff",
-      seen: async () => verOf(await getPayment(pay), PAYMENT_DELETE_VER), run: (me, seen) => deletePayment(pay, me, seen),
+      seen: async () => verOf(await getPayment(pay), PAYMENT_DELETE_VER), run: (me, seen) => deletePayment(pay, me, seen, "0:0"),
       done: async () => await getPayment(pay), want: undefined,
     },
     {

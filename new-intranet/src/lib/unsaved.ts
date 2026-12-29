@@ -57,3 +57,25 @@ export function holdPage(): () => void {
   };
 }
 export const pageHeld = () => held > 0;
+
+/**
+ * 「지금 떠나면 잃는 일이 있다」는 등록(예: 증빙을 올리는 중). InputGuard 가 적던 폼과 함께 링크·뒤로 가기·창 닫기에서 묻는다.
+ * 저장된 값과 화면이 다른 것은 아니어서 인쇄 막기(UNSAVED_ATTR)에는 넣지 않는다.
+ */
+const leaves = new Map<symbol, string>();
+/** why: 떠나면 무엇을 잃는지 한 문장. 돌려준 함수로 푼다 */
+export function holdLeave(why: string): () => void {
+  const k = Symbol();
+  leaves.set(k, why);
+  return () => void leaves.delete(k);
+}
+export const leaveHeld = () => [...new Set(leaves.values())].join("\n");
+/** 떠나겠다고 답했다: 이어지는 beforeunload 가 한 번 더 묻지 않게 비운다. 화면에 남아 상태가 바뀌면 다시 등록된다 */
+export const passLeave = () => leaves.clear();
+
+const LEAVE = "저장하지 않은 입력이 있습니다. 이 화면을 떠나면 적은 내용이 사라집니다.";
+/** 떠나기 전에 물을 말. 물을 것이 없으면 "" */
+export const leaveAsk = (dirty: boolean, held: string) => {
+  const why = [held, dirty ? LEAVE : ""].filter(Boolean).join("\n");
+  return why && `${why} 떠날까요?`;
+};

@@ -7,15 +7,17 @@
  *   - 비밀번호 칸은 값을 남기지 않는다(SECRET). 계좌 칸(이름에 account 가 들어간 칸)은 숫자 끝 4자리만 남긴다(maskAccountNo). 열람 기록의 메모에는 업체 검색어가 들어가므로 그 안의 긴 숫자도 가린다(maskNumbersIn).
  *   - 지운 자료는 잘리지 않게 통째로 남긴다(기록만으로 되살릴 수 있게). 추가·수정은 화면에 보일 만큼(MAX_VALUE)만.
  *   - 계좌가 보이는 화면(업체 목록·업체 수정)을 열거나 페이먼트를 인쇄하면 「열람」으로 남긴다(auditView).
- *   - 보관: 열람은 1년, 그 밖의 기록은 5년. 지난 것은 로그인할 때 지운다(pruneAudit, KEEP).
+ *   - 보관: 열람은 1년, 페이먼트는 증빙과 같은 7년(2026-12-29 결정), 그 밖의 기록은 5년. 지난 것은 로그인할 때 지운다(pruneAudit, KEEP).
  */
 import { exec, nowKst, one, rows, snapshot, txGone, type Db, pool } from "./db";
 import type { Member } from "./roles";
 import { holdMemberRow, holdRole } from "./actorRole";
 import { likeOf, orderSql, sqlText, type Sort } from "./sort";
 import { errorSummary, logError, logWarn } from "./log";
-import { isDerived, parseDetail } from "./auditLabels";
+import { isDerived, KIND_LABEL, parseDetail } from "./auditLabels";
 import { maskAccountNo, maskNumbersIn } from "./bankAccount";
+import { FILE_KEEP_YEARS } from "./fileKinds";
+import { FILE_NAMES } from "./fileLog";
 import { RESTORE_LOST_MARK, restoreHeld } from "./restoreHold";
 
 export type AuditKind = "project" | "line" | "payment" | "card" | "cardMaster" | "client" | "partner" | "member" | "setting" | "category" | "reserve" | "login";
@@ -24,9 +26,9 @@ type RowLike = object | null | undefined;
 
 /** 값을 남기지 않는 칸 (비밀번호) */
 const SECRET = new Set(["neo_pass", "pass_hash", "smtpPass", "pass"]);
-/** 전후 비교에서 빼는 칸: 저장할 때마다 바뀌는 시각 등 */
+/** 전후 비교에서 빼는 칸: 저장할 때마다 바뀌는 시각, 사람이 읽을 수 없는 지문(묶인 항목·증빙 파일. 증빙은 올리고 뺄 때 따로 남긴다) 등 */
 /* pass_ver: 비밀번호가 바뀌었는지 가리는 화면 지문용 값(repo/members PASS_VER). 비밀번호를 바꾼 사실은 note 로 남긴다 */
-const NOISE = new Set(["pass_ver", "app_date", "modi_date", "enter_date", "updated_at", "write_date", "wdate"]);
+const NOISE = new Set(["pass_ver", "body_lines", "body_files", "app_date", "modi_date", "enter_date", "updated_at", "write_date", "wdate"]);
 const MAX_VALUE = 500;
 /** 계좌 칸: 업체 account_number, 페이먼트 pay_account·body_account, 나눈 계좌 account_no 등. 새 칸도 이름에 account 가 있으면 저절로 가린다 */
 export const isAccountKey = (k: string) => /account/i.test(k);
@@ -40,14 +42,16 @@ export const PASS_CHANGED_NOTE = "비밀번호를 바꿨습니다(값은 남기�
 /** 로그인하지 못한 기록의 작업 이름: 비밀번호를 틀림 / 잠긴 계정. 그 아이디를 쓴 적이 있다는 뜻이 아니다(members.idWasUsed) */
 export const LOGIN_FAIL = "로그인 실패";
 export const LOGIN_LOCKED = "로그인 잠김";
-/** 자료 가져오기·전환 작업(scripts/sync-job.ts)이 적은 기록의 actor_id */
+/** 사람이 아니라 앱이 스스로 한 일(자료 가져오기·전환 scripts/sync-job.ts, 보관 기간이 지난 증빙 정리)의 actor_id */
 export const SYSTEM_ACTOR = "system";
 /** 작업은 처리됐지만 내용을 기록하지 못했을 때의 작업 이름 */
 export const LOST_ACTION = "기록 실패";
+/** 앱이 스스로 치운 증빙(떨어진 것·보관 기간이 지난 것)의 작업 이름. 사람이 저장한 것도, 페이먼트를 삭제한 것도 아니다(repo/lastEdit 이 뺀다) */
+export const FILE_SWEEP_ACTION = "증빙 정리";
 /** 회계 원장 대조표 저장의 메모. 종류는 「프로젝트」로 남지만 프로젝트 화면의 내용은 바뀌지 않는다(repo/lastEdit 이 가려낸다) */
 export const ledgerNote = (year: number | string) => `${year}년 회계 원장 대조표`;
-/** 보관 기간(년). 열람만 1년, 나머지 기록은 5년 */
-export const KEEP = { viewYears: 1, otherYears: 5 } as const;
+/** 보관 기간(년). 열람 1년, 페이먼트는 증빙 파일과 같은 기간(파일이 남아 있는 동안 누가 추가·제외했는지도 알 수 있게), 나머지 5년 */
+export const KEEP = { viewYears: 1, paymentYears: FILE_KEEP_YEARS, otherYears: 5 } as const;
 
 const text = (v: unknown): string => (v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
 const full = (v: unknown): string => text(v).trim();
@@ -88,7 +92,7 @@ export function valuesOf(row: RowLike, whole = false): Record<string, string> {
     }
     if (NOISE.has(k)) continue;
     const s = safe(k, full(v));
-    if (s) out[k] = cut(s);
+    if (s) out[k] = k === FILE_NAMES ? s : cut(s);
   }
   return out;
 }
@@ -253,7 +257,7 @@ const VIEW_SAME_MIN = 10;
 
 /**
  * 계좌가 보이는 화면을 열거나 인쇄한 기록(「열람」). 1년 보관.
- * 남기지 못해도 화면은 그대로 보인다(audit 와 같음). 같은 사람·종류·번호·메모가 10분 안에 또 오면 남기지 않는다.
+ * 남기지 못해도 화면은 그대로 보인다(audit 와 같음). 같은 사람·종류·번호·프로젝트·메모가 10분 안에 또 오면 남기지 않는다.
  */
 export async function auditView(actor: Actor, e: { kind: AuditKind; num?: number | null; pro?: number | null; title: string; note?: string }, db: Db = pool()): Promise<boolean> {
   const note = maskNumbersIn((e.note ?? "").slice(0, 1000));
@@ -262,9 +266,9 @@ export async function auditView(actor: Actor, e: { kind: AuditKind; num?: number
   if (await noteWhileRestoring(actor, entry, db)) return false;
   // 앞서 남겼는지 확인하지 못해도(되살리는 동안 DB 가 잠깐 없음 등) 기록은 해 본다: 겹쳐 남는 것이 빠지는 것보다 낫다
   const dup = await one(
-    `SELECT 1 FROM app_audit_log WHERE actor_id = ? AND action = ? AND kind = ? AND target_num <=> ? AND created_at >= DATE_SUB(?, INTERVAL ${VIEW_SAME_MIN} MINUTE)
+    `SELECT 1 FROM app_audit_log WHERE actor_id = ? AND action = ? AND kind = ? AND target_num <=> ? AND pro_num <=> ? AND created_at >= DATE_SUB(?, INTERVAL ${VIEW_SAME_MIN} MINUTE)
        AND detail <=> ? LIMIT 1`,
-    [actor.neo_id || "-", VIEW_ACTION, e.kind, e.num || null, nowKst(), note ? JSON.stringify({ note }) : null],
+    [actor.neo_id || "-", VIEW_ACTION, e.kind, e.num || null, e.pro || null, nowKst(), note ? JSON.stringify({ note }) : null],
     db,
   ).catch((err) => {
     logError("audit", "앞선 열람 기록을 확인하지 못함", err);
@@ -280,8 +284,12 @@ export async function auditView(actor: Actor, e: { kind: AuditKind; num?: number
 export async function pruneAudit(db: Db = pool()): Promise<number> {
   const now = nowKst();
   const a = await exec(`DELETE FROM app_audit_log WHERE action = ? AND created_at < DATE_SUB(?, INTERVAL ${KEEP.viewYears} YEAR) LIMIT 2000`, [VIEW_ACTION, now], db);
-  const b = await exec(`DELETE FROM app_audit_log WHERE created_at < DATE_SUB(?, INTERVAL ${KEEP.otherYears} YEAR) LIMIT 2000`, [now], db);
-  return a.affectedRows + b.affectedRows;
+  // 종류를 하나하나 적어 색인(kind, created_at)으로 바로 찾는다: 5~7년 된 페이먼트 기록을 로그인 때마다 훑지 않게
+  const old = (kinds: string[], years: number) =>
+    exec(`DELETE FROM app_audit_log WHERE kind IN (${kinds.map(() => "?").join(",")}) AND created_at < DATE_SUB(?, INTERVAL ${years} YEAR) LIMIT 2000`, [...kinds, now], db);
+  const b = await old(Object.keys(KIND_LABEL).filter((k) => k !== "payment"), KEEP.otherYears);
+  const c = await old(["payment"], KEEP.paymentYears);
+  return a.affectedRows + b.affectedRows + c.affectedRows;
 }
 
 export type AuditRow = {

@@ -6,22 +6,22 @@ import { idOf, withMsg } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
 import { showDate, showDates, showStamp, toIso } from "@/lib/dates";
-import { canSeeProject, isAdminTeam, isCeo, isMgmt, nameKey, sameId, type Member } from "@/lib/roles";
+import { canSeeProject, isAdminTeam, isCeo, nameKey, type Member } from "@/lib/roles";
 import { AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, duePrefill, groupPickProblem, isRejectAction, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, payoutPassed, payoutPassedText, toInt } from "@/lib/rules";
 import { dueSeenOf } from "@/lib/round";
 import { TaxMoney } from "@/components/TaxMoney";
-import { taxAmountOf, taxCalcBy, taxNameOf } from "@/lib/taxFormula";
-import { payGap, payNotes, requestAmounts } from "@/lib/payAmount";
+import { taxCalcBy, taxNameOf } from "@/lib/taxFormula";
+import { payGap, payNotes, requestAmounts, savedAmounts } from "@/lib/payAmount";
 import { PayDateReason } from "@/components/PayDateReason";
-import { parts } from "@/lib/repo/paymentAudit";
-import { accountComplete, paymentAccount, payeesOf, payeesVer, registeredAccountCheck } from "@/lib/repo/accounts";
+import { readPayment } from "@/lib/repo/paymentRead";
+import { shownAccount, UNSURE_ACCOUNT } from "@/lib/bankAccount";
+import { accountComplete, payeesOf, payeesVer, registeredAccountCheck } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
 import { accountEdits, dueChanges, SIGN } from "@/lib/repo/paymentSigns";
-import { changedSinceReject } from "@/lib/repo/paymentReject";
 import { CopyButton } from "@/components/CopyButton";
 import { DueMoved } from "@/components/PayCells";
-import { canSeePayment, execSum, frozenCalcs, frozenPayOf, nextAwaiting, getPayment, PAYMENT_VER, paymentAmount, signers } from "@/lib/repo/payments";
-import { approvalLog } from "@/lib/repo/projects";
+import { canSeePayment, canWritePayment, execSum, frozenPayOf, nextAwaiting, PAYMENT_VER } from "@/lib/repo/payments";
+import { filesOfDraft, partyOf } from "@/lib/repo/paymentFiles";
 import { getMemberById, personNames } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
 import { SyncDropNote } from "@/components/SyncDropNote";
@@ -47,7 +47,9 @@ import { josa } from "@/lib/josa";
 import { ACCOUNT_DIFF } from "@/components/AccountDiff";
 import { ListLink } from "@/components/ListLink";
 import { ActionForm } from "@/components/ActionForm";
-import { yes } from "@/lib/flags";
+import { FilesMoved } from "@/components/FilesMoved";
+import { FilesHold } from "@/components/FilesHold";
+import { PayFiles } from "@/components/PayFiles";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "페이먼트" };
@@ -73,17 +75,18 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
   const q = { msg: first(raw.msg), error: first(raw.error) };
   const payNum = idOf(first(raw.num));
-  const existing = payNum ? await getPayment(payNum) : undefined;
+  const got = await readPayment(payNum);
+  const existing = got?.p;
   if (first(raw.num) && !existing) redirect(withMsg("/payments", "페이먼트를 찾을 수 없습니다. 이미 삭제되었을 수 있습니다.", "error"));
   if (existing && !canSeePayment(me, existing)) redirect(withMsg("/payments", PAYMENT_HIDDEN, "error"));
-  const p = existing ? await projectOfPayment(me, existing) : await projectFor(me, idOf(first(raw.pro_num)));
+  const p = existing ? await projectOfPayment(me, existing, got.project) : await projectFor(me, idOf(first(raw.pro_num)));
   const proNum = p.pro_num;
   const linesPage = `/projects/${proNum}/lines`;
   const lineNums = existing
     ? existing.line_nums
     : [...new Set((Array.isArray(raw.line) ? raw.line : [raw.line ?? ""]).map(idOf).filter((n) => n > 0))];
   if (!lineNums.length) redirect(withMsg(linesPage, "페이먼트로 올릴 항목을 골라 주세요. 항목 왼쪽의 선택 칸을 체크한 뒤 「그룹페이먼트」를 누르거나, 항목 오른쪽의 「페이먼트등록」을 누릅니다.", "error"));
-  const lines = await getLines(proNum, lineNums);
+  const lines = got?.lines ?? (await getLines(proNum, lineNums));
 
   if (!existing) {
     // 새로 쓸 수 없는 경우는 빈 요청서를 보여 주지 않고 돌려보내 까닭을 알려 준다(저장과 같은 규칙)
@@ -92,7 +95,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   }
 
   const company = existing?.com_name ?? lines[lines.length - 1]?.quo_company ?? "";
-  const mine = !existing || sameId(existing.pay_wirteid, me.neo_id) || isMgmt(me);
+  const mine = !existing || canWritePayment(me, existing);
   const editable = paymentEditable(existing ?? null) && mine;
   const lineCompany = [...new Set(lines.map((l) => (l.quo_company ?? "").trim()))];
   // 저장해 둔 요청서인데 줄의 업체가 그사이 바뀌었으면, 받을 곳도 새 업체 것으로 다시 고르게 한다. 고칠 수 없는 사람(결재자)에게는 저장된 그대로 보인다
@@ -104,7 +107,9 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   const distinct = new Set(payees.map((x) => `${x.bank}|${x.account}|${x.holder}`)).size;
   const auto = distinct === 1 ? payees[0] : undefined;
   // 저장된 입금 계좌(업체 이름·계좌). 인쇄본은 늘 이것 하나만 쓴다: 업체가 바뀐 저장 전 화면에서 인쇄해도 「옛 업체 이름 + 새 업체 계좌」가 섞이지 않게
-  const savedAcc = existing ? paymentAccount(existing) : undefined;
+  const savedAcc = got?.account;
+  // 보이는 입금 계좌는 모두 이것(확실하지 않으면 원문). savedAcc 의 나눈 값은 견주는 데만 쓴다
+  const showAcc = savedAcc && shownAccount(savedAcc);
   // 입력 칸의 입금 계좌: 업체가 바뀌었으면 새 업체(payeeOf)의 등록 계좌, 아니면 저장된 것
   const acc = savedAcc && !companyChanged ? savedAcc : { bank: auto?.bank ?? "", account: auto?.account ?? "", holder: auto?.holder ?? "", sure: true, raw: "" };
   // 등록자: 새로 쓰면 나, 저장된 요청서는 등록자 칸의 사람. 등록자 칸이 빈 옛 요청서를 여는 사람으로 채우지 않는다
@@ -112,7 +117,8 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   const writer = !existing ? me : writerId ? await getMemberById(writerId) : undefined;
   // 이름이 빈칸이거나 계정이 없어졌으면 직원 이름 규칙(personNames)이 정한 말로 보인다
   const writerName = !existing ? personName(me.neo_name, me.neo_id) : writerId ? personName(writer?.neo_name, "") || (await personNames([writerId])).get(nameKey(writerId))!.name : "(등록자 기록 없음)";
-  const [log, sign] = existing ? await Promise.all([approvalLog("payment", existing.num), signers(existing.num, { leader: yes(existing.REQ_MANAGER), admin: yes(existing.REQ_ADMIN), ceo: yes(existing.REQ_CEO), leaderName: existing.REQ_MANAGER_NAME })]) : [[], { leader: "", admin: "", ceo: "" }];
+  const log = got?.log ?? [];
+  const sign = got?.signs ?? { leader: "", admin: "", ceo: "" };
   const requestable = editable && (!existing || paymentRequestable(existing));
   const sumExpect = lineTotals(lines).expect;
   // sumExec: 화면 표에 보이는 줄의 합계. linked: 묶인 줄 전부의 합계(지워진 줄이 있으면 null, rules.linkedExecSum — 목록과 같은 규칙).
@@ -146,22 +152,19 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   const { taxOptions, taxRules, payDateReasons, rejectReasons } = st;
   // 세금 구분을 읽지 못하면 저장 단추를 감추고 까닭을 보인다(서버도 같은 함수로 막는다)
   const taxBlocked = taxSaveBlock(st);
-  const dateReason = existing ? (parts(existing.body_reason)[0] ?? "") : "";
+  const dateReason = got?.dateReason ?? "";
+  const files = got?.files ?? (await filesOfDraft(me, proNum, lineNums));
   // 지급예정일: 관리팀이 승인하면서 적는다. 담당자는 보기만 한다
-  const due = existing?.due_date ?? "";
+  const due = got?.due ?? "";
   const adminTeam = isAdminTeam(me);
   // 세금 식을 바꾸기 전에 올린 페이먼트는 그때 식으로 적어 둔 금액과 견준다 (줄의 실행가가 그대로일 때만)
-  const frozenPay = existing ? frozenPayOf((await frozenCalcs([existing.num])).get(existing.num), linked) : null;
+  const frozenPay = existing ? frozenPayOf(got?.frozen, linked) : null;
   const expectedPay = frozenPay ?? taxCalcBy(taxRules, existing?.tax, linked ?? sumExec).pay;
   // 저장할 때 확정한 공급가·세액이 있으면 화면과 인쇄본이 그 값을 쓴다
-  const fixed = existing ? await paymentAmount(existing.num) : undefined;
-  const supply = fixed ? Number(fixed.supply) : sumExec;
+  const fixed = got?.amount;
+  const { supply, taxAmount: printTax, pay: printPay } = savedAmounts({ rules: taxRules, tax: existing?.tax ?? null, payMoney: existing?.pay_money ?? null, fixed, sumExec, linked });
   // 저장한 뒤에 줄의 실행가가 바뀌었으면, 고칠 수 있는 사람에게는 금액 칸을 새 실행가로 다시 계산해 채운다 (인쇄본은 저장된 금액 그대로)
   const form = requestAmounts({ exists: !!existing, editable, payMoney: existing?.pay_money ?? null, fixed, sumExec: linked, expectedPay });
-  // 옛 요청서(확정 값 없음)의 인쇄 세액은 세금 구분의 더하기·빼기 방향대로 공급가(실행가 합계)와 지급 금액에서 거꾸로 낸다 (두 금액이 모두 있을 때만)
-  const printPay = existing ? toInt(existing.pay_money) : 0;
-  const oldTax = existing && !fixed && linked !== null && linked > 0 && printPay > 0 ? taxAmountOf(taxCalcBy(taxRules, existing.tax, 0).kind, linked, printPay) : 0;
-  const printTax = fixed ? (Number(fixed.tax_amount) ? won(Number(fixed.tax_amount)) : "") : oldTax ? won(oldTax) : "";
   // 저장된 지급 금액이 실행가(세금 포함)와 다르면 결재자가 알 수 있게 보여 준다 (표시만 하고 승인은 그대로 받는다)
   const gap = existing && !form.refill && linked !== null ? payGap(taxRules, existing.tax, linked, existing.pay_money, frozenPay) : 0;
   const notes = existing ? payNotes({ changed: form.changed, refill: form.refill, sumExec: linked, pay: printPay, expectedPay, gap }) : [];
@@ -172,7 +175,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   // 업체가 바뀐 화면은 새로 채운 업체(payeeOf)의 계좌가 바뀐 것도 따로 보인다
   const payCompanies = [...new Set([company, payeeOf].map((x) => x.trim()))];
   const [edits, changed, movedDue, next] = existing
-    ? await Promise.all([accountEdits(payCompanies), stage === "open" ? changedSinceReject(existing) : null, dueChanges([existing]), nextAwaiting(existing.num, me)])
+    ? await Promise.all([accountEdits(payCompanies), stage === "open" ? got!.changed : null, dueChanges([existing]), nextAwaiting(existing.num, me)])
     : [null, null, null, null];
   const canDecide = !!existing && paymentActions(me, existing).some((a) => a.endsWith("Approve"));
   const companyDiffers = !!existing && (lineCompany.length !== 1 || lineCompany[0] !== (existing.com_name ?? "").trim());
@@ -194,12 +197,12 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   return (
     // key: 「다음 결재 건」처럼 주소의 번호만 바뀌면 화면이 칸을 그대로 두어 앞 건의 금액·계좌가 남는다. 건이나 채울 값이 바뀌면 칸을 새로 만든다
     <div key={existing ? `${existing.num}|${verOf(existing, PAYMENT_VER)}|${sumExec}|${payeeOf}` : `new|${proNum}|${lineNums.join(",")}`} className={existing ? "report has-print m-page" : "report m-page"}>
-      {existing && savedAcc && (
+      {existing && showAcc && (
         <PaymentPrint
           no={existing.num} registered={showDate(existing.app_date)} client={p.client_kor ?? ""} project={p.project_name ?? ""} eventDate={showDates(p.project_date)} place={p.project_place ?? ""}
           company={company} writer={writerName}
           supply={won(supply)} tax={taxNameOf(existing.tax)} taxAmount={printTax} pay={won(printPay)} payDate={showDate(existing.pay_date)} payDateReason={dateReason} dueDate={showDate(due)}
-          bank={savedAcc.sure ? savedAcc.bank : ""} account={savedAcc.sure ? savedAcc.account : savedAcc.raw} holder={savedAcc.sure ? savedAcc.holder : ""} contact={existing.pay_name ?? ""} phone={existing.pay_phone ?? ""}
+          bank={showAcc.bank} account={showAcc.account} holder={showAcc.holder} contact={existing.pay_name ?? ""} phone={existing.pay_phone ?? ""}
           lines={lines.map((l) => ({ num: l.num, name: `${l.cate1_name ?? ""} / ${l.cate2_name ?? ""}`, price: won(l.quo_price ?? 0), qty: won(l.quo_soo ?? 0), day: won(l.quo_day ?? 0), expect: won(l.quo_expect ?? 0), execute: won(l.quo_execute ?? 0) }))}
           sumExpect={won(sumExpect)} sumExecute={won(sumExec)} remark={existing.remark ?? ""}
           signs={signs} notes={notes} site={st.siteName} printed={{ at: Date.now(), by: personName(me.neo_name, me.neo_id) }}
@@ -227,6 +230,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
       {/* 스스로 DB 를 읽는 두 부품도 여기서 불러 같은 시점으로 읽는다(부품으로 두면 화면을 돌려준 뒤에 따로 읽는다) */}
       {existing && (await SyncDropNote({ refs: [{ tbl: "QUOTATION_PAYMENT", pk: existing.num, what: `이 페이먼트(P.NO ${existing.num})`, fix: payDropFix({ open: paymentEditable(existing), mine }) }] }))}
       {existing && (await LastEdit({ of: "payment", num: existing.num }))}
+      {existing && <FilesMoved />}
       {rejected && lastReject && (
         <div className="flash error" role="alert">반려됨 · {lastReject.actor_name} · {showStamp(lastReject.created_at)}<br />사유: {lastReject.reason}<br />내용을 고친 뒤 「저장하고 승인요청」을 누르면 다시 결재가 시작됩니다.</div>
       )}
@@ -245,9 +249,9 @@ async function requestView(me: Member, raw: Query, st: Settings) {
         <dt>업체</dt><dd>{company}</dd>
         <dt>등록자</dt><dd>{writerName}</dd>
         {existing && <><dt>등록일</dt><dd>{showDate(existing.app_date)}</dd></>}
-        {savedAcc && (savedAcc.account || savedAcc.raw) && (
+        {showAcc?.account && (
           <><dt>입금 계좌</dt><dd>
-            {savedAcc.sure ? <>{savedAcc.bank} {savedAcc.account} {savedAcc.holder} <CopyButton text={savedAcc.account} what="계좌번호" /></> : <>{savedAcc.raw} <span className="error">예전 자료라 계좌번호를 확실히 가려내지 못했습니다. 업체에 확인해 주세요.</span></>}
+            {showAcc.bank} {showAcc.account} {showAcc.holder} {showAcc.sure ? <CopyButton text={showAcc.account} what="계좌번호" /> : <span className="error">{UNSURE_ACCOUNT}</span>}
             {lineMoved && <span className="error"> 바뀌기 전 업체 「{company}」의 계좌입니다. 계좌를 다시 확인해 주세요.</span>}
           </dd></>
         )}
@@ -272,7 +276,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
 
       {regCheck && (regCheck.match === "differs" || regCheck.match === "holder") && (
         <p className="pay-gap noprint" role="alert">
-          <span className="chip danger">{ACCOUNT_DIFF[regCheck.match].label}</span> 입금 계좌 {savedAcc?.bank} {savedAcc?.account} {savedAcc?.holder}
+          <span className="chip danger">{ACCOUNT_DIFF[regCheck.match].label}</span> 입금 계좌 {showAcc?.bank} {showAcc?.account} {showAcc?.holder}
           {regCheck.registered.length
             ? <> · 업체 등록 계좌: {regCheck.registered.map((a) => `${a.bank} ${a.account} ${a.holder}`.trim()).join(" / ")}</>
             : <> · 「{company}」{josa(company, "은는")} 업체 등록에 확인된 계좌가 없습니다</>}
@@ -311,6 +315,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
           <span className="gap" />
           <label className="wide">세부사항 *<textarea name="pay_remark" defaultValue={v.remark} required rows={4} maxLength={2000} placeholder="무엇에 대한 지급인지 적어 주세요 (예: 무대 설치 2일, 인력 4명)" /></label>
         </fieldset>
+        <PayFiles target={existing ? `pay=${existing.num}` : `pro=${proNum}${lineNums.map((n) => `&line=${n}`).join("")}`} pay={existing?.num} party={partyOf(existing ? [existing.com_name] : lines.map((l) => l.quo_company))} files={files} canAdd={mine} canEdit={editable} approving={canDecide} />
         {editable && !taxBlocked && (
           <div className="wide actions noprint">
             {requestable ? (
@@ -331,6 +336,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
           {changed && (
             <div className="noprint">
               <h3>반려 뒤 바뀐 것</h3>
+              <FilesMoved />
               {changed.length ? (
                 <div className="tbl-wrap"><table className="tbl-diff">
                   <thead><tr><th>칸</th><th>반려할 때</th><th>지금</th></tr></thead>
@@ -352,6 +358,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
                 <input type="hidden" name="num" value={existing.num} />
                 <input type="hidden" name="back" value={back} />
                 <label>지급예정일 <PayDueField seen={dueSeenOf(existing)} saved={due} wish={duePrefill(existing)} /></label>
+                <FilesHold free />
                 <button className="btn small" type="submit">지급예정일 저장</button>
               </ActionForm>
             )}

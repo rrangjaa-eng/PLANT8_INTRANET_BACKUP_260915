@@ -6,8 +6,18 @@
  * body: 등록자가 적고 결재자가 보고 승인하는 내용이면 적는다. 이 칸들이 페이먼트를 읽을 때 함께 읽혀(as 이름) 결재 지문(PAYMENT_BODY)에 들어간다.
  *   승인 단추를 누르는 사이 등록자가 이 내용을 고치면 승인을 받지 않는다(예전엔 따로 둔 계좌·공급가·세액·사유가 지문에 빠져 있었다).
  *   관리팀이 적는 지급예정일, 계산용 기록처럼 등록자가 적지 않는 것은 body 를 두지 않는다. 표를 더할 때 둘 중 무엇인지 꼭 정한다(tests/payment-body.test.ts).
+ *   한 페이먼트에 여러 줄이 붙는 표는 sql 로 그 줄들의 지문을 적는다(없으면 한 줄로 보고 cols 를 그대로 읽는다).
+ *   savedApart: 페이먼트 저장 단추와 따로 그 자리에서 저장되는 내용이면 켠다. 결재 지문에는 들어가지만 저장 충돌 지문(PAYMENT_VER)에는 넣지 않는다:
+ *   저장이 이 내용을 덮어쓰지 않으므로 막을 것이 없고, 넣으면 파일을 올린 뒤 같은 화면의 저장이 「그사이 바뀜」으로 거절된다.
  */
-export type PaymentTable = { table: string; label: string; body?: { as: string; cols: string[] } };
+import { FILE_KEEP_YEARS } from "./fileKinds";
+
+/** 증빙 파일(app_file)의 보관 기간이 지났는가. 올린 때(uploaded_at)는 한국 시간으로 적혀 있어 DB의 시각도 한국 시간으로 맞춰 견준다 */
+export const expiredSql = (f: string) => `${f}.uploaded_at <= DATE_SUB(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 9 HOUR), INTERVAL ${FILE_KEEP_YEARS} YEAR)`;
+/** 증빙 파일을 열 수 없는가: 내용을 지웠거나(purged_at) 보관 기간이 지났다. 정리는 조금씩 해서, 아직 차례가 오지 않은 파일도 기간이 지나면 열지 않는다. 보이는 곳·여는 곳·결재 지문이 모두 이 한 규칙을 쓴다 */
+export const goneSql = (f: string) => `(${f}.purged_at IS NOT NULL OR ${expiredSql(f)})`;
+
+export type PaymentTable = { table: string; label: string; body?: { as: string; cols: string[]; sql?: string; savedApart?: boolean } };
 export const PAYMENT_TABLES: PaymentTable[] = [
   { table: "app_payment_due", label: "지급예정일" },
   { table: "app_payment_account", label: "페이먼트에 나눠 둔 계좌", body: { as: "body_account", cols: ["bank", "account_no", "holder"] } },
@@ -20,8 +30,16 @@ export const PAYMENT_TABLES: PaymentTable[] = [
   { table: "app_payment_reject", label: "반려할 때의 내용" },
   // 묶은 견적 줄. 만든 뒤에는 바뀌지 않아 결재 내용(body)에 넣지 않는다. 전환 때 비워도 옛 칸(quo_num)에서 다시 만든다(paymentLines.rebuildPaymentLines)
   { table: "app_payment_line", label: "페이먼트에 묶은 견적 항목" },
+  // 증빙 파일. 결재자가 본 뒤 파일이 더해지거나 빠지거나 종류가 바뀌거나 보관 기간이 지나 내용이 지워지면 승인을 받지 않는다. 파일 자체(app_file)는 연결이 없어지면 며칠 뒤 정리된다(repo/paymentFiles.pruneFiles)
+  {
+    table: "app_payment_file", label: "증빙 파일",
+    body: {
+      as: "body_files", cols: ["file_id"], savedApart: true,
+      sql: `(SELECT CONCAT(COUNT(*), ':', COALESCE(BIT_XOR(CAST(CONV(LEFT(SHA1(CONCAT(BF.id, ':', BF.kind, IF(${goneSql("BF")}, ':x', ''))), 15), 16, 10) AS UNSIGNED)), 0))
+        FROM app_payment_file BPF JOIN app_file BF ON BF.id = BPF.file_id WHERE BPF.pay_num = A.num)`,
+    },
+  },
 ];
-
 
 /** 새 인트라넷·구버전 자료가 쓰는 페이먼트·프로젝트 번호의 시작. 그 아래는 예전 인트라넷(AWS) 번호라 전환 뒤에도 같은 건이다 */
 export const NATIVE_ID_START = 1_000_000;

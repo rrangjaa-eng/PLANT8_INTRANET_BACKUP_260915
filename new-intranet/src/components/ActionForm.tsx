@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type ComponentProps, type RefObject } from "react";
 import { useFormStatus } from "react-dom";
+import { UNSAVED_RECHECK } from "@/lib/unsaved";
 import { ROUND_FIELD } from "@/lib/round";
 import { isEl } from "./formDom";
 
@@ -75,7 +76,11 @@ function Busy({ form, turn, look }: { form: RefObject<HTMLFormElement | null>; t
       window.dispatchEvent(new CustomEvent<HTMLFormElement>(SENT, { detail: f }));
     }
   }, [pending, turn, form]);
-  useEffect(() => () => free(out), []); // 보내는 중에 폼이 화면에서 빠질 때
+  // 보내는 중에 폼이 화면에서 빠질 때(지문이 바뀌어 새로 그려짐): 위의 알림이 나가지 못하므로 떠난 폼의 「저장 전」 표시를 다시 세게 해 인쇄가 막히지 않게 한다
+  useEffect(() => () => {
+    free(out);
+    window.dispatchEvent(new Event(UNSAVED_RECHECK));
+  }, []);
   return null;
 }
 const free = (out: { current: HTMLElement[] | null }) => {

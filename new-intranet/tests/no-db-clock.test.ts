@@ -22,13 +22,16 @@ function filesUnder(dir: string): string[] {
   return out;
 }
 
+/** UTC_TIMESTAMP 는 DB 시간대 설정과 상관없이 같다. 결재 지문 SQL 은 앱이 켜질 때 한 번 만들어져 앱의 시각을 넣을 수 없는 이 한 곳만 쓴다(시간대를 바꿔 봐도 같은지는 payment-files.test.ts) */
+const ALLOWED = "DATE_SUB(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 9 HOUR), INTERVAL ${FILE_KEEP_YEARS} YEAR)";
+
 describe("DB 시각 함수를 쓰지 않는다", () => {
   it("src·scripts·sql·deploy 에 NOW() 같은 DB 시각 함수가 없다", () => {
     const hits: string[] = [];
     for (const dir of ["src", "scripts", "sql", "deploy"])
       for (const f of filesUnder(path.join(ROOT, dir)))
         fs.readFileSync(f, "utf8").split("\n").forEach((line, i) => {
-          if (CLOCK.test(line)) hits.push(`${path.relative(ROOT, f)}:${i + 1}: ${line.trim()}`);
+          if (CLOCK.test(path.basename(f) === "paymentTables.ts" ? line.replace(ALLOWED, "") : line)) hits.push(`${path.relative(ROOT, f)}:${i + 1}: ${line.trim()}`);
         });
     expect(hits).toEqual([]);
   });

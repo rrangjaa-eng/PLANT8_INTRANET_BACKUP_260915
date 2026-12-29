@@ -26,7 +26,10 @@ describe("결재 지문에 들어가는 페이먼트 내용", () => {
     for (const t of PAYMENT_TABLES.filter((x) => x.body)) expect(PAYMENT_BODY).toContain(t.body!.as);
     // 업체(받는 곳)도 결재 내용이다. 저장 지문은 결재 내용 + 결재 상태
     expect(PAYMENT_BODY).toContain("com_name");
-    for (const k of PAYMENT_BODY) expect(PAYMENT_VER).toContain(k);
+    // 저장 단추와 따로 저장되는 것(증빙 파일)은 저장 지문에서만 뺀다: 넣으면 파일을 올린 뒤 같은 화면의 저장이 「그사이 바뀜」으로 거절된다
+    const apart = PAYMENT_TABLES.filter((x) => x.body?.savedApart).map((x) => x.body!.as);
+    expect(apart).toEqual(["body_files"]);
+    for (const k of PAYMENT_BODY) if (apart.includes(k)) expect(PAYMENT_VER).not.toContain(k); else expect(PAYMENT_VER).toContain(k);
   });
 
   it("DB의 app_payment_* 표는 모두 PAYMENT_TABLES 에 적혀 있다 (새 표를 더하고 목록에 안 적으면 실패)", async (ctx) => {

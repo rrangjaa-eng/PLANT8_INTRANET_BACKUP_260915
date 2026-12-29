@@ -44,6 +44,15 @@ export type Parsed = Account & { sure: boolean; note: string };
 export const rawAccountNote = (a?: { sure: unknown; raw?: string | null; note?: string | null }) =>
   a && !Number(a.sure) && a.raw ? `예전 계좌 칸: ${a.raw}${a.note ? ` (${a.note})` : ""}` : null;
 
+/** 확실히 가려내지 못한 계좌 옆에 붙이는 안내 */
+export const UNSURE_ACCOUNT = "예전 자료라 계좌번호를 확실히 가려내지 못했습니다. 업체에 확인해 주세요.";
+/**
+ * 페이먼트의 입금 계좌를 사람에게 보일 때의 값. 화면·바로 보기 창·인쇄가 모두 이것을 쓴다(tests/payment-signs.test.ts).
+ * 확실하지 않으면(sure 가 아니면) 나눈 값은 짐작이라 전화번호일 수도 있다: 은행·예금주는 비우고 원문만 준다
+ */
+export const shownAccount = (a: Account & { sure: unknown; raw: string }): Account & { sure: boolean } =>
+  a.sure ? { bank: a.bank, account: a.account, holder: a.holder, sure: true } : { bank: "", account: a.raw, holder: "", sure: false };
+
 const clean = (s: string) => s.replace(/\s+/g, " ").trim();
 /** 예금주 앞뒤의 구분 글자 정리: 「/ , : - 」, 「예금주」 같은 말머리, 짝 없는 괄호 */
 function tidyHolder(s: string) {
@@ -81,11 +90,27 @@ export function maskAccountNo(s: string): string {
   return out.join("");
 }
 
+/** 숫자 사이의 여러 줄표(문서에서 복사한 – — − 등)와 가운뎃점을 「-」로 맞춘다. 맞추지 않으면 끊긴 짧은 숫자로 보여 가려지지 않는다 */
+const plainDash = (s: string) => halfWidth(s).replace(/(?<=\d\s*)[‐-―−﹘﹣·](?=\s*\d)/g, "-");
+/** 이름 맨 앞의 날짜(20261229, 2026-12-29: 가르는 글자가 같아야 한다)와, 바로 이어진 시각(153012, 15-30-12, 뒤에 번호 두 자리까지) */
+const DATE = /^(?:19|20)\d\d([\s._-]*)(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12]\d|3[01])/;
+const TIME = /^[\s._-]*(?:[01]\d|2[0-3])([\s._-]*)[0-5]\d\1[0-5]\d(?:[\s._-]+\d{1,2})?$/;
+/**
+ * 증빙 파일 이름 속 계좌번호(「신한_110-123-456789_통장.pdf」)를 가린다. 변경 기록에 이름을 적을 때 쓴다(fileLog.fileSay).
+ * 이어진 숫자가 아홉 자리부터만 본다. 사진·스캔 이름의 날짜·시각(20261229_153012)은 어느 파일인지 찾는 단서라 두되, 날짜와 시각을 먼저 떼어 내고 남은 숫자는 가린다:
+ * 통째로 「날짜로 시작하면 둔다」고 하면 날짜 뒤에 붙은 계좌가 그대로 남는다. 날짜인지 계좌인지 가를 수 없으면 가린다
+ */
+export const maskFileName = (s: string) =>
+  plainDash(s).replace(/\d(?:[\s._-]*\d){8,}/g, (n) => {
+    const day = DATE.exec(n)?.[0] ?? "", rest = n.slice(day.length);
+    if (day && TIME.test(rest)) return n;
+    return day && /^\D/.test(rest) ? day + maskAccountNo(rest) : maskAccountNo(n);
+  });
 /**
  * 자유롭게 적은 글(열람 기록의 검색어) 안의 계좌번호: 「-」·빈칸·점으로 이어진 숫자가 5자리 이상이면 끝 4자리만 남긴다.
  * 어느 숫자가 계좌번호인지 글만으로는 모르므로 전화·사업자등록번호도 함께 가려진다. 「3페이지」·「2026년」 같은 짧은 숫자는 그대로다.
  */
-export const maskNumbersIn = (s: string) => halfWidth(s).replace(/\d(?:[\s.-]*\d){4,}/g, maskAccountNo);
+export const maskNumbersIn = (s: string) => plainDash(s).replace(/\d(?:[\s.-]*\d){4,}/g, maskAccountNo);
 
 export function parseAccount(raw: string | null | undefined): Parsed {
   const text = clean(raw ?? "");

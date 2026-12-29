@@ -3,10 +3,22 @@
  * 반려 뒤 줄의 실행가를 고치고 다시 승인요청하면 옛 금액으로 올라가던 문제의 재현 테스트.
  */
 import { describe, expect, it } from "vitest";
-import { requestAmounts } from "@/lib/payAmount";
-import { payAmountProblem, payOf, taxAmountOf } from "@/lib/taxFormula";
+import { requestAmounts, savedAmounts } from "@/lib/payAmount";
+import { DEFAULT_TAX_RULES, payAmountProblem, payOf, taxAmountOf } from "@/lib/taxFormula";
 
 const saved = { exists: true, editable: true, payMoney: "1,100,000", expectedPay: 0 };
+
+describe("savedAmounts: 세액 0원과 알 수 없음을 구분한다", () => {
+  const base = { rules: DEFAULT_TAX_RULES, payMoney: "1,100", sumExec: 1000, linked: 1000 };
+  const vat = DEFAULT_TAX_RULES.find((r) => r.mode === "add")!.name;
+  it.each([
+    ["세금 없음", { ...base, tax: "" }, { supply: true, tax: true }],
+    ["거꾸로 낼 수 있음", { ...base, tax: vat }, { supply: true, tax: true }],
+    ["묶인 항목이 지워짐", { ...base, tax: vat, linked: null }, { supply: false, tax: false }],
+    ["모르는 세금 구분", { ...base, tax: "없어진 구분" }, { supply: true, tax: false }],
+    ["확정 값이 있음", { ...base, tax: vat, linked: null, fixed: { supply: 1000, tax_amount: 0, line_sum: 1000 } }, { supply: true, tax: true }],
+  ])("%s", (_, o, known) => expect(savedAmounts(o).known).toEqual(known));
+});
 
 describe("requestAmounts", () => {
   it("새 요청서: 줄 실행가 합계에서 계산한다", () => {

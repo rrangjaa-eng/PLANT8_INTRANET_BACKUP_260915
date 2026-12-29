@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
-import { exec, one, pool, rows } from "@/lib/db";
+import { exec, nowKst, one, pool, rows } from "@/lib/db";
 import { getCutover, type Cutover } from "@/lib/cutover";
 import { copyDbs, liveDb, syncDbs } from "@/lib/afterCutover";
 import { cutSessions, getSessionMember } from "@/lib/repo/members";
@@ -43,6 +43,23 @@ describe("되살린 뒤 하던 일 끊기 (로컬 DB)", () => {
     await exec("DELETE FROM app_session_cut WHERE neo_id = ?", [m.neo_id]);
     expect(Number((await getSessionMember(m.neo_no))!.cut_at)).toBe(5);
     if (own) await exec("INSERT INTO app_session_cut (neo_id, cut_at) VALUES (?, ?)", [m.neo_id, own.cut_at]);
+  });
+
+  it("떨어진 증빙을 지울 날은 되살린 때부터 다시 세고, 이미 닫은 증빙은 그대로 둔다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const old = "2020-01-01 00:00:00";
+    const file = async (key: string, unlinked: string | null, purged: string | null) =>
+      (await exec("INSERT INTO app_file (obj_key, name, mime, bytes, crc32, kind, by_no, by_id, by_name, uploaded_at, unlinked_at, purged_at) VALUES (?, 'a.pdf', 'application/pdf', 1, 1, '기타', 1, '__t_restore', 't', ?, ?, ?)", [key, old, unlinked, purged])).insertId;
+    const ids = [await file("__t/1", old, null), await file("__t/2", old, old), await file("__t/3", null, null)];
+    try {
+      const t0 = nowKst();
+      await afterRestore(() => undefined);
+      const [loose, closed, on] = await rows<{ u: string | null }>("SELECT unlinked_at u FROM app_file WHERE id IN (?,?,?) ORDER BY id", ids);
+      expect(loose.u! >= t0).toBe(true);
+      expect([closed.u, on.u]).toEqual([old, null]);
+    } finally {
+      await exec("DELETE FROM app_file WHERE by_id = '__t_restore'");
+    }
   });
 
   it("돌아온 전환 예약은 취소로, 자료를 바꾸던 도중이면 멈춤으로 바꾼다. 끝난 전환은 그대로", async (ctx) => {

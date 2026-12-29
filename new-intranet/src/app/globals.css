@@ -137,6 +137,7 @@ td.nowrap { white-space: nowrap; }
 tr.done td { background: var(--done-row); color: #222; }
 /* 결재 끝난 줄의 글자 링크(행사명 등)만 빨강. 버튼 모양 링크(.btn)는 버튼 색을 그대로 쓴다: 예전엔 「견적」·「완료보고서」 글자까지 빨갛게 칠하고 페이먼트 줄 버튼 하나만 예외로 덮었다 */
 tr.done td a:not(.btn) { color: #a32408; }
+tr.done td .fv-open { color: #a32408; }
 tr.total td { background: var(--total); font-weight: 400; }
 tr.total td.g { background: var(--total-gold); }
 tfoot td { background: var(--total); }
@@ -262,7 +263,8 @@ table.sign th, table.sign td { min-width: 110px; text-align: center; }
 .lines-filter select { min-width: 150px; max-width: 100%; width: auto; } /* 고른 이름(「AGENCY PLANNING / MARKETING」)이 잘리지 않게 글 폭만큼 */
 .lines-filter label.inline { display: flex; flex-direction: row; align-items: center; gap: 4px; font-size: 12px; color: var(--fg); }
 h1.lines-title { font-size: 16px; margin: 0; }
-.crumbbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 4px 4px 6px; font-size: 12px; }
+.crumbbar { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 6px; font-size: 12px; }
+.crumbbar > :first-child { margin-right: auto; }
 .crumbbar a:not(.btn) { color: var(--link); }
 .note { margin: 0; text-align: right; font-size: 12px; color: #333; }
 .lines-tbl .cell { display: block; min-height: 24px; line-height: 16px; padding: 3px 4px; background: #fff; border: 1px solid #ccc; color: #222; text-align: left; }
@@ -697,7 +699,7 @@ td.n.plus { color: #1e7a12; }
   .tabbar svg, .tab-sheet svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
   .tabbar .on { color: var(--top-logo); font-weight: 700; }
   /* 「전체」 창은 브라우저 대화창(dialog): 화면 전체를 덮는 투명한 판 위에 메뉴 목록만 아래쪽에 띄운다. 어두운 바탕은 ::backdrop */
-  .tab-sheet[open] { display: block; position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; }
+  .tab-sheet[open] { display: block; position: fixed; inset: 0; z-index: 100; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; }
   .tab-sheet::backdrop { background: rgba(0,0,0,.4); }
   .tab-sheet ul { position: absolute; left: 0; right: 0; bottom: calc(var(--tab-h) + env(safe-area-inset-bottom)); max-height: calc(100dvh - var(--tab-h) - env(safe-area-inset-bottom) - var(--top-h) - 12px); overflow-y: auto; list-style: none; margin: 0; padding: 8px 0; background: #fff; border-radius: 14px 14px 0 0; box-shadow: 0 -4px 20px rgba(0,0,0,.2); }
   .tab-sheet a { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 18px; font-size: 15px; color: var(--fg); }
@@ -1158,6 +1160,99 @@ label > .date-in, .fields .date-in, .form-grid .date-in { display: flex; }
 .date-in > input[type=date]:disabled ~ .date-show { color: #555; }
 @media print { .date-in > .date-show.empty { display: none; } }
 @media screen and (max-width: 760px) { .date-in > .date-show { font-size: 16px; left: 10px; } }
+
+/* 증빙 칸(PayFiles): 페이먼트 양식 안, 저장 단추 바로 위 */
+.pf { border: 1px dashed #9aa6b2; border-radius: 3px; padding: 8px 10px; position: relative; display: grid; gap: 6px; }
+.pf.over { border: 1px solid var(--accent); background: #eef6fb; }
+.pf-head { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.pf p { margin: 0; }
+.pf .btn.pf-shot { display: none; }
+.pf-hold { min-height: 0; left: 50%; bottom: 0; }
+/* 안내 말풍선이 승인 단추 곁에 뜨게 */
+.row-actions form:has(> .pf-hold) { position: relative; }
+.pf-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 8px; }
+.pf-list li { display: flex; gap: 8px; border: 1px solid var(--line); background: #fff; padding: 6px; min-width: 0; }
+.pf-list li.bad { border-color: var(--bad-text); }
+.pf-thumb { flex: none; width: 72px; height: 72px; padding: 0; border: 1px solid var(--line); background: #f4f6f8; color: var(--muted); font: inherit; font-weight: 700; display: grid; place-items: center; overflow: hidden; }
+button.pf-thumb { cursor: zoom-in; }
+.pf-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.pf-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; align-items: flex-start; overflow-wrap: break-word; }
+.pf-info > .fv-open { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-tools { display: flex; flex-wrap: wrap; max-width: 100%; gap: 6px; align-items: center; margin-top: auto; }
+.pf-tools select { width: auto; max-width: 100%; }
+.fv-open { font: inherit; border: 0; background: none; padding: 0; color: var(--link); cursor: pointer; text-align: left; }
+.fv-open:hover { text-decoration: underline; }
+/* 표 안 「첨부 n」: 줄 높이는 그대로 두고 누르는 자리만 넓힌다(PC 24px) */
+td .fv-open { position: relative; }
+td .fv-open::after { content: ""; position: absolute; inset: -5px -6px; }
+.pf .chip, .fv .chip { display: inline-block; white-space: nowrap; }
+/* 파일을 끌고 있을 때 창 위쪽 끝에 뜨는 안내: 증빙 칸이 화면 밖에 있어도 보인다 */
+.pf-drophint { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 100; max-width: calc(100vw - 32px); padding: 10px 18px; border: 2px dashed #fff; border-radius: 6px; background: var(--top); color: #fff; font-size: 14px; font-weight: 700; line-height: 20px; box-shadow: 0 2px 12px rgba(0,0,0,.35); pointer-events: none; }
+:is(.pf, .fv, .crumbbar) .btn[aria-disabled="true"] { background: #eceff1; border-color: #c3c9ce; color: #6b7278; cursor: not-allowed; }
+/* 내려받기(Download)를 못 했을 때 단추 곁 안내 */
+.dl-msg { max-width: 420px; padding: 4px 8px; border-radius: 3px; background: var(--bad-soft); color: var(--bad-text); font-size: 12px; line-height: 18px; white-space: normal; word-break: keep-all; }
+
+/* 증빙 바로 보기 창(FileViewer) */
+/* 대화창을 모르는 오래된 휴대폰(lib/browser openDialog): 닫힌 창은 숨기고 열린 창은 화면 위에 */
+dialog:not([open]) { display: none; }
+.fv[open] { position: fixed; inset: 0; z-index: 100; margin: auto; display: flex; flex-direction: column; width: min(1400px, 96vw); height: 94vh; max-width: none; max-height: none; padding: 0; border: 0; background: #fff; color: var(--fg); font-size: 13px; font-weight: 400; text-align: left; white-space: normal; }
+.fv::backdrop { background: rgba(0,0,0,.55); }
+/* 창이 열린 동안 뒤 화면은 움직이지 않는다(닫으면 저절로 풀린다) */
+@media screen { html:has(.fv[open]) { overflow: hidden; } }
+.fv-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px 8px; align-items: start; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.fv-title > b { max-width: 100%; }
+.fv-title > b, .fv-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: break-word; }
+.fv-acts { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; justify-content: flex-end; }
+.fv-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 260px; }
+.fv-stage { background: #4a4f55; color: #fff; overflow: auto; overscroll-behavior: contain; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; outline: 0; }
+.fv-stage > * { grid-area: 1 / 1; }
+.fv-fail { display: grid; justify-items: center; gap: 4px; padding: 16px; text-align: center; }
+.fv-pdf { width: 100%; height: 100%; border: 0; background: #fff; }
+.fv-pdf-open { display: none; }
+.fv-img { border: 0; padding: 0; background: none; width: 100%; height: 100%; min-height: 0; display: grid; place-items: center; cursor: zoom-in; }
+.fv-img[aria-disabled] { cursor: default; }
+.fv-img img { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; background: repeating-conic-gradient(#fff 0 25%, #d8dce0 0 50%) 0 0 / 20px 20px; /* 투명한 사진의 흰 글자도 보이게 */ }
+/* 원래 크기: 왼쪽 위에서 시작한다. 가운데 맞춤은 창보다 큰 사진의 왼쪽·위를 스크롤로도 못 보게 자른다. 작은 쪽만 margin 이 가운데로 둔다 */
+.fv-stage.real { grid-template: auto / auto; place-items: start; }
+.fv-stage.real .fv-img { width: max-content; height: max-content; margin: auto; display: block; cursor: zoom-out; }
+.fv-stage.real .fv-img img { max-width: none; max-height: none; display: block; }
+.fv-side { border-left: 1px solid var(--line); padding: 10px 12px; overflow: auto; overscroll-behavior: contain; }
+.fv-side dl { margin: 0; }
+.fv-side dt { color: var(--muted); font-size: 12px; }
+.fv-side dd { margin: 0 0 8px; overflow-wrap: break-word; }
+.fv-side dd.amt { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fv-side dd.amt .muted { font-size: 12px; font-weight: 400; }
+.fv-side dd.big { font-size: 20px; }
+.fv-side ul { list-style: none; margin: 8px 0 0; padding: 8px 0 0; border-top: 1px solid var(--line); }
+.fv-side li button { font: inherit; width: 100%; text-align: left; border: 0; background: none; padding: 5px 6px; cursor: pointer; overflow-wrap: break-word; }
+.fv-side li button[aria-current] { background: #e8f1f7; font-weight: 700; }
+/* 좁은 화면: 지급 내용을 증빙 아래로 */
+@media screen and (max-width: 760px) {
+  .pf-list { grid-template-columns: minmax(0, 1fr); }
+  .fv-body { display: block; overflow: auto; overscroll-behavior: contain; }
+  .fv-stage { min-height: 45vh; max-height: 65vh; overscroll-behavior: auto; }
+  .fv-img img { max-height: 65vh; }
+  .fv-pdf { height: 65vh; }
+  .fv-side { border-left: 0; }
+  .fv-side dl { display: grid; grid-template-columns: 76px minmax(0, 1fr); }
+  .fv-head { grid-template-columns: minmax(0, 1fr) auto; }
+  .fv-acts { grid-area: 2 / 1 / auto / -1; justify-content: flex-start; }
+}
+@media screen and (max-width: 760px), (pointer: coarse) {
+  .fv[open] { width: 100vw; height: 100dvh; }
+  .fv .btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--touch); padding: 8px 14px; font-size: 15px; border-radius: 6px; }
+  .fv-side li button { min-height: var(--touch); }
+  td .fv-open { display: inline-flex; align-items: center; min-width: var(--touch); min-height: var(--touch); }
+  td .fv-open::after { content: none; }
+}
+/* 손가락으로 쓰는 기기: 폭이 아니라 기기로 가른다(가로로 든 휴대폰·태블릿은 폭이 PC와 같다) */
+@media (pointer: coarse) {
+  .pf .btn.pf-shot { display: inline-block; }
+  .pf-drop, .fv-pdf, .fv .btn.fv-new { display: none; }
+  .fv-pdf-open { display: block; }
+  .pf .btn, .pf select { min-height: var(--touch); padding: 8px 14px; }
+}
+
 
 /* ───── 관리팀 화면(직원 현황·보유 법인카드·시스템 설정) ───── */
 /* 시스템 설정: 고치고 저장하지 않은 묶음의 제목과 그 폼의 저장 단추 옆에만 「저장 안 됨」 (폼 표시 data-dirty 는 InputGuard) */

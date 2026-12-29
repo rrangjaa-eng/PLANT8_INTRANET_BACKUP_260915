@@ -10,20 +10,10 @@ import http from "node:http";
 import crypto from "node:crypto";
 import { NOINDEX } from "../src/lib/noindex";
 import { logError } from "../src/lib/log";
+import { gcpFetch, uploadUrl } from "../src/lib/gcp";
 
-const STORAGE = process.env.STORAGE_BASE || "https://storage.googleapis.com";
-const METADATA = process.env.METADATA_BASE || "http://metadata.google.internal";
 const MAX = 30 * 1024 * 1024;
 const NAME = /^\d{8}T\d{6}Z\.(sql\.gz|fp\.txt)$/;
-
-async function token() {
-  if (process.env.GCP_TOKEN) return process.env.GCP_TOKEN;
-  const r = await fetch(`${METADATA}/computeMetadata/v1/instance/service-accounts/default/token`, {
-    headers: { "Metadata-Flavor": "Google" },
-  });
-  if (!r.ok) throw new Error(`토큰 실패 ${r.status}`);
-  return ((await r.json()) as { access_token: string }).access_token;
-}
 
 export function authorized(header: string | undefined, expected: string) {
   if (!expected || expected.length < 32) return false;
@@ -58,10 +48,9 @@ export function handler(bucket: string, expected: string) {
         if (size > MAX) return send(413, "too large");
         chunks.push(c as Buffer);
       }
-      const q = new URLSearchParams({ uploadType: "media", name: `sync/${name}`, ifGenerationMatch: "0" });
-      const r = await fetch(`${STORAGE}/upload/storage/v1/b/${bucket}/o?${q}`, {
+      const r = await gcpFetch(uploadUrl(bucket, `sync/${name}`, { ifGenerationMatch: "0" }), {
         method: "POST",
-        headers: { Authorization: `Bearer ${await token()}`, "Content-Type": "application/octet-stream" },
+        headers: { "Content-Type": "application/octet-stream" },
         body: Buffer.concat(chunks),
       });
       if (r.status === 412) return send(409, "exists");

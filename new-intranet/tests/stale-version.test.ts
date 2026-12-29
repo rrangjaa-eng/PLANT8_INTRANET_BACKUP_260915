@@ -79,7 +79,7 @@ describe("새 버전이 나와 저장이 안 됐을 때 적던 내용", () => {
     expect(fk).not.toMatch(/location\.reload/);
     expect(fk).toMatch(/\[window, "pagehide", keptForReload\]/);
     expect(fk).toMatch(/if \(!\(old \|\| unsure\(\)\) \|\| location\.pathname === "\/login" \|\| document\.querySelector\("\[data-oops\]"\)\) return false;\s*const p = pack\(waiting \? sentRec : null\);\s*return !!p && store\(/);
-    expect(src("components/InputGuard.tsx")).toMatch(/if \(!isDirty\(\)\) return;\s*if \(keptForReload\(\)\) return;/);
+    expect(src("components/InputGuard.tsx")).toMatch(/if \(!leaveHeld\(\) && \(!isDirty\(\) \|\| keptForReload\(\)\)\) return;/);
     expect(src("components/tabStore.ts")).toMatch(/memory\.set\(key, JSON\.stringify\(value\)\);\s*return false;/); // 못 적는 브라우저에서는 그대로 묻는다
   });
   it("표의 줄은 줄 번호로 찾고 고치기 전 내용도 함께 넘긴다. 새 항목은 한 번용 표까지 넘기고 이미 등록된 것은 되살리지 않는다", () => {

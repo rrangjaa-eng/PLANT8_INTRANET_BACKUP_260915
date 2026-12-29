@@ -7,4 +7,5 @@ export function middleware(req: NextRequest) {
   return NextResponse.next({ request: { headers: h } });
 }
 
-export const config = { matcher: ["/((?!_next/|favicon.ico).*)"] };
+// /files: 첨부 파일 올리기는 거치지 않는다. 거치면 본문이 10MB 에서 잘려 큰 파일이 깨진 채 저장된다(주소를 넘겨받을 일도 없다). /files/번호(열기)는 거쳐야 로그인 뒤 그 파일로 돌아온다
+export const config = { matcher: ["/((?!_next/|favicon.ico|files/?$).*)"] };

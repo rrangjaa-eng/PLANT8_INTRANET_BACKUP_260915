@@ -77,6 +77,7 @@ const GUARDED: { file: string; at: RegExp; tables: Record<string, Kept | string>
 /** 페이먼트에 붙는 표 가운데 결재 내용(body)이 아닌 것 */
 const PAY_SIDE: Record<string, string[] | string> = {
   app_payment_due: ["due_seen"],
+  app_payment_file: "증빙은 저장 단추와 따로 저장되어 삭제 지문과 따로 견준다(deletePayment 의 files, tests/payment-files.test.ts)",
   app_payment_line: ["line_nums", "body_lines"],
   app_payment_calc: "세금 식을 바꾸기 전 금액: 계산에만 쓰고 화면에서 고치지 않는다",
   app_payment_team: "팀장 결재를 한 팀: 결재할 때만 적히고 그때 결재 상태(REQ_MANAGER)가 함께 바뀌어 지문이 달라진다",
@@ -103,7 +104,7 @@ describe("삭제 지문에는 함께 사라지는 것이 모두 든다", () => {
   });
   it("페이먼트에 붙는 표도 모두 그렇다", () => {
     for (const { table, body } of PAYMENT_TABLES) {
-      const cols = body ? [body.as] : PAY_SIDE[table];
+      const cols = body && !body.savedApart ? [body.as] : PAY_SIDE[table];
       expect(cols, table).toBeTruthy();
       if (typeof cols !== "string") for (const c of cols) expect(PAYMENT_DELETE_VER, table).toContain(c);
     }
@@ -239,7 +240,7 @@ describe("DB", () => {
     const pay = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, pay_wirteid) VALUES (?, '', ?, '1000', 'zq')", [pro, NAME])).insertId;
     try {
       const ver = async () => verOf(await getPayment(pay), PAYMENT_DELETE_VER);
-      const del = (sent: string) => deletePayment(pay, boss, sent);
+      const del = (sent: string) => deletePayment(pay, boss, sent, "0:0");
       for (const day of ["2026-12-30", "2026-12-31"]) {
         const old = await ver();
         await exec("REPLACE INTO app_payment_due (pay_num, due_date, updated_at) VALUES (?, ?, NOW())", [pay, day]);

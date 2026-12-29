@@ -3,7 +3,7 @@
 export function ConfirmButton({
   message, className = "btn small", form, name, value, title, ariaLabel, children,
 }: {
-  message: string; className?: string; form?: string; name?: string; value?: string; title?: string; ariaLabel?: string;
+  message: string | (() => string); className?: string; form?: string; name?: string; value?: string; title?: string; ariaLabel?: string;
   children: React.ReactNode;
 }) {
   return (
@@ -16,7 +16,10 @@ export function ConfirmButton({
       title={title}
       aria-label={ariaLabel}
       onClick={(e) => {
-        if (!window.confirm(message)) e.preventDefault();
+        // 빈 칸·막힌 까닭을 먼저 알린다: 「하시겠습니까?」에 답한 뒤에 거절당하지 않게. 다른 칸 검사와 같이 브라우저가 까닭을 띄운다
+        const b = e.currentTarget, f = b.form;
+        const bad = !!f && !f.noValidate && !b.formNoValidate && !f.reportValidity();
+        if (bad || !window.confirm(typeof message === "string" ? message : message())) e.preventDefault();
       }}
     >
       {children}

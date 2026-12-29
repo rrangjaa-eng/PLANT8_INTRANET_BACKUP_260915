@@ -89,8 +89,20 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
   };
   const sort = parseSort(q, PAYMENT_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
-  const [{ list, total, sum }, opt, years, onlyRaw, members] = await Promise.all([
-    listPayments(f, me, (page - 1) * PER, PER, sort),
+  // 목록과 그 건들의 사유·계좌·예정일 표시는 한 시점의 값으로 읽는다
+  const { list, total, sum, why, accDiff, moved, signs } = await snapshot(async () => {
+    const { list, total, sum } = await listPayments(f, me, (page - 1) * PER, PER, sort);
+    // 등록 계좌와 다름, 요청서의 표시(listSigns): 이 목록에서 바로 결재할 수 있는 건만 견준다 (끝난 옛 건까지 표시하면 경고가 묻힌다)
+    const approvable = list.filter((p) => paymentActions(me, p).some((a) => a.endsWith("Approve")));
+    const [why, accDiff, moved, signs] = await Promise.all([
+      dateReasons(list.map((p) => p.num)),
+      accountMismatch(approvable),
+      dueChanges(list),
+      listSigns(approvable),
+    ]);
+    return { list, total, sum, why, accDiff, moved, signs };
+  });
+  const [opt, years, onlyRaw, members] = await Promise.all([
     paymentFilterOptions(me),
     projectYears(Number(thisYear), f.gyear?.replace("+", "")),
     f.pro_num ? getProject(Number(f.pro_num)) : undefined,
@@ -109,14 +121,6 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
   const lastPage = Math.max(1, Math.ceil(total / PER));
   if (page > lastPage) redirect("/payments" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error }));
   const back = "/payments" + qs({ ...params, page });
-  // 등록 계좌와 다름, 요청서의 표시(listSigns): 이 목록에서 바로 결재할 수 있는 건만 견준다 (끝난 옛 건까지 표시하면 경고가 묻힌다)
-  const approvable = list.filter((p) => paymentActions(me, p).some((a) => a.endsWith("Approve")));
-  const [why, accDiff, moved, signs] = await Promise.all([
-    dateReasons(list.map((p) => p.num)),
-    accountMismatch(approvable),
-    dueChanges(list),
-    listSigns(approvable),
-  ]);
   const names = new Map([...members.values()].map((w) => [w.neo_id, w.name]));
   const sumText = `합계 ${won(sum)}원`;
   const filtered = Object.entries(f).some(([k, v]) => v && !(k === "gyear" && v === "all"));
