@@ -1,5 +1,6 @@
 /* 색 백업: 2026-12-29 22:12~ 운영에 있던 「처음 B안」 파랑 조합(커밋 d7d1b45). 화면이 읽는 파일이 아니다.
-   되돌리는 법: 이 묶음의 색 값을 src/app/globals.css 맨 위 :root 의 같은 이름에 옮긴다. 이름은 노랑 조합과 모두 같다. */
+   되돌리는 법: 이 묶음의 색 값을 src/app/globals.css 맨 위 :root 의 같은 이름에 옮긴다. 이름은 노랑 조합과 모두 같다.
+   색 값만 옮기면 링크 밑줄·단추 선 같은 작은 모양은 노랑 때 것이 남는다. 그때와 똑같이 되돌리려면 git show d7d1b45:new-intranet/src/app/globals.css 를 쓴다. */
 :root {
   --bg: #e9edf2;          /* 내용 바탕 */
   --surface: #ffffff;

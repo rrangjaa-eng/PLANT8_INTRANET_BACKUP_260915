@@ -39,7 +39,7 @@
   --bad: #96505a;         /* 반려·승인리셋 */
   --bad-soft: #f8eef0;
   --bad-text: #96505a;    /* 오류·손해 글자 */
-  --warn: #454c50;
+  --warn: #262b2f;        /* 주의 글자: 색만으로는 다른 상태와 갈리지 않아 글자 밑에 형광펜을 함께 칠한다 */
   --warn-soft: #fffbd1;
   --clash: #fff56b;       /* 두 사람이 다르게 고친 칸: 형광 노랑 바탕 + 진한 선 */
   --clash-line: #262b2f;
@@ -60,10 +60,10 @@
   --btn-m: #ffffff;       /* 휴대폰의 보조 단추 */
   --off-bg: #f4f5f5;      /* 고칠 수 없는 칸·막힌 단추 바탕 */
   --off-fg: #666d71;      /* 막힌 단추 글자 */
-  --hover: #fff9b0;       /* 보조 단추에 올렸을 때 */
+  --hover: #fff59a;       /* 보조 단추에 올렸을 때 */
   --approve-dark: #2f5342;
-  --pick: #fffbd1;        /* 지금 고치거나 고른 자리 */
-  --pick-soft: #fffbd1;   /* 새 항목·끌고 있는 자리 */
+  --pick: #e9edef;        /* 지금 고치거나 고른 자리. 합계 줄·주의(연한 노랑)와 갈리게 회색 */
+  --pick-soft: #f1f3f4;   /* 새 항목·끌고 있는 자리 */
   --row-on: rgba(255,242,0,.12); /* 마우스를 올린 줄에 덧씌우는 색 */
   --stage: #4a4f55;       /* 파일 보기 창 바탕 */
   --check: #d8dce0;       /* 투명한 사진 뒤 바둑무늬 */
@@ -127,7 +127,9 @@ body { background: var(--bg); color: var(--fg); font-family: var(--font); font-s
 a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
 /* 링크가 글자와 같은 색이라, 글 속·경로·표 안의 링크에는 옅은 밑줄을 둔다(목록의 이름 칸은 칸 전체가 링크라 뺀다) */
-@media screen { .main :is(p, li, small, b, td, .flash, .sub):not(.name, .ev, .co) > a:not(.btn), .crumbbar a:not(.btn), .fv-open, .basis-mismatch summary { text-decoration: underline var(--btn-line) 1px; text-underline-offset: 3px; } }
+@media screen { .main :is(p, li, small, b, td, .flash, .sub):not(.name, .ev, .co) > a:not(.btn), .crumbbar a:not(.btn), .fv-open, .basis-mismatch summary { text-decoration: underline var(--btn-line) 1px; text-underline-offset: 3px; }
+  .main :is(p, li, small, b, td, .flash, .sub):not(.name, .ev, .co) > a:not(.btn):hover, .crumbbar a:not(.btn):hover, .fv-open:hover, .basis-mismatch summary:hover { text-decoration-color: currentColor; }
+  .chip.warn, .due-unsaved, .warn-text { text-decoration: underline var(--note-mark) .5em; text-underline-offset: -.32em; text-decoration-skip-ink: none; } /* 주의 글자의 형광펜 */ }
 h1 { font-size: var(--f-input); margin: 0; }
 h2 { font-size: var(--f-m); margin: 0 0 8px; }
 
@@ -175,7 +177,7 @@ h2 { font-size: var(--f-m); margin: 0 0 8px; }
 .filters label { display: flex; flex-direction: column; gap: 1px; font-size: var(--f-body); color: var(--muted); }
 /* 걸린 검색 조건: 검색한 값이 들어 있는 칸만 연한 노랑. 서버가 적어 보낸 값(value·selected)을 보므로 적는 중에는 바뀌지 않는다.
    연도·상태·기준처럼 늘 하나를 고르고 있는 칸은 뺀다 */
-form.filters :is(input:not([type=checkbox], [type=hidden])[value]:not([value=""]), select:not([name$=year], [name=state], [name=date_type], [name=kind]:has(option[value=all][selected])):has(option[selected]:not(:first-child))) { background-color: var(--act-soft); border-color: var(--act); color: var(--act-dark); }
+form.filters :is(input:not([type=checkbox], [type=hidden])[value]:not([value=""]), select:not([name$=year], [name=state], [name=date_type], [name=kind]:has(option[value=all][selected])):has(option[selected]:not(:first-child))) { background-color: var(--act-soft); border-color: var(--field-on); color: var(--act-dark); }
 /* 체크 칸은 글자 앞에 한 줄로 */
 .filters label.inline { flex-direction: row; align-items: center; gap: 5px; min-height: 26px; }
 
@@ -195,8 +197,8 @@ input.num { text-align: right; font-variant-numeric: tabular-nums; }
 .btn { display: inline-block; font: inherit; font-size: var(--f-body); line-height: var(--l20); border: 1px solid var(--btn-line); background: var(--btn); color: var(--ink); border-radius: var(--r); padding: var(--pad-btn); min-width: 56px; cursor: pointer; white-space: nowrap; text-align: center; }
 .btn:hover { background: var(--hover); text-decoration: none; }
 .btn.primary { background: var(--act); border-color: var(--act); color: var(--on-act); }
-.btn.primary:hover { background: var(--act-hover); }
-td .btn.primary:not(:where(.row-save)) { background: var(--act-soft); border-color: transparent; color: var(--act-dark); }
+.btn.primary:hover { background: var(--act-hover); border-color: var(--act-hover); }
+td .btn.primary:not(:where(.row-save)) { background: var(--act-soft); border-color: var(--btn-line); color: var(--act-dark); }
 :where(td) .btn.primary:not(:where(.row-save)):hover { background: var(--act); color: var(--on-act); }
 /* 표에 새 줄을 더하는 단추: 글자 앞에 + 를 붙여 나란한 저장·묶기 단추와 구별한다 */
 .btn.add::before { content: "+"; margin-right: 5px; font-size: var(--f-input); font-weight: 700; line-height: 1; vertical-align: -1px; }
@@ -853,7 +855,7 @@ td.n.plus { color: var(--ok-text); }
      휴대폰에서 두 가지 디자인이 섞이지 않게 .main 안 전체에 건다. 화면 고유 배치(카드·결재 줄)만 아래 .m-page 규칙에 둔다. */
   .box:has(.m-page) { background: none; box-shadow: none; padding: 0 0 8px; }
   .main > .box { border-radius: var(--r2); font-size: var(--f-m); line-height: var(--l20); }
-  .main { --btn: var(--btn-m); } /* 휴대폰은 단추가 카드(흰 면)와 회색 바탕 양쪽에 놓여, 두 곳에서 다 보이게 한 단계 진하게 */
+  .main { --btn: var(--btn-m); } /* 휴대폰은 단추가 카드(흰 면)와 화면 바탕 양쪽에 놓인다. 바탕을 따로 두어야 하는 색 조합이면 --btn-m 만 바꾼다 */
   .main h1 { font-size: var(--f-title); line-height: var(--l26); }
   .main h2 { font-size: var(--f-mbtn); line-height: var(--l22); }
   .m-page .muted, .m-page p { margin: 0; }
@@ -1054,7 +1056,7 @@ td.n.plus { color: var(--ok-text); }
 .lines-tbl, .entry-tbl, table.entry, .taxrules, table.ledger-tbl, table.ledger-find, table.sign { --cell: var(--cell-in); --cell-th: var(--cell-in-th); --cell-grp: var(--cell-in-th); }
 :where(tr.total, tfoot) td { border-color: var(--cell-total); } /* :where 로 무게를 낮춰 인쇄 문서의 선 규칙을 덮지 않게 */
 :where(tr.done) td { border-color: var(--cell-done); }
-@media print { :root { --fg: #333333; --ink: #333333; --muted: #5c5c5c; --th-fg: #222222; --th-gold-fg: #222222; --cell: #d0d0d0; --cell-th: #d0d0d0; --cell-grp: #b5b5b5; --cell-total: #d0d0d0; --cell-done: #d0d0d0; } } /* 종이는 늘 흑백 한 벌: 화면 글자색(남빛 회색)이 표 머리에만 비쳐 칸마다 검기가 달랐다 */
+@media print { :root { --total: #f3f3f3; --total-gold: #ececec; --fg: #333333; --ink: #333333; --muted: #5c5c5c; --th-fg: #222222; --th-gold-fg: #222222; --cell: #d0d0d0; --cell-th: #d0d0d0; --cell-grp: #b5b5b5; --cell-total: #d0d0d0; --cell-done: #d0d0d0; } } /* 종이는 늘 흑백 한 벌: 화면 글자색(남빛 회색)이 표 머리에만 비쳐 칸마다 검기가 달랐다 */
 
 /* ───── 페이먼트 표: 줄마다 바로 저장하는 단추 ───── */
 .lines-tbl td.row-actions { white-space: nowrap; }

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { waitWord } from "@/components/ActionForm";
 
 /**
@@ -119,7 +120,7 @@ describe("바탕과 글자가 같은 색이 되지 않는다", () => {
   });
 });
 
-describe("노랑 조합(12-29)", () => {
+describe("노랑 조합(12-29). 다른 조합으로 바꾸면 이 묶음을 그 조합에 맞춘다", () => {
   const val = (src: string) => new Map([...src.slice(0, src.indexOf("\n}")).matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
   const now = val(css.slice(css.indexOf(":root")));
   const light = (hex: string) => { const [r, g, b] = [1, 3, 5].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
@@ -135,12 +136,20 @@ describe("노랑 조합(12-29)", () => {
     expect(rules.filter((d) => /background(?:-color)?:\s*var\(--act(?:-hover)?\)/.test(d) && /(?<!-)color:\s*var\(--on-fill\)/.test(d))).toEqual([]);
     expect(rules.filter((d) => /(?<![\w-])color:\s*var\(--act\)/.test(d))).toEqual([]);
     expect(rules.filter((d) => /box-shadow:[^;]*var\(--act\)/.test(d))).toEqual([]);
+    // 노랑 선은 노란 바탕 둘레에만 둔다. 놓을 자리 선처럼 바탕으로 그린 선도 짙어야 한다
+    expect(rules.filter((d) => /border[\w-]*:[^;]*var\(--act\)/.test(d) && !/background(?:-color)?:\s*var\(--act\)/.test(d))).toEqual([]);
+    expect(css).toMatch(/\.line-drop \{[^}]*background: var\(--accent\)/);
   });
   it("남겨 둔 파랑 조합은 지금 쓰는 색 이름을 모두 갖고 있다(되돌릴 수 있다)", () => {
     const blue = val(fs.readFileSync(path.join(ROOT, "docs/design/palettes/2026-12-29-blue.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[\s\S]*?(?=:root)/, ""));
-    const color = [...now].filter(([k, v]) => /^#[0-9a-f]{6}$/.test(v) && k !== "--veil").map(([k]) => k);
+    const color = [...now].filter(([k, v]) => /^(#|rgba?\()/.test(v) && k !== "--veil").map(([k]) => k);
     expect(color.length).toBeGreaterThan(40);
     expect(color.filter((k) => !blue.has(k))).toEqual([]);
+    expect(createHash("sha256").update([...blue].map(([k, v]) => `${k}:${v}`).sort().join(";")).digest("hex").slice(0, 16)).toBe("683d2efc88e25159"); // 운영에 있던 값 그대로인지
+  });
+  it("합계·고른 항목·새 항목의 바탕이 서로 다르고, 주의 글자는 형광펜을 함께 칠한다", () => {
+    expect(new Set(["--total", "--pick", "--pick-soft", "--surface"].map((n) => now.get(n))).size).toBe(4);
+    expect(css).toMatch(/\.chip\.warn, \.due-unsaved, \.warn-text \{ text-decoration: underline var\(--note-mark\)/);
   });
   it("누를 수 있는 보조 단추는 막힌 단추와 바탕이 다르다", () => {
     expect(now.get("--btn")).not.toBe(now.get("--off-bg"));
