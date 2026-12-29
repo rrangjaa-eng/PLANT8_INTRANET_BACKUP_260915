@@ -50,7 +50,7 @@ jobs:
         with:
           workload_identity_provider: projects/${{ env.PROJECT_NUMBER }}/locations/global/workloadIdentityPools/${{ env.WIF_POOL }}/providers/${{ env.WIF_PROVIDER }}
           service_account: ${{ env.DEPLOY_SA_NAME }}@${{ env.PROJECT_ID }}.iam.gserviceaccount.com
-      - uses: google-github-actions/setup-gcloud@v2
+      - uses: google-github-actions/setup-gcloud@v3
         if: github.event_name == 'schedule'
       # 「급함」 판정은 배포 뒤처짐 경고와 같은 함수(new-intranet/src/lib/deployWindow.ts)를 그대로 돌린다
       - uses: actions/setup-node@v4
@@ -204,7 +204,7 @@ jobs:
         with:
           workload_identity_provider: projects/${{ env.PROJECT_NUMBER }}/locations/global/workloadIdentityPools/${{ env.WIF_POOL }}/providers/${{ env.WIF_PROVIDER }}
           service_account: ${{ env.DEPLOY_SA_NAME }}@${{ env.PROJECT_ID }}.iam.gserviceaccount.com
-      - uses: google-github-actions/setup-gcloud@v2
+      - uses: google-github-actions/setup-gcloud@v3
 
       - name: 차례가 온 뒤 다시 확인(더 새 버전을 덮지 않게)
         id: turn
