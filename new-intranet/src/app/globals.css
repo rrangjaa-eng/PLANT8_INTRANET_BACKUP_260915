@@ -129,7 +129,7 @@ a:hover { text-decoration: underline; }
 /* 링크가 글자와 같은 색이라, 글 속·경로·표 안의 링크에는 옅은 밑줄을 둔다(목록의 이름 칸은 칸 전체가 링크라 뺀다) */
 @media screen { .main :is(p, li, small, b, td, .flash, .sub):not(.name, .ev, .co) > a:not(.btn), .crumbbar a:not(.btn), .fv-open, .basis-mismatch summary { text-decoration: underline var(--btn-line) 1px; text-underline-offset: 3px; }
   .main :is(p, li, small, b, td, .flash, .sub):not(.name, .ev, .co) > a:not(.btn):hover, .crumbbar a:not(.btn):hover, .fv-open:hover, .basis-mismatch summary:hover { text-decoration-color: currentColor; }
-  .chip.warn, .due-unsaved, .warn-text { text-decoration: underline var(--note-mark) .5em; text-underline-offset: -.32em; text-decoration-skip-ink: none; } /* 주의 글자의 형광펜 */ }
+  .chip.warn, button.why.chip.warn:not(.btn, .adjust-tag), .due-unsaved, .warn-text { text-decoration: underline var(--note-mark) .5em; text-underline-offset: -.32em; text-decoration-skip-ink: none; } /* 주의 글자의 형광펜 */ }
 h1 { font-size: var(--f-input); margin: 0; }
 h2 { font-size: var(--f-m); margin: 0 0 8px; }
 
@@ -515,7 +515,7 @@ table.entry th.no-del { width: 80px; } /* 번호와 「빼기」가 함께 있�
 /* 상태는 글자만(사용자 결정 12-29): 누르는 「페이먼트등록」만 단추 면을 갖고, 임시저장·승인·반려 같은 상태는 글자로 둔다 */
 .lines-tbl .btn.pay.primary, .lines-tbl .btn.pay.primary:hover { background: none; border-color: transparent; color: var(--ink); font-weight: 600; }
 @media screen { /* 종이는 흑백 */
-  .lines-tbl .btn.pay.primary.wait { color: var(--warn); }
+  .lines-tbl .btn.pay.primary.wait { color: var(--muted); }
   .lines-tbl .btn.pay.primary.ok { color: var(--ok-text); }
   .lines-tbl .btn.pay.primary.bad { color: var(--bad-text); }
 }

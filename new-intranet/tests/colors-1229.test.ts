@@ -149,7 +149,14 @@ describe("노랑 조합(12-29). 다른 조합으로 바꾸면 이 묶음을 그 
   });
   it("합계·고른 항목·새 항목의 바탕이 서로 다르고, 주의 글자는 형광펜을 함께 칠한다", () => {
     expect(new Set(["--total", "--pick", "--pick-soft", "--surface"].map((n) => now.get(n))).size).toBe(4);
-    expect(css).toMatch(/\.chip\.warn, \.due-unsaved, \.warn-text \{ text-decoration: underline var\(--note-mark\)/);
+    // 누르면 까닭이 펼쳐지는 주의 글자는 점선 밑줄 규칙(button.why:not(…))을 이겨야 한다
+    expect(css).toMatch(/\.chip\.warn, button\.why\.chip\.warn:not\(\.btn, \.adjust-tag\), \.due-unsaved, \.warn-text \{ text-decoration: underline var\(--note-mark\)/);
+    expect(now.get("--pick-soft")).not.toBe(now.get("--off-bg"));
+  });
+  it("표 안 주 단추에는 선이 있고, 올린 주 단추의 선은 바탕과 같고, 종이의 합계 줄은 회색이다", () => {
+    expect(css).toMatch(/td \.btn\.primary:not\(:where\(\.row-save\)\) \{[^}]*border-color: var\(--btn-line\)/);
+    expect(css).toMatch(/\.btn\.primary:hover \{ background: var\(--act-hover\); border-color: var\(--act-hover\)/);
+    expect(css).toMatch(/@media print \{ :root \{ --total: #f3f3f3; --total-gold: #ececec;/);
   });
   it("누를 수 있는 보조 단추는 막힌 단추와 바탕이 다르다", () => {
     expect(now.get("--btn")).not.toBe(now.get("--off-bg"));
