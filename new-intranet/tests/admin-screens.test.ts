@@ -50,6 +50,7 @@ describe("시스템 설정 「저장 안 됨」", () => {
 describe("목록 조건을 바꾸는 링크", () => {
   it("페이지·정렬·안내만 다르면 같은 조건, 돌아온 내역·한 행사만 보기는 다른 조건", () => {
     expect(listCond("?year=2026&page=3&sort=price&dir=asc&msg=x")).toBe(listCond("?year=2026"));
+    expect(listCond("?cate1=&cate2=&company=%EA%B0%80&q=b")).toBe(listCond("?q=b&company=가")); // 검색 폼은 빈 칸도 보낸다
     expect(listCond("?returned=1")).not.toBe(listCond(""));
     expect(listCond("?event_num=230")).not.toBe(listCond("?year=2026"));
   });

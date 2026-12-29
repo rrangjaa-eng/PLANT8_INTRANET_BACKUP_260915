@@ -391,11 +391,12 @@ describe("저장하고 돌아와도 고른 것이 남는다(불편-1~3)", () => 
     expect(on(g)).toBe("");
     a.leave();
   });
-  it("없어진 항목은 알린다. 내가 그룹페이먼트로 보냈거나 검색 조건을 바꿔 숨긴 것은 알리지 않는다", async () => {
-    for (const [how, left] of [["", ["gone|항목1 선택: 체크함"]], ["group", []], ["find", []]] as const) {
+  it("없어진 항목은 알린다. 내가 페이먼트로 올렸거나 검색 조건을 바꿔 숨긴 것은 알리지 않는다", async () => {
+    for (const [how, left] of [["", ["gone|항목1 선택: 체크함"]], ["group", ["gone|항목1 선택: 체크함"]], ["made", []], ["find", []]] as const) {
       const g = group("1", "2"), a = await start("/projects/1/lines", "", g), next = group("2");
       await tick(g, "1", "2");
-      if (how === "group") { const e = new Event("submit"); Object.defineProperty(e, "target", { value: g }); window.dispatchEvent(e); }
+      if (how === "group") { const e = new Event("submit"); Object.defineProperty(e, "target", { value: g }); window.dispatchEvent(e); } // 창만 열었다(거절됐거나 저장하지 않고 닫았다)
+      if (how === "made") (await import("@/components/FormKeeper")).tellOwn("line=1~가~");
       if (how === "find") await a.go("/projects/1/lines", "q=가");
       await show(next);
       expect([on(next), a.left()], how).toEqual(["2", left]);
@@ -404,32 +405,25 @@ describe("저장하고 돌아와도 고른 것이 남는다(불편-1~3)", () => 
       box = {};
     }
   });
-  it("화면이 그대로인 채 다른 직원으로 바뀌어도 앞 직원이 고른 것을 지우고, 저장 뒤에 되살리지 않는다", async () => {
-    for (const read of [true, false]) { // 새로 읽힌 것을 알아채기 전에 바로 저장한 때도
-      who = "10";
-      const g = group("1", "2"), f = bulk(), a = await start("/projects/1/lines", "", g, f), next = group("1", "2");
-      await tick(g, "1");
-      who = "11";
-      if (read) { await show(g, f); expect(on(g)).toBe(""); }
-      await a.send(f);
-      await show();
-      await a.go("/projects/1/lines", "msg=ok");
-      await show(next, bulk());
-      expect(on(next)).toBe("");
-      a.leave();
-      vi.resetModules();
-      box = {};
-    }
-  });
-  it("그 사이 다른 직원으로 로그인했으면 앞 직원이 고른 것을 잊는다", async () => {
-    const next = group("1", "2", "3"), g = group("1", "2", "3"), f = bulk(), a = await start("/projects/1/lines", "", g, f);
-    await tick(g, "1", "3");
-    await a.send(f);
-    await show();
+  it("다른 직원으로 바뀌면 앞 직원이 고른 것·못 채운 안내·적던 것을 모두 버리고 문서를 새로 연다. 처음 열 때와 같은 직원이면 그대로 둔다", async () => {
+    let opened = 0;
+    Object.defineProperty(location, "reload", { value: () => void opened++ });
+    const g = group("1", "2"), l = new Form("due-many", new Box_("pick", "7", "가")), a = await start("/projects/1/lines", "", g, l);
+    const { useOwner } = await import("@/components/DataEpoch"), { isDirty, markDirty } = await import("@/components/dirtyForms");
+    const Page = ({ of }: { of: string }) => (useOwner(of), null);
+    const page = run.mount(Page, { of: "10" });
+    await tick(g, "1", "2");
+    await tick(l, "7");
+    markDirty(l as never);
+    await show(group("2"), l);
+    page.update({ of: "10" });
+    expect([opened, a.left()]).toEqual([0, ["gone|항목1 선택: 체크함"]]);
     who = "11";
-    await a.go("/projects/1/lines", "msg=ok");
-    await show(next, bulk());
-    expect(on(next)).toBe("");
+    page.update({ of: "11" });
+    expect([opened, a.left(), isDirty()]).toEqual([1, [], false]);
+    const g2 = group("1", "2"), l2 = new Form("due-many", new Box_("pick", "7", "가")); // 새로 열리기 전에 화면이 또 바뀌어도 되살리지 않는다
+    await show(g2, l2);
+    expect([on(g2), on(l2)]).toEqual(["", ""]);
     a.leave();
   });
 

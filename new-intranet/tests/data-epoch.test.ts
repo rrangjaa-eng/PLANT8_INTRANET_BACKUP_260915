@@ -118,7 +118,7 @@ describe("화면이 판을 붙이는 곳", () => {
     expect(seen[1][1]).toBeUndefined();
   });
   it("저장 함수가 있는 모든 화면의 틀이 판을 준다", () => {
-    expect(fs.readFileSync("src/app/(app)/layout.tsx", "utf8")).toContain("<DataEpoch value={epoch} />");
+    expect(fs.readFileSync("src/app/(app)/layout.tsx", "utf8")).toContain("<DataEpoch value={epoch} who={String(me.neo_no)} />");
     // 틀 밖의 저장 함수는 로그인·로그아웃뿐이다(자료 번호를 보내지 않는다)
     const out = fs.readdirSync("src/app", { recursive: true, encoding: "utf8" }).filter((p) => p.endsWith("actions.ts") && !p.startsWith("(app)/"));
     expect(out).toEqual(["login/actions.ts"]);

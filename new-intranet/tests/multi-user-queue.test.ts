@@ -46,7 +46,7 @@ import { payRecord } from "@/lib/repo/paymentAudit";
 import { changedSinceReject } from "@/lib/repo/paymentReject";
 import { awaitingCount } from "@/lib/repo/awaiting";
 import { countProjects, deleteProject, getProject, insertProject, listProjects, projectSeen, rejectProject, setProjectFlag } from "@/lib/repo/projects";
-import { insertLine } from "@/lib/repo/lines";
+import { getLines, insertLine, ownBound } from "@/lib/repo/lines";
 import { payeesOf, payeesVer, savePartnerAccount, savePaymentAccount } from "@/lib/repo/accounts";
 import { lastEdit } from "@/lib/repo/lastEdit";
 import { RESTORE_LOST_MARK } from "@/lib/restoreHold";
@@ -552,6 +552,7 @@ describe("결재 흐름 (로컬 DB)", () => {
       const url = await going;
       await take;
       expect(url).toMatch(/msg=저장하고 승인요청했습니다/);
+      expect(decodeURIComponent(url)).toContain(`&own=${ownBound(await getLines(pro, [l]))}`); // 올린 항목이라고 알린다: 체크해 둔 원래 화면이 「없어졌다」고 하지 않는다
       expect(await getPayment(Number(/num=(\d+)/.exec(url)![1]))).toMatchObject({ PAY_STATUS: "Y", REQ_MANAGER: "N", leader_now: staff.neo_id });
     } finally {
       await conn.rollback();

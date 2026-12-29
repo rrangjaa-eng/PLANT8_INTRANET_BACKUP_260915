@@ -4,7 +4,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { rememberList } from "./ListLink";
 import { REFILLED, SENT } from "./ActionForm";
 import { DROPPED, markDirty, unmarkDirty } from "./dirtyForms";
-import { fieldKeys, OWN_DUE, OWN_SEEN, ownKey, ownSeen, readOwn, withoutOf, type OwnOf } from "@/lib/formMatch";
+import { fieldKeys, OWN_DUE, OWN_GONE, OWN_SEEN, ownKey, ownSeen, readOwn, withoutOf, type OwnOf } from "@/lib/formMatch";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { EDITED, FORM_SAVED, groupsOf, isLive, keptOf, type KeepItem, type KeptGroup } from "./keepGroup";
 import { goneText } from "./GoneOption";
@@ -703,16 +703,16 @@ function takeOwn(mark: string | null) {
  * 저장하고 돌아오면 Next 가 화면을 통째로 새로 붙여(standing) 고른 표시가 사라지므로 다시 고른다. 줄만 새로 읽힌 때도 같은 규칙이다.
  * 고른 것은 「이 직원이 이 업체·실행가로 본 이 항목」이다. 본 것(of)은 체크한 때의 것을 그대로 지키고, 내 저장이 바꾼 항목만 서버의 답으로 옮긴다(takeOwn·coming).
  */
-/** cond: 체크한 때의 검색 조건. sent: 그룹페이먼트로 보냈다 */
-type Picked = { of: string; name: string; cond: string; sent?: boolean };
-let picks: { who: string; path: string; form: HTMLFormElement; on: Map<string, Picked> } | null = null;
+/** cond: 체크한 때의 검색 조건 */
+type Picked = { of: string; name: string; cond: string };
+let picks: { path: string; form: HTMLFormElement; on: Map<string, Picked> } | null = null;
 const pickBoxes = (form: HTMLFormElement) => Array.from(form.elements).filter((x): x is HTMLInputElement => x instanceof HTMLInputElement && isBox(x.type) && !!x.name);
 const pickKey = (x: HTMLInputElement) => `${x.name}=${x.value}`;
 const isPicks = (f: HTMLFormElement): boolean => isGet(f) && !!f.getAttribute("id") && !isFilter(f);
 /** 사람이 한 칸(only)을 눌렀거나, 단추로 여럿을 골랐다(「같은 업체 모두 고르기」는 고르기만 한다) */
 function notePicks(form: HTMLFormElement, only?: HTMLInputElement) {
   if (picks?.form !== form) repick();
-  if (picks?.form !== form) picks = { who: whoNow(), path: location.pathname, form, on: new Map() };
+  if (picks?.form !== form) picks = { path: location.pathname, form, on: new Map() };
   const { on } = picks;
   for (const x of only ? [only] : pickBoxes(form)) {
     const key = pickKey(x);
@@ -720,17 +720,7 @@ function notePicks(form: HTMLFormElement, only?: HTMLInputElement) {
     else if (!on.has(key)) on.set(key, { of: x.dataset.of ?? "", name: x.getAttribute("aria-label") ?? "", cond: listCond(location.search) });
   }
 }
-/** 다른 탭에서 다른 직원으로 로그인했으면 앞 직원이 고른 것을 화면에서도 지우고 잊는다 */
-function ownPicks() {
-  const who = whoNow();
-  if (!picks || !who || picks.who === who) return;
-  const { form } = picks;
-  picks = null;
-  pickBoxes(form).forEach((x) => (x.checked = false));
-  if (form.isConnected) form.dispatchEvent(new Event("change", { bubbles: true }));
-}
 function repick() {
-  ownPicks();
   if (!picks || picks.path !== location.pathname) return;
   const { on, form: old } = picks;
   const form = old.isConnected ? old : Array.from(document.forms).find((f) => isPicks(f) && f.getAttribute("id") === old.getAttribute("id"));
@@ -740,8 +730,8 @@ function repick() {
   const other: string[] = [], gone: string[] = [];
   let again = false;
   for (const [key, p] of [...on]) {
-    const x = now.get(key), of = x?.dataset.of ?? "";
-    if (x && (of === p.of || of === ownSeen(key, p.of, coming))) {
+    const x = now.get(key), of = x?.dataset.of ?? "", mine = ownSeen(key, p.of, coming);
+    if (x && (of === p.of || of === mine)) {
       p.of = of;
       again ||= !x.checked;
       x.checked = true;
@@ -749,8 +739,8 @@ function repick() {
     }
     on.delete(key);
     if (x) x.checked = false;
-    // 내가 검색 조건을 바꿔 숨었거나 그룹페이먼트로 보낸 항목은 알리지 않는다
-    if (x || !(p.sent || p.cond !== listCond(location.search))) (x ? other : gone).push(`${p.name}: 체크함`);
+    // 내가 검색 조건을 바꿔 숨었거나 페이먼트로 올린 항목(OWN_GONE)은 알리지 않는다
+    if (x || !(mine === OWN_GONE || p.cond !== listCond(location.search))) (x ? other : gone).push(`${p.name}: 체크함`);
     again = true;
   }
   if (other.length || gone.length) leave({}, [...because("base", other), ...because("gone", gone)]);
@@ -859,7 +849,7 @@ export function keptForm(): boolean {
   return !!p && p.path === location.pathname && store(KEY, p);
 }
 /**
- * 적어 둔 것을 모두 버린다: 로그아웃했을 때, 그리고 전환·되살리기로 자료가 통째로 바뀌었을 때(DataEpoch). 같은 번호가 다른 자료일 수 있어 채우면 안 된다.
+ * 적어 둔 것을 모두 버린다: 로그아웃했을 때, 그리고 전환·되살리기로 자료가 통째로 바뀌었거나 다른 직원으로 바뀌었을 때(DataEpoch). 같은 번호가 다른 자료이거나 남의 것이라 채우면 안 된다.
  * 보낸 등록의 표(p8once)는 남기고 적은 내용만 지운다: 답이 끊긴 등록을 다시 눌러도 한 번만 등록되게.
  */
 export function forgetKept() {
@@ -910,10 +900,7 @@ export function FormKeeper() {
     const onSubmit = (e: Event) => {
       const form = e.target;
       if (!(form instanceof HTMLFormElement)) return;
-      if (isGet(form)) {
-        if (picks?.form === form) picks.on.forEach((p) => (p.sent = true)); // 내가 그룹페이먼트로 보냈다: 묶여서 칸이 없어져도 알리지 않는다
-        return;
-      }
+      if (isGet(form)) return;
       if (sendingOf(posts())) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -927,7 +914,6 @@ export function FormKeeper() {
       const once = onceInput(form)?.value;
       if (once) sentOnce.add(once);
       sentRec = snapshot(form);
-      ownPicks();
       const by = (e as SubmitEvent).submitter;
       if (by instanceof HTMLButtonElement) sentRec.by = [by.name, by.value, by.textContent];
       store(location.pathname === "/login" ? KEY_LOGIN : KEY, null);
@@ -948,7 +934,6 @@ export function FormKeeper() {
       const el = e.target;
       const form = isEl(el) ? el.form : el; // 「같은 업체 모두 고르기」는 폼에 바로 알린다(PickSum)
       if (form instanceof HTMLFormElement && isPicks(form)) {
-        ownPicks();
         notePicks(form, el instanceof HTMLInputElement ? el : undefined);
       }
       if (!(el instanceof HTMLSelectElement) || !e.isTrusted) return;

@@ -78,7 +78,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <AwaitingCount>
     {/* data-who: 지금 로그인한 사람. 입력 보관(FormKeeper)이 다른 사람이 적던 내용을 이 사람 화면에 채우지 않게 견준다(동시-19) */}
     <div className="shell" data-rail={rail} data-big={big ? "1" : undefined} data-who={me.neo_no}>
-      <DataEpoch value={epoch} />
+      <DataEpoch value={epoch} who={String(me.neo_no)} />
       {/* 키보드로 쓸 때 메뉴를 건너뛰고 본문으로 바로 간다 */}
       <a className="skip" href="#main">본문 바로가기</a>
       <header className="topbar">

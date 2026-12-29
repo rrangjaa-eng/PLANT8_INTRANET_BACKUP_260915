@@ -27,7 +27,7 @@ import { reasonMissing, resolveReason } from "@/lib/reasons";
 import { dateReasonOf, saveDateReason } from "@/lib/repo/paymentNotes";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
 import { accountComplete, savePaymentAccount } from "@/lib/repo/accounts";
-import { getLines } from "@/lib/repo/lines";
+import { getLines, ownBound } from "@/lib/repo/lines";
 import type { Project } from "@/lib/repo/projects";
 import { MAX_BIG, toInt, won } from "@/lib/money";
 import { yes } from "@/lib/flags";
@@ -70,7 +70,7 @@ export async function savePaymentAction(fd: FormData) {
     if (!payNum && !(await firstTime(fd, { single: true }))) {
       const pro = num(fd, "pro_num");
       const made = picked.length ? await paymentForLine(pro, picked[0]) : undefined;
-      redirect(withMsg(made ? `/payments/request?num=${made.num}` : `/projects/${pro}/lines`, "이미 저장되었습니다. 저장이 두 번 전송되어 한 장만 만들었습니다."));
+      redirect(withOwn(withMsg(made ? `/payments/request?num=${made.num}` : `/projects/${pro}/lines`, "이미 저장되었습니다. 저장이 두 번 전송되어 한 장만 만들었습니다."), made ? ownBound(await getLines(pro, made.line_nums)) : ""));
     }
     const existing = payNum ? await getPayment(payNum) : undefined;
     if (payNum && !existing) redirect(withMsg("/payments", "페이먼트가 이미 삭제되었습니다.", "error"));
@@ -142,7 +142,7 @@ export async function savePaymentAction(fd: FormData) {
     const amountProblem = payAmountProblem(findRule(st.taxRules, input.tax), supply, taxAmount, toInt(input.pay_money));
     if (amountProblem) throw new FormError(amountProblem);
     // 화면을 연 뒤에 줄의 실행가가 바뀌었으면 옛 금액으로 저장하지 않는다. 돌아간 화면은 금액만 새 실행가로 채우고, 적던 다른 칸은 그대로 되채운다(payments.LinesChanged)
-    const lineSum = execSum(await getLines(proNum, lineNums));
+    const lines = await getLines(proNum, lineNums), lineSum = execSum(lines);
     const seenSum = str(fd, "_line_sum", 20);
     // 빈 값(화면이 보내지 않음)은 「같음」이 아니다: 지문과 같은 규칙(ver.sameVer). 예전엔 빈 값이면 비교를 건너뛰어 옛 금액으로 저장됐다
     if (!sameVer(seenSum, String(lineSum))) throw new FormError(LINES_CHANGED);
@@ -180,7 +180,7 @@ export async function savePaymentAction(fd: FormData) {
       if (e instanceof FormError) await stopNew();
       throw e;
     });
-    redirect(withMsg(`/payments/request?num=${id}`, said));
+    redirect(withOwn(withMsg(`/payments/request?num=${id}`, said), existing ? "" : ownBound(lines)));
   }, "/payments");
 }
 
