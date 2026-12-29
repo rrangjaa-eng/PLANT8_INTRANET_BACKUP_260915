@@ -50,6 +50,20 @@ export function sniffMime(b: Uint8Array): FileMime | null {
 /** 아이폰 원본 사진(HEIC)인가. 받지 않지만 안내를 다르게 한다 */
 export const isHeic = (b: Uint8Array) => /^ftyp(hei|hev|mif1|msf1)/.test(String.fromCharCode(...b.subarray(4, 12)));
 
+/**
+ * 그림이 여러 장 든 사진(움직이는 PNG·WebP, 아이폰 연속 사진)인가. 줄이면 첫 장만 남으므로 줄이지 않고 원본을 그대로 올린다.
+ * PNG 는 사진 내용(IDAT)보다 앞에 acTL 조각이, WebP 는 VP8X 머리에 움직임 표시가 있다. 앞부분만 주어도 된다
+ */
+export function manyFrames(b: Uint8Array): boolean {
+  const word = (i: number) => String.fromCharCode(...b.subarray(i, i + 4));
+  const mime = sniffMime(b);
+  if (mime === "image/webp") return word(12) === "VP8X" && (b[20] & 2) !== 0;
+  if (mime !== "image/png") return /^(hevc|msf1)$/.test(word(8)) && word(4) === "ftyp";
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  for (let i = 8; i + 8 <= b.length && word(i + 4) !== "IDAT"; i += 12 + v.getUint32(i)) if (word(i + 4) === "acTL") return true;
+  return false;
+}
+
 export const BAD_TYPE = "PDF와 사진(JPG·PNG·WebP)만 첨부할 수 있습니다.";
 export const HEIC_TYPE = "아이폰 원본 형식(HEIC) 사진은 이 브라우저에서 변환하지 못했습니다. 아이폰에서 바로 올리거나 JPG로 저장해 다시 첨부해 주세요.";
 export const TOO_BIG = `파일 한 개는 ${MAX_FILE_MB}MB까지 첨부할 수 있습니다. 큰 PDF는 나누거나 스캔 해상도를 낮춰 다시 첨부해 주세요.`;

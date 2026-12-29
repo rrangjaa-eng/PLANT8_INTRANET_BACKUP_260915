@@ -1,5 +1,5 @@
 /** 첨부 파일: 브라우저가 하는 일(사진 줄이기·주소 부르기·올리기) */
-import { BAD_TYPE, FILE_HEADER, FILE_MIMES, FILE_NAME_HEADER, FILE_TOKEN, HEIC_TYPE, isHeic, MAX_FILE_BYTES, sniffMime, TOO_BIG, tooMany, type FilesReply } from "./fileKinds";
+import { BAD_TYPE, FILE_HEADER, FILE_MIMES, FILE_NAME_HEADER, FILE_TOKEN, HEIC_TYPE, isHeic, manyFrames, MAX_FILE_BYTES, sniffMime, TOO_BIG, tooMany, type FilesReply } from "./fileKinds";
 import { josa } from "./josa";
 import { newOnceToken } from "./onceToken";
 
@@ -9,6 +9,8 @@ const SHORT_SIDE = 1800;
 const MAX_PIXELS = 16_000_000;
 /** 이보다 작은 사진은 그대로 올린다 */
 const SMALL = 700 * 1024;
+/** 형식과 여러 장인지를 가리는 데 읽는 앞부분 */
+const HEAD = 1024 * 1024;
 
 /** 줄인 크기. 키우지는 않는다 */
 export function shrinkSize(w: number, h: number): { w: number; h: number } {
@@ -16,10 +18,15 @@ export function shrinkSize(w: number, h: number): { w: number; h: number } {
   return { w: Math.max(1, Math.floor(w * k)), h: Math.max(1, Math.floor(h * k)) };
 }
 
-/** 휴대폰 사진(5~10MB)을 글자가 읽히는 크기로 줄인다. PDF·작은 사진·읽지 못하는 파일은 그대로 넘겨 서버가 판단한다 */
+/**
+ * 휴대폰 사진(5~10MB)을 글자가 읽히는 크기로 줄인다. PDF·작은 사진·읽지 못하는 파일은 그대로 넘겨 서버가 판단한다.
+ * 줄이면 한 장만 남는다: 여러 장일 수 있는 것(움직이는 사진, GIF·TIFF 처럼 받지 않는 형식)은 말없이 첫 장만 올리지 않게 줄이지 않는다
+ */
 export async function shrinkImage(file: File): Promise<Blob> {
   const known = file.type in FILE_MIMES;
   if (file.type === "application/pdf" || /\.pdf$/i.test(file.name) || (known && file.size <= SMALL)) return file;
+  const head = new Uint8Array(await file.slice(0, HEAD).arrayBuffer());
+  if (!(sniffMime(head) || isHeic(head)) || manyFrames(head)) return file;
   const bmp = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(() => null);
   if (!bmp) return file;
   try {

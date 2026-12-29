@@ -43,7 +43,9 @@ export function FileViewer({ pay, files, start, onClose }: { /** 저장된 페�
   useEffect(() => {
     openDialog(dlg.current);
   }, []);
+  // 창을 연 채로 올리기가 끝나면 증빙 칸의 목록(files)이 바뀐다: 그것을 바로 보이고, 저장된 페이먼트는 서버에도 다시 묻는다(앞서 물은 답은 버린다)
   useEffect(() => {
+    if (files) setList(files);
     if (!pay) return;
     let on = true;
     setWait(true);
@@ -58,7 +60,7 @@ export function FileViewer({ pay, files, start, onClose }: { /** 저장된 페�
     return () => {
       on = false;
     };
-  }, [pay, asked]);
+  }, [pay, asked, files]);
 
   const at = fileAt(list, id);
   const f = at < 0 ? undefined : list[at];
