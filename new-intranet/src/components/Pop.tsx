@@ -7,6 +7,7 @@ import { AWAITING_CHANGED } from "./Awaiting";
 import { listen } from "./formDom";
 import { clearLeft, leaveFromPop, leftNow } from "./leftOver";
 import { Toast } from "./Toast";
+import { useNoticeLife } from "./useNoticeLife";
 
 /**
  * 예전 인트라넷처럼 완료보고서·지급요청서를 작은 새 창(팝업)으로 연다.
@@ -190,6 +191,8 @@ export function PopBridge() {
     return listen([[window, POP_CLOSED, onClosed], [window, POP_BACK, onBack], [window, "pagehide", onHide]]);
   }, [router]);
   useEffect(() => setNote(null), [pathname]);
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  useNoticeLife(box, note?.tone === "msg" ? note.text : "", note, () => setNote(null));
   useEffect(() => {
     if (!POP.test(window.name) || POP_PAGE.test(pathname)) return;
     const q = new URLSearchParams(location.search);
@@ -207,5 +210,5 @@ export function PopBridge() {
     window.name = "";
     delete document.documentElement.dataset.pop;
   }, [pathname]);
-  return note && <Toast tone={note.tone} onClose={() => setNote(null)}>{note.text}</Toast>;
+  return note && <Toast box={setBox} tone={note.tone} onClose={() => setNote(null)}>{note.text}</Toast>;
 }

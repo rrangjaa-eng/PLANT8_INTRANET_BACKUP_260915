@@ -28,7 +28,7 @@ vi.mock("@/components/ActionForm", () => ({ ActionForm: ({ children }: { childre
 vi.mock("@/components/Flash", () => ({ Flash: () => null }));
 vi.mock("@/lib/cutover", async (orig) => ({
   ...(await orig<typeof import("@/lib/cutover")>()),
-  getCutover: async () => s.cut, cutoverWipeCounts: async () => [], getSyncState: async () => s.state, syncHealth: async () => s.health, recentSyncLog: async () => [],
+  getCutover: async () => s.cut, cutoverWipeCounts: async () => [], getSyncState: async () => s.state, syncHealth: async () => s.health, recentSyncLog: async () => [], loggedProjects: async () => new Set(),
 }));
 vi.mock("@/lib/audit", async (orig) => ({ ...(await orig<typeof import("@/lib/audit")>()), recentEditors: async () => [] }));
 vi.mock("@/lib/settings", () => ({ getSettings: async () => ({ notice: "", noticeUntil: "" }) }));
