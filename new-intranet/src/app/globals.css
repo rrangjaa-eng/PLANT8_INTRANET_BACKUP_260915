@@ -589,6 +589,10 @@ html[data-pop] .main { padding: 10px; }
   }
   html, body { background: #fff !important; }
   .report.has-print > *:not(.print-doc) { display: none !important; }
+  /* 표의 오른쪽 끝 선은 표 상자 밖으로 반쯤 나간다. 표가 종이보다 넓으면 브라우저가 표 상자에 딱 맞춰 쪽을 줄이므로 그 선이 쪽 경계에서 잘려,
+     금액 길이에 따라 어떤 프로젝트는 선이 보이고 어떤 프로젝트는 사라졌다. 표를 감싼 상자가 표만큼 늘어나고 2px 를 남기게 한다.
+     인쇄 문서·목록·대조표가 모두 이 한 줄을 쓴다: 표 폭을 화면마다 calc(100% - 몇 pt)로 줄이면 종이보다 넓은 표에서는 듣지 않는다 */
+  :is(.print-doc, .tbl-wrap) { box-sizing: border-box; min-width: min-content; padding-right: 2px; }
   .print-doc { display: block; color: #000; font-size: 10.5pt; line-height: 1.45; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .print-doc table { width: 100%; border-collapse: collapse; font-size: 10.5pt; line-height: 1.45; color: #000; table-layout: fixed; }
   .print-doc th, .print-doc td { border: 1px solid #555; padding: 5pt 7pt; text-align: left; vertical-align: middle; word-break: keep-all; overflow-wrap: anywhere; background: none; }
@@ -739,7 +743,7 @@ td.n.plus { color: var(--ok-text); }
 @media print {
   .ledger-print { font-size: 9pt; }
   .ledger-print th, .ledger-print td { padding: 4pt 5pt; text-align: center; }
-  .print-doc.ledger-print table { font-size: 9pt; width: calc(100% - 1pt); table-layout: auto; }
+  .print-doc.ledger-print table { font-size: 9pt; table-layout: auto; }
   .ledger-print td:last-child { min-width: 8.5em; } /* 차이 이유에 적힌 금액도 한 줄에 */
   .ledger-print th.gold { background: #eee; color: #000; }
   .ledger-print thead { display: table-header-group; }
@@ -1193,13 +1197,13 @@ td small, th small { font-size: var(--f-sub); }
 @media print {
   .btn, button:not(.why), .del, .pager, form.filters, .seg-tabs, .tabbar, .skip, .inbox-jump, .scroll-cue, .flash, .clash-note { display: none !important; }
   .tbl-wrap { overflow: visible; }
-  .box:not(:has(.report)) .tbl-wrap table { font-size: 8pt; line-height: 1.3; width: calc(100% - 2pt); }
+  .box:not(:has(.report)) .tbl-wrap table { font-size: 8pt; line-height: 1.3; width: 100%; }
   /* 낱말은 띄어쓰기에서만 줄을 바꾼다(break-word). anywhere 는 칸의 최소 폭을 한 글자로 만들어, 표가 칸을 한 글자 폭까지 줄이며
      금액·번호·날짜가 「1,540,00/0」「2026/.09.1/5」처럼 세로로 쪼개지고 목록이 4쪽으로 늘었다 */
   .box:not(:has(.report)) .tbl-wrap th, .box:not(:has(.report)) .tbl-wrap td { padding: 2pt 3pt; white-space: normal; word-break: keep-all; overflow-wrap: break-word; }
   .box:not(:has(.report)) .tbl-wrap td input, .box:not(:has(.report)) .tbl-wrap td select { border: 0; background: none; padding: 0; height: auto; appearance: none; font-size: 8pt !important; width: auto; }
   /* 인쇄 문서(.print-doc)는 제 폭 규칙이 따로 있다: 이 규칙이 닿으면 결재란이 종이 폭으로 늘어나 제목을 밀어냈다 */
-  .report table:not(.sign, .print-doc *) { width: calc(100% - 2pt); max-width: calc(100% - 2pt); }
+  .report table:not(.sign, .print-doc *) { width: 100%; }
   .report > table.m-lines { font-size: 8pt; line-height: 1.3; }
   .report > table.m-lines th, .report > table.m-lines td { padding: 2pt 3pt; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
   .report > table.m-lines td.n { white-space: nowrap; overflow-wrap: normal; }
