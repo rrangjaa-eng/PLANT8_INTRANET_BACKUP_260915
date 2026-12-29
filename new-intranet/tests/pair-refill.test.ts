@@ -195,7 +195,12 @@ describe("답을 못 받은 등록의 기본값이 그사이 바뀜 (사-03·12)
       for (const c of [b, open(StartMoney, at(700))]) {
         back(c, again, false);
         expect(now(c), String(typed)).toBe(typed ? "300" : "700");
+        // 고친 금액에 붙는 상대 값은 새 잔액이다. 예전엔 (빈칸)이라 「그 값으로」가 금액을 비웠다(오-04)
+        expect(c.clash()?.other).toBe(typed ? "700" : undefined);
       }
+      if (!typed) continue;
+      b.clash()!.onTake();
+      expect([now(b), b.clash()]).toEqual(["700", undefined]);
     }
   });
   it("업체의 등록 계좌가 바뀌었으면 보낸 계좌를 두고 새 계좌를 알린다", () => {
