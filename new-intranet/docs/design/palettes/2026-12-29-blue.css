@@ -1,0 +1,68 @@
+/* 색 백업: 2026-12-29 22:12~ 운영에 있던 「처음 B안」 파랑 조합(커밋 d7d1b45). 화면이 읽는 파일이 아니다.
+   되돌리는 법: 이 묶음의 색 값을 src/app/globals.css 맨 위 :root 의 같은 이름에 옮긴다. 이름은 노랑 조합과 모두 같다. */
+:root {
+  --bg: #e9edf2;          /* 내용 바탕 */
+  --surface: #ffffff;
+  --fg: #1c2730;
+  --muted: #5a6772;
+  --line: #e4e8ec;
+  --approve: #3f6b57;     /* 승인 단추: 흰 글씨 대비 6:1 */
+  --top: #ffffff;         /* 위 띠 */
+  --top-logo: #ffffff;
+  --top-fg: #2a3640;      /* 위 띠 글자 */
+  --act: #2a5fb0;         /* 주 단추·고른 탭·지금 쪽. 흰 위 띠와 따로 둔다 */
+  --act-dark: #1f4a8d;    /* 주 단추에 올렸을 때 */
+  --act-soft: #e8effa;    /* 표 안 주 단추·걸린 조건·정렬한 머리의 연한 바탕 */
+  --act-text: #1f4a8d;    /* 흰 바탕 위 고른 메뉴·건 조건 수 글자 */
+  --nav: #ffffff;         /* 왼쪽 메뉴 */
+  --nav-fg: #4a5661;
+  --nav-on: #e8effa;
+  --nav-on-fg: #1f4a8d;   /* 지금 메뉴·이름 글자 */
+  --nav-mark: #2a5fb0;    /* 지금 메뉴 왼쪽 선 */
+  --nav-line: #dbe1e8;    /* 메뉴 옆선·위 띠 밑선 */
+  --count: #96505a;       /* 메뉴의 건수 바탕 */
+  --accent: #2a5fb0;
+  --link: #2a5fb0;        /* 링크 */
+  --th: #ffffff;          /* 기본 표 머리 */
+  --th-fg: #43505b;       /* 표 머리 글자 */
+  --th-line: #d5dce3;     /* 표 머리 밑선 */
+  --th-cyan: #ffffff;     /* 페이먼트·법카 표 머리 */
+  --th-gold: #ffffff;     /* 금액 머리 */
+  --th-gold-fg: #43505b;
+  --total: #e8effa;       /* 합계 줄 */
+  --total-gold: #dce7f8;  /* 합계 줄 금액 칸 */
+  --done-row: #f6f7f8;    /* 끝난 줄 */
+  --ok-soft: #eef4ef;
+  --bad: #96505a;         /* 반려·승인리셋 */
+  --bad-soft: #f8eef0;
+  --bad-text: #96505a;    /* 오류·손해 글자 */
+  --warn: #875300;
+  --warn-soft: #fdf5e3;
+  /* 역할별 색: 화면 규칙은 색을 직접 적지 않고 여기 이름만 쓴다(tests/colors-1229.test.ts 가 검사). 색 조합을 바꿀 때는 이 묶음만 고친다 */
+  --ink: #1c2730;         /* 표·입력 칸 글자 */
+  --on-fill: #ffffff;     /* 진한 바탕 위 글자 */
+  --faint: #66727c;       /* 빈칸 표시·삭제 그림 */
+  --info: #1f4a8d;        /* 알려 주는 상태(이월·공통) */
+  --ok-text: #3f6b57;     /* 승인·이익 글자 */
+  --done-link: #53606a;   /* 끝난 항목의 링크 */
+  --field: #eff2f5;       /* 고칠 수 있는 칸의 연한 면(선 대신 면으로 구분한다: 사용자 결정 12-29 「B 부드러운 면」) */
+  --field-on: #7f8f9c;    /* 고칠 수 있는 칸에 올렸을 때 선 */
+  --field-line: #c9d1d8;  /* 작은 단추·창의 선 */
+  --btn: #e6eaee;         /* 보조 단추의 연한 면 */
+  --btn-m: #d5dde5;       /* 휴대폰의 보조 단추 */
+  --off-bg: #f3f5f6;      /* 고칠 수 없는 칸·막힌 단추 바탕 */
+  --off-fg: #66727c;      /* 막힌 단추 글자 */
+  --hover: #cfd7de;       /* 보조 단추에 올렸을 때 */
+  --approve-dark: #2f5342;
+  --pick: #fdf5e3;        /* 지금 고치거나 고른 자리 */
+  --pick-soft: #e8effa;   /* 새 항목·끌고 있는 자리 */
+  --row-on: rgba(42,95,176,.055); /* 마우스를 올린 줄에 덧씌우는 색 */
+  --stage: #4a4f55;       /* 파일 보기 창 바탕 */
+  --check: #d8dce0;       /* 투명한 사진 뒤 바둑무늬 */
+  --face: #d5dce3;        /* 이름 옆 사람 그림 바탕 */
+  /* 표 칸 선(엷게). 입력 표는 아래 .lines-tbl 묶음에서 한 단계 진하게 */
+  --cell: #eef1f4; --cell-th: #eef1f4; --cell-grp: #eef1f4; --cell-total: #dbe5ec; --cell-done: #e6e9eb;
+  --cell-in: #e4e8ec; --cell-in-th: #dfe4e8;
+  /* 노랑 조합에서 새로 생긴 이름의 파랑 때 값 */
+  --on-act: #ffffff; --act-hover: #1f4a8d; --btn-line: #e6eaee; --clash: #fdf5e3; --clash-line: #875300; --note-bad: #96505a; --note-mark: transparent;
+}

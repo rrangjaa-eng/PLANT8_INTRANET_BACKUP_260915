@@ -111,11 +111,34 @@ describe("바탕과 글자가 같은 색이 되지 않는다", () => {
   });
   it("표 안의 연한 주 단추와 로그인 단추의 처리 중 글자, 끌기 안내", () => {
     expect(css).toMatch(/td \.btn\.primary:not\(\.row-save\)\[data-wait\] \{ --wait-fg: var\(--act-dark\)/);
-    expect(css).toMatch(/\.login button\[data-wait\] \{ --wait-fg: var\(--on-fill\)/);
+    expect(css).toMatch(/\.login button\[data-wait\] \{ --wait-fg: var\(--on-act\)/);
     // 흰 글자(--on-fill)를 흰색일 수 있는 이름 위에 놓지 않는다
     const white = new Set([...css.matchAll(/(--[\w-]+)\s*:\s*#ffffff/g)].map((m) => m[1]));
     const bad = [...css.matchAll(/\{([^{}]*)\}/g)].map((m) => m[1]).filter((d) => /(?<!-)color:\s*var\(--on-fill\)/.test(d) && white.has(/background(?:-color)?:\s*var\((--[\w-]+)\)/.exec(d)?.[1] ?? ""));
     expect(bad).toEqual([]);
+  });
+});
+
+describe("노랑 조합(12-29)", () => {
+  const val = (src: string) => new Map([...src.slice(0, src.indexOf("\n}")).matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+  const now = val(css.slice(css.indexOf(":root")));
+  const light = (hex: string) => { const [r, g, b] = [1, 3, 5].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ratio = (a: string, b: string) => { const [x, y] = [light(now.get(a)!), light(now.get(b)!)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  it("바탕과 글자의 짝은 모두 읽힌다(4.5 이상)", () => {
+    const pairs = [["--on-act", "--act"], ["--on-act", "--act-hover"], ["--act-dark", "--act-soft"], ["--nav-on-fg", "--nav-on"], ["--ink", "--btn"], ["--ink", "--hover"], ["--ink", "--clash"], ["--clash-line", "--surface"], ["--note-bad", "--bg"], ["--note-bad", "--note-mark"], ["--off-fg", "--off-bg"], ["--on-fill", "--approve"], ["--on-fill", "--count"], ["--warn", "--warn-soft"], ["--muted", "--bg"], ["--link", "--bg"], ["--act-text", "--surface"]];
+    expect(pairs.filter(([f, b]) => ratio(f, b) < 4.5)).toEqual([]);
+    expect(ratio("--btn-line", "--surface")).toBeGreaterThan(3);
+    expect(ratio("--accent", "--surface")).toBeGreaterThan(3);
+  });
+  it("노란 주 단추 색 위에 흰 글자를, 흰 바탕에 노랑 글자를 놓지 않는다", () => {
+    const rules = [...css.matchAll(/\{([^{}]*)\}/g)].map((m) => m[1]);
+    expect(rules.filter((d) => /background(?:-color)?:\s*var\(--act(?:-hover)?\)/.test(d) && /(?<!-)color:\s*var\(--on-fill\)/.test(d))).toEqual([]);
+    expect(rules.filter((d) => /(?<![\w-])color:\s*var\(--act\)/.test(d))).toEqual([]);
+    expect(rules.filter((d) => /box-shadow:[^;]*var\(--act\)/.test(d))).toEqual([]);
+  });
+  it("누를 수 있는 보조 단추는 막힌 단추와 바탕이 다르다", () => {
+    expect(now.get("--btn")).not.toBe(now.get("--off-bg"));
+    expect(css).toMatch(/\.btn \{[^}]*border: 1px solid var\(--btn-line\)/);
   });
 });
 

@@ -1,68 +1,76 @@
-/* 색 조합: 사용자 결정 12-29 「처음 B안」(흰 메뉴·흰 위 띠·연한 회청 바탕·파랑 단추). 초록·빨강은 튀지 않게 회색을 섞었다.
+/* 색 조합: 사용자 결정 12-29 22:31 KST 원색 노랑(흰 메뉴·흰 위 띠·아주 연한 노랑 바탕·노랑 주 단추·흰 바탕에 선을 두른 보조 단추). 초록·빨강은 튀지 않게 회색을 섞었다.
+   앞의 파랑 조합은 docs/design/palettes/2026-12-29-blue.css 에 이름까지 맞춰 두었다: 되돌릴 때는 아래 묶음에 그 값을 옮긴다. 노랑 위에는 흰 글자를 쓰지 않는다(--on-act)
    배치와 칸 크기는 옛 인트라넷(AdminLTE)에서 온 그대로다 */
 :root {
-  --bg: #e9edf2;          /* 내용 바탕 */
+  --bg: #fffef0;          /* 내용 바탕 */
   --surface: #ffffff;
-  --fg: #1c2730;
-  --muted: #5a6772;
-  --line: #e4e8ec;
+  --fg: #262b2f;
+  --muted: #5d6468;
+  --line: #e5e7e8;
   --approve: #3f6b57;     /* 승인 단추: 흰 글씨 대비 6:1 */
   --top: #ffffff;         /* 위 띠 */
   --top-logo: #ffffff;
-  --top-fg: #2a3640;      /* 위 띠 글자 */
-  --act: #2a5fb0;         /* 주 단추·고른 탭·지금 쪽. 흰 위 띠와 따로 둔다 */
-  --act-dark: #1f4a8d;    /* 주 단추에 올렸을 때 */
-  --act-soft: #e8effa;    /* 표 안 주 단추·걸린 조건·정렬한 머리의 연한 바탕 */
-  --act-text: #1f4a8d;    /* 흰 바탕 위 고른 메뉴·건 조건 수 글자 */
+  --top-fg: #2d3338;      /* 위 띠 글자 */
+  --act: #fff200;         /* 주 단추·고른 탭·지금 쪽. 흰 위 띠와 따로 둔다 */
+  --on-act: #262b2f;      /* 주 단추 위 글자. 진한 바탕의 흰 글자(--on-fill)와 따로 둔다 */
+  --act-hover: #ece000;   /* 주 단추에 올렸을 때 */
+  --act-dark: #262b2f;    /* 연한 주 단추·걸린 조건·정렬한 머리의 글자 */
+  --act-soft: #fff9bd;    /* 표 안 주 단추·걸린 조건·정렬한 머리의 연한 바탕 */
+  --act-text: #262b2f;    /* 흰 바탕 위 고른 메뉴·건 조건 수 글자 */
   --nav: #ffffff;         /* 왼쪽 메뉴 */
-  --nav-fg: #4a5661;
-  --nav-on: #e8effa;
-  --nav-on-fg: #1f4a8d;   /* 지금 메뉴·이름 글자 */
-  --nav-mark: #2a5fb0;    /* 지금 메뉴 왼쪽 선 */
-  --nav-line: #dbe1e8;    /* 메뉴 옆선·위 띠 밑선 */
+  --nav-fg: #4d5458;
+  --nav-on: #fff9b0;
+  --nav-on-fg: #262b2f;   /* 지금 메뉴·이름 글자 */
+  --nav-mark: #262b2f;    /* 지금 메뉴 왼쪽 선 */
+  --nav-line: #e1e3e5;    /* 메뉴 옆선·위 띠 밑선 */
   --count: #96505a;       /* 메뉴의 건수 바탕 */
-  --accent: #2a5fb0;
-  --link: #2a5fb0;        /* 링크 */
+  --accent: #262b2f;      /* 초점 테두리·저장하지 않은 줄·놓을 자리 선: 흰 바탕에서 또렷해야 해 노랑을 쓰지 않는다 */
+  --link: #262b2f;        /* 링크 */
   --th: #ffffff;          /* 기본 표 머리 */
-  --th-fg: #43505b;       /* 표 머리 글자 */
-  --th-line: #d5dce3;     /* 표 머리 밑선 */
+  --th-fg: #454c50;       /* 표 머리 글자 */
+  --th-line: #d9dcde;     /* 표 머리 밑선 */
   --th-cyan: #ffffff;     /* 페이먼트·법카 표 머리 */
   --th-gold: #ffffff;     /* 금액 머리 */
-  --th-gold-fg: #43505b;
-  --total: #e8effa;       /* 합계 줄 */
-  --total-gold: #dce7f8;  /* 합계 줄 금액 칸 */
-  --done-row: #f6f7f8;    /* 끝난 줄 */
+  --th-gold-fg: #454c50;
+  --total: #fffbd1;       /* 합계 줄 */
+  --total-gold: #fff7a3;  /* 합계 줄 금액 칸 */
+  --done-row: #f7f8f8;    /* 끝난 줄 */
   --ok-soft: #eef4ef;
   --bad: #96505a;         /* 반려·승인리셋 */
   --bad-soft: #f8eef0;
   --bad-text: #96505a;    /* 오류·손해 글자 */
-  --warn: #875300;
-  --warn-soft: #fdf5e3;
+  --warn: #454c50;
+  --warn-soft: #fffbd1;
+  --clash: #fff56b;       /* 두 사람이 다르게 고친 칸: 형광 노랑 바탕 + 진한 선 */
+  --clash-line: #262b2f;
+  --note-bad: #5d6468;    /* 맨 아래 「가져오기가 멈췄습니다」 글자 */
+  --note-mark: #fff200;   /* 그 글자 밑의 형광펜 */
   /* 역할별 색: 화면 규칙은 색을 직접 적지 않고 여기 이름만 쓴다(tests/colors-1229.test.ts 가 검사). 색 조합을 바꿀 때는 이 묶음만 고친다 */
-  --ink: #1c2730;         /* 표·입력 칸 글자 */
+  --ink: #262b2f;         /* 표·입력 칸 글자 */
   --on-fill: #ffffff;     /* 진한 바탕 위 글자 */
-  --faint: #66727c;       /* 빈칸 표시·삭제 그림 */
-  --info: #1f4a8d;        /* 알려 주는 상태(이월·공통) */
+  --faint: #666d71;       /* 빈칸 표시·삭제 그림 */
+  --info: #454c50;        /* 알려 주는 상태(이월·공통) */
   --ok-text: #3f6b57;     /* 승인·이익 글자 */
-  --done-link: #53606a;   /* 끝난 항목의 링크 */
-  --field: #eff2f5;       /* 고칠 수 있는 칸의 연한 면(선 대신 면으로 구분한다: 사용자 결정 12-29 「B 부드러운 면」) */
+  --done-link: #53595d;   /* 끝난 항목의 링크 */
+  --field: #f2f3f4;       /* 고칠 수 있는 칸의 연한 면(선 대신 면으로 구분한다: 사용자 결정 12-29 「B 부드러운 면」) */
   --field-on: #7f8f9c;    /* 고칠 수 있는 칸에 올렸을 때 선 */
-  --field-line: #c9d1d8;  /* 작은 단추·창의 선 */
-  --btn: #e6eaee;         /* 보조 단추의 연한 면 */
-  --btn-m: #d5dde5;       /* 휴대폰의 보조 단추 */
-  --off-bg: #f3f5f6;      /* 고칠 수 없는 칸·막힌 단추 바탕 */
-  --off-fg: #66727c;      /* 막힌 단추 글자 */
-  --hover: #cfd7de;       /* 보조 단추에 올렸을 때 */
+  --field-line: #ccd0d3;  /* 작은 단추·창의 선 */
+  --btn: #ffffff;         /* 보조 단추. 회색 면은 막힌 단추로 보여 흰 바탕에 선을 두른다(사용자 결정 12-29) */
+  --btn-line: #8d9499;
+  --btn-m: #ffffff;       /* 휴대폰의 보조 단추 */
+  --off-bg: #f4f5f5;      /* 고칠 수 없는 칸·막힌 단추 바탕 */
+  --off-fg: #666d71;      /* 막힌 단추 글자 */
+  --hover: #fff9b0;       /* 보조 단추에 올렸을 때 */
   --approve-dark: #2f5342;
-  --pick: #fdf5e3;        /* 지금 고치거나 고른 자리 */
-  --pick-soft: #e8effa;   /* 새 항목·끌고 있는 자리 */
-  --row-on: rgba(42,95,176,.055); /* 마우스를 올린 줄에 덧씌우는 색 */
+  --pick: #fffbd1;        /* 지금 고치거나 고른 자리 */
+  --pick-soft: #fffbd1;   /* 새 항목·끌고 있는 자리 */
+  --row-on: rgba(255,242,0,.12); /* 마우스를 올린 줄에 덧씌우는 색 */
   --stage: #4a4f55;       /* 파일 보기 창 바탕 */
   --check: #d8dce0;       /* 투명한 사진 뒤 바둑무늬 */
-  --face: #d5dce3;        /* 이름 옆 사람 그림 바탕 */
+  --face: #d6dadd;        /* 이름 옆 사람 그림 바탕 */
   /* 표 칸 선(엷게). 입력 표는 아래 .lines-tbl 묶음에서 한 단계 진하게 */
-  --cell: #eef1f4; --cell-th: #eef1f4; --cell-grp: #eef1f4; --cell-total: #dbe5ec; --cell-done: #e6e9eb;
-  --cell-in: #e4e8ec; --cell-in-th: #dfe4e8;
+  --cell: #eff0f1; --cell-th: #eff0f1; --cell-grp: #eff0f1; --cell-total: #e6e6cf; --cell-done: #e6e9eb;
+  --cell-in: #e5e7e8; --cell-in-th: #e0e2e4;
   /* 안쪽 여백: 단추 크기는 여기 네 가지뿐이다 */
   --pad-btn: 3px 12px;    /* 보통 단추 */
   --pad-btn-s: 1px 8px;   /* 작은 단추(.small) */
@@ -101,7 +109,7 @@
   --font: "Pretendard Variable", Pretendard, "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", sans-serif;
   --mono: ui-monospace, Consolas, monospace;
   /* 크기: 여러 규칙이 같이 맞춰야 하는 길이는 여기 한 곳(한 곳만 고치면 짝이 어긋나던 숫자) */
-  --top-h: 50px;          /* 위 파란 바 높이(틀 줄 높이·로고 줄 높이·☰ 단추 높이가 같이 따름). 휴대폰은 48px */
+  --top-h: 50px;          /* 위 띠 높이(틀 줄 높이·로고 줄 높이·☰ 단추 높이가 같이 따름). 휴대폰은 48px */
   --rail-wide: 168px;     /* 펼친 왼쪽 메뉴 폭 */
   --rail-mini: 50px;      /* 접힌 왼쪽 메뉴 폭(아이콘에 올리면 이름이 이 폭 옆에 나온다) */
   --co-w: 150px;          /* 업체 칸 폭(화면). A4 인쇄 문서는 26mm */
@@ -118,10 +126,12 @@ html, body { margin: 0; }
 body { background: var(--bg); color: var(--fg); font-family: var(--font); font-size: var(--f-body); line-height: var(--l18); }
 a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
+/* 링크가 글자와 같은 색이라, 글 속·경로·표 안의 링크에는 옅은 밑줄을 둔다(목록의 이름 칸은 칸 전체가 링크라 뺀다) */
+@media screen { .main :is(p, li, small, b, td, .flash, .sub):not(.name, .ev, .co) > a:not(.btn), .crumbbar a:not(.btn), .fv-open, .basis-mismatch summary { text-decoration: underline var(--btn-line) 1px; text-underline-offset: 3px; } }
 h1 { font-size: var(--f-input); margin: 0; }
 h2 { font-size: var(--f-m); margin: 0 0 8px; }
 
-/* 틀: 위 파란 바(--top-h), 왼쪽 어두운 메뉴(--rail-wide, ☰로 --rail-mini까지 접힘) */
+/* 틀: 위 띠(--top-h), 왼쪽 메뉴(--rail-wide, ☰로 --rail-mini까지 접힘) */
 .shell { --rail: var(--rail-wide); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: var(--top-h) 1fr; min-height: 100vh; }
 .shell[data-rail="mini"] { --rail: var(--rail-mini); }
 .topbar { grid-column: 1 / -1; display: grid; grid-template-columns: var(--rail) 1fr; height: var(--top-h); }
@@ -163,7 +173,7 @@ h2 { font-size: var(--f-m); margin: 0 0 8px; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r2); padding: 8px 10px; }
 .filters { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: flex-end; border: 0; padding: 0; }
 .filters label { display: flex; flex-direction: column; gap: 1px; font-size: var(--f-body); color: var(--muted); }
-/* 걸린 검색 조건: 검색한 값이 들어 있는 칸만 연한 파랑. 서버가 적어 보낸 값(value·selected)을 보므로 적는 중에는 바뀌지 않는다.
+/* 걸린 검색 조건: 검색한 값이 들어 있는 칸만 연한 노랑. 서버가 적어 보낸 값(value·selected)을 보므로 적는 중에는 바뀌지 않는다.
    연도·상태·기준처럼 늘 하나를 고르고 있는 칸은 뺀다 */
 form.filters :is(input:not([type=checkbox], [type=hidden])[value]:not([value=""]), select:not([name$=year], [name=state], [name=date_type], [name=kind]:has(option[value=all][selected])):has(option[selected]:not(:first-child))) { background-color: var(--act-soft); border-color: var(--act); color: var(--act-dark); }
 /* 체크 칸은 글자 앞에 한 줄로 */
@@ -178,16 +188,16 @@ input[type=checkbox], input[type=radio] { height: auto; }
 input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 input.num { text-align: right; font-variant-numeric: tabular-nums; }
 
-/* 버튼은 네 가지다: 보조(연한 면), 주(파랑), 승인(초록), 위험(흰 바탕·붉은 선). 표 안의 주 단추는 줄마다 되풀이되므로 연한 파랑이다(저장만 진하게).
+/* 버튼은 네 가지다: 보조(흰 바탕·진한 선), 주(노랑), 승인(초록), 위험(흰 바탕·붉은 선). 표 안의 주 단추는 줄마다 되풀이되므로 연한 노랑이다(저장만 진하게).
    예전엔 회색·검정·남색·청록·초록·분홍·빨강 테두리·로그인 청록까지 8색이라 같은 줄 버튼이 제각각이었다.
    색 이름 클래스(ok·teal·navy)는 없앴다. 화면 코드는 primary·danger 둘만 쓴다(tests/balance-ui.test.ts 가 검사).
    같은 줄 버튼이 들쭉날쭉하지 않게 최소 폭 56px(작은 버튼 44px)을 준다 */
-.btn { display: inline-block; font: inherit; font-size: var(--f-body); line-height: var(--l20); border: 1px solid transparent; background: var(--btn); color: var(--ink); border-radius: var(--r); padding: var(--pad-btn); min-width: 56px; cursor: pointer; white-space: nowrap; text-align: center; }
+.btn { display: inline-block; font: inherit; font-size: var(--f-body); line-height: var(--l20); border: 1px solid var(--btn-line); background: var(--btn); color: var(--ink); border-radius: var(--r); padding: var(--pad-btn); min-width: 56px; cursor: pointer; white-space: nowrap; text-align: center; }
 .btn:hover { background: var(--hover); text-decoration: none; }
-.btn.primary { background: var(--act); border-color: var(--act); color: var(--on-fill); }
-.btn.primary:hover { background: var(--act-dark); }
+.btn.primary { background: var(--act); border-color: var(--act); color: var(--on-act); }
+.btn.primary:hover { background: var(--act-hover); }
 td .btn.primary:not(:where(.row-save)) { background: var(--act-soft); border-color: transparent; color: var(--act-dark); }
-:where(td) .btn.primary:not(:where(.row-save)):hover { background: var(--act); color: var(--on-fill); }
+:where(td) .btn.primary:not(:where(.row-save)):hover { background: var(--act); color: var(--on-act); }
 /* 표에 새 줄을 더하는 단추: 글자 앞에 + 를 붙여 나란한 저장·묶기 단추와 구별한다 */
 .btn.add::before { content: "+"; margin-right: 5px; font-size: var(--f-input); font-weight: 700; line-height: 1; vertical-align: -1px; }
 /* 「승인」 단추만 진한 초록(사용자 결정 12-24 21:03 KST 「버튼은 C안」). 어느 단추가 승인인지는 components/btnTone.ts 한 곳에서 정한다 */
@@ -262,7 +272,7 @@ html[data-other]::before { content: "로그인한 직원이 바뀌어 화면을 
 .pager a { position: relative; }
 .pager .link-wait { position: absolute; margin: 0; right: 1px; top: 1px; } /* 표시가 떠도 쪽 번호 자리가 밀리지 않게 */
 .pager a { border: 1px solid var(--line); }
-.pager span.cur { background: var(--act); color: var(--on-fill); font-weight: 700; }
+.pager span.cur { background: var(--act); color: var(--on-act); font-weight: 700; }
 .pager .mo { display: none; } /* 휴대폰 폭 전용 쪽 번호·화살표(Pager) */
 /* 요약 숫자: 옛 화면엔 카드가 없어 한 줄 글자로만 */
 .stats { display: flex; gap: 16px; flex-wrap: wrap; font-size: var(--f-body); }
@@ -270,20 +280,20 @@ html[data-other]::before { content: "로그인한 직원이 바뀌어 화면을 
 .stat span { color: var(--muted); margin-right: 4px; }
 .stat b { font-variant-numeric: tabular-nums; }
 
-/* 로그인(균형-18): 상자를 화면 가운데에, 위에 「PLANT8 인트라넷」, 버튼은 앱 주 버튼 색(위 띠 파랑).
+/* 로그인(균형-18): 상자를 화면 가운데에, 위에 「PLANT8 인트라넷」, 버튼은 앱 주 버튼 색.
    예전엔 상자가 맨 위 53px에 붙고 아래 600px가 비었으며 버튼만 청록(#349e9f)이라 앱 안 색과 달랐다 */
 .login { min-height: 100vh; background: var(--bg); display: flex; flex-direction: column; justify-content: center; padding: 24px 0; }
 .login form { background: var(--surface); width: min(440px, 94vw); margin: 0 auto; padding: 32px 30px; display: flex; flex-direction: column; border-radius: var(--r); box-shadow: var(--sh-box); }
-.login .brand { margin: 0 0 22px; text-align: center; font-size: var(--f-brand); line-height: var(--l-tight); font-weight: 700; color: var(--act); }
+.login .brand { margin: 0 0 22px; text-align: center; font-size: var(--f-brand); line-height: var(--l-tight); font-weight: 700; color: var(--act-text); }
 .login label { font-size: var(--f-lead); color: var(--ink); margin: 0 0 4px; }
 .login input { height: 40px; font-size: var(--f-m); margin-bottom: 18px; padding: 0 10px; }
-.login button { height: 42px; border: 0; border-radius: var(--r); background: var(--act); color: var(--on-fill); font: inherit; font-size: var(--f-input); font-weight: 700; cursor: pointer; }
-.login button:hover { background: var(--act-dark); }
+.login button { height: 42px; border: 0; border-radius: var(--r); background: var(--act); color: var(--on-act); font: inherit; font-size: var(--f-input); font-weight: 700; cursor: pointer; }
+.login button:hover { background: var(--act-hover); }
 .login .flash { margin-bottom: 12px; }
 /* 비밀번호 칸 안 오른쪽의 「보기」: 로그인 단추 모양을 물려받지 않는 글자 단추 */
 .login .pass-box { position: relative; display: flex; margin-bottom: 18px; }
 .login .pass-box input { flex: 1; min-width: 0; margin-bottom: 0; padding-right: 66px; }
-.login .pass-show { position: absolute; right: 0; top: 0; height: 100%; min-width: 60px; padding: 0 12px; background: none; color: var(--act); font-size: var(--f-lead); font-weight: 400; }
+.login .pass-show { position: absolute; right: 0; top: 0; height: 100%; min-width: 60px; padding: 0 12px; background: none; color: var(--act-text); font-size: var(--f-lead); font-weight: 400; }
 .login .pass-show:hover { background: none; text-decoration: underline; }
 .login .help { margin: 14px 0 0; text-align: center; font-size: var(--f-lead); line-height: var(--l20); color: var(--muted); word-break: keep-all; }
 
@@ -374,7 +384,8 @@ form[data-busy] button[type=submit], form[data-busy] button:not([type]) { opacit
 /* 누른 단추에는 글자 자리에 「저장 중」·「처리 중」(ActionForm 이 data-wait 로 단다). 단추 폭은 그대로라 옆 단추가 밀리지 않는다 */
 button[data-wait] { position: relative; opacity: 1 !important; color: transparent !important; }
 button[data-wait]::after { content: attr(data-wait); position: absolute; inset: 0; display: grid; place-items: center; color: var(--wait-fg, var(--ink)); font-size: var(--f-sub); white-space: nowrap; }
-.btn:is(.primary, .approve)[data-wait], .login button[data-wait] { --wait-fg: var(--on-fill); }
+.btn.approve[data-wait] { --wait-fg: var(--on-fill); }
+.btn.primary[data-wait], .login button[data-wait] { --wait-fg: var(--on-act); }
 td .btn.primary:not(.row-save)[data-wait] { --wait-fg: var(--act-dark); } /* 표 안 주 단추는 연한 면이라 짙은 글자 */
 .btn.danger[data-wait] { --wait-fg: var(--bad-text); }
 small.error, small.muted { font-weight: 400; font-size: var(--f-body); }
@@ -416,10 +427,10 @@ form.quote-entry { display: flex; flex-direction: column; gap: 8px; }
 input.bad, input[pattern]:user-invalid { border-color: var(--bad-text); background: var(--bad-soft); }
 /* 남이 먼저 고쳐 저장이 거절된 뒤, 두 사람이 같은 칸을 고친 곳(FormKeeper·LineCells, 동시-12): 노랗게 칠하고 아래에 다른 사람 값 */
 /* 표 줄 칸(.lines-tbl input.cell.in)이 자기 바탕을 따로 정해, 표 안 칸은 같은 깊이로 한 번 더 적는다 */
-[data-clash], [data-keep-own][data-clash] :is(input, select), .lines-tbl .cell.in[data-clash], .lines-tbl input.cell.in[data-clash]:focus { background-color: var(--warn-soft); border-color: var(--warn); }
+[data-clash], [data-keep-own][data-clash] :is(input, select), .lines-tbl .cell.in[data-clash], .lines-tbl input.cell.in[data-clash]:focus { background-color: var(--clash); border-color: var(--clash-line); }
 /* 여러 칸이 한 덩어리인 입력(keepGroup)의 묶음: 배치는 그대로 두고 묶기만 한다 */
 .keep-own { display: contents; }
-.clash-note { display: block; color: var(--warn); font-size: var(--f-body); margin: 2px 0 0; }
+.clash-note { display: block; color: var(--clash-line); font-size: var(--f-body); margin: 2px 0 0; }
 .clash-note .btn { margin-left: 4px; }
 /* 표 안에서는 긴 값이 표를 넓히지 않게: 폭은 0 으로 셈하고 칸 폭만큼만 쓰며(min-width), 안에서 줄을 바꾼다 */
 .lines-tbl .clash-note { box-sizing: border-box; width: 0; min-width: max(100%, 11em); text-align: left; white-space: normal; overflow-wrap: anywhere; }
@@ -444,7 +455,7 @@ th.grp { padding: 3px; border-bottom-color: var(--cell-grp); }
 .chip.no { color: var(--muted); white-space: nowrap; }
 /* 바로가기 버튼 묶음(균형-13): 같은 폭 세 칸 + 아래 줄 「실행가·페이먼트 등록」 전체. 예전엔 버튼마다 폭·색이 달라 계단처럼 3층으로 쌓였다 */
 /* 바로가기(균형-13): 위 줄 견적·완료보고서·복사는 글자 폭대로(가운데 칸이 글자만큼, 양옆이 남은 폭을 나눔 → 글자가 단추 밖으로 안 나감),
-   아래 줄은 자주 쓰는 「실행가·페이먼트 등록」 하나를 주 단추(파랑)로 칸 전체 폭에. 132px은 1440px 화면에서 표가 상자 안에 드는 폭(가로 밀림 없음) */
+   아래 줄은 자주 쓰는 「실행가·페이먼트 등록」 하나를 주 단추로 칸 전체 폭에. 132px은 1440px 화면에서 표가 상자 안에 드는 폭(가로 밀림 없음) */
 td.row-actions.go { width: 132px; min-width: 132px; }
 td.row-actions.go > .go-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 3px; margin: 0; }
 td.row-actions.go .go-grid > * { margin: 0; min-width: 0; }
@@ -468,7 +479,7 @@ td.step { position: relative; white-space: nowrap; }
 }
 @media screen and (min-width: 761px) { .m-projects td:is(.m-step, .step-now) { white-space: normal; } }
 /* 결재 칸(균형-02): 상태 글자와 버튼을 늘 한 줄에 둔다. 예전엔 버튼 묶음이 블록이라 상태 글자가 있는 줄만 버튼이 아래로 내려가
-   줄 높이가 26px·48px로 들쭉날쭉했다. 상태는 글자(초록·회색), 버튼은 파랑·빨강 테두리라 모양으로 갈린다.
+   줄 높이가 26px·48px로 들쭉날쭉했다. 상태는 글자(초록·회색), 버튼은 테두리라 모양으로 갈린다.
    휴대폰 카드(.m-cards)는 칸 안에서 위아래로 쌓으므로 PC 폭에서만 */
 @media screen and (min-width: 761px) {
   :is(td.step, .step-set) > :not(.printonly, .step-set) { display: inline-block; vertical-align: middle; }
@@ -482,8 +493,8 @@ td.step { position: relative; white-space: nowrap; }
 td details.reject[open] { display: inline-block; }
 td details.reject[open] > form { position: fixed; top: var(--pop-top, 0); left: var(--pop-left, 0); z-index: var(--z-pop); width: 260px; margin: 0; padding: 8px; background: var(--surface); border: 1px solid var(--field-line); box-shadow: var(--sh-pop); flex-direction: column; text-align: left; white-space: normal; }
 td details.reject[open] > form label { display: flex; flex-direction: column; gap: 2px; font-size: var(--f-body); }
-td:is(.name, .ev, .co) a:not(.btn) { color: inherit; font-weight: 500; } /* 이름은 표에서 가장 많은 링크라 글자색으로 두고, 올리면 파랑 */
-td:is(.name, .ev, .co) a:not(.btn):hover { color: var(--act); }
+td:is(.name, .ev, .co) a:not(.btn) { color: inherit; font-weight: 500; } /* 이름은 표에서 가장 많은 링크라 글자색으로 두고, 올리면 밑줄 */
+td:is(.name, .ev, .co) a:not(.btn):hover { color: var(--act-text); }
 td.code { font-variant-numeric: tabular-nums; }
 /* 결재 단추가 있는 칸은 「대기」 글자를 숨겨 한 줄로. 인쇄에는 단추가 빠지므로 글자를 남긴다 */
 @media screen { td.step:has(.row-actions) .chip.no { display: none; } }
@@ -682,7 +693,7 @@ html[data-pop] .main { padding: 10px; }
 th.sortable { position: relative; cursor: pointer; }
 th.sortable > a { color: inherit; text-decoration: none; }
 th.sortable > a::after { content: ""; position: absolute; inset: 0; }
-th.sortable:hover { color: var(--act); }
+th.sortable:hover { color: var(--act-text); }
 th.sortable:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
 th.sortable > a:focus { outline: none; }
 /* ▲▼는 칸 오른쪽 위 구석에 띄운다: 글자 옆에 두면 좁은 칸이 넓어져 1366px 화면에서 표가 밀린다 */
@@ -729,7 +740,7 @@ td.n.plus { color: var(--ok-text); }
 /* 보기 탭: 탭 이름은 한 줄(세로로 쪼개지지 않게), 폭이 모자라면 탭 줄을 옆으로 민다(휴대폰 표와 같은 방식). 밑줄은 안쪽 그림자로 그려 옆으로 밀어도 고른 탭이 밑줄을 덮는다 */
 .seg-tabs { display: flex; gap: 4px; margin: 0 0 10px; box-shadow: inset 0 -1px var(--line); overflow-x: auto; overflow-y: hidden; }
 .seg-tabs a { position: relative; flex: none; white-space: nowrap; padding: 7px 14px; font-size: var(--f-lead); color: var(--muted); border: 1px solid transparent; border-bottom: 0; text-decoration: none; }
-.seg-tabs a[aria-current="page"] { color: inherit; font-weight: 700; box-shadow: inset 0 -2px var(--act); }
+.seg-tabs a[aria-current="page"] { color: inherit; font-weight: 700; box-shadow: inset 0 -2px var(--nav-mark); }
 .basis-gaps td.l { text-align: left; }
 @media screen and (max-width: 760px) {
   .basis-sum { grid-template-columns: 1fr; }
@@ -825,14 +836,14 @@ td.n.plus { color: var(--ok-text); }
   .tabbar a, .tabbar button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: var(--tab-h); margin: 0; padding: 6px 2px; border: 0; background: none; font: inherit; font-size: var(--f-sub); line-height: var(--l14); color: var(--muted); cursor: pointer; white-space: nowrap; }
   .tabbar a:hover { text-decoration: none; }
   .tabbar .icon, .tab-sheet .icon { width: 22px; height: 22px; stroke-width: 1.8; }
-  .tabbar .on { color: var(--act-text); font-weight: 700; }
+  .tabbar .on { color: var(--nav-on-fg); background: var(--nav-on); font-weight: 700; }
   /* 「전체」 창은 브라우저 대화창(dialog): 화면 전체를 덮는 투명한 판 위에 메뉴 목록만 아래쪽에 띄운다. 어두운 바탕은 ::backdrop */
   .tab-sheet[open] { display: block; position: fixed; inset: 0; z-index: var(--z-win); width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; }
   .tab-sheet::backdrop { background: var(--veil); }
   .tab-sheet ul { position: absolute; left: 0; right: 0; bottom: calc(var(--tab-h) + env(safe-area-inset-bottom)); max-height: calc(100dvh - var(--tab-h) - env(safe-area-inset-bottom) - var(--top-h) - 12px); overflow-y: auto; list-style: none; margin: 0; padding: 8px 0; background: var(--surface); border-radius: var(--r3) var(--r3) 0 0; box-shadow: var(--sh-sheet); }
   .tab-sheet a { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 18px; font-size: var(--f-mbtn); color: var(--fg); }
   .tab-sheet a:hover { text-decoration: none; }
-  .tab-sheet li.on a { color: var(--act-text); font-weight: 700; }
+  .tab-sheet li.on a { color: var(--nav-on-fg); background: var(--nav-on); font-weight: 700; }
   html[data-pop] .tabbar, html[data-pop] .tab-sheet { display: none; }
   .login input { font-size: var(--f-input); height: 46px; }
   .login button { height: 48px; }
@@ -870,7 +881,7 @@ td.n.plus { color: var(--ok-text); }
   .pager .mo { display: inline-flex; }
   .pager a, .pager > span { min-width: 40px; min-height: var(--touch); display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; font-size: var(--f-m); }
   .pager a { background: var(--surface); }
-  .pager span.cur { background: var(--act); color: var(--on-fill); }
+  .pager span.cur { background: var(--act); color: var(--on-act); }
   .main .stats { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r2); padding: 10px 12px; font-size: var(--f-m); gap: 6px 16px; }
   /* 한국어는 낱말 가운데서 줄을 바꾸지 않는다(「주세/요」처럼 한두 글자만 떨어지던 것, 균형-01) */
   .main { word-break: keep-all; overflow-wrap: break-word; }
@@ -928,7 +939,7 @@ td.n.plus { color: var(--ok-text); }
   .m-cards thead th.sortable { box-shadow: none; display: block; flex: none; padding: 7px 12px; border: 1px solid var(--field-line); border-radius: var(--r-pill); background: var(--surface); color: var(--fg); font-size: var(--f-lead); line-height: var(--l20); font-weight: 400; white-space: nowrap; }
   .m-cards thead th.sortable br, .m-cards thead th.sortable .sub { display: none; }
   .m-cards thead th.sortable .arr { position: static; display: none; margin-left: 4px; font-size: var(--f-mark); }
-  .m-cards thead th.sortable.sorted { background: var(--act); border-color: var(--act); color: var(--on-fill); font-weight: 600; }
+  .m-cards thead th.sortable.sorted { background: var(--act); border-color: var(--act); color: var(--on-act); font-weight: 600; }
   .m-cards thead th.sortable.sorted .arr { display: inline; }
   :is(.m-cards, .m-lines) :is(tbody, tfoot) tr { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px 10px; align-items: start; margin: 0 0 10px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r2); }
   :is(.m-cards, .m-lines) tbody tr.done { background: var(--done-row); }
@@ -1125,7 +1136,7 @@ html { scroll-padding-bottom: calc(var(--dock-h, 0px) + var(--toast-h, 0px)); }
 
 /* ───── 페이먼트 표 안의 새 줄 (「줄 추가」) ───── */
 .lines-tbl tr.new-row td { background: var(--pick-soft); }
-/* 저장하지 않은 항목: 줄 왼쪽 파란 선. 노랑은 두 사람이 다르게 고친 칸([data-clash])의 뜻이라 쓰지 않는다 */
+/* 저장하지 않은 항목: 줄 왼쪽 진한 선. 노랑 칸은 두 사람이 다르게 고친 칸([data-clash])의 뜻이라 쓰지 않는다 */
 @media screen { .lines-tbl tr:has(> .row-actions > [data-unsaved]) > td:first-child { box-shadow: inset 3px 0 var(--accent); } }
 /* 휴대폰은 표를 옆으로 밀어 왼쪽 선이 가려지므로 줄 밑에 긋는다 */
 @media screen and (max-width: 760px) { .lines-tbl tr:has(> .row-actions > [data-unsaved]) > td { box-shadow: inset 0 -2px var(--accent); } }
@@ -1327,7 +1338,7 @@ td .fv-open { position: relative; }
 td .fv-open::after { content: ""; position: absolute; inset: -5px -6px; }
 .pf .chip, .fv .chip { display: inline-block; white-space: nowrap; }
 /* 파일을 끌고 있을 때 창 위쪽 끝에 뜨는 안내: 증빙 칸이 화면 밖에 있어도 보인다 */
-.pf-drophint { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: var(--z-win); max-width: calc(100vw - 32px); padding: 10px 18px; border: 2px dashed var(--on-fill); border-radius: var(--r); background: var(--act); color: var(--on-fill); font-size: var(--f-m); font-weight: 700; line-height: var(--l20); box-shadow: var(--sh-pop); pointer-events: none; }
+.pf-drophint { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: var(--z-win); max-width: calc(100vw - 32px); padding: 10px 18px; border: 2px dashed var(--on-act); border-radius: var(--r); background: var(--act); color: var(--on-act); font-size: var(--f-m); font-weight: 700; line-height: var(--l20); box-shadow: var(--sh-pop); pointer-events: none; }
 /* 내려받기(Download)를 못 했을 때 단추 곁 안내 */
 .dl-msg { max-width: 420px; padding: 4px 8px; border-radius: var(--r-s); background: var(--bad-soft); color: var(--bad-text); font-size: var(--f-body); line-height: var(--l18); white-space: normal; word-break: keep-all; }
 
@@ -1461,7 +1472,7 @@ td.pick-cell:has(> .line-move) { text-align: left; }
   .line-move > .line-grip:active { cursor: grabbing; }
   .lines-tbl tr:has(.line-grip[data-on]) > td { background: var(--pick-soft); }
 }
-.line-drop { position: fixed; z-index: var(--z-over); height: 3px; margin-top: -2px; background: var(--act); pointer-events: none; }
+.line-drop { position: fixed; z-index: var(--z-over); height: 3px; margin-top: -2px; background: var(--accent); pointer-events: none; }
 .line-drag { position: fixed; z-index: var(--z-over2); max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 8px; border-radius: var(--r-s); background: var(--ink); color: var(--on-fill); font-size: var(--f-body); pointer-events: none; }
 /* 항목을 고르는 동안에는 합계와 「그룹페이먼트」가 화면 아래에 붙어 따라온다(표가 길면 맨 아래까지 내려가야 보였다). 그동안 단추 줄의 같은 단추는 숨긴다 */
 .pick-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px; font-size: var(--f-lead); background: var(--surface); border: 1px solid var(--field-line); border-radius: var(--r-s); }
@@ -1491,7 +1502,7 @@ tr.arrived > td { background: var(--pick); }
 /* 위 띠의 전체 찾기 칸: PC에만. 휴대폰은 「전체」 메뉴의 「전체 찾기」로 간다. .rail-toggle 의 margin-right:auto 가 칸들을 오른쪽으로 민다 */
 .topbar .search-box { flex: 0 1 280px; }
 .topbar .search-box input[type=search] { flex: 1 1 auto; border-color: transparent; border-radius: var(--r-s); }
-.topbar .bar .search-box .btn { border: 1px solid var(--field-line); background: transparent; color: var(--top-fg); padding: var(--pad-btn-s); min-width: 44px; }
+.topbar .bar .search-box .btn { border: 1px solid var(--btn-line); background: transparent; color: var(--top-fg); padding: var(--pad-btn-s); min-width: 44px; }
 .topbar .who { white-space: nowrap; }
 @media screen and (max-width: 760px) { .topbar .search-box, .topbar .bar .big-toggle, .topbar .bar .all-out-bar { display: none; } }
 
@@ -1516,7 +1527,7 @@ tr.arrived > td { background: var(--pick); }
 .flash.site-note.trial { background: var(--warn-soft); }
 .flash.site-note.notice { background: var(--pick-soft); }
 .source-note { margin: 8px 2px 0; font-size: var(--f-body); color: var(--muted); }
-.source-note.bad { color: var(--bad-text); font-weight: 600; }
+.source-note.bad { color: var(--note-bad); font-weight: 600; text-decoration: underline var(--note-mark) .5em; text-underline-offset: -.32em; text-decoration-skip-ink: none; } /* 글자 아래 절반에 형광펜 */
 html[data-pop] :is(.site-note, .source-note) { display: none; }
 
 /* 크게 보기(불편-56): 12px 를 14px 로, 단추·칸도 같은 비율로. 휴대폰 폭은 이미 커서 바꾸지 않는다 */
