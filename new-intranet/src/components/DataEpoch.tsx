@@ -14,23 +14,27 @@ let opened: string | null = null;
 
 /** 새로 연 화면에 보일 말(안내 칸 error 로 싣는다) */
 const CHANGED = "로그인한 직원이 바뀌어 화면을 새로 열었습니다. 앞 직원이 적거나 체크하고 저장하지 않은 것은 지웠습니다.";
+let why = CHANGED;
 /**
- * 다른 탭에서 다른 직원으로 로그인했으면 이 문서는 앞 직원의 것이다: 앞 직원이 체크하고 적고 안내받은 것을 모두 버리고 문서를 새로 연다.
+ * who(서버가 지금 확인한 직원)가 이 문서를 연 직원과 다르면 앞 직원이 체크하고 적고 안내받은 것을 모두 버리고 문서를 새로 연다.
  * 새로 읽기만 하면 바뀌지 않은 칸은 그대로 남아, 앞 직원이 체크한 건이 새 직원의 여러 건 저장에 들어갔다. 기능마다 따로 가리지 않고 여기 한 곳에서 한다.
- * 새 직원의 화면을 받기 전에 저장을 누르면 서버가 받지 않는다(WHO_HEADER, action.enter).
- * 화면에 그려지기 전에 한다(useLayoutEffect): 그 뒤에 도는 되채우기(FormKeeper)가 앞 직원 것을 쓰지 않게.
+ * 문서의 주인은 바꾸지 않는다: 새로 여는 것을 멈추거나 그 전에 저장을 누르면 서버가 받지 않는다(WHO_HEADER, action.ownScreen).
+ * 부르는 곳은 둘이다: 화면 틀을 새로 받은 때(useOwner), 그리고 메뉴로 옮기거나 탭으로 돌아온 때(SiteNotes. 메뉴로 옮기면 틀은 다시 오지 않는다)
  */
+export function leaveIfOther(who: string) {
+  const was = ownerNow();
+  if (!was || was === who) return;
+  forgetKept();
+  dropDirty(); // 「떠날까요?」를 묻지 않는다
+  // 방금 저장이 거절된 안내가 주소에 있으면 그것을 보인다. 새로 열리기 전에 다시 불려도(두 곳이 부른다) 그 안내를 덮지 않는다
+  why = new URLSearchParams(location.search).get("error") ?? why;
+  location.replace(withMsg(location.pathname + location.search, why, "error"));
+}
+/** 화면에 그려지기 전에 한다(useLayoutEffect): 그 뒤에 도는 되채우기(FormKeeper)가 앞 직원 것을 쓰지 않게 */
 export function useOwner(who: string) {
   useLayoutEffect(() => {
-    const was = ownerNow();
-    if (was && was !== who) {
-      forgetKept();
-      dropDirty(); // 「떠날까요?」를 묻지 않는다
-      // 방금 저장이 거절된 안내가 주소에 있으면 그것을 보인다
-      if (new URLSearchParams(location.search).has("error")) location.reload();
-      else location.replace(withMsg(location.pathname + location.search, CHANGED, "error"));
-    }
-    setOwner(who);
+    if (!ownerNow()) setOwner(who);
+    leaveIfOther(who);
   }, [who]);
 }
 

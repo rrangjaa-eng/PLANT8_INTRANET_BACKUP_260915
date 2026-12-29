@@ -40,8 +40,8 @@ export function writeTab(key: string, value: unknown): boolean {
 export const whoNow = () => (typeof document === "undefined" ? "" : document.querySelector<HTMLElement>("[data-who]")?.dataset.who ?? "");
 
 /**
- * 이 문서(탭)의 화면을 연 직원. 다른 탭에서 다른 직원으로 로그인해도, 새 직원의 화면을 받기 전까지 이 화면은 앞 직원의 것이다(DataEpoch.useOwner).
- * 스스로 로그아웃하면 비운다(FormKeeper.forgetKept): 이어서 로그인한 사람은 바뀐 것이 아니라 새로 온 것이다
+ * 이 문서(탭)의 화면을 연 직원. 문서를 연 때 한 번 정하고 문서가 바뀔 때까지 바꾸지 않는다(DataEpoch.useOwner): 도중에 바꾸거나 비우면
+ * 앞 직원이 고른 것이 남은 화면이 새 직원의 것으로 보여 서버가 막지 못한다. 스스로 로그아웃한 때만 비운다(FormKeeper 의 /login)
  */
 let owner = "";
 export const ownerNow = () => owner;

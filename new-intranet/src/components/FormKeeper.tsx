@@ -776,7 +776,6 @@ export function keptForm(): boolean {
  * 보낸 등록의 표(p8once)는 남기고 적은 내용만 지운다: 답이 끊긴 등록을 다시 눌러도 한 번만 등록되게.
  */
 export function forgetKept() {
-  setOwner("");
   [...stops].forEach((stop) => stop());
   looking.clear();
   held.clear();
@@ -949,7 +948,10 @@ export function FormKeeper() {
     if (pathname === "/login") {
       markBase(true);
       // 주소에 아무것도 없으면 스스로 로그아웃한 것이다(login/actions.logoutAction). 로그인이 풀린 것이면 돌아갈 곳(next)·까닭(expired)이 붙어 온다
-      if (!query) return forgetKept();
+      if (!query) {
+        setOwner(""); // 이어서 로그인한 사람은 바뀐 것이 아니라 새로 온 것이다. 화면의 주인을 비우는 곳은 여기뿐이다
+        return forgetKept();
+      }
       const mine = load(KEY_LOGIN);
       if (mine?.main && !stale(mine) && hasErr) restore(mine.main);
       store(KEY_LOGIN, null);

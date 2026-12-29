@@ -28,7 +28,7 @@ const src = (f: string) => fs.readFileSync(path.join(process.cwd(), f), "utf8");
 
 describe("모든 화면의 안내", () => {
   beforeEach(() => {
-    user.now = { neo_num: 1 };
+    user.now = { neo_no: 7 };
     old.is = false;
     Object.assign(state, { held: false, syncFails: false, sync: null, cut: null, settings: { notice: "", noticeUntil: "" } });
     forgetSiteNotes();
@@ -46,6 +46,10 @@ describe("모든 화면의 안내", () => {
     expect((await (await GET()).json()).blocked).toBe("자료가 바뀜");
     state.held = true;
     expect((await (await GET()).json()).blocked).toBe(RESTORE_HOLD_MSG);
+  });
+  it("지금 로그인한 직원 번호를 준다: 틀이 준 번호와 같은 꼴이라야 같은 직원의 화면을 새로 열지 않는다", async () => {
+    expect((await (await GET()).json()).who).toBe("7");
+    expect(src("src/app/(app)/layout.tsx")).toContain("who={String(me.neo_no)}");
   });
   it("로그인하지 않았으면 아무것도 주지 않는다", async () => {
     user.now = null;

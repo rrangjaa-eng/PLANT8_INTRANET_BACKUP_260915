@@ -72,6 +72,17 @@ describe("좁은 PC의 입력 표", () => {
     const byWindow = rules.filter((r) => /max-width/.test(r.ctx) && !r.ctx.includes("@container") && r.ctx !== PHONE && r.sel.some((x) => x.startsWith(".lines-tbl")));
     expect(byWindow.map((r) => r.sel[0])).toEqual([]);
   });
+  it("위의 폭 규칙이 가리키는 상자·칸이 실제 실행가 표에 있다", () => {
+    const page = src("app/(app)/projects/[id]/lines/page.tsx"), cells = src("components/LineCells.tsx");
+    // 폭을 재는 상자(lines)가 표를 바로 감싸고, 실행가 표는 하나다
+    expect(page.match(/lines-tbl/g)).toHaveLength(1);
+    const table = /<div className="tbl-wrap tbl-cyan lines-tbl">\s*<table>([\s\S]*?)<\/table>/.exec(page)![1];
+    for (const x of ["<LineCells", "<LineMove", 'className="c pick-cell"', 'className="row-actions"', 'type="checkbox"']) expect(table, x).toContain(x);
+    expect(cells.match(/<td className="pick">/g)!.length).toBeGreaterThanOrEqual(2);
+    expect(cells.match(/<td className="few">/g)).toHaveLength(2);
+    for (const x of ['className="row-actions"', 'className="adjust-remark"', 'name="l_company"']) expect(cells, x).toContain(x);
+    expect(src("components/LineOrder.tsx")).toContain("line-move");
+  });
   it("가장 좁은 PC 폭에서는 업체 칸을 줄여 페이먼트 목록이 옆으로 밀리지 않는다", () => {
     const w = px(val(":root", "--co-w", `@media screen and (min-width: ${BREAKPOINTS.phoneMax + 1}px) and (max-width: ${BREAKPOINTS.tightPcMax}px)`));
     expect(w).toBeGreaterThan(100);
