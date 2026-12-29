@@ -45,6 +45,8 @@ export const LOGIN_LOCKED = "로그인 잠김";
 export const SYSTEM_ACTOR = "system";
 /** 작업은 처리됐지만 내용을 기록하지 못했을 때의 작업 이름 */
 export const LOST_ACTION = "기록 실패";
+/** 앱이 스스로 치운 증빙(떨어진 것·보관 기간이 지난 것)의 작업 이름. 사람이 저장한 것도, 페이먼트를 삭제한 것도 아니다(repo/lastEdit 이 뺀다) */
+export const FILE_SWEEP_ACTION = "증빙 정리";
 /** 회계 원장 대조표 저장의 메모. 종류는 「프로젝트」로 남지만 프로젝트 화면의 내용은 바뀌지 않는다(repo/lastEdit 이 가려낸다) */
 export const ledgerNote = (year: number | string) => `${year}년 회계 원장 대조표`;
 /** 보관 기간(년). 열람 1년, 페이먼트는 증빙 파일과 같은 기간(파일이 남아 있는 동안 누가 추가·제외했는지도 알 수 있게), 나머지 5년 */

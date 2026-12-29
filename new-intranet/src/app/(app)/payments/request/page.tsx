@@ -14,9 +14,10 @@ import { taxCalcBy, taxNameOf } from "@/lib/taxFormula";
 import { payGap, payNotes, requestAmounts, savedAmounts } from "@/lib/payAmount";
 import { PayDateReason } from "@/components/PayDateReason";
 import { readPayment } from "@/lib/repo/paymentRead";
+import { shownAccount, UNSURE_ACCOUNT } from "@/lib/bankAccount";
 import { accountComplete, payeesOf, payeesVer, registeredAccountCheck } from "@/lib/repo/accounts";
 import { getLines } from "@/lib/repo/lines";
-import { accountEdits, dueChanges, sameMoneyOf, SIGN } from "@/lib/repo/paymentSigns";
+import { accountEdits, dueChanges, SIGN } from "@/lib/repo/paymentSigns";
 import { CopyButton } from "@/components/CopyButton";
 import { DueMoved } from "@/components/PayCells";
 import { canSeePayment, canWritePayment, execSum, frozenPayOf, nextAwaiting, PAYMENT_VER } from "@/lib/repo/payments";
@@ -106,6 +107,8 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   const auto = distinct === 1 ? payees[0] : undefined;
   // 저장된 입금 계좌(업체 이름·계좌). 인쇄본은 늘 이것 하나만 쓴다: 업체가 바뀐 저장 전 화면에서 인쇄해도 「옛 업체 이름 + 새 업체 계좌」가 섞이지 않게
   const savedAcc = got?.account;
+  // 보이는 입금 계좌는 모두 이것(확실하지 않으면 원문). savedAcc 의 나눈 값은 견주는 데만 쓴다
+  const showAcc = savedAcc && shownAccount(savedAcc);
   // 입력 칸의 입금 계좌: 업체가 바뀌었으면 새 업체(payeeOf)의 등록 계좌, 아니면 저장된 것
   const acc = savedAcc && !companyChanged ? savedAcc : { bank: auto?.bank ?? "", account: auto?.account ?? "", holder: auto?.holder ?? "", sure: true, raw: "" };
   // 등록자: 새로 쓰면 나, 저장된 요청서는 등록자 칸의 사람. 등록자 칸이 빈 옛 요청서를 여는 사람으로 채우지 않는다
@@ -167,12 +170,12 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   // 입금 계좌가 업체 등록 계좌와 다르면 결재자가 알 수 있게 크게 보여 준다 (표시만 하고 승인은 막지 않는다)
   // 승인·이체는 저장된 요청서로 하므로 저장된 업체와 저장된 계좌를 짝지어 견준다(업체가 바뀐 화면에서도 새 업체와 옛 계좌를 섞지 않는다)
   const regCheck = savedAcc && accountComplete(savedAcc) ? await registeredAccountCheck(company, savedAcc) : undefined;
-  // 결재자에게 보이는 표시: 업체 계좌가 최근 바뀜, 같은 업체·금액이 다른 건에도 있음, 반려 뒤 바뀐 것. 보이기만 하고 승인을 막지 않는다
+  // 결재자에게 보이는 표시: 업체 계좌가 최근 바뀜, 반려 뒤 바뀐 것. 보이기만 하고 승인을 막지 않는다
   // 업체가 바뀐 화면은 새로 채운 업체(payeeOf)의 계좌가 바뀐 것도 따로 보인다
   const payCompanies = [...new Set([company, payeeOf].map((x) => x.trim()))];
-  const [edits, same, changed, movedDue, next] = existing
-    ? await Promise.all([accountEdits(payCompanies), sameMoneyOf(me, existing), stage === "open" ? got!.changed : null, dueChanges([existing]), nextAwaiting(existing.num, me)])
-    : [null, null, null, null, null];
+  const [edits, changed, movedDue, next] = existing
+    ? await Promise.all([accountEdits(payCompanies), stage === "open" ? got!.changed : null, dueChanges([existing]), nextAwaiting(existing.num, me)])
+    : [null, null, null, null];
   const canDecide = !!existing && paymentActions(me, existing).some((a) => a.endsWith("Approve"));
   const companyDiffers = !!existing && (lineCompany.length !== 1 || lineCompany[0] !== (existing.com_name ?? "").trim());
   // 지금 견적 줄의 업체가 저장된 업체와 다르다(줄이 모두 지워진 것은 따로 알린다)
@@ -193,12 +196,12 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   return (
     // key: 「다음 결재 건」처럼 주소의 번호만 바뀌면 화면이 칸을 그대로 두어 앞 건의 금액·계좌가 남는다. 건이나 채울 값이 바뀌면 칸을 새로 만든다
     <div key={existing ? `${existing.num}|${verOf(existing, PAYMENT_VER)}|${sumExec}|${payeeOf}` : `new|${proNum}|${lineNums.join(",")}`} className={existing ? "report has-print m-page" : "report m-page"}>
-      {existing && savedAcc && (
+      {existing && showAcc && (
         <PaymentPrint
           no={existing.num} registered={showDate(existing.app_date)} client={p.client_kor ?? ""} project={p.project_name ?? ""} eventDate={showDates(p.project_date)} place={p.project_place ?? ""}
           company={company} writer={writerName}
           supply={won(supply)} tax={taxNameOf(existing.tax)} taxAmount={printTax} pay={won(printPay)} payDate={showDate(existing.pay_date)} payDateReason={dateReason} dueDate={showDate(due)}
-          bank={savedAcc.sure ? savedAcc.bank : ""} account={savedAcc.sure ? savedAcc.account : savedAcc.raw} holder={savedAcc.sure ? savedAcc.holder : ""} contact={existing.pay_name ?? ""} phone={existing.pay_phone ?? ""}
+          bank={showAcc.bank} account={showAcc.account} holder={showAcc.holder} contact={existing.pay_name ?? ""} phone={existing.pay_phone ?? ""}
           lines={lines.map((l) => ({ num: l.num, name: `${l.cate1_name ?? ""} / ${l.cate2_name ?? ""}`, price: won(l.quo_price ?? 0), qty: won(l.quo_soo ?? 0), day: won(l.quo_day ?? 0), expect: won(l.quo_expect ?? 0), execute: won(l.quo_execute ?? 0) }))}
           sumExpect={won(sumExpect)} sumExecute={won(sumExec)} remark={existing.remark ?? ""}
           signs={signs} notes={notes} site={st.siteName} printed={{ at: Date.now(), by: personName(me.neo_name, me.neo_id) }}
@@ -244,9 +247,9 @@ async function requestView(me: Member, raw: Query, st: Settings) {
         <dt>업체</dt><dd>{company}</dd>
         <dt>등록자</dt><dd>{writerName}</dd>
         {existing && <><dt>등록일</dt><dd>{showDate(existing.app_date)}</dd></>}
-        {savedAcc && (savedAcc.account || savedAcc.raw) && (
+        {showAcc?.account && (
           <><dt>입금 계좌</dt><dd>
-            {savedAcc.sure ? <>{savedAcc.bank} {savedAcc.account} {savedAcc.holder} <CopyButton text={savedAcc.account} what="계좌번호" /></> : <>{savedAcc.raw} <span className="error">예전 자료라 계좌번호를 확실히 가려내지 못했습니다. 업체에 확인해 주세요.</span></>}
+            {showAcc.bank} {showAcc.account} {showAcc.holder} {showAcc.sure ? <CopyButton text={showAcc.account} what="계좌번호" /> : <span className="error">{UNSURE_ACCOUNT}</span>}
             {lineMoved && <span className="error"> 바뀌기 전 업체 「{company}」의 계좌입니다. 계좌를 다시 확인해 주세요.</span>}
           </dd></>
         )}
@@ -271,7 +274,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
 
       {regCheck && (regCheck.match === "differs" || regCheck.match === "holder") && (
         <p className="pay-gap noprint" role="alert">
-          <span className="chip danger">{ACCOUNT_DIFF[regCheck.match].label}</span> 입금 계좌 {savedAcc?.bank} {savedAcc?.account} {savedAcc?.holder}
+          <span className="chip danger">{ACCOUNT_DIFF[regCheck.match].label}</span> 입금 계좌 {showAcc?.bank} {showAcc?.account} {showAcc?.holder}
           {regCheck.registered.length
             ? <> · 업체 등록 계좌: {regCheck.registered.map((a) => `${a.bank} ${a.account} ${a.holder}`.trim()).join(" / ")}</>
             : <> · 「{company}」{josa(company, "은는")} 업체 등록에 확인된 계좌가 없습니다</>}
@@ -287,13 +290,6 @@ async function requestView(me: Member, raw: Query, st: Settings) {
           : <>업체 등록 계좌가 {showDate(edited.at)}에 {edited.who} 님에 의해 바뀌었습니다{edited.before || edited.after ? ` (${edited.before || "없음"} → ${edited.after || "없음"})` : ""}</>
         }. 업체에 맞는 계좌인지 확인해 주세요.</p>
       ))}
-      {same && same.list.length + same.hidden > 0 && (
-        <p className="pay-gap noprint" role="note">
-          <span className="chip danger">{SIGN.same}</span> 같은 업체에 같은 금액의 페이먼트가 다른 건에도 있습니다. 나눠 낸 것인지 확인해 주세요.{" "}
-          {same.list.slice(0, 5).map((x, i) => <span key={x.num}>{i ? ", " : ""}<Link href={`/payments/request?num=${x.num}`}>P.NO {x.num}</Link> {x.project_name} ({showDate(x.app_date)})</span>)}
-          {same.list.length > 5 ? ` 그 밖에 ${same.list.length - 5}건` : ""}{same.hidden ? `${same.list.length ? " · " : ""}볼 수 없는 페이먼트 ${same.hidden}건` : ""}
-        </p>
-      )}
       {notes.map((n) => (
         <p key={n.label} className="pay-gap noprint" role="note"><span className="chip danger">{n.label}</span> {n.text}</p>
       ))}

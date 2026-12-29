@@ -3,7 +3,7 @@
  * 그 건을 저장한 기록만 본다: 업체명·분류·팀 이름을 원본에서 바꿔 이 화면의 글자가 함께 바뀐 것은 원본의 기록에만 남는다(그래서 글도 「마지막 저장」이다).
  * 부르는 화면이 그 건을 볼 수 있는지 먼저 확인한 뒤에 부른다. 바뀐 값은 읽지 않는다.
  */
-import { LIVE_SAVES, LOST_ACTION, ledgerNote, movedOut, SYSTEM_ACTOR, type AuditKind } from "../audit";
+import { FILE_SWEEP_ACTION, LIVE_SAVES, LOST_ACTION, ledgerNote, movedOut, SYSTEM_ACTOR, type AuditKind } from "../audit";
 import { KIND_LABEL } from "../auditLabels";
 import { rows, pool, type Db } from "../db";
 import { APPROVAL_ACTIONS } from "./projects";
@@ -25,8 +25,9 @@ const NOT_LEDGER = "COALESCE(detail, '') NOT LIKE ?";
 const LEDGER_LIKE = `%"note":"${ledgerNote("____")}%`;
 /** 전환하면 업무 자료를 예전 인트라넷 것으로 바꾸고 변경 기록만 남긴다. 그 앞 기록은 시험 기간의 것이라 같은 번호의 다른 자료에 붙을 수 있다 */
 const AFTER_CUTOVER = "created_at >= COALESCE((SELECT finished_at FROM app_cutover WHERE id = 1 AND status = 'done'), '1000-01-01')";
-/** 결재와 자동 승인 풀림은 내용을 저장한 것이 아니다(불편-37: 내용을 마지막으로 저장한 사람). 누가 결재했는지는 화면의 승인 기록에 있다 */
-const NOT_APPROVAL = `action NOT IN (${APPROVAL_ACTIONS.map(() => "?").join(", ")})`;
+/** 저장이 아닌 작업. 앱이 스스로 치운 증빙도 뺀다. 결재와 자동 승인 풀림은 내용을 저장한 것이 아니다(불편-37: 내용을 마지막으로 저장한 사람). 누가 결재했는지는 화면의 승인 기록에 있다 */
+const NOT_SAVE = [...APPROVAL_ACTIONS, FILE_SWEEP_ACTION];
+const NOT_APPROVAL = `action NOT IN (${NOT_SAVE.map(() => "?").join(", ")})`;
 
 /**
  * 페이먼트의 바뀐 칸에 메모가 붙은 기록은 저장이 아니라 결재(반려·요청 취소로 지급예정일이 지워짐, 관리팀 승인과 함께 적음)나 가져오기에 딸려 바뀐 것이다(paymentAudit.auditDue, scripts/syncMerge noteCleared).
@@ -43,7 +44,7 @@ export async function lastEdit(of: LastEditOf, num: number, db: Db = pool()): Pr
     `SELECT id, created_at, actor_id, actor_name, kind, action FROM app_audit_log
       WHERE ${where} AND ${LIVE_SAVES.sql} AND ${NOT_LEDGER} AND ${NOT_APPROVAL} AND ${NOT_SIDE} AND ${AFTER_CUTOVER}
       ORDER BY id DESC LIMIT 1`,
-    [...params, ...LIVE_SAVES.params, LEDGER_LIKE, ...APPROVAL_ACTIONS],
+    [...params, ...LIVE_SAVES.params, LEDGER_LIKE, ...NOT_SAVE],
     db,
   );
   const found = await last(`${col} = ? AND kind IN (${kinds.map(() => "?").join(", ")})`, [num, ...kinds]);

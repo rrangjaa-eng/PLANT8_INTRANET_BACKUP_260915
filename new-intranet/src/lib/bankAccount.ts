@@ -44,6 +44,15 @@ export type Parsed = Account & { sure: boolean; note: string };
 export const rawAccountNote = (a?: { sure: unknown; raw?: string | null; note?: string | null }) =>
   a && !Number(a.sure) && a.raw ? `예전 계좌 칸: ${a.raw}${a.note ? ` (${a.note})` : ""}` : null;
 
+/** 확실히 가려내지 못한 계좌 옆에 붙이는 안내 */
+export const UNSURE_ACCOUNT = "예전 자료라 계좌번호를 확실히 가려내지 못했습니다. 업체에 확인해 주세요.";
+/**
+ * 페이먼트의 입금 계좌를 사람에게 보일 때의 값. 화면·바로 보기 창·인쇄가 모두 이것을 쓴다(tests/payment-signs.test.ts).
+ * 확실하지 않으면(sure 가 아니면) 나눈 값은 짐작이라 전화번호일 수도 있다: 은행·예금주는 비우고 원문만 준다
+ */
+export const shownAccount = (a: Account & { sure: unknown; raw: string }): Account & { sure: boolean } =>
+  a.sure ? { bank: a.bank, account: a.account, holder: a.holder, sure: true } : { bank: "", account: a.raw, holder: "", sure: false };
+
 const clean = (s: string) => s.replace(/\s+/g, " ").trim();
 /** 예금주 앞뒤의 구분 글자 정리: 「/ , : - 」, 「예금주」 같은 말머리, 짝 없는 괄호 */
 function tidyHolder(s: string) {

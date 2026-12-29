@@ -40,9 +40,9 @@ import {
 import { newOnceToken } from "@/lib/onceToken";
 import { lockTaxRules } from "@/lib/settings";
 import { TAX_NONE } from "@/lib/taxFormula";
-import { applyPaymentAction, deletePayment, PAYMENT_DELETE_VER, dropFrozenCalc, freezePayCalcs, countPayments, getPayment, LinesMoved, listPayments, lockPaymentWithLines, madeBy, nextAwaiting, PAYMENT_LOCK_TX, PAYMENT_BODY, PAYMENT_VER, paymentUnfinished, QUEUE_ORDER, requestedAt, saveDueChecked, saveDuesChecked, savePayment } from "@/lib/repo/payments";
+import { applyPaymentAction, deletePayment, PAYMENT_DELETE_VER, dropFrozenCalc, freezePayCalcs, countPayments, getPayment, LinesMoved, listPayments, lockPaymentWithLines, madeBy, nextAwaiting, PAYMENT_LOCK_TX, PAYMENT_BODY, PAYMENT_VER, paymentUnfinished, QUEUE_ORDER, requestedAt, saveDueChecked, savePayment } from "@/lib/repo/payments";
 import { dueSeenOf } from "@/lib/round";
-import { accountEdited, auditDue, dueChanges, sameMoneyOf } from "@/lib/repo/paymentSigns";
+import { accountEdited, auditDue, dueChanges } from "@/lib/repo/paymentSigns";
 import { payRecord } from "@/lib/repo/paymentAudit";
 import { changedSinceReject } from "@/lib/repo/paymentReject";
 import { awaitingCount } from "@/lib/repo/awaiting";
@@ -324,14 +324,15 @@ describe("결재 흐름 (로컬 DB)", () => {
     // 사람이 승인한 관리팀 단계는 되돌리지 못한다
     expect(canCancelRequest(admin, flags({ pay_wirteid: admin.neo_id, REQ_MANAGER: "Y", REQ_MANAGER_ID: admin.neo_id, REQ_ADMIN: "Y", last_action: "adminApprove" }))).toBe(false);
   });
-  it("지급예정일: 여러 건을 한 번에 저장하고, 기간으로 찾고, 바뀐 것은 전 날짜와 함께 보인다", async (ctx) => {
+  it("지급예정일: 관리팀만 저장하고, 기간으로 찾고, 바뀐 것은 전 날짜와 함께 보인다", async (ctx) => {
     if (!up) return ctx.skip();
     const a = await pay(staff), b = await pay(staff), draft = await pay(staff, "100,000", false);
-    const { savePayDues } = await actions();
-    const send = async (m: Member, due: string, ...nums: number[]) =>
-      call(savePayDues, m, { pick: nums.map(String), due_date: due, back: "/payments", ...Object.fromEntries(await Promise.all(nums.map(async (n) => [`_due_seen_${n}`, dueSeenOf((await getPayment(n))!)]))) });
+    const { savePayDue } = await actions();
+    const send = async (m: Member, due: string, n: number) =>
+      call(savePayDue, m, { num: String(n), due_date: due, back: "/payments", _due_seen: dueSeenOf((await getPayment(n))!), _due_shown: "" });
     expect(await send(staff, "2031-03-10", a)).toMatch(/관리팀만/);
-    expect(await send(admin, "2031-03-10", a, b, draft)).toMatch(/2건 저장했습니다.*저장하지/);
+    for (const n of [a, b]) expect(await send(admin, "2031-03-10", n)).toMatch(/msg=지급예정일을 저장/);
+    expect(await send(admin, "2031-03-10", draft)).toMatch(/error=/); // 승인요청 전
     expect((await listPayments({ gyear: "all", due_from: "2031-03-01", due_to: "2031-03-31" }, admin, 0, 50)).list.map((p) => p.num).sort()).toEqual([a, b].sort());
     // 거꾸로 적은 기간도 찾는다
     expect((await listPayments({ gyear: "all", due_from: "2031-03-31", due_to: "2031-03-01" }, admin, 0, 50)).total).toBe(2);
@@ -342,60 +343,33 @@ describe("결재 흐름 (로컬 DB)", () => {
     await auditDue(admin, (await getPayment(b))!, "2031-03-10", "2031-04-01"); // 지금 날짜와 안 맞는 기록은 보이지 않는다
     expect((await dueChanges([(await getPayment(b))!])).size).toBe(0);
   });
-  it("지급예정일: 화면을 연 뒤 다른 사람이 바꿨으면 한 건 저장·승인·여러 건 저장이 모두 덮지 않는다", async (ctx) => {
+  it("지급예정일: 화면을 연 뒤 다른 사람이 바꿨으면 저장·승인이 모두 덮지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
-    const { decidePayment, savePayDue, savePayDues } = await actions();
-    const a = await pay(staff), b = await pay(staff);
+    const { decidePayment, savePayDue } = await actions();
+    const a = await pay(staff);
     await act(a, "leaderApprove", lead);
     // 두 사람이 빈 화면을 열고, 앞사람이 먼저 저장했다
-    const [seenA, seenB] = [dueSeenOf((await getPayment(a))!), dueSeenOf((await getPayment(b))!)];
+    const seenA = dueSeenOf((await getPayment(a))!);
     await putDue(a, "2031-05-10");
     const old = { num: String(a), back: "/payments", due_date: "2031-05-20", _due_seen: seenA, _due_shown: "" };
     expect(await call(savePayDue, admin, old)).toMatch(/error=.*그사이 지급예정일이 2031\.05\.10로 바뀌었습니다.*2031\.05\.20/);
     expect(await call(decidePayment, admin, { ...old, action: "adminApprove", _seen: await seenOf(a), _round: await roundOf(a) })).toMatch(/error=.*그사이 지급예정일이 2031\.05\.10로 바뀌었습니다/);
     expect(await getPayment(a)).toMatchObject({ due_date: "2031-05-10", REQ_ADMIN: "N" });
-    // 여러 건: 바뀐 건만 건너뛰고 번호와 지금 날짜를 알린다
-    const many = await call(savePayDues, admin, { pick: [String(a), String(b)], due_date: "2031-05-20", back: "/payments", [`_due_seen_${a}`]: seenA, [`_due_seen_${b}`]: seenB });
-    expect(many).toMatch(new RegExp(`msg=지급예정일을 2031\\.05\\.20으로 1건 저장했습니다.*P\\.NO ${a}\\(지금 2031\\.05\\.10\\)`));
-    expect([(await getPayment(a))!.due_date, (await getPayment(b))!.due_date]).toEqual(["2031-05-10", "2031-05-20"]);
     // 지금 날짜를 본 화면이면 저장된다. 같은 날짜로 바뀌어 있었으면 막지 않는다
     expect(await call(savePayDue, admin, { ...old, _due_seen: dueSeenOf((await getPayment(a))!) })).toMatch(/msg=지급예정일을 저장/);
     expect(await call(savePayDue, admin, old)).toMatch(/msg=지급예정일이 그대로/);
   });
   it("지급예정일: 요청이 취소되었다가 다시 올라오면, 둘 다 빈 날짜여도 옛 화면의 날짜는 들어가지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
-    const { savePayDue, savePayDues } = await actions();
-    const a = await pay(staff), b = await pay(staff);
-    const seen = dueSeenOf((await getPayment(a))!), seenB = dueSeenOf((await getPayment(b))!);
+    const { savePayDue } = await actions();
+    const a = await pay(staff);
+    const seen = dueSeenOf((await getPayment(a))!);
     await act(a, "requestCancel", staff);
     await applyRequestAgain(a);
     expect(dueSeenOf((await getPayment(a))!)).not.toBe(seen);
     expect(await call(savePayDue, admin, { num: String(a), back: "/payments", due_date: "2031-05-20", _due_seen: seen, _due_shown: "" })).toMatch(/error=.*취소되었다가 다시 올라왔습니다/);
-    const many = await call(savePayDues, admin, { pick: [String(a), String(b)], due_date: "2031-05-20", back: "/payments", [`_due_seen_${a}`]: seen, [`_due_seen_${b}`]: seenB });
-    expect(many).toMatch(new RegExp(`1건 저장했습니다.*취소되었다가 다시 올라옴: P\\.NO ${a}`));
-    expect([(await getPayment(a))!.due_date ?? "", (await getPayment(b))!.due_date]).toEqual(["", "2031-05-20"]);
+    expect((await getPayment(a))!.due_date ?? "").toBe("");
   });
-  it("여러 건 저장: 하나도 저장하지 못하면 오류로 알리고, 삭제된 건도 적는다. 중간에 오류가 나면 하나도 저장하지 않는다", async (ctx) => {
-    if (!up) return ctx.skip();
-    const { savePayDues } = await actions();
-    const a = await pay(staff), b = await pay(staff), draft = await pay(staff, "100,000", false), gone = await pay(staff);
-    await delPayment(gone, staff);
-    const none = await call(savePayDues, admin, { pick: [String(draft), String(gone)], due_date: "2031-06-01", back: "/payments" });
-    expect(none).toMatch(new RegExp(`error=.*승인요청 전이거나 반려됨: P\\.NO ${draft} .*삭제됨: P\\.NO ${gone}`));
-    // b 의 지급예정일 줄을 다른 연결이 잡고 있어 b 저장이 실패한다: 앞서 적은 a 도 되돌려진다
-    await exec("INSERT INTO app_payment_due (pay_num, due_date, updated_by, updated_at) VALUES (?, '2031-01-01', 'x', '2026-12-28 00:00:00')", [b]);
-    const hold = await pool().getConnection();
-    try {
-      await hold.beginTransaction();
-      await hold.query("SELECT * FROM app_payment_due WHERE pay_num = ? FOR UPDATE", [b]);
-      expect(await call(savePayDues, admin, { pick: [String(b), String(a)], due_date: "2031-06-01", back: "/payments", [`_due_seen_${a}`]: dueSeenOf((await getPayment(a))!), [`_due_seen_${b}`]: dueSeenOf((await getPayment(b))!) })).toMatch(/error=/);
-    } finally {
-      await hold.rollback();
-      hold.release();
-    }
-    expect((await getPayment(a))!.due_date).toBeNull();
-    expect(await dueLogs(a)).toEqual([]); // 기록도 함께 되돌려진다
-  }, 40000);
   it("지급예정일 기록: 처음 날짜와 지금만 견주고, 반려로 지운 것도 기록하며 다시 적으면 한 번 바뀐 것으로 본다", async (ctx) => {
     if (!up) return ctx.skip();
     const n = await pay(staff);
@@ -686,24 +660,6 @@ describe("결재 흐름 (로컬 DB)", () => {
     await exec("DELETE FROM app_payment_due WHERE pay_num = ?", [n]);
     await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [n]); // 등록일을 옛날로 바꾼 건: 다른 시험이 「전부터 거래」로 보지 않게
   });
-  it("같은 업체·금액: 볼 수 없는 건은 번호 대신 수만", async (ctx) => {
-    if (!up) return ctx.skip();
-    const a = await pay(staff, "777,000"), b = await pay(staff, "777000"), l = await pay(lead, "777,000");
-    const of = async (m: Member) => sameMoneyOf(m, (await getPayment(a))!);
-    expect((await of(admin)).list.map((x) => x.num).sort()).toEqual([b, l].sort());
-    const s = await of(staff);
-    expect([s.list.map((x) => x.num), s.hidden]).toEqual([[b], 1]);
-    expect((await sameMoneyOf(admin, (await getPayment(await pay(staff, "778,000")))!)).list).toEqual([]);
-    // 내가 올린 건은 프로젝트를 볼 수 없게 된 뒤에도 보인다(불편-29). 남의 건은 수로만
-    const target = (await getPayment(a))!;
-    await exec("UPDATE fone_project SET subteam = '__q다른팀' WHERE pro_num = ?", [pro]);
-    try {
-      const h = await sameMoneyOf(staff, target);
-      expect([h.list.map((x) => x.num), h.hidden]).toEqual([[b], 1]);
-    } finally {
-      await exec("UPDATE fone_project SET subteam = ? WHERE pro_num = ?", [T, pro]);
-    }
-  });
   it("업체 계좌를 바꾼 사람과 날을 30일 동안 보인다. 계좌번호는 가려진 채로", async (ctx) => {
     if (!up) return ctx.skip();
     expect(await accountEdited(CO)).toBeNull();
@@ -812,12 +768,10 @@ describe("결재 흐름 (로컬 DB)", () => {
     const demoted = { neo_team: "기획실", neo_subteam: T, neo_manager: "" }, blocked = { neo_auth: 0 }, moved = { neo_subteam: "__q다른팀", neo_manager: "" };
     const n = await pay(staff, "777,000");
     const due = async (me: Member) => saveDueChecked(n, { iso: "2031-05-05", seen: dueSeenOf((await getPayment(n))!), shown: "" }, me);
-    const dues = async (me: Member) => saveDuesChecked([{ num: n, seen: dueSeenOf((await getPayment(n))!) }], "2031-05-05", me);
     const cases: [string, Member, Partial<Member>, (me: Member) => Promise<unknown>][] = [
       ["관리팀 승인", admin, demoted, (me) => act(n, "adminApprove", me)],
       ["관리팀 반려", admin, demoted, (me) => act(n, "adminReject", me, "확인")],
-      ["지급예정일 한 건", admin, demoted, due],
-      ["지급예정일 여러 건", admin, demoted, dues],
+      ["지급예정일", admin, demoted, due],
       ["삭제", admin, demoted, (me) => delPayment(n, me)],
       // 등록자의 요청 취소·승인요청, 팀장의 승인
       ["요청 취소", staff, moved, (me) => act(n, "requestCancel", me)],

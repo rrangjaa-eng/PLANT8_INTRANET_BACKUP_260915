@@ -1,4 +1,5 @@
 /** 첨부 파일 규칙 한 곳. 화면(브라우저)과 서버가 함께 쓴다. */
+import type { Account } from "./bankAccount";
 
 /** 올린 날부터 보관하는 햇수. 지나면 내용만 지우고 이름은 남긴다. 버킷 수명 규칙(deploy/config.env FILE_DELETE_DAYS)은 이보다 길어야 한다(tests/file-bucket.test.ts) */
 export const FILE_KEEP_YEARS = 7;
@@ -68,7 +69,7 @@ export const showBytes = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024)
 /** 화면에 넘기는 파일 한 개 */
 export type FileView = { id: number; name: string; mime: string; bytes: number; kind: string; by: string; at: string; late: boolean; gone: boolean };
 /** 바로 보기에서 증빙 옆에 두는 지급 내용 */
-export type PayFacts = { num: number; company: string; project: string; supply: string; tax: string; taxAmount: string; pay: string; bank: string; account: string; holder: string; remark: string };
+export type PayFacts = { num: number; company: string; project: string; supply: string; tax: string; taxAmount: string; pay: string; /** bankAccount.shownAccount */ account: Account & { sure: boolean }; remark: string };
 export type FilesReply = { ok: boolean; msg?: string; files?: FileView[]; facts?: PayFacts; /** 화면을 연 뒤 승인이 나, 첨부하면 뺄 수 없다. 물어본 뒤 late=1 로 다시 보낸다 */ late?: boolean; /** 이미 취소한 번호다. 다시 올리려면 새 번호로 보낸다 */ closed?: boolean; /** 취소하려던 파일이 이미 붙어 있다 */ attached?: boolean; /** 답을 받지 못해 됐는지 알 수 없다(브라우저가 적는다). 같은 요청을 다시 보내도 두 번 되지 않는다(FILE_TOKEN) */ unknown?: boolean };
 /** 화면에 보이는 증빙의 지문. 승인요청 때 함께 보내, 화면에서 본 것과 지금 붙은 것이 같은지 서버가 확인한다 */
 export const filesSeen = (list: Pick<FileView, "id" | "kind" | "gone">[]) => list.length + ":" + [...list].sort((a, b) => a.id - b.id).map((f) => `${f.id}-${(FILE_KINDS as readonly string[]).indexOf(f.kind)}${f.gone ? "x" : ""}`).join(",");

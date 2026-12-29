@@ -42,7 +42,7 @@ import { setPaymentLines } from "@/lib/repo/paymentLines";
 import { getPayment, getPayments, type PaymentRow } from "@/lib/repo/payments";
 import { deleteProject, insertProject } from "@/lib/repo/projects";
 import { paymentAccount, savePartnerAccount, savePaymentAccount } from "@/lib/repo/accounts";
-import { accountEdited, listSigns, sameMoneyOf } from "@/lib/repo/paymentSigns";
+import { accountEdited, listSigns } from "@/lib/repo/paymentSigns";
 import { changedSinceReject, keepRejected } from "@/lib/repo/paymentReject";
 import RequestPage from "@/app/(app)/payments/request/page";
 import PaymentsPage from "@/app/(app)/payments/page";
@@ -143,35 +143,6 @@ describe("업체 계좌 바뀜", () => {
   });
 });
 
-describe("같은 업체·금액", () => {
-  it("60건이어도 볼 수 있는 옛 건이 빠지지 않고 볼 수 없는 건 수가 맞다", async (ctx) => {
-    if (!up) return ctx.skip();
-    const c = co("많음"), l = await line(c);
-    const mine = await pay(c, { lines: [l] }), me = await pay(c, { lines: [l] });
-    for (let i = 0; i < 60; i++) await pay(c, { lines: [l], by: other });
-    const r = await sameMoneyOf(base, (await getPayment(me))!);
-    expect([r.list.map((x) => x.num), r.hidden]).toEqual([[mine], 60]);
-  });
-  it("오래전에 임시저장했어도 1년 안에 승인요청한 건은 찾는다", async (ctx) => {
-    if (!up) return ctx.skip();
-    const c = co("옛저장"), old = await pay(c, { at: `${addDaysIso(today, -500)} 09:00:00` }), now = (await getPayment(await pay(c)))!;
-    expect((await sameMoneyOf(admin, now)).list).toEqual([]);
-    await log(old, "request", `${addDaysIso(today, -3)} 09:00:00`);
-    expect((await sameMoneyOf(admin, now)).list.map((x) => x.num)).toEqual([old]);
-  });
-  it("찾은 건이 조회 도중 지워져도 화면이 열린다", async (ctx) => {
-    if (!up) return ctx.skip();
-    const c = co("지워짐");
-    await pay(c);
-    const now = (await getPayment(await pay(c)))!;
-    // 첫 질의가 번호를 찾은 바로 뒤에 지워진 것처럼, 두 번째 질의(다시 읽기)는 빈 답을 준다
-    let q = 0;
-    const db = { query: async (sql: string, p: unknown[]) => (++q === 2 ? [[]] : pool().query(sql, p)) } as unknown as Db;
-    expect(await sameMoneyOf(admin, now, today, db)).toEqual({ list: [], hidden: 0 });
-    expect(q).toBe(2);
-  });
-});
-
 describe("반려 뒤 바뀐 것", () => {
   it("실행가가 그대로여도 단가·수량·업체가 바뀌면 줄 번호와 함께 보이고, 분류와 실행가가 함께 바뀌면 둘 다 보인다", async (ctx) => {
     if (!up) return ctx.skip();
@@ -219,7 +190,8 @@ describe("목록 표시", () => {
       return { n, signs };
     };
     const all = await run([pa, pb, pb2, pc, pd]);
-    expect(Object.fromEntries(all.signs)).toEqual({ [pa]: ["계좌 바뀜"], [pb]: ["같은 업체·금액"], [pb2]: ["같은 업체·금액"], [pc]: ["반려 뒤 바뀜"] });
+    // 같은 업체에 같은 금액(pb·pb2)은 단가가 같으면 늘 있는 일이라 표시하지 않는다
+    expect(Object.fromEntries(all.signs)).toEqual({ [pa]: ["계좌 바뀜"], [pc]: ["반려 뒤 바뀜"] });
     const [e, f] = [await pay(a), await pay(c, { lines: [l], money: "300" })];
     await rejectNow(f);
     expect((await run([pa, pb, pb2, pc, pd, e, f])).n).toBe(all.n);
@@ -231,7 +203,7 @@ describe("목록 표시", () => {
   it("업체 칸에 요청서를 여는 링크로 붙고, PC 의 한 줄 말줄임에 잘리지 않는다", () => {
     const row = { num: 7, pro_num: 1, com_name: "가업체", project_name: "[26001] 행사", project_date: "2026.12.01", app_date: "2026-12-01" } as PaymentRow;
     const html = (signs?: string[]) => renderToStaticMarkup(createElement("table", null, createElement("tbody", null, createElement("tr", null, createElement(PayLeadCells, { p: row, signs })))));
-    expect(html(["계좌 바뀜", "같은 업체·금액"])).toMatch(/가업체<\/a>\s*<span class="sub signs"><a href="\/payments\/request\?num=7"[^>]*>계좌 바뀜 · 같은 업체·금액<\/a><\/span><\/td>/);
+    expect(html(["계좌 바뀜", "반려 뒤 바뀜"])).toMatch(/가업체<\/a>\s*<span class="sub signs"><a href="\/payments\/request\?num=7"[^>]*>계좌 바뀜 · 반려 뒤 바뀜<\/a><\/span><\/td>/);
     expect(html()).not.toContain("signs");
     expect(fs.readFileSync("src/app/globals.css", "utf8")).toMatch(/td \.sub\.signs \{[^}]*white-space: normal/);
   });
@@ -247,6 +219,7 @@ describe("요청서 화면", () => {
     expect(h).toContain(odd);
     expect(h).toContain("계좌번호를 확실히 가려내지 못했습니다");
     expect(h).not.toContain("계좌번호 복사");
+    expect(h).toMatch(/입금 계좌 +국민 010-1234-5678 \/ 123456-78-901234 예금주나/); // 「등록 계좌와 다름」도 원문으로
     expect(await page(good, admin)).toContain("계좌번호 복사");
     await savePaymentAccount(bad, { bank: "KB국민은행", account: "123456-78-901234", holder: "예금주나" });
     expect(paymentAccount((await getPayment(bad))!).sure).toBe(true);
@@ -263,14 +236,13 @@ describe("요청서 화면", () => {
     expect(h).toMatch(/등록 계좌와 다름<\/span> 입금 계좌 KB국민은행 777-88-9999 예금주가\s*· 업체 등록 계좌: KB국민은행 111-22-3333/);
     expect(h).toContain(`바뀌기 전 업체 「${a}」의 계좌입니다`);
   });
-  it("볼 수 없는 같은 금액 건을 다른 팀 것이라고 하지 않고, 다음 결재 건은 무슨 차례인지 적는다", async (ctx) => {
+  it("같은 업체·금액의 다른 건이 있어도 알리지 않고, 다음 결재 건은 무슨 차례인지 적는다", async (ctx) => {
     if (!up) return ctx.skip();
-    const c = co("숨김"), n = await pay(c);
-    await pay(c, { by: other });
-    const h = await page(n, base);
-    expect(h).toContain("볼 수 없는 페이먼트 1건");
-    expect(h).not.toContain("다른 팀");
-    expect(await page(n, admin)).toMatch(/다음 결재 건 \(오래 기다린 순, \d+건\)/);
+    const c = co("같은금액"), n = await pay(c), twin = await pay(c);
+    const h = await page(n, admin);
+    expect(h).not.toMatch(/같은 업체|같은 금액/);
+    expect(h).not.toContain(`P.NO ${twin}`);
+    expect(h).toMatch(/다음 결재 건 \(오래 기다린 순, \d+건\)/);
   });
 });
 

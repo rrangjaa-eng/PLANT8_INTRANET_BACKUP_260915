@@ -13,7 +13,6 @@ import type { Settings } from "@/lib/settingsRules";
 import { payGap } from "@/lib/payAmount";
 import { dateReasons } from "@/lib/repo/paymentNotes";
 import { accountMismatch } from "@/lib/repo/accounts";
-import { dueSeenOf } from "@/lib/round";
 import { listPayments, PAYMENT_SORT, paymentFilterOptions, type PaymentFilter, type PaymentRow } from "@/lib/repo/payments";
 import { getProject, projectYears } from "@/lib/repo/projects";
 import { dueChanges, listSigns } from "@/lib/repo/paymentSigns";
@@ -29,12 +28,7 @@ import { AnyNote } from "@/components/AnyNote";
 import { yes } from "@/lib/flags";
 import { won } from "@/lib/money";
 import { WaitingChip } from "@/components/Turn";
-import { ActionForm } from "@/components/ActionForm";
 import { DateInput } from "@/components/DateInput";
-import { PayDueManyField } from "@/components/PayDueField";
-import { PickAll } from "@/components/PickAll";
-import { savePayDues } from "./actions";
-import { DuesButton } from "./DuesButton";
 import { PayDueCell, PayLeadCells, PayMoneyCell, PayWishCell, PayWriterCell } from "@/components/PayCells";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
@@ -128,9 +122,6 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
   if (page > lastPage) redirect("/payments" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error }));
   const back = "/payments" + qs({ ...params, page });
   const names = new Map([...members.values()].map((w) => [w.neo_id, w.name]));
-  /** 관리팀: 고른 건의 지급예정일을 한 번에 저장하는 폼 (지급예정일을 고칠 수 있는 줄이 있을 때만) */
-  const DUES = "due-many";
-  const duesOn = list.some((p) => paymentDueEditable(me, p));
   const sumText = `합계 ${won(sum)}원`;
   const filtered = Object.entries(f).some(([k, v]) => v && !(k === "gyear" && v === "all"));
   const mgmt = isMgmt(me);
@@ -193,14 +184,6 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
       <AnyNote base="/payments" params={params} />
       {/* 건수는 PC에서 검색 조건 줄 끝에, 휴대폰에서는 예전처럼 아래 줄에 보인다 */}
       <p className={only ? "muted" : "muted f-count-m"}><span className="f-count-m">{total.toLocaleString()}건 · {sumText}{only ? " · " : null}</span>{only ? <>{only}만 보는 중 <Link href="/payments">전체 보기</Link></> : null}</p>
-      {duesOn && (
-        <ActionForm action={savePayDues} id={DUES} className="due-many noprint">
-          <input type="hidden" name="back" value={back} />
-          <PickAll form={DUES} name="pick" rows={list.map((p) => `${p.num}:${dueSeenOf(p)}`).join()} />
-          <label>지급예정일 <PayDueManyField /></label>
-          <DuesButton />
-        </ActionForm>
-      )}
       <div className="tbl-wrap m-cards m-payments">
         <table className={adminTeam ? "cols-payments dues" : "cols-payments"}>
           <ListCols of="payments" />
@@ -220,7 +203,7 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
                 <PayMoneyCell p={p} gap={gap} acc={accDiff.get(p.num)} />
                 <PayWishCell p={p} why={why.get(p.num)} />
                 {/* 지급예정일: 관리팀은 승인요청이 올라오면 날짜만 따로 저장할 수 있고(희망일이 미리 들어가 있다), 승인하면 칸의 날짜가 함께 저장된다. 다른 사람은 보기만 한다 */}
-                <PayDueCell p={p} editable={canApprove || paymentDueEditable(me, p)} approveForm={canApprove} back={back} moved={moved.get(p.num)} pickForm={paymentDueEditable(me, p) ? DUES : undefined} />
+                <PayDueCell p={p} editable={canApprove || paymentDueEditable(me, p)} approveForm={canApprove} back={back} moved={moved.get(p.num)} />
                 <PayWriterCell p={p} />
                 {/* 결재 단추는 옛 화면처럼 각 단계 칸 안에 작게 둔다 (누구 결재인지는 칸 머리가 말해 준다) */}
                 <td className="c step m-step m-first" data-l="팀장"><Step p={p} step="leader" names={names} />

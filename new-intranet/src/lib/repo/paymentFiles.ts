@@ -14,7 +14,8 @@ import { exec, nowKst, one, pool, rows, snapshot, tx, type Db } from "../db";
 import { BusyError, FormError, StaleForm } from "../form";
 import { canSeeProject, type Member } from "../roles";
 import { groupPickProblem, isOpenLine, lineStatusOf, linkedExecSum, paymentEditable, type LineState } from "../rules";
-import { audit, SYSTEM_ACTOR } from "../audit";
+import { audit, FILE_SWEEP_ACTION, SYSTEM_ACTOR } from "../audit";
+import { shownAccount } from "../bankAccount";
 import { logError } from "../log";
 import { kstYear } from "../dates";
 import { newOnceToken } from "../onceToken";
@@ -100,7 +101,7 @@ export async function viewPayment(me: Member, num: number): Promise<{ files: Fil
     files,
     facts: {
       num, company: p.com_name ?? "", project: project.project_name ?? "", supply: a.known.supply ? won(a.supply) : UNKNOWN, tax: taxNameOf(p.tax), taxAmount: a.known.tax ? a.taxAmount || "0" : UNKNOWN, pay: pay === null ? (p.pay_money ?? "").trim() || UNKNOWN : won(pay),
-      bank: acc.bank, account: acc.account || (p.pay_account ?? ""), holder: acc.holder, remark: p.remark ?? "",
+      account: shownAccount(acc), remark: p.remark ?? "",
     },
   };
 }
@@ -385,7 +386,7 @@ type Closed = { name: string; kind: string; by_name: string; draft_key: string |
 const noteGone = async (f: Closed, why: string, c: Db) => {
   if (!f.last_pay && !f.draft_key) return;
   const pro = f.last_pay ? (await one<{ pro_num: number }>("SELECT pro_num FROM QUOTATION_PAYMENT WHERE num = ?", [f.last_pay], c))?.pro_num : undefined;
-  await audit(SYSTEM, { kind: "payment", action: "삭제", num: f.last_pay, pro, title: f.last_pay ? `P.NO ${f.last_pay}` : "저장하지 않은 페이먼트", note: `${why}: ${f.kind} ${f.name} (올린 사람 ${f.by_name})` }, c);
+  await audit(SYSTEM, { kind: "payment", action: FILE_SWEEP_ACTION, num: f.last_pay, pro, title: f.last_pay ? `P.NO ${f.last_pay}` : "저장하지 않은 페이먼트", note: `${why}: ${f.kind} ${f.name} (올린 사람 ${f.by_name})` }, c);
 };
 
 /** ① 붙어 있지 않은 파일. before 를 주면 그때보다 먼저 떨어진 것(저장 전 파일 포함), 없으면 아직 어디에도 붙지 못한 것만: 저장 전 칸에 이미 붙었으면 닫지 않는다. 돌려주는 값 = 이번에 닫은 파일 */
@@ -458,7 +459,7 @@ async function pruneNow(): Promise<number> {
       for (const f of list)
         if ((await exec("UPDATE app_file SET unlinked_at = ? WHERE id = ? AND unlinked_at IS NULL", [now, f.id], c)).affectedRows) names.push(`${f.kind} ${f.name}`);
       if (!num || !names.length) return;
-      await audit(SYSTEM, { kind: "payment", action: "삭제", num, title: `P.NO ${num}`, before: { file_names: names.join(", ") }, note: `예전 인트라넷 자료 가져오기나 전환으로 페이먼트가 없어져 증빙 ${names.length}개가 떨어졌습니다. ${UNLINKED_KEEP_DAYS}일 뒤 지웁니다.` }, c);
+      await audit(SYSTEM, { kind: "payment", action: FILE_SWEEP_ACTION, num, title: `P.NO ${num}`, before: { file_names: names.join(", ") }, note: `예전 인트라넷 자료 가져오기나 전환으로 페이먼트가 없어져 증빙 ${names.length}개가 떨어졌습니다. ${UNLINKED_KEEP_DAYS}일 뒤 지웁니다.` }, c);
     }, undefined, CLOSE_TX);
   const before = await ago(UNLINKED_KEEP_DAYS, "DAY");
   const go = new Set<number>();

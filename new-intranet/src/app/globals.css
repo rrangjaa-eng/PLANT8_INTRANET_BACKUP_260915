@@ -833,8 +833,7 @@ td.n.plus { color: #1e7a12; }
   .m-cards td.m-step .btn { width: 100%; padding: 8px 4px; }
   .m-cards td.m-step .sub { display: block; margin: 0; }
   .m-cards tbody tr > td.due:has(input) { grid-column: 1 / -1; }
-  .m-cards td.due .due-edit { gap: 8px; }
-  .m-cards td.due input[type=date] { flex: 1; width: auto; height: var(--touch); font-size: 16px; padding: 6px 10px; }
+  .m-cards td.due input[type=date] { width: 100%; min-width: 0; height: var(--touch); font-size: 16px; padding: 6px 10px; }
   /* 바로가기 단추 4개를 한 줄에 */
   .m-cards tbody tr > td.row-actions.go { order: 2; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; width: auto; min-width: 0; }
   .m-cards td.row-actions.go > .go-grid { display: contents; }
@@ -1008,8 +1007,12 @@ td .sub.signs a { color: inherit; }
 .basis-mismatch table { width: min(100%, 860px); margin-top: 6px; }
 /* 아직 저장하지 않은 지급예정일 */
 .due-unsaved { color: var(--warn); font-size: 11px; font-weight: 600; white-space: nowrap; margin: 0 0 0 2px; }
-td.due .due-edit { flex-wrap: wrap; }
-td.due .due-unsaved { order: 1; }
+/* 지급예정일 칸(PayDueCell): 날짜와 「저장」이 한 줄, 「저장 전」·다른 사람 값은 그 아래 줄. 폼은 자리를 차지하지 않는다(칸과 단추는 form 으로 이어져 있다) */
+td.due .due-edit { display: grid; grid-template-columns: repeat(2, auto); justify-content: center; gap: 2px 4px; }
+td.due .due-edit form { position: absolute; }
+td.due .due-edit :is(.due-unsaved, .clash-note) { grid-column: 1 / -1; order: 1; }
+td.due .clash-note { width: 0; min-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+@media screen and (max-width: 760px) { .m-cards td.due .due-edit { grid-template-columns: minmax(0, 1fr) auto; justify-content: stretch; gap: 4px 10px; } }
 /* 결재 대기: 종류 바로가기, 많은 지급요청은 접어 둠 */
 .inbox-jump { display: flex; flex-wrap: wrap; gap: 6px; }
 .inbox-jump .btn { display: inline-flex; gap: 4px; }
@@ -1384,8 +1387,6 @@ details.turn[open] > summary { font-weight: 600; }
   details.turn > summary { display: inline-block; position: relative; }
   details.turn > summary::before { content: ""; position: absolute; inset: -12px; }
   details.more > summary { line-height: var(--touch); }
-  .due-many label { min-height: var(--touch); }
-  .due-edit label.pick { min-width: var(--touch); min-height: var(--touch); justify-content: center; }
 }
 /* 결재란 아래 결재 단추: 표에 붙지 않게 띄우고, 날짜 칸과 단추의 글자 줄을 맞춘다 */
 table.sign + .row-actions { margin-top: 8px; }
@@ -1433,7 +1434,7 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-payments .c-date { width: 75px; }
   .cols-payments .c-amt { width: calc(98px + var(--grow) * .1); }
   .cols-payments .c-due { width: 80px; }
-  .cols-payments.dues .c-due { width: 187px; }
+  .cols-payments.dues .c-due { width: 167px; }
   .cols-payments .c-writer { width: 40px; }
   .cols-payments .c-step { width: 76px; }
   .cols-payments .c-del { width: 62px; }
@@ -1535,7 +1536,7 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-payments .c-amt { width: 91px; }
   .cols-payments .c-no { width: 34px; }
   .cols-payments .c-writer { width: 34px; }
-  .cols-payments.dues .c-due { width: 179px; }
+  .cols-payments.dues .c-due { width: 159px; }
   .cols-payments:not(.dues) .c-step { width: 46px; }
   .cols-payments:not(.dues) .m-step .row-actions.tight { flex-direction: column; align-items: center; }
   .cols-payments .c-del { width: 58px; }
@@ -1557,19 +1558,6 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-ledger input.num { width: 92px; }
 }
 
-/* 고르기 칸이 있는 줄도 날짜와 저장이 한 줄에. 폼은 칸을 차지하지 않는다(단추는 form 으로 이어져 있다) */
-td.due .due-edit:has(input[name=pick]) { display: grid; grid-template-columns: repeat(3, auto); justify-content: center; align-items: center; gap: 2px 4px; }
-td.due input[name=pick] { width: 16px; height: 16px; margin: 0; }
-td.due .due-edit:has(input[name=pick]) form { grid-column: 1 / -1; order: 1; }
-td.due .due-edit:has(input[name=pick]) form:not(:has(.error)) { position: absolute; }
-td.due .due-edit:has(input[name=pick]) :is(.due-unsaved, .clash-note) { grid-column: 2 / -1; order: 1; }
-@media screen and (max-width: 760px) {
-  .m-cards td.due .due-edit:has(input[name=pick]) { grid-template-columns: auto minmax(0, 1fr) auto; justify-content: stretch; gap: 4px 10px; }
-  .m-cards td.due input[name=pick] { width: 22px; height: 22px; }
-  .m-cards td.due .due-edit:has(input[name=pick]) input[type=date] { width: 100%; min-width: 0; }
-}
-.due-many { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 8px; }
-.due-many label { display: inline-flex; align-items: center; gap: 6px; }
 .pre { white-space: pre-wrap; }
 .tbl-diff td { white-space: normal; overflow-wrap: anywhere; }
 @media print {

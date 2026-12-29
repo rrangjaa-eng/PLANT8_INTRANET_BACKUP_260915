@@ -773,7 +773,7 @@ export async function madeBy(p: Pick<Payment, "num" | "pay_wirteid" | "paywrite_
 }
 
 /**
- * 잠근 페이먼트(p)의 지급예정일을 적고 같은 트랜잭션에 기록한다. 한 건 저장·관리팀 승인·여러 건 저장이 모두 이것으로 적는다.
+ * 잠근 페이먼트(p)의 지급예정일을 적고 같은 트랜잭션에 기록한다. 날짜만 저장·관리팀 승인이 모두 이것으로 적는다.
  * 그사이 다른 사람이 바꾼 날짜를 덮지 않는 규칙은 payDue.decideDue 하나다(둘이 다르게 고쳤으면 여기서 멈춘다).
  */
 async function putDue(p: Payment, ask: DueAsk, actor: Member, c: Db, note?: string): Promise<{ before: string; after: string; kept: boolean }> {
@@ -801,35 +801,6 @@ export async function saveDueChecked(num: number, ask: DueAsk, actor: Member): P
     const p = await lockPayment(num, c);
     if (!p || !paymentDueEditable(actor, p)) return null;
     return putDue(p, ask, actor, c);
-  }, undefined, PAYMENT_LOCK_TX);
-}
-
-export type DuesSaved = {
-  saved: number[]; /** 이미 그 날짜 */ same: number[]; /** 그사이 다른 사람이 바꿈(지금 날짜) */ moved: { num: number; now: string }[]; /** 그사이 요청이 취소되었다가 다시 올라옴 */ again: number[];
-  /** 승인요청 전이거나 반려됨 */ closed: number[]; /** 삭제됨 */ gone: number[];
-};
-/** 여러 건의 지급예정일을 한 트랜잭션으로 저장한다(중간에 오류가 나면 하나도 저장하지 않는다). 번호 순으로 잠근다. 저장할 수 없는 건은 건너뛰고 알린다 */
-export async function saveDuesChecked(picks: { num: number; seen: string }[], iso: string, actor: Member): Promise<DuesSaved> {
-  return tx(async (c) => {
-    await holdActorRole(actor, c);
-    const out: DuesSaved = { saved: [], same: [], moved: [], again: [], closed: [], gone: [] };
-    for (const { num, seen } of [...picks].sort((a, b) => a.num - b.num)) {
-      const p = await lockPayment(num, c);
-      if (!p) out.gone.push(num);
-      else if (!paymentDueEditable(actor, p)) out.closed.push(num);
-      else {
-        const now = p.due_date ?? "";
-        const saw = splitDueSeen(seen);
-        if (now === iso) out.same.push(num);
-        else if (saw.due !== now) out.moved.push({ num, now });
-        else if (saw.round !== String(p.round)) out.again.push(num);
-        else {
-          await putDue(p, { iso, seen, shown: saw.due }, actor, c);
-          out.saved.push(num);
-        }
-      }
-    }
-    return out;
   }, undefined, PAYMENT_LOCK_TX);
 }
 

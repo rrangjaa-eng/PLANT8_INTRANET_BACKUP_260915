@@ -1,7 +1,7 @@
 "use client";
 /**
  * 승인 양식 안에 둔다: 증빙을 올리는 중이거나 바뀐 뒤면 브라우저가 이유를 띄우고 보내지 않는다(lib/filesHold).
- * 내용을 보고 정하는 것이 아닌 동작(free 양식, data-files-free 단추: 반려·삭제·지급예정일 저장)은 올리던 파일을 잃을 때만 막는다. 막을 까닭이 있는 동안에만 칸을 둔다(화면 읽기가 까닭 없는 빈 칸을 읽지 않게).
+ * 내용을 보고 정하는 것이 아닌 동작(free 양식, data-files-free 단추: 반려·요청 취소·삭제·지급예정일 저장)은 올리던 파일을 잃을 때만 막는다. 막을 까닭이 있는 동안에만 칸을 둔다(화면 읽기가 까닭 없는 빈 칸을 읽지 않게).
  */
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { filesHold, holdLabel } from "@/lib/filesHold";

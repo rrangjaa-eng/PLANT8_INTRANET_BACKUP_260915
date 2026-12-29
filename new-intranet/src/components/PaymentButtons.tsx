@@ -67,6 +67,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
             <input type="hidden" name="num" value={p.num} />
             <input type="hidden" name="action" value={a} />
             <input type="hidden" name="back" value={back} />
+            {!compact && <FilesHold free />}
             <ConfirmButton message={`${what} 승인요청을 취소하시겠습니까?\n승인요청 전으로 돌아가고, 고친 뒤 다시 승인요청할 수 있습니다.${p.due_date ? `\n지급예정일 ${showDate(p.due_date)}도 지워집니다.` : ""}`} className={size} title={LABEL[a]}>{name(a)}</ConfirmButton>
           </ActionForm>
         ) : (

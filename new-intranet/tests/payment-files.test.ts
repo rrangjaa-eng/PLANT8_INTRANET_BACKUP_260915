@@ -12,6 +12,7 @@ vi.mock("server-only", () => ({}));
 import { dbUp } from "./dbUp";
 import { exec, nowKst, one, pool, rows, tx, type Row } from "@/lib/db";
 import { savePaymentAccount } from "@/lib/repo/accounts";
+import { lastEdit } from "@/lib/repo/lastEdit";
 import { BusyError } from "@/lib/form";
 import { verOf } from "@/lib/ver";
 import type { Member } from "@/lib/roles";
@@ -217,6 +218,25 @@ describe("페이먼트에 붙이고 빼기", () => {
     }
   });
 
+  it("확실히 가려내지 못한 옛 계좌는 바로 보기에서도 짐작한 번호 대신 원문을 보인다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pay = await newPay(lines[2]), odd = "국민 010-1234-5678 / 123456-78-901234 예금주나";
+    await exec("DELETE FROM app_payment_account WHERE pay_num = ?", [pay]);
+    await exec("UPDATE QUOTATION_PAYMENT SET pay_account = ? WHERE num = ?", [odd, pay]);
+    expect((await viewPayment(me, pay)).facts.account).toEqual({ bank: "", account: odd, holder: "", sure: false });
+    await savePaymentAccount(pay, { bank: "KB국민은행", account: "123456-78-901234", holder: "예금주나" });
+    expect((await viewPayment(me, pay)).facts.account).toEqual({ bank: "KB국민은행", account: "123456-78-901234", holder: "예금주나", sure: true });
+  });
+
+  it("결재·지급예정일 양식은 모두 올리는 중인 증빙을 지킨다", () => {
+    for (const [file, skip] of [["src/components/PaymentButtons.tsx", 0], ["src/app/(app)/payments/request/page.tsx", 1]] as const) {
+      const forms = fs.readFileSync(file, "utf8").match(/<ActionForm\b[\s\S]*?<\/ActionForm>/g)!;
+      // 페이먼트 저장 양식은 증빙 칸(PayFiles)이 그 안에 있어 스스로 막는다
+      expect(forms.filter((f) => !f.includes("<FilesHold"))).toHaveLength(skip);
+      if (skip) expect(forms.find((f) => !f.includes("<FilesHold"))).toContain("savePaymentAction");
+    }
+  });
+
   it("바로 보기는 읽는 사이 고쳐 저장해도 모두 같은 때의 값을 보인다", async (ctx) => {
     if (!up) return ctx.skip();
     const pay = await newPay(lines[3]);
@@ -239,13 +259,13 @@ describe("페이먼트에 붙이고 빼기", () => {
       await setFileKind(me, { pay }, f.id, "계약서");
       await c.query("UNLOCK TABLES");
       const seen = await view;
-      expect(seen.facts).toMatchObject({ pay: "1,100", bank: "옛은행" });
+      expect(seen.facts).toMatchObject({ pay: "1,100", account: { bank: "옛은행" } });
       expect(seen.files[0].kind).toBe("견적서");
     } finally {
       await c.query("UNLOCK TABLES");
       c.release();
     }
-    expect((await viewPayment(me, pay)).facts).toMatchObject({ pay: "2,200", bank: "새은행" });
+    expect((await viewPayment(me, pay)).facts).toMatchObject({ pay: "2,200", account: { bank: "새은행" } });
   });
 
   it("페이먼트 화면·인쇄본도 같은 읽기(readPayment)만 쓴다", () => {
@@ -764,6 +784,9 @@ describe("페이먼트에 붙이고 빼기", () => {
     await pruneFiles();
     const got = (await notes(pay)).filter((x) => x?.includes("떨어졌습니다"));
     expect(got).toHaveLength(1);
+    // 앱이 치운 것은 저장이 아니고, 페이먼트를 삭제한 것도 아니다
+    expect(await one("SELECT action FROM app_audit_log WHERE target_num = ? AND actor_id = 'system'", [pay])).toEqual({ action: "증빙 정리" });
+    expect((await lastEdit("payment", pay))?.what).not.toMatch(/정리|삭제/);
     await exec("DELETE FROM app_audit_log WHERE target_num = ? AND actor_id = 'system'", [pay]);
   });
 

@@ -3,6 +3,7 @@
  * 증빙 바로 보기 창. 페이먼트 화면의 증빙 칸과 목록·결재 대기의 「첨부 n」이 함께 쓴다.
  * 증빙 옆에 지급 내용(공급가·세액·지급 금액·입금 계좌)을 나란히 두어 결재자가 창을 오가지 않고 견준다.
  */
+import { UNSURE_ACCOUNT } from "@/lib/bankAccount";
 import { closeDialog, openDialog } from "@/lib/browser";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -166,7 +167,7 @@ export function FileViewer({ pay, files, start, onClose }: { /** 저장된 페�
               <dt>공급가</dt><dd className="amt">{facts.supply}</dd>
               <dt>세액</dt><dd className="amt">{facts.taxAmount} <span className="muted">{facts.tax}</span></dd>
               <dt>지급 금액</dt><dd className="amt big">{facts.pay}</dd>
-              <dt>입금 계좌</dt><dd>{facts.bank}<br />{facts.account}<br />{facts.holder}</dd>
+              <dt>입금 계좌</dt><dd>{[facts.account.bank, facts.account.account, facts.account.holder].filter(Boolean).map((x, i) => <div key={i}>{x}</div>)}{!facts.account.sure && facts.account.account && <span className="error">{UNSURE_ACCOUNT}</span>}</dd>
               <dt>세부사항</dt><dd className="prewrap">{facts.remark}</dd>
             </dl>
           ) : !f ? null : wait ? <p role="status">{LOADING}</p> : fail ? <><p className="error" role="alert">{fail}</p>{again}</> : null}

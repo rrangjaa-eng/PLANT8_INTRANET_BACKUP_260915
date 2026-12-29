@@ -44,7 +44,7 @@ export const auditPayment = (me: Member, before: Payment | undefined, after: Pay
   }, db);
 
 /**
- * 지급예정일을 바꾼 기록. 저장·관리팀 승인·여러 건 저장·반려가 모두 이 모양으로 적고, paymentSigns.dueChanges 가 이것을 읽는다.
+ * 지급예정일을 바꾼 기록. 저장·관리팀 승인·반려가 모두 이 모양으로 적고, paymentSigns.dueChanges 가 이것을 읽는다.
  * note: 날짜만 따로 저장한 것이 아니라 결재에 딸려 바뀐 때(승인하며 적음, 반려·요청 취소로 지움). lastEdit 는 이 메모가 있으면 「마지막 저장」으로 세지 않는다
  */
 export const auditDue = (me: Member, p: Named, before: string, after: string, db: Db = pool(), note?: string) =>
