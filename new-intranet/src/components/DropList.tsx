@@ -84,7 +84,10 @@ function start() {
     const below = end - low - gap - edge, above = high - gap - edge;
     const up = below < Math.min(full, 220) && above > below;
     const max = Math.min(320, up ? above : below);
+    // 자판이 올라오거나 창이 낮아져 목록이 줄 때, 보이던 짚은 항목이 가려지지 않게 한다. 사람이 내려 둔 자리는 건드리지 않는다
+    const li = list.children[at], a = li?.getBoundingClientRect(), b = list.getBoundingClientRect(), seen = a && a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
     inner.style.maxHeight = `${Math.floor(max / z)}px`;
+    if (seen) li.scrollIntoView({ block: "nearest" });
     box.style.minWidth = `${Math.round(r.width)}px`;
     box.style.left = `${Math.round(Math.max(edge, Math.min(r.left, innerWidth - box.offsetWidth - edge)))}px`;
     box.style.top = up ? "auto" : `${Math.round(low + gap)}px`;

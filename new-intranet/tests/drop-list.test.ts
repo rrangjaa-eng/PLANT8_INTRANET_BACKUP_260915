@@ -71,7 +71,7 @@ describe("모든 드롭다운에 같은 규칙(사용자 지시 12-30)", () => {
     expect(drop).not.toContain('maxHeight = ""');
   });
   it("잠긴 양식의 빈 칸에는 입력 예시가 값처럼 표시되지 않는다", () => {
-    expect(read("app/globals.css")).toMatch(/\.fields\[disabled\] ::placeholder \{ color: transparent;/);
+    expect(read("app/globals.css")).toMatch(/^\.main \.fields\[disabled\] ::placeholder \{ color: transparent;/m); // 줄 맨 앞: @media screen 안에 두면 인쇄에서 값처럼 찍힌다
   });
   it("data-list 가 가리키는 목록이 어딘가에 있다", () => {
     const all = walk(SRC).map((f) => fs.readFileSync(f, "utf8")).join("\n");
