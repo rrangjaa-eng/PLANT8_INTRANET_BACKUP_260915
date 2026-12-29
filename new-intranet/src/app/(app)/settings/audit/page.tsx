@@ -107,7 +107,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
               return (
                 <tr key={r.id} className="vtop">
                   <td className="nowrap">{showStamp(r.created_at)}</td>
-                  <td className="nowrap">{r.actor_name || r.actor_id}{r.actor_name ? <small className="muted"> ({r.actor_id})</small> : null}</td>
+                  <td className="nowrap name-cell">{r.actor_name || r.actor_id}{r.actor_name ? <small className="muted"> ({r.actor_id})</small> : null}</td>
                   <td className="nowrap">{KIND_LABEL[r.kind as keyof typeof KIND_LABEL] ?? r.kind}</td>
                   <td className="nowrap"><span className={`chip ${CHIP[r.action] ?? ""}`}>{r.action}</span></td>
                   <td>

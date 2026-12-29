@@ -325,7 +325,8 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
           <details className="basis-mismatch">
             <summary>예전 합계 칸이 항목 합과 다른 프로젝트 {basis.mismatches.length.toLocaleString()}건 보기</summary>
             <div className="tbl-wrap m-cards">
-              <table>
+              <table className="cols-mismatch">
+                <ListCols of="mismatch" />
                 <thead><tr><th>번호</th><th>행사명</th><th>계산서 항목 금액의 합</th><th>예전 인트라넷 합계 칸</th><th>차이</th></tr></thead>
                 <tbody>
                   {basis.mismatches.map((m) => (

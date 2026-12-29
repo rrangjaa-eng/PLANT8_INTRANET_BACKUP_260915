@@ -13,19 +13,20 @@ export const LIST_COLS = {
   clients: ["no", "name", "code", "count", "acts"],
   ledger: ["no", "name", "date", "amt", "fill", "amt", "amt", "fill", "amt", "why"],
   gaps: ["no", "name", "year", "kind", "detail", "amt"],
+  mismatch: ["no", "name", "amt", "amt", "amt"],
   audit: ["at", "who", "kind", "act", "target", "detail"],
 } as const;
 export type ListName = keyof typeof LIST_COLS;
 
 /** 인쇄 때 칸째 빠지는 것(.print-drop)은 폭 정의도 함께 뺀다 */
 const DROP: Partial<Record<ListName, readonly string[]>> = { projects: ["go", "del"], payments: ["del"], cards: ["del"] };
-/** 프로젝트 승인 4칸과 「결재 차례」 한 칸은 화면 폭에 따라 한쪽만 보인다. 폭 정의도 같이 숨긴다 */
+/** 프로젝트 승인 4칸과 「결재 차례」 한 칸은 표가 놓인 자리의 폭에 따라 한쪽만 보인다. 폭 정의도 같이 숨긴다 */
 const SWAP: Record<string, string> = { step: "step-all", now: "step-now" };
 
 /** 표 바로 안 첫머리에 넣는다: <table className="cols-projects"><ListCols of="projects" /> */
 export function ListCols({ of }: { of: ListName }) {
   return (
-    <colgroup>
+    <colgroup className="list-cols">
       {LIST_COLS[of].map((k, i) => (
         <col key={i} className={[`c-${k}`, of === "projects" ? SWAP[k] : "", DROP[of]?.includes(k) ? "print-drop" : ""].filter(Boolean).join(" ")} />
       ))}

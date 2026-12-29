@@ -107,11 +107,11 @@ describe("좁은 PC 결재 차례 한 칸", () => {
     expect(projectStepNow(f("Y", "Y", "Y", "N"))).toBe("ceo");
     expect(projectStepNow(f("Y", "Y", "Y", "Y"))).toBe("done");
   });
-  it("승인 4칸과 결재 차례 칸은 같은 내용(step)을 쓰고, 좁은 PC(1280px 미만)에서만 바뀐다", () => {
+  it("승인 4칸과 결재 차례 칸은 같은 내용(step)을 쓰고, 표가 놓인 자리가 좁을 때만 바뀐다", () => {
     const page = read("src/app/(app)/projects/page.tsx");
     expect(page.match(/className="c m-step[^"]*step-all"/g)?.length).toBe(4);
     expect(page).toMatch(/className="c step-now"/);
-    expect(read("src/app/globals.css")).toMatch(/min-width: 761px\) and \(max-width: 1279px\) \{\n  \.m-projects \.step-all \{ display: none; \}/);
+    expect(read("src/app/globals.css")).toContain(`@container list (max-width: ${BREAKPOINTS.stepOneRoom - 1}px) {\n  .m-projects .step-all { display: none; }`);
   });
 });
 

@@ -40,7 +40,7 @@ export const metadata = { title: "프로젝트" };
 /** 「2027.01.01부터」를 해 / 월.일 / 부터에서만 꺾는다: 승인 네 칸을 같은 좁은 폭으로 두려고(균형-14) */
 const waitLines = (chip: string) => {
   const m = /^(\d{4}\.)?(.+)부터$/.exec(chip);
-  return m ? <>{m[1]}{m[1] && <wbr />}{m[2]}<wbr />부터</> : chip;
+  return m ? <>{m[1]}{m[1] && <wbr className="y" />}{m[2]}<wbr />부터</> : chip;
 };
 
 function Flag({ v }: { v: string | null }) {
@@ -229,8 +229,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                     {isCommon(p.common_project) ? <> <Why className="chip info" text="모든 팀이 보는 공통 프로젝트">공통</Why></> : null}
                     {p.po_number ? <span className="sub">PO {p.po_number}</span> : null}
                   </td>
-                  <td className="nowrap" data-l="국 · 팀">{teamName(p.subteam)}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
-                  <td className="nowrap" data-l="등록자" title={p.writeid ?? undefined}>{people.get(nameKey(p.writeid))?.name}</td>
+                  <td className="nowrap name-cell" data-l="국 · 팀">{teamName(p.subteam)}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
+                  <td className="nowrap name-cell" data-l="등록자" title={p.writeid ?? undefined}>{people.get(nameKey(p.writeid))?.name}</td>
                   <ProjectFigureCells f={{ invoice: invoiceTotalOf(p), quotation: Number(p.project_quotation ?? 0), expect: Number(p.expect_total), execute: Number(p.execute_total) }} />
                   <td className="c m-step m-first step-all" data-l="담당자">{step.manager ?? <Flag v={p.confirm_manager} />}</td>
                   <td className="c m-step step-all" data-l="팀장">{step.leader ?? <Flag v={p.confirm_kuckjang} />}</td>
