@@ -120,7 +120,7 @@ export async function removeReserve(fd: FormData) {
     const cur = await getReserve(id);
     const back = cur ? `/reserve/bill/${cur.bill_id}` : "/reserve?tab=each";
     const gone = await deleteReserve(id, str(fd, "_ver", 40), (c, before) => auditReserveGone(me, before, c));
-    redirect(withMsg(back, gone ? "PO별 리저브를 삭제했습니다." : "이미 삭제한 PO별 리저브입니다."));
+    redirect(withMsg(back, gone ? "PO별 리저브를 삭제했습니다." : "이미 삭제된 PO별 리저브입니다."));
   }, "/reserve");
 }
 
@@ -170,6 +170,6 @@ export async function removeUse(fd: FormData) {
     const gone = await deleteUse(id, str(fd, "_ver", 40), async (c, before) => {
       await audit(me, { kind: "reserve", action: "삭제", num: id, pro: before.project.pro_num, title: `리저브 ${before.kind}`, before: { reserve_id: before.reserve_id, kind: before.kind, pro_num: before.project.pro_num, amount: before.amount, state: before.state, basis: before.basis } }, c);
     });
-    redirect(withMsg(back, gone ? `기록을 삭제했습니다. 잔액이 그만큼 ${removalEffect(gone.amount).done}.` : "이미 삭제한 기록입니다."));
+    redirect(withMsg(back, gone ? `기록을 삭제했습니다. 잔액이 그만큼 ${removalEffect(gone.amount).done}.` : "이미 삭제된 기록입니다."));
   }, "/reserve");
 }

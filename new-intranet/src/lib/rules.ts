@@ -203,7 +203,7 @@ export function projectStateReason(p: ProjectStepFlags & { last_action?: string 
   const step = w.leader ? "leader" : w.admin ? "admin" : w.ceo ? "ceo" : null;
   if (step) return `지금은 ${PROJECT_STEP_LABEL[step]} 승인 대기 중인 프로젝트입니다.`;
   const last = (p.last_action ?? "").trim();
-  if (projectReturned(p) && isProjectReject(last)) return `「${PROJECT_REJECT_LABEL[last]}」로 담당자에게 반려된 프로젝트입니다. 다시 승인요청하면 결재할 수 있습니다.`;
+  if (projectReturned(p) && isProjectReject(last)) return `「${PROJECT_REJECT_LABEL[last]}」 처리되어 다시 승인요청해야 하는 프로젝트입니다. 승인요청된 뒤 결재할 수 있습니다.`;
   return "아직 승인요청 전인 프로젝트입니다.";
 }
 /** projectWaits 와 같은 규칙의 SQL 조건. a: 프로젝트 표 별칭(점 포함) */

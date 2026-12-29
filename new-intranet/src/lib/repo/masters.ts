@@ -822,7 +822,7 @@ export async function pickableCates(keep?: { cate1?: number | null; cate2?: numb
 const STOP1 = (name: string) => `대분류 「${name}」${josa(name, "은는")} 사용 중지한 분류입니다. 다른 대분류를 선택해 주세요.`;
 const STOP2 = (name: string) => `소분류 「${name}」${josa(name, "은는")} 사용 중지한 분류입니다. 다른 소분류를 선택해 주세요.`;
 /** 소분류 자체는 쓰는 중인데 그 위 대분류를 중지한 경우 (적혀 있던 소분류만 그대로 둘 수 있다) */
-const STOP_UNDER = (name1: string) => `대분류 「${name1}」${josa(name1, "을를")} 사용 중지해서 그 아래 소분류는 새로 선택할 수 없습니다. 입력되어 있던 소분류를 그대로 두거나 다른 대분류를 선택해 주세요.`;
+const STOP_UNDER = (name1: string) => `대분류 「${name1}」${josa(name1, "을를")} 사용 중지해서 그 아래 소분류는 새로 선택할 수 없습니다. 저장된 소분류를 그대로 두거나 다른 대분류를 선택해 주세요.`;
 const stop2Note = (all1: Cate1[], x: Pick<Cate2, "CATE_NUM" | "SUBCATE_TIT" | "stopped">) => {
   const up = all1.find((c) => c.cate_num === Number(x.CATE_NUM));
   return !Number(x.stopped) && up && Number(up.stopped) ? STOP_UNDER(up.cate_title) : STOP2((x.SUBCATE_TIT ?? "").trim());

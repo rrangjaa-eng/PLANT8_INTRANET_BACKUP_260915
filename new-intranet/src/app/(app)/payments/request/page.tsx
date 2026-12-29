@@ -212,7 +212,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
       {/* 줄의 실행가·업체가 바뀌어 금액·입금 계좌를 새로 채운 화면은 저장 전이다: 인쇄를 막는다 */}
       <UnsavedPage when={!!existing && (form.refill || companyChanged)} />
       <div className="head noprint">
-        <h1>페이먼트 {existing ? <small className="muted">P.NO {existing.num}</small> : <small className="muted">새로 입력</small>}</h1>
+        <h1>페이먼트 {existing ? <small className="muted">P.NO {existing.num}</small> : <small className="muted">등록</small>}</h1>
         <div className="row-actions">
           {next && <Link className={canDecide ? "btn" : "btn primary"} href={`/payments/request?num=${next.num}`}>다음 결재 건 (대기 기간이 긴 순, {next.left}건)</Link>}
           {/* 인쇄 문서는 저장된 요청서로 만든다. 새로 쓰는 중에는 저장된 것이 없어 단추를 두지 않는다.

@@ -27,8 +27,8 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const jumps = [
     box.pays.length ? { id: "inbox-pay", label: "페이먼트", n: box.payCount } : null,
     box.pros.length ? { id: "inbox-pro", label: "프로젝트", n: box.proCount } : null,
-    box.stuck.list.length ? { id: "inbox-stuck", label: "팀장 부재로 보류된 프로젝트", n: box.stuck.total } : null,
-    box.stuckPays.list.length ? { id: "inbox-stuck-pay", label: "팀장 부재로 보류된 페이먼트", n: box.stuckPays.total } : null,
+    box.stuck.list.length ? { id: "inbox-stuck", label: "팀장이 없어 보류된 프로젝트", n: box.stuck.total } : null,
+    box.stuckPays.list.length ? { id: "inbox-stuck-pay", label: "팀장이 없어 보류된 페이먼트", n: box.stuckPays.total } : null,
     box.returned.list.length ? { id: "inbox-back", label: "반려된 내 페이먼트", n: box.returned.total } : null,
     box.returnedPros.list.length ? { id: "inbox-back-pro", label: "반려된 내 프로젝트", n: box.returnedPros.total } : null,
     box.inFlight.list.length ? { id: "inbox-mine", label: "결재 중인 내 페이먼트", n: box.inFlight.total } : null,

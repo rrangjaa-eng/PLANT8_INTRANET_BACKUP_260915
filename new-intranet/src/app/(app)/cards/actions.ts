@@ -111,7 +111,7 @@ export async function saveCardUse(fd: FormData) {
     const dates = col("used_date"), picks = col("used_name"), typed = col("used_name_text");
     // 칸 수가 어긋나면 다른 줄의 금액·사용자가 섞인다
     if ([moneys, remarks, dates, picks, typed].some((a) => a.length !== reasons.length) || (c && reasons.length !== 1))
-      throw new FormError("사용 내역의 입력 칸이 일치하지 않습니다. 화면을 새로 불러온 뒤 다시 입력해 주세요.");
+      throw new FormError("사용 내역의 입력 칸 수가 일치하지 않습니다. 화면을 새로 불러온 뒤 다시 입력해 주세요.");
     const names = await cardUserNames();
     const items: CardItem[] = [];
     reasons.forEach((r, i) => {

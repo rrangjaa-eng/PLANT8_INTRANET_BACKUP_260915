@@ -19,7 +19,7 @@ describe("지워진 자료의 화면으로 되돌리지 않는다", () => {
   });
   it("run 이 그 규칙을 쓰고, 상세 화면이 목록으로 옮기는 리저브 저장은 모두 GoneForm 을 던진다", () => {
     expect(src("src/lib/action.ts")).toMatch(/e instanceof GoneForm \? e\.backFrom\(back\)/);
-    expect(src("src/lib/repo/reserve.ts")).not.toMatch(/"이미 지운 (계산서|PO별 리저브)입니다\."/);
+    expect(src("src/lib/repo/reserve.ts")).not.toMatch(/"이미 (지운|삭제한|삭제된) (리저브 )?(계산서|PO별 리저브)입니다\."/);
   });
 });
 

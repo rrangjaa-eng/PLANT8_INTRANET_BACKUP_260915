@@ -52,7 +52,7 @@ export async function removeCard(fd: FormData) {
     // 사용 내역은 지우는 트랜잭션 안에서 카드 행을 잠근 뒤 센다 (masters.deleteUnused)
     const gone = !(await deleteCard(c.num, str(fd, "_ver", 40), async (db, now) => {
       const used = await cardUseCount(now.card_num, db);
-      return used ? `「${now.card_name ?? ""}」${josa(String(now.card_name ?? ""), "은는")} 사용 내역 ${used}건에 사용 중이어서 삭제할 수 없습니다.${Number(now.stopped) ? " 이미 사용 중지한 카드라 사용 등록 화면의 카드 선택에는 표시되지 않습니다." : " 더 이상 사용하지 않는 카드면 「사용 중지」를 눌러 주세요. 사용 내역은 그대로 유지되고 사용 등록 화면의 카드 선택에서만 제외됩니다."}` : "";
+      return used ? `「${now.card_name ?? ""}」${josa(String(now.card_name ?? ""), "은는")} 사용 내역 ${used}건이 등록되어 있어 삭제할 수 없습니다.${Number(now.stopped) ? " 이미 사용 중지한 카드라 사용 등록 화면의 카드 선택에는 표시되지 않습니다." : " 더 이상 사용하지 않는 카드면 「사용 중지」를 눌러 주세요. 사용 내역은 그대로 유지되고 사용 등록 화면의 카드 선택에서만 제외됩니다."}` : "";
     }, (db, now) => audit(me, { kind: "cardMaster", action: "삭제", num: now.num, title: now.card_name ?? "", before: { card_name: now.card_name, card_num: now.card_num } }, db)));
     if (gone) redirect(withMsg(back, "이미 삭제된 카드입니다."));
     redirect(withMsg(back, "삭제했습니다."));

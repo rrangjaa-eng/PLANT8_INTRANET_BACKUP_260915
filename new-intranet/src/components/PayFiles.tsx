@@ -19,7 +19,7 @@ import { DROPPED } from "./dirtyForms";
 import { FileViewer } from "./FileViewer";
 
 const STALE = "증빙이 바뀌었습니다. 승인하려면 화면을 새로 불러와 내용을 확인해 주세요.";
-const LEFT = "이 화면을 떠나 업로드를 중단했습니다. 이미 첨부되었으면 증빙 목록에 표시됩니다.";
+const LEFT = "이 화면을 떠나 올리기를 중단했습니다. 이미 첨부되었으면 증빙 목록에 표시됩니다.";
 /** 취소·지우기로 항목이 빠지면 아래 항목이 그 자리로 올라온다: 두 번 누름의 둘째가 다른 파일을 지우지 않게 이만큼은 다른 항목의 단추를 받지 않는다 */
 const SETTLE_MS = 500;
 type Job = {
@@ -176,7 +176,7 @@ function Box({ target, pay, party, files, canAdd, canEdit: could, approving }: P
 
   // 올리거나 제외·종류를 바꾸는 중이거나 못 올린 파일이 있으면 페이먼트를 저장하지 않는다(증빙이 빠진 채 올라가지 않게). 브라우저가 이 말을 단추 곁에 띄운다
   const why = busy ? "증빙을 올리는 중입니다. 다 올라간 뒤 다시 눌러 주세요." : saving ? "증빙을 바꾸는 중입니다. 잠시 뒤 다시 눌러 주세요." : failed ? "올리지 못한 증빙이 있습니다. 다시 올리거나 삭제한 뒤 눌러 주세요." : "";
-  const lose = quit ? "" : busy ? "증빙을 올리는 중입니다. 이 화면을 떠나면 업로드를 중단합니다. 그때까지 첨부된 파일은 남습니다." : saving ? "증빙을 바꾸는 중입니다. 이 화면을 떠나면 바뀌지 않을 수 있습니다." : failed ? "올리지 못한 증빙이 있습니다. 이 화면을 떠나면 다시 선택해야 합니다." : "";
+  const lose = quit ? "" : busy ? "증빙을 올리는 중입니다. 이 화면을 떠나면 올리기가 중단됩니다. 그때까지 첨부된 파일은 남습니다." : saving ? "증빙을 바꾸는 중입니다. 이 화면을 떠나면 바뀌지 않을 수 있습니다." : failed ? "올리지 못한 증빙이 있습니다. 이 화면을 떠나면 다시 선택해야 합니다." : "";
   useLayoutEffect(() => filesHold.set(why || (touched ? STALE : ""), !!why), [why, touched]);
   useLayoutEffect(() => filesHold.setMoved(touched), [touched]);
   useEffect(() => () => {

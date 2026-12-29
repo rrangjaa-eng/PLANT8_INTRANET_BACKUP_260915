@@ -224,10 +224,10 @@ describe("등록·수정 화면에서 보낸 것", () => {
 
   it("칸 수가 어긋나거나 고치면서 여러 줄을 보내면 저장하지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
-    expect(await say(saveCardUse, staff, cardForm({ _once: newOnceToken(), used_reason: ["식대", "택시"] }))).toContain("입력 칸이 일치하지 않습니다");
+    expect(await say(saveCardUse, staff, cardForm({ _once: newOnceToken(), used_reason: ["식대", "택시"] }))).toContain("입력 칸 수가 일치하지 않습니다");
     const [n] = await insertCardUses(v, [item], staff);
     const two = Object.fromEntries(Object.entries(cardForm()).filter(([k]) => k.startsWith("used_")).map(([k, x]) => [k, [String(x), String(x)]]));
-    expect(await say(saveCardUse, staff, cardForm({ num: n, _ver: await ver(n), ...two }))).toContain("입력 칸이 일치하지 않습니다");
+    expect(await say(saveCardUse, staff, cardForm({ num: n, _ver: await ver(n), ...two }))).toContain("입력 칸 수가 일치하지 않습니다");
   });
 
   it("남이 먼저 고쳤으면 적은 값의 잘못보다 그것을 먼저 알린다", async (ctx) => {
@@ -296,7 +296,7 @@ describe("견적 항목", () => {
   it("사전 견적: 빈 줄이 앞에 있어도 화면에 보이는 줄 번호로 알리고, 칸 수가 어긋나면 받지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     expect(await say(addQuoteLines, owner, quote({}))).toMatch(/^3번째 항목: /);
-    expect(await say(addQuoteLines, owner, quote({ price: ["10", "10"] }))).toContain("입력 칸이 일치하지 않습니다");
+    expect(await say(addQuoteLines, owner, quote({ price: ["10", "10"] }))).toContain("입력 칸 수가 일치하지 않습니다");
     expect(await listLines(pro)).toEqual([]);
   });
   it("일괄 저장: 항목마다 있어야 할 칸이 빠지면 저장하지 않는다", async (ctx) => {
@@ -304,7 +304,7 @@ describe("견적 항목", () => {
     const [a, b] = [await add(), await add()];
     const vers = await Promise.all([a, b].map(async (n) => verOf(await getLine(n), LINE_VER)));
     const one2 = ["1", "1"];
-    expect(await say(saveLinesBulk, owner, { pro_num: pro, _once: newOnceToken(), l_num: [String(a), String(b)], l_ver: vers, l_price: ["5"], l_qty: one2, l_days: one2, l_execute: one2, l_company: ["", ""], l_remark: ["", ""] })).toContain("입력 칸이 일치하지 않습니다");
+    expect(await say(saveLinesBulk, owner, { pro_num: pro, _once: newOnceToken(), l_num: [String(a), String(b)], l_ver: vers, l_price: ["5"], l_qty: one2, l_days: one2, l_execute: one2, l_company: ["", ""], l_remark: ["", ""] })).toContain("입력 칸 수가 일치하지 않습니다");
     expect((await listLines(pro)).map((l) => l.quo_price)).toEqual([100, 100]);
   });
 });

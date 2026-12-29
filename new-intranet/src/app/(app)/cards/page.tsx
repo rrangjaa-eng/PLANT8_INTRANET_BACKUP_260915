@@ -127,7 +127,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         {f.returned && (
           <div className="stat">
             <span>반환된 내역</span>
-            <b>프로젝트를 다시 선택할 것만 표시 중 <Link href="/cards">전체 보기</Link></b>
+            <b>프로젝트를 다시 선택해야 하는 내역만 표시 중 <Link href="/cards">전체 보기</Link></b>
           </div>
         )}
         {f.event_num && (

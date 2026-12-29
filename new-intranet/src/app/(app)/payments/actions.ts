@@ -177,7 +177,7 @@ export async function savePaymentAction(fd: FormData) {
         const others = existing ? "" : (await attachDrafts(me, proNum, lineNums, id, c)).others;
         // 저장하는 사람이 본 증빙 그대로일 때만: 다른 기기에서 더하거나 제외한 것을 모르고 승인요청하지 않게
         await checkFilesSeen(id, str(fd, "_files", 1000), c);
-        said = saved + (others ? ` 같은 항목에 ${others}는 첨부되지 않았습니다. 필요하면 다시 첨부해 주세요.` : "");
+        said = saved + (others ? ` 같은 항목에 ${others}는 이 페이먼트에 포함되지 않았습니다. 필요하면 다시 첨부해 주세요.` : "");
         // 새로 만든 페이먼트로 가는 길을 저장과 함께 적는다: 다시 보낸 사람도 그 페이먼트를 본다
         if (!existing) keepResult(said, `/payments/request?num=${id}`);
       },
@@ -201,11 +201,11 @@ const DONE: Record<Exclude<PaymentAction, "delete">, string> = {
 };
 const MAIL: Record<MailResult, string> = {
   sent: " 등록자에게 반려 메일을 보냈습니다.",
-  noaddr: " 등록자 메일 주소가 등록되어 있지 않아 메일은 보내지 못했습니다. 등록자에게 직접 전달해 주세요.",
-  nosmtp: " 메일 발송 설정이 아직 없어 메일은 보내지 않았습니다. 등록자에게 직접 전달해 주세요.",
-  off: " 반려 메일 발송이 꺼져 있어 메일은 보내지 않았습니다. 등록자에게 직접 전달해 주세요.",
-  unknown: " 메일 서버의 응답이 끊겨 반려 메일이 발송되었는지 확인하지 못했습니다. 등록자에게 직접 전달해 주세요.",
-  failed: " 메일 발송에 실패했습니다. 등록자에게 직접 전달해 주세요.",
+  noaddr: " 등록자 메일 주소가 등록되어 있지 않아 메일은 보내지 못했습니다. 등록자에게 반려 사실을 직접 전달해 주세요.",
+  nosmtp: " 메일 발송 설정이 아직 없어 메일은 보내지 않았습니다. 등록자에게 반려 사실을 직접 전달해 주세요.",
+  off: " 반려 메일 발송이 꺼져 있어 메일은 보내지 않았습니다. 등록자에게 반려 사실을 직접 전달해 주세요.",
+  unknown: " 메일 서버의 응답이 끊겨 반려 메일이 발송되었는지 확인하지 못했습니다. 등록자에게 반려 사실을 직접 전달해 주세요.",
+  failed: " 메일 발송에 실패했습니다. 등록자에게 반려 사실을 직접 전달해 주세요.",
 };
 const already = (p: Payment, a: PaymentAction) =>
   a === "leaderApprove" ? yes(p.REQ_MANAGER) : a === "adminApprove" ? yes(p.REQ_ADMIN) : a === "ceoApprove" ? yes(p.REQ_CEO) : a === "requestCancel" ? payStatusKind(p.PAY_STATUS) === "" : payStatusKind(p.PAY_STATUS) === "R";

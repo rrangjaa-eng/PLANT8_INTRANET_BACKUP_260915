@@ -74,7 +74,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // 다른 PC·휴대폰에 켜 둔 로그인까지 모두 끊는다(동시-20). 동시 로그인 자체는 그대로 둔다
   const logoutAll = (
     <ActionForm action={logoutAllAction}>
-      <LogoutButton className="all-out" title="다른 PC·휴대폰에 로그인된 상태까지 모두 로그아웃합니다">모든 기기에서 로그아웃</LogoutButton>
+      <LogoutButton className="all-out" title="이 기기와 다른 PC·휴대폰에서 모두 로그아웃합니다">모든 기기에서 로그아웃</LogoutButton>
     </ActionForm>
   );
   return (

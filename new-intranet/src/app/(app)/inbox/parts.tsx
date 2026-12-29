@@ -163,7 +163,7 @@ export function StuckSection({ box }: { box: Inbox }) {
   if (!list.length) return null;
   return (
     <section aria-labelledby="inbox-stuck">
-      <h2 id="inbox-stuck">팀장 부재로 보류된 프로젝트 <span className="count">{total}건</span></h2>
+      <h2 id="inbox-stuck">팀장이 없어 보류된 프로젝트 <span className="count">{total}건</span></h2>
       <p className="muted">{noLeaderText(null, "stuck", "국 · 팀")} <Link href="/members">직원 현황 바로 가기</Link></p>
       <div className="tbl-wrap m-cards">
         <table className="cols-stuckpro">
@@ -194,7 +194,7 @@ export function StuckPaySection({ box }: { box: Inbox }) {
   if (!list.length) return null;
   return (
     <section aria-labelledby="inbox-stuck-pay">
-      <h2 id="inbox-stuck-pay">팀장 부재로 보류된 페이먼트 <span className="count">{total}건</span></h2>
+      <h2 id="inbox-stuck-pay">팀장이 없어 보류된 페이먼트 <span className="count">{total}건</span></h2>
       <p className="muted">{noLeaderText(null, "stuck", "결재할 팀")} 결재할 팀은 등록자의 팀이고, 등록자가 팀을 옮겨 그 프로젝트를 볼 수 없으면 프로젝트 담당 팀입니다. 예전 팀장은 결재할 수 없습니다. <Link href="/members">직원 현황 바로 가기</Link></p>
       <div className="tbl-wrap m-cards">
         <table className="cols-stuckpay">

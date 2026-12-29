@@ -83,7 +83,7 @@ export const CUTOVER_WIPE: { table: string; label: string; where?: string; /** �
   { table: "app_sync_log", label: "자료 가져오기 기록" },
   { table: "app_project_code_seq", label: "프로젝트 번호 발급 기록" },
   // 새 인트라넷에서 지운 예전 프로젝트 기록: 15분 가져오기가 다시 넣지 않게만 쓴다. 전환하면 그 프로젝트도 모두 되살아나므로(사용자 결정 2026-12-29) 비운다
-  { table: "app_project_gone", label: "지운 예전 프로젝트 기록", quiet: true },
+  { table: "app_project_gone", label: "삭제한 예전 프로젝트 기록", quiet: true },
   // 만든 자료의 주소(/projects/12 등)가 시험 자료를 가리키므로 비운다. 리저브 장부는 남으므로 장부를 만든 표도 남긴다: 지우면 전환 전에 연 화면을 다시 보낼 때 장부에 두 번 등록된다.
   // 남길 것은 저장과 함께 적은 표시(kept, sql/099)로 정한다. 주소는 그 표시가 없던 버전이 적은 줄에만 필요하다(표는 이틀 뒤 지워진다)
   { table: "app_submit_token", label: "두 번 눌림 방지 표", where: "kept = 0 AND COALESCE(made_url, '') NOT LIKE '/reserve%'", quiet: true },
@@ -216,7 +216,7 @@ async function requestOn(c: PoolConnection, by: { neo_id: string; neo_name?: str
   const target = cutoverRef(syncPaceOf(cur, st, await syncHealth(c)).phase, st);
   if ("why" in target) return target.why;
   if (shownRef !== target.ref)
-    return `화면을 연 뒤 예전 인트라넷 자료가 바뀌었습니다(${dumpWhen(target.ref)}). 화면을 새로 고쳐 시각을 확인하고 다시 예약하세요.`;
+    return `화면을 연 뒤 예전 인트라넷 자료가 바뀌었습니다(${dumpWhen(target.ref)}). 화면을 새로고침해 시각을 확인하고 다시 예약하세요.`;
   // 멈춤(broken)에서 다시 예약하면 from_broken 칸에 적는다: 취소하거나 바꾸기 전에 실패해도 다시 멈춤으로 돌아가 저장을 계속 막는다
   const fromBroken = cur.status === "broken";
   await moveCutover(cur, {
@@ -321,7 +321,7 @@ export async function finishCutover(ok: boolean, message: string, broken = false
     if (!(await cutoverDone().catch(() => false))) throw e;
   }
 }
-const NOT_RUNNING = "진행 중인 전환이 아니어서 결과를 적지 않았습니다";
+const NOT_RUNNING = "진행 중인 전환이 아니어서 결과를 기록하지 않았습니다";
 /** 막기 전에 시작한 저장이 끝나기를 기다린 뒤 전환을 시작한다(가져오기 작업이 표를 바꾸기 전에 부른다) */
 export async function settleSaves() {
   if (!(await waitSavesDone((SAVE_MAX_MIN + 1) * 60_000))) throw new Error("진행 중인 직원 저장이 끝나지 않아 전환을 시작하지 않았습니다. 잠시 뒤 다시 하세요");
@@ -350,7 +350,7 @@ export async function markCutoverRunning(): Promise<Cutover> {
     });
     if (n > 0) return (await getCutover())!;
   }
-  throw new Error("전환 상태가 계속 바뀌어 '진행 중'으로 적지 못했습니다. 잠시 뒤 다시 실행하세요");
+  throw new Error("전환 상태가 계속 바뀌어 '진행 중'으로 기록하지 못했습니다. 잠시 뒤 다시 실행하세요");
 }
 
 /* ───── 가져오기 기록 (app_sync_log) ───── */
@@ -467,7 +467,7 @@ export function oldCompareUnsure(cut: Pick<Cutover, "status" | "closed_at"> | nu
   return { failed: "비교 실패", pending: "확인 중", done: null }[oldInputWatch(st, h).compare];
 }
 /** 그 까닭 옆에 적는 글 */
-export const OLD_UNSURE_NOTE = "이 내용은 마지막으로 비교를 마친 자료의 것이라, 그 뒤 예전 인트라넷에 들어온 입력은 빠져 있습니다. 「자료 가져오기·전환」 화면에서 비교를 마친 때를 확인하세요.";
+export const OLD_UNSURE_NOTE = "이 내용은 마지막으로 비교를 마친 자료의 것이라, 그 뒤 예전 인트라넷에 들어온 입력은 반영되어 있지 않습니다. 「자료 가져오기·전환」 화면에서 비교를 마친 때를 확인하세요.";
 export type OldInputSeen = { ref: string; note: string; sig: string };
 /** 덤프 watched 를 견준 결과(seen, 입력이 없으면 null)를 지난 상태에 적용한다. alert = 새 경고라 알려야 함 */
 export function nextOldInput(st: Pick<SyncState, "old_watched_ref" | "old_input_ref" | "old_input_sig"> | null, watched: string, seen: Omit<OldInputSeen, "ref"> | null): { set: Record<string, string | null>; alert: boolean } {
@@ -551,7 +551,7 @@ export async function noteOldInput(watched: string, seen: Omit<OldInputSeen, "re
 /** 한 달 뒤 정리를 마친 때. 끝난 전환에만 적는다 */
 export async function noteCutoverClosed(db: Db = pool()) {
   const cur = await getCutover(db);
-  if (cur?.status !== "done" || !(await moveCutover(cur, { closed_at: now() }, db))) throw new Error("끝난 전환이 아니어서 정리를 마친 때를 적지 않았습니다");
+  if (cur?.status !== "done" || !(await moveCutover(cur, { closed_at: now() }, db))) throw new Error("끝난 전환이 아니어서 정리를 마친 때를 기록하지 않았습니다");
   // 내용 지문에는 예전 비밀번호가 섞여 있을 수 있다. 예전 비밀번호 지문과 함께 지운다
   await exec("UPDATE app_sync_state SET old_input_sig = NULL WHERE id = 1", [], db);
 }

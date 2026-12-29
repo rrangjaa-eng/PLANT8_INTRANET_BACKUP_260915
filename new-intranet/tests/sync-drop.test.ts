@@ -81,7 +81,7 @@ describe("까닭과 고치는 방법 (5차 검토 83)", () => {
       dropFixes([drop("fone_project", "1", `${head}: …`)], [{ tbl: "fone_project", pk: 1, what: "이 프로젝트", ...projectDropFix(o) }]);
     expect(project({ can: true, here: true, invoice: false }, "project_place")).toEqual([FIX_HERE]);
     expect(project({ can: true, here: false, invoice: false }, "project_place")[0]).toMatch(/프로젝트 수정 화면에서/);
-    expect(project({ can: false, here: true, invoice: false }, "project_place")[0]).toMatch(/관리팀에 문의해/);
+    expect(project({ can: false, here: true, invoice: false }, "project_place")[0]).toMatch(/관리팀에 수정을 요청해/);
     expect(project({ can: true, here: true, invoice: false }, "계산서 칸")[0]).toMatch(/^계산서는 관리팀이/);
     expect(project({ can: true, here: true, invoice: true }, "계산서 칸")).toEqual([FIX_HERE]);
     expect(project({ can: true, here: true, invoice: true }, "승인 칸")).toEqual([FIX_ASK]);

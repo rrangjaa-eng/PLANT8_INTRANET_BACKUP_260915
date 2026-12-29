@@ -35,7 +35,7 @@ const takenCheck = (name: string, code: string, ok: string, cur?: { num: number;
   // 이름은 새로 적었거나 바꿨을 때만 본다 (예전부터 이름이 겹치던 클라이언트도 코드는 고칠 수 있게)
   if (name === (cur?.partner_name ?? "").trim()) return;
   const sameName = await clientByName(name, id, c);
-  if (sameName) throw new FormError(`「${name}」${josa(name, "은는")} 이미 등록된 클라이언트입니다 (코드 ${sameName.partner_id ?? "없음"}). 목록에서 찾아 선택해 주세요.`);
+  if (sameName) throw new FormError(`「${name}」${josa(name, "은는")} 이미 등록된 클라이언트입니다 (코드 ${sameName.partner_id ?? "없음"}). 새로 등록하지 말고 목록에 있는 클라이언트를 사용해 주세요.`);
   const left = similarLeft(await similarClients(name, id, c), ok);
   if (left.length) throw new FormError(similar(left.map((x) => x.name)));
 };

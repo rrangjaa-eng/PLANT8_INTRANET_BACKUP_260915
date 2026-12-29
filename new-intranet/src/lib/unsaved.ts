@@ -17,7 +17,7 @@ export const UNSAVED_ATTR = "data-unsaved";
 export const UNSAVED_EVENT = "p8:unsaved";
 /** 「다시 채운 화면」 수가 바뀜 → InputGuard 가 표시를 다시 맞춘다 */
 export const UNSAVED_RECHECK = "p8:unsaved-recheck";
-export const PRINT_BLOCKED = "저장하지 않은 수정이 있습니다. 저장한 뒤 인쇄해 주세요.";
+export const PRINT_BLOCKED = "저장하지 않은 수정 내용이 있습니다. 저장한 뒤 인쇄해 주세요.";
 export const STALE_ATTR = "data-stale";
 export const PRINT_STALE = "화면을 새로 불러오는 중입니다. 잠시 뒤 다시 인쇄해 주세요.";
 

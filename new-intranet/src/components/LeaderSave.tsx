@@ -73,7 +73,7 @@ export function LeaderGap({ seat, waits, lead }: { seat: { key: string; team: st
           {/* 이 안내를 보고 누른 저장이라는 표시. 이어받을 직원이 없는 자리는 이것이 있을 때만 비운다(updateMember 의 gapSeen) */}
           <input type="hidden" name="_gap" value="Y" />
           <p className="m0">
-            {n ? `이 직원의 승인 대기 중인 ${n}이 있습니다.` : "지금 이 직원의 승인 대기 건은 없습니다."}{" "}
+            {n ? `이 직원이 승인할 차례인 ${n}이 있습니다.` : "지금 이 직원이 승인할 건은 없습니다."}{" "}
             {seat.next.length ? "다음 팀장을 선택하면 새 팀장이 이어서 결재합니다." : `${seat.team}에 이어받을 직원이 없습니다. 저장하면 새로 정할 때까지 결재가 보류됩니다.`}
           </p>
           {seat.next.length > 0 && (

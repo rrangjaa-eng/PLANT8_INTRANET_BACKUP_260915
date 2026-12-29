@@ -738,7 +738,7 @@ describe("페이먼트에 붙이고 빼기", () => {
     const [d] = await addFile(me, t, { name: "a.pdf", kind: "기타", data: pdf() });
     await addFile(team, t, { name: "b.pdf", kind: "기타", data: pdf() });
     const made = await newPay(l2);
-    expect(await tx((c) => attachDrafts(me, pro, t.lines, made, c))).toEqual({ n: 1, others: `${team.neo_name} 님이 등록한 증빙 1개` });
+    expect(await tx((c) => attachDrafts(me, pro, t.lines, made, c))).toEqual({ n: 1, others: `${team.neo_name} 님이 첨부한 증빙 1개` });
     await expect(takeOffFile(me, t, d.id)).rejects.toThrow("그사이 페이먼트가 저장되었습니다");
     // 남의 파일 번호를 넣어도 있는지 알 수 없다
     expect(await takeOffFile(other, { pro, lines: [l1] }, b.id)).toEqual([]);

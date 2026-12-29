@@ -93,7 +93,7 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<S
       } catch {
         /* 아래에서 안내 */
       }
-      if (!inputs) throw new FormError("세금 구분을 읽지 못했습니다. 화면을 새로고친 뒤 다시 입력해 주세요.");
+      if (!inputs) throw new FormError("세금 구분을 읽지 못했습니다. 화면을 새로고침한 뒤 다시 입력해 주세요.");
       // 이름이 바뀐 구분·지운 구분은 서버가 번호로 알아낸다 (화면이 보낸 「예전 이름」을 믿지 않는다)
       const taxRules = mergeTaxRules(cur.taxRules, inputs);
       const bad = checkTaxRules(taxRules);

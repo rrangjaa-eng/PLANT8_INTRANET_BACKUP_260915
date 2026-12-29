@@ -38,7 +38,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     if (!list.length) return null;
     // 메모장이 한글을 바로 읽게 BOM 을 붙인다
     const b = Buffer.from(`\ufeff아래 파일은 포함하지 못했습니다. 보관 기간(${FILE_KEEP_YEARS}년)이 지났거나 파일을 찾을 수 없습니다.\r\n\r\n${list.join("\r\n")}\r\n`, "utf8");
-    return { name: "누락된 파일.txt", bytes: b.length, crc32: crc32(b), open: async () => (async function* () { yield b; })() };
+    return { name: "포함하지 못한 파일.txt", bytes: b.length, crc32: crc32(b), open: async () => (async function* () { yield b; })() };
   };
   const it = zipStream(entries, missing);
   const body = new ReadableStream<Uint8Array>({

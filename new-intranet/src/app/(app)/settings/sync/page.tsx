@@ -83,7 +83,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
         {silent && (
           <p>
             <span className="chip bad">멈춘 것 같음</span> {silent}
-            <br /><small className="muted">평일(월~금) 하루 넘게 예전 인트라넷 자료가 오지 않으면 보입니다. 공휴일에는 아무도 쓰지 않아 잘못 보일 수 있습니다. 평일인데 보이면 예전 인트라넷이 열리는지 보고, 열리는데도 보이면 시스템 담당에게 알려 주세요.</small>
+            <br /><small className="muted">평일(월~금) 하루 넘게 예전 인트라넷 자료가 오지 않으면 표시됩니다. 공휴일에는 아무도 사용하지 않아 잘못 표시될 수 있습니다. 평일인데 표시되면 예전 인트라넷이 열리는지 보고, 열리는데도 표시되면 시스템 담당에게 문의해 주세요.</small>
           </p>
         )}
         {done && !cut?.closed_at && (
@@ -91,12 +91,12 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             {watch.compare === "failed" && health.failed && (
               <p>
                 <span className="chip bad">비교 실패</span> {showStamp(health.failed.run_at)} <span className="prewrap">{health.failed.detail}</span>
-                <br /><small className="muted">실패한 뒤로 예전 인트라넷에 들어온 입력은 아직 알 수 없습니다. {pace.retry} 계속되면 시스템 담당에게 이 글자를 그대로 알려 주세요.</small>
+                <br /><small className="muted">실패한 뒤로 예전 인트라넷에 들어온 입력은 아직 알 수 없습니다. {pace.retry} 계속되면 시스템 담당에게 이 글자를 그대로 전달해 주세요.</small>
               </p>
             )}
             {watch.compare === "pending" && (
               <p>
-                <span className="chip warn">확인 중</span> {state?.pending_ref ? `예전 인트라넷에서 온 새 자료(${dumpWhen(state.pending_ref)})를 아직 비교하지 못했습니다.` : "전환 뒤 아직 한 번도 비교하지 않았습니다."} {pace.next} 뒤에 화면을 새로 고쳐 확인하세요.
+                <span className="chip warn">확인 중</span> {state?.pending_ref ? `예전 인트라넷에서 온 새 자료(${dumpWhen(state.pending_ref)})를 아직 비교하지 못했습니다.` : "전환 뒤 아직 한 번도 비교하지 않았습니다."} {pace.next} 뒤에 화면을 새로고침해 확인하세요.
               </p>
             )}
             {state?.old_input_ref ? (
@@ -105,17 +105,17 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
                   ? <span className="chip bad">예전 인트라넷 입력 있음</span>
                   : <span className="chip warn">확인함</span>} 전환 뒤 예전 인트라넷에 입력이 있었습니다({dumpWhen(state.old_input_ref)} 자료): <b>{state.old_input_note}</b>.
                 이 내용은 새 인트라넷에 들어오지 않았습니다. <Link href="/settings/sync/after-cutover#old">무엇이 들어왔는지 보기</Link>
-                <br /><small className="muted">입력한 직원에게 새 인트라넷에 다시 입력하게 하고, 예전 인트라넷은 쓰지 않도록 알려 주세요.</small>
+                <br /><small className="muted">입력한 직원에게 새 인트라넷에 다시 입력하게 하고, 예전 인트라넷은 사용하지 않도록 알려 주세요.</small>
                 {watch.open && watch.compare !== "done" ? (
-                  <><br /><small className="muted">비교를 마친 뒤에 「확인함」 단추가 보입니다. 지금 보이는 내용은 마지막으로 비교를 마친 자료의 것입니다.</small></>
+                  <><br /><small className="muted">비교를 마친 뒤에 「확인함」 단추가 표시됩니다. 지금 표시된 내용은 마지막으로 비교를 마친 자료의 것입니다.</small></>
                 ) : watch.open ? (
                   <ActionForm action={ackOldInputAction}>
                     <input type="hidden" name="ref" value={state.old_input_ref} />
                     <button className="btn">확인함</button>{" "}
-                    <small className="muted">다시 입력하게 했으면 누릅니다. 확인하지 않은 경고가 있으면 {AFTER_CUTOVER_DAYS}일 뒤 정리가 멈춥니다. 그 뒤 새 입력이 들어오면 경고가 다시 보입니다.</small>
+                    <small className="muted">다시 입력하게 했으면 누릅니다. 확인하지 않은 경고가 있으면 {AFTER_CUTOVER_DAYS}일 뒤 정리가 멈춥니다. 그 뒤 새 입력이 들어오면 경고가 다시 표시됩니다.</small>
                   </ActionForm>
                 ) : (
-                  <><br /><small className="muted">{state.old_input_ack_by}{josa(state.old_input_ack_by ?? "", "이가")} {state.old_input_ack_at ? showStamp(state.old_input_ack_at) : ""}에 확인함으로 적었습니다.</small></>
+                  <><br /><small className="muted">{state.old_input_ack_by}{josa(state.old_input_ack_by ?? "", "이가")} {state.old_input_ack_at ? showStamp(state.old_input_ack_at) : ""}에 확인함으로 표시했습니다.</small></>
                 )}
               </>
             ) : watch.compare === "done" && (
@@ -124,7 +124,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             {health.checked && <> <span className="muted">(마지막으로 비교를 마친 때 {showStamp(health.checked.run_at)})</span></>}
             <br />
             <Link href="/settings/sync/after-cutover">전환 뒤 바뀐 것 보기·엑셀</Link>
-            {days !== null && <small className="muted"> · 전환한 지 {days}일. {AFTER_CUTOVER_DAYS}일이 지나면 시스템 담당이 정리합니다(그때 전환 직후 사진과 예전 인트라넷 자료 사본을 지웁니다).</small>}
+            {days !== null && <small className="muted"> · 전환한 지 {days}일. {AFTER_CUTOVER_DAYS}일이 지나면 시스템 담당이 정리합니다(그때 전환 직후 사진과 예전 인트라넷 자료 사본을 삭제합니다).</small>}
           </div>
         )}
         {!done && (
@@ -142,7 +142,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
               <>
                 {health.checked && <br />}
                 <span className="chip bad">실패</span> {showStamp(health.failed.run_at)} <span className="prewrap">{health.failed.detail}</span>
-                <br /><small className="muted">실패한 뒤로는 예전 인트라넷 자료가 넘어오지 않고 있습니다. {pace.retry} 계속되면 시스템 담당에게 이 글자를 그대로 알려 주세요.</small>
+                <br /><small className="muted">실패한 뒤로는 예전 인트라넷 자료가 넘어오지 않고 있습니다. {pace.retry} 계속되면 시스템 담당에게 이 글자를 그대로 전달해 주세요.</small>
               </>
             )}
           </p>
@@ -160,7 +160,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
       <section className="panel">
         <h2>확인이 필요한 건</h2>
         <p className="muted">
-          양쪽에서 같은 건을 고쳤거나, 양쪽에 따로 입력한 것으로 보이는 건입니다. 자동으로 합치거나 지우지 않으니 직접 확인해 주세요.
+          양쪽에서 같은 건을 수정했거나, 양쪽에 따로 입력한 것으로 보이는 건입니다. 자동으로 합치거나 삭제하지 않으니 직접 확인해 주세요.
         </p>
         {notes.length === 0 ? (
           <p className="muted">없습니다.</p>
@@ -200,7 +200,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             {report ? (
               <>
                 <p className="muted">
-                  전환에 쓴 예전 인트라넷 자료({dumpWhen(report.ref)})와 전환 직후({showStamp(report.at)}) 새 인트라넷의 건수·금액입니다.
+                  전환에 사용한 예전 인트라넷 자료({dumpWhen(report.ref)})와 전환 직후({showStamp(report.at)}) 새 인트라넷의 건수·금액입니다.
                   「전환 뒤: 예전 자료」가 「예전 인트라넷」과 다르면 그 원인이 아래 설명에 있어야 합니다.
                   프로젝트·견적 항목·페이먼트·법인카드 사용은 cafe24 인트라넷 번호 기록으로, 나머지는 예전 자료에 같은 번호가 있는지로 가릅니다.
                 </p>
@@ -229,8 +229,8 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             <input type="hidden" name="seen" value={cutoverSeen(cut)} />
             <p className="muted">
               {pace.phase === "overrun" ? "그동안은 저장이 막혀 있습니다." : pace.phase === "running"
-                ? "자료를 바꾸는 중입니다. 보통 20분 안에 끝납니다. 이 화면을 새로 고쳐 「완료」가 되면 입력을 시작하세요. 그동안은 저장이 막혀 있습니다."
-                : <><b>{cut?.dump_ref ? dumpWhen(cut.dump_ref) : "-"}</b> 예전 인트라넷 자료로 {pace.next} 때 바꿉니다. 그 사이 예전 인트라넷에 입력이 있어 새 자료가 올라오면 아무것도 바꾸지 않고 「{ends}」로 끝납니다. 시작됐는지는 이 화면을 새로 고쳐야 보입니다. 시작되기 전에는 취소할 수 있습니다. 예약한 뒤로는 저장이 막혀 있습니다.</>}
+                ? "자료를 바꾸는 중입니다. 보통 20분 안에 끝납니다. 이 화면을 새로고침해 「완료」가 되면 입력을 시작하세요. 그동안은 저장이 막혀 있습니다."
+                : <><b>{cut?.dump_ref ? dumpWhen(cut.dump_ref) : "-"}</b> 예전 인트라넷 자료로 {pace.next} 때 바꿉니다. 그 사이 예전 인트라넷에 입력이 있어 새 자료가 올라오면 아무것도 바꾸지 않고 「{ends}」로 끝납니다. 시작됐는지는 이 화면을 새로고침해야 표시됩니다. 시작되기 전에는 취소할 수 있습니다. 예약한 뒤로는 저장이 막혀 있습니다.</>}
             </p>
             {cut?.status === "requested" && <ConfirmButton className="btn" message="전환 예약을 취소할까요?">예약 취소</ConfirmButton>}
           </ActionForm>
@@ -245,21 +245,21 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
               <li>먼저 예전 인트라넷 입력과 새 인트라넷 입력을 모두 멈추고 <b>{CUTOVER_QUIET_MIN}분 이상</b> 기다립니다. (마지막 입력까지 자동으로 넘어오는 시간)</li>
               <li>
                 아래 <b>반영된 예전 인트라넷 자료</b> 시각이 예전 인트라넷에서 <b>마지막으로 입력한 시각보다 뒤</b>인지 봅니다. 뒤면 마지막 입력까지 들어 있습니다.
-                앞이면 아직 넘어오지 않은 것이니 {pace.next} 뒤에 화면을 새로 고쳐 다시 봅니다.
+                앞이면 아직 넘어오지 않은 것이니 {pace.next} 뒤에 화면을 새로고침해 다시 봅니다.
                 <br /><small className="muted">예) 마지막 입력 14:02 → 「2026.12.20 14:15」면 들어 있음, 「2026.12.20 13:45」면 아직 안 넘어옴</small>
               </li>
-              <li>아래 표를 확인하고, 확인 칸에 「전환」이라고 적은 뒤 단추를 누릅니다. {pace.next} 때 <b>이 화면에 보인 그 자료로</b> 바꿉니다. 예약 뒤 예전 인트라넷에 입력이 있어 새 자료가 올라오면 아무것도 바꾸지 않고 「{ends}」로 끝납니다. 이 화면에서 상태가 「완료」가 되면 입력을 시작합니다. 예약한 때부터 끝날 때까지 새 인트라넷은 저장을 받지 않습니다(로그인과 조회는 됩니다).</li>
+              <li>아래 표를 확인하고, 확인 칸에 「전환」이라고 입력한 뒤 단추를 누릅니다. {pace.next} 때 <b>이 화면에 보인 그 자료로</b> 바꿉니다. 예약 뒤 예전 인트라넷에 입력이 있어 새 자료가 올라오면 아무것도 바꾸지 않고 「{ends}」로 끝납니다. 이 화면에서 상태가 「완료」가 되면 입력을 시작합니다. 예약한 때부터 끝날 때까지 새 인트라넷은 저장을 받지 않습니다(로그인과 조회는 됩니다).</li>
             </ol>
             <div className="tbl-wrap"><table>
               <thead><tr><th className="w150">전환하면</th><th>무엇이</th></tr></thead>
               <tbody>
                 <tr><td><span className="chip yes">그대로 남음</span></td><td className="wrap">{CUTOVER_KEEP}</td></tr>
-                <tr><td><span className="chip warn">예전 인트라넷 것으로 바뀜</span></td><td className="wrap">프로젝트, 견적 항목, 페이먼트, 법인카드 사용, 직원, 업체, 클라이언트, 법인카드, 비용 분류. 새 인트라넷에서 시험으로 새로 만들거나 고친 것은 사라집니다(새로 만든 비용 분류 포함). 새 인트라넷에서 지운 프로젝트도 예전 인트라넷이나 cafe24 인트라넷에 있던 것이면 모두 되살아납니다. 필요 없는 프로젝트는 전환 뒤에 다시 지우세요(행사일과 번호가 없는 것은 목록의 연도를 「전체」로 바꿔야 보입니다). {2000 + RENUMBER_FROM_YY}년 번호부터 겹치거나 빠진 프로젝트 번호에는 새 번호가 붙습니다.</td></tr>
+                <tr><td><span className="chip warn">예전 인트라넷 것으로 바뀜</span></td><td className="wrap">프로젝트, 견적 항목, 페이먼트, 법인카드 사용, 직원, 업체, 클라이언트, 법인카드, 비용 분류. 새 인트라넷에서 시험으로 새로 만들거나 수정한 것은 사라집니다(새로 만든 비용 분류 포함). 새 인트라넷에서 삭제한 프로젝트도 예전 인트라넷이나 cafe24 인트라넷에 있던 것이면 모두 복구됩니다. 필요 없는 프로젝트는 전환 뒤에 다시 삭제하세요(행사일과 번호가 없는 것은 목록의 연도를 「전체」로 바꿔야 표시됩니다). {2000 + RENUMBER_FROM_YY}년 번호부터 겹치거나 누락된 프로젝트 번호에는 새 번호가 붙습니다.</td></tr>
                 <tr>
-                  <td><span className="chip bad">모두 지워짐</span></td>
+                  <td><span className="chip bad">모두 삭제됨</span></td>
                   <td className="wrap">
                     {wipes.map((w) => `${w.label} ${w.n.toLocaleString("ko-KR")}건`).join(" · ")}
-                    <br /><small className="muted">시험 자료의 번호에 붙은 기록이라 남기면 다른 자료에 잘못 붙습니다. 전환 뒤에 다시 입력해야 하는 것이 있으면 전환 전에 따로 적어 두세요.</small>
+                    <br /><small className="muted">시험 자료의 번호에 붙은 기록이라 남기면 다른 자료에 잘못 붙습니다. 전환 뒤에 다시 입력해야 하는 것이 있으면 전환 전에 따로 기록해 두세요.</small>
                   </td>
                 </tr>
               </tbody>

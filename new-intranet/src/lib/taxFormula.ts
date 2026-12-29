@@ -158,10 +158,10 @@ export function checkFormula(src: string, mode?: TaxMode): string {
   try {
     for (const n of [0, 1, 9, 12_345, 1_000_000, 987_654_321]) {
       const v = evaluate(src, n);
-      if (v < 0) return `공급가 ${n.toLocaleString("ko-KR")}원일 때 계산 결과가 0보다 작게 표시됩니다. 식을 확인해 주세요.`;
+      if (v < 0) return `공급가 ${n.toLocaleString("ko-KR")}원일 때 계산 결과가 0보다 작습니다. 식을 확인해 주세요.`;
       if (Math.abs(v) > MAX_BIG) return "계산 결과가 너무 큽니다. 식을 확인해 주세요.";
       if (mode === "sub" && Math.round(tidy(v)) > n)
-        return `공급가 ${n.toLocaleString("ko-KR")}원일 때 차감하는 세액이 공급가보다 커서 지급 금액이 0보다 작게 표시됩니다. 식을 확인해 주세요.`;
+        return `공급가 ${n.toLocaleString("ko-KR")}원일 때 차감하는 세액이 공급가보다 커서 지급 금액이 0보다 작아집니다. 식을 확인해 주세요.`;
     }
     return "";
   } catch (e) {

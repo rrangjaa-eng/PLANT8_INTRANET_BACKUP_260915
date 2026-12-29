@@ -428,7 +428,7 @@ export async function attachDrafts(me: Member, pro: number, lines: number[], pay
   }
   const by = new Map<string, number>();
   for (const x of list) if (!mineIs(x, me)) by.set(x.by_name || x.by_id, (by.get(x.by_name || x.by_id) ?? 0) + 1);
-  return { n: ids.length, others: [...by].map(([name, n]) => `${name} 님이 등록한 증빙 ${n}개`).join(", ") };
+  return { n: ids.length, others: [...by].map(([name, n]) => `${name} 님이 첨부한 증빙 ${n}개`).join(", ") };
 }
 
 export const FILES_CHANGED = "이 화면을 연 뒤에 증빙이 바뀌었습니다. 저장되지 않았으니 첨부한 증빙을 확인하고 다시 저장해 주세요.";
@@ -453,7 +453,7 @@ const noteGone = async (f: Closed, why: string, c: Db) => {
   if (f.pro_num === null) return;
   // 0 = 전환 전 시험 자료(cutoverFiles). 그때의 번호는 지금 다른 자료의 것이라 적지 않는다
   const title = !Number(f.pro_num) ? "전환 전 시험 자료" : f.last_pay ? `P.NO ${f.last_pay}` : UNSAVED;
-  await audit(SYSTEM, { kind: "payment", action: FILE_SWEEP_ACTION, num: f.last_pay, pro: Number(f.pro_num) || null, title, note: `${why}: ${fileSay(f)} (등록자 ${f.by_name})` }, c);
+  await audit(SYSTEM, { kind: "payment", action: FILE_SWEEP_ACTION, num: f.last_pay, pro: Number(f.pro_num) || null, title, note: `${why}: ${fileSay(f)} (첨부한 사람 ${f.by_name})` }, c);
 };
 
 /** ① 붙어 있지 않은 파일. before 를 주면 그때보다 먼저 떨어진 것(저장 전 파일 포함), 없으면 아직 어디에도 붙지 못한 것만: 저장 전 칸에 이미 붙었으면 닫지 않는다. 돌려주는 값 = 이번에 닫은 파일 */

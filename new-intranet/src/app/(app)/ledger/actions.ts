@@ -134,7 +134,7 @@ export async function removeLedger(fd: FormData) {
     const year = yearOf(fd);
     const proNum = num(fd, "pro_num");
     const back = backOf(fd, "/ledger" + qs({ year }));
-    if (!(await getLedger(year, proNum))) redirect(withMsg(back, "이미 대조표에서 제외한 프로젝트입니다."));
+    if (!(await getLedger(year, proNum))) redirect(withMsg(back, "이미 대조표에서 제외된 프로젝트입니다."));
     // 잠그고 다시 확인: 화면을 연 뒤 그 줄이 고쳐졌으면 빼지 않는다. 빼기와 변경 기록은 한 트랜잭션
     await tx(async (c) => {
       const { before, title } = await lockLedger(year, proNum, str(fd, "was", 40), "제외할 프로젝트", c, STALE_DELETE);

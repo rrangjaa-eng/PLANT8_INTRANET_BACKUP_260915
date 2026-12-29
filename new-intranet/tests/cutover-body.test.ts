@@ -133,7 +133,7 @@ describe("전환 본체", () => {
     expect(await q("SELECT pro_num FROM fone_project WHERE pro_num IN (?)", [[...back, cafe]])).toHaveLength(4);
     expect(Number((await one<{ n: number }>("SELECT COUNT(*) n FROM fone_project"))!.n)).toBe(before + 1);
     expect(await q("SELECT pro_num FROM app_project_gone")).toEqual([]);
-    expect(msg).not.toMatch(/지웠/);
+    expect(msg).not.toMatch(/지웠|삭제했/);
 
     // 빈 날짜(0000-00-00)는 NULL 로
     const [{ z }] = await q<{ z: number }>("SELECT COUNT(*) z FROM fone_project WHERE CAST(project_edate AS CHAR) LIKE '0000%'");

@@ -104,7 +104,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
               </ActionForm>
               {twice.size > 0 && (
                 <p className="muted">
-                  같은 이름이 중복된 소분류가 있습니다({[...twice].join(", ")}). 예전 자료에 있던 것으로, 사용 항목이 0건인 쪽은 삭제해도 됩니다.
+                  이름이 중복된 소분류가 있습니다({[...twice].join(", ")}). 예전 자료에 있던 것으로, 사용 항목이 0건인 쪽은 삭제해도 됩니다.
                 </p>
               )}
             </>
@@ -153,7 +153,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
               </tbody>
             </table>
           </div>
-          <p className="muted mb0">순서는 선택 목록에 표시되는 순서입니다(작은 수가 먼저).</p>
+          <p className="muted mb0">순서 숫자가 작을수록 선택 목록에서 먼저 표시됩니다.</p>
         </div>
       )}
     </>

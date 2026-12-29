@@ -41,13 +41,13 @@ export type DropRef = { tbl: string; pk: string | number; what: string; fix: str
 const IF_OLD = "예전 인트라넷 값이 맞으면";
 export const FIX_HERE = `${IF_OLD} 이 화면에서 다시 수정해 주세요.`;
 /** 화면에 적는 칸이 아닌 것(승인·지급 상태, 등록자 등) */
-export const FIX_ASK = "승인·지급 상태처럼 직접 입력하지 않는 칸은 예전 인트라넷과 비교해 보고, 맞지 않으면 관리팀에 문의해 주세요.";
+export const FIX_ASK = "승인·지급 상태처럼 직접 입력하지 않는 칸은 예전 인트라넷과 비교해 보고, 맞지 않으면 관리팀에 수정을 요청해 주세요.";
 /** 프로젝트. can: 이 사람이 고칠 수 있는가(canEditProject), here: 지금 프로젝트 수정 화면인가, invoice: 계산서 칸이 보이는 사람인가(isMgmt) */
 export function projectDropFix(o: { can: boolean; here: boolean; invoice: boolean }): Pick<DropRef, "fix" | "fixInvoice"> {
   const edit = o.here ? FIX_HERE : `프로젝트 내용은 ${IF_OLD} 프로젝트 수정 화면에서 다시 수정해 주세요.`;
   return {
-    fix: o.can ? edit : `${lockedProject()}의 내용은 관리팀·대표가 수정합니다. ${IF_OLD} 관리팀에 문의해 주세요.`,
-    fixInvoice: o.invoice ? edit : `계산서는 관리팀이 수정합니다. ${IF_OLD} 관리팀에 문의해 주세요.`,
+    fix: o.can ? edit : `${lockedProject()}의 내용은 관리팀·대표가 수정합니다. ${IF_OLD} 관리팀에 수정을 요청해 주세요.`,
+    fixInvoice: o.invoice ? edit : `계산서는 관리팀이 수정합니다. ${IF_OLD} 관리팀에 수정을 요청해 주세요.`,
   };
 }
 /** 견적 항목. why: 고칠 수 없는 까닭(lineLock.offWhy), 고칠 수 있으면 null */

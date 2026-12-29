@@ -159,9 +159,9 @@ describe("자동 실행을 말하는 글(자료 가져오기·전환 화면)", (
     const foot = (cut: SyncSeen["cut"], checkedAt = s.checked_at, at = now) => sourceNote(s, syncPace({ checkedAt, cut }, at), null, at);
     expect(foot(null)?.text).toContain("멈췄습니다");
     expect(foot({ status: "running", started_at: s.checked_at })).toMatchObject({ bad: false, text: expect.stringContaining("전환이 진행 중") });
-    // 멈춘 동안에는 가져오지 않으므로 「15분쯤 뒤에 보입니다」라고 하지 않는다
+    // 멈춘 동안에는 가져오지 않으므로 「15분쯤 뒤에 표시됩니다」라고 하지 않는다
     const broken = foot({ status: "broken", started_at: null }, "2026-12-28 14:20:00", new Date("2026-12-28T14:30:00+09:00"));
-    expect(broken).toMatchObject({ bad: true, text: expect.stringContaining("전환을 끝낼 때까지 보이지 않습니다") });
+    expect(broken).toMatchObject({ bad: true, text: expect.stringContaining("전환을 끝낼 때까지 표시되지 않습니다") });
   });
   it("도는 주기를 화면 글에 손으로 적지 않는다(syncPace·SYNC_NEXT 하나)", () => {
     const root = path.join(process.cwd(), "src");

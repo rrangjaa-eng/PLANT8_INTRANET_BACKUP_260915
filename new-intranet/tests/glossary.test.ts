@@ -67,6 +67,12 @@ describe("화면 용어집", () => {
     });
   }
 
+  it("말투 규칙이 풀어 쓴 말은 잡고, 같은 글자로 된 다른 뜻은 잡지 않는다", () => {
+    const caught = (s: string) => STYLE_TERMS.some((t) => t.avoid.test(s));
+    for (const s of ["사유 꼭 적기", "업체를 골라 주세요", "계좌를 고쳐 주세요", "목록에서 빠졌습니다", "잠금이 풀렸습니다", "관리팀에 알려 주세요", "안 쓰는 카드", "늘 표시"]) expect(caught(s), s).toBe(true);
+    for (const s of ["사유 입력(필수)", "업체를 선택해 주세요", "적어도 1개", "오늘", "하늘", "꼭지", "관리팀에 문의해 주세요"]) expect(caught(s), s).toBe(false);
+  });
+
   // 글자열로 꺼내면 `…${x ? `…` : ""}…` 처럼 겹친 글을 놓쳐, 주석만 뺀 코드를 줄째로 본다
   const hits = (re: RegExp) => SOURCES.flatMap((f) => noComments(f.src).split("\n").filter((s) => re.test(s)).map((s) => `${f.rel}: ${s.trim().slice(0, 120)}`));
   it("조사를 「(으)로」「이(가)」처럼 둘 다 적지 않는다(josa 로 고른다)", () => {

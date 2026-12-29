@@ -157,7 +157,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
                   {x.state === "kept" && (
                     <>
                       <span className="chip no">이월 안 함</span>
-                      {act(x, "unkeep", "미확인으로 변경", `「${x.rest}」${josa(String(x.rest), "을를")} 미확인으로 되돌리시겠습니까?`)}
+                      {act(x, "unkeep", "미확인으로 되돌리기", `「${x.rest}」${josa(String(x.rest), "을를")} 미확인으로 되돌리시겠습니까?`)}
                     </>
                   )}
                 </td>

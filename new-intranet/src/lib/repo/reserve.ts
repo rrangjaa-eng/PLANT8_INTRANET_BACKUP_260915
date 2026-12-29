@@ -402,7 +402,7 @@ export async function addUse(me: Who, reserveId: number, seen: string, u: UseInp
 export async function setUseState(id: number, state: UseState, alsoDo: (c: PoolConnection, before: Use) => Promise<unknown>): Promise<boolean> {
   return write(async (c) => {
     const cur = await one<{ kind: string; state: string }>("SELECT kind, state FROM app_reserve_use WHERE id = ? FOR UPDATE", [id], c);
-    if (!cur) throw new FormError("이미 삭제한 사용 내역입니다.");
+    if (!cur) throw new FormError("이미 삭제된 사용 내역입니다.");
     if (cur.kind !== "사용") throw new FormError("예정·확정은 「사용」 내역에만 있습니다.");
     if (cur.state === state) return false;
     const before = await getUse(id, c);

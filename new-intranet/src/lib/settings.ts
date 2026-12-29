@@ -31,7 +31,7 @@ async function readRaw(db: Db = pool()): Promise<Record<string, string>> {
       if (!SECRET_KEYS.has(r.k)) return [r.k, r.v];
       const v = unseal(r.v);
       // 열쇠가 없는 곳(가져오기 작업)은 원래 못 읽는 것이라 알리지 않는다
-      if (v === null && process.env.SESSION_SECRET) logError("settings", `${r.k} 암호를 풀지 못함(SESSION_SECRET 을 deploy/rotate-secret.sh 없이 바꿨으면 설정 화면에서 다시 저장)`);
+      if (v === null && process.env.SESSION_SECRET) logError("settings", `${r.k} 암호를 해독하지 못함(SESSION_SECRET 을 deploy/rotate-secret.sh 없이 바꿨으면 설정 화면에서 다시 저장)`);
       return [r.k, v ?? ""];
     }),
   );
@@ -151,7 +151,7 @@ export async function saveSettings(
       // (저장한 적 없는 세금 구분은 예전 이름 목록에서 넘겨받은 지금 값과 견준다)
       if (prev === undefined ? next === encodeSetting(k, parseSettings(raw)[k]) : prev === next) continue;
       if (SECRET_KEYS.has(k) && next && retiredOf(raw[RETIRED]).includes(keyMarks().now ?? ""))
-        throw new FormError("서버가 새 버전으로 바뀌는 중이라 메일 비밀번호를 저장하지 못했습니다. 아무것도 바뀌지 않았습니다. 몇 분 뒤 화면을 새로고쳐 다시 저장해 주세요.");
+        throw new FormError("서버가 새 버전으로 바뀌는 중이라 메일 비밀번호를 저장하지 못했습니다. 아무것도 바뀌지 않았습니다. 몇 분 뒤 화면을 새로고침한 뒤 다시 저장해 주세요.");
       await exec(
         `INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES (?, ?, ?, ?) AS new_row
          ON DUPLICATE KEY UPDATE v = new_row.v, updated_at = new_row.updated_at, updated_by = new_row.updated_by`,

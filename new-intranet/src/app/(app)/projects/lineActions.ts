@@ -78,7 +78,7 @@ export async function addQuoteLines(fd: FormData) {
     const c1 = all(fd, "cate1"), c2 = all(fd, "cate2"), t1 = all(fd, "cate1_text"), t2 = all(fd, "cate2_text");
     const price = all(fd, "price"), qty = all(fd, "qty"), days = all(fd, "days"), remark = all(fd, "remark");
     // 칸 수가 어긋나면 다른 줄의 금액·분류가 섞인다(saveLinesBulk 와 같은 규칙)
-    if ([c2, t1, t2, price, qty, days, remark].some((a) => a.length !== c1.length)) throw new FormError("견적 항목의 입력 칸이 일치하지 않습니다. 화면을 새로 불러온 뒤 다시 등록해 주세요.");
+    if ([c2, t1, t2, price, qty, days, remark].some((a) => a.length !== c1.length)) throw new FormError("견적 항목의 입력 칸 수가 일치하지 않습니다. 화면을 새로 불러온 뒤 다시 등록해 주세요.");
     if (c1.length > NEW_LINE_MAX) throw new FormError(`견적 항목은 한 번에 ${NEW_LINE_MAX}개까지 등록할 수 있습니다.`);
     // 안내에 적는 줄 번호는 화면에서 본 차례다: 빈 줄을 빼고 다시 세면 다른 줄을 가리킨다
     const list: { v: LineInput; where: string }[] = [];
@@ -337,7 +337,7 @@ export async function saveLinesBulk(fd: FormData) {
     const nc1 = all(fd, "n_cate1"), nt1 = all(fd, "n_cate1_text"), nt2 = all(fd, "n_cate2_text"), nprice = all(fd, "n_price"), nqty = all(fd, "n_qty");
     const ndays = all(fd, "n_days"), nexe = all(fd, "n_execute"), nco = all(fd, "n_company"), nrm = all(fd, "n_remark"), nadj = all(fd, "n_adjust"), nonce = all(fd, "n_once");
     if ([nt1, nt2, nprice, nqty, ndays, nexe, nco, nrm, nadj, nonce].some((a) => a.length !== nc1.length))
-      throw new FormError("새 항목의 입력 칸이 일치하지 않습니다. 화면을 새로 불러온 뒤 다시 등록해 주세요.");
+      throw new FormError("새 항목의 입력 칸 수가 일치하지 않습니다. 화면을 새로 불러온 뒤 다시 등록해 주세요.");
     if (nc1.length > NEW_LINE_MAX) throw new FormError(`새 항목은 한 번에 ${NEW_LINE_MAX}개까지 등록할 수 있습니다.`);
     const news = nc1.map((c, i): RawNew => ({ cate1: c, cate1_text: nt1[i], cate2_text: nt2[i], price: nprice[i], qty: nqty[i], days: ndays[i], execute: nexe[i], company: nco[i], remark: nrm[i], adjust: nadj[i] }));
     const nums = all(fd, "l_num").map(idOf);
@@ -345,7 +345,7 @@ export async function saveLinesBulk(fd: FormData) {
     const exe = all(fd, "l_execute"), company = all(fd, "l_company"), remark = all(fd, "l_remark");
     const c1 = all(fd, "l_cate1"), t1 = all(fd, "l_cate1_text"), t2 = all(fd, "l_cate2_text"), adj = all(fd, "l_adjust");
     if ([ver, price, qty, days, exe, company, remark].some((a) => a.length !== nums.length))
-      throw new FormError("항목의 입력 칸이 일치하지 않습니다. 화면을 새로 불러온 뒤 다시 수정해 주세요.");
+      throw new FormError("항목의 입력 칸 수가 일치하지 않습니다. 화면을 새로 불러온 뒤 다시 수정해 주세요.");
     // 줄마다 분류 칸이 정확히 하나씩 왔을 때만 분류를 읽는다 (어긋나면 다른 줄의 분류가 바뀐다)
     const withCate = c1.length === nums.length && t1.length === nums.length && t2.length === nums.length;
     // 「조정」 칸도 줄마다 하나씩 왔을 때만 읽는다 (어긋나면 다른 줄이 조정 줄이 된다)

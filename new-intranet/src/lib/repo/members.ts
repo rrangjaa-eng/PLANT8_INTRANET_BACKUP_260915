@@ -589,7 +589,7 @@ export async function updateMember(
       if (!opts.next) throw new FormError(NEEDS_NEXT);
       if (opts.next !== NEXT_LATER) {
         const n = seat.next.find((x) => x.no === opts.next);
-        if (!n) throw new FormError(`선택한 직원은 지금 ${seat.team}에서 로그인할 수 있는 직원이 아닙니다. 화면을 새로고쳐 다음 팀장을 다시 선택해 주세요.`);
+        if (!n) throw new FormError(`선택한 직원은 지금 ${seat.team}에서 로그인할 수 있는 직원이 아닙니다. 화면을 새로고침한 뒤 다음 팀장을 다시 선택해 주세요.`);
         demoted.push(...(await demoteOtherLeaders(seat.key, n, c, opts.shown)));
         await exec("UPDATE fone_member SET neo_manager = ? WHERE neo_no = ?", [seat.key, n.no], c);
         next = { ...(await getMemberByNo(n.no, c))!, key: seat.key };

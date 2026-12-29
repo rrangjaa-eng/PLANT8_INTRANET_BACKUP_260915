@@ -152,7 +152,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                 <td className="l">{[...l.c.reasons.map((x) => `${x.label} (${x.detail})`), l.r.memo ? `비용: ${l.r.memo}` : ""].filter(Boolean).join(" / ")}</td>
               </tr>
             ))}
-            {!lines.length && <tr><td colSpan={10}>대조표에 입력한 프로젝트가 없습니다.</td></tr>}
+            {!lines.length && <tr><td colSpan={10}>대조표에 추가한 프로젝트가 없습니다.</td></tr>}
           </tbody>
           {lines.length > 0 && <TotalRow t={total} print />}
         </table>
@@ -162,7 +162,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
 
       <div className="head">
         <h1>회계 원장 대조표</h1>
-        <div className="row-actions"><PrintButton label="출력" off={lines.length ? undefined : "대조표에 입력한 프로젝트가 없어 출력할 것이 없습니다"} /></div>
+        <div className="row-actions"><PrintButton label="출력" off={lines.length ? undefined : "대조표에 추가한 프로젝트가 없어 출력할 것이 없습니다"} /></div>
       </div>
       {tabs}
       <Flash q={q} />
@@ -272,7 +272,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
             ))}
             {!lines.length && (
               <tr><td colSpan={10} className="c muted m-full">
-                {search ? `「${search}」에 맞는 프로젝트가 ${year}년 대조표에 없습니다.` : canEdit ? `${year}년 대조표에 입력한 프로젝트가 없습니다. 위의 「대조표에 추가할 프로젝트 검색」으로 프로젝트를 찾아 회계 원장 금액을 입력해 주세요.` : `${year}년 대조표에 관리팀이 입력한 프로젝트가 아직 없습니다.`}
+                {search ? `「${search}」에 맞는 프로젝트가 ${year}년 대조표에 없습니다.` : canEdit ? `${year}년 대조표에 추가한 프로젝트가 없습니다. 위의 「대조표에 추가할 프로젝트 검색」으로 프로젝트를 찾아 회계 원장 금액을 입력해 주세요.` : `${year}년 대조표에 관리팀이 추가한 프로젝트가 아직 없습니다.`}
               </td></tr>
             )}
           </tbody>

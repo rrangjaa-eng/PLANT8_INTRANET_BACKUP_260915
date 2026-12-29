@@ -26,7 +26,7 @@ function Change({ table, r }: { table: string; r: RowDiff }) {
     <>
       {r.cols.map((c) => (
         <div key={c}>
-          <b>{legacyColLabel(table, c)}</b>: {r.before?.[c] ?? "(빈칸)"} → {r.after?.[c] ?? "(빈칸)"}
+          <b>{legacyColLabel(table, c)}</b>: {r.before?.[c] ?? "(미입력)"} → {r.after?.[c] ?? "(미입력)"}
         </div>
       ))}
     </>
@@ -78,7 +78,7 @@ async function Part({ part, id, unsure }: { part: AfterPart; id: string; unsure:
                   ))}
                 </tbody>
               </table></div>
-              {d.added + d.changed + d.deleted > d.rows.length && <small className="muted">구분마다 앞 {ROWS}건만 보입니다. 전부는 엑셀로.</small>}
+              {d.added + d.changed + d.deleted > d.rows.length && <small className="muted">구분마다 앞 {ROWS}건만 표시됩니다. 전부는 엑셀로.</small>}
             </div>
           ))}
         </>
@@ -98,7 +98,7 @@ export default async function AfterCutoverPage() {
       </div>
       {cut?.snapshot_at && (
         <p className="muted">
-          전환 직후({showStamp(cut.snapshot_at)}) 모습과 지금을 견줍니다. 예전 인트라넷으로 되돌아가야 하면 첫째 표를 엑셀로 받아 예전 인트라넷에 다시 입력합니다.
+          전환 직후({showStamp(cut.snapshot_at)}) 모습과 현재를 비교합니다. 예전 인트라넷으로 되돌아가야 하면 첫째 표를 엑셀로 받아 예전 인트라넷에 다시 입력합니다.
           {state?.old_watched_ref && <> 예전 인트라넷 쪽은 {dumpWhen(state.old_watched_ref)} 자료까지 봤습니다.</>}
         </p>
       )}
