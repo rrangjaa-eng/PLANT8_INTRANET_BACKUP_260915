@@ -153,7 +153,7 @@ tfoot td.g { background: var(--total-gold); }
 .flash { padding: 8px 12px; overflow-wrap: anywhere; } /* 띄어쓰기 없는 긴 행사명·업체명이 띠 밖으로 나가지 않게 */
 /* 다른 직원으로 로그인해 새로 여는 중인 화면(DataEpoch.leaveIfOther): 앞 직원의 화면을 보이지도 누르지도 인쇄하지도 못하게 한다 */
 html[data-other] body { display: none; }
-html[data-other]::before { content: "로그인한 직원이 바뀌어 화면을 새로 여는 중입니다. 새로 열리지 않으면 새로 고쳐 주세요."; display: block; padding: 24px; font-family: var(--font); }
+html[data-other]::before { content: "로그인한 직원이 바뀌어 화면을 새로 여는 중입니다. 새로 열리지 않으면 새로고침해 주세요."; display: block; padding: 24px; font-family: var(--font); }
 .flash.msg { background: var(--ok-soft); color: #2e6b1a; }
 .flash.error { background: var(--bad-soft); color: var(--bad-text); }
 /* 화면 위 완료 안내(DoneNote): 시간이 지나면 글과 색만 거두고 자리는 남긴다(아래 표가 밀리지 않게) */

@@ -1,6 +1,6 @@
 /**
  * 화면 용어집(src/lib/glossary.ts, 사람이 읽는 표 docs/glossary.md)에서 쓰지 않기로 한 말이 화면 문구에 다시 들어오지 않게 막는다.
- * 화면 문구 = src·scripts 코드의 글자열과 JSX 글자(주석은 뺀다). 가져오기 작업(scripts)의 안내도 시스템 설정 화면에 보인다.
+ * 화면 문구 = src·scripts 코드의 글자열과 JSX 글자, CSS content 글자(주석은 뺀다). 가져오기 작업(scripts)의 안내도 시스템 설정 화면에 보인다.
  * 계기: 2026-12-24 화면 용어 점검, 사용자 지시 「화면에는 업무 용어를 쓴다」.
  */
 import { describe, expect, it } from "vitest";
@@ -14,7 +14,7 @@ const ROOT = path.resolve(__dirname, "..");
 function files(dir: string): string[] {
   return fs.readdirSync(dir).flatMap((n) => {
     const p = path.join(dir, n);
-    return fs.statSync(p).isDirectory() ? files(p) : /\.tsx?$/.test(n) ? [p] : [];
+    return fs.statSync(p).isDirectory() ? files(p) : /\.(tsx?|css)$/.test(n) ? [p] : [];
   });
 }
 
@@ -46,10 +46,13 @@ export function screenTexts(src: string, tsx = true): string[] {
   return out;
 }
 
+/** CSS 가 그리는 글자(content) */
+const cssTexts = (src: string) => [...src.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/content:\s*"([^"]*[가-힣][^"]*)"/g)].map((m) => m[1]);
+
 const SOURCES = [...files(path.join(ROOT, "src")), ...files(path.join(ROOT, "scripts"))]
   .map((f) => ({ rel: path.relative(ROOT, f).split(path.sep).join("/"), src: fs.readFileSync(f, "utf8") }))
   .filter((f) => f.rel !== "src/lib/glossary.ts")
-  .map((f) => ({ ...f, texts: screenTexts(f.src, f.rel.endsWith("x")) }));
+  .map((f) => ({ ...f, texts: f.rel.endsWith(".css") ? cssTexts(f.src) : screenTexts(f.src, f.rel.endsWith("x")) }));
 
 const allowed = (t: Term, rel: string) => !!t.allow?.some((a) => (a.endsWith("/") ? rel.startsWith(a) : a === rel));
 
@@ -69,7 +72,7 @@ describe("화면 용어집", () => {
 
   it("말투 규칙이 풀어 쓴 말은 잡고, 같은 글자로 된 다른 뜻은 잡지 않는다", () => {
     const caught = (s: string) => STYLE_TERMS.some((t) => t.avoid.test(s));
-    for (const s of ["사유 꼭 적기", "업체를 골라 주세요", "계좌를 고쳐 주세요", "목록에서 빠졌습니다", "잠금이 풀렸습니다", "관리팀에 알려 주세요", "안 쓰는 카드", "늘 표시"]) expect(caught(s), s).toBe(true);
+    for (const s of ["사유 꼭 적기", "업체를 골라 주세요", "계좌를 고쳐 주세요", "목록에서 빠졌습니다", "잠금이 풀렸습니다", "관리팀에 알려 주세요", "안 쓰는 카드", "새로고치면", "대신 쓰기 시작하는 날", "늘 표시"]) expect(caught(s), s).toBe(true);
     for (const s of ["사유 입력(필수)", "업체를 선택해 주세요", "적어도 1개", "오늘", "하늘", "꼭지", "관리팀에 문의해 주세요"]) expect(caught(s), s).toBe(false);
   });
 
