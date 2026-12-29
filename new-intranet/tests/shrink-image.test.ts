@@ -29,7 +29,7 @@ describe("사진 줄이기", () => {
     const file = new File([new Uint8Array(head), new Uint8Array(800 * 1024)], "a", { type });
     expect(await shrinkImage(file)).toBe(shrinks ? small : file);
   });
-  it("앞부분이 잘려도 멈추지 않는다", () => {
-    expect([manyFrames(new Uint8Array(PNG)), manyFrames(new Uint8Array([0x89])), manyFrames(new Uint8Array())]).toEqual([false, false, false]);
+  it("앞부분만으로 가리지 못한 PNG 는 여러 장으로 본다", () => {
+    expect([manyFrames(new Uint8Array(PNG)), manyFrames(new Uint8Array([0x89])), manyFrames(new Uint8Array())]).toEqual([true, false, false]);
   });
 });

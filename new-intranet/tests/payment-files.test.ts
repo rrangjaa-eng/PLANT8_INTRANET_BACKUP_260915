@@ -209,6 +209,24 @@ describe("페이먼트에 붙이고 빼기", () => {
     expect((await viewPayment(leader, pay)).facts).toMatchObject({ num: pay, company: "가업체", supply: "1,000", pay: "1,100" });
   });
 
+  it("저장 전 파일을 올리는 사이 담당 팀이 바뀌어 등록 화면을 열 수 없게 되면 첨부하지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const t = { pro, lines: [lines[4]] };
+    const { subteam } = (await getProject(pro))!;
+    let sent!: Promise<unknown>;
+    try {
+      await tx(async (c) => {
+        await exec("UPDATE fone_project SET subteam = '다른팀', common_project = 'N' WHERE pro_num = ?", [pro], c);
+        sent = addFile(me, t, { name: "a.pdf", kind: "기타", data: PDF }).catch((e) => e);
+        await new Promise((r) => setTimeout(r, 800)); // 앞 확인을 지나 잠금을 기다린다
+      });
+      expect(await sent).toMatchObject({ message: expect.stringContaining("담당 팀") });
+      expect(await filesOfDraft(me, pro, t.lines)).toEqual([]);
+    } finally {
+      await exec("UPDATE fone_project SET subteam = ? WHERE pro_num = ?", [subteam, pro]);
+    }
+  });
+
   it("숫자가 아닌 옛 지급 금액은 0이 아니라 적힌 대로 보인다", async (ctx) => {
     if (!up) return ctx.skip();
     const pay = await newPay(lines[2]);

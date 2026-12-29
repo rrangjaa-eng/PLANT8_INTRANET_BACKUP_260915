@@ -38,7 +38,7 @@ import {
 } from "./payments";
 import { readPayment } from "./paymentRead";
 import { getLines } from "./lines";
-import { getProject, type Project } from "./projects";
+import { getProject, lockSeenProject, type Project } from "./projects";
 
 type FileRow = {
   id: number; obj_key: string; name: string; mime: string; bytes: number; crc32: number; kind: string; draft_key: string | null;
@@ -257,7 +257,9 @@ export async function addFile(me: Member, t: Target, raw: { name: string; kind: 
     if (!("pay" in t))
       return tx(async (c) => {
         // 페이먼트 저장(savePayment)과 같은 항목을 같은 차례로 잠근다: 저장이 먼저면 여기서 알리고, 여기가 먼저면 저장이 이 파일까지 붙인다.
-        // 여러 기기에서 함께 올릴 때 개수도 차례로 센다
+        // 여러 기기에서 함께 올릴 때 개수도 차례로 센다.
+        // 올리는 사이 담당 팀이 바뀌었으면 붙이지 않는다: 등록 화면을 다시 열 수 없다. 저장된 페이먼트는 등록자와 관리팀·대표만 올리고, 이들은 담당 팀과 상관없이 연다
+        await lockSeenProject(t.pro, me, c);
         await linesOpen(t, await lockLines(t.pro, t.lines, c), c);
         await link("draft_key = ?", [draftKey(t.pro, t.lines)], c);
         const mine = await filesOfDraft(me, t.pro, t.lines, c);

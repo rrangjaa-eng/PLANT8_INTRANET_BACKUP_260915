@@ -52,7 +52,7 @@ export const isHeic = (b: Uint8Array) => /^ftyp(hei|hev|mif1|msf1)/.test(String.
 
 /**
  * 그림이 여러 장 든 사진(움직이는 PNG·WebP, 아이폰 연속 사진)인가. 줄이면 첫 장만 남으므로 줄이지 않고 원본을 그대로 올린다.
- * PNG 는 사진 내용(IDAT)보다 앞에 acTL 조각이, WebP 는 VP8X 머리에 움직임 표시가 있다. 앞부분만 주어도 된다
+ * PNG 는 사진 내용(IDAT)보다 앞에 acTL 조각이, WebP 는 VP8X 머리에 움직임 표시가 있다. 앞부분만 주어도 된다: 거기서 가리지 못하면 여러 장으로 본다(원본을 올리면 잃는 것이 없다)
  */
 export function manyFrames(b: Uint8Array): boolean {
   const word = (i: number) => String.fromCharCode(...b.subarray(i, i + 4));
@@ -60,8 +60,11 @@ export function manyFrames(b: Uint8Array): boolean {
   if (mime === "image/webp") return word(12) === "VP8X" && (b[20] & 2) !== 0;
   if (mime !== "image/png") return /^(hevc|msf1)$/.test(word(8)) && word(4) === "ftyp";
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
-  for (let i = 8; i + 8 <= b.length && word(i + 4) !== "IDAT"; i += 12 + v.getUint32(i)) if (word(i + 4) === "acTL") return true;
-  return false;
+  for (let i = 8; i + 8 <= b.length; i += 12 + v.getUint32(i)) {
+    if (word(i + 4) === "acTL") return true;
+    if (word(i + 4) === "IDAT") return false;
+  }
+  return true;
 }
 
 export const BAD_TYPE = "PDF와 사진(JPG·PNG·WebP)만 첨부할 수 있습니다.";
