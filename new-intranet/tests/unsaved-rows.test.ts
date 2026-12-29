@@ -1,4 +1,4 @@
-/** 실행가 표: 저장하지 않은 항목의 수를 「일괄 저장」 단추에 적고 그 줄에 진한 선을 긋는다 (사용자 결정 12-29) */
+/** 실행가 표: 저장하지 않은 항목의 수를 「일괄 저장」 단추에 적고 그 줄에 파란 선을 긋는다 (사용자 결정 12-29) */
 import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -31,7 +31,7 @@ test("고친 줄과 적은 새 줄이 단추 색(data-unsaved)과 같은 기준�
   expect(fresh).toContain("data-unsaved={touched ? f : undefined}");
 });
 
-test("진한 선은 화면에서만 긋고, 노랑(겹친 칸)을 쓰지 않는다", () => {
+test("파란 선은 화면에서만 긋고, 노랑(겹친 칸)을 쓰지 않는다", () => {
   const rule = src("src/app/globals.css").split("\n").find((l) => l.includes("> [data-unsaved]"))!;
   expect(rule).toMatch(/^@media screen/);
   expect(rule).toContain("var(--accent)");

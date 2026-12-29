@@ -1,6 +1,5 @@
-/* 색 백업: 2026-12-29 22:12~ 운영에 있던 「처음 B안」 파랑 조합(커밋 d7d1b45). 화면이 읽는 파일이 아니다.
-   되돌리는 법: 이 묶음의 색 값을 src/app/globals.css 맨 위 :root 의 같은 이름에 옮긴다. 이름은 노랑 조합과 모두 같다.
-   색 값만 옮기면 링크 밑줄·단추 선 같은 작은 모양은 노랑 때 것이 남는다. 그때와 똑같이 되돌리려면 git show d7d1b45:new-intranet/src/app/globals.css 를 쓴다. */
+/* 색 백업: 2026-12-29 22:12부터 운영에 있던 파랑 조합(커밋 d7d1b45) 그대로. 화면이 읽는 파일이 아니다.
+   그때와 똑같이 되돌리려면 git show d7d1b45:new-intranet/src/app/globals.css 를 쓴다(단추 선 같은 모양 규칙까지 돌아온다). */
 :root {
   --bg: #e9edf2;          /* 내용 바탕 */
   --surface: #ffffff;
@@ -39,7 +38,6 @@
   --bad-text: #96505a;    /* 오류·손해 글자 */
   --warn: #875300;
   --warn-soft: #fdf5e3;
-  /* 역할별 색: 화면 규칙은 색을 직접 적지 않고 여기 이름만 쓴다(tests/colors-1229.test.ts 가 검사). 색 조합을 바꿀 때는 이 묶음만 고친다 */
   --ink: #1c2730;         /* 표·입력 칸 글자 */
   --on-fill: #ffffff;     /* 진한 바탕 위 글자 */
   --faint: #66727c;       /* 빈칸 표시·삭제 그림 */
@@ -61,9 +59,7 @@
   --stage: #4a4f55;       /* 파일 보기 창 바탕 */
   --check: #d8dce0;       /* 투명한 사진 뒤 바둑무늬 */
   --face: #d5dce3;        /* 이름 옆 사람 그림 바탕 */
-  /* 표 칸 선(엷게). 입력 표는 아래 .lines-tbl 묶음에서 한 단계 진하게 */
   --cell: #eef1f4; --cell-th: #eef1f4; --cell-grp: #eef1f4; --cell-total: #dbe5ec; --cell-done: #e6e9eb;
   --cell-in: #e4e8ec; --cell-in-th: #dfe4e8;
-  /* 노랑 조합에서 새로 생긴 이름의 파랑 때 값 */
-  --on-act: #ffffff; --act-hover: #1f4a8d; --btn-line: #e6eaee; --clash: #fdf5e3; --clash-line: #875300; --note-bad: #96505a; --note-mark: transparent;
+  --veil: rgba(0,0,0,.4);                  /* 창 뒤를 가리는 어두운 막 */
 }

@@ -240,7 +240,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   {/* 좁은 PC에서만 보이는 한 칸: 승인 4칸 대신 지금 차례(내 차례면 그 단추, 막힌 까닭이 있으면 그 표시) */}
                   <td className="c step-now">{now === "done" ? (step.ceo ?? <span className="chip yes">완료</span>) : (step[now] ?? <span className="chip no">{PROJECT_STEP_LABEL[now]} 차례</span>)}</td>
                   <td className="row-actions go m-full print-drop">
-                    {/* 바로가기(균형-13): 위 줄 흰 단추 셋, 아래 줄은 가장 자주 쓰는 「실행가·페이먼트 등록」을 주 단추로 칸 전체 폭에 */}
+                    {/* 바로가기(균형-13): 위 줄 흰 단추 셋, 아래 줄은 가장 자주 쓰는 「실행가·페이먼트 등록」을 주 단추(파랑)로 칸 전체 폭에 */}
                     <div className="go-grid">
                       <Link className="btn mini" href={`/projects/${p.pro_num}/quotation`} title="견적등록">견적</Link>
                       <Link className="btn mini wide primary" href={`/projects/${p.pro_num}/lines`}>실행가·페이먼트 등록</Link>
