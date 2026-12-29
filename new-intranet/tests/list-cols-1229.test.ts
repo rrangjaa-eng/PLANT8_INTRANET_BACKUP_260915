@@ -143,7 +143,7 @@ describe("목록 칸 폭", () => {
     for (const [t, w, what] of money)
       each(t, (v, at) => {
         if (!fixed(t, v)) return;
-        const tight = t === "projects" && v.box <= 1029 ? 0.4 * what.length : 0;
+        const tight = t === "projects" && v.box <= 1029 ? 0.34 * what.length : 0; // 기본 자간 -.06px(-.005em × 12px)을 -.4px 로 바꾼 만큼
         const have = px(value(t, "amt", "width", v)!, v.box) - 1 - right(t, v.box);
         if (have < w - tight) bad.push(`${t} ${what} ${at}: ${have} < ${w - tight}`);
       });
@@ -158,6 +158,9 @@ describe("목록 칸 폭", () => {
     expect(rules.filter((r) => r.decls.some((d) => d.p === "letter-spacing") && r.sel.some((x) => x.includes(".cols-"))).map((r) => [r.ctx, r.sel.join(), r.decls])).toEqual([["@container list (max-width: 1029px)", ".cols-projects td.n", [{ p: "letter-spacing", v: "-.4px" }]]]);
     const fold = rules.filter((r) => r.sel.some((x) => /^:is\([^)]*\.cols-[^)]*\) td\.n$/.test(x)));
     expect(fold.length).toBe(2);
+    // 뒤에 오는 규칙이 금액 칸을 다시 한 줄로 묶지 않는다
+    const later = rules.slice(rules.indexOf(fold[0]) + 1).filter((r) => r.sel.some((x) => /td(\.[\w-]+)*\.n\b[^ ]*$/.test(x)) && r.decls.some((d) => (d.p === "white-space" && d.v !== "normal") || (d.p === "overflow-wrap" && d.v !== "anywhere")));
+    expect(later.map((r) => r.sel.join())).toEqual([]);
     for (const r of fold) expect(r.decls).toEqual(expect.arrayContaining([{ p: "white-space", v: "normal" }, { p: "overflow-wrap", v: "anywhere" }]));
   });
   it("폭을 정한 목록에서 행사 기간은 두 줄로 나눠 그리고, 길이를 모르는 이름·계좌·메일 칸은 안에서 꺾는다", () => {
