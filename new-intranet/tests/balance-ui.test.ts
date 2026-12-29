@@ -34,6 +34,14 @@ describe("버튼 색 네 가지", () => {
     expect(css).not.toMatch(/--(ok|teal|navy)\s*:/);
   });
 
+  it("누를 수 없는 단추의 모양은 공용 단추 규칙 한 곳에만 있고, 색 단추의 규칙보다 앞선다", () => {
+    const css = read("src/app/globals.css").replace(/\/\*[\s\S]*?\*\//g, "");
+    const off = css.match(/^[^\n{}]*(\.btn|\.row-save)[^\n{}]*disabled[^\n{}]*\{[^}]*\}/gm) ?? [];
+    expect(off).toHaveLength(1);
+    expect(off[0]).toMatch(/^\.btn\.btn:is\(:disabled, \[aria-disabled="true"\]\) \{ background: #\w+; border-color: #\w+; color: #\w+; cursor: not-allowed; \}/);
+    for (const c of [".btn:hover", ".btn.primary:hover", ".btn.approve:hover", ".btn.danger:hover"]) expect(css.indexOf(`${c} {`), c).toBeLessThan(css.indexOf(off[0] ?? "없음"));
+  });
+
   it("「승인」 단추 색은 btnTone 한 곳에서 정한다", () => {
     const bad = TSX.filter((f) => (f.src.match(/className=\{?["`][^"`]*["`]/g) ?? []).some((c) => /["`\s]approve["`\s]/.test(c))).map((f) => f.rel);
     expect(bad).toEqual([]);

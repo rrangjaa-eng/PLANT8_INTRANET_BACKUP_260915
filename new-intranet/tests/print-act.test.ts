@@ -66,6 +66,7 @@ describe("인쇄를 막는다", () => {
     const f = form();
     markDirty(f);
     expect(b.now()).toEqual([true, "저장 뒤 인쇄"]);
+    expect(b.all().filter((e) => e.type !== "button" || e.props.title)).toEqual([]); // 단추 하나뿐, 옆 안내·풍선 글 없음
     expect(said.all()[0].props.children).toBe(PRINT_BLOCKED);
     unmarkDirty(f);
     expect(b.now()).toEqual([false, "출력"]);

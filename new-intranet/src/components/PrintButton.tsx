@@ -1,5 +1,4 @@
 "use client";
-import { Why } from "./Why";
 import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { holdEmpty, holdPage, markStale, PRINT_BLOCKED, PRINT_STALE, printBlock, UNSAVED_EVENT } from "@/lib/unsaved";
@@ -18,20 +17,16 @@ function usePrintBlock(): string {
 
 /**
  * 인쇄 단추. 저장하지 않은 고침이 있으면 「저장 뒤 인쇄」로 막힌다(lib/unsaved).
- * off: 찍을 것이 없을 때 그 까닭. 주면 단추를 흐리게 하고 까닭을 옆 표시(Why)로 보인다(0건 대조표가 빈 표 한 장으로 나갔다)
- * 단추와 까닭 표시는 조작용이라 함께 인쇄에서 뺀다(noprint): 까닭 표시(button.why)는 다른 곳에서는 인쇄에 남는다
+ * off: 찍을 것이 없을 때 그 까닭. 주면 단추를 흐리게 한다(0건 대조표가 빈 표 한 장으로 나갔다). 까닭은 브라우저 인쇄(Ctrl+P)를 했을 때만 종이에 나온다.
+ * 막힌 까닭을 단추 옆이나 풍선 글로 보이지 않는다: 단추만 흐려진다(사용자 결정 2026-12-29).
  */
 export function PrintButton({ label = "인쇄", off }: { label?: string; off?: string }) {
   const block = usePrintBlock();
   useEffect(() => (off ? holdEmpty(off) : undefined), [off]);
-  const why = off || block;
   return (
-    <span className="print-act noprint">
-      <button type="button" className="btn" disabled={!!why} title={why || undefined} onClick={() => window.print()}>
-        {off ? label : block === PRINT_STALE ? "새로 불러오는 중" : block ? "저장 뒤 인쇄" : label}
-      </button>
-      {why && why !== PRINT_STALE && <Why className="muted" text={why}>인쇄 안 되는 원인</Why>}
-    </span>
+    <button type="button" className="btn noprint" disabled={!!(off || block)} onClick={() => window.print()}>
+      {off ? label : block === PRINT_STALE ? "새로 불러오는 중" : block ? "저장 뒤 인쇄" : label}
+    </button>
   );
 }
 
