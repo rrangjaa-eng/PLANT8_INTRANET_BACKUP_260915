@@ -37,13 +37,15 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="m-page inbox">
-      <div className="head"><h1>결재 대기</h1></div>
+      <div className="head">
+        <h1>결재 대기</h1>
+        {jumps.length > 1 && (
+          <nav className="inbox-jump" aria-label="결재 종류 바로가기">
+            {jumps.map((j) => <a key={j.id} className="btn" href={`#${j.id}`}>{j.label} <b>{j.n}건</b></a>)}
+          </nav>
+        )}
+      </div>
       <Flash q={q} />
-      {jumps.length > 1 && (
-        <nav className="inbox-jump" aria-label="결재 종류 바로가기">
-          {jumps.map((j) => <a key={j.id} className="btn" href={`#${j.id}`}>{j.label} <b>{j.n}건</b></a>)}
-        </nav>
-      )}
       {nothing && (
         <div className="panel inbox-empty">
           <p>지금 결재할 것이 없습니다.</p>
