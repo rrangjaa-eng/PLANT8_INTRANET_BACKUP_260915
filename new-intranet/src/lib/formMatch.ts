@@ -30,6 +30,8 @@ export function fieldKeys() {
 export type OwnOf = { box: string; from: string; to: string };
 /** 팝업이 내 저장(OwnOf)을 원래 창에 알리는 이벤트: FormKeeper 가 고른 표시의 이름표를 옮기고, PopBridge 가 화면을 새로 읽는다 */
 export const OWN_DUE = "p8:owndue";
+/** 그 새로 읽기가 화면에 다 들어왔다(PopBridge → FormKeeper) */
+export const OWN_SEEN = "p8:ownseen";
 /** 고른 표시를 새 화면에서 찾을 이름표. of 가 바뀐 것이 내 저장 때문이면 바뀐 뒤의 이름으로 찾는다. 다른 사람이 바꿨으면 그대로 두어 다시 고르지 않는다 */
 export function ownKey(key: string, x: OwnOf): string {
   const was = `${x.box}\n${x.from}`;

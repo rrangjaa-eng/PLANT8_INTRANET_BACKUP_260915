@@ -115,6 +115,7 @@ describe("내가 저장해 바뀐 것과 남이 바꾼 것(불편-2)", () => {
     expect(s).toContain('if (after === due.iso && after !== (done.dueBefore ?? "")) own = OWN_CHANGED;');
   });
   it("팝업에서 저장하면 원래 창은 닫기를 기다리지 않고 새로 읽는다", () => {
-    expect(src("components/Pop.tsx")).toMatch(/\[window, OWN_DUE, \(\) => router\.refresh\(\)\]/);
+    expect(src("components/Pop.tsx")).toContain("[window, OWN_DUE, reread]");
+    expect(src("components/Pop.tsx")).toContain("if (!busy) window.dispatchEvent(new Event(OWN_SEEN))");
   });
 });
