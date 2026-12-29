@@ -21,16 +21,16 @@ const pages = all.filter((f) => f.p.startsWith("app/"));
 
 describe("인쇄 문서가 있는 화면", () => {
   // 인쇄 문서를 그리는 부품(PaymentPrint) 또는 화면에 직접 쓴 print-doc
-  const printers = all.filter((f) => /className="print-doc(?! print-unsaved)/.test(f.s) && !f.p.endsWith("PrintButton.tsx")).map((f) => f.p);
+  const printers = all.filter((f) => /className=(?:\{[^}]*)?"print-doc(?! print-unsaved)/.test(f.s) && !f.p.endsWith("PrintButton.tsx")).map((f) => f.p);
   const usesPrint = pages.filter((f) => f.s.includes(`className="print-doc`) || printers.some((c) => f.s.includes(`<${path.basename(c, ".tsx")}`)));
 
   it("인쇄 문서를 쓰는 화면이 있다 (시험이 비어 통과하지 않게)", () => {
-    expect(usesPrint.map((f) => f.p).sort()).toEqual(["app/(app)/ledger/page.tsx", "app/(app)/payments/request/page.tsx", "app/(app)/projects/[id]/preview/page.tsx"]);
+    expect(usesPrint.map((f) => f.p).sort()).toEqual(["app/(app)/ledger/page.tsx", "app/(app)/payments/request/page.tsx", "app/(app)/projects/[id]/preview/page.tsx", "app/(app)/projects/[id]/quotation/page.tsx"]);
   });
   it.each(usesPrint.map((f) => [f.p, f.s]))("%s: 저장 전 Ctrl+P 안내(PrintUnsaved)를 함께 둔다", (_p, s) => {
     expect(s).toContain("<PrintUnsaved />");
   });
-  // 견적서처럼 화면을 그대로 찍는 곳은 print-doc 이 없어 위 목록에 잡히지 않는다: 인쇄 단추가 있으면 모두 안내를 둔다
+  // 화면을 그대로 찍는 곳은 print-doc 이 없어 위 목록에 잡히지 않는다: 인쇄 단추가 있으면 모두 안내를 둔다
   it.each(pages.filter((f) => f.s.includes("<PrintButton")).map((f) => [f.p, f.s]))("%s: 인쇄 단추가 있으면 Ctrl+P 안내도 있다", (_p, s) => {
     expect(s).toContain("<PrintUnsaved />");
   });

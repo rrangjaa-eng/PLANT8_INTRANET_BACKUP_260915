@@ -1,4 +1,5 @@
 import { ListCols } from "@/components/ListCols";
+import { keepNum } from "@/lib/keepNum";
 import { Why } from "@/components/Why";
 import { orDash } from "@/components/Dash";
 import { requireUser } from "@/lib/session";
@@ -118,23 +119,23 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
           <tbody>
             {list.map((p, i) => (
               <tr key={p.num}>
-                <td className="m-no" data-l="번호">{total - (page - 1) * PER - i}</td>
+                <td className="m-no keep" data-l="번호">{total - (page - 1) * PER - i}</td>
                 <td className="m-title">{p.company}{Number(p.stopped) ? <span className="sub">사용 중지</span> : null}</td>
                 <td data-l="담당자">{orDash(p.contact_name)}</td>
-                <td className={/@/.test(p.contact_phone ?? "") ? "name-cell" : undefined} data-l="전화">{orDash(p.contact_phone)}</td>
-                <td className={/@/.test(p.contact_hphone ?? "") ? "name-cell" : undefined} data-l="휴대폰">{orDash(p.contact_hphone)}</td>
+                <td className={keepNum(p.contact_phone, 13)} data-l="전화">{orDash(p.contact_phone)}</td>
+                <td className={keepNum(p.contact_hphone, 13)} data-l="휴대폰">{orDash(p.contact_hphone)}</td>
                 {(() => {
                   const a = p.acc, raw = rawAccountNote(a);
                   const miss = (v?: string) => (v ? v : <span className="error">비어 있음</span>);
                   return (
                     <>
                       <td className="nowrap name-cell" data-l="은행">{miss(a.bank)}</td>
-                      <td className="nowrap name-cell" data-l="계좌번호">{miss(a.account)}</td>
+                      <td className={keepNum(a.account, 17)} data-l="계좌번호">{miss(a.account)}</td>
                       <td className="wrap" data-l="예금주">{miss(a.holder)}{raw ? <Why className="sub error" text={raw}>확인 필요</Why> : null}</td>
                     </>
                   );
                 })()}
-                <td className="nowrap" data-l="사업자등록번호">{p.biz_no ? showBizNo(p.biz_no) : Number(p.no_biz) ? "사업자 아님" : orDash("")}</td>
+                <td className="nowrap keep" data-l="사업자등록번호">{p.biz_no ? showBizNo(p.biz_no) : Number(p.no_biz) ? "사업자 아님" : orDash("")}</td>
                 <td className="c" data-l="페이먼트">{pays(p.company) ? <a href={"/payments" + qs({ company: p.company ?? "", gyear: "all" })} aria-label={`${p.company ?? ""} 페이먼트 ${pays(p.company)}건 보기`}>{pays(p.company).toLocaleString()}건</a> : orDash("")}</td>
                 <td className="row-actions m-acts">
                   <a className="btn mini" href={"/partners" + qs({ ...keep, edit: p.num })} aria-label={`${p.company ?? ""} 수정`}>수정</a>

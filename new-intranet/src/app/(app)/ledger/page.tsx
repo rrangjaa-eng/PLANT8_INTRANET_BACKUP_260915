@@ -146,7 +146,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
           <tbody>
             {lines.map((l) => (
               <tr key={`${l.r.pro_num}-${ledgerSig(l.r)}`}>
-                <td>{l.code || "-"}</td><td className="l">{shownName(l.r.project_name)}</td><td className="d">{showDates(l.r.project_date)}</td>
+                <td className="keep">{l.code || "-"}</td><td className="l">{shownName(l.r.project_name)}</td><td className="d">{showDates(l.r.project_date)}</td>
                 <td className="n">{won(l.c.sysSales)}</td><td className="n">{amt(l.r.sales)}</td><td className="n">{l.c.salesDiff === null ? "" : signedAmount(l.c.salesDiff)}</td>
                 <td className="n">{won(l.c.sysCost)}</td><td className="n">{amt(l.r.cost)}</td><td className="n">{l.c.costDiff === null ? "" : signedAmount(l.c.costDiff)}</td>
                 <td className="l">{[...l.c.reasons.map((x) => `${x.label} (${x.detail})`), l.r.memo ? `비용: ${l.r.memo}` : ""].filter(Boolean).join(" / ")}</td>

@@ -76,7 +76,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
           <tbody>
             {list.map((c, i) => (
               <tr key={c.num}>
-                <td className="m-no" data-l="번호">{list.length - i}</td>
+                <td className="m-no keep" data-l="번호">{list.length - i}</td>
                 <td className="m-title">{c.partner_name}</td>
                 <td data-l="코드">{c.partner_id}</td>
                 <td className="c" data-l="프로젝트">{Number(c.projects) ? <a href={"/projects" + qs({ client_id: c.partner_id ?? "", gyear: "all" })} aria-label={`${c.partner_name ?? ""} 프로젝트 ${c.projects}건 보기`}>{Number(c.projects).toLocaleString()}건</a> : orDash("")}</td>

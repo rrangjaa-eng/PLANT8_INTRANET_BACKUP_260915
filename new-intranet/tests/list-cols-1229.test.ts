@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { LIST_COLS, type ListName } from "@/components/ListCols";
+import { keepNum } from "@/lib/keepNum";
 import { BREAKPOINTS } from "@/lib/breakpoints";
 import { rulesOf } from "./css-dup.test";
 
@@ -111,14 +112,14 @@ describe("목록 칸 폭", () => {
   });
   it("폭을 고정하지 않는 좁은 자리에서는 정한 칸 폭도 푼다: 자동 배치에서 col 폭은 최소 폭이 되어 표를 민다", () => {
     const loose = rules.filter((r) => r.sel.some((s) => s.endsWith("> .list-cols > col[class]")) && r.decls.some((d) => d.p === "width" && d.v === "auto"));
-    expect(loose.length).toBe(1);
+    expect(loose.length).toBe(2); // 업체 목록은 고정하는 자리가 달라 따로 푼다
     for (const t of NAMES) {
       if ((INBOX as readonly string[]).includes(t)) {
         each(t, (v, at) => expect(fixed(t, v) || LIST_COLS[t].every((k) => !value(t, k, "width", v)), `${t} ${at}`).toBe(true));
         continue;
       }
       if (t === "mismatch") continue; // 칸 합 510px 이라 고정하지 않는 자리(700px 미만)에서도 들어간다
-      each(t, (v, at) => expect(fixed(t, v) || (on(loose[0].ctx, v.box) && loose[0].sel[0].includes(`.cols-${t}`)), `${t} ${at}`).toBe(true));
+      each(t, (v, at) => expect(fixed(t, v) || loose.some((r) => on(r.ctx, v.box) && r.sel[0].includes(`.cols-${t}`)), `${t} ${at}`).toBe(true));
     }
   });
   it("칸 여백은 이 파일이 아는 규칙뿐이다(아래 글자 폭 계산이 이 값을 쓴다. 바꾸면 PAD 도 고친다)", () => {
@@ -154,6 +155,9 @@ describe("목록 칸 폭", () => {
       // 새 인트라넷에서 올린 페이먼트의 P.NO 는 1,000,000번부터(paymentTables.NATIVE_ID_START), 프로젝트 번호는 연도 두 자리+세 자리
       ...(["payments", "inpay", "stuckpay", "backpay", "minepay"] as const).map((t): [ListName, string, number, string] => [t, "no", 53, "1000123"]),
       ...(["projects", "inpro", "stuckpro", "backpro", "minepro"] as const).map((t): [ListName, string, number, string] => [t, "no", 38, "26272"]),
+      // 건수를 세는 번호는 줄이 쌓이면 다섯 자리가 된다: 법인카드 목록이 1,000건을 넘자 번호가 「108/25」로 꺾였다
+      ["cards", "no", 36.6, "10825"], ["partners", "no", 36.6, "10825"], ["clients", "no", 36.6, "10825"],
+      ["partners", "tel", 90.7, "010-2014-9722"], ["partners", "acc", 117.8, "694-029589-04-011"], ["partners", "biz", 83.4, "123-45-67890"], ["partners", "count", 43.3, "페이먼트"], // 머리글 「페이먼트」는 nowrap 이 아니라 양쪽 여백 안에 들어야 한 줄이다(41.3 + 여백·선 2)
       ["minepay", "due", 103, "2026.12.10에서 바뀜"], ["inpay", "act", 91, "승인 반려"], ["inpro", "act", 91, "승인 반려"], ["projects", "team", 38.3, "기획2팀"], ["projects", "now", 54.6, "담당자 차례"],
     ];
     const bad: string[] = [];
@@ -187,13 +191,29 @@ describe("목록 칸 폭", () => {
     }
     expect(read("src/app/(app)/projects/carry/page.tsx")).not.toMatch(/nowrap[^>]*>\{showDates\(\w+\.r\.project_date/);
     const partners = read("src/app/(app)/partners/page.tsx");
-    for (const k of ["은행", "계좌번호"]) expect(partners).toMatch(new RegExp(`<td className="nowrap name-cell" data-l="${k}">`));
-    expect(partners.match(/\/@\/\.test\(p\.contact_h?phone/g)?.length).toBe(2);
+    expect(partners).toContain('<td className="nowrap name-cell" data-l="은행">');
+    // 전화·계좌는 칸에 드는 번호면 한 줄, 메일이 섞이거나 더 길면 칸 안에서 꺾는다. 글자 수는 위 글자 폭 표의 예와 같다
+    expect([...partners.matchAll(/className=\{keepNum\(([\w.]+), (\d+)\)\}/g)].map((m) => [m[1], +m[2]])).toEqual([["p.contact_phone", "010-2014-9722".length], ["p.contact_hphone", "010-2014-9722".length], ["a.account", "694-029589-04-011".length]]);
+    // 사업자등록번호는 길이가 정해져 있어 화면 어디서나 한 줄(nowrap), 종이에서도 한 줄(keep)
+    expect(partners).toContain('<td className="nowrap keep" data-l="사업자등록번호">');
     const wrap = rules.filter((r) => r.sel.some((x) => x.endsWith("td.name-cell")));
     expect(wrap.length).toBe(2);
     for (const r of wrap) expect(r.decls).toEqual([{ p: "white-space", v: "normal" }, { p: "overflow-wrap", v: "anywhere" }]);
     // 결재 대기의 사람·팀 이름 칸도 프로젝트 목록과 같이 안에서 꺾는다
     expect(read("src/app/(app)/inbox/parts.tsx")).not.toMatch(/className="nowrap" data-l="(국 · 팀|등록자|결재할 팀)"/);
+  });
+  it("줄 번호 칸은 어느 목록에서나 꺾지 않는다(keep·nowrap): 붙이지 않으면 좁은 칸에서 숫자 가운데가 갈라진다", () => {
+    const dir = path.join(ROOT, "src/app/(app)");
+    const cells = (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => f.endsWith(".tsx"))
+      .flatMap((f) => [...read(`src/app/(app)/${f}`).matchAll(/<td(?: className="([^"]*)")?(?: data-l="(?:번호|P\.NO)")?>\{(?:total - \(page|list\.length - i|l\.num\}|code \|\||codeOf|listCode)/g)].map((m) => [f, m[1] ?? ""]));
+    expect(cells.length).toBeGreaterThanOrEqual(9);
+    expect(cells.filter(([, c]) => !/\b(keep|nowrap)\b/.test(c))).toEqual([]);
+    const keep = rules.filter((r) => r.sel.some((x) => /td\.keep(:not\(\.nowrap\))?$/.test(x))).map((r) => `${r.ctx} ${r.sel.join()} ${r.decls[0].v}`).sort();
+    expect(keep).toEqual([" td.keep nowrap", "@container list (width < 930px) .cols-partners td.keep:not(.nowrap) normal", "@media print .box:not(:has(.report)) .tbl-wrap td.keep nowrap"]);
+    expect(keepNum("010-2014-9722", 13)).toBe("keep");
+    expect(keepNum(null, 13)).toBe("keep");
+    expect(keepNum("+82-10-2014-9722", 13)).toBe("name-cell");
+    expect(keepNum("02-1234-5678 / a@b.kr", 13)).toBe("name-cell");
   });
   it("승인 네 칸과 「결재 차례」 한 칸은 표 상자 폭으로 바뀌고, 휴대폰과 종이에는 걸리지 않는다", () => {
     const swap = rules.filter((r) => r.sel.some((s) => /\.step-(all|now)$/.test(s)) && r.decls.some((d) => d.p === "display") && r.ctx);

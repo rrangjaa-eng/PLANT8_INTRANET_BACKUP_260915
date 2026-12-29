@@ -12,6 +12,9 @@ import { describe, expect, it } from "vitest";
 import { PaymentPrint } from "@/components/PaymentPrint";
 import { ReportPrint } from "@/components/ReportPrint";
 import { reportInfo, reportRate } from "@/lib/reportInfo";
+import { QuotePrint } from "@/components/QuotePrint";
+import { quotePrintLines } from "@/lib/quotePrint";
+import type { Line } from "@/lib/repo/lines";
 import { PrintButton } from "@/components/PrintButton";
 import { personName } from "@/lib/personName";
 
@@ -46,7 +49,6 @@ describe("대조표 가로 인쇄", () => {
   });
   it("세로로 찍힐 때 금액 칸이 줄바꿈 없이 들어가는 규칙이 있다", () => {
     const m = /@media print and \(orientation: portrait\) \{([\s\S]*?)\n\}/.exec(css);
-    expect(m?.[1]).toMatch(/\.ledger-print td\.n \{[^}]*white-space: nowrap/);
     expect(m?.[1]).toMatch(/col\.c-n \{ width: /);
   });
 });
@@ -65,6 +67,46 @@ describe("페이먼트 인쇄본의 균형", () => {
   });
   it("줄 명세의 합계 줄은 마지막 쪽에 한 번만 찍힌다", () => {
     expect(printCss).toMatch(/\.pd-lines tfoot \{ display: table-row-group; \}/);
+  });
+});
+
+describe("인쇄 문서의 숫자는 꺾이지 않는다", () => {
+  const line = (num: number, name = "운영 / 스태프") => ({ num, name, price: "1,500,000", qty: "2", day: "1", expect: "3,000,000", execute: "2,500,000" });
+  const pay = (n: number, remark = "", more = {}) => renderToStaticMarkup(createElement(PaymentPrint, { ...base, dueDate: "", remark, lines: Array.from({ length: n }, (_, i) => line(1001001 + i)), ...more }));
+  it("금액·번호 칸은 한 줄이고, 뒤에 오는 규칙이 되돌리지 않는다", () => {
+    expect(printCss).toMatch(/\.print-doc :is\(\.n, \.keep\) \{ white-space: nowrap; overflow-wrap: normal; \}/);
+    expect(pay(1)).toContain('<td class="keep">1001001</td>');
+    expect(ledger).toContain('<td className="keep">{l.code || "-"}</td>');
+  });
+  it("목록을 그대로 찍을 때 한 줄이 쪽 경계에서 잘리지 않는다", () => {
+    expect(css).toMatch(/@media print \{[^\n]*\.tbl-wrap tr \{ break-inside: avoid; \}/);
+  });
+  it("숫자 칸이 있는 표는 폭을 고정하지 않는다: 고정하면 일곱 자리 번호가 꺾이고 큰 금액이 옆 칸을 덮는다", () => {
+    for (const t of ["pd-lines", "rp-lines"]) expect(printCss, t).toMatch(new RegExp(`\\.print-doc table\\.${t} \\{[^}]*table-layout: auto`));
+    expect(printCss).toMatch(/\.print-doc\.ledger-print table \{[^}]*table-layout: auto/);
+    expect(printCss).toMatch(/\.ledger-print td:last-child \{ min-width: [\d.]+em; \}/); // 이유 칸의 금액
+    expect(printCss).toMatch(/\.print-doc \.pd-lines th \{ white-space: nowrap; \}/);
+  });
+  it("페이먼트는 항목·세부사항이 많을 때만 글자를 줄여 한 쪽에 담는다", () => {
+    const dense = (html: string) => /class="print-doc pay-print dense"/.test(html);
+    expect(dense(pay(8))).toBe(false); // 실제 자료에서 가장 많은 항목 수
+    expect(dense(pay(14))).toBe(false);
+    expect(dense(pay(15))).toBe(true);
+    expect(dense(pay(1, "글\n".repeat(12)))).toBe(false);
+    expect(dense(pay(8, "글\n".repeat(12)))).toBe(true);
+    expect(dense(pay(12, "", { notes: [{ label: "실행가와 다름", text: "" }, { label: "실행가 바뀜", text: "" }] }))).toBe(true);
+    // 금액이 길면 항목 칸이 줄어 이름이 두 줄이 된다
+    const big = { price: "123,456,789", qty: "1,234", expect: "1,234,567,890", execute: "1,123,456,789" };
+    const long = Array.from({ length: 9 }, (_, i) => line(1001001 + i, "DECORATION(Graphic) / Production Installation"));
+    expect(dense(pay(0, "", { lines: long }))).toBe(false);
+    expect(dense(pay(0, "", { lines: long.map((l) => ({ ...l, ...big })) }))).toBe(true);
+    // 행사명·장소·표시 글이 두 줄이 되면 그 줄도 센다
+    const wordy = { project: "[26117] 2026 구글코리아 마케팅 리더십 서밋 및 파트너 어워즈 Google Marketing Live Seoul 연계 부대행사 운영", place: "서울특별시 강남구 테헤란로 521 그랜드 인터컨티넨탈 서울 파르나스 5층 그랜드볼룸" };
+    expect(dense(pay(8, "", wordy))).toBe(false);
+    expect(dense(pay(14, "", wordy))).toBe(true);
+    // 작은 글자가 실제로 작다
+    const pt = (sel: string) => Number(new RegExp(`${sel} \\{[^}]*font-size: ([\\d.]+)pt`).exec(printCss)?.[1]);
+    expect(pt("\\.print-doc\\.dense table\\.pd-lines")).toBeLessThan(pt("\\.print-doc table\\.pd-lines"));
   });
 });
 
@@ -114,6 +156,15 @@ describe("완료보고서 인쇄 문서", () => {
     expect(text(html)).not.toContain("등록일");
     expect(printCss).toMatch(/\.print-doc \.rp-lines th, \.print-doc \.rp-lines td \{[^}]*word-break: keep-all; overflow-wrap: break-word/);
   });
+  it("띄어쓰기 없는 긴 비고는 그 칸만 글자에서 꺾는다: 표가 종이 밖으로 나가지 않는다", () => {
+    const of = (remark: string) => renderToStaticMarkup(createElement(ReportPrint, { ...report, lines: [{ ...report.lines[0], remark }] }));
+    expect(of("https://www.example.com/a/b/c")).toContain('<td class="l any">https');
+    expect(of("짧은 비고 여러 낱말로 된 긴 설명입니다 그대로 둡니다")).not.toContain("l any");
+    // 한글은 폭이 두 배라 붙여 쓴 11자부터 표를 밀었다
+    expect(of("아크릴투명수납보관트레이")).toContain("l any");
+    expect(of("현장설치철거인건비별")).not.toContain("l any");
+    expect(printCss).toMatch(/\.print-doc \.rp-lines td\.any \{ min-width: 20mm; overflow-wrap: anywhere; \}/);
+  });
   it("칸 폭은 글자에 맞춘다: 고정 폭(%)·col 없이 table-layout auto, 낱말은 띄어쓰기에서만 줄바꿈", () => {
     expect(html).not.toMatch(/<table class="rp-lines"><colgroup>/);
     expect(printCss).toMatch(/\.print-doc table\.rp-lines \{[^}]*table-layout: auto/);
@@ -152,19 +203,39 @@ describe("완료보고서 인쇄 문서", () => {
   });
 });
 
-describe("견적서 인쇄 (전용 양식 없이 화면 인쇄만 깔끔히)", () => {
+describe("견적서 인쇄 문서", () => {
   const q = src("src/app/(app)/projects/[id]/quotation/page.tsx");
-  it("입력 줄 양식과 안내문은 인쇄에서 빠진다", () => {
-    expect(q).toMatch(/<ActionForm action=\{addQuoteLines\} className="[^"]*\bnoprint\b/);
-    expect(q).toMatch(/<p className="muted noprint">/);
+  const line = (v: object) => ({ num: 1, cate1_name: "무대", cate2_name: "조명", quo_price: 1000, quo_soo: 2, quo_day: 1, quo_expect: 2000, quo_execute: 7777, card_num: null, pay_status: "페이먼트등록", company_text: "비밀업체", remark_text: "2일차 포함", ...v }) as unknown as Line;
+  const print = (lines: Line[]) => renderToStaticMarkup(createElement(QuotePrint, { site: "PLANT8", printed: report.printed, code: "[26048]", info: report.info, lines: quotePrintLines(lines), sumExpect: "2,000" }));
+  it("완료보고서와 같은 머리·행사 정보·항목 표·꼬리로 찍는다", () => {
+    const html = print([line({})]);
+    for (const c of ["pr-head", "pd-info", "rp-lines", "pr-foot"]) expect(html).toContain(`class="${c}"`);
+    for (const s of ["견적서", "[26048] · 견적 1건", "행사명 행사", "클라이언트 가", "무대 조명 1,000 2 1 2,000 2일차 포함", "총합계 (부가세 별도) 2,000"]) expect(text(html)).toContain(s);
+    expect(q).toMatch(/className="report has-print"[\s\S]*<QuotePrint/);
   });
-  it("「상태」 칸은 머리·칸·합계 칸이 함께 빠지고, 합계 줄에 빠지는 칸을 걸친 칸이 없다", () => {
-    expect(q).toMatch(/className="print-drop">상태</);
-    expect(q).toMatch(/<td className="print-drop">\s*\{lineStateOf/);
-    const foot = /<tfoot>([\s\S]*?)<\/tfoot>/.exec(q)?.[1] ?? "";
-    expect(foot).toContain('<td className="print-drop" />');
-    expect(foot).not.toMatch(/colSpan=\{2\} \/>/);
+  it("클라이언트에게 나가는 문서라 실행가·매출이익·업체·상태가 없다", () => {
+    const t = text(print([line({})]));
+    for (const s of ["실행", "이익", "수익률", "업체", "상태", "페이먼트", "7,777"]) expect(t).not.toContain(s);
   });
+  it("견적가 0원 항목(법인카드·추가 지출)도 화면처럼 모두 찍는다", () => {
+    const got = quotePrintLines([line({ num: 1 }), line({ num: 2, quo_price: 615454, quo_day: 0, quo_expect: 0 }), line({ num: 3, card_num: 7, quo_expect: null }), line({ num: 4, quo_expect: -500 })]);
+    expect(got.map((l) => l.num)).toEqual([1, 2, 3, 4]);
+  });
+  it("조정 항목의 비고(내부 사유)는 찍지 않는다", () => {
+    expect(quotePrintLines([line({ pay_status: "조정" }), line({ quo_execute: -1 })]).map((l) => l.remark)).toEqual(["", ""]);
+  });
+  it("띄어쓰기 없는 긴 비고·소분류는 완료보고서와 같은 규칙(td.any)으로 그 칸만 글자에서 줄을 바꾸고, 금액 칸은 한 줄로 둔다", () => {
+    const url = "https://www.example.com/a/b/c";
+    expect(print([line({ remark_text: url })])).toContain(`<td class="l any">${url}`);
+    expect(print([line({ cate2_name: url })])).toContain(`<td class="l any">${url}`);
+    const plain = print([line({})]);
+    expect(plain).not.toContain("l any");
+    expect(plain).toContain('<td class="n">2,000</td>');
+    expect(printCss).toMatch(/\.print-doc \.rp-lines td\.n \{[^}]*white-space: nowrap/);
+  });
+});
+
+describe("목록 인쇄", () => {
   it("목록 인쇄에서 숫자·낱말을 가운데서 끊지 않는다 (anywhere 는 칸을 한 글자 폭까지 줄인다)", () => {
     expect(printCss).toMatch(/\.box:not\(:has\(\.report\)\) \.tbl-wrap td \{[^}]*overflow-wrap: break-word/);
     // 인쇄 문서·목록 표 어디에도 anywhere 가 숫자 칸에 닿지 않게: 쓰는 곳은 금액 칸(td.n)을 따로 nowrap 으로 둔다
@@ -202,7 +273,7 @@ describe("완료보고서 화면과 인쇄본의 정보", () => {
     expect(page).toContain("info.map(");
     expect(page).toContain("{rate}</td>");
     expect(page).not.toMatch(/<dt>[가-힣]/);
-    expect(src("src/components/ReportPrint.tsx")).not.toMatch(/<th>(행사명|클라이언트|행사일|장소|규모|대상)</);
+    for (const f of ["ReportPrint", "QuotePrint", "PrintInfo"]) expect(src(`src/components/${f}.tsx`)).not.toMatch(/<th>(행사명|클라이언트|행사일|장소|규모|대상)</);
   });
 });
 
@@ -216,7 +287,7 @@ describe("인쇄한 사람과 긴 글자", () => {
   it("직원 이름이 빈칸뿐이면 아이디를 쓴다", () => {
     expect(personName(" 홍길동 ", "hong")).toBe("홍길동");
     for (const blank of [null, "", " ", "\u3000"]) expect(personName(blank, "hong")).toBe("hong");
-    for (const f of ["src/app/(app)/ledger/page.tsx", "src/app/(app)/payments/request/page.tsx", "src/app/(app)/projects/[id]/preview/page.tsx"]) expect(src(f), f).toMatch(/at: Date\.now\(\), by: personName\(me\.neo_name, me\.neo_id\)/);
+    for (const f of ["src/app/(app)/ledger/page.tsx", "src/app/(app)/payments/request/page.tsx", "src/app/(app)/projects/[id]/preview/page.tsx", "src/app/(app)/projects/[id]/quotation/page.tsx"]) expect(src(f), f).toMatch(/at: Date\.now\(\), by: personName\(me\.neo_name, me\.neo_id\)/);
   });
   it("머리·꼬리의 회사명·이름·검색어는 제 몫 안에서 줄을 바꾼다", () => {
     expect(printCss).toMatch(/:is\(\.pr-title p, \.pr-meta, \.pr-foot > span\) \{[^}]*overflow-wrap: anywhere/);

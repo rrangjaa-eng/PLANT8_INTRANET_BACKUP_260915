@@ -163,7 +163,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
               const canEdit = canEditCardUse(me, c, flags);
               return (
                 <tr key={c.num}>
-                  <td className="m-hide">{total - (page - 1) * PER - i}</td>
+                  <td className="m-hide keep">{total - (page - 1) * PER - i}</td>
                   <td className="nowrap m-no">{kindOf(c.gubun) ? <span className="chip info">{kindOf(c.gubun)}</span> : "행사"}</td>
                   <td data-l="분류">{c.cate1_name}{c.cate2_name ? <span className="sub">{c.cate2_name}</span> : null}</td><td className="nowrap" data-l="사용일">{showDates(c.used_date)}</td>
                   <td className="wrap m-title">{canEdit ? <Link href={`/cards/${c.num}/edit${qs({ back })}`}>{c.used_reason || "(업체 없음)"}</Link> : c.used_reason}</td>

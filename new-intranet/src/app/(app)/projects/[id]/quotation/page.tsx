@@ -23,6 +23,13 @@ import { ListLink } from "@/components/ListLink";
 import { ActionForm } from "@/components/ActionForm";
 import { PrintButton, PrintUnsaved } from "@/components/PrintButton";
 import { lineHref } from "@/lib/lineAnchor";
+import { QuotePrint } from "@/components/QuotePrint";
+import { quotePrintLines } from "@/lib/quotePrint";
+import { reportInfo } from "@/lib/reportInfo";
+import { getSettings } from "@/lib/settings";
+import type { Settings } from "@/lib/settingsRules";
+import { listCode } from "@/lib/projectCode";
+import { personName } from "@/lib/personName";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "견적서" };
@@ -35,10 +42,11 @@ export default async function QuotationPage(props: {
   const me = await requireUser();
   const { id } = await props.params;
   const q = sp(await props.searchParams);
-  return snapshot(() => quotationView(me, idOf(id), q)); // 읽는 것 전부를 한 시점으로(재-26)
+  const st = await getSettings();
+  return snapshot(() => quotationView(me, idOf(id), q, st)); // 읽는 것 전부를 한 시점으로(재-26). 설정은 몇 초 묵은 값을 나눠 쓰므로 먼저 읽는다
 }
 
-async function quotationView(me: Member, id: number, q: Record<string, string>) {
+async function quotationView(me: Member, id: number, q: Record<string, string>, st: Settings) {
   const p = await projectFor(me, id);
   const sort = parseSort(q, LINE_SORT);
   const sc: SortCtx = { base: `/projects/${p.pro_num}/quotation`, params: {}, sort };
@@ -48,7 +56,12 @@ async function quotationView(me: Member, id: number, q: Record<string, string>) 
   const locked = projectLocked(p);
   const sum = lineTotals(lines).expect;
   return (
-    <>
+    <div className="report has-print">
+      <PrintUnsaved />
+      <QuotePrint
+        site={st.siteName} printed={{ at: Date.now(), by: personName(me.neo_name, me.neo_id) }} code={listCode(p.project_name).code} info={reportInfo(p)}
+        lines={quotePrintLines(lines)} sumExpect={won(sum)}
+      />
       <div className="head">
         <h1>견적서 <small className="muted">{p.project_name}</small></h1>
         <div className="row-actions">
@@ -59,24 +72,23 @@ async function quotationView(me: Member, id: number, q: Record<string, string>) 
           <ListLink className="btn" base="/projects">목록</ListLink>
         </div>
       </div>
-      <PrintUnsaved />
       <Flash q={q} />
       {/* 스스로 DB 를 읽는 부품도 여기서 불러 같은 시점으로 읽는다(부품으로 두면 화면을 돌려준 뒤에 따로 읽는다, 삼-04) */}
       {await CarryNote({ p })}
       {locked ? (
         <p className="flash error">{lockedProject(p)}라 견적을 추가할 수 없습니다.</p>
       ) : (
-        <ActionForm action={addQuoteLines} className="panel noprint quote-entry">
+        <ActionForm action={addQuoteLines} className="panel quote-entry">
           <input type="hidden" name="pro_num" value={p.pro_num} />
           <Once />
           <QuoteRows cate1={c1} cate2={c2} />
         </ActionForm>
       )}
-      <div className="tbl-wrap tbl-cyan quote-list">
+      <div className="tbl-wrap tbl-cyan">
         <table className="quote-tbl">
           <QuoteCols />
           <thead>
-            <tr><SortTh k="cate1" ctx={sc}>대분류</SortTh><SortTh k="cate2" ctx={sc}>소분류</SortTh><SortTh k="price" ctx={sc} className="n">단가</SortTh><SortTh k="qty" ctx={sc} className="n">수량</SortTh><SortTh k="day" ctx={sc} className="n">일</SortTh><SortTh k="expect" ctx={sc} className="n">견적가</SortTh><th>비고</th><SortTh k="status" ctx={sc} className="print-drop">상태</SortTh></tr>
+            <tr><SortTh k="cate1" ctx={sc}>대분류</SortTh><SortTh k="cate2" ctx={sc}>소분류</SortTh><SortTh k="price" ctx={sc} className="n">단가</SortTh><SortTh k="qty" ctx={sc} className="n">수량</SortTh><SortTh k="day" ctx={sc} className="n">일</SortTh><SortTh k="expect" ctx={sc} className="n">견적가</SortTh><th>비고</th><SortTh k="status" ctx={sc}>상태</SortTh></tr>
           </thead>
           <tbody>
             {lines.map((l) => {
@@ -85,7 +97,7 @@ async function quotationView(me: Member, id: number, q: Record<string, string>) 
               <tr key={l.num}>
                 <td>{l.cate1_name}</td><td>{l.cate2_name}</td>
                 <td className="n">{won(l.quo_price)}</td><td className="n">{won(l.quo_soo)}</td><td className="n">{won(l.quo_day)}</td>
-                <td className="n">{won(l.quo_expect)}</td><td className="wrap">{l.remark_text}</td><td className="print-drop">
+                <td className="n">{won(l.quo_expect)}</td><td className="wrap">{l.remark_text}</td><td>
                   {lineStateOf(l, pay)}
                   {/* 고치는 화면은 실행가·페이먼트 등록 하나다. 고칠 수 있는 항목만 그 화면의 그 항목으로 바로 간다 */}
                   {lineEditable(l, p, pay) && <> <a className="btn mini" href={lineHref(p.pro_num, l.num)} aria-label={`${l.cate2_name ?? "항목"} 수정하러 가기`}>수정</a></>}
@@ -95,10 +107,10 @@ async function quotationView(me: Member, id: number, q: Record<string, string>) 
             })}
             {!lines.length && <tr><td colSpan={8} className="c muted">등록된 견적 항목이 없습니다.</td></tr>}
           </tbody>
-          <tfoot><tr className="total"><td colSpan={5}>합계</td><td className="n">{won(sum)}</td><td /><td className="print-drop" /></tr></tfoot>
+          <tfoot><tr className="total"><td colSpan={5}>합계</td><td className="n">{won(sum)}</td><td /><td /></tr></tfoot>
         </table>
       </div>
-      <p className="muted noprint">항목 수정·삭제와 실행가 입력은 실행가·페이먼트 등록 화면에서 합니다.</p>
-    </>
+      <p className="muted">항목 수정·삭제와 실행가 입력은 실행가·페이먼트 등록 화면에서 합니다.</p>
+    </div>
   );
 }
