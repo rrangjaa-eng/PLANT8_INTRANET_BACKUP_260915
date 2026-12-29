@@ -83,7 +83,7 @@ describe("화면에서 빠진 줄에 적던 것을 글로 남긴다(tellRow)", (
   it("고친 칸만 이름과 함께 적고, 고친 것이 없으면 빈 글", () => {
     expect(tellRow("음향", v, { ...v, price: "2,000", company: "" }, () => "대")).toBe("「음향」 항목: 단가 2,000, 업체명 (미입력)");
     expect(tellRow("음향", v, { ...v, price: "1000" }, () => "대")).toBe("");
-    expect(tellRow("새로 입력하던", BLANK, { ...BLANK, company: "가", price: "0" }, () => "대")).toBe("「새로 적던」 항목: 단가 0, 업체명 가");
+    expect(tellRow("새로 입력하던", BLANK, { ...BLANK, company: "가", price: "0" }, () => "대")).toBe("「새로 입력하던」 항목: 단가 0, 업체명 가");
   });
   it("그사이 사용 중지된 대분류도 고를 때의 이름으로 적고, 조정으로 바꾼 것도 적는다", () => {
     expect(tellRow("음향", v, { ...v, c1: 9, n1: "무대", t2: "조명" }, () => undefined)).toBe("「음향」 항목: 대분류·소분류 무대 · 조명");

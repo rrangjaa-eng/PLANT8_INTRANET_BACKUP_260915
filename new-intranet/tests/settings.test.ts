@@ -160,8 +160,8 @@ describe("사유 고르기", () => {
   });
   it("사유가 빈 까닭: 안 고름·기타인데 안 적음·설정에서 빠짐을 나눠 알린다", () => {
     expect(reasonMissing("", "반려 사유")).toBe("반려 사유를 선택해 주세요.");
-    expect(reasonMissing(REASON_ETC, "반려 사유")).toBe("반려 사유를 적어 주세요.");
-    expect(reasonMissing("중복 요청", "반려 사유")).toMatch(/「중복 요청」은 그사이 설정에서 빠졌습니다. 다시 골라/);
+    expect(reasonMissing(REASON_ETC, "반려 사유")).toBe("반려 사유를 입력해 주세요.");
+    expect(reasonMissing("중복 요청", "반려 사유")).toMatch(/「중복 요청」은 그사이 설정에서 제외되었습니다. 다시 선택/);
   });
   it("목록 검사와 저장 → 읽기", () => {
     expect(checkReasons(list, "사유")).toBe("");

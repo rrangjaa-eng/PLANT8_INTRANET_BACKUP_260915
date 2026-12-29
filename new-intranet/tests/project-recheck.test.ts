@@ -315,7 +315,7 @@ describe("프로젝트 결재 안내", () => {
     if (!up) return ctx.skip();
     await flags(pro, "YYYY");
     expect((await approve(ceo, "ceoCancel")).error).toBe("취소 사유를 선택해 주세요.");
-    expect((await approve(ceo, "ceoCancel", { reason_pick: REASON_ETC })).error).toBe("취소 사유를 적어 주세요.");
+    expect((await approve(ceo, "ceoCancel", { reason_pick: REASON_ETC })).error).toBe("취소 사유를 입력해 주세요.");
     await flags(pro, "YNNN");
     expect((await approve(lead, "leaderReject")).error).toBe("반려 사유를 선택해 주세요.");
   });
@@ -335,7 +335,7 @@ describe("프로젝트 결재 안내", () => {
     expect((await approve(lead, "leader")).msg).toMatch(/관리팀 승인 대기 중인/); // 이미 승인됨
     expect((await approve(lead, "leaderReject", why)).error).toMatch(/관리팀 승인 대기 중인/);
     expect((await approve(admin, "adminReject", why)).msg).toMatch(/반려했습니다/);
-    expect((await approve(admin, "admin")).error).toMatch(/관리팀 반려.*돌아간/);
+    expect((await approve(admin, "admin")).error).toMatch(/관리팀 반려.*반려된/);
     // 차례는 그대로인데 담당이 아니면 그렇다고 알린다
     await flags(pro, "YNNN");
     expect((await approve(lead2, "leader")).error).toMatch(/팀장 승인 대기 중인.*맡은 사람만/);
