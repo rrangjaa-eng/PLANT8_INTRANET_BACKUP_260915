@@ -377,7 +377,7 @@ td.step { position: relative; white-space: nowrap; }
 @media screen and (min-width: 761px) {
   :is(td.step, .step-set) > :not(.printonly, .step-set) { display: inline-block; vertical-align: middle; }
   td.step .row-actions.tight { display: inline-flex; flex-wrap: nowrap; gap: 3px; margin: 0; }
-  :is(td.step, .step-set) > :not(.chip.no, .turn) + .row-actions.tight { margin-left: 4px; } /* 숨는 「대기」 뒤에는 띄우지 않는다 */
+  :is(td.step, .step-set) > :not(.chip.no, .turn) + .row-actions.tight { margin-left: var(--step-gap, 4px); } /* 숨는 「대기」 뒤에는 띄우지 않는다 */
   td details.reject summary::-webkit-details-marker { display: none; }
 }
 /* 반려 사유 칸: 좁은 칸을 밀어내지 않고 단추 아래에 작은 창으로 뜬다.
@@ -672,7 +672,13 @@ td.n.plus { color: #1e7a12; }
 .inbox-empty { display: flex; flex-direction: column; gap: 14px; align-items: center; text-align: center; padding: 56px 16px; }
 .inbox-empty p { margin: 0; font-size: 15px; }
 /* 결재 대기의 표 머리(균형-17): 프로젝트 표만 「클라이언트/담당자」 두 줄이라 두 표 머리 높이가 달랐다. 같은 높이로 */
-@media screen and (min-width: 761px) { .inbox thead th { height: 44px; } }
+@media screen and (min-width: 761px) {
+  .inbox thead th { height: 44px; }
+  /* 다른 목록처럼 이름은 왼쪽, 바로가기 단추와 건수는 오른쪽 끝에: 모두 왼쪽에 두면 오른쪽이 비어 보인다 */
+  .inbox-jump { flex: 1; justify-content: flex-end; }
+  .inbox h2 { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .inbox section + section { margin-top: 12px; }
+}
 
 @media screen and (max-width: 760px) {
   /* ── 틀: 위 띠 한 줄, 왼쪽 메뉴 대신 아래쪽 메뉴 ── */
@@ -724,6 +730,7 @@ td.n.plus { color: #1e7a12; }
   /* 경로 줄(프로젝트 목록 > 행사명 > …) 옆 단추(「항목 추가」·「조정 항목 추가」)는 줄어들며 두 줄로 꺾이지 않는다. 좁으면 경로 글자가 꺾인다 */
   .crumbbar > .btn { flex: none; white-space: nowrap; }
   .main .head { gap: 8px; }
+  .inbox-jump { flex: 0 0 100%; margin-top: 6px; } /* 제목과 한 묶음이어도 휴대폰에서는 늘 제목 아래 줄에 둔다 */
   /* 양식(직원·내정보·설정): 이름표 칸 96px + 입력 칸을 나란히 두면 휴대폰에선 입력 칸이 좁아져 이름표 위·입력 칸 아래 한 줄씩 */
   .form { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .form > .label:not(:first-child) { margin-top: 8px; }
@@ -1289,6 +1296,7 @@ dialog:not([open]) { display: none; }
 button.why:not(.btn) { font-family: inherit; line-height: inherit; text-align: inherit; cursor: pointer; }
 button.why:not(.btn, .adjust-tag) { border: 0; padding: 0; background: none; font-size: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
 button.why.sub { font-size: 12px; }
+td.n button.why.sub { margin-left: auto; } /* 단추는 display: block 이어도 글자 폭만큼이라, 금액은 오른쪽인데 표시만 왼쪽에 붙었다 */
 .why-box { position: fixed; z-index: 70; max-width: min(320px, calc(100vw - 16px)); padding: 8px 10px; background: #fff; border: 1px solid #888; border-radius: 4px; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); font-size: 13px; line-height: 19px; font-weight: 400; color: var(--fg); white-space: normal; word-break: keep-all; overflow-wrap: anywhere; overflow-y: auto; overscroll-behavior: contain; }
 .print-act { display: contents; }
 @media print { button.why { text-decoration: none; } }
@@ -1438,7 +1446,7 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-projects .c-del { width: 26px; }
 
   .cols-payments { min-width: 937px; }
-  .cols-payments .c-no { width: 38px; }
+  .cols-payments .c-no { width: 58px; } /* 새 인트라넷에서 올린 페이먼트는 1,000,000번부터라 일곱 자리다 */
   .cols-payments .c-co { width: 150px; }
   .cols-payments .c-date { width: 75px; }
   .cols-payments .c-amt { width: calc(98px + var(--grow) * .1); }
@@ -1526,6 +1534,49 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-payments.dues .c-step { width: 46px; }
   .cols-payments.dues .m-step .row-actions.tight { flex-direction: column; align-items: center; }
 }
+@container list (width > 0px) {
+  /* 결재 칸의 글(「관리팀 · 팀장 승인 완료」, 「김민수 팀장 차례, 12일째」)은 사람 이름과 날수에 따라 길이가 달라 폭으로 정하지 않는다.
+     단추와 한 줄에 들지 않으면 글이 단추 위로 올라가고, 그래도 길면 글이 꺾인다 */
+  :is(.cols-inpay, .cols-minepay) .step-set { --step-gap: 0px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; column-gap: 4px; }
+  :is(.cols-inpay, .cols-minepay) .step-set > * { margin: 0; white-space: normal; }
+}
+/* 결재 대기의 여덟 표. 남는 폭(--room)을 행사명 한 칸에 몰아주지 않고 칸마다 나눈다: 몰아주면 가운데가 비어 보인다(2026-12-29).
+   칸이 적은 여섯 표는 폭의 몫(cqw)으로 정해, 위아래로 놓인 표의 번호·날짜·금액·마지막 칸이 서로 맞는다.
+   상자 930px(메뉴를 접은 1024px 창) 미만에서는 고정하지 않고 브라우저에 맡긴다: 고정하면 태블릿 세로에서 표가 더 밀린다 */
+@container list (min-width: 930px) {
+  :is(.cols-inpay, .cols-inpro, .cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-backpro, .cols-minepay, .cols-minepro) { table-layout: fixed; --room: max(0px, 100cqw - 941px); }
+  .cols-inpay .c-no { width: calc(56px + var(--room) * .01); } /* P.NO 는 일곱 자리까지 */
+  .cols-inpro .c-no { width: calc(40px + var(--room) * .03); }
+  :is(.cols-inpay, .cols-inpro) .c-date { width: calc(75px + var(--room) * .04); }
+  :is(.cols-inpay, .cols-inpro) .c-writer { width: calc(44px + var(--room) * .03); }
+  .cols-inpay { --co-w: calc(130px + var(--room) * .1); }
+  .cols-inpay .c-co { width: calc(130px + var(--room) * .1); }
+  .cols-inpay .c-amt { width: calc(100px + var(--room) * .09); }
+  .cols-inpay .c-due { width: calc(167px + var(--room) * .05); }
+  .cols-inpay .c-act { width: clamp(104px, 104px + var(--room) * .22, 200px); }
+  .cols-inpro .c-client { width: calc(76px + var(--room) * .08); }
+  .cols-inpro .c-team { width: calc(46px + var(--room) * .03); }
+  .cols-inpro .c-amt { width: calc(91px + var(--room) * .05); }
+  .cols-inpro .c-rate { width: calc(58px + var(--room) * .03); }
+  .cols-inpro .c-go { width: calc(76px + var(--room) * .05); }
+  .cols-inpro .c-act { width: calc(98px + var(--room) * .06); }
+  :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-backpro, .cols-minepay, .cols-minepro) { --co-w: max(130px, 15cqw); }
+  :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-backpro, .cols-minepay, .cols-minepro) .c-no { width: max(58px, 5cqw); } /* P.NO 는 일곱 자리까지. 프로젝트 표도 같은 폭이라야 위아래가 맞는다 */
+  :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-backpro, .cols-minepay, .cols-minepro) .c-co { width: max(130px, 15cqw); }
+  :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-backpro, .cols-minepay, .cols-minepro) .c-date { width: max(75px, 9cqw); }
+  :is(.cols-stuckpro, .cols-backpro, .cols-minepro) .c-date { width: max(75px, 15cqw); } /* 프로젝트 표는 칸이 대여섯이라 날짜에 더 나눈다: 9cqw 면 행사명이 표의 60%가 되어 비어 보인다 */
+  :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-backpro, .cols-minepay, .cols-minepro) .c-amt { width: max(100px, 10cqw); }
+  :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-backpro, .cols-minepay, .cols-minepro) :is(.c-team, .c-writer) { width: max(56px, 7cqw); }
+  :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-backpro, .cols-minepay, .cols-minepro) .c-act { width: max(130px, 17cqw); }
+  .cols-minepay .c-due { width: max(112px, 9cqw); } /* 「2026.12.10에서 바뀜」이 한 줄에 든다 */
+  :is(.cols-inpay, .cols-inpro, .cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-backpro, .cols-minepay, .cols-minepro) td.n { padding-left: 0; white-space: normal; overflow-wrap: anywhere; }
+  :is(.cols-inpay, .cols-inpro, .cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-backpro, .cols-minepay, .cols-minepro) td.name-cell { white-space: normal; overflow-wrap: anywhere; }
+  .cols-inpay .sub.gap { white-space: normal; }
+}
+/* 고정하지 않는 좁은 자리에서는 「저장」을 날짜 아래에 두어 표가 덜 밀리게 한다 */
+@container list (max-width: 929px) {
+  .cols-inpay td.due .due-edit { grid-template-columns: auto; justify-items: center; }
+}
 /* 상자 1029px 이하: 1093px 창(1366 화면의 125% 확대), 1440px 창에서 「크게 보기」 */
 @container list (max-width: 1029px) {
   :is(.cols-projects, .cols-payments, .cols-cards, .cols-carry, .cols-partners, .cols-ledger) :is(td, th):not(.n) { padding-left: 1px; padding-right: 1px; }
@@ -1543,7 +1594,7 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-payments .c-co { width: 130px; }
   .cols-payments .c-date { width: 71px; }
   .cols-payments .c-amt { width: 91px; }
-  .cols-payments .c-no { width: 34px; }
+  .cols-payments .c-no { width: 54px; }
   .cols-payments .c-writer { width: 34px; }
   .cols-payments.dues .c-due { width: 159px; }
   .cols-payments:not(.dues) .c-step { width: 46px; }
