@@ -5,6 +5,7 @@ import { useKeepGroup, useKeptValue, useSettled } from "./keepGroup";
 import { GoneOption } from "./GoneOption";
 import { because, leave } from "./leftOver";
 import { useRowAct } from "./RowToasts";
+import { useUnsavedRow } from "./unsavedRows";
 import { rowsChanged } from "./rowArrival";
 import { PARTNER_LIST } from "./PartnerNames";
 import { saveLineRow } from "@/app/(app)/projects/lineActions";
@@ -194,6 +195,7 @@ export function LineCells(props: Props) {
   const { shown } = useContext(LineBoard);
   const { busy, run } = useRowAct();
   const dirty = !sameVals(v, base.vals);
+  useUnsavedRow(dirty);
 
   // 두 사람이 다르게 고쳐 아직 정하지 않은 칸들. 다른 사람 값은 base.vals(지금 저장된 내용)다
   const [clash, setClash] = useState<Clash>([]);

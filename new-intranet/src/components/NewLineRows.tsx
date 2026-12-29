@@ -9,6 +9,7 @@ import { AmountInput } from "./AmountInput";
 import { GoneOption } from "./GoneOption";
 import { PARTNER_LIST } from "./PartnerNames";
 import { hush, renameToast, tell, useRowAct } from "./RowToasts";
+import { useUnsavedRow } from "./unsavedRows";
 import { AdjustRemark, Cates, LineBoard, useFormBusy } from "./LineCells";
 import { BLANK, cate1Of, isAdjust, newLineTouched, tellRow, type Vals } from "@/lib/lineMerge";
 import { NEW_LINE_MAX as MAX } from "@/lib/rules";
@@ -160,6 +161,7 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone }: 
     }
   }, [busy]);
   const touched = newLineTouched(v);
+  useUnsavedRow(touched);
 
   const set = (k: Exclude<keyof Vals, "c1" | "n1" | "adj">) => (s: string) => setV((o) => ({ ...o, [k]: s }));
   const text = (k: "t1" | "t2" | "company" | "remark") => (e: React.ChangeEvent<HTMLInputElement>) => set(k)(e.target.value);

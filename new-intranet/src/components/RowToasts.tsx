@@ -6,6 +6,7 @@ import { nextToast, NO_TOAST, type Toast } from "@/lib/lineNotes";
 import { asking, movedAway, staleNotice } from "./FormKeeper";
 import { rowAt } from "./rowArrival";
 import { useNoticeLife } from "./useNoticeLife";
+import { useUnsavedCount } from "./unsavedRows";
 
 /**
  * 실행가 화면의 결과 안내는 모두 여기 하나에 뜬다(항목 이동·복사·수정·등록·한 번에 더할 수 있는 수).
@@ -68,10 +69,11 @@ export function useRowAct() {
   return { busy, run };
 }
 
-/** 「일괄 저장」 단추. 줄 하나를 저장·등록하는 동안에는 막는다: 같은 새 항목이 두 길로 두 번 등록되던 것 */
+/** 「일괄 저장」 단추. 줄 하나를 저장·등록하는 동안에는 막는다: 같은 새 항목이 두 길로 두 번 등록되던 것. 저장하지 않은 항목이 있으면 그 수를 함께 적는다 */
 export function BulkSave({ form }: { form: string }) {
   const busy = use((s) => s.flying > 0);
-  return <button className="btn primary" type="submit" form={form} disabled={busy} title="표에서 수정한 항목과 새로 입력한 항목을 모두 저장합니다">일괄 저장</button>;
+  const n = useUnsavedCount();
+  return <button className="btn primary bulk-save" type="submit" form={form} disabled={busy} title="표에서 수정한 항목과 새로 입력한 항목을 모두 저장합니다">{n ? `일괄 저장 ${n}건` : "일괄 저장"}</button>;
 }
 
 /** 화면 아래 자리. reopen: 닫을 때까지 남길 안내 문장(팀장 승인을 풂). children: 선택 합계 */

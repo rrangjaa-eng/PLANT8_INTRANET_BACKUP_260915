@@ -1125,6 +1125,12 @@ html { scroll-padding-bottom: calc(var(--dock-h, 0px) + var(--toast-h, 0px)); }
 
 /* ───── 페이먼트 표 안의 새 줄 (「줄 추가」) ───── */
 .lines-tbl tr.new-row td { background: var(--pick-soft); }
+/* 저장하지 않은 항목: 줄 왼쪽 파란 선. 노랑은 두 사람이 다르게 고친 칸([data-clash])의 뜻이라 쓰지 않는다 */
+@media screen { .lines-tbl tr:has(> .row-actions > [data-unsaved]) > td:first-child { box-shadow: inset 3px 0 var(--accent); } }
+/* 휴대폰은 표를 옆으로 밀어 왼쪽 선이 가려지므로 줄 밑에 긋는다 */
+@media screen and (max-width: 760px) { .lines-tbl tr:has(> .row-actions > [data-unsaved]) > td { box-shadow: inset 0 -2px var(--accent); } }
+.lines-bar > .btn.primary.bulk-save { min-width: 9.5em; } /* 「일괄 저장 100건」이 들어가는 폭: 건수가 붙어도 옆 단추가 움직이지 않는다 */
+@media screen and (max-width: 760px) { .main .lines-bar > .btn.primary.bulk-save { min-width: 127px; } }
 
 
 /* ───── 실사용에서 나온 불편 고침 ───── */
