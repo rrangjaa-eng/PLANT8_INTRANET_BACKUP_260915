@@ -46,8 +46,17 @@ describe("끌어서 놓을 자리", () => {
 });
 
 describe("순서 바꾸는 단추", () => {
-  it("손잡이는 마우스를 쓰는 PC 폭에서만 나오고, 그 밖에는 ▲▼다", () => {
+  it("손잡이는 마우스를 쓰는 PC 폭에서만 나온다. 그때도 ▲▼ 는 키보드·화면 읽기 프로그램에 남아 있고, 손잡이는 초점을 받지 않는다", () => {
     const css = read("src/app/globals.css");
-    expect(css).toMatch(/\.line-move > \.line-grip \{ display: none; \}\s*@media screen and \(min-width: 761px\) and \(hover: hover\) and \(pointer: fine\) \{\s*\.line-move > button \{ display: none; \}\s*\.line-move > \.line-grip \{ display: inline-flex;/);
+    const at = css.indexOf("@media screen and (min-width: 761px) and (hover: hover) and (pointer: fine)");
+    expect(css.slice(0, at)).toContain(".line-move > .line-grip { display: none; }");
+    const pc = css.slice(at, css.indexOf("\n}", at));
+    expect(pc).toContain(".line-move > .line-grip { display: inline-flex;");
+    expect(pc).toContain(".line-move > button:not(:focus-visible) { opacity: 0;");
+    expect(pc).not.toMatch(/\.line-move > button[^{]*\{[^}]*(display: none|visibility: hidden)/);
+    expect(read("src/components/LineOrder.tsx")).toMatch(/<span className="line-grip"[^\n]* aria-hidden="true"/);
+  });
+  it("항목을 체크해 「그룹페이먼트」가 숨어도 자리는 남아 「항목 추가」가 움직이지 않는다", () => {
+    expect(read("src/app/globals.css")).toMatch(/\.lines-bar \.group-go \{ visibility: hidden; \}/);
   });
 });

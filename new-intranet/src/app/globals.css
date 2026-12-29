@@ -1315,8 +1315,12 @@ td.pick-cell:has(> .line-move) { text-align: left; }
 /* 마우스를 쓰는 PC 는 ▲▼ 대신 끄는 손잡이 하나(사용자 결정 12-29). 휴대폰 폭과 손가락으로 쓰는 태블릿은 화면을 밀다 항목이 끌리지 않게 ▲▼ */
 .line-move > .line-grip { display: none; }
 @media screen and (min-width: 761px) and (hover: hover) and (pointer: fine) {
-  .line-move > button { display: none; }
-  .line-move > .line-grip { display: inline-flex; align-items: center; justify-content: center; height: 26px; border: 1px solid transparent; border-radius: 3px; background: none; color: #6b7480; cursor: grab; touch-action: none; user-select: none; }
+  /* ▲▼ 는 키보드(Tab)와 화면 읽기 프로그램이 쓰게 남기고, 키보드로 고른 때만 손잡이 자리에 보인다 */
+  .line-move { position: relative; }
+  .line-move > button { position: absolute; inset: 0; width: 100%; height: 100%; border: 1px solid #aaa; }
+  .line-move > button:not(:focus-visible) { opacity: 0; clip-path: inset(50%); pointer-events: none; }
+  .line-move > button:focus-visible { z-index: 1; }
+  .line-move > .line-grip { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 26px; border: 1px solid transparent; border-radius: 3px; background: none; color: #6b7480; cursor: grab; touch-action: none; user-select: none; }
   .line-move > .line-grip:hover { border-color: #aaa; background: #fff; color: #1f2d3a; }
   .line-move > .line-grip:active { cursor: grabbing; }
   .lines-tbl tr:has(.line-grip[data-on]) > td { background: #dcebf5; }
@@ -1325,7 +1329,7 @@ td.pick-cell:has(> .line-move) { text-align: left; }
 .line-drag { position: fixed; z-index: 61; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 8px; border-radius: 3px; background: var(--nav); color: #fff; font-size: 12px; pointer-events: none; }
 /* 항목을 고르는 동안에는 합계와 「그룹페이먼트」가 화면 아래에 붙어 따라온다(표가 길면 맨 아래까지 내려가야 보였다). 그동안 단추 줄의 같은 단추는 숨긴다 */
 .pick-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px; font-size: 13px; background: #fff; border: 1px solid #aaa; border-radius: 4px; }
-.line-dock:has(> .pick-sum) + .lines-bar .group-go { display: none; }
+.line-dock:has(> .pick-sum) + .lines-bar .group-go { visibility: hidden; } /* 자리는 남긴다: 없애면 옆의 「항목 추가」가 체크할 때마다 움직인다 */
 /* 업체명 안내: 긴 이름도 띠 안에서 줄을 바꾼다 */
 .long-names ul { margin: 4px 0 0; padding-left: 18px; }
 .long-names li > a { margin-right: 8px; }
