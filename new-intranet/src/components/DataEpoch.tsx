@@ -4,7 +4,7 @@ import { withEpoch } from "@/lib/dataEpochHeader";
 import { dropDirty } from "./dirtyForms";
 import { withMsg } from "@/lib/form";
 import { forgetKept } from "./FormKeeper";
-import { ownerBegan, ownerNow, setOwner } from "./tabStore";
+import { askedAt, ownerNow, setOwner } from "./tabStore";
 
 /** 이 탭이 마지막으로 본 자료 판(sessionStorage). 로그인 화면을 거쳐 문서가 새로 열려도 앞서 적어 둔 입력이 어느 판의 것인지 안다 */
 const SEEN = "p8:epoch";
@@ -12,8 +12,8 @@ const SEEN = "p8:epoch";
 /** 이 문서(탭)를 연 때의 자료 판. 메뉴로 화면을 옮겨도 바꾸지 않는다: 앞서 받아 둔 화면이 브라우저에 남아 있을 수 있다 */
 let opened: string | null = null;
 
-/** 새로 연 화면에 보일 말(안내 칸 error 로 싣는다) */
-const CHANGED = "로그인한 직원이 바뀌어 화면을 새로 열었습니다. 앞 직원이 적거나 체크하고 저장하지 않은 것은 지웠습니다.";
+/** 새로 연 화면에 보일 말(안내 칸 error 로 싣는다). 주소에 있던 안내는 넘기지 않는다: 앞 직원이 한 일의 오류일 수 있다 */
+const CHANGED = "로그인한 직원이 바뀌어 화면을 새로 열었습니다. 앞 직원의 화면에 적거나 체크하고 저장하지 않은 것은 지웠고, 직원이 바뀐 뒤 그 화면에서 누른 저장은 받지 않았습니다.";
 /** 이 브라우저에 마지막으로 로그인한 직원(localStorage). 로그인은 탭끼리 함께 쓰므로, 한 탭이 새 직원의 화면을 받으면 다른 탭도 바로 안다(storage 알림) */
 const NOW = "p8:who";
 type Now = { who: string; at: number };
@@ -24,8 +24,8 @@ const nowIn = (): Now | null => {
     return null;
   }
 };
-/** 앞 직원의 화면이라 떠나는 중이면 새 화면에 보일 말 */
-let leaving = "";
+/** 앞 직원의 화면이라 떠나는 중인가 */
+let leaving = false;
 /**
  * 지금 로그인한 직원(who)이 이 문서를 연 직원과 다르면 내용을 바로 가리고(globals.css 의 html[data-other]: 인쇄해도 안내만 나온다),
  * 앞 직원이 체크하고 적고 안내받은 것을 모두 버리고 프로젝트 목록으로 문서를 새로 연다. 기능마다 따로 가리지 않고 여기 한 곳에서 한다.
@@ -36,11 +36,11 @@ export function leaveIfOther(who: string) {
   const was = ownerNow();
   // 떠나던 화면으로 되돌아왔으면(뒤로 가기) 그사이 같은 직원이 되었어도 가려져 있으니 다시 연다
   if (!leaving && (!was || was === who)) return;
-  leaving = new URLSearchParams(location.search).get("error") || leaving || CHANGED; // 방금 저장이 거절된 안내가 있으면 그것
+  leaving = true;
   document.documentElement.setAttribute("data-other", "");
   forgetKept();
   dropDirty(); // 「떠날까요?」를 묻지 않는다
-  location.replace(withMsg("/projects", leaving, "error"));
+  location.replace(withMsg("/projects", CHANGED, "error"));
 }
 /** 화면에 그려지기 전에 한다(useLayoutEffect): 그 뒤에 도는 되채우기(FormKeeper)가 앞 직원 것을 쓰지 않게 */
 export function useOwner(who: string) {
@@ -48,8 +48,8 @@ export function useOwner(who: string) {
     if (!ownerNow()) setOwner(who);
     if (ownerNow() !== who) return leaveIfOther(who); // 알리는 것은 새로 연 문서가 한다
     const last = nowIn();
-    // 이 문서를 부른 뒤에 다른 탭이 새 직원의 화면을 받았으면 늦게 뜬 앞 직원의 화면이다: 다른 탭에 알리지 않고 이 화면만 새로 연다(앞으로 간 시계는 믿지 않는다)
-    if (last && last.who !== who && last.at > ownerBegan() && last.at <= Date.now()) return leaveIfOther(last.who);
+    // 이 틀을 서버에 달라고 한 뒤에 다른 탭이 새 직원의 화면을 받았으면 늦게 뜬 앞 직원의 화면이다: 다른 탭에 알리지 않고 이 화면만 새로 연다(앞으로 간 시계는 믿지 않는다)
+    if (last && last.who !== who && last.at > askedAt() && last.at <= Date.now()) return leaveIfOther(last.who);
     try {
       localStorage.setItem(NOW, JSON.stringify({ who, at: Date.now() } satisfies Now));
     } catch {

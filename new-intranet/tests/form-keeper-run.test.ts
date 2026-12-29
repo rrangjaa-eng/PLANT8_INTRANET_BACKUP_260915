@@ -321,16 +321,38 @@ describe("다른 직원으로 바뀐 화면", () => {
     expect(t.went).toHaveLength(2);
     a.leave();
   });
-  it("저장이 거절돼 새 직원의 틀을 받았으면 그 안내를 끝까지 보인다", async () => {
+  it("저장이 거절돼 새 직원의 틀을 받았으면 새로 열고 안내한다. 주소에 있던 앞 직원의 안내는 넘기지 않는다", async () => {
     const t = shared();
-    Object.assign(at, { path: "/projects", query: "error=x" });
-    const { leaveIfOther, useOwner } = await import("@/components/DataEpoch");
+    Object.assign(at, { path: "/projects", query: "error=앞 직원의 오류" });
+    const { useOwner } = await import("@/components/DataEpoch");
     const page = run.mount(({ of }: { of: string }) => (useOwner(of), null), { of: "10" });
     page.update({ of: "11" });
-    at.query = ""; // 화면이 주소에서 안내를 뗀 뒤 다시 불려도 그 안내다
-    leaveIfOther("11");
-    expect(t.went).toEqual(["/projects?error=x", "/projects?error=x"]);
+    expect(t.went).toEqual([expect.stringMatching(/^\/projects\?error=로그인한 직원이 바뀌어.*누른 저장은 받지 않았습니다\.$/)]);
+    expect(t.now().who).toBe("10"); // 알리는 것은 새로 연 문서가 한다
     page.unmount();
+  });
+  it("로그인이 풀린 동안 다른 직원이 다녀갔어도, 같은 직원이 다시 로그인하면 적던 것을 그대로 채운다", async () => {
+    const t = shared();
+    vi.stubGlobal("performance", { timeOrigin: Date.now() - 1 });
+    const f = new Form("memo", new Input("m", "")), a = await start("/payments", "", f);
+    const { useOwner } = await import("@/components/DataEpoch");
+    const Page = ({ of }: { of: string }) => (useOwner(of), null), page = run.mount(Page, { of: "10" });
+    await a.type(f, "m", "적던 글");
+    await a.send(f);
+    page.unmount();
+    const login = new Form("login", new Input("id", ""));
+    await a.go("/login", "next=%2Fpayments");
+    await show(login);
+    vi.setSystemTime(Date.now() + 1000);
+    t.put("11"); // 다른 탭에서 로그인했다 나갔다
+    vi.setSystemTime(Date.now() + 1000);
+    await a.send(login);
+    const again = new Form("memo", new Input("m", ""));
+    run.mount(Page, { of: "10" });
+    await a.go("/payments", "");
+    await show(again);
+    expect([t.went, again.get("m"), t.now().who]).toEqual([[], "적던 글", "10"]);
+    a.leave();
   });
   it("로그인이 풀린 화면에 다른 직원이 로그인하면 새로 열고, 스스로 로그아웃한 뒤면 새로 열지 않는다", async () => {
     const t = shared(), a = await start("/payments", "", new Form("f", new Input("m", "")));
@@ -340,6 +362,10 @@ describe("다른 직원으로 바뀐 화면", () => {
     await a.go("/login", "next=%2Fpayments");
     expect(ownerNow()).toBe("10");
     await a.go("/login", ""); // 스스로 로그아웃
+    vi.setSystemTime(Date.now() + 1000);
+    const login = new Form("login", new Input("id", ""));
+    await show(login);
+    await a.send(login);
     run.mount(Page, { of: "13" }).unmount();
     expect([t.went, ownerNow(), t.now().who]).toEqual([[], "13", "13"]);
     await a.go("/login", "next=%2Fpayments");

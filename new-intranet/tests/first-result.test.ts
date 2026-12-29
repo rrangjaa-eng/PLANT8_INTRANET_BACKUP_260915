@@ -19,7 +19,7 @@ vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/session", () => ({ requireUser: async () => who.me, requireMgmt: async () => who.me, requireAdminTeam: async () => who.me, currentUser: async () => who.me }));
 
 import type { PoolConnection } from "mysql2/promise";
-import { exec, one, pool } from "@/lib/db";
+import { exec, one, pool, rows } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
 import { dbUp } from "./dbUp";
 import type { Member } from "@/lib/roles";
@@ -98,7 +98,9 @@ beforeAll(async () => {
   for (const m of [owner, staff])
     await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?, ?, ?, ?, ?, 1)", [m.neo_id, m.neo_name, m.neo_team, m.neo_subteam, m.neo_manager]);
   // 비어 있는 번호를 직접 정한다: 오래 쓴 시험 DB 는 자동 번호가 1,000,000 을 넘어 새 인트라넷에서만 만든 것이 되고, 전환 전에는 리저브에 고를 수 없다
-  const free = (await one<{ n: number }>("SELECT COALESCE(MIN(pro_num), 1000000) - 1 n FROM fone_project WHERE pro_num BETWEEN 900000 AND 999999"))!.n;
+  const used = new Set((await rows<{ n: number }>("SELECT pro_num n FROM fone_project WHERE pro_num BETWEEN 900000 AND 999999")).map((r) => r.n));
+  let free = 999999;
+  while (used.has(free)) free--;
   pro = (await exec("INSERT INTO fone_project (pro_num, project_name, writeid, subteam, common_project, project_date) VALUES (?, ?, ?, ?, 'common', '2026.11.20')", [free, T, owner.neo_id, staff.neo_subteam])).insertId;
   await exec("INSERT INTO fone_card (card_name, card_num) VALUES ('__t카드', ?)", [T]);
   cardName = T;

@@ -57,8 +57,11 @@ describe("좁은 PC의 입력 표", () => {
   const AT = `@media screen and (min-width: ${BREAKPOINTS.phoneMax + 1}px) / @container lines (max-width: 1199px)`;
   it("자리가 좁으면 실행가 표를 줄여 1024px 에서도 옆으로 밀리지 않는다. 창 폭으로 가르지 않는다", () => {
     expect(val(".tbl-wrap.lines-tbl", "container", `@media screen and (min-width: ${BREAKPOINTS.phoneMax + 1}px)`)).toBe("lines / inline-size");
-    const w = (sel: string, ctx = AT) => px(val(sel, "min-width", ctx));
-    const money = w(".lines-tbl input.cell.n.in", ""), few = w(".lines-tbl td.few input.cell.n.in"), fewCol = Math.max(few + 5, ...["width", "min-width"].flatMap((p) => ["", AT].map((c) => px(val(".lines-tbl td.few", p, c))))), pick = w(".lines-tbl td.pick :is(select, input).cell.in"), co = w('.lines-tbl input.cell.in[name$="company"]', ""), remark = w(".lines-tbl input.cell.in:not(.n)", ""), acts = w(".lines-tbl td.row-actions");
+    /** 좁은 자리에서 이기는 값: 좁은 규칙에 없으면 기본 규칙 */
+    const w = (sel: string, p = "min-width") => px(val(sel, p, AT) ?? val(sel, p));
+    const money = w(".lines-tbl input.cell.n.in"), few = w(".lines-tbl td.few input.cell.n.in"), fewCol = Math.max(few + 5, w(".lines-tbl td.few", "width"), w(".lines-tbl td.few"));
+    // 분류 칸은 고르는 칸과 읽기만 하는 글(span) 가운데 넓은 쪽이 정한다
+    const pick = Math.max(w(".lines-tbl td.pick :is(select, input).cell.in"), w(".lines-tbl span.cell:not(.n)")), co = w('.lines-tbl input.cell.in[name$="company"]'), remark = w(".lines-tbl input.cell.in:not(.n)"), acts = w(".lines-tbl td.row-actions");
     for (const x of [money, few, pick, co, remark, acts]) expect(x).toBeGreaterThan(0);
     expect(few).toBeGreaterThanOrEqual(42); // 「1,600」
     // 선택 22, 견적가 70, 매출이익 74, 페이먼트 72 는 글자가 정한다. 여백은 2px 둘과 줄 1px

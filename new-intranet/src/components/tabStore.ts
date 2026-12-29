@@ -45,10 +45,8 @@ export const whoNow = () => (typeof document === "undefined" ? "" : document.que
  */
 let owner = "";
 export const ownerNow = () => owner;
-export const setOwner = (who: string) => {
-  if (!who) began = Date.now();
-  owner = who;
-};
-/** 이 문서를 부른 때. 스스로 로그아웃했으면 그때부터 새 문서로 친다 */
-let began = 0;
-export const ownerBegan = () => began || performance.timeOrigin;
+export const setOwner = (who: string) => void (owner = who);
+/** 지금 화면 틀을 서버에 달라고 한 때: 문서를 부른 때, 이 문서에서 로그인했으면 로그인 단추를 누른 때(FormKeeper) */
+let asked = 0;
+export const askedAt = () => asked || performance.timeOrigin;
+export const loginSent = () => void (asked = Date.now());

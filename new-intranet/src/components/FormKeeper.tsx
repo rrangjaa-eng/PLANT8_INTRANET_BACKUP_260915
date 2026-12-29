@@ -12,7 +12,7 @@ import { askOneMore } from "./oneMore";
 import { giveOnce } from "./OnceField";
 import { because, dropLeft, expireLeft, forgetLeft, hasLeft, leave, LeftOver, ownLeft, type Left, type Why } from "./leftOver";
 import { forgetValues } from "./sendOnce";
-import { readTab, setOwner, whoNow, writeTab } from "./tabStore";
+import { loginSent, readTab, setOwner, whoNow, writeTab } from "./tabStore";
 import { clashNoteName, clashText, mergeMine, savedNow, takeName } from "@/lib/mergeMine";
 import { showDate } from "@/lib/dates";
 import { sameField } from "@/lib/sameSaved";
@@ -829,6 +829,7 @@ export function FormKeeper() {
       }
       // 전송이 끝나면 ActionForm 이 실제 전송 상태(useFormStatus)를 보고 뗀다. 화면이 바뀌면 아래에서 모두 뗀다
       markSending(form, posts());
+      if (location.pathname === "/login") loginSent();
       lastSent = form;
       waiting = true;
       // data-nokeep(줄 삭제 등)은 「이 폼의 칸은 되채우지 않는다」는 뜻이다. 함께 적던 다른 폼은 똑같이 지킨다
