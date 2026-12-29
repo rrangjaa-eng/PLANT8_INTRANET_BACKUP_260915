@@ -1,7 +1,9 @@
 import { exec, nowKst, one, pool, rows, type Db } from "../db";
 import type { Member } from "../roles";
 import { yearSql } from "./extraTables";
-import { looseOf, looseSql } from "../sort";
+import { looseOf, looseSql, type SortValue } from "../sort";
+import type { BasisGap, BasisSummary } from "../carryRules";
+import { listCode } from "../projectCode";
 import { hasInvoiceSql } from "../invoices";
 import { STALE_SAVE, verOf } from "../ver";
 import { FormError, StaleForm } from "../form";
@@ -57,6 +59,28 @@ export async function listBasis(): Promise<BasisRow[]> {
      WHERE ${hasInvoiceSql("p.")}`,
   );
 }
+
+const codeOf = (name: string | null) => { const { code } = listCode(name); return code ? Number(code) : null; };
+const nameOf = (name: string | null) => listCode(name).rest.trim();
+/**
+ * 「두 기준 매출」 두 표의 머리글 정렬(sort.sortList). 정렬하지 않으면 금액이 큰 차이부터(carryRules.salesByBasis).
+ * 한 화면에 표가 둘이라 칸 이름이 겹치지 않게 「합계 칸이 다른 프로젝트」 표에는 m_ 을 붙인다. 정렬은 한 번에 한 표만 된다(결재 대기와 같음)
+ */
+export const GAP_SORT: Record<string, (g: BasisGap) => SortValue> = {
+  code: (g) => codeOf(g.name),
+  name: (g) => nameOf(g.name),
+  year: (g) => g.projYear,
+  kind: (g) => g.label,
+  issued: (g) => g.firstIssued,
+  effect: (g) => g.effect,
+};
+export const MISMATCH_SORT: Record<string, (m: BasisSummary["mismatches"][number]) => SortValue> = {
+  m_code: (m) => codeOf(m.name),
+  m_name: (m) => nameOf(m.name),
+  m_lines: (m) => m.lines,
+  m_total: (m) => m.total,
+  m_diff: (m) => m.diff,
+};
 
 /** 「대조표에 넣을 프로젝트 찾기」가 한 번에 보여 주는 건수 */
 export const LEDGER_FIND_MAX = 20;
