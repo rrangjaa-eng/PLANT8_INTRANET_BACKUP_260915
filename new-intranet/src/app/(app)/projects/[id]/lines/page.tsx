@@ -7,7 +7,7 @@ import { idOf, qs, rowName, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
 import { adjustOnlyAdd, adjustPicked, canEditProject, canFixCompany, canReturnCardUse, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineEditable, lineStateOf, lineTotals, lockedProject, PAY_COMPANY_MAX, projectLocked, rateText } from "@/lib/rules";
-import { LINE_DELETE_VER, LINE_SORT, LINE_VER, linePick, lineTitles, listLines, usedCategories } from "@/lib/repo/lines";
+import { LINE_DELETE_VER, LINE_SORT, LINE_VER, lineTitles, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
@@ -215,7 +215,7 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
                 if (out && !inline) return null;
                 const cells = (
                   <>
-                    <td className="c pick-cell">{canOrder && <LineMove pro={p.pro_num} num={l.num} label={label} pos={i + 1} above={lines[i - 1]?.num} below={lines[i + 1]?.num} />}{free && <WhenShown><input key={linePick(l)} type="checkbox" name="line" value={l.num} data-of={linePick(l)} data-co={(l.quo_company ?? "").trim()} data-exe={Number(l.quo_execute ?? 0)} aria-label={`${label} 항목 선택`} /></WhenShown>}</td>
+                    <td className="c pick-cell">{canOrder && <LineMove pro={p.pro_num} num={l.num} label={label} pos={i + 1} above={lines[i - 1]?.num} below={lines[i + 1]?.num} />}{free && <WhenShown><input type="checkbox" name="line" value={l.num} data-co={(l.quo_company ?? "").trim()} data-exe={Number(l.quo_execute ?? 0)} aria-label={`${label} 항목 선택`} /></WhenShown>}</td>
                     {inline ? (
                       <LineCells
                         key={l.num}

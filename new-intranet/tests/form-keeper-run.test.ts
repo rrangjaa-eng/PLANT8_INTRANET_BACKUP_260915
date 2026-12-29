@@ -68,18 +68,17 @@ class Target extends EventTarget {
   removeEventListener(type: string, f: EventListenerOrEventListenerObject | null, o?: boolean | EventListenerOptions) { super.removeEventListener(type, f, typeof o === "boolean" ? { capture: o } : o); }
 }
 
-let forms: Form[], box: Record<string, string>, frames: Map<number, () => void>, watch: Set<() => void>, stands: boolean, who: string, doc: EventTarget;
+let forms: Form[], box: Record<string, string>, frames: Map<number, () => void>, watch: Set<() => void>, stands: boolean, doc: EventTarget;
 beforeEach(() => {
   vi.resetModules();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   [forms, box, frames, watch, stands] = [[], {}, new Map(), new Set(), true];
-  who = "10";
   let n = 0;
-  vi.stubGlobal("window", Object.assign(new Target(), { name: "", CustomEvent }));
+  vi.stubGlobal("window", Object.assign(new Target(), { name: "" }));
   vi.stubGlobal("location", { get pathname() { return at.path; }, get search() { return at.query && `?${at.query}`; } });
   doc = Object.assign(new Target(), {
     title: "시험 화면", body: {}, documentElement: { hasAttribute: () => false, toggleAttribute: () => {} }, getElementById: () => null, createElement: () => new Note(),
-    querySelector: (s: string) => (s.includes("data-oops") ? null : s.includes("#main") ? (stands ? {} : null) : { dataset: { who } }),
+    querySelector: (s: string) => (s.includes("data-oops") ? null : s.includes("#main") ? (stands ? {} : null) : { dataset: { who: "10" } }),
     querySelectorAll: () => forms.filter((f) => f.dataset.busy),
   });
   Object.defineProperty(doc, "forms", { get: () => forms });
@@ -287,225 +286,32 @@ describe("다시 채우는 기한 (삼-08)", () => {
   });
 });
 
-describe("저장하고 돌아와도 고른 것이 남는다(불편-1~3)", () => {
-  class Box_ extends Input {
-    checked = false;
-    constructor(name: string, value: string, of?: string) { super(name, value, "checkbox"); if (of !== undefined) this.dataset.of = of; }
-  }
-  /** 실행가 표의 고르기 칸. of: 저장된 업체·실행가의 지문(linePick) */
-  class Line extends Box_ {
-    constructor(n: string, of = "가") { super("line", n, of); this.attr = { "aria-label": `항목${n} 선택` }; }
-  }
-  const on = (f: Form) => f.elements.filter((x) => (x as Box_).checked).map((x) => x.value).join();
-  const tick = async (f: Form, ...v: string[]) => {
-    f.elements.forEach((x) => { if (v.includes(x.value)) (x as Box_).checked = true; });
-    const e = new Event("change"); Object.defineProperty(e, "target", { value: f }); window.dispatchEvent(e);
-    window.dispatchEvent(new CustomEvent("p8:edited", { detail: f }));
-    await paint();
-  };
-  const group = (...nums: (string | Line)[]) => { const f = new Form("", ...nums.map((n) => (typeof n === "string" ? new Line(n) : n))); delete f.dataset.keep; Object.assign(f, { id: "group", method: "get", classList: { contains: () => false } }); f.attr = { id: "group", method: "get" }; return f; };
-  const bulk = () => new Form("bulk", new Input("remark", ""));
-  /** 실행가 화면에서 둘을 고르고 일괄 저장한 뒤 새로 선 화면 */
-  async function saved(next: Form, path = "/projects/1/lines") {
-    const g = group("1", "2", "3"), f = bulk(), a = await start("/projects/1/lines", "", g, f);
-    await tick(g, "1", "3");
-    await a.send(f);
-    await show();
-    await a.go(path, "msg=ok");
-    await show(next, bulk());
-    return a;
-  }
-  it("그룹페이먼트로 묶으려고 고른 항목은 화면이 새로 서도 다시 고르고, 합계를 다시 세게 알린다", async () => {
-    const next = group("1", "2", "3");
-    let told = 0;
-    next.addEventListener("change", () => told++);
-    const a = await saved(next);
-    expect([on(next), told]).toEqual(["1,3", 1]);
-    a.leave();
-  });
-  it("그 사이 없어진 항목은 빠지고 다른 항목을 고르지 않는다", async () => {
-    const next = group("2", "3", "4"), a = await saved(next);
-    expect(on(next)).toBe("3");
-    a.leave();
-  });
-  it("다른 프로젝트로 옮기면 고른 것을 잊는다", async () => {
-    const next = group("1", "2", "3"), a = await saved(next, "/projects/2/lines");
-    expect(on(next)).toBe("");
-    a.leave();
-  });
-  /** 1·2·3 을 고르고 일괄 저장(답의 own)한 뒤 새로 선 화면 */
-  async function mixed(own: string, ...next: Line[]) {
-    const g = group("1", "2", "3"), f = bulk(), a = await start("/projects/1/lines", "", g, f), n = group(...next);
-    await tick(g, "1", "2", "3");
-    await a.send(f);
-    await show();
-    await a.go("/projects/1/lines", `msg=ok&own=${own}`);
-    await show(n, bulk());
-    const seen = [on(n), a.left()];
-    a.leave();
-    return seen;
-  }
-  it("남이 업체·실행가를 바꾼 항목은 고르지 않고 알린다. 이 저장으로 바뀌었다고 서버가 답한 항목은 그대로 고른다", async () => {
-    expect(await mixed("line=2~가~나", new Line("1", "다"), new Line("2", "나"), new Line("3"))).toEqual(["2,3", ["base|항목1 선택: 체크함"]]);
-  });
-  it("내가 적던 값과 같게 남이 바꿨어도 서버가 내 저장이라고 답하지 않으면 고르지 않는다. 내 저장 뒤 남이 또 바꾼 것도 같다", async () => {
-    expect(await mixed("", new Line("1"), new Line("2", "나"), new Line("3"))).toEqual(["1,3", ["base|항목2 선택: 체크함"]]);
-    vi.resetModules();
-    box = {};
-    expect(await mixed("line=2~가~나", new Line("1"), new Line("2", "다"), new Line("3"))).toEqual(["1,3", ["base|항목2 선택: 체크함"]]);
-  });
-  it("줄만 새로 읽혀(폼은 그대로) 남이 바꾼 항목이 새 값으로 바뀌면 바로 풀고 알린다. 이어서 일괄 저장해도 되살리지 않는다", async () => {
-    const g = group("1", "2"), f = bulk(), a = await start("/projects/1/lines", "", g, f), next = group(new Line("1", "다"), "2");
-    await tick(g, "1", "2");
-    g.elements[0] = Object.assign(new Line("1", "다"), { form: g }); // 줄 하나를 「수정」한 뒤 새로 읽혔다: 본 것이 바뀐 칸은 새 칸이 된다
-    await show(g, f);
-    expect([on(g), a.left()]).toEqual(["2", ["base|항목1 선택: 체크함"]]);
-    await a.send(f);
-    await show();
-    await a.go("/projects/1/lines", "msg=ok");
-    await show(next, bulk());
-    expect(on(next)).toBe("2");
-    a.leave();
-  });
-  it("줄 「수정」으로 내가 바꾼 항목은 새로 읽히기 전에 화면이 움직여도(결과 안내) 고른 채로 두고, 새로 읽혀도 둔다. 그 뒤 남이 되돌렸다 다시 바꾼 것은 푼다", async () => {
-    const g = group("1", "2"), a = await start("/projects/1/lines", "", g), put = async (of: string) => { g.elements[0] = Object.assign(new Line("1", of), { form: g }); await show(g); };
-    await tick(g, "1", "2");
-    (await import("@/components/FormKeeper")).tellOwn("line=1~가~나");
-    await show(g);
-    expect([on(g), a.left()]).toEqual(["1,2", []]);
-    await put("나");
-    window.dispatchEvent(new Event("p8:ownseen"));
-    expect([on(g), a.left()]).toEqual(["1,2", []]);
-    await put("가");
-    expect([on(g), a.left()]).toEqual(["2", ["base|항목1 선택: 체크함"]]);
-    a.leave();
-  });
-  it("줄 「수정」 뒤 새로 읽기 전에 남이 되돌렸으면, 나중에 남이 같은 값으로 바꾼 것을 내 것으로 보지 않는다", async () => {
-    const g = group("1"), a = await start("/projects/1/lines", "", g);
-    await tick(g, "1");
-    (await import("@/components/FormKeeper")).tellOwn("line=1~가~나");
-    await show(g);
-    window.dispatchEvent(new Event("p8:ownseen"));
-    g.elements[0] = Object.assign(new Line("1", "나"), { form: g });
-    await show(g);
-    expect(on(g)).toBe("");
-    a.leave();
-  });
-  it("없어진 항목은 알린다. 내가 페이먼트로 올렸거나 검색 조건을 바꿔 숨긴 것은 알리지 않는다", async () => {
-    for (const [how, left] of [["", ["gone|항목1 선택: 체크함"]], ["group", ["gone|항목1 선택: 체크함"]], ["made", []], ["find", []]] as const) {
-      const g = group("1", "2"), a = await start("/projects/1/lines", "", g), next = group("2");
-      await tick(g, "1", "2");
-      if (how === "group") { const e = new Event("submit"); Object.defineProperty(e, "target", { value: g }); window.dispatchEvent(e); } // 창만 열었다(거절됐거나 저장하지 않고 닫았다)
-      if (how === "made") (await import("@/components/FormKeeper")).tellOwn("line=1~가~");
-      if (how === "find") await a.go("/projects/1/lines", "q=가");
-      await show(next);
-      expect([on(next), a.left()], how).toEqual(["2", left]);
-      a.leave();
-      vi.resetModules();
-      box = {};
-    }
-  });
-  it("다른 직원으로 바뀌면 앞 직원이 고른 것·못 채운 안내·적던 것을 모두 버리고 문서를 새로 연다. 처음 열 때와 같은 직원이면 그대로 둔다", async () => {
-    let opened = 0;
-    Object.defineProperty(location, "reload", { value: () => void opened++ });
-    const g = group("1", "2"), l = new Form("due-many", new Box_("pick", "7", "가")), a = await start("/projects/1/lines", "", g, l);
-    const { useOwner } = await import("@/components/DataEpoch"), { isDirty, markDirty } = await import("@/components/dirtyForms");
+describe("다른 직원으로 바뀐 화면", () => {
+  it("앞 직원이 적던 것을 버리고 안내와 함께 문서를 새로 연다. 같은 직원이거나 스스로 로그아웃한 뒤면 그대로다", async () => {
+    const went: string[] = [];
+    Object.assign(location, { replace: (u: string) => void went.push(u), reload: () => void went.push("새로 읽기") });
+    const f = new Form("bulk-due", new Input("due", "")), a = await start("/payments", "year=2027", f);
+    const { useOwner } = await import("@/components/DataEpoch"), { isDirty, markDirty } = await import("@/components/dirtyForms"), { leave } = await import("@/components/leftOver");
+    const { forgetKept } = await import("@/components/FormKeeper"), { ownerNow } = await import("@/components/tabStore");
     const Page = ({ of }: { of: string }) => (useOwner(of), null);
     const page = run.mount(Page, { of: "10" });
-    await tick(g, "1", "2");
-    await tick(l, "7");
-    markDirty(l as never);
-    await show(group("2"), l);
+    await a.type(f, "due", "2027-01-05");
+    markDirty(f as never);
+    leave("x", [{ why: "gone", text: "가" }]);
     page.update({ of: "10" });
-    expect([opened, a.left()]).toEqual([0, ["gone|항목1 선택: 체크함"]]);
-    who = "11";
+    expect([went, a.left()]).toEqual([[], ["gone|가"]]);
+    // (직원 번호는 화면 틀이 준다)
     page.update({ of: "11" });
-    expect([opened, a.left(), isDirty()]).toEqual([1, [], false]);
-    const g2 = group("1", "2"), l2 = new Form("due-many", new Box_("pick", "7", "가")); // 새로 열리기 전에 화면이 또 바뀌어도 되살리지 않는다
-    await show(g2, l2);
-    expect([on(g2), on(l2)]).toEqual(["", ""]);
-    a.leave();
-  });
-
-  const list = (a: string, b = "05") => new Form("due-many", new Box_("pick", "7", `1/2027-01-${a}`), new Box_("pick", "8", `1/2027-01-${b}`));
-  const one = (d: string, n = "7") => new Form(`due-${n}`, new Input("num", n, "hidden"), new Input("_due_seen", `1/2027-01-${d}`, "hidden"), new Input("due_date", `2027-01-${d}`, "date"));
-  /** 서버의 답: n 의 날짜가 a 에서 b 로 바뀌었다 */
-  const own = (a: string, b: string, n = "7") => `msg=ok&own=${encodeURIComponent(`pick=${n}~1/2027-01-${a}~1/2027-01-${b}`)}`;
-  type Page = Awaited<ReturnType<typeof start>>;
-  /** f 의 날짜를 저장하고 새 화면(next)이 선다 */
-  const save = async (a: Page, f: Form, d: string, flash: string, ...next: Form[]) => {
-    await a.type(f, "due_date", `2027-01-${d}`);
-    await a.send(f);
-    await show();
-    await a.go("/payments", flash);
-    await show(...next);
-    await a.go("/payments", ""); // 안내를 주소에서 뗀다
-  };
-  it("페이먼트 목록: 내가 지급예정일을 바꾼 건은 이어서 두 번 바꿔도 고른 채로 두고, 남이 바꾼 건은 풀고 알린다", async () => {
-    const l = list("05"), f = one("05"), a = await start("/payments", "", l, f);
-    await tick(l, "7", "8");
-    const l2 = list("09", "06"), f2 = one("09"), l3 = list("12", "06");
-    await save(a, f, "09", own("05", "09"), l2, f2);
-    expect(on(l2)).toBe("7");
-    expect(a.left().join()).toMatch(/pick/);
-    await save(a, f2, "12", own("09", "12"), l3, one("12"));
-    expect(on(l3)).toBe("7");
-    a.leave();
-  });
-  it("남이 먼저 같은 날짜로 저장해 바뀐 것이 없으면(own 없음) 풀고 알린다", async () => {
-    const l = list("05"), f = one("05"), a = await start("/payments", "", l, f), l2 = list("09");
-    await tick(l, "7", "8");
-    await save(a, f, "09", "msg=그대로", l2, one("09"));
-    expect(on(l2)).toBe("8");
-    a.leave();
-  });
-  it("앞서 내가 바꾼 기록이 남아, 나중에 남이 같은 날짜로 바꾼 것까지 내 것으로 보지 않는다", async () => {
-    const l = list("05"), f = one("05"), a = await start("/payments", "", l, f);
-    await tick(l, "7");
-    const l2 = list("09"), other = one("05", "8");
-    await save(a, f, "09", own("05", "09"), l2, other);
-    const l3 = list("05"), other2 = one("06", "8"); // 남이 5일로 되돌렸다
-    await save(a, other, "06", own("05", "06", "8"), l3, other2);
-    expect(on(l3)).toBe("");
-    await tick(l3, "7");
-    const l4 = list("09"); // 남이 다시 9일로 바꿨다
-    await save(a, other2, "07", own("06", "07", "8"), l4, one("07", "8"));
-    expect(on(l4)).toBe("");
-    a.leave();
-  });
-  it("팝업에서 저장하면 같은 직원의 알림만 받는다", async () => {
-    for (const from of ["10", "11"]) {
-      const l = list("05"), a = await start("/payments", "", l), l2 = list("09");
-      await tick(l, "7");
-      window.dispatchEvent(new CustomEvent("p8:owndue", { detail: JSON.stringify({ who: from, x: [{ box: "pick=7", from: "1/2027-01-05", to: "1/2027-01-09" }] }) }));
-      await tick(l, "8"); // 새로 읽히기 전에 다른 건을 더 골라도 앞의 것이 풀리지 않는다
-      await show(l2);
-      window.dispatchEvent(new Event("p8:ownseen"));
-      expect(on(l2), from).toBe(from === "10" ? "7,8" : "8");
-      a.leave();
-      vi.resetModules();
-      box = {};
-    }
-  });
-  it("팝업 둘에서 잇따라 저장해 한꺼번에 새로 읽혀도 둘 다 고른 채로 둔다. 같은 건을 두 번 바꾼 것도 같다", async () => {
-    const l = list("05"), a = await start("/payments", "", l), l2 = list("12", "08");
-    await tick(l, "7", "8");
-    for (const [n, from, to] of [["7", "05", "09"], ["8", "05", "08"], ["7", "09", "12"]])
-      window.dispatchEvent(new CustomEvent("p8:owndue", { detail: JSON.stringify({ who: "10", x: [{ box: `pick=${n}`, from: `1/2027-01-${from}`, to: `1/2027-01-${to}` }] }) }));
-    await show(l2);
-    window.dispatchEvent(new Event("p8:ownseen"));
-    expect([on(l2), a.left()]).toEqual(["7,8", []]);
-    a.leave();
-  });
-  it("팝업에서 저장한 날짜를 남이 되돌린 뒤 다시 바꾸면 고른 것을 되살리지 않는다: 팝업의 알림은 그때 한 번 새로 읽는 데만 쓴다", async () => {
-    const l = list("05"), a = await start("/payments", "", l), l2 = list("09");
-    await tick(l, "7");
-    window.dispatchEvent(new CustomEvent("p8:owndue", { detail: JSON.stringify({ who: "10", x: [{ box: "pick=7", from: "1/2027-01-05", to: "1/2027-01-09" }] }) }));
-    await show(l); // 남이 5일로 되돌려, 새로 읽어도 화면이 그대로다
-    window.dispatchEvent(new Event("p8:ownseen"));
-    expect(on(l)).toBe("7");
-    await show(l2); // 남이 9일로 바꿨다
-    expect(on(l2)).toBe("");
+    expect([went.map(decodeURIComponent), a.left(), isDirty(), ownerNow()]).toEqual([[expect.stringMatching(/^\/payments\?year=2027&error=로그인한 직원이 바뀌어/)], [], false, "11"]);
+    const next = new Form("bulk-due", new Input("due", "")); // 새로 열리기 전에 화면이 또 바뀌어도 되살리지 않는다
+    await show(next);
+    expect(next.get("due")).toBe("");
+    at.query = "error=x"; // 저장이 거절된 안내가 있으면 그것을 둔다
+    page.update({ of: "12" });
+    expect(went.at(-1)).toBe("새로 읽기");
+    forgetKept(); // 스스로 로그아웃
+    page.update({ of: "13" });
+    expect(went).toHaveLength(2);
     a.leave();
   });
 });

@@ -62,7 +62,7 @@ describe("반려 사유 창", () => {
 describe("메뉴의 결재 대기 건수", () => {
   it("팝업이 닫히면 원래 화면과 함께 다시 묻고, 창으로 돌아올 때도 다시 묻는다", () => {
     const pop = read("src/components/Pop.tsx");
-    expect(pop).toMatch(/const reread = \(\) => again\(\(\) => \{\s*router\.refresh\(\);\s*window\.dispatchEvent\(new Event\(AWAITING_CHANGED\)\);/);
+    expect(pop).toMatch(/router\.refresh\(\);\s*window\.dispatchEvent\(new Event\(AWAITING_CHANGED\)\);/);
     expect(pop.match(/router\.refresh\(\)/g)).toHaveLength(1); // 팝업 두 가지(링크·양식)가 한 곳을 쓴다
     const count = read("src/components/Awaiting.tsx");
     for (const on of ["AWAITING_CHANGED", '"focus"']) for (const f of ["add", "remove"]) expect(count).toContain(`window.${f}EventListener(${on}, ask)`);

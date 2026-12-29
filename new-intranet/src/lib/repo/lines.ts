@@ -1,6 +1,4 @@
 import { won } from "../money";
-import { verOf } from "../ver";
-import { OWN_GONE, ownMark } from "../formMatch";
 import { exec, nowKst, one, rows, type Db, pool } from "../db";
 import { dropOrder, lineOrderSql, lockProjectLines } from "./lineOrder";
 import { adjustNoReasonSql, adjustPickedSql, adjustStatusOf, cardLineSql, LINE_STATUS, lineExpectSql, lineAmounts, lineCompanySql, lineFreeSql, lineRemarkSql, lineStatusSql, lineSumSql } from "../rules";
@@ -256,13 +254,6 @@ export async function updateLineCells(
 
 /** 줄 내용 지문에 쓰는 칸 (두 사람이 같은 줄을 고칠 때 덮어쓰기 막기) */
 export const LINE_VER = ["cate1_num", "cate1_name", "cate2_num", "cate2_name", "quo_price", "quo_soo", "quo_day", "quo_execute", "quo_company", "quo_remark", "pay_status"];
-/** 그룹페이먼트로 묶으려고 고를 때 본 것: 업체와 실행가. 고르는 칸의 data-of */
-export const linePick = (l: Line | undefined) => verOf(l, ["quo_company", "quo_execute"]);
-/** 이 저장으로 업체·실행가가 바뀐 항목들(formMatch.ownMark) */
-export const ownLines = (saved: readonly (readonly [before: Line | undefined, after: Line | undefined])[]) =>
-  ownMark(saved.flatMap(([a, b]) => (b ? [{ box: `line=${b.num}`, from: linePick(a), to: linePick(b) }] : [])));
-/** 이 항목들을 페이먼트로 올렸다 */
-export const ownBound = (lines: readonly Line[]) => ownMark(lines.map((l) => ({ box: `line=${l.num}`, from: linePick(l), to: OWN_GONE })));
 /**
  * 결재자가 보는 견적 줄 내용(줄의 페이먼트 진행 상태는 뺌). 프로젝트 승인 지문(projects.projectSeen)과
  * 페이먼트 승인 지문(payments PAYMENT_BODY 의 body_lines)이 함께 쓴다.

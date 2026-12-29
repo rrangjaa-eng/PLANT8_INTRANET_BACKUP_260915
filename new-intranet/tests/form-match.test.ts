@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ActionForm } from "@/components/ActionForm";
-import { fieldKeys, FORM_KEYS, NOT_KEYS, withoutOf, ownKey, ownMark, readOwn, withOwn } from "@/lib/formMatch";
+import { fieldKeys, FORM_KEYS, NOT_KEYS, withoutOf } from "@/lib/formMatch";
 import { findForm, identOf } from "@/lib/keepForm";
 import { ROUND_FIELD } from "@/lib/round";
 
@@ -97,33 +97,5 @@ describe("적던 폼 찾기", () => {
     walk(path.join(__dirname, "../src"));
     expect([...missing]).toEqual([]);
     expect([...FORM_KEYS].filter((k) => NOT_KEYS.has(k))).toEqual([]);
-  });
-});
-
-describe("내가 저장해 바뀐 것과 남이 바꾼 것(불편-2)", () => {
-  const key = (of: string) => `pick=7\n${of}#0`;
-  const x = (box: string, from: string, to: string) => ({ box, from, to });
-  it("서버가 답한 것(어느 칸이 무엇에서 무엇으로)이면 새 이름표로 찾고, 남이 바꾼 것·다른 건이면 그대로다. 온 차례대로 이어 간다", () => {
-    const own = [x("pick=7", "1/2027-01-05", "1/2027-01-09"), x("pick=8", "a", "b"), x("pick=7", "1/2027-01-09", "1/2027-01-12")];
-    expect(ownKey(key("1/2027-01-05"), own)).toBe(key("1/2027-01-12"));
-    for (const k of [key("1/2027-01-07"), "pick=77\n1/2027-01-05#0", "remark#0"]) expect(ownKey(k, own)).toBe(k);
-  });
-  it("답은 실제로 바뀐 것만 적고, 주소에 실려 온 그대로 읽힌다", () => {
-    const real = [x("pick=7", "1/", "1/2027-01-09"), x("line=3", "aa", "bb")], href = withOwn("/a?msg=ok", ownMark([...real, x("pick=8", "1/", "1/")]));
-    expect(readOwn(new URL(href, "http://x").searchParams.get("own"))).toEqual(real);
-    expect(withOwn("/a?msg=ok", ownMark([]))).toBe("/a?msg=ok");
-    for (const bad of [null, "", "1", "line=3~aa"]) expect(readOwn(bad)).toEqual([]);
-  });
-  it("지급예정일: 남의 날짜를 그대로 둔 때는 답에 적지 않는다(날짜만 저장, 승인하며 저장). 여러 건 저장은 적지 않는다", () => {
-    const s = src("app/(app)/payments/actions.ts"), one = s.slice(s.indexOf("export async function savePayDue("), s.indexOf("export async function savePayDues("));
-    const kept = one.search(/if \(saved\.kept\) redirect/);
-    expect(kept).toBeGreaterThan(0);
-    expect(one.indexOf("ownDue(p.num, ask, saved.before, after)")).toBeGreaterThan(kept);
-    expect(s).toContain('if (!kept) own = ownDue(p.num, due, done.dueBefore ?? "", after);');
-    expect(s.match(/ownDue\(p\./g)).toHaveLength(2);
-  });
-  it("팝업에서 저장하면 원래 창은 닫기를 기다리지 않고 새로 읽는다", () => {
-    expect(src("components/Pop.tsx")).toContain("[window, OWN_DUE, reread]");
-    expect(src("components/Pop.tsx")).toContain("if (!busy) window.dispatchEvent(new Event(OWN_SEEN))");
   });
 });

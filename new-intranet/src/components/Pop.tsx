@@ -1,7 +1,6 @@
 "use client";
-import { OWN_DUE, OWN_SEEN } from "@/lib/formMatch";
 import { PHONE_QUERY } from "@/lib/breakpoints";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { groupPickProblem } from "@/lib/rules";
 import { AWAITING_CHANGED } from "./Awaiting";
@@ -174,16 +173,12 @@ export function handsOver(pathname: string): boolean {
 export function PopBridge() {
   const pathname = usePathname();
   const router = useRouter();
-  const [busy, again] = useTransition();
   const [note, setNote] = useState<{ tone: "msg" | "error"; text: string } | null>(null);
   useEffect(() => {
-    const reread = () => again(() => {
-      router.refresh();
-      window.dispatchEvent(new Event(AWAITING_CHANGED)); // 메뉴의 결재 대기 건수도 함께
-    });
     const onClosed = (e: Event) => {
       e.preventDefault();
-      reread();
+      router.refresh();
+      window.dispatchEvent(new Event(AWAITING_CHANGED)); // 메뉴의 결재 대기 건수도 함께
     };
     const onBack = (e: Event) => {
       const b = JSON.parse((e as CustomEvent<string>).detail) as Back;
@@ -192,10 +187,8 @@ export function PopBridge() {
       onClosed(e);
     };
     const onHide = () => { if (POP.test(window.name)) tellOpener(POP_CLOSED); };
-    // 팝업에서 지급예정일을 저장하면 닫기를 기다리지 않고 새로 읽는다: 목록이 옛 날짜를 쥐고 있으면 여러 건 저장이 그 옛 날짜를 본 것으로 보낸다
-    return listen([[window, POP_CLOSED, onClosed], [window, POP_BACK, onBack], [window, OWN_DUE, reread], [window, "pagehide", onHide]]);
+    return listen([[window, POP_CLOSED, onClosed], [window, POP_BACK, onBack], [window, "pagehide", onHide]]);
   }, [router]);
-  useEffect(() => { if (!busy) window.dispatchEvent(new Event(OWN_SEEN)); }, [busy]);
   useEffect(() => setNote(null), [pathname]);
   useEffect(() => {
     if (!POP.test(window.name) || POP_PAGE.test(pathname)) return;

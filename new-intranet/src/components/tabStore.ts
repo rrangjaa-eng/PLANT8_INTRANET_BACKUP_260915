@@ -38,3 +38,11 @@ export function writeTab(key: string, value: unknown): boolean {
  * 비밀이 아니다(자기 번호): 보관한 내용이 같은 사람 것인지 가리는 데만 쓴다(공용 PC).
  */
 export const whoNow = () => (typeof document === "undefined" ? "" : document.querySelector<HTMLElement>("[data-who]")?.dataset.who ?? "");
+
+/**
+ * 이 문서(탭)의 화면을 연 직원. 다른 탭에서 다른 직원으로 로그인해도, 새 직원의 화면을 받기 전까지 이 화면은 앞 직원의 것이다(DataEpoch.useOwner).
+ * 스스로 로그아웃하면 비운다(FormKeeper.forgetKept): 이어서 로그인한 사람은 바뀐 것이 아니라 새로 온 것이다
+ */
+let owner = "";
+export const ownerNow = () => owner;
+export const setOwner = (who: string) => void (owner = who);

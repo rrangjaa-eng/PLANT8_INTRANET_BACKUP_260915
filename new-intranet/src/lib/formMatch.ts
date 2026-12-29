@@ -26,26 +26,5 @@ export function fieldKeys() {
     return `${key}#${(count[key] = (count[key] ?? -1) + 1)}`;
   };
 }
-/**
- * 고른 표시(체크)를 이어 가는 규칙은 하나다: 체크한 때 본 것(data-of)과 지금 것이 같을 때만 이어 간다.
- * 내 저장으로 바뀐 것은 서버가 「어느 칸이(box) 무엇에서(from) 무엇으로(to)」를 답한다(주소의 own, 줄 저장은 답의 own). 화면은 적힌 값으로 짐작하지 않고 이것만 쓴다.
- */
-/** to 가 이것이면 내 저장으로 고를 수 없게 됐다(페이먼트로 올린 항목): 없어져도 알리지 않는다 */
-export const OWN_GONE = "";
-export type OwnOf = { box: string; from: string; to: string };
-/** 서버가 적는다: 실제로 바뀐 것만. 주소에 실으므로 앞의 50건까지고, 넘는 것은 남이 바꾼 것처럼 체크를 풀고 알린다 */
-export const ownMark = (list: readonly OwnOf[]) => list.filter((x) => x.from !== x.to).slice(0, 50).map((x) => `${x.box}~${x.from}~${x.to}`).join(",");
-/** 안내와 함께 옮겨 갈 주소에 붙인다 */
-export const withOwn = (href: string, mark: string) => (mark ? `${href}&own=${encodeURIComponent(mark)}` : href);
-export const readOwn = (mark: string | null | undefined): OwnOf[] =>
-  (mark ?? "").split(",").map((x) => x.split("~")).flatMap(([box, from, to]) => (to === undefined ? [] : [{ box, from, to }]));
-/** 본 것(of)에 내 저장을 온 차례대로 옮긴 것 */
-export const ownSeen = (box: string, of: string, own: readonly OwnOf[]) => own.reduce((v, x) => (x.box === box && x.from === v ? x.to : v), of);
-/** 화면을 그대로 둔 내 저장(OwnOf)을 창에 알리는 이벤트(줄의 「수정」은 이 창, 팝업은 원래 창에): FormKeeper 가 고른 표시를 잇고, PopBridge 가 화면을 새로 읽는다 */
-export const OWN_DUE = "p8:owndue";
-/** 그 새로 읽기가 화면에 다 들어왔다(PopBridge → FormKeeper) */
-export const OWN_SEEN = "p8:ownseen";
-/** 고른 표시(fieldKeys 의 이름표)를 새 화면에서 찾을 이름표 */
-export const ownKey = (key: string, own: readonly OwnOf[]) => key.replace(/^(.*)\n(.*)(?=#\d+$)/, (_, box: string, of: string) => `${box}\n${ownSeen(box, of, own)}`);
 /** of 를 뺀 이름표: 건은 그대로인데 of 가 바뀐 칸을 알아본다 */
 export const withoutOf = (key: string) => key.replace(/\n.*(?=#\d+$)/, "");

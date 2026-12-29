@@ -27,7 +27,7 @@ import { reasonMissing, resolveReason } from "@/lib/reasons";
 import { dateReasonOf, saveDateReason } from "@/lib/repo/paymentNotes";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
 import { accountComplete, savePaymentAccount } from "@/lib/repo/accounts";
-import { getLines, ownBound } from "@/lib/repo/lines";
+import { getLines } from "@/lib/repo/lines";
 import type { Project } from "@/lib/repo/projects";
 import { MAX_BIG, toInt, won } from "@/lib/money";
 import { yes } from "@/lib/flags";
@@ -36,8 +36,7 @@ import { findRule, payAmountProblem, taxNameOf } from "@/lib/taxFormula";
 import { logError } from "@/lib/log";
 import { DUE_OLD_SCREEN, dueKeptText, dueLateText, type DueAsk } from "@/lib/payDue";
 import { dueOf } from "@/lib/repo/paymentDue";
-import { dueSeenOf, ROUND_FIELD, splitDueSeen } from "@/lib/round";
-import { ownMark, withOwn } from "@/lib/formMatch";
+import { ROUND_FIELD } from "@/lib/round";
 import type { Db } from "@/lib/db";
 
 /**
@@ -70,7 +69,7 @@ export async function savePaymentAction(fd: FormData) {
     if (!payNum && !(await firstTime(fd, { single: true }))) {
       const pro = num(fd, "pro_num");
       const made = picked.length ? await paymentForLine(pro, picked[0]) : undefined;
-      redirect(withOwn(withMsg(made ? `/payments/request?num=${made.num}` : `/projects/${pro}/lines`, "이미 저장되었습니다. 저장이 두 번 전송되어 한 장만 만들었습니다."), made ? ownBound(await getLines(pro, made.line_nums)) : ""));
+      redirect(withMsg(made ? `/payments/request?num=${made.num}` : `/projects/${pro}/lines`, "이미 저장되었습니다. 저장이 두 번 전송되어 한 장만 만들었습니다."));
     }
     const existing = payNum ? await getPayment(payNum) : undefined;
     if (payNum && !existing) redirect(withMsg("/payments", "페이먼트가 이미 삭제되었습니다.", "error"));
@@ -142,7 +141,7 @@ export async function savePaymentAction(fd: FormData) {
     const amountProblem = payAmountProblem(findRule(st.taxRules, input.tax), supply, taxAmount, toInt(input.pay_money));
     if (amountProblem) throw new FormError(amountProblem);
     // 화면을 연 뒤에 줄의 실행가가 바뀌었으면 옛 금액으로 저장하지 않는다. 돌아간 화면은 금액만 새 실행가로 채우고, 적던 다른 칸은 그대로 되채운다(payments.LinesChanged)
-    const lines = await getLines(proNum, lineNums), lineSum = execSum(lines);
+    const lineSum = execSum(await getLines(proNum, lineNums));
     const seenSum = str(fd, "_line_sum", 20);
     // 빈 값(화면이 보내지 않음)은 「같음」이 아니다: 지문과 같은 규칙(ver.sameVer). 예전엔 빈 값이면 비교를 건너뛰어 옛 금액으로 저장됐다
     if (!sameVer(seenSum, String(lineSum))) throw new FormError(LINES_CHANGED);
@@ -180,7 +179,7 @@ export async function savePaymentAction(fd: FormData) {
       if (e instanceof FormError) await stopNew();
       throw e;
     });
-    redirect(withOwn(withMsg(`/payments/request?num=${id}`, said), existing ? "" : ownBound(lines)));
+    redirect(withMsg(`/payments/request?num=${id}`, said));
   }, "/payments");
 }
 
@@ -227,12 +226,6 @@ async function landing(me: Member, back: string, num: number): Promise<string> {
   return p && canSeePayment(me, p) ? back : "/inbox";
 }
 
-/** 이 저장으로 지급예정일이 바뀐 건(formMatch.ownMark). 저장이 받아들여졌으므로 차례는 화면이 본 것(ask.seen)과 같다(round.checkRound) */
-const ownDue = (num: number, ask: DueAsk, before: string, after: string) => {
-  const round = Number(splitDueSeen(ask.seen).round), of = (due_date: string) => dueSeenOf({ round, due_date });
-  return ownMark([{ box: `pick=${num}`, from: of(before), to: of(after) }]);
-};
-
 /** 화면의 지급예정일 칸(components/PayDueField): 날짜와, 화면이 본 값(round.dueSeenOf 「차례/날짜」)·칸에 미리 넣어 준 날짜 */
 function readDue(fd: FormData): DueAsk {
   const seen = str(fd, "_due_seen", 40);
@@ -278,14 +271,12 @@ export async function decidePayment(fd: FormData) {
       if (now) return refuse(now);
       return redirect(withMsg(back.startsWith("/payments/request") ? "/payments" : back, "페이먼트가 이미 삭제되었습니다.", "error"));
     }
-    let dueMsg = "", own = "";
+    let dueMsg = "";
     if (due) {
       const after = done.dueAfter ?? "";
       // 보낸 날짜와 다르면 다른 사람이 바꾼 날짜를 그대로 둔 것이다(payDue.decideDue)
-      const kept = after !== due.iso;
-      if (kept) dueMsg = ` ${dueKeptText(after)}`;
+      if (after !== due.iso) dueMsg = ` ${dueKeptText(after)}`;
       else if (after) dueMsg = ` 지급예정일 ${showDate(after)}.`;
-      if (!kept) own = ownDue(p.num, due, done.dueBefore ?? "", after);
     }
     let mail = "";
     if (needsReason) {
@@ -296,7 +287,7 @@ export async function decidePayment(fd: FormData) {
         mail = MAIL.failed;
       }
     }
-    redirect(withOwn(withMsg(await landing(me, back, done.num), DONE[action] + (done.ceoPassed ? " 대표가 올린 페이먼트라 결재가 모두 끝났습니다." : "") + dueMsg + mail + nameOf(done)), own));
+    redirect(withMsg(await landing(me, back, done.num), DONE[action] + (done.ceoPassed ? " 대표가 올린 페이먼트라 결재가 모두 끝났습니다." : "") + dueMsg + mail + nameOf(done)));
   }, "/payments");
 }
 
@@ -335,7 +326,7 @@ export async function savePayDue(fd: FormData) {
     const { after } = saved;
     if (saved.kept) redirect(withMsg(back, `${dueKeptText(after)} (P.NO ${p.num})`));
     if (saved.before === after) redirect(withMsg(back, after ? `지급예정일이 그대로입니다: ${showDate(after)} (P.NO ${p.num})` : "지급예정일이 그대로입니다."));
-    redirect(withOwn(withMsg(back, after ? `지급예정일을 저장했습니다: ${showDate(after)} (P.NO ${p.num})` : `지급예정일을 지웠습니다. (P.NO ${p.num})`), ownDue(p.num, ask, saved.before, after)));
+    redirect(withMsg(back, after ? `지급예정일을 저장했습니다: ${showDate(after)} (P.NO ${p.num})` : `지급예정일을 지웠습니다. (P.NO ${p.num})`));
   }, "/payments");
 }
 

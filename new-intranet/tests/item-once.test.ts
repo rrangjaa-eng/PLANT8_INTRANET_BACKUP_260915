@@ -53,7 +53,7 @@ import { REOPEN_NOTE } from "@/lib/rules";
 import { STALE_DELETE, STALE_SAVE } from "@/lib/ver";
 import { exec, pool, rows } from "@/lib/db";
 import type { Member } from "@/lib/roles";
-import { getLine, LINE_DELETE_VER, LINE_VER, linePick } from "@/lib/repo/lines";
+import { getLine, LINE_DELETE_VER, LINE_VER } from "@/lib/repo/lines";
 import { deleteProject, insertProject } from "@/lib/repo/projects";
 import { addLineRow, fixCompany, removeLine, saveLineRow, saveLinesBulk } from "@/app/(app)/projects/lineActions";
 import { dropClient, makeClient } from "./clientFixture";
@@ -91,7 +91,7 @@ afterAll(async () => {
 
 const item = (name: string, price = "1000") => ({ cate1: cate, cate1_text: "검사", cate2_text: name, price, qty: "1", days: "1", execute: price, company: "", remark: name, adjust: "" });
 const row = (once: string, name: string, over: Record<string, string> = {}) => addLineRow({ pro_num: pro, once, ...item(name), ...over });
-async function bulk(token: string, news: ({ once: string; name: string } & Record<string, string>)[], also: Record<string, string> = {}): Promise<{ error?: string; msg?: string; own?: string }> {
+async function bulk(token: string, news: ({ once: string; name: string } & Record<string, string>)[], also: Record<string, string> = {}): Promise<{ error?: string; msg?: string }> {
   const fd = new FormData();
   fd.set("pro_num", String(pro));
   fd.set("_once", token);
@@ -102,13 +102,13 @@ async function bulk(token: string, news: ({ once: string; name: string } & Recor
   }
   return went(saveLinesBulk, fd);
 }
-async function went(fn: (fd: FormData) => Promise<unknown>, fd: FormData): Promise<{ error?: string; msg?: string; own?: string }> {
+async function went(fn: (fd: FormData) => Promise<unknown>, fd: FormData): Promise<{ error?: string; msg?: string }> {
   try {
     await fn(fd);
   } catch (e) {
     if (!(e instanceof Moved)) throw e;
     const q = new URL(e.url, "http://x").searchParams;
-    return { error: q.get("error") ?? undefined, msg: q.get("msg") ?? undefined, ...(q.has("own") ? { own: q.get("own")! } : {}) };
+    return { error: q.get("error") ?? undefined, msg: q.get("msg") ?? undefined };
   }
   throw new Error("화면을 옮기지 않았다");
 }
@@ -277,26 +277,6 @@ describe("다른 사람이 그사이 고친 항목", () => {
     const now = (await getLine(l.num))!;
     expect([now.quo_company, now.quo_remark]).toEqual(["첫 업체", "겹침"]);
     expect(await send({ num: l.num, ver: verOf(now, LINE_VER) }, "겹침 고침", { company: "첫 업체" })).toMatchObject({ ok: true });
-  });
-  it("이 저장으로 업체·실행가가 실제로 바뀐 항목만 답에 적는다: 고른 표시는 이것으로만 이어진다(불편-1~3)", async (ctx) => {
-    if (!up) return ctx.skip();
-    const a = await made("고름1"), b = await made("고름2");
-    let was = "";
-    const seen = async (l: { num: number }) => (was = linePick(await getLine(l.num)));
-    const own = async (l: { num: number }) => `line=${l.num}~${was}~${linePick(await getLine(l.num))}`;
-    await seen(a);
-    const now = async (l: { num: number }) => ({ num: l.num, ver: verOf(await getLine(l.num), LINE_VER) });
-    expect((await send(a, "고름1", { company: "새 업체" })).own).toBe(await own(a));
-    expect((await send(await now(a), "고름1", { company: "새 업체" })).own ?? "").toBe(""); // 바뀐 것이 없다
-    expect((await send(await now(a), "고름1", { company: "새 업체", remark: "비고만" })).own ?? "").toBe("");
-    await seen(b);
-    expect((await send(b, "고름2", { execute: "1" })).own).toBe(await own(b));
-    expect((await send(b, "고름2", { company: "거절" })).own).toBeUndefined(); // 그사이 바뀌어 거절됐다
-    const cells = async (l: { num: number }, over: Record<string, string>) => ({ l_num: String(l.num), l_ver: (await now(l)).ver, l_cate1: cate, l_cate1_text: "검사", l_cate2_text: "고름", l_price: "1000", l_qty: "1", l_days: "1", l_execute: "1", l_company: "", l_remark: "", l_adjust: "", ...over });
-    await seen(b);
-    const r = await bulk(uuid(), [], await cells(b, { l_company: "묶음 업체" }));
-    expect(r).toMatchObject({ own: await own(b) });
-    expect((await bulk(uuid(), [], await cells(b, { l_company: "묶음 업체", l_remark: "비고만" }))).own).toBeUndefined();
   });
   it("「수정」의 답이 끊겨 그대로 다시 눌러도 거절하지 않고 이미 저장된 것으로 답한다", async (ctx) => {
     if (!up) return ctx.skip();
