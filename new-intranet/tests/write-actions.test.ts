@@ -98,7 +98,7 @@ describe("쓰기 동작 전수 검사", () => {
     expect([...bodies].filter(([k, b]) => /\b(?:insert|add|copy)[A-Z]\w*\(/.test(b.replace(/export async function \w+/, "")) && !makes.has(k)).map(([k]) => k)).toEqual([]);
   });
   it("(나) 고치기·지우기·결재는 화면이 본 지문을 받는다", () => {
-    const seen = /"_ver"|"_seen"|"was"|`was_|"l_ver"|input\?\.ver|_carry_seen|readDue\(|`_due_seen_/;
+    const seen = /"_ver"|"_seen"|"was"|`was_|"l_ver"|input\?\.ver|_carry_seen|readDue\(/;
     expect(of("edit", "delete", "approve").filter((k) => !seen.test(bodyOf(k))).sort()).toEqual(Object.keys(NO_VER).sort());
   });
   it("(나) 켜고끄기는 누를 때의 반대가 아니라 갈 상태를 보낸다", () => {

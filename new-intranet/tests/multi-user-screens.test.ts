@@ -97,6 +97,11 @@ describe("결재 대기 휴대폰 카드", () => {
     expect(html).toContain('name="due_date"');
     expect(html).toContain('aria-label="P.NO 7 지급예정일 저장"');
   });
+  it("지급예정일 칸: 날짜와 「저장」이 한 줄, 다른 사람 값은 그 아래 줄(옆에 두면 휴대폰에서 날짜 칸이 사라진다)", () => {
+    expect(decl("td.due .due-edit").display).toBe("grid");
+    expect(decl("td.due .due-edit :is(.due-unsaved, .clash-note)")).toMatchObject({ "grid-column": "1 / -1", order: "1" });
+    expect(decl(".m-cards td.due .due-edit", PHONE)["grid-template-columns"]).toBe("minmax(0, 1fr) auto");
+  });
   it("누르는 자리는 손가락 크기", () => {
     expect(decl("details.turn > summary::before", PHONE).inset).toBe("-12px"); // 글 줄 20px + 위아래 12px = 44px
     expect(decl("details.more > summary", PHONE)["line-height"]).toBe("var(--touch)");

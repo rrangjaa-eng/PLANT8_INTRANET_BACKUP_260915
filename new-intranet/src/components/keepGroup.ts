@@ -137,7 +137,7 @@ export function useKeptValue<T, S extends T = T>({ key, now, same, tell, load = 
   useSettled(other !== null, () => { if (other && clash === null) setOther(null); });
   const form = () => (box.current instanceof HTMLInputElement ? box.current.form : box.current?.closest("form") ?? null);
   // 보낸 값이 저장됐다: 새 기준으로 다시 시작한다. 예전엔 지급예정일을 지우고 저장하면 지운 값을 아직 저장하지 않은 것으로 들고 있어, 그 뒤 다른 사람이 적은 날짜와 겹쳤다고 떴다(4차 검토 5)
-  const sent = useRef<{ v: S; form: EventTarget | null } | null>(null);
+  const sent = useRef<{ v: S } | null>(null);
   const saved = useRef(() => {});
   useLayoutEffect(() => {
     saved.current = () => {
@@ -149,8 +149,8 @@ export function useKeptValue<T, S extends T = T>({ key, now, same, tell, load = 
   const latest = useRef(val);
   useLayoutEffect(() => { latest.current = val; }, [val]);
   useEffect(() => listen([
-    [window, "submit", (e: Event) => { sent.current = e.target === form() ? { v: latest.current, form: e.target } : null; }, true],
-    [window, FORM_SAVED, (e: Event) => { if ((e as CustomEvent<HTMLFormElement>).detail === (sent.current?.form ?? form())) saved.current(); }],
+    [window, "submit", (e: Event) => { sent.current = e.target === form() ? { v: latest.current } : null; }, true],
+    [window, FORM_SAVED, (e: Event) => { if ((e as CustomEvent<HTMLFormElement>).detail === form()) saved.current(); }],
   ]), []);
   useKeepGroup({
     key,
