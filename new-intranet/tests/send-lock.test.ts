@@ -25,7 +25,7 @@ describe("보내는 동안과 보낸 뒤의 화면", () => {
   it("팀장 승인이 풀렸다는 말은 다음 입력에 사라지는 안내(data-flash)에 두지 않는다", () => {
     const els = (Flash({ q: { msg: "삭제했습니다." + REOPEN_NOTE } }).props.children as { props: Record<string, unknown> }[]).filter(Boolean);
     expect(els[0].props.text).toBe(REOPEN_NOTE.trim());
-    expect(els[1].props).toMatchObject({ "data-flash": "msg", children: "삭제했습니다." });
+    expect(els[1].props).toEqual({ text: "삭제했습니다." });
   });
   it("업체명 조회는 글자가 아니라 요청으로 최신인지 가린다", () => {
     const s = src("src/components/PartnerNames.tsx");
