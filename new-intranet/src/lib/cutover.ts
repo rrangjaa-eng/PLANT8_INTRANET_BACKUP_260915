@@ -319,6 +319,8 @@ const NOT_RUNNING = "진행 중인 전환이 아니어서 결과를 적지 않�
 export async function settleSaves() {
   if (!(await waitSavesDone((SAVE_MAX_MIN + 1) * 60_000))) throw new Error("진행 중인 직원 저장이 끝나지 않아 전환을 시작하지 않았습니다. 잠시 뒤 다시 하세요");
 }
+/** 사람이 돌린 회차가 일을 시작하지 않고 거절됨(앞 회차가 도는 중, 되살리는 중, 이미 끝난 전환, 예약이 바뀜). 가져오기나 전환이 실패한 것이 아니라 실패 기록에 적지 않는다(sync-job.ts noteRunFail) */
+export class NotRun extends Error {}
 /** 예약이 기다리는데 명령줄이 그것을 집지 않고 시작하려 했다 */
 export const BOOKED_MEANWHILE = "그사이 화면에서 전환이 예약되었습니다. 아무것도 바꾸지 않았습니다. 다시 실행하면 그 예약에서 확인한 자료로 합니다";
 /** 예약 없이 명령줄(deploy/cutover.sh)로 전환을 시작할 때도 '진행 중'으로 적어, 그동안 화면이 저장을 받지 않게 한다. 적은 내용을 돌려준다. 기다리는 예약은 takeCutover 가 집는다(칠-02) */
@@ -327,7 +329,7 @@ export async function markCutoverRunning(): Promise<Cutover> {
   // 화면에서 같은 때 예약·취소하면 상태가 바뀌어 0건이 된다. 다시 읽어 몇 번 해 본다
   for (let i = 0; i < 5; i++) {
     const cur = (await getCutover())!;
-    if (cur.status === "requested") throw new Error(BOOKED_MEANWHILE);
+    if (cur.status === "requested") throw new NotRun(BOOKED_MEANWHILE);
     const set = await startSet(cur);
     const n = await moveCutover(cur, {
       ...set,
@@ -503,6 +505,9 @@ export async function noteSyncState(importedRef: string | null, pendingRef: stri
     db,
   );
 }
+
+/** 명령줄 전환이 본 「반영 전인 더 새 자료」만 적는다. 살펴본 때(checked_at)는 15분 자동 실행이 도는지를 말하므로 건드리지 않는다 */
+export const notePendingRef = (pendingRef: string | null) => exec("UPDATE app_sync_state SET pending_ref = ? WHERE id = 1", [pendingRef]);
 
 /* ───── 전환 뒤 한 달 (sql/060, afterCutover.ts) ───── */
 

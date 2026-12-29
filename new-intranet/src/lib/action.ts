@@ -32,7 +32,6 @@ export async function comingFrom(fallback: string): Promise<string> {
 }
 
 /** 화면을 다시 불러 입력값을 채워 주는 저장이 실패했을 때 붙이는 말 */
-const REFILL_NOTE = " 입력한 내용은 화면에 다시 채워 두었습니다.";
 /** 등록이 저장됐는지 모를 때: 같은 표로 다시 보내면 서버가 알아본다 */
 const UNREAD = "저장됐는지 확인하지 못했으니 잠시 뒤 다시 저장해 주세요. 두 번 저장되지는 않습니다.";
 type DbErr = { errno?: number; code?: string; sqlMessage?: string };
@@ -42,15 +41,15 @@ const cutOff = (e: unknown) => connLost(e) && !isUndone(e);
 
 /**
  * DB가 거부한 까닭을 직원이 알아볼 수 있는 말로. 오류 번호(errno)·연결 오류 코드(code)로만 가르고, DB 원문은 보여 주지 않는다
- * (칸 이름만 원문에서 읽어 화면 이름(auditLabels)으로 바꿔 붙인다. 화면 이름이 없는 칸이면 붙이지 않는다). refilled: 화면을 다시 불러 입력값을 채워 주는 저장인가(run). 표의 줄 저장(reply)은 화면을 그대로 둔다.
+ * (칸 이름만 원문에서 읽어 화면 이름(auditLabels)으로 바꿔 붙인다. 화면 이름이 없는 칸이면 붙이지 않는다). 적던 것을 다시 채웠다고 말하지 않는다: 채우는 것은 브라우저(FormKeeper)라 서버는 채웠는지 모른다(팔-06).
  * unread(저장되지 않았다고 단정하는 글은 모두 이것을 본다. 이번에 적은 값을 DB가 거부한 글은 이번 것만 말하므로 그대로다): 등록인데 저장된 것이 없음을 확인하지 못했다(noneMade). 답이 끊긴 앞 전송이 저장됐을 수 있어 저장되지 않았다고 하지 않는다
  */
-export function dbMessage(e: unknown, refilled = true, unread = false): string {
+export function dbMessage(e: unknown, unread = false): string {
   const d = (e ?? {}) as DbErr;
   const col = /column '([^']+)'/i.exec(d.sqlMessage ?? "")?.[1];
   const label = col ? anyFieldLabel(col) : null;
   const at = label ? ` (칸: ${label})` : "";
-  const again = (unread ? UNREAD : "저장되지 않았으니 잠시 뒤 다시 시도해 주세요.") + (refilled ? REFILL_NOTE : "");
+  const again = (unread ? UNREAD : "저장되지 않았으니 잠시 뒤 다시 시도해 주세요.");
   switch (d.errno) {
     case 1406:
       return `입력한 글자가 너무 길어 저장하지 못했습니다${at}. 줄여서 다시 저장해 주세요.`;
@@ -82,7 +81,7 @@ export function dbMessage(e: unknown, refilled = true, unread = false): string {
   if (d.code === "POOL_WAIT_TIMEOUT")
     return `지금 서버에 일이 몰려 ${DB_LIMITS.acquireMs / 1000}초 안에 처리하지 못했습니다. ${again}`;
   if (d.code === "COMMIT_UNKNOWN")
-    return `저장하는 순간 서버 연결이 끊겨, 저장됐는지 확인하지 못했습니다. 화면을 새로 불러와 저장됐는지 먼저 확인해 주세요.${refilled ? REFILL_NOTE : ""}`;
+    return `저장하는 순간 서버 연결이 끊겨, 저장됐는지 확인하지 못했습니다. 화면을 새로 불러와 저장됐는지 먼저 확인해 주세요.`;
   // 저장이 몇 분이나 걸려 진행 중 표시가 치워진 때(db.keepGate). 그사이 전환이 시작됐을 수 있어 되돌렸다
   if (d.code === "SAVE_EXPIRED")
     return `저장이 너무 오래 걸려 멈췄습니다. ${again}`;
@@ -90,7 +89,7 @@ export function dbMessage(e: unknown, refilled = true, unread = false): string {
     return `서버가 너무 오래 답하지 않아 멈췄습니다. ${again}`;
   // 보내던 도중 끊겼으면 저장됐는지 모른다. 되돌려진 것을 아는 저장(db.isUndone)과 처음부터 닿지 못한 것은 저장되지 않았다
   if (cutOff(e))
-    return `서버 연결이 잠깐 끊겨 저장됐는지 확인하지 못했습니다. 저장됐는지 먼저 보고, 되지 않았으면 다시 저장해 주세요.${refilled ? REFILL_NOTE : ""}`;
+    return `서버 연결이 잠깐 끊겨 저장됐는지 확인하지 못했습니다. 저장됐는지 먼저 보고, 되지 않았으면 다시 저장해 주세요.`;
   if (connLost(e) || ["ECONNREFUSED", "ENOENT"].includes(d.code ?? ""))
     return `서버 연결이 잠깐 끊겼습니다. ${again}`;
   return `서버에 문제가 생겼습니다. ${again} 계속되면 관리팀에 알려 주세요.`;
@@ -249,8 +248,7 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       if (e instanceof FormError) redirect(withMsg(e instanceof GoneForm ? e.backFrom(back) : back, e instanceof GoneForm ? e.message : e.message + pass, "error") + free);
       logError("action", "저장 실패", e, { path: back });
       if (opts.what === "로그인") redirect(withMsg(back, LOGIN_ERROR, "error"));
-      // 적은 칸이 없는 단추(폼 없이 부른 것)는 다시 채운 것도 없다
-      redirect(withMsg(back, dbMessage(e, !!fd, none === false) + pass, "error") + free);
+      redirect(withMsg(back, dbMessage(e, none === false) + pass, "error") + free);
     } finally {
       await leave?.();
     }
@@ -311,7 +309,7 @@ export async function reply(values: unknown[], fn: () => Promise<Reply>, once?: 
         });
       if (e instanceof FormError) return settle({ ok: false, msg: e.message, ...(e instanceof StaleForm ? { stale: true } : {}) });
       logError("action", "항목 저장 실패", e, { path: await comingFrom("") });
-      return settle({ ok: false, msg: dbMessage(e, false, (await noneMade(e, String(once ?? ""))) === false) });
+      return settle({ ok: false, msg: dbMessage(e, (await noneMade(e, String(once ?? ""))) === false) });
     } finally {
       await leave?.();
     }

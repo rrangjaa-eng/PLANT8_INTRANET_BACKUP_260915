@@ -351,7 +351,7 @@ describe("막혔을 때 안내", () => {
     for (const code of ["PROTOCOL_CONNECTION_LOST", "ECONNRESET"]) expect(dbMessage({ code })).toContain("저장됐는지 확인하지 못했습니다");
     expect(dbMessage({ code: "ECONNREFUSED" })).toContain("저장되지 않았으니");
     // 등록인데 앞 전송이 저장됐는지 확인하지 못했으면 닿지 못한 때에도 단정하지 않는다
-    expect(dbMessage({ code: "ECONNREFUSED" }, true, true)).toMatch(/^(?!.*저장되지 않았으니).*저장됐는지 확인하지 못했으니/);
+    expect(dbMessage({ code: "ECONNREFUSED" }, true)).toMatch(/^(?!.*저장되지 않았으니).*저장됐는지 확인하지 못했으니/);
   });
 });
 

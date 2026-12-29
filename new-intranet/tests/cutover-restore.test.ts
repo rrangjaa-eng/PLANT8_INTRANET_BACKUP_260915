@@ -238,13 +238,34 @@ describe("화면 예약이 기다리는데 명령줄로 시작할 때(칠-02)", 
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     const forced = () => { process.env.FULL_REPLACE = "1"; return work().finally(() => delete process.env.FULL_REPLACE); };
     await q("UPDATE app_cutover SET status = 'canceled', from_broken = 0 WHERE id = 1");
-    await q("UPDATE app_sync_state SET imported_ref = ?, pending_ref = ?, checked_at = ? WHERE id = 1", [ref(A), ref(B), nowKst()]);
+    await q("UPDATE app_sync_state SET imported_ref = ?, pending_ref = ?, checked_at = ? WHERE id = 1", [ref(B), null, nowKst()]);
     await q("INSERT INTO app_cutover (id, status, dump_ref, requested_at, requested_by) VALUES (1, 'requested', ?, ?, '__cr') ON DUPLICATE KEY UPDATE status = 'requested', dump_ref = VALUES(dump_ref), requested_at = VALUES(requested_at), requested_by = '__cr'", [ref(B), nowKst()]);
     const booked = (await getCutover())!.requested_at;
     fake.calls.length = 0;
+    // 앞 회차가 도는 중이라 시작하지 않은 것은 실패로 적지 않는다: 기다리는 예약이 실패한 것처럼 보인다(팔-02)
+    const fails = async () => (await q<{ n: number }>("SELECT COUNT(*) n FROM app_sync_log WHERE kind = '실패'"))[0].n;
+    const n = await fails();
+    const lock = await mysql.createConnection(connectionOptions());
+    await lock.query("SELECT GET_LOCK(?, 0)", [job.SYNC_LOCK]);
+    process.env.FULL_REPLACE = "1";
+    const busy = await job.runOnce().catch((e: Error) => e).finally(() => delete process.env.FULL_REPLACE);
+    await lock.end();
+    expect(String(busy)).toContain("아직 진행 중");
+    await job.noteRunFail(busy);
+    expect([await fails(), await status()]).toEqual([n, "requested"]);
+    const cafe = await q("SELECT * FROM app_cafe24_row LIMIT 5");
+    await q("CREATE TABLE __cr_c24 AS SELECT * FROM app_cafe24_row");
+    await q("DELETE FROM app_cafe24_row");
     const err = await forced().then(() => null, (e: Error) => e);
     expect(err?.message).toMatch(/바뀌었습니다|바뀌지 않았습니다/);
     expect([await status(), fake.calls]).toEqual(["failed", []]);
+    expect(await q("SELECT * FROM app_cafe24_row LIMIT 1")).toEqual([]); // 구버전 자료도 넣지 않았다(팔-04)
+    await q("INSERT INTO app_cafe24_row SELECT * FROM __cr_c24");
+    await q("DROP TABLE __cr_c24");
+    expect((await q("SELECT * FROM app_cafe24_row LIMIT 5")).length).toBe(cafe.length);
+    // 멈추게 한 새 자료를 화면도 안다: 같은 옛 자료로 다시 예약받지 않는다(팔-01)
+    expect((await getSyncState())!.pending_ref).toBe(ref(C));
+    expect(await requestCutover({ neo_id: "__cr" }, ref(B), cutoverSeen(await getCutover()))).toContain("아직 반영 전");
     // 실패 기록에 그 예약의 번호가 남아 전환 화면이 다음 예약의 것과 가른다(칠-03)
     await job.noteRunFail(err);
     expect((await q("SELECT pk FROM app_sync_log WHERE kind = '실패' ORDER BY id DESC LIMIT 1"))[0].pk).toBe(booked);

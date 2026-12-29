@@ -6,7 +6,7 @@
  *      새 인트라넷에서 입력한 자료와 구버전(cafe24) 자료는 지우지 않는다
  *   4) 예전 인트라넷에서 새로 생겼거나 비밀번호가 바뀐 직원만 해시를 다시 만들고, 이 덤프를 "반영함"으로 적는다. 3)과 한 트랜잭션이라 함께 들어가거나 함께 되돌아간다
  *   5) 이번 덤프를 다음 회차의 기준(<DB>_aws)으로 올린다
- *   0) 맨 먼저, 구버전(cafe24) 2025·2026 자료의 번호 기록(app_cafe24_row)이 없으면 넣거나 기록한다 (버킷 cafe24/import.sql.keep을 scripts/cafe24.ts로.
+ *   0) 1) 다음에, 구버전(cafe24) 2025·2026 자료의 번호 기록(app_cafe24_row)이 없으면 넣거나 기록한다 (버킷 cafe24/import.sql.keep을 scripts/cafe24.ts로.
  *      기록이 있으면 파일을 읽지 않는다). 3)의 중복 의심 찾기가 이 기록으로 구버전 자료와 새 입력을 가르므로 반드시 합치기 전에 한다.
  *      기록을 갖추지 못한 회차는 출처를 보는 일(중복 의심·지운 구버전 프로젝트 기억 정리)을 건너뛴다.
  * 안전장치:
@@ -33,7 +33,7 @@ import { cateOffOrphanSql, clearFalseDuplicates, ensureIdBands, mergeAws, moveDb
 import { applyCafe24, cafe24Recorded, CAFE24_OBJECT, checkCafe24, type Cafe24Result } from "./cafe24";
 import {
   AFTER_CUTOVER_DAYS, CUTOVER_KEEP, CUTOVER_WIPE, daysSinceCutover, finishCutover, getCutover, getSyncState, importedNote, markCutoverRunning, settleSaves, noteCutoverClosed, noteCutoverResult, noteOldInput, noteOldInputTold,
-  noteSyncCheck, noteSyncFail, noteSyncRun, noteSyncState, oldInputWatch, remindOldInput, syncHealth, takeCutover, type Cutover,
+  notePendingRef, NotRun, noteSyncCheck, noteSyncFail, noteSyncRun, noteSyncState, oldInputWatch, remindOldInput, syncHealth, takeCutover, type Cutover,
 } from "../src/lib/cutover";
 import { dumpRefAt, dumpTimeKst, dumpWhen, sourceSilent } from "../src/lib/syncDump";
 import { SYNC_DROP_KIND } from "../src/lib/syncDrop";
@@ -795,7 +795,7 @@ export async function cutoverBody(
 }
 
 /** 한 번에 한 회차만: DB에 이름표 잠금을 걸고 끝날 때까지 쥔다. 못 걸면 앞 회차가 아직 도는 중이다 */
-const SYNC_LOCK = "plant8_intranet_sync";
+export const SYNC_LOCK = "plant8_intranet_sync";
 /** 이름표 잠금을 따로 연 연결로 쥔다(연결을 닫으면 풀린다). waitSec 안에 못 쥐면 null */
 async function takeLock(name: string, waitSec: number): Promise<mysql.Connection | null> {
   const c = await mysql.createConnection(connectionOptions({ database: undefined }));
@@ -813,8 +813,6 @@ async function dropLock(c: mysql.Connection, name: string) {
 
 /** 사람이 일부러 돌린 회차인가(전환·새 자료 요구·한 달 뒤 정리). 건너뛰면 「한 것」으로 오해하므로, 하지 못했으면 실패로 끝내 다시 돌리게 한다 */
 const byHand = () => ["FULL_REPLACE", "REQUIRE_NEW", "CLOSE_ROLLBACK"].some((k) => process.env[k] === "1");
-/** 되살리는 중이라 하지 않음. 되살리는 DB 에는 실패 기록도 적지 않는다(noteRunFail) */
-class RestoreHeld extends Error {}
 
 /** 한 회차(Cloud Run 작업 한 번). tests/sync-job-flow.test.ts 가 가짜 버킷·Cloud SQL API 로 갈래마다 돌려 본다 */
 export async function runOnce() {
@@ -825,7 +823,7 @@ export async function runOnce() {
 
   const lock = await takeLock(SYNC_LOCK, 0);
   if (!lock) {
-    if (byHand()) throw new Error("앞선 가져오기·전환이 아직 진행 중입니다. 끝난 뒤 다시 실행하세요");
+    if (byHand()) throw new NotRun("앞선 가져오기·전환이 아직 진행 중입니다. 끝난 뒤 다시 실행하세요");
     return log("앞선 회차가 아직 진행 중이라 이번 회차는 건너뜁니다");
   }
   try {
@@ -833,7 +831,7 @@ export async function runOnce() {
     // 되살리는 중인 DB 에 쓰거나 지우려는 DB 를 붙잡지 않게. 스크립트가 15분 실행도 멈추지만, 손으로 돌린 회차도 여기서 멈춘다
     // 사람이 일부러 돌린 회차는 실패로 끝낸다: 성공으로 끝내면 전환·정리 스크립트가 「끝났다」고 하고 다음 일(작업·업로드 통로 지우기)을 한다
     if (await restoreHeld(database)) {
-      if (byHand()) throw new RestoreHeld("DB를 되살리는 중이라 실행하지 않았습니다. 아무것도 바뀌지 않았습니다. 되살리기가 끝난 뒤 다시 실행하세요");
+      if (byHand()) throw new NotRun("DB를 되살리는 중이라 실행하지 않았습니다. 아무것도 바뀌지 않았습니다. 되살리기가 끝난 뒤 다시 실행하세요");
       return log("DB를 되살리는 중이라 이번 회차는 아무것도 하지 않습니다");
     }
     // 배포 뒤처짐 확인은 가져오기 성공·실패와 상관없이 먼저 한다(가져오기가 계속 실패하는 까닭이 옛 버전일 수도 있다)
@@ -929,7 +927,7 @@ export async function work(project: string, bucket: string, instance: string, da
   }
   // 끝난 전환은 다시 하지 않는다: 전환 뒤 입력한 자료가 통째로 사라진다. 되돌리는 길은 DB 되살리기(deploy/restore-db.sh) 하나다
   if (cut?.status === "done")
-    throw new Error("이미 전환이 끝났습니다. 다시 실행하면 전환 뒤에 입력한 자료가 모두 사라지므로 멈춥니다. 전환 전으로 되돌리려면 DB를 되살립니다(deploy/restore-db.sh).");
+    throw new NotRun("이미 전환이 끝났습니다. 다시 실행하면 전환 뒤에 입력한 자료가 모두 사라지므로 멈춥니다. 전환 전으로 되돌리려면 DB를 되살립니다(deploy/restore-db.sh).");
   // 잠금을 쥐었는데 '진행 중'으로 남아 있으면 지난 전환이 중간에 끊긴 것이다
   // 자료가 일부만 바뀌었을 수 있으므로 「멈춤」으로 적어 저장을 계속 막는다(다시 예약해 끝낼 때까지)
   if (cut?.status === "running")
@@ -943,20 +941,21 @@ export async function work(project: string, bucket: string, instance: string, da
   const last = await importedRef();
   // 화면이 보여 줄 「지금 반영된 예전 인트라넷 자료」와 반영 전인 더 새 자료. 전환이 멈춘 동안에도 적는다:
   // 멈춘 전환은 이 최신 자료로 다시 예약하므로 화면이 지금 버킷의 최신 자료를 알아야 한다
-  if (!forced) await noteSyncState(last || null, latest && (!last || latest > last) ? latest : null);
+  // 명령줄 전환도 반영 전인 새 자료는 적는다: 그 자료 때문에 멈춘 뒤 화면이 같은 옛 자료로 다시 예약받지 않게(팔-01)
+  const newer = latest && (!last || latest > last) ? latest : null;
+  await (forced ? notePendingRef(newer) : noteSyncState(last || null, newer));
   // 예전 서버가 평일 하루 넘게 자료를 보내지 않으면 경보. 화면도 같은 함수로 보인다
   const silent = forced ? null : sourceSilent(latest);
   if (silent) warn(silent);
   // 반쯤 바뀐 DB에는 바뀐 것만 가져오기를 하지 않는다(다시 예약하면 처음부터 통째로 바꾼다)
   if (stopped && !forced) return log("전환이 중간에 멈춘 상태라 가져오지 않습니다. 할 일은 「자료 가져오기·전환」 화면의 전환 상태에 있습니다");
 
-  // 구버전 자료 번호 기록을 맨 먼저 갖춘다: 아래 합치기의 중복 의심 찾기가 이 기록으로 구버전 자료와 새 입력을 가른다.
-  // 반쯤 바뀐 DB에는 넣지 않는다(전환이 처음부터 다시 넣는다)
-  const c24: Cafe24Result = halfway ? { state: "ok", mismatch: null } : await applyCafe24(() => readObject(bucket, CAFE24_OBJECT), log);
   // 전환은 예약할 때 화면에 보인 자료(dump_ref)로만 한다. 그 뒤 자료가 바뀌었으면 아무것도 바꾸지 않고 실패로 끝낸다
   // 명령줄(forced)도 기다리는 예약이 있으면 그 예약을 집어 같은 검사를 거친다: 관리팀이 확인한 자료와 다른 자료로 바꾸지 않는다(칠-02)
   const taken = forced && cut?.status !== "requested" ? null : await takeCutover();
-  if (forced && cut?.status === "requested" && !taken) throw new Error("그사이 화면에서 전환 예약이 바뀌었습니다. 아무것도 바꾸지 않았습니다. 상태를 확인하고 다시 실행하세요");
+  if (forced && cut?.status === "requested" && !taken) throw new NotRun("그사이 화면에서 전환 예약이 바뀌었습니다. 아무것도 바꾸지 않았습니다. 상태를 확인하고 다시 실행하세요");
+  // 이 회차가 맡은 것은 처음 읽은 예약이 아니라 실제로 집은 예약이다(그사이 취소하고 다시 예약했을 수 있다, 팔-03)
+  booking = taken?.requested_at ?? null;
   // 멈춘 전환을 다시 예약했다가 그 사이 취소했으면(다시 「멈춤」) 반쯤 바뀐 DB이므로 바뀐 것만 가져오기를 하지 않는다
   if (halfway && !taken && !forced) return log("전환이 중간에 멈춘 상태라 가져오지 않습니다. 할 일은 「자료 가져오기·전환」 화면의 전환 상태에 있습니다");
   let ref = latest;
@@ -979,6 +978,9 @@ export async function work(project: string, bucket: string, instance: string, da
     if (taken) await finishCutover(false, `전환하지 못했습니다. 아무것도 바뀌지 않았습니다.\n${m}`);
     throw new Error(m);
   }
+  // 구버전 자료 번호 기록을 자료를 바꾸거나 합치기 전에 갖춘다: 합치기의 중복 의심 찾기가 이 기록으로 구버전 자료와 새 입력을 가르고, 전환도 이것이 있어야 시작한다.
+  // 전환이면 예약한 자료인지 확인한 뒤에 넣는다: 먼저 넣으면 「아무것도 바뀌지 않았습니다」가 틀린다(팔-04). 반쯤 바뀐 DB에는 넣지 않는다(전환이 처음부터 다시 넣는다)
+  const fillCafe24 = (): Promise<Cafe24Result> => applyCafe24(() => readObject(bucket, CAFE24_OBJECT), log);
   if (forced || taken) {
     try {
       // 「진행 중」으로 적어 그동안 화면이 저장을 받지 않게 한다. 견줄 기준은 이 전환이 처음 시작할 때 적은 것이다(cutover.startSet)
@@ -986,6 +988,7 @@ export async function work(project: string, bucket: string, instance: string, da
       booking = cur.requested_at;
       if (cur.base_ref == null) throw new NoCutoverBase();
       await settleSaves();
+      if (!halfway) await fillCafe24();
       // 옛 표를 갈아 끼우는 동안 새로 켜지는 서버가 표 맞추기(schema.applySchema)를 하지 못하게 같은 잠금을 쥔다
       const schemaLock = await takeLock(MIGRATE_LOCK, MIGRATE_WAIT_SEC);
       if (!schemaLock) throw new Error("다른 곳에서 표를 맞추는 중입니다. 잠시 뒤 다시 하세요");
@@ -1010,6 +1013,7 @@ export async function work(project: string, bucket: string, instance: string, da
     }
     return;
   }
+  const c24 = await fillCafe24();
   if (last === ref) {
     // 반영한 덤프는 keep/ 에 한 벌 둔다(예전 인트라넷이 이틀 넘게 바뀌지 않아 sync/ 에서 지워져도 쓸 수 있게)
     await keepDump(bucket, d, last);
@@ -1290,7 +1294,7 @@ async function closeSteps(project: string, bucket: string, instance: string, dat
  * 정리를 돌린 사람은 작업 기록에서 까닭을 본다(deploy/stop-sync.sh 안내)
  */
 export async function noteRunFail(e: unknown) {
-  if (process.env.CLOSE_ROLLBACK === "1" || e instanceof RestoreHeld) return;
+  if (process.env.CLOSE_ROLLBACK === "1" || e instanceof NotRun) return;
   // 도는 사이 되살리기가 시작됐으면 운영 DB 에 적지 않는다(다시 들어오는 표와 부딪히거나 지워진다). 작업 기록에는 남아 있다
   if (await restoreHeldNoDb().catch(() => false)) return;
   // 전환 상태를 읽기 전에 멈췄으면 지금 기다리는 예약이 이 회차가 맡을 것이었다
