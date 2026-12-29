@@ -30,7 +30,7 @@ function Avatar({ size }: { size: number }) {
   );
 }
 
-/** 옛 인트라넷(AdminLTE 파란 스킨)과 같은 틀: 위 파란 바, 왼쪽 어두운 메뉴, 회색 바탕의 흰 상자 */
+/** 옛 인트라넷(AdminLTE)과 같은 틀: 위 띠, 왼쪽 메뉴, 연한 바탕의 흰 상자 */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const me = await requireUser();
   const mgmt = isMgmt(me);

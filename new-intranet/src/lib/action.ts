@@ -415,7 +415,7 @@ async function againReply(token: string): Promise<Reply> {
  * rows: 이미 있는 줄까지 함께 보내는 표(「일괄 저장」). 첫 저장으로 화면의 줄이 늘고 바뀌어, 사람이 고치지 않아도 다시 보낸 내용이 첫 전송과 다르다.
  *   그래서 다르면 거절하지 않고 새 저장으로 본다. 두 번 저장은 줄마다 막는다(고친 줄은 지문, 새 줄은 claimRow).
  * kept: 전환 때 비우지 않는 자료(리저브 장부)를 만드는 저장이면 준다. 전환이 그 표도 남겨, 전환 전에 연 화면을 다시 보내도 두 번 등록되지 않는다.
- * single: 하나 더 만들 수 없는 저장(이미 페이먼트로 묶인 항목, 이미 뺀 내역)이면 준다. 고쳐서 다시 와도 하나 더 할지 묻지 않고 처음 것의 화면으로 보낸다.
+ * single: 하나 더 만들 수 없는 저장(이미 페이먼트로 묶인 항목)이면 준다. 고쳐서 다시 와도 하나 더 할지 묻지 않고 처음 것의 화면으로 보낸다.
  * 표는 그 요청의 첫 db.tx 가 저장과 함께 적는다(once.ts): 저장이 실패하면 표도 되돌아가고, 동시에 두 번 오면 늦은 쪽이 멈춘다.
  */
 export async function firstTime(fd: FormData, opts: { rows?: boolean; kept?: boolean; single?: boolean } = {}): Promise<boolean> {

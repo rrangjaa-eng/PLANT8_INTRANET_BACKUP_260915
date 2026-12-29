@@ -128,6 +128,16 @@ describe("날짜 칸", () => {
     const bad = TSX.filter((f) => !f.rel.endsWith("DateInput.tsx") && /type=["']date["']/.test(f.src)).map((f) => f.rel);
     expect(bad).toEqual([]);
   });
+  it("잠긴 양식은 칸마다 선을 긋고, 정하지 않은 칸의 입력 안내를 비운다. 입력하는 양식에는 걸리지 않는다", () => {
+    const css = read("src/app/globals.css");
+    // 입력 상자를 투명하게 만들면서 대신할 선이 없어 이름과 값의 짝이 가려지지 않았다(12-29 페이먼트 창)
+    expect(css).toMatch(/\.fields\[disabled\] > :not\(\.keep-own\), [^{]*\.keep-own > \* \{[^}]*box-shadow: var\(--sh-grid\)/);
+    expect(css).toMatch(/\.fields\[disabled\] select:has\(> option\[value=""\]:checked\) \{ color: transparent/);
+    expect(css).toMatch(/\.fields\[disabled\] \.date-show\.empty \{ display: none/);
+    expect(css).toMatch(/\.meta > :is\(dt, dd\) \{[^}]*border-bottom: 1px solid var\(--line\)/);
+    // 휴대폰에서 칸 사이 틈이 다시 생기면 선이 끊긴다
+    expect(css).toMatch(/\.m-page \.meta \{[^}]*gap: 0;/);
+  });
   it("브라우저 날짜 글자는 잠긴 양식에서도 투명하다(겹친 「연도.월.일」 표기와 두 벌로 보이지 않게)", () => {
     const css = read("src/app/globals.css");
     // 잠긴 양식 규칙이 -webkit-text-fill-color 를 칠하면, color 만 투명으로 둔 날짜 칸은 브라우저 글자가 다시 보인다

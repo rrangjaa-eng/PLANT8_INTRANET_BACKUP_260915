@@ -6,7 +6,7 @@ import { projectFor } from "@/lib/guards";
 import { idOf, qs, rowName, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { adjustOnlyAdd, adjustPicked, canEditProject, canFixCompany, canReturnCardUse, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineTone, lineEditable, lineStateOf, lineTotals, lockedProject, PAY_COMPANY_MAX, projectLocked, rateText } from "@/lib/rules";
+import { adjustOnlyAdd, adjustPicked, canEditProject, canFixCompany, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineTone, lineEditable, lineStateOf, lineTotals, lockedProject, PAY_COMPANY_MAX, projectLocked, rateText } from "@/lib/rules";
 import { LINE_DELETE_VER, LINE_SORT, LINE_VER, lineTitles, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -23,11 +23,9 @@ import { AddRowButton, NewLineRows } from "@/components/NewLineRows";
 import { CompanyFix, LineBody, LineCates, LineCells, LineRow, WhenShown } from "@/components/LineCells";
 import { fixCompany, removeLine, saveLinesBulk } from "../../lineActions";
 import { DelButton } from "@/components/DelButton";
-import { ConfirmButton } from "@/components/Confirm";
-import { CARD_RETURN, CARD_RETURN_ASK } from "@/lib/cardKinds";
 import { isMgmt, type Member } from "@/lib/roles";
 import { cardDeleteSeen, cardUsesForProject } from "@/lib/repo/cards";
-import { removeCardUse, returnCard } from "../../../cards/actions";
+import { removeCardUse } from "../../../cards/actions";
 import { Why } from "@/components/Why";
 import { HashRow } from "@/components/HashRow";
 import { PickSum } from "@/components/PickSum";
@@ -97,11 +95,6 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
   const hasFiles = payments.some((x) => canOpenPay.has(x.num) && !!x.body_files && !x.body_files.startsWith("0:"));
   // 법카사용 줄: 경영관리는 관리팀 승인 전까지 지울 수 있다. 사용 내역과 함께 지운다
   const cardUses = await cardUsesForProject(p.pro_num);
-  /** 다른 사람이 내 프로젝트에 붙인 법인카드 사용: 「내 행사 아님」으로 떼어 돌려보낼 수 있다 */
-  const canReturn = (l: { card_num: number | null }) => {
-    const use = cardUses.get(Number(l.card_num));
-    return !!use && canReturnCardUse(me, use, p);
-  };
   const cardDel = isMgmt(me) && !projectLocked(p);
   const cardVer = cardDel ? await cardDeleteSeen([...cardUses.values()], undefined, all.filter((l) => l.card_num)) : new Map<number, string>();
   const locked = projectLocked(p);
@@ -135,7 +128,7 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
       <form className="panel filters lines-filter" method="get">
         <select name="cate1" defaultValue={f.cate1 ?? ""} aria-label="대분류"><option value="">대분류 전체</option>{cate1Names.map((n) => <option key={n} value={n}>{n}</option>)}</select>
         <select name="cate2" defaultValue={f.cate2 ?? ""} aria-label="소분류"><option value="">소분류 전체</option>{cate2Names.map((n) => <option key={n} value={n}>{n}</option>)}</select>
-        <label className="inline">업체명<input name="company" defaultValue={f.company ?? ""} size={24} /></label>
+        <label className="inline">업체명<input name="company" defaultValue={f.company ?? ""} data-list="line-companies" size={24} /><datalist id="line-companies">{names(all.map((l) => l.company_text)).map((n) => <option key={n} value={n} />)}</datalist></label>
         <label className="inline"><input type="checkbox" name="todo" value="1" defaultChecked={todo} />페이먼트 미등록 항목만</label>
         {sort && <><input type="hidden" name="sort" value={sort.key} /><input type="hidden" name="dir" value={sort.dir} /></>}
         <button className="btn" type="submit">검색</button>
@@ -265,7 +258,6 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
                       ) : card ? (
                         <>
                           {cardUses.has(Number(l.card_num)) ? <Link className={`btn small primary pay ${lineTone(st)}`} href={`/cards?event_num=${p.pro_num}`}>{st}</Link> : <Why className="muted" text="이 항목과 연결된 법인카드 사용 내역이 없습니다">{st}</Why>}
-                          {canReturn(l) && <ConfirmButton className="btn small pay" form={`retc-${l.num}`} message={CARD_RETURN_ASK} title="잘못 등록된 법인카드 사용이면 등록자에게 반환합니다">{CARD_RETURN}</ConfirmButton>}
                         </>
                       ) : payNum && !canOpenPay.has(payNum) ? (
                         <><Why className={`btn small primary pay ${lineTone(st)}`} text={`페이먼트 P.NO ${payNum}. 조회 권한이 없어 열 수 없습니다. 등록자에게 문의해 주세요.`}>{st}</Why><span className="sub">{madeByOf.get(payNum)}</span></>
@@ -346,14 +338,6 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
           <input type="hidden" name="pro_num" value={p.pro_num} />
           <input type="hidden" name="num" value={l.num} />
           <input type="hidden" name="was" value={l.quo_company ?? ""} />
-          <input type="hidden" name="back" value={back} />
-        </ActionForm>
-      ))}
-      {lines.filter((l) => isCardLine(l) && canReturn(l)).map((l) => (
-        <ActionForm key={`rc${l.num}`} id={`retc-${l.num}`} action={returnCard} hidden data-nokeep>
-          <Once />
-          <input type="hidden" name="num" value={l.card_num ?? ""} />
-          <input type="hidden" name="pro_num" value={p.pro_num} />
           <input type="hidden" name="back" value={back} />
         </ActionForm>
       ))}

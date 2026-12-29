@@ -335,7 +335,7 @@ export function LineCells(props: Props) {
           name="l_cate2_text"
           value={v.t2}
           onChange={text("t2")}
-          list={etc1 ? undefined : `sub-${v.c1}`}
+          data-list={etc1 ? undefined : `sub-${v.c1}`}
           maxLength={200}
           title={v.t2 || "목록에서 선택하거나 이름을 직접 입력합니다"}
           placeholder="소분류"
@@ -352,7 +352,7 @@ export function LineCells(props: Props) {
       <td><span className="cell n calc">{fmtAmount(expect)}</span></td>
       <td><AmountInput className="cell n in" form={f} name="l_execute" value={v.exe} onValue={set("exe")} neg aria-label={rowLabel(L, "실행가")} {...mark("exe")} /><Printed n>{v.exe}</Printed>{clashNote("exe")}</td>
       <td><span className="cell n calc">{fmtAmount(benefit)}</span></td>
-      <td><input className="cell in" form={f} name="l_company" value={v.company} onChange={text("company")} list={PARTNER_LIST} maxLength={500} aria-label={rowLabel(L, "업체명")} {...mark("company")} /><Printed>{v.company}</Printed>{clashNote("company")}</td>
+      <td><input className="cell in" form={f} name="l_company" value={v.company} onChange={text("company")} data-list={PARTNER_LIST} maxLength={500} aria-label={rowLabel(L, "업체명")} {...mark("company")} /><Printed>{v.company}</Printed>{clashNote("company")}</td>
       <td>
         <AdjustRemark form={f} prefix="l" label={L} remark={v.remark} onRemark={set("remark")} adj={v.adj} onAdj={(b) => setV((o) => ({ ...o, adj: b }))}
           negative={n(v.exe, true) < 0} can={props.canAdjust} mark={mark} note={clashNote} />
@@ -386,7 +386,7 @@ export function CompanyFix({ num, company, label }: { num: number; company: stri
   return (
     <>
       <span className="inline" data-keep-own="">
-        <input ref={box as React.RefObject<HTMLInputElement>} className="cell in" form={`co-${num}`} name="company" value={val} onChange={(e) => setVal(e.target.value)} list={PARTNER_LIST} maxLength={45} required placeholder="업체명" title="승인이 끝난 프로젝트라 관리팀·대표만 업체명을 수정할 수 있습니다" aria-label={`${label} 항목 업체명`} {...(clash === null ? {} : { "data-clash": "1" })} />
+        <input ref={box as React.RefObject<HTMLInputElement>} className="cell in" form={`co-${num}`} name="company" value={val} onChange={(e) => setVal(e.target.value)} data-list={PARTNER_LIST} maxLength={45} required placeholder="업체명" title="승인이 끝난 프로젝트라 관리팀·대표만 업체명을 수정할 수 있습니다" aria-label={`${label} 항목 업체명`} {...(clash === null ? {} : { "data-clash": "1" })} />
         <Printed>{val}</Printed>
         <button className="btn small" type="submit" form={`co-${num}`} aria-label={`${label} 항목 업체명 저장`}>저장</button>
       </span>

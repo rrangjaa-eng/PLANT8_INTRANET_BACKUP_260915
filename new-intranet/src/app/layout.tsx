@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { FormKeeper } from "@/components/FormKeeper";
 import { getSettings } from "@/lib/settings";
 import { DEFAULTS } from "@/lib/settingsRules";
+import { DropList } from "@/components/DropList";
 import { InputGuard } from "@/components/InputGuard";
 import { PopBridge } from "@/components/Pop";
 import { ScrollCue } from "@/components/ScrollCue";
@@ -28,6 +29,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Suspense fallback={null}><InputGuard /></Suspense>
         <Suspense fallback={null}><PopBridge /></Suspense>
         <ScrollCue />
+        <DropList />
       </body>
     </html>
   );

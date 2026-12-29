@@ -75,6 +75,8 @@ export function showStamp(v: string | null | undefined, withTime = true): string
 }
 /** 날짜만: "2026-11-25 19:40:07" → "2026.11.25" */
 export const showDate = (v: string | null | undefined) => showStamp(v, false);
+/** 시각만: "2026-11-25 19:40:07" → "19:40". 시각이 없거나(날짜만 저장한 옛 자료), 날짜로 읽을 수 없으면 빈 글자 */
+export const showTime = (v: string | null | undefined) => showStamp(v).match(/^\d{4}\.\d{2}\.\d{2} (\d{2}:\d{2})$/)?.[1] ?? "";
 
 /** 글 안의 날짜를 모두 점 표기로: "2026-04-06-2026-04-07" · "2026.4.6" → "2026.04.06-2026.04.07" (행사일처럼 기간이 섞인 칸) */
 export const showDates = (v: string | null | undefined) =>

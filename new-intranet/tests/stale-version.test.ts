@@ -78,7 +78,7 @@ describe("새 버전이 나와 저장이 안 됐을 때 적던 내용", () => {
   it("스스로 새로 열지 않고, 떠나는 순간의 것(안내 뒤에 더 적은 것까지)을 적는다. 적었을 때만 「떠날까요?」를 묻지 않는다", () => {
     expect(fk).not.toMatch(/location\.reload/);
     expect(fk).toMatch(/\[window, "pagehide", keptForReload\]/);
-    expect(fk).toMatch(/if \(!\(old \|\| unsure\(\)\) \|\| location\.pathname === "\/login" \|\| document\.querySelector\("\[data-oops\]"\)\) return false;\s*const p = pack\(waiting \? sentRec : null\);\s*return !!p && store\(/);
+    expect(fk).toMatch(/if \(!\(old \|\| unsure\(\)\) \|\| location\.pathname === "\/login" \|\| document\.querySelector\("\[data-oops\]"\)\) return false;\s*const p = pack\(waiting && sentRec\?\.path !== "\/login" \? sentRec : null\);\s*return !!p && store\(/);
     expect(src("components/InputGuard.tsx")).toMatch(/if \(!leaveHeld\(\) && \(!isDirty\(\) \|\| keptForReload\(\)\)\) return;/);
     expect(src("components/tabStore.ts")).toMatch(/memory\.set\(key, JSON\.stringify\(value\)\);\s*return false;/); // 못 적는 브라우저에서는 그대로 묻는다
   });

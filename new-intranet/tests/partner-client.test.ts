@@ -196,6 +196,7 @@ describe("업체 등록", () => {
     const n = await numOf(CO);
     expect((await send(togglePartner, { num: String(n), stop: "1" })).msg).toContain("사용 중지했습니다");
     expect(await partnerNames(CO)).not.toContain(CO);
+    expect(await partnerNames(CO, 30, true), "업체 등록 화면의 검색은 중지한 업체도 추천한다").toContain(CO);
     expect(await stoppedPartnerNote(CO)).toContain("사용 중지한 업체");
     expect(await stoppedPartnerNote(` ${CO}`)).toContain("사용 중지한 업체");
     expect(await stoppedPartnerNote(CO, CO)).toBe("");

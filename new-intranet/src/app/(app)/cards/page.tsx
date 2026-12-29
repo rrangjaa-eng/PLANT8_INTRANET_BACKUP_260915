@@ -1,3 +1,5 @@
+import { PartnerNames } from "@/components/PartnerNames";
+import { namesList } from "@/lib/namesFrom";
 import { ListCols } from "@/components/ListCols";
 import { verOf } from "@/lib/ver";
 import { DateInput } from "@/components/DateInput";
@@ -8,8 +10,8 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { idOf, qs, sp, withMsg } from "@/lib/form";
 import { won, cases } from "@/lib/money";
-import { canDeleteCardUse, canEditCardUse, canReturnCardUse, projectLocked } from "@/lib/rules";
-import { CARD_EVENT_LABEL, CARD_RETURN, CARD_RETURN_ASK } from "@/lib/cardKinds";
+import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
+import { CARD_EVENT_LABEL, CARD_RETURN } from "@/lib/cardKinds";
 import { CARD_GENERAL, CARD_SORT, cardDeleteSeen, cardProjectOf, cardTeamOptions, cardUserOptions, cardWriterOptions, cardYearOptions, kindOf, countReturned, listCardUses, type CardFilter } from "@/lib/repo/cards";
 import { listCards } from "@/lib/repo/masters";
 import { getProject } from "@/lib/repo/projects";
@@ -17,10 +19,8 @@ import { GoneOption } from "@/components/GoneOption";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { getSettings } from "@/lib/settings";
-import { Once } from "@/components/Once";
-import { removeCardUse, returnCard } from "./actions";
+import { removeCardUse } from "./actions";
 import { DelButton } from "@/components/DelButton";
-import { ConfirmButton } from "@/components/Confirm";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 import { ListTabs } from "@/components/ListTabs";
@@ -104,7 +104,8 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
         <label>기간 시작<DateInput name="start_date" defaultValue={f.start_date ?? ""} /></label>
         <label>기간 끝<DateInput name="end_date" defaultValue={f.end_date ?? ""} /></label>
         <label>행사명<input name="search" defaultValue={f.search ?? ""} size={14} maxLength={100} /></label>
-        <label>업체·사용 내용<input name="text" defaultValue={f.text ?? ""} size={14} maxLength={100} /></label>
+        <label>업체·사용 내용<input name="text" defaultValue={f.text ?? ""} data-list={namesList("cards")} size={14} maxLength={100} /></label>
+        <PartnerNames from="cards" />
         <label>금액<input name="money" defaultValue={f.money ?? ""} size={10} maxLength={20} inputMode="numeric" pattern="[0-9０-９,，\-－\s]*원?" title="숫자와 쉼표만 입력해 주세요. 입력한 금액과 일치하는 건을 검색합니다." /></label>
         <label>사용자<select name="user" defaultValue={f.user ?? ""}><option value="">전체</option>{[...new Set([...users, f.user ?? ""].filter(Boolean))].map((u) => <option key={u} value={u}>{u}</option>)}</select></label>
         <label>등록자<select name="writer" defaultValue={f.writer ?? ""}><option value="">전체</option>{[...new Set([...writers, f.writer ?? ""].filter(Boolean))].map((u) => <option key={u} value={u}>{u}</option>)}</select></label>
@@ -170,15 +171,6 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                   <td data-l="카드">{cards.find((k) => (k.card_num ?? "").trim() === (c.card_gbn ?? "").trim())?.card_name ?? c.card_gbn}</td>
                   <td className="nowrap name-cell" data-l="등록자">{c.writer}</td><td className="nowrap name-cell" data-l="사용자">{c.used_name}</td><td className="nowrap" data-l="행사일">{showDates(c.project_name != null ? eventDateOf(c.project_date) : c.event_date)}</td>
                   <td className="wrap m-full" data-l="행사명">{c.project_num ? <Link href={`/projects/${c.project_num}/lines`}>{c.project_name ?? c.event_tit}</Link> : c.event_tit}
-                    {canReturnCardUse(me, c, flags) && (
-                      <ActionForm action={returnCard} className="print-drop">
-                        <Once />
-                        <input type="hidden" name="num" value={c.num} />
-                        <input type="hidden" name="pro_num" value={c.event_num ?? ""} />
-                        <input type="hidden" name="back" value={back} />
-                        <ConfirmButton message={CARD_RETURN_ASK} ariaLabel={`${c.used_reason ?? ""} 사용 내역 ${CARD_RETURN}`} title="잘못 등록된 법인카드 사용이면 등록자에게 반환합니다">{CARD_RETURN}</ConfirmButton>
-                      </ActionForm>
-                    )}
                     {c.returned_by !== null && <span className="sub"><span className="chip bad">반환</span> ({c.returned_by}) {canEdit && <Link className="print-drop" href={`/cards/${c.num}/edit${qs({ back })}`}>프로젝트 다시 선택</Link>}</span>}
                   </td>
                   <td className="n m-money"><span className="amt">{won(c.used_money)}</span></td>

@@ -313,7 +313,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
           <PayeeFields of={payeeOf.trim()} name={v.pay_name} phone={v.pay_phone} bank={acc.bank} account={acc.account} holder={acc.holder} cut={!!auto?.cut} choices={distinct > 1 ? payees : []} />
           <PayDateReason date={v.pay_date} reason={dateReason} options={payDateReasons} lenient={!!existing && !dateReason && !!v.pay_date} raw={oddDate} />
           <span className="gap" />
-          <label className="wide">세부사항 *<textarea name="pay_remark" defaultValue={v.remark} required rows={4} maxLength={2000} placeholder="무엇에 대한 지급인지 입력해 주세요 (예: 무대 설치 2일, 인력 4명)" /></label>
+          <label className="wide">세부사항 *<textarea name="pay_remark" defaultValue={v.remark} required rows={8} maxLength={2000} placeholder="무엇에 대한 지급인지 입력해 주세요 (예: 무대 설치 2일, 인력 4명)" /></label>
         </fieldset>
         <PayFiles target={existing ? `pay=${existing.num}` : `pro=${proNum}${lineNums.map((n) => `&line=${n}`).join("")}`} pay={existing?.num} party={partyOf(existing ? [existing.com_name] : lines.map((l) => l.quo_company))} files={files} canAdd={mine} canEdit={editable} approving={canDecide} />
         {editable && !taxBlocked && (

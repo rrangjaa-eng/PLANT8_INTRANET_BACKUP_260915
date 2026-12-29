@@ -1,3 +1,5 @@
+import { PartnerNames } from "@/components/PartnerNames";
+import { namesList } from "@/lib/namesFrom";
 import { ListCols } from "@/components/ListCols";
 import { cases } from "@/lib/money";
 import { Why } from "@/components/Why";
@@ -142,7 +144,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
           </>
         )}
         <label>클라이언트
-          <input name="client" defaultValue={f.client ?? ""} list="client-names" size={14} placeholder="이름 일부" />
+          <input name="client" defaultValue={f.client ?? ""} data-list="client-names" size={14} placeholder="이름 일부" />
           <datalist id="client-names">{clientNames.map((n) => <option key={n} value={n} />)}</datalist>
         </label>
         <label>등록자
@@ -151,7 +153,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             {writerOpts.map((w) => <option key={w.neo_id} value={w.neo_id}>{w.neo_name}</option>)}
           </select>
         </label>
-        <label>행사명·장소·업체명<input name="search" defaultValue={f.search ?? ""} size={16} maxLength={100} /></label>
+        <label>행사명·장소·업체명<input name="search" defaultValue={f.search ?? ""} data-list={namesList("projects")} size={16} maxLength={100} /></label>
+        <PartnerNames from="projects" />
         <label>PO번호<input name="po_number" defaultValue={f.po_number ?? ""} size={10} maxLength={100} /></label>
         <label>계산서<select name="invoice" defaultValue={f.invoice ?? ""}><option value="">전체</option><option>발행</option><option>미발행</option></select></label>
         <label>승인 구분

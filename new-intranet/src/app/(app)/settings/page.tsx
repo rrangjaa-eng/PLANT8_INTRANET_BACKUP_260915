@@ -296,12 +296,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <label className="label" htmlFor="st-siteName">화면 이름</label>
           <span>
             <input id="st-siteName" name="siteName" defaultValue={st.siteName} required maxLength={20} />
-            <small className="muted"> 왼쪽 위 파란 칸과 브라우저 탭에 표시되는 이름</small>
+            <small className="muted"> 왼쪽 위와 브라우저 탭에 표시되는 이름</small>
           </span>
           <label className="label" htmlFor="st-siteShort">짧은 이름</label>
           <span>
             <input id="st-siteShort" name="siteShort" defaultValue={st.siteShort} required maxLength={4} className="w110" />
-            <small className="muted"> 왼쪽 메뉴를 좁혔을 때 파란 칸에 표시되는 이름</small>
+            <small className="muted"> 왼쪽 메뉴를 좁혔을 때 왼쪽 위에 표시되는 이름</small>
           </span>
           <span className="label">페이지당 건수</span>
           <span className="inline wrap-row">

@@ -6,6 +6,7 @@ import { SENT } from "./ActionForm";
 import { popsOut } from "./Pop";
 import { guarded, isDirty, leaveOk, markDirty, syncDirty, unmarkDirty } from "./dirtyForms";
 import { keptForReload } from "./FormKeeper";
+import { byHand, dropTakes } from "./dropState";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { leaveHeld, UNSAVED_RECHECK } from "@/lib/unsaved";
 
@@ -62,6 +63,7 @@ export function InputGuard() {
     const clearFlash = (sel: string) => document.querySelectorAll<HTMLElement>(sel).forEach((el) => (el.hidden = true));
 
     const onKey = (e: KeyboardEvent) => {
+      if (dropTakes(e)) return; // 떠 있는 펼침 목록의 Enter·Esc
       // Esc: 표에 떠 있는 창(반려 사유, 「대기」의 지금 차례)을 닫고 연 단추로 돌아간다
       if (e.key === "Escape") {
         if (document.querySelector("dialog[open]")) return; // 앞에 뜬 창만 닫힌다(브라우저가 닫는다)
@@ -86,7 +88,7 @@ export function InputGuard() {
       }
     };
     const onInput = (e: Event) => {
-      if (!e.isTrusted) return; // 되살리기로 채운 값은 사람이 적은 것이 아니다
+      if (!byHand(e)) return; // 되살리기로 채운 값은 사람이 적은 것이 아니다
       clearFlash('[data-flash="msg"]');
       const el = e.target;
       if (!isEl(el)) return;
