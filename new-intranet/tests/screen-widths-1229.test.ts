@@ -114,10 +114,9 @@ describe("휴대폰", () => {
     expect(val(".tbl-wrap:not(.m-cards) th.sortable", "height", PHONE)).toBe("var(--touch-cell)");
     expect(val("button.why:not(.btn)::before", "position", PHONE)).toBe("absolute");
   });
-  it("한 줄씩 쌓이는 두 기준 매출에는 세로줄이 없고, 「출력」과 까닭 표시는 떨어져 있다", () => {
+  it("한 줄씩 쌓이는 두 기준 매출에는 세로줄이 없다", () => {
     expect(val(".basis-sum", "grid-template-columns", PHONE)).toBe("1fr");
     expect(val(".basis-sum > div + div", "border-left", PHONE)).toBe("0");
-    expect(px(val(".print-act > .why", "margin-left", PHONE))).toBeGreaterThan(0);
   });
 });
 

@@ -254,10 +254,9 @@ describe("목록 인쇄", () => {
 });
 
 describe("대조표 0건 출력", () => {
-  it("찍을 것이 없으면 출력 단추가 흐려지고 까닭이 보인다", () => {
+  it("찍을 것이 없으면 출력 단추만 흐려지고 옆 안내나 풍선 글은 없다", () => {
     const off = renderToStaticMarkup(createElement(PrintButton, { label: "출력", off: "없음" }));
-    expect(off).toMatch(/disabled=""/);
-    expect(off).toContain('title="없음"');
+    expect(off).toBe('<button type="button" class="btn noprint" disabled="">출력</button>');
     expect(renderToStaticMarkup(createElement(PrintButton, { label: "출력" }))).not.toMatch(/disabled/);
     expect(ledger).toMatch(/<PrintButton label="출력" off=\{lines\.length \? undefined : /);
   });
@@ -279,7 +278,7 @@ describe("완료보고서 화면과 인쇄본의 정보", () => {
 
 describe("견적서 화면", () => {
   const page = src("src/app/(app)/projects/[id]/quotation/page.tsx");
-  it("인쇄 단추가 있고, 항목이 없으면 까닭과 함께 막는다", () => expect(page).toMatch(/<PrintButton off=\{lines\.length \?/));
+  it("인쇄 단추가 있고, 항목이 없으면 막는다", () => expect(page).toMatch(/<PrintButton off=\{lines\.length \?/));
   it("고칠 수 있는 항목만 실행가 화면의 그 항목으로 가는 링크를 둔다", () => expect(page).toMatch(/lineEditable\(l, p, pay\) &&[\s\S]*lineHref\(p\.pro_num, l\.num\)/));
 });
 
@@ -294,7 +293,7 @@ describe("인쇄한 사람과 긴 글자", () => {
     expect(printCss).toMatch(/\.pr-meta \{[^}]*max-width: 45%/);
     expect(printCss).toMatch(/\.pr-foot > span:last-child \{[^}]*max-width: 60%/);
   });
-  it("인쇄 단추와 「인쇄 안 되는 원인」은 함께 인쇄에서 빠진다", () => {
-    expect(renderToStaticMarkup(createElement(PrintButton, { off: "없음" }))).toMatch(/^<span class="print-act noprint">/);
+  it("인쇄 단추는 인쇄에서 빠진다", () => {
+    expect(renderToStaticMarkup(createElement(PrintButton))).toBe('<button type="button" class="btn noprint">인쇄</button>');
   });
 });
