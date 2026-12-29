@@ -29,3 +29,6 @@ export function payDense(p: Info & { payDateReason?: string; lines: Line[]; sumE
   const n = info + notes + p.lines.reduce((a, l) => a + rows(l.name, nameCells), 0) + p.remark.trim().split("\n").reduce((a, t) => a + rows(t, REMARK_CELLS), 0);
   return n > PAGE_ROWS;
 }
+
+/** 완료보고서·견적서 항목 표의 글 칸: 띄어쓰기 없이 한글 10자(영문·숫자 20자) 폭을 넘는 글이 있으면 그 칸만 글자에서도 줄을 바꾼다(globals.css .rp-lines td.any) */
+export const textCell = (s: string) => (s.split(/\s+/).some((w) => cells(w) > 20) ? "l any" : "l");
