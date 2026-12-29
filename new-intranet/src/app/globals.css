@@ -393,6 +393,9 @@ td.code { font-variant-numeric: tabular-nums; }
 .form-grid fieldset.event-only { gap: 12px 20px; }
 table.entry th.n, table.entry td:has(input.num) { width: 170px; }
 table.entry th:first-child { width: 30px; }
+table.entry th.no-del { width: 80px; } /* 번호와 「빼기」가 함께 있는 칸. 두 자리 번호까지 들어가는 폭이라 항목을 더해도 옆 칸이 움직이지 않는다 */
+/* 단추 앞의 줄 번호: 두 자리 폭을 늘 잡아 두어 10번부터 단추가 아래로 떨어지거나 옆으로 밀리지 않는다(칸에는 .nowrap 을 함께 쓴다) */
+.row-no { display: inline-block; min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }
 /* 페이먼트 표: 고칠 수 없는 칸은 상자 없이 글자만 보여, 실제로 적는 칸(흰 상자)만 눈에 띄게 */
 .lines-tbl .cell:not(input) { border-color: transparent; background: transparent; padding: 3px 2px; min-height: 0; }
 .lines-tbl .cell.calc:not(input) { background: transparent; }
@@ -889,6 +892,7 @@ td.n.plus { color: #1e7a12; }
   .m-page .form-grid div.filters select, .m-page .form-grid div.filters input { width: 100%; }
   .m-page table.entry td.c { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
   .m-page table.entry td.c::before { content: "사용 내역 "; }
+  .m-page table.entry .row-no { min-width: 0; } /* 카드에서는 앞 글에 바로 이어진다 */
   .m-page table.entry td[data-l]::before { content: attr(data-l); display: block; font-size: 12px; color: #333; font-weight: 700; }
   .m-page table.entry td:last-child { grid-column: 1 / -1; }
   .m-page table.entry tbody tr:hover > td { background-image: none; }
@@ -1107,6 +1111,10 @@ tr.picked { background: #fffbe6; }
 .lines-tbl .adjust-remark { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
 .lines-tbl .adjust-remark > input.cell.in { flex: 1 1 0; }
 .lines-tbl .adjust-remark > .clash-note { flex: 1 0 100%; order: 1; }
+/* 비고 칸의 「조정」, 업체명 칸의 「저장」: 적는 칸과 한 줄에 놓이는 폭을 칸이 스스로 차지한다. 줄바꿈을 열어 두면 표가 적는 칸 하나의 폭만 주어, 프로젝트마다 다르게 아래로 떨어졌다.
+   표가 놓인 자리가 좁을 때(아래 @container)와 겹침 안내가 함께 있을 때만 줄을 바꾼다 */
+.lines-tbl .adjust-remark:where(:not(:has(> .clash-note))), .lines-tbl .inline { flex-wrap: nowrap; }
+.lines-tbl .inline > input.cell.in { flex: 1 1 0; }
 .lines-tbl .adjust-pick { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; font-size: 12px; }
 .lines-tbl input.cell.in.need { border-color: #c0392b; background: #fff5f5; }
 /* 실행가 표가 놓인 자리가 1200px 보다 좁은 PC(1366 화면 125% = 1093, 1280 화면 125% = 1024, 왼쪽 메뉴를 펼쳤거나 「크게 보기」를 켠 때): 글자와 금액(아홉 자리)·업체명(여덟 자) 칸은 그대로 두고,
@@ -1121,6 +1129,7 @@ tr.picked { background: #fffbe6; }
     .lines-tbl td.few input.cell.n.in { min-width: 42px; } /* 「1,600」이 들어가는 폭 */
     .lines-tbl td.pick-cell .line-move { display: flex; width: 22px; margin: 0 auto; }
     .lines-tbl td.pick-cell input[type="checkbox"] { display: block; margin: 4px auto 0; }
+    .lines-tbl .adjust-remark, .lines-tbl .inline { flex-wrap: wrap; }
     .lines-tbl .adjust-remark > input.cell.in { flex-basis: 100%; }
     .lines-tbl td.row-actions { width: 80px; min-width: 80px; white-space: normal; }
   }
