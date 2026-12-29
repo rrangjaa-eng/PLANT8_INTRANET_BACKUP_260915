@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, useTransition } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { Reply } from "@/lib/action";
 import { nextToast, NO_TOAST, type Toast } from "@/lib/lineNotes";
@@ -99,8 +99,8 @@ export function RowToasts({ reopen, children }: { reopen: string; children?: Rea
   }, []);
 
   // 잘된 결과 한 줄은 잠시 뒤 스스로 사라진다(다른 완료 안내와 같은 규칙). 오류와 꼭 볼 안내는 닫을 때까지 남는다.
-  // 링크가 가리키는 줄이 아직 화면에 없으면(새 내용을 받는 중) 링크를 치우지 않고 더 기다린다
-  const box = useRef<HTMLDivElement>(null);
+  // 링크가 가리키는 줄이 아직 화면에 없으면(새 내용을 받는 중) 재지 않는다: 줄이 나타난 때부터 온전히 보인다
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
   useNoticeLife(box, toast.ok ? toast.msg : "", toast, () => hush(), () => !!toast.href && !rowAt(toast.href));
 
   const line = toast.quiet ? "" : toast.msg;
@@ -109,7 +109,7 @@ export function RowToasts({ reopen, children }: { reopen: string; children?: Rea
       <span className="sr" role="status">{toast.quiet ? toast.msg : ""}</span>
       <div aria-live="polite">
         {(line || toast.notes.length > 0) && (
-          <div ref={box} className={`row-toast flash ${toast.ok || !line ? "msg" : "error"}`} role={toast.ok || !line ? undefined : "alert"}>
+          <div ref={setBox} className={`row-toast flash ${toast.ok || !line ? "msg" : "error"}`} role={toast.ok || !line ? undefined : "alert"}>
             <span>
               {line}
               {line && toast.href && <> <a href={toast.href}>복사한 항목 보기</a></>}

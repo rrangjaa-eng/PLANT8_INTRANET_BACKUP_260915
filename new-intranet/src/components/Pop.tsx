@@ -191,7 +191,7 @@ export function PopBridge() {
     return listen([[window, POP_CLOSED, onClosed], [window, POP_BACK, onBack], [window, "pagehide", onHide]]);
   }, [router]);
   useEffect(() => setNote(null), [pathname]);
-  const box = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
   useNoticeLife(box, note?.tone === "msg" ? note.text : "", note, () => setNote(null));
   useEffect(() => {
     if (!POP.test(window.name) || POP_PAGE.test(pathname)) return;
@@ -210,5 +210,5 @@ export function PopBridge() {
     window.name = "";
     delete document.documentElement.dataset.pop;
   }, [pathname]);
-  return note && <Toast box={box} tone={note.tone} onClose={() => setNote(null)}>{note.text}</Toast>;
+  return note && <Toast box={setBox} tone={note.tone} onClose={() => setNote(null)}>{note.text}</Toast>;
 }
