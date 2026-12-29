@@ -1,6 +1,6 @@
-import { Fragment } from "react";
 import { REPORT_TOTAL, type ReportItem } from "@/lib/reportInfo";
 import { PrintFoot, PrintHead, type PrintStamp } from "./PrintHead";
+import { PrintInfo } from "./PrintInfo";
 
 /**
  * 완료보고서 인쇄용 문서. 페이먼트·대조표처럼 화면 표를 그대로 찍지 않고 A4 세로 문서로 따로 짠다.
@@ -24,7 +24,7 @@ export type ReportPrintLine = {
 
 export function ReportPrint(props: PrintStamp & {
   code: string;
-  /** 머리 정보(reportInfo): 첫 줄은 전체 폭, 나머지는 둘씩 */
+  /** 머리 정보(reportInfo) */
   info: ReportItem[];
   lines: ReportPrintLine[];
   sumExpect: string;
@@ -34,22 +34,11 @@ export function ReportPrint(props: PrintStamp & {
   rate: string;
 }) {
   const p = props;
-  const [name, ...rest] = p.info;
-  const pairs = rest.flatMap((x, i) => (i % 2 ? [] : [rest.slice(i, i + 2)]));
-  const dash = (v: string) => (v.trim() ? v : "-");
   return (
     <section className="print-doc report-print" aria-hidden="true">
       <PrintHead title="완료보고서" sub={`${p.code ? `${p.code} · ` : ""}견적 ${p.lines.length}건`} site={p.site} printed={p.printed} unit="원" />
 
-      <table className="pd-info">
-        <colgroup><col className="k" /><col /><col className="k" /><col /></colgroup>
-        <tbody>
-          <tr><th>{name.label}</th><td colSpan={3} className="strong">{dash(name.value)}</td></tr>
-          {pairs.map((two) => (
-            <tr key={two[0].label}>{two.map((x) => <Fragment key={x.label}><th>{x.label}</th><td colSpan={two.length === 1 ? 3 : undefined}>{dash(x.value)}</td></Fragment>)}</tr>
-          ))}
-        </tbody>
-      </table>
+      <PrintInfo info={p.info} />
 
       <h2>견적·실행 내역</h2>
       <table className="rp-lines">

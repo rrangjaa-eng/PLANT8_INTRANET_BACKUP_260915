@@ -474,9 +474,9 @@ html[data-pop] .shell, html[data-pop] .shell[data-rail="mini"] { display: block;
 html[data-pop] .pop-only { display: inline-block; }
 html[data-pop] .main { padding: 10px; }
 
-/* 인쇄 문서(페이먼트·완료보고서·대조표). 화면에서는 숨기고, 인쇄할 때는 이 문서만 A4로 찍는다.
+/* 인쇄 문서(페이먼트·견적서·완료보고서·대조표). 화면에서는 숨기고, 인쇄할 때는 이 문서만 A4로 찍는다.
    모든 표와 세부사항 상자는 같은 폭(종이 안쪽 폭)이고, 머리(PrintHead)의 제목과 결재란·회사명은 한 줄에 놓인다.
-   세 문서가 같은 머리·꼬리·글자 크기(본문 10.5pt, 줄 명세 9.5pt)를 쓴다. 쪽 번호는 쪽마다 오른쪽 아래 */
+   네 문서가 같은 머리·꼬리·글자 크기(본문 10.5pt, 줄 명세 9.5pt)를 쓴다. 쪽 번호는 쪽마다 오른쪽 아래 */
 .print-doc { display: none; }
 @media print {
   @page {
@@ -516,7 +516,7 @@ html[data-pop] .main { padding: 10px; }
   /* 저장 전 고침이 있거나 옛 모습으로 되살아난 화면을 새로 받는 중이면(lib/unsaved) 인쇄 문서 대신 안내 한 줄만 찍는다: 저장된 값의 종이가 화면과 다르게 나가지 않게 */
   .print-doc.print-unsaved { display: none; }
   html:is([data-unsaved], [data-stale], [data-print-off]) .print-doc:not(.print-unsaved) { display: none !important; }
-  /* 화면을 그대로 찍는 견적서도 같다: 안내와 나란히 있는 것은 모두 뺀다 */
+  /* 인쇄 문서 없이 화면을 그대로 찍는 곳도 같다: 안내와 나란히 있는 것은 모두 뺀다 */
   html:is([data-unsaved], [data-stale], [data-print-off]) :has(> .print-doc.print-unsaved) > *:not(.print-doc) { display: none !important; }
   html:is([data-unsaved], [data-stale], [data-print-off]) .print-doc.print-unsaved { display: block; font-size: 12pt; font-weight: 700; }
   .pd-info tr.pay td:first-of-type { font-size: 14pt; font-weight: 700; }
@@ -536,7 +536,7 @@ html[data-pop] .main { padding: 10px; }
   .pd-lines tr, .pd-info tr, .pr-head { break-inside: avoid; }
   .print-doc h2 { break-after: avoid; }
   .pd-remark { border: 1px solid #555; padding: 7pt; min-height: 60pt; white-space: pre-wrap; overflow-wrap: anywhere; }
-  /* 완료보고서(ReportPrint): 칸 폭은 문서가 정하고(빈 등록일 칸은 없다), 낱말은 가운데서 자르지 않는다
+  /* 완료보고서(ReportPrint)와 견적서(QuotePrint): 칸 폭은 문서가 정하고(빈 등록일 칸은 없다), 낱말은 가운데서 자르지 않는다
      (「DECORATION(Gr / aphic)」처럼 끊겼다: 한 낱말이 칸보다 길 때만 그 낱말을 나눈다). 합계 줄은 마지막 쪽에 한 번만 */
   /* 칸 폭은 글자에 맞춰 브라우저가 나눈다(table-layout: auto). 고정 폭(%)이면 「DECORATION(Graphic)」처럼 긴 낱말이
      좁은 칸에서 가운데가 잘린다. 낱말은 띄어쓰기·괄호에서만 줄을 바꾸고, 금액은 한 줄로 */
@@ -1086,12 +1086,9 @@ td small, th small { font-size: 11px; }
   input[type=date][value=""], input[type=date]:not([value]) { visibility: hidden; }
   details.reject:not([open]) { display: none; }
   a { color: #000; }
-  /* 인쇄에서 빼는 칸(견적서의 「상태」 등): 머리·칸·합계 칸과 칸 폭 정의(col)까지 함께 뺀다.
+  /* 인쇄에서 빼는 칸(목록의 단추 칸 등): 머리·칸·합계 칸과 칸 폭 정의(col)까지 함께 뺀다.
      col 을 남기면 그 폭만큼 표 오른쪽이 비어 보인다. tests/print-doc 가 col 까지 붙었는지 본다 */
   .print-drop { display: none !important; }
-  /* 견적서는 전용 출력 양식 없이 화면을 그대로 찍는다(사용자 결정): 입력 줄·안내문은 noprint 로 빠지고, 표는 인쇄 문서와 같은 글자 크기로 종이 폭을 채운다 */
-  .box .tbl-wrap.quote-list table { width: 100%; max-width: 100%; font-size: 9.5pt; line-height: 1.35; }
-  .box .tbl-wrap.quote-list th, .box .tbl-wrap.quote-list td { padding: 3pt 5pt; }
 }
 
 /* 자주 쓰는 폭·여백 (설정 화면의 인라인 style 을 옮김) */

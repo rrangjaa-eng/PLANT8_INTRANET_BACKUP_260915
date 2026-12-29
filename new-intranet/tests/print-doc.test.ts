@@ -12,6 +12,9 @@ import { describe, expect, it } from "vitest";
 import { PaymentPrint } from "@/components/PaymentPrint";
 import { ReportPrint } from "@/components/ReportPrint";
 import { reportInfo, reportRate } from "@/lib/reportInfo";
+import { QuotePrint } from "@/components/QuotePrint";
+import { quotePrintLines } from "@/lib/quotePrint";
+import type { Line } from "@/lib/repo/lines";
 import { PrintButton } from "@/components/PrintButton";
 import { personName } from "@/lib/personName";
 
@@ -152,19 +155,30 @@ describe("완료보고서 인쇄 문서", () => {
   });
 });
 
-describe("견적서 인쇄 (전용 양식 없이 화면 인쇄만 깔끔히)", () => {
+describe("견적서 인쇄 문서", () => {
   const q = src("src/app/(app)/projects/[id]/quotation/page.tsx");
-  it("입력 줄 양식과 안내문은 인쇄에서 빠진다", () => {
-    expect(q).toMatch(/<ActionForm action=\{addQuoteLines\} className="[^"]*\bnoprint\b/);
-    expect(q).toMatch(/<p className="muted noprint">/);
+  const line = (v: object) => ({ num: 1, cate1_name: "무대", cate2_name: "조명", quo_price: 1000, quo_soo: 2, quo_day: 1, quo_expect: 2000, quo_execute: 7777, card_num: null, pay_status: "페이먼트등록", company_text: "비밀업체", remark_text: "2일차 포함", ...v }) as unknown as Line;
+  const print = (lines: Line[]) => renderToStaticMarkup(createElement(QuotePrint, { site: "PLANT8", printed: report.printed, code: "[26048]", info: report.info, lines: quotePrintLines(lines), sumExpect: "2,000" }));
+  it("완료보고서와 같은 머리·행사 정보·항목 표·꼬리로 찍는다", () => {
+    const html = print([line({})]);
+    for (const c of ["pr-head", "pd-info", "rp-lines", "pr-foot"]) expect(html).toContain(`class="${c}"`);
+    for (const s of ["견적서", "[26048] · 견적 1건", "행사명 행사", "클라이언트 가", "무대 조명 1,000 2 1 2,000 2일차 포함", "총합계 (부가세 별도) 2,000"]) expect(text(html)).toContain(s);
+    expect(q).toMatch(/className="report has-print"[\s\S]*<QuotePrint/);
   });
-  it("「상태」 칸은 머리·칸·합계 칸이 함께 빠지고, 합계 줄에 빠지는 칸을 걸친 칸이 없다", () => {
-    expect(q).toMatch(/className="print-drop">상태</);
-    expect(q).toMatch(/<td className="print-drop">\s*\{lineStateOf/);
-    const foot = /<tfoot>([\s\S]*?)<\/tfoot>/.exec(q)?.[1] ?? "";
-    expect(foot).toContain('<td className="print-drop" />');
-    expect(foot).not.toMatch(/colSpan=\{2\} \/>/);
+  it("클라이언트에게 나가는 문서라 실행가·매출이익·업체·상태가 없다", () => {
+    const t = text(print([line({})]));
+    for (const s of ["실행", "이익", "수익률", "업체", "상태", "페이먼트", "7,777"]) expect(t).not.toContain(s);
   });
+  it("견적가 0원 항목(법인카드·추가 지출)은 단가에 지출액이 있어도 찍지 않는다. 할인처럼 마이너스 견적은 찍는다", () => {
+    const got = quotePrintLines([line({ num: 1 }), line({ num: 2, quo_price: 615454, quo_day: 0, quo_expect: 0 }), line({ num: 3, card_num: 7, quo_expect: null }), line({ num: 4, quo_expect: -500 })]);
+    expect(got.map((l) => l.num)).toEqual([1, 4]);
+  });
+  it("조정 항목의 비고(내부 사유)는 찍지 않는다", () => {
+    expect(quotePrintLines([line({ pay_status: "조정" }), line({ quo_execute: -1 })]).map((l) => l.remark)).toEqual(["", ""]);
+  });
+});
+
+describe("목록 인쇄", () => {
   it("목록 인쇄에서 숫자·낱말을 가운데서 끊지 않는다 (anywhere 는 칸을 한 글자 폭까지 줄인다)", () => {
     expect(printCss).toMatch(/\.box:not\(:has\(\.report\)\) \.tbl-wrap td \{[^}]*overflow-wrap: break-word/);
     // 인쇄 문서·목록 표 어디에도 anywhere 가 숫자 칸에 닿지 않게: 쓰는 곳은 금액 칸(td.n)을 따로 nowrap 으로 둔다
@@ -202,13 +216,13 @@ describe("완료보고서 화면과 인쇄본의 정보", () => {
     expect(page).toContain("info.map(");
     expect(page).toContain("{rate}</td>");
     expect(page).not.toMatch(/<dt>[가-힣]/);
-    expect(src("src/components/ReportPrint.tsx")).not.toMatch(/<th>(행사명|클라이언트|행사일|장소|규모|대상)</);
+    for (const f of ["ReportPrint", "QuotePrint", "PrintInfo"]) expect(src(`src/components/${f}.tsx`)).not.toMatch(/<th>(행사명|클라이언트|행사일|장소|규모|대상)</);
   });
 });
 
 describe("견적서 화면", () => {
   const page = src("src/app/(app)/projects/[id]/quotation/page.tsx");
-  it("인쇄 단추가 있고, 항목이 없으면 까닭과 함께 막는다", () => expect(page).toMatch(/<PrintButton off=\{lines\.length \?/));
+  it("인쇄 단추가 있고, 항목이 없으면 까닭과 함께 막는다", () => expect(page).toMatch(/<PrintButton off=\{printLines\.length \?/));
   it("고칠 수 있는 항목만 실행가 화면의 그 항목으로 가는 링크를 둔다", () => expect(page).toMatch(/lineEditable\(l, p, pay\) &&[\s\S]*lineHref\(p\.pro_num, l\.num\)/));
 });
 
@@ -216,7 +230,7 @@ describe("인쇄한 사람과 긴 글자", () => {
   it("직원 이름이 빈칸뿐이면 아이디를 쓴다", () => {
     expect(personName(" 홍길동 ", "hong")).toBe("홍길동");
     for (const blank of [null, "", " ", "\u3000"]) expect(personName(blank, "hong")).toBe("hong");
-    for (const f of ["src/app/(app)/ledger/page.tsx", "src/app/(app)/payments/request/page.tsx", "src/app/(app)/projects/[id]/preview/page.tsx"]) expect(src(f), f).toMatch(/at: Date\.now\(\), by: personName\(me\.neo_name, me\.neo_id\)/);
+    for (const f of ["src/app/(app)/ledger/page.tsx", "src/app/(app)/payments/request/page.tsx", "src/app/(app)/projects/[id]/preview/page.tsx", "src/app/(app)/projects/[id]/quotation/page.tsx"]) expect(src(f), f).toMatch(/at: Date\.now\(\), by: personName\(me\.neo_name, me\.neo_id\)/);
   });
   it("머리·꼬리의 회사명·이름·검색어는 제 몫 안에서 줄을 바꾼다", () => {
     expect(printCss).toMatch(/:is\(\.pr-title p, \.pr-meta, \.pr-foot > span\) \{[^}]*overflow-wrap: anywhere/);
