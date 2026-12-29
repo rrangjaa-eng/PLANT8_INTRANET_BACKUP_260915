@@ -25,7 +25,7 @@ const FULL = `새 항목은 한 번에 ${MAX}개까지 추가할 수 있습니�
  */
 export function AddRowButton({ form, children = "항목 추가" }: { form: string; children?: React.ReactNode }) {
   const busy = useFormBusy(form);
-  return <button type="button" className="btn" disabled={busy} onClick={() => window.dispatchEvent(new Event(ADD))}>{children}</button>;
+  return <button type="button" className="btn primary add" disabled={busy} onClick={() => window.dispatchEvent(new Event(ADD))}>{children}</button>;
 }
 
 /**

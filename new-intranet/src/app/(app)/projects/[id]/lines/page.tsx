@@ -154,11 +154,6 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
       {await SyncDropNote({ refs: [{ tbl: "fone_project", pk: p.pro_num, what: "이 프로젝트", ...projectDropFix({ can: canEditProject(me, p), here: false, invoice: isMgmt(me) }) }, ...[...lineTitles(all)].map(([pk, t]) => ({ tbl: "QUOTATION_LINE", pk, what: `견적 항목 [${t}]${match && !match.has(pk) ? "(검색 조건 밖)" : ""}`, fix: fixOf.get(pk) ?? "" }))] })}
       {await CarryNote({ p })}
       {await LastEdit({ of: "lines", num: p.pro_num })}
-      <p className="note">
-        {locked
-          ? `*${lockedProject(p)}라 항목을 더하거나 고칠 수 없습니다. 이미 등록된 항목의 페이먼트는 올릴 수 있습니다. 업체명은 관리팀·대표만 고칠 수 있습니다(페이먼트를 올리기 전인 항목).${adjustOnly ? " 관리팀은 「조정 항목 추가」로 바로잡을 수 있습니다(지급 없음, 비고에 사유)." : ""}`
-          : "*흰 칸(분류·금액·업체명·비고)을 고친 뒤 그 항목의 「수정」을 누르면 그 항목만 바로 저장됩니다. 여러 항목은 아래 「일괄 저장」. 새 항목은 「항목 추가」. 「조정」 항목(실행가 마이너스 포함)은 지급 없이 합계만 바로잡는 항목이라 페이먼트로 올리지 않고, 비고에 사유를 적습니다."}
-      </p>
 
       {tooLong.length > 0 && (
         <div className="flash warn long-names" role="note">
@@ -315,23 +310,28 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
         <input type="hidden" name="back" value={back} />
       </ActionForm>
 
-      {/* 아래 버튼 줄(균형-12): 왼쪽은 이 화면에서 하는 일(저장·줄 추가·묶기, 주 버튼), 오른쪽은 다른 화면으로 가는 버튼.
+      {/* 아래 버튼 줄(균형-12): 왼쪽은 이 화면에서 하는 일(저장·줄 추가·묶기, 주 버튼), 오른쪽은 다른 화면으로 가는 버튼, 그 사이 빈 자리에 안내문.
           예전엔 8개가 회색·남색 섞여 한 줄로 뒤섞여 있었다 */}
       <RowToasts reopen={REOPEN_NOTE}>
         <PickSum formId="group" rev={lines.filter(canPick).map((l) => `${l.num}:${l.quo_execute}:${l.quo_company}`).join()} />
       </RowToasts>
       <div className="btnbar lines-bar">
         {(anyEditable || canAdd) && <BulkSave form="bulk" />}
-        {canAdd && <AddRowButton form="bulk">{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
         <button className="btn primary group-go" type="submit" form="group" title="체크한 항목을 한 페이먼트로 묶습니다">그룹페이먼트</button>
-        <span className="sp" />
-        <ListLink className="btn" base="/projects">프로젝트 목록보기</ListLink>
-        <PopLink kind="report" className="btn" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
-        <Link className="btn" href={`/projects/${p.pro_num}/quotation`}>견적서 작성</Link>
-        <Link className="btn" href={`/payments?pro_num=${p.pro_num}`}>요청된 페이먼트</Link>
-        <Link className="btn" href={`/cards?event_num=${p.pro_num}`}>등록된 법인카드</Link>
+        {canAdd && <AddRowButton form="bulk">{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
+        <p className="note">
+          {locked
+            ? `*${lockedProject(p)}라 항목을 더하거나 고칠 수 없습니다. 이미 등록된 항목의 페이먼트는 올릴 수 있습니다. 업체명은 관리팀·대표만 고칠 수 있습니다(페이먼트를 올리기 전인 항목).${adjustOnly ? " 관리팀은 「조정 항목 추가」로 바로잡을 수 있습니다(지급 없음, 비고에 사유)." : ""}`
+            : "*흰 칸(분류·금액·업체명·비고)을 고친 뒤 그 항목의 「수정」을 누르면 그 항목만 바로 저장됩니다. 여러 항목은 아래 「일괄 저장」. 새 항목은 「항목 추가」. 「조정」 항목(실행가 마이너스 포함)은 지급 없이 합계만 바로잡는 항목이라 페이먼트로 올리지 않고, 비고에 사유를 적습니다."}
+        </p>
+        <div className="btnbar go">
+          <ListLink className="btn" base="/projects">프로젝트 목록보기</ListLink>
+          <PopLink kind="report" className="btn" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
+          <Link className="btn" href={`/projects/${p.pro_num}/quotation`}>견적서 작성</Link>
+          <Link className="btn" href={`/payments?pro_num=${p.pro_num}`}>요청된 페이먼트</Link>
+          <Link className="btn" href={`/cards?event_num=${p.pro_num}`}>등록된 법인카드</Link>
+        </div>
       </div>
-
 
       {all.filter((l) => lineEditable(l, p, null) && !payOf.has(l.num)).map((l) => (
         <ActionForm key={l.num} id={`del-${l.num}`} ver={verOf(l, LINE_DELETE_VER)} action={removeLine} hidden data-nokeep data-drops={`line:${l.num}`}>
