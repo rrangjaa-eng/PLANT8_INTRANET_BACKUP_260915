@@ -39,6 +39,7 @@ function fakes(files: Record<string, string>) {
 }
 function sh(f: { dir: string }, args: string[], input = "", env: Record<string, string> = {}, cwd = root) {
   const r = spawnSync("bash", args, { cwd, env: { ...process.env, PATH: `${f.dir}:${process.env.PATH}`, HOME: f.dir, PROJECT_ID: "", ...env }, input, encoding: "utf8" });
+  expect(r.stderr, "없는 명령·함수를 부름").not.toContain("command not found");
   return { status: r.status, out: r.stdout + r.stderr, stdout: r.stdout };
 }
 

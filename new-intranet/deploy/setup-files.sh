@@ -37,7 +37,7 @@ step "3/3 확인"
 file_bucket_web_ok
 check_file_bucket
 echo "웹 전용 계정: 이 버킷의 파일 읽기·쓰기·지우기 가능"
-if has_role "$DEPLOY_SA" roles/storage.legacyBucketReader; then
+if bucket_has "$DEPLOY_SA" roles/storage.legacyBucketReader; then
   echo "자동 배포 계정: 버킷 설정·파일 이름 보기만 줌(웹을 배포할 수 있어 파일 내용에는 간접으로 닿음)"
 else
   echo "자동 배포 계정이 아직 없어 권한을 건너뛰었습니다. bash deploy/setup-github-deploy.sh $PROJECT_ID 를 돌리면 함께 들어갑니다."

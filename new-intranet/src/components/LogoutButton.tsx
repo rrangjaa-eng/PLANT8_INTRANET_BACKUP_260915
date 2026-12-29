@@ -23,17 +23,26 @@ export async function leaveThen(go: () => void) {
   }
 }
 
+let passing = false;
+/** 로그아웃 단추를 눌렀다 */
+export function logoutClick(e: { currentTarget: HTMLButtonElement; preventDefault(): void }) {
+  const b = e.currentTarget, f = b.form;
+  if (passing || !f) return; // 물어본 뒤 보내는 것: 오래된 브라우저에서는 submitForm 이 이 단추를 다시 누른다
+  if (!waiting && !losing() && !cancelsFlying()) return; // 기다릴 것이 없으면 그대로 보낸다
+  e.preventDefault();
+  void leaveThen(() => {
+    passing = true;
+    try {
+      submitForm(f, b);
+    } finally {
+      passing = false;
+    }
+  });
+}
+
 export function LogoutButton({ children, ...props }: Omit<React.ComponentProps<"button">, "type" | "onClick">) {
   return (
-    <button type="submit" {...props}
-      onClick={(e) => {
-        const b = e.currentTarget, f = b.form;
-        if (!f) return;
-        if (!waiting && !losing() && !cancelsFlying()) return; // 기다릴 것이 없으면 그대로 보낸다
-        e.preventDefault();
-        void leaveThen(() => submitForm(f, b));
-      }}
-    >
+    <button type="submit" {...props} onClick={logoutClick}>
       {children}
     </button>
   );

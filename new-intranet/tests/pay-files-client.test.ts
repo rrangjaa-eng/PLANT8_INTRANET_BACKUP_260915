@@ -4,7 +4,7 @@ import { newOnceToken as uuid } from "@/lib/onceToken";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { askAdd, bigMsg, callFiles, cancelFile, CANCELLED, failedJob, fullMsg, PREPARE_MS, roomMsg, sendFile, SLOW_FILE, UNREADABLE } from "@/lib/fileClient";
 import { BAD_TYPE, FILE_NAME_HEADER, FILE_TOKEN, HEIC_TYPE, MAX_FILE_BYTES, TOO_BIG } from "@/lib/fileKinds";
-import { cancelling, cancelUpload, cancelsFlying, forgetCancel, retryCancels } from "@/lib/cancels";
+import { cancelUpload, cancelsFlying, retryCancels, retryToken } from "@/lib/cancels";
 import { LOOK_AGAIN, viewed } from "@/lib/viewed";
 import { filesHold, holdLabel } from "@/lib/filesHold";
 import { delAsk } from "@/components/PayDelButton";
@@ -179,29 +179,17 @@ describe("올리기 취소를 확인하지 못했을 때", () => {
     expect(m.size).toBe(0);
     expect(await retryCancels()).toEqual([]);
   });
-  it("같은 번호로 다시 올리기로 했으면 뒤늦게 취소하지 않는다", async () => {
+  it("취소를 보낸 적이 없으면 같은 번호로, 한 번이라도 보냈으면 새 번호로 다시 올린다. 남은 취소는 거두지 않는다", async () => {
     const m = shelf();
+    expect(retryToken("t2")).toBe("t2");
     answer(() => { throw new TypeError("net"); });
-    await cancelUpload("t2", "가.pdf");
-    forgetCancel("t2");
-    expect(m.size).toBe(0);
-  });
-  it("앞 취소의 답을 기다리는 사이 거둔 취소는 보내지 않고, 가고 있는 취소는 알아본다", async () => {
-    shelf();
-    answer(() => { throw new TypeError("net"); });
-    await cancelUpload("t5", "가.pdf");
-    await cancelUpload("t6", "나.pdf");
-    let open!: (r: Response) => void;
-    const f = vi.fn((_u: string, _i?: RequestInit) => new Promise<Response>((ok) => (open = ok)));
-    vi.stubGlobal("fetch", f);
-    const all = retryCancels();
-    await vi.waitFor(() => expect(f).toHaveBeenCalledTimes(1));
-    expect([cancelling("t5"), cancelling("t6")]).toEqual([true, false]);
-    forgetCancel("t6");
-    open(Response.json({ ok: true, files: [] }));
-    await all;
-    expect(f).toHaveBeenCalledTimes(1);
-    expect(cancelling("t5")).toBe(false);
+    const p = cancelUpload("t2", "가.pdf");
+    expect(retryToken("t2")).not.toBe("t2"); // 가는 중
+    await p;
+    expect(retryToken("t2")).not.toBe("t2"); // 닿지 못해 남음
+    expect([...m.values()].join()).toContain("t2");
+    m.clear(); // 다른 창이 다시 보내 끝냈다
+    expect(retryToken("t2")).not.toBe("t2");
   });
   it("하루가 지난 것은 다시 보내지 않는다", async () => {
     shelf();

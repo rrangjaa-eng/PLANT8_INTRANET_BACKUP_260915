@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as unsaved from "@/lib/unsaved";
 import { DROPPED, leaveOk } from "@/components/dirtyForms";
-import { leaveThen } from "@/components/LogoutButton";
+import { leaveThen, logoutClick } from "@/components/LogoutButton";
 import { cancelUpload } from "@/lib/cancels";
 
 describe("떠날까요", () => {
@@ -43,5 +43,23 @@ describe("떠날까요", () => {
     off();
     await leaveThen(go);
     expect(go).toHaveBeenCalledTimes(1);
+  });
+  it.each([true, false])("로그아웃 단추: 떠난다고 하면 한 번 보낸다(requestSubmit 이 있는 브라우저 %s)", async (modern) => {
+    let sentForm = 0, held = 0;
+    const form = modern ? { requestSubmit: () => press() } : {};
+    const button = { form, click: () => press() } as unknown as HTMLButtonElement;
+    /** 브라우저가 단추를 누른 것처럼: 막지 않으면 양식을 보낸다 */
+    const press = () => {
+      let stopped = false;
+      if (!modern || !held) logoutClick({ currentTarget: button, preventDefault: () => (stopped = true) });
+      if (stopped) held++;
+      else sentForm++;
+    };
+    const off = unsaved.holdLeave("증빙을 올리는 중입니다.");
+    confirm.mockReturnValue(true);
+    press();
+    await vi.waitFor(() => expect(sentForm).toBe(1));
+    expect([held, confirm.mock.calls.length]).toEqual([1, 1]);
+    off?.();
   });
 });

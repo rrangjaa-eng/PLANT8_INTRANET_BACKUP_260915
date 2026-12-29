@@ -39,6 +39,7 @@ esac
 `, { mode: 0o755 });
   fs.writeFileSync(f("curl"), `#!/usr/bin/env bash\n[ -s "${f("json")}" ] || { echo "curl: (22) 404" >&2; exit 22; }\ncat "${f("json")}"\n`, { mode: 0o755 });
   const r = spawnSync("bash", ["-c", script], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, PROJECT_ID: "" }, encoding: "utf8" });
+  expect(r.stderr, "없는 명령·함수를 부름").not.toContain("command not found");
   return { ...r, calls: fs.existsSync(f("log")) ? fs.readFileSync(f("log"), "utf8") : "" };
 }
 const withCommon = (body: string) => `set -euo pipefail; . "${path.join(root, "deploy/common.sh")}"; ${body}`;
@@ -84,6 +85,7 @@ describe("setup-files.sh", () => {
     expect(grants[0]).toContain(`storage buckets add-iam-policy-binding gs://${BUCKET} --member=${sa("WEB_SA_NAME")} --role=roles/storage.objectUser `);
     expect(grants[1]).toContain(`storage buckets add-iam-policy-binding gs://${BUCKET} --member=${sa("DEPLOY_SA_NAME")} --role=roles/storage.legacyBucketReader `);
     expect(r.stdout).toContain("완료");
+    expect(r.stdout).toContain("자동 배포 계정: 버킷 설정·파일 이름 보기만 줌");
     // 배포가 보는 표시는 웹 계정의 권한을 확인한 뒤에만 붙인다
     const at = (s: string) => r.calls.indexOf(s);
     expect(at("get-iam-policy")).toBeGreaterThan(at("add-iam-policy-binding"));

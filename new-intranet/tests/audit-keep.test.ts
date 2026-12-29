@@ -32,7 +32,13 @@ describe("계좌는 끝 4자리만", () => {
     expect(maskFileName("신한_110-123-456789_통장.pdf")).toBe("신한_***-***-**6789_통장.pdf");
     for (const d of ["–", "—", "−", "·", " – "]) expect(maskFileName(`신한_110${d}123${d}456789.pdf`)).toMatch(/^신한_[*\s-]*\*\*6789\.pdf$/);
     expect(maskNumbersIn("신한 110–123–456789")).not.toContain("110");
-    for (const n of ["IMG_20261229_153012.jpg", "20261229153012.png", "2026-12-29 견적서.pdf", "세금계산서 1204.pdf"]) expect(maskFileName(n)).toBe(n);
+    for (const n of ["IMG_20261229_153012.jpg", "20261229153012.png", "2026-12-29 견적서.pdf", "2026-12-29_15-30-12.jpg", "20261229_153012_1.jpg", "세금계산서 1204.pdf"]) expect(maskFileName(n)).toBe(n);
+    expect(maskFileName("IMG_2026–12–29_15–30–12.jpg")).toBe("IMG_2026-12-29_15-30-12.jpg");
+    // 날짜 뒤에 붙은 계좌는 가리고 날짜는 둔다. 날짜처럼 시작하는 계좌는 통째로 가린다
+    for (const [n, out] of [["신한_20261229–123456789.pdf", "신한_20261229-*****6789.pdf"], ["20261229_110-123-456789.pdf", "20261229_***-***-**6789.pdf"], ["20261229-3456789.pdf", "20261229-***6789.pdf"], ["2010-1212-3456789.pdf", "****-****-***6789.pdf"], ["20261229123456789.pdf", "*************6789.pdf"]]) {
+      expect(maskFileName(n)).toBe(out);
+      expect(maskFileName(out)).toBe(out);
+    }
   });
   it("숫자 끝 4자리만 두고, 은행·예금주·「-」 모양은 그대로, 두 번 가려도 같다", () => {
     expect(maskAccountNo("하나 340-910058-15104 박현석")).toBe("하나 ***-******-*5104 박현석");
