@@ -2,6 +2,7 @@
 import { useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import { withoutFlash } from "@/lib/flashParams";
+import { handsOver } from "./Pop";
 
 /**
  * 완료·오류 안내가 화면에 그려진 뒤 주소창에서 msg·error 를 뗀다. 새로고침·뒤로가기 때 같은 안내가 다시 뜨지 않게 한다.
@@ -15,7 +16,7 @@ export function FlashUrl() {
   const query = useSearchParams().toString();
   useEffect(() => {
     const s = withoutFlash(query);
-    if (s === query) return;
+    if (s === query || handsOver(location.pathname)) return;
     window.history.replaceState(null, "", location.pathname + (s ? `?${s}` : "") + location.hash);
   }, [query]);
   return null;

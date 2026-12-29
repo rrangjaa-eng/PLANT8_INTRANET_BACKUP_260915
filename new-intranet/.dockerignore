@@ -6,3 +6,4 @@ tests
 *.tsbuildinfo
 dist
 deploy/cafe24
+/manuals/src

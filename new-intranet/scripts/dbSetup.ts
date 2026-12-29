@@ -5,9 +5,9 @@ import { pool, rows } from "../src/lib/db";
 import { applySchema } from "../src/lib/schema";
 import { setPassword } from "../src/lib/repo/members";
 
-/** 아직 실행하지 않은 sql/ 파일을 실행한다. 서버가 켜질 때 하는 것과 같은 함수다(src/lib/schema). */
-export async function applyAppTables(log = console.log) {
-  await applySchema(pool(), log, path.join(__dirname, "..", "sql"));
+/** 아직 실행하지 않은 sql/ 파일을 실행한다. 서버가 켜질 때 하는 것과 같은 함수다(src/lib/schema). opt.job 은 가져오기 작업과 되살린 뒤(migrate.ts --after-restore)만 준다 */
+export async function applyAppTables(log = console.log, opt: { job?: boolean } = {}) {
+  await applySchema(pool(), log, path.join(__dirname, "..", "sql"), opt);
 }
 
 /**

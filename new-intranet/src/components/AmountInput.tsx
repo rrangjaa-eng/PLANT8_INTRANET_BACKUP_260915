@@ -43,5 +43,5 @@ export function AmountInput({ value, onValue, neg = false, className = "num", ..
 export function MoneyInput({ defaultValue, allowNegative, ...rest }: Rest & { name: string; defaultValue?: string | number | null; allowNegative?: boolean }) {
   const neg = !!allowNegative;
   const [v, setV] = useState(() => tidyAmount(String(defaultValue ?? "").split(".")[0], neg));
-  return <AmountInput maxLength={20} {...rest} neg={neg} value={v} onValue={setV} />;
+  return <AmountInput {...rest} neg={neg} value={v} onValue={setV} />;
 }

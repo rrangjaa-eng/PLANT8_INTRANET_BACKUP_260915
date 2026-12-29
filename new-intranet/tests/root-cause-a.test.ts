@@ -55,13 +55,13 @@ describe("표 만들기(마이그레이션)", () => {
 describe("전환 상태", () => {
   const setCut = (status: string, message: string | null, fromBroken = 0) =>
     exec(
-      "INSERT INTO app_cutover (id, status, message, from_broken) VALUES (1, ?, ?, ?) AS n ON DUPLICATE KEY UPDATE status = n.status, message = n.message, from_broken = n.from_broken",
+      "INSERT INTO app_cutover (id, status, message, from_broken, base_ref) VALUES (1, ?, ?, ?, '') AS n ON DUPLICATE KEY UPDATE base_ref = n.base_ref, status = n.status, message = n.message, from_broken = n.from_broken",
       [status, message, fromBroken],
     );
 
   it("멈춘 전환을 다시 예약한 뒤 메시지 글자가 바뀌어도 취소하면 멈춤으로 돌아간다", async (ctx) => {
     if (!up) return ctx.skip();
-    const { cancelCutover, getCutover } = await import("@/lib/cutover");
+    const { cancelCutover, cutoverSeen, getCutover } = await import("@/lib/cutover");
     await setCut("broken", "시험 멈춤");
     expect(await reqCut({ neo_id: "__t", neo_name: "시험" })).toBeNull();
     const req = await getCutover();
@@ -69,26 +69,26 @@ describe("전환 상태", () => {
     expect(req?.from_broken).toBe(1);
     expect(req?.message).toBe("시험 멈춤"); // 왜 멈췄는지는 그대로 보인다
     await exec("UPDATE app_cutover SET message = '아무 글자' WHERE id = 1");
-    expect(await cancelCutover()).toBe(true);
+    expect(await cancelCutover(cutoverSeen(await getCutover()))).toBeNull();
     expect((await getCutover())?.status).toBe("broken");
   });
 
   it("멈춘 적 없는 예약은 메시지가 옛 머리말로 시작해도 취소하면 「취소」", async (ctx) => {
     if (!up) return ctx.skip();
-    const { cancelCutover, getCutover } = await import("@/lib/cutover");
+    const { cancelCutover, cutoverSeen, getCutover } = await import("@/lib/cutover");
     await setCut("failed", null);
     expect(await reqCut({ neo_id: "__t", neo_name: "시험" })).toBeNull();
     await exec("UPDATE app_cutover SET message = '[멈춘 전환을 다시 예약함] 글자만' WHERE id = 1");
-    expect(await cancelCutover()).toBe(true);
+    expect(await cancelCutover(cutoverSeen(await getCutover()))).toBeNull();
     expect((await getCutover())?.status).toBe("canceled");
   });
 
   it("명령줄 실행: 멈춘 뒤 다시 예약한 상태에서 시작해 실패하면 멈춤, 처음부터 정상이던 것은 실패", async (ctx) => {
     if (!up) return ctx.skip();
-    const { markCutoverRunning, finishCutover, getCutover } = await import("@/lib/cutover");
+    const { markCutoverRunning, finishCutover, getCutover, takeCutover } = await import("@/lib/cutover");
     await setCut("broken", "시험 멈춤");
     expect(await reqCut({ neo_id: "__t", neo_name: "시험" })).toBeNull();
-    await markCutoverRunning();
+    await takeCutover();
     expect((await getCutover())?.from_broken).toBe(1);
     await finishCutover(false, "백업 실패");
     expect((await getCutover())?.status).toBe("broken");
@@ -96,6 +96,22 @@ describe("전환 상태", () => {
     await markCutoverRunning();
     await finishCutover(false, "백업 실패");
     expect((await getCutover())?.status).toBe("failed");
+  });
+
+  it("명령줄 실행은 끝난 앞 예약의 시각을 물려받지 않고, 기다리는 예약을 지나쳐 시작하지 않는다(육-03, 칠-02)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { markCutoverRunning, getCutover } = await import("@/lib/cutover");
+    for (const status of ["failed", "canceled", "broken"]) {
+      await setCut(status, null);
+      await exec("UPDATE app_cutover SET requested_at = '2026-01-01 10:00:00', requested_by = '__t', requested_name = '시험' WHERE id = 1");
+      const c = await markCutoverRunning();
+      expect([status, c.requested_at! > "2026-01-01 10:00:00", c.requested_at! <= c.started_at!, c.requested_by, c.requested_name]).toEqual([status, true, true, null, null]);
+    }
+    await setCut("canceled", null);
+    expect(await reqCut({ neo_id: "__t", neo_name: "시험" })).toBeNull();
+    const booked = await getCutover();
+    await expect(markCutoverRunning()).rejects.toThrow("예약");
+    expect(await getCutover()).toEqual(booked);
   });
 
   it("옛 머리말 글자는 018 이 칸으로 옮기고 지운다", async (ctx) => {

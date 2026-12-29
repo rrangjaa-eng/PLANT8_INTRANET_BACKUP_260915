@@ -1,0 +1,182 @@
+// 그림 찍기. build1~3 이 만든 자료에서 시작하고, 차례대로 결재·이월·잠금을 만들어 가며 찍는다(그래서 순서를 바꾸지 않는다).
+// 묶음 이름을 주면 그 묶음만 돈다: node shots.js staff phone
+const L = require('./lib');
+const { execFileSync } = require('child_process');
+const OUT = __dirname + '/shots/';
+const PC = { dsf: 2 }, PH = { w: 390, h: 800, dsf: 2, mobile: true };
+const T = '세금계산서, 현금영수증';
+const log = (...a) => console.log(...a);
+// 화면으로는 만들 수 없는 모습(업체 계좌가 뒤에 바뀜, 팀장이 빠짐)만 자료를 바로 고친다.
+const sql = q => execFileSync('mysql', ['--default-character-set=utf8mb4', '-h', process.env.DB_HOST, '-P', process.env.DB_PORT || '3306', '-u', process.env.DB_USER, process.env.DB_NAME, '-e', q], { env: { ...process.env, MYSQL_PWD: process.env.DB_PASSWORD } });
+async function shot(p, name, o = {}) {
+  await p.evaluate(() => document.activeElement && document.activeElement.blur()); await p.waitForTimeout(250);
+  if (o.view || o.full) return p.screenshot({ path: OUT + name + '.png', fullPage: !!o.full });
+  const loc = typeof o.sel === 'object' ? o.sel : p.locator(o.sel || '.box').first();
+  await loc.screenshot({ path: OUT + name + '.png' });
+}
+async function clipU(p, sels, name, pad = 14) {
+  await p.waitForTimeout(200);
+  const rs = [];
+  for (const s of sels) rs.push(await p.locator(s).first().evaluate(e => { const q = (e.closest('label') || e).getBoundingClientRect(); return { x: q.left + scrollX, y: q.top + scrollY, r: q.right + scrollX, b: q.bottom + scrollY }; }));
+  const x = Math.min(...rs.map(r => r.x)), y = Math.min(...rs.map(r => r.y)), r = Math.max(...rs.map(r => r.r)), b = Math.max(...rs.map(r => r.b));
+  await p.screenshot({ path: OUT + name + '.png', fullPage: true, clip: { x: Math.max(0, x - pad), y: Math.max(0, y - pad), width: r - x + pad * 2, height: b - y + pad * 2 } });
+}
+const money4 = ['[name=supply]', '[name=tax]', '[name=tax_amount]', '[name=pay_money]'];
+async function ledger(p, year, find, sales, cost, memo) {
+  await L.go(p, `/ledger?year=${year}&find=${encodeURIComponent(find)}`);
+  await p.fill('[name=sales]', sales); await p.fill('[name=cost]', cost); await p.fill('[name=memo]', memo);
+  await L.sub(p, 'tr:has([name=sales]) button[type=submit]'); return L.flash(p);
+}
+async function addRow(p, i, v) {
+  await p.locator('button:has-text("항목 추가")').first().click(); await p.waitForTimeout(300);
+  const row = p.locator('[name=n_execute]').nth(i).locator('xpath=ancestor::tr');
+  await row.locator('[name=n_cate1]').selectOption({ index: 1 });
+  await row.locator('[name=n_cate2_text]').fill(v.c2);
+  await row.locator('[name=n_price]').fill(String(v.price || 0));
+  if (v.days) await row.locator('[name=n_days]').fill(String(v.days));
+  await row.locator('[name=n_execute]').fill(String(v.exe));
+  if (v.company) await row.locator('[name=n_company]').fill(v.company);
+  if (v.adj) await row.locator('.adjust-pick input[type=checkbox]').check();
+  if (v.remark) await row.locator('[name=n_remark]').fill(v.remark);
+  await p.keyboard.press('Tab'); await p.waitForTimeout(200);
+}
+const pick = async (s, text) => s.selectOption(await s.evaluate((e, t) => [...e.options].find(o => o.text.includes(t)).value, text));
+
+const STEP = {
+  staff: () => L.as('staff1', async p => {
+    await L.go(p, '/projects?gyear=2026'); await shot(p, 'staff-home', { view: 1 }); await shot(p, 'staff-projects');
+    await p.locator('tbody tr').filter({ hasText: '[26002]' }).locator('button:has-text("복사"), a:has-text("복사")').first().click(); await p.waitForTimeout(400); await shot(p, 'project-copy', { sel: 'dialog[open]' });
+    await L.go(p, '/projects/new');
+    await p.selectOption('[name=client]', 'HBB');
+    for (const [k, v] of Object.entries({ client_name: '정부장', projectname: '한빛은행 신년 VIP 간담회', start_date: '2027-01-22', end_date: '2027-01-22', place: '예시호텔 연회장', targetsize: 'VIP 고객 60명', quotation: '15000000' })) await p.fill(`[name=${k}]`, v);
+    await shot(p, 'project-new');
+    await L.go(p, '/projects/1/quotation'); await shot(p, 'quotation');
+    await L.go(p, '/projects/1/lines'); await shot(p, 'lines');
+    await addRow(p, 0, { c2: '통역 장비', price: 1500000, days: 2, exe: 2400000, company: '샘플영상' }); await shot(p, 'lines-new');
+    await L.go(p, '/payments/request?num=11');
+    await p.fill('[name=pay_date]', '2026-12-31'); await p.waitForTimeout(200); await p.selectOption('[name=date_reason_pick]', '행사 전에 지급 필요');
+    await shot(p, 'request');
+    await L.go(p, '/payments/request?num=11'); await p.selectOption('[name=tax]', '사업소득'); await clipU(p, money4, 'request-tax-biz');
+    await p.selectOption('[name=tax]', T); await clipU(p, money4, 'request-tax-vat');
+    await L.go(p, '/payments/request?num=10'); await shot(p, 'request-rejected');
+    await L.go(p, '/payments?gyear=2026'); await shot(p, 'payments-staff');
+    await L.go(p, '/projects/2/preview'); await shot(p, 'report');
+    await L.fillCard(p, { event: 1, c1: 38, c2: '현장 진행비', card: 1, rows: [['예시편의점', '32000', '현장 생수·간식', '2026-12-10', '최기획'], ['예시식당', '96000', '스태프 점심 8명', '2026-12-10', '정사원']] }); await shot(p, 'card-new');
+    await L.go(p, '/partners?new=1');
+    for (const [k, v] of Object.entries({ company: '예시렌탈', biz_no: '000-00-00000' })) await p.fill(`[name=${k}]`, v).catch(e => log('partner', k, e.message.slice(0, 80)));
+    await shot(p, 'partners');
+    await L.go(p, '/search?q=' + encodeURIComponent('예시')); await shot(p, 'search');
+  }, PC),
+  lead: () => L.as('lead1', async p => {
+    await L.go(p, '/inbox'); await shot(p, 'inbox-lead2');
+    await L.go(p, '/payments?gyear=2026'); await L.payRow(p, 8).locator('details.reject summary').click(); await L.payRow(p, 8).locator('[name=reason_pick]').selectOption('금액이 견적·계약과 다름'); await shot(p, 'payments-lead-reject');
+    await L.go(p, '/projects?gyear=2026'); await shot(p, 'projects-lead');
+  }, PC),
+  narrow: () => L.as('lead1', async p => { await L.go(p, '/projects?gyear=2026'); await shot(p, 'projects-narrow', { view: 1 }); }, { w: 1200, h: 760, dsf: 2 }),
+  manage: () => L.as('manage', async p => {
+    await L.go(p, '/projects?gyear=2026'); await shot(p, 'manage-home', { view: 1 }); await shot(p, 'projects-manage');
+    await L.go(p, '/payments?gyear=2026'); await shot(p, 'payments-manage');
+    await L.go(p, '/payments/request?num=12'); await shot(p, 'request-manage');
+    await L.go(p, '/projects/4/edit'); await shot(p, 'project-edit-invoice-pre');
+    await L.go(p, '/projects/carry?year=2026'); await shot(p, 'carry-pre');
+    log(await L.projAct(p, 26003));
+  }, PC),
+  ceo: () => L.as('ceo', async p => {
+    await L.go(p, '/projects?gyear=2026'); await shot(p, 'ceo-home', { view: 1 }); await shot(p, 'projects-ceo');
+    await L.go(p, '/inbox'); await shot(p, 'inbox-ceo');
+    await L.go(p, '/payments?gyear=2026'); await shot(p, 'payments-ceo');
+    await L.go(p, '/payments/request?num=9'); await shot(p, 'request-ceo');
+  }, PC),
+  admin: () => L.as('manage', async p => {
+    await L.go(p, '/projects/carry?year=2026');
+    await L.sub(p, p.locator('tbody tr').filter({ hasText: '[26004]' }).locator('button:has-text("이월 확정")')); log(await L.flash(p));
+    await L.go(p, '/projects/carry?year=2026&state=all'); await shot(p, 'carry-post');
+    await L.go(p, '/projects?gyear=2027'); await shot(p, 'projects-2027');
+    await L.go(p, '/projects/4/edit'); await shot(p, 'project-edit-carried');
+    log(await ledger(p, 2026, '발표회', '59000000', '43100000', '퀵·주차비 현금 지출 300,000'));
+    await L.go(p, `/ledger?year=2026&find=${encodeURIComponent('대리점')}`); await p.fill('[name=sales]', '17000000'); await p.fill('[name=cost]', '10200000'); await shot(p, 'ledger-find');
+    await L.sub(p, 'tr:has([name=sales]) button[type=submit]');
+    await ledger(p, 2026, '킥오프', '10000000', '0', ''); await ledger(p, 2026, '한빛은행', '30000000', '0', '');
+    await L.go(p, '/ledger?year=2026'); await shot(p, 'ledger');
+    await p.emulateMedia({ media: 'print' }); await p.setViewportSize({ width: 1123, height: 794 }); await shot(p, 'ledger-print', { full: 1 }); await p.emulateMedia({ media: 'screen' }); await p.setViewportSize({ width: 1440, height: 900 });
+    await L.go(p, '/ledger?tab=basis&year=2026'); await shot(p, 'ledger-basis');
+    await L.go(p, '/members'); await shot(p, 'members');
+    await L.go(p, await p.locator('tr', { hasText: 'lead1' }).locator('a', { hasText: '수정' }).first().getAttribute('href')); await shot(p, 'member-edit');
+    await L.go(p, '/settings'); for (const i of ['notice', 'years', 'teams', 'payment', 'mail', 'login', 'screen']) await shot(p, 'settings-' + i, { sel: '#' + i }).catch(e => log('settings', i, e.message.slice(0, 80)));
+    await L.go(p, '/settings/sync'); await shot(p, 'sync', { full: 1 });
+    await L.go(p, '/profile'); await shot(p, 'profile');
+    // 카드·비용 분류 「사용 중지」
+    await L.go(p, '/cards/master?new=1'); await p.fill('[name=card_name]', '법인카드 4 (예전 카드)'); await p.fill('[name=card_num]', '6666'); await L.sub(p, 'form:has([name=card_num]) button:has-text("등록")'); log(await L.flash(p));
+    await L.go(p, '/cards/master'); await L.sub(p, p.locator('tbody tr').filter({ hasText: '6666' }).locator('button:has-text("사용 중지")')); log(await L.flash(p));
+    await L.go(p, '/cards/master'); await shot(p, 'cards-master-manage');
+    await L.go(p, '/settings/categories'); await L.sub(p, p.locator('tr', { has: p.locator('td:text-is("FOLLOW UP")') }).locator('button:has-text("사용 중지")')); log(await L.flash(p));
+    await L.go(p, '/settings/categories?c1=31'); await L.sub(p, p.locator('#detail tr', { has: p.locator('input[value="Leaflet"]') }).locator('button:has-text("사용 중지")')); log(await L.flash(p));
+    await L.go(p, '/settings/categories'); await shot(p, 'categories', { full: 1 });
+    await L.go(p, '/settings/categories?c1=31'); await shot(p, 'categories-sub', { sel: '#detail' });
+  }, PC),
+  ledgerCeo: () => L.as('ceo', async p => { await L.go(p, '/ledger?year=2026'); await shot(p, 'ledger-ceo'); await L.go(p, '/ledger?tab=basis&year=2026'); await shot(p, 'ledger-basis-ceo'); }, PC),
+  phone: async () => {
+    for (const id of ['staff1', 'lead1', 'manage', 'ceo']) await L.as(id, async p => {
+      await L.go(p, '/inbox'); await shot(p, `m-${id}-home`, { view: 1 });
+      await L.go(p, '/projects?gyear=2026'); await shot(p, `m-${id}-projects`, { view: 1 });
+      await L.go(p, '/payments?gyear=2026'); await shot(p, `m-${id}-payments`, { view: 1 });
+      await p.locator('button:has-text("전체"):visible').last().click(); await p.waitForTimeout(400); await shot(p, `m-${id}-menu`, { view: 1 });
+    }, PH);
+  },
+  // 팀장 승인 뒤 수정, 업체 계좌 바뀜, 팀장이 없어 멈춘 건
+  stuck: async () => {
+    log(await L.as('staff1', p => L.projAct(p, 26001)), await L.as('lead1', p => L.projAct(p, 26001)));
+    await L.as('staff1', async p => {
+      await L.go(p, '/projects/1/edit'); await p.fill('[name=place]', '예시호텔 그랜드볼룸 A홀');
+      await L.sub(p, 'form.form-grid .actions button[type=submit]'); log(await L.flash(p));
+      await shot(p, 'reopen-flash', { sel: p.locator('.flash').filter({ hasText: '팀장 승인' }) });
+    }, PC);
+    // 앱의 savePartnerAccount 처럼 두 곳(나눈 값·옛 한 칸)을 함께 바꾼다.
+    sql("UPDATE app_partner_account a JOIN fone_partners p ON p.num = a.partner_num SET a.account_no='220-000-009999', a.raw=CONCAT(a.bank,' 220-000-009999 ',a.holder), p.account_number=CONCAT(a.bank,' 220-000-009999 ',a.holder) WHERE p.company='샘플영상'");
+    await L.as('staff3', async p => {
+      await L.newProject(p, { client: 'SMP', contact: '이차장', name: '샘플제약 봄 워크숍', from: '2026-12-22', place: '예시호텔 세미나실', target: '임직원 40명', pre: 9000000 }); log(await L.flash(p));
+      await L.go(p, '/projects/7/lines'); await addRow(p, 0, { c2: '워크숍 진행 키트', price: 800000, exe: 800000, company: '가나다인쇄' });
+      await L.sub(p, 'button:has-text("일괄 저장")'); log(await L.flash(p));
+      const n = await p.$$eval('input[name=l_num]', es => Math.max(...es.map(e => +e.value)));
+      await L.request(p, 7, n, { tax: T, remark: '워크숍 진행 키트 제작' }); log(await L.flash(p));
+      log(await L.projAct(p, 26006));
+    });
+    sql("UPDATE fone_member SET neo_manager='' WHERE neo_id='lead2'");
+    await L.as('manage', async p => {
+      await L.go(p, '/inbox'); await shot(p, 'inbox-manage2'); await shot(p, 'inbox-stuck-pay', { sel: 'section[aria-labelledby=inbox-stuck-pay]' });
+      await L.go(p, '/payments/request?num=7'); await shot(p, 'request-accdiff');
+      await L.go(p, '/projects?gyear=2026'); await shot(p, 'projects-stuck');
+      await L.go(p, '/projects/2/lines'); await p.locator('button:has-text("조정 항목 추가")').first().click(); await p.waitForTimeout(300); await shot(p, 'lines-adjust-locked');
+    }, PC);
+  },
+  adjust: () => L.as('staff1', async p => {
+    await L.go(p, '/projects/6/lines');
+    await addRow(p, 0, { c2: '음향 장비 환불', exe: -50000, remark: '업체 환불(무선 마이크 2대 미사용)' });
+    await addRow(p, 1, { c2: '현수막 추가분', exe: 30000, adj: true, remark: '실행가 적게 입력, 출금은 맞게 나감' });
+    await L.sub(p, 'button:has-text("일괄 저장")'); log(await L.flash(p));
+    await L.go(p, '/projects/6/lines'); await addRow(p, 0, { c2: '케이터링 할인', exe: -20000 }); await shot(p, 'lines-adjust');
+  }, PC),
+  reserve: () => L.as('manage', async p => {
+    await L.go(p, '/settings#reserve'); await L.sub(p, '#reserve button:has-text("메뉴 열기")');
+    await L.go(p, '/reserve/new');
+    await pick(p.locator('select[name=client_num]'), '가나다모터스');
+    for (const [k, v] of Object.entries({ issue_date: '2026-12-05', total: '15000000', bill_memo: '2027년 상반기 행사용 선결제', po_no: 'PO-2026-0101', amount: '10000000' })) await p.fill(`[name=${k}]`, v);
+    await shot(p, 'reserve-new', { sel: 'form.panel' });
+    await L.sub(p, 'form.panel button[type=submit]:has-text("등록")'); log(await L.flash(p));
+    await L.go(p, '/reserve?tab=each'); const bill = await p.locator('tbody a[href^="/reserve/bill/"]').first().getAttribute('href');
+    await L.go(p, bill); await p.fill('[name=po_no]', 'PO-2026-0102'); await p.fill('[name=amount]', '5000000'); await pick(p.locator('select[name=from_pro_num]').last(), '[26003]');
+    await L.sub(p, 'button:has-text("PO별 리저브 등록")'); await L.go(p, bill); await shot(p, 'reserve-bill', { full: 1 });
+    await L.go(p, '/reserve?tab=each'); await p.locator('tbody a:has-text("PO-2026-0101")').click(); await p.waitForLoadState('networkidle');
+    const use = async (won, code, basis) => { await p.selectOption('[name=kind]', '사용'); await p.fill('[name=use_amount]', won); await pick(p.locator('select[name=pro_num]').last(), `[${code}]`); await p.fill('[name=basis]', basis); await L.sub(p, 'form:has([name=use_amount]) button:has-text("등록")'); };
+    await use('6500000', 26001, '클라이언트 메일 2026.12.20'); await L.sub(p, 'tbody button:has-text("확정")'); await use('1000000', 26004, '클라이언트 메일 2026.12.22');
+    await shot(p, 'reserve-po', { full: 1 });
+    for (const [q, n] of [['', 'clients'], ['?tab=each', 'each'], ['?tab=project', 'project']]) { await L.go(p, '/reserve' + q); await shot(p, 'reserve-' + n); }
+    await L.go(p, '/settings#reserve'); await shot(p, 'reserve-settings', { sel: '#reserve' });
+  }, PC),
+  // 여러 작업을 한 뒤라 기록이 가장 많다. 계좌 열람 기록이 보이게 업체 화면을 먼저 연다.
+  audit: () => L.as('manage', async p => { await L.go(p, '/partners'); await L.go(p, '/settings/audit'); await shot(p, 'audit', { full: 1 }); }),
+};
+(async () => {
+  const want = process.argv.slice(2);
+  for (const [k, f] of Object.entries(STEP)) if (!want.length || want.includes(k)) { log('---', k); await f(); }
+})().catch(e => { console.error(e); process.exit(1); });

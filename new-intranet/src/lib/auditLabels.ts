@@ -17,43 +17,48 @@ export const KIND_LABEL: Record<AuditKind, string> = {
 };
 
 /** 검색 칸에 보여 줄 작업 이름 */
-export const ACTIONS = ["추가", "수정", "삭제", "복사", "승인요청", "승인", "승인취소", "반려", "사용 중지", "다시 사용", "로그인", "로그인 실패", "열람", "기록 실패"] as const;
+export const ACTIONS = ["추가", "수정", "삭제", "복사", "승인요청", "요청 취소", "승인", "승인취소", "반려", "사용 중지", "다시 사용", "내 행사 아님", "로그인", "로그인 실패", "로그인 잠김", "잠금 풀기", "모든 기기 로그아웃", "열람", "기록 실패"] as const;
 
 const COMMON: Record<string, string> = {
   num: "번호", pro_num: "프로젝트 번호", writeid: "등록자 아이디", writeID: "등록자 아이디", writer: "등록자",
   cate1_num: "대분류 번호", cate1_name: "대분류", cate1_align: "대분류 순서", cate2_num: "소분류 번호", cate2_name: "소분류", cate2_align: "소분류 순서",
-  card_num: "카드번호", card_name: "카드명", neo_team: "국", neo_subteam: "팀",
+  card_num: "카드번호", card_name: "카드명", neo_team: "국", neo_subteam: "팀", app_date: "등록 시각", stopped: "사용 중지(1)/사용 중(0)",
 };
 
 const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
   project: {
     client: "클라이언트 코드", client_kor: "클라이언트", client_name: "클라이언트 담당자", team: "국", subteam: "팀",
-    project_edate: "행사 시작일", project_quotation: "사전견적", project_date: "행사일", project_place: "장소", project_target: "대상",
+    project_edate: "행사 시작일", project_quotation: "사전견적", project_date: "행사일", project_place: "장소", project_target: "규모",
     project_name: "행사명", invoice_money: "계산서 금액", invoice_date: "계산서 발행일", invoice_price: "계산서 합계",
     confirm_manager: "승인요청", confirm_kuckjang: "팀장 승인", confirm_admin: "관리팀 승인", confirm_ceo: "대표 승인",
-    carry_year: "이월된 해", ledger_sales: "회계 원장 매출", ledger_cost: "회계 원장 비용", ledger_memo: "대조표 비용 메모", project_appdate: "등록일", po_gbn: "PO 구분", po_number: "PO 번호", description: "비고", common_project: "공통 프로젝트",
+    carry_year: "이월된 해", kept_year: "「이월 안 함」으로 정한 해", ledger_rows: "회계 원장 대조표", ledger_sales: "회계 원장 매출", ledger_cost: "회계 원장 비용", ledger_memo: "대조표 비용 메모", project_appdate: "등록일", po_gbn: "PO 구분", po_number: "PO 번호", description: "비고", common_project: "공통 프로젝트",
   },
   line: {
     quo_price: "단가", quo_soo: "수량", quo_day: "일수", quo_expect: "견적가", quo_execute: "실행가", quo_benefit: "매출이익",
     quo_company: "업체", quo_remark: "비고", pay_send: "페이먼트 여부", pay_status: "지급 상태",
+    // 견적 항목의 card_num 은 카드번호가 아니라 딸린 법인카드 사용 내역의 번호다. _text 는 화면에 보이는 글(repo/lines LINE_COLS)
+    card_num: "법인카드 사용 번호", company_text: "화면에 보이는 업체", remark_text: "화면에 보이는 비고",
   },
   payment: {
     pay_wirteid: "등록자 아이디", paywrite_name: "등록자", quo_num: "견적 항목 번호", com_num: "업체 번호", com_name: "업체",
     pay_money: "지급 금액", pay_name: "업체 담당자", pay_phone: "연락처", pay_date: "지급희망일", pay_account: "계좌", remark: "세부사항",
     attach_file: "첨부", tax: "세금", pay_success: "지급 완료", pay_low_title: "지급 내용",
     REQ_MANAGER: "팀장 결재", REQ_MANAGER_ID: "팀장 아이디", REQ_MANAGER_NAME: "팀장 이름", REQ_KUKJANG: "국장 결재", REQ_KUKJANG_ID: "국장 아이디",
-    REQ_BONBU: "본부 결재", REQ_ADMIN: "관리팀 결재", REQ_CEO: "대표 결재", pro_team: "국", pro_team_mem: "팀", PAY_STATUS: "진행 상태",
-    pay_due: "지급예정일", payment_gbn: "지급 구분", REQ_CEO_DATE: "대표 결재일", REQ_ADMIN_DATE: "관리팀 결재일",
+    REQ_BONBU: "본부 결재", REQ_ADMIN: "관리팀 결재", REQ_CEO: "대표 결재", pro_team: "담당 팀", pro_team_mem: "팀", PAY_STATUS: "진행 상태",
+    pay_due: "지급예정일", pay_supply: "공급가", pay_tax_amount: "세액", pay_date_reason: "지급희망일 사유", payment_gbn: "지급 구분", REQ_CEO_DATE: "대표 결재일", REQ_ADMIN_DATE: "관리팀 결재일",
+    line_nums: "견적 항목 번호", approver_team: "결재할 팀", see_team: "결재할 팀(승인 뒤에는 결재한 팀)",
+    body_account: "입금 계좌", body_amount: "공급가·세액", body_reason: "지급희망일 사유",
   },
   card: {
     card_gbn: "카드", gubun: "구분", event_num: "프로젝트 번호", event_tit: "행사명", event_date: "행사일",
-    used_name: "사용자", used_date: "사용일", used_reason: "사용 내역", used_remark: "비고", used_money: "금액", used_use: "용도", sep_date: "정산일",
+    used_name: "사용자", used_date: "사용일", used_reason: "업체", used_remark: "사용 내용", used_money: "금액", used_use: "용도", sep_date: "정산일",
   },
+  cardMaster: { stopped: "사용 중지" },
   client: { partner_name: "클라이언트 이름", partner_id: "클라이언트 코드" },
-  partner: { company: "업체명", contact_name: "담당자", contact_phone: "전화", contact_hphone: "휴대전화", account_number: "계좌" },
+  partner: { company: "업체명", contact_name: "담당자", contact_phone: "전화", contact_hphone: "휴대전화", account_number: "계좌", bank: "은행", account_no: "계좌번호", holder: "예금주", biz_no: "사업자등록번호", no_biz: "사업자 아님", stopped: "사용 중지" },
   member: {
     neo_no: "직원 번호", neo_id: "아이디", neo_name: "이름", neo_mail: "메일", neo_group: "그룹", neo_position: "직위",
-    neo_auth: "로그인 허용(1)/차단(0)", neo_manager: "결재 역할",
+    neo_auth: "로그인 허용(1)/차단(0)", neo_manager: "결재 역할", enter_date: "마지막 로그인",
   },
   setting: {
     yearFrom: "연도 칸 첫 해", yearTo: "연도 칸 마지막 해",
@@ -61,7 +66,7 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
     mailOn: "반려 메일 발송", mailPrefix: "메일 제목 머리말", smtpHost: "메일 서버 주소", smtpPort: "메일 포트", smtpUser: "메일 계정",
     smtpPass: "메일 비밀번호", mailFrom: "보내는 주소", siteUrl: "인트라넷 주소", sessionHours: "로그인 유지 시간",
     passMin: "비밀번호 최소 글자 수", perProjects: "프로젝트 목록 페이지당 건수", perPayments: "페이먼트 목록 페이지당 건수", perCards: "법인카드 목록 페이지당 건수",
-    perPartners: "업체 목록 페이지당 건수", perAudit: "변경 기록 페이지당 건수", siteName: "화면 이름", siteShort: "짧은 이름", reserveOn: "리저브 메뉴",
+    perPartners: "업체 목록 페이지당 건수", perAudit: "변경 기록 페이지당 건수", siteName: "화면 이름", notice: "공지", noticeUntil: "공지 종료일", siteShort: "짧은 이름", reserveOn: "리저브 메뉴",
   },
   reserve: {
     client_num: "클라이언트 번호", client: "클라이언트", issue_date: "계산서 발행일", total: "계산서 금액", memo: "메모",
@@ -69,8 +74,22 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
     from_pro_num: "발생 프로젝트 번호", from_project: "발생 프로젝트",
     reserve_id: "PO별 리저브 번호", kind: "종류", project: "프로젝트", state: "상태", basis: "근거",
   },
-  category: { cate_num: "대분류 번호", cate_title: "대분류 이름", NUM: "번호", CATE_NUM: "대분류 번호", CATE_TIT: "대분류", SUBCATE_TIT: "소분류 이름", SUBCATE_ALIGN: "순서", CATE_DIVISION: "구분" },
+  category: { cate_num: "대분류 번호", cate_title: "대분류 이름", NUM: "번호", CATE_NUM: "대분류 번호", CATE_TIT: "대분류", SUBCATE_TIT: "소분류 이름", SUBCATE_ALIGN: "순서", CATE_DIVISION: "구분", stopped: "사용 중지" },
 };
+
+/**
+ * 화면에 보이려고 읽을 때 만든 칸. 직원이 적은 값이 아니고(같은 내용이 업체·비고·등록 항목에 있다) 기록에 뜻이 없어 변경 기록 화면에서 뺀다.
+ * line: 업체·비고를 읽기 좋게 바꾼 글자(repo/lines LINE_COLS) · payment: 지금 팀장 아이디, 프로젝트의 지금 담당 팀·공통 여부, 묶인 항목의 지문(repo/payments PAYMENT_SELECT)
+ */
+const DERIVED: Partial<Record<string, readonly string[]>> = { line: ["company_text", "remark_text"], payment: ["leader_now", "project_team", "pro_common", "body_lines"] };
+export const isDerived = (kind: string, key: string): boolean => DERIVED[kind]?.includes(key) ?? false;
+
+/**
+ * 전환 전 시험 기간의 기록인가. 전환하면 업무 자료가 예전 인트라넷 것으로 바뀌고 변경 기록만 남아,
+ * 그 앞 기록의 프로젝트 번호는 지금 같은 번호의 다른 프로젝트일 수 있다(repo/lastEdit AFTER_CUTOVER 와 같은 경계)
+ */
+export const isTrialRecord = (at: string, cut: { status: string; finished_at: string | null } | null): boolean =>
+  cut?.status === "done" && !!cut.finished_at && at < cut.finished_at;
 
 export const fieldLabel = (kind: string, key: string): string => BY_KIND[kind as AuditKind]?.[key] ?? COMMON[key] ?? key;
 

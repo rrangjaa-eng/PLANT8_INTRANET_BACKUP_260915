@@ -1,10 +1,13 @@
 "use client";
 import { useEffect } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { withoutFlash } from "@/lib/flashParams";
-import { REFILLED, SENT } from "./ActionForm";
+import { listCond, withoutFlash } from "@/lib/flashParams";
+import { SENT } from "./ActionForm";
+import { popsOut } from "./Pop";
+import { dropDirty, guarded, isDirty, markDirty, syncDirty, unmarkDirty } from "./dirtyForms";
+import { keptForReload } from "./FormKeeper";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
-import { pageHeld, UNSAVED_ATTR, UNSAVED_EVENT, UNSAVED_RECHECK } from "@/lib/unsaved";
+import { UNSAVED_RECHECK } from "@/lib/unsaved";
 
 /**
  * 입력 화면 보호.
@@ -16,17 +19,14 @@ import { pageHeld, UNSAVED_ATTR, UNSAVED_EVENT, UNSAVED_RECHECK } from "@/lib/un
  *     목록에 오기 전 화면으로 가고, 다른 화면에 갔다가 뒤로 오면 검색한 목록이 그대로 나온다.
  *  5) 뒤로·앞으로 가서 나온 화면의 검색 칸은 그 화면 주소의 조건으로 되돌린다.
  * 저장을 눌렀다고 적던 내용 표시를 바로 지우지 않는다. 저장이 끝나 오류 안내 없이 돌아왔을 때(SENT) 지운다.
- * 오류로 돌아오면 적은 내용은 아직 저장되지 않았으므로 계속 묻고, FormKeeper 가 되살려 채운 폼(REFILLED)도 적던 중으로 센다.
+ * 오류로 돌아오면 적은 내용은 아직 저장되지 않았으므로 계속 묻고, FormKeeper 가 되살려 채운 폼도 적던 중으로 센다(dirtyForms).
  *  6) 적던 폼이 있거나 서버가 다시 채워 보낸 화면(UnsavedPage)이면 <html> 에 「저장 전」 표시를 달아 인쇄를 막는다 (lib/unsaved).
  */
 const LEAVE = "저장하지 않은 입력이 있습니다. 이 화면을 떠나면 적은 내용이 사라집니다. 떠날까요?";
 const TEXT_SKIP = new Set(["hidden", "submit", "button", "reset", "checkbox", "radio", "file", "image"]);
 
-const guarded = (form: HTMLFormElement | null): form is HTMLFormElement =>
-  !!form && !isGet(form) && location.pathname !== "/login" && form.dataset.enterSubmit === undefined;
-
-function nextField(form: HTMLFormElement, from: Element): El | null {
-  const list = Array.from(form.elements).filter((e): e is El => {
+function nextField(all: Iterable<Element>, from: Element): El | null {
+  const list = Array.from(all).filter((e): e is El => {
     if (e instanceof HTMLInputElement) {
       if (TEXT_SKIP.has(e.type) || e.readOnly) return false;
     } else if (!(e instanceof HTMLSelectElement || e instanceof HTMLTextAreaElement)) return false;
@@ -45,21 +45,6 @@ type NavEvent = Event & { navigationType: string; destination: { sameDocument: b
 
 let first = true;
 
-/** 적던 폼 모음. 바뀔 때마다 「저장 전」 표시(인쇄 막기)를 맞춘다 */
-class DirtyForms extends Set<HTMLFormElement> {
-  sync() {
-    for (const f of this) if (!f.isConnected) super.delete(f);
-    const on = this.size > 0 || pageHeld();
-    const html = document.documentElement;
-    if (on === html.hasAttribute(UNSAVED_ATTR)) return;
-    html.toggleAttribute(UNSAVED_ATTR, on);
-    window.dispatchEvent(new Event(UNSAVED_EVENT));
-  }
-  add(f: HTMLFormElement) { super.add(f); this.sync(); return this; }
-  delete(f: HTMLFormElement) { const had = super.delete(f); this.sync(); return had; }
-  clear() { super.clear(); this.sync(); }
-}
-
 export function InputGuard() {
   const pathname = usePathname();
   // 같은 화면인지는 안내 칸(msg·error)을 빼고 본다: 안내를 주소에서 떼었다고 적던 내용 표시를 잃지 않게
@@ -67,23 +52,18 @@ export function InputGuard() {
   const router = useRouter();
 
   useEffect(() => {
-    const dirty = new DirtyForms();
-    dirty.sync();
+    syncDirty();
     // 뒤로 가기로 새로 읽힌 화면은 브라우저가 옛 글자를 되살려 놓으므로 검색 칸을 주소에 맞춘다
     const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
     if (first && nav?.type === "back_forward") resetFilters();
     first = false;
     // 이전 작업의 안내를 치운다
     const clearFlash = (sel: string) => document.querySelectorAll<HTMLElement>(sel).forEach((el) => (el.hidden = true));
-    const isDirty = () => {
-      dirty.sync();
-      return dirty.size > 0;
-    };
 
     const onKey = (e: KeyboardEvent) => {
-      // Esc: 열려 있는 반려 사유 창을 닫고 「반려」 단추로 돌아간다
+      // Esc: 표에 떠 있는 창(반려 사유, 「대기」의 지금 차례)을 닫고 연 단추로 돌아간다
       if (e.key === "Escape") {
-        const open = document.querySelector<HTMLDetailsElement>("details.reject[open]");
+        const open = document.querySelector<HTMLDetailsElement>("details:is(.reject, .turn)[open]");
         if (open) {
           open.open = false;
           open.querySelector("summary")?.focus();
@@ -93,9 +73,11 @@ export function InputGuard() {
       if (e.key !== "Enter" || e.isComposing || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
       const el = e.target;
       if (!(el instanceof HTMLInputElement) || TEXT_SKIP.has(el.type)) return;
-      if (!guarded(el.form)) return;
+      // 작은 창(AskDialog)의 칸은 어느 폼에도 들지 않는다: 창 안에서 다음 칸으로 옮긴다
+      const ask = el.form ? null : el.closest("dialog.ask-dialog");
+      if (!ask && !guarded(el.form)) return;
       e.preventDefault();
-      const next = nextField(el.form, el);
+      const next = nextField(ask ? ask.querySelectorAll("input, select, textarea") : el.form!.elements, el);
       if (next) {
         next.focus();
         if (next instanceof HTMLInputElement && !TEXT_SKIP.has(next.type)) next.select?.();
@@ -108,12 +90,12 @@ export function InputGuard() {
       if (!isEl(el)) return;
       if (el instanceof HTMLInputElement && (el.type === "hidden" || el.type === "submit")) return;
       // 묶음 지급요청용 선택 칸처럼 저장과 관계없는 칸은 GET 폼이라 여기서 빠진다
-      if (guarded(el.form) && el.form.dataset.nodirty === undefined) dirty.add(el.form);
+      if (el.form) markDirty(el.form);
     };
     const leaveOk = () => {
       if (!isDirty()) return true;
       if (!window.confirm(LEAVE)) return false;
-      dirty.clear();
+      dropDirty();
       return true;
     };
     const onSubmit = (e: SubmitEvent) => {
@@ -132,37 +114,40 @@ export function InputGuard() {
     // 저장 폼의 전송이 끝남: 오류 안내가 떠 있으면 저장되지 않은 것이니 그대로 두고, 아니면 저장된 것이니 지운다
     const onSent = (e: Event) => {
       const form = (e as CustomEvent<HTMLFormElement>).detail;
-      if (!document.querySelector('[data-flash="error"]:not([hidden])')) dirty.delete(form);
-    };
-    const onRefilled = (e: Event) => {
-      const form = (e as CustomEvent<HTMLFormElement>).detail;
-      if (guarded(form) && form.dataset.nodirty === undefined) dirty.add(form);
+      if (!document.querySelector('[data-flash="error"]:not([hidden])')) unmarkDirty(form);
     };
     // 표의 줄 「수정」은 폼을 보내지 않고 저장한다: 저장하지 않은 줄이 하나도 남지 않으면 그 폼은 떠나도 된다
     const onRowClean = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
       const form = id ? document.getElementById(id) : null;
-      if (form instanceof HTMLFormElement && !document.querySelector(`[data-unsaved="${id}"]`)) dirty.delete(form);
+      if (form instanceof HTMLFormElement && !document.querySelector(`[data-unsaved="${id}"]`)) unmarkDirty(form);
     };
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
       const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!a || a.target === "_blank" || a.hasAttribute("download")) return;
-      if (a.dataset.pop !== undefined && !/^p8pop_/.test(window.name)) return; // 팝업으로 여는 링크는 이 화면을 떠나지 않는다
+      if (a.dataset.pop !== undefined && popsOut()) return; // 새 창으로 여는 링크는 이 화면을 떠나지 않는다
       const url = new URL(a.href, location.href);
       if (url.origin === location.origin && url.pathname === location.pathname && url.search === location.search) return;
       // 정렬 머리글과 「초기화」도 검색과 같이 기록에 남기지 않는다
       const sortLink = !!a.closest("th.sortable");
       const resetLink = !sortLink && isFilter(a.closest("form")) && url.pathname === location.pathname;
-      if (!leaveOk()) {
+      // 검색 칸 밖에서 같은 목록의 조건을 바꾸는 링크(「전체 보기」·「돌아온 내역 보기」)
+      const condLink = !sortLink && !resetLink && url.pathname === location.pathname && listCond(url.search) !== listCond(location.search) && [...document.forms].some(isFilter);
+      // 적던 것을 버리고 같은 화면을 다시 그리는 링크(페이지 등): 화면만 갈아 끼우면 버린 값이 칸에 남고 「저장 전」 표시만 사라진다
+      const dropped = isDirty() && url.pathname === location.pathname;
+      // 정렬은 화면을 떠나지 않는다: 적던 내용이 그대로 남으므로 묻지 않는다(5차 검토 16). 다른 쪽으로 넘어간 줄에 적던 것은 FormKeeper 가 글로 남긴다
+      if (!sortLink && !leaveOk()) {
         e.preventDefault();
         e.stopImmediatePropagation();
         return;
       }
-      if (url.origin !== location.origin || !(sortLink || resetLink)) return;
+      if (url.origin !== location.origin || !(sortLink || resetLink || condLink || dropped)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (sortLink) router.replace(url.pathname + url.search, { scroll: false });
+      // 조건이 바뀌면 화면을 새로 연다: 화면만 갈아 끼우면 검색 칸(특히 고르는 칸)에 앞 조건이 남아 목록과 어긋난다
+      if (condLink || (dropped && !sortLink && !resetLink)) location.assign(url.pathname + url.search);
+      else if (sortLink) router.replace(url.pathname + url.search, { scroll: false });
       else location.replace(url.pathname + url.search);
     };
     // 뒤로·앞으로 가기: 화면이 바뀌기 전에 브라우저가 먼저 알려 주는 navigate 에서 묻는다.
@@ -170,7 +155,7 @@ export function InputGuard() {
     const onTraverse = (e: NavEvent) => {
       if (e.navigationType !== "traverse" || !e.destination.sameDocument) return; // 다른 문서로 가는 경우는 beforeunload 가 묻는다
       if (!isDirty()) return;
-      if (window.confirm(LEAVE)) dirty.clear();
+      if (window.confirm(LEAVE)) dropDirty();
       else if (e.cancelable) e.preventDefault();
     };
     const nv = (window as unknown as { navigation?: EventTarget }).navigation;
@@ -180,11 +165,12 @@ export function InputGuard() {
 
     const onUnload = (e: BeforeUnloadEvent) => {
       if (!isDirty()) return;
+      if (keptForReload()) return; // 새 버전 안내를 봤거나 저장의 답을 못 받고 새로고침하는 것: 적던 것은 적어 두었다가 다시 채운다
       e.preventDefault();
       e.returnValue = "";
     };
 
-    return listen([
+    const off = listen([
       [window, "keydown", onKey, true],
       [window, "input", onInput, true],
       [window, "change", onInput, true],
@@ -192,14 +178,14 @@ export function InputGuard() {
       [window, "p8:rowclean", onRowClean],
       [window, "p8:saved", onSaved],
       [window, SENT, onSent],
-      [window, REFILLED, onRefilled],
-      [window, UNSAVED_RECHECK, () => dirty.sync()],
+      [window, UNSAVED_RECHECK, syncDirty],
       [document, "click", onClick, true],
       [window, "beforeunload", onUnload],
       [nv, "navigate", onTraverse],
       [window, "pageshow", onShow],
     ]);
-    // 화면(주소에서 안내 칸을 뺀 것)이 바뀌면 새로 센다. 저장 뒤 같은 화면으로 돌아오면 저장된 폼만 빠지고(onSent) 다른 폼의 적던 내용은 그대로 센다
+    return off;
+    // 화면(주소에서 안내 칸을 뺀 것)이 바뀌면 다시 맞춘다. 저장 뒤 같은 화면으로 돌아오면 저장된 폼만 빠지고(onSent) 다른 폼의 적던 내용은 그대로 센다
   }, [pathname, page, router]);
 
   return null;

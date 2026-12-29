@@ -7,7 +7,8 @@ import { dbUp } from "./dbUp";
 
 import { exec, one, pool } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
-import { cardNumberTaken, cardUseCount, deleteCard, getCard, insertCard, listCards, pickableCards, setCardOff, stoppedCardNote } from "@/lib/repo/masters";
+import { verOf } from "@/lib/ver";
+import { CARD_MASTER_VER, cardNumberTaken, cardUseCount, deleteCard, getCard, insertCard, listCards, pickableCards, setCardOff, stoppedCardNote } from "@/lib/repo/masters";
 
 const NUM = "__t_stop_9999";
 let up = false;
@@ -62,7 +63,7 @@ describe("보유 법인카드 사용 중지 (로컬 DB)", () => {
     expect(asc.length).toBe(base);
     expect(Number(desc[0].stopped)).toBe(1);
     expect(Number(asc[asc.length - 1].stopped)).toBe(1);
-    expect(await deleteCard(id, async () => "")).toBe(true);
+    expect(await deleteCard(id, verOf(await getCard(id), CARD_MASTER_VER), async () => "")).toBe(true);
     expect(await getCard(id)).toBeUndefined();
     expect(Number((await one<{ n: number }>("SELECT COUNT(*) n FROM app_card_off WHERE card_id = ?", [id]))?.n)).toBe(0);
   });

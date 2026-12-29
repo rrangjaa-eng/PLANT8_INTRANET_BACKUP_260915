@@ -7,12 +7,15 @@ import { redirect } from "next/navigation";
 import { requireAdminTeam } from "@/lib/session";
 import { backTo, FormError, idOf, intOf, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
+import { keepResult } from "@/lib/once";
 import { audit } from "@/lib/audit";
+import type { Db } from "@/lib/db";
+import type { Member } from "@/lib/roles";
 import { parseYmd, isoOf } from "@/lib/dates";
-import { RESERVE_MAX, USE_KINDS, USE_STATES, type UseKind, type UseState } from "@/lib/reserveRules";
+import { removalEffect, RESERVE_MAX, USE_KINDS, USE_STATES, type UseKind, type UseState } from "@/lib/reserveRules";
 import {
-  addReserve, addUse, deleteBill, deleteReserve, deleteUse, getReserve, insertBill, setUseState, updateBill, updateReserve,
-  type BillInput, type ReserveInput,
+  addReserve, addUse, deleteBill, deleteReserve, deleteUse, getReserve, insertBill, needBill, needReserve, setUseState, updateBill, updateReserve,
+  type Bill, type BillInput, type Reserve, type ReserveInput,
 } from "@/lib/repo/reserve";
 
 const money = (fd: FormData, k: string, label: string, min = 1) => intOf(fd.get(k), label, { min, max: RESERVE_MAX });
@@ -36,16 +39,21 @@ function reserveOf(fd: FormData): ReserveInput {
   };
 }
 
+/** 지금 저장된 값을 기록에 적는 모양(적는 칸은 등록할 때와 같다). 수정 전 값과, 지울 때 남길 값에 쓴다 */
+const billWas = (b: Bill) => ({ client_num: b.client_num, issue_date: b.issue_date, total: b.total, memo: b.memo, moved_from: b.moved.pro_num });
+const reserveWas = (r: Reserve) => ({ po_no: r.po_no, amount: r.amount, from_pro_num: r.from_pro_num, memo: r.memo });
+
 /** 계산서 1장과 첫 PO별 리저브 등록 → 그 계산서 화면으로 */
 export async function saveBill(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
+    if (!(await firstTime(fd, { kept: true }))) redirect(withMsg("/reserve?tab=each", "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const b = billOf(fd);
     const r = reserveOf(fd);
-    if (!(await firstTime(fd))) redirect(withMsg("/reserve?tab=each", "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const id = await insertBill(me, b, [r], async (c, billId, ids) => {
-      await audit(me, { kind: "reserve", action: "추가", num: billId, title: "리저브 계산서", after: b }, c);
-      await audit(me, { kind: "reserve", action: "추가", num: ids[0], title: `PO별 리저브 ${r.po_no}`.trim(), after: { bill_id: billId, ...r } }, c);
+      await audit(me, { kind: "reserve", action: "추가", num: billId, pro: b.moved_from, title: "리저브 계산서", after: b }, c);
+      await audit(me, { kind: "reserve", action: "추가", num: ids[0], pro: r.from_pro_num, title: `PO별 리저브 ${r.po_no}`.trim(), after: { bill_id: billId, ...r } }, c);
+      keepResult("등록했습니다.", `/reserve/bill/${billId}`);
     });
     redirect(withMsg(`/reserve/bill/${id}`, "등록했습니다."));
   }, "/reserve/new");
@@ -56,20 +64,26 @@ export async function editBill(fd: FormData) {
     const me = await requireAdminTeam();
     const id = num(fd, "id");
     const back = backTo(fd, `/reserve/bill/${id}`);
+    await needBill(id);
     const b = billOf(fd);
     await updateBill(id, str(fd, "_ver", 40), b, async (c, before) => {
-      await audit(me, { kind: "reserve", action: "수정", num: id, title: "리저브 계산서", before: { client_num: before.client_num, issue_date: before.issue_date, total: before.total, memo: before.memo, moved_from: before.moved.pro_num }, after: b }, c);
+      await audit(me, { kind: "reserve", action: "수정", num: id, pro: b.moved_from, title: "리저브 계산서", before: billWas(before), after: b }, c);
     });
     redirect(withMsg(back, "저장했습니다."));
   }, "/reserve");
 }
 
+const auditReserveGone = (me: Member, r: Reserve, c: Db) =>
+  audit(me, { kind: "reserve", action: "삭제", num: r.id, pro: r.from_pro_num, title: `PO별 리저브 ${r.po_no}`.trim(), before: { bill_id: r.bill_id, ...reserveWas(r) } }, c);
+
 export async function removeBill(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
     const id = num(fd, "id");
-    const done = await deleteBill(id, async (c, before, list) => {
-      await audit(me, { kind: "reserve", action: "삭제", num: id, title: "리저브 계산서", before: { client: before.client_name, issue_date: before.issue_date, total: before.total, memo: before.memo }, note: list.length ? `PO별 리저브 ${list.length}건(${list.map((r) => r.po_no || "PO 없음").join(", ")})도 함께 지움` : undefined }, c);
+    const done = await deleteBill(id, str(fd, "_ver", 40), async (c, before, list) => {
+      await audit(me, { kind: "reserve", action: "삭제", num: id, pro: before.moved.pro_num, title: "리저브 계산서", before: { client: before.client_name, ...billWas(before) }, note: list.length ? `PO별 리저브 ${list.length}건(${list.map((r) => r.po_no || "PO 없음").join(", ")})도 함께 지움` : undefined }, c);
+      // 함께 지운 PO별 리저브도 하나씩 지울 때와 같은 기록을 남긴다(기록만으로 되살릴 수 있게)
+      for (const r of list) await auditReserveGone(me, r, c);
     });
     redirect(withMsg("/reserve?tab=each", done ? "삭제했습니다." : "이미 삭제된 계산서입니다."));
   }, "/reserve");
@@ -81,18 +95,21 @@ export async function saveReserve(fd: FormData) {
     const billId = num(fd, "bill_id");
     const id = num(fd, "id");
     const back = backTo(fd, id ? `/reserve/${id}` : `/reserve/bill/${billId}`);
+    if (!id && !(await firstTime(fd, { kept: true }))) redirect(withMsg(back, "이미 등록되었습니다."));
+    await (id ? needReserve(id) : needBill(billId));
     const r = reserveOf(fd);
     if (id) {
       await updateReserve(id, str(fd, "_ver", 40), r, async (c, before) => {
-        await audit(me, { kind: "reserve", action: "수정", num: id, title: `PO별 리저브 ${r.po_no}`.trim(), before: { po_no: before.po_no, amount: before.amount, from_pro_num: before.from_pro_num, memo: before.memo }, after: r }, c);
+        await audit(me, { kind: "reserve", action: "수정", num: id, pro: r.from_pro_num, title: `PO별 리저브 ${r.po_no}`.trim(), before: reserveWas(before), after: r }, c);
       });
       redirect(withMsg(back, "저장했습니다."));
     }
-    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
-    await addReserve(me, billId, r, async (c, newId) => {
-      await audit(me, { kind: "reserve", action: "추가", num: newId, title: `PO별 리저브 ${r.po_no}`.trim(), after: { bill_id: billId, ...r } }, c);
+    let said = "";
+    await addReserve(me, billId, str(fd, "_ver", 40), r, async (c, newId) => {
+      await audit(me, { kind: "reserve", action: "추가", num: newId, pro: r.from_pro_num, title: `PO별 리저브 ${r.po_no}`.trim(), after: { bill_id: billId, ...r } }, c);
+      said = keepResult("PO별 리저브를 더했습니다.", back);
     });
-    redirect(withMsg(back, "PO별 리저브를 더했습니다."));
+    redirect(withMsg(back, said));
   }, "/reserve");
 }
 
@@ -102,9 +119,7 @@ export async function removeReserve(fd: FormData) {
     const id = num(fd, "id");
     const cur = await getReserve(id);
     const back = cur ? `/reserve/bill/${cur.bill_id}` : "/reserve?tab=each";
-    const gone = await deleteReserve(id, async (c, before) => {
-      await audit(me, { kind: "reserve", action: "삭제", num: id, title: `PO별 리저브 ${before.po_no}`.trim(), before: { bill_id: before.bill_id, po_no: before.po_no, amount: before.amount, from_pro_num: before.from_pro_num, memo: before.memo } }, c);
-    });
+    const gone = await deleteReserve(id, str(fd, "_ver", 40), (c, before) => auditReserveGone(me, before, c));
     redirect(withMsg(back, gone ? "PO별 리저브를 지웠습니다." : "이미 지운 PO별 리저브입니다."));
   }, "/reserve");
 }
@@ -114,6 +129,8 @@ export async function saveUse(fd: FormData) {
     const me = await requireAdminTeam();
     const reserveId = num(fd, "reserve_id");
     const back = backTo(fd, `/reserve/${reserveId}`);
+    if (!(await firstTime(fd, { kept: true }))) redirect(withMsg(back, "이미 등록했습니다."));
+    await needReserve(reserveId);
     const kind = str(fd, "kind", 10) as UseKind;
     if (!(USE_KINDS as readonly string[]).includes(kind)) throw new FormError("종류를 다시 골라 주세요.");
     const state = (str(fd, "state", 4) || "예정") as UseState;
@@ -121,11 +138,12 @@ export async function saveUse(fd: FormData) {
     const amount = intOf(fd.get("use_amount"), "금액", { min: kind === "조정" ? -RESERVE_MAX : 1, max: RESERVE_MAX });
     const pro_num = kind === "사용" ? idOf(fd.get("pro_num")) || null : null;
     const basis = text(fd, "basis", 300, "근거");
-    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록했습니다."));
-    await addUse(me, reserveId, { kind, amount, pro_num, state, basis }, async (c, id) => {
+    let said = "";
+    await addUse(me, reserveId, str(fd, "_ver", 40), { kind, amount, pro_num, state, basis }, async (c, id) => {
       await audit(me, { kind: "reserve", action: "추가", num: id, pro: pro_num, title: `리저브 ${kind}`, after: { reserve_id: reserveId, kind, pro_num, amount, state: kind === "사용" ? state : "확정", basis } }, c);
+      said = keepResult("등록했습니다.", back);
     });
-    redirect(withMsg(back, "등록했습니다."));
+    redirect(withMsg(back, said));
   }, "/reserve");
 }
 
@@ -149,9 +167,9 @@ export async function removeUse(fd: FormData) {
     const id = num(fd, "id");
     // 돌아갈 곳은 그 PO별 리저브 화면(이 버튼이 있는 곳). 기준을 「/reserve」로 두면 「/reserve/7」은 기준 밖이라 늘 현황으로 튕겼다
     const back = backTo(fd, `/reserve/${num(fd, "reserve_id")}`);
-    const gone = await deleteUse(id, async (c, before) => {
+    const gone = await deleteUse(id, str(fd, "_ver", 40), async (c, before) => {
       await audit(me, { kind: "reserve", action: "삭제", num: id, pro: before.project.pro_num, title: `리저브 ${before.kind}`, before: { reserve_id: before.reserve_id, kind: before.kind, pro_num: before.project.pro_num, amount: before.amount, state: before.state, basis: before.basis } }, c);
     });
-    redirect(withMsg(back, gone ? "기록을 지웠습니다. 잔액이 그만큼 다시 늘었습니다." : "이미 지운 기록입니다."));
+    redirect(withMsg(back, gone ? `기록을 지웠습니다. 잔액이 그만큼 ${removalEffect(gone.amount).done}.` : "이미 지운 기록입니다."));
   }, "/reserve");
 }

@@ -8,7 +8,8 @@ import { dbUp } from "./dbUp";
 import fs from "node:fs";
 
 import { exec, one, pool } from "@/lib/db";
-import { cardUseCount, updateCard } from "@/lib/repo/masters";
+import { CARD_MASTER_VER, cardUseCount, getCard, updateCard } from "@/lib/repo/masters";
+import { verOf } from "@/lib/ver";
 
 let up = false;
 beforeAll(async () => {
@@ -42,7 +43,7 @@ describe("카드번호 바꾸기 (로컬 DB)", () => {
     made.cards.push(card.insertId);
     for (const p of [open, done]) await exec("INSERT INTO CARD_USED (card_gbn, event_num, used_money) VALUES ('9901', ?, 1000)", [p]);
 
-    expect(await updateCard(card.insertId, "__t카드", "9902")).toEqual({ moved: 1, locked: 1 });
+    expect(await updateCard(card.insertId, verOf(await getCard(card.insertId), CARD_MASTER_VER), "__t카드", "9902")).toMatchObject({ moved: 1, locked: 1 });
     const gbn = async (p: number) => (await one<{ g: string }>("SELECT card_gbn g FROM CARD_USED WHERE event_num = ?", [p]))?.g;
     expect(await gbn(open)).toBe("9902");
     expect(await gbn(done)).toBe("9901");
@@ -58,7 +59,7 @@ describe("카드번호 바꾸기 (로컬 DB)", () => {
     // card_num 칸이 비고 상태만 「법카사용」인 옛 줄 (예전엔 card_num IS NOT NULL 만 보아 예전 번호로 남았다)
     await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_company, pay_status, card_num) VALUES (?, '9911 ', '법카사용', NULL)", [r.insertId]);
     expect(await cardUseCount("9911")).toBe(1);
-    expect(await updateCard(card.insertId, "__t카드2", "9912")).toEqual({ moved: 2, locked: 0 });
+    expect(await updateCard(card.insertId, verOf(await getCard(card.insertId), CARD_MASTER_VER), "__t카드2", "9912")).toMatchObject({ moved: 2, locked: 0 });
     expect((await one<{ c: string }>("SELECT quo_company c FROM QUOTATION_LINE WHERE pro_num = ?", [r.insertId]))?.c).toBe("9912");
     expect((await one<{ g: string }>("SELECT card_gbn g FROM CARD_USED WHERE event_num = ?", [r.insertId]))?.g).toBe("9912");
   });

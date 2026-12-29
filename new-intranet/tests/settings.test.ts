@@ -1,8 +1,8 @@
 /** 시스템 설정 규칙·변경 기록 비교 (DB 없이 도는 순수 함수) */
 import { describe, expect, it } from "vitest";
 import { checkTeams, DEFAULTS, encodeSetting, isMailPort, linesOf, parseSettings, taxSaveBlock, yearList } from "@/lib/settingsRules";
-import { diffRows, valuesOf } from "@/lib/audit";
-import { checkReasons, REASON_ETC, resolveReason } from "@/lib/reasons";
+import { diffRows, ownCols, valuesOf } from "@/lib/audit";
+import { checkReasons, REASON_ETC, reasonMissing, resolveReason } from "@/lib/reasons";
 import { checkFormula, checkTaxRules, ruleCalc, rulesOf, taxCalcBy, type TaxMode } from "@/lib/taxFormula";
 import { fieldLabel, parseDetail } from "@/lib/auditLabels";
 
@@ -68,6 +68,11 @@ describe("변경 기록", () => {
   });
   it("추가·삭제 내용에는 비밀번호와 빈 칸이 없다", () => {
     expect(valuesOf({ neo_id: "kim", neo_pass: "secret", neo_mail: "" })).toEqual({ neo_id: "kim" });
+  });
+  it("지운 자료는 원문 그대로: 앞뒤 빈칸·등록 시각을 남기고, 빈 글자와 값 없음을 구분한다", () => {
+    const row = { quo_remark: " 앞뒤 빈칸 ", quo_company: "", card_num: null, app_date: "2026-01-02 03:04:05", neo_pass: "secret", company_text: "보이는 글자", pay_account: " 1111-2222" };
+    expect(valuesOf(ownCols("line", row), true)).toEqual({ quo_remark: " 앞뒤 빈칸 ", quo_company: "", app_date: "2026-01-02 03:04:05", pay_account: " ****-2222" });
+    expect(fieldLabel("line", "app_date")).toBe("등록 시각");
   });
   it("칸 이름을 한글로, 깨진 내용은 빈 기록으로", () => {
     expect(fieldLabel("project", "project_name")).toBe("행사명");
@@ -152,6 +157,11 @@ describe("사유 고르기", () => {
     expect(resolveReason(REASON_ETC, "  직접 적음 ", list)).toBe("직접 적음");
     expect(resolveReason(REASON_ETC, "  ", list)).toBe("");
     expect(resolveReason(REASON_ETC, "x", [])).toBe("x");
+  });
+  it("사유가 빈 까닭: 안 고름·기타인데 안 적음·설정에서 빠짐을 나눠 알린다", () => {
+    expect(reasonMissing("", "반려 사유")).toBe("반려 사유를 골라 주세요.");
+    expect(reasonMissing(REASON_ETC, "반려 사유")).toBe("반려 사유를 적어 주세요.");
+    expect(reasonMissing("중복 요청", "반려 사유")).toMatch(/「중복 요청」은 그사이 설정에서 빠졌습니다. 다시 골라/);
   });
   it("목록 검사와 저장 → 읽기", () => {
     expect(checkReasons(list, "사유")).toBe("");

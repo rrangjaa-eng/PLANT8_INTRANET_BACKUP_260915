@@ -14,16 +14,19 @@ import mysql, { type PoolConnection } from "mysql2/promise";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { dbUp } from "./dbUp";
 vi.mock("server-only", () => ({}));
-import { connectionOptions, exec, one, pool, POOL_SIZE, PoolBusy, rows, takeConn, tx } from "@/lib/db";
+import { connectionOptions, exec, one, pool, POOL_SIZE, PoolBusy, rows, snapshot, takeConn, tx } from "@/lib/db";
 import { applySchema } from "@/lib/schema";
 import { rebuildPaymentLines, setPaymentLines } from "@/lib/repo/paymentLines";
-import { deleteCardUse } from "@/lib/repo/cards";
+import { CARD_VER, cardDeleteSeen, deleteCardUse, getCardUse, insertCardUses, listCardUses, updateCardUse } from "@/lib/repo/cards";
+import { partnerPage } from "@/lib/repo/masters";
+import { listAudit } from "@/lib/audit";
 import { dbMessage } from "@/lib/action";
 import { FormError } from "@/lib/form";
+import type { Member } from "@/lib/roles";
+import { verOf } from "@/lib/ver";
 
 const T = "__t_concurrency";
-const PRO = 990928;
-const OTHER = 990929;
+let PRO = 0, OTHER = 0;
 let up = false;
 let payA = 0, payB = 0, l1 = 0, l2 = 0;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -47,6 +50,9 @@ beforeAll(async () => {
   up = await dbUp();
   if (!up) return;
   await applySchema(pool());
+  const project = async () => (await exec("INSERT INTO fone_project (project_name, confirm_admin, confirm_ceo) VALUES (?, 'N', 'N')", [T])).insertId;
+  PRO = await project();
+  OTHER = await project();
   const line = async () =>
     (await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_remark, quo_company, cate1_name, app_date) VALUES (?, ?, '업체', '분류', '2026-12-28 00:00:00')", [PRO, T])).insertId;
   l1 = await line();
@@ -64,6 +70,7 @@ afterAll(async () => {
   await exec("DELETE FROM app_payment_line WHERE pay_num IN (?, ?)", [payA, payB]);
   await exec("DELETE FROM QUOTATION_PAYMENT WHERE remark = ?", [T]);
   await exec("DELETE FROM QUOTATION_LINE WHERE quo_remark = ?", [T]);
+  await exec("DELETE FROM fone_project WHERE pro_num IN (?, ?)", [PRO, OTHER]);
   await exec(`DROP TABLE IF EXISTS ${T}`);
 });
 
@@ -155,6 +162,85 @@ describe("DB 연결 묶음", () => {
   });
 });
 
+describe("한 시점 읽기(snapshot)", () => {
+  it("연결을 넘기지 않은 읽기도 같은 시점으로 읽고, 안에서는 쓸 수 없고, 끝나면 새 값을 읽는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const read = async () => (await one<{ m: string }>("SELECT pay_money m FROM QUOTATION_PAYMENT WHERE num = ?", [payA]))!.m;
+    const was = await read();
+    let late!: Promise<string>;
+    await snapshot(async () => {
+      expect(await read()).toBe(was);
+      const c = await pool().getConnection();
+      try {
+        await c.query("UPDATE QUOTATION_PAYMENT SET pay_money = '777' WHERE num = ?", [payA]);
+      } finally {
+        c.release();
+      }
+      expect(await Promise.all([read(), read()])).toEqual([was, was]);
+      await expect(exec("UPDATE QUOTATION_PAYMENT SET pay_money = '1' WHERE num = ?", [payA])).rejects.toThrow();
+      late = new Promise((r) => setTimeout(r, 100)).then(read);
+    });
+    expect(await read()).toBe("777");
+    expect(await late).toBe("777"); // 끝난 뒤 늦게 온 읽기는 돌려준 연결을 쓰지 않는다
+    await exec("UPDATE QUOTATION_PAYMENT SET pay_money = ? WHERE num = ?", [was, payA]);
+  });
+  it("업체·법인카드·변경 기록 목록: 줄을 읽은 뒤 늘어난 건이 건수에만 들어가지 않는다(점검 20)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const made: [string, number][] = [];
+    /** read 의 첫 목록 질의가 끝난 바로 뒤에, 다른 연결로 한 줄을 더한다 */
+    const between = async <R>(sql: string, table: string, read: () => Promise<R>): Promise<R> => {
+      let added = false;
+      const get = pool().getConnection.bind(pool()), undo: (() => void)[] = [];
+      const spy = vi.spyOn(pool(), "getConnection").mockImplementation(async () => {
+        const c = await get(), query = vi.spyOn(c, "query"), real = Object.getPrototypeOf(c).query.bind(c);
+        undo.push(() => query.mockRestore());
+        return query.mockImplementation((async (...a: unknown[]) => {
+          const r = await real(...a);
+          if (!added && /LIMIT \?, \?/.test(JSON.stringify(a[0]))) {
+            added = true;
+            const o = await mysql.createConnection(connectionOptions());
+            made.push([table, ((await o.query(sql))[0] as { insertId: number }).insertId]);
+            await o.end();
+          }
+          return r;
+        }) as never), c;
+      });
+      try {
+        const r = await read();
+        expect(added).toBe(true);
+        return r;
+      } finally {
+        spy.mockRestore();
+        undo.forEach((f) => f());
+      }
+    };
+    try {
+      const a = await between("INSERT INTO fone_partners (company) VALUES ('__한때업체')", "fone_partners", () => partnerPage({ q: "__한때업체" }, 0, 10));
+      expect([a.list.length, a.total]).toEqual([0, 0]);
+      const boss = { neo_id: "__한때", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin" } as never;
+      const b = await between("INSERT INTO CARD_USED (used_reason, used_money, app_date) VALUES ('__한때카드', 1000, '2026-12-28 00:00:00')", "CARD_USED", () => listCardUses({ year: "all", any: "__한때카드" }, boss, 0, 10));
+      expect([b.list.length, b.total, b.money]).toEqual([0, 0, 0]);
+      const d = await between("INSERT INTO app_audit_log (created_at, actor_id, kind, action, title) VALUES ('2026-12-28 00:00:00', '__한때', 'card', '추가', '시험')", "app_audit_log", () => listAudit({ actor: "__한때" } as never, 0, 10));
+      expect([d.list.length, d.total]).toEqual([0, 0]);
+    } finally {
+      for (const [t, n] of made) await exec(`DELETE FROM ${t} WHERE ${t === "app_audit_log" ? "id" : "num"} = ?`, [n]);
+    }
+  });
+  it("목록·건수·합계만 읽는 화면은 저장용 tx(직원 줄을 잠근다)가 아니라 한 시점 읽기를 쓴다", () => {
+    // 업체의 줄과 건수는 한 시점으로 묶은 partnerPage 로만 읽는다(점검 20)
+    for (const f of ["src/app/(app)/partners/page.tsx", "src/lib/repo/search.ts"]) expect(fs.readFileSync(f, "utf8"), f).not.toMatch(/\b(listPartners|countPartners)\b/);
+    const page = fs.readFileSync("src/app/(app)/projects/page.tsx", "utf8");
+    expect(page).toMatch(/\bsnapshot\(/);
+    expect(page).not.toMatch(/\btx\(/);
+    for (const [f, name] of [["payments", "listPayments"], ["projects", "listProjects"], ["projects", "projectTotals"], ["masters", "partnerPage"], ["cards", "listCardUses"]]) {
+      const s = fs.readFileSync(`src/lib/repo/${f}.ts`, "utf8");
+      const body = s.slice(s.indexOf(`function ${name}(`)).split("\n}\n")[0];
+      expect(body, name).toMatch(/\bsnapshot\(/);
+      expect(body, name).not.toMatch(/\btx\(/);
+    }
+  });
+});
+
 describe("넓게 훑는 저장", () => {
   it("법인카드 줄을 card_num 으로 고치는 동안 다른 프로젝트의 줄 추가는 기다리지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
@@ -211,7 +297,44 @@ describe("두 사람이 같은 것을 함께 지울 때", () => {
   it("이미 지워진 법인카드 내역을 지우면 false(지운 것 없음)를 돌려준다", async (ctx) => {
     if (!up) return ctx.skip();
     const gone = Number((await one<{ n: number }>("SELECT COALESCE(MAX(num), 0) + 1000 n FROM CARD_USED"))?.n);
-    expect(await deleteCardUse(gone)).toBe(false);
+    expect(await deleteCardUse(gone, "")).toBe(false);
+  });
+});
+
+describe("법인카드 항목의 순서", () => {
+  it("사용 내역을 다른 프로젝트로 옮기거나 지우면 정해 둔 순서도 지운다. 내용만 고치면 남는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const T = "__카드순서";
+    const pros: number[] = [];
+    try {
+      for (const n of [1, 2]) pros.push((await exec("INSERT INTO fone_project (project_name, subteam) VALUES (?, '기획1팀')", [`${T}${n}`])).insertId);
+      const [a, b] = pros;
+      await exec("INSERT INTO fone_card (card_name, card_num) VALUES (?, ?)", [T, T]);
+      const cat = await one<{ cate1: number; cate2: number }>("SELECT a.cate_num cate1, b.NUM cate2 FROM REPORT_CATEGORY2 b JOIN REPORT_CATEGORY1 a ON a.cate_num = b.CATE_NUM LIMIT 1");
+      if (!cat) return ctx.skip();
+      const v = (event_num: number) => ({ ...cat, cate1_text: "", cate2_text: "", gubun: "", neo_team: "기획실", neo_subteam: "기획1팀", card_gbn: T, event_num });
+      const me: Member = { neo_no: 0, neo_id: "x", neo_name: "시험", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1, neo_mail: null };
+      const item = { used_date: "2026.11.20", used_name: "x", reason: "식대", money: 1000, remark: "" };
+      const [card] = await insertCardUses(v(a), [item], me);
+      const line = (await one<{ num: number }>("SELECT num FROM QUOTATION_LINE WHERE card_num = ?", [card]))!.num;
+      const order = async (pro: number) => { await exec("REPLACE INTO app_line_order (num, pro_num, pos) VALUES (?, ?, 1)", [line, pro]); };
+      const left = async () => (await rows("SELECT num FROM app_line_order WHERE num = ?", [line])).length;
+      const save = async (pro: number) => updateCardUse(card, verOf((await getCardUse(card))!, CARD_VER), v(pro), item);
+      await order(a);
+      await save(a);
+      expect(await left()).toBe(1);
+      await save(b);
+      expect(await left()).toBe(0);
+      await order(b);
+      expect(await deleteCardUse(card, (await cardDeleteSeen([(await getCardUse(card))!])).get(card)!)).toBe(true);
+      expect(await left()).toBe(0);
+    } finally {
+      for (const p of pros) {
+        for (const t of ["QUOTATION_LINE", "app_line_order", "fone_project"]) await exec(`DELETE FROM ${t} WHERE pro_num = ?`, [p]);
+        await exec("DELETE FROM CARD_USED WHERE event_num = ?", [p]);
+      }
+      await exec("DELETE FROM fone_card WHERE card_num = ?", [T]);
+    }
   });
 });
 
@@ -224,6 +347,11 @@ describe("막혔을 때 안내", () => {
     expect(busy).toContain("일이 몰려");
     expect(wait).toContain("기다렸지만");
     expect(dead).toContain("두 번 시도");
+    // 보내던 도중 끊겼으면 저장됐는지 모른다: 저장되지 않았다고 하지 않는다. 처음부터 닿지 못했으면 저장되지 않았다
+    for (const code of ["PROTOCOL_CONNECTION_LOST", "ECONNRESET"]) expect(dbMessage({ code })).toContain("저장됐는지 확인하지 못했습니다");
+    expect(dbMessage({ code: "ECONNREFUSED" })).toContain("저장되지 않았으니");
+    // 등록인데 앞 전송이 저장됐는지 확인하지 못했으면 닿지 못한 때에도 단정하지 않는다
+    expect(dbMessage({ code: "ECONNREFUSED" }, true)).toMatch(/^(?!.*저장되지 않았으니).*저장됐는지 확인하지 못했으니/);
   });
 });
 

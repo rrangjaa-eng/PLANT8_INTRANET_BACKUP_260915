@@ -12,6 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
+import { dropPayments } from "./dropPayments";
 import { dropClient, makeClient } from "./clientFixture";
 import { exec, one, pool, rows, tx } from "@/lib/db";
 import type { Member } from "@/lib/roles";
@@ -20,15 +21,16 @@ import {
   paymentActions, payStatusKind, payStatusKindSql, rejectedStepOf, requestTransition, type LinePay,
 } from "@/lib/rules";
 import { deleteProject, insertProject } from "@/lib/repo/projects";
-import { getLine, insertLine } from "@/lib/repo/lines";
+import { getLine, insertLine, LINE_DELETE_VER } from "@/lib/repo/lines";
 import { lockLineForEdit } from "@/lib/repo/lineLock";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
 import { deletePartner, getPartner, insertPartner, partnerLineCount, PARTNER_VER, updatePartner } from "@/lib/repo/masters";
 import { signers } from "@/lib/repo/payments";
 import { payeesOf } from "@/lib/repo/accounts";
-import { verOf } from "@/lib/ver";
+import { offWhyText, verOf } from "@/lib/ver";
 import { DEFAULT_TAX_RULES, findRule, rulesOf } from "@/lib/taxFormula";
 import { parseSettings } from "@/lib/settingsRules";
+import { likeStart, likeText } from "./likeStart";
 
 const staff: Member = { neo_no: 0, neo_id: "__r_staff", neo_name: "다시직원", neo_team: "기획실", neo_subteam: "__r결재팀", neo_manager: "", neo_auth: 1, neo_mail: null };
 const CO = "__r업체";
@@ -46,20 +48,23 @@ beforeAll(async () => {
   up = await dbUp();
   if (!up) return;
   await makeClient("__r", "다시고객");
+  // 담당 팀은 설정 목록이나 지금 직원이 있는 팀만 받는다
+  await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_auth) VALUES ('__r_team', '시험', '기획실', ?, 1)", [staff.neo_subteam]);
   proNum = (await insertProject(base, staff.neo_id, null, "2096-03-01 09:00:00")).id;
 });
 afterAll(async () => {
   if (up) {
+    await exec("DELETE FROM fone_member WHERE neo_id = '__r_team'");
     if (proNum) {
       await exec("DELETE L FROM app_payment_line L JOIN QUOTATION_PAYMENT P ON P.num = L.pay_num WHERE P.pro_num = ?", [proNum]);
-      await exec("DELETE FROM QUOTATION_PAYMENT WHERE pro_num = ?", [proNum]);
+      await dropPayments("pro_num = ?", [proNum]);
       await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [proNum]);
       await deleteProject(proNum);
     }
     await exec("DELETE FROM app_project_code_seq WHERE prefix = '96'");
-    await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE '__r%'");
-    await exec("DELETE FROM fone_partners WHERE company LIKE '__r%'");
-    await exec("DELETE FROM app_audit_log WHERE title LIKE '__r%'");
+    await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE P.company LIKE ? OR P.company LIKE ?", [likeStart("__r"), `%${likeText("__r업체")}%`]);
+    await exec("DELETE FROM fone_partners WHERE company LIKE ? OR company LIKE ?", [likeStart("__r"), `%${likeText("__r업체")}%`]);
+    await exec("DELETE FROM app_audit_log WHERE title LIKE ?", [likeStart("__r")]);
     await dropClient("__r");
   }
   await pool().end();
@@ -101,15 +106,19 @@ describe("업체 삭제는 한 트랜잭션", () => {
     const id = await insertPartner({ company: `${CO}삭제`, contact_name: "", contact_phone: "", contact_hphone: "", account_number: "" }, acc);
     await insertLine(proNum, { ...cat, price: 1, qty: 1, days: 1, execute: 1, company: `${CO}삭제\t`, remark: "" }, staff.neo_id, pool());
     await exec("UPDATE QUOTATION_LINE SET quo_company = ? WHERE pro_num = ? AND quo_company = ?", [`${CO}삭제\t`, proNum, `${CO}삭제`]);
+    const seen = verOf(await getPartner(id), PARTNER_VER);
     expect(await partnerLineCount(`${CO}삭제`)).toBe(1);
-    await expect(deletePartner(id, async () => { throw new Error("기록 실패"); })).rejects.toThrow("기록 실패");
-    expect(await getPartner(id)).toBeTruthy();
     expect(Number((await one<{ n: number }>("SELECT COUNT(*) n FROM app_partner_account WHERE partner_num = ?", [id]))?.n)).toBe(1);
-    const done = await deletePartner(id);
-    expect(done?.used).toBe(1);
+    // 견적 항목에 쓰인 업체는 지우지 않는다. 항목이 없어지면 지울 수 있다
+    await expect(deletePartner(id, seen)).rejects.toThrow("견적 항목 1건에 쓰이고 있어");
+    expect(await getPartner(id)).toBeTruthy();
+    await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ? AND quo_company = ?", [proNum, `${CO}삭제\t`]);
+    await expect(deletePartner(id, seen, async () => { throw new Error("기록 실패"); })).rejects.toThrow("기록 실패");
+    expect(await getPartner(id)).toBeTruthy();
+    expect(await deletePartner(id, seen)).toBeTruthy();
     expect(await getPartner(id)).toBeUndefined();
     expect(Number((await one<{ n: number }>("SELECT COUNT(*) n FROM app_partner_account WHERE partner_num = ?", [id]))?.n)).toBe(0);
-    expect(await deletePartner(id)).toBeNull();
+    expect(await deletePartner(id, seen)).toBeNull();
   });
 });
 
@@ -120,7 +129,7 @@ describe("줄 쓰기는 잠근 줄만", () => {
     const seen = (await getLine(n))!;
     await exec("UPDATE fone_project SET confirm_admin = 'Y' WHERE pro_num = ?", [proNum]);
     try {
-      await expect(tx((c) => lockLineForEdit(seen, c))).rejects.toThrow(/승인이 나서/);
+      await expect(tx((c) => lockLineForEdit(seen, c))).rejects.toThrow(/승인이 끝난 프로젝트가 되어/);
     } finally {
       await exec("UPDATE fone_project SET confirm_admin = 'N' WHERE pro_num = ?", [proNum]);
     }
@@ -133,10 +142,12 @@ describe("줄 쓰기는 잠근 줄만", () => {
     try {
       await exec("UPDATE QUOTATION_LINE SET card_num = ?, pay_status = '법카사용' WHERE num = ?", [use.insertId, n]);
       const seen = (await getLine(n))!;
-      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, mayDropOrphanCard: true }))).rejects.toThrow(/고칠 수 없습니다/);
+      const ver = verOf(seen, LINE_DELETE_VER);
+      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, seen: ver, mayDropOrphanCard: true }))).rejects.toThrow(`${offWhyText("card", { confirm_admin: "Y", confirm_ceo: "N" })} 지울 수 없습니다`);
       await exec("DELETE FROM CARD_USED WHERE num = ?", [use.insertId]);
-      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, mayDropOrphanCard: true }))).resolves.toMatchObject({ num: n });
-      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true }))).rejects.toThrow(/고칠 수 없습니다/);
+      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, seen: "옛 화면", mayDropOrphanCard: true }))).rejects.toThrow(/지우지 않았습니다/);
+      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, seen: ver, mayDropOrphanCard: true }))).resolves.toMatchObject({ num: n });
+      await expect(tx((c) => lockLineForEdit(seen, c, { forDelete: true, seen: ver }))).rejects.toThrow(`${offWhyText("card", { confirm_admin: "Y", confirm_ceo: "N" })} 지울 수 없습니다`);
     } finally {
       await exec("DELETE FROM CARD_USED WHERE num = ?", [use.insertId]);
       await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [n]);

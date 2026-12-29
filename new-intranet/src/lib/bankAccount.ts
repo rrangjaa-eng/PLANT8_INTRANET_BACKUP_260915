@@ -4,6 +4,8 @@
  * 옛 자료 약 520건(예전 인트라넷 278 + cafe24 245)의 실제 모양을 보고 만든 규칙이다.
  */
 
+import { halfWidth } from "./money";
+
 /** 표준 은행 이름과 그 은행을 가리키는 적힌 이름들 (긴 것부터 맞춘다) */
 const BANKS: [string, string[]][] = [
   ["IBK기업은행", ["IBK기업은행", "IBK 기업은행", "중소기업은행", "중소기업", "기업은행", "IBK", "기업"]],
@@ -37,6 +39,10 @@ const ALIASES = BANKS.flatMap(([std, names]) => names.map((n) => [n, std] as con
 
 export type Account = { bank: string; account: string; holder: string };
 export type Parsed = Account & { sure: boolean; note: string };
+
+/** 예전 계좌 칸을 자동으로 나눈 것이라 사람이 확인할 계좌면 그 원문과 까닭. 나누지 못해 빈 칸이 있어도 원문은 보여 준다(원문을 봐야 채울 수 있다) */
+export const rawAccountNote = (a?: { sure: unknown; raw?: string | null; note?: string | null }) =>
+  a && !Number(a.sure) && a.raw ? `예전 계좌 칸: ${a.raw}${a.note ? ` (${a.note})` : ""}` : null;
 
 const clean = (s: string) => s.replace(/\s+/g, " ").trim();
 /** 예금주 앞뒤의 구분 글자 정리: 「/ , : - 」, 「예금주」 같은 말머리, 짝 없는 괄호 */
@@ -74,6 +80,12 @@ export function maskAccountNo(s: string): string {
   for (let i = out.length - 1; i >= 0; i--) if (/\d/.test(out[i])) (keep > 0 ? keep-- : (out[i] = "*"));
   return out.join("");
 }
+
+/**
+ * 자유롭게 적은 글(열람 기록의 검색어) 안의 계좌번호: 「-」·빈칸·점으로 이어진 숫자가 5자리 이상이면 끝 4자리만 남긴다.
+ * 어느 숫자가 계좌번호인지 글만으로는 모르므로 전화·사업자등록번호도 함께 가려진다. 「3페이지」·「2026년」 같은 짧은 숫자는 그대로다.
+ */
+export const maskNumbersIn = (s: string) => halfWidth(s).replace(/\d(?:[\s.-]*\d){4,}/g, maskAccountNo);
 
 export function parseAccount(raw: string | null | undefined): Parsed {
   const text = clean(raw ?? "");

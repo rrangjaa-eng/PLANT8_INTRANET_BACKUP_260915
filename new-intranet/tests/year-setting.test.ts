@@ -16,8 +16,8 @@ import { findRule, mergeTaxRules, rulesOf, taxCalcBy, taxCalcChanged, taxInputsO
 import type { Member } from "@/lib/roles";
 import { cardYearOptions, listCardUses } from "@/lib/repo/cards";
 import { listCarry } from "@/lib/repo/carry";
-import { getCate1, insertCate1, insertCate2, renameCate1, updateCate2 } from "@/lib/repo/masters";
-import { getMemberByNo, MEMBER_VER, renameSubteam, teamLeaders, updateMember } from "@/lib/repo/members";
+import { CATE1_VER, CATE2_VER, getCate1, getCate2, insertCate1, insertCate2, renameCate1, updateCate2 } from "@/lib/repo/masters";
+import { getMemberByNo, MEMBER_VER, NEXT_LATER, renameSubteam, teamLeaders, updateMember } from "@/lib/repo/members";
 import { verOf } from "@/lib/ver";
 /** 직원 수정 화면이 보내는 지문(_ver) */
 const mver = async (no: number) => verOf(await getMemberByNo(no), MEMBER_VER);
@@ -281,7 +281,7 @@ describe("팀 이름 바꾸기 (로컬 DB)", () => {
     const card = (await exec("INSERT INTO CARD_USED (neo_subteam, used_reason, used_money, used_date) VALUES (?, ?, 1000, '2026.05.01')", [TEAM_A, TAG])).insertId;
     made.cards.push(card);
 
-    expect(await tx((c) => renameSubteam(TEAM_A, TEAM_B, c))).toEqual({ members: 2, leaders: 1, projects: 1, cards: 1 });
+    expect(await tx((c) => renameSubteam(TEAM_A, TEAM_B, c))).toEqual({ members: 2, leaders: 1, projects: 1, payments: 0, cards: 1 });
     expect((await one<{ t: string }>("SELECT subteam t FROM fone_project WHERE pro_num = ?", [pro]))?.t).toBe(TEAM_B);
     expect((await one<{ t: string }>("SELECT neo_subteam t FROM CARD_USED WHERE num = ?", [card]))?.t).toBe(TEAM_B);
     expect((await teamLeaders())[TEAM_B]?.map((l) => l.no)).toEqual([base]);
@@ -302,7 +302,7 @@ describe("팀 이름 바꾸기 (로컬 DB)", () => {
     // 국은 팀에서 계산해 적는다
     expect((await one<{ t: string }>("SELECT neo_team t FROM fone_member WHERE neo_no = ?", [second]))?.t).toBe("기획실");
     // 관리팀·대표 역할은 여러 명일 수 있어 건드리지 않고, 팀장 아님으로 저장하면 아무도 바뀌지 않는다
-    expect((await updateMember(second, await mver(second), { ...v, neo_manager: "" })).demoted).toEqual([]);
+    expect((await updateMember(second, await mver(second), { ...v, neo_manager: "" }, { next: NEXT_LATER })).demoted).toEqual([]);
     expect((await teamLeaders())[TEAM_B]).toBeUndefined();
   });
 
@@ -335,7 +335,10 @@ describe("분류 이름 바꾸기 (로컬 DB)", () => {
   it("줄에 적힌 이름도 함께 바꾸되, 최종 승인된 프로젝트와 직접 적은 이름은 그대로 둔다", async (ctx) => {
     if (!up) return ctx.skip();
     made.cate1 = (await insertCate1(`${TAG}대`)).insertId;
-    const c2 = (await insertCate2((await getCate1(made.cate1))!, `${TAG}소`, 1)).insertId;
+    const cate1 = (await getCate1(made.cate1))!;
+    // 화면이 읽어 둔 이름이 옛것이어도 잠근 뒤의 지금 이름을 복사해 적는다 (1차 검토 15)
+    const c2 = (await insertCate2({ ...cate1, cate_title: "그사이 바뀌기 전 이름" }, `${TAG}소`, 1)).insertId;
+    expect((await one<{ t: string }>("SELECT CATE_TIT t FROM REPORT_CATEGORY2 WHERE NUM = ?", [c2]))?.t).toBe(cate1.cate_title);
     const open = await newProject(`${TAG} 열림`, "2026.05.01", { confirm_ceo: "N" });
     const done = await newProject(`${TAG} 끝남`, "2026.05.01", { confirm_ceo: "Y" });
     const cols = "cate1_num, cate2_num, cate1_name, cate2_name";
@@ -344,9 +347,9 @@ describe("분류 이름 바꾸기 (로컬 DB)", () => {
     const l3 = await newLine(open, 100, cols, [made.cate1, c2, "손으로 적음", "손으로 적음"]);
     const name = async (id: number) => one<{ a: string; b: string }>("SELECT cate1_name a, cate2_name b FROM QUOTATION_LINE WHERE num = ?", [id]);
 
-    expect(await renameCate1(made.cate1, `${TAG}대`, `${TAG}대2`)).toBe(1);
-    expect(await updateCate2(c2, made.cate1, `${TAG}소`, `${TAG}소2`, 1)).toBe(1);
-    expect(await updateCate2(c2, made.cate1, `${TAG}소2`, `${TAG}소2`, 2)).toBe(0); // 순서만 바꾸면 줄은 건드리지 않는다
+    expect((await renameCate1(made.cate1, verOf(await getCate1(made.cate1), CATE1_VER), `${TAG}대2`)).moved).toBe(1);
+    expect((await updateCate2(c2, made.cate1, verOf(await getCate2(c2), CATE2_VER), `${TAG}소2`, 1)).moved).toBe(1);
+    expect((await updateCate2(c2, made.cate1, verOf(await getCate2(c2), CATE2_VER), `${TAG}소2`, 2)).moved).toBe(0); // 순서만 바꾸면 줄은 건드리지 않는다
     expect(await name(l1)).toEqual({ a: `${TAG}대2`, b: `${TAG}소2` });
     expect(await name(l2)).toEqual({ a: `${TAG}대`, b: `${TAG}소` });
     expect(await name(l3)).toEqual({ a: "손으로 적음", b: "손으로 적음" });

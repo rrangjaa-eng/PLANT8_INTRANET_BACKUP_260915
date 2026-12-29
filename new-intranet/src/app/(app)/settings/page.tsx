@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
-import { kstYear, showStamp, YEAR_MAX, YEAR_MIN } from "@/lib/dates";
+import { DATE_RANGE, kstTodayIso, kstYear, showStamp, YEAR_MAX, YEAR_MIN } from "@/lib/dates";
 import { readSettingsNow, settingsVer } from "@/lib/settings";
 import { smtpConfig } from "@/lib/mail";
 import { isMailPort, MAIL_PORTS, SECTION_KEYS, TEAM_RENAME_WAIT } from "@/lib/settingsRules";
@@ -19,6 +19,7 @@ import { renameTeamAction, reserveMenuAction, saveSettingsAction, testMailAction
 import { closeBlock } from "@/lib/reserveRules";
 import { ledgerTotals } from "@/lib/repo/reserve";
 import { won } from "@/lib/money";
+import { DateInput } from "@/components/DateInput";
 import { ActionForm } from "@/components/ActionForm";
 import { logError } from "@/lib/log";
 
@@ -26,6 +27,7 @@ import { logError } from "@/lib/log";
 export const metadata = { title: "시스템 설정" };
 
 const SECTIONS = [
+  ["notice", "공지"],
   ["years", "목록 연도"],
   ["teams", "팀 목록"],
   ["payment", "페이먼트"],
@@ -59,9 +61,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const known = SECTIONS.some(([id]) => id === q.sec);
   // 완료·오류 문구는 저장한 묶음 바로 위에 보여 준다 (긴 화면에서 찾아 올라가지 않게)
   const flashAt = (id: string) => (inSec(id) ? <Flash q={q} /> : null);
+  // 고치고 저장하지 않은 묶음 표시. 어느 폼을 고쳤는지는 InputGuard 가 폼에 data-dirty 로 달고, 보일지는 globals.css 가 정한다
+  const unsaved = <span className="chip warn unsaved-mark">저장 안 됨</span>;
   const Section = ({ id, children }: { id: string; children: React.ReactNode }) => (
-    <section className="panel anchor" id={id}>
-      <h2>{SECTIONS.find(([k]) => k === id)?.[1]}</h2>
+    <section className="panel anchor set-sec" id={id}>
+      <h2>{SECTIONS.find(([k]) => k === id)?.[1]} {unsaved}</h2>
       {flashAt(id)}
       {children}
     </section>
@@ -69,6 +73,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const Save = () => (
     <div className="full inline">
       <button className="btn primary" type="submit">이 묶음 저장</button>
+      {unsaved}
     </div>
   );
 
@@ -85,24 +90,41 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       {!known && <Flash q={q} />}
       {known && (q.msg || q.error) && <ScrollTo id={q.sec} />}
       <p className="muted">
-        관리팀만 볼 수 있는 화면입니다. 묶음마다 따로 저장하며, 저장하면 바로 적용됩니다. 누가 무엇을 바꿨는지는 「변경 기록」에 남습니다.
+        관리팀만 볼 수 있는 화면입니다. 묶음마다 따로 저장하며, 칸에 따로 적힌 것이 아니면 저장하는 즉시 적용됩니다. 고치고 아직 저장하지 않은 묶음에는 「저장 안 됨」이 붙습니다. 누가 무엇을 바꿨는지는 「변경 기록」에 남습니다.
       </p>
       <nav className="inline wrap-row mb10" aria-label="설정 묶음">
         {SECTIONS.map(([id, label]) => <a key={id} className="btn small" href={`#${id}`}>{label}</a>)}
       </nav>
 
+      <Section id="notice">
+        <ActionForm ver={settingsVer(st, SECTION_KEYS.notice)} action={saveSettingsAction} className="form">
+          <input type="hidden" name="section" value="notice" />
+          <label className="label" htmlFor="st-notice">공지</label>
+          <span>
+            <textarea id="st-notice" name="notice" rows={3} maxLength={300} defaultValue={st.notice} placeholder="예: 이번 달 마감은 25일입니다." />
+            <small className="muted">모든 직원의 모든 화면 맨 위에 보입니다. 열어 둔 화면에도 1분 안에 나옵니다. 비우고 저장하면 사라집니다.</small>
+          </span>
+          <label className="label" htmlFor="st-noticeUntil">공지 종료일</label>
+          <span>
+            <DateInput id="st-noticeUntil" name="noticeUntil" defaultValue={st.noticeUntil} min={DATE_RANGE.min} max={DATE_RANGE.max} />
+            <small className="muted"> 이날까지 보입니다. 비워 두면 지울 때까지 보입니다.</small>
+            {st.notice && st.noticeUntil && st.noticeUntil < kstTodayIso() && <small className="chip warn"> 종료일이 지나 지금은 보이지 않습니다.</small>}
+          </span>
+          <Save />
+        </ActionForm>
+      </Section>
+
       <Section id="years">
-        <ActionForm action={saveSettingsAction} className="form">
+        <ActionForm ver={settingsVer(st, SECTION_KEYS.years)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="years" />
-          <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.years)} />
           <label className="label" htmlFor="st-yearFrom">목록 연도 칸 첫 해</label>
           <span>
-            <input id="st-yearFrom" name="yearFrom" type="number" min={YEAR_MIN} max={YEAR_MAX} defaultValue={st.yearFrom ?? ""} placeholder="자동" className="w110" />
+            <input id="st-yearFrom" name="yearFrom" data-together="years" type="number" min={YEAR_MIN} max={YEAR_MAX} defaultValue={st.yearFrom ?? ""} placeholder="자동" className="w110" />
             <small className="muted"> 비워 두면 프로젝트가 있는 해부터 보여 줍니다. (프로젝트가 없는 해는 건너뜁니다)</small>
           </span>
           <label className="label" htmlFor="st-yearTo">목록 연도 칸 마지막 해</label>
           <span>
-            <input id="st-yearTo" name="yearTo" type="number" min={YEAR_MIN} max={YEAR_MAX} defaultValue={st.yearTo ?? ""} placeholder="자동" className="w110" />
+            <input id="st-yearTo" name="yearTo" data-together="years" type="number" min={YEAR_MIN} max={YEAR_MAX} defaultValue={st.yearTo ?? ""} placeholder="자동" className="w110" />
             <small className="muted"> 비워 두면 해마다 저절로 내년까지 늘어납니다. 그 뒤 해라도 프로젝트가 있으면 늘 나옵니다.</small>
           </span>
           <span className="label">지금 연도 칸</span>
@@ -114,9 +136,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </Section>
 
       <Section id="teams">
-        <ActionForm action={saveSettingsAction} className="form">
+        <ActionForm ver={settingsVer(st, SECTION_KEYS.teams)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="teams" />
-          <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.teams)} />
           <label className="label" htmlFor="st-teams">{PLAN_TEAM} 팀</label>
           <span>
             <textarea id="st-teams" name="teams" rows={Math.max(5, st.teams.length + 1)} defaultValue={st.teams.join("\n")} required />
@@ -140,8 +161,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                 {st.teams.map((t) => <option key={t}>{t}</option>)}
               </select>
               <input name="to" maxLength={20} required placeholder="새 팀 이름" aria-label="새 팀 이름" />
-              <ConfirmButton className="btn" message="이 팀의 직원·프로젝트·법인카드에 적힌 팀 이름이 모두 새 이름으로 바뀝니다. 바꾸시겠습니까?">이름 바꾸기</ConfirmButton>
-              <small className="muted">그 팀 직원·팀장과 이미 등록된 프로젝트·법인카드의 팀 이름이 함께 바뀌어, 보이는 범위와 팀장 결재가 그대로 이어집니다.</small>
+              <ConfirmButton className="btn" message="이 팀의 직원·프로젝트·법인카드와 페이먼트의 결재한 팀에 적힌 팀 이름이 모두 새 이름으로 바뀝니다. 바꾸시겠습니까?">이름 바꾸기</ConfirmButton>
+              <small className="muted">그 팀 직원·팀장과 이미 등록된 프로젝트·법인카드의 팀 이름, 페이먼트에 적힌 결재한 팀이 함께 바뀌어, 보이는 범위와 팀장 결재가 그대로 이어집니다.</small>
             </span>
           </ActionForm>
         ) : (
@@ -153,9 +174,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </Section>
 
       <Section id="payment">
-        <ActionForm action={saveSettingsAction} className="form">
+        <ActionForm ver={settingsVer(st, SECTION_KEYS.payment)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="payment" />
-          <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.payment)} />
           <div className="full">
             <b>세금 구분과 계산식</b>
             {st.taxRulesBroken && <p className="flash error" role="alert">저장된 세금 구분을 읽지 못해 지금은 기본 세율로 계산하고 있습니다({st.taxRulesBroken}). 아래 목록을 확인해 다시 저장해 주세요.</p>}
@@ -191,9 +211,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             ? `지금 상태: 메일 서버 ${smtp.host}:${smtp.port} (${smtp.source}에서 읽음), 보내는 주소 ${smtp.from || "없음"}${st.mailOn ? "" : " · 발송은 꺼져 있음"}`
             : "지금 상태: 메일 서버가 정해지지 않아 반려 메일이 나가지 않습니다. 아래 칸을 채우고 저장한 뒤 시험 발송으로 확인해 주세요."}
         </p>
-        <ActionForm action={saveSettingsAction} className="form">
+        <ActionForm ver={settingsVer(st, SECTION_KEYS.mail)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="mail" />
-          <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.mail)} />
           <label className="label" htmlFor="st-mailOn">반려 메일 발송</label>
           <span>
             <select id="st-mailOn" name="mailOn" defaultValue={st.mailOn ? "Y" : "N"}>
@@ -202,16 +221,16 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             </select>
           </span>
           <label className="label" htmlFor="st-smtpHost">메일 서버 주소</label>
-          <input id="st-smtpHost" name="smtpHost" defaultValue={st.smtpHost} maxLength={200} placeholder="예: smtp.gmail.com" autoComplete="off" />
+          <input id="st-smtpHost" name="smtpHost" data-together="smtp" defaultValue={st.smtpHost} maxLength={200} placeholder="예: smtp.gmail.com" autoComplete="off" />
           <label className="label" htmlFor="st-smtpPort">포트</label>
           <span>
-            <select id="st-smtpPort" name="smtpPort" defaultValue={isMailPort(st.smtpPort) ? String(st.smtpPort) : "587"} style={{ width: 110 }}>
+            <select id="st-smtpPort" name="smtpPort" data-together="smtp" defaultValue={isMailPort(st.smtpPort) ? String(st.smtpPort) : "587"} style={{ width: 110 }}>
               {MAIL_PORTS.map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
             <small className="muted"> 보통 587 (465이면 보안 연결로 자동 전환){isMailPort(st.smtpPort) ? "" : ` · 저장된 포트 ${st.smtpPort}은 쓸 수 없어 587로 보여 줍니다. 저장해야 바뀝니다.`}</small>
           </span>
           <label className="label" htmlFor="st-smtpUser">메일 계정</label>
-          <input id="st-smtpUser" name="smtpUser" defaultValue={st.smtpUser} maxLength={200} placeholder="메일 서버에 로그인하는 계정" autoComplete="off" />
+          <input id="st-smtpUser" name="smtpUser" data-together="smtp" defaultValue={st.smtpUser} maxLength={200} placeholder="메일 서버에 로그인하는 계정" autoComplete="off" />
           <label className="label" htmlFor="st-pass">메일 비밀번호</label>
           <span>
             <input id="st-pass" name="pass" type="password" maxLength={200} autoComplete="new-password" placeholder={st.smtpPass ? "저장돼 있음 · 바꿀 때만 입력" : "아직 없음"} />
@@ -220,7 +239,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <small className="muted">저장한 비밀번호는 화면에 다시 보여 주지 않고 변경 기록에도 값이 남지 않습니다. Gmail·네이버웍스는 「앱 비밀번호」를 씁니다.</small>
           </span>
           <label className="label" htmlFor="st-mailFrom">보내는 주소</label>
-          <input id="st-mailFrom" name="mailFrom" type="email" defaultValue={st.mailFrom} maxLength={200} placeholder="비워 두면 메일 계정과 같음" />
+          <input id="st-mailFrom" name="mailFrom" type="email" pattern="[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+" title="예: hong@plant8.co.kr" defaultValue={st.mailFrom} maxLength={200} placeholder="비워 두면 메일 계정과 같음" />
           <label className="label" htmlFor="st-mailPrefix">제목 머리말</label>
           <span>
             <input id="st-mailPrefix" name="mailPrefix" defaultValue={st.mailPrefix} maxLength={50} placeholder={`[${st.siteName} 인트라넷]`} />
@@ -234,15 +253,15 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </span>
           <Save />
         </ActionForm>
-        <ActionForm action={testMailAction} className="form" style={{ marginTop: 12 }}>
+        <ActionForm action={testMailAction} data-nodirty="" className="form" style={{ marginTop: 12 }}>
           <label className="label" htmlFor="st-to">시험 발송</label>
           <span className="inline">
-            <input id="st-to" name="to" type="email" defaultValue={me.neo_mail ?? ""} required maxLength={200} placeholder="받을 메일 주소" />
+            <input id="st-to" name="to" type="email" pattern="[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+" title="예: hong@plant8.co.kr" defaultValue={me.neo_mail ?? ""} required maxLength={200} placeholder="받을 메일 주소" />
             <button className="btn" type="submit">시험 메일 보내기</button>
             <small className="muted">저장된 설정으로 한 통 보냅니다. 위 칸을 바꿨다면 먼저 저장해 주세요.</small>
           </span>
         </ActionForm>
-        {mailLog === null && <p className="flash error" style={{ marginTop: 12 }}>메일 발송 기록을 읽지 못했습니다. 잠시 뒤 다시 열어 보고, 계속되면 관리자에게 알려 주세요.</p>}
+        {mailLog === null && <p className="flash error" style={{ marginTop: 12 }}>메일 발송 기록을 읽지 못했습니다. 잠시 뒤 다시 열어 보고, 계속되면 지금 시각을 적어 시스템 담당에게 알려 주세요.</p>}
         {mailLog && mailLog.length > 0 && (
           <details style={{ marginTop: 12 }} open={mailLog[0].status === "failed"}>
             <summary>최근 메일 발송 기록 {mailLog.length}건</summary>
@@ -254,9 +273,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                     <tr key={i}>
                       <td>{showStamp(l.created_at)}</td>
                       <td>{l.to_addr || <span className="muted">없음</span>}</td>
-                      <td>{l.subject}</td>
+                      <td className="wrap">{l.subject}</td>
                       <td><span className={`chip ${l.status === "sent" ? "ok" : l.status === "failed" ? "bad" : "warn"}`}>{MAIL_STATUS[l.status] ?? l.status}</span></td>
-                      <td>{l.error ?? ""}</td>
+                      <td className="wrap">{l.error ?? ""}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -267,9 +286,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </Section>
 
       <Section id="login">
-        <ActionForm action={saveSettingsAction} className="form">
+        <ActionForm ver={settingsVer(st, SECTION_KEYS.login)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="login" />
-          <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.login)} />
           <label className="label" htmlFor="st-sessionHours">로그인 유지 시간</label>
           <span>
             <input id="st-sessionHours" name="sessionHours" type="number" min={1} max={720} defaultValue={st.sessionHours} required className="w110" /> 시간
@@ -285,9 +303,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </Section>
 
       <Section id="screen">
-        <ActionForm action={saveSettingsAction} className="form">
+        <ActionForm ver={settingsVer(st, SECTION_KEYS.screen)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="screen" />
-          <input type="hidden" name="_ver" value={settingsVer(st, SECTION_KEYS.screen)} />
           <label className="label" htmlFor="st-siteName">화면 이름</label>
           <span>
             <input id="st-siteName" name="siteName" defaultValue={st.siteName} required maxLength={20} />

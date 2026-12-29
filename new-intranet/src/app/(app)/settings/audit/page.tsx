@@ -7,7 +7,9 @@ import { AUDIT_SORT, auditActors, auditProjectName, listAudit, type AuditFilter 
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort } from "@/lib/sort";
 
-import { ACTIONS, fieldLabel, KIND_LABEL, parseDetail } from "@/lib/auditLabels";
+import { ACTIONS, fieldLabel, isDerived, isTrialRecord, KIND_LABEL, parseDetail } from "@/lib/auditLabels";
+import { getCutover } from "@/lib/cutover";
+import { GoneOption } from "@/components/GoneOption";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { managerLabel } from "@/lib/roles";
@@ -16,7 +18,7 @@ import { getSettings } from "@/lib/settings";
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "변경 기록" };
 
-const CHIP: Record<string, string> = { 삭제: "bad", 반려: "bad", "로그인 실패": "bad", "기록 실패": "bad", 추가: "ok", 승인: "ok" };
+const CHIP: Record<string, string> = { 삭제: "bad", 반려: "bad", "로그인 실패": "bad", "로그인 잠김": "bad", "기록 실패": "bad", 추가: "ok", 승인: "ok" };
 /** 저장된 값을 화면의 말로: 직원의 결재 역할은 「기획2팀」이 아니라 「기획2팀 팀장」 */
 const shown = (kind: string, key: string, v: string) => (kind === "member" && key === "neo_manager" && v ? managerLabel(v) : v);
 const blank = (v: string) => (v === "" ? <span className="muted">(빈칸)</span> : v);
@@ -43,7 +45,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   const sort = parseSort(q, AUDIT_SORT);
   // 종류는 화면에 보이는 이름의 가나다순으로
   const kindOrder = Object.entries(KIND_LABEL).sort((a, b) => a[1].localeCompare(b[1], "ko")).map(([k]) => k);
-  const [{ list, total }, actors, proName] = await Promise.all([listAudit(f, (page - 1) * PER, PER, sort, kindOrder), auditActors(), f.pro ? auditProjectName(f.pro) : null]);
+  const [{ list, total }, actors, proName, cut] = await Promise.all([listAudit(f, (page - 1) * PER, PER, sort, kindOrder), auditActors(), f.pro ? auditProjectName(f.pro) : null, getCutover()]);
   const params = { kind: q.kind ?? "", action: f.action ?? "", actor: f.actor ?? "", q: f.q ?? "", from: f.from ?? "", to: f.to ?? "", pro: f.pro ? String(f.pro) : "" };
   const sc: SortCtx = { base: "/settings/audit", params, sort };
   const pagerParams = { ...params, sort: sort?.key ?? "", dir: sort?.dir ?? "" };
@@ -55,8 +57,9 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
         <Link className="btn" href="/settings">시스템 설정으로</Link>
       </div>
       <Flash q={q} />
+      <p>새 인트라넷에서 한 작업이 남습니다. <b>예전 인트라넷에서 바꾼 것은 업체 등록·업체명·계좌만 「예전 인트라넷」 이름으로 남습니다.</b> 자료를 가져오면서 지운 이월·지급예정일·지급희망일 사유도 같은 이름으로 남습니다.</p>
       <p className="muted">
-        누가 언제 무엇을 추가·수정·삭제했는지 남긴 기록입니다. 관리팀만 볼 수 있고, 고치거나 지울 수 없습니다. 이 화면을 쓰기 시작한 뒤의 작업만 남아 있습니다. 계좌번호는 끝 4자리만 남기고, 기록은 5년(업체 계좌 화면·페이먼트 인쇄의 「열람」은 1년) 뒤 지웁니다.
+        누가 언제 무엇을 추가·수정·삭제했는지 남긴 기록입니다. 관리팀만 볼 수 있고, 고치거나 지울 수 없습니다. 계좌번호는 끝 4자리만 남기고, 기록은 5년(업체 계좌 화면·페이먼트 인쇄의 「열람」은 1년) 뒤 지웁니다.
       </p>
       <form method="get" className="panel filters">
         <label>종류
@@ -75,6 +78,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
         <label>누가
           <select name="actor" defaultValue={f.actor}>
             <option value="">전체</option>
+            <GoneOption value={f.actor ?? ""} list={actors.map((a) => a.actor_id)} name={f.actor ?? ""} saved />
             {actors.map((a) => <option key={a.actor_id} value={a.actor_id}>{a.actor_name ? `${a.actor_name} (${a.actor_id})` : a.actor_id}</option>)}
           </select>
         </label>
@@ -94,9 +98,10 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
           <tbody>
             {list.map((r) => {
               const d = parseDetail(r.detail);
-              const changes = Object.entries(d.changes ?? {});
-              const values = Object.entries(d.values ?? {});
+              const changes = Object.entries(d.changes ?? {}).filter(([k]) => !isDerived(r.kind, k));
+              const values = Object.entries(d.values ?? {}).filter(([k]) => !isDerived(r.kind, k));
               const pn = (r.project_name ?? "").trim();
+              const trial = isTrialRecord(r.created_at, cut);
               return (
                 <tr key={r.id} className="vtop">
                   <td className="nowrap">{showStamp(r.created_at)}</td>
@@ -105,7 +110,9 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                   <td className="nowrap"><span className={`chip ${CHIP[r.action] ?? ""}`}>{r.action}</span></td>
                   <td>
                     {/* 프로젝트 기록은 제목이 곧 프로젝트 이름이라 제목을 눌러 모아 보게 하고, 나머지는 딸린 프로젝트 이름을 옆에 보인다 */}
-                    {r.pro_num && r.kind === "project" && pn && pn === r.title.trim()
+                    {/* 전환 전 기록은 번호가 같은 지금 프로젝트에 잇지 않는다(시험 자료라 다른 프로젝트일 수 있다) */}
+                    {trial ? <>{r.title} <small className="muted">(전환 전 시험 기간)</small></>
+                      : r.pro_num && r.kind === "project" && pn && pn === r.title.trim()
                       ? <Link href={`/settings/audit?pro=${r.pro_num}`} title="이 프로젝트에 딸린 기록만 보기">{r.title}</Link>
                       : <>
                           {r.title}
@@ -120,7 +127,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                     {values.length > 0 && (
                       <details>
                         <summary>{r.action === "삭제" ? "지운 내용" : "내용"} {values.length}칸 보기</summary>
-                        {values.map(([k, v]) => <div key={k}><b>{fieldLabel(r.kind, k)}</b>: {shown(r.kind, k, v)}</div>)}
+                        {values.map(([k, v]) => <div key={k}><b>{fieldLabel(r.kind, k)}</b>: {blank(shown(r.kind, k, v))}</div>)}
                       </details>
                     )}
                   </td>

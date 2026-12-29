@@ -1,18 +1,20 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { isAdminTeam } from "@/lib/roles";
+import { snapshot } from "@/lib/db";
+import { isAdminTeam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { idOf, sp } from "@/lib/form";
+import { idOf, sp, withMsg } from "@/lib/form";
 import { won } from "@/lib/money";
 import { showDate } from "@/lib/dates";
 import { shownName } from "@/lib/projectCode";
-import { statusOf } from "@/lib/reserveRules";
-import { billVer, clientChoices, getBill, listReserves, manualReserveLines, projectChoices } from "@/lib/repo/reserve";
+import { BILL_GONE, statusOf } from "@/lib/reserveRules";
+import { billDeleteVer, billTargetVer, billVer, clientChoices, getBill, listReserves, manualReserveLines, projectChoices } from "@/lib/repo/reserve";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
 import { ActionForm } from "@/components/ActionForm";
 import { MoneyInput } from "@/components/AmountInput";
+import { StartMoney } from "@/components/StartMoney";
 import { DateInput } from "@/components/DateInput";
 import { ProjectPick } from "@/components/ProjectPick";
 import { DelButton } from "@/components/DelButton";
@@ -29,8 +31,13 @@ export default async function ReserveBillPage({ params, searchParams }: { params
   if (!(await getSettings()).reserveOn) return <ReserveClosed admin={admin} />;
   const id = idOf((await params).id);
   const q = sp(await searchParams);
+  return snapshot(() => billView(me, id, q)); // 읽는 것 전부를 한 시점으로(재-26)
+}
+
+async function billView(me: Member, id: number, q: Record<string, string>) {
+  const admin = isAdminTeam(me);
   const b = id ? await getBill(id) : undefined;
-  if (!b) notFound();
+  if (!b) redirect(withMsg("/reserve?tab=each", BILL_GONE, "error")); // PO별 리저브 화면과 같다
   const list = await listReserves({ bill: id });
   const [clients, projects, manual] = admin ? await Promise.all([clientChoices(), projectChoices(), manualReserveLines()]) : [[], [], []];
   const back = `/reserve/bill/${id}`;
@@ -71,28 +78,27 @@ export default async function ReserveBillPage({ params, searchParams }: { params
         <>
           {rest > 0 && (
             <div className="panel">
-              <h2>PO별 리저브 추가</h2>
-              <ActionForm action={saveReserve} className="form-grid">
+              <h2>PO별 리저브 등록</h2>
+              <ActionForm ver={billTargetVer(b)} action={saveReserve} className="form-grid">
                 <Once />
                 <input type="hidden" name="bill_id" value={id} />
                 <input type="hidden" name="back" value={back} />
                 <fieldset className="fields">
                   <label>PO 번호<input name="po_no" maxLength={60} /></label>
-                  <label>배정액<MoneyInput name="amount" required defaultValue={rest} /></label>
+                  <StartMoney name="amount" label="배정액" start={rest} />
                   <label className="span2">발생 프로젝트(잔액 전환분이면)
-                    <ProjectPick name="from_pro_num" options={projects} defaultValue="" empty="없음(선결제분)" />
+                    <ProjectPick name="from_pro_num" label="발생 프로젝트" options={projects} defaultValue="" empty="없음(선결제분)" />
                   </label>
                   <label className="span2">메모<input name="memo" maxLength={300} /></label>
                 </fieldset>
-                <div className="actions"><button className="btn primary" type="submit">PO별 리저브 추가</button></div>
+                <div className="actions"><button className="btn primary" type="submit">PO별 리저브 등록</button></div>
               </ActionForm>
             </div>
           )}
           <div className="panel">
             <h2>계산서 수정</h2>
-            <ActionForm action={editBill} className="form-grid">
+            <ActionForm ver={billVer(b)} action={editBill} className="form-grid">
               <input type="hidden" name="id" value={id} />
-              <input type="hidden" name="_ver" value={billVer(b)} />
               <input type="hidden" name="back" value={back} />
               <fieldset className="fields">
                 <label className="span2">클라이언트
@@ -116,7 +122,7 @@ export default async function ReserveBillPage({ params, searchParams }: { params
                 <button className="btn primary" type="submit">저장</button>
               </div>
             </ActionForm>
-            <ActionForm action={removeBill} className="actions">
+            <ActionForm ver={billDeleteVer(b, list)} action={removeBill} className="actions">
               <input type="hidden" name="id" value={id} />
               <DelButton label message={`이 계산서와 PO별 리저브 ${list.length}건을 삭제하시겠습니까?\n사용 내역이 있으면 지워지지 않습니다.`} what="리저브 계산서" />
             </ActionForm>
