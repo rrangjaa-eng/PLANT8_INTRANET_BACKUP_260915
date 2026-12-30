@@ -1,5 +1,6 @@
+import type { CSSProperties } from "react";
 import { won } from "@/lib/money";
-import { isLoss, rateText } from "@/lib/rules";
+import { isLoss, profitRate, rateText } from "@/lib/rules";
 
 /** 프로젝트 금액 다섯 가지(계산서·사전견적·견적금액·실행가·수익률)의 값. 수익률은 견적금액과 실행가로 계산한다 */
 export type ProjectFigures = { invoice: number; quotation?: number; expect: number; execute: number };
@@ -15,13 +16,15 @@ export function ProjectFigureCells({ f, gold = false }: { f: ProjectFigures; gol
   const three = f.quotation !== undefined;
   const top = three ? "m-fig3" : "m-fig2";
   const g = gold ? " g" : "";
+  const rate = profitRate(f.expect, f.execute);
+  const text = rateText(f.expect, f.execute);
   return (
     <>
       <td className={`n ${top}`} data-l="계산서">{won(f.invoice)}</td>
       {three && <td className={`n m-fig3${g}`} data-l="사전견적">{won(f.quotation ?? 0)}</td>}
       <td className={`n ${top}${g}`} data-l="견적금액">{won(f.expect)}</td>
       <td className={`n m-fig2${g}`} data-l="실행금액">{won(f.execute)}</td>
-      <td className={`n m-fig2${g}${isLoss(f.expect, f.execute) ? " loss" : ""}`} data-l="수익률">{rateText(f.expect, f.execute)}</td>
+      <td className={`n m-fig2${g}${isLoss(f.expect, f.execute) ? " loss" : ""}`} data-l="수익률">{gold || rate === null ? text : <span className="rate" style={{ "--v": `${Math.min(100, Math.max(0, rate))}%` } as CSSProperties}>{text}</span>}</td>
     </>
   );
 }

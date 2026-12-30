@@ -25,14 +25,9 @@ import { dataEpoch } from "@/lib/dataEpoch";
 import { SearchBox } from "@/components/SearchBox";
 import { BigToggle } from "@/components/BigToggle";
 
-function Avatar({ size }: { size: number }) {
-  return (
-    <svg className="avatar" width={size} height={size} viewBox="0 0 40 40" aria-hidden="true">
-      <circle cx="20" cy="20" r="20" fill="var(--face)" />
-      <circle cx="20" cy="15" r="7" fill="var(--on-fill)" />
-      <path d="M7 34c2-7 7-10 13-10s11 3 13 10a20 20 0 0 1-26 0z" fill="var(--on-fill)" />
-    </svg>
-  );
+/** 이름 첫 글자. 사람 그림은 사진을 넣는 자리로 보여 바꿨다(12-30 사용자 결정). 크기는 놓인 자리에 따라 globals.css 가 정한다 */
+function Avatar({ name }: { name: string }) {
+  return <span className="avatar" aria-hidden="true">{[...name.trim()][0] ?? ""}</span>;
 }
 
 /** 옛 인트라넷(AdminLTE)과 같은 틀: 위 띠, 왼쪽 메뉴, 연한 바탕의 흰 상자 */
@@ -92,7 +87,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <BigToggle on={big} />
           {/* 휴대폰은 이름만, 자격은 「전체」 메뉴 맨 위에 */}
           <span className="who" title={who}><span className="full">{who}</span><span className="short">{me.neo_name}</span></span>
-          <Avatar size={25} />
+          <Avatar name={me.neo_name || me.neo_id} />
           <ActionForm action={logoutAction}>
             <LogoutButton>로그아웃</LogoutButton>
           </ActionForm>
@@ -100,7 +95,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </header>
       <nav className="nav" aria-label="메뉴">
         <div className="user-panel">
-          <Avatar size={45} />
+          <Avatar name={me.neo_name || me.neo_id} />
           <b>{me.neo_name}</b>
         </div>
         <NavLinks items={items} />
