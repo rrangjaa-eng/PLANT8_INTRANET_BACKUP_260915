@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { FormKeeper } from "@/components/FormKeeper";
 import { getSettings } from "@/lib/settings";
 import { DEFAULTS } from "@/lib/settingsRules";
+import { EARLY_SCRIPT } from "@/components/formDom";
 import { DropList } from "@/components/DropList";
 import { InputGuard } from "@/components/InputGuard";
 import { PopBridge } from "@/components/Pop";
@@ -22,6 +23,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         {/* 팝업 창(이름 p8pop_…)이면 그리기 전에 표시해 메뉴가 잠깐 보였다 사라지지 않게 한다 */}
         <script dangerouslySetInnerHTML={{ __html: "try{if(/^p8pop_/.test(window.name))document.documentElement.dataset.pop='1'}catch(e){}" }} />
+        {/* 화면이 다 켜지기 전에 적은 것을 잃지 않게(formDom, ActionForm) */}
+        <script dangerouslySetInnerHTML={{ __html: EARLY_SCRIPT }} />
       </head>
       <body>
         {children}
