@@ -5,17 +5,18 @@ import { ISSUER_MAX, INVOICE_MEMO_MAX } from "@/lib/invoices";
 import { splitInvoiceAmount } from "@/lib/money";
 import { AmountInput } from "./AmountInput";
 import { ClashNote } from "./ClashNote";
+import { useState } from "react";
 import { useKeptValue } from "./keepGroup";
 import { keptRaw, sameInvoices, savedInvoices, type InvoiceRow } from "@/lib/sameSaved";
 
 type Row = InvoiceRow;
 const EMPTY: Row = { money: "", date: "", issuer: "", memo: "" };
 const hasMemo = (money = "") => !!splitInvoiceAmount(money)?.memo;
-const say = (l: Row[]) => savedInvoices(l).map((r) => `${r.money || "금액 없음"} (${showDate(r.date) || r.raw || "발행일 없음"}${[r.issuer, r.memo].filter(Boolean).map((t) => ` · ${t}`).join("")})`).join(", ");
+const say = (l: Row[]) => savedInvoices(l).map((r) => `${r.money || "금액 없음"} (${showDate(r.date) || r.raw || "발행일 없음"}${[r.issuer, r.memo, r.cut && `리저브로 전환할 금액 ${r.cut}`, r.po && `리저브 PO 번호 ${r.po}`].filter(Boolean).map((t) => ` · ${t}`).join("")})`).join(", ");
 /** 끝의 빈 줄을 정리하고 적을 자리를 남긴다(앞쪽 줄의 차례는 그대로: 줄마다 붙는 표시가 차례로 맞춰진다) */
 const pad = (rows: Row[]) => {
   let n = rows.length;
-  while (n && !rows[n - 1].money.trim() && !rows[n - 1].date && !keptRaw(rows[n - 1]) && !rows[n - 1].issuer?.trim() && !rows[n - 1].memo?.trim()) n--;
+  while (n && !rows[n - 1].money.trim() && !rows[n - 1].date && !keptRaw(rows[n - 1]) && !rows[n - 1].issuer?.trim() && !rows[n - 1].memo?.trim() && !rows[n - 1].cut?.trim() && !rows[n - 1].po?.trim()) n--;
   const has = rows.slice(0, n);
   return [...has, ...Array.from({ length: Math.max(1, 3 - has.length) }, () => EMPTY)];
 };
@@ -27,10 +28,15 @@ const pad = (rows: Row[]) => {
  * 다시 저장 충돌 때는 계산서 전체를 한 덩어리로 합친다(1차 검토 3): 줄에 번호가 없어, 한 사람이 가운데 줄을 지우고 다른 사람이 줄을 더하면
  * 차례로 합칠 때 금액과 날짜가 서로 다른 계산서의 것으로 섞인다.
  */
-export function InvoiceRows({ rows, advance = [], amountOnly = false }: {
+export function InvoiceRows({ rows, advance = [], amountOnly = false, cutOnce }: {
   rows: { money: string; date: string; raw?: string; issuer?: string; memo?: string }[];
   /** 전환이 끝났는가: 금액 칸에 메모를 붙일 수 없다 */
   amountOnly?: boolean;
+  /**
+   * 「리저브로 전환할 금액」을 받는가(전환 뒤, 리저브 메뉴가 열려 있을 때 관리팀만): 이 화면의 한 번용 표. 저장이 그만큼 줄에서 빼고 「리저브」에 등록한다(projects/actions).
+   * 계산서 한 장에 프로젝트분과 행사가 정해지지 않은 금액이 섞였을 때 같은 계산서를 두 번 등록하지 않게(12-31 사용자 결정)
+   */
+  cutOnce?: string;
   /** 줄마다 「선수금」인가 (rows 와 같은 순서). 판단은 서버가 carryRules.advanceFlags 로 한다. 이 부품은 연도를 읽지 않는다 */
   advance?: boolean[];
 }) {
@@ -41,6 +47,8 @@ export function InvoiceRows({ rows, advance = [], amountOnly = false }: {
   const kept = (i: number) => !!rows[i] && !!list[i] && rows[i].money === list[i].money && rows[i].date === list[i].date && (rows[i].raw || "") === (list[i].raw ?? "");
   // 메모가 적힌 채 저장된 금액의 칸은 글자를 받는다: 숫자만 받는 칸에 넣으면 고치지 않은 옛 값이 잘못된 값으로 표시된다
   const plain = (i: number, money: string) => amountOnly && !hasMemo(rows[i]?.money) && !rows.some((r) => r.money === money && hasMemo(money));
+  const [cutOn, setCutOn] = useState(false);
+  const cutting = !!cutOnce && (cutOn || list.some((r) => r.cut?.trim() || r.po?.trim()));
   return (
     <div className="keep-own" data-keep-own="" data-clash={clash ? "1" : undefined} ref={box as React.Ref<HTMLDivElement>}>
       {list.map((r, i) => (
@@ -52,6 +60,12 @@ export function InvoiceRows({ rows, advance = [], amountOnly = false }: {
           <label>발행처<input name="invoice_issuer" value={r.issuer ?? ""} onChange={(e) => set(i, { issuer: e.target.value })} maxLength={ISSUER_MAX} /></label>
           <label>메모<input name="invoice_memo" value={r.memo ?? ""} onChange={(e) => set(i, { memo: e.target.value })} maxLength={INVOICE_MEMO_MAX} /></label>
           <input type="hidden" name="invoice_raw" value={keptRaw(r)} />
+          {cutting && (
+            <div className="invoice-cut">
+              <label>리저브로 전환할 금액<AmountInput name="invoice_cut" value={r.cut ?? ""} onValue={(cut) => set(i, { cut })} maxLength={20} /></label>
+              <label>리저브 PO 번호<input name="invoice_po" value={r.po ?? ""} onChange={(e) => set(i, { po: e.target.value })} maxLength={60} /></label>
+            </div>
+          )}
           {advance[i] && kept(i) ? <span className="chip info">선수금</span> : null}
           {keptRaw(r) ? <small className="muted">저장된 발행일: 「{keptRaw(r)}」. 날짜를 선택하면 바뀌고, 비워 두면 그대로 둡니다.</small> : null}
         </div>
@@ -59,6 +73,8 @@ export function InvoiceRows({ rows, advance = [], amountOnly = false }: {
       {clash && <ClashNote label="계산서" other={say(clash)} onTake={take} />}
       <div className="inline invoice-add">
         <button type="button" className="btn small" onClick={() => setList((l) => [...l, EMPTY])}>계산서 항목 추가</button>
+        {cutOnce && !cutting && <button type="button" className="btn small" onClick={() => setCutOn(true)}>리저브로 전환</button>}
+        {cutting && <input type="hidden" name="_cut_once" value={cutOnce} />}
       </div>
     </div>
   );

@@ -55,7 +55,7 @@ async function decide(fd: FormData, act: string) {
       const sameBasis = async (year: number) => {
         const sent = fd.get("_basis");
         if (sent === null) return;
-        if (!sameVer(String(sent), carryBasis(await expectTotal(p.pro_num, c), invoiceItems(now), year, eventYear)))
+        if (!sameVer(String(sent), carryBasis(await expectTotal(p.pro_num, c), invoiceItems(now), year, eventYear, now.reserve_used)))
           stop("이 화면을 연 뒤에 견적금액이나 계산서가 바뀌었습니다.", "지금 금액을 확인하고 그래도 정하려면 다시 눌러 주세요. 계산서가 모두 발행되었으면 이월 후보 목록에서 제외됩니다.");
       };
       // 「이월 안 함」 결정은 그 결정을 되돌리는 단추로만 바뀐다. 수정 화면은 이 결정을 보여 주지 않으므로 거기서 눌러도 지우지 않는다

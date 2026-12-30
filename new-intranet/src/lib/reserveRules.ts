@@ -8,9 +8,15 @@
  * 12-24 사용자 결정
  *   - 모든 PO별 리저브는 「지정 대기」로 들어온다. 「어느 프로젝트에나 쓸 수 있음」은 없다. 관리팀이 프로젝트에 지정해야 쓴다.
  *   - PO별 리저브 한 건 = PO 하나. 섞인 계산서는 아직 모르는 몫만 PO별 리저브로 나눈다.
- *   - 1단계(전환 전)는 관리팀이 모두 적고 담당자·팀장·대표는 현황만 본다.
+ *   - 등록·지정·환불은 관리팀이 하고 담당자·팀장·대표는 조회한다(12-31 결정: 2단계에도 같다).
  *   - 메뉴는 관리팀이 시스템 설정에서 닫고 연다. 잔액이 0원이고 사용 예정이 없을 때만 닫힌다. 처음엔 닫힌 채로 배포한다.
  *   - 기존 수기 입력분(예전 리저브 계산서 줄)은 장부에 이관만 한다(프로젝트 계산서 칸은 전환 뒤 이관을 마치고 정리).
+ *
+ * 2단계(12-31 사용자 결정, 전환이 끝나야 켜진다: cutover.cutoverDone · SQL 은 reserveUsedSql 의 app_cutover)
+ *   - 사용 내역은 그 프로젝트의 계산서 합계에 들어간다(invoices.billedTotalOf·billedTotalSql). 프로젝트 계산서 칸에 따로 적지 않는다.
+ *   - 예정·확정은 프로젝트의 대표 완료 승인 하나로 정한다: 승인하면 확정, 승인을 취소하면 예정(repo/reserve.settleUses). 사람이 바꾸는 단추는 없다.
+ *   - 확정된 사용 내역은 삭제하지 못하고 관리팀이 사유를 적어 금액만 정정한다(repo/reserve.fixUse).
+ *   - 전환 전에는 모두 1단계 그대로다(관리팀이 예정·확정을 직접 바꾸고, 매출은 프로젝트 계산서 칸만 센다).
  */
 export const USE_KINDS = ["사용", "환불", "조정"] as const;
 export type UseKind = (typeof USE_KINDS)[number];
@@ -35,6 +41,23 @@ export const plannedOf = (uses: readonly ReserveUse[]) => uses.filter((u) => u.k
  */
 export const reserveLeftSql = (r: string, db?: string) =>
   `(${r}.amount - COALESCE((SELECT SUM(u.amount) FROM ${db ? `\`${db}\`.` : ""}app_reserve_use u WHERE u.reserve_id = ${r}.id), 0))`;
+
+/**
+ * SQL: 프로젝트에 쓴 리저브(사용 내역의 합). 전환이 끝나기 전에는 늘 0이다. a: 프로젝트 별칭과 점(예: "p."). state: 그 상태만(없으면 예정·확정 모두)
+ */
+export const reserveUsedSql = (a: string, state?: UseState) =>
+  `(SELECT COALESCE(SUM(ru.amount), 0) FROM app_reserve_use ru JOIN app_cutover rc ON rc.id = 1 AND rc.status = 'done' WHERE ru.kind = '사용' AND ru.pro_num = ${a}pro_num${state ? ` AND ru.state = '${state}'` : ""})`;
+
+/** 확정된 사용 내역을 지우려 할 때 */
+export const USE_SETTLED = "대표가 완료 승인한 프로젝트의 사용 내역이라 삭제할 수 없습니다. 금액은 「금액 정정」으로 바꾸고, 프로젝트를 잘못 지정했으면 대표가 승인을 취소한 뒤 삭제해 주세요.";
+
+/**
+ * 이관 상태(「이관」 탭): 예전 리저브 프로젝트의 계산서 줄이 장부로 옮겨졌는가. noted: 이관한 계산서 합계, count: 이관한 계산서 수, sum: 지금 프로젝트 계산서 칸의 합계
+ * 전환 뒤에는 이관하고 프로젝트 계산서 칸을 비우거나, 사용분을 덜어 냈던 줄을 원래 금액으로 고쳐 이관한다: 옮긴 금액이 남은 줄보다 적을 때만 확인할 것이 있다.
+ */
+export type MoveState = "미이관" | "이관 완료" | "금액 다름";
+export const moveStateOf = (o: { noted: number; count: number; sum: number; after: boolean }): MoveState =>
+  o.count === 0 ? "미이관" : (o.after ? o.noted >= o.sum : o.noted === o.sum) ? "이관 완료" : "금액 다름";
 
 export type ReserveStatus = "지정 대기" | "잔액 지정 대기" | "소진";
 /** PO별 리저브 상태(화면 글자). 잔액이 있으면 늘 지정 대기다. left: 잔액, useCount: 사용 내역 수 */

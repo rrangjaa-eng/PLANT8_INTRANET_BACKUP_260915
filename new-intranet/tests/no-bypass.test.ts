@@ -55,4 +55,8 @@ describe("비켜 가기 금지", () => {
     expect(own.length).toBe(2);
     for (const { f, text } of own) expect(text, f).not.toMatch(/p\.project_name\}|kind="pay"/);
   });
+  it("프로젝트 계산서 합계는 리저브 사용을 더한 billedTotalOf·billedTotalSql 로만 센다", () => {
+    // invoiceTotalOf·invoiceTotalSql 은 계산서 칸만 센다: 화면·목록이 바로 쓰면 리저브로 받은 매출이 빠진다. 프로젝트 삭제 확인 글(계산서 발행 내역 N건)만 칸을 센다
+    expect(hits(/\binvoiceTotal(Of|Sql)\(/, ["src/lib/invoices.ts"]).map((x) => x.replace(/:.*/, ""))).toEqual(["src/lib/repo/projects.ts"]);
+  });
 });

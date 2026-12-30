@@ -10,7 +10,7 @@ import { eventDateOf, kstYear, projectDateLines, showDates } from "@/lib/dates";
 import { isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { PrintFoot, PrintHead } from "@/components/PrintHead";
-import { baseYearOf, ledgerCalc, REASON_ADVANCE_MISSING, REASON_UNEXPLAINED, ledgerTotals, salesByBasis, type LedgerCalc, type LedgerTotals } from "@/lib/carryRules";
+import { baseYearOf, ledgerCalc, REASON_ADVANCE_MISSING, REASON_RESERVE_MISSING, REASON_UNEXPLAINED, ledgerTotals, salesByBasis, type LedgerCalc, type LedgerTotals } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
 import { findForLedger, GAP_SORT, LEDGER_FIND_MAX, MISMATCH_SORT, ledgerSig, listBasis, listLedger, type LedgerRow } from "@/lib/repo/ledger";
 import { projectYears } from "@/lib/repo/projects";
@@ -53,10 +53,14 @@ const calcOf = (r: LedgerRow, year: number): LedgerCalc =>
     eventYear: baseYearOf(r.project_edate, r.project_name),
     carried: r.carry_year !== null,
     invoices: invoiceItems(r),
+    reserve: { done: Number(r.reserve_done ?? 0), planned: Number(r.reserve_planned ?? 0) },
     execute: Number(r.execute_total ?? 0),
     sales: r.sales === null ? null : Number(r.sales),
     cost: r.cost === null ? null : Number(r.cost),
   });
+
+/** 회계 원장이나 인트라넷에서 고칠 것이 있는 까닭: 경고 색 */
+const WARN_REASONS = new Set<string>([REASON_UNEXPLAINED, REASON_ADVANCE_MISSING, REASON_RESERVE_MISSING]);
 
 const diffCls = (n: number | null) => (n ? (n < 0 ? "n minus" : "n plus") : "n");
 const amt = (n: number | null) => (n === null ? "" : won(Number(n)));
@@ -256,7 +260,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                 <td className="n" data-l="회계 원장 비용">{canEdit ? <MoneyInput name={`cost_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.cost} allowNegative size={13} aria-label={`${shownName(l.r.project_name)} 회계 원장 비용`} /> : amt(l.r.cost)}</td>
                 <td className={`${diffCls(l.c.costDiff)} m-full`} data-l="비용 차이">{l.c.costDiff === null ? "" : signedAmount(l.c.costDiff)}</td>
                 <td className="wrap why m-full" data-l="차이가 나는 이유">
-                  {l.c.reasons.map((x, i) => <div key={i} className="reason"><span className={x.label === REASON_UNEXPLAINED || x.label === REASON_ADVANCE_MISSING ? "chip warn" : "chip info"}>{x.label}</span> {x.detail}</div>)}
+                  {l.c.reasons.map((x, i) => <div key={i} className="reason"><span className={WARN_REASONS.has(x.label) ? "chip warn" : "chip info"}>{x.label}</span> {x.detail}</div>)}
                   {canEdit ? (
                     <div className="memo-row">
                       <input name={`memo_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.memo} maxLength={300} placeholder="비용 차이 메모" aria-label={`${shownName(l.r.project_name)} 비용 메모`} />
@@ -297,6 +301,7 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
     invoices: invoiceItems(r),
     // 예전 인트라넷이 적은 합계 칸 (매출엔 쓰지 않고 줄과 다른지만 본다)
     storedTotal: Number(r.invoice_price ?? 0),
+    reserve: Number(r.reserve_done ?? 0),
   })));
   const basisDiff = basis.issue - basis.event;
   const sort = parseSort(q, { ...GAP_SORT, ...MISMATCH_SORT });
@@ -318,7 +323,7 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
       </form>
       <section className="panel basis" aria-label={`${year}년 매출 두 기준 합계`}>
         <dl className="basis-sum">
-          <div><dt>행사일 기준 매출</dt><dd>{won(basis.event)}</dd><dd className="sub">{year}년 프로젝트 {cases(basis.eventCount)}의 계산서 합계</dd></div>
+          <div><dt>행사일 기준 매출</dt><dd>{won(basis.event)}</dd><dd className="sub">{year}년 프로젝트 {cases(basis.eventCount)}의 계산서 합계{basis.reserve ? ` · 리저브 사용 ${won(basis.reserve)} 포함` : ""}</dd></div>
           <div><dt>계산서 발행일 기준 매출</dt><dd>{won(basis.issue)}</dd><dd className="sub">{year}년에 발행한 계산서 · 프로젝트 {cases(basis.issueCount)}</dd></div>
           <div><dt>차이 (발행일 − 행사일)</dt><dd className={basisDiff ? (basisDiff < 0 ? "minus" : "plus") : ""}>{signedAmount(basisDiff)}</dd></div>
         </dl>

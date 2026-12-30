@@ -67,7 +67,7 @@ describe("이월 규칙", () => {
   });
 
   it("덜 발행된 금액과 까닭은 그 해 말까지 발행 기준 하나", () => {
-    const one = (expect: number, money: string, year: number | null) => carryGap(expect, money ? [{ money, date: "2026-05-01" }] : [], year, 2026);
+    const one = (expect: number, money: string, year: number | null) => carryGap(expect, money ? [{ money, date: "2026-05-01" }] : [], year, 2026, 0);
     expect(one(100, "", 2026)).toEqual({ issued: 0, left: 100, reason: "계산서 미발행" });
     expect(one(100, "40", 2026)).toEqual({ issued: 40, left: 60, reason: "계산서 일부 미발행" });
     expect(one(100, "100", 2026).reason).toBe("");
@@ -75,11 +75,11 @@ describe("이월 규칙", () => {
     expect(one(0, "", 2026).reason).toBe("");
     // 보고서 예: 견적 10,000,000, 2026.12 6,000,000 · 2027.01 4,000,000 인 2026년 행사 → 수정 화면도 이월 후보도 「남음 4,000,000」
     const inv = [{ money: "6,000,000", date: "2026-12-10" }, { money: "4,000,000", date: "2027-01-10" }];
-    expect(carryGap(10_000_000, inv, 2026, 2026)).toEqual({ issued: 6_000_000, left: 4_000_000, reason: "계산서 일부 미발행" });
+    expect(carryGap(10_000_000, inv, 2026, 2026, 0)).toEqual({ issued: 6_000_000, left: 4_000_000, reason: "계산서 일부 미발행" });
     // 2027년으로 이월했으면 2027년 말까지 센다
-    expect(carryGap(10_000_000, inv, 2027, 2026)).toEqual({ issued: 10_000_000, left: 0, reason: "" });
+    expect(carryGap(10_000_000, inv, 2027, 2026, 0)).toEqual({ issued: 10_000_000, left: 0, reason: "" });
     // 해를 모르는 프로젝트는 전체
-    expect(carryGap(10_000_000, inv, null, null).issued).toBe(10_000_000);
+    expect(carryGap(10_000_000, inv, null, null, 0).issued).toBe(10_000_000);
   });
 
   it("차이 표기", () => {

@@ -8,6 +8,9 @@ import { exec, nowKst, one, pool, rows, type Db } from "../db";
 import type { Member } from "../roles";
 import { FormError, GoneForm } from "../form";
 import { inMenuLock } from "../settings";
+import { audit } from "../audit";
+import { cutoverDone } from "../cutover";
+import { yes } from "../flags";
 import { invoiceExtraSql, invoiceItems, type InvoiceItem } from "../invoices";
 import { leadingAmount } from "../money";
 import { checkSeen, lockFresh } from "../fresh";
@@ -15,7 +18,7 @@ import { STALE_DELETE, verJoin, verOf } from "../ver";
 import {
   BILL_CHANGED, TARGET_CHANGED, checkAmountEdit, checkSplit, checkUse, checkUseRemoval, LAST_RESERVE, RESERVE_CLIENT_REFS, RESERVE_CLOSED, reserveLeft, reserveLeftSql,
   reserveWordSql, type ReserveUse, type UseKind, type UseState,
-  BILL_GONE, RESERVE_GONE,
+  BILL_GONE, RESERVE_GONE, USE_SETTLED,
 } from "../reserveRules";
 
 export type ProjectRef = { pro_num: number | null; project_name: string | null; subteam: string | null; common_project: string | null; gone: number };
@@ -27,7 +30,7 @@ export type Reserve = {
   id: number; bill_id: number; po_no: string; amount: number; memo: string; from_pro_num: number | null; by_name: string; created_at: string;
   client_num: number; client_name: string | null; issue_date: string; used: number; planned: number; planned_n: number; left: number; use_n: number;
 } & { from: ProjectRef };
-export type Use = { id: number; reserve_id: number; kind: UseKind; amount: number; state: UseState; basis: string; by_name: string; created_at: string } & { project: ProjectRef };
+export type Use = { id: number; reserve_id: number; kind: UseKind; amount: number; state: UseState; basis: string; by_name: string; created_at: string; /** 대표가 승인한 금액(승인 뒤 정정했을 때만) */ was_amount: number | null; fix_why: string } & { project: ProjectRef };
 
 const num = (v: unknown) => Math.trunc(Number(v ?? 0)) || 0;
 const day = (col: string) => `DATE_FORMAT(${col}, '%Y-%m-%d')`;
@@ -123,17 +126,56 @@ export async function getBill(id: number, db: Db = pool()): Promise<Bill | undef
 }
 
 const USE_SQL = `
-  SELECT u.id, u.reserve_id, u.kind, u.amount, u.state, u.basis, u.by_name, ${stamp("u.created_at")} created_at, ${projCols("u.pro_num", "p")}
+  SELECT u.id, u.reserve_id, u.kind, u.amount, u.was_amount, u.state, u.basis, u.fix_why, u.by_name, ${stamp("u.created_at")} created_at, ${projCols("u.pro_num", "p")}
   FROM app_reserve_use u LEFT JOIN fone_project p ON p.pro_num = u.pro_num`;
 const useOf = (r: Record<string, unknown>): Use => ({
   id: num(r.id), reserve_id: num(r.reserve_id), kind: r.kind as UseKind, amount: num(r.amount), state: r.state as UseState,
   basis: String(r.basis ?? ""), by_name: String(r.by_name ?? ""), created_at: String(r.created_at ?? ""), project: projOf(r, "p"),
+  was_amount: r.was_amount === null ? null : num(r.was_amount), fix_why: String(r.fix_why ?? ""),
 });
 export async function listUses(f: { reserve?: number; project?: number } = {}, db: Db = pool()): Promise<Use[]> {
   const w: string[] = [], p: unknown[] = [];
   if (f.reserve) (w.push("u.reserve_id = ?"), p.push(f.reserve));
   if (f.project) (w.push("u.pro_num = ?"), p.push(f.project));
   return (await rows<Record<string, unknown>>(`${USE_SQL}${w.length ? ` WHERE ${w.join(" AND ")}` : ""} ORDER BY u.created_at, u.id`, p, db)).map(useOf);
+}
+
+/** 프로젝트 화면의 「리저브 사용」 줄: 이 프로젝트에 쓴 리저브. 전환이 끝나기 전에는 없다(reserveUsedSql 과 같은 조건) */
+export type ProjectUse = { id: number; reserve_id: number; po_no: string; issue_date: string; amount: number; state: UseState; was_amount: number | null; fix_why: string };
+export async function projectUses(proNum: number, db: Db = pool()): Promise<ProjectUse[]> {
+  const list = await rows<Record<string, unknown>>(
+    `SELECT u.id, u.reserve_id, r.po_no, ${day("b.issue_date")} issue_date, u.amount, u.state, u.was_amount, u.fix_why
+     FROM app_reserve_use u JOIN app_cutover x ON x.id = 1 AND x.status = 'done' JOIN app_reserve r ON r.id = u.reserve_id JOIN app_reserve_bill b ON b.id = r.bill_id
+     WHERE u.kind = '사용' AND u.pro_num = ? ORDER BY b.issue_date, u.id`,
+    [proNum], db,
+  );
+  return list.map((u) => ({
+    id: num(u.id), reserve_id: num(u.reserve_id), po_no: String(u.po_no ?? ""), issue_date: String(u.issue_date ?? ""), amount: num(u.amount), state: u.state as UseState,
+    was_amount: u.was_amount === null ? null : num(u.was_amount), fix_why: String(u.fix_why ?? ""),
+  }));
+}
+
+/** 프로젝트마다 쓴 리저브의 합(예정 포함). 승인 지문이 쓴다. lock: 프로젝트를 잠근 트랜잭션에서 커밋된 지금 값으로 */
+export async function reserveUsedOf(nums: number[], db: Db, lock = false): Promise<Map<number, number>> {
+  if (!nums.length || !(await cutoverDone(db))) return new Map();
+  const list = await rows<{ pro_num: number; amount: number }>(`SELECT pro_num, amount FROM app_reserve_use WHERE kind = '사용' AND pro_num IN (${nums.map(() => "?").join(",")})${lock ? " FOR SHARE" : ""}`, nums, db);
+  const out = new Map<number, number>();
+  for (const u of list) out.set(num(u.pro_num), (out.get(num(u.pro_num)) ?? 0) + num(u.amount));
+  return out;
+}
+
+/**
+ * 프로젝트의 리저브 사용을 확정하거나(대표 완료 승인) 예정으로 되돌린다(승인 취소). 프로젝트를 잠근 결재 트랜잭션 안에서 부른다.
+ * 전환이 끝나기 전에는 아무것도 하지 않는다. 메뉴가 닫혀 있어도 한다: 프로젝트 화면의 계산서 합계에 들어 있는 금액이다.
+ */
+export async function settleUses(proNum: number, to: UseState, actor: Member, c: Db): Promise<void> {
+  if (!(await cutoverDone(c))) return;
+  const list = await rows<{ id: number; amount: number; state: string }>("SELECT id, amount, state FROM app_reserve_use WHERE kind = '사용' AND pro_num = ? AND state <> ? ORDER BY id FOR UPDATE", [proNum, to], c);
+  for (const u of list) {
+    // 예정으로 돌아가면 승인한 금액이 없어진다: 다음 승인이 그때 금액을 새로 승인한다
+    await exec("UPDATE app_reserve_use SET state = ?, was_amount = NULL, fix_why = '', updated_at = ? WHERE id = ?", [to, nowKst(), u.id], c);
+    await audit(actor, { kind: "reserve", action: "수정", num: num(u.id), pro: proNum, title: "리저브 사용", before: { state: u.state }, after: { state: to }, note: to === "확정" ? "대표 완료 승인으로 확정" : "완료 승인이 취소되어 예정으로 되돌림" }, c);
+  }
 }
 
 /** 클라이언트별(지갑): PO별 리저브에서 매번 센다 */
@@ -260,20 +302,22 @@ export type BillInput = { client_num: number; issue_date: string; total: number;
 
 /** 계산서 1장과 그 첫 PO별 리저브(들)를 한 번에 */
 export async function insertBill(me: Who, b: BillInput, reserves: ReserveInput[], alsoDo: (c: PoolConnection, billId: number, ids: number[]) => Promise<unknown>): Promise<number> {
-  return write(async (c) => {
-    await lockRefs(c, [[b.moved_from, "이관 원본 프로젝트"], ...reserves.map((r): Ref => [r.from_pro_num, "발생 프로젝트"])], b.client_num);
-    const why = checkSplit(b.total, reserves.map((r) => r.amount));
-    if (why) throw new FormError(why);
-    const now = nowKst();
-    const made = await exec(
-      "INSERT INTO app_reserve_bill (client_num, issue_date, total, memo, moved_from, by_id, by_name, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
-      [b.client_num, b.issue_date, b.total, b.memo, b.moved_from, me.neo_id, me.neo_name ?? "", now, now], c,
-    );
-    const ids: number[] = [];
-    for (const r of reserves) ids.push(await addReserveIn(c, me, made.insertId, r, now));
-    await alsoDo(c, made.insertId, ids);
-    return made.insertId;
-  });
+  return write((c) => insertBillIn(c, me, b, reserves, alsoDo));
+}
+/** insertBill 의 안쪽: 리저브 메뉴가 열린 것을 확인하고 잠근 트랜잭션에서 부른다(프로젝트 화면의 「리저브로 전환할 금액」도 쓴다) */
+export async function insertBillIn(c: PoolConnection, me: Who, b: BillInput, reserves: ReserveInput[], alsoDo: (c: PoolConnection, billId: number, ids: number[]) => Promise<unknown>): Promise<number> {
+  await lockRefs(c, [[b.moved_from, "이관 원본 프로젝트"], ...reserves.map((r): Ref => [r.from_pro_num, "발생 프로젝트"])], b.client_num);
+  const why = checkSplit(b.total, reserves.map((r) => r.amount));
+  if (why) throw new FormError(why);
+  const now = nowKst();
+  const made = await exec(
+    "INSERT INTO app_reserve_bill (client_num, issue_date, total, memo, moved_from, by_id, by_name, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+    [b.client_num, b.issue_date, b.total, b.memo, b.moved_from, me.neo_id, me.neo_name ?? "", now, now], c,
+  );
+  const ids: number[] = [];
+  for (const r of reserves) ids.push(await addReserveIn(c, me, made.insertId, r, now));
+  await alsoDo(c, made.insertId, ids);
+  return made.insertId;
 }
 
 async function addReserveIn(c: PoolConnection, me: Who, billId: number, r: ReserveInput, now: string): Promise<number> {
@@ -373,8 +417,15 @@ export async function deleteReserve(id: number, seen: string, alsoDo: (c: PoolCo
 
 export type UseInput = { kind: UseKind; amount: number; pro_num: number | null; state: UseState; basis: string };
 
+/** 프로젝트의 대표 완료 승인으로 정해지는 상태. 프로젝트를 잠근 뒤 부른다. 전환이 끝나기 전이면 null(관리팀이 고른 상태를 쓴다) */
+async function stateByProject(proNum: number, c: Db): Promise<UseState | null> {
+  if (!(await cutoverDone(c))) return null;
+  // 잠그고 읽는다: 잠금을 기다리는 사이 난 승인을 지금 값으로 본다
+  return yes((await one<{ confirm_ceo: string | null }>("SELECT confirm_ceo FROM fone_project WHERE pro_num = ? FOR SHARE", [proNum], c))?.confirm_ceo) ? "확정" : "예정";
+}
+
 /** 사용 내역 더하기: 잠근 뒤 지금 잔액으로 다시 검사한다. seen: 화면을 열 때의 reserveTargetVer */
-export async function addUse(me: Who, reserveId: number, seen: string, u: UseInput, alsoDo: (c: PoolConnection, id: number) => Promise<unknown>): Promise<number> {
+export async function addUse(me: Who, reserveId: number, seen: string, u: UseInput, alsoDo: (c: PoolConnection, id: number, state: UseState) => Promise<unknown>): Promise<number> {
   return write(async (c) => {
     await lockRefs(c, [[u.pro_num, "사용 프로젝트"]]);
     const r = await one<{ amount: number }>("SELECT amount FROM app_reserve WHERE id = ? FOR UPDATE", [reserveId], c);
@@ -383,19 +434,21 @@ export async function addUse(me: Who, reserveId: number, seen: string, u: UseInp
     const uses = await rows<ReserveUse>("SELECT kind, amount, state FROM app_reserve_use WHERE reserve_id = ?", [reserveId], c);
     const why = checkUse({ kind: u.kind, amount: u.amount, proNum: u.pro_num }, reserveLeft(r.amount, uses));
     if (why) throw new FormError(why);
+    const state: UseState = u.kind !== "사용" ? "확정" : ((await stateByProject(u.pro_num!, c)) ?? u.state);
     const now = nowKst();
     const x = await exec(
       "INSERT INTO app_reserve_use (reserve_id, kind, pro_num, amount, state, basis, by_id, by_name, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-      [reserveId, u.kind, u.pro_num, u.amount, u.kind === "사용" ? u.state : "확정", u.basis, me.neo_id, me.neo_name ?? "", now, now], c,
+      [reserveId, u.kind, u.pro_num, u.amount, state, u.basis, me.neo_id, me.neo_name ?? "", now, now], c,
     );
-    await alsoDo(c, x.insertId);
+    await alsoDo(c, x.insertId, state);
     return x.insertId;
   });
 }
 
-/** 사용 예정 ↔ 확정. 1단계에는 완료 승인과 이어지지 않아 관리팀이 직접 바꾼다(2단계에서 대표 완료 승인 때 확정으로) */
+/** 사용 예정 ↔ 확정. 전환이 끝나기 전에만 관리팀이 직접 바꾼다(전환 뒤에는 대표 완료 승인이 정한다: settleUses) */
 export async function setUseState(id: number, state: UseState, alsoDo: (c: PoolConnection, before: Use) => Promise<unknown>): Promise<boolean> {
   return write(async (c) => {
+    if (await cutoverDone(c)) throw new FormError("예정·확정은 프로젝트의 대표 완료 승인에 따라 자동으로 바뀝니다. 화면을 새로 불러와 주세요.");
     const cur = await one<{ kind: string; state: string }>("SELECT kind, state FROM app_reserve_use WHERE id = ? FOR UPDATE", [id], c);
     if (!cur) throw new FormError("이미 삭제된 사용 내역입니다.");
     if (cur.kind !== "사용") throw new FormError("예정·확정은 「사용」 내역에만 있습니다.");
@@ -412,8 +465,10 @@ const getUse = async (id: number, c: Db) => (await rows<Record<string, unknown>>
 /** 사용 내역 지우기(잘못 적은 것). 잔액이 다시 늘어난다(늘려 준 조정이면 줄어든다). seen: 화면을 열 때의 verOfUse */
 export async function deleteUse(id: number, seen: string, alsoDo: (c: PoolConnection, before: Use) => Promise<unknown>): Promise<Use | null> {
   return write(async (c) => {
-    const u = await one<{ reserve_id: number }>("SELECT reserve_id FROM app_reserve_use WHERE id = ?", [id], c);
+    const u = await one<{ reserve_id: number; pro_num: number | null }>("SELECT reserve_id, pro_num FROM app_reserve_use WHERE id = ?", [id], c);
     if (!u) return null;
+    // 프로젝트부터 잠근다(사용 내역 더하기·대표 승인과 같은 차례). 지워진 프로젝트를 가리키는 옛 기록은 확정이어도 지울 수 있다
+    if (u.pro_num && (await stateByProject(u.pro_num, c)) === "확정") throw new FormError(USE_SETTLED);
     // PO별 리저브를 먼저 잠근다(사용 내역 더하기와 같은 차례). 늘려 준 조정(음수)을 지우면 잔액이 줄어 0 밑으로 갈 수 있다
     const r = await one<{ amount: number }>("SELECT amount FROM app_reserve WHERE id = ? FOR UPDATE", [u.reserve_id], c);
     if (!r || !(await one("SELECT id FROM app_reserve_use WHERE id = ? FOR UPDATE", [id], c))) return null;
@@ -425,6 +480,32 @@ export async function deleteUse(id: number, seen: string, alsoDo: (c: PoolConnec
     await exec("DELETE FROM app_reserve_use WHERE id = ?", [id], c);
     await alsoDo(c, before);
     return before;
+  });
+}
+
+/**
+ * 사용 내역의 금액 정정(전환 뒤, 12-31 사용자 결정): 대표가 완료 승인한 뒤에도 관리팀이 사유를 적고 금액을 고친다(승인 뒤 계산서를 고칠 수 있는 것과 같다). 상태는 그대로다.
+ * 승인 뒤에 고치면 승인한 금액(was_amount)과 사유를 남겨 프로젝트 화면에 보인다. 승인한 금액으로 되돌리면 지운다. seen: 화면을 열 때의 verOfUse
+ */
+export async function fixUse(id: number, seen: string, amount: number, why: string, alsoDo: (c: PoolConnection, before: Use) => Promise<unknown>): Promise<boolean> {
+  return write(async (c) => {
+    if (!(await cutoverDone(c))) throw new FormError("금액 정정은 새 인트라넷으로 전환한 뒤부터 사용합니다.");
+    const u = await one<{ reserve_id: number; pro_num: number | null }>("SELECT reserve_id, pro_num FROM app_reserve_use WHERE id = ?", [id], c);
+    if (u?.pro_num) await stateByProject(u.pro_num, c); // 프로젝트 → 리저브 → 사용 내역 차례로 잠근다
+    const r = u && (await one<{ amount: number }>("SELECT amount FROM app_reserve WHERE id = ? FOR UPDATE", [u.reserve_id], c));
+    if (!u || !r || !(await one("SELECT id FROM app_reserve_use WHERE id = ? FOR UPDATE", [id], c))) throw new FormError("이미 삭제된 사용 내역입니다.");
+    const before = await getUse(id, c);
+    if (before.kind !== "사용") throw new FormError("금액 정정은 「사용」 내역에만 있습니다.");
+    checkSeen(seen, snapOfUse(before), USE_VER);
+    if (amount === before.amount) return false;
+    const rest = await rows<ReserveUse>("SELECT kind, amount, state FROM app_reserve_use WHERE reserve_id = ? AND id <> ?", [u.reserve_id, id], c);
+    const bad = checkUse({ kind: before.kind, amount, proNum: u.pro_num }, reserveLeft(r.amount, rest));
+    if (bad) throw new FormError(bad);
+    const approved = before.was_amount ?? before.amount;
+    const mark = before.state === "확정" && amount !== approved;
+    await exec("UPDATE app_reserve_use SET amount = ?, was_amount = ?, fix_why = ?, updated_at = ? WHERE id = ?", [amount, mark ? approved : null, mark ? why : "", nowKst(), id], c);
+    await alsoDo(c, before);
+    return true;
   });
 }
 

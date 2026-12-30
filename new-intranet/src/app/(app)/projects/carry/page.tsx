@@ -58,12 +58,12 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
     const inv = invoiceItems(r);
     const eventYear = baseYearOf(r.project_edate, r.project_name);
     // 그 해 말까지 발행한 금액만 센다 (다음 해 발행분을 미리 적어 두어도 후보에서 빠지지 않게). 수정 화면의 「미발행」과 같은 함수
-    const expect = Number(r.expect_total ?? 0);
-    const gap = carryGap(expect, inv, year, eventYear);
+    const expect = Number(r.expect_total ?? 0), reserve = Number(r.reserve_used ?? 0);
+    const gap = carryGap(expect, inv, year, eventYear, reserve);
     const state = stateOf(r);
     // 보이는 글과 정렬이 같은 값을 쓴다
     const reason = gap.reason || (state === "kept" ? "" : "관리팀이 직접 이월");
-    return { r, state, total: gap.issued, expect, left: gap.left, reason, basis: carryBasis(expect, inv, year, eventYear), eventYear, advance: advanceOf(inv, year + 1, eventYear), ...listCode(r.project_name) };
+    return { r, state, total: gap.issued, expect, left: gap.left, reason, basis: carryBasis(expect, inv, year, eventYear, reserve), eventYear, advance: advanceOf(inv, year + 1, eventYear), ...listCode(r.project_name) };
   })
     // 이미 정한 것(이월 확정·이월 안 함)은 계산서를 모두 발행한 뒤에도 남긴다: 빠지면 「미확인으로 되돌리기」를 누를 곳이 없다
     .filter((x) => x.state !== "wait" || x.left > 0);

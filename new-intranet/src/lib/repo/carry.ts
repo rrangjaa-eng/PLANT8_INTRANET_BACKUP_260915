@@ -6,6 +6,7 @@ import { baseYearSql, yearSql } from "./extraTables";
 import { lineSumSql } from "../rules";
 import { parseDetail } from "../auditLabels";
 import type { InvoiceSource } from "../invoices";
+import { reserveUsedSql } from "../reserveRules";
 import { showDate } from "../dates";
 
 /** 프로젝트 이월. 규칙은 lib/carryRules.ts */
@@ -39,12 +40,13 @@ export async function projectYearOf(proNum: number, db: Db = pool()): Promise<nu
  */
 export async function withCarry<T>(
   proNum: number,
-  fn: (c: Db, now: { carry: Carry | undefined; year: number | null; project_edate: string | null; project_name: string | null } & InvoiceSource) => Promise<T>,
+  fn: (c: Db, now: { carry: Carry | undefined; year: number | null; project_edate: string | null; project_name: string | null; /** 이 프로젝트에 쓴 리저브 */ reserve_used: number } & InvoiceSource) => Promise<T>,
 ): Promise<T> {
   return tx(async (c) => {
     const p = await one<{ project_edate: string | null; project_name: string | null } & InvoiceSource>("SELECT project_edate, project_name, invoice_money, invoice_date, invoice_price FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
     if (!p) throw new FormError("그사이 삭제된 프로젝트입니다.");
-    return fn(c, { ...p, carry: await getCarry(proNum, c), year: await projectYearOf(proNum, c) });
+    const used = await one<{ n: number }>(`SELECT ${reserveUsedSql("p.")} n FROM fone_project p WHERE p.pro_num = ?`, [proNum], c);
+    return fn(c, { ...p, reserve_used: Number(used?.n ?? 0), carry: await getCarry(proNum, c), year: await projectYearOf(proNum, c) });
   });
 }
 
@@ -83,6 +85,8 @@ export type CarryRow = {
   invoice_money: string | null;
   invoice_date: string | null;
   invoice_price: number | null;
+  /** 이 프로젝트에 쓴 리저브(전환 전에는 0) */
+  reserve_used: number;
   expect_total: number;
   to_year: number | null;
   kept_year: number | null;
@@ -98,7 +102,7 @@ export type CarryRow = {
  */
 export async function listCarry(year: number): Promise<CarryRow[]> {
   return rows<CarryRow>(
-    `SELECT p.pro_num, p.project_name, p.project_date, p.project_edate, p.invoice_money, p.invoice_date, p.invoice_price,
+    `SELECT p.pro_num, p.project_name, p.project_date, p.project_edate, p.invoice_money, p.invoice_date, p.invoice_price, ${reserveUsedSql("p.")} AS reserve_used,
             COALESCE((SELECT ${lineSumSql("quo_expect", "l.")} FROM QUOTATION_LINE l WHERE l.pro_num = p.pro_num), 0) AS expect_total, c.to_year, c.kept_year, c.by_name, c.updated_at
      FROM fone_project p
      LEFT JOIN app_project_carry c ON c.pro_num = p.pro_num

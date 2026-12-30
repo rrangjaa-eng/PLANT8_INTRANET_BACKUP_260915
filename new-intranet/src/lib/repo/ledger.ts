@@ -8,6 +8,7 @@ import { hasInvoiceSql } from "../invoices";
 import { STALE_SAVE, verOf } from "../ver";
 import { FormError, StaleForm } from "../form";
 import { lineSumSql } from "../rules";
+import { reserveUsedSql } from "../reserveRules";
 
 /**
  * 회계 원장 대조표.
@@ -25,6 +26,9 @@ export type LedgerRow = {
   invoice_date: string | null;
   invoice_price: number | null;
   execute_total: number;
+  /** 이 프로젝트에 쓴 리저브: 확정(대표 완료 승인 뒤)·예정. 전환 전에는 0 */
+  reserve_done: number;
+  reserve_planned: number;
   /** 프로젝트가 속한 해(이월됐으면 이월된 해) */
   proj_year: number | null;
   carry_year: number | null;
@@ -32,6 +36,7 @@ export type LedgerRow = {
 
 const COLS = `p.pro_num, p.project_name, p.project_date, p.project_edate, p.invoice_money, p.invoice_date, p.invoice_price,
   (SELECT ${lineSumSql("quo_execute", "l.")} FROM QUOTATION_LINE l WHERE l.pro_num = p.pro_num) AS execute_total,
+  ${reserveUsedSql("p.", "확정")} AS reserve_done, ${reserveUsedSql("p.", "예정")} AS reserve_planned,
   ${yearSql("p.")} AS proj_year, (SELECT c.to_year FROM app_project_carry c WHERE c.pro_num = p.pro_num) AS carry_year`;
 
 /** 그 해 대조표에 적힌 프로젝트. search 는 행사명 일부 */
@@ -45,18 +50,18 @@ export async function listLedger(year: number, search = ""): Promise<LedgerRow[]
   );
 }
 
-export type BasisRow = Pick<LedgerRow, "pro_num" | "project_name" | "project_edate" | "invoice_money" | "invoice_date" | "invoice_price" | "proj_year">;
+export type BasisRow = Pick<LedgerRow, "pro_num" | "project_name" | "project_edate" | "invoice_money" | "invoice_date" | "invoice_price" | "proj_year" | "reserve_done">;
 
 /**
- * 두 기준 매출 합계에 쓸 프로젝트: 계산서가 하나라도 있는 프로젝트 전부. 읽기만 한다.
+ * 두 기준 매출 합계에 쓸 프로젝트: 계산서나 확정된 리저브 사용이 하나라도 있는 프로젝트 전부. 읽기만 한다.
  * 어느 해 매출인지(프로젝트의 해·발행일의 해)는 carryRules.salesByBasis 가 날짜를 읽어 한 규칙으로 가른다.
  * (예전에는 SQL 에서 발행일 글자에 해 숫자가 들어 있는지(LIKE '%2026%')로 먼저 걸러, 해를 정하는 규칙이 두 벌이었다)
  */
 export async function listBasis(): Promise<BasisRow[]> {
   return rows<BasisRow>(
-    `SELECT p.pro_num, p.project_name, p.project_edate, p.invoice_money, p.invoice_date, p.invoice_price, ${yearSql("p.")} AS proj_year
+    `SELECT p.pro_num, p.project_name, p.project_edate, p.invoice_money, p.invoice_date, p.invoice_price, ${yearSql("p.")} AS proj_year, ${reserveUsedSql("p.", "확정")} AS reserve_done
      FROM fone_project p
-     WHERE ${hasInvoiceSql("p.")}`,
+     WHERE ${hasInvoiceSql("p.")} OR ${reserveUsedSql("p.", "확정")} > 0`,
   );
 }
 

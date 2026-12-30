@@ -5,7 +5,7 @@ import { won } from "@/lib/money";
 import { qs } from "@/lib/form";
 import { sortParams } from "@/lib/sort";
 import { yes } from "@/lib/flags";
-import { invoiceTotalOf } from "@/lib/invoices";
+import { billedTotalOf } from "@/lib/invoices";
 import { projectDateLines, showDate } from "@/lib/dates";
 import { deptLabel, teamName, type Member } from "@/lib/roles";
 import { daysText as leaveDays, kindLabel, LEAVE_KINDS } from "@/lib/leaveRules";
@@ -187,7 +187,7 @@ export function ProSection({ st, box, sc }: Sorted) {
                   <RequestedCell p={p} />
                   <td className="nowrap name-cell" data-l="국 · 팀">{teamName(p.subteam)}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
                   <td className="nowrap name-cell" data-l="등록자">{writerOf(box, p)}</td>
-                  <ProjectFigureCells f={{ invoice: invoiceTotalOf(p), expect: Number(p.expect_total), execute: Number(p.execute_total) }} />
+                  <ProjectFigureCells f={{ invoice: billedTotalOf(p), reserve: Number(p.reserve_used), expect: Number(p.expect_total), execute: Number(p.execute_total) }} />
                   <td className="c m-step m-first print-drop"><PopLink kind="report" className="btn mini" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink></td>
                   <td className="c step m-step"><div className="row-actions tight">{acts.map((a) => <ProjectApprove key={a} p={p} a={a} seen={seen} back={backOf(sc)} reasons={st.rejectReasons} />)}</div><span className="printonly">{byStep(acts)[0].name} 대기</span></td>
                 </tr>

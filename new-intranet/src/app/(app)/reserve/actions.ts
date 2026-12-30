@@ -1,6 +1,6 @@
 "use server";
 /**
- * 리저브 장부 쓰기 (1단계: 관리팀만. 12-24 사용자 결정). 규칙은 lib/reserveRules.ts, 저장은 lib/repo/reserve.ts.
+ * 리저브 장부 쓰기 (관리팀만. 12-24 사용자 결정). 규칙은 lib/reserveRules.ts, 저장은 lib/repo/reserve.ts.
  * 저장마다 같은 트랜잭션에서 변경 기록(kind "reserve")을 남긴다.
  */
 import { redirect } from "next/navigation";
@@ -14,7 +14,7 @@ import type { Member } from "@/lib/roles";
 import { parseYmd, isoOf } from "@/lib/dates";
 import { removalEffect, RESERVE_MAX, USE_KINDS, USE_STATES, type UseKind, type UseState } from "@/lib/reserveRules";
 import {
-  addReserve, addUse, deleteBill, deleteReserve, deleteUse, getReserve, insertBill, needBill, needReserve, setUseState, updateBill, updateReserve,
+  addReserve, addUse, deleteBill, deleteReserve, deleteUse, fixUse, getReserve, insertBill, needBill, needReserve, setUseState, updateBill, updateReserve,
   type Bill, type BillInput, type Reserve, type ReserveInput,
 } from "@/lib/repo/reserve";
 
@@ -139,8 +139,8 @@ export async function saveUse(fd: FormData) {
     const pro_num = kind === "사용" ? idOf(fd.get("pro_num")) || null : null;
     const basis = text(fd, "basis", 300, "근거");
     let said = "";
-    await addUse(me, reserveId, str(fd, "_ver", 40), { kind, amount, pro_num, state, basis }, async (c, id) => {
-      await audit(me, { kind: "reserve", action: "추가", num: id, pro: pro_num, title: `리저브 ${kind}`, after: { reserve_id: reserveId, kind, pro_num, amount, state: kind === "사용" ? state : "확정", basis } }, c);
+    await addUse(me, reserveId, str(fd, "_ver", 40), { kind, amount, pro_num, state, basis }, async (c, id, saved) => {
+      await audit(me, { kind: "reserve", action: "추가", num: id, pro: pro_num, title: `리저브 ${kind}`, after: { reserve_id: reserveId, kind, pro_num, amount, state: saved, basis } }, c);
       said = keepResult("등록했습니다.", back);
     });
     redirect(withMsg(back, said));
@@ -158,6 +158,22 @@ export async function toggleUse(fd: FormData) {
       await audit(me, { kind: "reserve", action: "수정", num: id, pro: before.project.pro_num, title: "리저브 사용", before: { state: before.state }, after: { state } }, c);
     });
     redirect(withMsg(back, changed ? (state === "확정" ? "사용을 확정했습니다." : "사용 예정으로 되돌렸습니다.") : `이미 ${state}입니다.`));
+  }, "/reserve");
+}
+
+/** 사용 내역의 금액 정정: 사유가 있어야 하고, 승인한 뒤에는 상태(확정)를 그대로 두고 금액만 바꾼다(repo fixUse) */
+export async function correctUse(fd: FormData) {
+  return run(fd, async () => {
+    const me = await requireAdminTeam();
+    const id = num(fd, "id");
+    const back = backTo(fd, `/reserve/${num(fd, "reserve_id")}`);
+    const amount = money(fd, "fix_amount", "정정 금액");
+    const why = text(fd, "fix_why", 300, "정정 사유");
+    if (!why) throw new FormError("정정 사유를 입력해 주세요.");
+    const changed = await fixUse(id, str(fd, "_ver", 40), amount, why, async (c, before) => {
+      await audit(me, { kind: "reserve", action: "수정", num: id, pro: before.project.pro_num, title: "리저브 사용", before: { amount: before.amount }, after: { amount }, note: `금액 정정 사유: ${why}` }, c);
+    });
+    redirect(withMsg(back, changed ? "금액을 정정했습니다. 프로젝트의 계산서 합계에도 반영되었습니다." : "금액이 같아 바뀐 것이 없습니다."));
   }, "/reserve");
 }
 

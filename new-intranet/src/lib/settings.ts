@@ -209,5 +209,12 @@ export async function inMenuLock<T>(menu: Menu, fn: (c: PoolConnection, open: bo
     return fn(c, parseSettings(r ? { [on]: r.v } : {})[on]);
   }, lock, { readCommitted: true, actorLater: true });
 }
+/** 다른 저장의 트랜잭션 안에서 이 메뉴의 자료도 적을 때: 메뉴 열림의 문을 함께 잡고 지금 열려 있는지 알려 준다. 새 줄을 더하기만 하는 저장이 쓴다(이미 있는 줄을 세거나 고치면 inMenuLock) */
+export async function menuOpenIn(menu: Menu, c: Db): Promise<boolean> {
+  const { on, gate } = MENUS[menu];
+  await holdSettingGate(c, gate, "함께");
+  const r = await one<{ v: string }>("SELECT v FROM app_setting WHERE k = ?", [on], c);
+  return parseSettings(r ? { [on]: r.v } : {})[on];
+}
 /** 메뉴 닫기가 남은 것을 세기 전에 부른다(설정 저장 트랜잭션 안): 진행 중인 쓰기가 끝나기를 기다리고, 새 쓰기는 닫기가 끝날 때까지 기다리게 */
 export const holdMenuSwitch = (menu: Menu, c: Db) => holdSettingGate(c, MENUS[menu].gate, "혼자");
