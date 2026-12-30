@@ -19,15 +19,17 @@ import { useKeptValue } from "./keepGroup";
  * 예전엔 넣어 준 희망일과만 견줘, 비우고 승인했거나 남이 지운 것을 받아들인 칸을 계속 저장 안 한 것으로 들고 있었다(5차 검토 23).
  * 「저장 전」도 여기서 붙인다: 칸의 날짜가 저장된 날짜와 다르면(미리 넣은 희망일·고친 날짜·비운 칸) 늘 보인다(5차 검토 74).
  */
-export function PayDueField({ seen, saved, wish, form, label, approve = false }: {
+export function PayDueField({ seen, saved, wish, form, label, approve = false, title, save }: {
   /** 화면이 본 값: 승인요청 차례와 저장된 날짜(round.dueSeenOf) */ seen: string; saved: string; wish: string; form?: string; label?: string; approve?: boolean;
+  /** 칸 앞에 보일 이름 */ title?: string;
+  /** 날짜만 저장하는 단추. 저장된 날짜와 같으면 저장할 것이 없으므로 끈다(칸의 값을 아는 이 부품이 그린다) */ save?: { action: (fd: FormData) => void | Promise<void>; className: string; text: string; label?: string };
 }) {
   // 저장된 그대로 두기로 정한 때의 본 값. 저장된 값이나 승인요청 차례가 바뀌면 뜻이 없다
   const [at, setAt] = useState<string | null>(null);
   const shown = at === seen ? saved : saved || wish;
   const { box, val, setVal, clash, take } = useKeptValue<string>({ key: "due", now: saved, of: splitDueSeen(seen).round, same: Object.is, start: shown, tell: (v) => `${label ?? "지급예정일"}: ${showDate(v) || "(미입력)"}` });
   if (!approve && clash === null && val === saved && at !== seen) setAt(seen);
-  return (
+  const field = (
     <span className="keep-own" data-keep-own="">
       <input type="hidden" name="_due_seen" value={seen} form={form} ref={box as React.Ref<HTMLInputElement>} />
       <input type="hidden" name="_due_shown" value={shown} form={form} />
@@ -35,5 +37,11 @@ export function PayDueField({ seen, saved, wish, form, label, approve = false }:
       <DateInput name="due_date" form={form} value={val} onChange={(e) => setVal(e.target.value)} {...DATE_RANGE} aria-label={label} data-clash={clash !== null ? "1" : undefined} />
       {clash !== null && <ClashNote label={label ?? "지급예정일"} other={showDate(clash)} onTake={() => { setAt(seen); take(); }} />}
     </span>
+  );
+  return (
+    <>
+      {title ? <label>{title} {field}</label> : field}
+      {save && <button className={save.className} type="submit" form={form} formAction={save.action} data-files-free="" disabled={val === saved && clash === null} aria-label={save.label}>{save.text}</button>}
+    </>
   );
 }

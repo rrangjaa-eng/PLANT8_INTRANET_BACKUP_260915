@@ -340,6 +340,10 @@ const eventText = async (proNum: number, db: Db): Promise<string | null> => {
 };
 /** getProject 로 읽은 프로젝트의 행사 시간·참여 직원 */
 export const eventExtraOf = (p: Pick<Project, "event_extra"> | null | undefined): EventExtra => ({ start_time: "", end_time: "", members: [], ...(p?.event_extra ? (JSON.parse(p.event_extra) as EventExtra) : {}) });
+/** PO 번호를 「없음」으로 바꿀 수 없는 프로젝트인가: 번호가 있는 채 승인요청했고, 없는 사유도 적힌 적이 없다. 수정 화면과 저장이 함께 쓴다 */
+export const poNoneShut = async (p: Pick<Project, "pro_num" | "confirm_manager" | "po_number">, db: Db = pool()): Promise<boolean> =>
+  yes(p.confirm_manager) && poList(p.po_number).length > 0
+  && !(await rows<{ r: string | null }>(`SELECT ${PO_REASON_SQL} r FROM fone_project p WHERE p.pro_num = ?`, [p.pro_num], db))[0]?.r;
 const extraOf = async (nums: number[], db: Db) =>
   new Map((await rows<{ pro_num: number; items: string }>("SELECT pro_num, items FROM app_invoice_extra WHERE pro_num IN (?)", [nums], db)).map((r) => [Number(r.pro_num), r.items]));
 
@@ -512,8 +516,7 @@ export async function updateProject(
       if (actor && !isMgmt(actor) && projectLocked(p)) throw new FormError(`그사이 ${lockedProject(p)}라 수정할 수 없습니다. 화면을 새로 불러와 확인해 주세요.`);
     } });
     await listed(v.subteam, cur.subteam);
-    if (yes(cur.confirm_manager) && poList(cur.po_number).length && !poList(v.po_number).length
-      && !(await rows<{ r: string | null }>(`SELECT ${PO_REASON_SQL} r FROM fone_project p WHERE p.pro_num = ?`, [proNum], c))[0]?.r) throw new FormError(poKeep(yes(cur.confirm_ceo)));
+    if (!poList(v.po_number).length && (await poNoneShut(cur, c))) throw new FormError(poKeep(yes(cur.confirm_ceo)));
     // 옛 3자리 번호([131])도 번호로 보고 그대로 둔다
     const code = listCode(cur?.project_name).code;
     const name = composeName(code, listCode(v.project_name).rest);

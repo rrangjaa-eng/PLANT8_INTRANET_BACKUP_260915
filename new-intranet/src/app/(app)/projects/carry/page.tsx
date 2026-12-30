@@ -78,7 +78,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
   const sc: SortCtx = { base: "/projects/carry", params, sort };
   const sumOf = (s: State) => all.filter((x) => x.state === s).reduce((a, x) => a + x.advance, 0);
   const back = "/projects/carry" + qs(params);
-  const act = (x: (typeof all)[number], a: string, label: string, message: string, cls = "btn mini", from = year) => (
+  const act = (x: (typeof all)[number], a: string, label: string, message: string, cls = "btn mini", from = year, off = false) => (
     // 지문: 이 화면이 보여 준 결정. 그사이 다른 사람이 정했으면 저장이 멈춘다(carryActions)
     <ActionForm action={carryDecide}>
       <input type="hidden" name="pro_num" value={x.r.pro_num} />
@@ -87,7 +87,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
       <input type="hidden" name="_carry_seen" value={carrySeen(x.r)} />
       {(a === "carry" || a === "keep") && <input type="hidden" name="_basis" value={x.basis} />}
       <input type="hidden" name="back" value={back} />
-      <ConfirmButton message={message} className={cls} ariaLabel={`${shownName(x.r.project_name)} ${label}`}>{label}</ConfirmButton>
+      <ConfirmButton message={message} className={cls} ariaLabel={`${shownName(x.r.project_name)} ${label}`} off={off}>{label}</ConfirmButton>
     </ActionForm>
   );
 
@@ -95,7 +95,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
   const undo = (x: Row) => {
     const to = Number(x.r.to_year);
     const prev = carryUndoTo(to, x.eventYear) ?? x.eventYear;
-    return act(x, "undo", "이월 되돌리기", `「${x.rest}」의 이월을 되돌리시겠습니까?\n${to}년 목록과 합계에서 제외되고 ${prev ? `${prev}년` : "행사한 해"} 프로젝트 목록과 합계로 돌아갑니다.`, "btn mini", to);
+    return act(x, "undo", "이월 되돌리기", `「${x.rest}」의 이월을 되돌리시겠습니까?\n${to}년 목록과 합계에서 제외되고 ${prev ? `${prev}년` : "행사한 해"} 프로젝트 목록과 합계로 돌아갑니다.`, "btn mini", to, x.r.kept_year === to);
   };
 
   return (
@@ -151,6 +151,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
                     <>
                       <span className="chip yes">이월 확정{x.r.to_year && x.r.to_year > year + 1 ? ` (${x.r.to_year}년까지)` : ""}</span>
                       {decider(x.r) ? <span className="sub">{showDate(decider(x.r)!.updated_at)} {decider(x.r)!.by_name}</span> : null}
+                      {x.r.kept_year === x.r.to_year && <span className="sub">{x.r.kept_year}년 이월 안 함</span>}
                       {undo(x)}
                     </>
                   )}

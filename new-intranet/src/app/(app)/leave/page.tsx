@@ -10,7 +10,7 @@ import { snapshot } from "@/lib/db";
 import { sp } from "@/lib/form";
 import { balanceNext, balanceNow, daysText, kindLabel, LEAVE_KINDS, settle, usesOf, type LeaveFacts, type LeaveKind } from "@/lib/leaveRules";
 import { dotDate, periodText } from "@/lib/leaveText";
-import { leaveBook, leaveFacts, leaveYears, listLeaves, type LeaveListed, type LotRow } from "@/lib/repo/leave";
+import { leaveBook, leaveFacts, leaveYears, listLeaves, ownShut, type LeaveListed, type LotRow } from "@/lib/repo/leave";
 import { isCeo, type Member } from "@/lib/roles";
 import { requireUser } from "@/lib/session";
 import { getSettings } from "@/lib/settings";
@@ -30,11 +30,11 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
   if (!(await getSettings()).leaveOn) return <LeaveClosed me={me} />;
   if (isCeo(me)) redirect("/leave/members");
   const q = sp(await searchParams), today = kstTodayIso(), thisYear = kstYear();
-  const { facts, book, list, years, year, lead, tabs, papers } = await snapshot(async () => {
+  const { facts, book, list, years, year, lead, tabs, papers, shut } = await snapshot(async () => {
     const had = await leaveYears(me.neo_id), book = await leaveBook(me.neo_id);
     const years = [...new Set([thisYear, ...had, ...book.lots.map((l) => yearOfDate(l.from_date)!)])].sort((a, b) => b - a);
     const year = years.includes(Number(q.year)) ? Number(q.year) : thisYear;
-    return { book, years, year, facts: await leaveFacts(me.neo_id), list: await listLeaves({ neo_id: me.neo_id, year }), lead: await leadNames(), tabs: await LeaveTabs({ me, at: "/leave" }), papers: await PromoNotice({ me }) };
+    return { book, years, year, facts: await leaveFacts(me.neo_id), list: await listLeaves({ neo_id: me.neo_id, year }), lead: await leadNames(), tabs: await LeaveTabs({ me, at: "/leave" }), papers: await PromoNotice({ me }), shut: await ownShut(me, me.neo_id) };
   });
   const back = `/leave${year === thisYear ? "" : `?year=${year}`}`, ask = `/leave?${year === thisYear ? "" : `year=${year}&`}new=1`;
   const rested = (k: LeaveKind) => facts.taken.filter((t) => t.kind === k && t.status === "승인" && t.day.startsWith(`${thisYear}-`)).reduce((n, t) => n + t.q, 0);
@@ -66,7 +66,7 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
           <ListCols of="myleave" />
           <thead><tr><th>기간</th><th>구분</th><th className="n">사용 연차</th><th className="n">사용 휴가</th><th>사유</th><th>상태</th><th>결재</th><th><span className="sr">취소·신청서</span></th></tr></thead>
           <tbody>
-            {list.map((r) => <Row key={r.id} r={r} me={me} back={back} lead={lead} />)}
+            {list.map((r) => <Row key={r.id} r={r} me={me} shut={shut} back={back} lead={lead} />)}
             {!list.length && <tr><td colSpan={8} className="c muted">신청 내역이 없습니다.</td></tr>}
           </tbody>
         </table>
@@ -124,7 +124,7 @@ function Summary({ facts, today }: { facts: LeaveFacts; today: string }) {
   );
 }
 
-function Row({ r, me, back, lead }: { r: LeaveListed; me: Member; back: string; lead: LeadName }) {
+function Row({ r, me, shut, back, lead }: { r: LeaveListed; me: Member; shut: boolean; back: string; lead: LeadName }) {
   const used = usedOf(r), out = r.status === "승인";
   return (
     <tr>
@@ -136,9 +136,9 @@ function Row({ r, me, back, lead }: { r: LeaveListed; me: Member; back: string; 
       <td className="wrap" data-l="상태"><StatusChip r={r} />{r.end_reason && <span className="sub">{r.end_reason}</span>}</td>
       <td className="wrap" data-l="결재"><SignText r={r} lead={lead} /></td>
       <td className="c m-step m-first">
-        {(out || canCancel(me, r)) && (
+        {(out || canCancel(me, r, shut)) && (
           <div className="row-actions tight">
-            <CancelLeave r={r} me={me} back={back} />
+            <CancelLeave r={r} me={me} shut={shut} back={back} />
             {out && <Link className="btn mini" href={`/leave/${r.id}`} aria-label={`${periodText(r.start_date, r.end_date)} 신청서`}>신청서</Link>}
           </div>
         )}

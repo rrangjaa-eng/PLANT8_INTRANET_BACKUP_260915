@@ -133,7 +133,7 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
             </ActionForm>
             <ActionForm data-drops={`bill:${b.id}`} ver={billDeleteVer(b, list)} action={removeBill} className="actions">
               <input type="hidden" name="id" value={id} />
-              <DelButton label message={`이 계산서와 PO별 리저브 ${list.length}건을 삭제하시겠습니까?\n사용 내역이 있으면 삭제되지 않습니다.${lost ? "\n프로젝트의 계산서 항목은 자동으로 되돌아오지 않습니다. 프로젝트 계산서 금액이면 삭제한 뒤 그 프로젝트에 다시 입력해 주세요." : ""}`} what="리저브 계산서" />
+              <DelButton label message={`이 계산서와 PO별 리저브 ${list.length}건을 삭제하시겠습니까?${lost ? "\n프로젝트의 계산서 항목은 자동으로 되돌아오지 않습니다. 프로젝트 계산서 금액이면 삭제한 뒤 그 프로젝트에 다시 입력해 주세요." : ""}`} what="리저브 계산서" off={list.some((r) => r.use_n > 0)} />
             </ActionForm>
           </div>
         </>

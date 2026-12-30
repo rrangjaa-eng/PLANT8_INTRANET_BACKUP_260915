@@ -363,6 +363,11 @@ export async function reserveBillsOfClient(clientNum: number, db: Db): Promise<n
   for (const r of RESERVE_CLIENT_REFS) n += num((await one<{ n: number }>(`SELECT COUNT(*) n FROM ${r.table} WHERE ${r.col} = ? FOR SHARE`, [clientNum], db))?.n);
   return n;
 }
+/** 리저브 장부에 쓰인 클라이언트 번호 (목록에서 「삭제」를 미리 막는다. reserveBillsOfClient 와 같은 곳을 본다) */
+export async function reserveClients(): Promise<Set<number>> {
+  const got = await Promise.all(RESERVE_CLIENT_REFS.map((r) => rows<{ k: number }>(`SELECT DISTINCT ${r.col} k FROM ${r.table} WHERE ${r.col} IS NOT NULL`)));
+  return new Set(got.flat().map((r) => Number(r.k)));
+}
 /* ───── 쓰기 (관리팀) ───── */
 
 type Who = Pick<Member, "neo_id" | "neo_name">;

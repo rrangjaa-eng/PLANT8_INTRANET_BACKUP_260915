@@ -10,7 +10,7 @@ import { showDate } from "@/lib/dates";
 import { daysText, LEAVE_KINDS } from "@/lib/leaveRules";
 import { leaveNo, leaveSigns, periodDays } from "@/lib/leaveSheet";
 import { personName } from "@/lib/personName";
-import { getLeave, leaveHome, myTurn, seesLeave } from "@/lib/repo/leave";
+import { getLeave, leaveHome, myTurn, ownShut, seesLeave } from "@/lib/repo/leave";
 import { leaveSheet } from "@/lib/repo/leaveSheet";
 import { logoOf } from "@/lib/siteLogo";
 import { Flash } from "@/components/Flash";
@@ -38,6 +38,7 @@ async function leaveView(me: Member, id: number, q: Record<string, string>, st: 
   if (!req || !seesLeave(me, req)) redirect(withMsg(leaveHome(me), "신청 내역이 없습니다.", "error"));
   const sheet = await leaveSheet(req, me), { r, skipped, leftAfter, nextAfter } = sheet, signs = leaveSigns(r, r.turn), mine = !!(await myTurn(me, r)), here = `/leave/${r.id}`;
   const group = LEAVE_KINDS[r.kind].group, live = r.status === "대기" || r.status === "승인";
+  const shut = await ownShut(me, r.neo_id);
   const [list, listName] = sameId(me.neo_id, r.neo_id) ? ["/leave", "내 연차"] : isMgmt(me) ? ["/leave/all", "전체 신청"] : ["/inbox", "결재 대기"];
   const line = (label: string, v: React.ReactNode) => <><dt>{label}</dt><dd>{v}</dd></>;
   return (
@@ -73,7 +74,7 @@ async function leaveView(me: Member, id: number, q: Record<string, string>, st: 
           <thead><tr>{signs.map((s) => <th key={s.title}>{s.title}</th>)}</tr></thead>
           <tbody><tr>{signs.map((s) => <td key={s.title}><Sign s={s} /></td>)}</tr></tbody>
         </table>
-        {(mine || canCancel(me, r)) && <div className="row-actions noprint">{mine && <LeaveApprove r={r} back={here} size="small" />}<CancelLeave r={r} me={me} back={here} size="small" /></div>}
+        {(mine || canCancel(me, r, shut)) && <div className="row-actions noprint">{mine && <LeaveApprove r={r} back={here} size="small" />}<CancelLeave r={r} me={me} shut={shut} back={here} size="small" /></div>}
       </div>
     </div>
   );

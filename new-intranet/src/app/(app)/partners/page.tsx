@@ -5,7 +5,7 @@ import { keepNum } from "@/lib/keepNum";
 import { Why } from "@/components/Why";
 import { orDash } from "@/components/Dash";
 import { requireUser } from "@/lib/session";
-import { PARTNER_SORT, PARTNER_VER, partnerList, partnerPage, partnerRenamePreview, partnerWithAcc, type PartnerFilter } from "@/lib/repo/masters";
+import { PARTNER_SORT, PARTNER_VER, partnerList, partnerPage, partnerRenamePreview, partnersInUse, partnerWithAcc, type PartnerFilter } from "@/lib/repo/masters";
 import { verOf } from "@/lib/action";
 import { redirect } from "next/navigation";
 import { idOf, qs, rowBack, sp } from "@/lib/form";
@@ -58,10 +58,11 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
   if (page > lastPage) redirect("/partners" + qs({ q: q.q, any: q.any, noacc, ...sp2, page: lastPage, new: q.new, edit: q.edit, msg: q.msg, error: q.error }));
   const edit = idOf(q.edit) ? await partnerWithAcc(idOf(q.edit)) : undefined;
   const showForm = !!edit || !!q.new; // 실행가 화면의 「업체 등록」은 new 에 업체명을 담아 연다
-  const [names, rename, pays] = await Promise.all([
+  const [names, rename, pays, used] = await Promise.all([
     showForm ? partnerList() : [],
     edit ? partnerRenamePreview(edit) : undefined,
     paymentCounts(list.map((p) => p.company ?? ""), me),
+    partnersInUse(list),
   ]);
   const ea = edit?.acc;
   // 계좌가 보이는 화면을 연 기록(「열람」): 목록은 무엇을 찾아 몇 쪽을 봤는지, 수정 화면은 어느 업체인지
@@ -154,7 +155,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                   <ActionForm data-drops={`partner:${p.num}`} ver={verOf(p, PARTNER_VER)} action={removePartner}>
                     <input type="hidden" name="num" value={p.num} />
                     <input type="hidden" name="back" value={backOf(p.num, true)} />
-                    <DelButton message={`「${p.company ?? ""}」 업체를 삭제하시겠습니까?`} what={p.company ?? "업체"} />
+                    <DelButton message={`「${p.company ?? ""}」 업체를 삭제하시겠습니까?`} what={p.company ?? "업체"} off={used.has(p.num)} />
                   </ActionForm>
                 </td>
               </tr>

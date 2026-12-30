@@ -253,7 +253,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <label className="label" htmlFor="st-to"><FieldName req>시험 발송</FieldName></label>
           <span className="inline">
             <input id="st-to" name="to" type="email" pattern="[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+" title="예: hong@plant8.co.kr" defaultValue={me.neo_mail ?? ""} required maxLength={200} placeholder="수신 메일 주소" />
-            <button className="btn" type="submit">시험 메일 보내기</button>
+            <button className="btn" type="submit" disabled={!smtp}>시험 메일 보내기</button>
             <small className="muted">저장된 설정으로 발송합니다.</small>
           </span>
         </ActionForm>
