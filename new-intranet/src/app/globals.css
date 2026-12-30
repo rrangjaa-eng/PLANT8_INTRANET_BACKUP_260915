@@ -150,6 +150,7 @@
   --day: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%232a5fb0' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='3' width='12' height='11' rx='2.5'/%3E%3Cpath d='M2 6.7h12M5.3 1.6v2.6M10.7 1.6v2.6'/%3E%3C/svg%3E"); /* 날짜 칸 */
   --clock: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%232a5fb0' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M8 4.6V8l2.3 1.5'/%3E%3C/svg%3E"); /* 시간 칸 */
   --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.6 8.3 3 3 5.8-6.4'/%3E%3C/svg%3E"); /* 체크 칸 */
+  --dash: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8h8' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"); /* 일부만 고른 「모두 선택」 */
   --clip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%232a5fb0' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m13 7.4-5.3 5.3a3.2 3.2 0 0 1-4.5-4.5l5.5-5.5a2.1 2.1 0 0 1 3 3l-5.4 5.4a1 1 0 0 1-1.5-1.5L9.6 4.8'/%3E%3C/svg%3E"); /* 증빙 칸 */
   --font: "Pretendard Variable", Pretendard, "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", sans-serif;
   --mono: ui-monospace, Consolas, monospace;
@@ -257,6 +258,7 @@ input[type=checkbox], input[type=radio] { height: auto; }
   input[type=checkbox] { appearance: none; flex: none; width: 16px; height: 16px; min-height: 0; margin: 0 3px; padding: 0; border: 1.5px solid var(--check-edge); border-radius: var(--r-s); background: var(--field); vertical-align: -3px; }
   input[type=checkbox]:not(:disabled):hover { border-color: var(--act); }
   input[type=checkbox]:checked { background: var(--act) var(--mark) center / 100% no-repeat; border-color: var(--act); }
+  input[type=checkbox]:indeterminate { background: var(--act) var(--dash) center / 100% no-repeat; border-color: var(--act); }
   input[type=checkbox]:disabled { opacity: .55; }
   @media (forced-colors: active) { input[type=checkbox] { appearance: auto; } } /* 색을 강제로 바꾸는 화면에서는 바탕 그림이 사라져 고른 것이 안 보인다 */
 }
@@ -453,7 +455,8 @@ details.reject form { display: flex; gap: 4px; margin-top: 4px; }
 }
 @media screen and (max-width: 760px) { .log { --dot: 9px; } }
 .report { display: flex; flex-direction: column; gap: 12px; }
-.meta { display: grid; grid-template-columns: 90px 1fr; gap: 4px 12px; margin: 0; }
+/* 이름 칸은 가장 긴 이름에 맞춘다: 폭을 못 박으면 긴 이름이 두 줄이 된다 */
+.meta { display: grid; grid-template-columns: minmax(90px, max-content) minmax(0, 1fr); gap: 4px 12px; margin: 0; }
 .meta dt { color: var(--muted); }
 .meta dd { margin: 0; }
 /* 결재란은 위 표·입력 칸과 같은 폭으로 (작게 왼쪽에만 있으면 오른쪽이 비어 보였다) */
@@ -504,7 +507,7 @@ h1.lines-title { font-size: var(--f-input); margin: 0; }
 .crumbbar > :first-child { margin-right: auto; }
 /* 마지막 저장(LastEdit): 제목 줄·경로 줄 안에 두고, 자리가 모자라면 이 글이 먼저 줄어든다 */
 .last-edit { margin: 0; font-size: var(--f-body); }
-@media screen and (min-width: 761px) { .last-edit { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 4px; } .crumbbar:has(> .last-edit) > :first-child { margin-right: 0; } }
+@media screen and (min-width: 761px) { .last-edit { flex: 1 1 0; min-width: 10em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 4px; } .crumbbar:has(> .last-edit) > :first-child { margin-right: 0; } }
 @media screen and (max-width: 760px) { .last-edit { order: 9; flex: 1 1 100%; } .crumbbar { flex-wrap: wrap; } .crumbbar > :first-child { flex: 1 1 50%; } }
 .crumbbar a:not(.btn) { color: var(--link); }
 .lines-bar > .go { margin-left: auto; } /* 자리가 모자라면 끝의 단추 하나가 아니라 묶음째 다음 줄 오른쪽으로 간다 */
@@ -799,6 +802,7 @@ html[data-pop] .main { padding: 10px; }
   /* 숫자(금액·번호)는 종이에서 꺾지 않는다. 위 anywhere 는 긴 글 칸을 위한 것이다: 일곱 자리 번호가 「1001/001」로 꺾였다.
      그래서 숫자 칸이 있는 표는 폭을 고정하지 않는다(table-layout: auto): 정한 %는 보통 때의 폭이고, 숫자가 더 길면 그 칸이 늘고 긴 글 칸이 준다 */
   .print-doc :is(.n, .keep) { white-space: nowrap; overflow-wrap: normal; }
+  .print-doc.lp-print table:not(.pd-info) td { text-align: center; } /* 연차 문서의 표: 화면의 미리 보기와 같게 */
   .print-doc .l { text-align: left; }
   .print-doc .strong { font-weight: 700; }
   /* 머리(PrintHead): 왼쪽 제목, 오른쪽 결재란(칸 4개 고정 폭) 또는 회사 로고·출력일. 제목은 줄바꿈하지 않는다(결재란에 밀려 「페 이 먼 / 트」로 꺾였다) */
@@ -1158,8 +1162,13 @@ td.n.plus { color: var(--ok-text); }
   .m-cards thead:has(th.sortable) { display: flex; align-items: center; gap: 6px; overflow-x: auto; padding: 3px 1px 12px; scrollbar-width: none; }
   .m-cards thead::before { content: "정렬"; flex: none; font-size: var(--f-body); color: var(--muted); }
   .m-cards thead:not(:has(th.sortable)) { display: none; }
+  /* 표 머리에 「모두 선택」이 있으면 그것만 보인다 */
+  .m-cards thead:has(input[type=checkbox]) { display: flex; padding: 0 2px 8px; }
+  .m-cards thead:has(input[type=checkbox])::before { content: none; }
   .m-cards thead tr { display: contents; } /* 머리글이 두 줄인 표(이월 후보·대조표)도 정렬 단추는 한 줄로 */
   .m-cards thead th { display: none; }
+  .m-cards thead th:has(input[type=checkbox]) { display: block; padding: 0; background: none; border: 0; }
+  .m-cards thead th > .pick-all { display: flex; align-items: center; gap: 6px; min-height: var(--touch); font-size: var(--f-m); }
   /* 두 줄 머리글의 위 줄 이름(「매출」·「비용」): 카드에서는 위 줄이 없으므로 정렬 단추에 함께 적는다 */
   .m-cards thead .grp-of { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; clip: auto; }
   .m-cards thead th.sortable { box-shadow: var(--sh-lift); display: block; flex: none; padding: 7px 12px; border: 1px solid transparent; border-radius: var(--r-pill); background: var(--surface); color: var(--fg); font-size: var(--f-lead); line-height: var(--l20); font-weight: 400; white-space: nowrap; }
@@ -1248,7 +1257,7 @@ td.n.plus { color: var(--ok-text); }
 
   /* 지급요청서·완료보고서(보기) */
   .m-page.report { gap: 10px; }
-  .m-page .meta { background: var(--surface); box-shadow: var(--sh-box); border-radius: var(--r2); padding: 6px 12px; grid-template-columns: 76px minmax(0, 1fr); gap: 0; }
+  .m-page .meta { background: var(--surface); box-shadow: var(--sh-box); border-radius: var(--r2); padding: 6px 12px; grid-template-columns: minmax(76px, max-content) minmax(0, 1fr); gap: 0; }
   .m-page .meta dd { overflow-wrap: anywhere; }
   .m-page table.sign { font-size: var(--f-lead); }
   .m-page table.sign th, .m-page table.sign td { min-width: 0; padding: 6px 2px; }
@@ -1976,7 +1985,9 @@ tr.arrived > td { background: var(--pick); }
 .tabbar .link-wait { top: 9px; }
 .seg-tabs .link-wait { --size: 10px; left: auto; right: 5px; }
 :is(.tabbar a, .btn:has(> .link-wait)) { position: relative; }
-:is(.btn, .pager a):has(> .link-wait) { color: transparent; }
+:is(.btn, .pager a):has(> .link-wait) { color: transparent !important; } /* 마우스를 올린 단추의 글자색보다 앞선다 */
+/* 색을 강제로 바꾸는 화면(고대비)은 투명한 글자를 다시 보인다: 동그라미를 겹치지 않고 글자만 흐리게 둔다 */
+@media (forced-colors: active) { .link-wait { display: none; } [data-wait]::after { display: none; } }
 .btn.primary > .link-wait { --wait-fg: var(--on-fill); }
 @keyframes link-wait-show { to { opacity: 1; } }
 @keyframes link-wait-spin { to { transform: rotate(360deg); } }
