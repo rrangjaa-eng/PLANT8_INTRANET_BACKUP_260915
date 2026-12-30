@@ -774,7 +774,7 @@ export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, ac
     if (step === "manager") {
       // 행사가 아직 안 끝났거나 행사일이 없어 승인요청을 못 하는 경우는 그 까닭을 그대로 알린다
       const wait = projectRequestWaitFor(actor, cur, leader, gone);
-      if (wait) throw new FormError(wait.text);
+      if (wait) throw new FormError(wait);
     }
     if (!projectActions(actor, cur, leader, gone).includes(step)) return false;
     if (step !== "manager") {
