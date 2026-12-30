@@ -47,6 +47,8 @@ export function CategoryPicker(props: {
   const free2 = etc1 || isFreeCate2(c2);
   const p = props.idPrefix ?? "cat";
   const bare = props.row !== undefined;
+  // 필수 표시는 필수 여부(required)와 같은 값에서 나온다
+  const star = props.optional ? "" : " *";
   const named = (what: string) => (bare ? rowLabel(props.row!, what) : undefined);
   const sel1 = (
     <select
@@ -97,8 +99,8 @@ export function CategoryPicker(props: {
     );
   return (
     <div className="keep-own" data-keep-own="" data-clash={clash ? "1" : undefined} ref={box as React.Ref<HTMLDivElement>}>
-      <label>대분류{sel1}</label>
-      {etc1 ? <label>대분류 이름{text1}</label> : text1}
+      <label>대분류{star}{sel1}</label>
+      {etc1 ? <label>대분류 이름 *{text1}</label> : text1}
       {etc1 ? sel2 : <label>소분류{sel2}</label>}
       {free2 ? <label>소분류 이름{text2}</label> : text2}
       {clash && <ClashNote label="대분류·소분류" other={say(clash)} onTake={take} />}
