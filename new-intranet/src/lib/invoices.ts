@@ -83,8 +83,10 @@ export function extraChange(before: string | null | undefined, after: string | n
   };
   drop((x, y) => oneText(x) === oneText(y));
   const at = (i: InvoiceItem) => `${moneyKey(i.money)}|${dateKey(i.date)}`;
-  const was = new Set(extraItems(before).map(at)), is = new Set(extraItems(after).map(at));
-  drop((x, y) => x.issuer === y.issuer && x.memo === y.memo && !is.has(at(x)) && !was.has(at(y)));
+  // 금액·발행일이 같은 계산서가 여럿일 수 있어 있고 없음이 아니라 몇 장인지로 본다
+  const was = extraItems(before).map(at), is = extraItems(after).map(at);
+  const grew = (k: string) => is.filter((i) => i === k).length - was.filter((i) => i === k).length;
+  drop((x, y) => x.issuer === y.issuer && x.memo === y.memo && grew(at(x)) < 0 && grew(at(y)) > 0);
   return [b.map(oneText).join(" / "), a.map(oneText).join(" / ")];
 }
 

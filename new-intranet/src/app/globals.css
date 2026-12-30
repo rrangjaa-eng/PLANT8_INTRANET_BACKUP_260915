@@ -747,6 +747,8 @@ td.wrap.name { overflow-wrap: anywhere; }
 @media screen and (max-width: 900px), print { /* 네 칸을 한 줄에 두면 금액 칸의 메모가 잘린다: 금액·발행일 / 발행처·메모 두 줄 */
   .invoice-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-bottom: 8px; border-bottom: 1px solid var(--line); }
   .invoice-row.adv { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; }
+  .invoice-row > label:nth-of-type(odd) { grid-column: 1; } /* 자리를 정해 두지 않으면 선수금이 아닌 항목의 발행처가 빈 선수금 칸(44px)으로 들어간다 */
+  .invoice-row > label:nth-of-type(even) { grid-column: 2; }
   .invoice-row > .chip { grid-column: 3; grid-row: 1; }
 }
 @media screen and (max-width: 760px) {

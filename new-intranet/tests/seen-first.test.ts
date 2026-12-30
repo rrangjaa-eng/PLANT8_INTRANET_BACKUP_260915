@@ -4,11 +4,11 @@ import { describe, expect, it } from "vitest";
 /**
  * 저장 동작이 넘어온 값을 「지금 저장된 값」과 견주어 받을지 정하면(목록에서 뺀 팀·없어진 세금 구분·메모 붙은 금액 등),
  * 그 전에 화면을 연 뒤 바뀌었는지부터 봐야 한다. 아니면 남이 먼저 고쳤을 때 손대지 않은 칸이 잘못되었다고 알린다.
+ * 페이먼트는 멈추는 대신 까닭만 가려 알린다(실행가·업체가 바뀌었다는 안내를 가리지 않게): tests/action-checks.test.ts
  * first: 저장된 값과 견주는 첫 줄. 새 저장 동작이 저장된 값과 견주면 여기에 더한다.
  */
 const SAVES = [
   { file: "projects", fn: "saveProject", ver: "PROJECT_VER", first: "await readProject(fd, me, cur)" },
-  { file: "payments", fn: "savePaymentAction", ver: "PAYMENT_VER", first: "existing?.pay_date" },
   { file: "members", fn: "saveMember", ver: "MEMBER_VER", first: "read(fd, st, cur)" },
   { file: "partners", fn: "savePartner", ver: "PARTNER_VER", first: "" },
   { file: "clients", fn: "saveClient", ver: "CLIENT_VER", first: "" },

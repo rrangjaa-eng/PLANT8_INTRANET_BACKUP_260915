@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 /**
  * 계산서 항목의 발행처·메모(sql/107)와 「전환이 끝나면 금액만」(사용자 결정 2026-12-30).
  * 붙이는 규칙은 lib/invoices.attachExtra 한 곳: 예전 인트라넷에서 항목이 바뀌어 들어와도 남의 발행처가 붙지 않는다.
@@ -56,8 +57,15 @@ describe("발행처·메모 붙이기", () => {
     expect(ch([a, b], [{ ...a, date: "2026.01.02" }, { ...b, money: "7" }])).toEqual(["", ""]);
     expect(ch([a, b], [a, { ...b, memo: "잔금" }])).toEqual(["2,000 (2026.01.01): 발행처 나", "2,000 (2026.01.01): 발행처 나, 메모 잔금"]);
     expect(ch([a, b], [b])).toEqual(["1,000 (2026.01.01): 발행처 가, 메모 선금", ""]);
+    // 금액·발행일이 같은 항목이 둘일 때 하나의 발행일만 바꿔도 발행처는 그대로다
+    expect(ch([a, { ...a, issuer: "", memo: "" }], [{ ...a, date: "2026.02.01" }, { ...a, issuer: "", memo: "" }])).toEqual(["", ""]);
     // 두 항목의 발행처를 서로 바꾼 것도 바뀐 것이다
     expect(ch([a, b], [{ ...a, issuer: "나", memo: "" }, { ...b, issuer: "가", memo: "선금" }])[0]).toContain("발행처 가");
+  });
+  it("항목마다 있을 수도 없을 수도 있는 「선수금」 표시 자리로 다른 칸이 밀려 들어가지 않게 칸의 열을 정해 둔다", () => {
+    const css = readFileSync("src/app/globals.css", "utf8");
+    const block = css.slice(css.indexOf("@media screen and (max-width: 900px), print { /* 네 칸을"));
+    expect(block.slice(0, block.indexOf("\n}"))).toMatch(/label:nth-of-type\(odd\) \{ grid-column: 1; \}[\s\S]*label:nth-of-type\(even\) \{ grid-column: 2; \}/);
   });
   it("항목이 많아도 변경 기록이 잘리지 않는다", () => {
     const many = Array.from({ length: 12 }, (_, i) => ({ money: `${i + 1},000`, date: "2026.01.01", issuer: "가".repeat(60), memo: "" }));

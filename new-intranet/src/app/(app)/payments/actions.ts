@@ -31,8 +31,7 @@ import { getLines } from "@/lib/repo/lines";
 import type { Project } from "@/lib/repo/projects";
 import { MAX_BIG, toInt, won } from "@/lib/money";
 import { yes } from "@/lib/flags";
-import { checkSeen } from "@/lib/fresh";
-import { sameVer } from "@/lib/ver";
+import { sameVer, STALE_SAVE, verOf } from "@/lib/ver";
 import { findRule, payAmountProblem, taxNameOf } from "@/lib/taxFormula";
 import { logError } from "@/lib/log";
 import { DUE_OLD_SCREEN, dueKeptText, dueLateText, type DueAsk } from "@/lib/payDue";
@@ -83,8 +82,9 @@ export async function savePaymentAction(fd: FormData) {
 
     if (existing && !paymentEditable(existing)) throw new FormError("승인이 난 페이먼트는 수정할 수 없습니다.");
     if (existing && !canWritePayment(me, existing)) throw new FormError(CANNOT_WRITE);
-    // 화면을 연 뒤 바뀌었는지부터 본다: 아래에서 세금 구분·지급희망일·사유를 지금 저장된 값과 견주므로, 남이 먼저 고쳤으면 엉뚱한 까닭으로 막혔다
-    if (existing) checkSeen(str(fd, "_ver", 40), existing, PAYMENT_VER);
+    // 저장된 값과 견주는 칸(세금 구분·지급희망일 사유)이 막히면, 화면을 연 뒤 남이 고쳐서인지부터 가려 알린다. 여기서 바로 멈추지는 않는다:
+    // 묶인 항목도 이 지문에 들어 있어, 실행가·업체가 바뀌었다는 더 자세한 안내(savePayment)를 가린다
+    const changed = !!existing && !sameVer(str(fd, "_ver", 40), verOf(existing, PAYMENT_VER));
     if (!existing && lineNums.join(",").length > QUO_NUM_LEN)
       throw new FormError(`한 페이먼트에 묶은 항목이 너무 많습니다(${lineNums.length}건). 항목을 나눠 두 장으로 요청해 주세요.`);
 
@@ -137,11 +137,11 @@ export async function savePaymentAction(fd: FormData) {
       const pick = str(fd, "date_reason_pick", 80);
       dateReason = resolveReason(pick, text(fd, "date_reason_text", 200, "지급희망일 사유"), st.payDateReasons);
       const untouchedOld = !!existing && !prevReason && toIso(existing.pay_date) === isoOf(date);
-      if (!dateReason && !untouchedOld) throw new FormError(pick ? reasonMissing(pick, "지급희망일 사유") : "지급희망일을 입력하면 사유를 선택해 주세요.");
+      if (!dateReason && !untouchedOld) throw new FormError(changed ? STALE_SAVE : pick ? reasonMissing(pick, "지급희망일 사유") : "지급희망일을 입력하면 사유를 선택해 주세요.");
     }
     // 세금 구분은 설정 목록에 있는 이름만 받는다. 옛 요청서는 저장돼 있던 이름(비어 있었으면 「없음」)을 그대로 둘 수 있다.
     const keptTax = existing ? taxNameOf(existing.tax) : null;
-    if (!st.taxOptions.includes(input.tax) && input.tax !== keptTax) throw new FormError("세금 구분을 다시 선택해 주세요.");
+    if (!st.taxOptions.includes(input.tax) && input.tax !== keptTax) throw new FormError(changed ? STALE_SAVE : "세금 구분을 다시 선택해 주세요.");
     const amountProblem = payAmountProblem(findRule(st.taxRules, input.tax), supply, taxAmount, toInt(input.pay_money));
     if (amountProblem) throw new FormError(amountProblem);
     // 화면을 연 뒤에 줄의 실행가가 바뀌었으면 옛 금액으로 저장하지 않는다. 돌아간 화면은 금액만 새 실행가로 채우고, 적던 다른 칸은 그대로 되채운다(payments.LinesChanged)
