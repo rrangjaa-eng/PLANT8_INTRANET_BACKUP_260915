@@ -37,7 +37,7 @@ SEC = lambda id, title, body, cls='': '<section id="%s" class="%s"><h2>%s</h2>%s
 
 X = lambda key: '{{%s}}' % key  # 「추가 안내」의 번호. number()가 바꾼다
 
-SWITCH = ('<div class="flash warn"><b>지금은 새 인트라넷을 미리 보는 기간입니다.</b> 새 인트라넷에서는 화면을 보고 연습할 수 있습니다. ' + WHERE + ' 연습으로 입력한 자료는 전환할 때 삭제됩니다(업체의 은행·계좌번호·예금주는 남습니다). '
+SWITCH = ('<div class="flash warn"><b>지금은 새 인트라넷을 미리 보는 기간입니다.</b> 새 인트라넷에서는 화면을 보고 연습할 수 있습니다. ' + WHERE + ' 연습으로 입력한 자료는 전환할 때 삭제되고, 업체의 은행·계좌번호·예금주도 예전 인트라넷에 입력된 것으로 바뀝니다. '
           '전환 날짜는 따로 안내됩니다.</div>')
 
 FLOW = TBL(['순서', '할 일', '내용'], [[str(i + 1), *x] for i, x in enumerate([
