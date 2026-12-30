@@ -1716,7 +1716,7 @@ dialog:not([open]) { display: none; }
   .cal-week .more-3 { display: block; margin: -5px 0 0; padding: 0; text-align: center; line-height: 1; }
   .cal-week .more-3 > span:not(.sr) { display: none; }
   .cal-bar { flex-wrap: wrap; }
-  .cal-bar .y { display: none; } /* 주별 제목이 길어 「일정 추가」가 다음 줄로 밀리지 않게 */
+  .cal-bar .y { display: none; } /* 주별·일별 제목이 길어 「일정 추가」가 다음 줄로 밀리지 않게 연도는 PC·종이에만 */
   .cal-view { order: 1; flex: 1 1 100%; margin: 0; }
   .cal-view .btn { flex: 1; }
   .inbox > .head .seg-tabs { flex: 1 1 100%; margin: 0; }
@@ -1743,7 +1743,7 @@ dialog:not([open]) { display: none; }
 /* 캘린더의 모양(사용자 결정 12-30 「떠 있는 층」). 자리와 색의 뜻은 위 그대로 두고 선·면·그림자만 다듬는다. 없앤 선은 투명하게 두어 칸 폭이 같다. 종이는 격자 그대로다 */
 @media screen {
   .cal-view { padding: 2px; border-radius: var(--r-in); background: color-mix(in srgb, var(--bg) 70%, var(--surface)); box-shadow: var(--sh-seg); } /* 위 탭(.seg-tabs)과 같은 틀 */
-  .cal-view .btn { background: none; box-shadow: none; color: var(--muted); }
+  .cal-view .btn { border-radius: var(--r); background: none; box-shadow: none; color: var(--muted); }
   .cal-view .btn:hover { color: var(--ink); }
   .cal-view .btn[aria-current] { background: var(--surface); box-shadow: var(--sh-lift); color: var(--ink); font-weight: 700; }
   .cal-mon, .cal-clock { border-color: transparent; }
@@ -1757,14 +1757,16 @@ dialog:not([open]) { display: none; }
   .cal-day.now .d { font-weight: 700; box-shadow: var(--sh-today); }
   .cal-ev { border-radius: var(--r-bar); transition: box-shadow .2s; }
   .cal-key i { border-radius: var(--r-s); }
-  .cal-ev.cal-add, .cal-key .cal-add { border-color: transparent; box-shadow: var(--sh-lift); }
+  .cal-ev.cal-add, .cal-ev.at.cal-add, .cal-key .cal-add { border-color: transparent; box-shadow: var(--sh-lift); }
+  .cal-dim { border-color: var(--line); } /* 오늘 칸 위에서도 막대의 끝이 보이게 */
   a.cal-ev:hover { box-shadow: var(--sh-over); text-decoration: none; }
 }
+@media screen and (min-width: 761px) { .cal-view { margin-block: -2px; } .cal-dow { border-top-width: 0; } } /* 단추 틀과 요일 밑선이 달력의 높이를 줄이지 않게(칸에 보이는 일정 수가 높이로 정해진다) */
 @media screen and (max-width: 760px) {
   .main > .box:has(> .cal) { padding: 16px 13px 20px; background: var(--surface); box-shadow: var(--sh-box); }
   .cal-view { margin-top: 4px; padding: 3px; }
   .cal-bar { gap: 4px; }
-  .inbox .cal-bar h2:has(.y) { font-size: var(--f-input); } /* 주별 제목이 길어도 「일정 추가」가 한 줄에 */
+  .inbox .cal-bar h2:has(.y) { font-size: var(--f-input); } /* 주별·일별 제목이 길어도 「일정 추가」가 한 줄에 */
   .cal-dow { border-bottom: 0; }
   .cal-day.now { background: none; }
   .cal-ev { border-radius: var(--r-s); }
