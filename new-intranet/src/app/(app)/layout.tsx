@@ -1,5 +1,6 @@
 import { logoOf } from "@/lib/siteLogo";
 import { SiteLogo } from "@/components/SiteLogo";
+import { Fragment } from "react";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { requireUser } from "@/lib/session";
@@ -98,17 +99,20 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <b>{me.neo_name}</b>
         </div>
         <NavLinks items={items} />
-        {manuals.map((m) => (
-          <a key={m.href} className="manual-link" href={m.href} target="_blank" rel="noopener" title={`${m.label} (PDF, 새 탭)`}>
-            <Icon of={m.icon} />
-            <span className="label">{m.label}</span>
-          </a>
+        {manuals.map((m, i) => (
+          <Fragment key={m.href}>
+            {m.group && m.group !== manuals[i - 1]?.group ? <p className="manual-group">{m.group}</p> : null}
+            <a className={m.group ? "manual-link sub" : "manual-link"} href={m.href} target="_blank" rel="noopener" title={`${m.group ? `${m.group} ` : ""}${m.label} (PDF, 새 탭)`}>
+              <Icon of={m.icon} />
+              <span className="label">{m.label}</span>
+            </a>
+          </Fragment>
         ))}
       </nav>
       <main className="main" id="main" tabIndex={-1}>
         <SiteNotes initial={notes}><FileCancels /><div className="box">{children}</div></SiteNotes>
       </main>
-      <TabBar tabs={tabs} more={more} manuals={manuals.map(({ href, label, icon }) => ({ href, label, icon }))} who={who} />
+      <TabBar tabs={tabs} more={more} manuals={manuals.map(({ href, label, icon, group }) => ({ href, label, icon, group }))} who={who} />
       <FilePrune />
     </div>
     </AwaitingCount>

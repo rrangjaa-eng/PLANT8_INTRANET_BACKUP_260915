@@ -393,7 +393,7 @@ describe("사용설명서(불편-57)", () => {
       expect(Buffer.from(await r.arrayBuffer()).subarray(0, 4).toString()).toBe("%PDF");
     }
   });
-  it("「신규기능_리저브현황」은 리저브 메뉴가 열려 있을 때 기획팀·대표에게만 보이고 열린다", async () => {
+  it("「신규기능」 아래 「리저브 현황」은 리저브 메뉴가 열려 있을 때 기획팀·대표에게만 보이고 열린다", async () => {
     const on = await settings.getSettings();
     const spy = vi.spyOn(settings, "getSettings");
     try {
@@ -403,7 +403,7 @@ describe("사용설명서(불편-57)", () => {
       ] as const) {
         spy.mockResolvedValue({ ...on, reserveOn });
         user.now = m(o);
-        expect(manualsFor(m(o), reserveOn).map((x) => x.label)).toEqual(sees ? ["사용설명서", "신규기능_리저브현황"] : ["사용설명서"]);
+        expect(manualsFor(m(o), reserveOn).map((x) => [x.group, x.label])).toEqual([[undefined, "사용설명서"], ...(sees ? [["신규기능", "리저브 현황"]] : [])]);
         expect(new Set(manualsFor(m(o), reserveOn).map((x) => x.icon)).size).toBe(sees ? 2 : 1); // 접힌 메뉴는 그림만 보인다
         const r = await reserveGuide();
         // 메뉴에 없는 사람이 주소로 열면 자기 사용설명서로 간다

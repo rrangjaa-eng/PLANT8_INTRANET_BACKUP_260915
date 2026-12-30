@@ -1743,10 +1743,16 @@ tr.arrived > td { background: var(--pick); }
 
 /* 메뉴 아래 사용설명서(불편-57) */
 .nav .manual-link { position: relative; display: flex; align-items: center; gap: 10px; margin: 13px 8px 0; padding: 10px 6px 10px 10px; border-radius: var(--r-in); color: var(--nav-fg); font-size: var(--f-body); }
-.nav .menu + .manual-link::before { content: ""; position: absolute; left: 0; right: 0; top: -7px; height: 1px; background: var(--line); } /* 메뉴와 설명서를 가르는 선 */
-.nav .manual-link + .manual-link { margin-top: 0; }
+.nav .menu + .manual-link::before, .nav .manual-group::before { content: ""; position: absolute; left: 0; right: 0; top: -7px; height: 1px; background: var(--line); } /* 메뉴와 설명서, 설명서와 「신규기능」을 가르는 선 */
+.nav .manual-link + .manual-link, .nav .manual-link.sub { margin-top: 0; }
+/* 「신규기능」 묶음: 이름 아래 문서를 들여 놓는다. 접힌 메뉴에는 이름 대신 나누는 선만 남는다 */
+.nav .manual-group { position: relative; margin: 13px 8px 0; padding: 10px 6px 4px 10px; color: var(--nav-fg); font-size: var(--f-body); font-weight: 700; }
+.nav .manual-link.sub { padding-left: 20px; }
+.shell[data-rail="mini"] .nav .manual-group { height: 1px; margin: 6px 8px; padding: 0; overflow: hidden; background: var(--line); }
 .nav .manual-link:hover { color: var(--nav-on-fg); background: var(--nav-over); text-decoration: none; }
 .shell[data-rail="mini"] .nav .manual-link { justify-content: center; padding: 13px 0; }
+.tab-sheet li.group { padding: 12px 18px 4px; font-size: var(--f-m); font-weight: 700; border-top: 1px solid var(--line); }
+.tab-sheet li.sub a { padding-left: 30px; }
 .tab-sheet li.who { padding: 10px 18px; font-size: var(--f-m); font-weight: 700; border-bottom: 1px solid var(--line); }
 
 /* 누른 메뉴·쪽 번호의 「불러오는 중」(불편-55). 빨리 열리면 깜박이지 않게 조금 뒤에 보인다 */
