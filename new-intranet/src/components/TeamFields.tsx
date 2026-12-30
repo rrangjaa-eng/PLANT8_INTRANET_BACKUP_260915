@@ -15,7 +15,7 @@ export function TeamFields({ teams, ...now }: TeamPick & { teams: string[] }) {
   const own = { "data-keep-own": "", "data-clash": clash ? "1" : undefined };
   return (
     <>
-      <label className="label" htmlFor="mb-team">팀</label>
+      <label className="label" htmlFor="mb-team">팀 *</label>
       <span {...own}>
         <input type="hidden" ref={box as React.Ref<HTMLInputElement>} />
         <select id="mb-team" name="neo_subteam" value={val.team} onChange={(e) => setVal({ ...val, team: e.target.value })} required>

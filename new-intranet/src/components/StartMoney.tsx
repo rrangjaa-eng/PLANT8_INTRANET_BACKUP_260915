@@ -15,7 +15,7 @@ export function StartMoney({ name, label, start, neg = false }: { name: string; 
   });
   return (
     <>
-      <label data-keep-own="" data-clash={clash !== null ? "1" : undefined}>{label}
+      <label data-keep-own="" data-clash={clash !== null ? "1" : undefined}>{label} *
         <input type="hidden" ref={box as React.Ref<HTMLInputElement>} />
         <AmountInput name={name} required maxLength={20} neg={neg} value={val} onValue={setVal} />
       </label>

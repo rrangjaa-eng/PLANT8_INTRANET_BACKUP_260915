@@ -20,7 +20,7 @@ export function LogoPicker({ logo }: { logo: Logo }) {
             onLoad={(e) => { const { naturalWidth: w, naturalHeight: h } = e.currentTarget; if (w < LOGO_MIN_WIDTH) block(logoSmall(`${w}×${h}`)); }} />
           : <SiteLogo logo={logo} />}
       </span>
-      <label className="label" htmlFor="st-logo">로고 파일</label>
+      <label className="label" htmlFor="st-logo">로고 파일 *</label>
       <span>
         <input id="st-logo" name="logo" type="file" accept={LOGO_ACCEPT} required onChange={(e) => {
           const f = e.target.files?.[0];

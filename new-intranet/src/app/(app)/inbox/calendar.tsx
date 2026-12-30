@@ -215,8 +215,8 @@ function EventWin({ me, win: { ev, projects, linked, picks, names }, back, show,
               {kinds.map((k) => <label key={k}><input type="radio" name="kind" value={k} defaultChecked={k === name} />{k}</label>)}
             </fieldset>
           )}
-          <label className="w">제목<input name="title" maxLength={100} required defaultValue={ev?.title} /></label>
-          <label>시작일<DateInput name="start_date" data-together="days" required {...DATE_RANGE} defaultValue={ev?.start_date ?? day} /></label>
+          <label className="w">제목 *<input name="title" maxLength={100} required defaultValue={ev?.title} /></label>
+          <label>시작일 *<DateInput name="start_date" data-together="days" required {...DATE_RANGE} defaultValue={ev?.start_date ?? day} /></label>
           <label>종료일 (선택)<DateInput name="end_date" data-together="days" {...DATE_RANGE} defaultValue={ev && ev.end_date !== ev.start_date ? ev.end_date : ""} /></label>
           <label className="no-off">시작 시간 (선택)<input type="time" name="start_time" data-together="times" defaultValue={ev?.start_time} /></label>
           <label className="no-off">종료 시간 (선택)<input type="time" name="end_time" data-together="times" defaultValue={ev?.end_time} /></label>

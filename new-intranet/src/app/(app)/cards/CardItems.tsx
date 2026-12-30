@@ -78,12 +78,12 @@ export function CardItems({ first, names, add, oldDate }: { first: CardRowVals; 
             return (
               <tr key={id}>
                 <td className="c nowrap"><span className="row-no">{i + 1}</span>{rows.length > 1 && <> <button type="button" className="btn small" onClick={() => setRows((all) => all.filter((r) => r.id !== id))} aria-label={rowLabel(row, "제외")}>제외</button></>}</td>
-                <td data-l="사용일"><DateInput name="used_date" value={v.date} onChange={(e) => set(id, { date: e.target.value })} required={must} aria-label={rowLabel(row, "사용일")} {...DATE_RANGE} />{oldDate && !v.date && <small className="muted">저장된 사용일: 「{oldDate}」. 날짜를 선택해 주세요.</small>}</td>
-                <td data-l="사용자">
+                <td data-l="사용일 *"><DateInput name="used_date" value={v.date} onChange={(e) => set(id, { date: e.target.value })} required={must} aria-label={rowLabel(row, "사용일")} {...DATE_RANGE} />{oldDate && !v.date && <small className="muted">저장된 사용일: 「{oldDate}」. 날짜를 선택해 주세요.</small>}</td>
+                <td data-l="사용자 *">
                   {add ? <UserFields v={v} onSet={(part) => set(id, part)} names={names} must={must} row={row} /> : <KeptUser now={first} names={names} row={row} />}
                 </td>
-                <td data-l="업체"><input name="used_reason" value={v.reason} onChange={(e) => set(id, { reason: e.target.value })} maxLength={200} required={must} aria-label={rowLabel(row, "업체")} /></td>
-                <td data-l="금액"><AmountInput name="used_money" value={v.money} onValue={(money) => set(id, { money })} neg required={must} aria-label={rowLabel(row, "금액")} /></td>
+                <td data-l="업체 *"><input name="used_reason" value={v.reason} onChange={(e) => set(id, { reason: e.target.value })} maxLength={200} required={must} aria-label={rowLabel(row, "업체")} /></td>
+                <td data-l="금액 *"><AmountInput name="used_money" value={v.money} onValue={(money) => set(id, { money })} neg required={must} aria-label={rowLabel(row, "금액")} /></td>
                 <td data-l="사용 내용"><input name="used_remark" value={v.remark} onChange={(e) => set(id, { remark: e.target.value })} maxLength={1000} aria-label={rowLabel(row, "사용 내용")} /></td>
               </tr>
             );
