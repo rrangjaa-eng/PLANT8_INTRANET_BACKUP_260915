@@ -44,9 +44,9 @@ describe("돌아갈 주소는 중간에서 자르지 않는다", () => {
 });
 
 describe("변경 기록 이름표", () => {
-  it("법인카드 칸 이름은 등록 화면과 같다", () => {
+  it("법인카드 칸 이름은 등록 화면과 같다(필수 표시 * 는 이름이 아니다)", () => {
     const card = fs.readFileSync("src/app/(app)/cards/CardItems.tsx", "utf8");
-    for (const k of ["used_reason", "used_remark"]) expect(card).toMatch(new RegExp(`data-l="${fieldLabel("card", k)}"><input name="${k}"`));
+    for (const k of ["used_reason", "used_remark"]) expect(card).toMatch(new RegExp(`data-l="${fieldLabel("card", k)}( \\*)?"><input name="${k}"`));
   });
   it("페이먼트를 읽을 때 함께 오는 칸은 한글 이름이 있거나 화면에서 뺀다", () => {
     for (const k of ["line_nums", "leader_now", "approver_team", "see_team", "project_team", "pro_common", "body_account", "body_amount", "body_reason", "body_lines"])
