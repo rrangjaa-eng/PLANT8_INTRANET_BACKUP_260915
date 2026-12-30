@@ -48,6 +48,8 @@ async function newProject(page, v) {
   await page.selectOption('[name=client]', v.client); await page.fill('[name=client_name]', v.contact);
   if (v.common) await page.selectOption('[name=common_project]', 'common');
   await page.fill('[name=projectname]', v.name); await page.fill('[name=start_date]', v.from); await page.fill('[name=end_date]', v.to || v.from);
+  if (v.time) { await page.fill('[name=start_time]', v.time[0]); await page.fill('[name=end_time]', v.time[1]); }
+  for (const m of v.members || []) await page.selectOption('.mpick select', m);
   await page.fill('[name=place]', v.place); await page.fill('[name=targetsize]', v.target); await page.fill('[name=quotation]', String(v.pre));
   if (v.po) { await page.selectOption('[name=po_gbn]', 'Y'); await page.fill('[name=po_number]', v.po); }
   await sub(page, 'form.form-grid .actions button[type=submit]');

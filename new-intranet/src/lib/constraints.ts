@@ -59,6 +59,9 @@ export const CUTOVER_CONSTRAINTS: ConstraintRule[] = [
   fk("app_project_carry", "pro_num", "fone_project", "pro_num", "CASCADE", "이월 기록"),
   fk("app_ledger", "pro_num", "fone_project", "pro_num", "CASCADE", "회계 원장 대조표"),
   fk("app_invoice_extra", "pro_num", "fone_project", "pro_num", "CASCADE", "계산서 발행처·메모"),
+  fk("app_project_time", "pro_num", "fone_project", "pro_num", "CASCADE", "행사 시간"),
+  fk("app_project_member", "pro_num", "fone_project", "pro_num", "CASCADE", "행사 참여 직원"),
+  fk("app_calendar_member", "cal_id", "app_calendar", "id", "CASCADE", "캘린더 일정 참여 직원"),
   fk("app_card_off", "card_id", "fone_card", "num", "CASCADE", "카드 사용 중지 표시"),
   // 리저브 장부는 돈 기록이라 가리키는 클라이언트·프로젝트가 없어져도 지우지 않는다(RESTRICT · report). 화면 삭제는 repo 쪽이 먼저 막는다
   ...RESERVE_CLIENT_REFS.map((r) => fk(r.table, r.col, "fone_client", "num", "RESTRICT", "리저브 계산서의 클라이언트", "report", reserveOrphan("삭제된 클라이언트"))),
