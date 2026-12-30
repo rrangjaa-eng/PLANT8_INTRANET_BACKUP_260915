@@ -61,13 +61,12 @@ export function InvoiceRows({ rows, advance = [], amountOnly = false, cut, moveH
     const form = add.current?.closest("form");
     if (!on || !form) return;
     const again = () => { const e = form.elements.namedItem("client"); setClient(e instanceof HTMLSelectElement || e instanceof HTMLInputElement ? e.value : ""); };
-    const late = () => { again(); setTimeout(again, 0); };
-    late();
-    window.addEventListener(REFILLED, late);
-    for (const e of ["input", "change"]) form.addEventListener(e, late);
+    again();
+    window.addEventListener(REFILLED, again);
+    for (const e of ["input", "change"]) form.addEventListener(e, again);
     return () => {
-      window.removeEventListener(REFILLED, late);
-      for (const e of ["input", "change"]) form.removeEventListener(e, late);
+      window.removeEventListener(REFILLED, again);
+      for (const e of ["input", "change"]) form.removeEventListener(e, again);
     };
   }, [on]);
   const same = (r: Row) => (cut && r.cut?.trim() ? sameBills(cut.list, { client_code: client, date: r.date, pros: [cut.pro] }) : []);

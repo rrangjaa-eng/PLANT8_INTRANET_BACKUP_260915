@@ -36,13 +36,11 @@ export function SameBillAsk({ list, was, self }: { list: SameBill[]; was?: SameA
       setAt((o) => (JSON.stringify(o) === JSON.stringify(next) ? o : next));
     };
     again();
-    // 날짜 칸은 고른 값을 화면이 받은 뒤에 읽는다(입력 알림 때는 아직 앞의 값일 수 있다)
-    const late = () => { again(); setTimeout(again, 0); };
-    window.addEventListener(REFILLED, late);
-    for (const e of ["input", "change"]) form.addEventListener(e, late);
+    window.addEventListener(REFILLED, again);
+    for (const e of ["input", "change"]) form.addEventListener(e, again);
     return () => {
-      window.removeEventListener(REFILLED, late);
-      for (const e of ["input", "change"]) form.removeEventListener(e, late);
+      window.removeEventListener(REFILLED, again);
+      for (const e of ["input", "change"]) form.removeEventListener(e, again);
     };
   }, []);
   const hits = at.client_num || at.pros.length ? sameBills(list, at, was, self) : [];
