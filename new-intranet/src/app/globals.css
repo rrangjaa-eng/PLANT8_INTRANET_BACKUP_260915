@@ -143,6 +143,7 @@ h2 { font-size: var(--f-m); margin: 0 0 8px; }
 .topbar .logo .short { display: none; }
 .shell[data-rail="mini"] .topbar .logo .full { display: none; }
 .shell[data-rail="mini"] .topbar .logo .short { display: inline; }
+.topbar .logo .short.long { font-size: var(--f-body); letter-spacing: 0; } /* 석 자부터는 접힌 폭(--rail-mini)에 다 들어가게 */
 .topbar .bar { background: var(--top); color: var(--top-fg); box-shadow: inset 0 -1px var(--nav-line); display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 0 16px 0 0; font-size: var(--f-body); }
 .topbar .bar .rail-toggle { margin-right: auto; height: var(--top-h); width: 46px; padding: 0; display: grid; place-items: center; }
 .topbar .bar .rail-toggle:hover { background: var(--nav-on); text-decoration: none; }
@@ -657,7 +658,7 @@ html[data-pop] .main { padding: 10px; }
   /* 결재란이 있는 문서: 로고는 제목 줄 안에 든다. 머리가 높아지면 한 쪽에 담는 줄 수(lib/payPrint PAGE_ROWS)가 어긋난다 */
   .pr-name { display: flex; align-items: center; gap: 8pt; }
   .print-doc .pr-name > .site-logo { max-height: 20pt; min-width: 0; margin-bottom: 4pt; }
-  .print-doc .pr-name > .site-name { font-size: 9.5pt; margin-bottom: 4pt; }
+  .print-doc .pr-name > .site-name { font-size: 9.5pt; margin-bottom: 4pt; min-width: 0; overflow-wrap: anywhere; }
   /* 꼬리: 왼쪽 설명, 오른쪽 회사명·출력일 */
   .pr-foot { display: flex; justify-content: space-between; gap: 16pt; margin-top: 8pt; padding-top: 4pt; border-top: 1px solid #999; font-size: 8.5pt; color: #333; break-inside: avoid; }
   .pr-foot > span:last-child { flex: 0 0 auto; max-width: 60%; text-align: right; }

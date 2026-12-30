@@ -83,6 +83,17 @@ describe("회사 이름은 로고 부품과 설정 값으로만 보인다", () =
   });
 });
 
+describe("글자 이름이 자리를 넘지 않는다", () => {
+  const css = fs.readFileSync(path.join(ROOT, "src/app/globals.css"), "utf8");
+  it("접힌 메뉴의 짧은 이름은 석 자부터 작게 적는다", () => {
+    expect(fs.readFileSync(path.join(ROOT, "src/app/(app)/layout.tsx"), "utf8")).toContain('siteShort.length > 2 ? "short long" : "short"');
+    expect(css).toContain(".topbar .logo .short.long { font-size: var(--f-body); letter-spacing: 0; }");
+  });
+  it("인쇄물 머리의 이름은 띄어쓰기가 없어도 종이 폭에서 줄을 바꾼다", () => {
+    expect(css).toMatch(/\.pr-name > \.site-name \{[^}]*min-width: 0; overflow-wrap: anywhere;/);
+  });
+});
+
 describe("저장", () => {
   it("겹쳐 막힌 안내는 다시 채웠다고 하지 않는다(파일 칸은 다시 채울 수 없다)", () => {
     expect(STALE_LOGO).not.toMatch(/채웠/);

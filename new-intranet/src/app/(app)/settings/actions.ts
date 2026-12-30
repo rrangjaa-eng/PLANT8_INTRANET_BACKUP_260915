@@ -27,7 +27,7 @@ const SECTIONS = Object.keys(SECTION_KEYS) as SettingsSection[];
 type Section = SettingsSection;
 const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 
-const to = (sec: string, msg: string, kind: "msg" | "error" = "msg") => withMsg(`/settings?sec=${sec}`, msg, kind);
+const to = (sec: string, msg: string, kind: "msg" | "error" = "msg") => `${withMsg("/settings", msg, kind)}&sec=${sec}`;
 
 /** 입력 오류는 그 묶음 자리에서 보여 준다 (긴 화면 맨 위로 올라가 찾지 않게) */
 async function inSection<T>(sec: string, fn: () => Promise<T>): Promise<T> {
