@@ -16,3 +16,6 @@ export function projectTone(a: ProjectAction): BtnTone {
 
 /** 페이먼트 결재의 승인(팀장·관리팀·대표): 반려·삭제는 각자 단추(RejectBox·DelButton)가 그린다 */
 export const PAY_APPROVE_TONE: BtnTone = "approve";
+
+/** 연차·휴가 신청의 승인(팀장·대표) */
+export const LEAVE_APPROVE_TONE: BtnTone = "approve";

@@ -180,8 +180,10 @@ export async function requestLeave(me: Member, v: LeaveInput, seen: string, also
   });
 }
 
+/** 승인·반려·취소에는 다시 채울 칸이 없으므로 STALE_SAVE 를 쓰지 않는다 */
+export const LEAVE_STALE = "이 화면을 연 뒤에 신청 내용이나 결재가 바뀌었습니다. 새로 불러온 화면을 확인해 주세요.";
 const locked = (c: PoolConnection, id: number, seen: string, open: (r: LeaveRequest) => void) =>
-  lockFresh<LeaveRequest>(c, { table: "app_leave_request", key: "id", id, seen, keys: LEAVE_VER, gone: LEAVE_GONE, cols: REQ_COLS, open });
+  lockFresh<LeaveRequest>(c, { table: "app_leave_request", key: "id", id, seen, keys: LEAVE_VER, gone: LEAVE_GONE, cols: REQ_COLS, open, stale: LEAVE_STALE });
 const mustWait = (r: LeaveRequest) => { if (r.status !== "대기") throw new FormError(`이미 ${r.status}된 신청입니다.`); };
 const NOT_TURN = "지금 결재할 수 있는 신청이 아닙니다.";
 
