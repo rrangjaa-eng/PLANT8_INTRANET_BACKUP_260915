@@ -15,7 +15,7 @@ import {
 } from "@/lib/rules";
 import { holdMemberById, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  applyPaymentAction, CANNOT_WRITE, canSeePayment, canWritePayment, deletePayment, dropFrozenCalc, DUE_ADMIN_ONLY, execSum, getPayment, LINES_CHANGED, paymentForLine, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
+  applyPaymentAction, CANNOT_WRITE, canSeePayment, canWritePayment, deletePayment, dropFrozenCalc, DUE_ADMIN_ONLY, execSum, getPayment, LINES_CHANGED, PAYMENT_VER, paymentForLine, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
 } from "@/lib/repo/payments";
 import { sendRejectMail, type MailResult } from "@/lib/mail";
 import { getSettings } from "@/lib/settings";
@@ -31,6 +31,7 @@ import { getLines } from "@/lib/repo/lines";
 import type { Project } from "@/lib/repo/projects";
 import { MAX_BIG, toInt, won } from "@/lib/money";
 import { yes } from "@/lib/flags";
+import { checkSeen } from "@/lib/fresh";
 import { sameVer } from "@/lib/ver";
 import { findRule, payAmountProblem, taxNameOf } from "@/lib/taxFormula";
 import { logError } from "@/lib/log";
@@ -82,6 +83,8 @@ export async function savePaymentAction(fd: FormData) {
 
     if (existing && !paymentEditable(existing)) throw new FormError("승인이 난 페이먼트는 수정할 수 없습니다.");
     if (existing && !canWritePayment(me, existing)) throw new FormError(CANNOT_WRITE);
+    // 화면을 연 뒤 바뀌었는지부터 본다: 아래에서 세금 구분·지급희망일·사유를 지금 저장된 값과 견주므로, 남이 먼저 고쳤으면 엉뚱한 까닭으로 막혔다
+    if (existing) checkSeen(str(fd, "_ver", 40), existing, PAYMENT_VER);
     if (!existing && lineNums.join(",").length > QUO_NUM_LEN)
       throw new FormError(`한 페이먼트에 묶은 항목이 너무 많습니다(${lineNums.length}건). 항목을 나눠 두 장으로 요청해 주세요.`);
 
