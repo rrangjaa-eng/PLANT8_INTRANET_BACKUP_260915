@@ -50,7 +50,7 @@ describe("적어 둔 것을 버린다", () => {
     // 로그인하자마자 화면이 서기 전에 다른 화면을 열어도(답을 기다리는 중이고 주소만 바뀌었다) 보낸 로그인 폼을 새 화면에 채울 것으로 적지 않는다
     expect(fk).toMatch(/const p = pack\(waiting && sentRec\?\.path !== "\/login" \? sentRec : null\);/);
     expect(fk).toMatch(/store\(p\.path === "\/login" \? KEY_LOGIN : KEY, p\)/);
-    expect(src("app/login/page.tsx")).toMatch(/<div className="login">\s*<ActionForm/);
+    expect(src("app/login/page.tsx")).toMatch(/<div className="login">[^]*<ActionForm action=\{loginAction\}>/);
   });
   it("다른 사람이 로그인했거나 누가 적었는지 모르면 채우지 않고, 어느 화면에서든 지운다", () => {
     const fk = src("components/FormKeeper.tsx");

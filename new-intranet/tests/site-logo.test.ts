@@ -85,6 +85,10 @@ describe("회사 이름은 로고 부품과 설정 값으로만 보인다", () =
 
 describe("글자 이름이 자리를 넘지 않는다", () => {
   const css = fs.readFileSync(path.join(ROOT, "src/app/globals.css"), "utf8");
+  it("로그인 화면의 머리는 로고뿐이다", () => {
+    const src = fs.readFileSync(path.join(ROOT, "src/app/login/page.tsx"), "utf8");
+    expect(/<h1 className="brand">(.*?)<\/h1>/s.exec(src)?.[1]).toBe("<SiteLogo logo={logoOf(st)} />");
+  });
   it("접힌 메뉴의 짧은 이름은 석 자부터 작게 적는다", () => {
     expect(fs.readFileSync(path.join(ROOT, "src/app/(app)/layout.tsx"), "utf8")).toContain('siteShort.length > 2 ? "short long" : "short"');
     expect(css).toContain(".topbar .logo .short.long { font-size: var(--f-body); letter-spacing: 0; }");
