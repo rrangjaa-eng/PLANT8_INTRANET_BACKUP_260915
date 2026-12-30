@@ -4,20 +4,19 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="../guide.css">
 <style>
-.parts.four{grid-template-columns:repeat(4,minmax(0,1fr))}.parts.four div:nth-child(1){border-color:#8b96a5;border-top-style:solid}.parts.four div:nth-child(2){border-color:#1f5bb0;border-top-style:solid}.parts.four div:nth-child(3){border-color:#1f5bb0;border-top-style:dashed}.parts.four div:nth-child(4){border-top:5px solid var(--gold)}
-.soon{margin-top:18px;border:2px solid var(--gold);border-radius:8px;padding:12px 16px;max-width:none}
+.soon{margin-top:18px;background:var(--warn-soft);color:var(--warn);border-radius:var(--r);padding:12px 16px;max-width:none}
 .duo{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:28px;align-items:start}.duo .shot{margin-top:18px}.duo .shot img{min-width:0}
-@media(max-width:640px){.parts.four{grid-template-columns:1fr 1fr}.duo{grid-template-columns:1fr}}
-@media print{.duo{grid-template-columns:52mm minmax(0,1fr);gap:18px;break-inside:avoid}.duo .shot{margin-top:10px}.soon{margin-top:10px;padding:8px 13px;border-radius:4px}#lead{break-before:page}#ceo{break-before:auto}}
+@media(max-width:640px){.duo{grid-template-columns:1fr}}
+@media print{.duo{grid-template-columns:52mm minmax(0,1fr);gap:18px;break-inside:avoid}.duo .shot{margin-top:10px}.soon{margin-top:10px;padding:8px 13px}#lead{break-before:page}#ceo{break-before:auto}}
 </style></head><body>
 <header class="top"><div class="in">
 <p class="meta">PLANT8 인트라넷 수정본 · 기획팀·대표용</p>
 <h1>연차 신청과 남은 연차 확인</h1>
 <p>‘연차’ 메뉴에서 남은 연차를 확인하고 연차, 반차, 반반차, 재택, 휴가를 신청합니다. 연차는 매년 1월 1일에 부여되고 12월 31일까지 사용합니다. PC와 휴대폰에서 모두 사용할 수 있습니다.</p>
 <div class="card">
-<p class="t"><span>이예시 씨의 남은 연차</span><b>11.25일</b></p>
-<div class="bar" role="img" aria-label="사용 1.75일, 신청 중 2일, 남은 연차 11.25일"><i class="a" style="width:11.67%"></i><i class="b" style="width:13.33%"></i><i class="c" style="width:75%"></i></div>
-<div class="parts four"><div>부여<b>15일</b>올해 부여된 일수</div><div>사용<b>1.75일</b>승인된 일수</div><div>신청 중<b>2일</b>승인 대기 중인 일수</div><div>남은 연차<b>11.25일</b>신청할 수 있는 일수</div></div>
+<p class="t"><span>이예시 씨의 연차</span><b>남은 연차 11.25일</b></p>
+<div class="stats"><span class="stat"><span>부여</span><b>15일</b></span><span class="stat"><span>사용</span><b>1.75일</b></span><span class="stat"><span>신청 중</span><b>2일</b></span><span class="stat"><span>사용 기한</span><b>2027.12.31</b></span></div>
+<p>남은 연차는 부여된 일수에서 승인된 일수와 승인 대기 중인 일수를 차감한 일수입니다.</p>
 <p><small>이름, 날짜, 행사는 모두 설명용으로 만든 예시입니다.</small></p></div>
 <div class="pick"><a href="#plan"><b>기획팀</b>남은 연차를 확인하고 신청합니다. 팀장은 팀원의 신청을 승인합니다.</a><a href="#ceo"><b>대표</b>팀장이 승인한 연차·반차·휴가를 최종 승인합니다.</a></div>
 </div></header>
@@ -55,7 +54,7 @@
 
 <div class="ex"><h3>예시 3. 연차 날짜를 변경할 때</h3>
 <p class="do"><b>할 일</b>신청 내역에서 ‘취소’를 누르고 새 날짜로 다시 신청합니다. 이미 승인된 연차도 시작 전날까지는 직접 취소할 수 있습니다.</p>
-<p>연차 시작일부터는 직접 취소할 수 없습니다. 관리팀에 요청해 주세요.</p></div>
+<p>연차가 시작된 뒤에 일정이 바뀌었으면 관리팀에 문의해 주세요. 실제 사용한 일수에 맞춰 함께 정리합니다.</p></div>
 
 <div class="ex"><h3>예시 4. 병가(무급)를 신청할 때</h3>
 <div class="duo"><figure class="shot ph"><div><img src="img/ask-sick.png" alt="병가(무급) 신청 창. 2027.03.16부터 2027.03.18까지, 연차 1일과 병가(무급) 2일로 나뉘고 신청 뒤 남은 연차 0일"></div></figure>
@@ -109,7 +108,7 @@
 <h2>자주 묻는 질문</h2>
 <dl>
 <dt>언제부터 사용할 수 있나요?</dt><dd>[미정]입니다. 기능을 완성하고 직원별 남은 연차를 등록한 뒤에 엽니다.</dd>
-<dt>남은 연차가 실제와 다르면 어떻게 하나요?</dt><dd>관리팀에 문의해 주세요.</dd>
+<dt>남은 연차가 실제와 다르면 어떻게 하나요?</dt><dd>관리팀에 문의해 주세요. 내역을 함께 확인하고 수정합니다.</dd>
 <dt>올해 입사한 직원도 연차가 있나요?</dt><dd>한 달을 개근할 때마다 1일씩, 최대 11일이 부여됩니다. 이 연차는 입사하고 1년이 되기 전까지 사용합니다. 다음 해 1월 1일에는 근무 기간에 비례한 연차가 추가로 부여됩니다.</dd>
 <dt>사용 기한이 다른 연차는 어떤 순서로 차감되나요?</dt><dd>사용 기한이 먼저 끝나는 연차부터 자동으로 차감됩니다.</dd>
 <dt>신청 사유는 누가 볼 수 있나요?</dt><dd>본인, 승인자, 관리팀만 볼 수 있습니다. 캘린더에는 ‘이예시 연차’처럼 이름과 구분만 표시되고, 병가와 경조휴가는 ‘이예시 휴가’로만 표시됩니다.</dd>

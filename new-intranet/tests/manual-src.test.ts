@@ -110,6 +110,14 @@ describe("사용설명서 원본과 화면", () => {
     if (built) expect(q.filter((x) => !shown(x))).toEqual([]);
     expect(GLOSSARY.flatMap((t) => text.split("\n").filter((l) => t.avoid.test(l)).map((l) => `${t.avoidText}: ${l.trim().slice(0, 60)}`))).toEqual([]);
   });
+  it("안내 문서의 색·글꼴·둥글기는 실제 시스템(globals.css)의 값과 같다", () => {
+    const vars = (f: string) => new Map([...read(f).matchAll(/(--[\w-]+):\s*([^;}]+)/g)].reverse().map((m) => [m[1], m[2].trim()]));
+    const sys = vars("src/app/globals.css"), css = read("manuals/src/guide.css"), mine = vars("manuals/src/guide.css");
+    expect(mine.size).toBeGreaterThan(10);
+    expect([...mine].filter(([k, v]) => sys.get(k) !== v)).toEqual([]);
+    // 이름을 거치지 않고 색을 직접 적지 않는다
+    expect(css.slice(css.indexOf("*{box-sizing")).match(/#[0-9a-f]{3,8}\b/gi) ?? []).toEqual([]);
+  });
   it("그림과 만든 것은 저장소에, 원본은 배포 이미지에 들어가지 않는다", () => {
     expect(read(".gitignore")).toMatch(/^\/manuals\/src\/cap\/shots\/?$/m);
     for (const f of [".dockerignore", ".gcloudignore"]) expect(read(f), f).toMatch(/^\/manuals\/src$/m);
