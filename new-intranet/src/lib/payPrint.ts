@@ -39,11 +39,12 @@ function height(p: Pay): { h: number; longest: number } {
   return { h: BASE + info * TEXT + notes + names.reduce((a, n) => a + ITEM + n, 0) + Math.max(24.5, memo), longest: Math.max(0, ...names) };
 }
 
-/** dense: 작은 글자. tall: 넓힐 높이(pt), pages: 그 높이가 드는 쪽 수. 남는 자리가 없으면 아무 일도 하지 않는다 */
-export function payFit(p: Pay): { dense: boolean; tall: number; pages: number } {
+/** dense: 작은 글자. tall: 넓힐 높이(pt), pages: 그 높이가 드는 쪽 수, gap: 쪽이 바뀌는 자리에 남길 몫(pt). 남는 자리가 없으면 아무 일도 하지 않는다 */
+export function payFit(p: Pay): { dense: boolean; tall: number; pages: number; gap: number } {
   const { h, longest } = height(p), air = AIR_BASE + AIR_ITEM * p.lines.length;
-  const pages = p.lines.length < TWO_PAGES ? 1 : 2, room = pages === 1 ? PAGE : Math.max(PAGE, 2 * PAGE - SPLIT - longest);
-  return { dense: h + MIN_AIR * air > room, tall: Math.min(room, Math.round(h + air)), pages };
+  const pages = p.lines.length < TWO_PAGES ? 1 : 2;
+  const gap = pages === 1 ? 0 : Math.round(SPLIT + longest), room = Math.max(PAGE, pages * PAGE - gap);
+  return { dense: h + MIN_AIR * air > room, tall: Math.min(room, Math.round(h + air)), pages, gap };
 }
 
 /** 완료보고서·견적서 항목 표의 글 칸: 띄어쓰기 없이 한글 10자(영문·숫자 20자) 폭을 넘는 글이 있으면 그 칸만 글자에서도 줄을 바꾼다(globals.css .rp-lines td.any) */

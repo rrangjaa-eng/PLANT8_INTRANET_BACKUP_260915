@@ -880,7 +880,7 @@ html[data-pop] .main { padding: 10px; }
   .pay-print .pr-head { margin-bottom: 9pt; }
   .pay-print h2 { margin: 8pt 0 3pt; }
   .pay-print .pd-info :is(th, td) { padding-block: 3pt; }
-  .pay-print { display: flex; flex-direction: column; min-height: min(var(--tall), var(--pages) * 98vh); } /* 인쇄에서 100vh 는 쪽 안쪽 높이다: 인쇄 창에서 여백을 넓게 골라도 넘치지 않는다 */
+  .pay-print { display: flex; flex-direction: column; min-height: min(var(--tall), var(--pages) * 98vh - var(--gap)); } /* 인쇄에서 100vh 는 쪽 안쪽 높이다: 인쇄 창에서 여백을 넓게 골라도 넘치지 않는다 */
   .pay-print > * { flex: 0 0 auto; }
   /* 나눠 주는 비율: 소제목 하나에 15, 표의 줄 하나에 6 */
   .pay-print > h2 { flex-grow: 15; display: flex; align-items: flex-end; }

@@ -124,10 +124,14 @@ describe("페이먼트 인쇄본의 여백은 종이에 남는 자리를 쓴다"
     expect(printCss).toMatch(/@page \{[^}]*margin: 14mm/);
   });
   it("남는 자리는 브라우저가 나눈다: 글자 수로 어림한 값을 칸 여백에 쓰면 한 줄만 어긋나도 두 쪽이 된다", () => {
-    expect(printCss).toMatch(/\.pay-print \{ display: flex; flex-direction: column; min-height: min\(var\(--tall\), var\(--pages\) \* 98vh\); \}/);
+    // 두 쪽짜리는 줄이 통째로 다음 쪽으로 넘어가 비는 몫을 종이 여백과 상관없이 남긴다. 긴 이름이 있으면 그만큼 더
+    expect(fit(27).gap).toBe(0);
+    expect(fit(28)).toMatchObject({ pages: 2, gap: 80 });
+    expect(fit(28, "행사 현장 제작물 설치와 철거 ".repeat(12)).gap).toBeGreaterThan(100);
+    expect(printCss).toMatch(/\.pay-print \{ display: flex; flex-direction: column; min-height: min\(var\(--tall\), var\(--pages\) \* 98vh - var\(--gap\)\); \}/);
     expect(printCss).toMatch(/\.pay-print > \.pd-lines \{ flex-grow: calc\(6 \* var\(--rows\)\); \}/);
     expect(printCss).not.toMatch(/(?:padding|margin)[^;]*var\(--(?:tall|rows|air)\)/);
-    expect(renderToStaticMarkup(createElement(PaymentPrint, { ...base, dueDate: "" }))).toMatch(/class="print-doc pay-print" style="--tall:\d+pt;--pages:1;--rows:\d+"/);
+    expect(renderToStaticMarkup(createElement(PaymentPrint, { ...base, dueDate: "" }))).toMatch(/class="print-doc pay-print" style="--tall:\d+pt;--pages:1;--gap:0pt;--rows:\d+"/);
   });
 });
 
