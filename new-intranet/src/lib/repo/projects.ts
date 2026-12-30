@@ -2,7 +2,7 @@ import { NAMES_SHOWN } from "../namesFrom";
 import { exec, nowKst, one, rows, snapshot, tx, type Db, pool } from "../db";
 import { canSeeProject, commonValue, isAdminTeam, isCeo, isMgmt, nameKey, sameId, teamName, teamOfSubteam, type Member } from "../roles";
 import { RESERVE_PROJECT_REFS, reserveUsedSql } from "../reserveRules";
-import { AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, lineCompanySql, isCardLine, lineStatusSql, lockedProject, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, noLeaderText, projectActions, LINE_STATUS, PAYMENT_ACTION_LABEL, PROJECT_REJECT_LABEL, projectLocked, projectNotYetSql, projectRequestedSql, projectRequestWait, projectRequestWaitFor, projectWaitsSql, PROJECT_REJECT_ACTIONS, type PaymentAction, type ProjectChildren, type ProjectRejectAction } from "../rules";
+import { linePayableSql, AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, lineCompanySql, isCardLine, lineStatusSql, lockedProject, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, noLeaderText, projectActions, LINE_STATUS, PAYMENT_ACTION_LABEL, PROJECT_REJECT_LABEL, projectLocked, projectNotYetSql, projectRequestedSql, projectRequestWait, projectRequestWaitFor, projectWaitsSql, PROJECT_REJECT_ACTIONS, type PaymentAction, type ProjectChildren, type ProjectRejectAction } from "../rules";
 import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
@@ -170,7 +170,7 @@ function where(f: ProjectFilter, m: Member, alias = "") {
 }
 
 /** carry_year: 이월된 해(이월되지 않았으면 null) */
-export type ProjectRow = Project & { /** 이 프로젝트에 쓴 리저브(전환 전에는 0) */ reserve_used: number; expect_total: number; execute_total: number; carry_year: number | null; /** 등록자가 승인요청할 수 없게 됨(0/1) */ writer_gone: number; /** 회계 원장 대조표에 적힌 건수 */ ledger_n: number; /** 견적 줄 수 (삭제 확인 창에 보여 준다) */ line_n: number;
+export type ProjectRow = Project & { /** 이 프로젝트에 쓴 리저브(전환 전에는 0) */ reserve_used: number; expect_total: number; execute_total: number; carry_year: number | null; /** 등록자가 승인요청할 수 없게 됨(0/1) */ writer_gone: number; /** 회계 원장 대조표에 적힌 건수 */ ledger_n: number; /** 견적 줄 수 (삭제 확인 창에 보여 준다) */ line_n: number; /** 페이먼트로 올릴 항목이 남았나(0/1) */ payable: number;
   /** 페이먼트·법인카드 사용 건수, 리저브 장부 기록 수 (삭제 단추를 서버와 같은 규칙으로 보이게) */ pay_n: number; card_n: number; reserve_n: number;
   /** 결재 기록의 마지막 동작·사유·한 사람 (반려되어 돌아온 까닭을 보일 때) */ last_action: string | null; last_reason: string | null; last_actor: string | null; /** 마지막 승인요청의 PO 없음 사유 */ po_reason: string | null;
   /** 마지막으로 승인요청한 때. 기록이 없는 옛 건은 null */ requested_at: string | null;
@@ -236,6 +236,7 @@ export async function listProjects(f: ProjectFilter, m: Member, offset: number, 
   const list = await rows<ProjectRow>(
     `SELECT p.*, COALESCE(s.expect_total, 0) AS expect_total, COALESCE(s.execute_total, 0) AS execute_total, c.to_year AS carry_year,
        ${WRITER_GONE} AS writer_gone, (SELECT COUNT(*) FROM app_ledger g WHERE g.pro_num = p.pro_num) AS ledger_n, COALESCE(s.line_n, 0) AS line_n,
+       EXISTS (SELECT 1 FROM QUOTATION_LINE ql WHERE ql.pro_num = p.pro_num AND ${linePayableSql("ql.")}) AS payable,
        COALESCE(pq.n, 0) AS pay_n, COALESCE(cu.n, 0) AS card_n, ${reserveRefSql("p")} AS reserve_n, ${reserveUsedSql("p.")} AS reserve_used,
        ${lastLog("p.", "action")} AS last_action, ${lastLog("p.", "reason")} AS last_reason, ${lastLog("p.", "actor_name")} AS last_actor, ${PROJECT_REQUESTED_SQL} AS requested_at, ${PO_REASON_SQL} AS po_reason, ${roundSql("project", "p.pro_num")} AS round
      FROM fone_project p

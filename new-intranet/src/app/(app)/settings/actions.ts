@@ -140,11 +140,8 @@ async function readSection(sec: Section, fd: FormData, cur: Settings, logo: { ke
       const siteName = text(fd, "siteName", 20, "화면 이름");
       if (!siteName) throw new FormError("화면 이름을 입력해 주세요.");
       const per = (k: string, label: string) => intOrDefault(fd, k, label, 5, 200);
-      const siteShort = text(fd, "siteShort", 4, "짧은 이름");
-      if (!siteShort) throw new FormError("짧은 이름을 입력해 주세요.");
       return {
         siteName,
-        siteShort,
         perProjects: per("perProjects", "프로젝트 목록 페이지당 건수"),
         perPayments: per("perPayments", "페이먼트 목록 페이지당 건수"),
         perCards: per("perCards", "법인카드 목록 페이지당 건수"),

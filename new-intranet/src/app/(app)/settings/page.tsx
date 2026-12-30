@@ -320,11 +320,6 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <input id="st-siteName" name="siteName" defaultValue={st.siteName} required maxLength={20} />
             <small className="muted"> 브라우저 탭과 인쇄물 맨 아래에 표시되는 이름</small>
           </span>
-          <label className="label" htmlFor="st-siteShort"><FieldName req>짧은 이름</FieldName></label>
-          <span>
-            <input id="st-siteShort" name="siteShort" defaultValue={st.siteShort} required maxLength={4} className="w110" />
-            <small className="muted"> 왼쪽 메뉴를 좁혔을 때 왼쪽 위에 표시되는 이름</small>
-          </span>
           <span className="label">페이지당 건수</span>
           <span className="inline wrap-row">
             {([

@@ -228,6 +228,15 @@ export function canEditProject(m: Member, p: Pick<ProjectFlags, "confirm_admin" 
   return isMgmt(m) || !projectLocked(p);
 }
 
+/**
+ * 프로젝트 목록의 바로가기를 누를 수 있는가. 승인으로 잠겨 고칠 것이 없는 사람에게는 끈다(사용자 12-31).
+ * payable: 잠긴 뒤에도 올릴 페이먼트가 남았는가(linePayableSql). 남았으면 그 화면에서만 올릴 수 있어 켜 둔다.
+ */
+export const projectGo = (m: Member, p: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">, payable: boolean) => {
+  const edit = canEditProject(m, p);
+  return { quote: edit, lines: edit || payable };
+};
+
 export function canDeleteProject(m: Member, p: ProjectFlags): boolean {
   if (isMgmt(m)) return true;
   return sameId(p.writeid, m.neo_id) && !yes(p.confirm_manager) && !yes(p.confirm_admin);
@@ -388,6 +397,9 @@ export const lineRemarkSql = (a = "") => {
   const used = `(SELECT NULLIF(${teamNameSql("cu.used_remark")}, '') FROM CARD_USED cu WHERE cu.num = ${a}card_num AND cu.event_num = ${a}pro_num)`;
   return `(CASE WHEN ${cardLineSql(a)} THEN COALESCE(${used}, ${own}) ELSE ${own} END)`;
 };
+
+/** 잠긴 프로젝트에서도 페이먼트로 올릴 수 있는 줄(묶이지 않은 페이먼트등록 줄, 업체명 있음)의 SQL. 실행가 화면의 고르는 칸(canPick)과 같은 조건. a: 줄 표 별칭(점 포함) */
+export const linePayableSql = (a: string) => `(${lineOpenSql(a)} AND NOT ${lineBoundSql(a)} AND ${teamNameSql(`${a}quo_company`)} <> '')`;
 
 /** 줄을 담은 페이먼트의 결재 칸 (lineStateOf·lineEditable 이 본다) */
 export type LinePay = Pick<PaymentFlags, "PAY_STATUS" | "REQ_MANAGER" | "REQ_ADMIN" | "REQ_CEO">;

@@ -194,11 +194,9 @@ describe("프로젝트 번호 떼기: 가져오기 SQL과 같은 규칙", () => 
   });
 });
 
-describe("짧은 이름 설정", () => {
-  it("없거나 빈칸이면 P8, 적은 값은 그대로", () => {
-    expect(DEFAULTS.siteShort).toBe("P8");
-    expect(parseSettings({}).siteShort).toBe("P8");
-    expect(parseSettings({ siteShort: "  " }).siteShort).toBe("P8");
-    expect(parseSettings({ siteShort: " PL " }).siteShort).toBe("PL");
+describe("짧은 이름 설정은 없앴다(12-31 사용자 결정)", () => {
+  it("예전에 저장한 값이 있어도 읽지 않는다", () => {
+    expect(DEFAULTS).not.toHaveProperty("siteShort");
+    expect(parseSettings({ siteShort: "PL" })).not.toHaveProperty("siteShort");
   });
 });
