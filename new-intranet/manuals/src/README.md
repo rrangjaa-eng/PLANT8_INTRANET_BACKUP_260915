@@ -7,6 +7,7 @@
 | `gen.py`, `style.css` | 세 권의 글과 모양. 직원·팀장 글은 대표용도 함께 쓴다 |
 | `seed-fake.ts` | 빈 로컬 DB에 가짜 직원·업체·프로젝트를 넣는다 |
 | `cap/run.sh` | 가짜 자료로 처음부터 화면을 다시 찍는다(`build1~3.js` 자료 만들기 → `shots.js` 찍기). 그림은 `cap/shots/`에 생기고 저장소에는 두지 않는다 |
+| `reserve/` | 메뉴 「신규기능_리저브현황」(`../new-reserve.pdf`)의 글·그림. 글을 고친 뒤 `NODE_PATH=$(npm root -g) node manuals/src/reserve/pdf.js`로 PDF를 다시 만든다. 그림은 `cap.js`가 찍는다(아래 「리저브현황 그림」) |
 | `pdf.js`, `sheets.py` | HTML → PDF, PDF 쪽마다 그림(`out/rv/`) |
 
 ## 차례
@@ -22,8 +23,20 @@
 7. `manual-plan.pdf` → `../staff.pdf`, `manual-ceo.pdf` → `../ceo.pdf`, `manual-mgmt.pdf` → `../admin.pdf`
 8. `npx vitest run tests/manual-src.test.ts`
 
+## 리저브현황 그림
+
+위 1~2번까지 한 뒤(로컬 DB, 켜 둔 앱) 아래를 차례로 돌린다. 업무 자료를 모두 지우고 새로 채운다.
+
+```bash
+npx tsx manuals/src/seed-fake.ts
+MANUAL_URL=http://localhost:4109 NODE_PATH=$(npm root -g) node manuals/src/reserve/cap.js
+NODE_PATH=$(npm root -g) node manuals/src/reserve/pdf.js
+```
+
+`cap.js`는 막 채운 자료에서 한 번만 돈다(프로젝트 번호 26001~26004를 쓴다). 예시 금액·행사명은 `reserve/index.html`의 글과 같아야 하므로 한쪽을 고치면 함께 고친다.
+
 ## 알아 둘 것
 
 - `tests/manual-src.test.ts`는 「 」·단추·표시 이름과 큰따옴표로 인용한 안내 글이 화면에 있는지, 쓰지 않을 말이 없는지만 본다. **동작 설명이 맞는지는 모른다.** 규칙이 바뀌면 사람이 글을 고친다.
-- 리저브 현황 장은 관리팀용에만 둔다(사용자 결정 2026-12-25). 직원·대표용에는 관리팀만 쓰는 화면을 넣지 않는다.
+- 리저브 현황 장은 관리팀용에만 둔다(사용자 결정 2026-12-25). 기획팀·대표용 글은 사용설명서에 넣지 않고 「신규기능_리저브현황」으로 따로 둔다. 리저브 사용이 확정되면 두 권에 양식에 맞게 넣고 `reserve/`·`../new-reserve.pdf`·`src/lib/manuals.ts`의 항목을 지운다(사용자 결정 2026-12-30). 직원·대표용에는 관리팀만 쓰는 화면을 넣지 않는다.
 - 가짜 자료의 날짜는 `build1~3.js`에 적힌 날이고 화면은 오늘 날짜로 판단한다. 다른 해에 찍으면 날짜를 그해에 맞게 고친다(지급예정일 당일 반려 막기, 행사 다음 날부터 요청, 올해 목록).

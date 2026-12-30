@@ -95,6 +95,13 @@ describe("사용설명서 원본과 화면", () => {
     const text = SRC.split("\n");
     expect(GLOSSARY.flatMap((t) => text.filter((l) => t.avoid.test(l)).map((l) => `${t.avoidText}: ${l.trim().slice(0, 60)}`))).toEqual([]);
   });
+  it("따로 둔 새 기능 안내(신규기능_리저브현황)도 화면에 있는 이름만 쓰고, 쓰지 않을 말이 없다", () => {
+    const text = read("manuals/src/reserve/index.html").replace(/<style>[\s\S]*?<\/style>|<script>[\s\S]*?<\/script>/g, "").replace(/<[^>]+>/g, "\n");
+    const q = uniq([...text.matchAll(/‘([^’\n]*[가-힣][^’\n]*)’/g)].map((m) => m[1]));
+    expect(q.length).toBeGreaterThan(8);
+    expect(q.filter((x) => !shown(x))).toEqual([]);
+    expect(GLOSSARY.flatMap((t) => text.split("\n").filter((l) => t.avoid.test(l)).map((l) => `${t.avoidText}: ${l.trim().slice(0, 60)}`))).toEqual([]);
+  });
   it("그림과 만든 것은 저장소에, 원본은 배포 이미지에 들어가지 않는다", () => {
     expect(read(".gitignore")).toMatch(/^\/manuals\/src\/cap\/shots\/?$/m);
     for (const f of [".dockerignore", ".gcloudignore"]) expect(read(f), f).toMatch(/^\/manuals\/src$/m);

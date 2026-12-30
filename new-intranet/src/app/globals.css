@@ -1564,6 +1564,7 @@ tr.arrived > td { background: var(--pick); }
 
 /* 메뉴 아래 사용설명서(불편-57) */
 .nav .manual-link { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 10px 5px 10px 13px; border-top: 1px solid var(--nav-line); border-left: 3px solid transparent; color: var(--nav-fg); font-size: var(--f-body); }
+.nav .manual-link + .manual-link { margin-top: 0; border-top: 0; }
 .nav .manual-link:hover { color: var(--nav-on-fg); background: var(--nav-on); text-decoration: none; }
 .shell[data-rail="mini"] .nav .manual-link { justify-content: center; padding: 13px 0; }
 .tab-sheet li.act { border-top: 1px solid var(--line); }
