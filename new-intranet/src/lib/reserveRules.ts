@@ -48,6 +48,13 @@ export const reserveLeftSql = (r: string, db?: string) =>
 export const reserveUsedSql = (a: string, state?: UseState) =>
   `(SELECT COALESCE(SUM(ru.amount), 0) FROM app_reserve_use ru JOIN app_cutover rc ON rc.id = 1 AND rc.status = 'done' WHERE ru.kind = '사용' AND ru.pro_num = ${a}pro_num${state ? ` AND ru.state = '${state}'` : ""})`;
 
+/** 전환 뒤: 같은 돈이 장부에 두 번 등록되는 것을 막는다(repo/reserve.insertBill·cutTwin). 정말 다른 계산서일 때 할 일도 적는다 */
+const TWIN_OTHER = "다른 계산서이면 「리저브」에서 그 계산서의 금액을 두 장의 합계로 수정하고 PO별 리저브를 추가해 주세요.";
+export const BILL_TWIN = `클라이언트·발행일·금액이 같은 리저브가 이미 등록되어 있습니다. 같은 계산서이면 다시 등록하지 않습니다. ${TWIN_OTHER}`;
+export const MOVED_TWIN = `이관 원본 프로젝트에서 발행일이 같은 계산서를 이미 이관했습니다. 같은 계산서이면 다시 등록하지 않습니다. ${TWIN_OTHER}`;
+export const CUT_TWIN = `「리저브」에 발행일과 금액이 같은 계산서가 이미 있습니다. 같은 계산서이면 전환하지 않고 이 항목의 금액에서 그만큼 제외해 주세요. ${TWIN_OTHER}`;
+export const CUT_MANUAL = "예전에 리저브를 입력하던 프로젝트의 계산서는 「리저브」의 「기존 수기 입력분」에서 이관해 주세요.";
+
 /** 확정된 사용 내역을 지우려 할 때 */
 export const USE_SETTLED = "대표가 완료 승인한 프로젝트의 사용 내역이라 삭제할 수 없습니다. 금액은 「금액 정정」으로 바꾸고, 프로젝트를 잘못 지정했으면 대표가 승인을 취소한 뒤 삭제해 주세요.";
 
@@ -55,9 +62,9 @@ export const USE_SETTLED = "대표가 완료 승인한 프로젝트의 사용 �
  * 이관 상태(「기존 수기 입력분」 탭): 예전 리저브 프로젝트의 계산서 줄이 장부로 옮겨졌는가. noted: 이관한 계산서 합계, count: 이관한 계산서 수, sum: 지금 프로젝트 계산서 칸의 합계
  * 전환 뒤에는 이관한 다음 프로젝트 계산서 칸을 비워야 끝난다. 남겨 두면 같은 매출이 계산서 칸과 「리저브 사용」에 두 번 들어간다. 사용분을 덜어 냈던 줄을 원래 금액으로 이관했으면 옮긴 금액이 남은 줄보다 많다.
  */
-export type MoveState = "미이관" | "이관 완료" | "금액 다름" | "계산서 항목 정리 필요";
+export type MoveState = "이관할 항목 없음" | "미이관" | "이관 완료" | "금액 다름" | "계산서 항목 정리 필요";
 export const moveStateOf = (o: { noted: number; count: number; sum: number; after: boolean }): MoveState =>
-  o.count === 0 ? "미이관" : !o.after ? (o.noted === o.sum ? "이관 완료" : "금액 다름") : o.sum === 0 ? "이관 완료" : o.noted < o.sum ? "금액 다름" : "계산서 항목 정리 필요";
+  o.count === 0 ? (o.after && o.sum === 0 ? "이관할 항목 없음" : "미이관") : !o.after ? (o.noted === o.sum ? "이관 완료" : "금액 다름") : o.sum === 0 ? "이관 완료" : o.noted < o.sum ? "금액 다름" : "계산서 항목 정리 필요";
 
 export type ReserveStatus = "지정 대기" | "잔액 지정 대기" | "소진";
 /** PO별 리저브 상태(화면 글자). 잔액이 있으면 늘 지정 대기다. left: 잔액, useCount: 사용 내역 수 */

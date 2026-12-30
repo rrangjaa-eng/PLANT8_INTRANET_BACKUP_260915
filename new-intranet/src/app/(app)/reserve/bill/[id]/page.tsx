@@ -3,6 +3,7 @@ import { FieldName } from "@/components/FieldName";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { snapshot } from "@/lib/db";
+import { cutoverDone } from "@/lib/cutover";
 import { isAdminTeam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { idOf, sp, withMsg } from "@/lib/form";
@@ -41,6 +42,8 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
   if (!b) redirect(withMsg("/reserve?tab=each", BILL_GONE, "error")); // PO별 리저브 화면과 같다
   const list = await listReserves({ bill: id });
   const [clients, projects, manual] = admin ? await Promise.all([clientChoices(), projectChoices(), manualReserveLines()]) : [[], [], []];
+  // 전환 뒤에는 이관·전환한 금액이 프로젝트 계산서 항목에서 빠져 있다. 리저브만 지우면 그 금액이 어디에도 남지 않는다
+  const lost = admin && (b.moved.pro_num !== null || list.some((r) => r.from_pro_num !== null)) && (await cutoverDone());
   const back = `/reserve/bill/${id}`;
   const rest = b.total - b.reserved;
   return (
@@ -125,7 +128,7 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
             </ActionForm>
             <ActionForm data-drops={`bill:${b.id}`} ver={billDeleteVer(b, list)} action={removeBill} className="actions">
               <input type="hidden" name="id" value={id} />
-              <DelButton label message={`이 계산서와 PO별 리저브 ${list.length}건을 삭제하시겠습니까?\n사용 내역이 있으면 삭제되지 않습니다.`} what="리저브 계산서" />
+              <DelButton label message={`이 계산서와 PO별 리저브 ${list.length}건을 삭제하시겠습니까?\n사용 내역이 있으면 삭제되지 않습니다.${lost ? "\n프로젝트의 계산서 항목은 자동으로 되돌아오지 않습니다. 프로젝트 계산서 금액이면 삭제한 뒤 그 프로젝트에 다시 입력해 주세요." : ""}`} what="리저브 계산서" />
             </ActionForm>
           </div>
         </>

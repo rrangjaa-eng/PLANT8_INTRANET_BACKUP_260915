@@ -24,7 +24,7 @@ import { lineSums } from "@/lib/repo/lines";
 import { won } from "@/lib/money";
 import { ConfirmButton } from "@/components/Confirm";
 import { billedTotalOf, readInvoices } from "@/lib/invoices";
-import { projectUses, reservesFrom, type ProjectUse } from "@/lib/repo/reserve";
+import { isManualReserve, projectUses, reservesFrom, type ProjectUse } from "@/lib/repo/reserve";
 import { showDate } from "@/lib/dates";
 import { invoiceView } from "@/lib/invoiceView";
 import { ListLink } from "@/components/ListLink";
@@ -122,7 +122,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
             <legend>계산서 발행 (관리팀·대표만)</legend>
             {inv?.broken ? <p className="flash error">저장된 계산서 값을 읽을 수 없습니다: 「{inv.raw.slice(0, 200)}」. 아래 칸에 다시 입력해 저장해 주세요(저장하면 이 값은 아래 칸 내용으로 바뀝니다).</p> : null}
             {inv?.fromTotal ? <p className="muted">예전 인트라넷에 항목 없이 합계만 저장된 계산서라 발행일이 없는 항목 하나로 표시합니다. 발행일을 선택해 저장하면 그 항목으로 바뀝니다.</p> : null}
-            <InvoiceRows rows={invoices} advance={advance} amountOnly={amountOnly} cutSeen={p && can && amountOnly && st.reserveOn && isAdminTeam(me) ? await reservesFrom(p.pro_num) : undefined} />
+            <InvoiceRows rows={invoices} advance={advance} amountOnly={amountOnly} cutSeen={p && can && amountOnly && st.reserveOn && isAdminTeam(me) && !(await isManualReserve(p.pro_num)) ? await reservesFrom(p.pro_num) : undefined} />
             {uses.length > 0 && (
               <table className="inv-view">
                 <thead><tr><th>발행일</th><th>구분</th><th className="n">금액</th><th>메모</th></tr></thead>

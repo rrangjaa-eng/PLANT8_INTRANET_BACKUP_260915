@@ -219,13 +219,13 @@ export function ledgerCalc(o: {
       ...(planned ? [{ n: planned, r: { label: REASON_RESERVE_PLANNED, detail: planned.toLocaleString("ko-KR") } }] : []),
     ];
     // 적은 수의 까닭으로 맞는 것부터(하나 → 둘 → 셋)
-    const fits = known.reduce<(typeof known)[]>((all, k) => [...all, ...all.map((x) => [...x, k])], [[]]).filter((x) => x.length && x.reduce((s, k) => s + k.n, 0) === rest).sort((a, b) => a.length - b.length)[0];
-    if (rest && fits) {
+    const fits = !rest ? undefined : known.reduce<(typeof known)[]>((all, k) => [...all, ...all.map((x) => [...x, k])], [[]]).filter((x) => x.length && x.reduce((s, k) => s + k.n, 0) === rest).sort((a, b) => a.length - b.length)[0];
+    if (fits) {
       reasons.push(...fits.map((k) => k.r));
       rest = 0;
     }
-    // 합계도 같고 발행 연도별로도 맞으면 적을 이유가 없다
-    if (!salesDiff && !rest) reasons.length = 0;
+    // 합계도 같고 발행 연도별로도 맞으면 적을 이유가 없다. 까닭을 찾은 차이는 합계가 같아 보여도 남긴다(다음 해에 발행한 리저브가 그 해 회계 원장에 빠진 것)
+    if (!salesDiff && !rest && !fits) reasons.length = 0;
     if (rest) {
       if (undated.length) reasons.push({ label: "발행일 없음", detail: listOf(undated) });
       reasons.push({ label: REASON_UNEXPLAINED, detail: signedAmount(rest) });

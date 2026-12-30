@@ -14,11 +14,12 @@ import type { ReserveUsed } from "../carryRules";
 import { yes } from "../flags";
 import { invoiceExtraSql, invoiceItems, type InvoiceItem } from "../invoices";
 import { leadingAmount } from "../money";
+import { isoOf, parseYmd } from "../dates";
 import { checkSeen, lockFresh } from "../fresh";
 import { STALE_DELETE, verJoin, verOf } from "../ver";
 import {
   BILL_CHANGED, TARGET_CHANGED, checkAmountEdit, checkSplit, checkUse, checkUseRemoval, LAST_RESERVE, RESERVE_CLIENT_REFS, RESERVE_CLOSED, reserveLeft, reserveLeftSql,
-  reserveWordSql, type ReserveUse, type UseKind, type UseState,
+  BILL_TWIN, MOVED_TWIN, reserveWordSql, type ReserveUse, type UseKind, type UseState,
   BILL_GONE, RESERVE_GONE, USE_SETTLED,
 } from "../reserveRules";
 
@@ -263,22 +264,26 @@ export async function orphanCounts(db: Db = pool()): Promise<{ bills: number; fr
   return { bills: num(r?.bills), fromGone: num(r?.from_gone), usesGone: num(r?.uses_gone) };
 }
 
+/** 전환이 끝났을 때만 참인 SQL 조건: 전환 전에는 1단계 동작 그대로 둔다 */
+const AFTER = "EXISTS (SELECT 1 FROM app_cutover x WHERE x.id = 1 AND x.status = 'done')";
 /** 이관 대상 프로젝트를 고르는 조건: 아래 목록과 「리저브로 전환」이 같이 쓴다 */
 const MANUAL = `${reserveWordSql("p.project_name")} AND p.project_name REGEXP '^\\\\[(2[6-9]|[3-9][0-9])[0-9]{3}'`;
-/** 예전 리저브 프로젝트(「기존 수기 입력분」 탭 대상)인가 */
-export const isManualReserve = async (proNum: number, db: Db): Promise<boolean> => !!(await one(`SELECT p.pro_num FROM fone_project p WHERE p.pro_num = ? AND ${MANUAL}`, [proNum], db));
+/** 예전 리저브 프로젝트(「기존 수기 입력분」 탭 대상)인가. 여기서는 「이관」만 쓴다 */
+export const isManualReserve = async (proNum: number, db: Db = pool()): Promise<boolean> => !!(await one(`SELECT p.pro_num FROM fone_project p WHERE p.pro_num = ? AND ${MANUAL}`, [proNum], db));
 /**
  * 기존 수기 입력분 찾기(12-24 결정 「장부에 이관만」): 2026년 이후 번호의 프로젝트 가운데 행사명에 Reserve·리저브가 든 것과 계산서 줄.
  * 2025 프로젝트는 건드리지 않기로 해서 뺀다. 이관했는지는 계산서의 moved_from(이관한 예전 프로젝트)으로 본다.
+ * 전환 뒤에는 이관한 다음 행사명을 바꾼 프로젝트도, 이관한 계산서와 발행일이 같은 줄이 남아 있으면 보인다: 빠지면 같은 매출이 두 번 들어간 것을 알 수 없다.
  */
 export type ManualLine = ProjectRef & { client: string | null; items: (InvoiceItem & { amount: number })[]; moved: number; moved_n: number };
 export async function manualReserveLines(db: Db = pool()): Promise<ManualLine[]> {
   const list = await rows<Record<string, unknown>>(
     `SELECT p.pro_num, p.project_name, p.subteam, p.common_project, p.client_kor, p.invoice_money, p.invoice_date, p.invoice_price, ${invoiceExtraSql("p.")} AS invoice_extra,
             (SELECT COALESCE(SUM(b.total), 0) FROM app_reserve_bill b WHERE b.moved_from = p.pro_num) moved,
-            (SELECT COUNT(*) FROM app_reserve_bill b WHERE b.moved_from = p.pro_num) moved_n
+            (SELECT COUNT(*) FROM app_reserve_bill b WHERE b.moved_from = p.pro_num) moved_n,
+            (SELECT GROUP_CONCAT(DISTINCT DATE_FORMAT(b.issue_date, '%Y-%m-%d')) FROM app_reserve_bill b WHERE b.moved_from = p.pro_num) moved_dates, (${MANUAL}) named
      FROM fone_project p
-     WHERE ${MANUAL}
+     WHERE (${MANUAL}) OR (${AFTER} AND EXISTS (SELECT 1 FROM app_reserve_bill b WHERE b.moved_from = p.pro_num))
      ORDER BY p.project_name, p.pro_num`,
     [], db,
   );
@@ -286,8 +291,15 @@ export async function manualReserveLines(db: Db = pool()): Promise<ManualLine[]>
     pro_num: num(r.pro_num), project_name: (r.project_name as string | null) ?? null, subteam: (r.subteam as string | null) ?? null,
     common_project: (r.common_project as string | null) ?? null, gone: 0, client: (r.client_kor as string | null) ?? null,
     items: invoiceItems(r as never).map((i) => ({ ...i, amount: leadingAmount(i.money) })),
-    moved: num(r.moved), moved_n: num(r.moved_n),
-  }));
+    moved: num(r.moved), moved_n: num(r.moved_n), named: num(r.named) > 0, dates: String(r.moved_dates ?? "").split(","),
+  })).filter((p) => p.named || p.items.some((i) => { const d = parseYmd(i.date); return !!d && p.dates.includes(isoOf(d)); }))
+    .map(({ named: _named, dates: _dates, ...p }) => p);
+}
+
+/** 프로젝트 계산서 항목에 이 금액과 같은 줄이 있는가 */
+export async function sameInvoiceLine(proNum: number, amount: number, db: Db): Promise<boolean> {
+  const p = await one<Record<string, unknown>>("SELECT invoice_money, invoice_date, invoice_price FROM fone_project WHERE pro_num = ?", [proNum], db);
+  return !!p && invoiceItems(p as never).some((i) => leadingAmount(i.money) === amount);
 }
 
 /** 클라이언트 지우기 막기에 쓰는 수 (그 트랜잭션에서 FOR SHARE 로) */
@@ -330,9 +342,22 @@ export type ReserveInput = { po_no: string; amount: number; from_pro_num: number
 /** moved_from: 기존 수기 입력분이 있는 예전 리저브 프로젝트의 계산서 줄을 이관한 것이면 그 프로젝트 */
 export type BillInput = { client_num: number; issue_date: string; total: number; memo: string; moved_from: number | null };
 
-/** 계산서 1장과 그 첫 PO별 리저브(들)를 한 번에 */
+/** 클라이언트·발행일이 같고 계산서 금액이나 PO별 리저브 금액이 같은 것. 리저브 잠금 안에서 부른다 */
+const twin = (c: Db, clientNum: number, date: string, amounts: number[], more = "", args: number[] = []) =>
+  one(`SELECT b.id FROM app_reserve_bill b LEFT JOIN app_reserve r ON r.bill_id = b.id
+       WHERE b.client_num = ? AND b.issue_date = ? AND (b.total IN (${amounts.map(() => "?")}) OR r.amount IN (${amounts.map(() => "?")}))${more} AND ${AFTER} LIMIT 1`, [clientNum, date, ...amounts, ...amounts, ...args], c);
+/** 이 프로젝트의 계산서 줄을 전환하려는데 같은 계산서가 이미 장부에 있는가: 이 프로젝트에서 이관했거나, 「리저브」에 직접 등록했거나, 이미 전환한 것. 다른 프로젝트에서 나온 것은 다른 돈이다 */
+export const cutTwin = async (c: Db, proNum: number, clientNum: number, x: { issue_date: string; amount: number }): Promise<boolean> =>
+  !!(await one("SELECT id FROM app_reserve_bill WHERE moved_from = ? AND issue_date = ? LIMIT 1", [proNum, x.issue_date], c)) ||
+  !!(await twin(c, clientNum, x.issue_date, [x.amount], " AND (r.from_pro_num IS NULL OR r.from_pro_num = ?)", [proNum]));
+
+/** 계산서 1장과 그 첫 PO별 리저브(들)를 한 번에. 전환 뒤에는 이미 있는 계산서와 같으면 막는다 */
 export async function insertBill(me: Who, b: BillInput, reserves: ReserveInput[], alsoDo: (c: PoolConnection, billId: number, ids: number[]) => Promise<unknown>): Promise<number> {
-  return write((c) => insertBillIn(c, me, b, reserves, alsoDo));
+  return write(async (c) => {
+    if (b.moved_from && (await one(`SELECT b.id FROM app_reserve_bill b WHERE b.moved_from = ? AND b.issue_date = ? AND ${AFTER} LIMIT 1`, [b.moved_from, b.issue_date], c))) throw new FormError(MOVED_TWIN);
+    if (await twin(c, b.client_num, b.issue_date, [b.total, ...reserves.map((r) => r.amount)])) throw new FormError(BILL_TWIN);
+    return insertBillIn(c, me, b, reserves, alsoDo);
+  });
 }
 /** insertBill 의 안쪽: 리저브 메뉴가 열린 것을 확인하고 잠근 트랜잭션에서 부른다(프로젝트 화면의 「리저브로 전환할 금액」도 쓴다) */
 export async function insertBillIn(c: PoolConnection, me: Who, b: BillInput, reserves: ReserveInput[], alsoDo: (c: PoolConnection, billId: number, ids: number[]) => Promise<unknown>): Promise<number> {

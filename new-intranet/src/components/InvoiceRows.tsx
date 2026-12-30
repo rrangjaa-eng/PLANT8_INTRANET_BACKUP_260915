@@ -34,7 +34,7 @@ export function InvoiceRows({ rows, advance = [], amountOnly = false, cutSeen }:
   /** 전환이 끝났는가: 금액 칸에 메모를 붙일 수 없다 */
   amountOnly?: boolean;
   /**
-   * 「리저브로 전환할 금액」을 받는가(전환 뒤, 리저브 메뉴가 열려 있을 때 관리팀만): 화면을 열 때 이 프로젝트에서 나온 리저브의 지문(repo/reserve.reservesFrom). 저장이 그만큼 줄에서 빼고 「리저브」에 등록한다(projects/actions).
+   * 「리저브로 전환할 금액」을 받는가(전환 뒤, 리저브 메뉴가 열려 있을 때 관리팀만): 화면을 열 때 이 프로젝트에서 나온 리저브의 지문(repo/reserve.reservesFrom). 전환할 금액을 적은 때의 것을 줄마다 쥔다: 저장이 막힌 뒤 다시 그려질 때 새 지문으로 바뀌면 다음 저장이 그냥 통과한다. 지우고 다시 적으면 새로 받는다. 저장이 그만큼 줄에서 빼고 「리저브」에 등록한다(projects/actions).
    * 계산서 한 장에 프로젝트분과 행사가 정해지지 않은 금액이 섞였을 때 같은 계산서를 두 번 등록하지 않게(12-31 사용자 결정)
    */
   cutSeen?: string;
@@ -63,11 +63,12 @@ export function InvoiceRows({ rows, advance = [], amountOnly = false, cutSeen }:
           <input type="hidden" name="invoice_raw" value={keptRaw(r)} />
           {cutting && (r.money.trim() || r.cut?.trim() || r.po?.trim() ? (
             <div className="invoice-cut">
-              <label>리저브로 전환할 금액<AmountInput name="invoice_cut" value={r.cut ?? ""} onValue={(cut) => set(i, { cut, once: r.once ?? newOnceToken() })} maxLength={20} /></label>
+              <label>리저브로 전환할 금액<AmountInput name="invoice_cut" value={r.cut ?? ""} onValue={(cut) => set(i, cut.trim() ? { cut, once: r.once ?? newOnceToken(), seen: r.seen ?? cutSeen } : { cut, once: undefined, seen: undefined })} maxLength={20} /></label>
               <label>리저브 PO 번호<input name="invoice_po" value={r.po ?? ""} onChange={(e) => set(i, { po: e.target.value })} maxLength={60} /></label>
               <input type="hidden" name="invoice_once" value={r.once ?? ""} />
+              <input type="hidden" name="invoice_seen" value={r.seen ?? ""} />
             </div>
-          ) : ["invoice_cut", "invoice_po", "invoice_once"].map((n) => <input key={n} type="hidden" name={n} value="" />))}
+          ) : ["invoice_cut", "invoice_po", "invoice_once", "invoice_seen"].map((n) => <input key={n} type="hidden" name={n} value="" />))}
           {advance[i] && kept(i) ? <span className="chip info">선수금</span> : null}
           {keptRaw(r) ? <small className="muted">저장된 발행일: 「{keptRaw(r)}」. 날짜를 선택하면 바뀌고, 비워 두면 그대로 둡니다.</small> : null}
         </div>
@@ -76,7 +77,6 @@ export function InvoiceRows({ rows, advance = [], amountOnly = false, cutSeen }:
       <div className="inline invoice-add">
         <button type="button" className="btn small" onClick={() => setList((l) => [...l, EMPTY])}>계산서 항목 추가</button>
         {cutSeen !== undefined && !cutting && <button type="button" className="btn small" disabled={!list.some((r) => r.money.trim())} onClick={() => setCutOn(true)}>리저브로 전환</button>}
-        {cutting && <input type="hidden" name="_cut_seen" value={cutSeen} />}
       </div>
     </div>
   );

@@ -170,14 +170,17 @@ async function FixPanel({ u, back, reserveId, left, issued }: { u: Use; back: st
   const pro = u.project.pro_num;
   const [p, carry] = pro ? await Promise.all([getProject(pro), getCarry(pro)]) : [undefined, undefined];
   const name = p ? `${listCode(p.project_name).code ? `[${listCode(p.project_name).code}] ` : ""}${listCode(p.project_name).rest}` : `삭제된 프로젝트(#${pro})`;
-  const year = reserveYear({ date: issued }, carry?.to_year ?? baseYearOf(p?.project_edate, p?.project_name));
+  // 발행일 기준(회계 원장 대조표)과 행사일 기준의 해가 다르면 둘 다 알린다
+  const event = carry?.to_year ?? baseYearOf(p?.project_edate, p?.project_name);
+  const year = reserveYear({ date: issued }, event);
+  const years = !year ? "" : event && event !== year ? `발행일 기준 ${year}년, 행사일 기준 ${event}년` : `${year}년`;
   const form = `fix-${u.id}`;
   return (
     <div className="panel" id="fix">
       <h2>금액 정정</h2>
       <div className="stats">
         <span className="stat"><span>사용 프로젝트</span><b>{name}</b></span>
-        {year ? <span className="stat"><span>매출 연도</span><b>{year}년</b></span> : null}
+        {years ? <span className="stat"><span>매출 연도</span><b>{years}</b></span> : null}
         <span className="stat"><span>현재 금액</span><b>{won(u.amount)}원</b> · {u.state}</span>
         <span className="stat"><span>정정 가능 금액</span><b>{won(left + u.amount)}원까지</b></span>
       </div>
@@ -190,7 +193,7 @@ async function FixPanel({ u, back, reserveId, left, issued }: { u: Use; back: st
           <label className="span2"><FieldName req>정정 사유</FieldName><input name="fix_why" required maxLength={300} /></label>
         </fieldset>
         <div className="actions">
-          <FixSubmit form={form} now={u.amount} head={`${name}${year ? ` · ${year}년 매출` : ""}`} tail={u.state === "확정" ? `계산서 합계와 ${year ? `${year}년 ` : ""}매출이 함께 바뀝니다.` : "계산서 합계가 함께 바뀝니다."} />
+          <FixSubmit form={form} now={u.amount} head={`${name}${years ? ` · 매출 연도 ${years}` : ""}`} tail={u.state === "확정" ? `계산서 합계와 ${years ? "위 연도의 " : ""}매출이 함께 바뀝니다.` : "계산서 합계가 함께 바뀝니다."} />
           <Link className="btn" href={back}>취소</Link>
         </div>
       </ActionForm>

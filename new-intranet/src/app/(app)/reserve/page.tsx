@@ -177,8 +177,8 @@ async function ManualTab() {
                   <td className="wrap">{p.items.length ? p.items.map((i, k) => <div key={k}>{showDate(i.date) || "날짜 없음"} · {i.money}{[i.issuer, i.memo].filter(Boolean).map((t, n) => <span key={n} className="muted"> · {t}</span>)}</div>) : <span className="muted">없음</span>}</td>
                   <td className="n">{won(sum)}</td>
                   <td className="n">{noted ? won(noted) : "-"}</td>
-                  <td>{state === "이관 완료" ? state : <span className="error">{state}</span>}</td>
-                  <td>{p.moved_n === 0 && <Link className="btn mini" href={"/reserve/new" + qs({ moved: p.pro_num })}>이관</Link>}{state === "계산서 항목 정리 필요" && <Link className="btn mini" href={`/projects/${p.pro_num}/edit`}>계산서 수정</Link>}</td>
+                  <td>{state === "이관 완료" || state === "이관할 항목 없음" ? state : <span className="error">{state}</span>}</td>
+                  <td>{state !== "이관할 항목 없음" && p.moved_n === 0 && <Link className="btn mini" href={"/reserve/new" + qs({ moved: p.pro_num })}>이관</Link>}{state === "계산서 항목 정리 필요" && <Link className="btn mini" href={`/projects/${p.pro_num}/edit`}>계산서 수정</Link>}</td>
                 </tr>
               );
             })}

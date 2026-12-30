@@ -10,11 +10,13 @@ import { firstTime, run } from "@/lib/action";
 import { keepResult } from "@/lib/once";
 import { audit } from "@/lib/audit";
 import type { Db } from "@/lib/db";
+import { cutoverDone } from "@/lib/cutover";
+import { won } from "@/lib/money";
 import type { Member } from "@/lib/roles";
 import { parseYmd, isoOf } from "@/lib/dates";
 import { removalEffect, RESERVE_MAX, USE_KINDS, USE_STATES, type UseKind, type UseState } from "@/lib/reserveRules";
 import {
-  addReserve, addUse, deleteBill, deleteReserve, deleteUse, fixUse, getReserve, insertBill, needBill, needReserve, setUseState, updateBill, updateReserve,
+  addReserve, addUse, deleteBill, deleteReserve, deleteUse, fixUse, getReserve, insertBill, needBill, needReserve, sameInvoiceLine, setUseState, updateBill, updateReserve,
   type Bill, type BillInput, type Reserve, type ReserveInput,
 } from "@/lib/repo/reserve";
 
@@ -141,7 +143,9 @@ export async function saveUse(fd: FormData) {
     let said = "";
     await addUse(me, reserveId, str(fd, "_ver", 40), { kind, amount, pro_num, state, basis }, async (c, id, saved) => {
       await audit(me, { kind: "reserve", action: "추가", num: id, pro: pro_num, title: `리저브 ${kind}`, after: { reserve_id: reserveId, kind, pro_num, amount, state: saved, basis } }, c);
-      said = keepResult("등록했습니다.", back);
+      // 예전처럼 계산서 항목에 적어 둔 리저브 사용액이 남아 있으면 같은 매출이 두 번 들어간다. 같은 금액의 진짜 계산서일 수도 있어 막지 않고 알린다
+      const same = kind === "사용" && pro_num && (await cutoverDone(c)) && (await sameInvoiceLine(pro_num, amount, c));
+      said = keepResult(same ? `등록했습니다. 이 프로젝트의 계산서 항목에 같은 금액(${won(amount)}원)이 있습니다. 리저브 사용액으로 입력했던 항목이면 프로젝트 수정 화면에서 비워 주세요.` : "등록했습니다.", back);
     });
     redirect(withMsg(back, said));
   }, "/reserve");

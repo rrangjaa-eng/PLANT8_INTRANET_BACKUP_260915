@@ -50,7 +50,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const q = sp(await searchParams);
   const st = await readSettingsNow();
   const thisYear = kstYear();
-  const [years, counts, mailLog, renameOpen, reserveT, leaveBlock] = await Promise.all([
+  const [years, counts, mailLog, after, reserveT, leaveBlock] = await Promise.all([
     projectYears(thisYear),
     memberCountBySubteam(),
     // 읽지 못하면 「보낸 메일 없음」과 구분해 화면에 알린다(빈 목록으로 보이지 않게)
@@ -62,7 +62,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     ledgerTotals(),
     leaveCloseBlock(pool()),
   ]);
-  const reserveBlock = closeBlock(reserveT, !renameOpen);
+  const reserveBlock = closeBlock(reserveT, after);
   const smtp = smtpConfig(st);
   const inSec = (id: string) => q.sec === id;
   const known = SECTIONS.some(([id]) => id === q.sec);
@@ -153,7 +153,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </span>
           <Save />
         </ActionForm>
-        {renameOpen ? (
+        {after ? (
           <ActionForm action={renameTeamAction} className="form mt12">
             <label className="label" htmlFor="st-team-from"><FieldName req>팀 이름 바꾸기</FieldName></label>
             <span className="inline">

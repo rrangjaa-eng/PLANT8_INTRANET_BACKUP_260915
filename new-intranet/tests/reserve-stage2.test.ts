@@ -18,14 +18,14 @@ vi.mock("next/navigation", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/session", () => ({ requireUser: async () => who.me, requireMgmt: async () => who.me, requireAdminTeam: async () => who.me, currentUser: async () => who.me }));
 
-import { correctUse, saveUse } from "@/app/(app)/reserve/actions";
+import { correctUse, saveBill, saveUse } from "@/app/(app)/reserve/actions";
 import { saveProject } from "@/app/(app)/projects/actions";
 import { carryBasis, carryGap, ledgerCalc, REASON_RESERVE_MISSING, REASON_RESERVE_PLANNED, REASON_UNEXPLAINED, reserveYear, salesByBasis, type ReserveUsed } from "@/lib/carryRules";
 import { exec, one, pool, rows } from "@/lib/db";
 import { billedTotalOf, billedTotalSql, invoiceItems, invoiceTotalOf } from "@/lib/invoices";
 import { newOnceToken } from "@/lib/onceToken";
 import { getProject, listProjects, projectSeen, PROJECT_VER, rejectProject, setProjectFlag } from "@/lib/repo/projects";
-import { addUse, deleteUse, fixUse, getReserve, insertBill, listReserves, listUses, projectUses, reservesFrom, reserveTargetVer, setUseState, verOfUse } from "@/lib/repo/reserve";
+import { addUse, deleteUse, fixUse, getReserve, insertBill, listReserves, listUses, manualReserveLines, projectUses, reservesFrom, reserveTargetVer, setUseState, verOfUse } from "@/lib/repo/reserve";
 import { moveStateOf } from "@/lib/reserveRules";
 import type { Member } from "@/lib/roles";
 import { applySchema } from "@/lib/schema";
@@ -41,6 +41,7 @@ describe("리저브 2단계 규칙 (DB 없음)", () => {
     expect([s(100, 100, false), s(100, 0, false), s(100, 60, false)]).toEqual(["이관 완료", "금액 다름", "금액 다름"]);
     expect([s(100, 100, true), s(100, 0, true), s(100, 60, true), s(60, 100, true)]).toEqual(["계산서 항목 정리 필요", "이관 완료", "계산서 항목 정리 필요", "금액 다름"]);
     expect([s(0, 100, true, 0), s(0, 0, false, 0)]).toEqual(["미이관", "미이관"]);
+    expect(s(0, 0, true, 0)).toBe("이관할 항목 없음");
   });
   const used = (amount: number, done = true, date = "2026-06-01") => [{ date, amount, done }];
   it("매출의 해는 리저브 계산서를 발행한 해와 프로젝트의 해 중 늦은 해다(금액 정정 화면도 이 함수로 보인다)", () => {
@@ -48,6 +49,11 @@ describe("리저브 2단계 규칙 (DB 없음)", () => {
     expect(reserveYear({ date: "2027.01.05" }, 2026)).toBe(2027);
     expect(reserveYear({ date: "2026.10.20" }, null)).toBe(2026);
     expect(readFileSync("src/app/(app)/reserve/[id]/page.tsx", "utf8")).toMatch(/const year = reserveYear\(/);
+  });
+  it("시스템 설정의 메뉴 닫기 안내는 전환이 끝났는지를 그대로 넘긴다", () => {
+    const src = readFileSync("src/app/(app)/settings/page.tsx", "utf8");
+    expect(src).toMatch(/counts, mailLog, after, reserveT/);
+    expect(src).toContain("closeBlock(reserveT, after)");
   });
   it("이월 후보: 리저브로 받은 금액은 발행한 것으로 보고, 화면을 연 뒤 달라지면 지문이 바뀐다", () => {
     expect(carryGap(10_000_000, inv, 2027, 2027, [])).toEqual({ issued: 7_000_000, left: 3_000_000, reason: "계산서 일부 미발행" });
@@ -78,6 +84,9 @@ describe("리저브 2단계 규칙 (DB 없음)", () => {
     expect(salesByBasis(2027, [p])).toMatchObject({ event: 10_000_000, issue: 7_000_000 });
     expect(salesByBasis(2028, [p])).toMatchObject({ event: 0, issue: 3_000_000, issueReserve: 3_000_000 });
     expect(calc(7_000_000, late)).toMatchObject({ salesDiff: -3_000_000, reasons: [{ label: "다음 해 발행" }] });
+    // 그 해에 회계 원장 매출이 없어 합계 차이가 0으로 보여도, 빠진 리저브 매출을 알린다
+    const missing = ledgerCalc({ year: 2028, projYear: 2027, eventYear: 2027, carried: false, invoices: inv, execute: 0, sales: 0, cost: null, reserve: late });
+    expect(missing.reasons.map((r) => r.label)).toContain(REASON_RESERVE_MISSING);
   });
 });
 
@@ -130,7 +139,7 @@ describe("리저브 2단계 (로컬 DB)", () => {
     await exec("DELETE FROM fone_project WHERE client = ?", [T]);
     pro = (await exec(
       `INSERT INTO fone_project (project_name, writeid, client, client_kor, team, subteam, project_date, project_edate, invoice_money, invoice_date, invoice_price, confirm_manager, confirm_kuckjang, confirm_admin, confirm_ceo)
-       VALUES ('[26997] __t리저브이단계', ?, ?, ?, '경영관리', '관리팀', '2026.11.20', '2026-11-20', '["7,000,000"]', '["2026.11.20"]', 7000000, 'Y', 'Y', 'Y', 'N')`, [mgr.neo_id, T, T])).insertId;
+       VALUES ('[26997] __t이단계행사', ?, ?, ?, '경영관리', '관리팀', '2026.11.20', '2026-11-20', '["7,000,000"]', '["2026.11.20"]', 7000000, 'Y', 'Y', 'Y', 'N')`, [mgr.neo_id, T, T])).insertId;
   });
   afterAll(async () => {
     if (up) {
@@ -197,7 +206,7 @@ describe("리저브 2단계 (로컬 DB)", () => {
     const old = await seen();
     const id = await spend(r.id, 3_000_000);
     expect(await totals()).toBe(10_000_000);
-    expect((await listProjects({ q: "__t리저브이단계" } as never, mgr, 0, 10) as { list: { pro_num: number; reserve_used: number }[] }).list.filter((p) => p.pro_num === pro).map((p) => Number(p.reserve_used))).toEqual([3_000_000]);
+    expect((await listProjects({ q: "__t이단계행사" } as never, mgr, 0, 10) as { list: { pro_num: number; reserve_used: number }[] }).list.filter((p) => p.pro_num === pro).map((p) => Number(p.reserve_used))).toEqual([3_000_000]);
     // 리저브가 더해진 것을 보지 못한 대표의 승인은 막는다
     await expect(setProjectFlag(pro, "ceo", boss, old)).rejects.toThrow();
     await expect(setUseState(id, "확정", nothing)).rejects.toThrow(/자동으로/);
@@ -259,15 +268,15 @@ describe("리저브 2단계 (로컬 DB)", () => {
     type Row = { money: string; date?: string; memo?: string; issuer?: string; cut?: string; po?: string; once?: string };
     /** 화면 하나: 연 때의 프로젝트 지문과 리저브 지문 */
     const open = async () => ({ ver: verOf((await getProject(pro))!, PROJECT_VER), cutSeen: await reservesFrom(pro) });
-    const send = async (list: Row[], page?: { ver: string; cutSeen: string }) => {
+    const send = async (list: Row[], page?: { ver: string; cutSeen: string }, name = "__t이단계행사") => {
       const at = page ?? (await open());
-      return act(saveProject, { pro_num: String(pro), _ver: at.ver, client: T, subteam: "관리팀", projectname: "__t리저브이단계", start_date: "2026-11-20", end_date: "", quotation: "0", po_gbn: "N", common_project: "team", _cut_seen: at.cutSeen }, (fd) => {
+      return act(saveProject, { pro_num: String(pro), _ver: at.ver, client: T, subteam: "관리팀", projectname: name, start_date: "2026-11-20", end_date: "", quotation: "0", po_gbn: "N", common_project: "team"}, (fd) => {
         for (const r of list) {
           fd.append("invoice_money", r.money); fd.append("invoice_date", r.date ?? ""); fd.append("invoice_raw", ""); fd.append("invoice_issuer", r.issuer ?? ""); fd.append("invoice_memo", r.memo ?? "");
           fd.append("invoice_cut", r.cut ?? ""); fd.append("invoice_po", r.po ?? "");
           const once = r.cut ? (r.once ?? newOnceToken()) : "";
           if (once) tokens.push(once);
-          fd.append("invoice_once", once);
+          fd.append("invoice_once", once); fd.append("invoice_seen", r.cut ? at.cutSeen : "");
         }
       });
     };
@@ -329,11 +338,76 @@ describe("리저브 2단계 (로컬 DB)", () => {
       expect((await send([{ money: "10,000,000", date: "2026-12-01", memo: "가".repeat(195), cut: "3,000,000" }])).error).toMatch(/메모/);
       expect(await mine()).toEqual([]);
     });
-    it("예전 리저브 프로젝트의 계산서를 전환하면 「이관」과 같게 적혀 이관 상태가 맞는다", async (ctx) => {
+    const moveIt = (total: number, date = "2026-11-20", moved: number | null = pro) =>
+      act(saveBill, { client_num: String(cli), issue_date: date, total: String(total), amount: String(total), bill_memo: "", memo: "", po_no: "", from_pro_num: "", moved_from: moved ? String(moved) : "" }, (fd) => { const t = newOnceToken(); tokens.push(t); fd.set("_once", t); });
+    const rename = (name: string) => exec("UPDATE fone_project SET project_name = ? WHERE pro_num = ?", [`[26997] ${name}`, pro]);
+    it("예전 리저브 프로젝트는 「이관」만 쓴다: 전체든 일부든 전환을 막는다", async (ctx) => {
       if (!up) return ctx.skip();
-      await exec("UPDATE fone_project SET project_name = '[26997] __t리저브이단계 리저브' WHERE pro_num = ?", [pro]);
-      expect((await send([{ money: "7,000,000", date: "2026-11-20", cut: "7,000,000" }])).error).toBe("");
-      expect(Number((await one<{ moved_from: number }>("SELECT moved_from FROM app_reserve_bill WHERE client_num = ?", [cli]))?.moved_from)).toBe(pro);
+      await rename("__t이단계 리저브");
+      for (const cut of ["7,000,000", "3,000,000"]) expect((await send([{ money: "7,000,000", date: "2026-11-20", cut }], undefined, "__t이단계 리저브")).error).toMatch(/기존 수기 입력분/);
+      expect(await mine()).toEqual([]);
+      expect(invoiceTotalOf((await getProject(pro))!)).toBe(7_000_000);
+    });
+    it("이관은 같은 발행일로 두 번 되지 않는다(원래 받은 금액으로 고쳐 등록해도). 전환 전에는 1단계 동작 그대로다", async (ctx) => {
+      if (!up) return ctx.skip();
+      await rename("__t이단계 리저브");
+      expect((await moveIt(10_000_000)).error).toBe("");
+      expect((await moveIt(7_000_000)).error).toMatch(/이미 이관/);
+      expect((await moveIt(5_000_000, "2026-11-21")).error).toBe("");
+      await after(false);
+      expect((await moveIt(7_000_000)).error).toBe("");
+    });
+    it("이관한 뒤 행사명을 바꿔도 같은 계산서를 전환할 수 없고, 남은 항목이 「기존 수기 입력분」에 보인다", async (ctx) => {
+      if (!up) return ctx.skip();
+      await rename("__t이단계 리저브");
+      expect((await moveIt(10_000_000)).error).toBe("");
+      await rename("__t이단계행사");
+      expect((await send([{ money: "7,000,000", date: "2026-11-20", cut: "3,000,000" }])).error).toMatch(/이미 있습니다/);
+      const shown = async () => (await manualReserveLines()).some((x) => x.pro_num === pro);
+      expect(await shown()).toBe(true);
+      await after(false);
+      expect(await shown()).toBe(false);
+      await after(true);
+      // 항목을 비우고 다른 행사로 쓰면 그 행사의 새 계산서는 상관없다
+      expect((await send([{ money: "2,000,000", date: "2026-12-10" }])).error).toBe("");
+      expect(await shown()).toBe(false);
+      expect((await send([{ money: "2,000,000", date: "2026-12-10", cut: "500,000" }])).error).toBe("");
+    });
+    it("「리저브」에 직접 등록한 계산서는 전환할 수 없고, 전환한 계산서는 직접 등록할 수 없다", async (ctx) => {
+      if (!up) return ctx.skip();
+      const row = { money: "7,000,000", date: "2026-11-20", cut: "3,000,000" };
+      expect((await moveIt(3_000_000, "2026-11-20", null)).error).toBe("");
+      expect((await moveIt(3_000_000, "2026-11-20", null)).error).toMatch(/이미 등록/);
+      expect((await send([row])).error).toMatch(/이미 있습니다/);
+      await clearReserve();
+      expect((await send([row])).error).toBe("");
+      expect((await moveIt(3_000_000, "2026-11-20", null)).error).toMatch(/이미 등록/);
+      expect((await mine()).length).toBe(1);
+    });
+    it("한 번에 전환하는 줄끼리는 발행일과 금액이 같아도 다른 계산서로 등록한다", async (ctx) => {
+      if (!up) return ctx.skip();
+      const row = { money: "5,000", date: "2026-12-01", cut: "1,000" };
+      expect((await send([row, row])).error).toBe("");
+      expect((await mine()).map((x) => x.amount)).toEqual([1000, 1000]);
+    });
+    it("전환할 금액은 처음 적을 때의 리저브 지문과 함께 보관되고, 지우면 새로 받는다", () => {
+      const src = readFileSync("src/components/InvoiceRows.tsx", "utf8");
+      expect(src).toContain("seen: r.seen ?? cutSeen");
+      expect(src).toContain("once: undefined, seen: undefined");
+      expect(src).not.toContain("_cut_seen");
+    });
+    it("사용을 등록할 때 계산서 항목에 같은 금액이 남아 있으면 알린다(전환 뒤에만)", async (ctx) => {
+      if (!up) return ctx.skip();
+      const use = async (amount: number) => {
+        const r = await reserveOf(8_000_000);
+        const out = await act(saveUse, { reserve_id: String(r.id), _ver: reserveTargetVer((await getReserve(r.id))!), kind: "사용", use_amount: String(amount), pro_num: String(pro), basis: "" }, (fd) => { const t = newOnceToken(); tokens.push(t); fd.set("_once", t); });
+        await clearReserve();
+        return out.msg;
+      };
+      expect(await use(7_000_000)).toContain("같은 금액(7,000,000원)");
+      expect(await use(6_000_000)).toBe("등록했습니다.");
+      await after(false);
+      expect(await use(7_000_000)).toBe("등록했습니다.");
     });
     it("금액·발행일이 맞지 않거나, 메뉴가 닫혔거나, 전환 전이면 프로젝트도 저장하지 않는다", async (ctx) => {
       if (!up) return ctx.skip();
