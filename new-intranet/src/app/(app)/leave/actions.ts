@@ -97,13 +97,13 @@ const bookLog = (b: LeaveBook) => ({
   lefts: b.lots.filter((l) => l.kind === "시작").map((l) => `${l.to_date}까지 ${daysText(l.q)}`).join(", ") || null,
 });
 
-/** 입사일과 시작할 때 남은 연차. left_days·left_to 는 줄마다 한 쌍이고, 둘 다 빈 줄은 건너뛴다 */
+/** 입사일과 시작할 때 남은 연차. left_days·left_to 는 줄마다 한 쌍이고, 둘 다 빈 줄과 0일은 건너뛴다 */
 export async function saveStart(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
     const { m, page, title } = await memberOf(fd);
     const hire_date = dateOf(str(fd, "hire_date", 20), "입사일"), from = str(fd, "start_date", 20), tos = all(fd, "left_to");
-    const lefts = all(fd, "left_days").flatMap((d, i) => (d || tos[i] ? [{ to: dateOf(tos[i] ?? "", "사용 기한"), q: quartersOf(d, "남은 연차") }] : []));
+    const lefts = all(fd, "left_days").flatMap((d, i) => (d || tos[i] ? [{ to: dateOf(tos[i] ?? "", "사용 기한"), q: quartersOf(d, "남은 연차") }] : [])).filter((l) => l.q > 0);
     if (new Set(lefts.map((l) => l.to)).size < lefts.length) throw new FormError("사용 기한이 같은 줄이 있습니다. 한 줄로 합쳐 입력해 주세요.");
     await startLeave(me, m.neo_id, { hire_date, start_date: from ? dateOf(from, "기준일") : null, lefts }, str(fd, "_ver", 40), (c, x) =>
       audit(me, { kind: "leave", action: "수정", num: m.neo_no, title, before: bookLog(x.before), after: bookLog(x.after) }, c));

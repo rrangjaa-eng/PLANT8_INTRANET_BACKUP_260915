@@ -9,7 +9,7 @@ import { addDaysIso, kstTodayIso } from "@/lib/dates";
 import { exec, one, pool, rows } from "@/lib/db";
 import { DAY, planKey, workDays, type LeaveInput, type LeaveKind } from "@/lib/leaveRules";
 import {
-  adjustLeave, approveLeave, balance, bookVer, cancelLeave, dueOf, getLeave, grantLeave, leaveBook, leaveCloseBlock, leaveVer, myTurn, planLeave, rejectLeave, requestLeave, saveLeaveMemo, startLeave,
+  adjustLeave, approveLeave, balance, bookVer, cancelLeave, dueOf, getLeave, grantLeave, leaveBook, leaveCloseBlock, leaveVer, leftByEnd, myTurn, planLeave, rejectLeave, requestLeave, saveLeaveMemo, startLeave,
 } from "@/lib/repo/leave";
 import type { Member } from "@/lib/roles";
 import { applySchema } from "@/lib/schema";
@@ -138,6 +138,17 @@ describe("연차 저장", () => {
     const done = await Promise.allSettled([put(`${y - 2}-01-02`), put(`${y - 3}-01-02`)]);
     expect(done.filter((x) => x.status === "fulfilled")).toHaveLength(1);
   });
+  it("부여한 뒤에는 시작할 때 남은 연차를 입력할 수 없다(두 번 세지 않게). 남은 연차는 사용 기한마다 나눠 센다", async () => {
+    const hire_date = addDaysIso(today, -100), put = async (v: { start_date: string | null; lefts: { to: string; q: number }[] }) => startLeave(adm, solo.neo_id, { hire_date, ...v }, bookVer(await leaveBook(solo.neo_id)), none);
+    await put({ start_date: null, lefts: [] });
+    await grantLeave(adm, solo.neo_id, dueOf(await leaveBook(solo.neo_id)).map((g) => g.key), none);
+    await expect(put({ start_date: today, lefts: [{ to: `${y}-12-31`, q: DAY }] })).rejects.toThrow("이미 부여한 연차가 있습니다");
+    const ends = [addDaysIso(today, 60), addDaysIso(today, 90)], v = { hire_date: `${y - 4}-03-02`, start_date: today, lefts: ends.map((to) => ({ to, q: 2 * DAY })) };
+    await startLeave(adm, staff.neo_id, v, bookVer(await leaveBook(staff.neo_id)), none);
+    await ask(staff, input("연차", days[0], days[2]));
+    expect(leftByEnd(await leaveBook(staff.neo_id))).toEqual([{ to: ends[1], q: DAY }]);
+  });
+
   it("관리팀: 시작 일수는 한 번만, 부여는 두 번 눌러도 한 번, 추가·공제는 사유 필수, 메모는 따로", async () => {
     await start(staff, 2);
     await expect(start(staff, 2)).rejects.toThrow("이미 입력");
