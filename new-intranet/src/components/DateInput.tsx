@@ -1,6 +1,16 @@
 "use client";
 import { useEffect, useRef, useState, type InputHTMLAttributes } from "react";
-import { showDate } from "@/lib/dates";
+import { showDate, toIso } from "@/lib/dates";
+
+/**
+ * 칸에 넣을 값. 저장된 모양(2026.11.10)도 받아 달력 칸 모양으로 바꾼다. 바꾸지 않으면 브라우저가 말없이 빈칸으로 둔다.
+ * 화면마다 바꿔 넘기게 했더니 빠진 화면이 생겨 여기 한 곳에서 한다(tests/date-input.test.ts).
+ * 이미 달력 칸 모양이면 그대로 둔다: 해를 입력하는 중의 값(0002-11-10)은 날짜로 읽히지 않아, 바꾸면 입력하던 것이 지워진다.
+ */
+const forCell = (v: unknown): string => {
+  const s = String(v ?? "");
+  return /^\d{4,6}-\d{2}-\d{2}$/.test(s) ? s : toIso(s);
+};
 
 /**
  * 날짜 입력 칸(균형-09). 브라우저 날짜 칸은 브라우저 언어에 따라 「07/09/2026」·「연도-월-일」로 보여
@@ -10,13 +20,14 @@ import { showDate } from "@/lib/dates";
  * 화면이 새 값(defaultValue)을 보내면(저장 뒤·검색 초기화) 칸도 따라간다. 단, 적고 저장하지 않은 칸은 그대로 둔다.
  * 모든 날짜 칸은 이 부품으로 그린다(tests/balance-ui.test.ts 가 type="date" 직접 쓰기를 막는다).
  */
-export function DateInput({ className, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, "type">) {
+export function DateInput({ className, value, defaultValue, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, "type">) {
   const ref = useRef<HTMLInputElement>(null);
-  const def = String(props.defaultValue ?? "");
-  const [v, setV] = useState(String(props.value ?? def));
+  const controlled = value !== undefined;
+  const def = forCell(defaultValue);
+  const now = forCell(value);
+  const [v, setV] = useState(controlled ? now : def);
   /** 칸이 마지막으로 받아들인 값: 칸의 값이 이것과 다르면 적던 중이다 */
   const taken = useRef(def);
-  const controlled = props.value !== undefined;
   useEffect(() => {
     const el = ref.current;
     if (!el || controlled) return;
@@ -46,10 +57,10 @@ export function DateInput({ className, ...props }: Omit<InputHTMLAttributes<HTML
       document.removeEventListener("reset", reset);
     };
   }, []);
-  const shown = controlled ? String(props.value) : v;
+  const shown = controlled ? now : v;
   return (
     <span className={className ? `date-in ${className}` : "date-in"}>
-      <input ref={ref} type="date" {...props} />
+      <input ref={ref} type="date" {...props} {...(controlled ? { value: now } : { defaultValue: def })} />
       <span className={shown ? "date-show" : "date-show empty"} aria-hidden="true">{shown ? showDate(shown) : "연도.월.일"}</span>
     </span>
   );

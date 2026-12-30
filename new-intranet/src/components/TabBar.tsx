@@ -17,9 +17,11 @@ type Item = { href: string; label: string; icon: keyof typeof ICON };
  * 「전체」 창은 브라우저 기본 대화창(dialog, showModal)이다: 열면 초점이 창 안 첫 메뉴로 가고, 창 뒤 화면은 눌리거나
  * 읽히지 않으며, Esc 로 닫히고, 닫으면 초점이 「전체」 단추로 돌아온다. 예전엔 div 라 키보드·화면 읽기 초점이 창 뒤에 남았다.
  */
-export function TabBar({ tabs, more, who }: {
+export function TabBar({ tabs, more, manuals, who }: {
   tabs: Item[];
   more: Item[];
+  /** 사용설명서 등 안내 문서(lib/manuals) */
+  manuals: Item[];
   /** 「김○○, 기획1팀, 팀장」 */
   who: string;
 }) {
@@ -69,13 +71,15 @@ export function TabBar({ tabs, more, who }: {
               </Link>
             </li>
           ))}
-          {/* 사용설명서는 PDF 라 새 탭으로 연다 */}
-          <li>
-            <a href="/manual" target="_blank" rel="noopener">
-              <Icon of="book" />
-              사용설명서
-            </a>
-          </li>
+          {/* 사용설명서 등 안내 문서는 PDF 라 새 탭으로 연다 */}
+          {manuals.map((m) => (
+            <li key={m.href}>
+              <a href={m.href} target="_blank" rel="noopener">
+                <Icon of={m.icon} />
+                {m.label}
+              </a>
+            </li>
+          ))}
         </ul>
       </dialog>
       <nav className="tabbar" aria-label="아래쪽 메뉴">
