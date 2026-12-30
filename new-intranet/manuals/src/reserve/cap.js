@@ -1,13 +1,13 @@
-// 「신규기능_리저브현황」 그림 세 장 다시 찍기. 차례는 ../README.md. 막 채운 가짜 자료(seed-fake.ts) 위에서 한 번만 돈다.
+// 「신규기능_리저브」 그림 세 장 다시 찍기. 차례는 ../README.md. 막 채운 가짜 자료(seed-fake.ts) 위에서 한 번만 돈다.
 // 금액·이름·PO 번호는 index.html 의 예시와 같아야 한다. 바꾸면 두 곳을 함께 고친다.
 const path = require('path');
 const L = require('../cap/lib.js');
 const W = { w: 1000, h: 900, dsf: 2 };
 const PROJECTS = [
-  ['staff1', { client: 'GND', contact: '김담당', name: '가나다모터스 가을 전시', from: '2026-10-15', to: '2026-10-16', place: '예시호텔', target: '고객 200명', pre: 30000000 }],
-  ['staff1', { client: 'GND', contact: '김담당', name: '가나다모터스 신차 시승 행사', from: '2026-12-18', place: '예시호텔', target: '고객 200명', pre: 18000000 }],
-  ['staff3', { client: 'GND', contact: '김담당', name: '가나다모터스 딜러 세미나', from: '2026-12-29', place: '예시호텔', target: '딜러 80명', pre: 12000000 }],
-  ['staff1', { client: 'EXE', contact: '박과장', name: '예시전자 송년 행사', from: '2026-12-22', place: '예시호텔', target: '임직원 100명', pre: 15000000 }],
+  ['staff1', { client: 'GND', contact: '김담당', name: '가나다모터스 가을 전시', from: '2026-10-15', to: '2026-10-16', place: '예시호텔', target: '고객 200명', pre: 30000000, po: 'GND-2026-019' }],
+  ['staff1', { client: 'GND', contact: '김담당', name: '가나다모터스 신차 시승 행사', from: '2026-12-18', place: '예시호텔', target: '고객 200명', pre: 18000000, po: 'GND-2026-031' }],
+  ['staff3', { client: 'GND', contact: '김담당', name: '가나다모터스 딜러 세미나', from: '2026-12-29', place: '예시호텔', target: '딜러 80명', pre: 12000000, po: 'GND-2026-040' }],
+  ['staff1', { client: 'EXE', contact: '박과장', name: '예시전자 송년 행사', from: '2026-12-22', place: '예시호텔', target: '임직원 100명', pre: 15000000, po: 'EXE-1222' }],
 ];
 // 이름에 그 글자가 든 항목을 고른다. 없으면 멈춘다(엉뚱한 그림이 남지 않게)
 async function pick(sel, text) {

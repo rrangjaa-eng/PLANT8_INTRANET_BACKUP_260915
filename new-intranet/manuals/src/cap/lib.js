@@ -51,7 +51,8 @@ async function newProject(page, v) {
   if (v.time) { await page.fill('[name=start_time]', v.time[0]); await page.fill('[name=end_time]', v.time[1]); }
   for (const m of v.members || []) await page.selectOption('.mpick select', m);
   await page.fill('[name=place]', v.place); await page.fill('[name=targetsize]', v.target); await page.fill('[name=quotation]', String(v.pre));
-  if (v.po) { await page.selectOption('[name=po_gbn]', 'Y'); await page.fill('[name=po_number]', v.po); }
+  // PO 번호는 입력하거나 「없음」에 체크해야 저장된다
+  if (v.po) await page.locator('[name=po_number]').first().fill(v.po); else await page.check('[name=po_gbn]');
   await sub(page, 'form.form-grid .actions button[type=submit]');
 }
 // lines: [cate1, cate2, price, qty, days, remark, execute, company]
@@ -98,6 +99,9 @@ async function as(id, fn, opts) { const { browser, page } = await open(id, opts)
 async function projAct(page, code, year = 2026) {
   await go(page, `/projects?gyear=${year}`);
   const row = page.locator('tbody tr').filter({ hasText: `[${code}]` });
+  // PO 번호가 없는 프로젝트의 「요청」은 사유 창이 열린다
+  const ask = row.locator('details.reject', { has: page.locator('summary:text-is("요청"):visible') }).first(); // 상태 칸과 결재 칸에 같은 단추가 있다
+  if (await ask.count()) { await ask.locator('summary').click(); await ask.locator('[name=po_reason]').fill('클라이언트가 PO를 발행하지 않음'); await sub(page, ask.locator('button:has-text("승인요청")')); return flash(page); }
   await sub(page, row.locator('button:is(.approve,.primary,.ok)').first());
   return flash(page);
 }
