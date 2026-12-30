@@ -133,12 +133,11 @@ describe("로그아웃: 내 아이디로 로그인한 모든 기기에서 나간
     const to = await logout().finally(() => exec("RENAME TABLE app_session_cut_off TO app_session_cut"));
     expect([to, jar.v, await works(phone)]).toEqual(["/login?expired=here", undefined, true]);
   });
-  it("DB 가 답하지 않으면 몇 초만 기다리고 이 기기에서 나간다. 늦게라도 끊기면 다른 기기도 나간다", async () => {
+  it("DB 가 답하지 않으면 몇 초만 기다리고 이 기기에서 나간다. 그 뒤 새로 한 로그인을 늦은 끊기가 끊지 않는다", async () => {
+    await cutSessions(ID); // 잠글 줄이 있게 한다
     const phone = await other();
     await login("first-pass-1");
-    await cutSessions(ID); // 잠글 줄이 있게 한다
-    const phone2 = await other();
-    await login("first-pass-1");
+    const cut = await sessionCut(ID);
     const c = await pool().getConnection();
     await c.beginTransaction();
     await c.query("SELECT * FROM app_session_cut WHERE neo_id = ? FOR UPDATE", [ID]);
@@ -148,8 +147,9 @@ describe("로그아웃: 내 아이디로 로그인한 모든 기기에서 나간
     expect([to, jar.v, took < 6000]).toEqual(["/login?expired=here", undefined, true]);
     await c.rollback();
     c.release();
-    await vi.waitFor(async () => expect(await logs()).toBe(1), { timeout: 5000 });
-    expect([await works(phone), await works(phone2)]).toEqual([false, false]);
+    const again = await other();
+    await new Promise((r) => setTimeout(r, 700)); // 늦은 끊기가 잠금을 얻고 끝날 때까지
+    expect([await works(again), await works(phone), await sessionCut(ID), await logs()]).toEqual([true, true, cut, 0]);
   }, 20000);
   it("비밀번호를 바꾸는 저장과 겹쳐도 같은 차례(직원 → 로그인 끊기)로 기다려 교착이 나지 않는다", async () => {
     await other();
@@ -166,7 +166,7 @@ describe("로그아웃: 내 아이디로 로그인한 모든 기기에서 나간
   });
   it("끊기와 기록은 한 트랜잭션이고, 변경 기록의 「작업」 정렬은 화면 이름 차례다", async () => {
     const src = fs.readFileSync("src/app/login/actions.ts", "utf8");
-    expect(src).toMatch(/await tx\(async \(c\) => \{\s*await holdMemberRow\(me\.neo_no, c\);[^\n]*\n\s*await cutSessions\(me\.neo_id, c\);\s*await audit\(me, \{[^\n]*\}, c\);\s*\}\);/);
+    expect(src).toMatch(/await tx\(async \(c\) => \{\s*await holdMemberRow\(me\.neo_no, c\);[^\n]*\n\s*await cutSessions\(me\.neo_id, c\);\s*await audit\(me, \{[^\n]*\}, c\);[^;]*if \(wait\.over\) throw [^\n]*\n\s*\}\);/);
     for (const a of ["로그인", LOGOUT_ACTION, "반려", "승인"]) await exec("INSERT INTO app_audit_log (created_at, actor_id, kind, action, title) VALUES ('2026-12-30 00:00:00', ?, 'login', ?, '정렬')", [ID, a]);
     const { list } = await listAudit({ actor: ID, q: "정렬" }, 0, 10, { key: "action", dir: "asc" });
     expect(list.map((r) => actionLabel(r.action))).toEqual(["로그아웃", "로그인", "반려", "승인"]);

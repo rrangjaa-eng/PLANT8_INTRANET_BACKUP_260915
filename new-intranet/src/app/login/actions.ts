@@ -62,8 +62,8 @@ export async function loginAction(fd: FormData) {
 
 /** 로그아웃이 다른 기기를 끊는 저장을 기다리는 한도 */
 const CUT_WAIT_MS = 4_000;
-/** 이 직원이 받은 로그인을 모두 끊는다(비밀번호를 바꿀 때와 같은 cutSessions). 끊었는지 확실하지 않으면 false */
-async function cutMine(): Promise<boolean> {
+/** 이 직원이 받은 로그인을 모두 끊는다(비밀번호를 바꿀 때와 같은 cutSessions). 끊었는지 확실하지 않으면 false. wait.over: 기다리기를 그만두었다 */
+async function cutMine(wait: { over: boolean }): Promise<boolean> {
   try {
     const me = await currentUser();
     // 이미 통하지 않는 로그인(끊김·시간 지남)으로는 아무도 끊지 않는다. 그 뒤 다른 기기에서 새로 한 로그인이 남아 있을 수 있다
@@ -77,6 +77,8 @@ async function cutMine(): Promise<boolean> {
       await holdMemberRow(me.neo_no, c); // 직원 줄부터 잡는다(db.ts 잠그는 차례). 비밀번호를 바꾸는 저장과 거꾸로 잡으면 서로 기다린다
       await cutSessions(me.neo_id, c);
       await audit(me, { kind: "login", action: LOGOUT_ACTION, num: me.neo_no, title: `${me.neo_name} (${me.neo_id})` }, c);
+      // 기다리기를 그만두었으면 되돌린다: 그사이 다시 로그인했으면 늦은 끊기가 그 새 로그인까지 끊는다
+      if (wait.over) throw new FormError("늦은 로그아웃");
     });
     return true;
   } catch (e) {
@@ -91,9 +93,10 @@ async function cutMine(): Promise<boolean> {
  */
 export async function logoutAction() {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  // DB 가 답하지 않아도 기다리지 않는다: 그사이 창을 닫으면 쿠키가 남는다. 늦게라도 끊기면 그대로 둔다
-  const late = new Promise<false>((r) => (timer = setTimeout(() => r(false), CUT_WAIT_MS)));
-  const all = await Promise.race([cutMine(), late]).finally(() => clearTimeout(timer));
+  const wait = { over: false };
+  // DB 가 답하지 않아도 오래 기다리지 않는다: 그사이 창을 닫으면 쿠키가 남는다
+  const late = new Promise<false>((r) => (timer = setTimeout(() => ((wait.over = true), r(false)), CUT_WAIT_MS)));
+  const all = await Promise.race([cutMine(wait), late]).finally(() => clearTimeout(timer));
   await endSession();
   redirect(all ? "/login" : `/login?expired=${ONLY_HERE}`);
 }
