@@ -656,7 +656,7 @@ html[data-pop] .main { padding: 10px; }
   .print-doc .site-logo { max-width: 100pt; max-height: 26pt; }
   .pr-meta .site-logo { margin-bottom: 3pt; }
   /* 결재란이 있는 문서: 로고는 제목 줄 안에 든다. 머리가 높아지면 한 쪽에 담는 줄 수(lib/payPrint PAGE_ROWS)가 어긋난다 */
-  .pr-name { display: flex; align-items: center; gap: 8pt; }
+  .pr-name { display: flex; align-items: center; gap: 16pt; } /* 제목의 글자 사이(0.2em)가 넓어 이보다 좁으면 로고와 제목이 한 덩어리로 보인다 */
   .print-doc .pr-name > .site-logo { max-height: 20pt; min-width: 0; margin-bottom: 4pt; }
   .print-doc .pr-name > .site-name { font-size: 9.5pt; margin-bottom: 4pt; min-width: 0; overflow-wrap: anywhere; }
   /* 꼬리: 왼쪽 설명, 오른쪽 회사명·출력일 */

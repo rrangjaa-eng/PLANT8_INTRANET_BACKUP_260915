@@ -89,6 +89,10 @@ describe("글자 이름이 자리를 넘지 않는다", () => {
     expect(fs.readFileSync(path.join(ROOT, "src/app/(app)/layout.tsx"), "utf8")).toContain('siteShort.length > 2 ? "short long" : "short"');
     expect(css).toContain(".topbar .logo .short.long { font-size: var(--f-body); letter-spacing: 0; }");
   });
+  it("인쇄물 머리에서 로고와 제목은 제목의 글자 사이(20pt 의 0.2em = 4pt)보다 뚜렷이 떨어진다", () => {
+    const gap = Number(/\.pr-name \{[^}]*gap: (\d+)pt/.exec(css)?.[1]);
+    expect(gap).toBeGreaterThanOrEqual(16);
+  });
   it("인쇄물 머리의 이름은 띄어쓰기가 없어도 종이 폭에서 줄을 바꾼다", () => {
     expect(css).toMatch(/\.pr-name > \.site-name \{[^}]*min-width: 0; overflow-wrap: anywhere;/);
   });
