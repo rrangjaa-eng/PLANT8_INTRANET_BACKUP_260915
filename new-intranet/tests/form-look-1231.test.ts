@@ -48,8 +48,21 @@ describe("모양", () => {
     expect(size).not.toContain("auto");
   });
   it("도는 동그라미는 띄워 놓아 옆의 글자·건수를 밀지 않는다", () => {
-    expect(all(".link-wait", "position")).toEqual(["absolute"]);
+    for (const s of [".link-wait", "[data-wait]::after"]) expect(all(s, "position"), s).toEqual(["absolute"]);
     for (const r of rules.filter((x) => x.sel.some((s) => s.includes(".link-wait")))) for (const d of r.decls) expect(d.p, r.sel.join()).not.toMatch(/^margin/);
+  });
+  it("기다리는 단추·칸은 「저장 중」 같은 글자로 바꾸지 않고 도는 동그라미(data-wait)를 보인다", () => {
+    expect(all("[data-wait]::after", "animation")).toEqual(["link-wait-spin .7s linear infinite"]);
+    expect(all("[data-wait]::after", "content")).not.toContain("attr(data-wait)");
+    // 단추 안 글자가 「…중」으로 바뀌는 곳: 폭이 달라져 옆 단추가 밀리고, 화면마다 말이 달라진다
+    const bad = walk(SRC).flatMap((f) => [...fs.readFileSync(f, "utf8").matchAll(/<(button|a|Link|Download)\b(?:(?!<\/\1>)[\s\S])*?>\s*\{[^{}<]*"[^"]* 중"[^{}<]*\}/g)].filter((m) => !/class(Name)?="sr"[^>]*>[^<]*$/.test(m[0])).map((m) => `${path.relative(SRC, f)}: ${m[0].slice(-60)}`));
+    expect(bad).toEqual([]);
+  });
+  it("로그인 화면의 배경 로고는 화면 안에 전체가 들어간다", () => {
+    for (const p of ["width", "height"]) expect(all(".login-back .site-logo", p), p).toEqual(["100%"]);
+    expect(all(".login-back .site-logo", "object-fit")).toEqual(["contain"]);
+    expect(rules.filter((r) => r.sel.includes(".login-back")).map((r) => r.ctx)).toHaveLength(1);
+    for (const p of ["left", "right", "bottom"]) expect(all(".login-back", p)[0], p).not.toMatch(/^-/);
   });
   it("진한 단추의 그림자는 제 색으로 번지지 않는다", () => {
     for (const n of ["--sh-main", "--sh-ok", "--sh-today"]) expect(all(":root", n)[0], n).toMatch(/rgba\(var\(--tone\)/);

@@ -33,7 +33,7 @@ export function CopyProject({ pro, name }: { pro: number; name: string }) {
       )}
       {ask.open && (
         <AskDialog title="프로젝트 복사" busy={ask.busy} error={ask.error} onClose={ask.close}
-          actions={<button type="button" className="btn primary" disabled={ask.busy || !start} onClick={() => ask.send({ pro_num: String(pro), start_date: start, end_date: end })}>{ask.busy ? "복사 중" : "복사"}</button>}>
+          actions={<button type="button" className="btn primary" disabled={ask.busy || !start} data-wait={ask.busy ? "복사 중" : undefined} onClick={() => ask.send({ pro_num: String(pro), start_date: start, end_date: end })}>복사</button>}>
           <p><b>{name}</b></p>
           <div className="ask-fields">
             <label><FieldName req>새 행사 시작일</FieldName><DateInput value={start} onChange={(e) => setStart(e.target.value)} autoFocus {...DATE_RANGE} /></label>

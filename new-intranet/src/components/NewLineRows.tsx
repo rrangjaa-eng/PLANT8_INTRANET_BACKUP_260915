@@ -222,8 +222,8 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone }: 
           negative={isAdjust({ ...v, adj: false })} fixed={adjustOnly && !!kept.fixed} />
       </td>
       <td className="row-actions">
-        <button ref={btn} type="button" className={`btn small row-save${touched ? " primary" : ""}`} onClick={save} disabled={busy} data-unsaved={touched ? f : undefined} title="이 항목만 바로 등록합니다" aria-label={rowLabel(row, "등록")}>
-          {busy ? "등록 중" : "등록"}
+        <button ref={btn} type="button" className={`btn small row-save${touched ? " primary" : ""}`} onClick={save} disabled={busy} data-wait={busy ? "등록 중" : undefined} data-unsaved={touched ? f : undefined} title="이 항목만 바로 등록합니다" aria-label={rowLabel(row, "등록")}>
+          등록
         </button>
         <button type="button" className="btn small" onClick={() => { renameToast(who, null); onGone(); }} disabled={busy} aria-label={rowLabel(row, "제외")}>제외</button>
       </td>

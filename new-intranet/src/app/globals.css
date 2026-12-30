@@ -384,9 +384,9 @@ html[data-other]::before { content: "로그인한 직원이 바뀌어 화면을 
    예전엔 상자가 맨 위 53px에 붙고 아래 600px가 비었으며 버튼만 청록(#349e9f)이라 앱 안 색과 달랐다 */
 .login { position: relative; overflow: hidden; min-height: 100vh; background: var(--login); display: flex; flex-direction: column; justify-content: center; padding: 24px 0; }
 /* 바탕에 크게 깔린 옅은 회사 로고. 바탕이 흰 로고를 올려도 네모가 보이지 않게 겹쳐 곱한다 */
-/* 자리는 로고의 한가운데로 잡는다: 위아래 여백이 있는 로고를 업로드해도 로그인 상자 뒤로 올라가지 않는다 */
-.login-back { position: absolute; left: -7vw; bottom: 6vw; width: 122vw; transform: translateY(50%); opacity: .055; mix-blend-mode: multiply; pointer-events: none; }
-.login-back .site-logo { width: 100%; max-width: none; max-height: none; }
+/* 배경 로고는 잘리지 않게 로그인 칸(높이 402px) 아래의 남는 자리에 전체가 들어간다(사용자 12-31) */
+.login-back { position: absolute; left: 4vw; right: 4vw; top: calc(50% + 218px); bottom: 24px; opacity: .055; mix-blend-mode: multiply; pointer-events: none; }
+.login-back .site-logo { display: block; width: 100%; height: 100%; max-width: none; max-height: none; object-fit: contain; object-position: bottom; }
 .login-back .site-name { display: none; }
 .login form { position: relative; background: var(--surface); width: min(420px, 90vw); margin: 0 auto; padding: 44px 38px 34px; display: flex; flex-direction: column; border-radius: var(--r3); box-shadow: var(--sh-login); animation: rise .6s var(--ease) backwards; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
@@ -521,16 +521,15 @@ h1.lines-title { font-size: var(--f-input); margin: 0; }
 /* ───── 오류 수정에 딸린 모양 ───── */
 /* 저장을 누른 뒤 응답이 올 때까지 버튼을 흐리게(두 번 눌러도 한 번만 전송) */
 form[data-busy] button[type=submit], form[data-busy] button:not([type]) { opacity: .55; pointer-events: none; }
-/* 누른 단추에는 글자 자리에 「저장 중」·「처리 중」(ActionForm 이 data-wait 로 단다). 단추 폭은 그대로라 옆 단추가 밀리지 않는다 */
-button[data-wait] { position: relative; opacity: 1 !important; color: transparent !important; }
-button[data-wait]::after { content: attr(data-wait); position: absolute; inset: 0; display: grid; place-items: center; color: var(--wait-fg, var(--ink)); font-size: var(--f-sub); white-space: nowrap; }
-.btn:is(.primary, .approve)[data-wait], .login button[data-wait] { --wait-fg: var(--on-fill); }
-td .btn.primary:not(.row-save)[data-wait] { --wait-fg: var(--act-dark); background: var(--act-soft); } /* 표 안 주 단추는 연한 면이라 짙은 글자 */
+/* 기다리는 자리(data-wait)는 글자 대신 도는 동그라미(사용자 12-31). 저장·승인처럼 누른 단추, 내려받기, 올리는 증빙이 모두 이 규칙 하나를 쓴다.
+   글자는 투명하게 남아 자리와 폭이 그대로라 옆 단추가 밀리지 않는다. 화면 읽기 프로그램에는 data-wait 의 말(「저장 중」)을 읽어 준다 */
+[data-wait] { position: relative; opacity: 1 !important; color: transparent !important; transition: none !important; }
+[data-wait]::after { content: ""; --size: 14px; }
+@supports (content: "" / attr(data-wait)) { [data-wait]::after { content: "" / attr(data-wait); } }
+.btn:is(.primary, .approve)[data-wait], .login button[data-wait], .fv-stage > [data-wait] { --wait-fg: var(--on-fill); }
+:is(td .btn.primary:not(.row-save), .btn:is(:disabled, [aria-disabled="true"]))[data-wait] { --wait-fg: var(--act-dark); }
+td .btn.primary:not(.row-save)[data-wait] { background: var(--act-soft); } /* 표 안 주 단추는 연한 면이라 짙은 동그라미 */
 .btn.danger[data-wait] { --wait-fg: var(--bad-text); }
-/* 누른 단추 아래로 차오르는 줄: 처리하고 있음을 글자보다 먼저 알린다. 「+」가 붙은 단추(.add)는 ::before 를 이미 쓴다 */
-button[data-wait]:not(.add) { overflow: hidden; }
-button[data-wait]:not(.add)::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--wait-fg, var(--act)); opacity: .85; transform-origin: 0 50%; animation: fill .7s ease-out both; }
-@keyframes fill { from { transform: scaleX(0); } }
 small.error, small.muted { font-weight: 400; font-size: var(--f-body); }
 input[disabled], input[readonly] { background: transparent; border-color: transparent; color: var(--ink); } /* 잠긴 양식 안의 칸은 아래 「잠긴 양식」 한 곳에서 */
 /* 오류·없는 주소 안내 화면 */
@@ -1065,7 +1064,6 @@ td.n.plus { color: var(--ok-text); }
   .tab-sheet li.on a { color: var(--act-text); font-weight: 700; }
   html[data-pop] .tabbar, html[data-pop] .tab-sheet { display: none; }
   .login form { padding: 34px 24px 26px; }
-  .login-back { left: -20vw; bottom: 32vw; width: 260vw; }
   .login input { font-size: var(--f-input); }
 
   /* ── 휴대폰의 모든 화면: 글자·입력 칸·단추를 손가락 크기로 (균형-01) ──
@@ -1954,14 +1952,15 @@ tr.arrived > td { background: var(--pick); }
 
 /* 누른 메뉴·쪽 번호의 「불러오는 중」(불편-55). 빨리 열리면 깜박이지 않게 조금 뒤에 보인다 */
 /* 늘 띄워 놓는다: 줄 안에 끼우면 도는 동안 건수 배지와 글자가 옆으로 밀린다. 그림이 있는 메뉴는 그림 자리, 단추·쪽 번호는 글자 자리, 탭은 오른쪽 여백에서 돈다 */
-.link-wait { --size: 16px; position: absolute; left: calc(50% - var(--size) / 2); top: calc(50% - var(--size) / 2); box-sizing: border-box; width: var(--size); height: var(--size); border: 2px solid var(--act); border-right-color: transparent; border-radius: 50%; opacity: 0; pointer-events: none; animation: link-wait-show 0s .12s forwards, link-wait-spin .7s linear infinite; }
+.link-wait, [data-wait]::after { position: absolute; left: calc(50% - var(--size) / 2); top: calc(50% - var(--size) / 2); box-sizing: border-box; width: var(--size); height: var(--size); border: 2px solid var(--wait-fg, var(--act)); border-right-color: transparent; border-radius: 50%; pointer-events: none; animation: link-wait-spin .7s linear infinite; }
+.link-wait { --size: 16px; opacity: 0; animation: link-wait-show 0s .12s forwards, link-wait-spin .7s linear infinite; }
 :is(.nav .menu, .tabbar) a:has(> .link-wait) .icon { visibility: hidden; }
 .shell:not([data-rail="mini"]) .nav .menu .link-wait { left: 10px; }
 .tabbar .link-wait { top: 9px; }
 .seg-tabs .link-wait { --size: 10px; left: auto; right: 5px; }
 :is(.tabbar a, .btn:has(> .link-wait)) { position: relative; }
 :is(.btn, .pager a):has(> .link-wait) { color: transparent; }
-.btn.primary > .link-wait { border-color: var(--on-fill); border-right-color: transparent; }
+.btn.primary > .link-wait { --wait-fg: var(--on-fill); }
 @keyframes link-wait-show { to { opacity: 1; } }
 @keyframes link-wait-spin { to { transform: rotate(360deg); } }
 /* 넘어가는 데 0.3초가 넘게 걸리면 목록 표의 글자 자리에 흐르는 회색 막대를 보인다. 표 틀과 줄 높이는 그대로라 새 자료가 와도 화면이 튀지 않는다.

@@ -122,7 +122,7 @@ export function ClientFields(props: ClientPick & { clients: Item[]; gone?: strin
       {clash && <div className="wide"><ClashNote box={box} label="클라이언트·담당자" other={say(clash)} onTake={take} /></div>}
       {ask.open && (
         <AskDialog title="클라이언트 등록" busy={ask.busy} error={ask.error} onClose={ask.close}
-          actions={<button type="button" className="btn primary" disabled={ask.busy || !name.trim() || !code.trim()} onClick={() => ask.send({ partner_name: name, partner_id: code })}>{ask.busy ? "등록 중" : "등록"}</button>}>
+          actions={<button type="button" className="btn primary" disabled={ask.busy || !name.trim() || !code.trim()} data-wait={ask.busy ? "등록 중" : undefined} onClick={() => ask.send({ partner_name: name, partner_id: code })}>등록</button>}>
           <div className="ask-fields">
             <label><FieldName req>클라이언트명</FieldName><input value={name} onChange={(e) => setName(e.target.value)} maxLength={45} autoFocus /></label>
             <label><FieldName req>코드</FieldName><input value={code} onChange={(e) => setCode(e.target.value)} maxLength={45} /></label>

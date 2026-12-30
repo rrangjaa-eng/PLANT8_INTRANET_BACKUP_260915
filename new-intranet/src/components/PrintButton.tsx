@@ -24,8 +24,8 @@ export function PrintButton({ label = "인쇄", off }: { label?: string; off?: s
   const block = usePrintBlock();
   useEffect(() => (off ? holdEmpty(off) : undefined), [off]);
   return (
-    <button type="button" className="btn noprint" disabled={!!(off || block)} onClick={() => window.print()}>
-      {off ? label : block === PRINT_STALE ? "새로 불러오는 중" : block ? "저장 뒤 인쇄" : label}
+    <button type="button" className="btn noprint" disabled={!!(off || block)} data-wait={!off && block === PRINT_STALE ? "새로 불러오는 중" : undefined} onClick={() => window.print()}>
+      {off || !block || block === PRINT_STALE ? label : "저장 뒤 인쇄"}
     </button>
   );
 }
