@@ -20,6 +20,7 @@ import type { Db } from "@/lib/db";
 import { sendTestMail, smtpConfig } from "@/lib/mail";
 import { closeBlock } from "@/lib/reserveRules";
 import { ledgerTotals } from "@/lib/repo/reserve";
+import { logoFrom, storeLogo } from "@/lib/repo/logo";
 
 const SECTIONS = Object.keys(SECTION_KEYS) as SettingsSection[];
 type Section = SettingsSection;
@@ -64,7 +65,7 @@ async function assertTeamsEmpty(c: Db, was: string[], teams: string[]) {
     throw new FormError(`「${gone.join("」, 「")}」에는 아직 직원(또는 그 팀 팀장 역할인 직원)이 있어 제외할 수 없습니다. 「직원 현황」에서 먼저 다른 팀으로 옮겨 주세요.`);
 }
 
-async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<SettingsPatch> {
+async function readSection(sec: Section, fd: FormData, cur: Settings, logo: { key: string } | null): Promise<SettingsPatch> {
   switch (sec) {
     case "notice": {
       const notice = text(fd, "notice", 300, "공지");
@@ -130,6 +131,9 @@ async function readSection(sec: Section, fd: FormData, cur: Settings): Promise<S
         sessionHours: intOrDefault(fd, "sessionHours", "로그인 유지 시간", 1, 720),
         passMin: intOrDefault(fd, "passMin", "비밀번호 최소 글자 수", 4, 32),
       };
+    // 이미지는 저장 전에 검사해 두었다(saveSettingsAction)
+    case "logo":
+      return { logo: logo?.key ?? "" };
     case "screen": {
       const siteName = text(fd, "siteName", 20, "화면 이름");
       if (!siteName) throw new FormError("화면 이름을 입력해 주세요.");
@@ -159,6 +163,7 @@ const NAME: Record<Section, string> = {
   payment: "페이먼트",
   mail: "반려 메일",
   login: "로그인·비밀번호",
+  logo: "회사 로고",
   screen: "화면",
 };
 
@@ -168,8 +173,11 @@ export async function saveSettingsAction(fd: FormData) {
     const sec = str(fd, "section") as Section;
     if (!SECTIONS.includes(sec)) redirect(withMsg("/settings", "저장할 묶음을 알 수 없습니다. 화면을 새로 열어 다시 해 주세요.", "error"));
     await inSection(sec, async () => {
+      // null = 기본 로고로 되돌리기
+      const logo = sec === "logo" && fd.get("reset") !== "Y" ? await logoFrom(fd.get("logo")) : null;
       // 잠근 뒤 다시 읽은 지금 설정으로 묶음을 읽고, 화면을 열 때의 지문(_ver)과 견준다
-      const changed = await saveSettings((cur) => readSection(sec, fd, cur), me, async (c, cur, patch) => {
+      const changed = await saveSettings((cur) => readSection(sec, fd, cur, logo), me, async (c, cur, patch) => {
+        if (sec === "logo") await storeLogo(c, logo);
         if (patch.teams) await assertTeamsEmpty(c, cur.teams, patch.teams);
         // 세금 구분의 계산이 바뀌면, 바꾸기 전 식으로 계산한 금액을 먼저 적어 둔다 (이미 올린 페이먼트의 표시·금액이 달라지지 않게).
         // 설정 저장과 한 트랜잭션: 적어 두기만 되고 설정이 안 바뀌거나, 설정만 바뀌고 적어 두기가 빠지는 반쪽 저장이 없다.

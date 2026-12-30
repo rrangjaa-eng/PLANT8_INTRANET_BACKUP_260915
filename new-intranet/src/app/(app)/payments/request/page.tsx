@@ -1,3 +1,4 @@
+import { logoOf } from "@/lib/siteLogo";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
@@ -205,7 +206,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
           bank={showAcc.bank} account={showAcc.account} holder={showAcc.holder} contact={existing.pay_name ?? ""} phone={existing.pay_phone ?? ""}
           lines={lines.map((l) => ({ num: l.num, name: `${l.cate1_name ?? ""} / ${l.cate2_name ?? ""}`, price: won(l.quo_price ?? 0), qty: won(l.quo_soo ?? 0), day: won(l.quo_day ?? 0), expect: won(l.quo_expect ?? 0), execute: won(l.quo_execute ?? 0) }))}
           sumExpect={won(sumExpect)} sumExecute={won(sumExec)} remark={existing.remark ?? ""}
-          signs={signs} notes={notes} site={st.siteName} printed={{ at: Date.now(), by: personName(me.neo_name, me.neo_id) }}
+          signs={signs} notes={notes} site={st.siteName} logo={logoOf(st)} printed={{ at: Date.now(), by: personName(me.neo_name, me.neo_id) }}
         />
       )}
       {existing && <PrintUnsaved />}

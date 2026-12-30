@@ -69,7 +69,7 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
     mailOn: "반려 메일 발송", mailPrefix: "메일 제목 머리말", smtpHost: "메일 서버 주소", smtpPort: "메일 포트", smtpUser: "메일 계정",
     smtpPass: "메일 비밀번호", mailFrom: "발신 주소", siteUrl: "인트라넷 주소", sessionHours: "로그인 유지 시간",
     passMin: "비밀번호 최소 글자 수", perProjects: "프로젝트 목록 페이지당 건수", perPayments: "페이먼트 목록 페이지당 건수", perCards: "법인카드 목록 페이지당 건수",
-    perPartners: "업체 목록 페이지당 건수", perAudit: "변경 기록 페이지당 건수", siteName: "화면 이름", notice: "공지", noticeUntil: "공지 종료일", siteShort: "짧은 이름", reserveOn: "리저브 메뉴",
+    perPartners: "업체 목록 페이지당 건수", perAudit: "변경 기록 페이지당 건수", siteName: "화면 이름", logo: "회사 로고", notice: "공지", noticeUntil: "공지 종료일", siteShort: "짧은 이름", reserveOn: "리저브 메뉴",
   },
   reserve: {
     client_num: "클라이언트 번호", client: "클라이언트", issue_date: "계산서 발행일", total: "계산서 금액", memo: "메모",

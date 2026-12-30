@@ -6,6 +6,10 @@ import { HOME } from "@/lib/home";
 import { ActionForm } from "@/components/ActionForm";
 import { PasswordInput } from "@/components/PasswordInput";
 import { sessionEndText } from "@/lib/sessionEnd";
+import { SiteLogo } from "@/components/SiteLogo";
+import { logoOf } from "@/lib/siteLogo";
+import { getSettings } from "@/lib/settings";
+import { DEFAULTS } from "@/lib/settingsRules";
 import { FlashUrl } from "@/components/FlashUrl";
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -13,12 +17,14 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const next = safePath(q.next, "");
   const me = await currentUser();
   if (me) redirect(next || HOME);
+  // DB를 읽지 못해도 로그인 화면은 떠야 한다(app/layout.tsx 의 탭 이름과 같다)
+  const st = await getSettings().catch(() => DEFAULTS);
   const ended = sessionEndText(q.expired);
   return (
     <div className="login">
       <ActionForm action={loginAction}>
         {/* 회사 이름(균형-18): 예전엔 어느 화면인지 알려 주는 이름이 없었다 */}
-        <h1 className="brand">PLANT8 인트라넷</h1>
+        <h1 className="brand"><SiteLogo logo={logoOf(st)} /> 인트라넷</h1>
         {q.error && <><div className="flash error" role="alert">{q.error}</div><FlashUrl /></>}
         {!q.error && ended && (
           <div className="flash msg" role="status">

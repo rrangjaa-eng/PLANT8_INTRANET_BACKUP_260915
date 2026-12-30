@@ -37,7 +37,7 @@ export function ReportPrint(props: PrintStamp & {
   const p = props;
   return (
     <section className="print-doc report-print" aria-hidden="true">
-      <PrintHead title="완료보고서" sub={`${p.code ? `${p.code} · ` : ""}견적 ${p.lines.length}건`} site={p.site} printed={p.printed} unit="원" />
+      <PrintHead title="완료보고서" sub={`${p.code ? `${p.code} · ` : ""}견적 ${p.lines.length}건`} site={p.site} logo={p.logo} printed={p.printed} unit="원" />
 
       <PrintInfo info={p.info} />
 

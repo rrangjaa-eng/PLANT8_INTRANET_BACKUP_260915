@@ -22,10 +22,11 @@ const ROOT = path.resolve(__dirname, "..");
 const css = fs.readFileSync(path.join(ROOT, "src/app/globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const ledger = fs.readFileSync(path.join(ROOT, "src/app/(app)/ledger/page.tsx"), "utf8");
 
+const logo = { src: "/logo.png", width: 1701, height: 298, name: "PLANT8" };
 const base = {
   no: 1, registered: "2026.12.01", client: "가", project: "나", eventDate: "", place: "", company: "다", writer: "라",
   supply: "1,000", tax: "부가세", taxAmount: "100", pay: "1,100", payDate: "2026.12.20", bank: "", account: "", holder: "", contact: "", phone: "",
-  lines: [], sumExpect: "0", sumExecute: "0", remark: "", signs: [], site: "PLANT8", printed: { at: Date.UTC(2026, 11, 24, 6, 30), by: "홍길동" },
+  lines: [], sumExpect: "0", sumExecute: "0", remark: "", signs: [], site: "PLANT8", logo, printed: { at: Date.UTC(2026, 11, 24, 6, 30), by: "홍길동" },
 };
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
@@ -121,7 +122,7 @@ describe("입력 양식이 위아래 표와 같은 폭을 쓴다", () => {
 
 const src = (f: string) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const report = {
-  site: "PLANT8", printed: { at: Date.UTC(2026, 11, 24, 6, 30), by: "홍길동" }, code: "[26048]", info: reportInfo({ project_name: "행사", client_kor: "가", project_date: "2026-07-01", project_place: "", project_target: "300명" }),
+  site: "PLANT8", logo, printed: { at: Date.UTC(2026, 11, 24, 6, 30), by: "홍길동" }, code: "[26048]", info: reportInfo({ project_name: "행사", client_kor: "가", project_date: "2026-07-01", project_place: "", project_target: "300명" }),
   lines: [{ num: 1, cate1: "DECORATION(Graphic)", cate2: "현수막", price: "1,000", qty: "1", day: "1", expect: "1,000", execute: "800", benefit: "200", company: "법인카드 7564", remark: "" }],
   sumExpect: "1,000", sumExecute: "800", sumBenefit: "200", rate: reportRate(1000, 800),
 };
@@ -131,9 +132,10 @@ describe("출력물 서식 한 벌", () => {
     for (const html of [renderToStaticMarkup(createElement(PaymentPrint, { ...base, dueDate: "" })), renderToStaticMarkup(createElement(ReportPrint, report))]) {
       expect(html).toContain('class="pr-head"');
       expect(html).toContain('class="pr-foot"');
+      expect(html.match(/<img class="site-logo" src="\/logo\.png"[^>]* alt="PLANT8"/g)).toHaveLength(1); // 결재란이 있는 페이먼트에도 머리에 로고가 한 번
       expect(text(html)).toContain("PLANT8 · 출력일 2026.12.24 15:30 · 홍길동");
     }
-    expect(ledger).toMatch(/<PrintHead [^>]*site=\{st\.siteName\}/);
+    expect(ledger).toMatch(/<PrintHead [^>]*site=\{st\.siteName\} logo=\{logoOf\(st\)\}/);
     expect(ledger).toMatch(/<PrintFoot /);
     // 문서마다 따로 있던 머리 규칙은 없어졌다
     expect(css).not.toMatch(/\.(pd-head|pd-title|lp-head|lp-foot)\b/);
@@ -206,7 +208,7 @@ describe("완료보고서 인쇄 문서", () => {
 describe("견적서 인쇄 문서", () => {
   const q = src("src/app/(app)/projects/[id]/quotation/page.tsx");
   const line = (v: object) => ({ num: 1, cate1_name: "무대", cate2_name: "조명", quo_price: 1000, quo_soo: 2, quo_day: 1, quo_expect: 2000, quo_execute: 7777, card_num: null, pay_status: "페이먼트등록", company_text: "비밀업체", remark_text: "2일차 포함", ...v }) as unknown as Line;
-  const print = (lines: Line[]) => renderToStaticMarkup(createElement(QuotePrint, { site: "PLANT8", printed: report.printed, code: "[26048]", info: report.info, lines: quotePrintLines(lines), sumExpect: "2,000" }));
+  const print = (lines: Line[]) => renderToStaticMarkup(createElement(QuotePrint, { site: "PLANT8", logo, printed: report.printed, code: "[26048]", info: report.info, lines: quotePrintLines(lines), sumExpect: "2,000" }));
   it("완료보고서와 같은 머리·행사 정보·항목 표·꼬리로 찍는다", () => {
     const html = print([line({})]);
     for (const c of ["pr-head", "pd-info", "rp-lines", "pr-foot"]) expect(html).toContain(`class="${c}"`);

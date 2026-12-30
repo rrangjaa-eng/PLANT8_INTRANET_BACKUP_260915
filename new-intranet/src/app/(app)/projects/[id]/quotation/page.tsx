@@ -1,3 +1,4 @@
+import { logoOf } from "@/lib/siteLogo";
 import Link from "next/link";
 import { QuoteCols } from "@/components/QuoteCols";
 import { PopLink } from "@/components/Pop";
@@ -59,7 +60,7 @@ async function quotationView(me: Member, id: number, q: Record<string, string>, 
     <div className="report has-print">
       <PrintUnsaved />
       <QuotePrint
-        site={st.siteName} printed={{ at: Date.now(), by: personName(me.neo_name, me.neo_id) }} code={listCode(p.project_name).code} info={reportInfo(p)}
+        site={st.siteName} logo={logoOf(st)} printed={{ at: Date.now(), by: personName(me.neo_name, me.neo_id) }} code={listCode(p.project_name).code} info={reportInfo(p)}
         lines={quotePrintLines(lines)} sumExpect={won(sum)}
       />
       <div className="head">

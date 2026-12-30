@@ -15,6 +15,7 @@ import { TAX_MODE_LABEL } from "./taxFormula";
 import { keyMarks, needsReseal, opensNow, seal, secretMark, unseal } from "./secretBox";
 import { logError } from "./log";
 import { holdSettingGate } from "./settingGate";
+import { logoText } from "./logoRules";
 
 const TTL_MS = 5000;
 
@@ -165,7 +166,7 @@ export async function saveSettings(
     // 목록은 읽기 쉽게 쉼표로 잇는다
     // 지운 세금 구분은 목록 끝에 남으므로 「(지움)」을 붙인다. 예전엔 붙이지 않아 전후 글이 같아져, 지운 기록이 남지 않았다(5차 검토 79)
     const showOf = (k: keyof Settings, v: Settings[keyof Settings]) =>
-      SECRET_KEYS.has(k) ? (v ? "(있음)" : "") : Array.isArray(v) ? v.map((x) => (typeof x === "string" ? x : `${x.name}(${x.mode === "none" ? "계산 없음" : `${TAX_MODE_LABEL[x.mode]}: ${x.formula}`})${x.off ? "(삭제함)" : ""}`)).join(", ") : typeof v === "boolean" ? (v ? "켜기" : "끄기") : encodeSetting(k, v);
+      SECRET_KEYS.has(k) ? (v ? "(있음)" : "") : k === "logo" ? logoText(String(v)) : Array.isArray(v) ? v.map((x) => (typeof x === "string" ? x : `${x.name}(${x.mode === "none" ? "계산 없음" : `${TAX_MODE_LABEL[x.mode]}: ${x.formula}`})${x.off ? "(삭제함)" : ""}`)).join(", ") : typeof v === "boolean" ? (v ? "켜기" : "끄기") : encodeSetting(k, v);
     const pick = (src: Settings) =>
       Object.fromEntries(changed.map((k) => [k, showOf(k as keyof Settings, src[k as keyof Settings])]));
     const afterAll = parseSettings(await readRaw(c));

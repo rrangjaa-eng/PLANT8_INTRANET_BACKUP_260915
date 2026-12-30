@@ -1,3 +1,4 @@
+import { logoOf } from "@/lib/siteLogo";
 import { ListCols } from "@/components/ListCols";
 import { invoiceItems } from "@/lib/invoices";
 import Link from "next/link";
@@ -139,7 +140,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
       <style>{LEDGER_PAGE}</style>
       {/* 출력 양식 (A4 가로): 화면에서는 보이지 않고 인쇄할 때만 나온다 */}
       <section className="print-doc ledger-print" aria-hidden="true">
-        <PrintHead title="회계 원장 대조표" sub={`${year}년 · ${lines.length}건${search ? ` · 행사명 「${search}」` : ""}`} site={st.siteName} printed={printed} unit="원" />
+        <PrintHead title="회계 원장 대조표" sub={`${year}년 · ${lines.length}건${search ? ` · 행사명 「${search}」` : ""}`} site={st.siteName} logo={logoOf(st)} printed={printed} unit="원" />
         <table>
           <colgroup><col className="c-code" /><col className="c-name" /><col className="c-date" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col /></colgroup>
           {head(true)}

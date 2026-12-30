@@ -1,3 +1,5 @@
+import { logoOf } from "@/lib/siteLogo";
+import { SiteLogo } from "@/components/SiteLogo";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { requireUser } from "@/lib/session";
@@ -38,7 +40,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const mgmt = isMgmt(me);
   // 저장이 막힌 때(전환 예약·진행·멈춤, DB 되살리기)는 모든 화면 맨 위에 그 까닭을 띄운다. 긴 양식을 다 채운 뒤 저장을 눌러야 알지 않게.
   // 시험 기간 안내·관리팀 공지·예전 인트라넷 자료 시각도 같은 한 곳(lib/siteNotes)에서 온다. 열어 둔 뒤 바뀐 것은 SiteNotes 가 다시 묻는다
-  const [{ siteName, siteShort, reserveOn }, notes, epoch] = await Promise.all([getSettings(), siteNotes(), dataEpoch()]);
+  const [{ siteShort, reserveOn, ...st }, notes, epoch] = await Promise.all([getSettings(), siteNotes(), dataEpoch()]);
   const jar = await cookies();
   const railCookie = jar.get("rail")?.value;
   const big = jar.get("big")?.value === "1";
@@ -88,7 +90,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       {/* 키보드로 쓸 때 메뉴를 건너뛰고 본문으로 바로 간다 */}
       <a className="skip" href="#main">본문 바로가기</a>
       <header className="topbar">
-        <Link className="logo" href={HOME}><span className="full">{siteName}</span><span className="short">{siteShort}</span></Link>
+        <Link className="logo" href={HOME}><span className="full"><SiteLogo logo={logoOf(st)} /></span><span className="short">{siteShort}</span></Link>
         <div className="bar">
           <RailToggle chosen={railCookie === "mini" || railCookie === "wide"} />
           <SearchBox />

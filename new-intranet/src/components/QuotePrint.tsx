@@ -12,7 +12,7 @@ export function QuotePrint(props: PrintStamp & { code: string; info: ReportItem[
   const p = props;
   return (
     <section className="print-doc quote-print" aria-hidden="true">
-      <PrintHead title="견적서" sub={`${p.code ? `${p.code} · ` : ""}견적 ${p.lines.length}건`} site={p.site} printed={p.printed} unit="원" />
+      <PrintHead title="견적서" sub={`${p.code ? `${p.code} · ` : ""}견적 ${p.lines.length}건`} site={p.site} logo={p.logo} printed={p.printed} unit="원" />
       <PrintInfo info={p.info} />
       <h2>견적 내역</h2>
       <table className="rp-lines">
