@@ -40,7 +40,7 @@ export default async function NewReserveBill({ searchParams }: { searchParams: P
   const items = after ? pick?.items ?? [] : from?.items ?? [];
   const fromSum = pick?.sum ?? items.reduce((s, i) => s + leadingAmount(i.money), 0);
   // 전환 뒤 직접 고르는 이관 원본은 계산서 항목이 남지 않은 프로젝트만이다(남아 있으면 「이관」으로만 옮긴다)
-  const origins = after ? manual.filter((m) => !m.items.some((i) => i.amount)) : manual;
+  const origins = after ? manual.filter((m) => !m.left) : manual;
   return (
     <>
       <div className="head"><h1>리저브 계산서 등록</h1></div>
@@ -49,7 +49,7 @@ export default async function NewReserveBill({ searchParams }: { searchParams: P
         <>
           <h2>이관할 계산서 항목</h2>
           {lost && <p className="error">선택한 항목이 그사이 바뀌었거나 이미 이관되었습니다.</p>}
-          {from && <p className="muted">{shownName(from.project_name)} · 등록하면 선택한 항목이 프로젝트의 계산서 발행에서 빠집니다.</p>}
+          {from && <p className="muted">{shownName(from.project_name)} · 등록하면 선택한 항목이 프로젝트의 계산서 발행에서 제외됩니다.</p>}
           <div className="tbl-wrap">
             <table>
               <thead><tr><th>발행일</th><th>계산서 내역</th><th className="n">합계</th><th><span className="sr">선택</span></th></tr></thead>

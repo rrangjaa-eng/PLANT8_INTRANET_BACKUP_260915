@@ -65,7 +65,7 @@ export async function saveBill(fd: FormData) {
       if (out) {
         const [was, is] = extraChange(out.before.invoice_extra, out.after.invoice_extra);
         await audit(me, { kind: "project", action: "수정", num: out.after.pro_num, pro: out.after.pro_num, title: out.after.project_name ?? "", before: { ...out.before, invoice_extra: was }, after: { ...out.after, invoice_extra: is }, note: `계산서 항목 ${won(out.sum)}원을 「리저브」로 이관함` }, c);
-        said = `등록했습니다. 프로젝트의 계산서 발행에서 ${won(out.sum)}원을 뺐습니다.`;
+        said = `등록했습니다. 프로젝트의 계산서 발행에서 ${won(out.sum)}원을 제외했습니다.`;
       }
       keepResult(said, `/reserve/bill/${billId}`);
     }, str(fd, SAME_OK, 20000));

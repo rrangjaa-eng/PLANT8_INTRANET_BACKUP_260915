@@ -16,11 +16,11 @@ vi.mock("@/lib/repo/reserve", async (orig) => ({
 
 import { readInvoices } from "@/lib/invoices";
 import { leadingAmount } from "@/lib/money";
-import { moveGroups } from "@/lib/repo/reserve";
+import { moveGroups, moveLeft, needsFix } from "@/lib/repo/reserve";
 
 const project = (pro_num: number, rows: [string, string][], moved_n = 0) => {
   const inv = readInvoices({ invoice_money: JSON.stringify(rows.map((r) => r[0])), invoice_date: JSON.stringify(rows.map((r) => r[1])) });
-  return { pro_num, project_name: `[2600${pro_num}] 리저브${pro_num}`, subteam: null, common_project: null, gone: 0, client: "", items: inv.items.map((i) => ({ ...i, amount: leadingAmount(i.money) })), moved: 0, moved_n, groups: moveGroups(inv) };
+  return { pro_num, project_name: `[2600${pro_num}] 리저브${pro_num}`, subteam: null, common_project: null, gone: 0, client: "", items: inv.items.map((i) => ({ ...i, amount: leadingAmount(i.money) })), moved: 0, moved_n, groups: moveGroups(inv), left: moveLeft(inv), fix: needsFix(inv) };
 };
 const draw = async (page: "new" | "list", q: Record<string, string>) => {
   const Page = (page === "new" ? await import("@/app/(app)/reserve/new/page") : await import("@/app/(app)/reserve/page")).default as (p: object) => Promise<React.ReactElement>;
@@ -65,8 +65,8 @@ it("「계산서 등록」: 전환 뒤에는 계산서 항목이 없는 프로�
   expect([value(s, "move"), value(s, "total"), s.includes("이관할 계산서 항목")]).toEqual([undefined, "15,000", false]);
   expect(s).toMatch(/<option value="3" selected/);
 });
-it("「기존 수기 입력분」 표: 남은 항목이 있으면 첫 항목의 「이관」, 0원 이하만 남으면 「계산서 수정」, 없으면 단추가 없다", async () => {
-  h.list = [three, project(4, []), project(5, []  , 1), project(6, [["1,000", "2026.11.20"]], 1), project(7, [["-1,000", "2026.11.20"]], 1)];
+it("「기존 수기 입력분」 표: 남은 항목이 있으면 첫 항목의 「이관」, 취소 계산서가 따로 있으면 「계산서 수정」만, 없으면 단추가 없다", async () => {
+  h.list = [three, project(4, []), project(5, []  , 1), project(6, [["1,000", "2026.11.20"]], 1), project(7, [["9,000", "2026.11.20"], ["-1,000", "2026.12.01"]], 1)];
   /** 표는 async 부품 안에 있어 먼저 푼다 */
   const open = async (n: unknown): Promise<unknown> => {
     if (Array.isArray(n)) return Promise.all(n.map(open));
@@ -77,7 +77,7 @@ it("「기존 수기 입력분」 표: 남은 항목이 있으면 첫 항목의 
   };
   const rows = async () => [...renderToStaticMarkup((await open(await draw("list", { tab: "manual" }))) as React.ReactElement).matchAll(/<tr>(?!<th).*?<\/tr>/g)].map((m) => m[0]);
   const all = await rows();
-  expect(all.map((r) => /미이관|일부 미이관|이관 완료|이관할 항목 없음/.exec(r)?.[0])).toEqual(["미이관", "이관할 항목 없음", "이관 완료", "일부 미이관", "일부 미이관"]);
+  expect(all.map((r) => /계산서 수정 필요|미이관|일부 미이관|이관 완료|이관할 항목 없음/.exec(r)?.[0])).toEqual(["미이관", "이관할 항목 없음", "이관 완료", "일부 미이관", "계산서 수정 필요"]);
   expect(all.map((r) => /<a class="btn mini" href="([^"]*)">([^<]*)/.exec(r)?.slice(1))).toEqual([[`/reserve/new?moved=3&amp;line=${three.groups[0].mark}`, "이관"], undefined, undefined, [expect.stringContaining("moved=6&amp;line="), "이관"], ["/projects/7/edit", "계산서 수정"]]);
   h.after = false;
   expect((await rows()).map((r) => /<a class="btn mini" href="([^"]*)"/.exec(r)?.[1])).toEqual(["/reserve/new?moved=3", "/reserve/new?moved=4", undefined, undefined, undefined]);

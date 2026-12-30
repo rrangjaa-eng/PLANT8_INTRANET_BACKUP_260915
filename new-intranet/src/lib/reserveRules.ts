@@ -10,7 +10,7 @@
  *   - PO별 리저브 한 건 = PO 하나. 섞인 계산서는 아직 모르는 몫만 PO별 리저브로 나눈다.
  *   - 등록·지정·환불은 관리팀이 하고 담당자·팀장·대표는 조회한다(12-31 결정: 2단계에도 같다).
  *   - 메뉴는 관리팀이 시스템 설정에서 닫고 연다. 잔액이 0원이고 사용 예정이 없을 때만 닫힌다. 처음엔 닫힌 채로 배포한다.
- *   - 기존 수기 입력분(예전 리저브 계산서 줄)은 장부에 이관만 한다(프로젝트 계산서 칸은 전환 뒤 이관을 마치고 정리).
+ *   - 기존 수기 입력분(예전 리저브 계산서 줄)은 장부에 이관만 한다(전환 뒤 「이관」을 저장하면 그 항목이 프로젝트 계산서 칸에서 함께 빠진다).
  *
  * 2단계(12-31 사용자 결정, 전환이 끝나야 켜진다: cutover.cutoverDone · SQL 은 reserveUsedSql 의 app_cutover)
  *   - 사용 내역은 그 프로젝트의 계산서 합계에 들어간다(invoices.billedTotalOf·billedTotalSql). 프로젝트 계산서 칸에 따로 적지 않는다.
@@ -85,16 +85,16 @@ export const USE_SETTLED = "대표가 완료 승인한 프로젝트의 사용 �
 
 /**
  * 이관 상태(「기존 수기 입력분」 탭): 예전 리저브 프로젝트의 계산서 줄이 장부로 옮겨졌는가. noted: 이관한 계산서 합계, count: 이관한 계산서 수, sum: 지금 프로젝트 계산서 칸의 합계
- * 전환 뒤에는 「이관」이 항목을 프로젝트에서 함께 빼므로 남은 항목(left)이 있는지만 본다. 전환 전에는 프로젝트를 건드리지 않아 금액으로 견준다(1단계 그대로).
+ * 전환 뒤에는 「이관」이 항목을 프로젝트에서 함께 빼므로 남은 항목(left)이 있는지만 본다. fix: 이관하기 전에 계산서 항목부터 고쳐야 하는 것(repo/reserve.needsFix). 전환 전에는 프로젝트를 건드리지 않아 금액으로 견준다(1단계 그대로).
  */
-export type MoveState = "이관할 항목 없음" | "일부 미이관" | "미이관" | "이관 완료" | "금액 다름";
-export const moveStateOf = (o: { noted: number; count: number; sum: number; left: boolean; after: boolean }): MoveState =>
-  !o.after ? (o.count === 0 ? "미이관" : o.noted === o.sum ? "이관 완료" : "금액 다름") : o.left ? (o.count ? "일부 미이관" : "미이관") : o.count ? "이관 완료" : "이관할 항목 없음";
+export type MoveState = "이관할 항목 없음" | "계산서 수정 필요" | "일부 미이관" | "미이관" | "이관 완료" | "금액 다름";
+export const moveStateOf = (o: { noted: number; count: number; sum: number; left: boolean; fix: boolean; after: boolean }): MoveState =>
+  !o.after ? (o.count === 0 ? "미이관" : o.noted === o.sum ? "이관 완료" : "금액 다름") : o.fix ? "계산서 수정 필요" : o.left ? (o.count ? "일부 미이관" : "미이관") : o.count ? "이관 완료" : "이관할 항목 없음";
 
 /** 「이관」 화면의 주소: 프로젝트와 이관할 항목의 지문(repo/reserve.moveGroups). 전환 전에는 프로젝트만 */
 export const moveUrl = (pro: number | null, mark?: string) => `/reserve/new?moved=${pro ?? ""}${mark ? `&line=${mark}` : ""}`;
 export const MOVE_CHANGED = "이관할 계산서 항목이 그사이 바뀌었거나 이미 이관되었습니다. 저장하지 않았습니다. 「기존 수기 입력분」에서 다시 「이관」을 눌러 주세요.";
-export const MOVE_ONLY = "이관 원본 프로젝트에 계산서 항목이 남아 있습니다. 「기존 수기 입력분」의 「이관」으로 등록해 주세요.";
+export const MOVE_ONLY = "이관 원본 프로젝트에 계산서 항목이 남아 있습니다. 「기존 수기 입력분」의 「이관」으로 등록하거나, 「계산서 수정」이 표시되면 계산서 항목을 먼저 정리해 주세요.";
 
 export type ReserveStatus = "지정 대기" | "잔액 지정 대기" | "소진";
 /** PO별 리저브 상태(화면 글자). 잔액이 있으면 늘 지정 대기다. left: 잔액, useCount: 사용 내역 수 */

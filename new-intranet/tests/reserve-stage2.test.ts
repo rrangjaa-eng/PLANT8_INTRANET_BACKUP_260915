@@ -25,7 +25,7 @@ import { exec, one, pool, rows } from "@/lib/db";
 import { billedTotalOf, billedTotalSql, invoiceExtra, invoiceItems, invoiceTotalOf, readInvoices } from "@/lib/invoices";
 import { newOnceToken } from "@/lib/onceToken";
 import { getProject, listProjects, projectSeen, PROJECT_VER, rejectProject, setProjectFlag } from "@/lib/repo/projects";
-import { addUse, billVer, deleteUse, fixUse, getBill, getReserve, insertBill, insertBillIn, listReserves, listUses, manualReserveLines, moveGroups, projectUses, reserveTargetVer, sameBillList, setUseState, verOfUse } from "@/lib/repo/reserve";
+import { addUse, billVer, deleteUse, fixUse, getBill, getReserve, insertBill, insertBillIn, listReserves, listUses, manualReserveLines, moveGroups, moveLeft, needsFix, projectUses, reserveTargetVer, sameBillList, setUseState, verOfUse } from "@/lib/repo/reserve";
 import { closeBlock, moveStateOf, SAME_OK, sameBills, sameLeft, sameMark, type SameBill } from "@/lib/reserveRules";
 import type { Member } from "@/lib/roles";
 import { applySchema } from "@/lib/schema";
@@ -37,17 +37,22 @@ import { dbUp } from "./dbUp";
 describe("리저브 2단계 규칙 (DB 없음)", () => {
   const inv = [{ money: "7,000,000", date: "2027.03.10" }];
   it("이관 상태: 전환 뒤에는 프로젝트에 남은 항목이 곧 이관하지 않은 항목이고, 전환 전에는 금액으로 견준다", () => {
-    const s = (noted: number, sum: number, after: boolean, count = 1) => moveStateOf({ noted, sum, after, count, left: sum > 0 });
+    const s = (noted: number, sum: number, after: boolean, count = 1) => moveStateOf({ noted, sum, after, count, left: sum > 0, fix: false });
     expect([s(100, 100, false), s(100, 0, false), s(100, 60, false), s(0, 100, false, 0), s(0, 0, false, 0)]).toEqual(["이관 완료", "금액 다름", "금액 다름", "미이관", "미이관"]);
     expect([s(100, 0, true), s(100, 60, true), s(0, 100, true, 0), s(0, 0, true, 0)]).toEqual(["이관 완료", "일부 미이관", "미이관", "이관할 항목 없음"]);
+    expect([true, false].map((after) => moveStateOf({ noted: 0, count: 0, sum: 0, left: true, fix: true, after }))).toEqual(["계산서 수정 필요", "미이관"]);
   });
-  it("이관할 계산서: 발행일이 같은 항목은 한 장, 발행일이 없으면 항목마다 한 장이고, 합계가 0원 이하면 이관할 수 없다. 내용이 바뀌면 지문도 바뀐다", () => {
+  it("이관할 계산서: 발행일이 같은 항목은 한 장, 발행일이 없으면 항목마다 한 장이다. 취소 계산서가 따로 있으면 정리할 때까지 하나도 이관할 수 없다. 내용이 바뀌면 지문도 바뀐다", () => {
     const g = (money: string[], date: string[], x: { invoice_extra?: string } = {}) => moveGroups(readInvoices({ invoice_money: JSON.stringify(money), invoice_date: JSON.stringify(date), ...x }));
-    const all = g(["1,000", "2,000", "3,000", "4,000", "-500", "0"], ["2026.11.20", "", "2026-11-20", "", "2026.12.01", "2026.12.02"]);
-    expect(all.map((x) => [x.sum, x.items.length])).toEqual([[4000, 2], [2000, 1], [4000, 1]]);
+    const all = g(["1,000", "2,000", "3,000", "4,000", "-500", "0"], ["2026.11.20", "", "2026-11-20", "", "2026.11.20", "2026.12.02"]);
+    expect(all.map((x) => [x.sum, x.items.length])).toEqual([[3500, 3], [2000, 1], [4000, 1]]);
     expect(new Set(all.map((x) => x.mark)).size).toBe(3);
     expect(g(["1,001"], ["2026.11.20"])[0].mark).not.toBe(g(["1,000"], ["2026.11.20"])[0].mark);
-    expect(moveGroups({ items: [{ money: "1", date: "" }], broken: true } as never)).toEqual([]);
+    const read = (money: string[], date: string[]) => readInvoices({ invoice_money: JSON.stringify(money), invoice_date: JSON.stringify(date) });
+    const cancelled = read(["10,000", "-3,000"], ["2026.11.20", "2026.12.01"]), nil = read(["5,000", "-5,000"], ["2026.11.20", "2026.11.20"]);
+    const unread = readInvoices({ invoice_money: "[깨짐", invoice_date: "" }); // 합계가 0이어도 「이관할 항목 없음」이 아니다
+    for (const x of [cancelled, nil, unread]) expect([moveGroups(x), needsFix(x), moveLeft(x)]).toEqual([[], true, true]);
+    for (const x of [read([], []), read(["0"], ["2026.12.02"])]) expect([moveGroups(x), needsFix(x), moveLeft(x)]).toEqual([[], false, false]);
   });
   it("같은 계산서 확인: 클라이언트와 발행일이 같거나 같은 프로젝트에서 나온 계산서를 금액과 상관없이 모두 보이고, 본 것과 달라지면 다시 묻는다", () => {
     const b = (id: number, x: Partial<SameBill> = {}): SameBill => ({ id, client_num: 1, client_code: "ab", client: "가", date: "2026-12-01", total: 100, reserves: [{ po: "", amount: 100 }], pros: [], from: "직접 등록", ...x });
@@ -403,13 +408,13 @@ describe("리저브 2단계 (로컬 DB)", () => {
       const m = await marks();
       expect(Object.keys(m)).toEqual(["2000", "4000", "5000"]);
       const r = await move(m[4000], 9_000, "2026-12-01"); // 처음 받은 금액으로 늘리고 발행일을 고쳐도 옮기는 항목은 같다
-      expect([r.error, r.msg]).toEqual(["", "등록했습니다. 프로젝트의 계산서 발행에서 4,000원을 뺐습니다."]);
+      expect([r.error, r.msg]).toEqual(["", "등록했습니다. 프로젝트의 계산서 발행에서 4,000원을 제외했습니다."]);
       expect(readInvoices((await getProject(pro))!).items).toEqual([{ money: "2,000", date: "" }, { money: "5,000", date: "2026.12.01", issuer: "남음", memo: "남은 메모" }]);
       expect(invoiceTotalOf((await getProject(pro))!)).toBe(7_000);
       const log = await one<{ detail: string }>("SELECT detail FROM app_audit_log WHERE kind = 'project' AND pro_num = ? ORDER BY id DESC LIMIT 1", [pro]);
       expect(JSON.stringify(log?.detail)).toMatch(/4,000원을 「리저브」로 이관함/);
       expect((await move(m[2000], 2_000)).error).toBe("");
-      expect(moveStateOf({ noted: 11_000, sum: 5_000, count: 2, left: true, after: true })).toBe("일부 미이관");
+      expect(moveStateOf({ noted: 11_000, sum: 5_000, count: 2, left: true, fix: false, after: true })).toBe("일부 미이관");
       expect((await move(m[5000], 5_000)).error).toBe("");
       expect([await left(), (await manual())!.groups]).toEqual([[], []]);
     });
@@ -424,6 +429,7 @@ describe("리저브 2단계 (로컬 DB)", () => {
       const both = await Promise.all([move(m[2000], 2_000), move(m[2000], 2_000)]);
       expect(both.filter((r) => !r.error).length).toBe(1);
       expect((await move(m[2000], 2_000)).error).toMatch(/이미 이관/);
+      expect((await moveIt(2_000, "2026-11-20", pro, "", { move: m[2000] })).error).toMatch(/이미 이관/); // 「다른 계산서임」을 체크하지 않은 늦은 저장도 체크하라고 하지 않는다
       expect([await left(), (await mine()).length]).toEqual([["1,500"], 1]);
       const now = await marks();
       await rename("__t이단계행사");
@@ -438,6 +444,9 @@ describe("리저브 2단계 (로컬 DB)", () => {
       expect((await moveIt(7_000, "2026-11-20", pro, "", { move: m[7000], amount: "8000" })).error).not.toBe("");
       expect((await moveIt(7_000, "2026-11-20", null, "", { move: m[7000] })).error).toMatch(/그사이 바뀌었거나/);
       expect([await left(), await mine()]).toEqual([["7,000"], []]);
+      await lines([["7,000", "2026.11.20"], ["-3,000", "2026.12.01"]]); // 화면을 연 뒤 취소 계산서가 입력되면 취소된 금액까지 등록하지 않는다
+      expect((await move(m[7000], 7_000)).error).toMatch(/그사이 바뀌었거나/);
+      expect([await left(), await mine()]).toEqual([["7,000", "-3,000"], []]);
     });
     it("계산서 항목이 남은 프로젝트는 「계산서 등록」·「계산서 수정」에서 이관 원본으로 고를 수 없고, 항목이 없으면 고를 수 있다. 전환 전에는 1단계 동작 그대로다", async (ctx) => {
       if (!up) return ctx.skip();

@@ -295,7 +295,7 @@ export const isManualReserve = async (proNum: number, db: Db = pool()): Promise<
  * 2025 프로젝트는 건드리지 않기로 해서 뺀다. 이관했는지는 계산서의 moved_from(이관한 예전 프로젝트)으로 본다.
  * 전환 뒤에는 「이관」을 저장할 때 그 항목이 프로젝트에서 함께 빠진다(takeInvoices). 그래서 남아 있는 항목이 곧 이관하지 않은 항목이고, 어느 것을 이관했는지 따로 맞춰 보지 않는다.
  */
-export type ManualLine = ProjectRef & { client: string | null; items: (InvoiceItem & { amount: number })[]; moved: number; moved_n: number; /** 이관할 계산서 */ groups: MoveGroup[] };
+export type ManualLine = ProjectRef & { client: string | null; items: (InvoiceItem & { amount: number })[]; moved: number; moved_n: number; /** 이관할 계산서 */ groups: MoveGroup[]; /** 이관하지 않은 항목이 남았는가 */ left: boolean; /** 「이관」 전에 계산서 수정이 필요한가(needsFix) */ fix: boolean };
 export async function manualReserveLines(db: Db = pool()): Promise<ManualLine[]> {
   const list = await rows<Record<string, unknown>>(
     `SELECT p.pro_num, p.project_name, p.subteam, p.common_project, p.client_kor, p.invoice_money, p.invoice_date, p.invoice_price, ${invoiceExtraSql("p.")} AS invoice_extra,
@@ -306,32 +306,39 @@ export async function manualReserveLines(db: Db = pool()): Promise<ManualLine[]>
      ORDER BY p.project_name, p.pro_num`,
     [], db,
   );
-  return list.map((r) => ({
+  return list.map((r) => ({ r, inv: readInvoices(r as never) })).map(({ r, inv }) => ({
     pro_num: num(r.pro_num), project_name: (r.project_name as string | null) ?? null, subteam: (r.subteam as string | null) ?? null,
     common_project: (r.common_project as string | null) ?? null, gone: 0, client: (r.client_kor as string | null) ?? null,
-    items: invoiceItems(r as never).map((i) => ({ ...i, amount: leadingAmount(i.money) })), moved: num(r.moved), moved_n: num(r.moved_n),
-    groups: moveGroups(readInvoices(r as never)),
+    items: inv.items.map((i) => ({ ...i, amount: leadingAmount(i.money) })), moved: num(r.moved), moved_n: num(r.moved_n),
+    groups: moveGroups(inv), left: moveLeft(inv), fix: needsFix(inv),
   }));
 }
 
 /** 이관할 계산서 한 장: 발행일이 같은 항목들(발행일을 읽을 수 없으면 항목 하나). mark: 그 항목들의 내용 지문. 「이관」 주소와 저장이 이 지문으로 항목을 가리킨다 */
 export type MoveGroup = { mark: string; date: string; items: InvoiceItem[]; sum: number };
-/** 합계가 0원 이하인 것(취소 계산서만 있는 날)은 리저브로 등록할 수 없어 뺀다 */
-export function moveGroups(inv: InvoiceRead): MoveGroup[] {
-  if (inv.broken) return [];
+function byDate(inv: InvoiceRead): MoveGroup[] {
   const by = new Map<string, InvoiceItem[]>();
   inv.items.forEach((i, k) => { const d = parseYmd(i.date), key = d ? isoOf(d) : `#${k}`; by.set(key, [...(by.get(key) ?? []), i]); });
-  return [...by.values()].map((items) => ({ mark: verJoin(items.map((i) => verOf(i, ["money", "date", "issuer", "memo"]))), date: items[0].date, items, sum: items.reduce((s, i) => s + leadingAmount(i.money), 0) })).filter((g) => g.sum > 0);
+  return [...by.values()].map((items) => ({ mark: verJoin(items.map((i) => verOf(i, ["money", "date", "issuer", "memo"]))), date: items[0].date, items, sum: items.reduce((s, i) => s + leadingAmount(i.money), 0) }));
 }
+/** 「이관」 전에 프로젝트의 계산서 항목부터 고쳐야 하는가: 취소 계산서(합계가 0원 이하인 날)가 따로 있거나 읽을 수 없는 칸이다. 취소된 금액까지 리저브로 등록되지 않게, 정리할 때까지 그 프로젝트는 하나도 이관하지 않는다 */
+export const needsFix = (inv: InvoiceRead): boolean => inv.broken || byDate(inv).some((g) => g.sum <= 0 && g.items.some((i) => leadingAmount(i.money)));
+/** 이관하지 않은 항목이 남았는가 */
+export const moveLeft = (inv: InvoiceRead): boolean => inv.broken || inv.items.some((i) => leadingAmount(i.money));
+export const moveGroups = (inv: InvoiceRead): MoveGroup[] => (needsFix(inv) ? [] : byDate(inv).filter((g) => g.sum > 0));
 
-/** 이관한 항목을 프로젝트의 계산서 발행에서 뺀다. 리저브 등록과 같은 트랜잭션이고 프로젝트를 고치려고 잠근 뒤 부른다. 화면에서 본 항목이 그대로 있을 때만 한다 */
-async function takeInvoices(c: PoolConnection, proNum: number, mark: string, total: number): Promise<MovedOut> {
+/** 화면이 가리킨 이관할 항목. 그대로 있지 않으면 저장하지 않는다 */
+async function findMove(c: Db, proNum: number, mark: string) {
   const before = (await isManualReserve(proNum, c)) ? await getProject(proNum, c) : undefined;
-  if (!before) throw new FormError(MOVE_CHANGED);
-  const inv = readInvoices(before);
-  const g = moveGroups(inv).find((x) => x.mark === mark);
+  const inv = before && readInvoices(before);
+  const g = inv && moveGroups(inv).find((x) => x.mark === mark);
   if (!g) throw new FormError(MOVE_CHANGED);
-  if (total < g.sum) throw new FormError(`계산서 금액이 이관할 항목의 합계(${won(g.sum)}원)보다 작습니다. 차액이 매출에서 빠지므로 저장하지 않았습니다.`);
+  return { before, inv, g };
+}
+/** 이관한 항목을 프로젝트의 계산서 발행에서 뺀다. 리저브 등록과 같은 트랜잭션이고 프로젝트를 고치려고 잠근 뒤 부른다 */
+async function takeInvoices(c: PoolConnection, proNum: number, mark: string, total: number): Promise<MovedOut> {
+  const { before, inv, g } = await findMove(c, proNum, mark);
+  if (total < g.sum) throw new FormError(`계산서 금액이 이관할 항목의 합계(${won(g.sum)}원)보다 작습니다. 차액이 매출에서 누락되므로 저장하지 않았습니다.`);
   await updateInvoices(proNum, inv.items.filter((i) => !g.items.includes(i)), c);
   return { before, after: (await getProject(proNum, c))!, sum: g.sum };
 }
@@ -339,7 +346,7 @@ async function takeInvoices(c: PoolConnection, proNum: number, mark: string, tot
 async function checkOrigin(c: Db, proNum: number | null) {
   if (!proNum || !(await cutoverDone(c))) return;
   const p = await getProject(proNum, c);
-  if (p && readInvoices(p).items.some((i) => leadingAmount(i.money))) throw new FormError(MOVE_ONLY);
+  if (p && moveLeft(readInvoices(p))) throw new FormError(MOVE_ONLY);
 }
 /** 이관으로 바뀐 프로젝트의 앞뒤 모습(변경 기록)과 뺀 금액 */
 export type MovedOut = { before: Project; after: Project; sum: number };
@@ -395,6 +402,8 @@ type AfterInsert = (c: PoolConnection, billId: number, ids: number[], moved: Mov
 /** 계산서 1장과 그 첫 PO별 리저브(들)를 한 번에. ok: 같은 계산서가 아니라고 표시한 값(sameMark, 전환 뒤에만 묻는다) */
 export async function insertBill(me: Who, b: BillInput, reserves: ReserveInput[], alsoDo: AfterInsert, ok = ""): Promise<number> {
   return write(async (c) => {
+    // 이미 이관된 항목이면 같은 계산서인지 묻기 전에 알린다(잠근 뒤 takeInvoices 가 다시 본다)
+    if (b.move && (await cutoverDone(c))) await findMove(c, b.moved_from ?? 0, b.move);
     await askSame(c, [{ at: { client_num: b.client_num, date: b.issue_date, pros: [b.moved_from, ...reserves.map((r) => r.from_pro_num)] }, ok }]);
     return insertBillIn(c, me, b, reserves, alsoDo);
   });

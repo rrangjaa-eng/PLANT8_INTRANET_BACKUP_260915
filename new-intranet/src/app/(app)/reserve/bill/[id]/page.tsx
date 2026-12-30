@@ -45,7 +45,7 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
   const [clients, projects, manual, same] = admin ? await Promise.all([clientChoices(), projectChoices(), manualReserveLines(), sameBillList()]) : [[], [], [], []];
   // 전환 뒤에는 계산서 항목이 남은 프로젝트를 이관 원본으로 고를 수 없다(「이관」으로만 옮긴다)
   const done = admin && (await cutoverDone());
-  const origins = done ? manual.filter((m) => !m.items.some((i) => i.amount)) : manual;
+  const origins = done ? manual.filter((m) => !m.left) : manual;
   // 전환 뒤에는 이관·전환한 금액이 프로젝트 계산서 항목에서 빠져 있다. 리저브만 지우면 그 금액이 어디에도 남지 않는다
   const lost = admin && (b.moved.pro_num !== null || list.some((r) => r.from_pro_num !== null)) && done;
   const back = `/reserve/bill/${id}`;
