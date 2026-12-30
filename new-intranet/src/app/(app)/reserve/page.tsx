@@ -9,6 +9,7 @@ import { showDate } from "@/lib/dates";
 import { shownName } from "@/lib/projectCode";
 import { statusOf } from "@/lib/reserveRules";
 import { clientSums, ledgerTotals, listReserves, manualReserveLines, orphanCounts, projectSums } from "@/lib/repo/reserve";
+import { SegTabs } from "@/components/SegTabs";
 import { LinkWait } from "@/components/LinkWait";
 import { Flash } from "@/components/Flash";
 import { ProjName, ReserveClosed } from "./parts";
@@ -44,12 +45,12 @@ async function listView(me: Member, admin: boolean, q: Record<string, string>) {
         <h1>리저브 현황</h1>
         {admin && <div className="row-actions"><Link className="btn primary" href="/reserve/new">계산서 등록</Link></div>}
       </div>
-      <nav className="seg-tabs" aria-label="보기">
+      <SegTabs>
         {tabLink("client", "클라이언트별")}
         {tabLink("each", "PO별")}
         {tabLink("project", "프로젝트별")}
         {admin && tabLink("manual", "기존 수기 입력분")}
-      </nav>
+      </SegTabs>
       <Flash q={q} />
       <div className="stats">
         <span className="stat"><span>잔액</span><b>{won(t.left)}원</b> ({t.leftCount}건)</span>

@@ -5,9 +5,9 @@
  */
 import { payDense } from "@/lib/payPrint";
 import { PrintFoot, PrintHead, type PrintStamp } from "./PrintHead";
+import { Sign, type SignCell } from "./Sign";
 
 export type PrintLine = { num: number; name: string; price: string; qty: string; day: string; expect: string; execute: string };
-export type PrintSign = { title: string; name: string; state: string };
 
 export function PaymentPrint(props: PrintStamp & {
   no: number;
@@ -35,7 +35,7 @@ export function PaymentPrint(props: PrintStamp & {
   sumExpect: string;
   sumExecute: string;
   remark: string;
-  signs: PrintSign[];
+  signs: SignCell[];
   /** 결재자가 알아야 할 금액 표시(payNotes): 「실행가 바뀜」·「실행가와 다름」 */
   notes?: { label: string; text: string }[];
 }) {
@@ -47,8 +47,7 @@ export function PaymentPrint(props: PrintStamp & {
         <table className="pd-sign">
           <thead><tr>{p.signs.map((s) => <th key={s.title}>{s.title}</th>)}</tr></thead>
           <tbody>
-            <tr className="who">{p.signs.map((s) => <td key={s.title}>{s.name || " "}</td>)}</tr>
-            <tr className="state">{p.signs.map((s) => <td key={s.title}>{s.state || " "}</td>)}</tr>
+            <tr>{p.signs.map((s) => <td key={s.title}>{s.name || s.state ? <Sign s={s} /> : " "}</td>)}</tr>
           </tbody>
         </table>
       </PrintHead>

@@ -1,7 +1,7 @@
 /* 「신규기능」 안내 문서(reserve/·leave/)가 함께 쓰는 모양. 화면과 A4 인쇄(PDF)를 모두 여기서 정한다 */
 /* 글꼴·색·둥글기는 실제 시스템(src/app/globals.css)의 이름과 값 그대로다(사용자 결정 2026-12-30). 값이 어긋나면 tests/manual-src.test.ts 가 막는다 */
 @import url("../../src/app/fonts/pretendard.css");
-:root{color-scheme:light;--bg:#e9edf2;--surface:#ffffff;--fg:#1c2730;--muted:#5a6772;--line:#e4e8ec;--act:#2a5fb0;--act-soft:#e8effa;--act-text:#1f4a8d;--link:#2a5fb0;--th-fg:#43505b;--th-line:#d5dce3;--cell:#eef1f4;--warn:#14466f;--warn-soft:#fdf5e3;--btn-line:#c3ccd4;--r:7px;--r2:10px}
+:root{color-scheme:light;--bg:#e7ecf3;--surface:#ffffff;--fg:#1c2730;--muted:#5a6772;--line:#e4e8ec;--act:#2a5fb0;--act-soft:#e8effa;--act-text:#1f4a8d;--link:#2a5fb0;--th-fg:#43505b;--th-line:#d9e0e8;--cell:#edf0f4;--warn:#14466f;--warn-soft:#fdf5e3;--btn-line:#c3ccd4;--r:8px;--r2:16px}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:64px}
 body{margin:0;background:var(--surface);color:var(--fg);font:17px/1.7 "Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow-x:clip;word-break:keep-all;overflow-wrap:break-word}
