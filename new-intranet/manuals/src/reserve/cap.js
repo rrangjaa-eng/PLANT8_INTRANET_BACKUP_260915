@@ -1,4 +1,4 @@
-// 「신규기능_리저브현황」 그림 세 장 다시 찍기. 차례는 ../README.md. 막 채운 가짜 자료(seed-fake.ts) 위에서 한 번만 돈다.
+// 「신규기능_리저브」 그림 세 장 다시 찍기. 차례는 ../README.md. 막 채운 가짜 자료(seed-fake.ts) 위에서 한 번만 돈다.
 // 금액·이름·PO 번호는 index.html 의 예시와 같아야 한다. 바꾸면 두 곳을 함께 고친다.
 const path = require('path');
 const L = require('../cap/lib.js');
