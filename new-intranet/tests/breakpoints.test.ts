@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { BREAKPOINTS, PHONE_QUERY, PC_MIN_QUERY } from "@/lib/breakpoints";
+import { rulesOf } from "./css-dup.test";
 
 const ROOT = path.resolve(__dirname, "..");
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), "utf8");
@@ -37,12 +38,31 @@ const PAPER_OK: Record<string, string> = {
 
 describe("화면 폭 기준 한 곳", () => {
   it("globals.css 의 @media 폭 숫자는 모두 breakpoints.ts 값에서 나온다", () => {
-    const maxOk = new Set<number>([B.phoneMax, B.formTwoColMax, B.narrowPcMax, B.tightPcMax]);
+    const maxOk = new Set<number>([B.phoneMax, B.formTwoColMax, B.narrowPcMax, B.tightPcMax, B.pcZoomOffMax]);
     const minOk = new Set<number>([B.phoneMax + 1]);
     const ws = mediaWidths(css);
     expect(ws.length).toBeGreaterThan(20);
     const bad = ws.filter((w) => !(w.kind === "max" ? maxOk : minOk).has(w.px)).map((w) => w.head);
     expect(bad).toEqual([]);
+  });
+  it("PC 기본 배율은 CSS 와 여기가 같고, 휴대폰·종이에는 걸리지 않는다", () => {
+    const set = rulesOf(css).filter((r) => r.decls.some((d) => d.p === "--big"));
+    const pc = `@media screen and (min-width: ${B.phoneMax + 1}px)`;
+    expect(set.map((r) => [r.ctx, r.sel.join(), r.decls.find((d) => d.p === "--big")!.v])).toEqual([
+      [`${pc} / @supports (zoom: 1)`, ":root", String(B.pcZoom)],
+      [`${pc} / @supports (zoom: 1)`, ":root:has(.shell[data-big])", "1.17"],
+      [`@media screen and (max-width: ${B.pcZoomOffMax}px)`, ":root", "1"],
+    ]);
+    // 배율은 이 한 줄에서만 건다: 다른 곳에 또 걸면 안쪽이 두 번 커진다
+    expect(rulesOf(css).filter((r) => r.decls.some((d) => d.p === "zoom")).map((r) => r.ctx)).toEqual([pc]);
+    // 화면 틀 밖에 뜨는 것은 body 바로 아래 것만 고른다: 같은 이름이 틀 안에도 놓이면(CalDialog 의 .ask-dialog) 두 번 커진다
+    const sel = rulesOf(css).find((r) => r.decls.some((d) => d.p === "zoom"))!.sel.join();
+    expect(sel).toBe(":is(.shell, body > :is(.toasts, .ask-dialog, .why-box, .line-drag), body > .fv :is(.fv-head, .fv-side, .fv-stage > :is(p, .fv-fail)))");
+    // body 에 붙이는 부품이 새로 생기면 위 목록에 더할지 정한다(.line-drop 은 화면 좌표로 적는 선이라 뺀다)
+    const dir = path.join(ROOT, "src/components");
+    expect(fs.readdirSync(dir).filter((f) => f.endsWith(".tsx") && /createPortal\(|document\.body\)?\.append\(/.test(fs.readFileSync(path.join(dir, f), "utf8"))).sort()).toEqual(["AskDialog.tsx", "Download.tsx", "DropList.tsx", "FileViewer.tsx", "LineOrder.tsx", "Toast.tsx", "Why.tsx"]);
+    // 몸(body) 바로 아래에 띄워 스크립트가 자리를 적는 것은 배율로 나눠 적는다
+    for (const f of ["Why", "LineOrder", "DropList", "RiseRows"]) expect(read(`src/components/${f}.tsx`), f).toMatch(/pageZoom\(\)/);
   });
   it("검사기가 어긋난 숫자를 잡는다", () => {
     expect(mediaWidths("@media (max-width: 768px) { a { b: c } }")).toEqual([{ kind: "max", px: 768, head: "@media (max-width: 768px)" }]);

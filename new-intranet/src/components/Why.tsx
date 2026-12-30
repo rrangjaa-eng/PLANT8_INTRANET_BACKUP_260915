@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { pageZoom } from "@/lib/pageZoom";
 
 /**
  * 까닭이 딸린 표시(「팀장 없음」·「업체명 없음」·「실행가와 다름」 등). 누르면 바로 아래에 까닭을 펼친다.
@@ -28,10 +29,10 @@ export function Why({ text, className, children }: { text: string; className?: s
   useLayoutEffect(() => {
     const b = btn.current, p = box.current;
     if (!open || !b || !p) return;
-    const r = b.getBoundingClientRect(), { top, max } = whyPlace(r, p.offsetHeight, innerHeight);
-    p.style.maxHeight = `${Math.floor(max)}px`;
-    p.style.top = `${Math.round(top)}px`;
-    p.style.left = `${Math.round(Math.max(PAD, Math.min(r.left, innerWidth - p.offsetWidth - PAD)))}px`;
+    const z = pageZoom(), r = b.getBoundingClientRect(), { top, max } = whyPlace(r, p.offsetHeight * z, innerHeight);
+    p.style.maxHeight = `${Math.floor(max / z)}px`;
+    p.style.top = `${Math.round(top / z)}px`;
+    p.style.left = `${Math.round(Math.max(PAD, Math.min(r.left, innerWidth - p.offsetWidth * z - PAD)) / z)}px`;
   }, [open]);
 
   useEffect(() => {

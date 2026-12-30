@@ -35,7 +35,7 @@ describe("좁은 PC의 입력 표", () => {
     expect(px(val(".lines-tbl td.few input.cell.n.in", "min-width", PHONE))).toBeGreaterThanOrEqual(54);
     expect(px(val(".lines-tbl td.few input.cell.n.in", "min-width"))).toBeGreaterThanOrEqual(46);
   });
-  /** 1280px(메뉴 접힘)·1440px(메뉴 펼침)에서 표가 쓸 수 있는 폭. 브라우저에서 잰 값(2026-12-29) */
+  /** 1280px(메뉴 접힘)·1440px(메뉴 펼침)에서 표가 쓸 수 있는 폭. 브라우저에서 잰 값(2026-12-29, 배율을 걸기 전). 배율이 걸린 창은 자리가 1200px 보다 좁아져 아래 좁은 규칙이 맡는다 */
   const ROOM = 1188;
   /** 칸 폭으로 정해지지 않는 다섯 칸: 선택 53, 견적가 85·매출이익 90(「-123,123,123」까지), 수정 120, 페이먼트 79. 브라우저에서 잰 값 */
   const REST = 53 + 85 + 90 + 120 + 79;
@@ -151,7 +151,7 @@ describe("인쇄에서 빼는 것", () => {
 
 describe("떠 있는 안내", () => {
   it("안내 높이만큼 쪽 끝을 비워 겹친 칸이 가려진 채로 있지 않게 한다", () => {
-    expect(val("body", "padding-bottom", "@media screen")).toBe("var(--toast-h, 0px)");
+    expect(val("body", "padding-bottom", "@media screen")).toBe("calc(var(--toast-h, 0px) * var(--big, 1))");
     expect(val("html", "scroll-padding-bottom")).toContain("var(--toast-h, 0px)");
     expect(val("html", "scroll-padding-bottom", PHONE)).toContain("var(--toast-h, 0px)");
     expect(src("components/Toast.tsx")).toContain('"--toast-h"');

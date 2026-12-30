@@ -17,7 +17,7 @@ const rules = rulesOf(read("src/app/globals.css"));
 /** 표 상자의 폭(px). 창 폭이 아니다: 메뉴를 펼쳤는지, 「크게 보기」인지에 따라 같은 창에서도 달라진다 */
 type View = { box: number; dues?: boolean };
 /** 창 폭에서 표 상자가 쓸 수 있는 폭: 메뉴(펼침 168·접힘 50), 본문 여백, 세로 스크롤 막대 17px(윈도우)을 뺀 값. 브라우저에서 잰 값(2026-12-29) */
-const room = (w: number, rail: "wide" | "mini") => w - (rail === "wide" ? 168 : 50) - (w <= BREAKPOINTS.tightPcMax ? 16 : w <= BREAKPOINTS.narrowPcMax ? 42 : 50) - 17;
+const room = (w: number, rail: "wide" | "mini") => (w - 17) / (w <= BREAKPOINTS.pcZoomOffMax ? 1 : BREAKPOINTS.pcZoom) - (rail === "wide" ? 168 : 50) - (w <= BREAKPOINTS.tightPcMax ? 16 : w <= BREAKPOINTS.narrowPcMax ? 42 : 50);
 
 /** 그 상자에 걸리는 @container list 인가 */
 const on = (ctx: string, box: number) => {
@@ -109,6 +109,14 @@ describe("목록 칸 폭", () => {
         const box = room(w, w < BREAKPOINTS.railFoldBelow ? "mini" : "wide");
         expect(minOf(t, { box }), `${t} ${w}px`).toBeLessThanOrEqual(box);
       }
+  });
+  it("메뉴를 직접 펼쳐 둔 사람도 기본 배율 때문에 표가 새로 밀리지 않는다: 배율 없이 들어가던 창에서는 배율이 걸려도 들어간다", () => {
+    const LINES = 958; // 실행가 표(tests/screen-widths-1229 의 NARROW)
+    for (let w = BREAKPOINTS.pcZoomOffMax + 1; w <= 1920; w++) {
+      const box = room(w, "wide");
+      for (const t of NAMES) expect(minOf(t, { box }), `${t} ${w}px`).toBeLessThanOrEqual(box);
+      expect(LINES, `실행가 ${w}px`).toBeLessThanOrEqual(box);
+    }
   });
   it("폭을 고정하지 않는 좁은 자리에서는 정한 칸 폭도 푼다: 자동 배치에서 col 폭은 최소 폭이 되어 표를 민다", () => {
     const loose = rules.filter((r) => r.sel.some((s) => s.endsWith("> .list-cols > col[class]")) && r.decls.some((d) => d.p === "width" && d.v === "auto"));
