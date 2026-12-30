@@ -13,7 +13,8 @@ export type SiteNotes = { blocked: string | null; trial: string | null; notice: 
  * 전환 전 모든 화면 위에 늘 있는 안내(불편-7·48). 어느 글을 보일지는 syncPace 가 정하고, 전환이 끝나면 저절로 사라진다. 남는 것은 cutover.ts CUTOVER_KEEP 과 맞춘다.
  * 전환 때문에 저장이 막힌 동안(예약·진행·멈춤)에는 예전 인트라넷에도 입력하면 안 되므로 TRIAL_STOP 을 보인다
  */
-const trialText = (where: string, what: string) => `시험 기간입니다. ${where} 새 인트라넷에만 입력한 ${what} 전환할 때 삭제됩니다(업체의 은행·계좌번호·예금주 제외).`;
+// 「시험 기간」은 띠의 표(SiteNotes)가 말하므로 글에서 되풀이하지 않는다
+const trialText = (where: string, what: string) => `${where} 새 인트라넷에만 입력한 ${what} 전환할 때 삭제됩니다(업체의 은행·계좌번호·예금주 제외).`;
 export const TRIAL_NOTE = trialText("프로젝트·페이먼트·법인카드·업체·클라이언트는 예전 인트라넷에 입력해 주세요.", "이 자료는");
 export const TRIAL_STOP = trialText("전환이 끝날 때까지 예전 인트라넷과 새 인트라넷 모두 입력도 결재도 하지 마세요.", "프로젝트·페이먼트·법인카드·업체·클라이언트는");
 
@@ -22,6 +23,9 @@ export function noticeText(st: Pick<Settings, "notice" | "noticeUntil">, todayIs
   if (!st.notice || (st.noticeUntil && st.noticeUntil < todayIso)) return null;
   return st.notice;
 }
+
+/** 띠의 글이 한 바퀴 도는 시간(초): 거리(px)가 달라도 1초에 60px 로 같게 흐른다. 이보다 빠르면 한글 한 줄을 눈으로 따라 읽기 어렵다 */
+export const noteLoopSec = (px: number) => Math.round(px / 60);
 
 /** 가져오기 작업이 이 시간(분) 넘게 예전 인트라넷 자료를 살펴보지 않으면 멈춘 것으로 본다(15분마다 돌므로 세 번 거름) */
 export const SYNC_LATE_MIN = 50;
