@@ -65,6 +65,14 @@ const row = (html: string, n: number) => html.split("<tr").find((x) => x.include
 
 describe("신청 상세", () => {
   const open = (me: Member, n: number) => show("one", me, {}, { id: String(n) });
+  it("없는 신청의 주소는 안내와 함께 연차 첫 화면으로 보낸다. 대표는 직원별 연차가 첫 화면이다", async (t) => {
+    if (!up) return t.skip();
+    for (const [me, home] of [[staff, "/leave?"], [adm, "/leave?"], [ceo, "/leave/members?"]] as const) {
+      const e = await open(me, 999999999).then(() => "", (x: Error) => decodeURIComponent(x.message.replace(/\+/g, " ")));
+      expect(e.startsWith(`redirect ${home}`), e).toBe(true);
+      expect(e).toContain("신청 내역이 없습니다.");
+    }
+  });
   it("결재할 차례인 사람에게만 승인·반려 단추가 있다", async (t) => {
     if (!up) return t.skip();
     for (const [me, on] of [[lead, true], [staff, false], [adm, false], [ceo, false]] as const) {

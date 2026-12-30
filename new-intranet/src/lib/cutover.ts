@@ -5,8 +5,8 @@
  *
  * 전환 방식은 한 가지로 정해져 있다 (고르는 칸 없음):
  *   남김   = CUTOVER_KEEP (예약 화면도 이 글자를 그대로 보여 준다)
- *   비움   = 시험으로 입력한 업무 자료와 거기에 붙은 기록 (CUTOVER_WIPE)
- *   바뀜   = 프로젝트·견적 줄·지급요청·법인카드·직원·업체·클라이언트·비용 분류는 예전 인트라넷의 마지막 자료로
+ *   비움   = 새 인트라넷에만 입력한 업무 자료와 거기에 붙은 기록 (CUTOVER_WIPE)
+ *   바뀜   = 프로젝트·견적 줄·지급요청·법인카드·직원·업체(은행·계좌번호·예금주 포함)·클라이언트·비용 분류는 예전 인트라넷의 마지막 자료로
  *            (새 인트라넷에서 지웠던 프로젝트도 되살아난다. 그 뒤 2027년 번호부터 겹치거나 없는 번호에 새 번호를 붙인다)
  */
 import { HOLD_EXISTS_SQL, RESTORE_HOLD_MSG, restoreHeld } from "./restoreHold";
@@ -22,23 +22,15 @@ import { showStamp } from "./dates";
 import { BASE_LOST_DO, type CutPhase, SYNC_LATE_MIN, SYNC_NEXT, syncLate, type SyncPace, syncPace } from "./siteNotesText";
 
 /**
- * 전환 때 그대로 남는 것. 리저브 장부는 전환 전부터 실제로 쓰는 장부라 비우지 않는다(12-24 사용자 결정 「장부·현황은 지금부터」).
- * 장부가 가리키는 예전 인트라넷 클라이언트·프로젝트는 번호가 그대로라 전환 뒤에도 이어진다(전환 전에는 새 인트라넷에서만 만든 것을 고르지 못하게 막음).
+ * 전환 때 그대로 남는 것: 설정·비밀번호·변경 기록과, 예전 인트라넷에 칸이 없는 업체·분류·카드의 표시뿐이다.
+ * 업무 자료는 전환 전에 입력한 것을 하나도 남기지 않는다(사용자 결정 2026-12-31: 캘린더·리저브·행사 시간·참여 직원·연차·업체 계좌). 그런 표는 CUTOVER_WIPE 에 넣는다.
  */
 export const CUTOVER_KEEP_LIST: { label: string; tables: string[] }[] = [
   { label: "시스템 설정", tables: ["app_setting", "app_logo"] },
   { label: "새 인트라넷에서 바꾼 비밀번호", tables: ["app_member_auth"] },
   { label: "변경 기록", tables: ["app_audit_log"] },
-  { label: "업체에 나눠 채운 은행·계좌번호·예금주", tables: ["app_partner_account"] },
   { label: "업체 사업자등록번호·사용 중지", tables: ["app_partner_info"] },
   { label: "비용 분류·법인카드의 사용 중지 표시", tables: ["app_cate_off", "app_card_off"] },
-  { label: "리저브 장부", tables: ["app_reserve", "app_reserve_bill", "app_reserve_use"] },
-  // 직원 아이디로 가리킨다. 전환 뒤에도 아이디는 그대로다
-  { label: "연차 부여·신청 내역", tables: ["app_leave_member", "app_leave_lot", "app_leave_request", "app_leave_day", "app_leave_paper", "app_leave_paper_day"] },
-  // 행사일은 프로젝트에서 읽으므로 직접 추가한 것만. 새 인트라넷에서만 만든 프로젝트와의 연결은 전환이 푼다(repo/calendar.unlinkNativeProjects)
-  { label: "캘린더에 추가한 일정·공지·휴일", tables: ["app_calendar", "app_calendar_member"] },
-  // 표는 CUTOVER_WIPE 에 있다: 새 인트라넷에서 만든 프로젝트 것만 비운다
-  { label: "예전 인트라넷 프로젝트에 입력한 행사 시간·참여 직원", tables: [] },
 ];
 /** 화면·확인 창·전환 결과·변경 기록에 보이는 글. 따로 적지 않고 늘 위 목록에서 만든다(README 전환 표와는 tests/cutover-keep.test.ts 가 견준다) */
 export const CUTOVER_KEEP = CUTOVER_KEEP_LIST.map((x) => x.label).join(", ");
@@ -71,16 +63,29 @@ export type Cutover = {
   report: string | null;
 };
 /**
- * 전환 때 비우는 표와 화면에 보여 줄 이름. 모두 시험 자료의 번호에 붙어 있어, 남기면 같은 번호의 다른 자료에 잘못 붙는다.
+ * 전환 때 비우는 표와 화면에 보여 줄 이름. 전환 전에 새 인트라넷에만 입력한 자료이거나, 시험 자료의 번호에 붙어 있어 남기면 같은 번호의 다른 자료에 잘못 붙는 것이다.
+ * 이 순서로 비운다: 다른 표가 가리키는 표(연결 장치가 걸린 app_reserve·app_calendar·app_leave_request 등)는 가리키는 표 뒤에 둔다.
  * (결재 기록은 지급요청서 인쇄본의 결재란 이름에 쓰인다. 번호 발급 기록을 비우면 다음 번호는 남은 프로젝트의 가장 큰 번호 뒤로 이어진다.)
  */
 export const CUTOVER_WIPE: { table: string; label: string; where?: string; /** 행을 지우지 않고 이 칸만 비운다 */ set?: string; /** 지워질 건수로 보여 주지 않는다 */ quiet?: boolean }[] = [
   { table: "app_project_carry", label: "이월 확정·이월 안 함" },
   { table: "app_ledger", label: "회계 원장 대조표" },
   { table: "app_invoice_extra", label: "계산서 발행처·메모" },
-  // 예전 인트라넷·구버전 프로젝트는 번호가 그대로라 전환 뒤에도 같은 행사다. 캘린더에 추가한 일정처럼 남긴다
-  { table: "app_project_time", label: "행사 시간(새 인트라넷에서 만든 프로젝트 것만)", where: nativeSql("fone_project", "pro_num") },
-  { table: "app_project_member", label: "행사 참여 직원(새 인트라넷에서 만든 프로젝트 것만)", where: nativeSql("fone_project", "pro_num") },
+  { table: "app_project_time", label: "행사 시간" },
+  { table: "app_project_member", label: "행사 참여 직원" },
+  { table: "app_calendar_member", label: "캘린더 일정의 참여 직원", quiet: true },
+  { table: "app_calendar", label: "캘린더에 추가한 일정·공지·휴일" },
+  { table: "app_reserve_use", label: "리저브 사용 내역" },
+  { table: "app_reserve", label: "PO별 리저브" },
+  { table: "app_reserve_bill", label: "리저브 계산서" },
+  { table: "app_leave_member", label: "연차 입사일" },
+  { table: "app_leave_lot", label: "연차 부여·공제 내역" },
+  { table: "app_leave_day", label: "연차·휴가 신청 날짜", quiet: true },
+  { table: "app_leave_request", label: "연차·휴가 신청" },
+  { table: "app_leave_paper_day", label: "연차 사용촉진 문서의 날짜", quiet: true },
+  { table: "app_leave_paper", label: "연차 사용촉진 문서" },
+  // 비운 뒤 이 회차 끝에서 예전 인트라넷 계좌 칸으로 다시 나눈다(accounts.syncPartnerAccounts). 업체 칸은 「예전 인트라넷 것으로 바뀜」에 보인다
+  { table: "app_partner_account", label: "업체 은행·계좌번호·예금주", quiet: true },
   { table: "app_card_return", label: "프로젝트에서 떼어 낸 법인카드 표시" },
   { table: "app_line_order", label: "바꾼 견적 항목 순서" },
   ...PAYMENT_TABLES.map((t) =>
@@ -94,9 +99,8 @@ export const CUTOVER_WIPE: { table: string; label: string; where?: string; /** �
   { table: "app_project_code_seq", label: "프로젝트 번호 발급 기록" },
   // 새 인트라넷에서 지운 예전 프로젝트 기록: 15분 가져오기가 다시 넣지 않게만 쓴다. 전환하면 그 프로젝트도 모두 되살아나므로(사용자 결정 2026-12-29) 비운다
   { table: "app_project_gone", label: "삭제한 예전 프로젝트 기록", quiet: true },
-  // 만든 자료의 주소(/projects/12 등)가 시험 자료를 가리키므로 비운다. 리저브 장부는 남으므로 장부를 만든 표도 남긴다: 지우면 전환 전에 연 화면을 다시 보낼 때 장부에 두 번 등록된다.
-  // 남길 것은 저장과 함께 적은 표시(kept, sql/099)로 정한다. 주소는 그 표시가 없던 버전이 적은 줄에만 필요하다(표는 이틀 뒤 지워진다)
-  { table: "app_submit_token", label: "두 번 눌림 방지 표", where: "kept = 0 AND COALESCE(made_url, '') NOT LIKE '/reserve%'", quiet: true },
+  // 만든 자료의 주소(/projects/12 등)가 비워진 자료를 가리킨다. 전환 전에 연 화면의 저장은 dataEpoch 가 받지 않으므로 지워도 두 번 등록되지 않는다
+  { table: "app_submit_token", label: "두 번 눌림 방지 표", quiet: true },
 ];
 /** CUTOVER_WIPE 한 항목을 비우는 문장 */
 export const wipeSql = ({ table, where, set }: (typeof CUTOVER_WIPE)[number]) =>
@@ -280,7 +284,7 @@ export async function cancelCutover(seen: string, alsoDo?: Also): Promise<string
 /** 「이 덤프까지 반영했다」는 회차 기록의 글. 멈춘 전환의 기준을 확인할 때 이 글을 찾으므로(cutoverBase) 바꾸지 않는다 */
 export const importedNote = (ref: string) => `${dumpWhen(ref)} 자료까지 반영`;
 /**
- * 전환의 기준: 처음 시작하기 바로 앞에 반영돼 있던 덤프. 새 인트라넷에서 바꾼 비밀번호·업체 계좌를 이것과 견주어 가린다.
+ * 전환의 기준: 처음 시작하기 바로 앞에 반영돼 있던 덤프. 새 인트라넷에서 바꾼 비밀번호와 같은 업체인지를 이것과 견주어 가린다.
  * 멈춘 전환을 다시 할 때는 처음 적은 것을 쓴다. 적혀 있지 않으면(sql/106 전에 멈춤) 지금 imported_ref 를 그대로 믿을 수 없다:
  * 예전 버전은 완료하기 전에 그 값을 전환에 쓴 덤프로 올렸다. 마지막으로 마친 가져오기의 기록이 같은 덤프를 말하면 올린 적이 없는 것이다
  * (전환은 그 기록을 비운 뒤에 값을 올렸고, 멈춘 동안에는 그 기록을 적지 않는다). 확정할 수 없으면 null

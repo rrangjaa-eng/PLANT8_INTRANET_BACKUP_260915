@@ -155,12 +155,12 @@ async function ProjectTab({ me }: { me: Awaited<ReturnType<typeof requireUser>> 
   );
 }
 
-/** 기존 수기 입력분(2026 이후 프로젝트): 장부에 이관했는지 금액으로 견준다. 프로젝트 계산서 칸은 전환 때 정리(12-24 결정) */
+/** 기존 수기 입력분(2026 이후 프로젝트): 장부에 이관했는지 금액으로 견준다. 프로젝트 계산서 칸은 전환 뒤 이관을 마치고 정리한다 */
 async function ManualTab() {
   const list = await manualReserveLines();
   return (
     <>
-      <p className="muted">행사명에 Reserve·리저브가 포함된 2026년 이후 프로젝트입니다. 계산서를 등록할 때 「이관 원본 프로젝트」로 선택하면 이관 완료로 봅니다. 프로젝트의 계산서 칸은 전환 때 정리합니다.</p>
+      <p className="muted">행사명에 Reserve·리저브가 포함된 2026년 이후 프로젝트입니다. 계산서를 등록할 때 「이관 원본 프로젝트」로 선택하면 이관 완료로 봅니다.</p>
       <div className="tbl-wrap">
         <table>
           <thead><tr><th>프로젝트</th><th>클라이언트</th><th>계산서 내역</th><th className="n">계산서 합계</th><th className="n">이관액</th><th>이관 여부</th><th><span className="sr">처리</span></th></tr></thead>

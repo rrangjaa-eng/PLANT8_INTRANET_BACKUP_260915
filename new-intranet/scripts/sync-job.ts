@@ -21,7 +21,6 @@ import zlib from "node:zlib";
 import bcrypt from "bcryptjs";
 import mysql from "mysql2/promise";
 import { dropCutoverFiles } from "../src/lib/cutoverFiles";
-import { unlinkNativeProjects } from "../src/lib/repo/calendar";
 import { connectionOptions, pool, nowKst, tx, type Db } from "../src/lib/db";
 import { applyAppTables, rehash } from "./dbSetup";
 import { fitOldTables, MIGRATE_LOCK, MIGRATE_WAIT_SEC, oldTablesWhole } from "../src/lib/schema";
@@ -366,24 +365,16 @@ async function backup(project: string, instance: string) {
  * 넘어가는 날(deploy/cutover.sh): 시험 삼아 넣은 자료를 모두 버리고 예전 인트라넷 자료로 통째로 바꾼다.
  * 옛 표는 덤프 그대로가 되고(새 인트라넷에서 입력한 줄은 사라진다), 그 뒤 구버전(cafe24) 자료를 다시 넣는다.
  * 시스템 설정 화면(자료 가져오기·전환)에서 예약하면 다음 회차가 이것을 실행한다. 명령줄에서는 FULL_REPLACE=1.
- * 방식은 한 가지다(src/lib/cutover.ts 머리말): 시스템 설정·이 시스템에서 바꾼 비밀번호·변경 기록·업체에 나눠 채운 계좌는 남기고,
- * 시험 자료의 번호에 붙은 기록(CUTOVER_WIPE)은 비운다.
+ * 방식은 한 가지다(src/lib/cutover.ts 머리말): CUTOVER_KEEP_LIST 는 남기고, 새 인트라넷에만 입력한 자료와 거기에 붙은 기록(CUTOVER_WIPE)은 비운다.
  * 끝나면 app_cutover 에 '끝남'으로 적고, 그 뒤 회차는 아무것도 하지 않는다(자동 가져오기 멈춤).
  */
 /**
- * 전환 때 업체의 은행·계좌번호·예금주(app_partner_account) 다루기 (이 시스템에서 고친 계좌는 가져간다).
- * 떠 두는 표 app_partner_account_keep 은 sql/020 마이그레이션으로 늘 있고 평소에는 비어 있다(실행 중에 표를 만들거나 바꾸지 않는다).
- * keepPartnerAccounts: 옛 표를 바꾸기 전에 나눈 값과 그때의 업체 이름·옛 계좌 칸(live_raw)을 떠 두고,
- *   마지막 가져오기 기준(<DB>_aws)의 옛 칸 값(base_raw)을 함께 적는다.
- *   떠 둔 것은 전환이 끝날 때까지 지우지도 고치지도 않는다(clearPartnerKeep). 멈춘 전환을 다시 하면 처음 떠 둔 그것을 그대로 쓴다:
- *   그때 DB 는 이미 덤프로 바뀌어, 다시 뜨면 예전 계좌를 「이 시스템에서 고친 계좌」로 잘못 보아 새 계좌를 덮는다.
- * finishCutoverDone: 떠 둔 것과 기준 DB 는 「완료」로 적은 뒤에만 지운다. checkPartnerBase: 둘 다 없으면 바꾸기 전에 멈춘다.
- * carryPartnerAccounts: 옛 표와 구버전 자료를 다시 넣은 뒤에 부른다. 한 트랜잭션. 떠 둔 것은 읽기만 하므로 몇 번 불러도 같다.
- *  - 이 시스템에서 고친 계좌(EDITED)만 되살리고 예전 한 칸도 그 값으로 맞춘다.
- *  - 업체 번호가 같고 이름이 떠 둘 때 이름 또는 지난 기준 이름과 같을 때만 붙인다. 번호가 다른 업체에 다시 쓰였으면 붙이지 않고, 그 번호에 남은 나눈 값도 치워 덤프 값으로 다시 나누게 한다.
- *  - 고치지 않은 계좌는 되살리지 않는다. 예전 인트라넷에서 그 뒤에 바뀌었으면 덤프 값이 더 새것이고,
- *    나눈 값은 이 작업 회차 끝(main)에서 덤프 값으로 다시 나눈다(accounts.ts syncPartnerAccounts).
- *  - 시험으로 만들었다 사라진 업체의 값은 치운다.
+ * 전환 때 업체 다루기. 은행·계좌번호·예금주는 새 인트라넷에서 고친 것까지 비우고 예전 인트라넷 계좌 칸으로 다시 나눈다(사용자 결정 2026-12-31).
+ * 사업자등록번호·사용 중지(app_partner_info)는 이 시스템에만 있어 남기되, 번호가 다른 업체에 다시 쓰였으면 붙이지 않는다. 그것을 가리려고 이름만 적어 둔다.
+ * keepPartnerNames: 옛 표를 바꾸기 전에 그때의 업체 이름(com_name)과 마지막 가져오기 기준(<DB>_aws)의 이름(base_name)을 적는다.
+ *   전환이 끝날 때까지 고치지 않는다. 멈춘 전환을 다시 하면 처음 적은 그것을 쓴다: 그때 DB 는 이미 덤프로 바뀌어, 다시 적으면 다른 업체도 같은 업체로 보인다.
+ * tidyPartnerInfo: 옛 표와 구버전 자료를 다시 넣은 뒤에 부른다. 없어진 업체와 다른 업체가 된 번호의 것을 치운다. 몇 번 불러도 같다.
+ * finishCutoverDone: 적어 둔 이름과 기준 DB 는 「완료」로 적은 뒤에만 지운다.
  */
 async function tableExists(database: string, table: string) {
   const [x] = await pool().query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?", [database, table]);
@@ -396,99 +387,37 @@ async function tableExists(database: string, table: string) {
  */
 const SAME_PARTNER =
   `(${teamNameSql("P.company")} <> '' AND (${teamNameSql("P.company")} = ${teamNameSql("K.com_name")} OR (K.has_base = 1 AND ${teamNameSql("P.company")} = ${teamNameSql("K.base_name")})))`;
-/** 두 계좌 글자가 같은가. 가져오기(syncMerge.same)처럼 대소문자까지 가린다: 예금주를 ABC → abc 로 고친 것도 고친 것이다 */
-const sameRaw = (a: string, b: string) => `(BINARY COALESCE(${a}, '') = BINARY COALESCE(${b}, ''))`;
-/** 떠 둔 줄(K)이 이 시스템에서 고친 계좌인가: 나눈 값이 바꾸기 전 계좌 칸과 같고(낡지 않음), 그 값이 지난 가져오기 기준과 다르거나 기준에 없는 업체 */
-const EDITED = `(K.has_live = 1 AND ${sameRaw("K.raw", "K.live_raw")} AND NOT (K.has_base = 1 AND ${sameRaw("K.raw", "K.base_raw")}))`;
-/** 떠 둔 것이 있는가 */
-async function partnerKept(): Promise<boolean> {
-  const [r] = await pool().query("SELECT EXISTS (SELECT 1 FROM app_partner_account_keep) OR EXISTS (SELECT 1 FROM app_partner_info WHERE com_name IS NOT NULL) k");
-  return Number((r as { k: number }[])[0].k) === 1;
-}
-/**
- * 업체 계좌를 어디서 고쳤는지 가릴 자료(떠 둔 줄 또는 지난 기준)가 있는지 본다. 아무것도 바꾸기 전에 부른다(읽기만).
- * 둘 다 없으면 모든 업체가 「기준에 없음 = 이 시스템에서 고침」이 되어 옛 계좌가 덤프의 새 계좌를 덮으므로, 넘겨짚지 않고 멈춘다.
- */
-export async function checkPartnerBase(base: string, resuming: boolean) {
-  if (await tableExists(base, "fone_partners")) return;
-  const has = async (sql: string) => ((await pool().query(sql))[0] as unknown[]).length > 0;
-  if (resuming && (await has("SELECT 1 FROM app_partner_account_keep WHERE has_base = 1 LIMIT 1"))) return;
-  if (!(await has("SELECT 1 FROM app_partner_account LIMIT 1"))) return;
-  throw new Error(
-    `업체 계좌를 어느 쪽에서 고쳤는지 가릴 지난 기준(${base})${resuming ? "과 앞 전환이 떠 둔 계좌가" : "이"} 없어 전환하지 않았습니다. 그대로 바꾸면 예전 인트라넷에서 바뀐 계좌가 옛 계좌로 되돌아갈 수 있습니다. 시스템 담당에게 알려 주세요`,
-  );
-}
-/** resuming: 멈춘 전환을 다시 하는 중. 아니면 남아 있는 것은 지난 전환 것이라 버리고 새로 뜬다. 한 트랜잭션이라 반만 뜬 채 남지 않는다 */
-export async function keepPartnerAccounts(base: string, resuming: boolean) {
-  if (resuming && (await partnerKept())) return;
+/** resuming: 멈춘 전환을 다시 하는 중. 아니면 남아 있는 것은 지난 전환 것이라 버리고 새로 적는다. 한 트랜잭션이라 반만 적은 채 남지 않는다 */
+export async function keepPartnerNames(base: string, resuming: boolean) {
+  if (resuming) {
+    const [r] = await pool().query("SELECT EXISTS (SELECT 1 FROM app_partner_info WHERE com_name IS NOT NULL) k");
+    if (Number((r as { k: number }[])[0].k) === 1) return;
+  }
   const hasBase = await tableExists(base, "fone_partners");
   await tx(async (c) => {
     await clearPartnerKeep(c);
-    await c.query(
-      `INSERT INTO app_partner_account_keep (partner_num, com_name, bank, account_no, holder, raw, sure, note, updated_at, live_raw, has_live)
-       SELECT A.partner_num, P.company, A.bank, A.account_no, A.holder, A.raw, A.sure, A.note, A.updated_at, P.account_number, P.num IS NOT NULL
-       FROM app_partner_account A LEFT JOIN fone_partners P ON P.num = A.partner_num`,
-    );
-    // 업체의 사업자등록번호·사용 중지(app_partner_info)는 이 시스템에만 있는 값이라 표를 그대로 두고, 바꾸기 전 이름만 적어 둔다(업체가 없으면 '')
+    // 업체가 없으면 '' 로 적는다
     await c.query("UPDATE app_partner_info K LEFT JOIN fone_partners P ON P.num = K.partner_num SET K.com_name = COALESCE(P.company, '')");
-    if (!hasBase) return;
-    await c.query(
-      `UPDATE app_partner_account_keep K JOIN \`${base}\`.fone_partners B ON B.num = K.partner_num SET K.base_raw = B.account_number, K.base_name = B.company, K.has_base = 1`,
-    );
-    await c.query(`UPDATE app_partner_info K JOIN \`${base}\`.fone_partners B ON B.num = K.partner_num SET K.base_name = B.company, K.has_base = 1`);
+    if (hasBase) await c.query(`UPDATE app_partner_info K JOIN \`${base}\`.fone_partners B ON B.num = K.partner_num SET K.base_name = B.company, K.has_base = 1`);
   });
 }
-/** 떠 둔 것을 비운다: 전환이 끝났거나, 옛 표를 바꾸기 전에 멈췄을 때. 멈춘 전환을 다시 할 때 쓰므로 그 밖에는 비우지 않는다 */
+/**
+ * 적어 둔 업체 이름을 비운다: 전환이 끝났거나, 옛 표를 바꾸기 전에 멈췄을 때. 멈춘 전환을 다시 할 때 쓰므로 그 밖에는 비우지 않는다.
+ * app_partner_account_keep 은 12-31 전 버전이 계좌를 떠 두던 표다. 이제 쓰지 않지만, 되살린 옛 DB 에 계좌 사본이 남아 있지 않게 함께 비운다
+ */
 export async function clearPartnerKeep(c: Db = pool()) {
   await c.query("DELETE FROM app_partner_account_keep");
   await c.query("UPDATE app_partner_info SET com_name = NULL, base_name = NULL, has_base = 0 WHERE com_name IS NOT NULL OR has_base = 1");
 }
-export async function carryPartnerAccounts() {
-  const c = await pool().getConnection();
-  const n = (x: unknown) => (x as { affectedRows: number }).affectedRows;
-  let kept = 0, fresh = 0, other = 0, gone = 0, infoGone = 0;
-  try {
-    await c.beginTransaction();
-    const [un] = await c.query(`SELECT COUNT(*) n FROM app_partner_account_keep K WHERE NOT ${EDITED}`);
-    fresh = Number((un as { n: number }[])[0].n);
-    // 번호는 같은데 다른 업체가 된 곳: 붙이지 않고, 남아 있던 나눈 값도 치운다
-    const [mis] = await c.query(
-      `DELETE A FROM app_partner_account A JOIN app_partner_account_keep K ON K.partner_num = A.partner_num
-       JOIN fone_partners P ON P.num = K.partner_num WHERE NOT (${SAME_PARTNER})`,
-    );
-    other = n(mis);
-    await c.query(
-      `REPLACE INTO app_partner_account (partner_num, bank, account_no, holder, raw, sure, note, updated_at)
-       SELECT K.partner_num, K.bank, K.account_no, K.holder, K.raw, K.sure, K.note, K.updated_at
-       FROM app_partner_account_keep K JOIN fone_partners P ON P.num = K.partner_num AND ${SAME_PARTNER} WHERE ${EDITED}`,
-    );
-    const [set] = await c.query(
-      `UPDATE fone_partners P JOIN app_partner_account_keep K ON K.partner_num = P.num AND ${SAME_PARTNER}
-       SET P.account_number = K.raw
-       WHERE ${EDITED} AND K.raw IS NOT NULL AND NOT ${sameRaw("K.raw", "P.account_number")}`,
-    );
-    kept = n(set);
-    // 사업자등록번호·사용 중지: 없어진 업체와, 번호는 같은데 다른 업체가 된 곳에는 남기지 않는다
-    const [info] = await c.query(
-      `DELETE K FROM app_partner_info K LEFT JOIN fone_partners P ON P.num = K.partner_num WHERE P.num IS NULL OR (K.com_name IS NOT NULL AND NOT (${SAME_PARTNER}))`,
-    );
-    infoGone = n(info);
-    const [g] = await c.query("DELETE A FROM app_partner_account A LEFT JOIN fone_partners P ON P.num = A.partner_num WHERE P.num IS NULL");
-    gone = n(g);
-    await c.commit();
-  } catch (e) {
-    await c.rollback().catch(() => {});
-    throw e;
-  } finally {
-    c.release();
-  }
-  log(
-    `업체 계좌: 새 인트라넷에서 고친 값은 그대로 둠(예전 칸도 맞춘 곳 ${kept}), 고치지 않은 ${fresh}곳은 예전 인트라넷 값을 따름, 번호는 같고 업체 이름이 달라 붙이지 않은 ${other}곳, 사라진 업체 ${gone}곳 치움. 사업자등록번호·사용 중지를 치운 업체 ${infoGone}곳`,
+export async function tidyPartnerInfo() {
+  const [r] = await pool().query(
+    `DELETE K FROM app_partner_info K LEFT JOIN fone_partners P ON P.num = K.partner_num WHERE P.num IS NULL OR (K.com_name IS NOT NULL AND NOT (${SAME_PARTNER}))`,
   );
+  log(`업체 사업자등록번호·사용 중지: 없어졌거나 번호가 다른 업체에 다시 쓰인 ${(r as { affectedRows: number }).affectedRows}곳 치움. 은행·계좌번호·예금주는 예전 인트라넷 값으로 다시 나눔`);
 }
 
 /**
- * 전환을 「완료」로 적고, 그 뒤에야 다시 할 때 쓰는 것(떠 둔 업체 계좌·지난 기준 DB)을 지운다.
+ * 전환을 「완료」로 적고, 그 뒤에야 다시 할 때 쓰는 것(적어 둔 업체 이름·지난 기준 DB)을 지운다.
  * 지우기가 실패해도 전환은 끝난 것이라 경고만 남긴다(한 달 뒤 정리가 다시 지운다).
  * imported: 바꾼 덤프를 「반영함」으로 적는 일. 실패해도 다음 회차의 감시가 전환에 쓴 덤프로 다시 적는다(seeOldDumps)
  */
@@ -499,7 +428,7 @@ export async function finishCutoverDone(msg: string, base: string, imported: () 
     await clearPartnerKeep();
     await pool().query(`DROP DATABASE IF EXISTS \`${base}\``);
   } catch (e) {
-    warn(`전환은 끝났지만 떠 둔 업체 계좌·지난 기준(${base})을 지우지 못했습니다(한 달 뒤 정리가 지웁니다): ${errorSummary(e)}`);
+    warn(`전환은 끝났지만 적어 둔 업체 이름·지난 기준(${base})을 지우지 못했습니다(한 달 뒤 정리가 지웁니다): ${errorSummary(e)}`);
   }
 }
 
@@ -613,9 +542,9 @@ let replaced = false;
 
 /**
  * 전환이 쓸 두 자료를 갖춘다: 마지막으로 반영한 덤프(last → base)와 바꿀 덤프(ref → stage). 업무 자료는 건드리지 않는다. 갖추지 못하면 던진다.
- * 업체 이름·계좌·직원 비밀번호 가운데 「새 인트라넷에서 고친 것」은 마지막으로 반영한 덤프와 견주어 가린다. 그 기준이 없거나 다른 덤프면(DB 를 되살린 직후 등)
- * 예전 인트라넷에서 바꾼 계좌를 옛 값으로 덮거나 새 인트라넷에서 바꾼 비밀번호를 예전 것으로 되돌리므로, 아무것도 바꾸기 전에 갖춘다.
- * 멈춘 전환을 다시 할 때도(resuming) 갖춘다: 떠 둔 업체 계좌는 비밀번호를 가려 주지 않는다
+ * 업체 이름·직원 비밀번호 가운데 「새 인트라넷에서 고친 것」은 마지막으로 반영한 덤프와 견주어 가린다. 그 기준이 없거나 다른 덤프면(DB 를 되살린 직후 등)
+ * 남길 사업자등록번호를 잃거나 새 인트라넷에서 바꾼 비밀번호를 예전 것으로 되돌리므로, 아무것도 바꾸기 전에 갖춘다.
+ * 멈춘 전환을 다시 할 때도(resuming) 갖춘다: 적어 둔 업체 이름은 비밀번호를 가려 주지 않는다
  */
 export async function cutoverSources(x: DumpCtx, ref: string, last: string, resuming = false) {
   const names = syncDbs(x.database);
@@ -630,7 +559,6 @@ export async function cutoverSources(x: DumpCtx, ref: string, last: string, resu
       c.release();
     }
   }
-  await checkPartnerBase(names.base, resuming);
   if ((await receiveDump(x, ref, names.stage)) === "busy") throw new Error(busy);
   await checkPasswordBase(names, resuming);
 }
@@ -655,8 +583,7 @@ async function fullReplace(
   await keepDump(a.bucket, a.dumps, a.ref);
   log("바꾸기 전 백업을 만듭니다");
   await backup(a.project, a.instance);
-  // 업체 계좌 나눈 값은 바꾸는 동안 화면이 다시 나눠 덮을 수 있어 먼저 따로 떠 둔다
-  await keepPartnerAccounts(a.names.base, a.resuming);
+  await keepPartnerNames(a.names.base, a.resuming);
   // 바꾸기 전 비밀번호 칸의 지문을 적어 둔다: 바꾼 뒤 달라진 직원은 예전 인트라넷에서 마지막으로 비밀번호를 바꾼 사람이다(notePasswordsBefore 머리말)
   await notePasswordsBefore(a.resuming);
   // 멈춘 전환을 다시 하는 것이면 앞 시도가 끝에 건 중복·연결 장치를 먼저 뺀다. 덤프가 옛 표를 지우고 다시 만들 때 막히거나 어긋나지 않게
@@ -681,7 +608,7 @@ async function fullReplace(
 
 /**
  * 전환 본체: 덤프로 옛 표를 바꾸고 지문이 맞은 뒤의 DB 일 전부.
- * 빈 날짜·바꿔 적은 기호 → 비밀번호 맞추기 → 시험 자료 비우기 → 구버전 자료 → 새 번호 시작 → 겹치거나 없는 프로젝트 번호 → 업체 계좌 → 옛 값 정리 →
+ * 빈 날짜·바꿔 적은 기호 → 비밀번호 맞추기 → 시험 자료 비우기 → 구버전 자료 → 새 번호 시작 → 겹치거나 없는 프로젝트 번호 → 남길 업체 정보 → 옛 값 정리 →
  * 연결 표·전환 뒤 장치 → 평문 비밀번호 비우기 → 전환 사진·대조표 → 변경 기록. 클라우드(버킷·Cloud SQL) 일은 steps 로만 받아
  * tests/cutover-body.test.ts 가 로컬 DB 에서 이 순서 그대로 돌려 본다.
  */
@@ -715,15 +642,13 @@ export async function cutoverBody(
     else changed++;
   }
   log(`비밀번호: 새 직원 ${r.made}명 만듦, 예전 인트라넷에서 방금 바뀐 ${changed}명 맞춤, 양쪽에서 바꿔 새 인트라넷 것을 둔 ${own}명, 나머지는 그대로`);
-  // 시험 자료의 번호에 붙은 기록은 비운다. 시스템 설정(app_setting)·변경 기록(app_audit_log)·비밀번호(app_member_auth)는 남긴다
+  // 새 인트라넷에만 입력한 자료와 거기에 붙은 기록은 비운다. 남기는 것은 CUTOVER_KEEP_LIST
   log(`시험 기간의 증빙 ${await dropCutoverFiles()}개를 뗌(내용은 며칠 뒤 지움)`);
-  // 남기는 캘린더 일정이 없어질 프로젝트(새 인트라넷에서만 만든 것)를 가리키던 연결을 푼다
-  log(`캘린더 일정의 관련 행사 연결 ${await unlinkNativeProjects()}건을 풂`);
   for (const w of CUTOVER_WIPE) {
     await pool().query(wipeSql(w));
     log(`비움: ${w.table}`);
   }
-  // 지난 기준(base)은 여기서 버리지 않는다: 이 뒤에서 멈추면 다시 할 때 업체 계좌를 가리는 데 쓴다(finishCutoverDone 이 완료 뒤 지운다).
+  // 지난 기준(base)은 여기서 버리지 않는다: 이 뒤에서 멈추면 다시 할 때 비밀번호를 가리는 데 쓴다(finishCutoverDone 이 완료 뒤 지운다).
   // 걸러 받은 이번 덤프(stage)는 「전환에 쓴 예전 인트라넷 자료」로 한 달 남겨 대조표와 전환 뒤 감시(watchAfterCutover)가 쓴다
   // 구버전 자료를 다시 넣는다(번호 기록을 새로 하고, 구버전 페이먼트에 붙은 기록을 새 번호로 옮긴다)
   // 전환 뒤 자료는 마지막 모습이라 확인표가 어긋나면 끝남으로 치지 않는다(다시 예약하면 처음부터 다시 넣고 다시 확인한다)
@@ -746,7 +671,7 @@ export async function cutoverBody(
   } finally {
     settle.release();
   }
-  await carryPartnerAccounts();
+  await tidyPartnerInfo();
   // 옛 표에 섞인 값(승인·PO 칸 빈칸, 카드 구분 옛 이름, 줄 상태, 공통 칸, 팀·국·아이디 빈칸, 줄 번호·계산서 빈 줄·날짜 모양)을 한 모양으로.
   // 전환 때만 한다(가져오기 중엔 옛 승인을 막게 된다). 팀 이름은 설정의 팀 목록 글자로 맞춘다
   const nv = await normalizeLegacyValues(pool(), allSubteamsOf(await getSettings()));
@@ -993,10 +918,10 @@ export async function work(project: string, bucket: string, instance: string, da
       });
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
-      // 옛 표를 바꾸기 전에 멈췄으면 떠 둔 업체 계좌도 버린다. 남기면 다음 전환이 그 사이 직원이 고친 계좌 대신 이 옛 사본을 되돌린다.
-      // 멈춘 전환을 다시 하는 중이면 버리지 않는다: 그 사본은 처음 바꾸기 전에 뜬 것이고, 지금 DB는 반쯤 바뀌어 다시 뜰 수 없다
+      // 옛 표를 바꾸기 전에 멈췄으면 적어 둔 업체 이름도 버린다. 남기면 다음 전환이 그 사이 바뀐 이름 대신 이 옛 이름으로 같은 업체인지 가린다.
+      // 멈춘 전환을 다시 하는 중이면 버리지 않는다: 그것은 처음 바꾸기 전에 적은 것이고, 지금 DB는 반쯤 바뀌어 다시 적을 수 없다
       if (!replaced && !halfway) {
-        await clearPartnerKeep().catch((x) => log(`떠 둔 업체 계좌·이름을 비우지 못함: ${x instanceof Error ? x.message : x}`));
+        await clearPartnerKeep().catch((x) => log(`적어 둔 업체 이름을 비우지 못함: ${x instanceof Error ? x.message : x}`));
         await clearPasswordNotes().catch((x) => log(`비밀번호 기준을 비우지 못함: ${x instanceof Error ? x.message : x}`)); // 같은 까닭(sql/023)
       }
       const where = e instanceof NoCutoverBase ? "이번에는 아무것도 바꾸지 않았습니다." : replaced

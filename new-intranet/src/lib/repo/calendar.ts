@@ -9,7 +9,6 @@ import { seeProjectWhere } from "../roleSql";
 import { FormError, GoneForm } from "../form";
 import { eventEndIso, isoOf, parseYmd, showDates, splitProjectDate } from "../dates";
 import { eventEndSql, sqlDate } from "../sort";
-import { nativeSql } from "../origin";
 import { checkSeen, lockFresh } from "../fresh";
 import { STALE_DELETE, verOf } from "../ver";
 import { showTimes } from "../eventTime";
@@ -212,6 +211,3 @@ export async function unlinkProject(num: number, c: Db): Promise<CalRow[]> {
   if (list.length) await exec("UPDATE app_calendar SET pro_num = NULL WHERE id IN (?)", [list.map((x) => x.id)], c);
   return list;
 }
-/** 전환 때: 새 인트라넷에서만 만든 프로젝트는 없어지므로 그 연결을 푼다(번호가 뒤에 다른 프로젝트에 붙지 않게). 구버전 번호 기록이 비워지기 전에 부른다 */
-export const unlinkNativeProjects = async (c: Db = pool()): Promise<number> =>
-  (await exec(`UPDATE app_calendar SET pro_num = NULL WHERE pro_num IS NOT NULL AND ${nativeSql("fone_project", "pro_num")}`, [], c)).affectedRows;

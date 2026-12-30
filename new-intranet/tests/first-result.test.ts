@@ -97,7 +97,7 @@ beforeAll(async () => {
   await wipe();
   for (const m of [owner, staff])
     await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?, ?, ?, ?, ?, 1)", [m.neo_id, m.neo_name, m.neo_team, m.neo_subteam, m.neo_manager]);
-  // 비어 있는 번호를 직접 정한다: 오래 쓴 시험 DB 는 자동 번호가 1,000,000 을 넘어 새 인트라넷에서만 만든 것이 되고, 전환 전에는 리저브에 고를 수 없다
+  // 비어 있는 번호를 직접 정한다: 오래 쓴 시험 DB 는 자동 번호가 1,000,000 을 넘어 새 인트라넷에서만 만든 것이 된다. 직원이 보통 쓰는 예전 인트라넷 프로젝트로 시험한다
   const used = new Set((await rows<{ n: number }>("SELECT pro_num n FROM fone_project WHERE pro_num BETWEEN 900000 AND 999999")).map((r) => r.n));
   let free = 999999;
   while (used.has(free)) free--;

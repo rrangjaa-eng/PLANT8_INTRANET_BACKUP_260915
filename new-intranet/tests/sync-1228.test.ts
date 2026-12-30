@@ -260,10 +260,10 @@ describe("전환", () => {
     await work();
     expect((await getCutover())?.status).toBe("done");
     expect(await partner(1)).toEqual({ c: "하나", a: "국민 11113333 하나" });
-    expect(await partner(2)).toEqual({ c: "두울", a: "신한 22220000 두울" });
+    expect(await partner(2)).toEqual({ c: "두울", a: "국민 22222222 두울" }); // 새 인트라넷에서 고친 계좌는 가져가지 않는다(사용자 결정 2026-12-31)
     expect(await info()).toEqual([1, 2, 3]); // 이름만 고친 3은 남고, 다른 업체가 된 4·5는 치운다
-    expect((await all<{ n: number }>(`SELECT partner_num - ${N0} n FROM ${T(LIVE, "app_partner_account")} WHERE partner_num > ${N0} ORDER BY 1`)).map((x) => x.n)).toEqual([1, 2, 3]);
-    // 끝나면 떠 둔 것은 비운다
+    expect(await all(`SELECT 1 FROM ${T(LIVE, "app_partner_account")}`)).toEqual([]); // 회차 끝(runOnce)에서 예전 인트라넷 값으로 다시 나눈다
+    // 끝나면 적어 둔 것은 비운다
     expect(await all(`SELECT * FROM ${T(LIVE, "app_partner_account_keep")}`)).toEqual([]);
     expect(await all(`SELECT 1 FROM ${T(LIVE, "app_partner_info")} WHERE com_name IS NOT NULL OR has_base = 1`)).toEqual([]);
   }, 180_000);

@@ -10,7 +10,7 @@ import { showDate } from "@/lib/dates";
 import { daysText, LEAVE_KINDS } from "@/lib/leaveRules";
 import { leaveNo, leaveSigns, periodDays } from "@/lib/leaveSheet";
 import { personName } from "@/lib/personName";
-import { getLeave, LEAVE_GONE, myTurn, seesLeave } from "@/lib/repo/leave";
+import { getLeave, leaveHome, myTurn, seesLeave } from "@/lib/repo/leave";
 import { leaveSheet } from "@/lib/repo/leaveSheet";
 import { logoOf } from "@/lib/siteLogo";
 import { Flash } from "@/components/Flash";
@@ -35,7 +35,7 @@ export default async function LeavePage({ params, searchParams }: { params: Prom
 async function leaveView(me: Member, id: number, q: Record<string, string>, st: Settings) {
   const req = id ? await getLeave(id) : undefined;
   // 볼 수 없는 신청은 없는 신청과 같은 답: 번호를 바꿔 넣어 다른 사람의 신청이 있는지 알 수 없게
-  if (!req || !seesLeave(me, req)) redirect(withMsg("/leave", LEAVE_GONE, "error"));
+  if (!req || !seesLeave(me, req)) redirect(withMsg(leaveHome(me), "신청 내역이 없습니다.", "error"));
   const sheet = await leaveSheet(req, me), { r, skipped, leftAfter, nextAfter } = sheet, signs = leaveSigns(r, r.turn), mine = !!(await myTurn(me, r)), here = `/leave/${r.id}`;
   const group = LEAVE_KINDS[r.kind].group, live = r.status === "대기" || r.status === "승인";
   const [list, listName] = sameId(me.neo_id, r.neo_id) ? ["/leave", "내 연차"] : isMgmt(me) ? ["/leave/all", "전체 신청"] : ["/inbox", "결재 대기"];

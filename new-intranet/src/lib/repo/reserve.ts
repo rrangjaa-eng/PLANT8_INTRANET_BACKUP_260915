@@ -8,17 +8,15 @@ import { exec, nowKst, one, pool, rows, type Db } from "../db";
 import type { Member } from "../roles";
 import { FormError, GoneForm } from "../form";
 import { inMenuLock } from "../settings";
-import { nativeSql, originOf } from "../origin";
 import { invoiceExtraSql, invoiceItems, type InvoiceItem } from "../invoices";
 import { leadingAmount } from "../money";
 import { checkSeen, lockFresh } from "../fresh";
 import { STALE_DELETE, verJoin, verOf } from "../ver";
 import {
-  BILL_CHANGED, TARGET_CHANGED, checkAmountEdit, checkSplit, checkUse, checkUseRemoval, LAST_RESERVE, CLIENT_NATIVE_WAIT, clientKeptOnCutover, PROJECT_NATIVE_WAIT, RESERVE_CLIENT_REFS, RESERVE_CLOSED, reserveLeft, reserveLeftSql,
+  BILL_CHANGED, TARGET_CHANGED, checkAmountEdit, checkSplit, checkUse, checkUseRemoval, LAST_RESERVE, RESERVE_CLIENT_REFS, RESERVE_CLOSED, reserveLeft, reserveLeftSql,
   reserveWordSql, type ReserveUse, type UseKind, type UseState,
   BILL_GONE, RESERVE_GONE,
 } from "../reserveRules";
-import { cutoverDone } from "../cutover";
 
 export type ProjectRef = { pro_num: number | null; project_name: string | null; subteam: string | null; common_project: string | null; gone: number };
 export type Bill = {
@@ -236,14 +234,11 @@ const write = <T>(fn: (c: PoolConnection) => Promise<T>) =>
     return fn(c);
   });
 
-/** 전환 전이면 새 인트라넷에서만 만든 클라이언트·프로젝트를 막는다(전환 때 없어짐) */
 async function checkClient(clientNum: number, c: Db) {
   if (!(await one("SELECT num FROM fone_client WHERE num = ? FOR SHARE", [clientNum], c))) throw new FormError("선택한 클라이언트가 없습니다. 화면을 새로 불러와 다시 선택해 주세요.");
-  if (!(await cutoverDone(c)) && !clientKeptOnCutover(clientNum)) throw new FormError(CLIENT_NATIVE_WAIT);
 }
 async function checkProject(proNum: number, c: Db, label: string) {
   if (!(await one("SELECT pro_num FROM fone_project WHERE pro_num = ? FOR SHARE", [proNum], c))) throw new FormError(`${label}가 없습니다. 이미 삭제되었을 수 있습니다.`);
-  if (!(await cutoverDone(c)) && (await originOf("fone_project", proNum, c)) === "native") throw new FormError(PROJECT_NATIVE_WAIT);
 }
 
 type Ref = [proNum: number | null | undefined, label: string];
@@ -433,17 +428,15 @@ export async function deleteUse(id: number, seen: string, alsoDo: (c: PoolConnec
   });
 }
 
-/** 고르는 칸: 클라이언트(전환 전이면 예전 인트라넷 것만) */
+/** 고르는 칸: 클라이언트 */
 export async function clientChoices(): Promise<{ num: number; name: string }[]> {
-  const done = await cutoverDone();
   const list = await rows<{ num: number; partner_name: string | null; partner_id: string | null }>("SELECT num, partner_name, partner_id FROM fone_client ORDER BY partner_name, num");
-  return list.filter((c) => done || clientKeptOnCutover(num(c.num))).map((c) => ({ num: num(c.num), name: `${c.partner_name ?? ""}${c.partner_id ? ` (${c.partner_id})` : ""}` }));
+  return list.map((c) => ({ num: num(c.num), name: `${c.partner_name ?? ""}${c.partner_id ? ` (${c.partner_id})` : ""}` }));
 }
-/** 고르는 칸: 프로젝트(전환 전이면 새 인트라넷에서만 만든 것은 뺀다). 최근 것부터 */
+/** 고르는 칸: 프로젝트. 최근 것부터 */
 export async function projectChoices(): Promise<{ value: string; label: string }[]> {
-  const done = await cutoverDone();
   const list = await rows<{ pro_num: number; project_name: string | null; client_kor: string | null }>(
-    `SELECT pro_num, project_name, client_kor FROM fone_project ${done ? "" : `WHERE NOT ${nativeSql("fone_project", "pro_num")}`} ORDER BY project_name DESC, pro_num DESC LIMIT 3000`,
+    `SELECT pro_num, project_name, client_kor FROM fone_project ORDER BY project_name DESC, pro_num DESC LIMIT 3000`,
   );
   return list.map((p) => ({ value: String(p.pro_num), label: `${p.project_name ?? `#${p.pro_num}`}${p.client_kor ? ` · ${p.client_kor}` : ""}` }));
 }
