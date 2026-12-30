@@ -218,9 +218,10 @@ describe("글자 이름이 자리를 넘지 않는다", () => {
     const src = fs.readFileSync(path.join(ROOT, "src/app/login/page.tsx"), "utf8");
     expect(/<h1 className="brand">(.*?)<\/h1>/s.exec(src)?.[1]).toBe("<SiteLogo logo={logoOf(st)} />");
   });
-  it("접힌 메뉴의 짧은 이름은 석 자부터 작게 적는다", () => {
-    expect(fs.readFileSync(path.join(ROOT, "src/app/(app)/layout.tsx"), "utf8")).toContain('siteShort.length > 2 ? "short long" : "short"');
-    expect(css).toContain(".topbar .logo .short.long { font-size: var(--f-body); letter-spacing: 0; }");
+  it("접힌 메뉴의 왼쪽 위에는 아무 글자도 없다(12-31 사용자 결정). 휴대폰은 메뉴를 접어 두었어도 로고가 보인다", () => {
+    expect(fs.readFileSync(path.join(ROOT, "src/app/(app)/layout.tsx"), "utf8")).toContain('<Link className="logo" href={HOME}><SiteLogo logo={logoOf(st)} /></Link>');
+    expect(css).toContain('.shell[data-rail="mini"] .topbar .logo .site-logo, .shell[data-rail="mini"] .topbar .logo .site-name { opacity: 0; }');
+    expect(css).toContain('.shell[data-rail="mini"] .topbar .logo :is(.site-logo, .site-name) { opacity: 1; }');
   });
   it("인쇄물 머리에서 로고와 제목은 제목의 글자 사이(20pt 의 0.2em = 4pt)보다 뚜렷이 떨어진다", () => {
     const gap = Number(/\.pr-name \{[^}]*gap: (\d+)pt/.exec(css)?.[1]);

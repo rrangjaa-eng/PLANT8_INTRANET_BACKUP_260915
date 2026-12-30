@@ -56,8 +56,6 @@ export type Settings = {
   notice: string;
   /** 공지를 보일 마지막 날(2026-12-31). "" = 지울 때까지 */
   noticeUntil: string;
-  /** 좁은 왼쪽 메뉴에 보이는 짧은 이름 */
-  siteShort: string;
   /**
    * 리저브 메뉴 열림. 일반 설정 묶음(SECTION_KEYS)에 넣지 않는다: 닫기는 남은 돈이 0원일 때만이라
    * 전용 저장(settings/actions.ts reserveMenuAction)이 설정 잠금 안에서 장부를 센 뒤에만 바꾼다(reserveRules.closeBlock)
@@ -97,7 +95,6 @@ export const DEFAULTS: Settings = {
   perAudit: 50,
   siteName: "PLANT8",
   logo: "",
-  siteShort: "P8",
   notice: "",
   noticeUntil: "",
   // 12-24 사용자 결정: 리저브 메뉴는 닫힌 채로 배포한다
@@ -223,7 +220,6 @@ export function parseSettings(raw: Record<string, string>): Settings {
     logo: readLogoKey(s("logo")) ? s("logo") : d.logo,
     notice: (s("notice") ?? "").trim(),
     noticeUntil: toIso(s("noticeUntil")),
-    siteShort: (s("siteShort") ?? "").trim() || d.siteShort,
     reserveOn: s("reserveOn") === undefined ? d.reserveOn : s("reserveOn") === "Y",
     leaveOn: s("leaveOn") === undefined ? d.leaveOn : s("leaveOn") === "Y",
   };
@@ -242,7 +238,7 @@ export const SECTION_KEYS = {
   mail: ["mailOn", "smtpHost", "smtpPort", "smtpUser", "smtpPass", "mailFrom", "mailPrefix", "siteUrl"],
   login: ["sessionHours", "passMin"],
   logo: ["logo"],
-  screen: ["siteName", "siteShort", "perProjects", "perPayments", "perCards", "perPartners", "perAudit"],
+  screen: ["siteName", "perProjects", "perPayments", "perCards", "perPartners", "perAudit"],
 } as const satisfies Record<string, readonly (keyof Settings)[]>;
 export type SettingsSection = keyof typeof SECTION_KEYS;
 

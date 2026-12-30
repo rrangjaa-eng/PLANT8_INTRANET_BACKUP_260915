@@ -42,6 +42,18 @@ describe("모양", () => {
     expect(cut.map((r) => r.ctx)).toEqual(["@container list (min-width: 930px)"]);
   });
   it("합계 줄의 이름은 둥근 바탕 가장자리에서 띄운다", () => expect(all(":is(tr.total, tfoot tr) > td:first-child", "padding-left")).toEqual(["12px"]));
+  it("종류를 가리지 않고 모든 입력 칸의 높이를 정하는 규칙은 체크 칸과 고르는 동그라미를 뺀다(「없음」 체크 칸이 세로로 길쭉해졌다)", () => {
+    // 체크 칸이 없는 자리만 둔다: 로그인, 고르는 목록의 검색 칸, 회계 원장 표
+    const only = [".login input", ".drop input"];
+    const bad = rules.filter((r) => r.ctx !== "@media print" && r.decls.some((d) => /^(min-)?height$/.test(d.p) && !/^(auto|0)$/.test(d.v)))
+      .flatMap((r) => r.sel).filter((s) => /(^|[\s>(,])input(?![\w-]|[.[])/.test(s) && !/checkbox/.test(s) && !only.includes(s) && !/ledger-tbl/.test(s) && s !== "input");
+    expect(bad).toEqual([]);
+    expect(all("input[type=checkbox]", "height")).toEqual(["auto", "16px"]);
+  });
+  it("메뉴에서 연차는 리저브 바로 아래다", () => {
+    const hrefs = [...read("app/(app)/layout.tsx").split("const tabs")[0].matchAll(/href: "(\/[^"]+)"/g)].map((x) => x[1]);
+    expect(hrefs.indexOf("/leave")).toBe(hrefs.indexOf("/reserve") + 1);
+  });
   it("체크 칸의 크기를 auto 로 되돌리는 화면 규칙이 없다(모양을 직접 그려 auto 이면 점처럼 줄어든다)", () => {
     const size = rules.filter((r) => r.ctx !== "@media print" && r.sel.some((s) => /checkbox/.test(s.replace(/:not\([^)]*\)/g, "")))).flatMap((r) => r.decls.filter((d) => d.p === "width").map((d) => d.v));
     expect(size.length).toBeGreaterThan(1);

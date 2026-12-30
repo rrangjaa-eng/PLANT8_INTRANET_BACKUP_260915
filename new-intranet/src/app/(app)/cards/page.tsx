@@ -167,7 +167,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                 <tr key={c.num}>
                   <td className="m-hide keep code">{total - (page - 1) * PER - i}</td>
                   <td className="nowrap m-no">{kindOf(c.gubun) ? <span className="chip info">{kindOf(c.gubun)}</span> : "행사"}</td>
-                  <td className={c.cate1_name ? "wrap" : "wrap m-hide"} data-l="대분류">{c.cate1_name}</td><td className={c.cate2_name ? "wrap" : "wrap m-hide"} data-l="소분류">{c.cate2_name}</td><td className="nowrap" data-l="사용일">{showDates(c.used_date)}{c.app_date ? <span className="sub reg">등록 {showDate(c.app_date)}</span> : null}</td>
+                  <td className={c.cate1_name ? "wrap" : "wrap m-hide"} data-l="대분류">{c.cate1_name}</td><td className={c.cate2_name ? "wrap" : "wrap m-hide"} data-l="소분류">{c.cate2_name}</td><td className="nowrap" data-l="사용일">{showDates(c.used_date)}{c.app_date ? <span className="sub reg"><span className="sr">등록일 </span>{showDate(c.app_date)}</span> : null}</td>
                   <td className="wrap m-title ev">{canEdit ? <Link href={`/cards/${c.num}/edit${qs({ back })}`}>{c.used_reason || "(업체 없음)"}</Link> : c.used_reason}</td>
                   <td data-l="카드">{cards.find((k) => (k.card_num ?? "").trim() === (c.card_gbn ?? "").trim())?.card_name ?? c.card_gbn}</td>
                   <td className="nowrap name-cell" data-l="등록자">{c.writer}</td><td className="nowrap name-cell" data-l="사용자">{c.used_name}</td><td className="nowrap" data-l="행사일">{showDates(c.project_name != null ? eventDateOf(c.project_date) : c.event_date)}</td>
