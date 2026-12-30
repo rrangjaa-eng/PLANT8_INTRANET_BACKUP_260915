@@ -127,4 +127,12 @@ describe("캘린더의 모양", () => {
     expect(look).toMatch(/\.cal-view \.btn \{ border-radius: var\(--r\);/);
     expect(css).toMatch(/\.seg-ind \{[^}]*border-radius: var\(--r\);/); // 안쪽 흰 조각의 모서리도
   });
+  it("단추 틀의 여백과 요일 밑선이 달력의 높이를 줄이지 않는다: 한 주가 몇 px 낮아져도 칸에 보이는 일정이 한 줄 준다", () => {
+    const pad = look.match(/\.cal-view \{ padding: (\d+)px/)![1];
+    expect(look).toContain(`@media screen and (min-width: 761px) { .cal-view { margin-block: -${pad}px; } .cal-dow { border-top-width: 0; } }`);
+  });
+  it("시간표의 추가 일정은 선이 한 겹이고, 다른 팀 막대는 끝이 보인다", () => {
+    expect(look).toMatch(/\.cal-ev\.at\.cal-add[^{]*\{ border-color: transparent;/);
+    expect(look).toContain(".cal-dim { border-color: var(--line); }");
+  });
 });
