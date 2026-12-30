@@ -53,11 +53,11 @@ export const USE_SETTLED = "대표가 완료 승인한 프로젝트의 사용 �
 
 /**
  * 이관 상태(「이관」 탭): 예전 리저브 프로젝트의 계산서 줄이 장부로 옮겨졌는가. noted: 이관한 계산서 합계, count: 이관한 계산서 수, sum: 지금 프로젝트 계산서 칸의 합계
- * 전환 뒤에는 이관하고 프로젝트 계산서 칸을 비우거나, 사용분을 덜어 냈던 줄을 원래 금액으로 고쳐 이관한다: 옮긴 금액이 남은 줄보다 적을 때만 확인할 것이 있다.
+ * 전환 뒤에는 이관한 다음 프로젝트 계산서 칸을 비워야 끝난다. 남겨 두면 같은 매출이 계산서 칸과 「리저브 사용」에 두 번 들어간다. 사용분을 덜어 냈던 줄을 원래 금액으로 이관했으면 옮긴 금액이 남은 줄보다 많다.
  */
-export type MoveState = "미이관" | "이관 완료" | "금액 다름";
+export type MoveState = "미이관" | "이관 완료" | "금액 다름" | "계산서 항목 정리 필요";
 export const moveStateOf = (o: { noted: number; count: number; sum: number; after: boolean }): MoveState =>
-  o.count === 0 ? "미이관" : (o.after ? o.noted >= o.sum : o.noted === o.sum) ? "이관 완료" : "금액 다름";
+  o.count === 0 ? "미이관" : !o.after ? (o.noted === o.sum ? "이관 완료" : "금액 다름") : o.sum === 0 ? "이관 완료" : o.noted < o.sum ? "금액 다름" : "계산서 항목 정리 필요";
 
 export type ReserveStatus = "지정 대기" | "잔액 지정 대기" | "소진";
 /** PO별 리저브 상태(화면 글자). 잔액이 있으면 늘 지정 대기다. left: 잔액, useCount: 사용 내역 수 */
@@ -116,13 +116,13 @@ export function checkAmountEdit(next: number, uses: readonly ReserveUse[]): stri
   return "";
 }
 
-/** 메뉴 닫기 막기(12-24 사용자 결정): 잔액이 있거나 사용 예정이 있으면 닫지 않는다. 닫을 수 있으면 "" */
-export function closeBlock(s: { left: number; leftCount: number; planned: number; plannedCount: number }): string {
+/** 메뉴 닫기 막기(12-24 사용자 결정): 잔액이 있거나 사용 예정이 있으면 닫지 않는다. 닫을 수 있으면 "". after: 전환이 끝났는가(그때부터 확정은 대표 완료 승인이 한다) */
+export function closeBlock(s: { left: number; leftCount: number; planned: number; plannedCount: number }, after: boolean): string {
   const parts: string[] = [];
   if (s.left > 0) parts.push(`잔액이 있는 PO별 리저브 ${s.leftCount}건(합계 ${s.left.toLocaleString("ko-KR")}원)`);
   if (s.plannedCount > 0) parts.push(`완료 전인 사용 예정 ${s.plannedCount}건(합계 ${s.planned.toLocaleString("ko-KR")}원)`);
   if (!parts.length) return "";
-  return `${parts.join("과 ")}이 남아 있어 닫을 수 없습니다. 「리저브」에서 환불·조정으로 정리하거나 사용을 확정한 뒤 닫아 주세요.`;
+  return `${parts.join("과 ")}이 남아 있어 닫을 수 없습니다. 잔액은 「리저브」에서 환불·조정으로 정리하고, 사용 예정은 ${after ? "그 프로젝트가 완료 승인된 뒤에" : "확정한 뒤"} 닫아 주세요.`;
 }
 
 /** 메뉴가 닫혀 있을 때 쓰기를 막는 안내 (화면·서버가 같이 쓴다) */

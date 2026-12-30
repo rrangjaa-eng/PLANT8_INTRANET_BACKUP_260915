@@ -201,7 +201,7 @@ describe("이월 (로컬 DB)", () => {
   const rowOf = async (year: number, n = a) => (await listCarry(year)).find((r) => r.pro_num === n);
   const basisOf = async (year: number) => {
     const r = (await rowOf(year))!;
-    return carryBasis(Number(r.expect_total), invoiceItems(r), year, 2026, 0);
+    return carryBasis(Number(r.expect_total), invoiceItems(r), year, 2026, []);
   };
   const press = async (me: Member, act: string, from: number, basis?: string) =>
     call(me, carryDecide, { pro_num: a, carry_act: act, from_year: from, back: "/projects/carry", _carry_seen: carrySeen(await getCarry(a)), ...(basis === undefined ? {} : { _basis: basis }) });

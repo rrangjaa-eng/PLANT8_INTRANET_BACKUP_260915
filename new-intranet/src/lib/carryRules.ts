@@ -21,8 +21,8 @@ export const carrySeen = (c: { to_year: number | null; kept_year: number | null;
  * 「이월 확정」「이월 안 함」 단추와 함께 보내고, 프로젝트를 잠근 뒤 지금 금액과 견준다:
  * 이월 상태만 견주면, 화면을 연 뒤 계산서가 모두 발행돼 후보가 아니게 된 프로젝트도 옛 화면에서 이월됐다(5차 검토 50).
  */
-export const carryBasis = (expect: number, raw: RawInvoice[], year: number, eventYear: number | null, reserve: number): string =>
-  [expect, issuedThrough(raw, year, eventYear) + reserve, advanceOf(raw, year + 1, eventYear)].join("|");
+export const carryBasis = (expect: number, raw: RawInvoice[], year: number, eventYear: number | null, reserve: readonly ReserveUsed[]): string =>
+  [expect, issuedThrough(raw, year, eventYear) + reserveThrough(reserve, year), advanceOf(raw, year + 1, eventYear)].join("|");
 
 /** 이월을 쓰기 시작하는 해: 이 해의 프로젝트부터 다음 해로 넘길 수 있다 */
 export const CARRY_FROM = 2026;
@@ -92,7 +92,7 @@ export function issuedThrough(raw: RawInvoice[], year: number, eventYear: number
 }
 
 export type CarryGap = {
-  /** 그 해 말까지 발행한 계산서 합 (해를 모르면 전체) */
+  /** 그 해 말까지 발행한 계산서와 쓴 리저브의 합 (해를 모르면 전체) */
   issued: number;
   /** 견적금액 − 발행한 금액 (음수면 더 발행) */
   left: number;
@@ -102,14 +102,28 @@ export type CarryGap = {
 /**
  * 계산서 덜 발행된 금액과 그 까닭. 프로젝트 수정 화면의 「미발행」과 이월 후보 화면의 「남음·이월 사유」가 이 함수 하나를 쓴다.
  * 기준(사용자 결정 2026-12-17): 그 해(year, 이월됐으면 이월된 해) 말까지 발행한 계산서만 센다. 해를 모르는 프로젝트는 전체를 센다.
- * reserve: 이 프로젝트에 쓴 리저브(예정 포함). 계산서는 리저브를 받을 때 이미 발행했으므로 해와 상관없이 발행한 것으로 센다. 전환 전에는 0이다.
+ * reserve: 이 프로젝트에 쓴 리저브(예정 포함). 계산서처럼 그 해 말까지 발행한 것만 센다. 전환 전에는 빈 목록이다.
  * 견적금액에서 계산서 합계를 직접 빼지 않는다(tests/no-bypass.test.ts 가 막는다).
  */
-export function carryGap(expect: number, raw: RawInvoice[], year: number | null, eventYear: number | null, reserve: number): CarryGap {
-  const issued = (year === null ? toInvoices(raw).reduce((s, i) => s + i.amount, 0) : issuedThrough(raw, year, eventYear)) + reserve;
+export function carryGap(expect: number, raw: RawInvoice[], year: number | null, eventYear: number | null, reserve: readonly ReserveUsed[]): CarryGap {
+  const issued = (year === null ? toInvoices(raw).reduce((s, i) => s + i.amount, 0) : issuedThrough(raw, year, eventYear)) + reserveThrough(reserve, year);
   const reason = expect <= 0 || issued >= expect ? "" : issued <= 0 ? "계산서 미발행" : "계산서 일부 미발행";
   return { issued, left: expect - issued, reason };
 }
+
+/** 프로젝트에 쓴 리저브 한 건. date: 리저브 계산서의 발행일(YYYY-MM-DD), done: 확정(대표 완료 승인 뒤)인가 */
+export type ReserveUsed = { date: string; amount: number; done: boolean };
+const total = (uses: readonly ReserveUsed[]) => uses.reduce((s, u) => s + u.amount, 0);
+/**
+ * 쓴 리저브가 매출이 되는 해. 받을 때는 선수금이라 쓴 프로젝트가 속한 해의 매출이고,
+ * 계산서를 그 뒤 해에 발행했으면(2026년 행사에 2027년 발행분 사용) 계산서 줄과 같이 발행한 해의 매출이다.
+ */
+const reserveYear = (u: ReserveUsed, projYear: number | null): number => Math.max(yearOfDate(u.date) ?? 0, projYear ?? 0);
+/** 그 해 말까지 발행한 리저브 계산서에서 쓴 금액 (해를 모르면 전체) */
+export const reserveThrough = (uses: readonly ReserveUsed[], year: number | null): number => total(uses.filter((u) => year === null || (yearOfDate(u.date) ?? 0) <= year));
+/** 확정된 리저브 사용을 매출의 해에 발행한 계산서로 본 것: 매출 화면들이 계산서 줄과 한 규칙으로 해를 가른다 */
+const reserveInvoices = (uses: readonly ReserveUsed[], projYear: number | null): Invoice[] =>
+  uses.filter((u) => u.done).map((u) => ({ amount: u.amount, date: u.date, year: reserveYear(u, projYear) }));
 
 export type LedgerReason = { label: string; detail: string };
 export type LedgerCalc = {
@@ -143,7 +157,7 @@ export const REASON_RESERVE_PLANNED = "리저브 사용 예정(완료 승인 전
  *   그 해 프로젝트   — 앞선 해에 발행한 계산서 = 「작년 선발행」(이월된 프로젝트면 선수금이라 차이가 아니다), 뒤 해 발행 = 「다음 해 발행」
  *   다른 해 프로젝트 — 그 해에 발행한 계산서 = 「작년 행사, 올해 발행」 또는 「내년 행사, 올해 선발행」(이월해서 넘긴 것이면 「이월한 프로젝트, 올해 발행(선수금)」)
  *   이월된 프로젝트 — 회계 원장에 선수금(이월 전 발행분)이 빠져 있으면 「이월 전 발행(선수금) 미반영」
- *   리저브 사용       — 확정분(done)은 프로젝트가 속한 해의 매출이다. 회계 원장에 빠져 있으면 「리저브 사용 매출 미반영」, 예정분(planned)이 회계 원장에 먼저 들어가 있으면 「리저브 사용 예정」
+ *   리저브 사용       — 확정분은 reserveYear 가 정한 해의 매출이다(발행일이 뒤 해면 계산서처럼 「다음 해 발행」「작년 행사, 올해 발행」). 회계 원장에 빠져 있으면 「리저브 사용 매출 미반영」, 예정분이 회계 원장에 먼저 들어가 있으면 「리저브 사용 예정」
  *   그래도 남는 금액 — 「원인 미확인 차이」
  * 합계 차이가 0이어도 발행 연도별로 따져 맞지 않으면(우연히 상쇄된 경우) 이유를 보여 준다.
  */
@@ -156,20 +170,22 @@ export function ledgerCalc(o: {
   execute: number;
   sales: number | null;
   cost: number | null;
-  /** 이 프로젝트에 쓴 리저브 (전환 전에는 0) */
-  reserve?: { done: number; planned: number };
+  /** 이 프로젝트에 쓴 리저브 (전환 전에는 빈 목록) */
+  reserve?: readonly ReserveUsed[];
 }): LedgerCalc {
   const own = o.projYear === o.year;
-  const done = own ? (o.reserve?.done ?? 0) : 0;
-  const planned = own ? (o.reserve?.planned ?? 0) : 0;
+  const uses = o.reserve ?? [], inYear = uses.filter((u) => reserveYear(u, o.projYear) === o.year);
+  const done = total(inYear.filter((u) => u.done)), planned = total(inYear.filter((u) => !u.done));
+  // 확정된 리저브 사용은 그 매출의 해에 발행한 계산서와 같이 센다
+  const all = [...toInvoices(o.invoices), ...reserveInvoices(uses, o.projYear)];
   // 인트라넷 매출 = 계산서 항목 금액의 합 (invoices.invoiceTotalOf 와 같은 숫자. 줄이 원본) + 확정된 리저브 사용
-  const sysSales = own ? sum(toInvoices(o.invoices)) + done : 0;
+  const sysSales = own ? sum(all) : 0;
   const sysCost = own ? o.execute : 0;
   const salesDiff = o.sales === null ? null : o.sales - sysSales;
   const costDiff = o.cost === null ? null : o.cost - sysCost;
   const reasons: LedgerReason[] = [];
   if (o.sales !== null) {
-    const inv = toInvoices(o.invoices);
+    const inv = all;
     const yr = (i: Invoice) => i.year ?? o.eventYear;
     const before = inv.filter((i) => (yr(i) ?? o.year) < o.year);
     const now = inv.filter((i) => (yr(i) ?? o.year) === o.year);
@@ -177,7 +193,7 @@ export function ledgerCalc(o: {
     const undated = inv.filter((i) => i.year === null);
     let expected: number;
     if (own) {
-      expected = sum(now) + (o.carried ? sum(before) : 0) + done;
+      expected = sum(now) + (o.carried ? sum(before) : 0);
       if (!o.carried && before.length)
         reasons.push({ label: before.every((i) => yr(i) === o.year - 1) ? "작년 선발행" : "이전 해 선발행", detail: listOf(before) });
       if (after.length) reasons.push({ label: "다음 해 발행", detail: listOf(after) });
@@ -190,6 +206,11 @@ export function ledgerCalc(o: {
         });
     }
     let rest = o.sales - expected;
+    // 이월된 프로젝트: 회계 원장에 올해 발행분만 있고 선수금이 빠진 경우
+    if (own && o.carried && before.length && rest === -sum(before)) {
+      reasons.push({ label: REASON_ADVANCE_MISSING, detail: listOf(before) });
+      rest = 0;
+    }
     // 회계 원장에 빠졌거나 더 있는 것으로 차이가 꼭 맞으면 그 까닭을 적는다: 이월된 프로젝트의 선수금, 리저브 사용(확정분 빠짐·예정분 먼저 들어감)
     const advance = own && o.carried ? sum(before) : 0;
     const known: { n: number; r: LedgerReason }[] = [
@@ -234,8 +255,10 @@ export type BasisSummary = {
   issue: number;
   issueCount: number;
   gaps: BasisGap[];
-  /** 두 기준 모두에 들어 있는 확정된 리저브 사용(프로젝트가 속한 해의 매출. 계산서는 리저브를 받을 때 발행했다) */
+  /** 행사일 기준에 들어 있는 확정된 리저브 사용 */
   reserve: number;
+  /** 발행일 기준에 들어 있는 확정된 리저브 사용(매출의 해는 reserveYear) */
+  issueReserve: number;
   /** 발행일이 없어 행사한 해에 발행한 것으로 계산한 계산서 수 */
   undated: number;
   /** 예전 인트라넷이 적은 합계 칸과 줄 금액 합의 차이(매출 계산엔 쓰지 않는다. 옛 자료 확인용으로 화면에 따로 적는다) */
@@ -248,26 +271,27 @@ export type BasisSummary = {
  * 한 해의 매출을 두 기준으로 더한다.
  * 행사일 기준 = 프로젝트 목록·대조표 「시스템」과 같은 계산서 합계. 발행일 기준 = 회계 원장과 같은 기준.
  * 발행일이 없는 계산서는 행사한 해(없으면 프로젝트가 속한 해)에 발행한 것으로 본다.
- * 확정된 리저브 사용은 두 기준 모두 프로젝트가 속한 해의 매출이다(받을 때는 선수금): 두 기준의 차이를 만들지 않는다.
+ * 확정된 리저브 사용은 행사일 기준에서는 프로젝트가 속한 해, 발행일 기준에서는 reserveYear 가 정한 해의 매출이다.
  */
 export function salesByBasis(
   year: number,
-  projects: { pro_num: number; name: string | null; projYear: number | null; eventYear: number | null; invoices: RawInvoice[]; storedTotal: number; /** 확정된 리저브 사용 */ reserve?: number }[],
+  projects: { pro_num: number; name: string | null; projYear: number | null; eventYear: number | null; invoices: RawInvoice[]; storedTotal: number; /** 이 프로젝트에 쓴 리저브(확정만 센다) */ reserve?: readonly ReserveUsed[] }[],
 ): BasisSummary {
-  const s: BasisSummary = { event: 0, eventCount: 0, issue: 0, issueCount: 0, gaps: [], reserve: 0, undated: 0, rounding: 0, mismatches: [] };
+  const s: BasisSummary = { event: 0, eventCount: 0, issue: 0, issueCount: 0, gaps: [], reserve: 0, issueReserve: 0, undated: 0, rounding: 0, mismatches: [] };
   for (const p of projects) {
-    const inv = toInvoices(p.invoices);
+    const lines = toInvoices(p.invoices), used = reserveInvoices(p.reserve ?? [], p.projYear);
+    const inv = [...lines, ...used];
     const yr = (i: Invoice) => i.year ?? p.eventYear ?? p.projYear;
     const own = p.projYear === year;
     const now = inv.filter((i) => yr(i) === year);
-    const used = own ? (p.reserve ?? 0) : 0;
-    if (now.length || used) (s.issue += sum(now) + used, s.issueCount++);
+    if (now.length) (s.issue += sum(now), s.issueCount++);
+    s.issueReserve += sum(used.filter((i) => i.year === year));
     if (own) {
-      if (inv.length || used) s.eventCount++;
-      s.event += sum(inv) + used;
-      s.reserve += used;
-      s.rounding += sum(inv) - p.storedTotal;
-      if (sum(inv) !== p.storedTotal) s.mismatches.push({ pro_num: p.pro_num, name: p.name, lines: sum(inv), total: p.storedTotal, diff: sum(inv) - p.storedTotal });
+      if (inv.length) s.eventCount++;
+      s.event += sum(inv);
+      s.reserve += sum(used);
+      s.rounding += sum(lines) - p.storedTotal;
+      if (sum(lines) !== p.storedTotal) s.mismatches.push({ pro_num: p.pro_num, name: p.name, lines: sum(lines), total: p.storedTotal, diff: sum(lines) - p.storedTotal });
       const before = inv.filter((i) => (yr(i) ?? year) < year);
       const after = inv.filter((i) => (yr(i) ?? year) > year);
       if (before.length) s.gaps.push({ pro_num: p.pro_num, name: p.name, projYear: p.projYear, effect: -sum(before), label: "이전 해 발행", detail: listOf(before), firstIssued: firstOf(before) });

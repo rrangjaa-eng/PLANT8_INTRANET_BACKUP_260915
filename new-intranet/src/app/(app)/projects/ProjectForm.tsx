@@ -24,8 +24,7 @@ import { lineSums } from "@/lib/repo/lines";
 import { won } from "@/lib/money";
 import { ConfirmButton } from "@/components/Confirm";
 import { billedTotalOf, readInvoices } from "@/lib/invoices";
-import { projectUses, type ProjectUse } from "@/lib/repo/reserve";
-import { newOnce } from "@/lib/action";
+import { projectUses, reservesFrom, type ProjectUse } from "@/lib/repo/reserve";
 import { showDate } from "@/lib/dates";
 import { invoiceView } from "@/lib/invoiceView";
 import { ListLink } from "@/components/ListLink";
@@ -64,7 +63,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const reserve = uses.reduce((s, u) => s + u.amount, 0);
   const invoiceTotal = p ? billedTotalOf({ ...p, reserve_used: reserve }) : 0;
   // 미발행은 이월 후보 화면과 같은 기준: 프로젝트의 해(이월됐으면 이월된 해) 말까지 발행한 계산서 (사용자 결정 2026-12-17)
-  const gap = carryGap(sums.expect, inv?.items ?? [], projYear, eventYear, reserve);
+  const gap = carryGap(sums.expect, inv?.items ?? [], projYear, eventYear, uses.map((u) => ({ date: u.issue_date, amount: u.amount, done: u.state === "확정" })));
   // 줄마다 선수금 표시: 선수금 합(advanceOf, 위 이월 안내)과 같은 판단
   const advance = carriedTo && inv ? advanceFlags(inv.items, carriedTo, eventYear) : [];
   // 담당 팀이 보는 표: 발행처·메모 열은 적은 것이 있을 때만
@@ -123,7 +122,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
             <legend>계산서 발행 (관리팀·대표만)</legend>
             {inv?.broken ? <p className="flash error">저장된 계산서 값을 읽을 수 없습니다: 「{inv.raw.slice(0, 200)}」. 아래 칸에 다시 입력해 저장해 주세요(저장하면 이 값은 아래 칸 내용으로 바뀝니다).</p> : null}
             {inv?.fromTotal ? <p className="muted">예전 인트라넷에 항목 없이 합계만 저장된 계산서라 발행일이 없는 항목 하나로 표시합니다. 발행일을 선택해 저장하면 그 항목으로 바뀝니다.</p> : null}
-            <InvoiceRows rows={invoices} advance={advance} amountOnly={amountOnly} cutOnce={p && can && amountOnly && st.reserveOn && isAdminTeam(me) ? newOnce() : undefined} />
+            <InvoiceRows rows={invoices} advance={advance} amountOnly={amountOnly} cutSeen={p && can && amountOnly && st.reserveOn && isAdminTeam(me) ? await reservesFrom(p.pro_num) : undefined} />
             {uses.length > 0 && (
               <table className="inv-view">
                 <thead><tr><th>발행일</th><th>구분</th><th className="n">금액</th><th>메모</th></tr></thead>

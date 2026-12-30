@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, backOf, checkLen, FormError, intOf, num, qs, str, text, withMsg } from "@/lib/form";
-import { bodySig, claimRow, firstTime, reply, run, type Reply } from "@/lib/action";
+import { bodySig, claimRow, firstTime, reply, run, usedRow, type Reply } from "@/lib/action";
 import { keepResult } from "@/lib/once";
 import { cmpYmd, dotOf, isoOf, parseYmd, splitProjectDate, yearOfDate } from "@/lib/dates";
 import { MAX_INVOICE, MAX_QUOTATION, splitInvoiceAmount } from "@/lib/money";
@@ -15,7 +15,7 @@ import { checkSeen } from "@/lib/fresh";
 import { getSettings, menuOpenIn } from "@/lib/settings";
 import type { PoolConnection } from "mysql2/promise";
 import { RESERVE_CLOSED, RESERVE_MAX } from "@/lib/reserveRules";
-import { insertBillIn } from "@/lib/repo/reserve";
+import { insertBillIn, isManualReserve, reservesFrom } from "@/lib/repo/reserve";
 import { audit } from "@/lib/audit";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canEditProject, isProjectReject, lockedProject, noLeaderText, projectDeleteBlock, projectReturned, projectStateReason, projectWaits, stuckNoLeader, type ProjectAction, type ProjectRejectAction } from "@/lib/rules";
@@ -121,8 +121,11 @@ function readPo(fd: FormData): Po {
 }
 
 /** 계산서 줄에서 「리저브로 전환할 금액」: 줄에는 남은 금액만 적고, 이 금액은 「리저브」에 계산서 한 장으로 등록한다 */
-type Cut = { issue_date: string; amount: number; po_no: string; memo: string };
-const CUT_AGAIN = "이미 리저브로 전환해 저장했습니다. 저장이 두 번 전송되어 한 번만 등록했습니다. 화면을 새로 불러와 확인해 주세요.";
+type Cut = { issue_date: string; amount: number; po_no: string; once: string; /** 변경 기록에만 적는 원래 계산서: 리저브는 모두 조회하지만 이 내용은 그 프로젝트를 볼 수 있는 사람만 본다 */ from: string };
+const CUT_AGAIN = "앞서 보낸 저장이 완료되어 리저브가 이미 등록되었습니다. 두 번 등록하지 않도록 이번 저장은 반영하지 않았습니다. 화면을 새로 불러와 확인해 주세요.";
+const CUT_OTHER = "이 화면을 연 뒤에 이 프로젝트에서 전환한 리저브가 새로 등록되었거나 바뀌었습니다. 화면을 새로 불러와 「리저브」에 같은 계산서가 있는지 확인한 뒤 저장해 주세요.";
+/** 전환할 금액을 적은 줄의 표. 줄마다 하나이고, 적은 값과 함께 보관되어 응답이 끊긴 뒤 다시 저장할 때도 같은 표가 온다 */
+const cutTokens = (fd: FormData) => all(fd, "invoice_once").filter((_, i) => (all(fd, "invoice_cut")[i] ?? "").trim());
 
 /**
  * 계산서 줄. 금액 칸에는 옛 자료처럼 "22,629,017(카결 28,999,000)" 같은 메모를 뒤에 붙일 수 있고,
@@ -137,11 +140,11 @@ function readInvoices(fd: FormData, cur: Project | undefined, amountOnly: boolea
   const raws = all(fd, "invoice_raw");
   const issuers = all(fd, "invoice_issuer");
   const memos = all(fd, "invoice_memo");
-  const cutTexts = all(fd, "invoice_cut"), cutPos = all(fd, "invoice_po");
+  const cutTexts = all(fd, "invoice_cut"), cutPos = all(fd, "invoice_po"), onces = all(fd, "invoice_once");
   const cuts: Cut[] = [];
   if ([...cutTexts, ...cutPos].some((x) => x.trim())) {
     if (!canCut) throw new FormError("지금은 계산서 금액을 리저브로 전환할 수 없습니다. 화면을 새로 불러와 주세요.");
-    if (cutTexts.length !== money.length || cutPos.length !== money.length) throw new FormError("계산서 입력 칸 수가 일치하지 않습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.");
+    if (cutTexts.length !== money.length || cutPos.length !== money.length || onces.length !== money.length) throw new FormError("계산서 입력 칸 수가 일치하지 않습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.");
   }
   const shown = (hit: { amount: string; memo: string }) => Number(hit.amount.replace(/,/g, "")).toLocaleString("ko-KR") + hit.memo;
   const withMemo = (cur ? invoiceItems(cur) : []).map((x) => splitInvoiceAmount(x.money)).filter((h) => h?.memo).map((h) => shown(h!));
@@ -186,12 +189,11 @@ function readInvoices(fd: FormData, cur: Project | undefined, amountOnly: boolea
       if (!p) throw new FormError(`${label}: 리저브로 전환하려면 발행일이 필요합니다. 발행일을 선택해 주세요.`);
       if (cut > whole) throw new FormError(`${label}: 리저브로 전환할 금액(${cut.toLocaleString("ko-KR")}원)이 계산서 금액(${whole.toLocaleString("ko-KR")}원)보다 큽니다.`);
       const split = `계산서 ${whole.toLocaleString("ko-KR")}원 중 ${cut.toLocaleString("ko-KR")}원 리저브 전환`;
-      cuts.push({ issue_date: isoOf(p), amount: cut, po_no: po, memo: [split, issuer && `발행처 ${issuer}`, memo].filter(Boolean).join(" · ").slice(0, 300) });
+      cuts.push({ issue_date: isoOf(p), amount: cut, po_no: po, once: onces[i], from: [split, issuer && `발행처 ${issuer}`, memo].filter(Boolean).join(" · ") });
       total -= cut;
       if (cut === whole) return; // 전액이면 프로젝트에 남는 줄이 없다
       amount = (whole - cut).toLocaleString("ko-KR") + tail;
-      const noted = [memo, split].filter(Boolean).join(" · ");
-      if (noted.length <= INVOICE_MEMO_MAX) memo = noted;
+      memo = checkLen([memo, split].filter(Boolean).join(" · "), INVOICE_MEMO_MAX, `${label} 메모(「${split}」 포함)`);
     }
     out.push({ money: amount, date: p ? dotOf(p) : raw, ...(issuer && { issuer }), ...(memo && { memo }) });
   });
@@ -203,15 +205,18 @@ function readInvoices(fd: FormData, cur: Project | undefined, amountOnly: boolea
 
 /** 계산서 줄에서 뺀 금액을 「리저브」에 등록한다. 프로젝트 저장과 같은 트랜잭션이라 한쪽만 저장되는 일이 없다. 발생 프로젝트는 이 프로젝트다 */
 async function addCuts(me: Member, fd: FormData, cuts: Cut[], pro: Project, c: PoolConnection) {
-  // 같은 전송이 두 번 와도 한 번만: 줄 금액이 저장 전과 같을 수 있어 프로젝트 지문만으로는 못 막는다
-  if (!(await claimRow(str(fd, "_cut_once", 80), c, bodySig(cuts))).first) throw new FormError(CUT_AGAIN);
+  // 같은 저장이 두 번 와도 한 번만, 다른 창·다른 사람이 먼저 전환했으면 알린다: 줄 금액이 저장 전과 같을 수 있어 프로젝트 지문만으로는 못 막는다
+  for (const x of cuts) if (!(await claimRow(x.once, c, bodySig({ date: x.issue_date, amount: x.amount, po: x.po_no }))).first) throw new FormError(CUT_AGAIN);
+  if (str(fd, "_cut_seen", 40) !== (await reservesFrom(pro.pro_num, c))) throw new FormError(CUT_OTHER);
+  // 예전 리저브 프로젝트의 줄이면 「이관」과 같게 적는다: 「이관」 탭이 옮긴 금액을 이것으로 안다
+  const moved = await isManualReserve(pro.pro_num, c);
   const client = await clientByCode(pro.client ?? "", 0, c);
   if (!client) throw new FormError("리저브로 전환하려면 등록된 클라이언트가 필요합니다. 클라이언트를 다시 선택해 주세요.");
   for (const x of cuts) {
-    const bill = { client_num: Number(client.num), issue_date: x.issue_date, total: x.amount, memo: x.memo, moved_from: null };
+    const bill = { client_num: Number(client.num), issue_date: x.issue_date, total: x.amount, memo: "프로젝트 계산서에서 전환", moved_from: moved ? pro.pro_num : null };
     const one = { po_no: x.po_no, amount: x.amount, from_pro_num: pro.pro_num, memo: "" };
     await insertBillIn(c, me, bill, [one], async (_, billId, ids) => {
-      await audit(me, { kind: "reserve", action: "추가", num: billId, pro: pro.pro_num, title: "리저브 계산서", after: bill, note: "프로젝트 계산서 발행에서 리저브로 전환" }, c);
+      await audit(me, { kind: "reserve", action: "추가", num: billId, pro: pro.pro_num, title: "리저브 계산서", after: bill, note: `프로젝트 계산서 발행에서 리저브로 전환: ${x.from}` }, c);
       await audit(me, { kind: "reserve", action: "추가", num: ids[0], pro: pro.pro_num, title: `PO별 리저브 ${x.po_no}`.trim(), after: { bill_id: billId, ...one } }, c);
     });
   }
@@ -230,6 +235,8 @@ export async function saveProject(fd: FormData) {
     if (cur && !canEditProject(me, cur))
       throw new FormError(`${lockedProject(cur)}는 관리팀·대표만 수정할 수 있습니다. 수정해야 하면 관리팀에 요청해 주세요.`);
     // 화면을 연 뒤 바뀌었는지부터 본다: 아래 검사들은 지금 저장된 값과 견주므로, 남이 먼저 고친 자료면 손대지 않은 칸이 잘못되었다고 알리게 된다(잠근 뒤 lockFresh 가 다시 본다)
+    // 응답이 끊긴 뒤 다시 보낸 저장이면 「다른 사람이 고침」이 아니라 이미 등록되었다고 알린다
+    if (cur) for (const t of cutTokens(fd)) if (await usedRow(t, "")) throw new FormError(CUT_AGAIN);
     if (cur) checkSeen(str(fd, "_ver", 40), cur, PROJECT_VER);
     const v = await readProject(fd, me, cur);
     const after = await cutoverDone();

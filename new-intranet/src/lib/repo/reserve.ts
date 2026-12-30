@@ -10,6 +10,7 @@ import { FormError, GoneForm } from "../form";
 import { inMenuLock } from "../settings";
 import { audit } from "../audit";
 import { cutoverDone } from "../cutover";
+import type { ReserveUsed } from "../carryRules";
 import { yes } from "../flags";
 import { invoiceExtraSql, invoiceItems, type InvoiceItem } from "../invoices";
 import { leadingAmount } from "../money";
@@ -155,6 +156,25 @@ export async function projectUses(proNum: number, db: Db = pool()): Promise<Proj
   }));
 }
 
+/** 프로젝트마다 쓴 리저브 목록(이월·매출 규칙 carryRules 이 읽는다). nums 가 없으면 모든 프로젝트. 전환이 끝나기 전에는 없다 */
+export async function usesOf(nums: number[] | null, db: Db = pool()): Promise<Map<number, ReserveUsed[]>> {
+  const out = new Map<number, ReserveUsed[]>();
+  if (nums && !nums.length) return out;
+  const list = await rows<Record<string, unknown>>(
+    `SELECT u.pro_num, ${day("b.issue_date")} issue_date, u.amount, u.state
+     FROM app_reserve_use u JOIN app_cutover x ON x.id = 1 AND x.status = 'done' JOIN app_reserve r ON r.id = u.reserve_id JOIN app_reserve_bill b ON b.id = r.bill_id
+     WHERE u.kind = '사용' AND ${nums ? `u.pro_num IN (${nums.map(() => "?").join(",")})` : "u.pro_num IS NOT NULL"} ORDER BY b.issue_date, u.id`,
+    nums ?? [], db,
+  );
+  for (const u of list) out.set(num(u.pro_num), [...(out.get(num(u.pro_num)) ?? []), { date: String(u.issue_date ?? ""), amount: num(u.amount), done: u.state === "확정" }]);
+  return out;
+}
+/** 읽은 프로젝트 줄에 쓴 리저브(reserve)를 붙인다. 줄이 많아 번호를 나열하지 않고 모두 읽는다(리저브 사용은 수가 적다) */
+export async function withUses<T extends { pro_num: number }>(list: T[], db: Db = pool()): Promise<T[]> {
+  const uses = list.length ? await usesOf(null, db) : new Map<number, ReserveUsed[]>();
+  return list.map((r) => ({ ...r, reserve: uses.get(num(r.pro_num)) ?? [] }));
+}
+
 /** 프로젝트마다 쓴 리저브의 합(예정 포함). 승인 지문이 쓴다. lock: 프로젝트를 잠근 트랜잭션에서 커밋된 지금 값으로 */
 export async function reserveUsedOf(nums: number[], db: Db, lock = false): Promise<Map<number, number>> {
   if (!nums.length || !(await cutoverDone(db))) return new Map();
@@ -176,6 +196,12 @@ export async function settleUses(proNum: number, to: UseState, actor: Member, c:
     await exec("UPDATE app_reserve_use SET state = ?, was_amount = NULL, fix_why = '', updated_at = ? WHERE id = ?", [to, nowKst(), u.id], c);
     await audit(actor, { kind: "reserve", action: "수정", num: num(u.id), pro: proNum, title: "리저브 사용", before: { state: u.state }, after: { state: to }, note: to === "확정" ? "대표 완료 승인으로 확정" : "완료 승인이 취소되어 예정으로 되돌림" }, c);
   }
+}
+
+/** 이 프로젝트에서 나온 리저브의 지문(건수와 마지막 번호). 「리저브로 전환」 화면을 연 뒤 다른 사람이나 다른 창이 먼저 등록했는지 견준다 */
+export async function reservesFrom(proNum: number, db: Db = pool()): Promise<string> {
+  const r = await one<Record<string, unknown>>("SELECT COUNT(*) n, MAX(r.id) last_id FROM app_reserve r JOIN app_reserve_bill b ON b.id = r.bill_id WHERE r.from_pro_num = ? OR b.moved_from = ?", [proNum, proNum], db);
+  return `${num(r?.n)}:${num(r?.last_id)}`;
 }
 
 /** 클라이언트별(지갑): PO별 리저브에서 매번 센다 */
@@ -237,6 +263,10 @@ export async function orphanCounts(db: Db = pool()): Promise<{ bills: number; fr
   return { bills: num(r?.bills), fromGone: num(r?.from_gone), usesGone: num(r?.uses_gone) };
 }
 
+/** 이관 대상 프로젝트를 고르는 조건: 아래 목록과 「리저브로 전환」이 같이 쓴다 */
+const MANUAL = `${reserveWordSql("p.project_name")} AND p.project_name REGEXP '^\\\\[(2[6-9]|[3-9][0-9])[0-9]{3}'`;
+/** 예전 리저브 프로젝트(「이관」 탭 대상)인가 */
+export const isManualReserve = async (proNum: number, db: Db): Promise<boolean> => !!(await one(`SELECT p.pro_num FROM fone_project p WHERE p.pro_num = ? AND ${MANUAL}`, [proNum], db));
 /**
  * 기존 수기 입력분 찾기(12-24 결정 「장부에 이관만」): 2026년 이후 번호의 프로젝트 가운데 행사명에 Reserve·리저브가 든 것과 계산서 줄.
  * 2025 프로젝트는 건드리지 않기로 해서 뺀다. 이관했는지는 계산서의 moved_from(이관한 예전 프로젝트)으로 본다.
@@ -248,7 +278,7 @@ export async function manualReserveLines(db: Db = pool()): Promise<ManualLine[]>
             (SELECT COALESCE(SUM(b.total), 0) FROM app_reserve_bill b WHERE b.moved_from = p.pro_num) moved,
             (SELECT COUNT(*) FROM app_reserve_bill b WHERE b.moved_from = p.pro_num) moved_n
      FROM fone_project p
-     WHERE ${reserveWordSql("p.project_name")} AND p.project_name REGEXP '^\\\\[(2[6-9]|[3-9][0-9])[0-9]{3}'
+     WHERE ${MANUAL}
      ORDER BY p.project_name, p.pro_num`,
     [], db,
   );

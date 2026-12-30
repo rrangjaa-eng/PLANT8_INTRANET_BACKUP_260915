@@ -21,6 +21,9 @@ const SCREENS = [
   "src/lib/siteNotesText.ts", // 전환 상태와 할 일(syncPace)
   "src/lib/cutover.ts", // 전환 화면 「지워질 건수」의 이름
   "src/app/(app)/projects/[id]/lines/page.tsx", // 전환 전에 누를 「증빙 모두 받기」
+  "src/app/(app)/reserve/page.tsx", // 전환 당일 리저브 정리의 「이관」 탭
+  "src/lib/reserveRules.ts", // 이관 상태 이름
+  "src/components/InvoiceRows.tsx", // 되돌릴 때 계산서 칸에 더할 「리저브로 전환할 금액」
   "src/lib/cardKinds.ts", // 반환된 내역의 안내에 쓰는 이름 「내 행사 아님」(CARD_RETURN)
 ].map(code).join("\n");
 

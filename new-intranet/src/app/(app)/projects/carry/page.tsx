@@ -58,7 +58,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
     const inv = invoiceItems(r);
     const eventYear = baseYearOf(r.project_edate, r.project_name);
     // 그 해 말까지 발행한 금액만 센다 (다음 해 발행분을 미리 적어 두어도 후보에서 빠지지 않게). 수정 화면의 「미발행」과 같은 함수
-    const expect = Number(r.expect_total ?? 0), reserve = Number(r.reserve_used ?? 0);
+    const expect = Number(r.expect_total ?? 0), reserve = r.reserve;
     const gap = carryGap(expect, inv, year, eventYear, reserve);
     const state = stateOf(r);
     // 보이는 글과 정렬이 같은 값을 쓴다

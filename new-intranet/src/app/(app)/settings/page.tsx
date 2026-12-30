@@ -62,7 +62,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     ledgerTotals(),
     leaveCloseBlock(pool()),
   ]);
-  const reserveBlock = closeBlock(reserveT);
+  const reserveBlock = closeBlock(reserveT, !renameOpen);
   const smtp = smtpConfig(st);
   const inSec = (id: string) => q.sec === id;
   const known = SECTIONS.some(([id]) => id === q.sec);

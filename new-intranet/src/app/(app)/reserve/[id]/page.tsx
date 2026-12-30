@@ -3,7 +3,7 @@ import { FieldName } from "@/components/FieldName";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { snapshot } from "@/lib/db";
-import { isAdminTeam, type Member } from "@/lib/roles";
+import { canSeeProject, isAdminTeam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { idOf, sp, withMsg } from "@/lib/form";
 import { signedAmount, won } from "@/lib/money";
@@ -77,9 +77,9 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
                 <td>{showStamp(u.created_at)}</td>
                 <td>{u.kind}</td>
                 <td><ProjName p={u.project} me={me} /></td>
-                <td className="n">{u.kind === "조정" ? signedAmount(u.amount) : won(u.amount)}{u.was_amount !== null && <span className="sub">정정 전 {won(u.was_amount)}</span>}</td>
+                <td className="n">{u.kind === "조정" ? signedAmount(u.amount) : won(u.amount)}{u.was_amount !== null && canSeeProject(me, u.project) && <span className="sub">정정 전 {won(u.was_amount)}</span>}</td>
                 <td>{u.state}</td>
-                <td className="wrap">{u.basis}{u.fix_why && <span className="sub">정정 사유: {u.fix_why}</span>}</td>
+                <td className="wrap">{u.basis}{u.fix_why && canSeeProject(me, u.project) && <span className="sub">정정 사유: {u.fix_why}</span>}</td>
                 <td>{u.by_name}</td>
                 {admin && (
                   <td className="row-actions">

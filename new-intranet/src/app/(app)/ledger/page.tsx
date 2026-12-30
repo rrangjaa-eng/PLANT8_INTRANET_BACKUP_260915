@@ -53,7 +53,7 @@ const calcOf = (r: LedgerRow, year: number): LedgerCalc =>
     eventYear: baseYearOf(r.project_edate, r.project_name),
     carried: r.carry_year !== null,
     invoices: invoiceItems(r),
-    reserve: { done: Number(r.reserve_done ?? 0), planned: Number(r.reserve_planned ?? 0) },
+    reserve: r.reserve,
     execute: Number(r.execute_total ?? 0),
     sales: r.sales === null ? null : Number(r.sales),
     cost: r.cost === null ? null : Number(r.cost),
@@ -301,7 +301,7 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
     invoices: invoiceItems(r),
     // 예전 인트라넷이 적은 합계 칸 (매출엔 쓰지 않고 줄과 다른지만 본다)
     storedTotal: Number(r.invoice_price ?? 0),
-    reserve: Number(r.reserve_done ?? 0),
+    reserve: r.reserve,
   })));
   const basisDiff = basis.issue - basis.event;
   const sort = parseSort(q, { ...GAP_SORT, ...MISMATCH_SORT });
@@ -324,7 +324,7 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
       <section className="panel basis" aria-label={`${year}년 매출 두 기준 합계`}>
         <dl className="basis-sum">
           <div><dt>행사일 기준 매출</dt><dd>{won(basis.event)}</dd><dd className="sub">{year}년 프로젝트 {cases(basis.eventCount)}의 계산서 합계{basis.reserve ? ` · 리저브 사용 ${won(basis.reserve)} 포함` : ""}</dd></div>
-          <div><dt>계산서 발행일 기준 매출</dt><dd>{won(basis.issue)}</dd><dd className="sub">{year}년에 발행한 계산서 · 프로젝트 {cases(basis.issueCount)}</dd></div>
+          <div><dt>계산서 발행일 기준 매출</dt><dd>{won(basis.issue)}</dd><dd className="sub">{year}년에 발행한 계산서 · 프로젝트 {cases(basis.issueCount)}{basis.issueReserve ? ` · 리저브 사용 ${won(basis.issueReserve)} 포함` : ""}</dd></div>
           <div><dt>차이 (발행일 − 행사일)</dt><dd className={basisDiff ? (basisDiff < 0 ? "minus" : "plus") : ""}>{signedAmount(basisDiff)}</dd></div>
         </dl>
         {(basis.undated > 0 || basis.mismatches.length > 0) && (
