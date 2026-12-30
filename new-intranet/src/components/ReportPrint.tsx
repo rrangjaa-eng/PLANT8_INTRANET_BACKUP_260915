@@ -1,5 +1,6 @@
 import { REPORT_TOTAL, type ReportItem } from "@/lib/reportInfo";
-import { textCell } from "@/lib/payPrint";
+import { reportCell } from "@/lib/payPrint";
+import { CateText } from "./CateText";
 import { PrintFoot, PrintHead, type PrintStamp } from "./PrintHead";
 import { PrintInfo } from "./PrintInfo";
 
@@ -49,10 +50,10 @@ export function ReportPrint(props: PrintStamp & {
         <tbody>
           {p.lines.map((l) => (
             <tr key={l.num}>
-              <td className="l">{l.cate1}</td><td className={textCell(l.cate2)}>{l.cate2}</td>
+              <td className="l"><CateText name={l.cate1} /></td><td className={reportCell(l.cate2)}><CateText name={l.cate2} /></td>
               <td className="n">{l.price}</td><td className="n">{l.qty}</td><td className="n">{l.day}</td>
               <td className="n">{l.expect}</td><td className="n">{l.execute}</td><td className="n">{l.benefit}</td>
-              <td className="l co" title={l.company || undefined}>{l.company}</td><td className={textCell(l.remark)}>{l.remark}</td>
+              <td className="l co" title={l.company || undefined}>{l.company}</td><td className={reportCell(l.remark)}>{l.remark}</td>
             </tr>
           ))}
           {!p.lines.length && <tr><td colSpan={10} className="c">등록된 견적 항목이 없습니다.</td></tr>}

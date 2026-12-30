@@ -13,6 +13,7 @@ import { PaymentPrint } from "@/components/PaymentPrint";
 import { ReportPrint } from "@/components/ReportPrint";
 import { reportInfo, reportRate } from "@/lib/reportInfo";
 import { QuotePrint } from "@/components/QuotePrint";
+import { AIR_BASE, AIR_ITEM, payFit } from "@/lib/payPrint";
 import { quotePrintLines } from "@/lib/quotePrint";
 import type { Line } from "@/lib/repo/lines";
 import { PrintButton } from "@/components/PrintButton";
@@ -91,9 +92,11 @@ describe("인쇄 문서의 숫자는 꺾이지 않는다", () => {
   it("페이먼트는 항목·세부사항이 많을 때만 글자를 줄여 한 쪽에 담는다", () => {
     const dense = (html: string) => /class="print-doc pay-print dense"/.test(html);
     expect(dense(pay(8))).toBe(false); // 실제 자료에서 가장 많은 항목 수
-    expect(dense(pay(14))).toBe(false);
-    expect(dense(pay(15))).toBe(true);
-    expect(dense(pay(1, "글\n".repeat(12)))).toBe(false);
+    expect(dense(pay(11))).toBe(false);
+    expect(dense(pay(14))).toBe(true);
+    expect(dense(pay(25))).toBe(true);
+    expect(dense(pay(40))).toBe(false); // 어차피 두 쪽이면 글자도 여백도 줄이지 않는다
+    expect(dense(pay(1, "글\n".repeat(11)))).toBe(false);
     expect(dense(pay(8, "글\n".repeat(12)))).toBe(true);
     expect(dense(pay(12, "", { notes: [{ label: "실행가와 다름", text: "" }, { label: "실행가 바뀜", text: "" }] }))).toBe(true);
     // 금액이 길면 항목 칸이 줄어 이름이 두 줄이 된다
@@ -103,11 +106,38 @@ describe("인쇄 문서의 숫자는 꺾이지 않는다", () => {
     expect(dense(pay(0, "", { lines: long.map((l) => ({ ...l, ...big })) }))).toBe(true);
     // 행사명·장소·표시 글이 두 줄이 되면 그 줄도 센다
     const wordy = { project: "[26117] 2026 구글코리아 마케팅 리더십 서밋 및 파트너 어워즈 Google Marketing Live Seoul 연계 부대행사 운영", place: "서울특별시 강남구 테헤란로 521 그랜드 인터컨티넨탈 서울 파르나스 5층 그랜드볼룸" };
-    expect(dense(pay(8, "", wordy))).toBe(false);
-    expect(dense(pay(14, "", wordy))).toBe(true);
+    expect(dense(pay(5, "", wordy))).toBe(false);
+    expect(dense(pay(12, "", wordy))).toBe(true);
     // 작은 글자가 실제로 작다
     const pt = (sel: string) => Number(new RegExp(`${sel} \\{[^}]*font-size: ([\\d.]+)pt`).exec(printCss)?.[1]);
     expect(pt("\\.print-doc\\.dense table\\.pd-lines")).toBeLessThan(pt("\\.print-doc table\\.pd-lines"));
+  });
+});
+
+describe("페이먼트 인쇄본의 여백은 종이에 남는 자리를 쓴다", () => {
+  const fit = (n: number, remark = "") => payFit({ ...base, remark, lines: Array.from({ length: n }, (_, i) => ({ num: 1001001 + i, name: "운영 / 스태프", price: "1,500,000", qty: "2", day: "1", expect: "3,000,000", execute: "2,500,000" })) });
+  it("항목이 적으면 끝까지 넓히고, 많아질수록 줄이고, 두 쪽이면 다시 넓힌다", () => {
+    for (const n of [1, 2, 3]) expect(fit(n), String(n)).toEqual({ dense: false, air: 1 });
+    expect(fit(8).dense).toBe(false);
+    expect(fit(8).air).toBeGreaterThan(0.4);
+    for (let n = 1; n <= 11; n++) expect(fit(n).air, String(n)).toBeGreaterThanOrEqual(0.2);
+    expect(fit(14).air).toBeGreaterThan(0.5); // 작은 글자로 바꾼 만큼 여백은 다시 는다
+    expect(fit(40)).toEqual({ dense: false, air: 1 });
+  });
+  it("--air 에 곱한 여백의 합이 payPrint 의 어림(AIR_BASE·AIR_ITEM)과 같다: 어긋나면 한 쪽을 넘긴다", () => {
+    const air = (sel: string) => {
+      const body = new RegExp(`(?:^|\\})\\s*${sel} \\{([^}]*)\\}`, "m").exec(printCss)?.[1] ?? "";
+      return [...body.matchAll(/\+ (\d+)pt \* var\(--air\)/g)].reduce((a, m) => a + Number(m[1]), 0);
+    };
+    const infoRows = renderToStaticMarkup(createElement(PaymentPrint, { ...base, dueDate: "" })).match(/<tr[^>]*><th>(?!담당)/g)!.length - 1; // 지급 항목의 머리 줄은 아래에서 따로 센다
+    const shared = air("\\.pay-print \\.pr-head") + air("\\.pay-print \\.pr-foot");
+    for (const [h2, info, item, remark] of [
+      ["\\.pay-print h2", "\\.pay-print \\.pd-info :is\\(th, td\\)", "\\.print-doc\\.pay-print \\.pd-lines :is\\(th, td\\)", "\\.pay-print \\.pd-remark"],
+      ["\\.pay-print\\.dense h2", "\\.print-doc\\.dense \\.pd-info :is\\(th, td\\)", "\\.print-doc\\.pay-print\\.dense \\.pd-lines :is\\(th, td\\)", "\\.dense \\.pd-remark"],
+    ]) {
+      expect(2 * air(item)).toBe(AIR_ITEM);
+      expect(shared + 4 * air(h2) + infoRows * 2 * air(info) + 2 * 2 * air(item) + 2 * air(remark)).toBe(AIR_BASE);
+    }
   });
 });
 
@@ -163,12 +193,19 @@ describe("완료보고서 인쇄 문서", () => {
   });
   it("띄어쓰기 없는 긴 비고는 그 칸만 글자에서 꺾는다: 표가 종이 밖으로 나가지 않는다", () => {
     const of = (remark: string) => renderToStaticMarkup(createElement(ReportPrint, { ...report, lines: [{ ...report.lines[0], remark }] }));
-    expect(of("https://www.example.com/a/b/c")).toContain('<td class="l any">https');
+    expect(of("https://www.example.com/a/b/c")).toContain('<td class="l any memo">https');
     expect(of("짧은 비고 여러 낱말로 된 긴 설명입니다 그대로 둡니다")).not.toContain("l any");
     // 한글은 폭이 두 배라 붙여 쓴 11자부터 표를 밀었다
     expect(of("아크릴투명수납보관트레이")).toContain("l any");
     expect(of("현장설치철거인건비별")).not.toContain("l any");
     expect(printCss).toMatch(/\.print-doc \.rp-lines td\.any \{ min-width: 20mm; overflow-wrap: anywhere; \}/);
+  });
+  it("긴 소분류·비고는 최소 폭을 지키고(한 낱말 폭으로 눌리지 않게), 분류 이름은 괄호 앞에서 줄을 바꿀 수 있다", () => {
+    const of = (remark: string) => renderToStaticMarkup(createElement(ReportPrint, { ...report, lines: [{ ...report.lines[0], remark }] }));
+    expect(of("2일차 리허설 포함")).toContain('<td class="l memo">2일차');
+    expect(of("2일차")).toContain('<td class="l">2일차');
+    expect(printCss).toMatch(/\.report-print \.rp-lines td\.memo \{ min-width: \d+mm; \}/);
+    expect(html).toContain("DECORATION<wbr/>(Graphic)");
   });
   it("칸 폭은 글자에 맞춘다: 고정 폭(%)·col 없이 table-layout auto, 낱말은 띄어쓰기에서만 줄바꿈", () => {
     expect(html).not.toMatch(/<table class="rp-lines"><colgroup>/);
@@ -237,6 +274,14 @@ describe("견적서 인쇄 문서", () => {
     expect(plain).not.toContain("l any");
     expect(plain).toContain('<td class="n">2,000</td>');
     expect(printCss).toMatch(/\.print-doc \.rp-lines td\.n \{[^}]*white-space: nowrap/);
+  });
+});
+
+describe("소제목 위 여백", () => {
+  it("견적서·완료보고서의 소제목은 위 표와 표의 한 줄 여백보다 넓게 떨어진다(가로선 사이에 끼어 표의 한 줄로 읽혔다)", () => {
+    const [top, bottom] = /\.print-doc h2 \{[^}]*margin: (\d+)pt 0 (\d+)pt/.exec(printCss)!.slice(1).map(Number);
+    expect(top).toBeGreaterThanOrEqual(2 * bottom);
+    expect(top).toBeGreaterThanOrEqual(16);
   });
 });
 

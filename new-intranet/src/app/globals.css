@@ -798,7 +798,9 @@ html[data-pop] .main { padding: 10px; }
   .print-doc table :is(th, td) { border: solid #777; border-width: 0 0 .75pt; }
   .print-doc th, .print-doc td { padding: 5pt 7pt; text-align: left; vertical-align: middle; word-break: keep-all; overflow-wrap: anywhere; background: none; }
   .print-doc th { background: #eee; font-weight: 600; text-align: center; }
-  .print-doc h2 { font-size: 11pt; font-weight: 700; margin: 9pt 0 3pt; line-height: 1.2; }
+  /* 소제목 위를 표의 한 줄보다 넓게 띄운다: 위아래가 비슷하면 가로선 사이에 끼어 소제목이 표의 한 줄로 읽혔다 */
+  .print-doc h2 { font-size: 11pt; font-weight: 700; margin: 18pt 0 6pt; line-height: 1.2; }
+  .print-doc.lp-print h2 { margin: 9pt 0 3pt; } /* 연차 촉구·통보 문서는 날짜가 많아도 서명까지 한 쪽에 두려고 좁게 둔다 */
   .print-doc .n { text-align: right; font-variant-numeric: tabular-nums; }
   /* 숫자(금액·번호)는 종이에서 꺾지 않는다. 위 anywhere 는 긴 글 칸을 위한 것이다: 일곱 자리 번호가 「1001/001」로 꺾였다.
      그래서 숫자 칸이 있는 표는 폭을 고정하지 않는다(table-layout: auto): 정한 %는 보통 때의 폭이고, 숫자가 더 길면 그 칸이 늘고 긴 글 칸이 준다 */
@@ -864,26 +866,33 @@ html[data-pop] .main { padding: 10px; }
   .pd-lines tr, .pd-info tr, .pr-head { break-inside: avoid; }
   .print-doc h2 { break-after: avoid; }
   .pd-remark { border: .75pt solid #777; border-radius: var(--r-doc); padding: 5pt 8pt; min-height: 36pt; white-space: pre-wrap; overflow-wrap: anywhere; }
-  /* 페이먼트는 되도록 한 쪽(사용자 결정 2026-12-29): 줄 사이를 좁히고, 항목이나 세부사항이 많으면(lib/payPrint) 글자도 한 단계 줄인다. 그래도 넘치면 두 쪽이다 */
-  .pay-print .pr-head { margin-bottom: 9pt; }
-  .pay-print h2 { margin: 8pt 0 3pt; }
-  .pay-print .pd-info :is(th, td) { padding-block: 3pt; }
+  /* 페이먼트는 되도록 한 쪽(사용자 결정 2026-12-29). 여백은 고정하지 않고 종이에 남는 자리만큼 넓힌다: --air(0~1)와 .dense(작은 글자)는 lib/payPrint.payFit 이 정한다.
+     예전에는 항목이 가장 많은 경우에 맞춘 좁은 여백을 항목 1개짜리에도 써서, 종이 절반을 비워 둔 채 빡빡했다.
+     아래에서 --air 에 곱하는 값을 고치면 payPrint 의 AIR_BASE·AIR_ITEM 도 같이 고친다(tests/print-doc 가 맞는지 센다) */
+  .pay-print .pr-head { margin-bottom: calc(9pt + 5pt * var(--air)); }
+  .pay-print h2 { margin: calc(8pt + 12pt * var(--air)) 0 calc(3pt + 3pt * var(--air)); }
+  .pay-print .pd-info :is(th, td) { padding-block: calc(3pt + 3pt * var(--air)); }
+  .print-doc.pay-print .pd-lines :is(th, td) { padding-block: calc(2.5pt + 3pt * var(--air)); }
+  .pay-print .pd-remark { padding-block: calc(5pt + 4pt * var(--air)); }
+  .pay-print .pr-foot { margin-top: calc(8pt + 8pt * var(--air)); }
   .print-doc.pay-print.dense { font-size: 9pt; line-height: 1.35; }
-  .pay-print.dense h2 { margin: 6pt 0 2pt; font-size: 9.5pt; }
+  .pay-print.dense h2 { margin: calc(6pt + 12pt * var(--air)) 0 calc(2pt + 3pt * var(--air)); font-size: 9.5pt; }
   .print-doc.dense table.pd-info { font-size: 9pt; line-height: 1.35; }
-  .print-doc.dense .pd-info :is(th, td) { padding-block: 1.5pt; }
+  .print-doc.dense .pd-info :is(th, td) { padding-block: calc(1.5pt + 3pt * var(--air)); }
   .print-doc.dense table.pd-lines { font-size: 8.5pt; line-height: 1.3; }
-  .print-doc.dense .pd-lines :is(th, td) { padding: 1.2pt 5pt; }
-  .dense .pd-remark { min-height: 0; padding: 3pt 6pt; }
+  .print-doc.pay-print.dense .pd-lines :is(th, td) { padding: calc(1.2pt + 3pt * var(--air)) 5pt; }
+  .dense .pd-remark { min-height: 0; padding: calc(3pt + 4pt * var(--air)) 6pt; }
   /* 완료보고서(ReportPrint)와 견적서(QuotePrint): 칸 폭은 문서가 정하고(빈 등록일 칸은 없다), 낱말은 가운데서 자르지 않는다
      (「DECORATION(Gr / aphic)」처럼 끊겼다: 한 낱말이 칸보다 길 때만 그 낱말을 나눈다). 합계 줄은 마지막 쪽에 한 번만 */
   /* 칸 폭은 글자에 맞춰 브라우저가 나눈다(table-layout: auto). 고정 폭(%)이면 「DECORATION(Graphic)」처럼 긴 낱말이
      좁은 칸에서 가운데가 잘린다. 낱말은 띄어쓰기·괄호에서만 줄을 바꾸고, 금액은 한 줄로 */
   .print-doc table.rp-lines { font-size: 9pt; line-height: 1.35; table-layout: auto; }
-  .print-doc .rp-lines th, .print-doc .rp-lines td { padding: 3pt 4pt; word-break: keep-all; overflow-wrap: break-word; }
+  .print-doc .rp-lines th, .print-doc .rp-lines td { padding: 5.5pt 4pt; word-break: keep-all; overflow-wrap: break-word; }
   .print-doc .rp-lines th, .print-doc .rp-lines td.n { white-space: nowrap; }
   /* 띄어쓰기 없는 긴 글(인터넷 주소 등)이 든 칸만 글자에서도 줄을 바꾼다: 그대로 두면 표가 종이 밖으로 나가고 문서 전체가 작아진다. 모든 칸에 주면 짧은 비고까지 좁게 꺾인다 */
   .print-doc .rp-lines td.any { min-width: 20mm; overflow-wrap: anywhere; }
+  /* 완료보고서의 소분류·비고(payPrint.reportCell): 열 칸이라 남는 폭이 없으면 한 낱말 폭으로 눌려 세로로 길어졌다. 긴 글이 있는 칸은 이만큼은 지킨다 */
+  .report-print .rp-lines td.memo { min-width: 23mm; }
   .rp-lines thead { display: table-header-group; }
   .rp-lines tfoot { display: table-row-group; }
   .rp-lines tfoot td { font-weight: 700; background: #f4f4f4; }
