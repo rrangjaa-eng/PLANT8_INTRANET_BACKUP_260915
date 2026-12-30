@@ -17,7 +17,7 @@ const rules = rulesOf(read("src/app/globals.css"));
 /** 표 상자의 폭(px). 창 폭이 아니다: 메뉴를 펼쳤는지, 「크게 보기」인지에 따라 같은 창에서도 달라진다 */
 type View = { box: number; dues?: boolean };
 /** 창 폭에서 표 상자가 쓸 수 있는 폭: 메뉴(펼침 168·접힘 50), 본문 여백, 세로 스크롤 막대 17px(윈도우)을 뺀 값. 브라우저에서 잰 값(2026-12-29) */
-const room = (w: number, rail: "wide" | "mini") => w - (rail === "wide" ? 168 : 50) - (w <= BREAKPOINTS.tightPcMax ? 16 : w <= BREAKPOINTS.narrowPcMax ? 42 : 50) - 17;
+const room = (w: number, rail: "wide" | "mini") => (w - 17) / (w <= BREAKPOINTS.pcZoomOffMax ? 1 : BREAKPOINTS.pcZoom) - (rail === "wide" ? 168 : 50) - (w <= BREAKPOINTS.tightPcMax ? 16 : w <= BREAKPOINTS.narrowPcMax ? 42 : 50);
 
 /** 그 상자에 걸리는 @container list 인가 */
 const on = (ctx: string, box: number) => {

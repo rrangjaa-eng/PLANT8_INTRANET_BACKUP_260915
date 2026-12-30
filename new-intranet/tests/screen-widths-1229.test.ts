@@ -151,7 +151,7 @@ describe("인쇄에서 빼는 것", () => {
 
 describe("떠 있는 안내", () => {
   it("안내 높이만큼 쪽 끝을 비워 겹친 칸이 가려진 채로 있지 않게 한다", () => {
-    expect(val("body", "padding-bottom", "@media screen")).toBe("var(--toast-h, 0px)");
+    expect(val("body", "padding-bottom", "@media screen")).toBe("calc(var(--toast-h, 0px) * var(--big, 1))");
     expect(val("html", "scroll-padding-bottom")).toContain("var(--toast-h, 0px)");
     expect(val("html", "scroll-padding-bottom", PHONE)).toContain("var(--toast-h, 0px)");
     expect(src("components/Toast.tsx")).toContain('"--toast-h"');

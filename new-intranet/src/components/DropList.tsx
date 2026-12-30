@@ -1,6 +1,7 @@
 "use client";
 import { useEffect } from "react";
 import { dropMark, dropMatches } from "@/lib/dropMatch";
+import { pageZoom } from "@/lib/pageZoom";
 import { dropTakes, holdKeys, putChosen } from "./dropState";
 import { listen } from "./formDom";
 
@@ -82,7 +83,7 @@ function start() {
     // 휴대폰 자판이 올라오면 그 위까지만 쓴다(아이폰은 innerHeight 가 줄지 않는다)
     const vv = window.visualViewport, end = vv ? Math.min(innerHeight, vv.offsetTop + vv.height) : innerHeight;
     const gap = 3, edge = 8, low = Math.max(0, Math.min(r.bottom, end)), high = Math.max(0, Math.min(r.top, end)); // 자판에 가린 칸은 자판 바로 위에 선 것으로 본다
-    const z = zoomOf(el), full = box.offsetHeight + (list.scrollHeight - list.clientHeight) * z; // 높이 제한을 풀고 재면 내려 둔 목록이 맨 위로 돌아간다
+    const z = pageZoom(), o = around(el), full = box.offsetHeight * o + (list.scrollHeight - list.clientHeight) * z; // 높이 제한을 풀고 재면 내려 둔 목록이 맨 위로 돌아간다
     const below = end - low - gap - edge, above = high - gap - edge;
     const up = below < Math.min(full, 220) && above > below;
     const max = Math.min(320, up ? above : below);
@@ -90,12 +91,13 @@ function start() {
     const li = list.children[at], a = li?.getBoundingClientRect(), b = list.getBoundingClientRect(), seen = a && a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
     inner.style.maxHeight = `${Math.floor(max / z)}px`;
     if (seen) li.scrollIntoView({ block: "nearest" });
-    box.style.minWidth = `${Math.round(r.width)}px`;
+    // 재는 것은 화면 좌표, 적는 것은 목록이 놓인 곳의 배율(o)로 나눈 값
+    box.style.minWidth = `${Math.round(r.width / o)}px`;
     // 넓은 칸의 목록은 칸보다 넓히지 않는다(긴 이름은 줄을 바꾼다). 좁은 칸만 이름이 읽히게 넓힌다
-    box.style.maxWidth = r.width >= 300 ? `${Math.round(r.width)}px` : "";
-    box.style.left = `${Math.round(Math.max(edge, Math.min(r.left, innerWidth - box.offsetWidth - edge)))}px`;
-    box.style.top = up ? "auto" : `${Math.round(low + gap)}px`;
-    box.style.bottom = up ? `${Math.round(innerHeight - high + gap)}px` : "auto";
+    box.style.maxWidth = r.width >= 300 ? `${Math.round(r.width / o)}px` : "";
+    box.style.left = `${Math.round(Math.max(edge, Math.min(r.left, innerWidth - box.offsetWidth * o - edge)) / o)}px`;
+    box.style.top = up ? "auto" : `${Math.round((low + gap) / o)}px`;
+    box.style.bottom = up ? `${Math.round((innerHeight - high + gap) / o)}px` : "auto";
   };
 
   /** keep: 목록만 새로 온 것이라 짚어 둔 항목을 그대로 둔다(글자를 새로 입력한 것이 아니다) */
@@ -175,7 +177,7 @@ function start() {
     find.hidden = !(to instanceof HTMLSelectElement && itemsOf(to).length >= SEARCH_FROM);
     find.value = "";
     (to.closest("dialog") ?? document.body).append(box);
-    inner.style.setProperty("zoom", String(zoomOf(to)));
+    inner.style.setProperty("zoom", String(pageZoom() / around(to)));
     to.setAttribute("aria-controls", "drop-list");
     // Esc 와 Enter 는 목록이 받는다. 추천 칸의 Enter 는 짚은 것이 있을 때만(없으면 전처럼 저장·검색)
     holdKeys((key) => key === "Escape" ? box.matches(":popover-open") : key === "Enter" && (at >= 0 || to instanceof HTMLSelectElement));
@@ -344,8 +346,8 @@ function start() {
   return () => { close(); off(); box.remove(); };
 }
 
-/** 「크게 보기」의 배율. 목록은 화면 상자 밖에 붙으므로 배율을 따로 맞춘다 */
-const zoomOf = (el: Element) => Number(getComputedStyle(el.closest(".shell[data-big]") ?? document.body).getPropertyValue("--big")) || 1;
+/** 목록이 놓인 곳에 이미 걸린 배율: 작은 창(dialog)은 배율이 걸려 있고, 몸(body) 바로 아래는 걸려 있지 않다 */
+const around = (el: Element) => (el.closest("dialog") ? pageZoom() : 1);
 
 export function DropList() {
   // 맨 위 층(popover)을 모르는 옛 브라우저에서는 select 가 브라우저 목록 그대로 뜬다

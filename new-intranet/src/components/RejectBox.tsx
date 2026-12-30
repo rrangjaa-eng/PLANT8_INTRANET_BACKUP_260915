@@ -17,7 +17,7 @@ export function FloatDetails({ className, children }: { className: string; child
       const s = d.querySelector("summary");
       const box = d.querySelector<HTMLElement>(":scope > summary + *");
       if (!s || !box || getComputedStyle(box).position !== "fixed") return;
-      // 「크게 보기」는 화면 틀을 통째로 확대한다(zoom): getBoundingClientRect·innerWidth 는 확대된 화면 좌표, top·left 는 확대 전 좌표라
+      // PC 화면은 화면 틀을 통째로 확대한다(zoom: 기본 배율·「크게 보기」): getBoundingClientRect·innerWidth 는 확대된 화면 좌표, top·left 는 확대 전 좌표라
       // 재는 것은 모두 화면 좌표로 하고 적을 때만 확대율로 나눈다
       const r = s.getBoundingClientRect(), b = box.getBoundingClientRect();
       const zoom = b.width / box.offsetWidth || 1;
