@@ -10,7 +10,7 @@ import { checkSeen, lockFresh } from "../fresh";
 import { verOf } from "../ver";
 import { addDaysIso, kstTodayIso } from "../dates";
 import { isAdminTeam, isCeo, isMgmt, leaderKeyForSubteam, nameKey, roleOf, sameId, sameName, type Member } from "../roles";
-import { balanceNow, daysText, grantsDue, kindLabel, lackOf, LEAVE_KINDS, leaveSpan, planKey, planOf, turnOf, type Balance, type Grant, type LeaveFacts, type LeaveInput, type LeaveKind, type LeavePlan, type LeaveStep, type Lot, type Taken, type Use } from "../leaveRules";
+import { balanceNow, daysText, grantsDue, kindLabel, lackOf, LEAVE_KINDS, leaveSpan, planKey, planOf, settle, turnOf, usesOf, type Balance, type Grant, type LeaveFacts, type LeaveInput, type LeaveKind, type LeavePlan, type LeaveStep, type Lot, type Taken, type Use } from "../leaveRules";
 import { getMemberById, leadersByKey } from "./members";
 
 export const LEAVE_CLOSED = "연차 메뉴가 닫혀 있습니다.";
@@ -62,6 +62,13 @@ const lotsOf = (b: LeaveBook): Lot[] => b.lots.filter((l) => l.kind !== "공제"
 const cutsOf = (b: LeaveBook): Use[] => b.lots.filter((l) => l.kind === "공제").map((l) => ({ date: l.from_date, q: l.q }));
 const partsOf = (b: LeaveBook) => ({ lots: lotsOf(b), cuts: cutsOf(b), taken: b.taken });
 export const balance = (b: LeaveBook, today = kstTodayIso()): Balance => balanceNow(partsOf(b), today);
+/** 남은 연차를 사용 기한마다 나눈 것(기한이 빠른 것부터). 다 쓴 기한은 빼되, 모두 다 썼으면 기한만 0일로 남긴다 */
+export function leftByEnd(b: LeaveBook, today = kstTodayIso()): { to: string; q: number }[] {
+  const lots = lotsOf(b), { left } = settle(lots, [...cutsOf(b), ...usesOf(b.taken)]), sum = new Map<string, number>();
+  for (const l of lots) if (l.from <= today && today <= l.to) sum.set(l.to, (sum.get(l.to) ?? 0) + left.get(l.id)!);
+  const all = [...sum].sort(([x], [y]) => x.localeCompare(y)).map(([to, q]) => ({ to, q })), some = all.filter((x) => x.q > 0);
+  return some.length ? some : all;
+}
 /** 신청 계산에 쓰는 사실(leaveRules.planOf). 본인의 신청 창에도 이것만 보낸다: 장부의 메모·사유는 담지 않는다 */
 export async function leaveFacts(neoId: string, c: Db = pool(), today = kstTodayIso()): Promise<LeaveFacts> {
   const b = await leaveBook(neoId, c), { min, max } = leaveSpan(today);
@@ -234,6 +241,7 @@ export async function startLeave(me: Member, neoId: string, v: { hire_date: stri
     const before = await leaveBook(neoId, c);
     checkSeen(seen, bookKeys(before), BOOK_VER);
     if (before.start_date && (v.start_date || v.lefts.length)) throw new FormError("시작할 때 남은 일수는 이미 입력했습니다. 추가나 공제로 조정해 주세요.");
+    if (v.start_date && before.lots.some((l) => l.kind === "부여")) throw new FormError("이미 부여한 연차가 있습니다. 추가나 공제로 조정해 주세요.");
     if (before.hire_date && before.hire_date !== v.hire_date && before.lots.some((l) => l.kind === "부여")) throw new FormError("부여한 연차가 있어 입사일을 바꿀 수 없습니다.");
     if (v.lefts.some((l) => !v.start_date || l.to < v.start_date || l.q <= 0)) throw new FormError("남은 일수의 기준일과 사용 기한을 확인해 주세요.");
     await exec(`INSERT INTO app_leave_member (neo_id, hire_date, start_date, by_id, by_name, updated_at) VALUES (?,?,?,?,?,?) AS n

@@ -1,0 +1,157 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireMgmt } from "@/lib/session";
+import { snapshot } from "@/lib/db";
+import { addDaysIso, kstTodayIso } from "@/lib/dates";
+import { idOf, qs, sp } from "@/lib/form";
+import { daysText, monthsAfter } from "@/lib/leaveRules";
+import { dotDate } from "@/lib/leaveText";
+import { isAdminTeam, isCeo, roleOf, type Member } from "@/lib/roles";
+import { getSettings } from "@/lib/settings";
+import { balance, bookVer, dueOf, LEAVE_CLOSED, leaveBook, leftByEnd, listLeaves, type LeaveBook } from "@/lib/repo/leave";
+import { getMemberByNo } from "@/lib/repo/members";
+import { ActionForm } from "@/components/ActionForm";
+import { CalDialog } from "@/components/CalDialog";
+import { DateInput } from "@/components/DateInput";
+import { Flash } from "@/components/Flash";
+import { Once } from "@/components/Once";
+import { addAdjust, saveStart } from "../../actions";
+import { MemoCell, memoKey, MemoWindow } from "../../MemoEdit";
+import { LeaveClosed } from "../../parts";
+import { RequestTable } from "../../RequestTable";
+import { GiveButton } from "../GiveButton";
+
+/** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
+export const metadata = { title: "직원 연차" };
+
+/** 직원 한 명의 연차: 입사일·시작할 때 남은 연차, 부여, 추가·공제, 신청 내역. 입력은 관리팀만 한다. 추가·공제·메모 창은 주소로 연다(&adjust=추가, &memo=lot5) */
+export default async function LeaveMemberPage({ params, searchParams }: { params: Promise<{ no: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const me = await requireMgmt();
+  const { leaveOn } = await getSettings();
+  if (!leaveOn && !isAdminTeam(me)) return <LeaveClosed me={me} />;
+  const no = idOf((await params).no), q = sp(await searchParams);
+  return snapshot(() => view(me, no, leaveOn, q));
+}
+
+async function view(me: Member, no: number, on: boolean, q: Record<string, string>) {
+  const m = await getMemberByNo(no);
+  if (!m || isCeo(m)) notFound();
+  const [b, list] = await Promise.all([leaveBook(m.neo_id), listLeaves({ neo_id: m.neo_id })]);
+  const admin = isAdminTeam(me), today = kstTodayIso(), base = `/leave/members/${no}`, at = (memo?: string) => base + qs({ memo });
+  const s = balance(b, today), ends = leftByEnd(b, today), due = dueOf(b, today), given = b.lots.some((l) => l.kind === "부여");
+  const lot = admin ? b.lots.find((l) => memoKey("lot", l.id) === q.memo) : undefined;
+  const adjust = admin && b.hire_date && (q.adjust === "추가" || q.adjust === "공제") ? q.adjust : null;
+  return (
+    <div className="m-page">
+      <div className="head">
+        <h1>{m.neo_name} 연차</h1>
+        <div className="row-actions">
+          {admin && b.hire_date && <><Link className="btn" href={`${base}?adjust=추가`} scroll={false}>추가</Link><Link className="btn" href={`${base}?adjust=공제`} scroll={false}>공제</Link></>}
+          <Link className="btn" href="/leave/members">목록</Link>
+        </div>
+      </div>
+      {!on && <p className="muted">{LEAVE_CLOSED}</p>}
+      <Flash q={q} />
+      <div className="stats">
+        <span className="stat"><span>팀</span><b>{roleOf(m).team || "-"}</b></span>
+        <span className="stat"><span>입사일</span><b>{b.hire_date ? dotDate(b.hire_date) : "-"}</b></span>
+        {b.hire_date && (
+          <>
+            <span className="stat"><span>남은 연차</span><b>{daysText(s.left)}</b></span>
+            <span className="stat"><span>부여</span><b>{daysText(s.granted)}</b></span>
+            <span className="stat"><span>사용</span><b>{daysText(s.used)}</b></span>
+            <span className="stat"><span>신청 중</span><b>{daysText(s.waiting)}</b></span>
+            {ends.length > 0 && <span className="stat"><span>사용 기한</span><b>{ends.map((e) => `${dotDate(e.to)}${ends.length > 1 ? `까지 ${daysText(e.q)}` : ""}`).join(", ")}</b></span>}
+          </>
+        )}
+      </div>
+
+      {admin && !given && <HireForm m={m} b={b} />}
+      {admin && b.hire_date && !given && !b.start_date && <StartForm m={m} b={b} hire={b.hire_date} today={today} />}
+
+      <div className="head">
+        <h2>부여 내역</h2>
+        {admin && due.length > 0 && <div className="row-actions"><GiveButton m={m} due={due} back={base} first={!given && !b.start_date} /></div>}
+      </div>
+      <div className="tbl-wrap m-cards">
+        <table>
+          <thead><tr><th>적용 기간</th><th>구분</th><th className="n">일수</th><th>사유</th><th>등록</th><th>메모</th></tr></thead>
+          <tbody>
+            {[...b.lots].reverse().map((l) => (
+              <tr key={l.id}>
+                <td className="nowrap m-title">{l.kind === "공제" ? dotDate(l.from_date) : `${dotDate(l.from_date)} ~ ${dotDate(l.to_date)}`}</td>
+                <td className="nowrap" data-l="구분">{l.kind === "시작" ? "시작할 때 남은 연차" : l.kind === "부여" ? l.reason : l.kind}</td>
+                <td className="n" data-l="일수">{l.kind === "공제" && "-"}{daysText(l.q)}</td>
+                <td className="wrap m-full" data-l="사유">{l.kind === "추가" || l.kind === "공제" ? l.reason : ""}</td>
+                <td className="nowrap m-full" data-l="등록">{l.by_name} {dotDate(l.created_at.slice(0, 10))}</td>
+                <td className="wrap m-full" data-l="메모"><MemoCell memo={l.memo} href={admin ? at(memoKey("lot", l.id)) : undefined} /></td>
+              </tr>
+            ))}
+            {!b.lots.length && <tr><td colSpan={6} className="c muted">부여 내역이 없습니다.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="head"><h2>신청 내역</h2></div>
+      <RequestTable list={list} me={me} edit={admin && on} memo={admin} at={at} open={q.memo} />
+
+      {lot && <MemoWindow where="lot" id={lot.id} memo={lot.memo} name={`${lot.kind} ${daysText(lot.q)}`} back={base} />}
+      {adjust && <AdjustWindow m={m} kind={adjust} today={today} back={base} />}
+    </div>
+  );
+}
+
+function HireForm({ m, b }: { m: Member; b: LeaveBook }) {
+  return (
+    <ActionForm action={saveStart} className="panel form-grid" ver={bookVer(b)}>
+      <input type="hidden" name="neo_no" value={m.neo_no} />
+      <label>입사일<DateInput name="hire_date" required min="1950-01-01" max="2099-12-31" defaultValue={b.hire_date ?? ""} /></label>
+      <div className="actions wide"><button className={`btn${b.hire_date ? "" : " primary"}`} type="submit">저장</button></div>
+    </ActionForm>
+  );
+}
+
+/** 사용 기한은 규칙대로 미리 채운다: 입사 1년이 안 됐으면 첫해 매월분(입사 1년이 되는 날 전까지)과 올해분 두 줄 */
+function StartForm({ m, b, hire, today }: { m: Member; b: LeaveBook; hire: string; today: string }) {
+  const first = addDaysIso(monthsAfter(hire, 12), -1), year = `${today.slice(0, 4)}-12-31`;
+  const rows = [...(first >= today && first !== year ? [{ name: "첫해 매월분", to: first }] : []), { name: "올해분", to: year }];
+  return (
+    <ActionForm action={saveStart} className="panel form-grid" ver={bookVer(b)}>
+      <h2 className="wide">시작할 때 남은 연차</h2>
+      <input type="hidden" name="neo_no" value={m.neo_no} />
+      <input type="hidden" name="hire_date" value={hire} />
+      <fieldset className="fields wide"><label>기준일<DateInput name="start_date" required defaultValue={today} /></label></fieldset>
+      {rows.map((r) => (
+        <fieldset key={r.name} className="fields wide">
+          <legend>{r.name}</legend>
+          <label>남은 연차(일)<input name="left_days" required inputMode="decimal" maxLength={7} placeholder="예: 11.25" /></label>
+          <label>사용 기한<DateInput name="left_to" required defaultValue={r.to} /></label>
+        </fieldset>
+      ))}
+      <div className="actions wide"><button className="btn primary" type="submit">저장</button></div>
+    </ActionForm>
+  );
+}
+
+function AdjustWindow({ m, kind, today, back }: { m: Member; kind: "추가" | "공제"; today: string; back: string }) {
+  const add = kind === "추가";
+  return (
+    <CalDialog key={kind} title={`${m.neo_name} 연차 ${kind}`}>
+      <ActionForm action={addAdjust} className="cal-form">
+        <Once />
+        <input type="hidden" name="neo_no" value={m.neo_no} />
+        <input type="hidden" name="kind" value={kind} />
+        <div className="ask-fields">
+          <label className={add ? "w" : undefined}>일수<input name="days" required inputMode="decimal" maxLength={7} placeholder="예: 1.5" /></label>
+          <label>{add ? "적용 시작일" : "적용일"}<DateInput name="from_date" required defaultValue={today} /></label>
+          {add && <label>사용 기한<DateInput name="to_date" required defaultValue={`${today.slice(0, 4)}-12-31`} /></label>}
+          <label className="w">사유<input name="reason" required maxLength={200} /></label>
+        </div>
+        <div className="actions">
+          <Link className="btn" data-close href={back} scroll={false}>취소</Link>
+          <button className="btn primary">저장</button>
+        </div>
+      </ActionForm>
+    </CalDialog>
+  );
+}
