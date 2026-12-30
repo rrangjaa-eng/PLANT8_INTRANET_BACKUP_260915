@@ -880,7 +880,7 @@ html[data-pop] .main { padding: 10px; }
   .pay-print .pr-head { margin-bottom: 9pt; }
   .pay-print h2 { margin: 8pt 0 3pt; }
   .pay-print .pd-info :is(th, td) { padding-block: 3pt; }
-  .pay-print { display: flex; flex-direction: column; min-height: var(--tall); }
+  .pay-print { display: flex; flex-direction: column; min-height: min(var(--tall), var(--pages) * 98vh); } /* 인쇄에서 100vh 는 쪽 안쪽 높이다: 인쇄 창에서 여백을 넓게 골라도 넘치지 않는다 */
   .pay-print > * { flex: 0 0 auto; }
   /* 나눠 주는 비율: 소제목 하나에 15, 표의 줄 하나에 6 */
   .pay-print > h2 { flex-grow: 15; display: flex; align-items: flex-end; }
@@ -903,9 +903,6 @@ html[data-pop] .main { padding: 10px; }
   .print-doc .rp-lines th, .print-doc .rp-lines td.n { white-space: nowrap; }
   /* 띄어쓰기 없는 긴 글(인터넷 주소 등)이 든 칸만 글자에서도 줄을 바꾼다: 그대로 두면 표가 종이 밖으로 나가고 문서 전체가 작아진다. 모든 칸에 주면 짧은 비고까지 좁게 꺾인다 */
   .print-doc .rp-lines td.any { min-width: 20mm; overflow-wrap: anywhere; }
-  /* 완료보고서의 소분류·비고(payPrint.reportCell): 열 칸이라 한 낱말 폭으로 눌려 세로로 길어졌다. 긴 글이 있는 칸이 이만큼은 먼저 받는다.
-     min-width 로 못 박으면 금액이 긴 문서에서 표가 종이보다 넓어져 전체가 작게 찍히므로, 자리가 있을 때만 받는 width 로 둔다 */
-  .report-print .rp-lines td.memo { width: 23mm; }
   /* 꼬리(출력일)만 새 쪽에 찍히지 않게 합계 줄과 붙여 둔다 */
   .print-doc .rp-lines + .pr-foot { break-before: avoid; }
   .print-doc .rp-lines tfoot { break-before: avoid; }

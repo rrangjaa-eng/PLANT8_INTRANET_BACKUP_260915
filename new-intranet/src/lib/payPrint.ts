@@ -15,14 +15,14 @@ const BASE = 481, ITEM = 18.6, NAME = 12.9, TEXT = 15.3;
 const AIR_BASE = 153, AIR_ITEM = 6;
 /** 보통 글자로 이만큼도 넓히지 못하면 작은 글자로 바꾸고 여백을 지킨다 */
 const MIN_AIR = 0.2;
-/** 작은 글자로 모든 글이 한 줄씩이어도 한 쪽을 넘는 항목 수: 어차피 두 쪽이라 두 쪽 안에서 넓힌다. 쪽이 바뀌는 자리에서 비는 몫(SPLIT)을 남긴다 */
+/** 작은 글자로 모든 글이 한 줄씩이어도 한 쪽을 넘는 항목 수: 어차피 두 쪽이라 두 쪽 안에서 넓힌다. 쪽이 바뀌는 자리에서 줄 하나가 통째로 넘어가 비는 몫(SPLIT 과 가장 긴 항목 이름)을 남긴다 */
 const TWO_PAGES = 28, SPLIT = 80;
 
 type Info = Record<"project" | "client" | "eventDate" | "place" | "writer" | "company" | "tax" | "taxAmount" | "payDate" | "bank" | "account" | "holder" | "contact" | "phone", string>;
 type Pay = Info & { payDateReason?: string; lines: Line[]; sumExpect: string; sumExecute: string; remark: string; notes?: { label: string; text: string }[] };
 
-/** 보통 글자로 여백을 가장 좁혔을 때 문서의 높이(pt)를 어림한다 */
-function height(p: Pay): number {
+/** 보통 글자로 여백을 가장 좁혔을 때 문서의 높이(pt)와 가장 긴 항목 이름이 더 차지하는 높이(pt)를 어림한다 */
+function height(p: Pay): { h: number; longest: number } {
   // 금액이 길면 숫자 칸이 늘고 항목 칸이 그만큼 준다
   const long = (all: string[]) => Math.max(0, ...all.map((s) => s.length));
   const nums = long(p.lines.map((l) => String(l.num))) + long(p.lines.map((l) => l.price)) + long(p.lines.map((l) => l.qty)) + long(p.lines.map((l) => l.day))
@@ -35,18 +35,16 @@ function height(p: Pay): number {
     + half(p.bank, p.account) + half(p.contact, p.phone);
   const notes = p.notes?.length ? p.notes.reduce((a, x) => a + 15.8 + 13.8 * (rows(`${x.label}  ${x.text}`, 90) - 1), 19) : 0;
   const memo = p.remark.trim().split("\n").reduce((a, t) => a + rows(t, 90), 0) * TEXT;
-  return BASE + info * TEXT + notes + p.lines.reduce((a, l) => a + ITEM + (rows(l.name, nameCells) - 1) * NAME, 0) + Math.max(24.5, memo);
+  const names = p.lines.map((l) => (rows(l.name, nameCells) - 1) * NAME);
+  return { h: BASE + info * TEXT + notes + names.reduce((a, n) => a + ITEM + n, 0) + Math.max(24.5, memo), longest: Math.max(0, ...names) };
 }
 
-/** dense: 작은 글자. tall: 넓힐 높이(pt). 남는 자리가 없으면 아무 일도 하지 않는다 */
-export function payFit(p: Pay): { dense: boolean; tall: number } {
-  const h = height(p), air = AIR_BASE + AIR_ITEM * p.lines.length;
-  const room = p.lines.length < TWO_PAGES ? PAGE : 2 * PAGE - SPLIT;
-  return { dense: h + MIN_AIR * air > room, tall: Math.min(room, Math.round(h + air)) };
+/** dense: 작은 글자. tall: 넓힐 높이(pt), pages: 그 높이가 드는 쪽 수. 남는 자리가 없으면 아무 일도 하지 않는다 */
+export function payFit(p: Pay): { dense: boolean; tall: number; pages: number } {
+  const { h, longest } = height(p), air = AIR_BASE + AIR_ITEM * p.lines.length;
+  const pages = p.lines.length < TWO_PAGES ? 1 : 2, room = pages === 1 ? PAGE : Math.max(PAGE, 2 * PAGE - SPLIT - longest);
+  return { dense: h + MIN_AIR * air > room, tall: Math.min(room, Math.round(h + air)), pages };
 }
 
 /** 완료보고서·견적서 항목 표의 글 칸: 띄어쓰기 없이 한글 10자(영문·숫자 20자) 폭을 넘는 글이 있으면 그 칸만 글자에서도 줄을 바꾼다(globals.css .rp-lines td.any) */
 export const textCell = (s: string) => (s.split(/\s+/).some((w) => cells(w) > 20) ? "l any" : "l");
-
-/** 완료보고서의 소분류·비고 칸: 한글 8자(영문 16자)보다 긴 글이 있으면 폭을 먼저 나눠 받는다(globals.css .report-print td.memo). 열 칸이라 그냥 두면 한 낱말 폭으로 눌려 세로로 길어진다 */
-export const reportCell = (s: string) => (cells(s.trim()) > 16 ? `${textCell(s)} memo` : textCell(s));

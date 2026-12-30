@@ -124,10 +124,10 @@ describe("페이먼트 인쇄본의 여백은 종이에 남는 자리를 쓴다"
     expect(printCss).toMatch(/@page \{[^}]*margin: 14mm/);
   });
   it("남는 자리는 브라우저가 나눈다: 글자 수로 어림한 값을 칸 여백에 쓰면 한 줄만 어긋나도 두 쪽이 된다", () => {
-    expect(printCss).toMatch(/\.pay-print \{ display: flex; flex-direction: column; min-height: var\(--tall\); \}/);
+    expect(printCss).toMatch(/\.pay-print \{ display: flex; flex-direction: column; min-height: min\(var\(--tall\), var\(--pages\) \* 98vh\); \}/);
     expect(printCss).toMatch(/\.pay-print > \.pd-lines \{ flex-grow: calc\(6 \* var\(--rows\)\); \}/);
     expect(printCss).not.toMatch(/(?:padding|margin)[^;]*var\(--(?:tall|rows|air)\)/);
-    expect(renderToStaticMarkup(createElement(PaymentPrint, { ...base, dueDate: "" }))).toMatch(/class="print-doc pay-print" style="--tall:\d+pt;--rows:\d+"/);
+    expect(renderToStaticMarkup(createElement(PaymentPrint, { ...base, dueDate: "" }))).toMatch(/class="print-doc pay-print" style="--tall:\d+pt;--pages:1;--rows:\d+"/);
   });
 });
 
@@ -183,19 +183,17 @@ describe("완료보고서 인쇄 문서", () => {
   });
   it("띄어쓰기 없는 긴 비고는 그 칸만 글자에서 꺾는다: 표가 종이 밖으로 나가지 않는다", () => {
     const of = (remark: string) => renderToStaticMarkup(createElement(ReportPrint, { ...report, lines: [{ ...report.lines[0], remark }] }));
-    expect(of("https://www.example.com/a/b/c")).toContain('<td class="l any memo">https');
+    expect(of("https://www.example.com/a/b/c")).toContain('<td class="l any">https');
     expect(of("짧은 비고 여러 낱말로 된 긴 설명입니다 그대로 둡니다")).not.toContain("l any");
     // 한글은 폭이 두 배라 붙여 쓴 11자부터 표를 밀었다
     expect(of("아크릴투명수납보관트레이")).toContain("l any");
     expect(of("현장설치철거인건비별")).not.toContain("l any");
     expect(printCss).toMatch(/\.print-doc \.rp-lines td\.any \{ min-width: 20mm; overflow-wrap: anywhere; \}/);
   });
-  it("긴 소분류·비고는 폭을 먼저 받고(한 낱말 폭으로 눌리지 않게), 분류 이름은 괄호 앞에서 줄을 바꿀 수 있다", () => {
-    const of = (remark: string) => renderToStaticMarkup(createElement(ReportPrint, { ...report, lines: [{ ...report.lines[0], remark }] }));
-    expect(of("2일차 리허설 포함")).toContain('<td class="l memo">2일차');
-    expect(of("2일차")).toContain('<td class="l">2일차');
-    expect(printCss).toMatch(/\.report-print \.rp-lines td\.memo \{ width: \d+mm; \}/); // min-width 면 금액이 긴 문서에서 표가 종이보다 넓어져 전체가 작게 찍힌다
+  it("분류 이름은 괄호 앞에서 줄을 바꿀 수 있고, 비고 폭을 숫자로 못 박지 않는다", () => {
     expect(html).toContain("DECORATION<wbr/>(Graphic)");
+    // min-width 면 금액이 긴 문서에서 표가 종이보다 넓어져 전체가 작게 찍히고, width 면 자리가 남아도 그 폭에 묶인다
+    expect(printCss).not.toMatch(/\.report-print[^{]*td[^{]*\{[^}]*width/);
   });
   it("칸 폭은 글자에 맞춘다: 고정 폭(%)·col 없이 table-layout auto, 낱말은 띄어쓰기에서만 줄바꿈", () => {
     expect(html).not.toMatch(/<table class="rp-lines"><colgroup>/);

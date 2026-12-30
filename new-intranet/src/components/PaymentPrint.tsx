@@ -44,7 +44,7 @@ export function PaymentPrint(props: PrintStamp & {
   const fit = payFit(p);
   const dash = (v: string) => (v.trim() ? v : "-");
   return (
-    <section className={fit.dense ? "print-doc pay-print dense" : "print-doc pay-print"} style={{ "--tall": `${fit.tall}pt`, "--rows": p.lines.length + 2 } as CSSProperties} aria-hidden="true">
+    <section className={fit.dense ? "print-doc pay-print dense" : "print-doc pay-print"} style={{ "--tall": `${fit.tall}pt`, "--pages": fit.pages, "--rows": p.lines.length + 2 } as CSSProperties} aria-hidden="true">
       <PrintHead title="페이먼트" sub={`P.NO ${p.no} · 등록일 ${dash(p.registered)}`} site={p.site} logo={p.logo} printed={p.printed}>
         <table className="pd-sign">
           <thead><tr>{p.signs.map((s) => <th key={s.title}>{s.title}</th>)}</tr></thead>
