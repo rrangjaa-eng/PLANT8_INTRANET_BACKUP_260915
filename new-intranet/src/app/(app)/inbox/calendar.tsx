@@ -61,9 +61,9 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
   const step = CAL_STEP[view], dayName = (d: string) => `${md(d)} 일정 전부 보기`;
   /** 막대 하나. 다음 주로 이어지는 막대에는 시작 시간을 다시 적지 않는다 */
   const bar = (e: CalItem, first: string, at: { className: string; style: CSSProperties }) => {
-    const t = e.kind === "공지" ? "공지" : e.wait ? "승인 전" : first === e.start ? e.time.slice(0, 5) : "", go = href(e);
-    const body = <>{t && <span className="t">{t}</span>}<span className="nm">{e.title}</span>{e.team && <span className="tm">{e.team}</span>}<span className="sr">{spanOf(e)}</span></>;
-    const p = { ...at, className: `cal-ev ${look(e)} ${at.className}`, title: [e.wait && "승인 전", e.title, spanOf(e), ...(e.start === e.end ? [e.time] : [timeOnDay(e, e.start), timeOnDay(e, e.end)]), e.team].filter(Boolean).join(" · ") };
+    const t = e.kind === "공지" ? "공지" : first === e.start ? e.time.slice(0, 5) : "", go = href(e);
+    const body = <>{t && <span className="t">{t}</span>}<span className="nm">{e.title}</span>{e.team && <span className="tm">{e.team}</span>}<span className="sr">{spanOf(e)}{e.wait && " 승인 전"}</span></>;
+    const p = { ...at, className: `cal-ev ${look(e)} ${at.className}`, title: [e.title, spanOf(e), ...(e.start === e.end ? [e.time] : [timeOnDay(e, e.start), timeOnDay(e, e.end)]), e.team].filter(Boolean).join(" · ") };
     return go ? <Link key={e.key} {...p} href={go} scroll={leaves(e)}>{body}</Link> : <div key={e.key} {...p}>{body}</div>;
   };
   const offs = (o: ReturnType<typeof offOf>) => <>
@@ -84,7 +84,7 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
         <span className="cal-key">
           <span><i className="cal-pro" />행사</span><span><i className="cal-add" />추가 일정</span><span><i className="cal-note" />공지</span>
           {!isMgmt(me) && <span><i className="cal-dim" />다른 팀</span>}
-          {leaveOn && <><span><i className="cal-leave" />연차·재택</span><span><i className="cal-leave cal-wait" />승인 전</span></>}
+          {leaveOn && <span><i className="cal-leave" />연차·재택</span>}
         </span>
         <Link className="btn primary" href={`${base}&add=1`} scroll={false}>일정 추가<LinkWait /></Link>
       </div>
@@ -128,7 +128,7 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
               {o.own.map((x) => <Link key={x.key} href={`${base}&open=${x.open}`} scroll={false}>{x.title}</Link>)}
             </h3>
             {has.map((e) => {
-              const body = <><span className="t">{e.kind === "공지" ? "공지" : e.kind === "행사" ? "행사" : e.kind === "연차" ? "연차·재택" : e.time ? timeOnDay(e, d) : e.dim ? "" : "종일"}</span><span><b>{e.title}</b>{under(e, d) && <span className="tm">{under(e, d)}</span>}</span></>;
+              const body = <><span className="t">{e.kind === "공지" ? "공지" : e.kind === "행사" ? "행사" : e.kind === "연차" ? "연차·재택" : e.time ? timeOnDay(e, d) : e.dim ? "" : "종일"}</span><span><b>{e.title}</b>{e.wait && <span className="sr"> 승인 전</span>}{under(e, d) && <span className="tm">{under(e, d)}</span>}</span></>;
               const cls = e.dim ? "r dim" : "r", go = href(e);
               return go ? <Link key={e.key} className={cls} href={go} scroll={leaves(e)}>{body}</Link> : <div key={e.key} className={cls}>{body}</div>;
             })}
@@ -177,7 +177,7 @@ const spanOf = ({ start, end }: CalItem) => (start === end ? md(start) : `${md(s
 /** 누르면 캘린더를 떠나는 것(프로젝트, 연차 신청). 나머지는 이 화면 위에 창이 열린다 */
 const leaves = (e: CalItem) => e.kind === "행사" || e.kind === "연차";
 /** 휴대폰 목록에서 이름 아래 줄: 행사와 연차는 앞 칸이 종류라 시간을 여기에 적는다 */
-const under = (e: CalItem, d: string) => [e.wait && "승인 전", leaves(e) && timeOnDay(e, d), e.team].filter(Boolean).join(" · ");
+const under = (e: CalItem, d: string) => [leaves(e) && timeOnDay(e, d), e.team].filter(Boolean).join(" · ");
 const look = (e: CalItem) => (e.dim ? "cal-dim" : e.kind === "공지" ? "cal-note" : e.kind === "행사" ? "cal-pro" : e.kind === "연차" ? `cal-leave${e.wait ? " cal-wait" : e.paper ? " cal-plan" : ""}` : "cal-add");
 
 /** 추가(ev 없음)·수정·보기 창 */

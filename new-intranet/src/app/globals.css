@@ -1598,8 +1598,8 @@ dialog:not([open]) { display: none; }
 .cal-note { background: var(--warn-soft); color: var(--ink); }
 .cal-dim { background: var(--off-bg); color: var(--off-fg); }
 .cal-leave { background: color-mix(in srgb, var(--ok-text) 18%, var(--surface)); color: var(--ok-text); }
-.cal-key .cal-wait, .cal-ev.cal-wait, .cal-ev.at.cal-wait { background: var(--surface); border: 1px dashed var(--ok-text); font-weight: 400; } /* 승인 전: 점선. 승인되면 같은 자리에서 색이 찬다 */
-.cal-key .cal-plan, .cal-ev.cal-plan { background: var(--surface); border: 1px solid var(--ok-text); font-weight: 400; } /* 사용계획서의 날(본인만): 신청한 것이 아니라 색을 채우지 않는다 */
+.cal-ev.cal-wait, .cal-ev.at.cal-wait { background: var(--surface); border: 1px dashed var(--ok-text); font-weight: 400; } /* 승인 전: 점선. 승인되면 같은 자리에서 색이 찬다 */
+.cal-ev.cal-plan { background: var(--surface); border: 1px solid var(--ok-text); font-weight: 400; } /* 사용계획서의 날(본인만): 신청한 것이 아니라 색을 채우지 않는다 */
 .cal-ev:is(.cal-wait, .cal-plan) .t { color: inherit; }
 .cal-mon { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .cal-dow { padding: 6px; text-align: center; font-weight: 600; color: var(--th-fg); border-right: 1px solid var(--line); border-top: 1px solid var(--line); }
