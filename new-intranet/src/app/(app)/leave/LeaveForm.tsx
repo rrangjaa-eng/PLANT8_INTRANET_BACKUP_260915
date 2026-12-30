@@ -1,4 +1,5 @@
 "use client";
+import { FieldName } from "@/components/FieldName";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { DateInput } from "@/components/DateInput";
@@ -38,11 +39,11 @@ export function LeaveForm({ facts, today, back }: { facts: LeaveFacts; today: st
   return (
     <>
       <div className="ask-fields" ref={box}>
-        <label>{oneDay ? "날짜" : "시작일"}<DateInput name="start_date" data-together="days" required min={min} max={max} /></label>
-        <div hidden={oneDay}><label>종료일 (선택)<DateInput name="end_date" data-together="days" min={min} max={max} /></label></div>
+        <label><FieldName req>{oneDay ? "날짜" : "시작일"}</FieldName><DateInput name="start_date" data-together="days" required min={min} max={max} /></label>
+        <div hidden={oneDay}><label><FieldName opt>종료일</FieldName><DateInput name="end_date" data-together="days" min={min} max={max} /></label></div>
         <label>구분<select name="kind" defaultValue={EMPTY.kind}>{KINDS.map((k) => <option key={k} value={k}>{kindLabel(k)}</option>)}</select></label>
         <div hidden={!quarter}><label>시작 시각<select name="start_time" defaultValue={EMPTY.time}>{QUARTER_TIMES.map((t) => <option key={t}>{t}</option>)}</select></label></div>
-        <label className="w">사유 (선택)<input name="reason" maxLength={300} /></label>
+        <label className="w"><FieldName opt>사유</FieldName><input name="reason" maxLength={300} /></label>
       </div>
       <input type="hidden" name="_plan" value={ok ? planKey(ok) : ""} />
       {input && (

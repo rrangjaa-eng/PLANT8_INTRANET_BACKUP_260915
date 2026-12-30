@@ -20,7 +20,7 @@ import {
 import { periodText } from "../leaveText";
 import type { MailResult } from "../mail";
 import { RESTORE_LOST_MARK } from "../restoreHold";
-import { dueOf, LEAVE_CLOSED, leaveBook, leaveBooks, offDays, type LeaveBook } from "./leave";
+import { cutsOf, dueOf, LEAVE_CLOSED, leaveBook, leaveBooks, offDays, type LeaveBook } from "./leave";
 
 export const PAPER_GONE = "문서가 없습니다. 화면을 새로 불러와 주세요.";
 export const PROMO_CHANGED = "그사이 보낼 직원이나 남은 연차가 바뀌었습니다. 다시 확인한 뒤 보내 주세요.";
@@ -67,7 +67,7 @@ export const seesPaper = (me: Member, p: Paper) => isAdminTeam(me) || (!!p.sent_
 
 const setsOf = (b: LeaveBook): PromoSet[] =>
   b.hire_date ? promoSets(b.hire_date, b.start_date, b.lots.filter((l) => l.kind !== "공제").map((l) => ({ id: l.id, key: l.grant_key, from: l.from_date, to: l.to_date, q: l.q, legal: l.kind !== "추가" })),
-    [...b.lots.filter((l) => l.kind === "공제").map((l) => ({ date: l.from_date, q: l.q })), ...usesOf(b.taken, "승인")]) : [];
+    [...cutsOf(b), ...usesOf(b.taken, "승인")]) : [];
 const leftOf = (b: LeaveBook, p: Pick<Paper, "grp" | "expires">) => setsOf(b).find((s) => s.grp === p.grp && s.expires === p.expires)?.left ?? 0;
 /** 직원이 계획서로 정할 수 있는 몫: 지금 남은 연차에서 회사가 이미 정한 날을 뺀 것 */
 const planRoom = (b: LeaveBook, p: FullPaper) => leftOf(b, p) - (p.other ? openOf(p.other.days) : 0);

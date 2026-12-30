@@ -16,6 +16,7 @@ import { showTimes } from "../eventTime";
 import { holdActing } from "../actorRole";
 import { CAL_MEMBER, holdPicked, joined, joinedBy, memberNames, membersOf, projectTimes, PROJECT_MEMBER, saveMembers } from "./eventExtra";
 import { calKinds, editsEvent, seesEvent, type CalKind } from "../calendarRules";
+import { PLAN_DAY_NAME } from "../leavePromo";
 import { kindLabel, LEAVE_KINDS } from "../leaveRules";
 import { spanText } from "../leaveText";
 import { getSettings } from "../settings";
@@ -24,7 +25,7 @@ import { planDaysIn } from "./leavePromo";
 
 /** 달력에 그리는 한 건. 다른 팀 것(dim)은 날짜 칸에 이름과 팀뿐이다: 시간·메모·관련 행사·참여 직원은 서버에서 보내지 않는다 */
 export type CalItem = {
-  key: string; kind: "행사" | "연차" | CalKind; title: string; start: string; end: string; time: string;
+  key: string; /** 재택은 근무하는 날이라 쉬는 날(연차·휴가)과 나눈다 */ kind: "행사" | "연차" | "재택" | CalKind; title: string; start: string; end: string; time: string;
   /** 보여 줄 팀 이름. 우리 팀 것이면 "" */
   team: string; dim: boolean;
   /** 프로젝트 번호(행사), 신청 번호(연차) 또는 일정 번호. 열 수 없는 것이면 null */
@@ -59,7 +60,7 @@ const gone = (id: number) => new GoneForm(CAL_GONE, `${CAL_PATH}&open=${id}`, CA
 const onCalendar = (me: Member, r: LeaveRequest) => seesLeave(me, r) || (!!roleOf(me).team && sameName(roleOf(me).team, r.team));
 /** 이름과 구분뿐이다: 사유는 보내지 않고, 병가·경조휴가·기타휴가는 모두 「휴가」로만 적는다 */
 const leaveItem = (me: Member, r: LeaveRequest, team: string): CalItem => ({
-  key: `leave-${r.id}`, kind: "연차", title: `${r.name} ${LEAVE_KINDS[r.kind].group === "휴가" ? "휴가" : kindLabel(r.kind)}`, start: r.start_date, end: r.end_date,
+  key: `leave-${r.id}`, kind: LEAVE_KINDS[r.kind].group === "재택" ? "재택" : "연차", title: `${r.name} ${LEAVE_KINDS[r.kind].group === "휴가" ? "휴가" : kindLabel(r.kind)}`, start: r.start_date, end: r.end_date,
   time: r.start_time ? spanText(r.start_time).replace("~", "-") : "", team, dim: false, open: seesLeave(me, r) ? r.id : null, wait: r.status === "대기",
 });
 
@@ -90,9 +91,9 @@ export async function listCalendar(me: Member, from: string, to: string, c: Db =
   }
   if ((await getSettings(c)).leaveOn) {
     for (const r of await leavesIn(from, to, c)) if (onCalendar(me, r)) items.push(leaveItem(me, r, shown(r.team)));
-    // 사용계획서의 날은 본인에게만. 그날 연차를 쓰면 신청한 연차가 대신 보인다
+    // 사용계획서의 날과 회사 지정일은 본인에게만. 그날 연차를 쓰면 신청한 연차가 대신 보인다
     for (const p of await planDaysIn(me, from, to, c)) if (p.state !== "사용")
-      items.push({ key: `plan-${p.paper_id}-${p.from}`, kind: "연차", title: `연차사용계획서${p.state === "미사용" ? " 미사용" : ""}`, start: p.from, end: p.to, time: "", team: "", dim: false, open: null, paper: p.paper_id });
+      items.push({ key: `plan-${p.paper_id}-${p.from}`, kind: "연차", title: `${PLAN_DAY_NAME[p.step]}${p.state === "미사용" ? " 미사용" : ""}`, start: p.from, end: p.to, time: "", team: "", dim: false, open: null, paper: p.paper_id });
   }
   // 줄을 정하는 차례: 공지, 먼저 시작하는 것, 긴 것, 흐리지 않은 것, 시간
   const rank = (i: CalItem) => (i.kind === "공지" ? 0 : 1);

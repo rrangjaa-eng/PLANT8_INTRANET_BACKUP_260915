@@ -1,3 +1,4 @@
+import { FieldName } from "./FieldName";
 import { approveLeaveAction, rejectLeaveAction } from "@/app/(app)/leave/actions";
 import { kindLabel } from "@/lib/leaveRules";
 import { periodText } from "@/lib/leaveText";
@@ -27,7 +28,7 @@ export function LeaveApprove({ r, back, size = "mini" }: { r: LeaveRequest; back
         <ActionForm action={rejectLeaveAction} ver={ver} data-keep={`leave-reject:${r.id}`}>
           {fields}
           <p className="reject-what">{what}</p>
-          <label>반려 사유<input name="reason" required maxLength={300} /></label>
+          <label><FieldName req>반려 사유</FieldName><input name="reason" required maxLength={300} /></label>
           <button className="btn small danger" type="submit">반려 보내기</button>
         </ActionForm>
       </RejectBox>

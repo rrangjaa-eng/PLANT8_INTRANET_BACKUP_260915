@@ -35,7 +35,7 @@ export function Download({ href, children, className }: { href: string; children
   };
   return (
     <>
-      <a href={href} download className={className} aria-disabled={busy || undefined} onClick={get}>{busy ? "준비 중" : children}</a>
+      <a href={href} download className={className} aria-disabled={busy || undefined} data-wait={busy ? "준비 중" : undefined} onClick={get}>{children}</a>
       {msg && <span className="dl-msg" role="alert">{msg}</span>}
     </>
   );

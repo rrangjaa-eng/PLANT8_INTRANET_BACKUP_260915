@@ -28,7 +28,8 @@ const input = (kind: LeaveKind, a: string, b = a, start_time: string | null = nu
 const ask = async (m: Member, v: LeaveInput) => requestLeave(m, v, planKey(await planLeave(m, v)), none);
 const left = async (m: Member) => balance(await leaveBook(m.neo_id)).left / DAY;
 const ver = async (id: number) => leaveVer((await getLeave(id))!);
-const start = async (m: Member, d: number) => startLeave(adm, m.neo_id, { hire_date: `${y - 4}-03-02`, start_date: `${y - 1}-01-01`, lefts: d ? [{ to: `${y + 1}-12-31`, q: d * DAY }] : [] }, bookVer(await leaveBook(m.neo_id)), none);
+/** 올해 1월 1일 기준으로 남은 일수를 입력한다. from 을 작년으로 주면 올해 정기 부여가 아직 남아 있는 직원이 된다 */
+const start = async (m: Member, d: number, from = `${y}-01-01`) => startLeave(adm, m.neo_id, { hire_date: `${y - 4}-03-02`, start_date: from, lefts: d ? [{ to: `${y + 1}-12-31`, q: d * DAY }] : [] }, bookVer(await leaveBook(m.neo_id)), none);
 
 let up = false;
 async function clean() {
@@ -151,7 +152,7 @@ describe("연차 저장", () => {
   });
 
   it("관리팀: 시작 일수는 한 번만, 부여는 두 번 눌러도 한 번, 추가·공제는 사유 필수, 메모는 따로", async () => {
-    await start(staff, 2);
+    await start(staff, 2, `${y - 1}-01-01`);
     await expect(start(staff, 2)).rejects.toThrow("이미 입력");
     await expect(start(ceo, 0).then(() => startLeave(staff, solo.neo_id, { hire_date: today, start_date: null, lefts: [] }, "", none))).rejects.toThrow("관리팀만");
     const keys = dueOf(await leaveBook(staff.neo_id)).map((g) => g.key);

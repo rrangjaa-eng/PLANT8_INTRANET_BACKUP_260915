@@ -32,14 +32,16 @@ export default async function LeavePaperPage({ params, searchParams }: { params:
   const { paper: p, rule, off } = x, mine = sameId(me.neo_id, p.neo_id), write = !!rule && canPlan(me, p);
   const plan = q.doc === "plan" && p.step === 1 && (!!p.plan_at || write), at = `/leave/papers/${p.id}`;
   const stamp = { site: st.siteName, logo: logoOf(st), printed: { at: Date.now(), by: personName(me.neo_name, me.neo_id) } };
+  /** 인쇄할 문서가 있는가: 아직 내지 않은 계획서면 없다(없는데 has-print 를 붙이면 백지가 나온다) */
+  const doc = !plan || !!p.plan_at;
   const shown = { p: paperData(p), kind: plan ? "plan" as const : "paper" as const, off, stamp };
   const held = new Set(heldDays(p.days, new Set(rule?.busy)).map((d) => d.date)), later = p.days.filter((d) => d.state === "예정" && !held.has(d.date) && d.date >= today), missed = p.days.filter((d) => d.state === "미사용" && !held.has(d.date));
   return (
-    <div className="report has-print m-page">
+    <div className={`report m-page${doc ? " has-print" : ""}`}>
       <div className="head"><h1>{plan ? PLAN_TITLE : PAPER_TITLE[p.step]}</h1>
         <span className="row-actions">
           <Link className="btn" href={mine ? "/leave" : `/leave/promo?view=${p.id}`}>목록<LinkWait /></Link>
-          {(!plan || p.plan_at) && <PrintButton label="출력" />}
+          {doc && <PrintButton label="출력" />}
           {!plan && mine && !gotDate(p) && <ActionForm action={readPaperAction}><input type="hidden" name="id" value={p.id} /><button className="btn primary">받음 확인</button></ActionForm>}
           {!plan && write && gotDate(p) && <Link className="btn primary" href={`${at}?doc=plan`}>{p.plan_at ? "날짜 변경" : `${PLAN_TITLE} 작성`}<LinkWait /></Link>}
         </span>
@@ -57,7 +59,7 @@ export default async function LeavePaperPage({ params, searchParams }: { params:
           </ActionForm>
         </div>
       )}
-      {(!plan || p.plan_at) && <><div className="panel"><PaperSheet {...shown} /></div><PaperPrint {...shown} /></>}
+      {doc && <><div className="panel"><PaperSheet {...shown} /></div><PaperPrint {...shown} /></>}
       <PrintUnsaved />
     </div>
   );

@@ -252,7 +252,7 @@ export type PaymentFilter = {
   confirm?: string; // N | O | K | A | Y | D | R
   /** 지급 금액(적은 그대로, 쉼표 있어도 됨)이 똑같은 건 */
   money?: string;
-  /** 「내 차례」: 지금 내가 결재할 건(awaitsMe)과, 반려되어 내가 고쳐 다시 올릴 건. 결재 대기 화면에 모이는 것과 같다 */
+  /** 「결재 대기」 탭: 지금 내가 결재할 건(awaitsMe)과, 반려되어 내가 고쳐 다시 올릴 건. 결재 대기 화면에 모이는 것과 같다 */
   myTurn?: boolean;
   /** 지급예정일 기간 (한쪽만 넣어도 된다) */
   due_from?: string;

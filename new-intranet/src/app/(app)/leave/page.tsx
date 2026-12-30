@@ -64,7 +64,7 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
       <div className="tbl-wrap m-cards">
         <table className="cols-myleave">
           <ListCols of="myleave" />
-          <thead><tr><th>기간</th><th>구분</th><th className="n">사용 연차</th><th className="n">사용 휴가</th><th>사유</th><th>상태</th><th>결재</th><th><span className="sr">취소·출력</span></th></tr></thead>
+          <thead><tr><th>기간</th><th>구분</th><th className="n">사용 연차</th><th className="n">사용 휴가</th><th>사유</th><th>상태</th><th>결재</th><th><span className="sr">취소·신청서</span></th></tr></thead>
           <tbody>
             {list.map((r) => <Row key={r.id} r={r} me={me} back={back} lead={lead} />)}
             {!list.length && <tr><td colSpan={8} className="c muted">신청 내역이 없습니다.</td></tr>}
@@ -139,7 +139,7 @@ function Row({ r, me, back, lead }: { r: LeaveListed; me: Member; back: string; 
         {(out || canCancel(me, r)) && (
           <div className="row-actions tight">
             <CancelLeave r={r} me={me} back={back} />
-            {out && <Link className="btn mini" href={`/leave/${r.id}`} aria-label={`${periodText(r.start_date, r.end_date)} 신청서 출력`}>출력</Link>}
+            {out && <Link className="btn mini" href={`/leave/${r.id}`} aria-label={`${periodText(r.start_date, r.end_date)} 신청서`}>신청서</Link>}
           </div>
         )}
       </td>

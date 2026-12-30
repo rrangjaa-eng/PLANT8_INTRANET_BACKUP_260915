@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { FieldName } from "@/components/FieldName";
 import { FORM_SAVED, useKeepGroup } from "./keepGroup";
 import { CategoryPicker } from "./CategoryPicker";
 import { AmountFields } from "./AmountFields";
@@ -47,7 +48,7 @@ export function QuoteRows({ cate1, cate2 }: { cate1: C1[]; cate2: C2[] }) {
         <table className="quote-tbl">
           <QuoteCols entry />
           <thead>
-            <tr><th>대분류</th><th>소분류</th><th>단가</th><th>수량</th><th>일</th><th>견적가</th><th>비고</th></tr>
+            <tr><th><FieldName req>대분류</FieldName></th><th>소분류</th><th><FieldName req>단가</FieldName></th><th>수량</th><th>일</th><th>견적가</th><th>비고</th></tr>
           </thead>
           <tbody>
             {Array.from({ length: n }, (_, i) => (

@@ -19,6 +19,7 @@ import { LinkWait } from "@/components/LinkWait";
 import { Once } from "@/components/Once";
 import { MemberPick } from "@/components/MemberPick";
 import { ProjectPick } from "@/components/ProjectPick";
+import { FieldName } from "@/components/FieldName";
 import { removeEvent, saveEvent } from "./actions";
 
 const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
@@ -54,7 +55,7 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
   /** 그날의 휴일: 공휴일 이름과 관리팀이 추가한 휴일 */
   const offOf = (d: string) => ({ name: holidaysOf(yearOfDate(d) ?? 0).get(d) ?? "", own: off.filter((i) => i.start <= d && d <= i.end) });
   const red = (d: string, o = offOf(d)) => weekday(d) === 0 || !!o.name || o.own.length > 0;
-  const href = (i: CalItem) => (i.paper ? `/leave/papers/${i.paper}` : i.open === null ? null : i.kind === "행사" ? `/projects/${i.open}` : i.kind === "연차" ? `/leave/${i.open}` : `${base}&open=${i.open}`);
+  const href = (i: CalItem) => (i.paper ? `/leave/papers/${i.paper}` : i.open === null ? null : i.kind === "행사" ? `/projects/${i.open}` : isLeave(i) ? `/leave/${i.open}` : `${base}&open=${i.open}`);
   const onDay = (d: string) => list.filter((i) => i.start <= d && d <= i.end);
   // 휴대폰 목록: 월별은 내용이 있는 날만, 주별·일별은 모든 날
   const days = shown.filter((d) => view !== "month" || d.startsWith(ym)).map((d) => ({ d, o: offOf(d), has: onDay(d) })).filter((x) => view !== "month" || x.has.length || x.o.name || x.o.own.length || x.d === today);
@@ -84,7 +85,7 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
         <span className="cal-key">
           <span><i className="cal-pro" />행사</span><span><i className="cal-add" />추가 일정</span><span><i className="cal-note" />공지</span>
           {!isMgmt(me) && <span><i className="cal-dim" />다른 팀</span>}
-          {leaveOn && <span><i className="cal-leave" />연차·재택</span>}
+          {leaveOn && <><span><i className="cal-leave" />연차·휴가</span><span><i className="cal-home" />재택</span></>}
         </span>
         <Link className="btn primary" href={`${base}&add=1`} scroll={false}>일정 추가<LinkWait /></Link>
       </div>
@@ -128,7 +129,7 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
               {o.own.map((x) => <Link key={x.key} href={`${base}&open=${x.open}`} scroll={false}>{x.title}</Link>)}
             </h3>
             {has.map((e) => {
-              const body = <><span className="t">{e.kind === "공지" ? "공지" : e.kind === "행사" ? "행사" : e.kind === "연차" ? "연차·재택" : e.time ? timeOnDay(e, d) : e.dim ? "" : "종일"}</span><span><b>{e.title}</b>{e.wait && <span className="sr"> 승인 전</span>}{under(e, d) && <span className="tm">{under(e, d)}</span>}</span></>;
+              const body = <><span className="t">{e.kind === "공지" ? "공지" : e.kind === "행사" ? "행사" : e.kind === "연차" ? "연차·휴가" : e.kind === "재택" ? "재택" : e.time ? timeOnDay(e, d) : e.dim ? "" : "종일"}</span><span><b>{e.title}</b>{e.wait && <span className="sr"> 승인 전</span>}{under(e, d) && <span className="tm">{under(e, d)}</span>}</span></>;
               const cls = e.dim ? "r dim" : "r", go = href(e);
               return go ? <Link key={e.key} className={cls} href={go} scroll={leaves(e)}>{body}</Link> : <div key={e.key} className={cls}>{body}</div>;
             })}
@@ -175,10 +176,11 @@ function Clock({ ds, list, today, bar, head }: { ds: string[]; list: CalItem[]; 
 const md = (d: string) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일`;
 const spanOf = ({ start, end }: CalItem) => (start === end ? md(start) : `${md(start)}~${start.slice(0, 7) === end.slice(0, 7) ? `${Number(end.slice(8))}일` : md(end)}`);
 /** 누르면 캘린더를 떠나는 것(프로젝트, 연차 신청). 나머지는 이 화면 위에 창이 열린다 */
-const leaves = (e: CalItem) => e.kind === "행사" || e.kind === "연차";
+const isLeave = (e: CalItem) => e.kind === "연차" || e.kind === "재택";
+const leaves = (e: CalItem) => e.kind === "행사" || isLeave(e);
 /** 휴대폰 목록에서 이름 아래 줄: 행사와 연차는 앞 칸이 종류라 시간을 여기에 적는다 */
 const under = (e: CalItem, d: string) => [leaves(e) && timeOnDay(e, d), e.team].filter(Boolean).join(" · ");
-const look = (e: CalItem) => (e.dim ? "cal-dim" : e.kind === "공지" ? "cal-note" : e.kind === "행사" ? "cal-pro" : e.kind === "연차" ? `cal-leave${e.wait ? " cal-wait" : e.paper ? " cal-plan" : ""}` : "cal-add");
+const look = (e: CalItem) => (e.dim ? "cal-dim" : e.kind === "공지" ? "cal-note" : e.kind === "행사" ? "cal-pro" : isLeave(e) ? `${e.kind === "재택" ? "cal-home" : "cal-leave"}${e.wait ? " cal-wait" : e.paper ? " cal-plan" : ""}` : "cal-add");
 
 /** 추가(ev 없음)·수정·보기 창 */
 function EventWin({ me, win: { ev, projects, linked, picks, names }, back, show, day, flash }: { me: Member; win: NonNullable<Win>; back: string; show: { view: CalView; day: string }; day: string; flash: React.ReactNode }) {
@@ -220,14 +222,14 @@ function EventWin({ me, win: { ev, projects, linked, picks, names }, back, show,
               {kinds.map((k) => <label key={k}><input type="radio" name="kind" value={k} defaultChecked={k === name} />{k}</label>)}
             </fieldset>
           )}
-          <label className="w">제목<input name="title" maxLength={100} required defaultValue={ev?.title} /></label>
-          <label>시작일<DateInput name="start_date" data-together="days" required {...DATE_RANGE} defaultValue={ev?.start_date ?? day} /></label>
-          <label>종료일 (선택)<DateInput name="end_date" data-together="days" {...DATE_RANGE} defaultValue={ev && ev.end_date !== ev.start_date ? ev.end_date : ""} /></label>
-          <label className="no-off">시작 시간 (선택)<input type="time" name="start_time" data-together="times" defaultValue={ev?.start_time} /></label>
-          <label className="no-off">종료 시간 (선택)<input type="time" name="end_time" data-together="times" defaultValue={ev?.end_time} /></label>
-          <label className="w no-off">관련 행사 (선택)<ProjectPick name="pro_num" options={options} defaultValue={ev?.pro_num ? String(ev.pro_num) : ""} empty="없음" /></label>
+          <label className="w"><FieldName req>제목</FieldName><input name="title" maxLength={100} required defaultValue={ev?.title} /></label>
+          <label><FieldName req>시작일</FieldName><DateInput name="start_date" data-together="days" required {...DATE_RANGE} defaultValue={ev?.start_date ?? day} /></label>
+          <label><FieldName opt>종료일</FieldName><DateInput name="end_date" data-together="days" {...DATE_RANGE} defaultValue={ev && ev.end_date !== ev.start_date ? ev.end_date : ""} /></label>
+          <label className="no-off"><FieldName opt>시작 시간</FieldName><input type="time" name="start_time" data-together="times" defaultValue={ev?.start_time} /></label>
+          <label className="no-off"><FieldName opt>종료 시간</FieldName><input type="time" name="end_time" data-together="times" defaultValue={ev?.end_time} /></label>
+          <label className="w no-off"><FieldName opt>관련 행사</FieldName><ProjectPick name="pro_num" options={options} defaultValue={ev?.pro_num ? String(ev.pro_num) : ""} empty="없음" /></label>
           {kinds.includes("일정") && <MemberPick className="w ev-only" saved={ev?.members ?? []} {...picks} />}
-          <label className="w">메모 (선택)<textarea name="memo" rows={2} maxLength={500} defaultValue={ev?.memo} /></label>
+          <label className="w"><FieldName opt>메모</FieldName><textarea name="memo" rows={2} maxLength={500} defaultValue={ev?.memo} /></label>
         </div>
         {ev && <p className="cal-by">등록자 {ev.by_name}{go && <> · {go}</>}</p>}
         <div className="actions">

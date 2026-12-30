@@ -5,6 +5,7 @@ import { ClashNote } from "./ClashNote";
 import { useKeptValue } from "./keepGroup";
 import { PAY_CONTACT_MAX } from "@/lib/rules";
 import { sameAccount, sameContact, type Contact } from "@/lib/sameSaved";
+import { FieldName } from "./FieldName";
 
 type Payee = { num: number; name: string; phone: string; bank: string; account: string; holder: string; cut: boolean };
 
@@ -29,7 +30,7 @@ export function PayeeFields(props: { of: string; name: string; phone: string; ba
   return (
     <>
       {props.choices.length > 1 && (
-        <label className="wide" data-keep-own="">같은 이름으로 등록된 업체가 {props.choices.length}곳입니다. 지급할 곳을 선택해 주세요 *
+        <label className="wide" data-keep-own=""><FieldName req>같은 이름으로 등록된 업체가 {props.choices.length}곳입니다. 지급할 곳을 선택해 주세요</FieldName>
           <select
             value={picked ? String(picked.num) : ""}
             required={!acc.val.account}

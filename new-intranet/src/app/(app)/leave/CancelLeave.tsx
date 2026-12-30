@@ -1,3 +1,4 @@
+import { FieldName } from "@/components/FieldName";
 import { ActionForm } from "@/components/ActionForm";
 import { ConfirmButton } from "@/components/Confirm";
 import { RejectBox } from "@/components/RejectBox";
@@ -35,7 +36,7 @@ export function CancelLeave({ r, me, back, size = "mini" }: { r: LeaveRequest; m
       <ActionForm action={cancelLeaveAction} ver={leaveVer(r)} data-keep={`leave-cancel:${r.id}`}>
         {fields}
         <p className="reject-what">{r.name} {what}</p>
-        <label>취소 사유<input name="reason" required maxLength={300} /></label>
+        <label><FieldName req>취소 사유</FieldName><input name="reason" required maxLength={300} /></label>
         <button className="btn small danger" type="submit">신청 취소</button>
       </ActionForm>
     </RejectBox>

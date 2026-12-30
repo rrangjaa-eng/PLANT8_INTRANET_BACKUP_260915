@@ -1,4 +1,5 @@
 import { requireAdminTeam } from "@/lib/session";
+import { FieldName } from "@/components/FieldName";
 import { getSettings } from "@/lib/settings";
 import { idOf, sp } from "@/lib/form";
 import { kstTodayIso } from "@/lib/dates";
@@ -37,14 +38,14 @@ export default async function NewReserveBill({ searchParams }: { searchParams: P
         <input type="hidden" name="back" value="/reserve/new" />
         <fieldset className="fields">
           <legend>계산서</legend>
-          <label className="span2">클라이언트
+          <label className="span2"><FieldName req>클라이언트</FieldName>
             <select name="client_num" required defaultValue="">
               <option value="" disabled>클라이언트 선택</option>
               {clients.map((c) => <option key={c.num} value={c.num}>{c.name}</option>)}
             </select>
           </label>
-          <label>발행일<DateInput name="issue_date" required defaultValue={from?.items[0]?.date || kstTodayIso()} /></label>
-          <label>계산서 금액<MoneyInput name="total" required defaultValue={fromSum || ""} /></label>
+          <label><FieldName req>발행일</FieldName><DateInput name="issue_date" required defaultValue={from?.items[0]?.date || kstTodayIso()} /></label>
+          <label><FieldName req>계산서 금액</FieldName><MoneyInput name="total" required defaultValue={fromSum || ""} /></label>
           <label className="span2">이관 원본 프로젝트
             <select name="moved_from" defaultValue={from ? String(from.pro_num) : ""}>
               <option value="">없음(새로 받은 리저브)</option>
@@ -56,7 +57,7 @@ export default async function NewReserveBill({ searchParams }: { searchParams: P
         <fieldset className="fields">
           <legend>첫 PO별 리저브</legend>
           <label>PO 번호<input name="po_no" maxLength={60} /></label>
-          <label>배정액<MoneyInput name="amount" required defaultValue={fromSum || ""} /></label>
+          <label><FieldName req>배정액</FieldName><MoneyInput name="amount" required defaultValue={fromSum || ""} /></label>
           <label className="span2">발생 프로젝트(잔액 전환분이면)
             <ProjectPick name="from_pro_num" options={projects} defaultValue="" empty="없음(선결제분)" />
           </label>

@@ -8,6 +8,7 @@ import { ClashNote } from "./ClashNote";
 import { GoneOption } from "./GoneOption";
 import { useKeptValue } from "./keepGroup";
 import { sameMoney, type Money } from "@/lib/sameSaved";
+import { FieldName } from "./FieldName";
 
 // 페이먼트는 실제로 나가는 돈이라 공급가·세액·지급 금액 모두 0 이상이다. 돌려받거나 바로잡는 금액은 견적 줄의 조정 줄로 적는다
 // (예전엔 공급가·세액만 마이너스를 받아, 지급 금액(0 이상만)과 어긋난 값을 적으면 저장에서만 막혔다)
@@ -75,7 +76,7 @@ function EditMoney(props: Props) {
   return (
     <>
       <input type="hidden" ref={box as Ref<HTMLInputElement>} />
-      <label {...own}>공급가
+      <label {...own}><FieldName req>공급가</FieldName>
         <AmountInput name="supply" value={supply} onValue={(v) => recalc(v, tax)} />
       </label>
       <label {...own}>세금
@@ -88,7 +89,7 @@ function EditMoney(props: Props) {
         <AmountInput name="tax_amount" value={kind === "none" ? "" : amount} disabled={kind === "none"}
           placeholder={kind === "none" ? "자동 계산 없음" : undefined} onValue={(v) => setVal({ ...val, amount: v })} />
       </label>
-      <label data-keep-own="">지급 금액 *
+      <label data-keep-own=""><FieldName req>지급 금액</FieldName>
         <input className={valid(pay) ? "num" : "num bad"} name="pay_money" value={pay} required readOnly tabIndex={-1} {...PLAIN} />
         <small className="muted">{kind === "none" ? "공급가 그대로" : <span title={rule.formula}>공급가 {kind === "vat" ? "+" : "−"} {tax} 세액</span>} · 자동 계산{kind === "none" ? "" : " (세액을 수정하면 따라 바뀜)"}</small>
         {savedPay !== null && payNow !== null && payNow !== savedPay && <small className="error">저장된 지급 금액은 {fmt(savedPay)}원입니다. 저장하면 위 금액으로 바뀝니다.</small>}

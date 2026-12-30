@@ -456,7 +456,7 @@ function Box({ target, pay, party, files, canAdd, canEdit: could, approving }: P
           ))}
           {jobs.map((j, i) => (
             <li key={`j${j.key}`} data-job={j.key} className={j.error ? "bad" : "up"}>
-              <span className="pf-thumb"><span>{j.error ? "실패" : j.key === now ? "올리는 중" : "대기 중"}</span></span>
+              <span className="pf-thumb"><span data-wait={!j.error && j.key === now ? "" : undefined}>{j.error ? "실패" : j.key === now ? "올리는 중" : "대기 중"}</span></span>
               <div className="pf-info">
                 <span>{j.name}</span>
                 {j.error && <small className="error" role="alert">{j.error}</small>}
@@ -464,7 +464,7 @@ function Box({ target, pay, party, files, canAdd, canEdit: could, approving }: P
                   {j.error ? (
                     <>
                       {j.again && <button type="button" className="btn mini" aria-disabled={j.checking || undefined} data-retry="1" aria-label={`${called(list.length + i)} 다시 올리기`} onClick={(e) => jobClick(e, j, () => retry(j))}>다시 올리기</button>}
-                      <button type="button" className="btn mini" aria-disabled={j.checking || undefined} aria-label={`${called(list.length + i)} 삭제`} onClick={(e) => jobClick(e, j, () => forget(j))}>{j.checking ? "확인 중" : "삭제"}</button>
+                      <button type="button" className="btn mini" aria-disabled={j.checking || undefined} data-wait={j.checking ? "확인 중" : undefined} aria-label={`${called(list.length + i)} 삭제`} onClick={(e) => jobClick(e, j, () => forget(j))}>삭제</button>
                     </>
                   ) : (
                     <button type="button" className="btn mini" aria-label={`${called(list.length + i)} 올리기 취소`} onClick={(e) => jobClick(e, j, () => cancel(j))}>취소</button>

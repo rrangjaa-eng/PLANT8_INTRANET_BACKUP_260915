@@ -1,3 +1,4 @@
+import { FieldName } from "@/components/FieldName";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireMgmt } from "@/lib/session";
@@ -108,7 +109,7 @@ function HireForm({ m, b }: { m: Member; b: LeaveBook }) {
   return (
     <ActionForm data-keep={`leave-hire:${m.neo_no}`} action={saveStart} className="panel form-grid" ver={bookVer(b)}>
       <input type="hidden" name="neo_no" value={m.neo_no} />
-      <label>입사일<DateInput name="hire_date" required min="1950-01-01" max="2099-12-31" defaultValue={b.hire_date ?? ""} /></label>
+      <label><FieldName req>입사일</FieldName><DateInput name="hire_date" required min="1950-01-01" max="2099-12-31" defaultValue={b.hire_date ?? ""} /></label>
       <div className="actions wide"><button className={`btn${b.hire_date ? "" : " primary"}`} type="submit">저장</button></div>
     </ActionForm>
   );
@@ -123,12 +124,12 @@ function StartForm({ m, b, hire, today }: { m: Member; b: LeaveBook; hire: strin
       <h2 className="wide">시작할 때 남은 연차</h2>
       <input type="hidden" name="neo_no" value={m.neo_no} />
       <input type="hidden" name="hire_date" value={hire} />
-      <fieldset className="fields wide"><label>기준일<DateInput name="start_date" required defaultValue={today} /></label></fieldset>
+      <fieldset className="fields wide"><label><FieldName req>기준일</FieldName><DateInput name="start_date" required defaultValue={today} /></label></fieldset>
       {rows.map((r) => (
         <fieldset key={r.name} className="fields wide">
           <legend>{r.name}</legend>
-          <label>남은 연차(일)<input name="left_days" required inputMode="decimal" maxLength={7} placeholder="예: 11.25" /></label>
-          <label>사용 기한<DateInput name="left_to" required defaultValue={r.to} /></label>
+          <label><FieldName req>남은 연차(일)</FieldName><input name="left_days" required inputMode="decimal" maxLength={7} placeholder="예: 11.25" /></label>
+          <label><FieldName req>사용 기한</FieldName><DateInput name="left_to" required defaultValue={r.to} /></label>
         </fieldset>
       ))}
       <div className="actions wide"><button className="btn primary" type="submit">저장</button></div>
@@ -146,10 +147,10 @@ function AdjustWindow({ m, kind, today, back, q }: { m: Member; kind: "추가" |
         <input type="hidden" name="neo_no" value={m.neo_no} />
         <input type="hidden" name="kind" value={kind} />
         <div className="ask-fields">
-          <label className={add ? "w" : undefined}>일수<input name="days" required inputMode="decimal" maxLength={7} placeholder="예: 1.5" /></label>
-          <label>{add ? "부여일" : "공제일"}<DateInput name="from_date" required defaultValue={today} /></label>
-          {add && <label>사용 기한<DateInput name="to_date" required defaultValue={`${yearOfDate(today)}-12-31`} /></label>}
-          <label className="w">사유<input name="reason" required maxLength={200} /></label>
+          <label className={add ? "w" : undefined}><FieldName req>일수</FieldName><input name="days" required inputMode="decimal" maxLength={7} placeholder="예: 1.5" /></label>
+          <label><FieldName req>{add ? "부여일" : "공제일"}</FieldName><DateInput name="from_date" required defaultValue={today} /></label>
+          {add && <label><FieldName req>사용 기한</FieldName><DateInput name="to_date" required defaultValue={`${yearOfDate(today)}-12-31`} /></label>}
+          <label className="w"><FieldName req>사유</FieldName><input name="reason" required maxLength={200} /></label>
         </div>
         <div className="actions">
           <Link className="btn" data-close href={back} scroll={false}>취소</Link>

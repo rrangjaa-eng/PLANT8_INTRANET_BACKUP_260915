@@ -45,7 +45,7 @@ const form = () => ({ dataset: {}, isConnected: true, getAttribute: () => "post"
 const button = (p: { label?: string; off?: string } = {}) => {
   const on = mount(PrintButton, p);
   const el = () => on.all().find((e) => e.type === "button")!.props;
-  return { ...on, now: () => [el().disabled, el().children], press: () => el().onClick() };
+  return { ...on, now: () => [el().disabled, el().children], wait: () => el()["data-wait"], press: () => el().onClick() };
 };
 const made: { unmount: () => void }[] = [];
 const keep = <T extends { unmount: () => void }>(x: T): T => (made.push(x), x);
@@ -97,7 +97,8 @@ describe("뒤로·앞으로 가서 되살아난 화면", () => {
   it("새로 받을 때까지 막고, 다 받으면 푼다", async () => {
     window.dispatchEvent(new Event("popstate"));
     const said = keep(mount(PrintUnsaved, {})), b = keep(button());
-    expect(b.now()).toEqual([true, "새로 불러오는 중"]);
+    expect(b.now()).toEqual([true, "인쇄"]);
+    expect(b.wait()).toBe("새로 불러오는 중");
     expect(said.all()[0].props.children).toBe(PRINT_STALE);
     await next();
     expect(at.refresh).toHaveBeenCalledTimes(1);

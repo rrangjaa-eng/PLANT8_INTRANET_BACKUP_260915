@@ -4,7 +4,7 @@ import { pool, rows, type Db } from "../db";
 import { LEAVE_KINDS } from "../leaveRules";
 import { leftRow, skippedText, type LeftRow } from "../leaveSheet";
 import { isMgmt, sameId, type Member } from "../roles";
-import { balance, balanceNextYear, leaveBook, withTurn, type LeaveListed, type LeaveRequest } from "./leave";
+import { balance, lotsOf, balanceNextYear, leaveBook, withTurn, type LeaveListed, type LeaveRequest } from "./leave";
 
 export type LeaveSheet = {
   r: LeaveListed;
@@ -35,7 +35,7 @@ export async function leaveSheet(req: LeaveRequest, me?: Member, c: Db = pool())
   const book = await leaveBook(req.neo_id, c), day = req.created_at.slice(0, 10), counts = LEAVE_KINDS[req.kind].group === "연차";
   const lots = book.lots.filter((l) => l.created_at <= req.created_at);
   const nextUse = req.next_use_q ?? 0, asked = { ...book, lots, taken: [] }, y = yearOfDate(day)!;
-  const now = r.q > nextUse, live = lots.filter((l) => l.kind !== "공제" && l.from_date <= day && day <= l.to_date).map((l) => l.to_date);
+  const now = r.q > nextUse, live = lotsOf(asked, day).filter((l) => l.from <= day && day <= l.to).map((l) => l.to);
   const left = counts && now && req.left_q !== null ? leftRow(balance(asked, day).granted, r.q - nextUse, req.left_q) : null;
   const next = counts && nextUse && req.next_q != null ? leftRow(balanceNextYear(asked, day).granted, nextUse, req.next_q) : null;
   const full = !!me && (sameId(me.neo_id, req.neo_id) || isMgmt(me));

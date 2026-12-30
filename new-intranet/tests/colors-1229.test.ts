@@ -73,7 +73,7 @@ describe("색 말고도 한 곳에서 정하는 것", () => {
 });
 
 describe("저장하는 동안 누른 단추", () => {
-  it("적은 것을 남기는 단추는 「저장 중」, 나머지는 「처리 중」", () => {
+  it("화면 읽기 프로그램이 읽는 말: 적은 것을 남기는 단추는 「저장 중」, 나머지는 「처리 중」", () => {
     for (const s of ["저장", "일괄 저장", "수정", "등록", "항목 추가"]) expect(waitWord(s), s).toBe("저장 중");
     for (const s of ["승인", "반려", "삭제", "승인요청", ""]) expect(waitWord(s), s).toBe("처리 중");
   });
@@ -102,16 +102,15 @@ describe("바탕과 글자가 같은 색이 되지 않는다", () => {
     const bad = [...screenOnly(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, sel, d]) => (/\bselect\b/.test(sel.replace(/:not\([^)]*select[^)]*\)+/g, "")) || (/\.cell(?![\w-])/.test(sel) && !/input\.cell|\.calc|:where\(select\)/.test(sel))) && /(^|;)\s*background:/.test(d) && !/appearance: none/.test(d) && sel.trim() !== "input, select, textarea" && !sel.includes("fieldset[disabled]"));
     expect(bad.map((m) => m[1].trim())).toEqual([]);
   });
-  it("잠긴 칸은 마우스를 올려도 그대로이고, 휴대폰 고르기 칸은 화살표 자리를 비우고, 좁은 단추는 「…」만 보인다", () => {
+  it("잠긴 칸은 마우스를 올려도 그대로이고, 휴대폰 고르기 칸은 화살표 자리를 비운다", () => {
     // :where 라야 오류·겹침 테두리 규칙이 이 규칙에 덮이지 않는다
     expect(css).toMatch(/textarea\):not\(:where\(:disabled, \[readonly\]\)\):hover \{/);
     expect(css).toMatch(/padding: 6px var\(--arrow-room, 10px\) 6px 10px/);
     expect(css).toMatch(/select \{ --arrow-room: 26px; \}/);
-    expect(fs.readFileSync(path.join(ROOT, "src/components/ActionForm.tsx"), "utf8")).toMatch(/offsetWidth < WAIT_ROOM \? "…"/);
   });
-  it("표 안의 연한 주 단추와 로그인 단추의 처리 중 글자, 끌기 안내", () => {
-    expect(css).toMatch(/td \.btn\.primary:not\(\.row-save\)\[data-wait\] \{ --wait-fg: var\(--act-dark\)/);
-    expect(css).toMatch(/\.login button\[data-wait\] \{ --wait-fg: var\(--on-fill\)/);
+  it("표 안의 연한 주 단추와 로그인 단추의 도는 동그라미, 끌기 안내", () => {
+    expect(css).toMatch(/:is\(td \.btn\.primary:not\(\.row-save\), [^{]*\)\[data-wait\] \{ --wait-fg: var\(--act-dark\)/);
+    expect(css).toMatch(/\.login button\[data-wait\][^{]* \{ --wait-fg: var\(--on-fill\)/);
     // 흰 글자(--on-fill)를 흰색일 수 있는 이름 위에 놓지 않는다
     const white = new Set([...css.matchAll(/(--[\w-]+)\s*:\s*#ffffff/g)].map((m) => m[1]));
     const bad = [...css.matchAll(/\{([^{}]*)\}/g)].map((m) => m[1]).filter((d) => /(?<!-)color:\s*var\(--on-fill\)/.test(d) && white.has(/background(?:-color)?:\s*var\((--[\w-]+)\)/.exec(d)?.[1] ?? ""));

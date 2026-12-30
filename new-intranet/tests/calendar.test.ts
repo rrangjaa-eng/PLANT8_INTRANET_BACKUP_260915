@@ -188,7 +188,7 @@ describe("저장", () => {
     const ask = async (kind: string, status: string, a = "2031-03-11", b = a, start_time: string | null = null) =>
       (await exec("INSERT INTO app_leave_request (neo_id, name, team, kind, start_date, end_date, start_time, reason, status, end_reason, created_at, updated_at) VALUES (?, '예전 이름', ?, ?, ?, ?, ?, '비밀 사유', ?, ?, NOW(), NOW())",
         [a1.neo_id, T1, kind, a, b, start_time, status, status === "반려" ? "일정 겹침" : ""])).insertId;
-    const see = async (m: Member) => (await listCalendar(m, FROM, TO)).filter((i) => i.kind === "연차");
+    const see = async (m: Member) => (await listCalendar(m, FROM, TO)).filter((i) => i.kind === "연차" || i.kind === "재택");
     const menu = async (on: boolean) => { const st = await getSettings(); globalThis.__plant8Settings = { at: Date.now(), value: { ...st, leaveOn: on } }; };
     beforeEach(() => menu(true));
     afterAll(() => { globalThis.__plant8Settings = undefined; });
@@ -217,6 +217,8 @@ describe("저장", () => {
       await ask("연차", "반려", "2031-03-14");
       await ask("연차", "취소", "2031-03-17");
       expect((await see(a2)).map((i) => [i.title, i.time, i.wait])).toEqual([["cal_a1 재택", "", false], ["cal_a1 반반차", "16:00-18:00", true], ["cal_a1 오전 반차", "", false]]);
+      // 재택은 근무하는 날이라 쉬는 날과 나눈다(색이 다르다)
+      expect((await see(a2)).map((i) => i.kind)).toEqual(["재택", "연차", "연차"]);
     });
     it("연차 메뉴가 닫혀 있으면 보이지 않는다", async () => {
       await ask("연차", "승인");

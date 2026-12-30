@@ -1,3 +1,4 @@
+import { FieldName } from "@/components/FieldName";
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
 import { CalDialog } from "@/components/CalDialog";
@@ -110,7 +111,7 @@ export default async function LeavePromo({ searchParams }: { searchParams: Promi
   const shown = open ? { p: paperData(open.paper), kind: q.doc === "plan" && open.paper.step === 1 && open.paper.plan_at ? "plan" as const : "paper" as const, off: open.off, stamp } : null;
   const flash = <Flash q={q} />;
   return (
-    <div className="report has-print m-page">
+    <div className={`report m-page${shown ? " has-print" : ""}`}>
       <div className="head"><h1>연차</h1></div>
       {tabs}
       {!win && flash}
@@ -190,7 +191,7 @@ function Look({ p, shown, home, year, flash, today }: { p: SentPaper; shown: Par
       {!plan && !p.read_at && (
         <ActionForm action={givePaperAction} ver={ver} className="inline mt12">
           <input type="hidden" name="id" value={p.id} /><input type="hidden" name="back" value={back} />
-          <label className="inline">서명받은 날 <DateInput name="given_date" min={p.sent_at!.slice(0, 10)} max={today} defaultValue={p.given_date ?? ""} required /></label><button className="btn">저장</button>
+          <label className="inline"><FieldName req>서명받은 날</FieldName> <DateInput name="given_date" min={p.sent_at!.slice(0, 10)} max={today} defaultValue={p.given_date ?? ""} required /></label><button className="btn">저장</button>
         </ActionForm>
       )}
       <div className="panel mt12"><PaperSheet {...shown} /></div>

@@ -11,6 +11,7 @@ import { DateInput } from "./DateInput";
 import { GoneOption } from "./GoneOption";
 import { useKeptValue } from "./keepGroup";
 import { useAsk } from "./useAsk";
+import { FieldName } from "./FieldName";
 
 /**
  * 프로젝트 양식에서 짝을 이루는 칸. 따로 합치면 두 사람 값이 섞여 아무도 정하지 않은 것이 저장된다(4차 검토 4):
@@ -62,13 +63,13 @@ export function EventDates({ start, end, startTime = "", endTime = "", odd }: Da
   return (
     <>
       <input type="hidden" ref={box as React.Ref<HTMLInputElement>} />
-      <label {...own(clash)}>행사 시작일 {odd === undefined ? "*" : ""}
+      <label {...own(clash)}><FieldName req={odd === undefined}>행사 시작일</FieldName>
         <DateInput name="start_date" value={val.start} onChange={(e) => setVal({ ...val, start: e.target.value })} required={odd === undefined} {...DATE_RANGE} />
         {odd !== undefined && <small className="muted">저장된 행사일: {odd ? `「${odd}」` : "없음"}. 날짜를 선택하면 바뀌고, 비워 두면 그대로 둡니다.</small>}
       </label>
-      <label {...own(clash)}>시작 시간 (선택)<input type="time" name="start_time" value={val.startTime ?? ""} onChange={(e) => setVal({ ...val, startTime: e.target.value })} /></label>
+      <label {...own(clash)}><FieldName opt>시작 시간</FieldName><input type="time" name="start_time" value={val.startTime ?? ""} onChange={(e) => setVal({ ...val, startTime: e.target.value })} /></label>
       <label {...own(clash)}>행사 종료일<DateInput name="end_date" value={val.end} onChange={(e) => setVal({ ...val, end: e.target.value })} {...DATE_RANGE} /></label>
-      <label {...own(clash)}>종료 시간 (선택)<input type="time" name="end_time" value={val.endTime ?? ""} onChange={(e) => setVal({ ...val, endTime: e.target.value })} /></label>
+      <label {...own(clash)}><FieldName opt>종료 시간</FieldName><input type="time" name="end_time" value={val.endTime ?? ""} onChange={(e) => setVal({ ...val, endTime: e.target.value })} /></label>
       {clash && <div className="wide"><ClashNote box={box} label="행사일" other={sayDates(clash)} onTake={take} /></div>}
     </>
   );
@@ -104,7 +105,7 @@ export function ClientFields(props: ClientPick & { clients: Item[]; gone?: strin
     <>
       <input type="hidden" ref={box as React.Ref<HTMLInputElement>} />
       {props.locked ? <div className="field-view"><span>클라이언트</span><b>{props.gone || full || "없음"}</b></div> : (
-        <label {...own(clash)}>클라이언트 *
+        <label {...own(clash)}><FieldName req>클라이언트</FieldName>
           <span className="pick-add">
             <select ref={sel} name="client" value={val.client} required aria-label="클라이언트" title={full || undefined} onChange={(e) => { setSaid(""); setVal({ ...val, client: e.target.value }); }}>
               <option value="">선택</option>
@@ -121,10 +122,10 @@ export function ClientFields(props: ClientPick & { clients: Item[]; gone?: strin
       {clash && <div className="wide"><ClashNote box={box} label="클라이언트·담당자" other={say(clash)} onTake={take} /></div>}
       {ask.open && (
         <AskDialog title="클라이언트 등록" busy={ask.busy} error={ask.error} onClose={ask.close}
-          actions={<button type="button" className="btn primary" disabled={ask.busy || !name.trim() || !code.trim()} onClick={() => ask.send({ partner_name: name, partner_id: code })}>{ask.busy ? "등록 중" : "등록"}</button>}>
+          actions={<button type="button" className="btn primary" disabled={ask.busy || !name.trim() || !code.trim()} data-wait={ask.busy ? "등록 중" : undefined} onClick={() => ask.send({ partner_name: name, partner_id: code })}>등록</button>}>
           <div className="ask-fields">
-            <label>클라이언트명 *<input value={name} onChange={(e) => setName(e.target.value)} maxLength={45} autoFocus /></label>
-            <label>코드 *<input value={code} onChange={(e) => setCode(e.target.value)} maxLength={45} /></label>
+            <label><FieldName req>클라이언트명</FieldName><input value={name} onChange={(e) => setName(e.target.value)} maxLength={45} autoFocus /></label>
+            <label><FieldName req>코드</FieldName><input value={code} onChange={(e) => setCode(e.target.value)} maxLength={45} /></label>
           </div>
         </AskDialog>
       )}

@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { CARD_KINDS } from "@/lib/cardKinds";
+import { FieldName } from "@/components/FieldName";
 
 /**
  * 법인카드 사용 구분 (구버전 인트라넷과 같은 세 가지, 목록은 lib/cardKinds.ts 하나).
@@ -13,7 +14,7 @@ export function CardKind({ defaultValue, fixed, children }: { defaultValue: stri
   const general = kind !== "";
   return (
     <>
-      <label>구분 *
+      <label><FieldName req>구분</FieldName>
         {/* 수정할 때는 구분을 바꿀 수 없다(행사 실행가에 붙은 줄이 어긋나지 않게). 꺼진 칸은 전송되지 않으므로 값은 숨은 칸으로 보낸다 */}
         <select name={fixed ? undefined : "gubun"} value={kind} onChange={(e) => setKind(e.target.value)} disabled={fixed}>
           {CARD_KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FieldName } from "@/components/FieldName";
 import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
 import { DATE_RANGE, kstTodayIso, kstYear, showStamp, YEAR_MAX, YEAR_MIN } from "@/lib/dates";
@@ -138,7 +139,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <Section id="teams">
         <ActionForm ver={settingsVer(st, SECTION_KEYS.teams)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="teams" />
-          <label className="label" htmlFor="st-teams">{PLAN_TEAM} 팀</label>
+          <label className="label" htmlFor="st-teams"><FieldName req>{PLAN_TEAM} 팀</FieldName></label>
           <span>
             <textarea id="st-teams" name="teams" rows={Math.max(5, st.teams.length + 1)} defaultValue={st.teams.join("\n")} required />
             <br />
@@ -154,7 +155,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </ActionForm>
         {renameOpen ? (
           <ActionForm action={renameTeamAction} className="form mt12">
-            <label className="label" htmlFor="st-team-from">팀 이름 바꾸기</label>
+            <label className="label" htmlFor="st-team-from"><FieldName req>팀 이름 바꾸기</FieldName></label>
             <span className="inline">
               <select id="st-team-from" name="from" required defaultValue="" aria-label="이름을 바꿀 팀">
                 <option value="" disabled>팀 선택</option>
@@ -249,7 +250,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <Save />
         </ActionForm>
         <ActionForm action={testMailAction} data-nodirty="" className="form" style={{ marginTop: 12 }}>
-          <label className="label" htmlFor="st-to">시험 발송</label>
+          <label className="label" htmlFor="st-to"><FieldName req>시험 발송</FieldName></label>
           <span className="inline">
             <input id="st-to" name="to" type="email" pattern="[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+" title="예: hong@plant8.co.kr" defaultValue={me.neo_mail ?? ""} required maxLength={200} placeholder="수신 메일 주소" />
             <button className="btn" type="submit">시험 메일 보내기</button>
@@ -283,12 +284,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <Section id="login">
         <ActionForm ver={settingsVer(st, SECTION_KEYS.login)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="login" />
-          <label className="label" htmlFor="st-sessionHours">로그인 유지 시간</label>
+          <label className="label" htmlFor="st-sessionHours"><FieldName req>로그인 유지 시간</FieldName></label>
           <span>
             <input id="st-sessionHours" name="sessionHours" type="number" min={1} max={720} defaultValue={st.sessionHours} required className="w110" /> 시간
             <small className="muted"> 로그인한 뒤 이 시간이 지나면 다시 로그인해야 합니다. (기본 24시간, 예전 인트라넷과 같음) 바꾼 값은 다음 로그인부터 적용됩니다.</small>
           </span>
-          <label className="label" htmlFor="st-passMin">비밀번호 최소 글자 수</label>
+          <label className="label" htmlFor="st-passMin"><FieldName req>비밀번호 최소 글자 수</FieldName></label>
           <span>
             <input id="st-passMin" name="passMin" type="number" min={4} max={32} defaultValue={st.passMin} required className="w110" /> 자
             <small className="muted"> 새로 설정하거나 변경하는 비밀번호에만 적용됩니다. 현재 사용하는 비밀번호는 그대로 사용할 수 있습니다.</small>
@@ -314,12 +315,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <Section id="screen">
         <ActionForm ver={settingsVer(st, SECTION_KEYS.screen)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="screen" />
-          <label className="label" htmlFor="st-siteName">화면 이름</label>
+          <label className="label" htmlFor="st-siteName"><FieldName req>화면 이름</FieldName></label>
           <span>
             <input id="st-siteName" name="siteName" defaultValue={st.siteName} required maxLength={20} />
             <small className="muted"> 브라우저 탭과 인쇄물 맨 아래에 표시되는 이름</small>
           </span>
-          <label className="label" htmlFor="st-siteShort">짧은 이름</label>
+          <label className="label" htmlFor="st-siteShort"><FieldName req>짧은 이름</FieldName></label>
           <span>
             <input id="st-siteShort" name="siteShort" defaultValue={st.siteShort} required maxLength={4} className="w110" />
             <small className="muted"> 왼쪽 메뉴를 좁혔을 때 왼쪽 위에 표시되는 이름</small>
@@ -333,7 +334,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               ["perPartners", "업체", st.perPartners],
               ["perAudit", "변경 기록", st.perAudit],
             ] as const).map(([k, label, v]) => (
-              <label key={k} className="inline">{label} <input name={k} type="number" min={5} max={200} defaultValue={v} required className="w80" /></label>
+              <label key={k} className="inline"><FieldName req>{label}</FieldName> <input name={k} type="number" min={5} max={200} defaultValue={v} required className="w80" /></label>
             ))}
           </span>
           <Save />

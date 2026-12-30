@@ -220,6 +220,7 @@ describe("답을 못 받은 등록을 되채우는 폼 (삼-03)", () => {
     expect(files.filter((f) => /\buseKeepGroup\(\{/.test(tsx.get(f)!)).sort()).toEqual([
       "src/app/(app)/cards/CardItems.tsx", // 새로 쓸 때 줄을 늘 통째로 되돌린다
       "src/app/(app)/cards/CardPick.tsx", // 새로 쓸 때 고른 카드(지난번 카드 포함)를 늘 되돌린다
+      "src/app/(app)/leave/PlanRows.tsx", // 줄 수만 맡는다
       "src/components/LineCells.tsx", // 저장된 줄 고치기: 등록이 아니다
       "src/components/NewLineRows.tsx", // 새 줄은 줄마다 제 표가 있고, 비어 있는 채로 선다
       "src/components/QuoteRows.tsx", // 줄 수만 맡는다

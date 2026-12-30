@@ -181,10 +181,10 @@ export function grantsDue(hired: string, startDate: string | null, today: string
 /**
  * 내년 1월 1일에 부여할 연차를 미리 세는 한 줄(12-31 사용자 결정: 내년 연차는 올해 아무 때나 신청). 부여와 같은 규칙(grantsDue)에서 정하므로,
  * 이미 부여했으면 null 이고(겹쳐 세지 않는다) 실제로 부여하면 그 줄이 이 줄을 대신해 미리 신청한 만큼 빠져 있다. 첫해 매월 1일분은 세지 않는다.
- * 장부에 없는 줄이라 번호는 음수(-연도)다
+ * 장부에 없는 줄이라 번호는 음수(-연도)다. y: 올해를 주면 올해 1월 1일 것(관리팀이 부여를 누르기 전에도 신청할 수 있게)
  */
-export function nextGrant(hired: string, startDate: string | null, today: string, have: ReadonlySet<string>): Lot | null {
-  const y = yearOfDate(today)! + 1, g = grantsDue(hired, startDate, `${y}-01-01`, have).find((x) => x.key === `Y${y}`);
+export function nextGrant(hired: string, startDate: string | null, today: string, have: ReadonlySet<string>, y = yearOfDate(today)! + 1): Lot | null {
+  const g = grantsDue(hired, startDate, `${y}-01-01`, have).find((x) => x.key === `Y${y}`);
   return g ? { id: -y, from: g.from, to: g.to, q: g.q, legal: true } : null;
 }
 

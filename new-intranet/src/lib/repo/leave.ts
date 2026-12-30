@@ -8,9 +8,9 @@ import { FormError } from "../form";
 import { inMenuLock } from "../settings";
 import { checkSeen, lockFresh } from "../fresh";
 import { verOf } from "../ver";
-import { addDaysIso, kstTodayIso } from "../dates";
+import { addDaysIso, kstTodayIso, yearOfDate, yearOfDateSql } from "../dates";
 import { canLogin, isAdminTeam, isCeo, isMgmt, leaderKeyForSubteam, nameKey, roleOf, roleTeam, sameId, sameName, type Member } from "../roles";
-import { activeSql, adminTeamSql, roleTeamSql } from "../roleSql";
+import { activeSql, adminTeamSql, roleTeamSql, teamNameSql } from "../roleSql";
 import { balanceNext, balanceNow, daysText, grantsDue, kindLabel, lackOf, LEAVE_KINDS, leaveSpan, monthsAfter, nextGrant, planKey, planOf, settle, turnOf, usesOf, type Balance, type Grant, type LeaveFacts, type LeaveInput, type LeaveKind, type LeavePlan, type LeaveStep, type Lot, type Taken, type Use } from "../leaveRules";
 import { holdMemberById, leadersByKey } from "./members";
 
@@ -33,7 +33,7 @@ const LOT_COLS = `id, neo_id, kind, grant_key, ${D("from_date")}, ${D("to_date")
  * 신청을 읽는 곳은 모두 REQ_COLS 를 쓰므로 여기서 한 번만 정한다. 직원 줄이 없으면(지워진 계정) 적힌 것을 쓴다
  */
 const ofMember = (value: string, saved: string) => `COALESCE((SELECT ${value} FROM fone_member M WHERE M.neo_id = app_leave_request.neo_id ORDER BY M.neo_no LIMIT 1), app_leave_request.${saved})`;
-const NOW_TEAM = ofMember(roleTeamSql("M.neo_subteam"), "team"), NOW_NAME = ofMember("NULLIF(TRIM(M.neo_name), '')", "name");
+const NOW_TEAM = ofMember(roleTeamSql("M.neo_subteam"), "team"), NOW_NAME = ofMember(`NULLIF(${teamNameSql("M.neo_name")}, '')`, "name");
 const REQ_COLS = `id, neo_id, ${NOW_NAME} name, ${NOW_TEAM} team, name asked_name, team asked_team, kind, ${D("start_date")}, ${D("end_date")}, TIME_FORMAT(start_time, '%H:%i') start_time, reason, status, late, left_q, next_q, next_use_q,
   lead_id, lead_name, ${T("lead_at")}, ceo_id, ceo_name, ${T("ceo_at")}, end_id, end_name, ${T("end_at")}, end_reason, memo, ${T("created_at")}`;
 /** 결재·취소 화면의 지문 칸 */
@@ -67,10 +67,14 @@ export async function leaveBooks(ids?: readonly string[], c: Db = pool()): Promi
 /** 한 직원의 장부 */
 export const leaveBook = async (neoId: string, c: Db = pool()): Promise<LeaveBook> => (await leaveBooks([neoId], c))(neoId);
 const keysOf = (b: LeaveBook) => new Set(b.lots.map((l) => l.grant_key ?? ""));
-/** 쓸 수 있는 연차: 장부의 줄과 내년에 부여할 것(leaveRules.nextGrant). 남은 연차·신청·승인·공제·신청서가 모두 이것으로 센다 */
-const lotsOf = (b: LeaveBook, today: string): Lot[] => {
-  const next = b.hire_date && nextGrant(b.hire_date, b.start_date, today, keysOf(b));
-  return [...b.lots.filter((l) => l.kind !== "공제").map((l) => ({ id: l.id, from: l.from_date, to: l.to_date, q: l.q, legal: l.kind !== "추가" })), ...(next ? [next] : [])];
+/**
+ * 쓸 수 있는 연차: 장부의 줄과 1월 1일에 부여할 것(leaveRules.nextGrant: 내년, 그리고 아직 부여를 누르지 않은 올해). 남은 연차·신청·승인·공제·신청서가 모두 이것으로 센다.
+ * 올해 것을 빼면 12월 31일까지 받던 신청이 1월 1일부터 관리팀이 부여할 때까지 막힌다. 입사일만 입력한 직원(남은 일수 입력도 부여도 없음)은 이미 쓴 일수를 모르므로 올해 것은 세지 않는다
+ */
+export const lotsOf = (b: LeaveBook, today: string): Lot[] => {
+  const have = keysOf(b), y = yearOfDate(today)!, ready = !!b.start_date || b.lots.some((l) => l.kind === "부여");
+  const coming = b.hire_date ? [...(ready ? [y] : []), y + 1].flatMap((n) => nextGrant(b.hire_date!, b.start_date, today, have, n) ?? []) : [];
+  return [...b.lots.filter((l) => l.kind !== "공제").map((l) => ({ id: l.id, from: l.from_date, to: l.to_date, q: l.q, legal: l.kind !== "추가" })), ...coming];
 };
 /** 관리팀이 공제한 것. 사용촉진 문서도 같은 것을 쓴다(회사 추가분부터 빠진다: leaveRules.settle) */
 export const cutsOf = (b: LeaveBook): Use[] => b.lots.filter((l) => l.kind === "공제").map((l) => ({ date: l.from_date, q: l.q, cut: true }));
@@ -140,7 +144,7 @@ export async function myLeaves(me: Member, c: Db = pool()): Promise<LeaveListed[
 }
 /** 신청이 있는 해(최근부터). 목록의 연도 칸 */
 export const leaveYears = async (neoId?: string, c: Db = pool()): Promise<number[]> =>
-  (await rows<{ y: number }>(`SELECT DISTINCT YEAR(start_date) y FROM app_leave_request${neoId === undefined ? "" : " WHERE neo_id = ?"} ORDER BY y DESC`, neoId === undefined ? [] : [neoId], c)).map((r) => Number(r.y));
+  (await rows<{ y: number }>(`SELECT DISTINCT ${yearOfDateSql("start_date")} y FROM app_leave_request${neoId === undefined ? "" : " WHERE neo_id = ?"} ORDER BY y DESC`, neoId === undefined ? [] : [neoId], c)).map((r) => Number(r.y));
 /** 앞으로 쉴 대기·승인 신청(오늘 쉬는 것 포함, 먼저 쉬는 것부터). 로그인을 막을 때 관리팀에 보인다: 자동으로 취소하지 않는다(12-31 사용자 결정) */
 export const futureLeaves = (neoId: string, c: Db = pool(), today = kstTodayIso()) =>
   rows<LeaveRequest>(`SELECT ${REQ_COLS} FROM app_leave_request WHERE neo_id = ? AND status IN ('대기', '승인') AND end_date >= ? ORDER BY start_date, id`, [neoId, today], c);
@@ -309,11 +313,11 @@ export async function grantLeave(me: Member, neoId: string, keys: readonly strin
     return due.length;
   });
 }
-/** 회사 추가(적용 기간)와 공제. 사유는 반드시 입력한다 */
+/** 회사 추가(부여일·사용 기한)와 공제. 사유는 반드시 입력한다 */
 export async function adjustLeave(me: Member, neoId: string, v: { kind: "추가" | "공제"; from: string; to: string; q: number; reason: string }, alsoDo: Also<number>): Promise<number> {
   if (!v.reason.trim()) throw new FormError("사유를 입력해 주세요.");
   if (v.q <= 0) throw new FormError("일수를 입력해 주세요.");
-  if (v.kind === "추가" && v.to < v.from) throw new FormError("적용 기간의 종료일은 시작일보다 빠를 수 없습니다.");
+  if (v.kind === "추가" && v.to < v.from) throw new FormError("사용 기한은 부여일보다 빠를 수 없습니다.");
   return prepare(me, async (c) => {
     const b = await leaveBook(neoId, c);
     if (!b.hire_date) throw new FormError("입사일을 먼저 입력해 주세요.");

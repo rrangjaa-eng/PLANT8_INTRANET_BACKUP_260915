@@ -51,7 +51,7 @@ describe("탭과 안내", () => {
     for (const c of [".seg-tabs", ".clash-note"]) expect(hidden).toContain(c);
     expect(renderToStaticMarkup(createElement(AnyNote, { base: "/cards", params: { any: "가" } }))).toMatch(/<a[^>]*class="noprint"/);
   });
-  it("법인카드 「내 것」은 지금 보는 연도를 그대로 넘긴다(프로젝트에서 열면 전체 연도)", () => {
+  it("법인카드 「내 등록」은 지금 보는 연도를 그대로 넘긴다(프로젝트에서 열면 전체 연도)", () => {
     expect(read("app/(app)/cards/page.tsx")).toContain("year={{ year: f.year !== String(thisYear) ? f.year : undefined }}");
   });
 });

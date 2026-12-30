@@ -99,6 +99,23 @@ describe("내년 연차 미리 신청", () => {
     expect(balance(await book())).toEqual({ granted: all_next, used: DAY, waiting: 0, left: all_next - DAY });
     expect(await leaveSheet(await req(both), staff)).toMatchObject({ left: s.left, next: s.next });
   });
+  it("1월 1일부터 관리팀이 부여를 누르기 전에도 그해 연차를 신청할 수 있고, 부여해도 두 번 세지 않는다. 입사일만 입력한 직원은 세지 않는다", async () => {
+    await start(staff, 5);
+    vi.setSystemTime(new Date(`${y + 1}-01-02T03:00:00Z`));
+    const day = workDays(`${y + 1}-01-05`, `${y + 1}-01-20`)[0], book = () => leaveBook(staff.neo_id);
+    const [id] = await ask(staff, input("연차", day)), want = { granted: all_next, used: 0, waiting: DAY, left: all_next - DAY };
+    expect(balance(await book())).toEqual(want);
+    expect((await leaveSheet(await req(id), staff)).until).toEqual([`${y + 1}-12-31`]);
+    await grantLeave(adm, staff.neo_id, dueOf(await book()).map((g) => g.key), none);
+    expect(balance(await book())).toEqual(want);
+    await startLeave(adm, mate.neo_id, { hire_date: hire, start_date: null, lefts: [] }, bookVer(await leaveBook(mate.neo_id)), none);
+    expect(balance(await leaveBook(mate.neo_id)).left).toBe(0);
+  });
+  it("내후년 날짜는 받지 않는다(12-31 사용자 결정)", async () => {
+    await start(staff, 5);
+    const at = workDays(`${y + 2}-01-02`, `${y + 2}-01-31`)[0];
+    for (const v of [input("연차", at), input("병가", at), input("재택", at), input("연차", workDays(`${y + 1}-12-28`, `${y + 1}-12-31`)[0], at)]) await expect(ask(staff, v)).rejects.toThrow("작년부터 내년까지의 날짜만");
+  });
   it("동시에 신청해도 내년에 부여할 일수를 넘지 않고, 입사일을 바꿔 모자라게 하면 막는다", async () => {
     await startLeave(adm, staff.neo_id, { hire_date: `${y}-01-02`, start_date: null, lefts: [] }, bookVer(await leaveBook(staff.neo_id)), none);
     const n = Math.floor(yearGrant(`${y}-01-02`, y + 1)!.q / DAY);

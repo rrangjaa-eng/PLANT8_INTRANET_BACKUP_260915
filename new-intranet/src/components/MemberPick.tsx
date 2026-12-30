@@ -5,6 +5,7 @@ import { sameMembers } from "@/lib/sameSaved";
 import { ClashNote } from "./ClashNote";
 import { goneText } from "./GoneOption";
 import { useKeptValue } from "./keepGroup";
+import { FieldName } from "./FieldName";
 
 type Pick1 = { value: string; label: string };
 
@@ -24,7 +25,7 @@ export function MemberPick({ saved, options, gone, locked, className = "" }: { l
   return (
     <div className={`mpick ${className}`} data-keep-own="" data-clash={clash ? "1" : undefined}>
       <input type="hidden" ref={box as React.Ref<HTMLInputElement>} />
-      <label>참여 직원 (선택)
+      <label><FieldName opt>참여 직원</FieldName>
         <select ref={pick} value="" onChange={(e) => { const id = e.target.value; if (id) { setVal((o) => [...o, id]); setSaid(`${nameOf(id)} 추가함`); } }}>
           <option value="">직원 추가</option>
           {options.filter((o) => !has.has(nameKey(o.value))).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}

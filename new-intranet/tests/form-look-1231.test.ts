@@ -1,0 +1,80 @@
+/** 입력·상세·출력 화면의 새 모양(12-31 사용자 결정)이 다시 어긋나지 않게 막는 규칙 */
+import fs from "node:fs";
+import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { FieldName } from "@/components/FieldName";
+import { rulesOf } from "./css-dup.test";
+
+const SRC = path.resolve(__dirname, "../src");
+const read = (f: string) => fs.readFileSync(path.join(SRC, f), "utf8");
+const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : e.name.endsWith(".tsx") ? [path.join(d, e.name)] : []));
+const rules = rulesOf(read("app/globals.css"));
+const all = (sel: string, p: string) => rules.filter((r) => r.sel.includes(sel)).flatMap((r) => r.decls.filter((d) => d.p === p).map((d) => d.v));
+
+describe("필수·선택 표시", () => {
+  it("이름표·묶음 이름·표 머리의 「 *」「 (선택)」은 FieldName 으로만 적는다", () => {
+    const bad: string[] = [];
+    let seen = 0;
+    for (const f of walk(SRC).filter((x) => !x.endsWith("FieldName.tsx"))) {
+      const s = fs.readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+      for (const m of s.matchAll(/<(label|legend|th)\b[\s\S]*?<\/\1>/g)) {
+        seen++;
+        if (/[가-힣)] \*\s*[<{\n]|[가-힣] \(선택\)\s*[<{\n]/.test(m[0])) bad.push(`${path.relative(SRC, f)}: ${m[0].slice(0, 60)}`);
+      }
+    }
+    expect(seen).toBeGreaterThan(100);
+    expect(bad).toEqual([]);
+  });
+  it("표시는 이름과 한 덩어리이고, 칸 이름을 읽는 곳이 그 덩어리를 읽는다", () => {
+    expect(renderToStaticMarkup(createElement(FieldName, { req: true, children: "행사명" }))).toBe('<span class="f-name">행사명<span class="req"> *</span></span>');
+    expect(read("components/FormKeeper.tsx")).toContain('"f-name"');
+  });
+});
+
+describe("모양", () => {
+  it("법인카드 목록: 대분류와 소분류는 다른 칸이고, 행사명은 한 줄로 줄이되 전체 이름을 띄운다. 종이와 휴대폰에서는 줄이지 않는다", () => {
+    const page = read("app/(app)/cards/page.tsx");
+    for (const k of ["cate", "cate2"]) expect(page).toContain(`<SortTh k="${k}"`);
+    expect(page.match(/className="one-line"[^>]*title=/g)?.length).toBe(2);
+    const cut = rules.filter((r) => r.sel.some((s) => s.includes(".one-line")));
+    expect(cut.map((r) => r.ctx)).toEqual(["@container list (min-width: 930px)"]);
+  });
+  it("합계 줄의 이름은 둥근 바탕 가장자리에서 띄운다", () => expect(all(":is(tr.total, tfoot tr) > td:first-child", "padding-left")).toEqual(["12px"]));
+  it("체크 칸의 크기를 auto 로 되돌리는 화면 규칙이 없다(모양을 직접 그려 auto 이면 점처럼 줄어든다)", () => {
+    const size = rules.filter((r) => r.ctx !== "@media print" && r.sel.some((s) => /checkbox/.test(s.replace(/:not\([^)]*\)/g, "")))).flatMap((r) => r.decls.filter((d) => d.p === "width").map((d) => d.v));
+    expect(size.length).toBeGreaterThan(1);
+    expect(size).not.toContain("auto");
+  });
+  it("도는 동그라미는 띄워 놓아 옆의 글자·건수를 밀지 않는다", () => {
+    for (const s of [".link-wait", "[data-wait]::after"]) expect(all(s, "position"), s).toEqual(["absolute"]);
+    for (const r of rules.filter((x) => x.sel.some((s) => s.includes(".link-wait")))) for (const d of r.decls) expect(d.p, r.sel.join()).not.toMatch(/^margin/);
+  });
+  it("기다리는 단추·칸은 「저장 중」 같은 글자로 바꾸지 않고 도는 동그라미(data-wait)를 보인다", () => {
+    expect(all("[data-wait]::after", "animation")).toEqual(["link-wait-spin .7s linear infinite"]);
+    expect(all("[data-wait]::after", "content")).not.toContain("attr(data-wait)");
+    // 단추 안 글자가 「…중」으로 바뀌는 곳: 폭이 달라져 옆 단추가 밀리고, 화면마다 말이 달라진다
+    const bad = walk(SRC).flatMap((f) => [...fs.readFileSync(f, "utf8").matchAll(/<(button|a|Link|Download)\b(?:(?!<\/\1>)[\s\S])*?>\s*\{[^{}<]*"[^"]* 중"[^{}<]*\}/g)].filter((m) => !/class(Name)?="sr"[^>]*>[^<]*$/.test(m[0])).map((m) => `${path.relative(SRC, f)}: ${m[0].slice(-60)}`));
+    expect(bad).toEqual([]);
+  });
+  it("로그인 화면의 배경 로고는 화면 안에 전체가 들어간다", () => {
+    for (const p of ["width", "height"]) expect(all(".login-back .site-logo", p), p).toEqual(["100%"]);
+    expect(all(".login-back .site-logo", "object-fit")).toEqual(["contain"]);
+    expect(rules.filter((r) => r.sel.includes(".login-back")).map((r) => r.ctx)).toHaveLength(1);
+    for (const p of ["left", "right", "bottom"]) expect(all(".login-back", p)[0], p).not.toMatch(/^-/);
+  });
+  it("진한 단추의 그림자는 제 색으로 번지지 않는다", () => {
+    for (const n of ["--sh-main", "--sh-ok", "--sh-today"]) expect(all(":root", n)[0], n).toMatch(/rgba\(var\(--tone\)/);
+    for (const n of ["--sh-main", "--sh-ok", "--sh-today"]) expect(all(":root", n)[0], n).not.toContain("color-mix");
+  });
+  it("캘린더의 오늘 칸은 물들이지 않는다(일정 막대와 겹쳐 보인다)", () => {
+    const now = rules.filter((r) => r.sel.some((s) => /\.now$/.test(s) && /cal-/.test(s)));
+    expect(now.length).toBeGreaterThan(0);
+    for (const r of now) for (const d of r.decls) expect(d.p, r.sel.join()).not.toMatch(/^background/);
+  });
+  it("칸의 그림자·그림은 종이에 남지 않는다", () => {
+    const print = rules.filter((r) => r.ctx === "@media print" && r.sel.includes(":root")).flatMap((r) => r.decls);
+    for (const n of ["--sh-field", "--sh-cell", "--sh-lift", "--sh-box"]) expect(print.find((d) => d.p === n)?.v, n).toBe("none");
+  });
+});

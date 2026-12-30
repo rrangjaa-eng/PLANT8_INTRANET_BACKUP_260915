@@ -121,7 +121,7 @@ export async function giveLeave(fd: FormData) {
     redirect(withMsg(backOf(fd, page), n ? "부여했습니다." : "이미 부여했습니다."));
   }, "/leave/members");
 }
-/** 추가(적용 기간)·공제(적용일 하루). 사유는 필수 */
+/** 추가(부여일·사용 기한)·공제(공제일 하루). 사유는 필수 */
 export async function addAdjust(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
@@ -129,7 +129,7 @@ export async function addAdjust(fd: FormData) {
     if (!(await firstTime(fd, { kept: true }))) redirect(withMsg(page, "이미 저장했습니다."));
     const kind = str(fd, "kind", 10);
     if (kind !== "추가" && kind !== "공제") throw new FormError("추가와 공제 중에서 선택해 주세요.");
-    const from = dateOf(str(fd, "from_date", 20), kind === "추가" ? "적용 시작일" : "적용일");
+    const from = dateOf(str(fd, "from_date", 20), kind === "추가" ? "부여일" : "공제일");
     const v = { kind, from, to: kind === "추가" ? dateOf(str(fd, "to_date", 20), "사용 기한") : from, q: quartersOf(str(fd, "days", 10), "일수"), reason: text(fd, "reason", 200, "사유") } as const;
     await adjustLeave(me, m.neo_id, v, async (c) => {
       await audit(me, { kind: "leave", action: "추가", num: m.neo_no, title, after: { name: m.neo_name, kind, days: daysText(v.q), from_date: v.from, ...(kind === "추가" && { to_date: v.to }), reason: v.reason } }, c);
