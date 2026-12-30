@@ -14,6 +14,7 @@ export const KIND_LABEL: Record<AuditKind, string> = {
   category: "비용 분류",
   calendar: "캘린더",
   reserve: "리저브",
+  leave: "연차",
   login: "로그인",
 };
 
@@ -73,13 +74,17 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
     mailOn: "반려 메일 발송", mailPrefix: "메일 제목 머리말", smtpHost: "메일 서버 주소", smtpPort: "메일 포트", smtpUser: "메일 계정",
     smtpPass: "메일 비밀번호", mailFrom: "발신 주소", siteUrl: "인트라넷 주소", sessionHours: "로그인 유지 시간",
     passMin: "비밀번호 최소 글자 수", perProjects: "프로젝트 목록 페이지당 건수", perPayments: "페이먼트 목록 페이지당 건수", perCards: "법인카드 목록 페이지당 건수",
-    perPartners: "업체 목록 페이지당 건수", perAudit: "변경 기록 페이지당 건수", siteName: "화면 이름", logo: "회사 로고", notice: "공지", noticeUntil: "공지 종료일", siteShort: "짧은 이름", reserveOn: "리저브 메뉴",
+    perPartners: "업체 목록 페이지당 건수", perAudit: "변경 기록 페이지당 건수", siteName: "화면 이름", logo: "회사 로고", notice: "공지", noticeUntil: "공지 종료일", siteShort: "짧은 이름", reserveOn: "리저브 메뉴", leaveOn: "연차 메뉴",
   },
   reserve: {
     client_num: "클라이언트 번호", client: "클라이언트", issue_date: "계산서 발행일", total: "계산서 금액", memo: "메모",
     bill_id: "계산서 번호", po_no: "PO 번호", amount: "금액", moved_from: "이관 원본 프로젝트",
     from_pro_num: "발생 프로젝트 번호", from_project: "발생 프로젝트",
     reserve_id: "PO별 리저브 번호", kind: "종류", project: "프로젝트", state: "상태", basis: "근거",
+  },
+  leave: {
+    name: "직원", kind: "구분", start_date: "시작일", end_date: "종료일", start_time: "시작 시각", days: "일수", reason: "사유", status: "상태", lead_name: "팀장 승인", ceo_name: "대표 승인", end_reason: "반려·취소 사유",
+    memo: "관리팀 메모", hire_date: "입사일", start_from: "남은 연차 기준일", lefts: "시작할 때 남은 연차", from_date: "적용 시작일", to_date: "사용 기한", grants: "부여",
   },
   calendar: {
     kind: "종류", title: "제목", start_date: "시작일", end_date: "종료일", start_time: "시작 시간", end_time: "종료 시간", team: "팀", pro_num: "관련 행사 번호", project: "관련 행사", members: "참여 직원", memo: "메모", by_name: "등록자",
