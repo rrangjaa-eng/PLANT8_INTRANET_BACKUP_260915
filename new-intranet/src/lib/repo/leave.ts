@@ -10,7 +10,7 @@ import { lockFresh } from "../fresh";
 import { verOf } from "../ver";
 import { addDaysIso, kstTodayIso } from "../dates";
 import { isAdminTeam, isCeo, isMgmt, leaderKeyForSubteam, nameKey, roleOf, sameId, sameName, type Member } from "../roles";
-import { balanceOf, clashes, DAY, daysText, grantsDue, LEAVE_KINDS, restOn, settle, turnOf, workDays, type Balance, type Grant, type LeaveKind, type LeaveStep, type Lot, type Taken, type Use } from "../leaveRules";
+import { balanceOf, clashes, DAY, daysText, grantsDue, LEAVE_KINDS, restOn, settle, sickSplit, turnOf, workDays, type Balance, type Grant, type LeaveKind, type LeaveStep, type Lot, type Taken, type Use } from "../leaveRules";
 import { getMemberById, leadersByKey } from "./members";
 
 export const LEAVE_CLOSED = "연차 메뉴가 닫혀 있습니다.";
@@ -93,49 +93,61 @@ const prepare = <T>(me: Member, fn: (c: PoolConnection) => Promise<T>) => inMenu
   return fn(c);
 });
 
-/** 신청 한 건의 실제로 쉬는 날. 병가 등 종일 휴가는 이미 반차를 낸 날이면 나머지 몫만 */
-function daysFor(v: LeaveInput, off: ReadonlySet<string>, b: LeaveBook): Taken[] {
-  const k = LEAVE_KINDS[v.kind];
-  return workDays(v.start_date, v.end_date, off).map((day) => {
-    const rest = k.group === "휴가" ? restOn(b.taken, day) : 0;
-    return { day, kind: v.kind, start_time: v.start_time, q: k.oneDay ? k.days : rest > 0 && rest < DAY ? DAY - rest : DAY };
-  });
-}
+/** 신청 한 번이 만드는 한 건. 병가는 연차와 병가(무급) 두 건이 될 수 있다 */
+export type LeavePart = { kind: LeaveKind; start_date: string; end_date: string; q: number; days: Taken[] };
+export type LeavePlan = { parts: LeavePart[]; left: number | null; late: boolean };
+/** 화면에서 확인한 나뉨. 신청하는 사이 남은 연차가 바뀌면 달라진다 */
+export const planKey = (p: LeavePlan) => p.parts.map((x) => `${x.kind}:${x.days.map((d) => `${d.day}=${d.q}`).join(",")}`).join("|");
+const partOf = (kind: LeaveKind, start_time: string | null, u: readonly Use[], span?: [string, string]): LeavePart => ({
+  kind, start_date: span?.[0] ?? u[0].date, end_date: span?.[1] ?? u[u.length - 1].date, q: u.reduce((n, x) => n + x.q, 0),
+  days: u.map((x) => ({ day: x.date, kind, q: x.q, start_time })),
+});
 
-/** 신청할 수 있는지 보고 쉬는 날과 신청 뒤 남은 연차를 센다. 화면의 미리 계산도 이것을 쓴다 */
-export async function planLeave(me: Pick<Member, "neo_id">, v: LeaveInput, c: Db = pool(), today = kstTodayIso()): Promise<{ days: Taken[]; left: number | null; late: boolean }> {
-  const k = LEAVE_KINDS[v.kind], late = v.start_date < today;
+/** 신청할 수 있는지 보고, 만들 신청과 신청 뒤 남은 연차를 센다. 화면의 미리 계산과 저장이 함께 쓴다 */
+export async function planLeave(me: Pick<Member, "neo_id">, v: LeaveInput, c: Db = pool(), today = kstTodayIso()): Promise<LeavePlan> {
+  const k = LEAVE_KINDS[v.kind], y = Number(today.slice(0, 4));
   if (v.end_date < v.start_date) throw new FormError("종료일은 시작일보다 빠를 수 없습니다.");
   if (k.oneDay && v.end_date !== v.start_date) throw new FormError(`${v.kind}는 하루만 신청할 수 있습니다.`);
   if ((v.kind === "반반차") !== !!v.start_time) throw new FormError("반반차의 시작 시각을 선택해 주세요.");
-  if (v.start_date < `${Number(today.slice(0, 4)) - 1}-01-01` || v.end_date > `${Number(today.slice(0, 4)) + 1}-12-31`) throw new FormError("작년부터 내년까지의 날짜만 신청할 수 있습니다.");
-  if (late && !v.reason.trim()) throw new FormError("지난 날짜로 신청할 때는 사유를 입력해 주세요.");
-  const b = await leaveBook(me.neo_id, c), days = daysFor(v, await offDays(v.start_date, v.end_date, c), b);
-  if (!days.length) throw new FormError("선택한 기간이 모두 휴일입니다.");
-  const hit = days.find((d) => clashes(b.taken, d));
-  if (hit) throw new FormError(`${hit.day.replaceAll("-", ".")}에 이미 신청한 내역이 있습니다.`);
-  if (k.group !== "연차" && v.kind !== "병가") return { days, left: null, late };
+  if (v.start_date < `${y - 1}-01-01` || v.end_date > `${y + 1}-12-31`) throw new FormError("작년부터 내년까지의 날짜만 신청할 수 있습니다.");
+  const b = await leaveBook(me.neo_id, c), work = workDays(v.start_date, v.end_date, await offDays(v.start_date, v.end_date, c));
+  if (!work.length) throw new FormError("선택한 기간이 모두 휴일입니다.");
+  // 휴가는 이미 반차를 신청한 날이면 그날의 나머지 몫만 쉰다
+  const days = work.map((date): Use => { const r = k.group === "휴가" ? restOn(b.taken, date) : 0; return { date, q: k.oneDay ? k.days : r > 0 && r < DAY ? DAY - r : DAY }; });
+  const hit = days.find((d) => clashes(b.taken, { day: d.date, kind: v.kind, q: d.q, start_time: v.start_time }));
+  if (hit) throw new FormError(`${hit.date.replaceAll("-", ".")}에 이미 신청한 내역이 있습니다.`);
+  const whole = partOf(v.kind, v.start_time, days, [v.start_date, v.end_date]);
+  const plan = (parts: LeavePart[], count: boolean): LeavePlan => ({
+    parts, late: v.start_date < today,
+    left: count ? balance({ ...b, taken: [...b.taken, ...parts.flatMap((x) => x.days.map((d) => ({ ...d, status: "대기" })))] }, today).left : null,
+  });
+  if (k.group !== "연차" && v.kind !== "병가") return plan([whole], false);
   if (!b.hire_date) throw new FormError(NO_HIRE);
-  const uses = days.map((d) => ({ date: d.day, q: d.q })), lack = shortQ(b, uses) - shortQ(b), need = uses.reduce((n, u) => n + u.q, 0);
   if (v.kind === "병가") {
-    if (lack < need) throw new FormError(`이 기간에 사용할 수 있는 연차가 ${daysText(need - lack)} 남아 있습니다. 연차를 먼저 신청해 주세요.`);
-    return { days, left: null, late };
+    const { leave, sick } = sickSplit(lotsOf(b), [...cutsOf(b), ...usesOf(b)], days);
+    return plan(!leave.length ? [whole] : !sick.length ? [{ ...whole, kind: "연차", days: whole.days.map((d) => ({ ...d, kind: "연차" as const })) }] : [partOf("연차", null, leave), partOf("병가", null, sick)], true);
   }
+  const lack = shortQ(b, days) - shortQ(b);
   if (lack > 0) throw new FormError(`남은 연차가 ${daysText(lack)} 부족합니다.`);
-  return { days, left: balance({ ...b, taken: [...b.taken, ...days.map((d) => ({ ...d, status: "대기" }))] }, today).left, late };
+  return plan([whole], true);
 }
 
-export async function requestLeave(me: Member, v: LeaveInput, alsoDo: Also<LeaveRequest>): Promise<number> {
+/** seen: 화면에서 확인한 나뉨(planKey). 그 사이 남은 연차가 바뀌었으면 저장하지 않고 다시 보게 한다 */
+export async function requestLeave(me: Member, v: LeaveInput, seen: string, alsoDo: Also<LeaveRequest>): Promise<number[]> {
   if (isCeo(me)) throw new FormError("대표의 연차는 이 메뉴에서 신청하지 않습니다.");
   return write(async (c) => {
-    const p = await planLeave(me, v, c), now = nowKst();
-    const { insertId } = await exec(
-      "INSERT INTO app_leave_request (neo_id, name, team, kind, start_date, end_date, start_time, reason, late, left_q, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-      [me.neo_id, me.neo_name ?? "", roleOf(me).team, v.kind, v.start_date, v.end_date, v.start_time, v.reason.trim(), p.late ? 1 : 0, p.left, now, now], c,
-    );
-    await exec("INSERT INTO app_leave_day (request_id, day, q) VALUES ?", [p.days.map((d) => [insertId, d.day, d.q])], c);
-    await alsoDo(c, (await getLeave(insertId, c))!);
-    return insertId;
+    const p = await planLeave(me, v, c), now = nowKst(), today = kstTodayIso(), ids: number[] = [];
+    if (planKey(p) !== seen) throw new FormError("그사이 남은 연차나 휴일이 바뀌었습니다. 사용 일수를 다시 확인해 주세요.");
+    for (const x of p.parts) {
+      const { insertId } = await exec(
+        "INSERT INTO app_leave_request (neo_id, name, team, kind, start_date, end_date, start_time, reason, late, left_q, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        [me.neo_id, me.neo_name ?? "", roleOf(me).team, x.kind, x.start_date, x.end_date, v.start_time, v.reason.trim(), x.start_date < today ? 1 : 0, LEAVE_KINDS[x.kind].group === "연차" ? p.left : null, now, now], c,
+      );
+      await exec("INSERT INTO app_leave_day (request_id, day, q) VALUES ?", [x.days.map((d) => [insertId, d.day, d.q])], c);
+      await alsoDo(c, (await getLeave(insertId, c))!);
+      ids.push(insertId);
+    }
+    return ids;
   });
 }
 

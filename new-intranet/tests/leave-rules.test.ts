@@ -1,6 +1,6 @@
 /** 연차 규칙(lib/leaveRules). 기댓값은 설계안(12-30)의 예시 그대로다 */
 import { describe, expect, it } from "vitest";
-import { DAY, daysText, LEAVE_KINDS, monthGrants, monthsAfter, promoWhen, sendBy, settle, stepsOf, workDays, yearGrant, type Lot } from "@/lib/leaveRules";
+import { DAY, daysText, LEAVE_KINDS, balanceOf, clashes, grantsDue, kindLabel, monthGrants, monthsAfter, promoWhen, sendBy, settle, sickSplit, stepsOf, turnOf, workDays, yearGrant, type Lot } from "@/lib/leaveRules";
 
 const g = (hired: string, y: number) => { const x = yearGrant(hired, y); return x && x.q / DAY; };
 const lot = (id: number, from: string, to: string, days: number, legal = true): Lot => ({ id, from, to, q: days * DAY, legal });
@@ -70,5 +70,45 @@ describe("사용촉진 시기", () => {
   });
   it("마지막 날이 쉬는 날이면 앞 근무일까지", () => {
     expect([sendBy("2027-07-10"), sendBy("2027-10-31")]).toEqual(["2027-07-09", "2027-10-29"]);
+  });
+});
+
+describe("병가는 남은 연차부터", () => {
+  const three = use(1, "2027-03-16", "2027-03-17", "2027-03-18");
+  const split = (left: number, used = use(0.5), days = three) => {
+    const x = sickSplit([lot(1, "2027-01-01", "2027-12-31", left)], used, days);
+    return [x.leave.map((d) => d.q / DAY), x.sick.map((d) => d.q / DAY)];
+  };
+  it("남은 연차로 채우고 모자란 날만 병가다(안내 문서의 표)", () => {
+    expect([split(5), split(1), split(0)]).toEqual([[[1, 1, 1], []], [[1], [1, 1]], [[], [1, 1, 1]]]);
+  });
+  it("하루가 안 되는 연차도 남기지 않고 그날의 나머지만 병가다", () => expect(split(1.25)).toEqual([[1, 0.25], [0.75, 1]]));
+  it("이미 신청한 뒷날의 연차를 빼앗지 않고, 기한이 지난 연차는 쓰지 않는다", () => {
+    expect(split(1, use(1, "2027-05-03"))).toEqual([[], [1, 1, 1]]);
+    expect(sickSplit([lot(1, "2026-01-01", "2026-12-31", 9)], [], three).leave).toEqual([]);
+  });
+  it("이름에 무급을 함께 적는다", () => expect([kindLabel("병가"), kindLabel("연차")]).toEqual(["병가(무급)", "연차"]));
+});
+
+describe("차례·남은 연차·겹침·부여할 때", () => {
+  it("팀장이 승인하면 대표 차례, 팀장이 없어지면 대표 차례", () => {
+    const r = (kind: "연차" | "재택", lead_at: string | null, status = "대기") => ({ kind, lead_at, status });
+    expect([turnOf(r("연차", null), true), turnOf(r("연차", "x"), true), turnOf(r("재택", null), true), turnOf(r("재택", null), false), turnOf(r("연차", null, "승인"), true)]).toEqual(["팀장", "대표", "팀장", "대표", null]);
+  });
+  it("부여는 늘 사용, 신청 중, 남은 연차의 합이다", () => {
+    const lots = [lot(1, "2026-01-01", "2026-12-31", 3), lot(2, "2027-01-01", "2027-12-31", 15)];
+    const b = balanceOf(lots, { cut: use(1, "2027-01-04"), ok: [...use(1, "2026-05-06"), ...use(1.75, "2027-01-08")], wait: use(1, "2027-02-26", "2027-03-02") }, "2027-02-20");
+    expect(b).toEqual({ granted: 14 * DAY, used: 1.75 * DAY, waiting: 2 * DAY, left: 10.25 * DAY });
+  });
+  it("하루를 넘게 쉬거나 같은 반차를 두 번 내면 겹친다", () => {
+    const d = (kind: "연차" | "오전 반차" | "오후 반차" | "반반차" | "재택", q: number, start_time: string | null = null) => ({ day: "2027-03-02", kind, q, start_time });
+    expect([clashes([d("오전 반차", 2)], d("오후 반차", 2)), clashes([d("오전 반차", 2)], d("재택", 4)), clashes([d("반반차", 1, "09:00")], d("반반차", 1, "16:00"))]).toEqual([false, false, false]);
+    expect([clashes([d("오전 반차", 2)], d("오전 반차", 2)), clashes([d("오전 반차", 2)], d("연차", 4)), clashes([d("연차", 4)], d("재택", 4)), clashes([d("재택", 4)], d("연차", 4)), clashes([d("반반차", 1, "09:00")], d("반반차", 1, "09:00"))]).toEqual([true, true, true, true, true]);
+  });
+  it("남은 일수를 입력한 기준일 뒤에 생긴 것만, 한 번만 부여한다", () => {
+    const keys = (start: string | null, today: string, ...have: string[]) => grantsDue("2026-09-01", start, today, new Set(have)).map((x) => x.key);
+    expect(keys("2026-12-31", "2027-01-05")).toEqual(["M4", "Y2027"]);
+    expect(keys("2027-01-01", "2027-02-01", "M5")).toEqual([]);
+    expect(keys(null, "2028-01-02")).toEqual(["Y2028"]);
   });
 });

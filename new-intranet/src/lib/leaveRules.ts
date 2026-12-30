@@ -25,6 +25,9 @@ export const LEAVE_KINDS = {
 export type LeaveKind = keyof typeof LEAVE_KINDS;
 export const isLeaveKind = (v: string): v is LeaveKind => Object.hasOwn(LEAVE_KINDS, v);
 
+/** 화면·신청서·메일에 적는 이름. 병가는 무급임을 함께 적는다(12-30 사용자 지시) */
+export const kindLabel = (k: LeaveKind) => (k === "병가" ? "병가(무급)" : k);
+
 export type LeaveStep = "팀장" | "대표";
 /** 승인 차례. lead: 신청자 본인이 아닌 팀장이 있는가. 팀장이 없는 팀과 팀장 본인은 대표가 바로 승인한다 */
 export const stepsOf = (kind: LeaveKind, lead: boolean): LeaveStep[] => (!lead ? ["대표"] : LEAVE_KINDS[kind].ceo ? ["팀장", "대표"] : ["팀장"]);
@@ -66,6 +69,22 @@ export function settle(lots: readonly Lot[], uses: readonly Use[]): { left: Map<
     if (q) short.push({ date: u.date, q });
   }
   return { left, short };
+}
+
+/**
+ * 병가는 남은 연차부터 쓴다(12-30 사용자 지시): 날마다 연차로 채울 수 있는 만큼 연차로, 모자란 만큼만 병가(무급)로 나눈다.
+ * 이미 신청한 다른 날의 몫을 빼앗지 않는다: 채우지 못한 날이 새로 늘지 않는 만큼만 연차다
+ */
+export function sickSplit(lots: readonly Lot[], uses: readonly Use[], days: readonly Use[]): { leave: Use[]; sick: Use[] } {
+  const lack = (u: readonly Use[]) => settle(lots, u).short.reduce((n, x) => n + x.q, 0), base = lack(uses);
+  const leave: Use[] = [], sick: Use[] = [];
+  for (const d of days) {
+    let q = d.q;
+    while (q && lack([...uses, ...leave, { date: d.date, q }]) > base) q--;
+    if (q) leave.push({ date: d.date, q });
+    if (q < d.q) sick.push({ date: d.date, q: d.q - q });
+  }
+  return { leave, sick };
 }
 
 export type Balance = { granted: number; used: number; waiting: number; left: number };
