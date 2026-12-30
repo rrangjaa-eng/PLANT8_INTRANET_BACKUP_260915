@@ -21,7 +21,7 @@ export const LEAVE_GONE = "신청 내역이 없습니다. 화면을 새로 불�
 export type LotRow = { id: number; neo_id: string; kind: "부여" | "시작" | "추가" | "공제"; grant_key: string | null; from_date: string; to_date: string; q: number; reason: string; memo: string; by_name: string; created_at: string };
 /** name·team: 신청자의 지금 이름과 팀(REQ_COLS). asked_name·asked_team: 신청한 때의 것으로 신청서에만 적는다 */
 export type LeaveRequest = {
-  id: number; neo_id: string; name: string; team: string; asked_name?: string; asked_team?: string; kind: LeaveKind; start_date: string; end_date: string; start_time: string | null; reason: string;
+  id: number; neo_id: string; name: string; team: string; asked_name?: string; asked_team?: string; kind: LeaveKind; sick?: number; start_date: string; end_date: string; start_time: string | null; reason: string;
   status: "대기" | "승인" | "반려" | "취소"; late: number; given_q?: number | null; left_q: number | null; next_given_q?: number | null; next_q?: number | null; next_use_q?: number | null;
   lead_id: string | null; lead_name: string | null; lead_at: string | null; ceo_id: string | null; ceo_name: string | null; ceo_at: string | null;
   end_id: string | null; end_name: string | null; end_at: string | null; end_reason: string; memo: string; created_at: string;
@@ -35,7 +35,7 @@ const LOT_COLS = `id, neo_id, kind, grant_key, ${D("from_date")}, ${D("to_date")
  */
 const ofMember = (value: string, saved: string) => `COALESCE((SELECT ${value} FROM fone_member M WHERE M.neo_id = app_leave_request.neo_id ORDER BY M.neo_no LIMIT 1), app_leave_request.${saved})`;
 const NOW_TEAM = ofMember(roleTeamSql("M.neo_subteam"), "team"), NOW_NAME = ofMember(`NULLIF(${teamNameSql("M.neo_name")}, '')`, "name");
-const REQ_COLS = `id, neo_id, ${NOW_NAME} name, ${NOW_TEAM} team, name asked_name, team asked_team, kind, ${D("start_date")}, ${D("end_date")}, TIME_FORMAT(start_time, '%H:%i') start_time, reason, status, late, given_q, left_q, next_given_q, next_q, next_use_q,
+const REQ_COLS = `id, neo_id, ${NOW_NAME} name, ${NOW_TEAM} team, name asked_name, team asked_team, kind, sick, ${D("start_date")}, ${D("end_date")}, TIME_FORMAT(start_time, '%H:%i') start_time, reason, status, late, given_q, left_q, next_given_q, next_q, next_use_q,
   lead_id, lead_name, ${T("lead_at")}, ceo_id, ceo_name, ${T("ceo_at")}, end_id, end_name, ${T("end_at")}, end_reason, memo, ${T("created_at")}`;
 /** 결재·취소 화면의 지문 칸 */
 export const LEAVE_VER = ["kind", "start_date", "end_date", "start_time", "status", "lead_at", "ceo_at"] as const;
@@ -167,12 +167,16 @@ export const leavesIn = (from: string, to: string, c: Db = pool()) =>
 /** 볼 수 있는가: 본인, 관리팀·대표, 신청자의 지금 팀 팀장 */
 export const seesLeave = (me: Member, r: Pick<LeaveRequest, "neo_id" | "team">) => sameId(me.neo_id, r.neo_id) || isMgmt(me) || (roleOf(me).leader && sameName(roleOf(me).team, r.team));
 
-/** 변경 기록에 적는 모양. 일수는 날짜별 표에서 센다 */
+/**
+ * 변경 기록에 적는 모양. 일수는 날짜별 표에서 센다.
+ * 병가로 신청한 것(남은 연차로 채운 날 포함)의 사유와 반려·취소 사유는 건강 정보라 원문 대신 「입력함」만 남긴다. 원문은 신청 화면에서 본다(12-31 사용자 결정)
+ */
 export async function leaveLog(r: LeaveRequest, c: Db) {
   const d = await one<{ q: string }>("SELECT COALESCE(SUM(q), 0) q FROM app_leave_day WHERE request_id = ?", [r.id], c);
+  const why = (v: string) => (r.sick && v.trim() ? "입력함" : v);
   return {
-    name: r.name, kind: kindLabel(r.kind), start_date: r.start_date, end_date: r.end_date, start_time: r.start_time, days: daysText(Number(d!.q)), reason: r.reason,
-    status: r.status, lead_name: r.lead_name, ceo_name: r.ceo_name, end_reason: r.end_reason,
+    name: r.name, kind: kindLabel(r.kind), start_date: r.start_date, end_date: r.end_date, start_time: r.start_time, days: daysText(Number(d!.q)), reason: why(r.reason),
+    status: r.status, lead_name: r.lead_name, ceo_name: r.ceo_name, end_reason: why(r.end_reason),
   };
 }
 
@@ -204,8 +208,8 @@ export async function requestLeave(me: Member, v: LeaveInput, seen: string, also
     if (planKey(p) !== seen) throw new FormError("그사이 남은 연차나 휴일이 바뀌었습니다. 사용 일수를 다시 확인해 주세요.");
     for (const x of p.parts) {
       const { insertId } = await exec(
-        "INSERT INTO app_leave_request (neo_id, name, team, kind, start_date, end_date, start_time, reason, late, given_q, left_q, next_given_q, next_q, next_use_q, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        [me.neo_id, me.neo_name ?? "", roleOf(me).team, x.kind, x.start_date, x.end_date, v.start_time, v.reason.trim(), x.start_date < today ? 1 : 0, ...(LEAVE_KINDS[x.kind].group === "연차" ? [p.given, p.left, p.nextGiven, p.next, p.nextUse] : [null, null, null, null, null]), now, now], c,
+        "INSERT INTO app_leave_request (neo_id, name, team, kind, sick, start_date, end_date, start_time, reason, late, given_q, left_q, next_given_q, next_q, next_use_q, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        [me.neo_id, me.neo_name ?? "", roleOf(me).team, x.kind, v.kind === "병가" ? 1 : 0, x.start_date, x.end_date, v.start_time, v.reason.trim(), x.start_date < today ? 1 : 0, ...(LEAVE_KINDS[x.kind].group === "연차" ? [p.given, p.left, p.nextGiven, p.next, p.nextUse] : [null, null, null, null, null]), now, now], c,
       );
       await exec("INSERT INTO app_leave_day (request_id, day, q) VALUES ?", [x.days.map((d) => [insertId, d.day, d.q])], c);
       await alsoDo(c, (await getLeave(insertId, c))!);

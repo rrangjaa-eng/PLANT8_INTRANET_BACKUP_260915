@@ -21,7 +21,7 @@ vi.mock("@/lib/settings", async (orig) => {
 });
 
 import { loadInbox } from "@/app/(app)/inbox/load";
-import { addAdjust, approveLeaveAction, cancelLeaveAction, giveLeave, rejectLeaveAction, saveMemo, saveStart } from "@/app/(app)/leave/actions";
+import { addAdjust, approveLeaveAction, askLeave, cancelLeaveAction, giveLeave, rejectLeaveAction, saveMemo, saveStart } from "@/app/(app)/leave/actions";
 import { saveMember } from "@/app/(app)/members/actions";
 import { verOf } from "@/lib/action";
 import { addDaysIso, kstTodayIso } from "@/lib/dates";
@@ -291,6 +291,23 @@ describe("변경 기록", () => {
     expect(list.map((x) => [x.action, x.title])).toEqual([["승인", `a 재택 ${dot(days[0])}`], ["반려", `a 재택 ${dot(days[1])}`], ["취소", `a 재택 ${dot(days[0])}`], ["수정", `a 재택 ${dot(days[0])} 메모`], ["추가", "a 연차"]]);
     expect(list[4].detail).not.toContain("to_date");
     expect((await logs()).at(-1)!.title).toBe(`a 공제 ${dot(today)} 메모`);
+  });
+  it("병가 사유와 병가의 반려 사유는 「입력함」만 남는다. 남은 연차로 채운 날도 같고, 다른 구분과 신청 화면은 원문 그대로다", async () => {
+    await start(staff, 1);
+    const send = async (kind: LeaveKind, d1: string, d2: string, reason: string) =>
+      as(staff, askLeave, { kind, start_date: d1, end_date: d2, reason, _plan: planKey(await planLeave(staff, input(kind, d1, d2))), _once: newOnceToken() });
+    expect(await send("병가", days[0], days[1], "허리 치료")).toBe("신청했습니다.");
+    const mine = await rows<{ id: number; kind: string; reason: string }>("SELECT id, kind, reason FROM app_leave_request WHERE neo_id = ? ORDER BY id", [staff.neo_id]);
+    expect(mine.map((r) => [r.kind, r.reason])).toEqual([["연차", "허리 치료"], ["병가", "허리 치료"]]);
+    for (const r of mine) await as(lead, rejectLeaveAction, { id: r.id, _ver: await ver(r.id), reason: "허리 진단서 필요" });
+    expect((await req(mine[0].id)).end_reason).toBe("허리 진단서 필요");
+    const sick = await logs();
+    expect(sick).toHaveLength(4);
+    for (const l of sick) { expect(l.title + l.detail).not.toContain("허리"); expect(l.detail).toContain("입력함"); }
+    expect(await send("병가", days[3], days[3], "")).toBe("신청했습니다.");
+    expect((await logs()).at(-1)!.detail).not.toContain("입력함");
+    expect(await send("재택", days[2], days[2], "집에서 근무")).toBe("신청했습니다.");
+    expect((await logs()).at(-1)!.detail).toContain("집에서 근무");
   });
   it("팀장으로 승인한 사람이 대표가 되면 대표 승인도 할 수 있다", async () => {
     await start(staff, 5);
