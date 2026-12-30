@@ -699,7 +699,7 @@ td.row-actions:not(.go) { width: 1%; white-space: nowrap; text-align: left; } /*
 body { letter-spacing: -0.005em; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 th, h1, h2, td.code, td b.cl, .chip.yes { font-weight: 600; }
 /* 화면에서만: 제목은 크기를 그대로 두고 굵기로 세우고(사용자 결정 12-30 20:18) 번호는 흐리게 한 발 물린다. 종이는 위 굵기 그대로 */
-@media screen { h1 { font-weight: 900; color: var(--title); letter-spacing: -.02em; } td.code { color: var(--muted); font-weight: 500; } tr.total td, tfoot td { font-weight: 700; } }
+@media screen { h1 { font-weight: 900; color: var(--title); letter-spacing: -.02em; } td.code { color: var(--muted); font-weight: 500; } tr.total td, tfoot td, .inbox h2 { font-weight: 700; } }
 td, th { font-variant-numeric: tabular-nums; }
 
 /* 팝업 창(완료보고서·지급요청서): 예전처럼 메뉴 없이 문서만 보인다 */
@@ -952,7 +952,7 @@ td.n.plus { color: var(--ok-text); }
   .print-doc table :is(th, td).co { width: 26mm; max-width: 26mm; }
 }
 .inbox section { display: flex; flex-direction: column; gap: 8px; }
-.inbox h2 { margin: 0; scroll-margin-top: 60px; font-weight: 700; }
+.inbox h2 { margin: 0; scroll-margin-top: 60px; }
 .inbox h2 .count { font-weight: 400; color: var(--muted); font-size: var(--f-body); margin-left: 4px; }
 /* 결재할 것이 없을 때(균형-17): 작은 상자 왼쪽 위 대신 가운데 문장 + 주 버튼 */
 .inbox-empty { display: flex; flex-direction: column; gap: 14px; align-items: center; text-align: center; padding: 56px 16px; }

@@ -474,7 +474,9 @@ export function signDates(sign: Awaited<ReturnType<typeof signers>>, log: readon
   const at = (name: string, l?: SignLog) => (name && name !== OLD_INTRANET_SIGN ? showDate(l?.created_at) : "");
   // 등록자 이름으로 끝난 관리팀 단계는 자동 통과뿐이다(자기 건은 결재 단추로 승인하지 못한다)
   const admin = isWriter(s.admin) && !own ? undefined : s.admin;
-  return { writer: showDate(own?.created_at), leader: at(sign.leader, s.leader ?? (s.moved ? undefined : own)), admin: at(sign.admin, admin), ceo: at(sign.ceo, s.ceo) };
+  // 옛 규칙(2026-12-28 전)은 다른 대표가 대신 요청해도 등록한 대표 이름으로 자동 통과시켰다
+  const ceo = s.ceo?.action === AUTO_PASS_ACTION.ceo && !own ? undefined : s.ceo;
+  return { writer: showDate(own?.created_at), leader: at(sign.leader, s.leader ?? (s.moved ? undefined : own)), admin: at(sign.admin, admin), ceo: at(sign.ceo, ceo) };
 }
 
 /**
