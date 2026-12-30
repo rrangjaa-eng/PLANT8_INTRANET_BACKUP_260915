@@ -109,6 +109,16 @@ describe("사용설명서 원본과 화면", () => {
     expect(q.filter((x) => !shown(x))).toEqual([]);
     expect(GLOSSARY.flatMap((t) => text.split("\n").filter((l) => t.avoid.test(l)).map((l) => `${t.avoidText}: ${l.trim().slice(0, 60)}`))).toEqual([]);
   });
+  it("설명서와 새 기능 안내에 통장·선불카드 같은 비유가 없다", () => {
+    // 사용자 지시(2026-12-30): 비유 대신 업무 용어로 기능을 설명한다. 새 안내 폴더(manuals/src/<이름>/index.html)는 저절로 검사한다
+    const guides = fs.readdirSync(path.join(ROOT, "manuals/src")).map((d) => `manuals/src/${d}/index.html`).filter((f) => fs.existsSync(path.join(ROOT, f)));
+    expect(guides).toContain("manuals/src/reserve/index.html");
+    const metaphor = /통장(?! ?사본)|선불카드|충전|지갑|저금|금고|서랍|택배|폴더|책갈피|도서관|연필|노란불|(것|일|곳)[과와] 같습니다|쉽게 말하면/;
+    const text = (f: string) => read(f).replace(/<style>[\s\S]*?<\/style>|<script>[\s\S]*?<\/script>|<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, "\n");
+    const found = [["gen.py", SRC.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n")], ...guides.map((f) => [f, text(f)])]
+      .flatMap(([f, t]) => t.split("\n").filter((l) => metaphor.test(l)).map((l) => `${f}: ${l.trim().slice(0, 60)}`));
+    expect(found).toEqual([]);
+  });
   it("그림과 만든 것은 저장소에, 원본은 배포 이미지에 들어가지 않는다", () => {
     expect(read(".gitignore")).toMatch(/^\/manuals\/src\/cap\/shots\/?$/m);
     for (const f of [".dockerignore", ".gcloudignore"]) expect(read(f), f).toMatch(/^\/manuals\/src$/m);
