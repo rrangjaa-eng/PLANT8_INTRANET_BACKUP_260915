@@ -1,4 +1,4 @@
-/** 펼침 목록(DropList)에서 입력한 글자로 항목을 추리는 규칙 한 곳. 띄어쓰기·대소문자는 가리지 않는다(ProjectPick 과 같다) */
+/** 펼침 목록(DropList)에서 입력한 글자로 항목을 추리는 규칙 한 곳. 띄어쓰기·대소문자는 가리지 않는다 */
 export const dropNorm = (s: string) => s.normalize("NFC").replace(/\s+/g, "").toLowerCase();
 
 /** 일치하는 항목의 자리. 그 글자로 시작하는 것을 위로, 나머지는 원래 차례. 입력이 없으면 모두 */

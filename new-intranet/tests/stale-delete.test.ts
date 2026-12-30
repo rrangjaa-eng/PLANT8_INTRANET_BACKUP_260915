@@ -19,7 +19,7 @@ import { CARD_VER, cardDeleteSeen, deleteCardUse, getCardUse } from "@/lib/repo/
 import { LINE_DELETE_VER } from "@/lib/repo/lines";
 import { CARD_MASTER_VER, CATE1_VER, CATE2_VER, CLIENT_VER, deleteCard, deleteCate1, deleteCate2, getCard, getCate1, getCate2, PARTNER_VER, setCardOff, setCateOff } from "@/lib/repo/masters";
 import { deletePayment, getPayment, PAYMENT_DELETE_VER } from "@/lib/repo/payments";
-import { CARRY_DELETE_VER, deleteProject, EXTRA_DELETE_VER, getProject, LEDGER_DELETE_VER, listProjects, PROJECT_DELETE_VER, projectDeleteSeen } from "@/lib/repo/projects";
+import { CARRY_DELETE_VER, deleteProject, EVENT_DELETE_VER, EXTRA_DELETE_VER, getProject, LEDGER_DELETE_VER, listProjects, PROJECT_DELETE_VER, projectDeleteSeen } from "@/lib/repo/projects";
 import type { Member } from "@/lib/roles";
 
 const SRC = path.resolve(__dirname, "../src");
@@ -58,7 +58,8 @@ const arrow = (name: string) => new RegExp(`export const ${name} = [\\s\\S]*?;\\
 const GUARDED: { file: string; at: RegExp; tables: Record<string, Kept | string>; /** 지문을 견주는 곳이 삭제 함수 밖이면 그 까닭 */ outside?: string }[] = [
   { file: "projects", at: /export const deleteProject = [\s\S]*?\n\};\n/, tables: {
     fone_project: kept(PROJECT_DELETE_VER, "project_name", "confirm_manager"), QUOTATION_LINE: kept(LINE_DELETE_VER, "quo_execute", "quo_expect", "card_num"),
-    app_line_order: "지문이 항목을 보이던 차례대로 담는다(projectDeleteSeen)", app_project_carry: kept(CARRY_DELETE_VER, "to_year", "kept_year"), app_ledger: kept(LEDGER_DELETE_VER, "sales", "cost", "memo"), app_invoice_extra: kept(EXTRA_DELETE_VER, "items") } },
+    app_line_order: "지문이 항목을 보이던 차례대로 담는다(projectDeleteSeen)", app_project_carry: kept(CARRY_DELETE_VER, "to_year", "kept_year"), app_ledger: kept(LEDGER_DELETE_VER, "sales", "cost", "memo"), app_invoice_extra: kept(EXTRA_DELETE_VER, "items"),
+    app_project_time: kept(EVENT_DELETE_VER, "start_time", "end_time"), app_project_member: kept(EVENT_DELETE_VER, "members") } },
   { file: "cards", at: fn("deleteCardUse"), tables: { CARD_USED: kept(CARD_VER, "used_money", "event_num"), app_card_return: "돌려보내면 내역의 프로젝트(event_num)가 바뀌어 사용 내역의 지문이 지킨다" } },
   { file: "cards", at: /async function dropLines[\s\S]*?\n\}\n/, outside: "deleteCardUse 가 부르기 전에 딸린 항목까지 견준다(cardDeleteSeen)", tables: { QUOTATION_LINE: kept(LINE_DELETE_VER, "quo_execute", "card_num") } },
   { file: "masters", at: arrow("deleteCard"), tables: { fone_card: kept(CARD_MASTER_VER, "card_name", "card_num"), app_card_off: kept(CARD_MASTER_VER, "stopped") } },
@@ -71,7 +72,7 @@ const GUARDED: { file: string; at: RegExp; tables: Record<string, Kept | string>
   { file: "members", at: fn("deleteMember"), tables: { fone_member: kept(MEMBER_VER, "neo_name", "neo_subteam", "neo_auth"), app_member_auth: kept(MEMBER_VER, "pass_ver"), app_session_cut: "한 번도 쓰지 않은 아이디의 로그인 끊은 표시: 화면에 적는 값이 아니다" } },
   { file: "ledger", at: fn("deleteLedger"), outside: "부르는 removeLedger 가 lockLedger 로 잠그고 견준다", tables: { app_ledger: "적은 값 전부를 ledgerSig 로 견준다" } },
   { file: "paymentNotes", at: /export (?:async function|const) deleteDateReason[\s\S]*?\n(?:\}\n|\n)/, outside: "삭제 단추가 아니라 페이먼트 저장(savePayment)의 한 부분이라 그 지문이 지킨다", tables: { app_payment_note: kept(PAYMENT_DELETE_VER, "body_reason") } },
-  { file: "calendar", at: fn("deleteEvent"), tables: { app_calendar: kept(CAL_VER, "kind", "title", "start_date", "end_date", "start_time", "end_time", "pro_num", "memo") } },
+  { file: "calendar", at: fn("deleteEvent"), tables: { app_calendar: kept(CAL_VER, "kind", "title", "start_date", "end_date", "start_time", "end_time", "pro_num", "memo"), app_calendar_member: kept(CAL_VER, "members") } },
   { file: "reserve", at: fn("deleteBill"), tables: { app_reserve_bill: kept(BILL_VER, "client_num", "issue_date", "total", "memo", "moved_from"), app_reserve: kept(RESERVE_VER, "po_no", "amount") } },
   { file: "reserve", at: fn("deleteReserve"), tables: { app_reserve: kept(RESERVE_VER, "po_no", "amount", "from_pro_num", "memo") } },
   { file: "reserve", at: fn("deleteUse"), tables: { app_reserve_use: kept(USE_VER, "kind", "amount", "pro_num", "state", "basis") } },
@@ -137,7 +138,7 @@ describe("DB", () => {
   afterAll(async () => {
     if (!up) return;
     await exec("DELETE FROM CARD_USED WHERE num = ?", [use]);
-    for (const t of ["QUOTATION_LINE", "app_ledger", "app_project_carry", "app_invoice_extra"]) await exec(`DELETE FROM ${t} WHERE pro_num = ?`, [pro]);
+    for (const t of ["QUOTATION_LINE", "app_ledger", "app_project_carry", "app_invoice_extra", "app_project_time", "app_project_member"]) await exec(`DELETE FROM ${t} WHERE pro_num = ?`, [pro]);
     await exec("DELETE FROM app_project_gone WHERE pro_num = ?", [pro]);
     await exec("DELETE FROM fone_project WHERE project_name = ?", [NAME]);
   });
@@ -168,6 +169,8 @@ describe("DB", () => {
       "원장 금액": () => exec("UPDATE app_ledger SET sales = 200 WHERE pro_num = ?", [pro]),
       "계산서 메모 추가": () => exec("INSERT INTO app_invoice_extra (pro_num, items, updated_at) VALUES (?, '[]', NOW())", [pro]),
       "계산서 메모 변경": () => exec(`UPDATE app_invoice_extra SET items = '[{"money":"1","memo":"가"}]' WHERE pro_num = ?`, [pro]),
+      "행사 시간": () => exec("INSERT INTO app_project_time (pro_num, start_time, updated_at) VALUES (?, '09:00', NOW())", [pro]),
+      "참여 직원": () => exec("INSERT INTO app_project_member (pro_num, neo_id) VALUES (?, 'zq')", [pro]),
       "원장 메모": () => exec("UPDATE app_ledger SET memo = '확인함' WHERE pro_num = ?", [pro]),
     };
     for (const [what, change] of Object.entries(steps)) {

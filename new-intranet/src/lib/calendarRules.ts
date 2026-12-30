@@ -2,10 +2,11 @@
  * 캘린더 규칙 한 곳(12-30 사용자 결정). 화면(단추)과 서버(저장)가 같이 쓴다.
  *   - 종류: 일정은 누구나, 공지는 관리팀·대표, 휴일(임시공휴일·회사 휴일)은 관리팀만 추가한다.
  *   - 보이기: 공지·휴일은 모든 팀에 그대로. 행사와 일정은 관리팀·대표와 그 팀에는 그대로, 다른 팀에는 이름과 팀만 흐리게.
+ *     참여 직원으로 고른 사람에게는 다른 팀 것도 시간·참여 직원·메모까지 그대로 보인다. 프로젝트를 여는 권한과 수정·삭제는 그대로다.
  *   - 수정·삭제: 일정은 같은 팀 모두와 관리팀, 공지는 관리팀·대표, 휴일은 관리팀.
  */
 import { isAdminTeam, isCeo, isMgmt, roleOf, sameId, sameName, type Member } from "./roles";
-import { addDaysIso, YEAR_MAX, YEAR_MIN } from "./dates";
+import { addDaysIso, isoOf, parseYmd, yearInRange, YEAR_MAX, YEAR_MIN } from "./dates";
 import { weekday } from "./holidays";
 
 export const CAL_KINDS = ["일정", "공지", "휴일"] as const;
@@ -18,8 +19,8 @@ export const calKinds = (m: Member): CalKind[] => (isAdminTeam(m) ? [...CAL_KIND
 /** 우리 팀 것인가. 팀이 없는 사람이 추가한 일정은 그 사람 것이다 */
 const mineOf = (m: Member, e: { team: string; by_id: string }) => (e.team ? sameName(e.team, roleOf(m).team) : sameId(e.by_id, m.neo_id));
 
-/** 흐리지 않게, 메모·관련 행사까지 보이는가 */
-export const seesEvent = (m: Member, e: CalOwner) => e.kind !== "일정" || isMgmt(m) || mineOf(m, e);
+/** 흐리지 않게, 메모·관련 행사까지 보이는가. joined: 참여 직원인가 */
+export const seesEvent = (m: Member, e: CalOwner, joined = false) => e.kind !== "일정" || isMgmt(m) || mineOf(m, e) || joined;
 /** 수정·삭제할 수 있는가 */
 export const editsEvent = (m: Member, e: CalOwner) => (e.kind === "일정" ? isAdminTeam(m) || mineOf(m, e) : calKinds(m).includes(e.kind));
 
@@ -39,16 +40,92 @@ export function weeksOf(ym: string): string[][] {
   for (let d = addDaysIso(first, -weekday(first)); d <= last; d = addDaysIso(d, 7)) out.push(Array.from({ length: 7 }, (_, i) => addDaysIso(d, i)));
   return out;
 }
-/** 한 주 안에서 겹치지 않게 줄을 정한다: 위에서부터 비어 있는 첫 줄 */
+/** 보기: 월별·주별·일별(12-30 사용자 요청) */
+export const CAL_VIEWS = { month: "월별", week: "주별", day: "일별" } as const;
+export type CalView = keyof typeof CAL_VIEWS;
+/** 주소(view·ym·d)가 가리키는 보기와 그날. 월별의 그날은 이번 달이면 오늘, 아니면 1일이다 */
+export function calShow(q: { view?: string; ym?: string; d?: string }, today: string): { view: CalView; day: string } {
+  if (q.view === "week" || q.view === "day") {
+    const p = parseYmd(q.d);
+    return { view: q.view, day: p && yearInRange(p.y) ? isoOf(p) : today };
+  }
+  const ym = monthOf(q.ym, today);
+  return { view: "month", day: today.startsWith(ym) ? today : `${ym}-01` };
+}
+export const ymOf = (day: string) => monthOf(day.slice(0, 7), day);
+/** 보기와 그날을 주소로 */
+export const calQuery = (view: string, day: string) => (view === "week" || view === "day" ? `&view=${view}&d=${day}` : `&ym=${ymOf(day)}`);
+/** 보던 곳의 주소. 보던 날을 모르면 처음 화면 */
+export const calSeen = (view: string, seen: string) => (parseYmd(seen) ? calQuery(view, seen) : "");
+/** 저장·삭제 뒤 돌아갈 날: 보던 달·주·날에 그 일정이 걸쳐 있으면 보던 그대로, 아니면 일정이 시작하는 날 */
+export function calBack(view: string, seen: string, start: string, end: string): string {
+  const p = parseYmd(seen);
+  if (!p) return start;
+  const day = isoOf(p), w = weekOf(day), ym = ymOf(day);
+  const [a, b] = view === "day" ? [day, day] : view === "week" ? [w[0], w[6]] : [`${ym}-01`, `${ym}-31`];
+  return start <= b && a <= end ? day : start;
+}
+/** 앞뒤 단추: 한 달·한 주·하루 */
+export const calMove = (view: CalView, day: string, n: number) => (view === "month" ? `${addMonth(ymOf(day), n)}-01` : addDaysIso(day, view === "week" ? 7 * n : n));
+/** 그날이 든 주(일요일 시작) */
+export const weekOf = (day: string): string[] => Array.from({ length: 7 }, (_, i) => addDaysIso(day, i - weekday(day)));
+
+/** 한 주(또는 하루) 안에서 겹치지 않게 줄을 정한다: 이 주에서 여러 날을 덮는 것부터, 위에서부터 비어 있는 첫 줄. 긴 것이 아래로 밀리면 하루가 붐빌 때 한가한 날에서까지 함께 가려진다 */
 export function placeWeek<T extends { start: string; end: string }>(days: readonly string[], list: readonly T[]): { e: T; from: number; to: number; row: number }[] {
-  const used: boolean[][] = [];
-  return list.filter((e) => e.start <= days[6] && e.end >= days[0]).map((e) => {
-    const from = Math.max(0, days.indexOf(e.start));
-    const to = e.end > days[6] ? 6 : days.indexOf(e.end);
+  const used: boolean[][] = [], last = days[days.length - 1];
+  const spans = list.filter((e) => e.start <= last && e.end >= days[0]).map((e) => ({ e, from: Math.max(0, days.indexOf(e.start)), to: e.end > last ? days.length - 1 : days.indexOf(e.end) }));
+  return spans.sort((a, b) => b.to - b.from - (a.to - a.from)).map(({ e, from, to }) => {
     let row = 0;
     while (used[row]?.slice(from, to + 1).some(Boolean)) row++;
-    used[row] ??= Array(7).fill(false);
+    used[row] ??= Array(days.length).fill(false);
     used[row].fill(true, from, to + 1);
     return { e, from, to, row };
   });
+}
+
+/** 월별 한 칸에 나눠 보이는 줄 수의 최대(globals.css 의 칸 높이 단계와 같다, tests/calendar-view.test.ts 가 견준다) */
+export const CAL_LANES = 16;
+/** 주별 종일 줄에 보이는 줄 수 */
+export const WEEK_LANES = 4;
+/**
+ * 칸은 늘리지 않고 들어가는 만큼 보인다(12-30 사용자 요청). need = 그 막대가 보이려면 필요한 줄 수:
+ * 덮은 날 가운데 더 아래 줄이 있는 날이 있으면, 맨 아래 한 줄은 「… 외 N건」 자리라 한 줄이 더 필요하다.
+ */
+export function withNeed<P extends { from: number; to: number; row: number }>(placed: readonly P[]): (P & { need: number })[] {
+  return placed.map((p) => ({ ...p, need: p.row + (placed.some((o) => o.row > p.row && o.from <= p.to && p.from <= o.to) ? 2 : 1) }));
+}
+/** 한 칸에 n 줄이 보일 때 i 번째 날에 가려지는 건수 */
+export const hiddenOn = (placed: readonly { from: number; to: number; need: number }[], i: number, n: number) => placed.filter((p) => p.from <= i && i <= p.to && p.need > n).length;
+
+/** 시간표에 놓는 것: 하루짜리이고 시간이 있는 것. 나머지는 위의 종일 줄에 둔다 */
+export const onClock = (e: { start: string; end: string; time: string }) => e.start === e.end && !!e.time;
+const DAY = 24 * 60, HOUR = 60;
+const minutes = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+/** 하루의 시간표: 시작·끝(분)과, 겹치는 것끼리 나란히 놓을 칸(col / cols). 종료 시간이 없거나 한 시간이 안 되면 이름이 읽히게 한 시간 크기로 그린다 */
+export function placeDay<T extends { time: string }>(list: readonly T[]): { e: T; from: number; to: number; col: number; cols: number }[] {
+  const all = list.map((e) => {
+    const [a, b] = e.time.split("-"), from = Math.min(minutes(a), DAY - HOUR);
+    return { e, from, to: Math.min(DAY, Math.max(from + HOUR, b ? minutes(b) : 0)), col: 0, cols: 1 };
+  }).sort((x, y) => x.from - y.from || y.to - x.to);
+  let group: typeof all = [], ends: number[] = [];
+  const close = () => { for (const x of group) x.cols = ends.length; group = []; ends = []; };
+  for (const x of all) {
+    if (ends.length && ends.every((t) => t <= x.from)) close();
+    const free = ends.findIndex((t) => t <= x.from);
+    x.col = free < 0 ? ends.length : free;
+    ends[x.col] = x.to;
+    group.push(x);
+  }
+  close();
+  return all;
+}
+/** 시간표의 첫 시와 끝 시: 8~21시, 그 밖의 일정이 있으면 거기까지 넓힌다 */
+export const clockHours = (list: readonly { from: number; to: number }[]): [number, number] =>
+  [Math.min(8, ...list.map((x) => Math.floor(x.from / 60))), Math.max(21, ...list.map((x) => Math.ceil(x.to / 60)))];
+
+/** 여러 날 일정의 시간을 그날에 맞게: 첫날은 시작, 마지막 날은 종료, 사이의 날은 "". 종료 시간은 마지막 날의 시각이라 날마다 「22:00-06:00」으로 적으면 매일 그 시간인 것처럼 읽힌다. 하루짜리는 그대로 */
+export function timeOnDay({ start, end, time }: { start: string; end: string; time: string }, d: string): string {
+  if (!time || start === end) return time;
+  const [from, to] = time.split("-");
+  return d === start ? `${from} 시작` : d === end && to ? `${to} 종료` : "";
 }
