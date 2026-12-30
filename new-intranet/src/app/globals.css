@@ -433,7 +433,7 @@ details.reject form { display: flex; gap: 4px; margin-top: 4px; }
 .form-grid textarea { width: 100%; }
 /* 화면에서는 칸 이름을 한 발 물리고 적은 값을 또렷하게 */
 @media screen {
-  .form-grid label:not(.inline) { font-weight: 600; color: var(--muted); }
+  .form-grid label:not(.inline), .form-grid .po-head { font-weight: 600; color: var(--muted); }
   .form-grid :is(input, select), .form-grid .date-in > .date-show:not(.empty) { font-weight: 600; color: var(--title); }
   .form-grid textarea { font-weight: 500; color: var(--title); }
   .form-grid input[type=time][value=""] { font-weight: 400; color: var(--faint); }
@@ -1792,7 +1792,7 @@ dialog:not([open]) { display: none; }
 /* 참여 직원 선택(MemberPick) */
 /* PO 번호: 이름 줄에 「없음」, 아래에 번호 칸들과 「번호 추가」 */
 .po-pick { min-width: 0; font-size: var(--f-body); }
-.po-head { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; font-weight: 600; color: var(--muted); }
+.po-head { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; font-weight: 700; color: var(--fg); }
 .po-nos { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .po-nos > span { flex: 1 1 130px; min-width: 0; display: flex; align-items: center; }
 .po-nos > span > input { flex: 1; min-width: 0; }
