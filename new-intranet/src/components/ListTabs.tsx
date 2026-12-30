@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { qs } from "@/lib/form";
+import { SegTabs } from "./SegTabs";
 import { LinkWait } from "./LinkWait";
 
 export type ListView = "all" | "mine" | "turn";
@@ -14,10 +15,10 @@ export function ListTabs({ base, view, year, mine, turn = false }: { base: strin
     <Link href={base + qs(params)} aria-current={view === v ? "page" : undefined}>{label}<LinkWait /></Link>
   );
   return (
-    <nav className="seg-tabs" aria-label="보기">
+    <SegTabs>
       {tab("all", "전체", year)}
       {tab("mine", "내 것", { ...year, ...mine })}
       {turn && tab("turn", "내 차례", { view: "turn" })}
-    </nav>
+    </SegTabs>
   );
 }

@@ -22,6 +22,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const ended = sessionEndText(q.expired);
   return (
     <div className="login">
+      <div className="login-back" aria-hidden="true"><SiteLogo logo={logoOf(st)} /></div>
       <ActionForm action={loginAction}>
         {/* 회사 이름(균형-18): 예전엔 어느 화면인지 알려 주는 이름이 없었다 */}
         <h1 className="brand"><SiteLogo logo={logoOf(st)} /> 인트라넷</h1>

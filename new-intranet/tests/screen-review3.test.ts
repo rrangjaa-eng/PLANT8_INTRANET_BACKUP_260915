@@ -33,7 +33,7 @@ describe("입력 보관", () => {
 
 describe("탭과 안내", () => {
   it("보기 탭(.seg-tabs)의 링크에는 모두 불러오는 중 표시가 있다", () => {
-    const files = walk(SRC).filter((f) => fs.readFileSync(f, "utf8").includes('className="seg-tabs"'));
+    const files = walk(SRC).filter((f) => fs.readFileSync(f, "utf8").includes("<SegTabs>"));
     expect(files.length).toBeGreaterThanOrEqual(3);
     for (const f of files) {
       const links = fs.readFileSync(f, "utf8").match(/<Link [^\n]*aria-current=[^\n]*<\/Link>/g) ?? [];

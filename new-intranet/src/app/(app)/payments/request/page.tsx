@@ -21,7 +21,7 @@ import { getLines } from "@/lib/repo/lines";
 import { accountEdits, dueChanges, SIGN } from "@/lib/repo/paymentSigns";
 import { CopyButton } from "@/components/CopyButton";
 import { DueMoved } from "@/components/PayCells";
-import { canSeePayment, canWritePayment, execSum, frozenPayOf, nextAwaiting, PAYMENT_VER } from "@/lib/repo/payments";
+import { canSeePayment, canWritePayment, execSum, frozenPayOf, nextAwaiting, PAYMENT_VER, signDates } from "@/lib/repo/payments";
 import { filesOfDraft, partyOf } from "@/lib/repo/paymentFiles";
 import { getMemberById, personNames } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
@@ -33,6 +33,7 @@ import { PrintButton, PrintUnsaved, UnsavedPage } from "@/components/PrintButton
 import { PrintSeen } from "@/components/PrintSeen";
 import { personName } from "@/lib/personName";
 import { PaymentPrint } from "@/components/PaymentPrint";
+import { Sign } from "@/components/Sign";
 import { PopClose, PopIdentity } from "@/components/Pop";
 import { ConfirmButton } from "@/components/Confirm";
 import { PayDueField } from "@/components/PayDueField";
@@ -141,12 +142,13 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   const stage = existing ? paymentStage(existing) : "notRequested";
   const rejected = stage === "rejected";
   const writerState = stage === "rejected" ? "반려됨" : stage === "notRequested" ? "요청 전" : "요청";
-  // 결재란 한 벌: 화면 결재 칸과 인쇄본이 같은 배열을 그린다
+  // 결재란 한 벌: 화면 결재 칸과 인쇄본이 같은 배열을 그린다. at 이 있는 칸은 도장(components/Sign)
+  const at = signDates(sign, log);
   const signs = [
-    { title: "담당", name: writerName, state: writerState },
-    { title: "팀장", name: sign.leader, state: sign.leader ? "승인" : "" },
-    { title: "관리팀", name: sign.admin, state: sign.admin ? "승인" : "" },
-    { title: "대표", name: sign.ceo, state: sign.ceo ? "승인" : "" },
+    { title: "담당", name: writerName, state: writerState, at: stage === "rejected" || stage === "notRequested" ? "" : at.writer },
+    { title: "팀장", name: sign.leader, state: sign.leader ? "승인" : "", at: at.leader },
+    { title: "관리팀", name: sign.admin, state: sign.admin ? "승인" : "", at: at.admin },
+    { title: "대표", name: sign.ceo, state: sign.ceo ? "승인" : "", at: at.ceo },
   ];
   const lastReject = lastRejectOf(log);
   // 세금 구분대로 계산한 금액과 비교한다 (부가세 건을 실행가 합계와 바로 비교하면 늘 다르다고 나왔다)
@@ -349,7 +351,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
           <table className="sign">
             <thead><tr>{signs.map((g) => <th key={g.title}>{g.title}</th>)}</tr></thead>
             <tbody><tr>
-              {signs.map((g) => <td key={g.title}>{g.name || g.state ? <>{g.name}<br />{g.state}</> : "-"}</td>)}
+              {signs.map((g) => <td key={g.title}><Sign s={g} /></td>)}
             </tr></tbody>
           </table>
           <div className="row-actions noprint">

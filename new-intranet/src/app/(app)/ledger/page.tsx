@@ -17,6 +17,7 @@ import { projectYears } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { MoneyInput } from "@/components/AmountInput";
 import { PrintButton, PrintUnsaved } from "@/components/PrintButton";
+import { SegTabs } from "@/components/SegTabs";
 import { LinkWait } from "@/components/LinkWait";
 import { DelButton } from "@/components/DelButton";
 import { addLedger, removeLedger, saveLedgerAll } from "./actions";
@@ -101,10 +102,10 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
   const search = (q.search ?? "").trim().slice(0, 100);
   const find = canEdit ? (q.find ?? "").trim().slice(0, 100) : "";
   const tabs = (
-    <nav className="seg-tabs" aria-label="보기">
+    <SegTabs>
       <Link href={"/ledger" + qs({ year })} aria-current={tab === "ledger" ? "page" : undefined}>대조표<LinkWait /></Link>
       <Link href={"/ledger" + qs({ tab: "basis", year })} aria-current={tab === "basis" ? "page" : undefined}>두 기준 매출<LinkWait /></Link>
-    </nav>
+    </SegTabs>
   );
   if (tab === "basis") return <BasisTab year={year} years={years} tabs={tabs} q={q} />;
   const [rows, found] = await Promise.all([listLedger(year, search), find ? findForLedger(year, find) : Promise.resolve([] as LedgerRow[])]);

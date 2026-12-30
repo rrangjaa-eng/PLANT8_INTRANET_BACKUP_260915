@@ -1,5 +1,5 @@
 import { NAMES_SHOWN } from "../namesFrom";
-import { addDaysIso, cmpYmd, isoOf, kstTodayIso, parseYmd } from "../dates";
+import { addDaysIso, cmpYmd, isoOf, kstTodayIso, parseYmd, showDate } from "../dates";
 import { exec, nowKst, one, rows, snapshot, tx, type Db, pool } from "../db";
 import { amountMatchSql, goneSql, PAYMENT_TABLES } from "../paymentTables";
 import { amountIs } from "../money";
@@ -7,7 +7,7 @@ import { filesSeen } from "../fileKinds";
 import { anyOf, looseIs, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
 import { canSeeProject, isAdminTeam, isCeo, isMgmt, nameKey, roleOf, roleTeam, sameId, sameName, teamName, type Member } from "../roles";
 import { activeSql, deptIsSql, deptSql, idIsSql, isLeaderSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
-import { AUTO_PASS_ACTION, CEO_OWN_REQUEST, finishesPayment, PAYMENT_ACTION_LABEL, lineStatusSql, OLD_INTRANET_ACTION, groupPickProblem, ownPaymentRule, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, paymentActions, paymentDueEditable, paymentEditable, paymentStage, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
+import { AUTO_PASS_ACTION, CEO_OWN_REQUEST, finishesPayment, PAYMENT_ACTION_LABEL, lineStatusSql, OLD_INTRANET_ACTION, groupPickProblem, ownPaymentRule, REQUEST_AGAIN, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, paymentActions, paymentDueEditable, paymentEditable, paymentStage, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError, StaleForm } from "../form";
 import { holdActorRole } from "../audit";
 import { yes, yesSql } from "../flags";
@@ -441,6 +441,32 @@ export type PaymentRow = Payment & {
 /** 예전 인트라넷에서 승인돼 결재 기록(승인자 이름)이 없는 단계의 결재란 글자. 누가 승인했는지 모르므로 사람 이름을 짐작하지 않는다 (2026-12-17 결정) */
 export const OLD_INTRANET_SIGN = "예전 인트라넷 승인";
 
+type SignLog = { action: string; actor_name: string; reason?: string | null; created_at?: string };
+/** 결재 기록에서 지금 결재에 맞는 마지막 승인 기록만 고른다. 이름(signers)과 도장 날짜(signDates)가 같이 쓴다. request: 마지막 승인요청 */
+function lastSigns<T extends SignLog>(list: readonly T[]) {
+  let s: { request?: T; leader?: T; admin?: T; ceo?: T } = {};
+  for (const l of list) {
+    if (l.action === "request") s.request = l;
+    else if (l.action === "leaderApprove") s.leader = l;
+    else if (l.action === "adminApprove" || l.action === AUTO_PASS_ACTION.admin) s.admin = l;
+    else if (l.action === "ceoApprove" || l.action === AUTO_PASS_ACTION.ceo) s.ceo = l;
+    // 반려·요청 취소·예전 인트라넷에서 바뀜: 그 앞 결재자 이름은 지금 결재와 맞지 않는다
+    else if (isRejectAction(l.action) || l.action === "requestCancel" || l.action === OLD_INTRANET_ACTION) s = l.reason === REQUEST_AGAIN ? { request: l } : {};
+  }
+  return s;
+}
+
+/**
+ * 결재란 도장에 찍을 승인 날짜(「2026.12.29」). 이름이 없는 단계와, 결재 기록이 없어 언제인지 모르는 단계(예전 인트라넷 승인)는 빈 글자: 도장을 찍지 않는다.
+ * writer: 마지막으로 승인요청한 날(담당 칸). 팀장이 직접 올려 팀장 단계를 자동 통과한 건은 따로 기록이 없고 요청과 함께 끝난 것이라 요청한 날이다.
+ */
+export function signDates(sign: Awaited<ReturnType<typeof signers>>, log: readonly SignLog[]) {
+  const s = lastSigns(log);
+  const at = (name: string, l?: SignLog) => (name && name !== OLD_INTRANET_SIGN ? showDate(l?.created_at) : "");
+  const passed = s.request?.action === "request" ? s.request : undefined; // 예전 인트라넷에서 다시 요청한 것은 팀장이 언제 승인했는지 모른다
+  return { writer: showDate(s.request?.created_at), leader: at(sign.leader, s.leader ?? passed), admin: at(sign.admin, s.admin), ceo: at(sign.ceo, s.ceo) };
+}
+
 /**
  * 결재란 이름(팀장·관리팀·대표, 화면과 인쇄본이 같이 쓴다). 승인이 나 있는 단계만 이름이 있다. 읽기만 한다.
  * 세 칸 모두 같은 규칙이다:
@@ -458,18 +484,11 @@ export async function signers(
     [num],
     db,
   );
-  let leader = "", admin = "", ceo = "";
-  for (const l of list) {
-    if (l.action === "leaderApprove") leader = l.actor_name;
-    else if (l.action === "adminApprove" || l.action === AUTO_PASS_ACTION.admin) admin = l.actor_name;
-    else if (l.action === "ceoApprove" || l.action === AUTO_PASS_ACTION.ceo) ceo = l.actor_name;
-    // 반려·요청 취소·예전 인트라넷에서 바뀜: 그 앞 결재자 이름은 지금 결재와 맞지 않는다
-    else if (isRejectAction(l.action) || l.action === "requestCancel" || l.action === OLD_INTRANET_ACTION) (leader = ""), (admin = ""), (ceo = "");
-  }
+  const { leader, admin, ceo } = lastSigns(list);
   return {
-    leader: approved.leader ? leader || (approved.leaderName ?? "").trim() || OLD_INTRANET_SIGN : "",
-    admin: approved.admin ? admin || OLD_INTRANET_SIGN : "",
-    ceo: approved.ceo ? ceo || OLD_INTRANET_SIGN : "",
+    leader: approved.leader ? leader?.actor_name || (approved.leaderName ?? "").trim() || OLD_INTRANET_SIGN : "",
+    admin: approved.admin ? admin?.actor_name || OLD_INTRANET_SIGN : "",
+    ceo: approved.ceo ? ceo?.actor_name || OLD_INTRANET_SIGN : "",
   };
 }
 
