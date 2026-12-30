@@ -29,8 +29,12 @@ export async function sessionEnd(token: string, secret: Uint8Array): Promise<str
   return "cut";
 }
 
+/** 로그아웃했지만 다른 기기의 로그인까지 끊었는지는 확실하지 않다(login/actions.logoutAction). 스스로 나간 것이라 적던 것은 지운다(FormKeeper) */
+export const ONLY_HERE = "here";
+
 /** 로그인 화면의 안내 글. 모르는 값이면 안내하지 않는다 */
 export function sessionEndText(expired: string | undefined): string {
   if (/^\d{1,4}$/.test(expired ?? "")) return `로그인한 지 ${Number(expired)}시간이 지나 다시 로그인해 주세요.`;
+  if (expired === ONLY_HERE) return "이 기기에서 로그아웃되었습니다. 다른 기기에는 로그인이 남아 있을 수 있습니다.";
   return expired === "cut" ? "로그아웃되었습니다. 다시 로그인해 주세요." : "";
 }

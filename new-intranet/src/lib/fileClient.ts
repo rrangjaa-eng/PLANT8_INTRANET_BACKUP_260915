@@ -86,7 +86,7 @@ export async function callFiles(url: string, init?: RequestInit, ms = CALL_MS): 
     // 로그인이 끊기면 로그인 화면(HTML)이 온다. 그때는 아무것도 하지 않은 것이 확실하다
     if (r.redirected)
       return new URL(r.url).pathname.startsWith("/login")
-        ? { ok: false, msg: "로그인 시간이 지났습니다. 새 창에서 로그인한 뒤 다시 눌러 주세요.", again: true }
+        ? { ok: false, msg: "로그아웃되었습니다. 새 창에서 로그인한 뒤 다시 눌러 주세요.", again: true }
         : { ok: false, msg: "볼 수 없거나 삭제된 자료입니다. 화면을 새로 불러와 확인해 주세요." };
     const busy = r.status >= 500 || r.status === 408 || r.status === 429;
     if (!r.headers.get("content-type")?.includes("application/json"))

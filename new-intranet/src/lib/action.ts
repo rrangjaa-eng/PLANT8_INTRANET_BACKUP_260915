@@ -156,7 +156,7 @@ class OldData extends StaleForm {}
  * 저장하는 직원이 그 화면을 연 직원인가. 다른 탭에서 다른 직원으로 로그인하면 로그인은 바로 바뀌는데 열어 둔 화면은 앞 직원의 것이라,
  * 앞 직원이 적거나 체크한 것이 새 직원의 이름으로 저장됐다. 번호를 보내지 않은 요청(화면이 켜지기 전에 브라우저가 보낸 폼)은 막 연 화면이다
  */
-async function ownScreen(me: Awaited<ReturnType<typeof saver>>) {
+export async function ownScreen(me: Awaited<ReturnType<typeof saver>>) {
   const sent = (await headers()).get(WHO_HEADER);
   if (me && sent && sent !== String(me.neo_no))
     throw new OldData(`다른 직원이 열어 둔 화면이라 저장하지 않았습니다. 지금은 ${me.neo_name} 님으로 로그인되어 있습니다. 화면을 새로 열었으니 내용을 확인하고 다시 입력해 주세요.`);

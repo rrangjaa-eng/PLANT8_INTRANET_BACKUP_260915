@@ -14,7 +14,7 @@ import type { Member } from "./roles";
 import { holdMemberRow, holdRole } from "./actorRole";
 import { likeOf, orderSql, sqlText, type Sort } from "./sort";
 import { errorSummary, logError, logWarn } from "./log";
-import { isDerived, KIND_LABEL, parseDetail } from "./auditLabels";
+import { ACTION_LABEL, isDerived, KIND_LABEL, parseDetail } from "./auditLabels";
 import { maskAccountNo, maskNumbersIn } from "./bankAccount";
 import { FILE_KEEP_YEARS } from "./fileKinds";
 import { FILE_NAMES } from "./fileLog";
@@ -352,7 +352,7 @@ export const AUDIT_SORT: Record<string, string> = {
   at: "id",
   actor: `COALESCE(${sqlText("actor_name")}, actor_id)`,
   kind: "kind",
-  action: sqlText("action"),
+  action: sqlText(`CASE action ${Object.entries(ACTION_LABEL).map(([a, b]) => `WHEN '${a}' THEN '${b}'`).join(" ")} ELSE action END`),
 };
 
 /** kindOrder: 종류를 화면 이름(한글) 차례로 정렬하려고 넘기는 종류 코드 목록 */

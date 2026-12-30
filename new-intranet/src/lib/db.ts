@@ -169,10 +169,17 @@ export async function takeConn(p: Pool = pool(), limitMs: number = DB_LIMITS.acq
 /** 지금 열려 있는 한 시점 읽기(snapshot). 끝난 뒤 늦게 온 질의는 묶음에서 새 연결을 받는다 */
 const snaps = new AsyncLocalStorage<{ conn: PoolConnection; open: boolean }>();
 
+/** 질의가 한도(DB_LIMITS.queryMs) 안에 답하지 않은 오류인가 */
+const queryLate = (e: unknown) => (e as { code?: string } | null)?.code === "PROTOCOL_SEQUENCE_TIMEOUT";
+
 /** 연결 묶음(pool)으로 부른 질의도 연결 받기 한도를 지킨다. 트랜잭션 연결을 넘기면 그 연결로 바로 */
 async function onDb<T>(db: Db, run: (c: Db) => Promise<T>): Promise<T> {
   // 오류에 붙은 저장 문장·값은 여기서 떼고 던진다(log.scrubDbError)
-  const clean = (c: Db) => run(c).catch((e: unknown) => { throw scrubDbError(e); });
+  // 한도를 넘긴 연결은 버린다: mysql2 는 오류만 내고 연결은 그대로 두어, 뒤이은 질의·되돌리기가 답 없는 질의 뒤에 줄을 서서 한도 없이 기다린다
+  const clean = (c: Db) => run(c).catch((e: unknown) => {
+    if (queryLate(e) && !("getConnection" in c)) c.destroy();
+    throw scrubDbError(e);
+  });
   if (!("getConnection" in db)) return clean(db);
   const snap = snaps.getStore();
   if (snap?.open) return clean(snap.conn);
@@ -406,12 +413,12 @@ async function commit(conn: PoolConnection, once: string | undefined, attempt: s
 }
 
 /**
- * DB 가 트랜잭션을 이미 통째로 되돌린 오류인가(교착, 연결 끊김). 이런 오류를 삼키고 이어 가면 앞의 저장은 사라졌는데 저장됐다고 알린다(5차 검토 49).
+ * DB 가 트랜잭션을 이미 통째로 되돌린 오류인가(교착, 연결 끊김, 한도를 넘겨 연결을 버림). 이런 오류를 삼키고 이어 가면 앞의 저장은 사라졌는데 저장됐다고 알린다(5차 검토 49).
  * 트랜잭션 안에서 오류를 삼키는 곳(변경 기록 등)은 이것이면 다시 던진다.
  */
 export const txGone = (e: unknown) => {
   const d = (e ?? {}) as { errno?: number; fatal?: boolean };
-  return d.errno === 1213 || d.fatal === true;
+  return d.errno === 1213 || d.fatal === true || queryLate(e);
 };
 
 /** 한국 시간 "YYYY-MM-DD HH:MM:SS" — 계산은 dates.ts 한 곳 */
