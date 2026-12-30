@@ -231,7 +231,7 @@ describe("목록 칸 폭", () => {
   it("칸 차례는 표 머리와 칸 수가 같다(표에 칸을 더하면 ListCols 도 고친다)", () => {
     const n: Record<ListName, [string, number]> = {
       projects: ["projects/page.tsx", 18], payments: ["payments/page.tsx", 13], cards: ["cards/page.tsx", 13], carry: ["projects/carry/page.tsx", 9],
-      partners: ["partners/page.tsx", 11], clients: ["clients/page.tsx", 5], ledger: ["ledger/page.tsx", 10], gaps: ["ledger/page.tsx", 6], mismatch: ["ledger/page.tsx", 5], audit: ["settings/audit/page.tsx", 6],
+      partners: ["partners/page.tsx", 11], clients: ["clients/page.tsx", 5], ledger: ["ledger/page.tsx", 10], gaps: ["ledger/page.tsx", 6], mismatch: ["ledger/page.tsx", 5], audit: ["settings/audit/page.tsx", 6], myleave: ["leave/page.tsx", 8], lots: ["leave/page.tsx", 4],
       inpay: ["inbox/parts.tsx", 10], inpro: ["inbox/parts.tsx", 13], stuckpro: ["inbox/parts.tsx", 6], stuckpay: ["inbox/parts.tsx", 9],
       backpay: ["inbox/parts.tsx", 7], backpro: ["inbox/parts.tsx", 5], minepay: ["inbox/parts.tsx", 8], minepro: ["inbox/parts.tsx", 5],
     };

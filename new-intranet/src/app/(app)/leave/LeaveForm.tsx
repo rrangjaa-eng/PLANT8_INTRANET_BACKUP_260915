@@ -1,0 +1,75 @@
+"use client";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { DateInput } from "@/components/DateInput";
+import { daysText, isLeaveKind, kindLabel, LEAVE_KINDS, leaveInput, leaveSpan, planKey, planOf, QUARTER_TIMES, usedDays, type LeaveFacts, type LeaveKind, type LeavePart, type LeavePlan } from "@/lib/leaveRules";
+import { periodText, skippedText, spanText } from "@/lib/leaveText";
+
+const KINDS = Object.keys(LEAVE_KINDS) as LeaveKind[];
+type Typed = { kind: LeaveKind; start: string; end: string; time: string };
+const EMPTY: Typed = { kind: "연차", start: "", end: "", time: QUARTER_TIMES[QUARTER_TIMES.length - 1] };
+
+/**
+ * 연차·휴가 신청 창의 칸과 미리 계산. 칸은 브라우저가 쥐고(입력 보관이 칸마다 되채운다), 여기서는 읽기만 해 서버와 같은 계산(planOf)을 보인다.
+ * _plan: 화면에서 확인한 나뉨. 그사이 남은 연차가 바뀌었으면 서버가 저장하지 않는다. 신청할 수 없는 동안은 「신청」이 눌리지 않는다.
+ */
+export function LeaveForm({ facts, today, back }: { facts: LeaveFacts; today: string; back: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [v, setV] = useState(EMPTY);
+  useEffect(() => {
+    const el = box.current!;
+    const read = () => {
+      const f = el.closest("form")!, get = (k: string) => (f.elements.namedItem(k) as HTMLInputElement).value, kind = get("kind");
+      const now: Typed = { kind: isLeaveKind(kind) ? kind : EMPTY.kind, start: get("start_date"), end: get("end_date"), time: get("start_time") };
+      setV((o) => (JSON.stringify(o) === JSON.stringify(now) ? o : now));
+    };
+    read();
+    el.addEventListener("input", read);
+    el.addEventListener("change", read);
+    return () => {
+      el.removeEventListener("input", read);
+      el.removeEventListener("change", read);
+    };
+  }, []);
+  const { min, max } = leaveSpan(today), oneDay = LEAVE_KINDS[v.kind].oneDay, quarter = v.kind === "반반차";
+  const input = v.start ? leaveInput(v.kind, v.start, v.end, v.time) : null;
+  const plan = input && planOf(facts, input, today);
+  const ok = plan && typeof plan !== "string" ? plan : null;
+  return (
+    <>
+      <div className="ask-fields lv-fields" ref={box}>
+        <label>{oneDay ? "날짜" : "시작일"}<DateInput name="start_date" data-together="days" required min={min} max={max} /></label>
+        <label hidden={oneDay}>종료일 (선택)<DateInput name="end_date" data-together="days" min={min} max={max} /></label>
+        <label>구분<select name="kind" defaultValue={EMPTY.kind}>{KINDS.map((k) => <option key={k} value={k}>{kindLabel(k)}</option>)}</select></label>
+        <label hidden={!quarter}>시작 시각<select name="start_time" defaultValue={EMPTY.time}>{QUARTER_TIMES.map((t) => <option key={t}>{t}</option>)}</select></label>
+        <label className="w">사유 (선택)<input name="reason" maxLength={300} /></label>
+      </div>
+      <input type="hidden" name="_plan" value={ok ? planKey(ok) : ""} />
+      {input && (
+        <div className="lv-plan" role="status">
+          {ok ? <PlanRows p={ok} kind={v.kind} span={quarter && input.start_time ? spanText(input.start_time) : skippedText(input.start_date, input.end_date, new Set(facts.off))} /> : <p className="error">{plan as string}</p>}
+        </div>
+      )}
+      <div className="actions">
+        <Link className="btn" data-close href={back} scroll={false}>취소</Link>
+        <button className="btn primary" disabled={!ok}>신청</button>
+      </div>
+    </>
+  );
+}
+
+function PlanRows({ p, kind, span }: { p: LeavePlan; kind: LeaveKind; span: string }) {
+  const name = (x: LeavePart) => (kind === "병가" ? kindLabel(x.kind) : usedDays(x.kind, x.q).rest === null ? "사용 연차" : "사용 휴가");
+  return (
+    <dl>
+      {p.parts.map((x) => (
+        <div key={x.kind}>
+          <dt>{name(x)}{p.parts.length > 1 && <span>{periodText(x.start_date, x.end_date)}</span>}</dt>
+          <dd>{daysText(usedDays(x.kind, x.q).leave ?? x.q)}</dd>
+        </div>
+      ))}
+      {(span || p.late) && <div className="sub"><dt>{[span, p.late && "사후 신청"].filter(Boolean).join(" · ")}</dt></div>}
+      {p.left !== null && <div><dt>신청 뒤 남은 연차</dt><dd>{daysText(p.left)}</dd></div>}
+    </dl>
+  );
+}

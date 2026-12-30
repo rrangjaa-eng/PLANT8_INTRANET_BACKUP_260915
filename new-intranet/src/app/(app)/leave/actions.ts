@@ -14,7 +14,7 @@ import { isoOf, parseYmd } from "@/lib/dates";
 import { reasonMissing, resolveReason } from "@/lib/reasons";
 import { sameId, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { daysText, isLeaveKind, kindLabel, quartersOf, type LeaveInput } from "@/lib/leaveRules";
+import { daysText, isLeaveKind, kindLabel, leaveInput, quartersOf, type LeaveInput } from "@/lib/leaveRules";
 import { getMemberByNo } from "@/lib/repo/members";
 import {
   adjustLeave, approveLeave, cancelLeave, getLeave, grantLeave, leaveLog, rejectLeave, requestLeave, saveLeaveMemo, startLeave,
@@ -30,7 +30,7 @@ function inputOf(fd: FormData): LeaveInput {
   const kind = str(fd, "kind", 20);
   if (!isLeaveKind(kind)) throw new FormError("구분을 선택해 주세요.");
   const start_date = dateOf(str(fd, "start_date", 20), "시작일"), end = str(fd, "end_date", 20);
-  return { kind, start_date, end_date: end ? dateOf(end, "종료일") : start_date, start_time: str(fd, "start_time", 5) || null, reason: text(fd, "reason", 300, "사유") };
+  return { ...leaveInput(kind, start_date, end ? dateOf(end, "종료일") : "", str(fd, "start_time", 5)), reason: text(fd, "reason", 300, "사유") };
 }
 const titleOf = (r: LeaveRequest) => `${r.name} ${kindLabel(r.kind)}`;
 const logChange = (me: Member) => async (c: Db, x: { before: LeaveRequest; after: LeaveRequest }) =>

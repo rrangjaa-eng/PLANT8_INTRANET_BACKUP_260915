@@ -1,6 +1,7 @@
 /** 연차 규칙(lib/leaveRules). 기댓값은 설계안(12-30)의 예시 그대로다 */
 import { describe, expect, it } from "vitest";
-import { DAY, daysText, LEAVE_KINDS, balanceOf, clashes, grantsDue, kindLabel, monthGrants, monthsAfter, promoWhen, quartersOf, sendBy, settle, sickSplit, stepsOf, turnOf, workDays, yearGrant, type Lot } from "@/lib/leaveRules";
+import { DAY, daysText, LEAVE_KINDS, balanceOf, clashes, grantsDue, kindLabel, leaveInput, monthGrants, monthsAfter, promoWhen, quartersOf, sendBy, settle, sickSplit, stepsOf, turnOf, usedDays, workDays, yearGrant, type Lot } from "@/lib/leaveRules";
+import { skippedText } from "@/lib/leaveText";
 
 const g = (hired: string, y: number) => { const x = yearGrant(hired, y); return x && x.q / DAY; };
 const lot = (id: number, from: string, to: string, days: number, legal = true): Lot => ({ id, from, to, q: days * DAY, legal });
@@ -117,5 +118,19 @@ describe("일수 칸", () => {
   it("0.25일 단위만 받는다", () => {
     expect(["11.25", "15", "0.5일"].map((v) => quartersOf(v, "일수"))).toEqual([45, 60, 2]);
     for (const v of ["", "1.3", "-1", "열흘", "1e2"]) expect(() => quartersOf(v, "일수")).toThrow("0.25일 단위");
+  });
+});
+
+describe("신청 창", () => {
+  it("감춘 칸은 계산에 쓰지 않는다: 하루 구분의 종료일, 반반차가 아닌 시각", () => {
+    const at = (k: Parameters<typeof leaveInput>[0], end: string, time = "16:00") => { const v = leaveInput(k, "2027-02-24", end, time); return [v.end_date, v.start_time]; };
+    expect([at("연차", ""), at("연차", "2027-02-26"), at("오전 반차", "2027-02-26"), at("반반차", "2027-02-26"), at("반반차", "", "17:30")])
+      .toEqual([["2027-02-24", null], ["2027-02-26", null], ["2027-02-24", null], ["2027-02-24", "16:00"], ["2027-02-24", null]]);
+  });
+  it("재택은 사용 연차 0일, 휴가는 사용 휴가로 센다", () => {
+    expect([usedDays("연차", 8), usedDays("재택", 4), usedDays("병가", 4)]).toEqual([{ leave: 8, rest: null }, { leave: 0, rest: null }, { leave: null, rest: 4 }]);
+  });
+  it("빠진 날을 적는다", () => {
+    expect([skippedText("2027-02-26", "2027-03-02", new Set()), skippedText("2027-02-24", "2027-02-24", new Set())]).toEqual(["주말 2일, 삼일절 제외", ""]);
   });
 });

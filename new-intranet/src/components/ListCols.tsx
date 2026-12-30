@@ -24,6 +24,9 @@ export const LIST_COLS = {
   minepay: ["no", "name", "co", "date", "date", "amt", "due", "act"],
   minepro: ["no", "date", "name", "date", "act"],
   audit: ["at", "who", "kind", "act", "target", "detail"],
+  // 내 연차의 신청 내역과 부여 내역
+  myleave: ["span", "kind", "days", "days", "why", "state", "sign", "act"],
+  lots: ["date", "detail", "days", "date"],
 } as const;
 export type ListName = keyof typeof LIST_COLS;
 

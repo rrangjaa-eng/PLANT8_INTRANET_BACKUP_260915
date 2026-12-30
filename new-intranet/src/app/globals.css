@@ -1944,7 +1944,7 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
    --grow: 1440px 창(상자 1207px)보다 넓은 만큼. 일부 칸이 나눠 받는다 */
 @media screen and (min-width: 761px) { .tbl-wrap:has(> table > .list-cols) { container: list / inline-size; } }
 @container list (width > 0px) {
-  :is(.cols-projects, .cols-payments, .cols-cards, .cols-carry, .cols-partners, .cols-clients, .cols-ledger, .cols-gaps, .cols-mismatch, .cols-audit) { --grow: max(0px, 100cqw - 1207px); }
+  :is(.cols-projects, .cols-payments, .cols-cards, .cols-carry, .cols-partners, .cols-clients, .cols-ledger, .cols-gaps, .cols-mismatch, .cols-audit, .cols-myleave, .cols-lots) { --grow: max(0px, 100cqw - 1207px); }
   :is(.cols-projects, .cols-payments, .cols-ledger) { table-layout: fixed; }
   /* 이름·은행은 길면 칸 안에서 꺾는다: 폭이 정해진 칸에서 한 줄로 두면 옆 칸을 덮는다 */
   :is(.cols-projects, .cols-payments, .cols-cards, .cols-partners, .cols-audit) td.name-cell { white-space: normal; overflow-wrap: anywhere; }
@@ -2035,15 +2035,25 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-audit .c-kind { width: 90px; }
   .cols-audit .c-act { width: 70px; }
   .cols-audit .c-target { width: calc(240px + var(--grow) * .2); }
+
+  .cols-myleave .c-span { width: calc(160px + var(--grow) * .1); }
+  .cols-myleave .c-kind { width: 130px; }
+  .cols-myleave .c-days { width: 72px; }
+  .cols-myleave .c-state { width: 110px; }
+  .cols-myleave .c-sign { width: calc(150px + var(--grow) * .2); }
+  .cols-myleave .c-act { width: 104px; }
+
+  .cols-lots .c-date { width: 160px; }
+  .cols-lots .c-days { width: 100px; }
 }
 /* 나머지 목록은 정한 폭이 다 들어가는 자리에서만 고정한다. 그보다 좁으면(1024px 창에 메뉴를 펼친 때) 내용에 맞춰 줄어, 옆으로 밀리지 않는 쪽을 고른다 */
-@container list (min-width: 870px) { :is(.cols-cards, .cols-carry, .cols-clients, .cols-gaps, .cols-audit) { table-layout: fixed; } }
+@container list (min-width: 870px) { :is(.cols-cards, .cols-carry, .cols-clients, .cols-gaps, .cols-audit, .cols-myleave, .cols-lots) { table-layout: fixed; } }
 /* 업체 목록은 번호 칸이 많아 870px 에서는 업체명이 60px 남짓만 남는다: 업체명이 100px 넘게 남는 자리부터 고정한다 */
 @container list (min-width: 930px) { .cols-partners { table-layout: fixed; } }
-@container list (width < 870px) { :is(.cols-cards, .cols-carry, .cols-clients, .cols-gaps, .cols-audit) > .list-cols > col[class] { width: auto; } }
+@container list (width < 870px) { :is(.cols-cards, .cols-carry, .cols-clients, .cols-gaps, .cols-audit, .cols-myleave, .cols-lots) > .list-cols > col[class] { width: auto; } }
 @container list (width < 930px) { .cols-partners > .list-cols > col[class] { width: auto; } }
 /* 띄어쓰기 없는 긴 글자 하나가 표를 밀지 않게, 긴 글 칸은 어디서나 꺾는다 */
-@container list (width < 870px) { :is(.cols-cards, .cols-carry, .cols-clients, .cols-gaps, .cols-audit) td.wrap { min-width: 64px; overflow-wrap: anywhere; } }
+@container list (width < 870px) { :is(.cols-cards, .cols-carry, .cols-clients, .cols-gaps, .cols-audit, .cols-myleave, .cols-lots) td.wrap { min-width: 64px; overflow-wrap: anywhere; } }
 @container list (width < 930px) { .cols-partners td.wrap { min-width: 64px; overflow-wrap: anywhere; } }
 /* 이 좁은 자리에서만 전화·계좌번호를 「-」 뒤에서 나눈다: 한 줄로 두면 표가 200px 쯤 옆으로 밀린다. 줄 번호는 「-」가 없어 갈라지지 않는다 */
 @container list (width < 930px) { .cols-partners td.keep:not(.nowrap) { white-space: normal; } }
@@ -2158,4 +2168,35 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   /* 결재 대기의 「결재」 칸: 「팀장 승인 완료」·「관리팀 대기」를 낱말마다 꺾지 않고 한 줄씩(꺾이면 한 건이 다섯 줄이 되어 쪽이 늘었다) */
   .box:not(:has(.report)) .tbl-wrap td.step :is(.sub, .printonly) { white-space: nowrap; }
   .f-count-m { display: revert; } /* 건수·합계: 검색 줄이 인쇄에서 빠지므로 종이 폭과 상관없이 이 줄로 찍는다 */
+}
+
+/* ── 연차 ── 내 연차의 요약 상자·신청 창(모두 .lv- 로 시작) */
+.lv-sum { display: grid; grid-template-columns: 1.4fr repeat(4, minmax(0, 1fr)); margin: 0 0 10px; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.lv-sum > div { padding: 12px 16px; border-left: 1px solid var(--line); }
+.lv-sum > div:first-child { border-left: 0; }
+.lv-sum dt { color: var(--muted); }
+.lv-sum dd { margin: 4px 0 0; font-size: var(--f-title); line-height: var(--l26); font-weight: 700; font-variant-numeric: tabular-nums; }
+.lv-sum .on { background: var(--act-soft); }
+.lv-sum .on dd { color: var(--act-text); font-size: var(--f-brand); }
+.lv-sum dd.many { font-size: var(--f-lead); line-height: var(--l18); }
+.lv-rests { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 0; padding: 10px 16px; border: 1px solid var(--line); border-radius: var(--r); }
+.lv-rests dt { font-weight: 700; }
+.lv-rests dd { margin: 0; }
+.lv-rests span { color: var(--muted); margin-right: 8px; }
+.lv-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 20px 0 8px; }
+.lv-h :is(h2, .filters) { margin: 0; }
+.lv-fields label[hidden] { display: none; }
+.lv-plan { margin-top: 14px; padding: 10px 14px; border-radius: var(--r); background: var(--act-soft); }
+.lv-plan :is(dl, p, dd) { margin: 0; }
+.lv-plan dl > div { display: flex; justify-content: space-between; gap: 12px; line-height: var(--l22); }
+.lv-plan dd { font-weight: 700; font-variant-numeric: tabular-nums; }
+.lv-plan :is(.sub, dt span) { color: var(--muted); }
+.lv-plan dt span { margin-left: 10px; }
+@media screen and (max-width: 760px) {
+  .lv-sum { grid-template-columns: repeat(3, minmax(0, 1fr)); border: 0; border-radius: var(--r2); background: var(--surface); box-shadow: var(--sh-box); }
+  .lv-sum > div { padding: 10px 14px; border: 0; }
+  .lv-sum :is(.on, .end) { grid-column: 1 / -1; }
+  .lv-sum .end { border-top: 1px solid var(--line); }
+  .lv-rests { border: 0; border-radius: var(--r2); background: var(--surface); box-shadow: var(--sh-box); }
+  .lv-h form.filters { padding: 0; background: none; box-shadow: none; }
 }

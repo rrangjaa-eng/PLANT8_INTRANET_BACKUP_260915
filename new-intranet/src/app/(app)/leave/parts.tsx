@@ -4,8 +4,8 @@
 import Link from "next/link";
 import { LinkWait } from "@/components/LinkWait";
 import { SegTabs } from "@/components/SegTabs";
-import { daysText, kindLabel, LEAVE_KINDS } from "@/lib/leaveRules";
-import { isAdminTeam, isMgmt, type Member } from "@/lib/roles";
+import { daysText, kindLabel, usedDays } from "@/lib/leaveRules";
+import { isAdminTeam, isCeo, isMgmt, type Member } from "@/lib/roles";
 import { LEAVE_CLOSED, type LeaveListed, type LeaveRequest } from "@/lib/repo/leave";
 import { dotDate, spanText } from "@/lib/leaveText";
 
@@ -23,7 +23,7 @@ export function LeaveClosed({ me }: { me: Member }) {
 }
 
 const TABS = [
-  ["/leave", "내 연차", () => true],
+  ["/leave", "내 연차", (me: Member) => !isCeo(me)],
   ["/leave/members", "직원별 연차", isMgmt],
   ["/leave/all", "전체 신청", isMgmt],
   ["/leave/promo", "사용촉진", isAdminTeam],
@@ -46,8 +46,8 @@ export function LeaveTabs({ me, at, promo = 0 }: { me: Member; at: LeaveTab; pro
 export const KindText = ({ r }: { r: Pick<LeaveRequest, "kind" | "start_time"> }) => <>{kindLabel(r.kind)}{r.start_time && ` ${spanText(r.start_time)}`}</>;
 /** 사용 연차·사용 휴가 칸: 구분에 맞는 쪽만 적는다 */
 export const usedOf = (r: Pick<LeaveListed, "kind" | "q">) => {
-  const rest = LEAVE_KINDS[r.kind].group === "휴가";
-  return { leave: rest ? "-" : daysText(r.q), rest: rest ? daysText(r.q) : "-" };
+  const { leave, rest } = usedDays(r.kind, r.q);
+  return { leave: leave === null ? "-" : daysText(leave), rest: rest === null ? "-" : daysText(rest) };
 };
 
 /** 상태 칸. 대기는 누구 차례인지까지 */

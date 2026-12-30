@@ -30,10 +30,13 @@ export const LEAVE_KINDS = {
   "기타휴가": { days: 0, ceo: true, oneDay: false, group: "휴가" },
 } as const;
 export type LeaveKind = keyof typeof LEAVE_KINDS;
-export const isLeaveKind = (v: string): v is LeaveKind => Object.hasOwn(LEAVE_KINDS, v);
+export const isLeaveKind = (v: string): v is LeaveKind => Object.keys(LEAVE_KINDS).includes(v);
 
 /** 화면·신청서·메일에 적는 이름. 병가는 무급임을 함께 적는다(12-30 사용자 지시) */
 export const kindLabel = (k: LeaveKind) => (k === "병가" ? "병가(무급)" : k);
+
+/** 신청 하나의 사용 연차와 사용 휴가(칸). 재택은 일하는 날이라 연차가 0일이다 */
+export const usedDays = (kind: LeaveKind, q: number) => { const g = LEAVE_KINDS[kind].group; return { leave: g === "연차" ? q : g === "재택" ? 0 : null, rest: g === "휴가" ? q : null }; };
 
 export type LeaveStep = "팀장" | "대표";
 /** 승인 차례. lead: 신청자 본인이 아닌 팀장이 있는가. 팀장이 없는 팀과 팀장 본인은 대표가 바로 승인한다 */
@@ -218,3 +221,9 @@ export function planOf(f: LeaveFacts, v: Omit<LeaveInput, "reason">, today: stri
   const lack = lackOf(f, days);
   return lack > 0 ? `남은 연차가 ${daysText(lack)} 부족합니다.` : plan([whole], true);
 }
+/** 반반차 시작 시각. 2시간이 18시 안에 끝나게 고른다 */
+export const QUARTER_TIMES = Array.from({ length: 15 }, (_, i) => `${String(9 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
+/** 신청 칸에 적힌 것을 구분에 맞춘다: 하루만 신청하는 구분은 종료일을, 반반차가 아니면 시각을 쓰지 않는다(그 칸은 화면에서 감춰져 있다) */
+export const leaveInput = (kind: LeaveKind, start_date: string, end_date: string, start_time: string): Omit<LeaveInput, "reason"> => ({
+  kind, start_date, end_date: LEAVE_KINDS[kind].oneDay ? start_date : end_date || start_date, start_time: kind === "반반차" && QUARTER_TIMES.includes(start_time) ? start_time : null,
+});

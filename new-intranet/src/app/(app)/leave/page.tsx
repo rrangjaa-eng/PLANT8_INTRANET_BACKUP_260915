@@ -1,0 +1,148 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { ActionForm } from "@/components/ActionForm";
+import { CalDialog } from "@/components/CalDialog";
+import { Flash } from "@/components/Flash";
+import { ListCols } from "@/components/ListCols";
+import { Once } from "@/components/Once";
+import { kstTodayIso, kstYear, yearOfDate } from "@/lib/dates";
+import { snapshot } from "@/lib/db";
+import { sp } from "@/lib/form";
+import { balanceNow, daysText, kindLabel, LEAVE_KINDS, settle, usesOf, type LeaveFacts, type LeaveKind } from "@/lib/leaveRules";
+import { dotDate, periodText } from "@/lib/leaveText";
+import { leaveBook, leaveFacts, leaveYears, listLeaves, type LeaveListed, type LotRow } from "@/lib/repo/leave";
+import { leadersByKey } from "@/lib/repo/members";
+import { isCeo, leaderKeyForSubteam, nameKey, roleOf, type Member } from "@/lib/roles";
+import { requireUser } from "@/lib/session";
+import { getSettings } from "@/lib/settings";
+import { askLeave } from "./actions";
+import { CancelLeave } from "./CancelLeave";
+import { LeaveForm } from "./LeaveForm";
+import { KindText, LeaveClosed, LeaveTabs, SignText, StatusChip, usedOf } from "./parts";
+
+export const metadata = { title: "연차" };
+
+const RESTS = (Object.keys(LEAVE_KINDS) as LeaveKind[]).filter((k) => LEAVE_KINDS[k].group === "휴가");
+
+/** 내 연차: 남은 연차, 휴가 사용일수, 신청 내역, 부여 내역. 대표는 이 메뉴에서 신청하지 않아 직원별 연차로 간다 */
+export default async function LeavePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const me = await requireUser();
+  if (!(await getSettings()).leaveOn) return <LeaveClosed me={me} />;
+  if (isCeo(me)) redirect("/leave/members");
+  const q = sp(await searchParams), today = kstTodayIso(), thisYear = kstYear();
+  const { facts, book, list, years, year, lead } = await snapshot(async () => {
+    const had = await leaveYears(me.neo_id), book = await leaveBook(me.neo_id);
+    const years = [...new Set([thisYear, ...had, ...book.lots.map((l) => yearOfDate(l.from_date)!)])].sort((a, b) => b - a);
+    const year = years.includes(Number(q.year)) ? Number(q.year) : thisYear;
+    return { book, years, year, facts: await leaveFacts(me.neo_id), list: await listLeaves({ neo_id: me.neo_id, year }), lead: await leadName(me) };
+  });
+  const back = `/leave${year === thisYear ? "" : `?year=${year}`}`, ask = `/leave?${year === thisYear ? "" : `year=${year}&`}new=1`;
+  const rested = (k: LeaveKind) => facts.taken.filter((t) => t.kind === k && t.status === "승인" && t.day.startsWith(`${thisYear}-`)).reduce((n, t) => n + t.q, 0);
+  const lots = book.lots.filter((l) => l.from_date <= `${year}-12-31` && l.to_date >= `${year}-01-01`).sort((a, b) => b.from_date.localeCompare(a.from_date) || b.id - a.id);
+  return (
+    <div className="m-page">
+      <div className="head">
+        <h1>연차</h1>
+        <div className="row-actions"><Link className="btn primary" href={ask} scroll={false}>연차·휴가 신청</Link></div>
+      </div>
+      <LeaveTabs me={me} at="/leave" />
+      <Flash q={q} />
+      <Summary facts={facts} today={today} />
+      <dl className="lv-rests">
+        <dt>휴가 사용일수</dt>
+        {RESTS.map((k) => <dd key={k}><span>{kindLabel(k)}</span><b>{daysText(rested(k))}</b></dd>)}
+      </dl>
+
+      <div className="lv-h">
+        <h2>신청 내역</h2>
+        <form className="filters" method="get">
+          <select key={year} name="year" aria-label="연도" defaultValue={String(year)}>{years.map((y) => <option key={y} value={y}>{y}년</option>)}</select>
+          <button className="btn" type="submit">검색</button>
+        </form>
+      </div>
+      <div className="tbl-wrap m-cards">
+        <table className="cols-myleave">
+          <ListCols of="myleave" />
+          <thead><tr><th>기간</th><th>구분</th><th className="n">사용 연차</th><th className="n">사용 휴가</th><th>사유</th><th>상태</th><th>결재</th><th aria-label="취소·출력" /></tr></thead>
+          <tbody>
+            {list.map((r) => <Row key={r.id} r={r} me={me} back={back} lead={lead} />)}
+            {!list.length && <tr><td colSpan={8} className="c muted">신청 내역이 없습니다.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="lv-h"><h2>부여 내역</h2></div>
+      <div className="tbl-wrap m-cards">
+        <table className="cols-lots">
+          <ListCols of="lots" />
+          <thead><tr><th>부여일</th><th>구분</th><th className="n">일수</th><th>사용 기한</th></tr></thead>
+          <tbody>
+            {lots.map((l) => (
+              <tr key={l.id}>
+                <td data-l="부여일">{dotDate(l.from_date)}</td>
+                <td className="m-title wrap">{lotName(l)}{l.kind !== "부여" && l.reason && <span className="sub">{l.reason}</span>}</td>
+                <td className="n" data-l="일수">{l.kind === "공제" && "-"}{daysText(l.q)}</td>
+                <td data-l="사용 기한">{l.kind === "공제" ? "-" : dotDate(l.to_date)}</td>
+              </tr>
+            ))}
+            {!lots.length && <tr><td colSpan={4} className="c muted">부여 내역이 없습니다.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+
+      {q.new === "1" && (
+        <CalDialog title="연차·휴가 신청">
+          <Flash q={q} />
+          <ActionForm action={askLeave} className="cal-form">
+            <Once />
+            <LeaveForm facts={facts} today={today} back={back} />
+          </ActionForm>
+        </CalDialog>
+      )}
+    </div>
+  );
+}
+
+const lotName = (l: LotRow) => (l.kind === "부여" ? l.reason : l.kind === "시작" ? "시작할 때 남은 연차" : l.kind);
+/** 본인이 아닌 우리 팀 팀장 이름(승인 차례를 정하는 것과 같은 팀장) */
+async function leadName(me: Member) {
+  const k = nameKey(leaderKeyForSubteam(roleOf(me).team));
+  return (k && (await leadersByKey()).get(k)?.find((x) => nameKey(x.id) !== nameKey(me.neo_id))?.name) || "팀장";
+}
+
+function Summary({ facts, today }: { facts: LeaveFacts; today: string }) {
+  const b = balanceNow(facts, today), { left } = settle(facts.lots, [...facts.cuts, ...usesOf(facts.taken)]);
+  const until = new Map<string, number>();
+  for (const l of facts.lots) if (l.from <= today && today <= l.to && left.get(l.id)!) until.set(l.to, (until.get(l.to) ?? 0) + left.get(l.id)!);
+  const ends = [...until].sort(([x], [y]) => x.localeCompare(y)), days = (n: number) => (facts.hired ? daysText(n) : "-");
+  return (
+    <dl className="lv-sum">
+      <div className="on"><dt>남은 연차</dt><dd>{days(b.left)}</dd></div>
+      <div><dt>부여</dt><dd>{days(b.granted)}</dd></div>
+      <div><dt>사용</dt><dd>{days(b.used)}</dd></div>
+      <div><dt>신청 중</dt><dd>{days(b.waiting)}</dd></div>
+      <div className="end"><dt>사용 기한</dt>{ends.length < 2 ? <dd>{ends.length ? dotDate(ends[0][0]) : "-"}</dd> : ends.map(([to, n]) => <dd key={to} className="many">{dotDate(to)}까지 {daysText(n)}</dd>)}</div>
+    </dl>
+  );
+}
+
+function Row({ r, me, back, lead }: { r: LeaveListed; me: Member; back: string; lead: string }) {
+  const used = usedOf(r), next = r.turn === "팀장" ? lead : r.turn;
+  return (
+    <tr>
+      <td className="m-title"><Link href={`/leave/${r.id}`}>{periodText(r.start_date, r.end_date)}</Link></td>
+      <td data-l="구분"><KindText r={r} />{!!r.late && <span className="sub">사후 신청</span>}</td>
+      <td className="n" data-l="사용 연차">{used.leave}</td>
+      <td className="n" data-l="사용 휴가">{used.rest}</td>
+      <td className="wrap" data-l="사유">{r.reason}</td>
+      <td className="wrap" data-l="상태"><StatusChip r={r} />{r.end_reason && <span className="sub">{r.end_reason}</span>}</td>
+      <td className="wrap" data-l="결재">{(r.lead_at || r.ceo_at || r.end_at) && <SignText r={r} />}{next && `${r.lead_at ? ", " : ""}${next}`}</td>
+      <td className="c m-step m-first">
+        <div className="row-actions tight">
+          <CancelLeave r={r} me={me} back={back} />
+          {r.status === "승인" && <Link className="btn mini" href={`/leave/${r.id}`}>출력</Link>}
+        </div>
+      </td>
+    </tr>
+  );
+}
