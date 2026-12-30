@@ -63,6 +63,8 @@ export type Settings = {
    * 전용 저장(settings/actions.ts reserveMenuAction)이 설정 잠금 안에서 장부를 센 뒤에만 바꾼다(reserveRules.closeBlock)
    */
   reserveOn: boolean;
+  /** 연차 메뉴 열림. 리저브와 같다: 닫기는 승인 대기 신청이 없을 때만이다(settings.inMenuLock) */
+  leaveOn: boolean;
 };
 
 export { DEFAULT_TAX_RULES };
@@ -100,6 +102,8 @@ export const DEFAULTS: Settings = {
   noticeUntil: "",
   // 12-24 사용자 결정: 리저브 메뉴는 닫힌 채로 배포한다
   reserveOn: false,
+  // 12-30 사용자 결정: 연차 메뉴도 닫힌 채로 배포한다
+  leaveOn: false,
 };
 
 /** 숫자 설정 가운데 빈칸이면 기본값을 쓰는 키. 빈칸은 저장된 값을 지우는 것으로 적는다(-1 같은 표시값을 쓰지 않는다) */
@@ -221,6 +225,7 @@ export function parseSettings(raw: Record<string, string>): Settings {
     noticeUntil: toIso(s("noticeUntil")),
     siteShort: (s("siteShort") ?? "").trim() || d.siteShort,
     reserveOn: s("reserveOn") === undefined ? d.reserveOn : s("reserveOn") === "Y",
+    leaveOn: s("leaveOn") === undefined ? d.leaveOn : s("leaveOn") === "Y",
   };
 }
 

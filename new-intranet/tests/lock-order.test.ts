@@ -38,7 +38,7 @@ import { exec, one, pool, rows, tx } from "@/lib/db";
 import { noteActing, withOnceSlot } from "@/lib/once";
 import { newOnceToken } from "@/lib/onceToken";
 import type { Member } from "@/lib/roles";
-import { holdReserveSwitch, inReserveLock, lockTaxRules, readSettingsNow, settingsVer } from "@/lib/settings";
+import { holdMenuSwitch, inMenuLock, lockTaxRules, readSettingsNow, settingsVer } from "@/lib/settings";
 import { SECTION_KEYS } from "@/lib/settingsRules";
 import { STALE_SAVE, verOf } from "@/lib/ver";
 import { isFreeCate2 } from "@/lib/cateRules";
@@ -64,7 +64,7 @@ let saved: { k: string; v: string; updated_at: string | null; updated_by: string
 const item = { used_date: "2026.11.20", used_name: "시험", reason: "식대", money: 30000, remark: "" };
 const as = <R,>(m: Member, fn: () => Promise<R>) => withOnceSlot(async () => { noteActing(m); return fn(); });
 /** 이 시험이 줄이 없는 상태로 볼 설정과 그 문. 있던 값은 끝나고 되돌린다 */
-const KEYS = ["taxRules", "reserveOn", "taxGate", "reserveGate"];
+const KEYS = ["taxRules", "reserveOn", "taxGate", "reserveGate", "leaveGate"];
 
 const clean = async () => {
   await dropPayments("pay_wirteid = ?", [`${T}_s`]);
@@ -169,9 +169,9 @@ describe("설정을 한 번도 저장하지 않아 줄이 없을 때도 잠근�
   it("리저브: 메뉴를 닫으며 세는 동안 새 쓰기는 기다렸다가 닫힌 것을 본다", async (ctx) => {
     if (!up) return ctx.skip();
     const open = await waitsBefore(
-      (c) => holdReserveSwitch(c),
+      (c) => holdMenuSwitch("reserve", c),
       (c) => exec("INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES ('reserveOn', 'N', '2026-12-28 00:00:00', 't')", [], c),
-      () => inReserveLock(async (_c, on) => on));
+      () => inMenuLock("reserve", async (_c, on) => on));
     expect(open).toBe(false);
   });
   it("설정 줄을 잠가 읽어 문을 대신하는 곳이 없다(팀 목록은 문을 잡은 뒤 읽는다)", () => {
@@ -184,7 +184,7 @@ describe("설정 문 → 직원 → 페이먼트 차례", () => {
   it("리저브 쓰기는 설정 문을 기다리는 동안 누른 사람의 직원 줄을 쥐고 있지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     let ran = 0;
-    await waitsBefore((c) => holdReserveSwitch(c), lockNow("fone_member", "neo_no", admin.neo_no), () => as(admin, () => inReserveLock(async () => ++ran)));
+    await waitsBefore((c) => holdMenuSwitch("reserve", c), lockNow("fone_member", "neo_no", admin.neo_no), () => as(admin, () => inMenuLock("reserve", async () => ++ran)));
     expect(ran).toBe(1);
   });
   it("세금 구분 저장은 직원 줄을 기다리는 동안 페이먼트를 쥐고 있지 않는다", async (ctx) => {

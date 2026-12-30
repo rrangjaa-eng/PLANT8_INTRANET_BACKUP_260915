@@ -185,21 +185,27 @@ export async function lockTaxRules(c: Db, how: "SHARE" | "UPDATE"): Promise<Sett
   return parseSettings(await readRaw(c)).taxRules;
 }
 
-/** 리저브 쓰기끼리 차례로 돌게 하는 잠금(같은 PO별 리저브를 두 사람이 동시에 지정해도 잔액을 넘지 않게) */
-const RESERVE_LOCK = { name: "plant8_reserve", busy: () => new FormError(busyText("리저브 저장")) };
+/** 설정에서 열고 닫는 메뉴. 새 메뉴를 더하면 여기 한 줄만 더한다 */
+const MENUS = {
+  reserve: { on: "reserveOn", gate: "reserveGate", lock: { name: "plant8_reserve", busy: () => new FormError(busyText("리저브 저장")) } },
+  leave: { on: "leaveOn", gate: "leaveGate", lock: { name: "plant8_leave", busy: () => new FormError(busyText("연차 저장")) } },
+} as const;
+export type Menu = keyof typeof MENUS;
 
 /**
- * 리저브 쓰기 틀: 리저브 잠금 안에서, 메뉴 열림의 문(settingGate)을 함께 잡고 지금 열려 있는지 알려 준다.
- * 메뉴 닫기(holdReserveSwitch)는 같은 문을 혼자 잡은 뒤 잔액을 세므로, 쓰기와 닫기는 서로 끝나기를 기다린다.
+ * 열고 닫는 메뉴의 쓰기 틀: 그 메뉴의 이름 잠금으로 쓰기끼리 차례로 돌게 하고(같은 PO별 리저브를 두 사람이 동시에 지정해도 잔액을 넘지 않고,
+ * 같은 연차를 두 번 신청해도 남은 일수를 넘지 않게), 메뉴 열림의 문(settingGate)을 함께 잡고 지금 열려 있는지 알려 준다.
+ * 메뉴 닫기(holdMenuSwitch)는 같은 문을 혼자 잡은 뒤 남은 것을 세므로, 쓰기와 닫기는 서로 끝나기를 기다린다.
  * 예전에는 설정 잠금을 함께 써서, 리저브 저장이 다른 설정 저장을 기다리다 설정 저장이 끝나지 않았다는 안내로 막혔다.
  */
-export async function inReserveLock<T>(fn: (c: PoolConnection, open: boolean) => Promise<T>): Promise<T> {
+export async function inMenuLock<T>(menu: Menu, fn: (c: PoolConnection, open: boolean) => Promise<T>): Promise<T> {
+  const { on, gate, lock } = MENUS[menu];
   return tx(async (c) => {
-    await holdSettingGate(c, "reserveGate", "함께");
+    await holdSettingGate(c, gate, "함께");
     await holdActing(c);
-    const r = await one<{ v: string }>("SELECT v FROM app_setting WHERE k = 'reserveOn'", [], c);
-    return fn(c, parseSettings(r ? { reserveOn: r.v } : {}).reserveOn);
-  }, RESERVE_LOCK, { readCommitted: true, actorLater: true });
+    const r = await one<{ v: string }>("SELECT v FROM app_setting WHERE k = ?", [on], c);
+    return fn(c, parseSettings(r ? { [on]: r.v } : {})[on]);
+  }, lock, { readCommitted: true, actorLater: true });
 }
-/** 메뉴 닫기가 잔액을 세기 전에 부른다(설정 저장 트랜잭션 안): 진행 중인 리저브 쓰기가 끝나기를 기다리고, 새 쓰기는 닫기가 끝날 때까지 기다리게 */
-export const holdReserveSwitch = (c: Db) => holdSettingGate(c, "reserveGate", "혼자");
+/** 메뉴 닫기가 남은 것을 세기 전에 부른다(설정 저장 트랜잭션 안): 진행 중인 쓰기가 끝나기를 기다리고, 새 쓰기는 닫기가 끝날 때까지 기다리게 */
+export const holdMenuSwitch = (menu: Menu, c: Db) => holdSettingGate(c, MENUS[menu].gate, "혼자");

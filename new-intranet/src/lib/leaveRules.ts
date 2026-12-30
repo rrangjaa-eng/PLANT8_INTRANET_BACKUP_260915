@@ -29,6 +29,10 @@ export type LeaveStep = "팀장" | "대표";
 /** 승인 차례. lead: 신청자 본인이 아닌 팀장이 있는가. 팀장이 없는 팀과 팀장 본인은 대표가 바로 승인한다 */
 export const stepsOf = (kind: LeaveKind, lead: boolean): LeaveStep[] => (!lead ? ["대표"] : LEAVE_KINDS[kind].ceo ? ["팀장", "대표"] : ["팀장"]);
 
+/** 지금 누구 차례인가. 적어 두지 않고 구분과 지금 팀장에서 정한다: 팀장이 바뀌면 새 팀장, 없어지면 대표 차례가 된다 */
+export const turnOf = (r: { kind: LeaveKind; status: string; lead_at: string | null }, lead: boolean): LeaveStep | null =>
+  r.status !== "대기" ? null : (stepsOf(r.kind, lead).find((s) => s === "대표" || !r.lead_at) ?? null);
+
 /** 쉬는 날(주말·공휴일·회사 휴일)을 뺀 날짜. off: 관리팀이 캘린더에 추가한 휴일 */
 export function workDays(start: string, end: string, off: ReadonlySet<string> = new Set()): string[] {
   const out: string[] = [];
@@ -62,6 +66,30 @@ export function settle(lots: readonly Lot[], uses: readonly Use[]): { left: Map<
     if (q) short.push({ date: u.date, q });
   }
   return { left, short };
+}
+
+export type Balance = { granted: number; used: number; waiting: number; left: number };
+/**
+ * 오늘 쓸 수 있는 연차의 부여·사용·신청 중·남은 칸. 네 숫자는 늘 부여 = 사용 + 신청 중 + 남음이다.
+ * 기한이 지난 연차는 거기서 나간 것과 함께 빠진다. 공제는 부여에서 뺀다
+ */
+export function balanceOf(lots: readonly Lot[], uses: { cut: readonly Use[]; ok: readonly Use[]; wait: readonly Use[] }, today: string): Balance {
+  const live = lots.filter((l) => l.from <= today && today <= l.to);
+  const sum = (u: readonly Use[]) => { const { left } = settle(lots, u); return live.reduce((n, l) => n + left.get(l.id)!, 0); };
+  const granted = sum(uses.cut), afterOk = sum([...uses.cut, ...uses.ok]), left = sum([...uses.cut, ...uses.ok, ...uses.wait]);
+  return { granted, used: granted - afterOk, waiting: afterOk - left, left };
+}
+
+/** 이미 신청한 것 하나의 하루. 겹치는지 볼 때 쓴다 */
+export type Taken = { day: string; kind: LeaveKind; q: number; start_time: string | null };
+/** 그날 쉬는 몫(재택은 쉬는 것이 아니다) */
+export const restOn = (taken: readonly Taken[], day: string) => taken.reduce((n, t) => n + (t.day === day && t.kind !== "재택" ? t.q : 0), 0);
+/** 새로 신청하는 하루가 이미 신청한 것과 겹치는가: 하루를 넘게 쉬거나, 같은 반차를 두 번 내거나, 종일 쉬는 날 재택하는 것 */
+export function clashes(taken: readonly Taken[], n: Taken): boolean {
+  const on = taken.filter((t) => t.day === n.day), rest = restOn(taken, n.day);
+  if (n.kind === "재택") return rest >= DAY || on.some((t) => t.kind === "재택");
+  if (rest + n.q > DAY || (rest + n.q === DAY && on.some((t) => t.kind === "재택"))) return true;
+  return LEAVE_KINDS[n.kind].oneDay && on.some((t) => t.kind === n.kind && t.start_time === n.start_time);
 }
 
 /** iso 에서 n 달 뒤의 같은 날. 그날이 없으면 다음 달 1일(그 달 말일에 한 달을 채우므로, 민법 제160조) */
@@ -99,4 +127,11 @@ export function sendBy(day: string, off: ReadonlySet<string> = new Set()): strin
   let d = day;
   while (!isWorkDay(d, off)) d = addDaysIso(d, -1);
   return d;
+}
+
+/** 부여할 때가 됐는데 아직 부여하지 않은 연차. startDate: 처음 남은 일수를 입력한 기준일(그날까지 생긴 것은 그 입력에 들어 있다). have: 이미 부여한 열쇠(app_leave_lot.grant_key) */
+export function grantsDue(hired: string, startDate: string | null, today: string, have: ReadonlySet<string>): (Grant & { key: string })[] {
+  const all = monthGrants(hired).map((g, i) => ({ ...g, key: `M${i + 1}` }));
+  for (let y = Number(hired.slice(0, 4)) + 1; y <= Number(today.slice(0, 4)); y++) { const g = yearGrant(hired, y); if (g) all.push({ ...g, key: `Y${y}` }); }
+  return all.filter((g) => g.from <= today && today <= g.to && (!startDate || g.from > startDate) && !have.has(g.key));
 }
