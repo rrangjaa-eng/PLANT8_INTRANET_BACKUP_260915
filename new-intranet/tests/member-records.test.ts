@@ -400,8 +400,8 @@ describe("사용설명서(불편-57)", () => {
     try {
       const LEAVE = ["leave", "연차", "신규기능_연차.pdf"], RESERVE = ["reserve", "리저브", "신규기능_리저브.pdf"];
       for (const [o, reserveOn, sees] of [
-        [{}, true, [LEAVE, RESERVE]], [{ neo_manager: "기획1팀" }, true, [LEAVE, RESERVE]], [{ neo_subteam: "대표", neo_manager: "ceo" }, true, [LEAVE, RESERVE]],
-        [{ neo_subteam: "관리팀" }, true, []], [{}, false, [LEAVE, RESERVE]], [{ neo_subteam: "대표", neo_manager: "ceo" }, false, [LEAVE, RESERVE]], [{ neo_subteam: "관리팀" }, false, []],
+        [{}, true, [RESERVE, LEAVE]], [{ neo_manager: "기획1팀" }, true, [RESERVE, LEAVE]], [{ neo_subteam: "대표", neo_manager: "ceo" }, true, [RESERVE, LEAVE]],
+        [{ neo_subteam: "관리팀" }, true, []], [{}, false, [RESERVE, LEAVE]], [{ neo_subteam: "대표", neo_manager: "ceo" }, false, [RESERVE, LEAVE]], [{ neo_subteam: "관리팀" }, false, []],
       ] as [Partial<Member>, boolean, string[][]][]) {
         spy.mockResolvedValue({ ...on, reserveOn });
         user.now = m(o);

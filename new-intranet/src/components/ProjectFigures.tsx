@@ -3,7 +3,7 @@ import { won } from "@/lib/money";
 import { isLoss, profitRate, rateText } from "@/lib/rules";
 
 /** 수익률 막대가 가득 차는 수익률(사용자 12-31). 100%를 기준으로 하면 실제로 나오는 수익률이 모두 짧은 막대로 몰려 견줄 수 없다 */
-const RATE_FULL = 50;
+const RATE_FULL = 40;
 
 /** 프로젝트 금액 다섯 가지(계산서·사전견적·견적금액·실행가·수익률)의 값. 수익률은 견적금액과 실행가로 계산한다 */
 export type ProjectFigures = { invoice: number; quotation?: number; expect: number; execute: number };
