@@ -2,6 +2,7 @@
  * 캘린더(12-30 사용자 요청): 공휴일 계산, 누가 무엇을 보고 고치는지, 저장·동시 수정·삭제, 프로젝트·팀 이름·전환과 이어진 곳.
  * 저장 시험은 화면이 부르는 동작을 그대로 부른다. 로컬 DB 에 닿지 않으면 그 묶음만 건너뛴다.
  */
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 class Moved extends Error {
@@ -345,4 +346,10 @@ describe("저장", () => {
     expect((await one<{ team: string }>("SELECT team FROM app_calendar WHERE id = ?", [id]))?.team).toBe(T3);
     expect(await getEvent(id, { ...a2, neo_subteam: T3 })).not.toBeNull();
   });
+});
+
+it("휴대폰의 가는 막대도 종류마다 진한 색을 따로 정한다(PC의 옅은 바탕을 그대로 쓰면 거의 안 보인다)", () => {
+  const css = readFileSync("src/app/globals.css", "utf8"), kinds = [...new Set([...css.matchAll(/^\.(cal-(?:pro|add|note|dim|leave|home|plan))\b[^{]*\{[^}]*background/gm)].map((m) => m[1]))];
+  expect(kinds).toContain("cal-home");
+  for (const k of kinds) expect(css, k).toMatch(new RegExp(`^  \\.cal-ev\\.${k} \\{`, "m"));
 });

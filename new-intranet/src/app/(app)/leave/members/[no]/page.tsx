@@ -124,7 +124,7 @@ function StartForm({ m, b, hire, today }: { m: Member; b: LeaveBook; hire: strin
       <h2 className="wide">시작할 때 남은 연차</h2>
       <input type="hidden" name="neo_no" value={m.neo_no} />
       <input type="hidden" name="hire_date" value={hire} />
-      <fieldset className="fields wide"><label><FieldName req>기준일</FieldName><DateInput name="start_date" required defaultValue={today} /></label></fieldset>
+      <fieldset className="fields wide"><label><FieldName req>기준일</FieldName><DateInput name="start_date" required max={today} defaultValue={today} /></label></fieldset>
       {rows.map((r) => (
         <fieldset key={r.name} className="fields wide">
           <legend>{r.name}</legend>

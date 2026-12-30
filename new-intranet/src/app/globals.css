@@ -1815,6 +1815,7 @@ dialog:not([open]) { display: none; }
   .cal-ev.cal-note { border: 1px solid var(--field-on); }
   .cal-ev.cal-dim { background: var(--btn-line); }
   .cal-ev.cal-leave { background: var(--ok-text); }
+  .cal-ev.cal-home { background: var(--home-text); }
   .cal-ev.cal-wait { background: var(--surface); border: 1px dashed currentColor; }
   .cal-ev.cal-plan { background: var(--surface); border: 1px solid var(--ok-text); }
   .inbox .cal-list { display: block; }
