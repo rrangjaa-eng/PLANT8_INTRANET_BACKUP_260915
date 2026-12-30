@@ -64,7 +64,7 @@ const ROUTES: Record<string, Level> = {
   "partners/names POST": "User", // 보낸 이름 가운데 업체 등록에 없는 것
   "site-notes GET": "User(401)",
   "manual GET": "User(307)",
-  "manual/reserve GET": "User(307)", // 누구에게 보이는지는 lib/manuals(tests/member-records.test.ts)
+  "manual/[guide] GET": "User(307)", // 누구에게 보이는지는 lib/manuals(tests/member-records.test.ts)
 };
 
 /** 로그인 없이 여는 주소와 까닭. 여기 적은 것만 허락한다. 화면마다 보이는 자료가 아니라 로그인 전에 꼭 필요한 것만 */
@@ -149,7 +149,7 @@ function levelOf(body: string, helpers: Record<string, string> = {}): Level | nu
   // 화면이 아니라 화면 코드가 부르는 주소: 로그인 화면으로 넘기지 않고 401 로 답한다
   if (/if \(!\(await currentUser\(\)\)\) return Response\.json\(\{\}, \{ status: 401/.test(all)) return "User(401)";
   // 새 탭으로 여는 주소(안내 문서): 공통 도우미 manualLogin 이 로그인 화면으로 보낸다
-  if (/^  const me = await currentUser\(\);\n  (if \(!me\) return manualLogin\("|return me \? [^:\n]+ : manualLogin\(")/m.test(all)) return "User(307)";
+  if (/^  const me = await currentUser\(\);\n  (if \(!me\) return manualLogin\((?:"|href\))|return me \? [^:\n]+ : manualLogin\(")/m.test(all)) return "User(307)";
   if (!req.length) return null;
   if (req.includes("AdminTeam")) return "AdminTeam";
   if (req.includes("Mgmt")) return "Mgmt";
