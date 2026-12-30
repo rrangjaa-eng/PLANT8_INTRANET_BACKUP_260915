@@ -1910,9 +1910,28 @@ tr.arrived > td { background: var(--pick); }
 }
 
 /* 모든 화면의 안내(SiteNotes): 시험 기간·공지는 위, 예전 인트라넷 자료 시각은 맨 아래 */
-.flash.site-note { border-radius: var(--r-in); margin-bottom: 8px; color: var(--fg); overflow-wrap: break-word; } /* 공지에 긴 주소를 적어도 화면 밖으로 나가지 않게 */
-.flash.site-note.trial { background: var(--warn-soft); }
-.flash.site-note.notice { background: var(--pick-soft); }
+/* 공지·시험 기간은 한 모양: 예전 연한 바탕은 눈에 띄지 않아 진한 파랑으로 하고 글자가 흐르게 한다(사용자 요청 12-30 23:16·23:23) */
+.flash.site-note { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; border-radius: var(--r-in); background: var(--act); color: var(--on-fill); overflow-wrap: break-word; } /* 공지에 긴 주소를 적어도 화면 밖으로 나가지 않게 */
+.site-note > b { flex: none; padding: 1px 9px; border-radius: var(--r-pill); background: var(--on-fill); color: var(--act-text); }
+.note-flow { flex: 1; min-width: 0; overflow: hidden; }
+.note-run { display: flex; width: max-content; min-width: 200%; animation: note-run 0s 1.5s linear infinite; }
+.note-run > span { flex: 1 0 auto; min-width: 50%; padding-right: 80px; white-space: nowrap; }
+/* 단추를 누른 뒤 남는 초점이나 휴대폰의 남는 :hover 로 접은 뒤에도 멈춰 있지 않게 가려 적는다 */
+.site-note:has(:focus-visible) .note-run { animation-play-state: paused; }
+@media (hover: hover) { .site-note:hover .note-run { animation-play-state: paused; } }
+@keyframes note-run { to { transform: translateX(-50%); } }
+.note-more { flex: none; width: 28px; height: 28px; margin: -5px -6px -5px 0; padding: 0; border: 0; border-radius: var(--r-in); background: none; box-shadow: none; color: inherit; cursor: pointer; }
+.note-more::before { content: ""; display: block; width: 7px; height: 7px; margin: -3px auto 0; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.note-more:focus-visible { outline-color: currentColor; } /* 초점 테두리의 파랑은 파란 띠 위에서 보이지 않는다 */
+.site-note[data-open] .note-more::before { margin-top: 4px; transform: rotate(225deg); }
+.site-note[data-open] .note-run { display: block; width: auto; min-width: 0; animation: none; }
+.site-note[data-open] .note-run > span { white-space: pre-line; padding: 0; }
+@media screen and (max-width: 760px) { .note-more { width: var(--touch); height: var(--touch); margin: -10px -12px -10px -6px; } }
+@media (prefers-reduced-motion: reduce) {
+  .note-run { display: block; width: auto; min-width: 0; }
+  .note-run > span { white-space: pre-line; padding: 0; }
+  .note-run > span + span, .note-more { display: none; }
+}
 .source-note { margin: 8px 2px 0; font-size: var(--f-body); color: var(--muted); }
 .source-note.bad { color: var(--note-bad); font-weight: 600; }
 html[data-pop] :is(.site-note, .source-note) { display: none; }
