@@ -12,6 +12,7 @@ export const FORM_KEYS = new Set([
 export const NOT_KEYS = new Set([
   "l_num", "l_ver", "l_cate1_text", "n_cate1_text", "back", "next", "was", "note", "dump_ref", "taxRules", "cate1_text", "cate2", "cate2_text", "gubun", "sort", "dir", "tab", "event_num",
   "view", "returned", "any", "find", "search", "company", "client_id", "fp", "seen", "l_dirty", "n_once", "ref", "editor",
+  "seen_day", // 캘린더: 저장한 뒤 돌아갈 보던 날
   "kind", // 캘린더: 고를 종류가 하나뿐일 때만 숨은 칸이다. 어느 일정인지는 id 가 말한다
   "member", // 참여 직원: 사용자가 고르는 대로 늘고 준다
   "invoice_raw", "pay_date_raw", // 날짜로 읽을 수 없는 옛 원문: 화면이 열 때 본 값이고, 날짜를 고르면 빈다

@@ -12,7 +12,7 @@ import { audit } from "@/lib/audit";
 import { isoOf, parseYmd } from "@/lib/dates";
 import { readTimes } from "@/lib/eventTime";
 import { readMembers } from "@/lib/repo/eventExtra";
-import { CAL_KINDS, type CalKind } from "@/lib/calendarRules";
+import { CAL_KINDS, calBack, calQuery, type CalKind } from "@/lib/calendarRules";
 import { CAL_GONE, CAL_PATH, calLog, deleteEvent, insertEvent, updateEvent, type CalInput } from "@/lib/repo/calendar";
 
 function inputOf(fd: FormData): CalInput {
@@ -29,8 +29,11 @@ function inputOf(fd: FormData): CalInput {
   // 공지는 모든 팀에 보여 참여 직원 칸이 화면에 없다
   return { kind, title, start_date, end_date, ...readTimes(fd, start_date === end_date), pro_num: idOf(fd.get("pro_num")) || null, memo: text(fd, "memo", 500, "메모"), members: kind === "일정" ? readMembers(fd) : [] };
 }
-/** 저장한 일정이 보이는 달로 */
-const monthPath = (day: string) => `${CAL_PATH}&ym=${day.slice(0, 7)}`;
+/** 저장한 일정이 보이는 곳으로: 보던 보기(월별·주별·일별)는 그대로 */
+function showPath(fd: FormData, { start_date, end_date }: { start_date: string; end_date: string }) {
+  const view = str(fd, "view", 10);
+  return CAL_PATH + calQuery(view, calBack(view, str(fd, "seen_day", 10), start_date, end_date));
+}
 
 export async function saveEvent(fd: FormData) {
   return run(fd, async () => {
@@ -38,7 +41,7 @@ export async function saveEvent(fd: FormData) {
     const id = num(fd, "id");
     if (!id && !(await firstTime(fd, { kept: true }))) redirect(withMsg(CAL_PATH, "이미 등록했습니다."));
     const v = inputOf(fd);
-    const back = monthPath(v.start_date);
+    const back = showPath(fd, v);
     let said = "저장했습니다.";
     if (id) await updateEvent(id, str(fd, "_ver", 40), me, v, async (c, before) =>
       audit(me, { kind: "calendar", action: "수정", num: id, pro: v.pro_num, title: v.title, before: await calLog(before, c), after: await calLog(v, c) }, c));
@@ -56,6 +59,6 @@ export async function removeEvent(fd: FormData) {
     const id = num(fd, "id");
     const was = await deleteEvent(id, str(fd, "_ver", 40), me, async (c, before) =>
       audit(me, { kind: "calendar", action: "삭제", num: id, pro: before.pro_num, title: before.title, before: { ...(await calLog(before, c)), team: before.team, by_name: before.by_name } }, c));
-    redirect(withMsg(was ? monthPath(was.start_date) : CAL_PATH, was ? "삭제했습니다." : CAL_GONE));
+    redirect(withMsg(was ? showPath(fd, was) : CAL_PATH, was ? "삭제했습니다." : CAL_GONE));
   }, CAL_PATH);
 }
