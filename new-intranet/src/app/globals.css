@@ -1802,6 +1802,8 @@ dialog:not([open]) { display: none; }
 .po-nos > span > input { flex: 1; min-width: 0; }
 .po-nos > .btn { flex: none; }
 .po-head > * { flex: none; }
+/* 고칠 수 없는 화면: 번호만 보이고, 「없음」은 체크된 때만 보인다(번호 옆에 「없음」이 함께 읽혔다) */
+fieldset[disabled] .po-pick :is(button, .po-head > label:not(:has(:checked))) { display: none; }
 :is(.po-nos > span, .mpick li) > button { min-width: 24px; min-height: 24px; padding: 0; border: 0; background: none; color: var(--faint); font: inherit; cursor: pointer; }
 :is(.po-nos > span, .mpick li) > button:hover { color: var(--bad-text); }
 @media print { .po-nos button { display: none; } }
