@@ -90,4 +90,5 @@ describe("연차와 합친 뒤 검토에서 고친 공통 모양", () => {
     expect(show).toBeGreaterThan(hide); // 세기가 같아 뒤에 와야 이긴다
   });
   it("상세 화면의 이름 칸은 긴 이름에 맞춰 넓어진다", () => expect(css.match(/^ *(\.m-page )?\.meta \{[^}]*max-content/gm)).toHaveLength(2));
+  it("연차 신청서 인쇄의 이름 칸은 「신청 뒤 남은 연차」가 한 줄에 들어간다", () => expect(css).toMatch(/\.leave-print \.pd-info col\.k \{ width: 21%; \}/));
 });

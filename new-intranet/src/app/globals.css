@@ -831,6 +831,7 @@ html[data-pop] .main { padding: 10px; }
   .leave-print .pd-sign th { width: 62pt; }
   /* 행사·지급 내용·입금 계좌 표: 이름 칸 두 개를 같은 폭으로 두어 세 표의 세로선이 맞는다 */
   .pd-info col.k { width: 15%; }
+  .leave-print .pd-info col.k { width: 21%; } /* 「신청 뒤 내년 남은 연차」가 한 줄에 들어가는 폭 */
   .print-doc table.pd-info th { padding-left: 0; background: none; text-align: left; color: #222; }
   .print-doc table.pd-info tr:first-child > * { border-top-width: .75pt; }
   .print-doc .pd-info td.n { text-align: left; }
