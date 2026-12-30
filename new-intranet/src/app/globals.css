@@ -2214,4 +2214,63 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .lv-sum .end { border-top: 1px solid var(--line); }
   .lv-rests { border: 0; border-radius: var(--r2); background: var(--surface); box-shadow: var(--sh-box); }
   .lv-h form.filters { padding: 0; background: none; box-shadow: none; }
+/* 연차 사용촉진: 상자 머리(제목·기간·발송 단추), 보기 창(문서 목록·종이), 날짜 줄 */
+.lp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.lp-bar h2 { margin: 0; }
+.lp-side .lp-bar > :last-child { margin-left: auto; }
+.lp-side .tbl-wrap { margin-top: 10px; }
+.lp-pick { width: 40px; }
+.lp-missed { margin: 10px 0 0; color: var(--bad-text); }
+.lp-notice p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; }
+.lp-notice p + p { margin-top: 8px; }
+.lp-notice .btn { margin-left: auto; }
+.lp-rows { display: grid; gap: 8px; }
+.lp-rows + .actions { margin-top: 14px; }
+.lp-rows > div { display: flex; align-items: center; gap: 6px; }
+.lp-rows > div .date-in { flex: 0 1 150px; min-width: 0; }
+.lp-rows > p { display: flex; align-items: center; gap: 12px; margin: 0; }
+.lp-do { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 10px; }
+.lp-do form, .lp-do label { display: flex; align-items: center; gap: 6px; }
+.lp-do form { flex-wrap: wrap; }
+.cal-dialog:has(.lp-desk) { width: min(760px, calc(100vw - 24px)); }
+.cal-dialog:has(.lp-view) { width: min(980px, calc(100vw - 24px)); }
+.lp-view { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 16px; }
+.lp-view nav { display: flex; flex-direction: column; gap: 4px; }
+.lp-view nav > * { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: var(--r2); color: var(--fg); text-decoration: none; }
+.lp-view nav > [aria-current] { background: var(--act-soft); }
+.lp-view nav span > span, .lp-view nav a > span { color: var(--muted); font-size: var(--f-body); }
+/* 종이: 화면에서도 찍히는 모양 그대로 보인다 */
+.lp-desk { padding: 14px; background: var(--bg); border-radius: var(--r2); }
+@media screen {
+  .lp-sheet { max-width: 660px; margin: 0 auto; padding: 32px 36px; box-sizing: border-box; background: var(--surface); color: var(--fg); font-size: var(--f-lead); line-height: var(--l-text); box-shadow: var(--sh-top); }
+  .lp-sheet .pr-head { padding-bottom: 10px; margin-bottom: 14px; border-bottom: 2px solid var(--fg); }
+  .lp-sheet .pr-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+  .lp-sheet .pr-name > .site-logo { max-height: 22px; max-width: 130px; }
+  .lp-sheet .pr-name h1 { margin: 0; letter-spacing: .12em; }
+  .lp-sheet .pr-title p { margin: 4px 0 0; color: var(--muted); font-size: var(--f-body); }
+  .lp-sheet h2 { margin: 16px 0 6px; padding-left: 8px; border-left: 3px solid var(--fg); font-size: var(--f-lead); line-height: var(--l-tight); }
+  .lp-sheet table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--f-lead); }
+  .lp-sheet :is(th, td) { height: auto; padding: 7px 8px; border: 1px solid var(--faint); text-align: left; white-space: normal; word-break: keep-all; background: none; color: inherit; }
+  .lp-sheet th { background: var(--soft); text-align: center; }
+  .lp-sheet .pd-info col.k { width: 17%; }
+  .lp-sheet .strong { font-weight: 700; }
+  .lp-sheet .pr-foot { margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--line); text-align: right; font-size: var(--f-sub); color: var(--muted); }
+}
+:is(.lp-sheet, .lp-print) .lp-mid :is(th, td) { text-align: center; }
+.lp-mid th:first-child { width: 25%; }
+.lp-mid tbody td:empty::before { content: "\00a0"; }
+.lp-lead { margin: 14px 0; line-height: var(--l-text); }
+.lp-law { margin: 12px 0 0; line-height: var(--l-text); color: var(--muted); }
+.lp-sign { margin: 24px 0; text-align: center; }
+.lp-sign p { margin: 6px 0; }
+.lp-cut { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; padding-top: 12px; border-top: 1px dashed var(--faint); }
+.lp-cut i { display: inline-block; min-width: 34px; }
+@media print { .lp-law { color: #333; font-size: 9pt; } }
+@media screen and (max-width: 760px) {
+  .lp-view { grid-template-columns: minmax(0, 1fr); }
+  .lp-desk { padding: 6px; }
+  .lp-sheet { padding: 16px 12px; font-size: var(--f-body); }
+  .lp-sheet table { font-size: var(--f-sub); }
+  .lp-sheet :is(th, td) { padding: 6px 3px; }
+  .lp-rows > div .date-in { flex: 1 1 0; }
 }

@@ -34,7 +34,7 @@ export const CUTOVER_KEEP_LIST: { label: string; tables: string[] }[] = [
   { label: "비용 분류·법인카드의 사용 중지 표시", tables: ["app_cate_off", "app_card_off"] },
   { label: "리저브 장부", tables: ["app_reserve", "app_reserve_bill", "app_reserve_use"] },
   // 직원 아이디로 가리킨다. 전환 뒤에도 아이디는 그대로다
-  { label: "연차 부여·신청 내역", tables: ["app_leave_member", "app_leave_lot", "app_leave_request", "app_leave_day"] },
+  { label: "연차 부여·신청 내역", tables: ["app_leave_member", "app_leave_lot", "app_leave_request", "app_leave_day", "app_leave_paper", "app_leave_paper_day"] },
   // 행사일은 프로젝트에서 읽으므로 직접 추가한 것만. 새 인트라넷에서만 만든 프로젝트와의 연결은 전환이 푼다(repo/calendar.unlinkNativeProjects)
   { label: "캘린더에 추가한 일정·공지·휴일", tables: ["app_calendar", "app_calendar_member"] },
   // 표는 CUTOVER_WIPE 에 있다: 새 인트라넷에서 만든 프로젝트 것만 비운다

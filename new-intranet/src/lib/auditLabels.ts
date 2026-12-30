@@ -85,6 +85,7 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
   leave: {
     name: "직원", kind: "구분", start_date: "시작일", end_date: "종료일", start_time: "시작 시각", days: "일수", reason: "사유", status: "상태", lead_name: "팀장 승인", ceo_name: "대표 승인", end_reason: "반려·취소 사유",
     memo: "관리팀 메모", hire_date: "입사일", start_from: "남은 연차 기준일", lefts: "시작할 때 남은 연차", from_date: "적용 시작일", to_date: "사용 기한", grants: "부여",
+    doc: "문서", doc_no: "문서번호", read_at: "받은 확인", given_date: "종이로 전달한 날", plan: "사용할 날짜", plan_name: "사용계획서 제출", check_name: "사용계획서 확인",
   },
   calendar: {
     kind: "종류", title: "제목", start_date: "시작일", end_date: "종료일", start_time: "시작 시간", end_time: "종료 시간", team: "팀", pro_num: "관련 행사 번호", project: "관련 행사", members: "참여 직원", memo: "메모", by_name: "등록자",
