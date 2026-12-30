@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { FieldName } from "./FieldName";
 import { REFILLED } from "./ActionForm";
 import { josa } from "@/lib/josa";
 import { flatName, readBizNo, SIMILAR_OK, similarMark, similarName } from "@/lib/partnerRules";
@@ -59,7 +60,7 @@ export function SimilarNameInput({ label, name, defaultValue, prefill, maxLength
   const tell = sameBiz ? note : noteApart ?? note;
   return (
     <>
-      <label className="span2">{label}<input ref={box} name={name} defaultValue={prefill ?? defaultValue} required maxLength={maxLength} /></label>
+      <label className="span2"><FieldName req>{label}</FieldName><input ref={box} name={name} defaultValue={prefill ?? defaultValue} required maxLength={maxLength} /></label>
       {taken && (
         <div className="wide note-box" role="status">
           이미 등록된 {what}입니다: <b>{taken.name}</b>{taken.note && ` (${taken.note})`}. 새로 등록하지 말고 목록에 있는 {what}{josa(what, "을를")} 사용해 주세요.

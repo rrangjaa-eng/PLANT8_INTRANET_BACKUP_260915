@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { FieldName } from "@/components/FieldName";
 import { LOGO_ACCEPT, LOGO_BIG, LOGO_BROKEN, LOGO_MAX_BYTES, LOGO_MIN_WIDTH, logoSmall } from "@/lib/logoRules";
 import { showBytes } from "@/lib/fileKinds";
 import type { Logo } from "@/lib/siteLogo";
@@ -20,7 +21,7 @@ export function LogoPicker({ logo }: { logo: Logo }) {
             onLoad={(e) => { const { naturalWidth: w, naturalHeight: h } = e.currentTarget; if (w < LOGO_MIN_WIDTH) block(logoSmall(`${w}×${h}`)); }} />
           : <SiteLogo logo={logo} />}
       </span>
-      <label className="label" htmlFor="st-logo">로고 파일</label>
+      <label className="label" htmlFor="st-logo"><FieldName req>로고 파일</FieldName></label>
       <span>
         <input id="st-logo" name="logo" type="file" accept={LOGO_ACCEPT} required onChange={(e) => {
           const f = e.target.files?.[0];

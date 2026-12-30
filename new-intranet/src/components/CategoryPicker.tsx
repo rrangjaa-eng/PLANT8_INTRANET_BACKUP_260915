@@ -1,5 +1,6 @@
 "use client";
 import { ClashNote } from "./ClashNote";
+import { FieldName } from "@/components/FieldName";
 import { GoneOption } from "./GoneOption";
 import { inLocked, useKeptValue } from "./keepGroup";
 import { rowLabel } from "@/lib/form";
@@ -97,8 +98,8 @@ export function CategoryPicker(props: {
     );
   return (
     <div className="keep-own" data-keep-own="" data-clash={clash ? "1" : undefined} ref={box as React.Ref<HTMLDivElement>}>
-      <label>대분류{sel1}</label>
-      {etc1 ? <label>대분류 이름{text1}</label> : text1}
+      <label><FieldName req={!props.optional}>대분류</FieldName>{sel1}</label>
+      {etc1 ? <label><FieldName req>대분류 이름</FieldName>{text1}</label> : text1}
       {etc1 ? sel2 : <label>소분류{sel2}</label>}
       {free2 ? <label>소분류 이름{text2}</label> : text2}
       {clash && <ClashNote label="대분류·소분류" other={say(clash)} onTake={take} />}

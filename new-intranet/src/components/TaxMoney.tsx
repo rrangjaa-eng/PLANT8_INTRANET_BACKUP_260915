@@ -76,7 +76,7 @@ function EditMoney(props: Props) {
   return (
     <>
       <input type="hidden" ref={box as Ref<HTMLInputElement>} />
-      <label {...own}>공급가
+      <label {...own}><FieldName req>공급가</FieldName>
         <AmountInput name="supply" value={supply} onValue={(v) => recalc(v, tax)} />
       </label>
       <label {...own}>세금

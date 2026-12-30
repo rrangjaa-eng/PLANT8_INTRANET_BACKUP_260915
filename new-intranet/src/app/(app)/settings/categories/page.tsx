@@ -1,4 +1,5 @@
 import { verOf } from "@/lib/ver";
+import { FieldName } from "@/components/FieldName";
 import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { idOf, sp } from "@/lib/form";
@@ -37,7 +38,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
       <div className="panel">
         <ActionForm action={addCate1} className="filters">
           <Once />
-          <label>새 대분류 이름<input name="title" required maxLength={45} /></label>
+          <label><FieldName req>새 대분류 이름</FieldName><input name="title" required maxLength={45} /></label>
           <button className="btn primary" type="submit">대분류 등록</button>
         </ActionForm>
       </div>
@@ -88,13 +89,13 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
             <>
               <ActionForm data-item={`cate1:${sel.cate_num}`} ver={verOf(sel, CATE1_VER)} action={renameCate1Action} className="filters">
                 <input type="hidden" name="num" value={sel.cate_num} />
-                <label>대분류 이름<input name="title" defaultValue={sel.cate_title} required maxLength={45} className="minw260" /></label>
+                <label><FieldName req>대분류 이름</FieldName><input name="title" defaultValue={sel.cate_title} required maxLength={45} className="minw260" /></label>
                 <button className="btn" type="submit">이름 바꾸기</button>
               </ActionForm>
               <ActionForm data-item={`cate1:${sel.cate_num}`} action={addCate2} className="filters mt8">
                 <Once />
                 <input type="hidden" name="c1" value={sel.cate_num} />
-                <label>새 소분류 이름<input name="title" required maxLength={45} className="minw260" /></label>
+                <label><FieldName req>새 소분류 이름</FieldName><input name="title" required maxLength={45} className="minw260" /></label>
                 <label>순서<input name="align" type="number" min={0} max={9999} defaultValue={nextAlign} className="w80" /></label>
                 <button className="btn primary" type="submit">소분류 등록</button>
               </ActionForm>
@@ -107,7 +108,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
           )}
           <div className="tbl-wrap mt8">
             <table>
-              <thead><tr><th>번호</th><th>소분류 이름</th><th>순서</th><th>사용 항목</th><th>상태</th><th>관리</th></tr></thead>
+              <thead><tr><th>번호</th><th><FieldName req={!fixed}>소분류 이름</FieldName></th><th>순서</th><th>사용 항목</th><th>상태</th><th>관리</th></tr></thead>
               <tbody>
                 {subs.map((x) => {
                   const lock = fixed || isFixedCate2(x.NUM);
