@@ -33,6 +33,7 @@ import { exec, one, pool, rows, tx } from "@/lib/db";
 import { newOnceToken } from "@/lib/onceToken";
 import { NATIVE_ID_START } from "@/lib/paymentTables";
 import { applySchema } from "@/lib/schema";
+import { getSettings } from "@/lib/settings";
 import type { Member } from "@/lib/roles";
 import { dbUp } from "./dbUp";
 import { likeStart } from "./likeStart";
@@ -134,6 +135,7 @@ describe("저장", () => {
     return as(m, saveEvent, form({ id, _ver: ver ?? calVer(e), kind: e.kind, title: e.title, start_date: e.start_date, end_date: e.end_date, start_time: e.start_time, end_time: e.end_time, pro_num: e.pro_num ?? "", memo: e.memo, ...o }));
   };
   const clean = async () => {
+    await exec("DELETE FROM app_leave_request WHERE neo_id LIKE ?", [likeStart("__t_cal_")]);
     await exec("DELETE FROM app_calendar WHERE by_id LIKE ?", [likeStart("__t_cal_")]);
     await exec("DELETE FROM app_audit_log WHERE actor_id LIKE ?", [likeStart("__t_cal_")]);
     await exec("DELETE FROM fone_project WHERE writeid LIKE ?", [likeStart("__t_cal_")]);
@@ -179,6 +181,48 @@ describe("저장", () => {
     expect(JSON.stringify(other)).not.toContain("비밀");
     expect(await getEvent(id, b1)).toBeNull();
     expect(await getEvent(id, ceo)).toMatchObject({ memo: "비밀 메모", pro_num: p1 });
+  });
+
+  describe("연차·재택·휴가", () => {
+    const boss: Member = { ...who("__t_cal_lead", T1), neo_manager: T1 };
+    const ask = async (kind: string, status: string, a = "2031-03-11", b = a, start_time: string | null = null) =>
+      (await exec("INSERT INTO app_leave_request (neo_id, name, team, kind, start_date, end_date, start_time, reason, status, end_reason, created_at, updated_at) VALUES (?, '김예시', ?, ?, ?, ?, ?, '비밀 사유', ?, ?, NOW(), NOW())",
+        [a1.neo_id, T1, kind, a, b, start_time, status, status === "반려" ? "일정 겹침" : ""])).insertId;
+    const see = async (m: Member) => (await listCalendar(m, FROM, TO)).filter((i) => i.kind === "연차");
+    const menu = async (on: boolean) => { const st = await getSettings(); globalThis.__plant8Settings = { at: Date.now(), value: { ...st, leaveOn: on } }; };
+    beforeEach(() => menu(true));
+    afterAll(() => { globalThis.__plant8Settings = undefined; });
+
+    it("본인·팀장·관리팀·대표는 열 수 있고, 같은 팀은 이름과 구분만, 다른 팀은 받지 않는다", async () => {
+      const id = await ask("연차", "대기", "2031-03-11", "2031-03-12");
+      const base = { key: `leave-${id}`, title: "김예시 연차", start: "2031-03-11", end: "2031-03-12", time: "", dim: false, wait: true };
+      for (const m of [a1, boss]) expect(await see(m), m.neo_id).toMatchObject([{ ...base, team: "", open: id }]);
+      for (const m of [adm, ceo]) expect(await see(m), m.neo_id).toMatchObject([{ ...base, team: T1, open: id }]);
+      expect(await see(a2)).toMatchObject([{ ...base, team: "", open: null }]);
+      expect(await see(b1)).toEqual([]);
+      expect(await see(who("__t_cal_none", ""))).toEqual([]);
+    });
+    it("사유와 병가·경조 여부는 누구에게도 보내지 않는다", async () => {
+      for (const k of ["병가", "경조휴가", "기타휴가"]) await ask(k, "승인");
+      for (const m of [a1, a2, adm]) {
+        const list = await see(m);
+        expect(list.map((i) => i.title)).toEqual(Array(3).fill("김예시 휴가"));
+        expect(JSON.stringify(list)).not.toMatch(/비밀|병가|경조|기타/);
+      }
+    });
+    it("승인되면 승인 전 표시가 없어지고, 반려·취소하면 사라진다. 반반차는 시간이 있다", async () => {
+      await ask("재택", "승인");
+      await ask("반반차", "대기", "2031-03-12", "2031-03-12", "16:00");
+      await ask("오전 반차", "승인", "2031-03-13");
+      await ask("연차", "반려", "2031-03-14");
+      await ask("연차", "취소", "2031-03-17");
+      expect((await see(a2)).map((i) => [i.title, i.time, i.wait])).toEqual([["김예시 재택", "", false], ["김예시 반반차", "16:00-18:00", true], ["김예시 오전 반차", "", false]]);
+    });
+    it("연차 메뉴가 닫혀 있으면 보이지 않는다", async () => {
+      await ask("연차", "승인");
+      await menu(false);
+      expect(await see(a1)).toEqual([]);
+    });
   });
 
   it("공지와 휴일은 모든 팀에 그대로 보이고, 자격 없는 사람은 등록하지 못한다", async () => {
