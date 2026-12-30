@@ -224,6 +224,29 @@ describe("페이먼트를 두 사람이 다룰 때 (5차 검토)", () => {
     expect(b.error).not.toMatch(/채웠/); // 계좌가 여럿이면 채우지 않는다
     expect(await payOf(l)).toBe(0);
   });
+  it("저장된 페이먼트를 고칠 때도 실행가·업체가 바뀐 것은 그대로 알리고, 남이 세금 구분을 고쳤으면 고르지 않은 칸을 탓하지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { savePaymentAction } = await act();
+    const { getPayment, PAYMENT_VER } = await import("@/lib/repo/payments");
+    const { verOf } = await import("@/lib/ver");
+    const { STALE_SAVE } = await import("@/lib/ver");
+    const l = await newLine();
+    await moved(savePaymentAction(payForm(l)));
+    const num = Number(await payOf(l));
+    expect(num).toBeGreaterThan(0);
+    const tax = async (v: string) => void (await exec("UPDATE QUOTATION_PAYMENT SET tax = ? WHERE num = ?", [v, num]));
+    const edit = async (ver: string, o: Record<string, string> = {}) => (await moved(savePaymentAction(payForm(l, { num: String(num), _ver: ver, ...o })))).error;
+    await tax("없앤 구분");
+    const old = verOf(await getPayment(num), PAYMENT_VER);
+    await tax("없음");
+    expect(await edit(old, { tax: "없앤 구분" })).toBe(STALE_SAVE);
+    const now = verOf(await getPayment(num), PAYMENT_VER);
+    expect(await edit(now, { tax: "없앤 구분" })).toMatch(/세금 구분을 다시 선택/);
+    await exec("UPDATE QUOTATION_LINE SET quo_company = '__a다른업체' WHERE num = ?", [l]);
+    expect(await edit(now)).toMatch(/업체가 바뀌었습니다/);
+    await exec("UPDATE QUOTATION_LINE SET quo_company = ?, quo_execute = 90000 WHERE num = ?", [CO, l]);
+    expect(await edit(now)).toMatch(/실행가가 바뀌었습니다/);
+  });
   it("오래 열어 둔 화면의 옛 등록 계좌는 저장하지 않는다. 새 화면에서 사람이 다른 계좌를 적는 것은 막지 않는다(사-03)", async (ctx) => {
     if (!up) return ctx.skip();
     const { savePaymentAction } = await act();
@@ -1054,7 +1077,7 @@ describe("손대지 않은 읽을 수 없는 날짜는 원문을 지킨다(점�
       const fd = new FormData();
       const v = { pro_num: String(proNum), _ver: verOf(p, PROJECT_VER), client: "__a", subteam: p.subteam ?? "", projectname: "__서버검사", start_date: "2026-12-20", end_date: "", quotation: "0", po_gbn: "N", common_project: "team", _once: crypto.randomUUID() };
       for (const [k, x] of Object.entries(v)) fd.set(k, x);
-      for (const [m, d, raw] of rows) { fd.append("invoice_money", m); fd.append("invoice_date", d); fd.append("invoice_raw", raw); }
+      for (const [m, d, raw] of rows) { fd.append("invoice_money", m); fd.append("invoice_date", d); fd.append("invoice_raw", raw); fd.append("invoice_issuer", ""); fd.append("invoice_memo", ""); }
       const r = await moved(saveProject(fd));
       const n = (await getProject(proNum))!;
       return { ...r, money: n.invoice_money, date: n.invoice_date };

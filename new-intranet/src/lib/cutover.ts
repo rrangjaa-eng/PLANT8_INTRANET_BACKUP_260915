@@ -73,6 +73,7 @@ export type Cutover = {
 export const CUTOVER_WIPE: { table: string; label: string; where?: string; /** 행을 지우지 않고 이 칸만 비운다 */ set?: string; /** 지워질 건수로 보여 주지 않는다 */ quiet?: boolean }[] = [
   { table: "app_project_carry", label: "이월 확정·이월 안 함" },
   { table: "app_ledger", label: "회계 원장 대조표" },
+  { table: "app_invoice_extra", label: "계산서 발행처·메모" },
   { table: "app_card_return", label: "프로젝트에서 떼어 낸 법인카드 표시" },
   { table: "app_line_order", label: "바꾼 견적 항목 순서" },
   ...PAYMENT_TABLES.map((t) =>

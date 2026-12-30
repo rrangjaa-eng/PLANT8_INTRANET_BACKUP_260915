@@ -56,14 +56,14 @@ export type DatePair = { start: string; end: string };
 export const sameDates = (a: DatePair, b: DatePair) => a.start === b.start && a.end === b.end;
 
 /** raw: 날짜로 읽을 수 없는 옛 발행일. alone: 저장된 줄에 금액 없이 그 글만 있었다 */
-export type InvoiceRow = { money: string; date: string; raw?: string; alone?: boolean };
+export type InvoiceRow = { money: string; date: string; raw?: string; alone?: boolean; issuer?: string; memo?: string };
 /** 이 줄에 그대로 남길 옛 발행일. 날짜를 골랐거나 있던 금액을 비웠으면(줄 지우기) 없다 */
 export const keptRaw = (r: InvoiceRow) => (!r.date && (r.money.trim() || r.alone) && r.raw) || "";
-/** 계산서 줄: 저장되는 줄만(금액·발행일을 모두 비운 줄은 저장하지 않는다). 금액은 쉼표를 맞추고 뒤에 붙인 메모는 그대로 둔다. 저장(projects/actions)과 같은 규칙 */
+/** 계산서 줄: 저장되는 줄만(칸을 모두 비운 줄은 저장하지 않는다. 발행처·메모만 있는 줄은 저장할 때 금액을 입력하라고 알리므로 여기서 버리지 않는다). 금액은 쉼표를 맞추고 뒤에 붙인 메모는 그대로 둔다. 저장(projects/actions)과 같은 규칙 */
 export const savedInvoices = (rows: InvoiceRow[]): InvoiceRow[] =>
-  rows.filter((r) => r.money.trim() || r.date || keptRaw(r)).map((r) => {
-    const hit = splitInvoiceAmount(r.money), raw = keptRaw(r);
-    return { money: hit ? fmtInvoice(hit.amount) + hit.memo : r.money.trim(), date: r.date, ...(raw && { raw }) };
+  rows.filter((r) => r.money.trim() || r.date || keptRaw(r) || r.issuer?.trim() || r.memo?.trim()).map((r) => {
+    const hit = splitInvoiceAmount(r.money), raw = keptRaw(r), issuer = r.issuer?.trim(), memo = r.memo?.trim();
+    return { money: hit ? fmtInvoice(hit.amount) + hit.memo : r.money.trim(), date: r.date, ...(raw && { raw }), ...(issuer && { issuer }), ...(memo && { memo }) };
   });
 const fmtInvoice = (s: string) => Number(s.replace(/,/g, "")).toLocaleString("ko-KR");
 export const sameInvoices = (a: InvoiceRow[], b: InvoiceRow[]) => JSON.stringify(savedInvoices(a)) === JSON.stringify(savedInvoices(b));

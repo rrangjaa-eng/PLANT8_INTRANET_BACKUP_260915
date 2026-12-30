@@ -13,7 +13,7 @@ import { cardEventOf } from "../cardKinds";
 import { FormError, StaleForm } from "../form";
 import { notYesSql, yesSql } from "../flags";
 import { anyOf, eventEndSql, likeOf, looseIs, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
-import { invoiceRecord, invoiceTotalOf, invoiceTotalSql, readInvoices, type InvoiceItem } from "../invoices";
+import { invoiceExtra, invoiceExtraSql, invoiceRecord, invoiceTotalOf, invoiceTotalSql, readInvoices, type InvoiceItem } from "../invoices";
 import { yearSql } from "./extraTables";
 import { originOf } from "../origin";
 import { busyText, nowLocked, sameVer, STALE_DELETE, verJoin, verOf } from "../ver";
@@ -48,6 +48,8 @@ export type Project = {
   invoice_money: string | null;
   invoice_date: string | null;
   invoice_price: number | null;
+  /** 계산서 항목의 발행처·메모(app_invoice_extra). getProject 로 읽은 것에만 있다 */
+  invoice_extra?: string | null;
   confirm_manager: string | null;
   confirm_kuckjang: string | null;
   confirm_admin: string | null;
@@ -287,14 +289,15 @@ export const PROJECT_SAVE_COLS: readonly string[] = [...UPDATE_COLS, ...DATE_COL
 /** client_kor 는 저장할 때마다 업체 목록의 지금 이름으로 다시 적혀 내용 변경으로 보지 않는다 (client 코드로 본다) */
 const DERIVED_COLS: readonly string[] = ["client_kor"];
 
-/** 프로젝트 내용 지문에 쓰는 칸 (두 사람이 같은 프로젝트를 고칠 때 덮어쓰기 막기): 저장 칸 전부 + 잠금을 정하는 승인 칸. 잠근 뒤 비교는 fresh.lockFresh */
-export const PROJECT_VER = [...PROJECT_SAVE_COLS.filter((k) => !DERIVED_COLS.includes(k)), "confirm_admin", "confirm_ceo"];
+/** 프로젝트 내용 지문에 쓰는 칸 (두 사람이 같은 프로젝트를 고칠 때 덮어쓰기 막기): 저장 칸 전부 + 따로 적는 발행처·메모 + 잠금을 정하는 승인 칸. 잠근 뒤 비교는 fresh.lockFresh */
+export const PROJECT_VER = [...PROJECT_SAVE_COLS.filter((k) => !DERIVED_COLS.includes(k)), "invoice_extra", "confirm_admin", "confirm_ceo"];
 
 /**
  * 결재자가 보고 승인하는 프로젝트 내용: 프로젝트 칸(승인 상태 칸은 뺌) + 견적 줄 전부(줄의 페이먼트 진행 상태는 뺌).
  * 승인 단추가 화면을 열 때의 지문(projectSeen)을 보내고, 승인할 때 프로젝트 행을 잠근 뒤 지금 지문과 같을 때만 받는다 (* 예전엔 팀장이 화면을 연 뒤 직원이 견적을 고쳐도, 아직 팀장 승인이 없던 때라 풀릴 승인이 없어 고친 견적이 그대로 승인됐다).
  */
-const PROJECT_BODY = PROJECT_VER.filter((k) => !k.startsWith("confirm_"));
+// 발행처·메모는 뺀다: 결재 화면(목록·결재 대기)에 보이지 않고 그 화면들이 읽지도 않는다
+const PROJECT_BODY = PROJECT_VER.filter((k) => !k.startsWith("confirm_") && k !== "invoice_extra");
 /** 프로젝트 결재자가 보는 줄 내용: 줄 칸(LINE_BODY) + 조정 줄인가(페이먼트로 올릴 줄인지가 바뀌면 다시 보게) */
 const SEEN_LINE = [...LINE_BODY, "line_adjust"];
 export async function projectSeen(projects: ({ pro_num: number; expect_total?: number | string; execute_total?: number | string } & object)[], db: Db = pool(), lock = false): Promise<Map<number, string>> {
@@ -319,7 +322,9 @@ export async function projectSeen(projects: ({ pro_num: number; expect_total?: n
 }
 
 export const getProject = (proNum: number, db: Db = pool()) =>
-  one<Project>("SELECT * FROM fone_project WHERE pro_num = ?", [proNum], db);
+  one<Project>(`SELECT p.*, ${invoiceExtraSql("p.")} AS invoice_extra FROM fone_project p WHERE p.pro_num = ?`, [proNum], db);
+const extraOf = async (nums: number[], db: Db) =>
+  new Map((await rows<{ pro_num: number; items: string }>("SELECT pro_num, items FROM app_invoice_extra WHERE pro_num IN (?)", [nums], db)).map((r) => [Number(r.pro_num), r.items]));
 
 export type ProjectInput = {
   client: string;
@@ -477,7 +482,7 @@ export async function updateProject(
   return tx(async (c) => {
     const listed = await teamGate(c);
     await holdActing(c);
-    const cur = await lockFresh<Project>(c, { table: "fone_project", key: "pro_num", id: proNum, seen, keys: PROJECT_VER, gone: "그사이 삭제된 프로젝트입니다.", open: (p) => {
+    const cur = await lockFresh<Project>(c, { table: "fone_project", key: "pro_num", id: proNum, seen, keys: PROJECT_VER, gone: "그사이 삭제된 프로젝트입니다.", more: async () => ({ invoice_extra: (await extraOf([proNum], c)).get(proNum) ?? null }), open: (p) => {
       // 화면에서 확인한 뒤 저장 전에 관리팀·대표 승인이 났으면 경영관리가 아닌 사람의 수정은 받지 않는다
       if (actor && !isMgmt(actor) && projectLocked(p)) throw new FormError(`그사이 ${lockedProject(p)}라 수정할 수 없습니다. 화면을 새로 불러와 확인해 주세요.`);
     } });
@@ -573,10 +578,13 @@ export async function copyProject(
   }, { actorLater: true });
 }
 
-/** 계산서는 경영관리만. 세 칸을 계산서 규칙(lib/invoices.ts invoiceRecord) 그대로 적는다 */
+/** 계산서는 경영관리만. 세 칸을 계산서 규칙(lib/invoices.ts invoiceRecord) 그대로 적고, 발행처·메모는 app_invoice_extra 에 적는다 */
 export async function updateInvoices(proNum: number, items: InvoiceItem[], db: Db = pool()) {
   const r = invoiceRecord(items);
   await exec(`UPDATE fone_project SET ${INVOICE_COLS.map((k) => `${k} = ?`).join(", ")} WHERE pro_num = ?`, [...INVOICE_COLS.map((k) => r[k]), proNum], db);
+  const extra = invoiceExtra(items);
+  if (extra) await exec("REPLACE INTO app_invoice_extra (pro_num, items, updated_at) VALUES (?, ?, ?)", [proNum, extra, nowKst()], db);
+  else await exec("DELETE FROM app_invoice_extra WHERE pro_num = ?", [proNum], db);
 }
 
 /** 프로젝트에 딸린 것의 수. db 를 주면 그 트랜잭션에서 FOR SHARE 로 센다(삭제 직전 다시 셀 때) */
@@ -594,20 +602,22 @@ export async function childCounts(proNum: number, db?: Db): Promise<ProjectChild
   };
 }
 
-/** 프로젝트와 함께 지워지는 딸린 값: 이월(해·그 해에 둠)과 대조표에 적은 값 */
-export type ProjectSide = { carry: Pick<Carry, "to_year" | "kept_year"> | undefined; ledger: { year: number; sales: number | null; cost: number | null; memo: string }[] };
+/** 프로젝트와 함께 지워지는 딸린 값: 이월(해·그 해에 둠), 대조표에 적은 값, 계산서의 발행처·메모 */
+export type ProjectSide = { carry: Pick<Carry, "to_year" | "kept_year"> | undefined; ledger: { year: number; sales: number | null; cost: number | null; memo: string }[]; extra: { items: string } | undefined };
 async function sidesOf(nums: number[], db: Db): Promise<Map<number, ProjectSide>> {
-  const out = new Map(nums.map((n) => [n, { carry: undefined, ledger: [] } as ProjectSide]));
+  const out = new Map(nums.map((n) => [n, { carry: undefined, ledger: [], extra: undefined } as ProjectSide]));
   if (!nums.length) return out;
   for (const c of await rows<Carry>("SELECT pro_num, to_year, kept_year FROM app_project_carry WHERE pro_num IN (?)", [nums], db)) out.get(Number(c.pro_num))!.carry = c;
   for (const g of await rows<ProjectSide["ledger"][number] & { pro_num: number }>("SELECT pro_num, year, sales, cost, memo FROM app_ledger WHERE pro_num IN (?) ORDER BY pro_num, year", [nums], db)) out.get(Number(g.pro_num))!.ledger.push(g);
+  for (const [n, items] of await extraOf(nums, db)) out.get(n)!.extra = { items };
   return out;
 }
 /** 삭제 지문에 쓰는 프로젝트 칸: 저장 칸 전부 + 승인 네 칸(승인 지문 PROJECT_BODY 에는 승인 칸이 없다) */
 export const PROJECT_DELETE_VER = [...PROJECT_SAVE_COLS, "confirm_manager", "confirm_kuckjang", "confirm_admin", "confirm_ceo"];
-/** 함께 지워지는 이월·대조표에서 삭제 지문에 넣는 칸: 적은 값 전부(tests/stale-delete.test.ts 가 표의 칸과 견준다) */
+/** 함께 지워지는 이월·대조표·발행처·메모에서 삭제 지문에 넣는 칸: 적은 값 전부(tests/stale-delete.test.ts 가 표의 칸과 견준다) */
 export const CARRY_DELETE_VER = ["to_year", "kept_year"];
 export const LEDGER_DELETE_VER = ["year", "sales", "cost", "memo"];
+export const EXTRA_DELETE_VER = ["items"];
 
 /** 지우기 전 모습: 확인창에 알리고, 변경 기록만으로 되살릴 수 있게 딸린 값까지 */
 export type DeletedProject = { project: Project; side: ProjectSide; /** 보이던 차례대로 */ lines: Line[] };
@@ -629,7 +639,7 @@ export async function projectDeleteSeen(projects: (Project & { expect_total?: un
     const same = (shown: unknown, k: "quo_expect" | "quo_execute") => shown === undefined || Number(shown) === own.reduce((n, l) => n + Number(l[k] ?? 0), 0);
     const ver = same(project.expect_total, "quo_expect") && same(project.execute_total, "quo_execute")
       && (project.ledger_n === undefined || (Number(project.ledger_n) === side.ledger.length && (project.carry_year ?? null) === (side.carry?.to_year ?? null)))
-      ? verJoin([verOf(project, PROJECT_DELETE_VER), verOf(side.carry, CARRY_DELETE_VER), ...side.ledger.map((g) => verOf(g, LEDGER_DELETE_VER)), ...own.map((l) => verOf(l, LINE_DELETE_VER))])
+      ? verJoin([verOf(project, PROJECT_DELETE_VER), verOf(side.carry, CARRY_DELETE_VER), verOf(side.extra, EXTRA_DELETE_VER), ...side.ledger.map((g) => verOf(g, LEDGER_DELETE_VER)), ...own.map((l) => verOf(l, LINE_DELETE_VER))])
       : "";
     return [num, { ver, project, side, lines: own }];
   }));
@@ -680,9 +690,10 @@ export const deleteProject = async (
     // 다음 자동 번호가 그 번호 뒤로 뛴다
     const { code } = splitCode(cur?.project_name);
     if (await autoNumbered(code, c)) await markIssued(code, c);
-    // 이월 표시와 대조표에 적은 값도 함께 지운다(번호는 다시 쓰이지 않는다)
+    // 이월 표시와 대조표에 적은 값, 계산서의 발행처·메모도 함께 지운다(번호는 다시 쓰이지 않는다)
     await exec("DELETE FROM app_project_carry WHERE pro_num = ?", [proNum], c);
     await exec("DELETE FROM app_ledger WHERE pro_num = ?", [proNum], c);
+    await exec("DELETE FROM app_invoice_extra WHERE pro_num = ?", [proNum], c);
     // 캘린더에 추가한 일정은 남기고 관련 행사 연결만 푼다
     const events = await unlinkProject(proNum, c);
     // 예전 인트라넷·구버전 자료의 프로젝트는 지웠다고 여기서 적는다(적는 곳은 여기 한 곳). 15분 가져오기가 다시 넣지 않게 한다. 전환 때는 되살아난다(cutover.CUTOVER_WIPE)

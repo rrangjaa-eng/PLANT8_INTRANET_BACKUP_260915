@@ -1,5 +1,5 @@
 /**
- * 캘린더 읽기·쓰기. 규칙은 lib/calendarRules.ts, 표는 sql/107_calendar.sql.
+ * 캘린더 읽기·쓰기. 규칙은 lib/calendarRules.ts, 표는 sql/108_calendar.sql.
  * 행사일은 프로젝트에서 바로 읽는다(따로 적어 두지 않는다): 등록·수정·삭제한 것이 그대로 보인다.
  */
 import type { PoolConnection } from "mysql2/promise";

@@ -30,6 +30,8 @@ const SECRET = new Set(["neo_pass", "pass_hash", "smtpPass", "pass"]);
 /* pass_ver: 비밀번호가 바뀌었는지 가리는 화면 지문용 값(repo/members PASS_VER). 비밀번호를 바꾼 사실은 note 로 남긴다 */
 const NOISE = new Set(["pass_ver", "body_lines", "body_files", "app_date", "modi_date", "enter_date", "updated_at", "write_date", "wdate"]);
 const MAX_VALUE = 500;
+/** 자르지 않는 칸: 증빙 파일 이름, 계산서 발행처·메모(잘리면 어느 항목이 어떻게 바뀌었는지 알 수 없다) */
+const UNCUT = new Set([FILE_NAMES, "invoice_extra"]);
 /** 계좌 칸: 업체 account_number, 페이먼트 pay_account·body_account, 나눈 계좌 account_no 등. 새 칸도 이름에 account 가 있으면 저절로 가린다 */
 export const isAccountKey = (k: string) => /account/i.test(k);
 /** 열람 기록 이름 */
@@ -55,7 +57,7 @@ export const KEEP = { viewYears: 1, paymentYears: FILE_KEEP_YEARS, otherYears: 5
 
 const text = (v: unknown): string => (v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
 const full = (v: unknown): string => text(v).trim();
-const cut = (s: string) => (s.length > MAX_VALUE ? s.slice(0, MAX_VALUE) + "…" : s);
+const cut = (k: string, s: string) => (s.length > MAX_VALUE && !UNCUT.has(k) ? s.slice(0, MAX_VALUE) + "…" : s);
 /** 기록에 적을 값: 계좌 칸은 끝 4자리만 */
 const safe = (k: string, s: string) => (isAccountKey(k) ? maskAccountNo(s) : s);
 
@@ -72,7 +74,7 @@ export function diffRows(before: RowLike, after: RowLike): Record<string, [strin
       out[k] = ["(가림)", "(바꿈)"];
       continue;
     }
-    const x = cut(safe(k, full(b[k]))), y = cut(safe(k, full(a[k])));
+    const x = cut(k, safe(k, full(b[k]))), y = cut(k, safe(k, full(a[k])));
     out[k] = [x, x !== y ? y : isAccountKey(k) ? `${y} (가린 자리가 바뀜)` : `${y} (${MAX_VALUE}자 뒤쪽이 바뀜)`];
   }
   return out;
@@ -92,7 +94,7 @@ export function valuesOf(row: RowLike, whole = false): Record<string, string> {
     }
     if (NOISE.has(k)) continue;
     const s = safe(k, full(v));
-    if (s) out[k] = k === FILE_NAMES ? s : cut(s);
+    if (s) out[k] = cut(k, s);
   }
   return out;
 }

@@ -9,7 +9,7 @@ import type { Member } from "../roles";
 import { FormError, GoneForm } from "../form";
 import { inReserveLock } from "../settings";
 import { nativeSql, originOf } from "../origin";
-import { invoiceItems } from "../invoices";
+import { invoiceExtraSql, invoiceItems, type InvoiceItem } from "../invoices";
 import { leadingAmount } from "../money";
 import { checkSeen, lockFresh } from "../fresh";
 import { STALE_DELETE, verJoin, verOf } from "../ver";
@@ -201,10 +201,10 @@ export async function orphanCounts(db: Db = pool()): Promise<{ bills: number; fr
  * 기존 수기 입력분 찾기(12-24 결정 「장부에 이관만」): 2026년 이후 번호의 프로젝트 가운데 행사명에 Reserve·리저브가 든 것과 계산서 줄.
  * 2025 프로젝트는 건드리지 않기로 해서 뺀다. 이관했는지는 계산서의 moved_from(이관한 예전 프로젝트)으로 본다.
  */
-export type ManualLine = ProjectRef & { client: string | null; items: { money: string; date: string; amount: number }[]; moved: number; moved_n: number };
+export type ManualLine = ProjectRef & { client: string | null; items: (InvoiceItem & { amount: number })[]; moved: number; moved_n: number };
 export async function manualReserveLines(db: Db = pool()): Promise<ManualLine[]> {
   const list = await rows<Record<string, unknown>>(
-    `SELECT p.pro_num, p.project_name, p.subteam, p.common_project, p.client_kor, p.invoice_money, p.invoice_date, p.invoice_price,
+    `SELECT p.pro_num, p.project_name, p.subteam, p.common_project, p.client_kor, p.invoice_money, p.invoice_date, p.invoice_price, ${invoiceExtraSql("p.")} AS invoice_extra,
             (SELECT COALESCE(SUM(b.total), 0) FROM app_reserve_bill b WHERE b.moved_from = p.pro_num) moved,
             (SELECT COUNT(*) FROM app_reserve_bill b WHERE b.moved_from = p.pro_num) moved_n
      FROM fone_project p

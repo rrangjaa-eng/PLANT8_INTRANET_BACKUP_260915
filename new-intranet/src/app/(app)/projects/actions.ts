@@ -8,8 +8,10 @@ import { firstTime, reply, run, type Reply } from "@/lib/action";
 import { keepResult } from "@/lib/once";
 import { cmpYmd, dotOf, parseYmd, splitProjectDate, yearOfDate } from "@/lib/dates";
 import { MAX_INVOICE, MAX_QUOTATION, splitInvoiceAmount } from "@/lib/money";
-import { invoiceItems } from "@/lib/invoices";
+import { extraChange, INVOICE_MEMO_MAX, invoiceItems, ISSUER_MAX } from "@/lib/invoices";
+import { cutoverDone } from "@/lib/cutover";
 import { canSeeProject, commonValue, isAdminTeam, isMgmt, sameName, teamName, teamOfSubteam, type Member } from "@/lib/roles";
+import { checkSeen } from "@/lib/fresh";
 import { getSettings } from "@/lib/settings";
 import { audit } from "@/lib/audit";
 import { allSubteamsOf } from "@/lib/settingsRules";
@@ -17,7 +19,7 @@ import { canEditProject, isProjectReject, lockedProject, noLeaderText, projectDe
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
 import { TEAM_GONE } from "@/lib/repo/teamGate";
 import {
-  approvalLog, childCounts, copyProject, deleteProject, insertProject, NOT_SEEN, OTHER_REJECTED, projectReasonName, projectRejectedText, rejectedByMe, REOPEN_NOTE, rejectProject, setProjectFlag, updateProject, writerGone,
+  approvalLog, childCounts, copyProject, deleteProject, insertProject, NOT_SEEN, OTHER_REJECTED, projectReasonName, PROJECT_VER, projectRejectedText, rejectedByMe, REOPEN_NOTE, rejectProject, setProjectFlag, updateProject, writerGone,
   type InvoiceItem, type Project, type ProjectInput,
 } from "@/lib/repo/projects";
 import { clientByCode } from "@/lib/repo/masters";
@@ -104,26 +106,42 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
  * 계산서 줄. 금액 칸에는 옛 자료처럼 "22,629,017(카결 28,999,000)" 같은 메모를 뒤에 붙일 수 있고,
  * 합계에는 맨 앞 숫자만 더한다. 발행일은 옛 형식(2026.06.16)으로 저장한다.
  * 날짜로 읽을 수 없는 옛 발행일(invoice_raw)은 날짜 칸을 건드리지 않은 줄이면 원문 그대로 둔다. 저장된 글과 같을 때만 받는다.
+ * amountOnly(전환이 끝난 뒤): 금액 칸은 숫자만 받는다. 이미 메모가 적힌 채 저장된 금액은 그대로 다시 저장할 수 있다(저장된 개수만큼. 사용자 결정 2026-12-30).
+ * 발행처·메모 칸은 늘 함께 온다: 그 칸이 없던 옛 화면에서 저장하면 적어 둔 발행처·메모가 말없이 지워지므로 받지 않는다.
  */
-function readInvoices(fd: FormData, cur?: Project): InvoiceItem[] {
+function readInvoices(fd: FormData, cur: Project | undefined, amountOnly: boolean): InvoiceItem[] {
   const money = all(fd, "invoice_money");
   const dates = all(fd, "invoice_date");
   const raws = all(fd, "invoice_raw");
+  const issuers = all(fd, "invoice_issuer");
+  const memos = all(fd, "invoice_memo");
+  const shown = (hit: { amount: string; memo: string }) => Number(hit.amount.replace(/,/g, "")).toLocaleString("ko-KR") + hit.memo;
+  const withMemo = (cur ? invoiceItems(cur) : []).map((x) => splitInvoiceAmount(x.money)).filter((h) => h?.memo).map((h) => shown(h!));
   const odd = new Set(cur ? invoiceItems(cur).map((x) => x.date).filter((d) => d && !parseYmd(d)) : []);
   // 칸 수가 어긋난 전송은 발행일이 다른 줄에 붙으므로 저장하지 않는다
-  if (dates.length !== money.length || (raws.length && raws.length !== money.length)) throw new FormError("계산서 입력 칸 수가 일치하지 않습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.");
+  if (dates.length !== money.length || (raws.length && raws.length !== money.length) || issuers.length !== money.length || memos.length !== money.length) throw new FormError("계산서 입력 칸 수가 일치하지 않습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.");
   const out: InvoiceItem[] = [];
   let total = 0;
   money.forEach((m, i) => {
     const d = dates[i] ?? "";
     const raw = d ? "" : raws[i] ?? "";
-    if (!m && !d && !raw) return;
     const label = `계산서 ${i + 1}번째 항목`;
+    const issuer = checkLen((issuers[i] ?? "").trim(), ISSUER_MAX, `${label} 발행처`);
+    const memo = checkLen((memos[i] ?? "").trim(), INVOICE_MEMO_MAX, `${label} 메모`);
+    if (!m && !d && !raw) {
+      if (issuer || memo) throw new FormError(`${label}: 금액을 입력해 주세요. 항목을 삭제하려면 발행처와 메모도 비워 주세요.`);
+      return;
+    }
     let amount = "";
     if (m) {
       const hit = splitInvoiceAmount(m);
       if (!hit)
-        throw new FormError(`${label}: 금액은 숫자로만 입력해 주세요. 소수점이나 「만원」 같은 글자는 사용할 수 없고, 메모는 22,629,017(카결 28,999,000)처럼 숫자 뒤 괄호 안에 입력합니다. (입력한 값: ${m.slice(0, 30)})`);
+        throw new FormError(`${label}: 금액은 숫자로만 입력해 주세요. 소수점이나 「만원」 같은 글자는 사용할 수 없고, ${amountOnly ? "메모는 「메모」 칸에" : "메모는 22,629,017(카결 28,999,000)처럼 숫자 뒤 괄호 안에"} 입력합니다. (입력한 값: ${m.slice(0, 30)})`);
+      if (amountOnly && hit.memo) {
+        const k = withMemo.indexOf(shown(hit));
+        if (k < 0) throw new FormError(`${label}: 금액 칸에는 금액만 입력해 주세요. 메모는 「메모」 칸에 입력합니다. (입력한 값: ${m.slice(0, 30)})`);
+        withMemo.splice(k, 1);
+      }
       const n = intOf(hit.amount, `${label} 금액`, { min: -MAX_INVOICE, max: MAX_INVOICE });
       total += n;
       amount = n.toLocaleString("ko-KR") + hit.memo;
@@ -131,7 +149,7 @@ function readInvoices(fd: FormData, cur?: Project): InvoiceItem[] {
     const p = parseYmd(d);
     if (d && !p) throw new FormError(`${label}: 발행일이 달력에 없는 날짜입니다.`);
     if (raw && !odd.has(raw)) throw new FormError(`${label}: 저장된 발행일이 바뀌었습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.`);
-    out.push({ money: amount, date: p ? dotOf(p) : raw });
+    out.push({ money: amount, date: p ? dotOf(p) : raw, ...(issuer && { issuer }), ...(memo && { memo }) });
   });
   if (Math.abs(total) > MAX_INVOICE) throw new FormError(`계산서 합계가 너무 큽니다. ${MAX_INVOICE.toLocaleString("ko-KR")}원까지 입력할 수 있습니다.`);
   if (JSON.stringify(out.map((x) => x.money)).length > 500 || JSON.stringify(out.map((x) => x.date)).length > 1000)
@@ -148,8 +166,10 @@ export async function saveProject(fd: FormData) {
     const cur = proNum ? await projectFor(me, proNum) : undefined;
     if (cur && !canEditProject(me, cur))
       throw new FormError(`${lockedProject(cur)}는 관리팀·대표만 수정할 수 있습니다. 수정해야 하면 관리팀에 요청해 주세요.`);
+    // 화면을 연 뒤 바뀌었는지부터 본다: 아래 검사들은 지금 저장된 값과 견주므로, 남이 먼저 고친 자료면 손대지 않은 칸이 잘못되었다고 알리게 된다(잠근 뒤 lockFresh 가 다시 본다)
+    if (cur) checkSeen(str(fd, "_ver", 40), cur, PROJECT_VER);
     const v = await readProject(fd, me, cur);
-    const invoices = isMgmt(me) && fd.has("invoice_money") ? readInvoices(fd, cur) : null;
+    const invoices = isMgmt(me) && fd.has("invoice_money") ? readInvoices(fd, cur, await cutoverDone()) : null;
     const year = String(yearOfDate(v.start_date) ?? "all");
     // 등록·수정한 프로젝트가 바로 보이도록 그 행사 연도의 목록으로 돌아간다
     const list = "/projects" + qs({ gyear: year });
@@ -169,8 +189,9 @@ export async function saveProject(fd: FormData) {
         uncarry = carryReleased(carry?.to_year, eventYear);
         if (uncarry && !isAdminTeam(me))
           throw new FormError(`${carry?.to_year}년으로 이월된 프로젝트입니다. 행사 시작일을 ${carry?.to_year}년 이후로 옮기면 이월이 해제되므로 관리팀만 바꿀 수 있습니다. 관리팀에 요청해 주세요.`);
+        const [was, is] = extraChange(r.before?.invoice_extra, r.after?.invoice_extra);
         if (uncarry) await setCarry(cur.pro_num, null, me, c);
-        await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title, before: r.before, after: r.after }, c);
+        await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title, before: { ...r.before, invoice_extra: was }, after: { ...r.after, invoice_extra: is } }, c);
         if (uncarry)
           await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title, before: carryLog(carry), after: carryLog(undefined), note: `행사 시작일이 ${eventYear}년으로 바뀌어 이월(${carry?.to_year}년)을 해제함` }, c);
       });
