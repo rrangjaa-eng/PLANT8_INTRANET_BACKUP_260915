@@ -3,10 +3,11 @@ import { audit, PASS_CHANGED_NOTE } from "@/lib/audit";
 import { UNLOCK_ACTION } from "@/lib/auditLabels";
 import { redirect } from "next/navigation";
 import { requireAdminTeam, resumeSession } from "@/lib/session";
-import { deleteMember, insertMember, unlockLogin, updateMember, getMemberByNo, NEXT_LATER, type Demoted, type ShownLeaders } from "@/lib/repo/members";
+import { deleteMember, insertMember, unlockLogin, updateMember, getMemberByNo, MEMBER_VER, NEXT_LATER, type Demoted, type ShownLeaders } from "@/lib/repo/members";
 import type { Db } from "@/lib/db";
 import { backTo, FormError, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
+import { checkSeen } from "@/lib/fresh";
 import { keepResult } from "@/lib/once";
 import { canLogin, choiceOf, isAdminTeam, leaderKeyForSubteam, sameName, teamChoices, teamOfSubteam, type Member } from "@/lib/roles";
 import { readSettingsNow } from "@/lib/settings";
@@ -76,6 +77,8 @@ export async function saveMember(fd: FormData) {
     const st = await readSettingsNow();
     const cur = no ? await getMemberByNo(no) : undefined;
     if (no && !cur) redirect(withMsg(back, "이미 삭제된 직원입니다.", "error"));
+    // 화면을 연 뒤 바뀌었는지부터 본다: read 가 팀을 지금 저장된 값과 견준다(설정에서 뺀 팀은 저장돼 있던 팀일 때만 받는다)
+    if (cur) checkSeen(str(fd, "_ver", 40), cur, MEMBER_VER);
     const v = read(fd, st, cur);
     const pass = String(fd.get("neo_pass") ?? "");
     if (pass) checkPass(pass, st.passMin);

@@ -49,6 +49,11 @@ describe("저장되는 모습이 같은가", () => {
     expect(sameInvoices([{ money: "1,000(선금)", date: "" }], [{ money: "1000(선금)", date: "" }])).toBe(true);
     expect(sameInvoices([{ money: "1,000(선금)", date: "" }], [{ money: "1,000(잔금)", date: "" }])).toBe(false);
     expect(sameInvoices(a, [{ money: "1,000", date: "2026-12-02" }])).toBe(false);
+    expect(sameInvoices(a, [{ ...a[0], issuer: " ", memo: "" }])).toBe(true);
+    expect(sameInvoices(a, [{ ...a[0], issuer: "가나" }])).toBe(false);
+    expect(sameInvoices([{ ...a[0], memo: "선금" }], [{ ...a[0], memo: "잔금" }])).toBe(false);
+    // 발행처만 적고 금액을 아직 안 적은 줄도 버리지 않는다
+    expect(savedInvoices([{ money: "", date: "", issuer: "가나" }])).toHaveLength(1);
   });
   it("읽을 수 없는 옛 날짜(raw)도 저장될 값이다(점검 21): 금액만 고치면 남고, 날짜를 고르거나 금액을 비워 지우면 빠진다", () => {
     const was = [{ money: "1,000", date: "", raw: "5월 말" }];
