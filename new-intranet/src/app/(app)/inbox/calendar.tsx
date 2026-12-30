@@ -75,7 +75,7 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
       {!win && flash}
       <div className="cal-bar">
         <Link className="btn" href={to(view, calMove(view, show.day, -1))} aria-label={`이전 ${step}`} scroll={false}>‹<LinkWait /></Link>
-        <h2>{view === "month" ? ym.replace("-", ".") : view === "week" ? <><span className="y">{yearOfDate(shown[0])}.</span>{dot(shown[0])} ~ {dot(shown[6])}</> : `${showDate(show.day)} (${WEEK[weekday(show.day)]})`}</h2>
+        <h2>{view === "month" ? ym.replace("-", ".") : view === "week" ? <><span className="y">{yearOfDate(shown[0])}.</span>{dot(shown[0])} ~ {dot(shown[6])}</> : <><span className="y">{yearOfDate(show.day)}.</span>{dot(show.day)} ({WEEK[weekday(show.day)]})</>}</h2>
         <Link className="btn" href={to(view, calMove(view, show.day, 1))} aria-label={`다음 ${step}`} scroll={false}>›<LinkWait /></Link>
         <Link className="btn" href={to(view, today)} scroll={false}>오늘<LinkWait /></Link>
         <nav className="cal-view" aria-label="캘린더 보기">
@@ -155,7 +155,7 @@ function Clock({ ds, list, today, bar, head }: { ds: string[]; list: CalItem[]; 
       <div className="cal-heads"><span />{ds.map((d) => <Fragment key={d}>{head(d)}</Fragment>)}</div>
       <div className="cal-all" style={{ "--lanes": rows, "--fit": Math.min(max, rows) } as CSSProperties}>
         <span className="hr">종일</span>
-        {ds.map((d, i) => <i key={d} style={{ gridColumn: i + 2 }} />)}
+        {ds.map((d, i) => <i key={d} className={d === today ? "now" : undefined} style={{ gridColumn: i + 2 }} />)}
         {placed.map((p) => bar(p.e, ds[p.from], { className: p.need > max ? "over" : "", style: { gridColumn: `${p.from + 2} / ${p.to + 3}`, gridRow: p.row + 1 } }))}
         {ds.map((d, i) => { const hid = hiddenOn(placed, i, max); return hid > 0 && <Link key={d} className="cal-more week" href={CAL_PATH + calQuery("day", d)} scroll={false} style={{ gridColumn: i + 2, gridRow: WEEK_LANES }}><span className="sr">{md(d)}</span>… 외 {hid}건<LinkWait /></Link>; })}
       </div>

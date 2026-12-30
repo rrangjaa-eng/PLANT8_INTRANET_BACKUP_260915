@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { withoutFlash } from "@/lib/flashParams";
+import { NoteBand } from "./NoteBand";
 import type { SiteNotes as Notes } from "@/lib/siteNotesText";
 
 /** 열어 둔 화면이 다시 묻는 간격. 보이지 않는 탭은 묻지 않는다 */
@@ -60,8 +61,9 @@ export function SiteNotes({ initial, children }: { initial: Notes; children: Rea
   return (
     <>
       {notes.blocked && <div className="flash block-note" role="status" data-save-block>{notes.blocked}</div>}
-      {notes.trial && <div className="flash site-note trial" role="note">{notes.trial}</div>}
-      {notes.notice && <div className="flash site-note notice" role="status"><b>공지</b> <span className="prewrap">{notes.notice}</span></div>}
+      {/* 글이 바뀌면 새 띠로(key): 흐르던 가운데가 아니라 첫머리부터 보인다 */}
+      {notes.trial && <NoteBand key={notes.trial} label="시험 기간" text={notes.trial} />}
+      {notes.notice && <NoteBand key={notes.notice} label="공지" text={notes.notice} />}
       {children}
       {notes.source && <p className={notes.source.bad ? "source-note bad noprint" : "source-note noprint"} role="status">{notes.source.text}</p>}
     </>

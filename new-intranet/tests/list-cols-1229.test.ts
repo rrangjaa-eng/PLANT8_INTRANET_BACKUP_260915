@@ -225,8 +225,8 @@ describe("목록 칸 폭", () => {
     const swap = rules.filter((r) => r.sel.some((s) => /\.step-(all|now)$/.test(s)) && r.decls.some((d) => d.p === "display") && r.ctx);
     expect([...new Set(swap.map((r) => r.ctx))]).toEqual([`@container list (width < ${BREAKPOINTS.stepOneRoom}px)`]);
     expect(swap.map((r) => [r.sel.join(), r.decls[0].v])).toEqual([[".m-projects .step-all", "none"], [".m-projects :is(td, th).step-now", "table-cell"], [".m-projects col.step-now", "table-column"]]);
-    // 행사일 「…부터」 앞에서 줄을 바꾸는 자리도 화면 목록에서만 쓴다
-    expect(rules.filter((r) => r.sel.includes(".m-projects wbr.y")).map((r) => [r.ctx, r.decls[0].v])).toEqual([["", "none"], ["@container list (width > 0px)", "inline"]]);
+    // 요청할 수 있는 날짜는 목록에 안내하지 않는다: 그 전에는 「미승인」, 되면 「요청」 단추(사용자 결정 2026-12-30)
+    expect(read("src/app/(app)/projects/page.tsx")).not.toMatch(/projectRequestWait/);
   });
   it("칸 차례는 표 머리와 칸 수가 같다(표에 칸을 더하면 ListCols 도 고친다)", () => {
     const n: Record<ListName, [string, number]> = {
