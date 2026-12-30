@@ -8,9 +8,10 @@ import { firstTime, reply, run, type Reply } from "@/lib/action";
 import { keepResult } from "@/lib/once";
 import { cmpYmd, dotOf, parseYmd, splitProjectDate, yearOfDate } from "@/lib/dates";
 import { MAX_INVOICE, MAX_QUOTATION, splitInvoiceAmount } from "@/lib/money";
-import { INVOICE_MEMO_MAX, invoiceItems, ISSUER_MAX } from "@/lib/invoices";
+import { extraChange, INVOICE_MEMO_MAX, invoiceItems, ISSUER_MAX } from "@/lib/invoices";
 import { cutoverDone } from "@/lib/cutover";
 import { canSeeProject, commonValue, isAdminTeam, isMgmt, sameName, teamName, teamOfSubteam, type Member } from "@/lib/roles";
+import { checkSeen } from "@/lib/fresh";
 import { getSettings } from "@/lib/settings";
 import { audit } from "@/lib/audit";
 import { allSubteamsOf } from "@/lib/settingsRules";
@@ -18,7 +19,7 @@ import { canEditProject, isProjectReject, lockedProject, noLeaderText, projectDe
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
 import { TEAM_GONE } from "@/lib/repo/teamGate";
 import {
-  approvalLog, childCounts, copyProject, deleteProject, insertProject, NOT_SEEN, OTHER_REJECTED, projectReasonName, projectRejectedText, rejectedByMe, REOPEN_NOTE, rejectProject, setProjectFlag, updateProject, writerGone,
+  approvalLog, childCounts, copyProject, deleteProject, insertProject, NOT_SEEN, OTHER_REJECTED, projectReasonName, PROJECT_VER, projectRejectedText, rejectedByMe, REOPEN_NOTE, rejectProject, setProjectFlag, updateProject, writerGone,
   type InvoiceItem, type Project, type ProjectInput,
 } from "@/lib/repo/projects";
 import { clientByCode } from "@/lib/repo/masters";
@@ -165,6 +166,8 @@ export async function saveProject(fd: FormData) {
     const cur = proNum ? await projectFor(me, proNum) : undefined;
     if (cur && !canEditProject(me, cur))
       throw new FormError(`${lockedProject(cur)}는 관리팀·대표만 수정할 수 있습니다. 수정해야 하면 관리팀에 요청해 주세요.`);
+    // 화면을 연 뒤 바뀌었는지부터 본다: 아래 검사들은 지금 저장된 값과 견주므로, 남이 먼저 고친 자료면 손대지 않은 칸이 잘못되었다고 알리게 된다(잠근 뒤 lockFresh 가 다시 본다)
+    if (cur) checkSeen(str(fd, "_ver", 40), cur, PROJECT_VER);
     const v = await readProject(fd, me, cur);
     const invoices = isMgmt(me) && fd.has("invoice_money") ? readInvoices(fd, cur, await cutoverDone()) : null;
     const year = String(yearOfDate(v.start_date) ?? "all");
@@ -186,8 +189,9 @@ export async function saveProject(fd: FormData) {
         uncarry = carryReleased(carry?.to_year, eventYear);
         if (uncarry && !isAdminTeam(me))
           throw new FormError(`${carry?.to_year}년으로 이월된 프로젝트입니다. 행사 시작일을 ${carry?.to_year}년 이후로 옮기면 이월이 해제되므로 관리팀만 바꿀 수 있습니다. 관리팀에 요청해 주세요.`);
+        const [was, is] = extraChange(r.before?.invoice_extra, r.after?.invoice_extra);
         if (uncarry) await setCarry(cur.pro_num, null, me, c);
-        await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title, before: r.before, after: r.after }, c);
+        await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title, before: { ...r.before, invoice_extra: was }, after: { ...r.after, invoice_extra: is } }, c);
         if (uncarry)
           await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title, before: carryLog(carry), after: carryLog(undefined), note: `행사 시작일이 ${eventYear}년으로 바뀌어 이월(${carry?.to_year}년)을 해제함` }, c);
       });

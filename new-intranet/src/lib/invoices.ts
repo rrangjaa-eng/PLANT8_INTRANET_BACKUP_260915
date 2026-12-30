@@ -59,10 +59,33 @@ export function extraItems(v: string | null | undefined): Required<InvoiceItem>[
   }
 }
 
-/** 변경 기록에 보일 글: 어느 계산서의 발행처·메모인지. 읽을 수 없으면(길어서 잘린 값 등) 원문 */
+const oneText = (i: Required<InvoiceItem>) => `${i.money || "금액 없음"} (${i.date || "발행일 없음"}): ${[i.issuer && `발행처 ${i.issuer}`, i.memo && `메모 ${i.memo}`].filter(Boolean).join(", ")}`;
+const noted = (v: string | null | undefined) => extraItems(v).filter((i) => i.issuer || i.memo);
+/** 변경 기록에 보일 글: 어느 계산서의 발행처·메모인지. 저장된 꼴이 아니면(이미 글로 적힌 기록 등) 그대로 */
 export function extraText(v: string): string {
-  const l = extraItems(v).filter((i) => i.issuer || i.memo);
-  return l.length ? l.map((i) => `${i.money || i.date}: ${[i.issuer && `발행처 ${i.issuer}`, i.memo && `메모 ${i.memo}`].filter(Boolean).join(", ")}`).join(" / ") : v;
+  const l = noted(v);
+  return l.length ? l.map(oneText).join(" / ") : v;
+}
+
+/**
+ * 변경 기록에 남길 발행처·메모의 [전, 후]: 바뀐 항목만 글로. 바뀐 것이 없으면 둘 다 빈 글.
+ * 저장된 값에는 항목을 찾는 데 쓰는 금액·발행일이 모든 항목분 들어 있어, 통째로 견주면 발행일만 바꿔도 발행처가 바뀐 것으로 남는다.
+ * 금액·발행일이 바뀐 항목은 발행처·메모가 그대로면 뺀다(금액·발행일은 제 칸의 기록에 남는다).
+ */
+export function extraChange(before: string | null | undefined, after: string | null | undefined): [string, string] {
+  let b = noted(before), a = noted(after);
+  const drop = (same: (x: Required<InvoiceItem>, y: Required<InvoiceItem>) => boolean) => {
+    b = b.filter((x) => {
+      const k = a.findIndex((y) => same(x, y));
+      if (k >= 0) a = a.filter((_, i) => i !== k);
+      return k < 0;
+    });
+  };
+  drop((x, y) => oneText(x) === oneText(y));
+  const at = (i: InvoiceItem) => `${moneyKey(i.money)}|${dateKey(i.date)}`;
+  const was = new Set(extraItems(before).map(at)), is = new Set(extraItems(after).map(at));
+  drop((x, y) => x.issuer === y.issuer && x.memo === y.memo && !is.has(at(x)) && !was.has(at(y)));
+  return [b.map(oneText).join(" / "), a.map(oneText).join(" / ")];
 }
 
 /** 저장할 발행처·메모. 하나도 없으면 null(행을 두지 않는다) */
@@ -80,7 +103,8 @@ const dateKey = (v: string) => {
 
 /**
  * 저장된 발행처·메모를 지금 항목에 붙인다. 전환 전에는 예전 인트라넷에서 항목을 고치거나 지운 것이 들어와 차례가 달라질 수 있어 내용으로 찾는다.
- * ① 같은 자리의 같은 항목 ② 자리가 옮겨진 같은 항목 ③ 같은 자리에서 금액이나 발행일 한쪽만 바뀐 항목.
+ * ① 같은 자리의 같은 항목 ② 자리가 옮겨진 같은 항목 ③ 나머지 항목이 모두 제자리에 그대로이고 한 항목만 금액이나 발행일 한쪽이 바뀐 경우.
+ * ③을 더 넓게 보면, 앞 항목을 지우고 뒤 항목을 고쳤을 때 지운 항목의 발행처가 밀려온 항목에 붙는다.
  * 셋 다 아니면 다른 계산서로 보고 붙이지 않는다(남의 발행처가 붙는 것보다 비는 쪽이 낫다).
  */
 function attachExtra(items: InvoiceItem[], saved: Required<InvoiceItem>[]): InvoiceItem[] {
@@ -92,13 +116,14 @@ function attachExtra(items: InvoiceItem[], saved: Required<InvoiceItem>[]): Invo
   const take = (i: number, k: number) => (from[i] = k, used.add(k));
   const same = (i: number, k: number) => now[i].m === old[k].m && now[i].d === old[k].d;
   now.forEach((_, i) => i < old.length && same(i, i) && take(i, i));
+  const oneChanged = now.length === old.length && used.size === old.length - 1;
   now.forEach((_, i) => {
     if (from[i] >= 0) return;
     const k = old.findIndex((_, k) => !used.has(k) && same(i, k));
     if (k >= 0) take(i, k);
   });
   now.forEach((n, i) => {
-    if (from[i] >= 0 || i >= old.length || used.has(i)) return;
+    if (!oneChanged || from[i] >= 0 || used.has(i)) return;
     if ((n.m && n.m === old[i].m) || (n.d && n.d === old[i].d)) take(i, i);
   });
   return items.map((x, i) => {

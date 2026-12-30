@@ -744,10 +744,15 @@ td.wrap.name { overflow-wrap: anywhere; }
 .invoice-row > .chip { align-self: center; padding-top: 20px; white-space: nowrap; }
 .invoice-row > small { grid-column: 1 / -1; }
 .invoice-add { flex-basis: 100%; }
+@media screen and (max-width: 900px), print { /* 네 칸을 한 줄에 두면 금액 칸의 메모가 잘린다: 금액·발행일 / 발행처·메모 두 줄 */
+  .invoice-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  .invoice-row.adv { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; }
+  .invoice-row > .chip { grid-column: 3; grid-row: 1; }
+}
 @media screen and (max-width: 760px) {
   .invoice-row, .invoice-row.adv { grid-template-columns: 132px minmax(0, 1fr); gap: 8px 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
   .invoice-row > :is(label:nth-of-type(1), label:nth-of-type(4), .chip) { grid-column: 1 / -1; }
-  .invoice-row > .chip { padding-top: 0; }
+  .invoice-row > .chip { grid-row: auto; padding-top: 0; }
 }
 /* 지급요청 목록의 지급예정일 칸: 날짜 칸을 좁게 두어 표가 가로로 넘치지 않게 */
 td.due { white-space: nowrap; }

@@ -6,7 +6,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { dbUp } from "./dbUp";
 import { applySchema } from "@/lib/schema";
 import { exec, one, pool } from "@/lib/db";
-import { extraText, invoiceExtra, invoiceItems, invoiceTotalOf, readInvoices } from "@/lib/invoices";
+import { diffRows, valuesOf } from "@/lib/audit";
+import { extraChange, extraText, invoiceExtra, invoiceItems, invoiceTotalOf, readInvoices } from "@/lib/invoices";
 import { invoiceView } from "@/lib/invoiceView";
 import type { Member } from "@/lib/roles";
 import { verOf } from "@/lib/ver";
@@ -42,6 +43,28 @@ describe("발행처·메모 붙이기", () => {
     expect(issuers([[A[0], "2026.01.09"], B, C])).toEqual(["가", "", "다"]);
     expect(issuers([["7", "2026.07.07"], B, C])).toEqual(["", "", "다"]);
   });
+  it("앞 항목이 지워지고 뒤 항목이 바뀌면 지운 항목의 발행처가 붙지 않는다", () => {
+    const x = invoiceExtra([{ money: "5,000", date: "2026.12.01", issuer: "가" }, { money: "3,000", date: "2026.12.01", issuer: "나" }]);
+    expect(invoiceItems(src([["3,500", "2026.12.01"]], x))).toEqual([{ money: "3,500", date: "2026.12.01" }]);
+    expect(invoiceItems(src([["3,500", "2026.12.01"], ["9,000", "2026.12.01"]], x)).every((i) => !i.issuer)).toBe(true);
+  });
+  it("변경 기록에는 발행처·메모가 바뀐 항목만 남는다", () => {
+    const a = { money: "1,000", date: "2026.01.01", issuer: "가", memo: "선금" }, b = { money: "2,000", date: "2026.01.01", issuer: "나", memo: "" };
+    const ch = (x: Item[], y: Item[]) => extraChange(invoiceExtra(x), invoiceExtra(y));
+    type Item = { money: string; date: string; issuer?: string; memo?: string };
+    expect(ch([a], [a, { money: "3", date: "" }])).toEqual(["", ""]);
+    expect(ch([a, b], [{ ...a, date: "2026.01.02" }, { ...b, money: "7" }])).toEqual(["", ""]);
+    expect(ch([a, b], [a, { ...b, memo: "잔금" }])).toEqual(["2,000 (2026.01.01): 발행처 나", "2,000 (2026.01.01): 발행처 나, 메모 잔금"]);
+    expect(ch([a, b], [b])).toEqual(["1,000 (2026.01.01): 발행처 가, 메모 선금", ""]);
+    // 두 항목의 발행처를 서로 바꾼 것도 바뀐 것이다
+    expect(ch([a, b], [{ ...a, issuer: "나", memo: "" }, { ...b, issuer: "가", memo: "선금" }])[0]).toContain("발행처 가");
+  });
+  it("항목이 많아도 변경 기록이 잘리지 않는다", () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ money: `${i + 1},000`, date: "2026.01.01", issuer: "가".repeat(60), memo: "" }));
+    const [x, y] = extraChange(invoiceExtra(many), null);
+    expect(diffRows({ invoice_extra: x }, { invoice_extra: y }).invoice_extra).toEqual([x, ""]);
+    expect(valuesOf({ invoice_extra: x }).invoice_extra).toBe(x);
+  });
   it("같은 금액·발행일이 둘이면 하나에만 붙는다", () => {
     const x = invoiceExtra([{ money: "1", date: "2026.01.01", issuer: "가" }]);
     expect(invoiceItems(src([["1", "2026.01.01"], ["1", "2026.01.01"]], x)).map((i) => i.issuer ?? "")).toEqual(["가", ""]);
@@ -53,7 +76,7 @@ describe("발행처·메모 붙이기", () => {
   });
   it("보기 표와 변경 기록의 글", () => {
     expect(invoiceView({ money: "1(카결)", date: "", issuer: "가", memo: "나" })).toMatchObject({ amount: "1", memo: "(카결)", issuer: "가", note: "나" });
-    expect(extraText(saved!)).toBe("1,000: 발행처 가, 메모 선금 / 3,000: 발행처 다");
+    expect(extraText(saved!)).toBe("1,000 (2026.01.01): 발행처 가, 메모 선금 / 3,000 (2026.03.01): 발행처 다");
     expect(extraText('[{"money":"1,0…')).toBe('[{"money":"1,0…');
   });
 });
@@ -139,6 +162,14 @@ describe("저장", () => {
     expect((await send([["1,000(카결 6)", "2026-12-02"]])).error).toMatch(/금액만/);
     expect((await send([["1,000(카결 5)", "2026-12-02"], ["1,000(카결 5)", ""]])).error).toMatch(/금액만/);
     expect((await send([["900", "2026-12-02", "", "카결 5"]])).items).toEqual([{ money: "900", date: "2026.12.02", memo: "카결 5" }]);
+    // 그사이 남이 메모 붙은 금액을 고쳤으면, 손대지 않은 칸이 잘못되었다고 하지 않고 바뀌었다고 알린다
+    await send([["1000", "2026-12-02"]]);
+    who.done = false;
+    await send([["1000(카결 5)", "2026-12-02"]]);
+    who.done = true;
+    const old = await ver();
+    await send([["900", "2026-12-02"]]);
+    expect((await send([["1,000(카결 5)", "2026-12-02"]], { ver: old })).error).toMatch(/화면을 연 뒤/);
     who.done = false;
   });
 });
