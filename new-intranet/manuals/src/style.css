@@ -1,7 +1,7 @@
 /* 설명서의 A4 배치만 둔다. 단추·표시·표·안내 띠의 모양과 색은 ui.py 가 src/app/globals.css 에서 읽어 앞에 붙인다 */
 @page { size: A4; margin: 16mm 15mm 17mm; }
 * { box-sizing: border-box; }
-body { margin: 0; background: #fff; color: var(--ink); font-size: 10pt; line-height: 1.7; word-break: keep-all; overflow-wrap: anywhere; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; background: var(--surface); color: var(--ink); font-size: 10pt; line-height: 1.7; word-break: keep-all; overflow-wrap: anywhere; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .wrap { max-width: 180mm; margin: 0 auto; }
 header.top { border-bottom: 1px solid var(--ink); padding-bottom: 8px; margin-bottom: 12px; }
 header.top h1 { font-size: 21pt; line-height: 1.3; }

@@ -36,7 +36,7 @@ const uniq = (xs: string[]) => [...new Set(xs)];
 const quotes = (s: string) => uniq([...s.matchAll(/「([^」]+)」/g)].map((m) => m[1]));
 /** 큰따옴표로 인용한 안내 글을 문장마다. 화면 코드는 문장을 나눠 두고 이어 붙이기도 한다(ver.ts). 화면이 말을 이어 적는 「…」 자리는 끊는다 */
 const said = (s: string) => uniq([...s.matchAll(/(?<!=)"([^"<>\n]*[가-힣][^"<>\n]*)"/g)].flatMap((m) => m[1].split(/(?<=[.?!])\s+|\s*…\s*/)).filter(Boolean));
-/** 단추 B('…')와 표시 TAG·OKT·NOT_·WARN('…') */
+/** 단추 B('…')와 표시 mark('…') */
 const names = (s: string, fn: string) => uniq([...s.matchAll(new RegExp(`\\b(?:${fn})\\('([^']+)'\\)`, "g"))].map((m) => m[1]));
 
 /** 화면 글자가 아니라 가짜 자료·관리팀이 정하는 값이거나, 화면이 그때그때 만드는 글자. 여기에 메뉴·단추 이름을 더해 넘어가지 않는다 */
@@ -60,7 +60,9 @@ describe("사용설명서 원본과 화면", () => {
     expect(b.filter((x) => !whole(x) && !made(x))).toEqual([]);
   });
   it("표시 이름이 화면에 있다", () => {
-    expect(names(SRC, "TAG|OKT|NOT_|WARN").filter((x) => !shown(x))).toEqual([]);
+    const marks = names(SRC, "mark");
+    expect(marks.length).toBeGreaterThan(10);
+    expect(marks.filter((x) => !shown(x))).toEqual([]);
   });
   it("「 」로 적은 메뉴·칸·안내 이름이 화면에 있다", () => {
     const q = quotes(SRC);
@@ -118,6 +120,34 @@ describe("사용설명서 원본과 화면", () => {
     const found = [["gen.py", SRC.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n")], ...guides.map((f) => [f, text(f)])]
       .flatMap(([f, t]) => t.split("\n").filter((l) => metaphor.test(l)).map((l) => `${f}: ${l.trim().slice(0, 60)}`));
     expect(found).toEqual([]);
+  });
+  it("화면 요소는 실제 화면의 것을 쓴다: 모양은 globals.css 를 읽고, 단추·표시의 클래스는 화면에 있는 이름이다", () => {
+    // 근원(2026-12-30): 설명서가 단추·표시·표 모양을 따로 정해 두어, 화면 디자인이 바뀌어도 설명서만 옛 모양으로 남았다
+    const ui = read("manuals/src/ui.py").replace(/^\s*#.*$/gm, "");
+    expect(ui).toContain("globals.css");
+    expect(SRC).toContain("system_css()");
+    const css = read("src/app/globals.css");
+    const cls = uniq([...ui.matchAll(/'((?:btn|chip|fv-open|sub gap|adjust-tag)[ a-z-]*)'/g)].flatMap((m) => m[1].trim().split(" ")).filter(Boolean));
+    expect(cls.length).toBeGreaterThan(8);
+    expect(cls.filter((c) => !css.includes(`.${c}`))).toEqual([]);
+    // 설명서만의 CSS 에는 배치만 둔다. 색과 단추·표시 모양을 다시 정하지 않는다
+    const own = read("manuals/src/style.css").replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(own.match(/#[0-9a-f]{3,8}\b|rgba?\(/gi) ?? []).toEqual([]);
+    // 안내 문서에 둔 화면 값도 globals.css 와 같다
+    const vars = (t: string) => new Map([...t.matchAll(/(--[\w-]+):\s*([^;}]+)/g)].reverse().map((m) => [m[1], m[2].trim()]));
+    const sys = vars(css);
+    for (const f of ["manuals/src/guide.css", "manuals/src/reserve/index.html"]) expect([...vars(read(f))].filter(([k, v]) => sys.get(k) !== v), f).toEqual([]);
+  });
+  it("기획팀·대표가 보는 글에 관리팀이 승인해야 업무가 진행되는 것처럼 적지 않는다(사용자 지시 2026-12-30)", () => {
+    const common = SRC.slice(0, SRC.indexOf("def book_mgmt(")).replace(/if aud == 'mgmt':\n(?: {8}.*\n)+/g, "");
+    const guide = read("manuals/src/reserve/index.html").replace(/<style>[\s\S]*?<\/style>/g, "");
+    const gate = /관리팀[이가은는]? ?[^.<]{0,14}(승인해야|등록해야|처리해야|허락|확정해 줘야)|관리팀에 ?[^.<]{0,14}(요청(합니다|해 주세요|하세요)|지시)/;
+    expect(guide).not.toMatch(/관리팀만 ?[^.<]{0,8}(입력|등록)/);
+    expect([...common.split("\n"), ...guide.split("\n")].filter((l) => gate.test(l)).map((l) => l.trim().slice(0, 120))).toEqual([]);
+  });
+  it("사업소득 세율은 2.2%로만 적는다(2027-01-01 지급분부터, 사용자 지시 2026-12-30)", () => {
+    expect(SRC).toContain("2.2%");
+    expect(SRC.split("\n").filter((l) => /3\.3 ?%|0\.967/.test(l)).map((l) => l.trim().slice(0, 80))).toEqual([]);
   });
   it("그림과 만든 것은 저장소에, 원본은 배포 이미지에 들어가지 않는다", () => {
     expect(read(".gitignore")).toMatch(/^\/manuals\/src\/cap\/shots\/?$/m);

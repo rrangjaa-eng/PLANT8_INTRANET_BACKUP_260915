@@ -4,10 +4,11 @@
 
 | 파일 | 하는 일 |
 | --- | --- |
-| `gen.py`, `style.css` | 세 권의 글과 모양. 직원·팀장 글은 대표용도 함께 쓴다 |
+| `gen.py`, `style.css` | 세 권의 글과 A4 배치. 직원·팀장 글은 대표용도 함께 쓴다. `style.css`에는 배치만 두고 색·단추 모양은 정하지 않는다 |
+| `ui.py` | 설명서의 단추(`B`)·상태 표시(`mark`)·표(`table`)를 화면과 같은 클래스로 그리고, 모양은 만들 때마다 `src/app/globals.css`에서 읽는다. 화면 디자인이 바뀌면 다시 만들기만 하면 된다 |
 | `seed-fake.ts` | 빈 로컬 DB에 가짜 직원·업체·프로젝트를 넣는다 |
 | `cap/run.sh` | 가짜 자료로 처음부터 화면을 다시 찍는다(`build1~3.js` 자료 만들기 → `shots.js` 찍기). 그림은 `cap/shots/`에 생기고 저장소에는 두지 않는다 |
-| `reserve/` | 메뉴 「신규기능」 아래 「리저브 현황」(`../new-reserve.pdf`)의 글·그림. 글을 고친 뒤 `NODE_PATH=$(npm root -g) node manuals/src/reserve/pdf.js`로 PDF를 다시 만든다. 그림은 `cap.js`가 찍는다(아래 「리저브현황 그림」) |
+| `reserve/` | 메뉴 「신규기능」 아래 「리저브 현황」(`../new-reserve.pdf`)의 글·그림. 글을 고친 뒤 `NODE_PATH=$(npm root -g) node manuals/src/guide-pdf.js reserve`로 PDF를 다시 만든다. 그림은 `cap.js`가 찍는다(아래 「리저브현황 그림」) |
 | `pdf.js`, `sheets.py` | HTML → PDF, PDF 쪽마다 그림(`out/rv/`) |
 
 ## 차례
@@ -30,7 +31,7 @@
 ```bash
 npx tsx manuals/src/seed-fake.ts
 MANUAL_URL=http://localhost:4109 NODE_PATH=$(npm root -g) node manuals/src/reserve/cap.js
-NODE_PATH=$(npm root -g) node manuals/src/reserve/pdf.js
+NODE_PATH=$(npm root -g) node manuals/src/guide-pdf.js reserve
 ```
 
 `cap.js`는 막 채운 자료에서 한 번만 돈다(프로젝트 번호 26001~26004를 쓴다). 예시 금액·행사명은 `reserve/index.html`의 글과 같아야 하므로 한쪽을 고치면 함께 고친다.
