@@ -95,6 +95,13 @@ describe("사용설명서 원본과 화면", () => {
     const text = SRC.split("\n");
     expect(GLOSSARY.flatMap((t) => text.filter((l) => t.avoid.test(l)).map((l) => `${t.avoidText}: ${l.trim().slice(0, 60)}`))).toEqual([]);
   });
+  it("배포하는 PDF 세 권의 목차를 누르면 그 장으로 간다", () => {
+    expect(SRC).toContain('<li><a href="#%s">%s</a></li>');
+    for (const f of ["staff", "ceo", "admin"]) {
+      const pdf = fs.readFileSync(path.join(ROOT, `manuals/${f}.pdf`), "latin1");
+      expect((pdf.match(/\/Subtype\s*\/Link\b/g) ?? []).length, `${f}.pdf 목차 링크`).toBeGreaterThan(4);
+    }
+  });
   it("그림과 만든 것은 저장소에, 원본은 배포 이미지에 들어가지 않는다", () => {
     expect(read(".gitignore")).toMatch(/^\/manuals\/src\/cap\/shots\/?$/m);
     for (const f of [".dockerignore", ".gcloudignore"]) expect(read(f), f).toMatch(/^\/manuals\/src$/m);
