@@ -91,6 +91,8 @@ function start() {
     inner.style.maxHeight = `${Math.floor(max / z)}px`;
     if (seen) li.scrollIntoView({ block: "nearest" });
     box.style.minWidth = `${Math.round(r.width)}px`;
+    // 넓은 칸의 목록은 칸보다 넓히지 않는다(긴 이름은 줄을 바꾼다). 좁은 칸만 이름이 읽히게 넓힌다
+    box.style.maxWidth = r.width >= 300 ? `${Math.round(r.width)}px` : "";
     box.style.left = `${Math.round(Math.max(edge, Math.min(r.left, innerWidth - box.offsetWidth - edge)))}px`;
     box.style.top = up ? "auto" : `${Math.round(low + gap)}px`;
     box.style.bottom = up ? `${Math.round(innerHeight - high + gap)}px` : "auto";
