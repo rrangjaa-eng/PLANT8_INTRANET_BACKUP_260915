@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { requireUser } from "@/lib/session";
 import { isAdminTeam, isMgmt, whoLabel } from "@/lib/roles";
 import { HOME } from "@/lib/home";
+import { manualsFor } from "@/lib/manuals";
 import { Icon } from "@/components/Icon";
 import { NavLinks } from "@/components/NavLinks";
 import { getSettings } from "@/lib/settings";
@@ -71,6 +72,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ];
   // 위 띠의 전체 찾기 칸이 휴대폰에는 없어 「전체」 메뉴에 둔다
   const more = [{ href: "/search", label: "통합 검색", icon: "search" as const }, ...items.filter((i) => !tabs.some((t) => t.href === i.href))];
+  const manuals = manualsFor(me, reserveOn);
   const who = whoLabel(me);
   // 다른 PC·휴대폰에 켜 둔 로그인까지 모두 끊는다(동시-20). 동시 로그인 자체는 그대로 둔다
   const logoutAll = (
@@ -107,15 +109,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <b>{me.neo_name}</b>
         </div>
         <NavLinks items={items} />
-        <a className="manual-link" href="/manual" target="_blank" rel="noopener" title="사용설명서 (PDF, 새 탭)">
-          <Icon of="book" />
-          <span className="label">사용설명서</span>
-        </a>
+        {manuals.map((m) => (
+          <a key={m.href} className="manual-link" href={m.href} target="_blank" rel="noopener" title={`${m.label} (PDF, 새 탭)`}>
+            <Icon of={m.icon} />
+            <span className="label">{m.label}</span>
+          </a>
+        ))}
       </nav>
       <main className="main" id="main" tabIndex={-1}>
         <SiteNotes initial={notes}><FileCancels /><div className="box">{children}</div></SiteNotes>
       </main>
-      <TabBar tabs={tabs} more={more} who={who}>{logoutAll}</TabBar>
+      <TabBar tabs={tabs} more={more} manuals={manuals.map(({ href, label, icon }) => ({ href, label, icon }))} who={who}>{logoutAll}</TabBar>
       <FilePrune />
     </div>
     </AwaitingCount>
