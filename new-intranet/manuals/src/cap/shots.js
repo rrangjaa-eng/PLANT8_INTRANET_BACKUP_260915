@@ -42,9 +42,11 @@ async function addRow(p, i, v) {
 }
 const pick = async (s, text) => s.selectOption(await s.evaluate((e, t) => [...e.options].find(o => o.text.includes(t)).value, text));
 
-// 한 사람의 휴대폰 그림 네 장. down 만큼 내려 결재 단추가 보이게 한다
-const phone = (id, down = 0) => L.as(id, async p => {
-  await L.go(p, '/inbox'); if (down) { await p.evaluate(y => window.scrollTo(0, y), down); await p.waitForTimeout(300); } await shot(p, `m-${id}-home`, { view: 1 });
+// 한 사람의 휴대폰 그림 네 장. down 이면 결재할 첫 건의 카드가 위 띠 바로 아래에 오게 내린다(내리는 길이를 숫자로 적어 두면 화면이 바뀔 때 카드가 잘린다)
+const phone = (id, down = false) => L.as(id, async p => {
+  await L.go(p, '/inbox');
+  if (down) { await p.evaluate(() => { const card = [...document.querySelectorAll('tbody tr')].find(r => [...r.querySelectorAll('button')].some(b => b.textContent.trim() === '승인')); const bar = Math.max(0, ...[...document.querySelectorAll('header, .top, .band, .note-band')].filter(e => ['sticky', 'fixed'].includes(getComputedStyle(e).position) && e.getBoundingClientRect().top < 200).map(e => e.getBoundingClientRect().height)); window.scrollTo(0, card.getBoundingClientRect().top + scrollY - bar - 12); }); await p.waitForTimeout(300); }
+  await shot(p, `m-${id}-home`, { view: 1 });
   await L.go(p, '/projects?gyear=2026'); await shot(p, `m-${id}-projects`, { view: 1 });
   await L.go(p, '/payments?gyear=2026'); await shot(p, `m-${id}-payments`, { view: 1 });
   await p.locator('button:has-text("전체"):visible').last().click(); await p.waitForTimeout(400); await shot(p, `m-${id}-menu`, { view: 1 });
@@ -100,7 +102,7 @@ const STEP = {
     await L.go(p, '/projects?gyear=2026'); await shot(p, 'projects-lead');
   }, PC),
   narrow: () => L.as('lead1', async p => { await L.go(p, '/projects?gyear=2026'); await shot(p, 'projects-narrow', { view: 1 }); }, { w: 1200, h: 760, dsf: 2 }),
-  phoneStaff: async () => { await phone('staff1'); await phone('lead1', 330); },
+  phoneStaff: async () => { await phone('staff1'); await phone('lead1', true); },
   // 업체 계좌가 바뀐 뒤의 표시(「등록 계좌와 다름」)가 관리팀 그림마다 같게 먼저 바꾼다
   partnerAccount: async () => {
     // 앱의 savePartnerAccount 처럼 두 곳(나눈 값·옛 한 칸)을 함께 바꾼다.

@@ -35,6 +35,7 @@ CHIP = {**{t: 'yes' for t in ['예전 인트라넷 입력 없음', '승인', '�
         **{t: 'bad' for t in ['돌지 않음', '멈춘 것 같음', '예전 인트라넷 입력 있음']}, **{t: 'danger' for t in ['반려', '팀장 없음']},
         **{t: 'warn' for t in ['반영 전', '승인 뒤 추가']}}
 GAP = ['실행가와 다름', '실행가 바뀜', '등록 계좌와 다름', '예금주 다름', '업체명 없음']
+SIGN = {'계좌 바뀜': 'sub signs', '반려 뒤 바뀜': 'sub signs', '확인 필요': 'sub error'}  # 목록의 업체 이름 아래(PayCells), 업체 목록의 예금주 아래
 PAY = {'페이먼트등록': 'btn small pay', '임시저장': 'btn small primary pay', '법카사용': 'btn small primary pay', '팀장승인요청중': 'btn small primary pay wait',
        **{t: 'btn small primary pay ok' for t in ['팀장승인', '관리팀승인', '대표승인']}, **{t: 'btn small primary pay bad' for t in ['팀장반려', '관리팀반려', '대표반려']}}
 
@@ -45,6 +46,8 @@ def mark(t):
         return '<span class="lines-tbl"><span class="%s">%s</span></span>' % (PAY[t], t)
     if t == '조정':
         return '<span class="adjust-tag">조정</span>'
+    if t in SIGN:
+        return '<span class="%s">%s</span>' % (SIGN[t], t)
     if t in GAP:  # 표의 금액·업체 아래
         return '<span class="sub gap">%s</span>' % t
     return chip(CHIP[t], t)

@@ -145,7 +145,7 @@
   --touch-cell: 36px;     /* 휴대폰에서 옆으로 미는 표 안의 단추·입력 칸·정렬 단추 높이: 줄이 지나치게 높아지지 않게 한 단계 작게 */
   --tab-h: 56px;          /* 휴대폰 아래쪽 메뉴 높이(「전체」 목록이 그 위에 뜬다) */
 }
-/* 화면 폭 기준(760·900·1100·1300·1440px)은 @media 가 변수를 못 써 숫자로 적는다.
+/* 화면 폭 기준(760·900·1100·1270·1300·1500px)은 @media 가 변수를 못 써 숫자로 적는다.
    값과 뜻은 src/lib/breakpoints.ts 한 곳이고, tests/breakpoints.test.ts 가 여기 숫자가 그 값과 같은지 검사한다.
    좁은 폭(max-width) 규칙에는 screen 을 꼭 적는다: A4 세로는 인쇄 창의 여백을 빼면 690~720px 이라, 안 적으면 휴대폰 모양이 종이에 섞인다.
    종이에도 쓸 규칙만 print 를 함께 적고 그 시험의 PAPER_OK 에 까닭을 남긴다. */
@@ -543,7 +543,7 @@ th.grp { padding: 3px; border-bottom-color: var(--cell-grp); }
 .chip.no { color: var(--muted); white-space: nowrap; }
 /* 바로가기 버튼 묶음(균형-13): 같은 폭 세 칸 + 아래 줄 「실행가·페이먼트 등록」 전체. 예전엔 버튼마다 폭·색이 달라 계단처럼 3층으로 쌓였다 */
 /* 바로가기(균형-13): 위 줄 견적·완료보고서·복사는 글자 폭대로(가운데 칸이 글자만큼, 양옆이 남은 폭을 나눔 → 글자가 단추 밖으로 안 나감),
-   아래 줄은 자주 쓰는 「실행가·페이먼트 등록」 하나를 주 단추(파랑)로 칸 전체 폭에. 132px은 1440px 화면에서 표가 상자 안에 드는 폭(가로 밀림 없음) */
+   아래 줄은 자주 쓰는 「실행가·페이먼트 등록」 하나를 주 단추(파랑)로 칸 전체 폭에. 132px은 메뉴를 펼친 1500px 화면에서 표가 상자 안에 드는 폭(가로 밀림 없음) */
 td.row-actions.go { width: 132px; min-width: 132px; }
 td.row-actions.go > .go-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 3px; margin: 0; }
 td.row-actions.go .go-grid > * { margin: 0; min-width: 0; }
@@ -1214,7 +1214,7 @@ td.n.plus { color: var(--ok-text); }
 /* ───── 페이먼트 표: 줄마다 바로 저장하는 단추 ───── */
 .lines-tbl td.row-actions { white-space: nowrap; }
 /* 아래쪽 안내(components/Toast): 띄우는 곳이 여럿이어도 한 자리에 쌓는다. 실행가 화면의 아래 자리(.line-dock)가 있으면 그 위로 올린다 */
-.toasts { position: fixed; left: 50%; bottom: calc(24px + var(--dock-h, 0px)); transform: translateX(-50%); z-index: var(--z-bar); display: flex; flex-direction: column; gap: 8px; width: max-content; max-width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 48px - var(--dock-h, 0px)); overflow: auto; pointer-events: none; }
+.toasts { position: fixed; left: 50%; bottom: calc(24px + var(--dock-h, 0px)); transform: translateX(-50%); z-index: var(--z-bar); display: flex; flex-direction: column; gap: 8px; width: max-content; max-width: min(640px, calc(100vw - 32px)); max-height: calc(100vh / var(--big, 1) - 48px - var(--dock-h, 0px)); overflow: auto; pointer-events: none; }
 .toasts > .row-toast { pointer-events: auto; }
 .row-toast { display: block; margin: 0; white-space: normal; border: 1px solid currentColor; box-shadow: var(--sh-pop); font-size: var(--f-lead); line-height: var(--l20); }
 /* 다시 채우지 못한 내용 (components/leftOver): 옮겨 적을 때까지 닫지 않으므로 길면 안에서 넘겨 본다 */
@@ -1229,9 +1229,9 @@ td.n.plus { color: var(--ok-text); }
 .line-dock .row-toast > span { min-width: 0; }
 .row-toast-note { display: block; font-weight: 700; }
 /* 아래 자리 높이만큼, 키보드로 옮겨 간 칸이 그 뒤에 숨지 않게 */
-html { scroll-padding-bottom: calc(var(--dock-h, 0px) + var(--toast-h, 0px)); }
+html { scroll-padding-bottom: calc((var(--dock-h, 0px) + var(--toast-h, 0px)) * var(--big, 1)); }
 /* 화면 아래에 떠 있는 안내(Toast)가 있는 동안 그 높이만큼 쪽 끝을 비운다: 끝까지 내려도 겹쳐 표시한 노란 칸이 안내에 가려 있지 않게 */
-@media screen { body { padding-bottom: var(--toast-h, 0px); } }
+@media screen { body { padding-bottom: calc(var(--toast-h, 0px) * var(--big, 1)); } }
 .lines-tbl tr[inert], .lines-tbl tbody[inert] { opacity: .6; }
 .row-toast-x { margin-left: 10px; border: 0; background: none; color: inherit; font: inherit; font-size: var(--f-mbtn); cursor: pointer; padding: 0 2px; }
 @media screen and (max-width: 760px) { .row-toast-x { position: relative; } .row-toast-x::after { content: ""; position: absolute; inset: -10px -12px; } } /* 손가락으로 누를 자리 */
@@ -1260,7 +1260,7 @@ html { scroll-padding-bottom: calc(var(--dock-h, 0px) + var(--toast-h, 0px)); }
 }
 /* 표에서 고르는 분류 칸: 대분류는 고르기, 소분류는 고르거나 직접 적기. '기타' 대분류는 이름 칸이 아래에 붙는다 */
 .lines-tbl td.pick select.cell.in { width: 100%; height: 25px; padding: 2px 18px 2px 5px; font-size: var(--f-body); }
-/* 폭이 모자라면 금액·업체명보다 분류 칸을 먼저 줄인다(1280px·메뉴를 펼친 1440px 에서 표가 옆으로 밀리지 않게). 자리가 남으면 표가 저절로 넓힌다. 줄여 잘린 이름은 title 로 본다 */
+/* 폭이 모자라면 금액·업체명보다 분류 칸을 먼저 줄인다(1280px·메뉴를 펼친 1500px 에서 표가 옆으로 밀리지 않게). 자리가 남으면 표가 저절로 넓힌다. 줄여 잘린 이름은 title 로 본다 */
 .lines-tbl td.pick :is(select, input).cell.in { min-width: 108px; }
 /* 수량·일 칸은 좁게 해 분류 이름이 덜 잘리게 한다 */
 .lines-tbl td.few { width: 52px; }
@@ -1637,10 +1637,10 @@ dialog:not([open]) { display: none; }
 .cal-day > a.h { position: relative; z-index: var(--z-cell); }
 @media screen and (min-width: 761px) {
   /* 흰 상자를 창 아래까지 늘리고, 달력이 남은 높이를 채운다. 더 줄일 수 없으면(크게 보기, 아주 낮은 창) 그때만 스크롤 */
-  .main:has(> .box > .cal) { display: flex; flex-direction: column; align-self: start; box-sizing: border-box; min-height: calc(100vh / var(--big, 1) - var(--top-h)); padding-bottom: 10px; } /* 왼쪽 메뉴가 창보다 길어도(관리팀) 달력은 창에 맞춘다 */
+  .main:has(> .box > .cal) { display: flex; flex-direction: column; align-self: start; box-sizing: border-box; min-height: calc(100vh / var(--big, 1) - var(--top-h)); padding-bottom: 6px; } /* 왼쪽 메뉴가 창보다 길어도(관리팀) 달력은 창에 맞춘다 */
   .main > .box:has(> .inbox) { padding-top: 10px; }
-  .main > .box:has(> .cal) { flex: 1 0 auto; padding-bottom: 10px; gap: 8px; }
-  .cal-mon { flex: 1 0 auto; grid-template-rows: auto; grid-auto-rows: minmax(62px, 1fr); }
+  .main > .box:has(> .cal) { flex: 1 0 auto; padding-bottom: 6px; gap: 6px; }
+  .cal-mon { flex: 1 0 auto; grid-template-rows: auto; grid-auto-rows: minmax(61px, 1fr); }
   .cal-mon .cal-dow { padding: 3px 6px; }
   .cal-clock { flex: 1 0 auto; }
   .cal-week { --day-h: 22px; --ev-h: 19px; container: cal-week / size; grid-template-rows: var(--day-h) repeat(auto-fill, var(--ev-h)); min-height: 0; }
@@ -1910,17 +1910,42 @@ tr.arrived > td { background: var(--pick); }
 }
 
 /* 모든 화면의 안내(SiteNotes): 시험 기간·공지는 위, 예전 인트라넷 자료 시각은 맨 아래 */
-.flash.site-note { border-radius: var(--r-in); margin-bottom: 8px; color: var(--fg); overflow-wrap: break-word; } /* 공지에 긴 주소를 적어도 화면 밖으로 나가지 않게 */
-.flash.site-note.trial { background: var(--warn-soft); }
-.flash.site-note.notice { background: var(--pick-soft); }
+/* 공지·시험 기간은 한 모양: 예전 연한 바탕은 눈에 띄지 않아 진한 파랑으로 하고 글자가 흐르게 한다(사용자 요청 12-30 23:16·23:23) */
+.flash.site-note { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; border-radius: var(--r-in); background: var(--act); color: var(--on-fill); overflow-wrap: break-word; } /* 공지에 긴 주소를 적어도 화면 밖으로 나가지 않게 */
+.site-note > b { flex: none; padding: 1px 9px; border-radius: var(--r-pill); background: var(--on-fill); color: var(--act-text); }
+.note-flow { flex: 1; min-width: 0; overflow: hidden; }
+.note-run { display: flex; width: max-content; min-width: 200%; animation: note-run 0s 1.5s linear infinite; }
+.note-run > span { flex: 1 0 auto; min-width: 50%; padding-right: 80px; white-space: nowrap; }
+/* 단추를 누른 뒤 남는 초점이나 휴대폰의 남는 :hover 로 접은 뒤에도 멈춰 있지 않게 가려 적는다 */
+.site-note:has(:focus-visible) .note-run { animation-play-state: paused; }
+@media (hover: hover) { .site-note:hover .note-run { animation-play-state: paused; } }
+@keyframes note-run { to { transform: translateX(-50%); } }
+.note-more { flex: none; width: 28px; height: 28px; margin: -5px -6px -5px 0; padding: 0; border: 0; border-radius: var(--r-in); background: none; box-shadow: none; color: inherit; cursor: pointer; }
+.note-more::before { content: ""; display: block; width: 7px; height: 7px; margin: -3px auto 0; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.note-more:focus-visible { outline-color: currentColor; } /* 초점 테두리의 파랑은 파란 띠 위에서 보이지 않는다 */
+.site-note[data-open] .note-more::before { margin-top: 4px; transform: rotate(225deg); }
+.site-note[data-open] .note-run { display: block; width: auto; min-width: 0; animation: none; }
+.site-note[data-open] .note-run > span { white-space: pre-line; padding: 0; }
+@media screen and (max-width: 760px) { .note-more { width: var(--touch); height: var(--touch); margin: -10px -12px -10px -6px; } }
+@media (prefers-reduced-motion: reduce) {
+  .note-run { display: block; width: auto; min-width: 0; }
+  .note-run > span { white-space: pre-line; padding: 0; }
+  .note-run > span + span, .note-more { display: none; }
+}
 .source-note { margin: 8px 2px 0; font-size: var(--f-body); color: var(--muted); }
 .source-note.bad { color: var(--note-bad); font-weight: 600; }
 html[data-pop] :is(.site-note, .source-note) { display: none; }
 
-/* 크게 보기(불편-56): 12px 를 14px 로, 단추·칸도 같은 비율로. 휴대폰 폭은 이미 커서 바꾸지 않는다 */
+/* PC 화면의 크기: 기본 1.07배(표 글씨 12px → 12.8px), 「크게 보기」(불편-56) 1.17배(14px). 단추·칸도 같은 비율로 커진다.
+   배율은 여기 한 곳(기본값은 breakpoints.ts 의 pcZoom 과 같아야 한다). 휴대폰은 이미 크고 종이는 용지에 맞춘 크기라 걸지 않는다.
+   화면 틀(.shell) 밖(body 바로 아래)에 뜨는 것도 여기 적는다. 틀 안에 놓인 작은 창(CalDialog)은 이미 커져 있어 body > 로 가른다. 자리를 스크립트로 적는 것은 lib/pageZoom.ts 로 나눈다 */
 @media screen and (min-width: 761px) {
-  .shell[data-big] { --big: 1.17; zoom: var(--big); min-height: calc(100vh / var(--big)); }
+  @supports (zoom: 1) { :root { --big: 1.07; } :root:has(.shell[data-big]) { --big: 1.17; } } /* zoom 을 모르는 옛 브라우저는 커지지 않으므로 자리 계산도 배율 없이 */
+  :is(.shell, body > :is(.toasts, .ask-dialog, .why-box, .line-drag), body > .fv :is(.fv-head, .fv-side, .fv-stage > :is(p, .fv-fail))) { zoom: var(--big); }
+  .shell { min-height: calc(100vh / var(--big, 1)); }
 }
+/* 창이 이보다 좁으면(1366 화면의 125% 확대 = 1093px 등) 키운 만큼, 메뉴를 펼쳐 둔 사람의 표가 옆으로 밀린다. 기본 배율을 걸지 않는다. 직접 고른 「크게 보기」는 그대로 */
+@media screen and (max-width: 1270px) { :root { --big: 1; } }
 
 /* 표 머리글 붙이기(불편-85). 어느 쪽인지는 ScrollCue 가 표 폭을 재서 적는다.
    page = 옆으로 넘치지 않는 표: 틀이 따로 굴러가지 않게 해(overflow visible) 창을 내릴 때 머리글이 창 위에 붙는다.
@@ -1970,7 +1995,7 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
    칸 차례는 components/ListCols.tsx. 폭을 적지 않은 칸(행사명 같은 긴 글)이 남는 폭을 모두 받는다.
    좁아지는 기준은 창 폭(@media)이 아니라 표 상자의 폭(@container list)이다. 메뉴를 펼쳤는지, 「크게 보기」를 켰는지에 따라 같은 창에서도 자리가 다르다.
    화면(761px 이상)에서만 상자를 list 로 두므로 휴대폰 카드와 종이에는 아래 규칙이 걸리지 않는다. 표 상자마다 합이 드는지는 tests/list-cols-1229.test.ts 가 1px 씩 센다.
-   --grow: 1440px 창(상자 1207px)보다 넓은 만큼. 일부 칸이 나눠 받는다 */
+   --grow: 표 상자가 1207px보다 넓은 만큼. 일부 칸이 나눠 받는다 */
 @media screen and (min-width: 761px) { .tbl-wrap:has(> table > .list-cols) { container: list / inline-size; } }
 @container list (width > 0px) {
   :is(.cols-projects, .cols-payments, .cols-cards, .cols-carry, .cols-partners, .cols-clients, .cols-ledger, .cols-gaps, .cols-mismatch, .cols-audit) { --grow: max(0px, 100cqw - 1207px); }
@@ -2136,7 +2161,7 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
 @container list (max-width: 929px) {
   .cols-inpay td.due .due-edit { grid-template-columns: auto; justify-items: center; }
 }
-/* 상자 1029px 이하: 1093px 창(1366 화면의 125% 확대), 1440px 창에서 「크게 보기」 */
+/* 상자 1029px 이하: 1093px 창(1366 화면의 125% 확대), 1440px 창에서 메뉴를 펼치고 「크게 보기」 */
 @container list (max-width: 1029px) {
   :is(.cols-projects, .cols-payments, .cols-cards, .cols-carry, .cols-partners, .cols-ledger) :is(td, th):not(.n) { padding-left: 1px; padding-right: 1px; }
   .cols-projects :is(td, th).n { padding-right: 2px; }

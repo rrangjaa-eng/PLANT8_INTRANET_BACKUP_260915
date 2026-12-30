@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 
-/** 「크게 보기」: PC 화면의 글자·단추를 크게(불편-56). 기본 크기는 그대로고, 고른 것은 이 브라우저의 쿠키에 남는다. 휴대폰은 이미 커서 없다 */
+/** 「크게 보기」: PC 화면의 글자·단추를 크게(불편-56). 배율은 globals.css 의 --big. 고른 것은 이 브라우저의 쿠키에 남는다. 휴대폰은 이미 커서 없다 */
 export function BigToggle({ on }: { on: boolean }) {
   const [big, setBig] = useState(on);
   function toggle() {
