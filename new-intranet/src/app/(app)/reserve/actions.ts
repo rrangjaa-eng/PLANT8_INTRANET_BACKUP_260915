@@ -14,6 +14,7 @@ import { cutoverDone } from "@/lib/cutover";
 import { won } from "@/lib/money";
 import type { Member } from "@/lib/roles";
 import { parseYmd, isoOf } from "@/lib/dates";
+import { extraChange } from "@/lib/invoices";
 import { removalEffect, RESERVE_MAX, SAME_OK, USE_KINDS, USE_STATES, type UseKind, type UseState } from "@/lib/reserveRules";
 import {
   addReserve, addUse, deleteBill, deleteReserve, deleteUse, fixUse, getReserve, insertBill, needBill, needReserve, sameInvoiceLine, setUseState, updateBill, updateReserve,
@@ -23,11 +24,6 @@ import {
 
 const money = (fd: FormData, k: string, label: string, min = 1) => intOf(fd.get(k), label, { min, max: RESERVE_MAX });
 
-/** 「이관」으로 연 화면이 보내는 「프로젝트:항목의 발행일」. 이관 원본 프로젝트를 다른 것으로 바꿨으면 쓰지 않는다 */
-function movedDay(fd: FormData, pro: number | null): Pick<BillInput, "moved_day"> {
-  const m = /^(\d+):(\d{4}-\d{2}-\d{2})?$/.exec(str(fd, "moved_day", 30));
-  return m && Number(m[1]) === pro ? { moved_day: m[2] ?? "" } : {};
-}
 function billOf(fd: FormData): BillInput {
   const client_num = num(fd, "client_num");
   if (!client_num) throw new FormError("클라이언트를 선택해 주세요.");
@@ -62,12 +58,18 @@ export async function saveBill(fd: FormData) {
     if (!(await firstTime(fd))) redirect(withMsg("/reserve?tab=each", "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const b = billOf(fd);
     const r = reserveOf(fd);
-    const id = await insertBill(me, { ...b, ...movedDay(fd, b.moved_from) }, [r], async (c, billId, ids) => {
+    let said = "등록했습니다.";
+    const id = await insertBill(me, { ...b, move: str(fd, "move", 40) }, [r], async (c, billId, ids, out) => {
       await audit(me, { kind: "reserve", action: "추가", num: billId, pro: b.moved_from, title: "리저브 계산서", after: b }, c);
       await audit(me, { kind: "reserve", action: "추가", num: ids[0], pro: r.from_pro_num, title: `PO별 리저브 ${r.po_no}`.trim(), after: { bill_id: billId, ...r } }, c);
-      keepResult("등록했습니다.", `/reserve/bill/${billId}`);
+      if (out) {
+        const [was, is] = extraChange(out.before.invoice_extra, out.after.invoice_extra);
+        await audit(me, { kind: "project", action: "수정", num: out.after.pro_num, pro: out.after.pro_num, title: out.after.project_name ?? "", before: { ...out.before, invoice_extra: was }, after: { ...out.after, invoice_extra: is }, note: `계산서 항목 ${won(out.sum)}원을 「리저브」로 이관함` }, c);
+        said = `등록했습니다. 프로젝트의 계산서 발행에서 ${won(out.sum)}원을 뺐습니다.`;
+      }
+      keepResult(said, `/reserve/bill/${billId}`);
     }, str(fd, SAME_OK, 20000));
-    redirect(withMsg(`/reserve/bill/${id}`, "등록했습니다."));
+    redirect(withMsg(`/reserve/bill/${id}`, said));
   }, "/reserve/new");
 }
 

@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 vi.mock("react", async (real) => ({ ...(await real<typeof import("react")>()), ...(await import("./runHooks")).hooks }));
-vi.mock("@/app/(app)/clients/actions", () => ({ registerClient: async () => ({}) }));
+vi.mock("@/app/(app)/clients/actions", () => ({ registerClient: async () => ({ ok: true, msg: "등록했습니다.", pick: { code: "ef", name: "다" } }) }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({}), usePathname: () => "", useSearchParams: () => new URLSearchParams() }));
 
@@ -14,8 +14,10 @@ import { CLIENT_SET } from "@/components/ActionForm";
 import { InvoiceRows } from "@/components/InvoiceRows";
 import { groupsOf, keptOf } from "@/components/keepGroup";
 import { ClientFields } from "@/components/ProjectPairs";
+import { AskDialog } from "@/components/AskDialog";
+import { ClashNote } from "@/components/ClashNote";
 import { SameBillBox, SameBillCheck } from "@/components/SameBills";
-import { moveDay, moveUrl, sameMark, type SameBill } from "@/lib/reserveRules";
+import { sameMark, type SameBill } from "@/lib/reserveRules";
 import { mount } from "./runHooks";
 
 const bill = (id: number, x: Partial<SameBill> = {}): SameBill => ({ id, client_num: 1, client_code: "ab", client: "가", date: "2026-12-01", total: 100, reserves: [{ po: "", amount: 100 }], pros: [], from: "직접 등록", ...x });
@@ -87,6 +89,19 @@ describe("프로젝트의 클라이언트 칸은 값이 정해질 때마다 알�
     const b = open("ab"), was = b.said();
     expect(groupsOf(b.form as never)[0].g.put(kept.orig, kept.mine, kept.open)).toBe(true);
     expect([b.on.field("client").props.value, b.said()]).toEqual(["cd", was + 1]);
+    // 그사이 남이 다른 클라이언트로 바꿨을 때 「그 값으로」
+    const c = open("");
+    groupsOf(c.form as never)[0].g.put(kept.orig, kept.mine, kept.open);
+    const at = c.said();
+    c.on.part(ClashNote)!.props.onTake();
+    expect([c.on.field("client").props.value, c.said()]).toEqual(["", at + 1]);
+  });
+  it("「새로 등록」한 클라이언트가 골라질 때", async () => {
+    const a = open("ab"), first = a.said();
+    a.on.all().find((e) => e.type === "button" && e.props.children === "새로 등록")!.props.onClick();
+    a.on.part(AskDialog)!.props.actions.props.onClick();
+    await vi.waitFor(() => expect(a.on.field("client").props.value).toBe("ef"));
+    expect(a.said()).toBe(first + 1);
   });
 });
 it("「계산서 등록」·「계산서 수정」의 체크 칸: 이름은 same_ok 값 그대로 서버가 읽고, 체크해야 저장된다", async () => {
@@ -101,8 +116,4 @@ it("「계산서 등록」·「계산서 수정」의 체크 칸: 이름은 same
   // 목록이 바뀌면 새 칸이 되어 체크가 풀린다
   const key = (hits: SameBill[]) => (SameBillCheck({ hits }).props as { children: { key: string } }).children.key;
   expect(key([bill(1)])).not.toBe(key([bill(1), bill(2)]));
-});
-it("「이관」 주소의 항목: 발행일이 없는 항목도 가리킬 수 있다", () => {
-  expect([moveUrl(3), moveUrl(3, "2026-12-01"), moveUrl(3, "")]).toEqual(["/reserve/new?moved=3", "/reserve/new?moved=3&line=2026-12-01", "/reserve/new?moved=3&line=none"]);
-  expect([moveDay("2026-12-01"), moveDay("none")]).toEqual(["2026-12-01", ""]);
 });

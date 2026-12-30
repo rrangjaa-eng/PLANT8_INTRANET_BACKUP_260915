@@ -22,10 +22,10 @@ import { correctUse, editBill, saveBill, saveUse } from "@/app/(app)/reserve/act
 import { saveProject } from "@/app/(app)/projects/actions";
 import { carryBasis, carryGap, ledgerCalc, REASON_RESERVE_MISSING, REASON_RESERVE_PLANNED, REASON_UNEXPLAINED, reserveYear, salesByBasis, type ReserveUsed } from "@/lib/carryRules";
 import { exec, one, pool, rows } from "@/lib/db";
-import { billedTotalOf, billedTotalSql, invoiceItems, invoiceTotalOf } from "@/lib/invoices";
+import { billedTotalOf, billedTotalSql, invoiceExtra, invoiceItems, invoiceTotalOf, readInvoices } from "@/lib/invoices";
 import { newOnceToken } from "@/lib/onceToken";
 import { getProject, listProjects, projectSeen, PROJECT_VER, rejectProject, setProjectFlag } from "@/lib/repo/projects";
-import { addUse, billVer, deleteUse, fixUse, getBill, getReserve, insertBill, insertBillIn, listReserves, listUses, manualReserveLines, projectUses, reserveTargetVer, sameBillList, setUseState, verOfUse } from "@/lib/repo/reserve";
+import { addUse, billVer, deleteUse, fixUse, getBill, getReserve, insertBill, insertBillIn, listReserves, listUses, manualReserveLines, moveGroups, projectUses, reserveTargetVer, sameBillList, setUseState, verOfUse } from "@/lib/repo/reserve";
 import { closeBlock, moveStateOf, SAME_OK, sameBills, sameLeft, sameMark, type SameBill } from "@/lib/reserveRules";
 import type { Member } from "@/lib/roles";
 import { applySchema } from "@/lib/schema";
@@ -36,15 +36,18 @@ import { dbUp } from "./dbUp";
 
 describe("리저브 2단계 규칙 (DB 없음)", () => {
   const inv = [{ money: "7,000,000", date: "2027.03.10" }];
-  it("이관 상태: 전환 뒤에는 계산서 칸을 비워야 「이관 완료」이고, 남겨 두면 매출이 두 번 들어가므로 따로 알린다", () => {
-    const s = (noted: number, sum: number, after: boolean, count = 1) => moveStateOf({ noted, sum, after, count });
-    expect([s(100, 100, false), s(100, 0, false), s(100, 60, false)]).toEqual(["이관 완료", "금액 다름", "금액 다름"]);
-    expect([s(100, 100, true), s(100, 0, true), s(100, 60, true), s(60, 100, true)]).toEqual(["계산서 항목 정리 필요", "이관 완료", "계산서 항목 정리 필요", "금액 다름"]);
-    expect([s(0, 100, true, 0), s(0, 0, false, 0)]).toEqual(["미이관", "미이관"]);
-    expect(s(0, 0, true, 0)).toBe("이관할 항목 없음");
-    // 발행일이 여러 개인 프로젝트에서 하나만 이관했다
-    expect(moveStateOf({ noted: 60, sum: 100, after: true, count: 1, rest: true })).toBe("일부 미이관");
-    expect(moveStateOf({ noted: 60, sum: 0, after: true, count: 1, rest: true })).toBe("이관 완료");
+  it("이관 상태: 전환 뒤에는 프로젝트에 남은 항목이 곧 이관하지 않은 항목이고, 전환 전에는 금액으로 견준다", () => {
+    const s = (noted: number, sum: number, after: boolean, count = 1) => moveStateOf({ noted, sum, after, count, left: sum > 0 });
+    expect([s(100, 100, false), s(100, 0, false), s(100, 60, false), s(0, 100, false, 0), s(0, 0, false, 0)]).toEqual(["이관 완료", "금액 다름", "금액 다름", "미이관", "미이관"]);
+    expect([s(100, 0, true), s(100, 60, true), s(0, 100, true, 0), s(0, 0, true, 0)]).toEqual(["이관 완료", "일부 미이관", "미이관", "이관할 항목 없음"]);
+  });
+  it("이관할 계산서: 발행일이 같은 항목은 한 장, 발행일이 없으면 항목마다 한 장이고, 합계가 0원 이하면 이관할 수 없다. 내용이 바뀌면 지문도 바뀐다", () => {
+    const g = (money: string[], date: string[], x: { invoice_extra?: string } = {}) => moveGroups(readInvoices({ invoice_money: JSON.stringify(money), invoice_date: JSON.stringify(date), ...x }));
+    const all = g(["1,000", "2,000", "3,000", "4,000", "-500", "0"], ["2026.11.20", "", "2026-11-20", "", "2026.12.01", "2026.12.02"]);
+    expect(all.map((x) => [x.sum, x.items.length])).toEqual([[4000, 2], [2000, 1], [4000, 1]]);
+    expect(new Set(all.map((x) => x.mark)).size).toBe(3);
+    expect(g(["1,001"], ["2026.11.20"])[0].mark).not.toBe(g(["1,000"], ["2026.11.20"])[0].mark);
+    expect(moveGroups({ items: [{ money: "1", date: "" }], broken: true } as never)).toEqual([]);
   });
   it("같은 계산서 확인: 클라이언트와 발행일이 같거나 같은 프로젝트에서 나온 계산서를 금액과 상관없이 모두 보이고, 본 것과 달라지면 다시 묻는다", () => {
     const b = (id: number, x: Partial<SameBill> = {}): SameBill => ({ id, client_num: 1, client_code: "ab", client: "가", date: "2026-12-01", total: 100, reserves: [{ po: "", amount: 100 }], pros: [], from: "직접 등록", ...x });
@@ -375,8 +378,16 @@ describe("리저브 2단계 (로컬 DB)", () => {
       expect((await send([{ money: "10,000,000", date: "2026-12-01", memo: "가".repeat(195), cut: "3,000,000" }])).error).toMatch(/메모/);
       expect(await mine()).toEqual([]);
     });
-    const moveIt = (total: number, date = "2026-11-20", moved: number | null = pro, ok = "") =>
-      act(saveBill, { client_num: String(cli), issue_date: date, total: String(total), amount: String(total), bill_memo: "", memo: "", po_no: "", from_pro_num: "", moved_from: moved ? String(moved) : "", [SAME_OK]: ok }, (fd) => { const t = newOnceToken(); tokens.push(t); fd.set("_once", t); });
+    const moveIt = (total: number, date = "2026-11-20", moved: number | null = null, ok = "", more: Record<string, string> = {}) =>
+      act(saveBill, { client_num: String(cli), issue_date: date, total: String(total), amount: String(total), bill_memo: "", memo: "", po_no: "", from_pro_num: "", moved_from: moved ? String(moved) : "", [SAME_OK]: ok, ...more }, (fd) => { const t = newOnceToken(); tokens.push(t); fd.set("_once", t); });
+    /** 예전 리저브 프로젝트의 계산서 항목 */
+    const lines = (list: [string, string][]) => exec("UPDATE fone_project SET project_name = '[26997] __t이단계 리저브', invoice_money = ?, invoice_date = ?, invoice_price = ? WHERE pro_num = ?",
+      [JSON.stringify(list.map((x) => x[0])), JSON.stringify(list.map((x) => x[1])), list.reduce((s, x) => s + Number(x[0].replace(/,/g, "")), 0), pro]);
+    const manual = async () => (await manualReserveLines()).find((x) => x.pro_num === pro);
+    const marks = async () => Object.fromEntries((await manual())!.groups.map((g) => [g.sum, g.mark]));
+    const left = async () => readInvoices((await getProject(pro))!).items.map((i) => i.money);
+    /** 「이관」으로 연 화면이 보내는 것 */
+    const move = async (mark: string, total: number, date = "2026-11-20") => moveIt(total, date, pro, await checked(date), { move: mark });
     const rename = (name: string) => exec("UPDATE fone_project SET project_name = ? WHERE pro_num = ?", [`[26997] ${name}`, pro]);
     it("예전 리저브 프로젝트는 「이관」만 쓴다: 전체든 일부든 전환을 막는다", async (ctx) => {
       if (!up) return ctx.skip();
@@ -385,90 +396,72 @@ describe("리저브 2단계 (로컬 DB)", () => {
       expect(await mine()).toEqual([]);
       expect(invoiceTotalOf((await getProject(pro))!)).toBe(7_000_000);
     });
-    it("같은 프로젝트에서 다시 이관하면 발행일·금액이 달라도 묻고, 확인하면 등록한다. 전환 전에는 1단계 동작 그대로다", async (ctx) => {
+    it("「이관」을 저장하면 그 발행일의 항목만 프로젝트에서 빠지고, 남은 항목은 발행처·메모까지 그대로다. 프로젝트 변경 기록도 남는다", async (ctx) => {
       if (!up) return ctx.skip();
-      await rename("__t이단계 리저브");
-      expect((await moveIt(10_000_000)).error).toBe("");
-      expect((await moveIt(7_000_000)).error).toMatch(ASK);
-      expect((await moveIt(5_000_000, "2026-11-21")).error).toMatch(ASK);
-      const ok = await checked("2026-11-21");
-      expect((await moveIt(5_000_000, "2026-11-21", pro, ok)).error).toBe("");
-      // 앞에서 확인한 값으로는 그 뒤에 등록된 것을 지나칠 수 없다
-      expect((await moveIt(5_000_000, "2026-11-21", pro, ok)).error).toMatch(ASK);
-      await after(false);
-      expect((await moveIt(7_000_000)).error).toBe("");
+      await lines([["1,000", "2026.11.20"], ["2,000", ""], ["3,000", "2026.11.20"], ["5,000", "2026.12.01"]]);
+      await exec("REPLACE INTO app_invoice_extra (pro_num, items, updated_at) VALUES (?, ?, NOW())", [pro, invoiceExtra([{ money: "1,000", date: "2026.11.20", issuer: "빠짐" }, { money: "5,000", date: "2026.12.01", issuer: "남음", memo: "남은 메모" }])]);
+      const m = await marks();
+      expect(Object.keys(m)).toEqual(["2000", "4000", "5000"]);
+      const r = await move(m[4000], 9_000, "2026-12-01"); // 처음 받은 금액으로 늘리고 발행일을 고쳐도 옮기는 항목은 같다
+      expect([r.error, r.msg]).toEqual(["", "등록했습니다. 프로젝트의 계산서 발행에서 4,000원을 뺐습니다."]);
+      expect(readInvoices((await getProject(pro))!).items).toEqual([{ money: "2,000", date: "" }, { money: "5,000", date: "2026.12.01", issuer: "남음", memo: "남은 메모" }]);
+      expect(invoiceTotalOf((await getProject(pro))!)).toBe(7_000);
+      const log = await one<{ detail: string }>("SELECT detail FROM app_audit_log WHERE kind = 'project' AND pro_num = ? ORDER BY id DESC LIMIT 1", [pro]);
+      expect(JSON.stringify(log?.detail)).toMatch(/4,000원을 「리저브」로 이관함/);
+      expect((await move(m[2000], 2_000)).error).toBe("");
+      expect(moveStateOf({ noted: 11_000, sum: 5_000, count: 2, left: true, after: true })).toBe("일부 미이관");
+      expect((await move(m[5000], 5_000)).error).toBe("");
+      expect([await left(), (await manual())!.groups]).toEqual([[], []]);
     });
-    it("이관한 뒤 행사명을 바꿔도 전환할 때 이관한 계산서를 묻고, 이관한 날까지의 항목이 남아 있으면 「기존 수기 입력분」에 보인다", async (ctx) => {
+    it("화면에서 본 항목이 그사이 바뀌었거나 이미 이관되었거나 행사명이 바뀌었으면 아무것도 저장하지 않는다", async (ctx) => {
       if (!up) return ctx.skip();
-      await rename("__t이단계 리저브");
-      expect((await moveIt(10_000_000, "2026-11-19")).error).toBe("");
-      await exec("UPDATE app_reserve_bill SET created_at = '2026-12-20 10:00:00' WHERE client_num = ?", [cli]);
+      await lines([["1,000", "2026.11.20"], ["2,000", "2026.12.01"]]);
+      const m = await marks();
+      await lines([["1,500", "2026.11.20"], ["2,000", "2026.12.01"]]);
+      expect((await move(m[1000], 1_500)).error).toMatch(/그사이 바뀌었거나/);
+      expect([await left(), await mine()]).toEqual([["1,500", "2,000"], []]);
+      // 두 창에서 같은 항목을 이관한다
+      const both = await Promise.all([move(m[2000], 2_000), move(m[2000], 2_000)]);
+      expect(both.filter((r) => !r.error).length).toBe(1);
+      expect((await move(m[2000], 2_000)).error).toMatch(/이미 이관/);
+      expect([await left(), (await mine()).length]).toEqual([["1,500"], 1]);
+      const now = await marks();
       await rename("__t이단계행사");
-      expect((await send([{ money: "7,000,000", date: "2026-11-20", cut: "3,000,000" }])).error).toMatch(ASK);
-      const shown = async () => (await manualReserveLines()).some((x) => x.pro_num === pro);
-      expect(await shown()).toBe(true); // 발행일을 고쳐 이관했어도 남은 항목이 보인다
-      await after(false);
-      expect(await shown()).toBe(false);
-      await after(true);
-      // 항목을 비우고 다른 행사로 쓰면, 이관한 뒤에 발행한 그 행사의 계산서는 보이지 않는다
-      expect((await send([{ money: "2,000,000", date: "2026-12-25" }])).error).toBe("");
-      expect(await shown()).toBe(false);
-      expect((await send([{ money: "2,000,000", date: "2026-12-25", cut: "500,000", ok: await checked("2026-12-25") }])).error).toBe("");
+      expect((await move(now[1500], 1_500)).error).toMatch(/그사이 바뀌었거나/);
+      expect(await left()).toEqual(["1,500"]);
     });
-    it("발행일이 여러 개인 예전 프로젝트: 아직 이관하지 않은 발행일의 항목을 알려 준다", async (ctx) => {
+    it("항목 합계보다 작은 금액으로는 이관할 수 없다(차액이 매출에서 사라진다). 다른 까닭으로 거절되어도 항목은 그대로다", async (ctx) => {
       if (!up) return ctx.skip();
-      await exec(`UPDATE fone_project SET project_name = '[26997] __t이단계 리저브', invoice_money = '["1,000","2,000","3,000"]', invoice_date = '["2026.11.20","2026.11.20","2026.12.01"]', invoice_price = 6000 WHERE pro_num = ?`, [pro]);
-      const rest = async () => (await manualReserveLines()).find((x) => x.pro_num === pro)!.rest.map((i) => i.amount);
-      expect(await rest()).toEqual([1000, 2000, 3000]);
-      expect((await moveIt(3000)).error).toBe("");
-      expect(await rest()).toEqual([3000]);
+      await lines([["7,000", "2026.11.20"]]);
+      const m = await marks();
+      expect((await move(m[7000], 6_999)).error).toMatch(/7,000원\)보다 작습니다/);
+      expect((await moveIt(7_000, "2026-11-20", pro, "", { move: m[7000], amount: "8000" })).error).not.toBe("");
+      expect((await moveIt(7_000, "2026-11-20", null, "", { move: m[7000] })).error).toMatch(/그사이 바뀌었거나/);
+      expect([await left(), await mine()]).toEqual([["7,000"], []]);
     });
-    describe("이관한 항목은 계산서에 적어 둔 것으로 본다(계산서의 발행일로 짐작하지 않는다)", () => {
-      const lines = (dates: string[]) => exec("UPDATE fone_project SET project_name = '[26997] __t이단계 리저브', invoice_money = ?, invoice_date = ?, invoice_price = ? WHERE pro_num = ?",
-        [JSON.stringify(dates.map((_, i) => String((i + 1) * 1000))), JSON.stringify(dates), dates.length * 1000, pro]);
-      const rest = async () => (await manualReserveLines()).find((x) => x.pro_num === pro)!.rest.map((i) => i.amount);
-      /** 「이관」으로 연 화면이 보내는 것 */
-      const move = async (day: string, date: string, from = pro) =>
-        act(saveBill, { client_num: String(cli), issue_date: date, total: "1000", amount: "1000", bill_memo: "", memo: "", po_no: "", from_pro_num: "", moved_from: String(pro), moved_day: `${from}:${day}`, [SAME_OK]: await checked(date) }, (fd) => { const t = newOnceToken(); tokens.push(t); fd.set("_once", t); });
-      it("발행일이 없는 항목만 있어도 이관할 항목으로 나오고, 이관하면 남지 않는다", async (ctx) => {
-        if (!up) return ctx.skip();
-        await lines([""]);
-        expect(await rest()).toEqual([1000]);
-        expect((await move("", "2026-12-07")).error).toBe("");
-        expect(await rest()).toEqual([]);
-      });
-      it("발행일이 있는 항목과 없는 항목이 섞여 있고, 발행일을 고쳐 이관해도 하나씩 줄어든다. 나중에 계산서의 발행일을 고쳐도 그대로다", async (ctx) => {
-        if (!up) return ctx.skip();
-        await lines(["2026.11.20", "", "2026.12.01"]);
-        expect((await move("2026-11-20", "2026-12-01")).error).toBe("");
-        expect(await rest()).toEqual([2000, 3000]);
-        const id = (await mine())[0].bill_id;
-        expect((await act(editBill, { id: String(id), _ver: billVer((await getBill(id))!), client_num: String(cli), issue_date: "2026-12-03", total: "1000", bill_memo: "", moved_from: String(pro) })).error).toBe("");
-        expect(await rest()).toEqual([2000, 3000]);
-        expect((await move("", "2026-12-08")).error).toBe("");
-        expect(await rest()).toEqual([3000]);
-        // 「이관」으로 열지 않고 원본 프로젝트만 골라도, 하나 남은 항목이면 그것이다
-        expect((await moveIt(3000, "2026-12-09", pro, await checked("2026-12-09"))).error).toBe("");
-        expect(await rest()).toEqual([]);
-      });
-      it("다른 프로젝트의 「이관」 화면에서 원본을 바꿨으면 그 항목으로 적지 않고, 전환 전에는 적지 않는다", async (ctx) => {
-        if (!up) return ctx.skip();
-        await lines(["2026.11.20", "2026.12.01"]);
-        const day = async () => (await one<{ d: string | null }>("SELECT moved_day d FROM app_reserve_bill WHERE client_num = ? ORDER BY id DESC LIMIT 1", [cli]))!.d;
-        expect((await move("2026-12-01", "2026-11-20", pro + 1)).error).toBe("");
-        expect(await day()).toBe("2026-11-20");
-        await after(false);
-        expect((await move("2026-12-01", "2026-11-20")).error).toBe("");
-        expect(await day()).toBeNull();
-      });
-      it("이관한 뒤 행사명을 바꾼 프로젝트에서는 이관한 뒤에 발행한 새 행사의 계산서를 이관할 항목으로 보지 않는다", async (ctx) => {
-        if (!up) return ctx.skip();
-        await lines(["2026.11.20", "2026.12.01", "2027.03.01"]);
-        expect((await move("2026-11-20", "2026-11-20")).error).toBe("");
-        await exec("UPDATE app_reserve_bill SET created_at = '2026-12-20 10:00:00' WHERE client_num = ?", [cli]);
-        await rename("__t이단계행사");
-        expect(await rest()).toEqual([2000]);
-      });
+    it("계산서 항목이 남은 프로젝트는 「계산서 등록」·「계산서 수정」에서 이관 원본으로 고를 수 없고, 항목이 없으면 고를 수 있다. 전환 전에는 1단계 동작 그대로다", async (ctx) => {
+      if (!up) return ctx.skip();
+      await lines([["7,000", "2026.11.20"]]);
+      expect((await moveIt(7_000, "2026-11-20", pro)).error).toMatch(/「이관」으로 등록/);
+      expect((await moveIt(7_000, "2026-11-20")).error).toBe("");
+      const id = (await mine())[0].bill_id;
+      const edit = async () => act(editBill, { id: String(id), _ver: billVer((await getBill(id))!), client_num: String(cli), issue_date: "2026-11-20", total: "7000", bill_memo: "", moved_from: String(pro) });
+      expect((await edit()).error).toMatch(/「이관」으로 등록/);
+      await after(false);
+      expect((await moveIt(7_000, "2026-11-20", pro, "", { move: (await marks())[7000] })).error).toBe("");
+      expect(await left()).toEqual(["7,000"]);
+      await after(true);
+      await lines([]);
+      expect((await edit()).error).toBe("");
+      expect((await moveIt(9_000, "2026-12-20", pro, await checked("2026-12-20"))).error).toBe("");
+    });
+    it("이관하는 동안 다른 창에서 그 프로젝트를 저장하면 나중 저장은 받지 않는다", async (ctx) => {
+      if (!up) return ctx.skip();
+      await lines([["7,000,000", "2026.11.20"]]);
+      const page = await open();
+      expect((await move((await marks())[7000000], 7_000_000)).error).toBe("");
+      expect((await send([{ money: "7,000,000", date: "2026-11-20" }], page, "__t이단계 리저브")).error).not.toBe("");
+      expect(await left()).toEqual([]);
     });
     it("다른 저장이 리저브를 등록하는 동안 온 전환은 그 저장이 끝난 뒤의 계산서를 보고 묻는다", async (ctx) => {
       if (!up) return ctx.skip();
@@ -500,7 +493,8 @@ describe("리저브 2단계 (로컬 DB)", () => {
     it("계산서 수정: 클라이언트·발행일·이관 원본을 바꿔 새로 관련된 계산서가 생길 때만 묻고, 줄인 금액은 프로젝트에 입력하도록 알린다", async (ctx) => {
       if (!up) return ctx.skip();
       await moveIt(1_000, "2026-11-20", null);
-      await moveIt(5_000, "2026-11-21");
+      await lines([]);
+      await moveIt(5_000, "2026-11-21", pro);
       const id = (await mine()).find((r) => r.amount === 5_000)!.bill_id;
       const edit = async (v: Record<string, string>) => act(editBill, { id: String(id), _ver: billVer((await getBill(id))!), client_num: String(cli), issue_date: "2026-11-21", total: "5000", bill_memo: "", moved_from: String(pro), ...v });
       expect(await edit({ bill_memo: "메모만" })).toEqual({ msg: "저장했습니다.", error: "" });

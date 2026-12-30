@@ -156,12 +156,12 @@ async function ProjectTab({ me }: { me: Awaited<ReturnType<typeof requireUser>> 
   );
 }
 
-/** 기존 수기 입력분(2026 이후 프로젝트): 장부에 이관했는지 금액으로 견준다. 프로젝트 계산서 칸은 전환 뒤 이관을 마치고 정리한다 */
+/** 기존 수기 입력분(2026 이후 프로젝트). 전환 뒤에는 남은 항목이 곧 이관하지 않은 항목이다. 0원 이하만 남아 이관할 수 없으면 「계산서 수정」으로 보낸다 */
 async function ManualTab() {
   const [list, after] = await Promise.all([manualReserveLines(), cutoverDone()]);
   return (
     <>
-      <p className="muted">행사명에 Reserve·리저브가 포함된 2026년 이후 프로젝트입니다. {after ? "이관한 뒤 프로젝트의 계산서 항목까지 비우면 이관 완료입니다." : "계산서를 등록할 때 「이관 원본 프로젝트」로 선택하면 이관 완료로 봅니다."}</p>
+      <p className="muted">행사명에 Reserve·리저브가 포함된 2026년 이후 프로젝트입니다. {after ? "「이관」으로 등록한 계산서 항목은 프로젝트에서 빠집니다." : "계산서를 등록할 때 「이관 원본 프로젝트」로 선택하면 이관 완료로 봅니다."}</p>
       <div className="tbl-wrap">
         <table>
           <thead><tr><th>프로젝트</th><th>클라이언트</th><th>계산서 내역</th><th className="n">계산서 합계</th><th className="n">이관액</th><th>이관 여부</th><th><span className="sr">처리</span></th></tr></thead>
@@ -169,7 +169,7 @@ async function ManualTab() {
             {list.map((p) => {
               const sum = p.items.reduce((s, i) => s + i.amount, 0);
               const noted = p.moved;
-              const state = moveStateOf({ noted, count: p.moved_n, sum, after, rest: p.rest.length > 0 });
+              const state = moveStateOf({ noted, count: p.moved_n, sum, after, left: p.items.some((i) => i.amount) });
               return (
                 <tr key={p.pro_num ?? 0}>
                   <td><Link href={`/projects/${p.pro_num}/lines`}>{shownName(p.project_name)}</Link></td>
@@ -178,7 +178,7 @@ async function ManualTab() {
                   <td className="n">{won(sum)}</td>
                   <td className="n">{noted ? won(noted) : "-"}</td>
                   <td>{state === "이관 완료" || state === "이관할 항목 없음" ? state : <span className="error">{state}</span>}</td>
-                  <td>{((state !== "이관할 항목 없음" && p.moved_n === 0) || state === "일부 미이관") && <Link className="btn mini" href={moveUrl(p.pro_num, after ? p.rest[0]?.day : undefined)}>이관</Link>}{(state === "계산서 항목 정리 필요" || state === "일부 미이관") && <Link className="btn mini" href={`/projects/${p.pro_num}/edit`}>계산서 수정</Link>}</td>
+                  <td>{(after ? p.groups.length > 0 : p.moved_n === 0) && <Link className="btn mini" href={moveUrl(p.pro_num, after ? p.groups[0].mark : undefined)}>이관</Link>}{after && !p.groups.length && state.endsWith("미이관") && <Link className="btn mini" href={`/projects/${p.pro_num}/edit`}>계산서 수정</Link>}</td>
                 </tr>
               );
             })}

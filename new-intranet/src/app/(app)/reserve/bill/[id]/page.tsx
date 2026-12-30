@@ -43,8 +43,11 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
   if (!b) redirect(withMsg("/reserve?tab=each", BILL_GONE, "error")); // PO별 리저브 화면과 같다
   const list = await listReserves({ bill: id });
   const [clients, projects, manual, same] = admin ? await Promise.all([clientChoices(), projectChoices(), manualReserveLines(), sameBillList()]) : [[], [], [], []];
+  // 전환 뒤에는 계산서 항목이 남은 프로젝트를 이관 원본으로 고를 수 없다(「이관」으로만 옮긴다)
+  const done = admin && (await cutoverDone());
+  const origins = done ? manual.filter((m) => !m.items.some((i) => i.amount)) : manual;
   // 전환 뒤에는 이관·전환한 금액이 프로젝트 계산서 항목에서 빠져 있다. 리저브만 지우면 그 금액이 어디에도 남지 않는다
-  const lost = admin && (b.moved.pro_num !== null || list.some((r) => r.from_pro_num !== null)) && (await cutoverDone());
+  const lost = admin && (b.moved.pro_num !== null || list.some((r) => r.from_pro_num !== null)) && done;
   const back = `/reserve/bill/${id}`;
   const rest = b.total - b.reserved;
   return (
@@ -117,8 +120,8 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
                 <label className="span2">이관 원본 프로젝트
                   <select name="moved_from" defaultValue={b.moved.pro_num === null ? "" : String(b.moved.pro_num)}>
                     <option value="">없음(새로 받은 리저브)</option>
-                    {b.moved.pro_num !== null && !manual.some((m) => m.pro_num === b.moved.pro_num) && <option value={b.moved.pro_num}>{shownName(b.moved.project_name) || `#${b.moved.pro_num}`}</option>}
-                    {manual.map((m) => <option key={m.pro_num} value={m.pro_num ?? ""}>{shownName(m.project_name)}</option>)}
+                    {b.moved.pro_num !== null && !origins.some((m) => m.pro_num === b.moved.pro_num) && <option value={b.moved.pro_num}>{shownName(b.moved.project_name) || `#${b.moved.pro_num}`}</option>}
+                    {origins.map((m) => <option key={m.pro_num} value={m.pro_num ?? ""}>{shownName(m.project_name)}</option>)}
                   </select>
                 </label>
                 <label className="span2">메모<input name="bill_memo" maxLength={300} defaultValue={b.memo} /></label>

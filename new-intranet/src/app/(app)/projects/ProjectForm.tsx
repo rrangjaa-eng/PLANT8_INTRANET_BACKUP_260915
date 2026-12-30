@@ -76,7 +76,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const reserving = p && can && mgmt && amountOnly && st.reserveOn && isAdminTeam(me);
   const toReserve = !reserving ? {}
     : !(await isManualReserve(p.pro_num)) ? { cut: { pro: p.pro_num, list: await sameBillList() } }
-    : (await manualReserveLines()).filter((m) => m.pro_num === p.pro_num && m.rest.length).map((m) => ({ moveHref: moveUrl(p.pro_num, m.rest[0].day) }))[0] ?? {};
+    : (await manualReserveLines()).filter((m) => m.pro_num === p.pro_num && m.groups.length).map((m) => ({ moveHref: moveUrl(p.pro_num, m.groups[0].mark) }))[0] ?? {};
   return (
     <>
     {/* 이월 단추는 따로 둔 폼으로 보낸다: 수정 폼 안의 제출 단추가 되면 Enter 키가 「저장」 대신 이월을 누르게 된다 */}
