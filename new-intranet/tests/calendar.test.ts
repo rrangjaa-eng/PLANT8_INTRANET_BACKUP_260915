@@ -24,7 +24,7 @@ vi.mock("@/lib/session", async () => {
 import { removeEvent, saveEvent } from "@/app/(app)/inbox/actions";
 import { holidaysOf } from "@/lib/holidays";
 import { addMonth, calKinds, editsEvent, monthOf, placeWeek, seesEvent, timeOnDay, weeksOf, type CalOwner } from "@/lib/calendarRules";
-import { calVer, eventProjects, getEvent, linkedProject, listCalendar, unlinkNativeProjects, unlinkProject, type CalEvent } from "@/lib/repo/calendar";
+import { calVer, eventProjects, getEvent, linkedProject, listCalendar, unlinkProject, type CalEvent } from "@/lib/repo/calendar";
 import { renameSubteam } from "@/lib/repo/members";
 import { getProject, projectDeleteSeen } from "@/lib/repo/projects";
 import { removeProject } from "@/app/(app)/projects/actions";
@@ -32,7 +32,6 @@ import { listAudit } from "@/lib/audit";
 import { parseDetail } from "@/lib/auditLabels";
 import { exec, one, pool, rows, tx } from "@/lib/db";
 import { newOnceToken } from "@/lib/onceToken";
-import { NATIVE_ID_START } from "@/lib/paymentTables";
 import { applySchema } from "@/lib/schema";
 import { getSettings } from "@/lib/settings";
 import type { Member } from "@/lib/roles";
@@ -323,20 +322,11 @@ describe("저장", () => {
     expect((await get(id)).pro_num).toBe(p1);
   });
 
-  it("프로젝트를 지우면 일정은 남고 연결만 풀린다. 전환 때는 새 인트라넷에서만 만든 프로젝트의 연결만 풀린다", async () => {
+  it("프로젝트를 지우면 일정은 남고 연결만 풀린다", async () => {
     await add(a1, { pro_num: p1 });
     const id = await last();
     expect((await tx((c) => unlinkProject(p1, c))).map((e) => e.id)).toEqual([id]);
     expect((await get(id)).pro_num).toBeNull();
-    const c = await pool().getConnection();
-    try {
-      await c.beginTransaction();
-      await exec("UPDATE app_calendar SET pro_num = ? WHERE id = ?", [NATIVE_ID_START + 7, id], c);
-      const kept = (await exec("INSERT INTO app_calendar (kind, title, start_date, end_date, pro_num, by_id, created_at, updated_at) VALUES ('일정', '예전 행사', '2031-03-10', '2031-03-10', 7, ?, NOW(), NOW())", [a1.neo_id], c)).insertId;
-      await unlinkNativeProjects(c);
-      expect((await getEvent(id, adm, c))?.pro_num).toBeNull();
-      expect((await getEvent(kept, adm, c))?.pro_num).toBe(7);
-    } finally { await c.rollback(); c.release(); }
   });
 
   it("팀 이름을 바꾸면 그 팀 일정도 함께 바뀐다", async () => {

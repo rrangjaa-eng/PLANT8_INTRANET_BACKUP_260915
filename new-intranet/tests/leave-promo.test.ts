@@ -9,12 +9,14 @@ vi.mock("nodemailer", () => ({ default: { createTransport: () => ({ sendMail }) 
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { PromoNotice } from "@/app/(app)/leave/PromoNotice";
+import { audit, diffRows } from "@/lib/audit";
 import { addDaysIso, kstTodayIso } from "@/lib/dates";
 import { exec, one, pool, rows } from "@/lib/db";
 import { DAY } from "@/lib/leaveRules";
 import { sendLeavePaperMail } from "@/lib/mail";
 import { bookVer, dueOf, leaveBook, startLeave } from "@/lib/repo/leave";
 import {
+  paperLog,
   beginMail, checkPlan, claimMail, getPaper, gotDate, givePaper, MAIL_BUSY, mailing, mailVer, myPapers, noteMail, paperPage, paperVer, parsePick, planDaysIn, promoBoard, readPaper, rowKey, saveCompanyDays, seesPaper, sendPapers, sentPapers, submitPlan, type PromoRow,
 } from "@/lib/repo/leavePromo";
 import { RESTORE_LOST_MARK } from "@/lib/restoreHold";
@@ -318,5 +320,25 @@ describe("사용촉진 문서", () => {
     await exec("INSERT INTO app_audit_log (created_at, actor_id, kind, action, title, detail) VALUES (NOW(), '__t_pm_adm', 'leave', '추가', ?, ?)", [title, JSON.stringify({ values: { doc_no: "촉진 27-0777" } })]);
     try { expect((await send1()).doc_no).toBe(778); }
     finally { await exec("DELETE FROM app_audit_log WHERE title = ?", [title]); }
+  });
+
+  it("신청 사유·메모에 적힌 문서번호는 세지 않고, 고친 기록의 문서번호는 센다", async () => {
+    await start(a, 2);
+    const title = "__t_pm 사유", add = (detail: object) => exec("INSERT INTO app_audit_log (created_at, actor_id, kind, action, title, detail) VALUES (NOW(), '__t_pm_adm', 'leave', '수정', ?, ?)", [title, JSON.stringify(detail)]);
+    try {
+      await add({ values: { doc_no: "촉진 27-0500", reason: '사용촉진 27-99999999999, "doc_no":"촉진 27-0900"' } });
+      await add({ changes: diffRows({ doc_no: null, memo: null }, { doc_no: "촉진 27-0600", memo: "촉진 27-1231 대상" }) });
+      expect((await send1()).doc_no).toBe(601);
+    } finally { await exec("DELETE FROM app_audit_log WHERE title = ?", [title]); }
+  });
+
+  it("전환이 보낸 문서를 비워도 변경 기록에 남은 번호는 다시 쓰지 않는다", async () => {
+    await start(a, 2);
+    const send = async () => (await sendPapers(adm, 1, [pick((await mine(1, OPEN))!)], (c, x) => audit(adm, { kind: "leave", action: "추가", num: x.after.id, title: "__t_pm 전환 앞 발송", after: paperLog(x.after) }, c), OPEN)).sent[0];
+    try {
+      const old = await send();
+      await exec("DELETE FROM app_leave_paper WHERE id = ?", [old.id]);
+      expect((await send()).doc_no).toBe(old.doc_no! + 1);
+    } finally { await exec("DELETE FROM app_audit_log WHERE title = '__t_pm 전환 앞 발송'"); }
   });
 });

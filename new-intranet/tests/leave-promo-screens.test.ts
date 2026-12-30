@@ -19,6 +19,7 @@ vi.mock("@/lib/settings", async (orig) => {
 
 import { sendPaperAction } from "@/app/(app)/leave/promo/actions";
 import { exec, one, pool } from "@/lib/db";
+import { withMsg } from "@/lib/form";
 import { DAY } from "@/lib/leaveRules";
 import type { Member } from "@/lib/roles";
 import { applySchema } from "@/lib/schema";
@@ -31,6 +32,7 @@ let up = false, paper = 0;
 const clean = async () => {
   await exec("DELETE D FROM app_leave_paper_day D JOIN app_leave_paper P ON P.id = D.paper_id WHERE P.neo_id IN (?)", [ids]);
   for (const t of ["app_leave_paper", "app_leave_lot", "app_leave_member", "fone_member"]) await exec(`DELETE FROM ${t} WHERE neo_id IN (?)`, [ids]);
+  await exec("DELETE FROM app_audit_log WHERE actor_id IN (?)", [ids]); // 남은 문서번호는 다음 발송 번호에 이어진다
 };
 beforeAll(async () => {
   up = await dbUp();
@@ -56,6 +58,14 @@ const show = async (page: keyof typeof PAGE, me: Member, q: Record<string, strin
 const rows = (html: string, name: string) => html.split("<tr").filter((x) => x.includes(name));
 
 describe("사용촉진 화면", () => {
+  it("없는 문서와 볼 수 없는 문서의 주소는 안내와 함께 연차 화면으로 보낸다: 전환으로 비운 문서의 링크가 메일에 남는다", async (t) => {
+    if (!up) return t.skip();
+    const to = `redirect ${withMsg("/leave", "문서가 없습니다.", "error")}`;
+    await expect(show("paper", adm, {}, { id: "999999999" })).rejects.toThrow(to);
+    await expect(show("paper", fresh, {}, { id: String(paper) })).rejects.toThrow(to);
+    // 대표의 /leave 는 안내를 버리고 직원별 연차로 넘기므로 바로 그 화면으로 보낸다
+    await expect(show("paper", who("대표", "대표"), {}, { id: "999999999" })).rejects.toThrow(`redirect ${withMsg("/leave/members", "문서가 없습니다.", "error")}`);
+  });
   it("부여 전인 직원은 고를 수 없고 부여 화면으로 잇는다. 회신 기한이 지난 직원은 지났다고 보인다", async (t) => {
     if (!up) return t.skip();
     const s = await show("promo", adm), d = rows(s, due.neo_name!)[0];

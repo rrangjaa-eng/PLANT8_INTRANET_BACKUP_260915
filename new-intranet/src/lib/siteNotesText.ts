@@ -10,13 +10,13 @@ export type SourceNote = { text: string; bad: boolean };
 export type SiteNotes = { blocked: string | null; trial: string | null; notice: string | null; source: SourceNote | null };
 
 /**
- * 전환 전 모든 화면 위에 늘 있는 안내(불편-7·48). 어느 글을 보일지는 syncPace 가 정하고, 전환이 끝나면 저절로 사라진다. 남는 것은 cutover.ts CUTOVER_KEEP 과 맞춘다.
+ * 전환 전 모든 화면 위에 늘 있는 안내(불편-7·48). 어느 글을 보일지는 syncPace 가 정하고, 전환이 끝나면 저절로 사라진다. 삭제된다고 이름을 적은 것은 모두 전환이 비우거나 예전 인트라넷 것으로 바꾸는 것이다(남는 것도 있으므로 「모두」라고 하지 않는다).
  * 전환 때문에 저장이 막힌 동안(예약·진행·멈춤)에는 예전 인트라넷에도 입력하면 안 되므로 TRIAL_STOP 을 보인다
  */
 // 「시험 기간」은 띠의 표(SiteNotes)가 말하므로 글에서 되풀이하지 않는다
-const trialText = (where: string, what: string) => `${where} 새 인트라넷에만 입력한 ${what} 전환할 때 삭제됩니다(업체의 은행·계좌번호·예금주 제외).`;
-export const TRIAL_NOTE = trialText("프로젝트·페이먼트·법인카드·업체·클라이언트는 예전 인트라넷에 입력해 주세요.", "이 자료는");
-export const TRIAL_STOP = trialText("전환이 끝날 때까지 예전 인트라넷과 새 인트라넷 모두 입력도 결재도 하지 마세요.", "프로젝트·페이먼트·법인카드·업체·클라이언트는");
+const trialText = (where: string) => `${where} 새 인트라넷에만 입력한 프로젝트·페이먼트·법인카드·캘린더·리저브·연차는 전환할 때 삭제됩니다.`;
+export const TRIAL_NOTE = trialText("프로젝트·페이먼트·법인카드·업체·클라이언트는 예전 인트라넷에 입력해 주세요.");
+export const TRIAL_STOP = trialText("전환이 끝날 때까지 예전 인트라넷과 새 인트라넷 모두 입력도 결재도 하지 마세요.");
 
 /** 관리팀 공지(불편-119). 종료일은 그날까지 보이고, 비워 두면 지울 때까지 보인다 */
 export function noticeText(st: Pick<Settings, "notice" | "noticeUntil">, todayIso: string): string | null {

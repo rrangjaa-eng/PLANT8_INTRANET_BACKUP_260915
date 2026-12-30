@@ -268,21 +268,6 @@ describe("두 번 눌림 방지 표", () => {
     expect(await hits(t)).toBe(1);
   });
 
-  it("전환 때 남는 자료(리저브 장부)를 만드는 저장은 표에 그 표시를 저장과 함께 적는다. 리저브 등록은 모두 그렇게 부른다", async (ctx) => {
-    if (!up) return ctx.skip();
-    for (const kept of [true, false]) {
-      const t = fresh();
-      await reply([], async () => {
-        await firstTime(form(t), { kept });
-        await tx((c) => exec(`INSERT INTO ${HIT} (token) VALUES (?)`, [t], c));
-        return { ok: true, msg: "" };
-      });
-      expect(await one("SELECT kept, made_url FROM app_submit_token WHERE token = ?", [t])).toEqual({ kept: kept ? 1 : 0, made_url: null });
-    }
-    const src = fs.readFileSync("src/app/(app)/reserve/actions.ts", "utf8");
-    expect(src.match(/firstTime\(fd, \{ kept: true \}\)/g)?.length).toBe(src.match(/firstTime\(/g)?.length);
-  });
-
   it("같은 표가 동시에 두 번 와도 한 번만 저장된다", async (ctx) => {
     if (!up) return ctx.skip();
     const t = fresh();

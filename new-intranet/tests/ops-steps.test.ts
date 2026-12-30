@@ -176,11 +176,6 @@ describe("전환 스크립트(cutover.sh)가 기다리다 끊겼을 때", () => 
     expect(blind).toContain("켜져 있는지 확인하지 못했습니다");
     expect(blind).not.toContain("15분마다 살핍니다");
   });
-  it("남는 것 안내에 리저브 장부가 있고, 모두 사라진다고 하지 않는다", () => {
-    const sh = read("deploy/cutover.sh");
-    expect(sh).toMatch(/리저브 장부[^\n]*그대로 남고/);
-    expect(sh).not.toContain("모두 사라지고");
-  });
 });
 
 /** setup-sync.sh 를 토큰·꼬리표를 기억하는 가짜 gcloud 로 돌린다. dir 를 다시 주면 앞 실행의 상태에서 이어진다 */

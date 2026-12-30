@@ -20,7 +20,7 @@ import { reply, run } from "@/lib/action";
 import { recentEditors } from "@/lib/audit";
 import * as Members from "@/lib/repo/members";
 import { applySchema, MIGRATE_LOCK } from "@/lib/schema";
-import { CUTOVER_WIPE, getCutover, savesBlocked } from "@/lib/cutover";
+import { getCutover, savesBlocked } from "@/lib/cutover";
 import { HOLD_SUFFIX } from "@/lib/restoreHold";
 import { applySchemaOnStart } from "@/instrumentation-node";
 import { reqCut } from "./cutover-req";
@@ -144,18 +144,6 @@ describe("저장을 시작한 사람과 되살리는 중", () => {
     await expect(run(null, fn, "/x", { duringCutover: true })).rejects.toThrow("NEXT_REDIRECT");
     expect(fn).not.toHaveBeenCalled();
     expect(await run(null, fn, "/x", { duringCutover: true, duringRestore: true })).toBe(1);
-  });
-});
-
-describe("전환 때 비우는 두 번 눌림 방지 표", () => {
-  it("남는 리저브 장부를 만든 표는 남기고 나머지만 비운다", async (ctx) => {
-    if (!up) return ctx.skip();
-    await admin!.query(`CREATE TABLE IF NOT EXISTS \`${DB}\`.app_submit_token LIKE \`${SRC}\`.app_submit_token`);
-    await exec("INSERT INTO app_submit_token (token, created_at, made_url) VALUES ('a', NOW(), '/reserve/bill/3'), ('b', NOW(), '/projects/7'), ('c', NOW(), NULL)");
-    await exec("INSERT INTO app_submit_token (token, created_at, kept) VALUES ('d', NOW(), 1)"); // 저장은 됐는데 주소를 못 적은 리저브 등록
-    const w = CUTOVER_WIPE.find((x) => x.table === "app_submit_token")!;
-    await exec(`DELETE FROM app_submit_token WHERE ${w.where}`);
-    expect(await rows("SELECT token FROM app_submit_token ORDER BY token")).toEqual([{ token: "a" }, { token: "d" }]);
   });
 });
 
