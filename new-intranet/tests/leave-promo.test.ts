@@ -9,7 +9,7 @@ vi.mock("nodemailer", () => ({ default: { createTransport: () => ({ sendMail }) 
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { PromoNotice } from "@/app/(app)/leave/PromoNotice";
-import { audit } from "@/lib/audit";
+import { audit, diffRows } from "@/lib/audit";
 import { addDaysIso, kstTodayIso } from "@/lib/dates";
 import { exec, one, pool, rows } from "@/lib/db";
 import { DAY } from "@/lib/leaveRules";
@@ -327,7 +327,7 @@ describe("사용촉진 문서", () => {
     const title = "__t_pm 사유", add = (detail: object) => exec("INSERT INTO app_audit_log (created_at, actor_id, kind, action, title, detail) VALUES (NOW(), '__t_pm_adm', 'leave', '수정', ?, ?)", [title, JSON.stringify(detail)]);
     try {
       await add({ values: { doc_no: "촉진 27-0500", reason: '사용촉진 27-99999999999, "doc_no":"촉진 27-0900"' } });
-      await add({ changes: { doc_no: ["", "촉진 27-0600"], memo: ["", "촉진 27-1231 대상"] } });
+      await add({ changes: diffRows({ doc_no: null, memo: null }, { doc_no: "촉진 27-0600", memo: "촉진 27-1231 대상" }) });
       expect((await send1()).doc_no).toBe(601);
     } finally { await exec("DELETE FROM app_audit_log WHERE title = ?", [title]); }
   });

@@ -78,10 +78,15 @@ describe("모든 화면의 안내", () => {
     expect([j.trial, j.source]).toEqual([TRIAL_STOP, null]);
     expect(j.blocked).toContain("전환이 예약되어 있어");
   });
-  it("시험 기간 안내는 새 인트라넷에만 입력한 자료가 모두 삭제된다고 알리고, 남는 것을 따로 적지 않는다", () => {
+  it("시험 기간 안내가 삭제된다고 적은 것은 전환이 비우거나 바꾸는 것이고, 남는 것이 있으므로 「모두」라고 하지 않는다", async () => {
+    const { CUTOVER_KEEP, CUTOVER_WIPE } = await vi.importActual<typeof import("@/lib/cutover")>("@/lib/cutover"), wiped = CUTOVER_WIPE.map((x) => x.label).join(" ");
     for (const t of [TRIAL_NOTE, TRIAL_STOP]) {
-      expect(t).toMatch(/ 새 인트라넷에만 입력한 자료는 전환할 때 모두 삭제됩니다\.$/);
-      expect(t).not.toContain("제외");
+      const said = t.match(/ 새 인트라넷에만 입력한 ([^ ]+)는 전환할 때 삭제됩니다\.$/)![1].split("·");
+      expect(said).toEqual(["프로젝트", "페이먼트", "법인카드", "캘린더", "리저브", "연차"]);
+      for (const x of said.slice(3)) {
+        expect(wiped, x).toContain(x);
+        expect(CUTOVER_KEEP, x).not.toContain(x);
+      }
     }
   });
   it("틀은 처음 값만 그리지 않고 다시 묻는 안내를 쓴다", () => {

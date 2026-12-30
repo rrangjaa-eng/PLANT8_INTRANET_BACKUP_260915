@@ -238,7 +238,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
           /* data-nokeep: 확인 글자는 지금 보이는 자료를 보고 적는 것이라 되돌아온 화면에 다시 채우지 않는다. 그사이 대상 자료가 바뀌었을 수 있다(5차 검토 30) */
           <ActionForm action={requestCutoverAction} data-nokeep>
             <p>
-              <b>지금까지 새 인트라넷에서 시험 삼아 입력·수정한 업무 자료가 모두 사라지고</b>, 예전 인트라넷의 마지막 자료와 cafe24 인트라넷(2025·2026) 자료로 바뀝니다. <b>시험 자료는 되돌릴 수 없습니다.</b>
+              <b>지금까지 새 인트라넷에서 시험 삼아 입력·수정한 업무 자료가 사라지고</b>, 예전 인트라넷의 마지막 자료와 cafe24 인트라넷(2025·2026) 자료로 바뀝니다. <b>시험 자료는 되돌릴 수 없습니다.</b>
             </p>
             <ol>
               <li>예전 인트라넷과 새 인트라넷 입력을 모두 멈추고 <b>{CUTOVER_QUIET_MIN}분 이상</b> 기다립니다.</li>

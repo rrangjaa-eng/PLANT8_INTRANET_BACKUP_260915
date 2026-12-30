@@ -16,6 +16,8 @@ import { holdPicked } from "./eventExtra";
 import { holdMemberById, leadersByKey } from "./members";
 
 export const LEAVE_CLOSED = "연차 메뉴가 닫혀 있습니다.";
+/** 연차의 첫 화면. 대표의 /leave 는 직원별 연차로 다시 넘기며 안내를 버리므로, 안내를 붙여 보낼 때는 이 주소를 쓴다 */
+export const leaveHome = (me: Member) => (isCeo(me) ? "/leave/members" : "/leave");
 export const LEAVE_GONE = "신청 내역이 없습니다. 화면을 새로 불러와 주세요.";
 
 export type LotRow = { id: number; neo_id: string; kind: "부여" | "시작" | "추가" | "공제"; grant_key: string | null; from_date: string; to_date: string; q: number; reason: string; memo: string; by_name: string; created_at: string };
