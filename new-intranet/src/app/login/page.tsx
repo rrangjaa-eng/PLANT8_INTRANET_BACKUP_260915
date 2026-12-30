@@ -2,8 +2,7 @@ import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/session";
 import { safePath, sp } from "@/lib/form";
 import { loginAction } from "./actions";
-import { homePath } from "@/lib/device";
-import { WidthHint } from "@/components/WidthHint";
+import { HOME } from "@/lib/home";
 import { ActionForm } from "@/components/ActionForm";
 import { PasswordInput } from "@/components/PasswordInput";
 import { sessionEndText } from "@/lib/sessionEnd";
@@ -13,7 +12,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const q = sp(await searchParams);
   const next = safePath(q.next, "");
   const me = await currentUser();
-  if (me) redirect(next || (await homePath(me)));
+  if (me) redirect(next || HOME);
   const ended = sessionEndText(q.expired);
   return (
     <div className="login">
@@ -27,7 +26,6 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           </div>
         )}
         <input type="hidden" name="next" value={next} />
-        <WidthHint />
         <label htmlFor="id">아이디</label>
         <input id="id" name="id" autoComplete="username" required autoFocus maxLength={45} />
         <label htmlFor="pass">비밀번호</label>

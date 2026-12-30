@@ -180,9 +180,9 @@ describe("되살리는 동안 서버 동작 (로컬 DB)", () => {
     if (!up) return ctx.skip();
     await mark(HOLD_SUFFIX, true);
     vi.spyOn(console, "log").mockReturnValue(undefined);
-    const login = (pass: string) => moved(loginAction(fd({ id: ID, pass, narrow: "1" })));
+    const login = (pass: string) => moved(loginAction(fd({ id: ID, pass })));
     const before = await state();
-    expect(await login(PASS)).toBe("/inbox");
+    expect(await login(PASS)).toBe("/projects");
     expect(at.started).toHaveLength(1);
     for (let i = 0; i < LOGIN_LOCK_AT - 1; i++) expect(await login("wrong")).toContain("맞지 않습니다");
     expect(await login("wrong")).toContain("되살리는 중에");
@@ -191,7 +191,7 @@ describe("되살리는 동안 서버 동작 (로컬 DB)", () => {
     expect(await state()).toBe(before);
     // 끝나면 DB 의 셈만 본다
     await mark(HOLD_SUFFIX, false);
-    expect(await login(PASS)).toBe("/inbox");
+    expect(await login(PASS)).toBe("/projects");
     expect(await state()).not.toBe(before);
   });
 });

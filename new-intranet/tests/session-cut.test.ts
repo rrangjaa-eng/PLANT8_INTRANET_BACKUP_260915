@@ -41,7 +41,7 @@ const wipe = async () => {
 const login = async (pass: string) => {
   jar.v = undefined;
   const fd = new FormData();
-  fd.set("id", ID); fd.set("pass", pass); fd.set("narrow", "0");
+  fd.set("id", ID); fd.set("pass", pass);
   await loginAction(fd).catch((e) => { if (!(e instanceof Moved)) throw e; });
 };
 const oldCookie = async (iat: number) => {

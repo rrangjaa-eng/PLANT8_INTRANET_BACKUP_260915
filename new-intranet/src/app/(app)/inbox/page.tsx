@@ -12,7 +12,7 @@ import { InFlightProSection, InFlightSection, PaySection, ProSection, ReturnedPr
 export const metadata = { title: "결재 대기" };
 
 /**
- * 결재 대기(휴대폰 첫 화면, 결재할 것이 있으면 PC도): 내가 지금 승인·반려할 수 있는 페이먼트와 프로젝트, 반려되어 돌아온 내 페이먼트·프로젝트,
+ * 결재 대기: 내가 지금 승인·반려할 수 있는 페이먼트와 프로젝트, 반려되어 돌아온 내 페이먼트·프로젝트,
  * 내가 올려 결재 중인 페이먼트·프로젝트, 그리고 관리팀에게만 팀장이 없어 멈춘 프로젝트·페이먼트를 모아 보여 준다.
  * 무엇을 모으는지는 load.ts, 묶음마다 그리는 것은 parts.tsx.
  */

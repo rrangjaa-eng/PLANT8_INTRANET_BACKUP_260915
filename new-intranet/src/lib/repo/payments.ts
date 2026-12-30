@@ -572,7 +572,7 @@ async function readPayments(c: Db, f: PaymentFilter, m: Member, offset: number, 
   );
   return { list, total: Number(all_?.n ?? 0), sum: Number(all_?.s ?? 0) };
 }
-/** 조건에 맞는 페이먼트 수만 (메뉴의 결재 대기 건수·첫 화면 정하기) */
+/** 조건에 맞는 페이먼트 수만 (메뉴의 결재 대기 건수) */
 export async function countPayments(f: PaymentFilter, m: Member): Promise<number> {
   const w = where(f, m);
   return Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num WHERE ${w.sql}`, w.params))?.n ?? 0);

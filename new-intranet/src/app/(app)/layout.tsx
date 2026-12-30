@@ -2,6 +2,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { requireUser } from "@/lib/session";
 import { isAdminTeam, isMgmt, whoLabel } from "@/lib/roles";
+import { HOME } from "@/lib/home";
 import { Icon } from "@/components/Icon";
 import { NavLinks } from "@/components/NavLinks";
 import { getSettings } from "@/lib/settings";
@@ -85,7 +86,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       {/* 키보드로 쓸 때 메뉴를 건너뛰고 본문으로 바로 간다 */}
       <a className="skip" href="#main">본문 바로가기</a>
       <header className="topbar">
-        <Link className="logo" href="/projects"><span className="full">{siteName}</span><span className="short">{siteShort}</span></Link>
+        <Link className="logo" href={HOME}><span className="full">{siteName}</span><span className="short">{siteShort}</span></Link>
         <div className="bar">
           <RailToggle chosen={railCookie === "mini" || railCookie === "wide"} />
           <SearchBox />

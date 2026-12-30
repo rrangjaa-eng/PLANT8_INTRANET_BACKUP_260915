@@ -7,7 +7,7 @@ import { backOf, qs, str } from "@/lib/form";
 import { run } from "@/lib/action";
 import { tx } from "@/lib/db";
 import { headers } from "next/headers";
-import { homePath } from "@/lib/device";
+import { HOME } from "@/lib/home";
 import { deviceName } from "@/lib/deviceName";
 import { logError } from "@/lib/log";
 import { restoreHeld } from "@/lib/restoreHold";
@@ -23,14 +23,13 @@ export async function loginAction(fd: FormData) {
     const next = backOf(fd, "", "next");
     const back = (error: string) => "/login" + qs({ next, error });
     if (!id || !pass) redirect(back("아이디와 비밀번호를 입력해 주세요."));
-    const narrow = str(fd, "narrow", 1);
     // DB 를 되살리는 동안에도 보려면 로그인은 되어야 한다. 다만 적은 것은 곧 사라지므로 아무것도 적지 않는다(셈은 서버 기억에, 기록은 서버 로그에)
     if (await restoreHeld()) {
       const h = await verifyLogin(id, pass, undefined, true);
       console.log(`[login] 되살리는 중 로그인 ${h.ok ? `직원 번호 ${h.member.neo_no}` : "실패"}`);
       if (!h.ok) redirect(back(h.locked ? HELD_MSG : WRONG_MSG));
       await startSession(h.member.neo_no, h.cut);
-      redirect(next || (await homePath(h.member, narrow)));
+      redirect(next || HOME);
     }
     // 어느 기기에서 로그인했는지 기록에 함께 남긴다(불편-34)
     const device = `기기: ${deviceName((await headers()).get("user-agent"))}`;
@@ -54,8 +53,7 @@ export async function loginAction(fd: FormData) {
     await startSession(r.member.neo_no, r.cut);
     // 보관 기간이 지난 변경 기록을 지운다(열람 1년·페이먼트 7년·나머지 5년, lib/audit KEEP). 못 지워도 로그인은 그대로
     await pruneAudit().catch((e) => logError("audit", "지난 변경 기록을 삭제하지 못함", e));
-    // 첫 화면은 화면 모양과 같은 기준(폭 760px)으로 정한다(device.homePath)
-    redirect(next || (await homePath(r.member, narrow)));
+    redirect(next || HOME);
   }, "/login", { duringCutover: true, duringRestore: true, what: "로그인" });
 }
 

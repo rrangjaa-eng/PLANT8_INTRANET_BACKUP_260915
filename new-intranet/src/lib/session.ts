@@ -7,6 +7,7 @@ import { getSessionMember } from "./repo/members";
 import type { Member } from "./roles";
 import { canLogin, isAdminTeam, isMgmt } from "./roles";
 import { qs, safePath, stripMsg } from "./form";
+import { HOME } from "./home";
 import { getSettings } from "./settings";
 import { logError } from "./log";
 import { noteActing } from "./once";
@@ -91,8 +92,8 @@ export async function requireUser(): Promise<Member> {
     const token = (await cookies()).get(COOKIE)?.value;
     const here = safePath(stripMsg((await headers()).get("x-p8-path") ?? ""), "");
     const ended = token ? await sessionEnd(token, secret()) : "";
-    // 첫 화면(/projects)은 새로 들어온 사람이면 적지 않는다(로그인 뒤 첫 화면을 화면 폭으로 정한다). 보던 중에 로그인이 풀린 사람은 보던 목록으로 돌아간다
-    redirect("/login" + qs({ next: here === "/projects" && !ended ? "" : here, expired: ended }));
+    // 새로 들어온 사람의 첫 화면(HOME)은 주소에 적지 않는다: 돌아갈 곳이 아니라 로그인 뒤 어차피 가는 곳이다
+    redirect("/login" + qs({ next: here === HOME && !ended ? "" : here, expired: ended }));
   }
   noteActing(m); // 저장이면, 저장하는 순간의 자격을 db.tx 가 다시 본다
   return m;
