@@ -1,4 +1,5 @@
 import { ListCols } from "@/components/ListCols";
+import { FieldName } from "@/components/FieldName";
 import { cases } from "@/lib/money";
 import { orDash } from "@/components/Dash";
 import { requireUser } from "@/lib/session";
@@ -48,7 +49,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
           <fieldset className="fields">
             <SimilarNameInput label="클라이언트명" name="partner_name" defaultValue={edit?.partner_name ?? ""} maxLength={45} what="클라이언트" unique
               others={names.filter((n) => n.num !== edit?.num).map((n) => ({ num: n.num, name: n.name, note: n.code ? `코드 ${n.code}` : "코드 없음" }))} />
-            <label>코드 *<input name="partner_id" defaultValue={edit?.partner_id ?? ""} required maxLength={45} />
+            <label><FieldName req>코드</FieldName><input name="partner_id" defaultValue={edit?.partner_id ?? ""} required maxLength={45} />
               <small className="muted">영문 약칭으로, 다른 클라이언트와 겹치지 않게 입력합니다. 예: ABC_KOREA</small></label>
             {rename && <small className="muted wide">{rename.shared
               ? "같은 코드를 사용하는 다른 클라이언트가 있어, 여기서 이름이나 코드를 바꿔도 프로젝트에 입력된 것은 바뀌지 않습니다."

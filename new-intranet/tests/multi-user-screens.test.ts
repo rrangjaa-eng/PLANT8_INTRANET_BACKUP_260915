@@ -125,7 +125,8 @@ describe("결재 대기 안내", () => {
     expect(html(ProSection as never)).toContain('href="/projects?gyear=all&amp;confirm=Y"');
   });
   it("모든 묶음이 전체 건수를 적고, 다 못 보이면 보이는 건수와 나머지를 볼 곳을 알린다", () => {
-    const all = Object.entries(parts).filter(([k]) => k.endsWith("Section"));
+    // 연차·휴가는 줄이지 않고 모두 그린다(tests/inbox-leave.test.ts)
+    const all = Object.entries(parts).filter(([k]) => k.endsWith("Section") && k !== "LeaveSection");
     expect(all).toHaveLength(8);
     for (const [k, S] of all) {
       const h = html(S as never);
@@ -136,7 +137,7 @@ describe("결재 대기 안내", () => {
   });
   it("맨 위 바로가기가 화면의 모든 묶음을 담는다", () => {
     const ids = [...read("src/app/(app)/inbox/parts.tsx").matchAll(/<h2 id="([^"]+)"/g)].map((m) => m[1]);
-    expect(ids).toHaveLength(8);
+    expect(ids).toHaveLength(9);
     for (const id of ids) expect(read("src/app/(app)/inbox/page.tsx")).toContain(`id: "${id}"`);
   });
 });

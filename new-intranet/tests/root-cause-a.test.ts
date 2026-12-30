@@ -8,8 +8,8 @@ import { dbUp } from "./dbUp";
 import { reqCut } from "./cutover-req";
 import fs from "node:fs";
 
-import { connectionOptions, exec, one, pool, rows } from "@/lib/db";
-import { applySchema, pendingSchema, QUO_NUM_LEN, schemaFiles } from "@/lib/schema";
+import { connectionOptions, exec, one, pool, rows, STRICT_SQL_MODE } from "@/lib/db";
+import { applySchema, BEFORE_FILE, pendingSchema, schemaFiles, WIDENED, widenOldColumns } from "@/lib/schema";
 
 let up = false;
 let savedCut: Record<string, unknown> | undefined;
@@ -38,12 +38,55 @@ describe("표 만들기(마이그레이션)", () => {
 
   it("옛 표를 다시 들여 넓힌 칸이 원래 폭으로 돌아와도(기록은 남음) 다시 돌리면 넓힌다", async (ctx) => {
     if (!up) return ctx.skip();
-    const width = async () =>
-      Number((await rows<{ n: number }>("SELECT CHARACTER_MAXIMUM_LENGTH n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'QUOTATION_PAYMENT' AND COLUMN_NAME = 'quo_num'"))[0]?.n);
-    if (!(await width())) return ctx.skip();
-    await exec("ALTER TABLE QUOTATION_PAYMENT MODIFY quo_num VARCHAR(45) DEFAULT NULL");
-    expect(await applySchema(pool())).toEqual([]);
-    expect(await width()).toBe(QUO_NUM_LEN);
+    for (const { table, col, len } of WIDENED) {
+      const width = async () =>
+        Number((await rows<{ n: number }>("SELECT CHARACTER_MAXIMUM_LENGTH n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?", [table, col]))[0]?.n);
+      if (!(await width())) return ctx.skip();
+      // 빈 날짜가 남은 표도 좁힐 수 있게 이 접속만 검사를 끈다
+      const c = await pool().getConnection();
+      try {
+        await c.query("SET SESSION sql_mode = ''");
+        await c.query(`ALTER TABLE ${table} MODIFY ${col} VARCHAR(45) DEFAULT NULL`);
+      } finally {
+        await c.query("SET SESSION sql_mode = ?", [STRICT_SQL_MODE]);
+        c.release();
+      }
+      expect(await applySchema(pool())).toEqual([]);
+      expect(await width()).toBe(len);
+    }
+  });
+
+  it("빈 날짜(0000-00-00)가 든 옛 표도 넓힌다. 빈 날짜는 그대로 두고 접속의 엄격 검사도 되돌린다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const c = await pool().getConnection();
+    const get = async (sql: string) => ((await c.query(sql)) as unknown as [Record<string, unknown>[]])[0][0];
+    // 전환·첫 설치 때처럼 넓히기가 빈 날짜 비우기보다 먼저 돈다. 진짜 표 대신 같은 이름의 임시 DB 에서 본다
+    const { db } = (await get("SELECT DATABASE() db")) as { db: string }, { mode } = (await get("SELECT @@SESSION.sql_mode mode")) as { mode: string }, t = `${db}_widen`;
+    try {
+      await c.query(`DROP DATABASE IF EXISTS \`${t}\``);
+      await c.query(`CREATE DATABASE \`${t}\``);
+      await c.query(`USE \`${t}\``);
+      await c.query("SET SESSION sql_mode = ''");
+      for (const { table, col } of WIDENED) {
+        await c.query(`CREATE TABLE ${table} (num INT PRIMARY KEY, ${col} VARCHAR(45) DEFAULT NULL, d DATETIME NULL) DEFAULT CHARSET utf8`);
+        await c.query(`INSERT INTO ${table} VALUES (1, 'A', '0000-00-00 00:00:00')`);
+      }
+      await c.query("SET SESSION sql_mode = ?", [STRICT_SQL_MODE]);
+      await widenOldColumns(c);
+      expect(String((await get("SELECT @@SESSION.sql_mode mode")).mode).split(",").sort()).toEqual(STRICT_SQL_MODE.split(",").sort());
+      for (const { table, col, len } of WIDENED) {
+        expect(await get(`SELECT CHARACTER_MAXIMUM_LENGTH n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '${table}' AND COLUMN_NAME = '${col}'`)).toEqual({ n: len });
+        expect(await get(`SELECT ${col} v, CAST(d AS CHAR) d FROM ${table}`)).toEqual({ v: "A", d: "0000-00-00 00:00:00" });
+      }
+    } finally {
+      await c.query("SET SESSION sql_mode = ?", [mode]);
+      await c.query(`DROP DATABASE IF EXISTS \`${t}\``);
+      await c.query(`USE \`${db}\``);
+      c.release();
+    }
+  });
+  it("칸을 넓히는 sql 파일은 돌기 전에 같은 방법으로 먼저 넓힌다(빈 날짜가 남은 첫 설치)", () => {
+    for (const w of WIDENED) expect(Object.keys(BEFORE_FILE)).toContain(w.file);
   });
 
   it("화면 요청 길(db.ts)에는 표를 만드는 코드가 없다", () => {

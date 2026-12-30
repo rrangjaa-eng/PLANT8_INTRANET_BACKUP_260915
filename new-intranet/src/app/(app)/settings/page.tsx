@@ -1,9 +1,10 @@
 import Link from "next/link";
+import { FieldName } from "@/components/FieldName";
 import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
 import { DATE_RANGE, kstTodayIso, kstYear, showStamp, YEAR_MAX, YEAR_MIN } from "@/lib/dates";
 import { readSettingsNow, settingsVer } from "@/lib/settings";
-import { smtpConfig } from "@/lib/mail";
+import { MAIL_UNSURE, smtpConfig } from "@/lib/mail";
 import { isMailPort, MAIL_PORTS, SECTION_KEYS, TEAM_RENAME_WAIT } from "@/lib/settingsRules";
 import { cutoverDone } from "@/lib/cutover";
 import { MGMT_SUBTEAMS, nameKey, PLAN_TEAM } from "@/lib/roles";
@@ -14,9 +15,11 @@ import { Flash } from "@/components/Flash";
 import { TaxRulesEditor } from "@/components/TaxRulesEditor";
 import { ScrollTo } from "@/components/ScrollTo";
 import { ConfirmButton } from "@/components/Confirm";
-import { renameTeamAction, reserveMenuAction, saveSettingsAction, testMailAction } from "./actions";
+import { renameTeamAction, leaveMenuAction, reserveMenuAction, saveSettingsAction, testMailAction } from "./actions";
 import { closeBlock } from "@/lib/reserveRules";
 import { ledgerTotals } from "@/lib/repo/reserve";
+import { leaveCloseBlock } from "@/lib/repo/leave";
+import { pool } from "@/lib/db";
 import { won } from "@/lib/money";
 import { DateInput } from "@/components/DateInput";
 import { ActionForm } from "@/components/ActionForm";
@@ -32,11 +35,12 @@ const SECTIONS = [
   ["years", "목록 연도"],
   ["teams", "팀 목록"],
   ["payment", "페이먼트"],
-  ["mail", "반려 메일"],
+  ["mail", "메일"],
   ["login", "로그인·비밀번호"],
   ["logo", "회사 로고"],
   ["screen", "화면"],
   ["reserve", "리저브 메뉴"],
+  ["leave", "연차 메뉴"],
 ] as const;
 
 const MAIL_STATUS: Record<string, string> = { sent: "발송", failed: "실패", skipped: "미발송" };
@@ -46,7 +50,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const q = sp(await searchParams);
   const st = await readSettingsNow();
   const thisYear = kstYear();
-  const [years, counts, mailLog, renameOpen, reserveT] = await Promise.all([
+  const [years, counts, mailLog, renameOpen, reserveT, leaveBlock] = await Promise.all([
     projectYears(thisYear),
     memberCountBySubteam(),
     // 읽지 못하면 「보낸 메일 없음」과 구분해 화면에 알린다(빈 목록으로 보이지 않게)
@@ -56,6 +60,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     }),
     cutoverDone(),
     ledgerTotals(),
+    leaveCloseBlock(pool()),
   ]);
   const reserveBlock = closeBlock(reserveT);
   const smtp = smtpConfig(st);
@@ -134,7 +139,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <Section id="teams">
         <ActionForm ver={settingsVer(st, SECTION_KEYS.teams)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="teams" />
-          <label className="label" htmlFor="st-teams">{PLAN_TEAM} 팀 *</label>
+          <label className="label" htmlFor="st-teams"><FieldName req>{PLAN_TEAM} 팀</FieldName></label>
           <span>
             <textarea id="st-teams" name="teams" rows={Math.max(5, st.teams.length + 1)} defaultValue={st.teams.join("\n")} required />
             <br />
@@ -150,7 +155,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </ActionForm>
         {renameOpen ? (
           <ActionForm action={renameTeamAction} className="form mt12">
-            <label className="label" htmlFor="st-team-from">팀 이름 바꾸기 *</label>
+            <label className="label" htmlFor="st-team-from"><FieldName req>팀 이름 바꾸기</FieldName></label>
             <span className="inline">
               <select id="st-team-from" name="from" required defaultValue="" aria-label="이름을 바꿀 팀">
                 <option value="" disabled>팀 선택</option>
@@ -201,14 +206,14 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <p className={smtp ? "muted" : "error"} style={{ marginTop: 0 }}>
           {smtp
             ? `지금 상태: 메일 서버 ${smtp.host}:${smtp.port} (${smtp.source}에서 읽음), 발신 주소 ${smtp.from || "없음"}${st.mailOn ? "" : " · 발송은 꺼져 있음"}`
-            : "지금 상태: 메일 서버가 정해지지 않아 반려 메일이 발송되지 않습니다. 아래 칸을 채우고 저장한 뒤 시험 발송으로 확인해 주세요."}
+            : "지금 상태: 메일 서버가 정해지지 않아 메일이 발송되지 않습니다. 아래 칸을 채우고 저장한 뒤 시험 발송으로 확인해 주세요."}
         </p>
         <ActionForm ver={settingsVer(st, SECTION_KEYS.mail)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="mail" />
-          <label className="label" htmlFor="st-mailOn">반려 메일 발송</label>
+          <label className="label" htmlFor="st-mailOn">메일 발송</label>
           <span>
             <select id="st-mailOn" name="mailOn" defaultValue={st.mailOn ? "Y" : "N"}>
-              <option value="Y">켜기 (반려하면 등록자에게 메일)</option>
+              <option value="Y">켜기 (페이먼트 반려, 연차 사용촉진 문서)</option>
               <option value="N">끄기</option>
             </select>
           </span>
@@ -240,12 +245,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <span>
             <input id="st-siteUrl" name="siteUrl" defaultValue={st.siteUrl} maxLength={200} placeholder="https://..." style={{ width: "min(420px, 100%)" }} />
             <br />
-            <small className="muted">반려 메일의 페이먼트 링크에 사용합니다.</small>
+            <small className="muted">메일의 「바로가기」 링크에 사용합니다.</small>
           </span>
           <Save />
         </ActionForm>
         <ActionForm action={testMailAction} data-nodirty="" className="form" style={{ marginTop: 12 }}>
-          <label className="label" htmlFor="st-to">시험 발송 *</label>
+          <label className="label" htmlFor="st-to"><FieldName req>시험 발송</FieldName></label>
           <span className="inline">
             <input id="st-to" name="to" type="email" pattern="[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+" title="예: hong@plant8.co.kr" defaultValue={me.neo_mail ?? ""} required maxLength={200} placeholder="수신 메일 주소" />
             <button className="btn" type="submit">시험 메일 보내기</button>
@@ -265,7 +270,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                       <td>{showStamp(l.created_at)}</td>
                       <td>{l.to_addr || <span className="muted">없음</span>}</td>
                       <td className="wrap">{l.subject}</td>
-                      <td><span className={`chip ${l.status === "sent" ? "ok" : l.status === "failed" ? "bad" : "warn"}`}>{MAIL_STATUS[l.status] ?? l.status}</span></td>
+                      <td>{l.error?.startsWith(MAIL_UNSURE) ? <span className="chip warn">확인 안 됨</span> : <span className={`chip ${l.status === "sent" ? "ok" : l.status === "failed" ? "bad" : "warn"}`}>{MAIL_STATUS[l.status] ?? l.status}</span>}</td>
                       <td className="wrap">{l.error ?? ""}</td>
                     </tr>
                   ))}
@@ -279,12 +284,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <Section id="login">
         <ActionForm ver={settingsVer(st, SECTION_KEYS.login)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="login" />
-          <label className="label" htmlFor="st-sessionHours">로그인 유지 시간 *</label>
+          <label className="label" htmlFor="st-sessionHours"><FieldName req>로그인 유지 시간</FieldName></label>
           <span>
             <input id="st-sessionHours" name="sessionHours" type="number" min={1} max={720} defaultValue={st.sessionHours} required className="w110" /> 시간
             <small className="muted"> 로그인한 뒤 이 시간이 지나면 다시 로그인해야 합니다. (기본 24시간, 예전 인트라넷과 같음) 바꾼 값은 다음 로그인부터 적용됩니다.</small>
           </span>
-          <label className="label" htmlFor="st-passMin">비밀번호 최소 글자 수 *</label>
+          <label className="label" htmlFor="st-passMin"><FieldName req>비밀번호 최소 글자 수</FieldName></label>
           <span>
             <input id="st-passMin" name="passMin" type="number" min={4} max={32} defaultValue={st.passMin} required className="w110" /> 자
             <small className="muted"> 새로 설정하거나 변경하는 비밀번호에만 적용됩니다. 현재 사용하는 비밀번호는 그대로 사용할 수 있습니다.</small>
@@ -310,12 +315,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <Section id="screen">
         <ActionForm ver={settingsVer(st, SECTION_KEYS.screen)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="screen" />
-          <label className="label" htmlFor="st-siteName">화면 이름 *</label>
+          <label className="label" htmlFor="st-siteName"><FieldName req>화면 이름</FieldName></label>
           <span>
             <input id="st-siteName" name="siteName" defaultValue={st.siteName} required maxLength={20} />
             <small className="muted"> 브라우저 탭과 인쇄물 맨 아래에 표시되는 이름</small>
           </span>
-          <label className="label" htmlFor="st-siteShort">짧은 이름 *</label>
+          <label className="label" htmlFor="st-siteShort"><FieldName req>짧은 이름</FieldName></label>
           <span>
             <input id="st-siteShort" name="siteShort" defaultValue={st.siteShort} required maxLength={4} className="w110" />
             <small className="muted"> 왼쪽 메뉴를 좁혔을 때 왼쪽 위에 표시되는 이름</small>
@@ -329,7 +334,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               ["perPartners", "업체", st.perPartners],
               ["perAudit", "변경 기록", st.perAudit],
             ] as const).map(([k, label, v]) => (
-              <label key={k} className="inline">{label} * <input name={k} type="number" min={5} max={200} defaultValue={v} required className="w80" /></label>
+              <label key={k} className="inline"><FieldName req>{label}</FieldName> <input name={k} type="number" min={5} max={200} defaultValue={v} required className="w80" /></label>
             ))}
           </span>
           <Save />
@@ -347,6 +352,19 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             ? reserveBlock
               ? <><button className="btn" type="submit" disabled>메뉴 닫기</button><small className="muted full">{reserveBlock}</small></>
               : <ConfirmButton className="btn" message={"리저브 메뉴를 닫으시겠습니까?\n왼쪽 메뉴와 리저브 화면이 모두 숨겨집니다. 입력해 둔 기록은 그대로 유지되고, 다시 열면 그대로 표시됩니다."}>메뉴 닫기</ConfirmButton>
+            : <button className="btn primary" type="submit">메뉴 열기</button>}
+        </ActionForm>
+      </Section>
+
+      <Section id="leave">
+        <p>지금 <b>{st.leaveOn ? "열림" : "닫힘"}</b></p>
+        <p className="row-actions"><Link className="btn" href="/leave/members">직원별 연차</Link></p>
+        <ActionForm action={leaveMenuAction} className="form">
+          <input type="hidden" name="on" value={st.leaveOn ? "N" : "Y"} />
+          {st.leaveOn
+            ? leaveBlock
+              ? <><button className="btn" type="submit" disabled>메뉴 닫기</button><small className="muted full">{leaveBlock}</small></>
+              : <ConfirmButton className="btn" message={"연차 메뉴를 닫으시겠습니까?\n왼쪽 메뉴와 연차 화면, 결재 대기와 캘린더의 연차 표시가 모두 숨겨집니다. 입력해 둔 내역은 그대로 유지됩니다."}>메뉴 닫기</ConfirmButton>
             : <button className="btn primary" type="submit">메뉴 열기</button>}
         </ActionForm>
       </Section>

@@ -36,7 +36,7 @@ import type { Member } from "@/lib/roles";
 import { DEFAULT_REJECT_REASONS, REASON_ETC } from "@/lib/reasons";
 import { OLD_INTRANET_ACTION, projectActions, REQUEST_AGAIN, type ProjectAction } from "@/lib/rules";
 import { ROUND_FIELD, roundSql } from "@/lib/round";
-import { approvalLog, approvalStepLabel, deleteProject, getProject, insertProject, listProjects, logApproval, projectDeleteSeen, projectSeen, setProjectFlag } from "@/lib/repo/projects";
+import { approvalLog, approvalStepLabel, deleteProject, getProject, insertProject, listProjects, logApproval, projectDeleteSeen, projectSeen, setProjectFlag, updateProject } from "@/lib/repo/projects";
 import { insertLine } from "@/lib/repo/lines";
 import { CARD_VER, cardDeleteSeen, deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
 import { STALE_DELETE, verOf } from "@/lib/ver";
@@ -116,7 +116,7 @@ async function call(action: (fd: FormData) => Promise<unknown>, me: Member, v: R
   throw new Error("화면을 옮기지 않았다");
 }
 const approve = async (me: Member, action: ProjectAction, v: Record<string, string> = {}) =>
-  call(projectApprove, me, { pro_num: String(pro), action, back: "/projects", _seen: await seenOf(pro), [ROUND_FIELD]: await roundOf(pro), ...v });
+  call(projectApprove, me, { pro_num: String(pro), action, back: "/projects", _seen: await seenOf(pro), [ROUND_FIELD]: await roundOf(pro), ...(action === "manager" ? { po_reason: "구두 발주" } : {}), ...v }); // 시험 프로젝트는 PO 가 없다
 const why = { reason_pick: DEFAULT_REJECT_REASONS[0] };
 
 describe("안내와 기록에는 저장한 뒤의 프로젝트 이름을 적는다", () => {
@@ -161,17 +161,72 @@ describe("프로젝트 승인은 잠근 뒤 지금 규칙으로 다시 본다", 
       expect(await flagsOf(pro)).toBe("YNNN");
       await flags(pro, "NNNN");
       await exec("UPDATE fone_project SET writeid = ? WHERE pro_num = ?", [lead.neo_id, pro]);
-      expect(await setProjectFlag(pro, "manager", lead, await seenOf(pro))).toBe(true);
+      expect(await setProjectFlag(pro, "manager", lead, await seenOf(pro), undefined, undefined, "PO 없는 행사")).toBe(true);
       expect(await flagsOf(pro)).toBe("YNNN");
       // 지금 팀장이 담당자면 팀장 승인까지 함께
       await flags(pro, "NNNN");
       await exec("UPDATE fone_project SET writeid = ? WHERE pro_num = ?", [lead2.neo_id, pro]);
-      expect(await setProjectFlag(pro, "manager", lead2, await seenOf(pro))).toBe(true);
+      expect(await setProjectFlag(pro, "manager", lead2, await seenOf(pro), undefined, undefined, "PO 없는 행사")).toBe(true);
       expect(await flagsOf(pro)).toBe("YYNN");
     } finally {
       await exec("UPDATE fone_member SET neo_manager = ? WHERE neo_id = ?", [T, lead.neo_id]);
       await exec("UPDATE fone_member SET neo_manager = '' WHERE neo_id = ?", [lead2.neo_id]);
     }
+  });
+  it("PO 번호가 없으면 사유를 적어야 승인요청되고, 사유는 결재 기록과 목록에 남는다. 번호가 있으면 묻지도 적지도 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const row = async () => (await listProjects({ gyear: "all" }, admin, 0, 1000)).list.find((p) => p.pro_num === pro)!;
+    await flags(pro, "NNNN");
+    expect((await approve(staff, "manager", { po_reason: "  " })).error).toContain("PO 없음 사유를 입력해 주세요");
+    expect(await flagsOf(pro)).toBe("NNNN");
+    await approve(staff, "manager", { po_reason: "구두 발주" });
+    expect(await flagsOf(pro)).toBe("YNNN");
+    expect((await approvalLog("project", pro)).at(-1)).toMatchObject({ action: "manager", reason: "구두 발주" });
+    expect(await row()).toMatchObject({ po_reason: "구두 발주" });
+    // 팀장이 승인한 뒤에도 요청 때의 사유가 보인다
+    expect(await setProjectFlag(pro, "leader", lead, await seenOf(pro), await roundOf(pro))).toBe(true);
+    expect(await row()).toMatchObject({ po_reason: "구두 발주", last_action: "leader" });
+    // 예전 인트라넷에서 다시 올라온 요청에는 사유가 없다: 가져오기가 적은 「승인요청」을 사유로 읽지 않는다
+    await logApproval("project", pro, pro, OLD_INTRANET_ACTION, staff, REQUEST_AGAIN);
+    expect(await row()).toMatchObject({ po_reason: null });
+    await flags(pro, "NNNN");
+    await exec("UPDATE fone_project SET po_gbn = 'Y', po_number = 'KA-1, KA-2' WHERE pro_num = ?", [pro]);
+    try {
+      await approve(staff, "manager", { po_reason: "그사이 번호가 들어옴" });
+      expect(await flagsOf(pro)).toBe("YNNN");
+      expect((await approvalLog("project", pro)).at(-1)?.reason).toBeNull();
+      // 요청한 뒤 번호를 모두 지우는 저장은 막는다: 받으면 사유 없는 「없음」이 결재된다
+      const p = (await getProject(pro))!, v = { client: p.client!, client_kor: "", client_name: "", team: "", subteam: p.subteam!, project_quotation: 0, start_date: "", end_date: "", project_place: "", project_target: "",
+        project_name: "__알행사", description: "", common_project: "team" };
+      await expect(updateProject(pro, verOf(p, PROJECT_VER), { ...v, po_gbn: "N", po_number: "" }, null, staff)).rejects.toThrow("「없음」으로 바꿀 수 없습니다");
+      await updateProject(pro, verOf(p, PROJECT_VER), { ...v, po_gbn: "Y", po_number: "KA-3" }, null, staff);
+      expect((await getProject(pro))?.po_number).toBe("KA-3");
+      // 대표 승인까지 끝난 건은 취소부터 하라고 알린다
+      await flags(pro, "YYYY");
+      await expect(updateProject(pro, verOf((await getProject(pro))!, PROJECT_VER), { ...v, po_gbn: "N", po_number: "" }, null, admin)).rejects.toThrow("대표 승인을 취소한 뒤");
+      // 「없음」과 사유로 요청한 뒤 잘못 입력한 번호는 다시 「없음」으로 되돌릴 수 있다
+      await flags(pro, "NNNN");
+      await exec("UPDATE fone_project SET po_gbn = 'N', po_number = '' WHERE pro_num = ?", [pro]);
+      await approve(staff, "manager", { po_reason: "구두 발주" });
+      await updateProject(pro, verOf((await getProject(pro))!, PROJECT_VER), { ...v, po_gbn: "Y", po_number: "KA-9" }, null, staff);
+      await updateProject(pro, verOf((await getProject(pro))!, PROJECT_VER), { ...v, po_gbn: "N", po_number: "" }, null, staff);
+      expect(await row()).toMatchObject({ po_number: "", po_reason: "구두 발주" });
+    } finally {
+      await exec("UPDATE fone_project SET po_gbn = 'N', po_number = '' WHERE pro_num = ?", [pro]);
+      await flags(pro, "NNNN");
+    }
+  });
+  it("PO 번호도 「없음」도 없으면 저장되지 않고, 여러 번호는 한 칸에 이어 저장된다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const p = (await getProject(pro))!;
+    const base = { pro_num: String(pro), _ver: verOf(p, PROJECT_VER), client: "__r", projectname: "__알행사", start_date: "2026-01-05", end_date: "", common_project: "team" };
+    expect((await call(saveProject, staff, base)).error).toContain("PO 번호를 입력하거나 「없음」에 체크해 주세요");
+    expect((await call(saveProject, staff, { ...base, po_number: "가".repeat(46) })).error).toContain("45자까지");
+    expect((await getProject(pro))?.po_number ?? "").toBe("");
+    const long = Array.from({ length: 5 }, (_, i) => `PO-2026-${i}-${"0".repeat(20)}`).join(",");
+    await call(saveProject, staff, { ...base, po_number: long });
+    expect(await getProject(pro)).toMatchObject({ po_gbn: "Y", po_number: long.replaceAll(",", ", ") });
+    await exec("UPDATE fone_project SET po_gbn = 'N', po_number = '' WHERE pro_num = ?", [pro]);
   });
   it("등록자도 대신 요청할 사람도 아니면 승인요청이 서지 않고, 팀장이 없는 팀은 요청을 막는다", async (ctx) => {
     if (!up) return ctx.skip();
@@ -240,11 +295,11 @@ describe("프로젝트 승인요청 차례(round)", () => {
     expect(await flagsOf(pro)).toBe("YYYY");
     expect((await approve(ceo, "ceoCancel", why)).msg).toMatch(/승인을 취소했습니다/);
   });
-  it("목록이 주는 차례가 저장이 보는 차례와 같고, 단추 두 가지가 모두 보낸다", async (ctx) => {
+  it("목록이 주는 차례가 저장이 보는 차례와 같고, 폼 셋이 모두 보낸다", async (ctx) => {
     const form = fs.readFileSync("src/components/ProjectApprove.tsx", "utf8");
     // 차례는 ActionForm 의 round 로 보낸다(숨은 칸은 ActionForm 이 그린다): 승인·반려 폼이 하나도 빠지지 않게
     const forms = form.match(/<ActionForm [^\n]*/g) ?? [];
-    expect(forms).toHaveLength(2);
+    expect(forms).toHaveLength(3);
     for (const f of forms) expect(f).toMatch(/round=\{p\.round\}/);
     if (!up) return ctx.skip();
     const row = async () => String((await listProjects({ gyear: "all", client: "__r" }, admin, 0, 50)).list.find((p) => p.pro_num === pro)?.round);

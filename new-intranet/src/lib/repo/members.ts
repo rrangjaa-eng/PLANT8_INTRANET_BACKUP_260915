@@ -42,12 +42,13 @@ export async function holdMemberById(id: string, c: Db): Promise<Member | undefi
 /**
  * 한 저장이 직원을 둘 이상 잡을 때(저장하는 사람과 등록자) 먼저 부른다: 직원 번호 순서로 함께 잡는다.
  * 직원 저장(lockAdmins)도 번호 순서로 잡으므로, 저장하는 사람부터 잡으면 번호가 거꾸로일 때 서로 기다리다 막힌다
+ * FORCE INDEX (PRIMARY): 이 표들에는 같은 번호의 색인이 하나 더 있어(neo_no_UNIQUE), 번호만 읽으면 DB 가 그 색인만 잠그고 줄은 잠그지 않는다. 다른 저장이 줄을 고쳐도 기다리지 않는다(tests/lock-order)
  */
 export async function holdMembersInOrder(ids: (string | null | undefined)[], c: Db) {
   const names = ids.map(teamName).filter(Boolean);
   if (!names.length) return;
   const at = await rows<{ neo_no: number }>("SELECT neo_no FROM fone_member WHERE neo_id IN (?)", [names], c);
-  if (at.length) await rows("SELECT neo_no FROM fone_member WHERE neo_no IN (?) ORDER BY neo_no FOR SHARE", [at.map((x) => x.neo_no)], c);
+  if (at.length) await rows("SELECT neo_no FROM fone_member FORCE INDEX (PRIMARY) WHERE neo_no IN (?) ORDER BY neo_no FOR SHARE", [at.map((x) => x.neo_no)], c);
 }
 
 export const MEMBER_SORT: Record<string, string> = {
@@ -84,6 +85,19 @@ export const WORK_BY_ID: [table: string, col: string][] = [
   ["app_reserve", "by_id"],
   ["app_reserve_use", "by_id"],
   ["app_calendar", "by_id"],
+  ["app_leave_member", "neo_id"],
+  ["app_leave_member", "by_id"],
+  ["app_leave_lot", "neo_id"],
+  ["app_leave_lot", "by_id"],
+  ["app_leave_request", "neo_id"],
+  ["app_leave_request", "lead_id"],
+  ["app_leave_request", "ceo_id"],
+  ["app_leave_request", "end_id"],
+  ["app_leave_paper", "neo_id"],
+  ["app_leave_paper", "by_id"],
+  ["app_leave_paper", "given_id"],
+  ["app_leave_paper", "plan_id"],
+  ["app_leave_paper", "check_id"],
   ["app_project_member", "neo_id"],
   ["app_calendar_member", "neo_id"],
   ["app_file", "by_id"],
@@ -124,7 +138,7 @@ export const DUP_ID = "이미 있는 아이디입니다. 다른 아이디를 입
 /** 혼자 팀장(대표)인 직원을 삭제하려 할 때. 대표는 「팀장」 표시가 아니라 팀이 「대표」인 사람이라 정하는 곳이 다르다 */
 export const ONLY_LEADER = "지금 팀장인 직원은 삭제할 수 없습니다. 먼저 다른 직원을 팀장으로 정해 주세요.";
 export const ONLY_CEO = "로그인할 수 있는 대표가 이 직원뿐이라 삭제할 수 없습니다. 먼저 다른 직원의 팀을 「대표」로 바꿔 주세요.";
-export const HAS_RECORDS = "업무 기록이 있거나 행사·일정의 참여 직원으로 선택되어 있어 삭제할 수 없습니다. 「수정」에서 로그인을 「차단」으로 바꿔 주세요. 기록과 이름은 그대로 남습니다.";
+export const HAS_RECORDS = "업무·연차 기록이 있거나 행사·일정의 참여 직원으로 선택되어 있어 삭제할 수 없습니다. 「수정」에서 로그인을 「차단」으로 바꿔 주세요. 기록과 이름은 그대로 남습니다.";
 
 /** 직원 이름. label 은 고르는 칸에 쓰는 이름: 같은 이름의 직원이 있을 때만 팀을 붙인다(불편-35) */
 export type PersonName = { neo_id: string; name: string; label: string };
@@ -666,9 +680,9 @@ export async function saveOwnProfile(
  * 팀 이름 바꾸기: 팀 이름은 직원·프로젝트·법인카드에 글자로 적혀 있어, 설정의 이름만 바꾸면 옛 이름으로 적힌 자료가
  * "다른 팀 것"이 된다(그 팀 직원·팀장에게 안 보이고 팀장 결재가 건너뛰어진다). 적힌 곳을 한 번에 새 이름으로 바꾼다.
  * 설정의 팀 목록 저장과 같은 트랜잭션(c)에서 부른다: 따로 하면 한쪽만 바뀌어 권한이 반쯤 바뀐 상태가 남는다.
- * 돌려주는 값: 바꾼 건수 (직원 · 팀장 역할 · 프로젝트 · 페이먼트의 결재한 팀 · 법인카드 · 캘린더에 추가한 일정)
+ * 돌려주는 값: 바꾼 건수 (직원 · 팀장 역할 · 프로젝트 · 페이먼트의 결재한 팀 · 법인카드 · 캘린더에 추가한 일정 · 연차 신청)
  */
-export async function renameSubteam(from: string, to: string, c: Db): Promise<{ members: number; leaders: number; projects: number; payments: number; cards: number; events: number }> {
+export async function renameSubteam(from: string, to: string, c: Db): Promise<{ members: number; leaders: number; projects: number; payments: number; cards: number; events: number; leaves: number }> {
   // 옛 이름과 같은 팀(roles.sameName: 앞뒤 빈칸·탭·대소문자 무시)으로 적힌 곳을 모두 바꾼다. TRIM 은 빈칸만 지워 「\t기획1팀」이 남았다
   const n = async (table: string, col: string) =>
     (await exec(`UPDATE ${table} SET ${col} = ? WHERE ${teamNameSql(col)} = ?`, [to, teamName(from)], c)).affectedRows;
@@ -679,11 +693,12 @@ export async function renameSubteam(from: string, to: string, c: Db): Promise<{ 
     [actingMember()?.neo_no ?? 0, teamName(from), teamName(from)],
     c,
   );
-  // 차례: 팀 목록 → 직원 → 프로젝트 → 페이먼트 → 법인카드 → 캘린더 일정. 결재 저장이 직원 줄을 먼저 잡으므로 여기서도 직원이 앞이다
+  // 차례: 팀 목록 → 직원 → 프로젝트 → 페이먼트 → 법인카드 → 캘린더 일정 → 연차 신청. 결재 저장이 직원 줄을 먼저 잡으므로 여기서도 직원이 앞이다
   const members = await n("fone_member", "neo_subteam");
   const leaders = await n("fone_member", "neo_manager");
   const projects = await n("fone_project", "subteam");
   const payments = await n("app_payment_team", "team");
   const cards = await n("CARD_USED", "neo_subteam");
-  return { members, leaders, projects, payments, cards, events: await n("app_calendar", "team") };
+  const events = await n("app_calendar", "team");
+  return { members, leaders, projects, payments, cards, events, leaves: await n("app_leave_request", "team") };
 }

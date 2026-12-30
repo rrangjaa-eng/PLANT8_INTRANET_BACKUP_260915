@@ -4,6 +4,7 @@ import { ClashNote } from "./ClashNote";
 import { useKeptValue } from "./keepGroup";
 import { tidyAmount } from "@/lib/money";
 import { sameAmount } from "@/lib/sameSaved";
+import { FieldName } from "@/components/FieldName";
 
 /**
  * 등록 양식의 금액 칸. start(남은 잔액 등)를 미리 넣어 주고, 화면을 다시 불러와 start 가 바뀌면 따라 바뀐다.
@@ -15,7 +16,7 @@ export function StartMoney({ name, label, start, neg = false }: { name: string; 
   });
   return (
     <>
-      <label data-keep-own="" data-clash={clash !== null ? "1" : undefined}>{label} *
+      <label data-keep-own="" data-clash={clash !== null ? "1" : undefined}><FieldName req>{label}</FieldName>
         <input type="hidden" ref={box as React.Ref<HTMLInputElement>} />
         <AmountInput name={name} required maxLength={20} neg={neg} value={val} onValue={setVal} />
       </label>

@@ -28,7 +28,7 @@ export function TabBar({ tabs, more, manuals, who }: {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const dlg = useRef<HTMLDialogElement>(null);
-  // 다른 화면으로 넘어가면 「전체」 창을 닫는다. 같은 화면에서 조건만 바뀌는 메뉴(「내 차례」 등)는 경로가 그대로라,
+  // 다른 화면으로 넘어가면 「전체」 창을 닫는다. 같은 화면에서 조건만 바뀌는 메뉴(「결재 대기」 탭 등)는 경로가 그대로라,
   // 넘어가기가 끝나면(주소의 조건이 바뀌면) 닫는다
   const params = useSearchParams();
   const query = params.toString();

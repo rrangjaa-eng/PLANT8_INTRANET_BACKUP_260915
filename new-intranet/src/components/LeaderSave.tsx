@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { keepsSeat, leaderKeyForSubteam, nameKey, noLeadText, roleTeam, sameName } from "@/lib/roles";
+import { FieldName } from "@/components/FieldName";
 
 /**
  * 직원 현황의 「저장」 단추. 팀장으로 지정하려는 팀에 이미 다른 팀장이 있으면 바꿀지 먼저 묻는다.
@@ -78,7 +79,7 @@ export function LeaderGap({ seat, waits, lead }: { seat: { key: string; team: st
           </p>
           {seat.next.length > 0 && (
             <label className="inline mt12">
-              다음 {seat.team} 팀장 *
+              <FieldName req>다음 {seat.team} 팀장</FieldName>
               <select name="neo_next" required defaultValue="">
                 <option value="" disabled>선택</option>
                 {seat.next.map((x) => <option key={x.no} value={x.no}>{x.label}</option>)}

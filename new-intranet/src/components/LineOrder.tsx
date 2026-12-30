@@ -174,7 +174,7 @@ export function LineCopy({ pro, num, label, sorted }: { pro: number; num: number
   // 저장이 확인될 때까지 같은 표로 보낸다: 저장됐는데 응답만 끊긴 뒤 다시 누르거나, 화면을 떠났다 와서 눌러도 두 번 복사되지 않는다
   const kind = `line-copy:${pro}:${num}`;
   return (
-    <button type="button" className="btn small" disabled={busy} aria-label={`${label} 항목 복사`}
+    <button type="button" className="btn small" disabled={busy} data-wait={busy ? "복사 중" : undefined} aria-label={`${label} 항목 복사`}
       title={(sorted ? "저장된 내용을 복사합니다. 기본 순서에서는 원본 바로 아래에 놓입니다." : "저장된 내용을 바로 아래에 복사합니다.") + " 사용 중지한 업체는 업체명을 비웁니다"}
       onClick={() => {
         const once = sendToken(kind);
@@ -184,7 +184,7 @@ export function LineCopy({ pro, num, label, sorted }: { pro: number; num: number
           say: (r) => (r.ok && r.num ? { ...r, href: `#${lineAnchor(r.num)}` } : { ok: r.ok, msg: r.msg }),
         });
       }}>
-      {busy ? "복사 중" : "복사"}
+      복사
     </button>
   );
 }

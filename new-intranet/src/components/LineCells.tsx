@@ -363,11 +363,12 @@ export function LineCells(props: Props) {
           className={`btn small row-save${dirty ? " primary" : ""}`}
           onClick={save}
           disabled={busy}
+          data-wait={busy ? "저장 중" : undefined}
           data-unsaved={dirty ? f : undefined}
           title={dirty ? "이 항목에 수정한 내용을 바로 저장합니다" : "이 항목만 바로 저장합니다 (수정한 내용이 있으면 단추가 파란색으로 바뀝니다)"}
           aria-label={rowLabel(L, "수정 저장")}
         >
-          {busy ? "저장 중" : "수정"}
+          수정
         </button>
         {props.children}
       </td>

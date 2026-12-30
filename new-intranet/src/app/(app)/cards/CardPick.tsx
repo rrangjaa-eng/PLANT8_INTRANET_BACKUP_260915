@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import { ClashNote } from "@/components/ClashNote";
 import { useKeepGroup, useKeptValue } from "@/components/keepGroup";
+import { FieldName } from "@/components/FieldName";
 
 export type CardChoice = { value: string; label: string };
 type Props = { cards: CardChoice[]; now: string };
@@ -44,7 +45,7 @@ function SavedPick({ cards, now }: Props) {
 
 const Radios = ({ cards, val, onPick }: { cards: CardChoice[]; val: string; onPick: (v: string) => void }) => (
   <>
-    <legend>사용 카드 *</legend>
+    <legend><FieldName req>사용 카드</FieldName></legend>
     {cards.map((k) => (
       <label key={k.value} className="inline">
         <input type="radio" name="card_gbn" value={k.value} checked={val === k.value} onChange={() => onPick(k.value)} required /> {k.label}

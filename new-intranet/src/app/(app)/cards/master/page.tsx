@@ -1,4 +1,5 @@
 import { CARD_MASTER_SORT, CARD_MASTER_VER, getCard, listCards } from "@/lib/repo/masters";
+import { FieldName } from "@/components/FieldName";
 import { verOf } from "@/lib/action";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -39,8 +40,8 @@ export default async function CardMasterPage({ searchParams }: { searchParams: P
           <input type="hidden" name="num" value={edit?.num ?? ""} />
           <input type="hidden" name="back" value={back} />
           {!edit && <Once />}
-          <label className="label" htmlFor="cm-name">카드명 *</label><input id="cm-name" name="card_name" defaultValue={edit?.card_name ?? ""} required maxLength={45} />
-          <label className="label" htmlFor="cm-num">카드번호(뒤 4자리) *</label>
+          <label className="label" htmlFor="cm-name"><FieldName req>카드명</FieldName></label><input id="cm-name" name="card_name" defaultValue={edit?.card_name ?? ""} required maxLength={45} />
+          <label className="label" htmlFor="cm-num"><FieldName req>카드번호(뒤 4자리)</FieldName></label>
           <span>
             <input id="cm-num" name="card_num" defaultValue={edit?.card_num ?? ""} required maxLength={45} inputMode="numeric" placeholder="숫자 4자리" />
             {edit && <small className="muted"> 번호를 바꾸면 이 카드로 등록된 사용 내역도 새 번호로 함께 바뀝니다(관리팀·대표 승인이 끝난 프로젝트의 내역은 예전 번호 그대로).</small>}

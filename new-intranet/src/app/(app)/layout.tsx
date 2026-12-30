@@ -36,7 +36,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const mgmt = isMgmt(me);
   // 저장이 막힌 때(전환 예약·진행·멈춤, DB 되살리기)는 모든 화면 맨 위에 그 까닭을 띄운다. 긴 양식을 다 채운 뒤 저장을 눌러야 알지 않게.
   // 시험 기간 안내·관리팀 공지·예전 인트라넷 자료 시각도 같은 한 곳(lib/siteNotes)에서 온다. 열어 둔 뒤 바뀐 것은 SiteNotes 가 다시 묻는다
-  const [{ siteShort, reserveOn, ...st }, notes, epoch] = await Promise.all([getSettings(), siteNotes(), dataEpoch()]);
+  const [{ siteShort, reserveOn, leaveOn, ...st }, notes, epoch] = await Promise.all([getSettings(), siteNotes(), dataEpoch()]);
   const jar = await cookies();
   const railCookie = jar.get("rail")?.value;
   const big = jar.get("big")?.value === "1";
@@ -47,12 +47,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: "/projects", label: "프로젝트", icon: "folder" as const },
     { href: "/payments", label: "페이먼트", icon: "pen" as const },
     { href: "/cards", label: "법인카드", icon: "card" as const },
+    // 연차는 관리팀이 시스템 설정에서 메뉴를 열었을 때만(12-30 사용자 결정)
+    ...(leaveOn ? [{ href: "/leave", label: "연차", icon: "leave" as const }] : []),
     // 이월 후보는 관리팀만, 회계 원장 대조표는 관리팀·대표만
     ...(isAdminTeam(me) ? [{ href: "/projects/carry", label: "이월 후보", icon: "forward" as const }] : []),
     ...(mgmt ? [{ href: "/ledger", label: "회계 원장 대조표", icon: "table" as const }] : []),
     ...(mgmt ? [{ href: "/cards/master", label: "보유 법인카드", icon: "plus" as const }] : []),
-    // 리저브 현황은 관리팀이 시스템 설정에서 메뉴를 열었을 때만(12-24 사용자 결정). 1단계는 관리팀이 적고 나머지는 보기만
-    ...(reserveOn ? [{ href: "/reserve", label: "리저브 현황", icon: "wallet" as const }] : []),
+    // 리저브는 관리팀이 시스템 설정에서 메뉴를 열었을 때만(12-24 사용자 결정). 1단계는 관리팀이 적고 나머지는 보기만
+    ...(reserveOn ? [{ href: "/reserve", label: "리저브", icon: "wallet" as const }] : []),
     { href: "/clients", label: "클라이언트 등록", icon: "user" as const },
     { href: "/partners", label: "업체 등록", icon: "building" as const },
     // 「직원 현황」은 관리팀 계정만
@@ -70,7 +72,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ];
   // 위 띠의 전체 찾기 칸이 휴대폰에는 없어 「전체」 메뉴에 둔다
   const more = [{ href: "/search", label: "통합 검색", icon: "search" as const }, ...items.filter((i) => !tabs.some((t) => t.href === i.href))];
-  const manuals = manualsFor(me, reserveOn);
+  const manuals = manualsFor(me);
   const who = whoLabel(me);
   return (
     <AwaitingCount>

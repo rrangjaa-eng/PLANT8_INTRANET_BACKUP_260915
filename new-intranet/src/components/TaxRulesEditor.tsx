@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef } from "react";
+import { FieldName } from "@/components/FieldName";
 import { ClashNote } from "./ClashNote";
 import { useKeptValue } from "./keepGroup";
 import { fmtAmount } from "@/lib/money";
@@ -61,7 +62,7 @@ export function TaxRulesEditor(props: { rules: TaxRule[] }) {
       <input type="hidden" name="taxRules" value={JSON.stringify(clean)} />
       <table className="tbl-cyan">
         <thead>
-          <tr><th className="l w19p">구분 이름 *</th><th className="l w16p">계산 방식</th><th className="l w28p">계산식</th><th className="l">미리 보기 (공급가 → 지급 금액)</th><th className="l">순서·삭제</th></tr>
+          <tr><th className="l w19p"><FieldName req>구분 이름</FieldName></th><th className="l w16p">계산 방식</th><th className="l w28p">계산식</th><th className="l">미리 보기 (공급가 → 지급 금액)</th><th className="l">순서·삭제</th></tr>
         </thead>
         <tbody>
           {rows.map((r, i) => {

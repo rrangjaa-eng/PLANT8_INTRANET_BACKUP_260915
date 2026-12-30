@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { GoneOption } from "./GoneOption";
 import { REASON_ETC, reasonOf, type Reason } from "@/lib/reasons";
+import { FieldName } from "./FieldName";
 
 /**
  * 등록된 사유에서 고르는 칸. 「기타(직접 입력)」을 고르면 적는 칸이 나온다.
@@ -17,7 +18,7 @@ export function ReasonPick(props: {
   const { v: { pick, typed }, set } = props.held ?? { v: mine, set: setMine };
   return (
     <>
-      <label>{props.label}{props.required ? " *" : ""}
+      <label><FieldName req={props.required}>{props.label}</FieldName>
         <select name={props.name} value={pick} required={props.required} onChange={(e) => { set({ pick: e.target.value, typed }); props.onKind?.(e.target.value === REASON_ETC); }}>
           <option value="">선택</option>
           <GoneOption value={pick} list={[...props.options, REASON_ETC]} name={pick} />
@@ -26,7 +27,7 @@ export function ReasonPick(props: {
         </select>
       </label>
       {pick === REASON_ETC && (
-        <label>{props.textLabel} *
+        <label><FieldName req>{props.textLabel}</FieldName>
           <input name={props.textName} value={typed} required maxLength={props.maxLength} onChange={(e) => set({ pick, typed: e.target.value })} />
         </label>
       )}

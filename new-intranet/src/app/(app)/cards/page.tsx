@@ -145,7 +145,8 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
             <tr>
               <th>번호</th>
               <SortTh k="kind" ctx={sc}>구분</SortTh>
-              <SortTh k="cate" ctx={sc}>대분류<br /><span className="sub">소분류</span></SortTh>
+              <SortTh k="cate" ctx={sc} className="l">대분류</SortTh>
+              <SortTh k="cate2" ctx={sc} className="l">소분류</SortTh>
               <SortTh k="used" ctx={sc}>사용일</SortTh>
               <SortTh k="company" ctx={sc} className="l">업체</SortTh>
               <SortTh k="card" ctx={sc}>카드</SortTh>
@@ -164,13 +165,13 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
               const canEdit = canEditCardUse(me, c, flags);
               return (
                 <tr key={c.num}>
-                  <td className="m-hide keep">{total - (page - 1) * PER - i}</td>
+                  <td className="m-hide keep code">{total - (page - 1) * PER - i}</td>
                   <td className="nowrap m-no">{kindOf(c.gubun) ? <span className="chip info">{kindOf(c.gubun)}</span> : "행사"}</td>
-                  <td data-l="분류">{c.cate1_name}{c.cate2_name ? <span className="sub">{c.cate2_name}</span> : null}</td><td className="nowrap" data-l="사용일">{showDates(c.used_date)}{c.app_date ? <span className="sub reg">등록 {showDate(c.app_date)}</span> : null}</td>
-                  <td className="wrap m-title">{canEdit ? <Link href={`/cards/${c.num}/edit${qs({ back })}`}>{c.used_reason || "(업체 없음)"}</Link> : c.used_reason}</td>
+                  <td className={c.cate1_name ? "wrap" : "wrap m-hide"} data-l="대분류">{c.cate1_name}</td><td className={c.cate2_name ? "wrap" : "wrap m-hide"} data-l="소분류">{c.cate2_name}</td><td className="nowrap" data-l="사용일">{showDates(c.used_date)}{c.app_date ? <span className="sub reg">등록 {showDate(c.app_date)}</span> : null}</td>
+                  <td className="wrap m-title ev">{canEdit ? <Link href={`/cards/${c.num}/edit${qs({ back })}`}>{c.used_reason || "(업체 없음)"}</Link> : c.used_reason}</td>
                   <td data-l="카드">{cards.find((k) => (k.card_num ?? "").trim() === (c.card_gbn ?? "").trim())?.card_name ?? c.card_gbn}</td>
                   <td className="nowrap name-cell" data-l="등록자">{c.writer}</td><td className="nowrap name-cell" data-l="사용자">{c.used_name}</td><td className="nowrap" data-l="행사일">{showDates(c.project_name != null ? eventDateOf(c.project_date) : c.event_date)}</td>
-                  <td className="wrap m-full" data-l="행사명">{c.project_num ? <Link href={`/projects/${c.project_num}/lines`}>{c.project_name ?? c.event_tit}</Link> : c.event_tit}
+                  <td className="wrap m-full ev" data-l="행사명">{c.project_num ? <Link className="one-line" href={`/projects/${c.project_num}/lines`} title={c.project_name ?? c.event_tit ?? undefined}>{c.project_name ?? c.event_tit}</Link> : c.event_tit ? <span className="one-line" title={c.event_tit}>{c.event_tit}</span> : null}
                     {c.returned_by !== null && <span className="sub"><span className="chip bad">반환</span> ({c.returned_by}) {canEdit && <Link className="print-drop" href={`/cards/${c.num}/edit${qs({ back })}`}>프로젝트 다시 선택</Link>}</span>}
                   </td>
                   <td className="n m-money"><span className="amt">{won(c.used_money)}</span></td>
@@ -187,7 +188,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                 </tr>
               );
             })}
-            {!list.length && <tr><td colSpan={13} className="c muted m-full">{filtered ? `조건에 맞는 사용 내역이 없습니다. ${yearOnly ? "올해 사용일만 검색했습니다. 연도를 「전체」로 바꾸거나 " : ""}「초기화」를 눌러 검색 조건을 해제해 보세요.` : "올해 사용한 내역이 없습니다. 지난해 내역은 연도를 「전체」로 바꿔 검색해 주세요."}</td></tr>}
+            {!list.length && <tr><td colSpan={14} className="c muted m-full">{filtered ? `조건에 맞는 사용 내역이 없습니다. ${yearOnly ? "올해 사용일만 검색했습니다. 연도를 「전체」로 바꾸거나 " : ""}「초기화」를 눌러 검색 조건을 해제해 보세요.` : "올해 사용한 내역이 없습니다. 지난해 내역은 연도를 「전체」로 바꿔 검색해 주세요."}</td></tr>}
           </tbody>
         </table>
       </div>

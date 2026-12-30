@@ -32,7 +32,7 @@ import { carryLog, getCarry, setCarry, type Carry } from "@/lib/repo/carry";
 import { baseYearOf, carryReleased } from "@/lib/carryRules";
 import { yes } from "@/lib/flags";
 import { reasonMissing, resolveReason } from "@/lib/reasons";
-import { poOf } from "@/lib/po";
+import { PO_MISSING, PO_NUMBER_LEN, PO_ONE_MAX, PO_REASON, poJoin, poList, poOf, type Po } from "@/lib/po";
 
 /** 행사 시작일·종료일: 달력에서 고른 날짜만. 등록·수정·복사가 같은 검사를 쓴다. mayEmpty: 시작일을 비워 둘 수 있는가 */
 function readDates(fd: FormData, mayEmpty = false): { start_date: string; end_date: string } {
@@ -99,12 +99,22 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
     project_place: text(fd, "place", 500, "장소"),
     project_target: text(fd, "targetsize", 500, "규모"),
     project_name: name,
-    ...poOf(str(fd, "po_gbn", 1), text(fd, "po_number", 45, "PO 번호")),
+    ...readPo(fd),
     description: text(fd, "description", 5000, "설명"),
     common_project: commonValue(str(fd, "common_project")),
     event: { ...times, members: readMembers(fd) },
     code,
   };
+}
+
+/** PO 번호(여러 칸)와 「없음」. 둘 다 없으면 받지 않는다(사용자 결정 2026-12-31) */
+function readPo(fd: FormData): Po {
+  const nos = poList(all(fd, "po_number").join(","));
+  for (const n of nos) checkLen(n, PO_ONE_MAX, "PO 번호");
+  const po = poOf(str(fd, "po_gbn", 1) || "Y", poJoin(nos));
+  if (yes(po.po_gbn) && !po.po_number) throw new FormError(PO_MISSING);
+  if (po.po_number.length > PO_NUMBER_LEN) throw new FormError(`PO 번호가 너무 많습니다(${nos.length}개). 모두 합해 ${PO_NUMBER_LEN}자까지 입력할 수 있습니다.`);
+  return po;
 }
 
 /**
@@ -253,7 +263,7 @@ export async function projectApprove(fd: FormData) {
       reason = resolveReason(pick, text(fd, "reason", 1000, what), (await getSettings()).rejectReasons);
       if (!reason) throw new FormError(reasonMissing(pick, what));
       ok = await rejectProject(proNum, action, me, reason, str(fd, ROUND_FIELD, 20), seen);
-    } else ok = await setProjectFlag(proNum, STEP[action], me, str(fd, "_seen", 40), str(fd, ROUND_FIELD, 20), seen);
+    } else ok = await setProjectFlag(proNum, STEP[action], me, str(fd, "_seen", 40), str(fd, ROUND_FIELD, 20), seen, action === "manager" ? text(fd, "po_reason", 1000, PO_REASON) : "");
     if (!ok) {
       const now = { ...(await projectFor(me, proNum)), last_action: (await approvalLog("project", proNum)).at(-1)?.action };
       if (action === "admin" && stuckNoLeader(now, await leaderIdForSubteam(now.subteam))) throw new FormError(noLeaderText(now.subteam, "stuck"));

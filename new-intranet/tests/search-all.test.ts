@@ -85,7 +85,7 @@ describe("찾기 결과 (로컬 DB)", () => {
     await exec("UPDATE fone_partners SET account_number = '신한 110-987-654321 홍길동찾기' WHERE company = ?", [`${MARK} 업체`]);
     expect((await find("홍길동찾기", admin)).partners.list.map((p) => p.company)).toContain(`${MARK} 업체`);
   });
-  it("「내 것」 법인카드: 이름이 같은 다른 직원이 있으면 내가 등록한 것만 내 것이다", async (ctx) => {
+  it("「내 등록」 법인카드: 이름이 같은 다른 직원이 있으면 내가 등록한 것만 내 것이다", async (ctx) => {
     if (!up) return ctx.skip();
     const name = "홍길동82";
     const me = m({ neo_id: "__t82me", neo_name: name });

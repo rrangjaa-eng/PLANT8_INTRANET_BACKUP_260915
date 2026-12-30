@@ -106,7 +106,7 @@ async function holdCopyProjects(old: string, at: CopyAt[], c: Db) {
     for (const r of await rows<{ p: number }>(`SELECT DISTINCT ${pro} p FROM ${x.table} WHERE ${copyCond(x)} AND ${pro} > 0 AND NOT ${lockedProject(pro)}`, [old, ...(x.params ?? [])], c)) pros.add(Number(r.p));
   }
   const list = [...pros].sort((a, b) => a - b);
-  if (list.length) await rows(`SELECT pro_num FROM fone_project WHERE pro_num IN (${list.map(() => "?").join(",")}) ORDER BY pro_num FOR SHARE`, list, c);
+  if (list.length) await rows(`SELECT pro_num FROM fone_project FORCE INDEX (PRIMARY) WHERE pro_num IN (${list.map(() => "?").join(",")}) ORDER BY pro_num FOR SHARE`, list, c);
 }
 
 async function renameCopies(from: string, to: string, at: CopyAt[], c: Db): Promise<{ moved: number; locked: number }> {

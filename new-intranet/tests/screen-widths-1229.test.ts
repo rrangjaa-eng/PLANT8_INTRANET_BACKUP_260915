@@ -57,10 +57,12 @@ describe("좁은 PC의 입력 표", () => {
    */
   const NARROW = 958;
   const AT = `@media screen and (min-width: ${BREAKPOINTS.phoneMax + 1}px) / @container lines (max-width: 1199px)`;
+  /** 나란히 놓을 폭이 정말 없는 자리. 이보다 넓으면(노트북 1366 = 1177px) 손잡이·고르는 칸, 「조정」·비고, 「수정」·「복사」를 한 줄에 둔다(사용자 지적 2026-12-31) */
+  const STACK = `@media screen and (min-width: ${BREAKPOINTS.phoneMax + 1}px) / @container lines (max-width: 1099px)`;
   it("자리가 좁으면 실행가 표를 줄여 1024px 에서도 옆으로 밀리지 않는다. 창 폭으로 가르지 않는다", () => {
     expect(val(".tbl-wrap.lines-tbl", "container", `@media screen and (min-width: ${BREAKPOINTS.phoneMax + 1}px)`)).toBe("lines / inline-size");
     /** 좁은 자리에서 이기는 값: 좁은 규칙에 없으면 기본 규칙 */
-    const w = (sel: string, p = "min-width") => px(val(sel, p, AT) ?? val(sel, p));
+    const w = (sel: string, p = "min-width") => px(val(sel, p, STACK) ?? val(sel, p, AT) ?? val(sel, p));
     const money = w(".lines-tbl input.cell.n.in"), few = w(".lines-tbl td.few input.cell.n.in"), fewCol = Math.max(few + 5, w(".lines-tbl td.few", "width"), w(".lines-tbl td.few"));
     // 분류 칸은 고르는 칸과 읽기만 하는 글(span) 가운데 넓은 쪽이 정한다
     const pick = Math.max(w(".lines-tbl td.pick :is(select, input).cell.in"), w(".lines-tbl span.cell:not(.n)")), co = w('.lines-tbl input.cell.in[name$="company"]'), remark = w(".lines-tbl input.cell.in:not(.n)"), acts = w(".lines-tbl td.row-actions");
@@ -75,7 +77,9 @@ describe("좁은 PC의 입력 표", () => {
       [".lines-tbl td.row-actions", "white-space", "normal"], [".lines-tbl td.row-actions", "width", "80px"], [".lines-tbl td", "padding", "3px 2px"], [".lines-tbl .cell.calc:not(input)", "padding", "3px 0"],
       [".lines-tbl span.cell:not(.n)", "white-space", "normal"], [".lines-tbl span.cell:not(.n)", "overflow-wrap", "anywhere"], [".lines-tbl td.pick-cell .line-move", "display", "flex"], [".lines-tbl td.pick-cell .line-move", "width", "22px"],
       ['.lines-tbl td.pick-cell input[type="checkbox"]', "display", "block"], [".lines-tbl .adjust-remark > input.cell.in", "flex-basis", "100%"],
-    ]) expect(val(sel, p, AT), `${sel} ${p}`).toBe(v);
+    ]) expect(val(sel, p, STACK) ?? val(sel, p, AT), `${sel} ${p}`).toBe(v);
+    // 폭이 남는 자리에서는 두 줄로 가르지 않는다
+    for (const [sel, p] of [[".lines-tbl td.row-actions", "white-space"], [".lines-tbl td.pick-cell .line-move", "display"], [".lines-tbl .adjust-remark", "flex-wrap"]]) expect(val(sel, p, AT), `${sel} ${p}`).toBeUndefined();
     const byWindow = rules.filter((r) => /max-width/.test(r.ctx) && !r.ctx.includes("@container") && r.ctx !== PHONE && r.sel.some((x) => x.startsWith(".lines-tbl")));
     expect(byWindow.map((r) => r.sel[0])).toEqual([]);
   });

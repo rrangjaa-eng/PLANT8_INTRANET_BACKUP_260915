@@ -15,12 +15,12 @@ import { Flash } from "@/components/Flash";
 import { ProjName, ReserveClosed } from "./parts";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
-export const metadata = { title: "리저브 현황" };
+export const metadata = { title: "리저브" };
 
 type Tab = "client" | "each" | "project" | "manual";
 
 /**
- * 리저브 현황: 클라이언트별 · PO별(PO별 리저브) · 프로젝트별. 숫자는 모두 PO별 리저브와 사용 내역에서 매번 센다(lib/reserveRules.ts).
+ * 리저브: 클라이언트별 · PO별(PO별 리저브) · 프로젝트별. 숫자는 모두 PO별 리저브와 사용 내역에서 매번 센다(lib/reserveRules.ts).
  * 1단계는 관리팀이 적고, 담당자·팀장·대표는 보기만 한다(12-24 사용자 결정). 「기존 수기 입력분」은 관리팀만.
  */
 export default async function ReservePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -42,7 +42,7 @@ async function listView(me: Member, admin: boolean, q: Record<string, string>) {
   return (
     <>
       <div className="head">
-        <h1>리저브 현황</h1>
+        <h1>리저브</h1>
         {admin && <div className="row-actions"><Link className="btn primary" href="/reserve/new">계산서 등록</Link></div>}
       </div>
       <SegTabs>
@@ -163,7 +163,7 @@ async function ManualTab() {
       <p className="muted">행사명에 Reserve·리저브가 포함된 2026년 이후 프로젝트입니다. 계산서를 등록할 때 「이관 원본 프로젝트」로 선택하면 이관 완료로 봅니다. 프로젝트의 계산서 칸은 전환 때 정리합니다.</p>
       <div className="tbl-wrap">
         <table>
-          <thead><tr><th>프로젝트</th><th>클라이언트</th><th>계산서 내역</th><th className="n">계산서 합계</th><th className="n">이관액</th><th>이관 여부</th><th></th></tr></thead>
+          <thead><tr><th>프로젝트</th><th>클라이언트</th><th>계산서 내역</th><th className="n">계산서 합계</th><th className="n">이관액</th><th>이관 여부</th><th><span className="sr">처리</span></th></tr></thead>
           <tbody>
             {list.map((p) => {
               const sum = p.items.reduce((s, i) => s + i.amount, 0);

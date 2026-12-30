@@ -1,6 +1,6 @@
 // 「신규기능」 안내 문서 PDF 만들기. 사용: node manuals/src/guide-pdf.js reserve|leave → manuals/new-<이름>.pdf
 const { chromium } = require('playwright'); const path = require('path');
-const TITLES = { reserve: '신규기능_리저브현황', leave: '신규기능_연차' };
+const TITLES = { reserve: '신규기능_리저브', leave: '신규기능_연차' };
 const name = process.argv[2];
 if (!TITLES[name]) { console.error(`이름을 적어 주세요: ${Object.keys(TITLES).join(' | ')}`); process.exit(1); }
 // 글꼴이 없으면 크로미움이 말없이 중국어 글꼴로 바꿔 그린다. 다른 컴퓨터에서 다시 만들어도 같은 모양이 나오게 멈춘다

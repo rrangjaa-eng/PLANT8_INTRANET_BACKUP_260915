@@ -394,19 +394,19 @@ describe("사용설명서(불편-57)", () => {
       expect(Buffer.from(await r.arrayBuffer()).subarray(0, 4).toString()).toBe("%PDF");
     }
   });
-  it("「신규기능」 안내는 기획팀·대표에게만 보이고 열린다. 「연차」는 늘, 「리저브 현황」은 리저브 메뉴가 열려 있을 때만", async () => {
+  it("「신규기능」 안내는 기획팀·대표에게만 보이고 열린다. 리저브 메뉴를 닫아도 그대로다", async () => {
     const on = await settings.getSettings();
     const spy = vi.spyOn(settings, "getSettings");
     try {
-      const LEAVE = ["leave", "연차", "신규기능_연차.pdf"], RESERVE = ["reserve", "리저브 현황", "신규기능_리저브현황.pdf"];
+      const LEAVE = ["leave", "연차", "신규기능_연차.pdf"], RESERVE = ["reserve", "리저브", "신규기능_리저브.pdf"];
       for (const [o, reserveOn, sees] of [
         [{}, true, [LEAVE, RESERVE]], [{ neo_manager: "기획1팀" }, true, [LEAVE, RESERVE]], [{ neo_subteam: "대표", neo_manager: "ceo" }, true, [LEAVE, RESERVE]],
-        [{ neo_subteam: "관리팀" }, true, []], [{}, false, [LEAVE]], [{ neo_subteam: "대표", neo_manager: "ceo" }, false, [LEAVE]], [{ neo_subteam: "관리팀" }, false, []],
+        [{ neo_subteam: "관리팀" }, true, []], [{}, false, [LEAVE, RESERVE]], [{ neo_subteam: "대표", neo_manager: "ceo" }, false, [LEAVE, RESERVE]], [{ neo_subteam: "관리팀" }, false, []],
       ] as [Partial<Member>, boolean, string[][]][]) {
         spy.mockResolvedValue({ ...on, reserveOn });
         user.now = m(o);
-        expect(manualsFor(m(o), reserveOn).map((x) => [x.group, x.label])).toEqual([[undefined, "사용설명서"], ...sees.map(([, label]) => ["신규기능", label])]);
-        expect(new Set(manualsFor(m(o), reserveOn).map((x) => x.icon)).size).toBe(sees.length ? 2 : 1); // 접힌 메뉴는 그림만 보인다: 사용설명서와 안내는 그림이 다르다
+        expect(manualsFor(m(o)).map((x) => [x.group, x.label])).toEqual([[undefined, "사용설명서"], ...sees.map(([, label]) => ["신규기능", label])]);
+        expect(new Set(manualsFor(m(o)).map((x) => x.icon)).size).toBe(sees.length ? 2 : 1); // 접힌 메뉴는 그림만 보인다: 사용설명서와 안내는 그림이 다르다
         for (const [name, , saveAs] of [LEAVE, RESERVE, ["없는이름", "", ""], ["..", "", ""]]) {
           const r = await guide(name);
           // 메뉴에 없는 문서를 주소로 열면 자기 사용설명서로 간다

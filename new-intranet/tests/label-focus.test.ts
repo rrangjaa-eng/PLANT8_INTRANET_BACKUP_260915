@@ -11,6 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AmountInput, MoneyInput } from "@/components/AmountInput";
 import { DateInput } from "@/components/DateInput";
+import { FieldName } from "@/components/FieldName";
 import { GoneOption } from "@/components/GoneOption";
 import { PayDueField } from "@/components/PayDueField";
 import { ProjectPick } from "@/components/ProjectPick";
@@ -33,6 +34,7 @@ const PARTS: Record<string, [ComponentType<never>, object]> = {
 /** 이름표 안에 쓰지만 칸이 아닌 부품(고르는 칸 안의 선택지). 그려서 칸이 없는지 본다 */
 const NOT_FIELDS: Record<string, [ComponentType<never>, object]> = {
   GoneOption: [GoneOption as never, { value: "a", list: [], name: "가" }],
+  FieldName: [FieldName as never, { children: "가", req: true }],
 };
 
 /** 쓴 부품 이름들. 앞 글자에 붙은 <HTMLInputElement> 같은 타입 표기는 부품이 아니다: 글자 뒤에 바로 붙은 것은 속성·닫는 표시가 있을 때만 부품으로 본다 */

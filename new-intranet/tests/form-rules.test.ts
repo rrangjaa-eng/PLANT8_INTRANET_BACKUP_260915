@@ -56,7 +56,14 @@ const SELECT_EXCEPT: Record<string, string> = {
   "LeaderSave.tsx neo_next": "저장할 때 한 번 고르는 다음 팀장이라 저장된 값이 없다. 고르던 값은 FormKeeper 가 붙인다",
   "CardKind.tsx kind": "코드에 적힌 정해진 목록이라 빠지지 않는다",
   "TaxRulesEditor.tsx r.mode": "코드에 적힌 정해진 목록이라 빠지지 않는다",
+  "leave/LeaveForm.tsx kind": "코드에 적힌 정해진 목록이라 빠지지 않는다",
+  "leave/LeaveForm.tsx start_time": "코드에 적힌 정해진 목록이라 빠지지 않는다",
   "cards/page.tsx kind": "코드에 적힌 정해진 목록이라 빠지지 않는다",
+  "leave/all/page.tsx year": "고른 해를 목록에 넣어 둔다",
+  "leave/all/page.tsx team": "고른 팀을 목록에 넣어 둔다",
+  "leave/members/page.tsx team": "고른 팀을 목록에 넣어 둔다",
+  "leave/all/page.tsx kind": "코드에 적힌 정해진 목록이라 빠지지 않는다",
+  "leave/all/page.tsx status": "코드에 적힌 정해진 목록이라 빠지지 않는다",
   "projects/carry/page.tsx state": "코드에 적힌 정해진 목록이라 빠지지 않는다",
   "reserve/[id]/page.tsx kind": "코드에 적힌 정해진 목록이라 빠지지 않는다",
   "settings/audit/page.tsx action": "코드에 적힌 정해진 목록이라 빠지지 않는다",
@@ -74,6 +81,8 @@ const SELECT_EXCEPT: Record<string, string> = {
   "payments/page.tsx writer": "고른 사람을 목록에 더한다(writerOpts)",
   "projects/page.tsx writer": "고른 사람을 목록에 더한다(writerOpts)",
   "cards/page.tsx year": "고른 해를 목록에 더한다",
+  "leave/page.tsx year": "목록에 없는 해는 올해로 본다",
+  "leave/promo/page.tsx year": "목록에 없는 해는 가장 최근 해로 본다",
   "ledger/page.tsx year": "projectYears 가 고른 해를 목록에 더한다",
   "payments/page.tsx gyear": "projectYears 가 고른 해를 목록에 더한다",
   "projects/page.tsx gyear": "projectYears 가 고른 해를 목록에 더한다",
@@ -211,6 +220,7 @@ describe("답을 못 받은 등록을 되채우는 폼 (삼-03)", () => {
     expect(files.filter((f) => /\buseKeepGroup\(\{/.test(tsx.get(f)!)).sort()).toEqual([
       "src/app/(app)/cards/CardItems.tsx", // 새로 쓸 때 줄을 늘 통째로 되돌린다
       "src/app/(app)/cards/CardPick.tsx", // 새로 쓸 때 고른 카드(지난번 카드 포함)를 늘 되돌린다
+      "src/app/(app)/leave/PlanRows.tsx", // 줄 수만 맡는다
       "src/components/LineCells.tsx", // 저장된 줄 고치기: 등록이 아니다
       "src/components/NewLineRows.tsx", // 새 줄은 줄마다 제 표가 있고, 비어 있는 채로 선다
       "src/components/QuoteRows.tsx", // 줄 수만 맡는다
