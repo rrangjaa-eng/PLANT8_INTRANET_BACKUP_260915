@@ -81,6 +81,7 @@ const SELECT_EXCEPT: Record<string, string> = {
   "projects/page.tsx writer": "고른 사람을 목록에 더한다(writerOpts)",
   "cards/page.tsx year": "고른 해를 목록에 더한다",
   "leave/page.tsx year": "목록에 없는 해는 올해로 본다",
+  "leave/promo/page.tsx year": "목록에 없는 해는 가장 최근 해로 본다",
   "ledger/page.tsx year": "projectYears 가 고른 해를 목록에 더한다",
   "payments/page.tsx gyear": "projectYears 가 고른 해를 목록에 더한다",
   "projects/page.tsx gyear": "projectYears 가 고른 해를 목록에 더한다",

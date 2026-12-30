@@ -37,16 +37,16 @@ export function LeaveForm({ facts, today, back }: { facts: LeaveFacts; today: st
   const ok = plan && typeof plan !== "string" ? plan : null;
   return (
     <>
-      <div className="ask-fields lv-fields" ref={box}>
+      <div className="ask-fields" ref={box}>
         <label>{oneDay ? "날짜" : "시작일"}<DateInput name="start_date" data-together="days" required min={min} max={max} /></label>
-        <label hidden={oneDay}>종료일 (선택)<DateInput name="end_date" data-together="days" min={min} max={max} /></label>
+        <div hidden={oneDay}><label>종료일 (선택)<DateInput name="end_date" data-together="days" min={min} max={max} /></label></div>
         <label>구분<select name="kind" defaultValue={EMPTY.kind}>{KINDS.map((k) => <option key={k} value={k}>{kindLabel(k)}</option>)}</select></label>
-        <label hidden={!quarter}>시작 시각<select name="start_time" defaultValue={EMPTY.time}>{QUARTER_TIMES.map((t) => <option key={t}>{t}</option>)}</select></label>
+        <div hidden={!quarter}><label>시작 시각<select name="start_time" defaultValue={EMPTY.time}>{QUARTER_TIMES.map((t) => <option key={t}>{t}</option>)}</select></label></div>
         <label className="w">사유 (선택)<input name="reason" maxLength={300} /></label>
       </div>
       <input type="hidden" name="_plan" value={ok ? planKey(ok) : ""} />
       {input && (
-        <div className="lv-plan" role="status">
+        <div className="mt12" role="status">
           {ok ? <PlanRows p={ok} kind={v.kind} span={quarter && input.start_time ? spanText(input.start_time) : skippedText(input.start_date, input.end_date, new Set(facts.off))} /> : <p className="error">{plan as string}</p>}
         </div>
       )}
@@ -61,15 +61,12 @@ export function LeaveForm({ facts, today, back }: { facts: LeaveFacts; today: st
 function PlanRows({ p, kind, span }: { p: LeavePlan; kind: LeaveKind; span: string }) {
   const name = (x: LeavePart) => (kind === "병가" ? kindLabel(x.kind) : usedDays(x.kind, x.q).rest === null ? "사용 연차" : "사용 휴가");
   return (
-    <dl>
-      {p.parts.map((x) => (
-        <div key={x.kind}>
-          <dt>{name(x)}{p.parts.length > 1 && <span>{periodText(x.start_date, x.end_date)}</span>}</dt>
-          <dd>{daysText(usedDays(x.kind, x.q).leave ?? x.q)}</dd>
-        </div>
-      ))}
-      {(span || p.late) && <div className="sub"><dt>{[span, p.late && "사후 신청"].filter(Boolean).join(" · ")}</dt></div>}
-      {p.left !== null && <div><dt>신청 뒤 남은 연차</dt><dd>{daysText(p.left)}</dd></div>}
-    </dl>
+    <>
+      <div className="stats">
+        {p.parts.map((x) => <span key={x.kind} className="stat"><span>{name(x)}{p.parts.length > 1 && ` ${periodText(x.start_date, x.end_date)}`}</span><b>{daysText(usedDays(x.kind, x.q).leave ?? x.q)}</b></span>)}
+        {p.left !== null && <span className="stat"><span>신청 뒤 남은 연차</span><b>{daysText(p.left)}</b></span>}
+      </div>
+      {(span || p.late) && <p className="muted">{[span, p.late && "사후 신청"].filter(Boolean).join(" · ")}</p>}
+    </>
   );
 }

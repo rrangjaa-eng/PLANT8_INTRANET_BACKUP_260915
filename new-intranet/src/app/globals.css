@@ -2001,7 +2001,7 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
    --grow: 1440px 창(상자 1207px)보다 넓은 만큼. 일부 칸이 나눠 받는다 */
 @media screen and (min-width: 761px) { .tbl-wrap:has(> table > .list-cols) { container: list / inline-size; } }
 @container list (width > 0px) {
-  :is(.cols-projects, .cols-payments, .cols-cards, .cols-carry, .cols-partners, .cols-clients, .cols-ledger, .cols-gaps, .cols-mismatch, .cols-audit, .cols-myleave, .cols-lots) { --grow: max(0px, 100cqw - 1207px); }
+  :is(.cols-projects, .cols-payments, .cols-cards, .cols-carry, .cols-partners, .cols-clients, .cols-ledger, .cols-gaps, .cols-mismatch, .cols-audit, .cols-myleave, .cols-lots, .cols-leavedocs) { --grow: max(0px, 100cqw - 1207px); }
   :is(.cols-projects, .cols-payments, .cols-ledger) { table-layout: fixed; }
   /* 이름·은행은 길면 칸 안에서 꺾는다: 폭이 정해진 칸에서 한 줄로 두면 옆 칸을 덮는다 */
   :is(.cols-projects, .cols-payments, .cols-cards, .cols-partners, .cols-audit) td.name-cell { white-space: normal; overflow-wrap: anywhere; }
@@ -2102,15 +2102,22 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
 
   .cols-lots .c-date { width: 160px; }
   .cols-lots .c-days { width: 100px; }
+  /* 사용촉진의 보낸 문서: 남는 폭은 문서 이름이 */
+  .cols-leavedocs :is(.c-who, .c-team) { width: calc(75px + var(--grow) * .1); }
+  .cols-leavedocs .c-sent { width: 165px; }
+  .cols-leavedocs .c-got { width: 115px; }
+  .cols-leavedocs .c-plan { width: calc(170px + var(--grow) * .2); }
+  .cols-leavedocs .c-next { width: 105px; }
+  .cols-leavedocs .c-act { width: 80px; }
 }
 /* 나머지 목록은 정한 폭이 다 들어가는 자리에서만 고정한다. 그보다 좁으면(1024px 창에 메뉴를 펼친 때) 내용에 맞춰 줄어, 옆으로 밀리지 않는 쪽을 고른다 */
-@container list (min-width: 870px) { :is(.cols-cards, .cols-carry, .cols-clients, .cols-gaps, .cols-audit, .cols-myleave, .cols-lots) { table-layout: fixed; } }
+@container list (min-width: 870px) { :is(.cols-cards, .cols-carry, .cols-clients, .cols-gaps, .cols-audit, .cols-myleave, .cols-lots, .cols-leavedocs) { table-layout: fixed; } }
 /* 업체 목록은 번호 칸이 많아 870px 에서는 업체명이 60px 남짓만 남는다: 업체명이 100px 넘게 남는 자리부터 고정한다 */
 @container list (min-width: 930px) { .cols-partners { table-layout: fixed; } }
-@container list (width < 870px) { :is(.cols-cards, .cols-carry, .cols-clients, .cols-gaps, .cols-audit, .cols-myleave, .cols-lots) > .list-cols > col[class] { width: auto; } }
+@container list (width < 870px) { :is(.cols-cards, .cols-carry, .cols-clients, .cols-gaps, .cols-audit, .cols-myleave, .cols-lots, .cols-leavedocs) > .list-cols > col[class] { width: auto; } }
 @container list (width < 930px) { .cols-partners > .list-cols > col[class] { width: auto; } }
 /* 띄어쓰기 없는 긴 글자 하나가 표를 밀지 않게, 긴 글 칸은 어디서나 꺾는다 */
-@container list (width < 870px) { :is(.cols-cards, .cols-carry, .cols-clients, .cols-gaps, .cols-audit, .cols-myleave, .cols-lots) td.wrap { min-width: 64px; overflow-wrap: anywhere; } }
+@container list (width < 870px) { :is(.cols-cards, .cols-carry, .cols-clients, .cols-gaps, .cols-audit, .cols-myleave, .cols-lots, .cols-leavedocs) td.wrap { min-width: 64px; overflow-wrap: anywhere; } }
 @container list (width < 930px) { .cols-partners td.wrap { min-width: 64px; overflow-wrap: anywhere; } }
 /* 이 좁은 자리에서만 전화·계좌번호를 「-」 뒤에서 나눈다: 한 줄로 두면 표가 200px 쯤 옆으로 밀린다. 줄 번호는 「-」가 없어 갈라지지 않는다 */
 @container list (width < 930px) { .cols-partners td.keep:not(.nowrap) { white-space: normal; } }
@@ -2233,92 +2240,25 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .f-count-m { display: revert; } /* 건수·합계: 검색 줄이 인쇄에서 빠지므로 종이 폭과 상관없이 이 줄로 찍는다 */
 }
 
-/* ── 연차 ── 내 연차의 요약 상자·신청 창(모두 .lv- 로 시작) */
-.lv-sum { display: grid; grid-template-columns: 1.4fr repeat(4, minmax(0, 1fr)); margin: 0 0 10px; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
-.lv-sum > div { padding: 12px 16px; border-left: 1px solid var(--line); }
-.lv-sum > div:first-child { border-left: 0; }
-.lv-sum dt { color: var(--muted); }
-.lv-sum dd { margin: 4px 0 0; font-size: var(--f-title); line-height: var(--l26); font-weight: 700; font-variant-numeric: tabular-nums; }
-.lv-sum .on { background: var(--act-soft); }
-.lv-sum .on dd { color: var(--act-text); font-size: var(--f-brand); }
-.lv-sum dd.many { font-size: var(--f-lead); line-height: var(--l18); }
-.lv-rests { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 0; padding: 10px 16px; border: 1px solid var(--line); border-radius: var(--r); }
-.lv-rests dt { font-weight: 700; }
-.lv-rests dd { margin: 0; }
-.lv-rests span { color: var(--muted); margin-right: 8px; }
-.lv-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 20px 0 8px; }
-.lv-h :is(h2, .filters) { margin: 0; }
-.lv-fields label[hidden] { display: none; }
-.lv-plan { margin-top: 14px; padding: 10px 14px; border-radius: var(--r); background: var(--act-soft); }
-.lv-plan :is(dl, p, dd) { margin: 0; }
-.lv-plan dl > div { display: flex; justify-content: space-between; gap: 12px; line-height: var(--l22); }
-.lv-plan dd { font-weight: 700; font-variant-numeric: tabular-nums; }
-.lv-plan :is(.sub, dt span) { color: var(--muted); }
-.lv-plan dt span { margin-left: 10px; }
-@media screen and (max-width: 760px) {
-  .lv-sum { grid-template-columns: repeat(3, minmax(0, 1fr)); border: 0; border-radius: var(--r2); background: var(--surface); box-shadow: var(--sh-box); }
-  .lv-sum > div { padding: 10px 14px; border: 0; }
-  .lv-sum :is(.on, .end) { grid-column: 1 / -1; }
-  .lv-sum .end { border-top: 1px solid var(--line); }
-  .lv-rests { border: 0; border-radius: var(--r2); background: var(--surface); box-shadow: var(--sh-box); }
-  .lv-h form.filters { padding: 0; background: none; box-shadow: none; }
-/* 연차 사용촉진: 상자 머리(제목·기간·발송 단추), 보기 창(문서 목록·종이), 날짜 줄 */
-.lp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.lp-bar h2 { margin: 0; }
-.lp-side .lp-bar > :last-child { margin-left: auto; }
-.lp-side .tbl-wrap { margin-top: 10px; }
-.lp-pick { width: 40px; }
-.lp-missed { margin: 10px 0 0; color: var(--bad-text); }
-.lp-notice p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; }
-.lp-notice p + p { margin-top: 8px; }
-.lp-notice .btn { margin-left: auto; }
-.lp-rows { display: grid; gap: 8px; }
-.lp-rows + .actions { margin-top: 14px; }
-.lp-rows > div { display: flex; align-items: center; gap: 6px; }
-.lp-rows > div .date-in { flex: 0 1 150px; min-width: 0; }
-.lp-rows > p { display: flex; align-items: center; gap: 12px; margin: 0; }
-.lp-do { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 10px; }
-.lp-do form, .lp-do label { display: flex; align-items: center; gap: 6px; }
-.lp-do form { flex-wrap: wrap; }
-.cal-dialog:has(.lp-desk) { width: min(760px, calc(100vw - 24px)); }
-.cal-dialog:has(.lp-view) { width: min(980px, calc(100vw - 24px)); }
-.lp-view { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 16px; }
-.lp-view nav { display: flex; flex-direction: column; gap: 4px; }
-.lp-view nav > * { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: var(--r2); color: var(--fg); text-decoration: none; }
-.lp-view nav > [aria-current] { background: var(--act-soft); }
-.lp-view nav span > span, .lp-view nav a > span { color: var(--muted); font-size: var(--f-body); }
-/* 종이: 화면에서도 찍히는 모양 그대로 보인다 */
-.lp-desk { padding: 14px; background: var(--bg); border-radius: var(--r2); }
+/* ── 연차 ── 나머지는 모두 공통 요소다. 종이 미리 보기만 여기 있다: 공통 인쇄 규칙(.print-doc)은 @media print 안에 있어 화면에는 걸리지 않는다 */
+.cal-dialog:has(.lp-sheet) { width: min(760px, calc(100vw - 24px)); }
 @media screen {
-  .lp-sheet { max-width: 660px; margin: 0 auto; padding: 32px 36px; box-sizing: border-box; background: var(--surface); color: var(--fg); font-size: var(--f-lead); line-height: var(--l-text); box-shadow: var(--sh-top); }
+  .lp-sheet { max-width: 660px; margin: 0 auto; padding: 32px 36px; box-sizing: border-box; border-radius: var(--r-s); background: var(--surface); box-shadow: var(--sh-top); line-height: var(--l-text); }
   .lp-sheet .pr-head { padding-bottom: 10px; margin-bottom: 14px; border-bottom: 2px solid var(--fg); }
   .lp-sheet .pr-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
   .lp-sheet .pr-name > .site-logo { max-height: 22px; max-width: 130px; }
-  .lp-sheet .pr-name h1 { margin: 0; letter-spacing: .12em; }
-  .lp-sheet .pr-title p { margin: 4px 0 0; color: var(--muted); font-size: var(--f-body); }
-  .lp-sheet h2 { margin: 16px 0 6px; padding-left: 8px; border-left: 3px solid var(--fg); font-size: var(--f-lead); line-height: var(--l-tight); }
-  .lp-sheet table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--f-lead); }
-  .lp-sheet :is(th, td) { height: auto; padding: 7px 8px; border: 1px solid var(--faint); text-align: left; white-space: normal; word-break: keep-all; background: none; color: inherit; }
-  .lp-sheet th { background: var(--soft); text-align: center; }
+  .lp-sheet .pr-title p { margin: 4px 0 0; color: var(--muted); }
+  .lp-sheet h2 { margin: 16px 0 6px; }
+  .lp-sheet table { table-layout: fixed; }
+  .lp-sheet :is(th, td) { padding: 6px 7px; }
   .lp-sheet .pd-info col.k { width: 17%; }
   .lp-sheet .strong { font-weight: 700; }
-  .lp-sheet .pr-foot { margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--line); text-align: right; font-size: var(--f-sub); color: var(--muted); }
+  .lp-sheet .pr-foot { margin-top: 10px; text-align: right; font-size: var(--f-sub); color: var(--muted); }
 }
-:is(.lp-sheet, .lp-print) .lp-mid :is(th, td) { text-align: center; }
-.lp-mid th:first-child { width: 25%; }
-.lp-mid tbody td:empty::before { content: "\00a0"; }
-.lp-lead { margin: 14px 0; line-height: var(--l-text); }
-.lp-law { margin: 12px 0 0; line-height: var(--l-text); color: var(--muted); }
+@media screen and (max-width: 760px) { .lp-sheet { padding: 16px 12px; } .lp-sheet table { table-layout: auto; font-size: var(--f-sub); } .lp-sheet :is(th, td) { padding: 6px 3px; } }
+/* 종이의 문장·서명·받음 확인 줄: 다른 출력물에는 없는 자리라 화면과 인쇄가 함께 쓴다 */
+:is(.lp-sheet, .lp-print) > p:not(.lp-cut) { margin: 14px 0; line-height: var(--l-text); }
 .lp-sign { margin: 24px 0; text-align: center; }
 .lp-sign p { margin: 6px 0; }
-.lp-cut { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; padding-top: 12px; border-top: 1px dashed var(--faint); }
+p.lp-cut { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; padding-top: 12px; border-top: 1px dashed var(--faint); }
 .lp-cut i { display: inline-block; min-width: 34px; }
-@media print { .lp-law { color: #333; font-size: 9pt; } }
-@media screen and (max-width: 760px) {
-  .lp-view { grid-template-columns: minmax(0, 1fr); }
-  .lp-desk { padding: 6px; }
-  .lp-sheet { padding: 16px 12px; font-size: var(--f-body); }
-  .lp-sheet table { font-size: var(--f-sub); }
-  .lp-sheet :is(th, td) { padding: 6px 3px; }
-  .lp-rows > div .date-in { flex: 1 1 0; }
-}

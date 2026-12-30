@@ -35,7 +35,7 @@ export default async function LeavePaperPage({ params, searchParams }: { params:
   const shown = { p: paperData(p), kind: plan ? "plan" as const : "paper" as const, off, stamp };
   const held = new Set(heldDays(p.days, new Set(rule?.busy)).map((d) => d.date)), later = p.days.filter((d) => d.state === "예정" && !held.has(d.date) && d.date >= today), missed = p.days.filter((d) => d.state === "미사용" && !held.has(d.date));
   return (
-    <div className="report has-print lp-page">
+    <div className="report has-print m-page">
       <div className="head"><h1>{plan ? PLAN_TITLE : PAPER_TITLE[p.step]}</h1>
         <span className="row-actions">
           <Link className="btn" href={mine ? "/leave" : `/leave/promo?view=${p.id}`}>목록<LinkWait /></Link>
@@ -53,11 +53,11 @@ export default async function LeavePaperPage({ params, searchParams }: { params:
           <ActionForm action={submitPlanAction} ver={paperVer(p)}>
             <input type="hidden" name="id" value={p.id} />
             <PlanRows rule={rule} spans={spansOf(later, off)} />
-            <div className="actions"><button className="btn primary">{p.plan_at ? "변경 제출" : "제출"}</button></div>
+            <div className="actions mt12"><button className="btn primary">{p.plan_at ? "변경 제출" : "제출"}</button></div>
           </ActionForm>
         </div>
       )}
-      {(!plan || p.plan_at) && <><div className="lp-desk"><PaperSheet {...shown} /></div><PaperPrint {...shown} /></>}
+      {(!plan || p.plan_at) && <><div className="panel"><PaperSheet {...shown} /></div><PaperPrint {...shown} /></>}
       <PrintUnsaved />
     </div>
   );

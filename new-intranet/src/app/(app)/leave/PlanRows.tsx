@@ -26,15 +26,15 @@ export function PlanRows({ rule, spans }: { rule: PickRule; spans: Span[] }) {
     return () => { form.removeEventListener("input", read); window.removeEventListener(REFILLED, again); };
   }, [rule, n]);
   return (
-    <div className="lp-rows" ref={box}>
+    <div ref={box}>
       {Array.from({ length: n }, (_, i) => (
-        <div key={i}>
+        <div key={i} className={i ? "inline mt12" : "inline"}>
           <DateInput name="from" aria-label={`${i + 1}번째 시작일`} min={rule.min} max={rule.max} defaultValue={spans[i]?.from ?? ""} />
           <span>~</span>
           <DateInput name="to" aria-label={`${i + 1}번째 종료일`} min={rule.min} max={rule.max} defaultValue={spans[i]?.to ?? ""} />
         </div>
       ))}
-      <p>{n < MAX && <button type="button" className="btn small" onClick={() => setN(n + 1)}>날짜 추가</button>}<b role="status">{text}</b></p>
+      <div className="inline mt12">{n < MAX && <button type="button" className="btn small" onClick={() => setN(n + 1)}>날짜 추가</button>}<b role="status">{text}</b></div>
     </div>
   );
 }

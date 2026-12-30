@@ -92,7 +92,7 @@ async function view(me: Member, no: number, on: boolean, q: Record<string, strin
         </table>
       </div>
 
-      <div className="head"><h2>신청 내역</h2></div>
+      <h2>신청 내역</h2>
       <RequestTable list={list} me={me} edit={admin && on} memo={admin} at={at} open={q.memo} />
 
       {lot && <MemoWindow where="lot" id={lot.id} memo={lot.memo} name={`${lot.kind} ${daysText(lot.q)}`} back={base} />}

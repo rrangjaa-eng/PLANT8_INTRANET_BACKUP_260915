@@ -48,14 +48,14 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
       <LeaveTabs me={me} at="/leave" />
       <Flash q={q} />
       <Summary facts={facts} today={today} />
-      <dl className="lv-rests">
-        <dt>휴가 사용일수</dt>
-        {RESTS.map((k) => <dd key={k}><span>{kindLabel(k)}</span><b>{daysText(rested(k))}</b></dd>)}
-      </dl>
+      <div className="stats">
+        <b>휴가 사용일수</b>
+        {RESTS.map((k) => <span key={k} className="stat"><span>{kindLabel(k)}</span><b>{daysText(rested(k))}</b></span>)}
+      </div>
 
-      <div className="lv-h">
+      <div className="head">
         <h2>신청 내역</h2>
-        <form className="filters" method="get">
+        <form className="inline" method="get">
           <select key={year} name="year" aria-label="연도" defaultValue={String(year)}>{years.map((y) => <option key={y} value={y}>{y}년</option>)}</select>
           <button className="btn" type="submit">검색</button>
         </form>
@@ -71,7 +71,7 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
         </table>
       </div>
 
-      <div className="lv-h"><h2>부여 내역</h2></div>
+      <h2>부여 내역</h2>
       <div className="tbl-wrap m-cards">
         <table className="cols-lots">
           <ListCols of="lots" />
@@ -116,13 +116,13 @@ function Summary({ facts, today }: { facts: LeaveFacts; today: string }) {
   for (const l of facts.lots) if (l.from <= today && today <= l.to && left.get(l.id)!) until.set(l.to, (until.get(l.to) ?? 0) + left.get(l.id)!);
   const ends = [...until].sort(([x], [y]) => x.localeCompare(y)), days = (n: number) => (facts.hired ? daysText(n) : "-");
   return (
-    <dl className="lv-sum">
-      <div className="on"><dt>남은 연차</dt><dd>{days(b.left)}</dd></div>
-      <div><dt>부여</dt><dd>{days(b.granted)}</dd></div>
-      <div><dt>사용</dt><dd>{days(b.used)}</dd></div>
-      <div><dt>신청 중</dt><dd>{days(b.waiting)}</dd></div>
-      <div className="end"><dt>사용 기한</dt>{ends.length < 2 ? <dd>{ends.length ? dotDate(ends[0][0]) : "-"}</dd> : ends.map(([to, n]) => <dd key={to} className="many">{dotDate(to)}까지 {daysText(n)}</dd>)}</div>
-    </dl>
+    <div className="stats">
+      <span className="stat"><span>남은 연차</span><b>{days(b.left)}</b></span>
+      <span className="stat"><span>부여</span><b>{days(b.granted)}</b></span>
+      <span className="stat"><span>사용</span><b>{days(b.used)}</b></span>
+      <span className="stat"><span>신청 중</span><b>{days(b.waiting)}</b></span>
+      <span className="stat"><span>사용 기한</span><b>{ends.map(([to, n]) => (ends.length < 2 ? dotDate(to) : `${dotDate(to)}까지 ${daysText(n)}`)).join(", ") || "-"}</b></span>
+    </div>
   );
 }
 

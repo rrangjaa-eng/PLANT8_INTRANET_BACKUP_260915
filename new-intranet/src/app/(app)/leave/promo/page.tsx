@@ -4,9 +4,11 @@ import { CalDialog } from "@/components/CalDialog";
 import { ConfirmButton } from "@/components/Confirm";
 import { DateInput } from "@/components/DateInput";
 import { Flash } from "@/components/Flash";
+import { ListCols } from "@/components/ListCols";
 import { PaperPrint, PaperSheet, type PaperData } from "@/components/LeavePaper";
 import { LinkWait } from "@/components/LinkWait";
 import { PrintButton, PrintUnsaved } from "@/components/PrintButton";
+import { SegTabs } from "@/components/SegTabs";
 import { kstTodayIso, yearOfDate } from "@/lib/dates";
 import { snapshot } from "@/lib/db";
 import { idOf, sp } from "@/lib/form";
@@ -40,15 +42,15 @@ const planText = (n: number, und: number) => (n ? (und ? `일부 제출 · ${day
 function Side({ step, side, today }: { step: PromoStep; side: PromoSide; today: string }) {
   const { rows, window: w, missed } = side, ready = rows.filter((r) => r.ready).length;
   return (
-    <div className="panel lp-side">
+    <div className="panel">
       <ActionForm action={sendPaperAction} ver={verJoin(rows.map((r) => `${rowKey(r)}|${r.seen}`))}>
         <input type="hidden" name="step" value={step} />
-        <div className="lp-bar"><h2>{NAME[step]}</h2><When w={w} on={rows.length > 0 && inWindow(w, today)} today={today} /><SendButton step={step} n={ready} /></div>
+        <div className="head"><div className="inline"><h2>{NAME[step]}</h2><When w={w} on={rows.length > 0 && inWindow(w, today)} today={today} /></div><SendButton step={step} n={ready} /></div>
         {rows.length > 0 && (
-          <div className="tbl-wrap m-cards">
+          <div className="tbl-wrap m-cards mt12">
             <table>
               <thead><tr>
-                <th className="lp-pick"><PickAll off={!ready} /></th><th className="l">이름</th><th className="l">팀</th>
+                <th><PickAll off={!ready} /></th><th className="l">이름</th><th className="l">팀</th>
                 {step === 1 ? <><th className="l">대상 연차</th><th>사용하지 않은 연차</th></> : <><th className="l">사용계획서</th><th>정하지 않은 연차</th><th className="l">회사가 정한 날짜</th></>}<th />
               </tr></thead>
               <tbody>
@@ -71,7 +73,7 @@ function Side({ step, side, today }: { step: PromoStep; side: PromoSide; today: 
           </div>
         )}
       </ActionForm>
-      {missed.length > 0 && <p className="lp-missed">{step}차 기한이 지난 직원: {missed.map((r) => `${r.name}(${md(r.window.by)})`).join(", ")}</p>}
+      {missed.length > 0 && <p className="error">{step}차 기한이 지난 직원: {missed.map((r) => `${r.name}(${md(r.window.by)})`).join(", ")}</p>}
     </div>
   );
 }
@@ -107,15 +109,24 @@ export default async function LeavePromo({ searchParams }: { searchParams: Promi
   const shown = open ? { p: paperData(open.paper), kind: q.doc === "plan" && open.paper.step === 1 && open.paper.plan_at ? "plan" as const : "paper" as const, off: open.off, stamp } : null;
   const flash = <Flash q={q} />;
   return (
-    <div className="report has-print lp-page">
+    <div className="report has-print m-page">
       <div className="head"><h1>연차</h1></div>
       <LeaveTabs me={me} at={AT} promo={count} />
       {!win && flash}
       <Side step={1} side={board.first} today={today} />
       <Side step={2} side={board.second} today={today} />
-      <div className="lp-bar"><h2>보낸 문서</h2>{years.length > 1 && years.map((y) => <Link key={y} className="btn small" href={to({ year: String(y) })} aria-current={y === year ? "true" : undefined}>{y}<LinkWait /></Link>)}</div>
+      <div className="head">
+        <h2>보낸 문서</h2>
+        {years.length > 1 && (
+          <form className="inline" method="get">
+            <select key={year} name="year" aria-label="연도" defaultValue={String(year)}>{years.map((y) => <option key={y} value={y}>{y}년</option>)}</select>
+            <button className="btn" type="submit">검색</button>
+          </form>
+        )}
+      </div>
       <div className="tbl-wrap m-cards">
-        <table>
+        <table className="cols-leavedocs">
+          <ListCols of="leavedocs" />
           <thead><tr><th className="l">이름</th><th className="l">팀</th><th className="l">문서</th><th className="l">보낸 날</th><th className="l">받은 확인</th><th className="l">사용계획서</th><th className="l">다음 할 일</th><th /></tr></thead>
           <tbody>
             {sent.map((p) => (
@@ -142,8 +153,8 @@ export default async function LeavePromo({ searchParams }: { searchParams: Promi
       )}
       {look && (
         <CalDialog title={`${look.name} · ${NAME[step]}`}>
-          <div className="lp-do"><Link className="btn" data-close href={home} scroll={false}>닫기</Link></div>
-          <div className="lp-desk"><PaperSheet p={look} kind="paper" off={off} stamp={stamp} /></div>
+          <div className="row-actions"><Link className="btn" data-close href={home} scroll={false}>닫기</Link></div>
+          <div className="panel mt12"><PaperSheet p={look} kind="paper" off={off} stamp={stamp} /></div>
         </CalDialog>
       )}
       {open && shown && <Look p={open.paper} shown={shown} home={home} year={year} flash={flash} today={today} />}
@@ -153,39 +164,35 @@ export default async function LeavePromo({ searchParams }: { searchParams: Promi
   );
 }
 
-/** 「보기」 창: 왼쪽에 1차·사용계획서·2차, 오른쪽에 고른 문서와 할 일 */
+/** 「보기」 창: 1차·사용계획서·2차 탭, 고른 문서와 할 일 */
 function Look({ p, shown, home, year, flash, today }: { p: SentPaper; shown: Parameters<typeof PaperSheet>[0]; home: string; year: number; flash: React.ReactNode; today: string }) {
   const one = p.step === 1 ? p : p.other, two = p.step === 2 ? p : p.other?.sent_at ? p.other : null, plan = shown.kind === "plan", ver = paperVer(p);
   const here = (id: number, doc?: string) => to({ year: String(year), view: String(id), ...(doc ? { doc } : {}) }), back = here(p.id, plan ? "plan" : undefined);
   const got = (x: NonNullable<typeof one>) => { const g = gotDate(x); return `${md(x.sent_at!.slice(0, 10))} 발송 · ${g ? `${md(g)} 받음` : "미확인"}`; };
-  const item = (label: string, sub: string, href: string | null, on: boolean) => href ? <Link href={href} aria-current={on ? "true" : undefined} scroll={false}><b>{label}</b><span>{sub}</span></Link> : <span className="muted"><b>{label}</b><span>{sub}</span></span>;
+  const docs = [
+    ...(one ? [{ label: NAME[1], sub: got(one), href: here(one.id), on: one.id === p.id && !plan }, { label: "연차 사용계획서", sub: one.plan_at ? `${md(one.plan_at.slice(0, 10))} 제출 · ${daysText(one.days.reduce((n, d) => n + d.q, 0))}` : "제출 안 함", href: one.plan_at ? here(one.id, "plan") : null, on: plan }] : []),
+    { label: NAME[2], sub: two ? got(two) : p.next === "2차 발송" ? "보내기 전" : "보낼 것 없음", href: two && here(two.id), on: two?.id === p.id },
+  ];
   return (
     <CalDialog title={`${p.name} · 사용촉진 문서`}>
       {flash}
-      <div className="lp-view">
-        <nav aria-label="문서">
-          {one && item(NAME[1], got(one), here(one.id), one.id === p.id && !plan)}
-          {one && item("연차 사용계획서", one.plan_at ? `${md(one.plan_at.slice(0, 10))} 제출 · ${daysText(one.days.reduce((n, d) => n + d.q, 0))}` : "제출 안 함", one.plan_at ? here(one.id, "plan") : null, plan)}
-          {item(NAME[2], two ? got(two) : p.next === "2차 발송" ? "보내기 전" : "보낼 것 없음", two && here(two.id), two?.id === p.id)}
-        </nav>
-        <div>
-          <div className="lp-do">
-            {!plan && !["sent", "off"].includes(p.mail) && <ActionForm action={remailPaper}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="back" value={back} /><ConfirmButton className="btn" message={`${p.name}에게 메일을 다시 보냅니다.`}>메일 다시 보내기</ConfirmButton></ActionForm>}
-            {!plan && !p.read_at && (
-              <ActionForm action={givePaperAction} ver={ver}>
-                <input type="hidden" name="id" value={p.id} /><input type="hidden" name="back" value={back} />
-                <label>서명받은 날 <DateInput name="given_date" min={p.sent_at!.slice(0, 10)} max={today} defaultValue={p.given_date ?? ""} required /></label><button className="btn">저장</button>
-              </ActionForm>
-            )}
-            {p.step === 1 && p.given_date && <Link className="btn" href={`/leave/papers/${p.id}?doc=plan`}>계획서 입력<LinkWait /></Link>}
-            <PrintButton label="출력" />
-            {plan && (p.check_at ? <button type="button" className="btn" disabled>확인함</button>
-              : <ActionForm action={checkPlanAction} ver={ver}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="back" value={back} /><button className="btn primary">확인</button></ActionForm>)}
-            <Link className="btn" data-close href={home} scroll={false}>닫기</Link>
-          </div>
-          <div className="lp-desk"><PaperSheet {...shown} /></div>
-        </div>
+      <SegTabs>{docs.map((d) => d.href && <Link key={d.label} href={d.href} aria-current={d.on ? "page" : undefined} scroll={false}>{d.label}<LinkWait /></Link>)}</SegTabs>
+      <div className="stats mt12">{docs.map((d) => <span key={d.label} className="stat"><span>{d.label}</span><b>{d.sub}</b></span>)}</div>
+      <div className="row-actions mt12">
+        {!plan && !["sent", "off"].includes(p.mail) && <ActionForm action={remailPaper}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="back" value={back} /><ConfirmButton className="btn" message={`${p.name}에게 메일을 다시 보냅니다.`}>메일 다시 보내기</ConfirmButton></ActionForm>}
+        {p.step === 1 && p.given_date && <Link className="btn" href={`/leave/papers/${p.id}?doc=plan`}>계획서 입력<LinkWait /></Link>}
+        <PrintButton label="출력" />
+        {plan && (p.check_at ? <button type="button" className="btn" disabled>확인함</button>
+          : <ActionForm action={checkPlanAction} ver={ver}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="back" value={back} /><button className="btn primary">확인</button></ActionForm>)}
+        <Link className="btn" data-close href={home} scroll={false}>닫기</Link>
       </div>
+      {!plan && !p.read_at && (
+        <ActionForm action={givePaperAction} ver={ver} className="inline mt12">
+          <input type="hidden" name="id" value={p.id} /><input type="hidden" name="back" value={back} />
+          <label className="inline">서명받은 날 <DateInput name="given_date" min={p.sent_at!.slice(0, 10)} max={today} defaultValue={p.given_date ?? ""} required /></label><button className="btn">저장</button>
+        </ActionForm>
+      )}
+      <div className="panel mt12"><PaperSheet {...shown} /></div>
     </CalDialog>
   );
 }

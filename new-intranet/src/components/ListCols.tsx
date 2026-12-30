@@ -28,6 +28,8 @@ export const LIST_COLS = {
   // 내 연차의 신청 내역과 부여 내역
   myleave: ["span", "kind", "days", "days", "why", "state", "sign", "act"],
   lots: ["date", "detail", "days", "date"],
+  // 사용촉진의 보낸 문서
+  leavedocs: ["who", "team", "name", "sent", "got", "plan", "next", "act"],
 } as const;
 export type ListName = keyof typeof LIST_COLS;
 

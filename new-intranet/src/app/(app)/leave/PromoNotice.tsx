@@ -18,8 +18,8 @@ export async function PromoNotice({ me, c }: { me: Pick<Member, "neo_id">; c?: D
   });
   if (!list.length) return null;
   return (
-    <div className="panel lp-notice">
-      {list.map((x) => <p key={x.id}><b>{x.title}</b><span className={x.hot ? "chip info" : "muted"}>{x.text}</span><Link className={x.hot ? "btn primary" : "btn"} href={x.href}>{x.go}<LinkWait /></Link></p>)}
+    <div className="panel">
+      {list.map((x) => <div key={x.id} className="head"><div className="inline"><b>{x.title}</b><span className={x.hot ? "chip info" : "muted"}>{x.text}</span></div><Link className={x.hot ? "btn primary" : "btn"} href={x.href}>{x.go}<LinkWait /></Link></div>)}
     </div>
   );
 }

@@ -67,6 +67,7 @@ async function leaveView(me: Member, id: number, q: Record<string, string>, st: 
           {isMgmt(me) && r.memo && line("관리팀 메모", r.memo, true)}
         </div>
       </div>
+      <h2>결재</h2>
       <table className="sign">
         <thead><tr>{signs.map((s) => <th key={s.title}>{s.title}</th>)}</tr></thead>
         <tbody><tr>{signs.map((s) => <td key={s.title}><Sign s={s} /></td>)}</tr></tbody>
