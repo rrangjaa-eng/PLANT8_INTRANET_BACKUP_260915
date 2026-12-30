@@ -114,7 +114,8 @@ describe("수익률 선", () => {
 });
 
 describe("캘린더의 모양", () => {
-  const at = css.indexOf("/* 캘린더의 모양"), look = css.slice(at, css.indexOf("/* 고르는 칸 + 「새로 등록」 */", at));
+  const raw = fs.readFileSync(path.resolve(__dirname, "../src/app/globals.css"), "utf8"); // 주석으로 자리를 찾는다
+  const at = raw.indexOf("/* 캘린더의 모양"), look = raw.slice(at, raw.indexOf("/* 고르는 칸 + 「새로 등록」 */", at));
   it("화면에서만 걸린다: 종이는 격자 그대로", () => {
     expect(at).toBeGreaterThan(0);
     expect(look.match(/^@media[^{]*/gm)?.map((m) => m.trim())).toEqual(["@media screen", "@media screen and (max-width: 760px)"]);
