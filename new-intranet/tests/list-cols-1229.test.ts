@@ -150,6 +150,7 @@ describe("목록 칸 폭", () => {
     const text: [ListName, string, number, string][] = [
       ["projects", "date", 69.7, "2026.10.22-"], ["payments", "date", 69.7, "2026.10.22-"], ["ledger", "date", 69.7, "2026.10.22-"], ["carry", "date", 69.7, "2026.10.22-"],
       ["cards", "date", 64.5, "2026.10.22"],
+      ["cards", "used", 64.5, "2026.10.22"],
       ...INBOX.map((t): [ListName, string, number, string] => [t, "date", 69.7, "2026.10.22-"]),
       ["inpro", "team", 38.3, "기획2팀"], ["stuckpro", "team", 38.3, "기획2팀"], ["stuckpay", "team", 38.3, "기획2팀"],
       // 새 인트라넷에서 올린 페이먼트의 P.NO 는 1,000,000번부터(paymentTables.NATIVE_ID_START), 프로젝트 번호는 연도 두 자리+세 자리
@@ -175,6 +176,11 @@ describe("목록 칸 폭", () => {
         const have = px(value(t, k, "width", v)!, v.box) - left(v.box);
         if (have < w) bad.push(`${t} ${what} ${at}: ${have} < ${w}`);
       });
+    // 법인카드 사용일 아래 「등록 …」(작은 글자)(브라우저에서 잰 폭 80.7)은 넓은 자리에서 한 줄이고, 좁은 자리에서만 「등록」 뒤에서 꺾는다
+    each("cards", (v, at) => {
+      if (v.box > 1029 && px(value("cards", "used", "width", v)!, v.box) - left(v.box) < 80.7) bad.push(`cards 등록일 ${at}`);
+    });
+    expect(rules.filter((r) => r.sel.includes(".cols-cards .sub.reg")).map((r) => [r.ctx, r.decls])).toEqual([["@container list (max-width: 1029px)", [{ p: "white-space", v: "normal" }]]]);
     expect(bad.slice(0, 5)).toEqual([]);
     expect(rules.filter((r) => r.decls.some((d) => d.p === "letter-spacing") && r.sel.some((x) => x.includes(".cols-"))).map((r) => [r.ctx, r.sel.join(), r.decls])).toEqual([["@container list (max-width: 1029px)", ".cols-projects td.n", [{ p: "letter-spacing", v: "-.4px" }]]]);
     const fold = rules.filter((r) => r.sel.some((x) => /^:is\([^)]*\.cols-[^)]*\) td\.n$/.test(x)));
@@ -316,5 +322,11 @@ describe("목록의 승인·반려 단추", () => {
     expect(r.length).toBe(1);
     expect(r[0].ctx).toMatch(/^@container list /);
     expect(r[0].decls).toContainEqual({ p: "min-width", v: "0" });
+  });
+});
+
+describe("법인카드 사용 목록의 등록일", () => {
+  it("사용일 아래에 「등록 날짜」를 보이고, 등록일이 없는 자료는 사용일만 보인다", () => {
+    expect(read("src/app/(app)/cards/page.tsx")).toContain('data-l="사용일">{showDates(c.used_date)}{c.app_date ? <span className="sub reg">등록 {showDate(c.app_date)}</span> : null}</td>');
   });
 });
