@@ -52,7 +52,7 @@ function value(t: ListName, col: string, prop: string, v: View): string | undefi
 const GROW_FROM = Number(/--grow: max\(0px, 100cqw - (\d+)px\)/.exec(read("src/app/globals.css"))?.[1]);
 /** 결재 대기 표가 늘기 시작하는 상자 폭 */
 const ROOM_FROM = Number(/--room: max\(0px, 100cqw - (\d+)px\)/.exec(read("src/app/globals.css"))?.[1]);
-const INBOX = ["inpay", "inpro", "stuckpro", "stuckpay", "backpay", "backpro", "minepay", "minepro"] as const;
+const INBOX = ["inleave", "inpay", "inpro", "stuckpro", "stuckpay", "backpay", "backpro", "minepay", "minepro"] as const;
 function px(raw: string, box: number): number {
   const js = raw
     .replaceAll("var(--grow)", `${Math.max(0, box - GROW_FROM)}px`)
@@ -159,7 +159,7 @@ describe("목록 칸 폭", () => {
       // 건수를 세는 번호는 줄이 쌓이면 다섯 자리가 된다: 법인카드 목록이 1,000건을 넘자 번호가 「108/25」로 꺾였다
       ["cards", "no", 36.6, "10825"], ["partners", "no", 36.6, "10825"], ["clients", "no", 36.6, "10825"],
       ["partners", "tel", 90.7, "010-2014-9722"], ["partners", "acc", 117.8, "694-029589-04-011"], ["partners", "biz", 83.4, "123-45-67890"], ["partners", "count", 43.3, "페이먼트"], // 머리글 「페이먼트」는 nowrap 이 아니라 양쪽 여백 안에 들어야 한 줄이다(41.3 + 여백·선 2)
-      ["minepay", "due", 103, "2026.12.10에서 바뀜"], ["inpay", "act", 91, "승인 반려"], ["inpro", "act", 91, "승인 반려"], ["projects", "team", 38.3, "기획2팀"], ["projects", "now", 54.6, "담당자 차례"],
+      ["inleave", "date", 147, "2026.12.30 ~ 2027.01.04"], ["inleave", "act", 91, "승인 반려"], ["minepay", "due", 103, "2026.12.10에서 바뀜"], ["inpay", "act", 91, "승인 반려"], ["inpro", "act", 91, "승인 반려"], ["projects", "team", 38.3, "기획2팀"], ["projects", "now", 54.6, "담당자 차례"],
     ];
     const bad: string[] = [];
     for (const [t, w, what] of money)
@@ -232,7 +232,7 @@ describe("목록 칸 폭", () => {
     const n: Record<ListName, [string, number]> = {
       projects: ["projects/page.tsx", 18], payments: ["payments/page.tsx", 13], cards: ["cards/page.tsx", 13], carry: ["projects/carry/page.tsx", 9],
       partners: ["partners/page.tsx", 11], clients: ["clients/page.tsx", 5], ledger: ["ledger/page.tsx", 10], gaps: ["ledger/page.tsx", 6], mismatch: ["ledger/page.tsx", 5], audit: ["settings/audit/page.tsx", 6],
-      inpay: ["inbox/parts.tsx", 10], inpro: ["inbox/parts.tsx", 13], stuckpro: ["inbox/parts.tsx", 6], stuckpay: ["inbox/parts.tsx", 9],
+      inleave: ["inbox/parts.tsx", 8], inpay: ["inbox/parts.tsx", 10], inpro: ["inbox/parts.tsx", 13], stuckpro: ["inbox/parts.tsx", 6], stuckpay: ["inbox/parts.tsx", 9],
       backpay: ["inbox/parts.tsx", 7], backpro: ["inbox/parts.tsx", 5], minepay: ["inbox/parts.tsx", 8], minepro: ["inbox/parts.tsx", 5],
     };
     for (const t of NAMES) {
@@ -270,7 +270,7 @@ describe("목록 칸 폭", () => {
   });
   it("결재 대기의 칸 이름은 표 머리의 차례와 같다: 칸 수만 같고 차례가 바뀌면 폭이 엉뚱한 칸에 붙는다", () => {
     const s = read("src/app/(app)/inbox/parts.tsx");
-    const kind: [RegExp, string][] = [[/^(P\.NO|번호)$/, "no"], [/^행사명$/, "name"], [/^업체/, "co"], [/^지급예정일$/, "due"], [/(일|승인요청)$/, "date"], [/금액|계산서/, "amt"], [/등록자/, "writer"], [/팀$/, "team"], [/클라이언트/, "client"], [/수익률/, "rate"], [/완료보고서/, "go"], [/사유/, "why"]];
+    const kind: [RegExp, string][] = [[/^(P\.NO|번호)$/, "no"], [/^행사명$/, "name"], [/^업체/, "co"], [/^지급예정일$/, "due"], [/(일|승인요청)$/, "date"], [/금액|계산서|일수$|남은 연차/, "amt"], [/등록자|신청자/, "writer"], [/^기간$/, "date"], [/^구분$/, "kind"], [/같은 날 일정/, "detail"], [/^다음 결재$/, "next"], [/팀$/, "team"], [/클라이언트/, "client"], [/수익률/, "rate"], [/완료보고서/, "go"], [/사유/, "why"]];
     for (const t of INBOX) {
       const table = s.slice(s.indexOf(`<ListCols of="${t}" />`));
       const head = table.slice(table.indexOf("<thead>"), table.indexOf("</thead>"));
