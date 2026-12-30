@@ -9,7 +9,9 @@
  *   - 관리팀·대표는 팀 이름으로 정해지고, 결재 역할 칸의 admin·ceo 는 그 팀의 「팀장」 표시다(자기 건 자동 통과).
  */
 
-export const SUBTEAMS = ["기획1팀", "기획2팀", "기획3팀", "기획4팀", "현재없음"] as const; // 옛 TEAMARR
+/** 팀이 아직 없다는 뜻으로 고르는 이름 */
+export const NO_SUBTEAM = "현재없음";
+export const SUBTEAMS = ["기획1팀", "기획2팀", "기획3팀", "기획4팀", NO_SUBTEAM] as const; // 옛 TEAMARR
 /** 경영관리 국과 그 아래 두 팀의 이름. 판단·문구 모두 이 값을 쓴다 */
 export const MGMT_TEAM = "경영관리";
 export const PLAN_TEAM = "기획실";

@@ -134,7 +134,8 @@ describe("캘린더의 모양", () => {
     expect(look).toContain(`@media screen and (min-width: 761px) { .cal-view { margin-block: -${pad}px; } .cal-dow { border-top-width: 0; } }`);
   });
   it("시간표의 추가 일정은 선이 한 겹이고, 다른 팀 막대는 끝이 보인다", () => {
-    expect(look).toMatch(/\.cal-ev\.at\.cal-add[^{]*\{ border-color: transparent;/);
+    expect(css).toMatch(/\.cal-ev\.at\.cal-add[^{]*\{ background: var\(--added\)[^}]*border-color: var\(--added-edge\);/);
+    expect(look).not.toContain(".cal-add"); // 색과 선은 위 한 곳에서만 정한다
     expect(look).toContain(".cal-dim { border-color: var(--line); }");
   });
 });
