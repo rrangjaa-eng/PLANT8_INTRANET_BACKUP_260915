@@ -201,6 +201,16 @@ describe("프로젝트 승인은 잠근 뒤 지금 규칙으로 다시 본다", 
       await expect(updateProject(pro, verOf(p, PROJECT_VER), { ...v, po_gbn: "N", po_number: "" }, null, staff)).rejects.toThrow("「없음」으로 바꿀 수 없습니다");
       await updateProject(pro, verOf(p, PROJECT_VER), { ...v, po_gbn: "Y", po_number: "KA-3" }, null, staff);
       expect((await getProject(pro))?.po_number).toBe("KA-3");
+      // 대표 승인까지 끝난 건은 취소부터 하라고 알린다
+      await flags(pro, "YYYY");
+      await expect(updateProject(pro, verOf((await getProject(pro))!, PROJECT_VER), { ...v, po_gbn: "N", po_number: "" }, null, admin)).rejects.toThrow("대표 승인을 취소한 뒤");
+      // 「없음」과 사유로 요청한 뒤 잘못 입력한 번호는 다시 「없음」으로 되돌릴 수 있다
+      await flags(pro, "NNNN");
+      await exec("UPDATE fone_project SET po_gbn = 'N', po_number = '' WHERE pro_num = ?", [pro]);
+      await approve(staff, "manager", { po_reason: "구두 발주" });
+      await updateProject(pro, verOf((await getProject(pro))!, PROJECT_VER), { ...v, po_gbn: "Y", po_number: "KA-9" }, null, staff);
+      await updateProject(pro, verOf((await getProject(pro))!, PROJECT_VER), { ...v, po_gbn: "N", po_number: "" }, null, staff);
+      expect(await row()).toMatchObject({ po_number: "", po_reason: "구두 발주" });
     } finally {
       await exec("UPDATE fone_project SET po_gbn = 'N', po_number = '' WHERE pro_num = ?", [pro]);
       await flags(pro, "NNNN");

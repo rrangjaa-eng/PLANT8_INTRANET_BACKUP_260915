@@ -33,6 +33,7 @@ import { listCalendar } from "@/lib/repo/calendar";
 import {
   adjustLeave, approveLeave, balance, balanceNextYear, bookVer, cancelLeave, dueOf, futureLeaves, getLeave, GRANT_STALE, grantLeave, LEAVE_GONE, leaveBook, leaveVer, listLeaves, listsLeave, myTurn, OWN_LEAVE, planLeave,
   rejectLeave, requestLeave, seesLeave, startLeave,
+  lotsOf,
 } from "@/lib/repo/leave";
 import { promoBoard, promoCount, readPaper, saveCompanyDays, sendPapers } from "@/lib/repo/leavePromo";
 import { leaveSheet } from "@/lib/repo/leaveSheet";
@@ -124,6 +125,18 @@ describe("부여를 누르는 때와 상관없이 같은 일수", () => {
       got.push(balance(await book()));
     }
     expect(got[1]).toEqual(got[0]);
+  });
+  it("입사일만 입력한 직원이 매월분 기한 뒤 처음 부여받고 그 기한 안의 지난 날짜를 신청해도, 신청 전과 뒤에 같은 줄로 센다", async () => {
+    at(`${y - 1}-12-20`);
+    await startLeave(adm, staff.neo_id, { hire_date: `${y - 1}-08-01`, start_date: null, lefts: [] }, bookVer(await book()), none);
+    at(`${y}-08-02`);
+    await startLeave(adm, staff.neo_id, { hire_date: `${y - 1}-08-01`, start_date: null, lefts: [] }, bookVer(await book()), none);
+    await give(`Y${y}`);
+    const was = balance(await book()), lines = lotsOf(await book(), `${y}-08-02`).length;
+    await ask(staff, input("연차", workDays(`${y}-07-01`, `${y}-07-31`)[0]));
+    // 지난 날은 7월 31일에 끝난 매월분에서 쓴 것이라 올해 남은 연차는 그대로다
+    expect(balance(await book()).left).toBe(was.left);
+    expect(lotsOf(await book(), `${y}-08-02`)).toHaveLength(lines);
   });
   it("부여 전인 연차가 있으면 그 직원의 촉진 문서는 1차·2차 모두 보낼 수 없고, 정기분 일수는 부여한 뒤와 같다", async () => {
     await first();

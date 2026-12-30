@@ -17,7 +17,7 @@ import { invoiceExtra, invoiceExtraSql, invoiceRecord, invoiceTotalOf, invoiceTo
 import { yearSql } from "./extraTables";
 import { originOf } from "../origin";
 import { busyText, nowLocked, sameVer, STALE_DELETE, verJoin, verOf } from "../ver";
-import { PO_ASK, PO_KEEP, PO_REASON, poList, poOf, samePo } from "../po";
+import { PO_ASK, PO_REASON, poKeep, poList, poOf, samePo } from "../po";
 import { josa } from "../josa";
 import { won } from "../money";
 import { holdActing } from "../actorRole";
@@ -505,7 +505,8 @@ export async function updateProject(
       if (actor && !isMgmt(actor) && projectLocked(p)) throw new FormError(`그사이 ${lockedProject(p)}라 수정할 수 없습니다. 화면을 새로 불러와 확인해 주세요.`);
     } });
     await listed(v.subteam, cur.subteam);
-    if (yes(cur.confirm_manager) && poList(cur.po_number).length && !poList(v.po_number).length) throw new FormError(PO_KEEP);
+    if (yes(cur.confirm_manager) && poList(cur.po_number).length && !poList(v.po_number).length
+      && !(await rows<{ r: string | null }>(`SELECT ${PO_REASON_SQL} r FROM fone_project p WHERE p.pro_num = ?`, [proNum], c))[0]?.r) throw new FormError(poKeep(yes(cur.confirm_ceo)));
     // 옛 3자리 번호([131])도 번호로 보고 그대로 둔다
     const code = listCode(cur?.project_name).code;
     const name = composeName(code, listCode(v.project_name).rest);

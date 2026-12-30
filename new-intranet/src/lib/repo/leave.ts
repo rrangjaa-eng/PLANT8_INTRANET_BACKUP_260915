@@ -53,12 +53,12 @@ export async function offDays(from: string, to: string, c: Db = pool()): Promise
   return out;
 }
 
-export type LeaveBook = { hire_date: string | null; start_date: string | null; lots: LotRow[]; taken: (Taken & { status: string })[] };
+export type LeaveBook = { hire_date: string | null; start_date: string | null; /** 입사일을 처음 입력한 날 */ first_on: string | null; lots: LotRow[]; taken: (Taken & { status: string })[] };
 /** 직원마다의 장부: 입사일, 들어온 것·공제, 대기·승인 신청의 날들. ids 를 주지 않으면 모두. 키는 직원 아이디(roles.nameKey) */
 export async function leaveBooks(ids?: readonly string[], c: Db = pool()): Promise<(neoId: string) => LeaveBook> {
   const w = (col: string) => (ids ? ` AND ${col} IN (?)` : ""), p = ids ? [ids.length ? ids : [""]] : [];
-  const map = new Map<string, LeaveBook>(), at = (id: string) => { const k = nameKey(id); if (!map.has(k)) map.set(k, { hire_date: null, start_date: null, lots: [], taken: [] }); return map.get(k)!; };
-  for (const m of await rows<{ neo_id: string; hire_date: string; start_date: string | null }>(`SELECT neo_id, ${D("hire_date")}, ${D("start_date")} FROM app_leave_member WHERE 1=1${w("neo_id")}`, p, c)) Object.assign(at(m.neo_id), { hire_date: m.hire_date, start_date: m.start_date });
+  const map = new Map<string, LeaveBook>(), at = (id: string) => { const k = nameKey(id); if (!map.has(k)) map.set(k, { hire_date: null, start_date: null, first_on: null, lots: [], taken: [] }); return map.get(k)!; };
+  for (const m of await rows<{ neo_id: string; hire_date: string; start_date: string | null; first_on: string | null }>(`SELECT neo_id, ${D("hire_date")}, ${D("start_date")}, ${D("first_on")} FROM app_leave_member WHERE 1=1${w("neo_id")}`, p, c)) Object.assign(at(m.neo_id), { hire_date: m.hire_date, start_date: m.start_date, first_on: m.first_on });
   for (const l of await rows<LotRow>(`SELECT ${LOT_COLS} FROM app_leave_lot WHERE 1=1${w("neo_id")} ORDER BY id`, p, c)) at(l.neo_id).lots.push(l);
   const days = await rows<LeaveBook["taken"][number] & { neo_id: string }>(
     `SELECT R.neo_id, DATE_FORMAT(D.day, '%Y-%m-%d') day, R.kind, D.q, TIME_FORMAT(R.start_time, '%H:%i') start_time, R.status
@@ -71,12 +71,12 @@ export async function leaveBooks(ids?: readonly string[], c: Db = pool()): Promi
 export const leaveBook = async (neoId: string, c: Db = pool()): Promise<LeaveBook> => (await leaveBooks([neoId], c))(neoId);
 const keysOf = (b: LeaveBook) => new Set(b.lots.map((l) => l.grant_key ?? ""));
 /**
- * 때가 됐는데 아직 부여하지 않은 연차. 이 메뉴에서 세기 시작한 날(기준일, 없으면 처음 부여한 날과 가장 이른 사용일·공제일 가운데 빠른 날)에 쓸 수 있던 것은 사용 기한이 지나도 센다:
- * 부여했다면 장부에 남았을 줄이라, 빼면 부여를 언제 누르는지에 따라 남은 연차가 달라진다(12-31 재검토). 그날 전에 끝난 것은 쓴 일수를 모르므로 세지 않는다
+ * 때가 됐는데 아직 부여하지 않은 연차. 이 메뉴에서 세기 시작한 날(기준일, 없으면 입사일을 처음 입력한 날)에 쓸 수 있던 것은 사용 기한이 지나도 센다:
+ * 부여했다면 장부에 남았을 줄이라, 빼면 부여를 언제 누르는지에 따라 남은 연차가 달라진다(12-31 재검토). 부여한 날이나 사용일로 정하면 같은 일이 다시 생긴다. 그날 전에 끝난 것은 쓴 일수를 모르므로 세지 않는다
  */
 const pendingOf = (b: LeaveBook, today: string): (Grant & { key: string })[] => {
   if (!b.hire_date) return [];
-  const since = b.start_date ?? [...b.lots.filter((l) => l.kind === "부여").map((l) => l.created_at.slice(0, 10)), ...[...usesOf(b.taken), ...cutsOf(b)].map((u) => u.date)].sort()[0];
+  const since = b.start_date ?? b.first_on;
   return grantsDue(b.hire_date, b.start_date, today, keysOf(b)).filter((g) => today <= g.to || (!!since && since <= g.to));
 };
 /**
@@ -300,9 +300,9 @@ export async function startLeave(me: Member, neoId: string, v: { hire_date: stri
     // 첫해 매월분의 기한은 입사일에서 정해진다: 입사일만 바꾸면 이미 입력한 기한과 어긋난다
     if (before.hire_date && before.hire_date !== v.hire_date && before.lots.some((l) => l.kind === "시작" && l.to_date === firstEnd(before.hire_date!))) throw new FormError("첫해 매월분을 입력한 뒤에는 입사일을 바꿀 수 없습니다.");
     if (v.lefts.some((l) => !v.start_date || l.to < v.start_date || l.q <= 0)) throw new FormError("남은 일수의 기준일과 사용 기한을 확인해 주세요.");
-    await exec(`INSERT INTO app_leave_member (neo_id, hire_date, start_date, by_id, by_name, updated_at) VALUES (?,?,?,?,?,?) AS n
+    await exec(`INSERT INTO app_leave_member (neo_id, hire_date, start_date, first_on, by_id, by_name, updated_at) VALUES (?,?,?,?,?,?,?) AS n
       ON DUPLICATE KEY UPDATE hire_date = n.hire_date, start_date = COALESCE(app_leave_member.start_date, n.start_date), by_id = n.by_id, by_name = n.by_name, updated_at = n.updated_at`,
-      [neoId, v.hire_date, v.start_date, me.neo_id, me.neo_name ?? "", nowKst()], c);
+      [neoId, v.hire_date, v.start_date, kstTodayIso(), me.neo_id, me.neo_name ?? "", nowKst()], c);
     for (const l of v.lefts) await addLotIn(c, me, neoId, "시작", { key: `S${l.to}`, from: v.start_date!, to: l.to, q: l.q, reason: "" });
     const after = await leaveBook(neoId, c), today = kstTodayIso();
     if (before.hire_date && shortOf(after, today) > shortOf(before, today)) throw new FormError("입사일을 바꾸면 이미 신청한 연차가 부여할 일수보다 많아집니다. 신청을 먼저 취소해 주세요.");
