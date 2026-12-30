@@ -58,7 +58,6 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
   const href = (i: CalItem) => (i.paper ? `/leave/papers/${i.paper}` : i.open === null ? null : i.kind === "행사" ? `/projects/${i.open}/lines` : isLeave(i) ? `/leave/${i.open}` : `${base}&open=${i.open}`);
   /** 막대의 색: 종류마다. 관리팀·대표에게는 행사에 팀 색을 더한다 */
   const tint = (e: CalItem) => (e.hue ? `${look(e)} cal-team cal-t${teamTone(teams, e.hue)}` : look(e));
-  const inKey = teamsShown(teams, list.map((e) => e.hue));
   const onDay = (d: string) => list.filter((i) => i.start <= d && d <= i.end);
   // 휴대폰 목록: 월별은 내용이 있는 날만, 주별·일별은 모든 날
   const days = shown.filter((d) => view !== "month" || d.startsWith(ym)).map((d) => ({ d, o: offOf(d), has: onDay(d) })).filter((x) => view !== "month" || x.has.length || x.o.name || x.o.own.length || x.d === today);
@@ -86,7 +85,7 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
           {(Object.keys(CAL_VIEWS) as CalView[]).map((v) => <Link key={v} className="btn" href={to(v, show.day)} aria-current={v === view ? "true" : undefined} scroll={false}>{CAL_VIEWS[v]}<LinkWait /></Link>)}
         </nav>
         <span className="cal-key">
-          {isMgmt(me) ? <span className="teams" title={inKey.join(", ")}>{inKey.map((t) => <span key={t}><i className={`cal-pro cal-team cal-t${teamTone(teams, t)}`} />{t}</span>)}</span> : <span><i className="cal-pro" />행사</span>}<span><i className="cal-add" />추가 일정</span><span><i className="cal-note" />공지</span>
+          {isMgmt(me) ? <span className="teams">{teamsShown(teams, list.map((e) => e.hue)).map((t) => <span key={t}><i className={`cal-pro cal-team cal-t${teamTone(teams, t)}`} />{t}</span>)}</span> : <span><i className="cal-pro" />행사</span>}<span><i className="cal-add" />추가 일정</span><span><i className="cal-note" />공지</span>
           {!isMgmt(me) && <span><i className="cal-dim" />다른 팀</span>}
           {leaveOn && <><span><i className="cal-leave" />연차·휴가</span><span><i className="cal-home" />재택</span></>}
         </span>

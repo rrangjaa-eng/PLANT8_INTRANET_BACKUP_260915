@@ -45,6 +45,10 @@ describe("화면", () => {
     expect(page.match(/" ?추가 일정"/g)?.length).toBeGreaterThanOrEqual(3); // 막대·도움말·목록: 색을 못 보는 사람에게도 종류를 알린다
     for (const rule of [".cal-pro.cal-team { background: var(--team); color: var(--team-on); }", ".cal-ev.cal-pro.cal-team { background: var(--team-edge); }", ".cal-list .dot.cal-pro { background: var(--team-edge); }", ".cal-ev.cal-add { background: var(--added-edge); }", ".cal-list .dot.cal-add { background: var(--added-edge); }"]) expect(css).toContain(rule);
   });
+  it("위 줄은 색 안내만 줄어들고(「일정 추가」와 겹치지 않게), 좁은 창에서는 색 안내를 다음 줄로 내린다", () => {
+    expect(css).toMatch(/@media screen \{ \.cal-bar > \* \{ flex: none; \} \.cal-bar h2 \{ white-space: nowrap; \} \.cal-bar > \.cal-key \{ flex: 0 1 auto; min-width: 0; \} \.cal-key \.teams \{ flex: 1 1 0; min-width: 0; [^}]*overflow: hidden; \} \}/);
+    expect(css).toMatch(/max-width: 900px\) \{ \.cal-bar \{ flex-wrap: wrap; \} \.cal-bar > \.cal-key \{ order: 1; flex: 1 1 100%;/);
+  });
   it("글자가 바탕 위에서 4.5:1 이상으로 읽힌다(추가 일정의 보라도)", () => {
     const y = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((s, c, i) => s + c * [0.2126, 0.7152, 0.0722][i], 0);
     const ratio = (a: string, b: string) => { const [hi, lo] = [y(a), y(b)].sort((p, q) => q - p); return (hi + 0.05) / (lo + 0.05); };

@@ -1698,7 +1698,7 @@ dialog:not([open]) { display: none; }
 .cal-key { display: inline-flex; gap: 12px; margin: 0 6px 0 auto; color: var(--muted); }
 .cal-key, .cal-key .teams { flex-wrap: wrap; row-gap: 0; justify-content: flex-end; }
 .cal-key .teams { display: flex; column-gap: 12px; }
-@media screen { .cal-bar > * { flex: none; } .cal-bar h2 { white-space: nowrap; } .cal-bar > .cal-key { flex: 0 1 auto; min-width: 0; } .cal-key .teams { flex: 1 1 0; min-width: 0; max-height: var(--l18); overflow: hidden; } } /* 자리가 모자라면 색 안내만 줄어든다. 팀이 많아도 한 줄: 이 줄이 두 줄이 되면 달력이 줄어 보이는 일정이 준다. 팀 이름은 일정마다 적혀 있고, 빠진 팀은 마우스를 올리면 나온다 */
+@media screen { .cal-bar > * { flex: none; } .cal-bar h2 { white-space: nowrap; } .cal-bar > .cal-key { flex: 0 1 auto; min-width: 0; } .cal-key .teams { flex: 1 1 0; min-width: 0; max-height: var(--l18); overflow: hidden; } } /* 자리가 모자라면 색 안내만 줄어든다. 팀이 많아도 팀 이름은 한 줄(창이 1100px보다 좁으면 다른 안내와 두 줄이 될 수 있다): 이 줄이 두 줄이 되면 달력이 줄어 보이는 일정이 준다. 팀 이름은 행사마다 적혀 있다 */
 @media screen and (min-width: 761px) and (max-width: 900px) { .cal-bar { flex-wrap: wrap; } .cal-bar > .cal-key { order: 1; flex: 1 1 100%; margin: 0; } .cal-bar > .primary { margin-left: auto; } } /* 좁은 창: 색 안내는 다음 줄 하나로 */
 .cal-key i { display: inline-block; width: 12px; height: 12px; margin-right: 4px; vertical-align: -2px; border: 1px solid transparent; border-radius: var(--r-s); }
 .cal-pro { background: var(--act-soft); color: var(--act-dark); }
