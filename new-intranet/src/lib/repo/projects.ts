@@ -672,6 +672,8 @@ export function projectDeleteMessage({ project, side, lines }: DeletedProject): 
     lines.length ? `견적 항목 ${lines.length}건` : "",
     // 합계가 0이거나 발행일만 적힌 계산서도 지워진다: 합계가 아니라 적힌 것이 있는지로 본다
     inv.items.length ? `계산서 발행 내역 ${inv.items.length}건 (합계 ${won(invoiceTotalOf(project))})` : inv.broken ? "계산서 발행 내역 (읽을 수 없는 값)" : "",
+    side.event.start_time ? "행사 시간" : "",
+    side.event.members.length ? `참여 직원 ${side.event.members.length}명` : "",
     side.ledger.length ? `회계 원장 대조표에 입력한 값 ${side.ledger.length}건` : "",
     side.carry?.to_year ? `이월 표시 (${side.carry.to_year}년)` : "",
     side.carry?.kept_year ? `「이월 안 함」 표시 (${side.carry.kept_year}년)` : "",

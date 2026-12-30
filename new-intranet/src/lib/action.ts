@@ -438,10 +438,13 @@ export async function firstTime(fd: FormData, opts: { rows?: boolean; kept?: boo
 
 /**
  * 등록 폼에서 사람이 적고 고른 것. 첫 전송과 같은지는 이것으로 견준다: 사람이 고치지 않았는데 화면이 바꾼 값까지 견주면 「하나 더 등록할까요?」를 물어 두 번 등록하게 된다.
+ * 참여 직원은 고른 차례에 뜻이 없어 늘 같은 차례로 놓는다(sameSaved.sameMembers 와 같은 규칙).
  * 빼는 것: 숨은 확인값(_·$ 로 시작), 돌아갈 주소(back). 화면이 미리 넣은 값(오늘 날짜·다음 순서)은 되채우기(FormKeeper)가 보낸 값 그대로 돌려 놓으므로 따로 가리지 않는다.
  */
-const typedOf = (fd: FormData) =>
-  [...fd.entries()].filter(([k]) => !/^[_$]/.test(k) && k !== "back").map(([k, v]) => [k, typeof v !== "string" ? v.name : v]);
+const typedOf = (fd: FormData) => {
+  const all = [...fd.entries()].filter(([k]) => !/^[_$]/.test(k) && k !== "back").map(([k, v]) => [k, typeof v !== "string" ? v.name : v]);
+  return [...all.filter(([k]) => k !== "member"), ...all.filter(([k]) => k === "member").sort(([, a], [, b]) => (a < b ? -1 : a > b ? 1 : 0))];
+};
 
 /** 보낸 내용의 지문. 비밀번호가 든 폼도 있으므로 서버 열쇠로 만든다(지문만 보고 맞혀 볼 수 없게) */
 export const bodySig = (v: unknown) => createHmac("sha256", process.env.SESSION_SECRET ?? "").update(JSON.stringify(v)).digest("hex").slice(0, 16);

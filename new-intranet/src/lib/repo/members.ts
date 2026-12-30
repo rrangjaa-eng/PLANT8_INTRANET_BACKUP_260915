@@ -124,7 +124,7 @@ export const DUP_ID = "이미 있는 아이디입니다. 다른 아이디를 입
 /** 혼자 팀장(대표)인 직원을 삭제하려 할 때. 대표는 「팀장」 표시가 아니라 팀이 「대표」인 사람이라 정하는 곳이 다르다 */
 export const ONLY_LEADER = "지금 팀장인 직원은 삭제할 수 없습니다. 먼저 다른 직원을 팀장으로 정해 주세요.";
 export const ONLY_CEO = "로그인할 수 있는 대표가 이 직원뿐이라 삭제할 수 없습니다. 먼저 다른 직원의 팀을 「대표」로 바꿔 주세요.";
-export const HAS_RECORDS = "이 직원이 남긴 기록이 있어 삭제할 수 없습니다. 「수정」에서 로그인을 「차단」으로 바꿔 주세요. 기록과 이름은 그대로 남습니다.";
+export const HAS_RECORDS = "업무 기록이 있거나 행사·일정의 참여 직원으로 선택되어 있어 삭제할 수 없습니다. 「수정」에서 로그인을 「차단」으로 바꿔 주세요. 기록과 이름은 그대로 남습니다.";
 
 /** 직원 이름. label 은 고르는 칸에 쓰는 이름: 같은 이름의 직원이 있을 때만 팀을 붙인다(불편-35) */
 export type PersonName = { neo_id: string; name: string; label: string };
@@ -569,7 +569,7 @@ export async function updateMember(
     const admins = await lockAdmins(no, c);
     if (opts.by) await holdActorRole(opts.by, c);
     else await holdActing(c);
-    const before = await lockFresh<Member>(c, { table: "fone_member", key: "neo_no", id: no, seen, keys: MEMBER_VER, gone: "그사이 삭제된 직원입니다.", cols: BASE_COLS, more: passVerNow(c) });
+    const before = await lockFresh<Member>(c, { table: "fone_member", key: "neo_no", id: no, seen, keys: MEMBER_VER, gone: "그사이 삭제된 직원입니다.", cols: BASE_COLS, more: passVerNow(c), moreLocks: true });
     if (listed) await listed(w.neo_subteam, before.neo_subteam);
     const seat = await leaderSeat(before, c);
     await exec(

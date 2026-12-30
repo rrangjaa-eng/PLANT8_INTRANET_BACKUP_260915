@@ -2,8 +2,10 @@
  * 행사 시간과 참여 직원(sql/109, 12-30 사용자 요청). 프로젝트(repo/projects)와 캘린더 일정(repo/calendar)이 함께 쓴다.
  * 직원은 아이디만 적고 이름은 읽을 때 찾는다. 누가 보는지는 lib/calendarRules.ts.
  */
-import { exec, nowKst, one, pool, rows, type Db } from "../db";
+import { exec, needsFreshReads, nowKst, one, pool, rows, type Db } from "../db";
 import { FormError } from "../form";
+import { eventEndIso, isoOf, parseYmd, splitProjectDate } from "../dates";
+import { josa } from "../josa";
 import { nameKey, sameId } from "../roles";
 import { activeSql, idIsSql } from "../roleSql";
 import { actingMember } from "../once";
@@ -30,6 +32,10 @@ export async function membersOf(o: Owner, nums: number[], c: Db = pool()): Promi
     for (const r of await rows<{ n: number; neo_id: string }>(`SELECT ${o.key} n, neo_id FROM ${o.table} WHERE ${o.key} IN (?) ORDER BY ${o.key}, neo_id`, [nums], c)) out.get(Number(r.n))!.push(r.neo_id);
   return out;
 }
+const isOneDay = (project_date: string | null) => {
+  const d = parseYmd(splitProjectDate(project_date).start);
+  return !!d && (eventEndIso(project_date) ?? "") <= isoOf(d);
+};
 /** 이 사람이 참여하는 행사 또는 일정의 번호 */
 export async function joinedBy(o: Owner, id: string, c: Db = pool()): Promise<Set<number>> {
   const w = idIsSql("neo_id", id);
@@ -37,11 +43,16 @@ export async function joinedBy(o: Owner, id: string, c: Db = pool()): Promise<Se
 }
 export const joined = (me: { neo_id: string }, members: readonly string[]) => members.some((x) => sameId(x, me.neo_id));
 
+/**
+ * 행사 시간. 하루짜리인데 종료가 시작보다 빠르면 종료 시간을 뺀다: 이틀 행사에 22:00~06:00 을 적은 뒤 예전 인트라넷에서 행사일을 하루로 줄이면 날짜만 넘어와
+ * 짝이 맞지 않는다. 날짜(프로젝트)와 시간(이 표)의 짝은 읽는 여기 한 곳에서 맞춘다. 저장된 값은 그대로라 행사일을 되돌리면 다시 보인다
+ */
 export async function projectTimes(nums: number[], c: Db = pool()): Promise<Map<number, Pick<EventExtra, "start_time" | "end_time">>> {
   if (!nums.length) return new Map();
-  return new Map((await rows<{ pro_num: number; start_time: string; end_time: string }>(
-    "SELECT pro_num, COALESCE(TIME_FORMAT(start_time, '%H:%i'), '') start_time, COALESCE(TIME_FORMAT(end_time, '%H:%i'), '') end_time FROM app_project_time WHERE pro_num IN (?)", [nums], c,
-  )).map((r) => [Number(r.pro_num), { start_time: r.start_time, end_time: r.end_time }]));
+  return new Map((await rows<{ pro_num: number; start_time: string; end_time: string; project_date: string | null }>(
+    `SELECT t.pro_num, COALESCE(TIME_FORMAT(t.start_time, '%H:%i'), '') start_time, COALESCE(TIME_FORMAT(t.end_time, '%H:%i'), '') end_time, p.project_date
+     FROM app_project_time t LEFT JOIN fone_project p ON p.pro_num = t.pro_num WHERE t.pro_num IN (?)`, [nums], c,
+  )).map((r) => [Number(r.pro_num), { start_time: r.start_time, end_time: r.end_time < r.start_time && isOneDay(r.project_date) ? "" : r.end_time }]));
 }
 /** 프로젝트마다의 시간·참여 직원 */
 export async function projectExtras(nums: number[], c: Db = pool()): Promise<Map<number, EventExtra>> {
@@ -57,13 +68,17 @@ export const holdPicked = (ids: string[], c: Db) => (ids.length ? holdMembersInO
 
 /** 참여 직원을 적는다. 이미 참여하던 직원은 퇴사·차단됐어도 그대로 두고, 새로 고른 직원만 로그인할 수 있는 직원인지 본다 */
 export async function saveMembers(o: Owner, num: number, ids: string[], c: Db): Promise<void> {
+  needsFreshReads(c);
   const was = (await membersOf(o, [num], c)).get(num)!, had = new Set(was.map(nameKey)), want = new Set(ids.map(nameKey));
   const drop = was.filter((x) => !want.has(nameKey(x)));
   if (drop.length) await exec(`DELETE FROM ${o.table} WHERE ${o.key} = ? AND neo_id IN (?)`, [num, drop], c);
   for (const id of ids.filter((x) => !had.has(nameKey(x)))) {
     const w = idIsSql("neo_id", id);
     const m = await one<{ neo_id: string }>(`SELECT neo_id FROM fone_member WHERE ${w.sql} AND ${activeSql("")} LIMIT 1`, w.params, c);
-    if (!m) throw new FormError("선택한 참여 직원 가운데 퇴사했거나 로그인이 차단된 직원이 있습니다. 화면을 새로 불러와 다시 선택해 주세요.");
+    if (!m) {
+      const name = (await personNames([id], c)).get(nameKey(id))?.label;
+      throw new FormError(`참여 직원 「${name ?? id}」${josa(name ?? id, "은는")} 퇴사했거나 로그인이 차단되어 선택할 수 없습니다. 제외한 뒤 다시 저장해 주세요.`);
+    }
     await exec(`INSERT IGNORE INTO ${o.table} (${o.key}, neo_id) VALUES (?, ?)`, [num, m.neo_id.trim()], c);
   }
 }

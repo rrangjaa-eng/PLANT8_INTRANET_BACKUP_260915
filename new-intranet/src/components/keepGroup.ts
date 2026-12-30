@@ -1,6 +1,7 @@
 "use client";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { listen } from "./formDom";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
+import { listen, sayAgain, typedEarly } from "./formDom";
 import { mergeMine } from "@/lib/mergeMine";
 import { because, leave } from "./leftOver";
 
@@ -53,8 +54,23 @@ export function keptOf(it: KeepItem, all = false): KeptGroup | null {
   return x && { key: it.now.key, ...x, text: mine ? it.now.tell() : "" };
 }
 
+const never = () => () => undefined;
+function useTypedEarly(form: () => HTMLFormElement | null) {
+  // 서버가 그린 화면을 이어받는 첫 그리기에서만 true
+  const serve = useRef(useSyncExternalStore(never, () => false, () => true));
+  const list = useRef<ReturnType<typeof typedEarly>>([]);
+  useLayoutEffect(() => { if (serve.current) list.current = typedEarly(form()); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const typed = list.current;
+    list.current = [];
+    // 그리는 도중에는 한 칸씩 반영할 수 없다. 한 칸씩 반영해야 다음 칸이 앞 칸의 값을 덮지 않는다
+    if (typed.length) setTimeout(() => { for (const x of typed) flushSync(() => sayAgain(x)); });
+  }, []);
+}
+
 /** 덩어리를 등록한다. 그릴 때마다 최신 값을 보게 한다 */
 export function useKeepGroup(g: KeepGroup) {
+  useTypedEarly(g.form);
   const ref = useRef(g);
   useLayoutEffect(() => { ref.current = g; }, [g]);
   useLayoutEffect(() => {

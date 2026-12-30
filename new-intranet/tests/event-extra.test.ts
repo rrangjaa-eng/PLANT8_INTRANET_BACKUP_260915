@@ -23,13 +23,13 @@ vi.mock("@/lib/session", async () => {
 import { removeEvent, saveEvent } from "@/app/(app)/inbox/actions";
 import { removeProject, saveProject } from "@/app/(app)/projects/actions";
 import { applySchema } from "@/lib/schema";
-import { exec, one, pool, rows } from "@/lib/db";
+import { exec, one, pool, rows, tx } from "@/lib/db";
 import { readTimes } from "@/lib/eventTime";
 import { newOnceToken } from "@/lib/onceToken";
 import { calVer, getEvent, listCalendar } from "@/lib/repo/calendar";
-import { memberPicks } from "@/lib/repo/eventExtra";
+import { memberPicks, projectTimes, saveMembers, CAL_MEMBER } from "@/lib/repo/eventExtra";
 import { idsWithRecords } from "@/lib/repo/members";
-import { eventExtraOf, getProject, projectDeleteSeen, PROJECT_VER } from "@/lib/repo/projects";
+import { eventExtraOf, getProject, projectDeleteMessage, projectDeleteSeen, PROJECT_VER } from "@/lib/repo/projects";
 import type { Member } from "@/lib/roles";
 import { verOf } from "@/lib/ver";
 import { dbUp } from "./dbUp";
@@ -59,7 +59,7 @@ describe("저장", () => {
   const T1 = "__t참1", T2 = "__t참2", FROM = "2031-05-01", TO = "2031-05-31";
   const who = (id: string, neo_subteam: string): Member => ({ neo_no: 0, neo_id: `__t_ev_${id}`, neo_name: `시험${id}`, neo_team: "", neo_subteam, neo_manager: "", neo_auth: 1, neo_mail: null });
   const a1 = who("a1", T1), a2 = who("a2", T1), b1 = who("b1", T2), b2 = who("b2", T2), adm = who("adm", "관리팀");
-  const all = [a1, a2, b1, b2, adm], LIKE = likeStart("__t_ev_");
+  const all = [a1, a2, b1, b2, adm], ME = "__t_ev_";
   const as = async (m: Member, p: (f: FormData) => Promise<unknown>, f: FormData) => {
     acting.m = m;
     const e = await p(f).catch((x: unknown) => x);
@@ -73,16 +73,16 @@ describe("저장", () => {
   const extra = async () => eventExtraOf(await getProject(pro));
   const bar = async (m: Member, key = `p${pro}`) => (await listCalendar(m, FROM, TO)).find((i) => i.key === key)!;
   const log = async (kind: string, action: string) => {
-    const r = (await one<{ detail: string }>("SELECT detail FROM app_audit_log WHERE kind = ? AND action = ? AND actor_id LIKE ? ORDER BY id DESC LIMIT 1", [kind, action, LIKE]))!;
+    const r = (await one<{ detail: string }>("SELECT detail FROM app_audit_log WHERE kind = ? AND action = ? AND actor_id LIKE ? ORDER BY id DESC LIMIT 1", [kind, action, likeStart(ME)]))!;
     return JSON.stringify(JSON.parse(r.detail));
   };
   const clean = async () => {
-    const nums = (await rows<{ n: number }>("SELECT pro_num n FROM fone_project WHERE writeid LIKE ?", [LIKE])).map((r) => r.n);
+    const nums = (await rows<{ n: number }>("SELECT pro_num n FROM fone_project WHERE writeid LIKE ?", [likeStart(ME)])).map((r) => r.n);
     for (const t of ["app_project_time", "app_project_member", "fone_project"]) if (nums.length) await exec(`DELETE FROM ${t} WHERE pro_num IN (?)`, [nums]);
-    await exec("DELETE FROM app_calendar_member WHERE cal_id IN (SELECT id FROM app_calendar WHERE by_id LIKE ?)", [LIKE]);
-    await exec("DELETE FROM app_calendar WHERE by_id LIKE ?", [LIKE]);
-    await exec("DELETE FROM app_audit_log WHERE actor_id LIKE ?", [LIKE]);
-    await exec("DELETE FROM fone_member WHERE neo_id LIKE ?", [LIKE]);
+    await exec("DELETE FROM app_calendar_member WHERE cal_id IN (SELECT id FROM app_calendar WHERE by_id LIKE ?)", [likeStart(ME)]);
+    await exec("DELETE FROM app_calendar WHERE by_id LIKE ?", [likeStart(ME)]);
+    await exec("DELETE FROM app_audit_log WHERE actor_id LIKE ?", [likeStart(ME)]);
+    await exec("DELETE FROM fone_member WHERE neo_id LIKE ?", [likeStart(ME)]);
     await exec("DELETE FROM fone_client WHERE partner_id = '__ev'");
   };
   beforeAll(async () => { up = await dbUp(); if (up) await applySchema(pool()); });
@@ -131,6 +131,7 @@ describe("저장", () => {
     for (const t of ["app_project_time", "app_project_member"]) expect(await one(`SELECT 1 x FROM ${t} WHERE pro_num = ?`, [pro]), t).toBeUndefined();
     const said = await log("project", "삭제");
     for (const w of ["10:00", "시험a2, 시험b1"]) expect(said).toContain(w);
+    expect(said).not.toContain("event_extra");
   });
 
   it("두 사람이 함께 고치면 나중 저장을 막는다: 시간만, 참여 직원만 바뀌었어도", async () => {
@@ -146,7 +147,7 @@ describe("저장", () => {
   it("차단된 직원은 새로 고를 수 없지만, 이미 참여하던 직원은 그대로 저장되고 뺄 수도 있다", async () => {
     await save(a1, { member: [b1.neo_id] });
     await exec("UPDATE fone_member SET neo_auth = 0 WHERE neo_id IN (?)", [[b1.neo_id, b2.neo_id]]);
-    expect((await save(a1, { member: [b1.neo_id, b2.neo_id] })).error).toContain("로그인이 차단된");
+    expect((await save(a1, { member: [b1.neo_id, b2.neo_id] })).error).toContain("「시험b2」는 퇴사했거나 로그인이 차단되어");
     expect((await save(a1, { member: [b1.neo_id, "__t_ev_none"] })).error).toContain("참여 직원");
     expect((await save(a1, { member: [b1.neo_id, a2.neo_id] })).error).toBe("");
     expect((await extra()).members).toEqual([a2.neo_id, b1.neo_id]);
@@ -180,6 +181,50 @@ describe("저장", () => {
     expect((await as(adm, removeEvent, form({ id, _ver: await now() }))).msg).toBe("삭제했습니다.");
     expect(await one("SELECT 1 x FROM app_calendar_member WHERE cal_id = ?", [id])).toBeUndefined();
     expect(await log("calendar", "삭제")).toContain("시험b2");
+  });
+
+  it("일정: 앞 저장이 줄을 잡고 있는 사이 참여 직원만 바꿔도, 기다리던 저장과 삭제가 알아챈다", async () => {
+    await as(a1, saveEvent, form({ title: "답사", start_date: "2031-05-12", member: [b1.neo_id], _once: newOnceToken() }));
+    const id = (await one<{ id: number }>("SELECT id FROM app_calendar WHERE by_id = ?", [a1.neo_id]))!.id;
+    const seen = calVer((await getEvent(id, adm))!);
+    const c = await pool().getConnection();
+    try {
+      await c.beginTransaction();
+      await c.query("SELECT id FROM app_calendar WHERE id = ? FOR UPDATE", [id]);
+      const late = as(a2, saveEvent, form({ id, _ver: seen, kind: "일정", title: "늦은 저장", start_date: "2031-05-12", member: [b1.neo_id] }));
+      const gone = as(a2, removeEvent, form({ id, _ver: seen }));
+      await new Promise((r) => setTimeout(r, 400));
+      await c.query("INSERT INTO app_calendar_member (cal_id, neo_id) VALUES (?, ?)", [id, b2.neo_id]);
+      await c.commit();
+      expect((await late).error).toBeTruthy();
+      expect((await gone).error).toBeTruthy();
+    } finally { c.release(); }
+    expect(await getEvent(id, adm)).toMatchObject({ title: "답사", members: [b1.neo_id, b2.neo_id] });
+    // 여는 곳이 readCommitted 를 빠뜨리면 겹칠 때가 아니라 바로 드러난다
+    await expect(tx((x) => saveMembers(CAL_MEMBER, id, [], x), undefined, { notSave: true })).rejects.toThrow("readCommitted");
+  });
+
+  it("행사일이 예전 인트라넷에서 하루로 줄면 맞지 않는 종료 시간은 없는 것으로 보고, 저장도 된다", async () => {
+    expect((await save(a1, { end_date: "2031-05-11", start_time: "22:00", end_time: "06:00" })).error).toBe("");
+    expect((await projectTimes([pro])).get(pro)).toEqual({ start_time: "22:00", end_time: "06:00" });
+    await exec("UPDATE fone_project SET project_date = '2031.05.10', project_edate = '2031-05-10' WHERE pro_num = ?", [pro]);
+    expect(await extra()).toMatchObject({ start_time: "22:00", end_time: "" });
+    expect((await bar(a1)).time).toBe("22:00");
+    expect((await save(a1, { start_time: "22:00" })).error).toBe("");
+  });
+
+  it("프로젝트 삭제 확인 글에 행사 시간과 참여 직원 수가 나온다", async () => {
+    await save(a1, { start_time: "09:00", member: [b1.neo_id, a2.neo_id] });
+    const msg = projectDeleteMessage((await projectDeleteSeen([(await getProject(pro))!])).get(pro)!);
+    expect(msg).toContain("행사 시간");
+    expect(msg).toContain("참여 직원 2명");
+  });
+
+  it("같은 등록을 두 번 보낼 때 참여 직원을 고른 차례만 다르면 같은 전송으로 본다", async () => {
+    const _once = newOnceToken(), send = (member: string[]) => as(a1, saveEvent, form({ title: "답사", start_date: "2031-05-12", member, _once }));
+    expect((await send([b1.neo_id, b2.neo_id])).msg).toBe("등록했습니다.");
+    expect((await send([b2.neo_id, b1.neo_id])).msg).toContain("한 번만 저장했습니다. ");
+    expect((await one<{ n: number }>("SELECT COUNT(*) n FROM app_calendar WHERE by_id = ?", [a1.neo_id]))!.n).toBe(1);
   });
 
   it("서로를 참여 직원으로 고르며 동시에 저장해도 막히지 않는다", async () => {

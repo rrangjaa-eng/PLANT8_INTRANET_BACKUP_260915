@@ -86,9 +86,9 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
 
 /**
  * 화면에 보이려고 읽을 때 만든 칸. 직원이 적은 값이 아니고(같은 내용이 업체·비고·등록 항목에 있다) 기록에 뜻이 없어 변경 기록 화면에서 뺀다.
- * line: 업체·비고를 읽기 좋게 바꾼 글자(repo/lines LINE_COLS) · payment: 지금 팀장 아이디, 프로젝트의 지금 담당 팀·공통 여부, 묶인 항목의 지문(repo/payments PAYMENT_SELECT)
+ * project: 행사 시간·참여 직원을 지문에 쓰려고 한 글자로 묶은 것(기록에는 칸마다 직원 이름으로 적는다. projects/actions eventLog) · line: 업체·비고를 읽기 좋게 바꾼 글자(repo/lines LINE_COLS) · payment: 지금 팀장 아이디, 프로젝트의 지금 담당 팀·공통 여부, 묶인 항목의 지문(repo/payments PAYMENT_SELECT)
  */
-const DERIVED: Partial<Record<string, readonly string[]>> = { line: ["company_text", "remark_text"], payment: ["leader_now", "project_team", "pro_common", "body_lines"] };
+const DERIVED: Partial<Record<string, readonly string[]>> = { project: ["event_extra"], line: ["company_text", "remark_text"], payment: ["leader_now", "project_team", "pro_common", "body_lines"] };
 export const isDerived = (kind: string, key: string): boolean => DERIVED[kind]?.includes(key) ?? false;
 
 /**

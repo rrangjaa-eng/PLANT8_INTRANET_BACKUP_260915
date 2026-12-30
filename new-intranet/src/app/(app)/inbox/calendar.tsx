@@ -6,7 +6,7 @@ import { snapshot } from "@/lib/db";
 import { DATE_RANGE, kstTodayIso, showDate, yearOfDate } from "@/lib/dates";
 import { idOf } from "@/lib/form";
 import { holidaysOf, weekday } from "@/lib/holidays";
-import { addMonth, calKinds, editsEvent, monthOf, placeWeek, weeksOf } from "@/lib/calendarRules";
+import { addMonth, calKinds, editsEvent, monthOf, placeWeek, timeOnDay, weeksOf } from "@/lib/calendarRules";
 import { CAL_GONE, CAL_PATH, calVer, eventProjects, getEvent, linkedProject, listCalendar, type CalEvent, type CalItem } from "@/lib/repo/calendar";
 import { memberNames, memberPicks } from "@/lib/repo/eventExtra";
 import { ActionForm } from "@/components/ActionForm";
@@ -86,8 +86,10 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
                 );
               })}
               {placed.map(({ e, from, to, row }) => {
-                const body = <>{(e.time || e.kind === "공지") && <span className="t">{e.kind === "공지" ? "공지" : e.time.slice(0, 5)}</span>}<span className="nm">{e.title}</span>{e.team && <span className="tm">{e.team}</span>}<span className="sr">{spanOf(e)}</span></>;
-                const at = { className: `cal-ev ${look(e)}`, style: { gridColumn: `${from + 1} / ${to + 2}`, gridRow: row + 2 }, title: [e.title, spanOf(e), e.time, e.team].filter(Boolean).join(" · ") };
+                // 다음 주로 이어지는 막대에는 시작 시간을 다시 적지 않는다
+                const t = ds[from] === e.start ? e.time.slice(0, 5) : "";
+                const body = <>{(t || e.kind === "공지") && <span className="t">{e.kind === "공지" ? "공지" : t}</span>}<span className="nm">{e.title}</span>{e.team && <span className="tm">{e.team}</span>}<span className="sr">{spanOf(e)}</span></>;
+                const at = { className: `cal-ev ${look(e)}`, style: { gridColumn: `${from + 1} / ${to + 2}`, gridRow: row + 2 }, title: [e.title, spanOf(e), ...(e.start === e.end ? [e.time] : [timeOnDay(e, e.start), timeOnDay(e, e.end)]), e.team].filter(Boolean).join(" · ") };
                 const to2 = href(e);
                 return to2 ? <Link key={e.key} {...at} href={to2} scroll={e.kind === "행사"}>{body}</Link> : <div key={e.key} {...at}>{body}</div>;
               })}
@@ -104,7 +106,7 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
               {o.own.map((x) => <Link key={x.key} href={`${base}&open=${x.open}`} scroll={false}>{x.title}</Link>)}
             </h3>
             {has.map((e) => {
-              const body = <><span className="t">{e.kind === "공지" ? "공지" : e.kind === "행사" ? "행사" : e.time || (e.dim ? "" : "종일")}</span><span><b>{e.title}</b>{under(e) && <span className="tm">{under(e)}</span>}</span></>;
+              const body = <><span className="t">{e.kind === "공지" ? "공지" : e.kind === "행사" ? "행사" : e.time ? timeOnDay(e, d) : e.dim ? "" : "종일"}</span><span><b>{e.title}</b>{under(e, d) && <span className="tm">{under(e, d)}</span>}</span></>;
               const cls = e.dim ? "r dim" : "r", to = href(e);
               return to ? <Link key={e.key} className={cls} href={to} scroll={e.kind === "행사"}>{body}</Link> : <div key={e.key} className={cls}>{body}</div>;
             })}
@@ -119,7 +121,7 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
 const md = (d: string) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일`;
 const spanOf = ({ start, end }: CalItem) => (start === end ? md(start) : `${md(start)}~${start.slice(0, 7) === end.slice(0, 7) ? `${Number(end.slice(8))}일` : md(end)}`);
 /** 휴대폰 목록에서 이름 아래 줄: 행사는 앞 칸이 「행사」라 시간을 여기에 적는다 */
-const under = (e: CalItem) => [e.kind === "행사" && e.time, e.team].filter(Boolean).join(" · ");
+const under = (e: CalItem, d: string) => [e.kind === "행사" && timeOnDay(e, d), e.team].filter(Boolean).join(" · ");
 const look = (e: CalItem) => (e.dim ? "cal-dim" : e.kind === "공지" ? "cal-note" : e.kind === "행사" ? "cal-pro" : "cal-add");
 
 /** 추가(ev 없음)·수정·보기 창 */
@@ -129,13 +131,14 @@ function EventWin({ me, win: { ev, projects, linked, picks, names }, back, day, 
   const go = linked?.see && <Link href={`/projects/${linked.num}`}>관련 행사 보기</Link>;
   if (ev && !editsEvent(me, ev)) {
     const line = (label: string, v: React.ReactNode, wide = false) => v ? <div className={wide ? "field-view w" : "field-view"}><span>{label}</span><b>{v}</b></div> : null;
+    const oneDay = ev.end_date === ev.start_date, at = (d: string, t: string) => `${showDate(d)}${t && ` ${t}`}`;
     return (
       <CalDialog key={ev.id} title={name}>
         {flash}
         <div className="ask-fields">
           {line("제목", ev.title, true)}
-          {line("날짜", ev.end_date === ev.start_date ? showDate(ev.start_date) : `${showDate(ev.start_date)}~${showDate(ev.end_date)}`)}
-          {line("시간", ev.start_time && `${ev.start_time}${ev.end_time && `~${ev.end_time}`}`)}
+          {line("날짜", oneDay ? showDate(ev.start_date) : `${at(ev.start_date, ev.start_time)} ~ ${at(ev.end_date, ev.end_time)}`)}
+          {line("시간", oneDay && ev.start_time && `${ev.start_time}${ev.end_time && `~${ev.end_time}`}`)}
           {line("관련 행사", linked?.label, true)}
           {line("참여 직원", names, true)}
           {line("메모", ev.memo && <span className="pre">{ev.memo}</span>, true)}

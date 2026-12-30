@@ -122,6 +122,8 @@ async function holdProject(num: number | null, me: Member, c: Db) {
 const checkKind = (me: Member, kind: CalKind) => {
   if (!calKinds(me).includes(kind)) throw new FormError(`「${kind}」${kind === "휴일" ? "은 관리팀만" : "는 관리팀·대표만"} 등록할 수 있습니다.`);
 };
+/** 참여 직원은 옆 표에 있어 일정 줄을 잠근 뒤 따로 읽는다. 문장마다 새로 읽지 않으면, 기다리는 사이 끝난 저장을 모르고 예전 명단과 견준다 */
+const FRESH_TX = { readCommitted: true, actorLater: true };
 const vals = (v: CalInput) => [v.kind, v.title, v.start_date, v.end_date, v.start_time || null, v.end_time || null, v.pro_num, v.memo];
 
 export async function insertEvent(me: Member, v: CalInput, alsoDo: (c: PoolConnection, id: number) => Promise<unknown>): Promise<number> {
@@ -138,7 +140,7 @@ export async function insertEvent(me: Member, v: CalInput, alsoDo: (c: PoolConne
     await saveMembers(CAL_MEMBER, r.insertId, v.members, c);
     await alsoDo(c, r.insertId);
     return r.insertId;
-  }, undefined, { actorLater: true });
+  }, undefined, FRESH_TX);
 }
 
 /** 수정. seen: 화면을 열 때의 calVer. 종류를 바꾸는 저장은 지금 종류와 바꿀 종류 모두 다룰 수 있어야 한다 */
@@ -162,7 +164,7 @@ export async function updateEvent(id: number, seen: string, me: Member, v: CalIn
     await exec("UPDATE app_calendar SET kind = ?, title = ?, start_date = ?, end_date = ?, start_time = ?, end_time = ?, pro_num = ?, memo = ?, updated_at = ? WHERE id = ?", [...vals(v), nowKst(), id], c);
     await saveMembers(CAL_MEMBER, id, v.members, c);
     await alsoDo(c, before);
-  }, undefined, { actorLater: true });
+  }, undefined, FRESH_TX);
 }
 
 /** 삭제. 이미 지워졌으면 null */
@@ -177,7 +179,7 @@ export async function deleteEvent(id: number, seen: string, me: Member, alsoDo: 
     await exec("DELETE FROM app_calendar_member WHERE cal_id = ?", [id], c);
     await alsoDo(c, before);
     return before;
-  });
+  }, undefined, { readCommitted: true });
 }
 
 /** 프로젝트를 지울 때 그 행사를 가리키던 일정의 연결만 푼다(일정은 남는다). 프로젝트를 잠근 트랜잭션 안에서 부르고, 푼 일정을 돌려준다(변경 기록) */

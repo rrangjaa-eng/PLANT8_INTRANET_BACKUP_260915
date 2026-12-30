@@ -201,6 +201,15 @@ export async function exec(sql: string, params: unknown[] = [], db: Db = pool())
 }
 /** 무엇인가 적은 연결. tx 가 커밋한 뒤 업무 자료를 저장했는지 가른다(once.noteSaved) */
 const wrote = new WeakSet<Db>();
+/** 문장마다 새로 읽는(READ COMMITTED) 트랜잭션이 열린 연결 */
+const fresh = new WeakSet<Db>();
+/**
+ * 줄을 잠근 뒤 옆 표를 「그냥 읽어」 견주는 곳이 부른다. 보통 트랜잭션은 처음 읽은 때의 값을 끝까지 보여 주므로, 잠금을 기다리는 사이 끝난 저장을 모르고 예전 값과 견준다
+ * (12-30 검토 1: 캘린더의 참여 직원). 화면에서는 두 사람이 겹쳐야만 드러나므로 여는 곳이 빠뜨리면 바로 멈춘다
+ */
+export function needsFreshReads(c: Db): void {
+  if (!fresh.has(c)) throw new Error("줄을 잠근 뒤 옆 표를 읽는 저장은 tx 에 readCommitted 가 필요합니다.");
+}
 /**
  * 이 트랜잭션이 처음에 찾아 잡은 업체(이름 → 번호, masters.holdRefs). 뒤에서 이름으로 다시 찾으면 그사이 등록된 업체가 더해져,
  * 클라이언트까지 잡은 뒤 업체를 또 잡아 차례가 뒤집힌다. 연결은 다시 쓰이므로 트랜잭션을 열 때 비운다
@@ -325,6 +334,8 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
     wrote.delete(conn);
     heldPartners.delete(conn);
     try {
+      fresh.delete(conn);
+      if (opt.readCommitted) fresh.add(conn);
       if (opt.readCommitted) await conn.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
       await conn.beginTransaction();
       // 두 번 눌림 방지 표는 만드는 저장과 같은 트랜잭션에 적는다(once.ts). 같은 표가 먼저 커밋됐으면 멈춘다

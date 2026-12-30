@@ -222,7 +222,7 @@ bash deploy/setup-sync.sh <PROJECT_ID> --role-only  # 작업 계정 권한만 �
 
 | 전환하면 | 무엇이 |
 | --- | --- |
-| 그대로 남음 | 시스템 설정(`app_setting`), 새 인트라넷에서 바꾼 비밀번호(`app_member_auth`), 변경 기록(`app_audit_log`), 업체에 나눠 채운 은행·계좌번호·예금주(`app_partner_account`, 새 인트라넷에서 고친 것), 비용 분류·법인카드의 사용 중지 표시(`app_cate_off`·`app_card_off`, 전환으로 없어진 분류·카드의 것은 치움), 업체 사업자등록번호·사용 중지(`app_partner_info`, 업체 번호와 이름이 둘 다 같을 때만), 리저브 장부(`app_reserve`·`app_reserve_bill`·`app_reserve_use`, 전환 전부터 실제로 쓰는 장부), 캘린더에 추가한 일정·공지·휴일(`app_calendar`, 참여 직원 `app_calendar_member`, 새 인트라넷에서만 만든 프로젝트와의 연결만 풂). 목록은 `src/lib/cutover.ts`의 `CUTOVER_KEEP_LIST` 한 곳이고 화면 글도 여기서 만든다 |
+| 그대로 남음 | 시스템 설정(`app_setting`), 새 인트라넷에서 바꾼 비밀번호(`app_member_auth`), 변경 기록(`app_audit_log`), 업체에 나눠 채운 은행·계좌번호·예금주(`app_partner_account`, 새 인트라넷에서 고친 것), 비용 분류·법인카드의 사용 중지 표시(`app_cate_off`·`app_card_off`, 전환으로 없어진 분류·카드의 것은 치움), 업체 사업자등록번호·사용 중지(`app_partner_info`, 업체 번호와 이름이 둘 다 같을 때만), 리저브 장부(`app_reserve`·`app_reserve_bill`·`app_reserve_use`, 전환 전부터 실제로 쓰는 장부), 캘린더에 추가한 일정·공지·휴일(`app_calendar`, 참여 직원 `app_calendar_member`, 새 인트라넷에서만 만든 프로젝트와의 연결만 풂), 예전 인트라넷 프로젝트에 입력한 행사 시간·참여 직원. 목록은 `src/lib/cutover.ts`의 `CUTOVER_KEEP_LIST` 한 곳이고 화면 글도 여기서 만든다 |
 | 예전 인트라넷 것으로 바뀜 | 옛 표 전부: 프로젝트·견적 항목·페이먼트·법인카드 사용·직원·업체·클라이언트·법인카드·비용 분류. 새 인트라넷에서 시험으로 만들거나 고친 것은 사라진다(새로 만든 비용 분류 포함). 새 인트라넷에서 지웠던 프로젝트도 되살아난다. 그 뒤 cafe24 인트라넷 자료를 다시 넣는다(지웠던 cafe24 프로젝트 포함) |
 | 모두 지워짐 | 이월(`app_project_carry`), 바꾼 견적 항목 순서(`app_line_order`), 「내 행사 아님」으로 돌아온 법인카드 표시(`app_card_return`), 회계 원장 대조표(`app_ledger`), 계산서 항목의 발행처·메모(`app_invoice_extra`), 새 인트라넷에서 만든 프로젝트의 행사 시간·참여 직원(`app_project_time`·`app_project_member`, 예전 인트라넷·구버전 프로젝트 것은 번호가 그대로라 남김), 지급예정일(`app_payment_due`), 팀장 결재를 한 팀(`app_payment_team`), 페이먼트에 나눠 둔 계좌(`app_payment_account`), 지급희망일 사유(`app_payment_note`), 페이먼트 증빙 연결(`app_payment_file`, 파일 내용은 35일 뒤 지움), 확정 금액(`app_payment_amount`, 저장할 때의 지급 금액·세금 구분을 같이 적어 두고 예전 인트라넷에서 그 둘이 바뀌어 들어오면 보이지 않고 가져온 뒤 정리에서 지움), 반려할 때의 내용(`app_payment_reject`), 세금 식 바꾸기 전 금액(`app_payment_calc`, 새 인트라넷에서 만든 페이먼트 것만. 예전 인트라넷·구버전(cafe24) 페이먼트 것은 전환 뒤에도 같은 건이라 남김. cafe24 페이먼트는 다시 넣을 때 번호가 바뀌므로 새 번호로 옮겨 붙임), 결재·반려 메일·가져오기 기록, 번호 발급 기록, 지운 예전 프로젝트 기록(`app_project_gone`), 두 번 눌림 방지 표(남는 리저브 장부를 만든 것은 남김: 지우면 같은 등록이 두 번 들어간다). 시험 자료의 번호에 붙은 값이라 남기면 다른 자료에 잘못 붙는다(목록은 `src/lib/cutover.ts`의 `CUTOVER_WIPE`, 페이먼트에 붙는 표는 `src/lib/paymentTables.ts`) |
 
@@ -250,6 +250,7 @@ bash deploy/setup-sync.sh <PROJECT_ID> --role-only  # 작업 계정 권한만 �
 | 지급예정일, 지급희망일 사유 | 페이먼트 목록·페이먼트 보기 | 앞으로 지급할 것만 옮겨 적어 따로 관리 |
 | 이월 확정·이월 안 함 | 이월 후보, 프로젝트 수정의 계산서 발행 | 이월한 프로젝트 목록을 적어 둔다. 예전 인트라넷에서는 원래 해에 보인다 |
 | 계산서 항목의 발행처·메모 | 프로젝트 수정의 계산서 발행 | 옮겨 적어 따로 관리(금액·발행일은 엑셀에 있다) |
+| 프로젝트의 행사 시간·참여 직원 | 프로젝트 수정 | 앞으로 있을 행사만 옮겨 적는다 |
 | 회계 원장 대조표에 적은 금액·이유 | 회계 원장 대조표(인쇄) | 인쇄본으로 보관 |
 | 리저브 장부(계산서·PO별 리저브·사용 내역) | 리저브 | 옮겨 적어 엑셀 등으로 따로 관리 |
 | 캘린더에 추가한 일정·공지·휴일 | 결재·일정의 캘린더 | 앞으로 있을 일정만 옮겨 적는다 |

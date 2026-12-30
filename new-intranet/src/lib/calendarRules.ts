@@ -53,3 +53,10 @@ export function placeWeek<T extends { start: string; end: string }>(days: readon
     return { e, from, to, row };
   });
 }
+
+/** 여러 날 일정의 시간을 그날에 맞게: 첫날은 시작, 마지막 날은 종료, 사이의 날은 "". 종료 시간은 마지막 날의 시각이라 날마다 「22:00-06:00」으로 적으면 매일 그 시간인 것처럼 읽힌다. 하루짜리는 그대로 */
+export function timeOnDay({ start, end, time }: { start: string; end: string; time: string }, d: string): string {
+  if (!time || start === end) return time;
+  const [from, to] = time.split("-");
+  return d === start ? `${from} 시작` : d === end && to ? `${to} 종료` : "";
+}

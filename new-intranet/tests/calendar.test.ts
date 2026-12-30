@@ -22,7 +22,7 @@ vi.mock("@/lib/session", async () => {
 
 import { removeEvent, saveEvent } from "@/app/(app)/inbox/actions";
 import { holidaysOf } from "@/lib/holidays";
-import { addMonth, calKinds, editsEvent, monthOf, placeWeek, seesEvent, weeksOf, type CalOwner } from "@/lib/calendarRules";
+import { addMonth, calKinds, editsEvent, monthOf, placeWeek, seesEvent, timeOnDay, weeksOf, type CalOwner } from "@/lib/calendarRules";
 import { calVer, eventProjects, getEvent, linkedProject, listCalendar, unlinkNativeProjects, unlinkProject, type CalEvent } from "@/lib/repo/calendar";
 import { renameSubteam } from "@/lib/repo/members";
 import { getProject, projectDeleteSeen } from "@/lib/repo/projects";
@@ -42,6 +42,16 @@ const T1 = "__t캘1", T2 = "__t캘2", T3 = "__t캘3";
 const who = (neo_id: string, neo_subteam: string): Member => ({ neo_no: 0, neo_id, neo_name: neo_id.slice(4), neo_team: "", neo_subteam, neo_manager: "", neo_auth: 1, neo_mail: null });
 const a1 = who("__t_cal_a1", T1), a2 = who("__t_cal_a2", T1), b1 = who("__t_cal_b1", T2), adm = who("__t_cal_adm", "관리팀"), ceo = who("__t_cal_ceo", "대표");
 const all = [a1, a2, b1, adm, ceo];
+
+describe("여러 날 일정의 시간", () => {
+  it("첫날은 시작, 마지막 날은 종료, 사이의 날은 비우고, 하루짜리는 그대로", () => {
+    const on = (time: string, end = "2031-03-12") => ["2031-03-10", "2031-03-11", "2031-03-12"].map((d) => timeOnDay({ start: "2031-03-10", end, time }, d));
+    expect(on("22:00-06:00")).toEqual(["22:00 시작", "", "06:00 종료"]);
+    expect(on("22:00")).toEqual(["22:00 시작", "", ""]);
+    expect(on("")).toEqual(["", "", ""]);
+    expect(on("09:00-18:00", "2031-03-10")[0]).toBe("09:00-18:00");
+  });
+});
 
 describe("공휴일과 대체공휴일", () => {
   const list = (y: number) => [...holidaysOf(y)].sort().map(([d, n]) => `${d.slice(5)} ${n}`);

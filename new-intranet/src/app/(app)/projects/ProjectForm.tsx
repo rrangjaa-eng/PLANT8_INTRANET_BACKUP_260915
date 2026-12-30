@@ -106,7 +106,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         <label>규모<input name="targetsize" defaultValue={p?.project_target ?? ""} maxLength={500} /></label>
         <label>사전견적<MoneyInput name="quotation" defaultValue={p?.project_quotation ?? ""} /></label>
         <PoFields saved={poOf(p?.po_gbn ?? "", p?.po_number ?? "")} />
-        <MemberPick className="span2" saved={event.members} {...picks} />
+        <MemberPick locked={!can} className="span2" saved={event.members} {...picks} />
         <label className="wide">설명<textarea name="description" defaultValue={p?.description ?? ""} rows={4} maxLength={5000} /></label>
         {mgmt && (
           <fieldset className="wide">

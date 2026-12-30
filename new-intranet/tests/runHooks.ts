@@ -55,7 +55,9 @@ export const endTransitions = () => {
 };
 /** 지금 이 도우미로 부품을 그리는 중인가 (같은 파일에서 진짜 react 로도 그리는 시험이 가려 쓴다) */
 export const mounting = () => now !== null;
-export const hooks = { useState, useRef, useTransition, useEffect: effect("passive"), useLayoutEffect: effect("layout") };
+/** 이어받는 화면이 아니라 브라우저에서 새로 그린 화면으로 본다 */
+const useSyncExternalStore = <T>(_: unknown, get: () => T) => get();
+export const hooks = { useSyncExternalStore, useState, useRef, useTransition, useEffect: effect("passive"), useLayoutEffect: effect("layout") };
 
 type Any = ReactElement<Record<string, any>>;
 /** 요소 나무를 펼친다. 안에 든 부품은 열지 않는다 */
