@@ -1,6 +1,7 @@
 /**
  * DB 를 되살리는 동안 서버 동작과 서버 켜기(5차 검토 60). 표시 DB 를 실제로 만들어 놓고 본다.
- *  - 전환 중에도 되는 일(전환 예약·취소·확인함·모든 기기 로그아웃)도 되살리는 동안은 받지 않는다: 저장해도 되살린 자료에 덮여 사라진다.
+ *  - 전환 중에도 되는 일(전환 예약·취소·확인함)도 되살리는 동안은 받지 않는다: 저장해도 되살린 자료에 덮여 사라진다.
+ *  - 로그아웃은 이 기기만 된다. DB 에는 적지 않는다(되살리기가 끝나면 모두의 로그인이 끊긴다).
  *  - 로그인은 된다(보기만 하려면 필요). 다만 DB 에는 아무것도 적지 않고, 5번 틀리면 서버 기억으로 막는다.
  *  - 새로 켜진 서버는 되살리는 동안 표를 건드리지 않는다.
  * 전환 예약·취소가 화면이 본 그 예약에만 닿는지(5차 검토 47)도 여기서 함께 본다.
@@ -15,7 +16,7 @@ class Moved extends Error {
     super(`redirect ${url}`);
   }
 }
-const at = vi.hoisted(() => ({ started: [] as number[], me: null as unknown, noCookie: false }));
+const at = vi.hoisted(() => ({ started: [] as number[], me: null as unknown, noCookie: false, ended: 0 }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-p8-path": "/here" }), cookies: async () => ({ get: () => undefined }) }));
 vi.mock("next/navigation", () => ({
@@ -35,7 +36,8 @@ vi.mock("@/lib/session", () => ({
     if (at.noCookie) throw new Error("로그인을 내주지 못함");
     at.started.push(no);
   },
-  endSession: async () => undefined,
+  endSession: async () => void at.ended++,
+  endedBy: async () => "",
 }));
 
 import { exec, one, pool, rows } from "@/lib/db";
@@ -43,7 +45,7 @@ import { dbUp } from "./dbUp";
 import { ackOldInput, cancelCutover, cutoverSeen, getCutover, noteSyncState, requestCutover } from "@/lib/cutover";
 import { HOLD_SUFFIX, RESTORE_HOLD_MSG } from "@/lib/restoreHold";
 import { insertMember, LOGIN_LOCK_AT } from "@/lib/repo/members";
-import { loginAction, logoutAllAction } from "@/app/login/actions";
+import { loginAction, logoutAction } from "@/app/login/actions";
 import { ackOldInputAction, cancelCutoverAction, requestCutoverAction } from "@/app/(app)/settings/sync/actions";
 import { applySchemaOnStart } from "@/instrumentation-node";
 import { schemaFiles } from "@/lib/schema";
@@ -85,6 +87,7 @@ beforeEach(async () => {
   await mark(HOLD_SUFFIX, false);
   at.started = [];
   at.noCookie = false;
+  at.ended = 0;
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -168,8 +171,10 @@ describe("되살리는 동안 서버 동작 (로컬 DB)", () => {
       () => cancelCutoverAction(fd({ seen })),
       () => requestCutoverAction(fd({ confirm: "전환", dump_ref: TEST_REF, seen })),
       () => ackOldInputAction(fd({ ref: "a" })),
-      () => logoutAllAction(),
     ]) expect(await moved(p())).toContain(RESTORE_HOLD_MSG);
+    // 로그아웃은 막지 않되(공용 PC) 다른 기기는 끊지 못했다고 알린다
+    expect(await moved(logoutAction())).toBe("/login?expired=here");
+    expect(at.ended).toBe(1);
     expect(await state()).toBe(before);
     // 풀리면 다시 된다(전환 예약 중에도 취소는 되는 원래 규칙)
     await mark(HOLD_SUFFIX, false);

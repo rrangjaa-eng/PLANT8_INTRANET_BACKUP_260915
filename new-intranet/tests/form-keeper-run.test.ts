@@ -375,6 +375,8 @@ describe("다른 직원으로 바뀐 화면", () => {
     await a.go("/login", "next=%2Fpayments");
     run.mount(Page, { of: "14" }).unmount();
     expect([t.went.length, ownerNow()]).toEqual([1, "13"]);
+    await a.go("/login", "expired=here"); // 스스로 로그아웃했지만 다른 기기는 끊지 못했다
+    expect(ownerNow()).toBe("");
     a.leave();
   });
   it("다른 직원이 로그인한 뒤에 늦게 뜬 앞 직원의 화면은 다른 탭에 알리지 않고 저만 새로 연다. 그 뒤에 부른 화면은 알린다", async () => {

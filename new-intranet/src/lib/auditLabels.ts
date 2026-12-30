@@ -18,9 +18,10 @@ export const KIND_LABEL: Record<AuditKind, string> = {
 
 /** 저장되는 값은 12-28 첫 기록 그대로 두고(바꾸면 예전 기록이 검색에서 갈린다) 화면 이름만 업무 용어로 */
 export const UNLOCK_ACTION = "잠금 풀기";
-export const actionLabel = (a: string) => (a === UNLOCK_ACTION ? "잠금 해제" : a);
+export const LOGOUT_ACTION = "모든 기기 로그아웃";
+export const actionLabel = (a: string) => (a === UNLOCK_ACTION ? "잠금 해제" : a === LOGOUT_ACTION ? "로그아웃" : a);
 /** 검색 칸에 표시할 작업 이름 */
-export const ACTIONS = ["추가", "수정", "삭제", "복사", "승인요청", "요청 취소", "승인", "승인취소", "반려", "사용 중지", "다시 사용", "내 행사 아님", "로그인", "로그인 실패", "로그인 잠김", UNLOCK_ACTION, "모든 기기 로그아웃", "열람", "증빙 정리", "기록 실패"] as const;
+export const ACTIONS = ["추가", "수정", "삭제", "복사", "승인요청", "요청 취소", "승인", "승인취소", "반려", "사용 중지", "다시 사용", "내 행사 아님", "로그인", "로그인 실패", "로그인 잠김", UNLOCK_ACTION, LOGOUT_ACTION, "열람", "증빙 정리", "기록 실패"] as const;
 
 const COMMON: Record<string, string> = {
   num: "번호", pro_num: "프로젝트 번호", writeid: "등록자 아이디", writeID: "등록자 아이디", writer: "등록자",

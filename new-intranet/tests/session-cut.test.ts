@@ -5,14 +5,15 @@
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-const jar = vi.hoisted(() => ({ v: undefined as string | undefined, slow: null as null | (() => Promise<void>), blocked: false, left: 0 }));
+const jar = vi.hoisted(() => ({ v: undefined as string | undefined, who: "", slow: null as null | (() => Promise<void>), blocked: false, left: 0 }));
 class Moved extends Error {}
+const went = vi.hoisted(() => ({ to: "" }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ "x-p8-path": "/login" }),
+  headers: async () => new Headers({ "x-p8-path": "/login", ...(jar.who ? { [WHO_HEADER]: jar.who } : {}) }),
   cookies: async () => ({ get: () => (jar.v ? { value: jar.v } : undefined), set: (_n: string, v: string) => void (jar.v = v), delete: () => void (jar.v = undefined) }),
 }));
-vi.mock("next/navigation", () => ({ redirect: (u: string) => { throw new Moved(u); }, unstable_rethrow: (e: unknown) => { if (e instanceof Moved) throw e; } }));
+vi.mock("next/navigation", () => ({ redirect: (u: string) => { went.to = u; throw new Moved(u); }, unstable_rethrow: (e: unknown) => { if (e instanceof Moved) throw e; } }));
 vi.mock("@/lib/audit", async (orig) => ({ ...(await orig<typeof import("@/lib/audit")>()), pruneAudit: async () => undefined }));
 vi.mock("@/lib/saveGate", async (orig) => ({ ...(await orig<typeof import("@/lib/saveGate")>()), enterSave: async () => (jar.blocked ? null : async () => void jar.left++) }));
 vi.mock("bcryptjs", async (orig) => {
@@ -25,7 +26,9 @@ import { exec, pool, one } from "@/lib/db";
 import { dbUp } from "./dbUp";
 import { likeText } from "./likeStart";
 import { currentUser } from "@/lib/session";
-import { loginAction } from "@/app/login/actions";
+import { loginAction, logoutAction } from "@/app/login/actions";
+import { WHO_HEADER } from "@/lib/dataEpochHeader";
+import { LOGOUT_ACTION } from "@/lib/auditLabels";
 import { cutAllSessions, cutSessions, getMemberById, insertMember, sessionCut, setPassword } from "@/lib/repo/members";
 import { recoverInGate } from "../scripts/recover-admin";
 
@@ -50,7 +53,7 @@ const oldCookie = async (iat: number) => {
 beforeAll(async () => { up = await dbUp(); });
 beforeEach(async (ctx) => {
   if (!up) return ctx.skip();
-  jar.slow = null; jar.blocked = false; jar.left = 0;
+  jar.who = ""; jar.slow = null; jar.blocked = false; jar.left = 0;
   await wipe();
   no = (await insertMember({ neo_id: ID, neo_name: "시험", neo_team: "", neo_subteam: "기획1팀", neo_manager: "", neo_auth: 1, neo_mail: "" }, "first-pass-1")).no;
 });
@@ -71,7 +74,7 @@ describe("로그인 끊기", () => {
     jar.slow = async () => void (await setPassword(ID, "second-pass-2"));
     await login("first-pass-1");
     expect(jar.v).toBeUndefined(); // 옛 비밀번호로 견준 것이라 쿠키부터 내주지 않는다(members.loginOn)
-    // 비밀번호는 그대로인데 로그인만 끊겼으면(모든 기기 로그아웃) 견주기 전에 읽은 판이라 통하지 않는다
+    // 비밀번호는 그대로인데 로그인만 끊겼으면(다른 기기에서 로그아웃) 견주기 전에 읽은 판이라 통하지 않는다
     jar.slow = async () => void (await cutSessions(ID));
     await login("second-pass-2");
     expect(jar.v).toBeTruthy();
@@ -87,6 +90,47 @@ describe("로그인 끊기", () => {
     expect(await currentUser()).toBeNull();
     await oldCookie(cut + 1);
     expect((await currentUser())?.neo_id).toBe(ID);
+  });
+});
+
+describe("로그아웃: 내 아이디로 로그인한 모든 기기에서 나간다(2026-12-30 요청)", () => {
+  const logout = async () => {
+    went.to = "";
+    await logoutAction().catch((e) => { if (!(e instanceof Moved)) throw e; });
+    return went.to;
+  };
+  const logs = async () => Number((await one<{ n: number }>("SELECT COUNT(*) n FROM app_audit_log WHERE actor_id = ? AND action = ?", [ID, LOGOUT_ACTION]))?.n);
+  /** 다른 기기에서 로그인해 둔 쿠키 */
+  const other = async () => { await login("first-pass-1"); return jar.v; };
+  const works = async (v: string | undefined) => { jar.v = v; return !!(await currentUser()); };
+
+  it("한 기기에서 누르면 다른 기기의 로그인도 통하지 않고 기록이 한 줄 남는다. 다시 로그인하면 여러 기기에서 쓸 수 있다", async () => {
+    const phone = await other();
+    await login("first-pass-1");
+    expect(await logout()).toBe("/login");
+    expect([jar.v, await works(phone), await logs()]).toEqual([undefined, false, 1]);
+    // 끊긴 휴대폰에서 다시 눌러도 그대로 로그인 화면이고, 새로 끊거나 적지 않는다
+    const cut = await sessionCut(ID);
+    jar.v = phone;
+    expect([await logout(), await sessionCut(ID), await logs()]).toEqual(["/login", cut, 1]);
+    const a = await other(), b = await other();
+    expect([await works(a), await works(b)]).toEqual([true, true]);
+  });
+  it("다른 기기를 끊지 못해도 이 기기에서는 나가고, 이 기기만 나갔다고 알린다", async () => {
+    const phone = await other();
+    // 다른 직원이 열어 둔 화면에서 눌렀다: 지금 로그인한 직원의 다른 기기는 건드리지 않는다
+    await login("first-pass-1");
+    jar.who = String(no + 1);
+    expect([await logout(), jar.v, await works(phone), await logs()]).toEqual(["/login?expired=here", undefined, true, 0]);
+    jar.who = "";
+    // 이 기기의 유지 시간이 지났다: 나중에 로그인한 다른 기기는 남아 있다
+    jar.v = await new SignJWT({ no, cut: await sessionCut(ID) }).setProtectedHeader({ alg: "HS256" }).setIssuedAt(1000).setExpirationTime(1000 + 24 * 3600).sign(new TextEncoder().encode(process.env.SESSION_SECRET));
+    expect([await logout(), jar.v, await works(phone)]).toEqual(["/login?expired=here", undefined, true]);
+    // 끊는 저장이 실패했다
+    await login("first-pass-1");
+    await exec("RENAME TABLE app_session_cut TO app_session_cut_off");
+    const to = await logout().finally(() => exec("RENAME TABLE app_session_cut_off TO app_session_cut"));
+    expect([to, jar.v, await works(phone)]).toEqual(["/login?expired=here", undefined, true]);
   });
 });
 

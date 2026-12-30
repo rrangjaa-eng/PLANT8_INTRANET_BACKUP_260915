@@ -2,9 +2,11 @@
 import { audit, LOGIN_FAIL, LOGIN_LOCKED, pruneAudit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { cutSessions, LOGIN_LOCK_AT, verifyLogin } from "@/lib/repo/members";
-import { endSession, requireUser, startSession } from "@/lib/session";
-import { backOf, qs, str } from "@/lib/form";
-import { run } from "@/lib/action";
+import { currentUser, endedBy, endSession, startSession } from "@/lib/session";
+import { ONLY_HERE, timedOut } from "@/lib/sessionEnd";
+import { LOGOUT_ACTION } from "@/lib/auditLabels";
+import { backOf, FormError, qs, str } from "@/lib/form";
+import { ownScreen, run } from "@/lib/action";
 import { tx } from "@/lib/db";
 import { headers } from "next/headers";
 import { HOME } from "@/lib/home";
@@ -57,25 +59,34 @@ export async function loginAction(fd: FormData) {
   }, "/login", { duringCutover: true, duringRestore: true, what: "로그인" });
 }
 
-export async function logoutAction() {
-  await endSession();
-  redirect("/login");
+/** 이 직원이 받은 로그인을 모두 끊는다(비밀번호를 바꿀 때와 같은 cutSessions). 끊지 못했으면 false */
+async function cutMine(): Promise<boolean> {
+  try {
+    const me = await currentUser();
+    // 이미 끊긴 로그인이면 다른 기기도 함께 끊긴 것이다. 유지 시간이 지난 것이면 다른 기기에서 나중에 한 로그인이 남아 있을 수 있다
+    if (!me) return !timedOut(await endedBy());
+    // 다른 직원이 열어 둔 화면에서 눌렀으면 지금 로그인한 직원의 다른 기기는 건드리지 않는다
+    await ownScreen(me);
+    // 되살리는 동안은 적지 않는다: 적어도 되살린 자료에 덮인다. 되살리기가 끝나면 모든 직원의 로그인이 끊긴다(scripts/afterRestore.ts)
+    if (await restoreHeld()) return false;
+    // 끊기와 변경 기록은 한 트랜잭션: 끊지 못했는데 로그아웃 기록만 남지 않게 한다
+    await tx(async (c) => {
+      await cutSessions(me.neo_id, c);
+      await audit(me, { kind: "login", action: LOGOUT_ACTION, num: me.neo_no, title: `${me.neo_name} (${me.neo_id})` }, c);
+    });
+    return true;
+  } catch (e) {
+    if (!(e instanceof FormError)) logError("login", "로그아웃하면서 다른 기기의 로그인을 끊지 못함", e);
+    return false;
+  }
 }
 
 /**
- * 모든 기기에서 로그아웃 (결정 2026-12-28 동시-20). 이 직원이 받은 로그인을 모두 끊는다(비밀번호를 바꿀 때와 같은 cutSessions).
- * 다른 PC·휴대폰에 로그인을 켜 둔 채 왔을 때 쓴다. 동시 로그인 자체는 그대로 허용한다.
- * DB 를 되살리는 동안은 받지 않는다: 끊은 기록이 되살리기와 함께 사라져 다른 기기의 로그인이 도로 살아난다.
+ * 로그아웃: 내 아이디로 로그인한 모든 기기에서 나간다(사용자 요청 2026-12-30). 동시 로그인 자체는 그대로 허용한다.
+ * 무슨 일이 있어도 이 기기에서는 나간다: 공용 PC에서 나가지 못하면 안 된다. 다른 기기를 끊지 못했으면 로그인 화면이 알린다
  */
-export async function logoutAllAction() {
-  return run(null, async () => {
-    const me = await requireUser();
-    // 끊기와 변경 기록은 한 트랜잭션: 기록이 실패하면 끊긴 채 오류 화면만 보였다
-    await tx(async (c) => {
-      await cutSessions(me.neo_id, c);
-      await audit(me, { kind: "login", action: "모든 기기 로그아웃", num: me.neo_no, title: `${me.neo_name} (${me.neo_id})` }, c);
-    });
-    await endSession();
-    redirect("/login");
-  }, "/projects", { duringCutover: true });
+export async function logoutAction() {
+  const all = await cutMine();
+  await endSession();
+  redirect(all ? "/login" : `/login?expired=${ONLY_HERE}`);
 }

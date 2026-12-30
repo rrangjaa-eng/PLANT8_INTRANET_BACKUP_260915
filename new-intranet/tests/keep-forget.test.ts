@@ -40,8 +40,8 @@ describe("적어 둔 것을 버린다", () => {
   });
   it("자료 판이 바뀐 탭과 스스로 로그아웃한 로그인 화면이 그것을 부른다. 로그인이 풀린 것은 주소에 까닭·돌아갈 곳이 붙어 와 지우지 않는다", () => {
     expect(src("components/DataEpoch.tsx")).toMatch(/seen !== value\) forgetKept\(\)/);
-    expect(src("components/FormKeeper.tsx")).toMatch(/if \(pathname === "\/login"\) \{\s*markBase\(true\);[^\n]*\n[^\n]*\n\s*if \(!query\) \{\s*setOwner\(""\);[^\n]*\n\s*return forgetKept\(\);/);
-    expect(src("app/login/actions.ts").match(/endSession\(\);\s*redirect\("\/login"\);/g)).toHaveLength(2); // 안내·돌아갈 곳을 붙이면 지우지 않게 된다
+    expect(src("components/FormKeeper.tsx")).toMatch(/if \(pathname === "\/login"\) \{\s*markBase\(true\);[^\n]*\n[^\n]*\n\s*if \(!query \|\| q\.get\("expired"\) === ONLY_HERE\) \{\s*setOwner\(""\);[^\n]*\n\s*return forgetKept\(\);/);
+    expect(src("app/login/actions.ts")).toMatch(/endSession\(\);\s*redirect\(all \? "\/login" : `\/login\?expired=\$\{ONLY_HERE\}`\);/); // 다른 안내·돌아갈 곳을 붙이면 지우지 않게 된다
     expect(src("lib/session.ts")).toMatch(/redirect\("\/login" \+ qs\(\{ next: [^\n]*expired: ended \}\)\)/);
   });
   it("로그인 칸에 적은 것은 적던 내용으로 담지 않는다: 로그인 뒤 주소가 먼저 바뀌면 새 화면에 적던 것으로 보여 아이디가 「다시 채우지 못한 것」에 떴다. 실패했을 때의 되채우기는 보낸 폼(KEY_LOGIN)이 맡는다", () => {

@@ -23,6 +23,7 @@ import { newOnceToken } from "@/lib/onceToken";
 import { withoutFlash } from "@/lib/flashParams";
 import { baseAfter, findForm, identOf, inTime, MAX_AGE, oldTexts, ordOf, type FormMark } from "@/lib/keepForm";
 import { ROUND_FIELD } from "@/lib/round";
+import { ONLY_HERE } from "@/lib/sessionEnd";
 
 /**
  * 모든 화면에 깔리는 보이지 않는 도우미.
@@ -948,8 +949,8 @@ export function FormKeeper() {
 
     if (pathname === "/login") {
       markBase(true);
-      // 주소에 아무것도 없으면 스스로 로그아웃한 것이다(login/actions.logoutAction). 로그인이 풀린 것이면 돌아갈 곳(next)·까닭(expired)이 붙어 온다
-      if (!query) {
+      // 주소에 아무것도 없거나 ONLY_HERE 면 스스로 로그아웃한 것이다(login/actions.logoutAction). 로그인이 풀린 것이면 돌아갈 곳(next)·까닭(expired)이 붙어 온다
+      if (!query || q.get("expired") === ONLY_HERE) {
         setOwner(""); // 이어서 로그인한 사람은 바뀐 것이 아니라 새로 온 것이다. 화면의 주인을 비우는 곳은 여기뿐이다
         return forgetKept();
       }

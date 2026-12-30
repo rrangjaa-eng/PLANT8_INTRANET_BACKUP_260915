@@ -10,7 +10,7 @@ import { exec, one, pool, tx } from "@/lib/db";
 import { deleteMember, getMemberById, getMemberByNo, insertMember, lockedLogins, MEMBER_VER, setPassword, updateMember, verifyLogin, LOGIN_LOCK_AT } from "@/lib/repo/members";
 import { holdTeams, TEAM_GONE, teamGate } from "@/lib/repo/teamGate";
 import { sameTeamPick } from "@/lib/sameSaved";
-import { sessionEndText } from "@/lib/sessionEnd";
+import { ONLY_HERE, sessionEndText } from "@/lib/sessionEnd";
 import { secretMark } from "@/lib/secretBox";
 import { mergeTaxRules, sameTaxRules, type TaxRule } from "@/lib/taxFormula";
 import { copyProject } from "@/lib/repo/projects";
@@ -62,6 +62,7 @@ describe("화면 규칙 (DB 없음)", () => {
   it("다시 로그인하라는 글은 시간 만료만을 까닭으로 말하지 않는다 (82)", () => {
     expect(sessionEndText("24")).toMatch(/24시간이 지나/);
     expect(sessionEndText("cut")).toBe("로그아웃되었습니다. 다시 로그인해 주세요.");
+    expect(sessionEndText(ONLY_HERE)).toContain("이 기기만 로그아웃되었습니다");
     expect(src("app/login/page.tsx")).toMatch(/sessionEndText\(q\.expired\)/);
   });
   it("팀을 적는 저장과 팀 목록을 바꾸는 저장은 모두 팀 문을 지난다 (38)", () => {

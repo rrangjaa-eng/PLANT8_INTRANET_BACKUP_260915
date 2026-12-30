@@ -38,7 +38,7 @@ const ACTIONS: Record<string, Kind> = {
   "settings/categories/actions addCate1": "make", "settings/categories/actions renameCate1Action": "edit", "settings/categories/actions removeCate1": "delete",
   "settings/categories/actions addCate2": "make", "settings/categories/actions saveCate2": "edit", "settings/categories/actions removeCate2": "delete", "settings/categories/actions toggleCate": "toggle",
   "settings/sync/actions requestCutoverAction": "other", "settings/sync/actions cancelCutoverAction": "other", "settings/sync/actions ackOldInputAction": "other", // 전환: 본 자료(dump_ref·seen·fp)를 견준다
-  "login/actions loginAction": "other", "login/actions logoutAction": "other", "login/actions logoutAllAction": "other",
+  "login/actions loginAction": "other", "login/actions logoutAction": "other",
 };
 
 /** 아직 규칙에 맞지 않는 것과 고치는 곳. 고쳐지면(합치면) 이 줄을 지우라고 실패한다: 예외가 남아 다시 어긋나는 것을 가리지 않게 */
