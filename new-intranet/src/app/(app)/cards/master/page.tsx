@@ -1,4 +1,4 @@
-import { CARD_MASTER_SORT, CARD_MASTER_VER, getCard, listCards } from "@/lib/repo/masters";
+import { CARD_MASTER_SORT, CARD_MASTER_VER, cardUseCounts, getCard, listCards } from "@/lib/repo/masters";
 import { FieldName } from "@/components/FieldName";
 import { verOf } from "@/lib/action";
 import { SortTh, type SortCtx } from "@/components/SortTh";
@@ -20,7 +20,7 @@ export default async function CardMasterPage({ searchParams }: { searchParams: P
   await requireMgmt();
   const q = sp(await searchParams);
   const sort = parseSort(q, CARD_MASTER_SORT);
-  const list = await listCards(sort);
+  const list = await listCards(sort), used = await cardUseCounts(list.map((c) => c.card_num));
   const keep = sortParams(sort);
   const back = "/cards/master" + qs(keep);
   const sc: SortCtx = { base: "/cards/master", params: {}, sort };
@@ -73,7 +73,7 @@ export default async function CardMasterPage({ searchParams }: { searchParams: P
                   <ActionForm data-drops={`card:${c.num}`} ver={verOf(c, CARD_MASTER_VER)} action={removeCard}>
                     <input type="hidden" name="num" value={c.num} />
                     <input type="hidden" name="back" value={backOf(c.num, true)} />
-                    <DelButton message={`「${c.card_name ?? ""}」 카드를 삭제하시겠습니까?`} what={c.card_name ?? "카드"} />
+                    <DelButton message={`「${c.card_name ?? ""}」 카드를 삭제하시겠습니까?`} what={c.card_name ?? "카드"} off={used.has(c.num)} />
                   </ActionForm>
                 </td>
               </tr>

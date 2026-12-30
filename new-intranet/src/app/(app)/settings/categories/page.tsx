@@ -68,7 +68,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                   {!isFixedCate1(c.cate_num) && (
                     <ActionForm data-drops={`cate1:${c.cate_num}`} ver={verOf(c, CATE1_VER)} action={removeCate1}>
                       <input type="hidden" name="num" value={c.cate_num} />
-                      <DelButton message={`대분류 「${c.cate_title}」${josa(String(c.cate_title), "을를")} 삭제하시겠습니까?`} what={`대분류 ${c.cate_title}`} />
+                      <DelButton message={`대분류 「${c.cate_title}」${josa(String(c.cate_title), "을를")} 삭제하시겠습니까?`} what={`대분류 ${c.cate_title}`} off={subsOf(c.cate_num).length > 0 || !!usage.c1.get(c.cate_num)} />
                     </ActionForm>
                   )}
                 </td>
@@ -138,7 +138,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                             </ActionForm>
                             <ActionForm data-drops={`cate2:${x.NUM}`} ver={verOf(x, CATE2_VER)} action={removeCate2}>
                               <input type="hidden" name="num" value={x.NUM} />
-                              <DelButton message={`소분류 「${x.SUBCATE_TIT}」${josa(String(x.SUBCATE_TIT), "을를")} 삭제하시겠습니까?`} what={`소분류 ${x.SUBCATE_TIT}`} />
+                              <DelButton message={`소분류 「${x.SUBCATE_TIT}」${josa(String(x.SUBCATE_TIT), "을를")} 삭제하시겠습니까?`} what={`소분류 ${x.SUBCATE_TIT}`} off={!!usage.c2.get(x.NUM)} />
                             </ActionForm>
                           </>
                         )}

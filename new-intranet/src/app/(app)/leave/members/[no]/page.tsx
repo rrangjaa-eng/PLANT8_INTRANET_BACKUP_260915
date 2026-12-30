@@ -9,7 +9,7 @@ import { daysText, monthsAfter } from "@/lib/leaveRules";
 import { dotDate } from "@/lib/leaveText";
 import { isAdminTeam, isCeo, roleOf, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { balance, bookVer, dueOf, LEAVE_CLOSED, leaveBook, leftByEnd, listLeaves, type LeaveBook } from "@/lib/repo/leave";
+import { balance, bookVer, dueOf, LEAVE_CLOSED, leaveBook, leftByEnd, listLeaves, ownShut, type LeaveBook } from "@/lib/repo/leave";
 import { getMemberByNo } from "@/lib/repo/members";
 import { ActionForm } from "@/components/ActionForm";
 import { CalDialog } from "@/components/CalDialog";
@@ -38,17 +38,17 @@ export default async function LeaveMemberPage({ params, searchParams }: { params
 async function view(me: Member, no: number, on: boolean, q: Record<string, string>) {
   const m = await getMemberByNo(no);
   if (!m || isCeo(m)) notFound();
-  const [b, list, lead] = await Promise.all([leaveBook(m.neo_id), listLeaves({ neo_id: m.neo_id }), leadNames()]);
+  const [b, list, lead, shut] = await Promise.all([leaveBook(m.neo_id), listLeaves({ neo_id: m.neo_id }), leadNames(), ownShut(me, m.neo_id)]);
   const admin = isAdminTeam(me), today = kstTodayIso(), base = `/leave/members/${no}`, at = (memo?: string) => base + qs({ memo });
   const s = balance(b, today), ends = leftByEnd(b, today), due = dueOf(b, today), given = b.lots.some((l) => l.kind === "부여");
   const lot = admin ? b.lots.find((l) => memoKey("lot", l.id) === q.memo) : undefined;
-  const adjust = admin && b.hire_date && (q.adjust === "추가" || q.adjust === "공제") ? q.adjust : null, win = !!lot || !!adjust || (admin && list.some((r) => memoKey("request", r.id) === q.memo));
+  const adjust = admin && !shut && b.hire_date && (q.adjust === "추가" || q.adjust === "공제") ? q.adjust : null, win = !!lot || !!adjust || (admin && list.some((r) => memoKey("request", r.id) === q.memo));
   return (
     <div className="m-page">
       <div className="head">
         <h1>{m.neo_name} 연차</h1>
         <div className="row-actions">
-          {admin && b.hire_date && <><Link className="btn" href={`${base}?adjust=추가`} scroll={false}>추가</Link><Link className="btn" href={`${base}?adjust=공제`} scroll={false}>공제</Link></>}
+          {admin && b.hire_date && (["추가", "공제"] as const).map((k) => shut ? <button key={k} className="btn" type="button" disabled>{k}</button> : <Link key={k} className="btn" href={`${base}?adjust=${k}`} scroll={false}>{k}</Link>)}
           <Link className="btn" href="/leave/members">목록</Link>
         </div>
       </div>
@@ -68,8 +68,8 @@ async function view(me: Member, no: number, on: boolean, q: Record<string, strin
         )}
       </div>
 
-      {admin && !given && <HireForm m={m} b={b} />}
-      {admin && b.hire_date && !given && !b.start_date && <StartForm m={m} b={b} hire={b.hire_date} today={today} />}
+      {admin && !given && <HireForm m={m} b={b} shut={shut} />}
+      {admin && b.hire_date && !given && !b.start_date && <StartForm m={m} b={b} shut={shut} hire={b.hire_date} today={today} />}
 
       <div className="head">
         <h2>부여 내역</h2>
@@ -97,7 +97,7 @@ async function view(me: Member, no: number, on: boolean, q: Record<string, strin
       </div>
 
       <h2>신청 내역</h2>
-      <RequestTable list={list} me={me} edit={admin && on} memo={admin} at={at} q={q} lead={lead} />
+      <RequestTable list={list} me={me} shut={shut} edit={admin && on} memo={admin} at={at} q={q} lead={lead} />
 
       {lot && <MemoWindow where="lot" id={lot.id} memo={lot.memo} name={`${lot.kind} ${daysText(lot.q)}`} back={base} q={q} />}
       {adjust && <AdjustWindow m={m} kind={adjust} today={today} back={base} q={q} />}
@@ -105,20 +105,20 @@ async function view(me: Member, no: number, on: boolean, q: Record<string, strin
   );
 }
 
-function HireForm({ m, b }: { m: Member; b: LeaveBook }) {
+function HireForm({ m, b, shut }: { m: Member; b: LeaveBook; shut: boolean }) {
   return (
     <div className="panel">
       <ActionForm data-keep={`leave-hire:${m.neo_no}`} action={saveStart} className="form-grid" ver={bookVer(b)}>
         <input type="hidden" name="neo_no" value={m.neo_no} />
         <label><FieldName req>입사일</FieldName><DateInput name="hire_date" required min="1950-01-01" max="2099-12-31" defaultValue={b.hire_date ?? ""} /></label>
-        <div className="actions wide"><button className={`btn${b.hire_date ? "" : " primary"}`} type="submit">저장</button></div>
+        <div className="actions wide"><button className={`btn${b.hire_date ? "" : " primary"}`} type="submit" disabled={shut}>저장</button></div>
       </ActionForm>
     </div>
   );
 }
 
 /** 사용 기한은 규칙대로 미리 채운다: 입사 1년이 안 됐으면 첫해 매월분(입사 1년이 되는 날 전까지)과 올해분 두 줄 */
-function StartForm({ m, b, hire, today }: { m: Member; b: LeaveBook; hire: string; today: string }) {
+function StartForm({ m, b, shut, hire, today }: { m: Member; b: LeaveBook; shut: boolean; hire: string; today: string }) {
   const first = addDaysIso(monthsAfter(hire, 12), -1), year = `${yearOfDate(today)}-12-31`;
   const rows = [...(first >= today && first !== year ? [{ name: "첫해 매월분", to: first }] : []), { name: "올해분", to: year }];
   return (
@@ -135,7 +135,7 @@ function StartForm({ m, b, hire, today }: { m: Member; b: LeaveBook; hire: strin
             <label><FieldName req>사용 기한</FieldName><DateInput name="left_to" required defaultValue={r.to} /></label>
           </fieldset>
         ))}
-        <div className="actions wide"><button className="btn primary" type="submit">저장</button></div>
+        <div className="actions wide"><button className="btn primary" type="submit" disabled={shut}>저장</button></div>
       </ActionForm>
     </div>
   );

@@ -6,7 +6,7 @@ import { projectFor } from "@/lib/guards";
 import { idOf, qs, rowName, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { adjustOnlyAdd, adjustPicked, canEditProject, canFixCompany, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineTone, lineEditable, lineStateOf, lineTotals, lockedProject, PAY_COMPANY_MAX, projectLocked, rateText } from "@/lib/rules";
+import { adjustOnlyAdd, adjustPicked, canEditProject, canFixCompany, groupPickProblem, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineTone, lineEditable, lineStateOf, lineTotals, lockedProject, PAY_COMPANY_MAX, projectLocked, rateText } from "@/lib/rules";
 import { LINE_DELETE_VER, LINE_SORT, LINE_VER, lineTitles, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -80,14 +80,17 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
     const i = lines.findIndex((l) => l.num === num);
     return i < 0 ? "조건에 맞지 않는" : rowName(i);
   };
-  // 그룹페이먼트로 고를 수 있는 항목(선택 칸이 있는 항목). 잠긴 프로젝트에서는 항목을 고칠 수 없으므로, 업체명이 빈 항목은 고를 수 없다(눌러도 올릴 수 없다)
-  const canPick = (l: (typeof all)[number]) => isTodo(l) && (!projectLocked(p) || !!(l.quo_company ?? "").trim());
   // 업체 등록에 없는 업체명이 적힌 안 올린 항목: 페이먼트를 올릴 때에야 막히지 않게 미리 알린다
   // 페이먼트 업체명 칸보다 긴 이름은 업체 등록을 해도 올릴 수 없다: 등록을 권하지 않고 이름을 줄이게 한다(groupPickProblem 과 같은 한도)
-  const todoNames = [...new Set(lines.filter(isTodo).map((l) => (l.quo_company ?? "").trim()))];
+  const nameOf = (l: (typeof all)[number]) => (l.quo_company ?? "").trim();
+  const todoNames = [...new Set(lines.filter(isTodo).map(nameOf))];
   const tooLong = todoNames.filter((n) => n.length > PAY_COMPANY_MAX)
-    .map((name) => ({ name, at: lines.filter((l) => isTodo(l) && (l.quo_company ?? "").trim() === name) }));
-  const unknown = await unknownPartners(todoNames.filter((n) => n.length <= PAY_COMPANY_MAX));
+    .map((name) => ({ name, at: lines.filter((l) => isTodo(l) && nameOf(l) === name) }));
+  const unknownAll = new Set(await unknownPartners([...new Set(all.filter(isTodo).map(nameOf))].filter((n) => n.length <= PAY_COMPANY_MAX)));
+  const unknown = todoNames.filter((n) => unknownAll.has(n));
+  // 페이먼트를 올릴 수 있는 항목: 업체명이 있고, 페이먼트 칸에 들어가는 길이이며, 업체 등록에 있는 이름. 아니면 「선택」과 「페이먼트등록」을 끈다.
+  // 까닭은 빈 업체명 칸과 표 위의 띠(등록 안 된 업체·너무 긴 이름)에 이미 보인다. 계좌가 없는 업체는 끄지 않는다: 눌러야 무엇을 고칠지 알 수 있다
+  const canPick = (l: (typeof all)[number]) => isTodo(l) && !groupPickProblem([nameOf(l)]) && !unknownAll.has(nameOf(l));
   const canOpenPay = visiblePaymentNums(me, payments);
   /** 내가 열 수 없는 페이먼트를 올린 사람: 누구에게 물어볼지 알게 */
   const madeByOf = new Map(await Promise.all(payments.filter((x) => !canOpenPay.has(x.num)).map(async (x) => [x.num, await madeBy(x)] as const)));
@@ -208,7 +211,7 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
                 if (out && !inline) return null;
                 const cells = (
                   <>
-                    <td className="c pick-cell">{canOrder && <LineMove pro={p.pro_num} num={l.num} label={label} pos={i + 1} above={lines[i - 1]?.num} below={lines[i + 1]?.num} />}{free && <WhenShown><input type="checkbox" name="line" value={l.num} data-co={(l.quo_company ?? "").trim()} data-exe={Number(l.quo_execute ?? 0)} aria-label={`${label} 항목 선택`} /></WhenShown>}</td>
+                    <td className="c pick-cell">{canOrder && <LineMove pro={p.pro_num} num={l.num} label={label} pos={i + 1} above={lines[i - 1]?.num} below={lines[i + 1]?.num} />}{open && (free || !locked) && <WhenShown><input key={String(free)} type="checkbox" name="line" value={l.num} disabled={!free} data-co={nameOf(l)} data-exe={Number(l.quo_execute ?? 0)} aria-label={`${label} 항목 선택`} /></WhenShown>}</td>
                     {inline ? (
                       <LineCells
                         key={l.num}
@@ -266,6 +269,8 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
                         <PopLink kind="pay" className={`btn small primary pay ${lineTone(st)}`} href={`/payments/request?num=${payNum}`} title={`페이먼트 P.NO ${payNum}`}>{st}</PopLink>
                       ) : free ? (
                         <PopLink kind="pay" className="btn small pay" href={`/payments/request?pro_num=${p.pro_num}&line=${l.num}`}>페이먼트등록</PopLink>
+                      ) : open && !(locked && !nameOf(l)) ? (
+                        <button className="btn small pay" type="button" disabled>페이먼트등록</button>
                       ) : open ? (
                         <Why className="muted" text={fill ? "업체명을 입력하고 저장하면 페이먼트를 올릴 수 있습니다." : "업체명이 비어 있어 페이먼트를 올릴 수 없습니다. 승인이 끝난 프로젝트라 관리팀·대표만 업체명을 수정할 수 있습니다."}>업체명 없음</Why>
                       ) : (
@@ -317,7 +322,8 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
       </RowToasts>
       <div className="btnbar lines-bar">
         {(anyEditable || canAdd) && <BulkSave form="bulk" />}
-        <button className="btn primary group-go" type="submit" form="group" title="체크한 항목을 한 페이먼트로 묶습니다">그룹페이먼트</button>
+        {/* 고른 항목이 없을 때의 자리: 항목을 고르면 아래 자리(PickSum)의 같은 단추로 누른다 */}
+        <button className="btn primary group-go" type="submit" form="group" disabled title="체크한 항목을 한 페이먼트로 묶습니다">그룹페이먼트</button>
         {canAdd && <AddRowButton form="bulk">{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
         <div className="btnbar go">
           <ListLink className="btn" base="/projects">프로젝트 목록보기</ListLink>

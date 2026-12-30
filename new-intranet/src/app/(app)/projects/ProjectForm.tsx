@@ -3,7 +3,7 @@ import { PO_ASK, poOf } from "@/lib/po";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canEditProject, lockedProject } from "@/lib/rules";
-import { eventExtraOf, PROJECT_VER, type Project } from "@/lib/repo/projects";
+import { eventExtraOf, poNoneShut, PROJECT_VER, type Project } from "@/lib/repo/projects";
 import { memberPicks } from "@/lib/repo/eventExtra";
 import { activeSubteams } from "@/lib/repo/members";
 import { listCode } from "@/lib/projectCode";
@@ -53,6 +53,8 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const eventYear = baseYearOf(p?.project_edate, p?.project_name);
   const carriedTo = carry?.to_year ?? null;
   const projYear = carriedTo ?? eventYear;
+  // 「이월 안 함」으로 정한 해에는 이월도 되돌리기도 받지 않는다(carryActions 의 notKept)
+  const kept = !!projYear && carry?.kept_year === projYear;
   const invoiceTotal = p ? invoiceTotalOf(p) : 0;
   // 미발행은 이월 후보 화면과 같은 기준: 프로젝트의 해(이월됐으면 이월된 해) 말까지 발행한 계산서 (사용자 결정 2026-12-17)
   const gap = carryGap(sums.expect, inv?.items ?? [], projYear, eventYear);
@@ -106,7 +108,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         <label className="span2">장소<input name="place" defaultValue={p?.project_place ?? ""} maxLength={500} /></label>
         <label>규모<input name="targetsize" defaultValue={p?.project_target ?? ""} maxLength={500} /></label>
         <label>사전견적<MoneyInput name="quotation" defaultValue={p?.project_quotation ?? ""} /></label>
-        <PoFields saved={p ? poOf(p.po_gbn ?? "", p.po_number ?? "") : PO_ASK} />
+        <PoFields saved={p ? poOf(p.po_gbn ?? "", p.po_number ?? "") : PO_ASK} keep={!!p && (await poNoneShut(p))} />
         <MemberPick locked={!can} className="span2" saved={event.members} {...picks} />
         <label className="wide">설명<textarea name="description" defaultValue={p?.description ?? ""} rows={4} maxLength={5000} /></label>
         {mgmt && (
@@ -122,11 +124,12 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
                 <span>{sums.expect <= 0 ? "견적 항목 없음" : gap.left > 0 ? <>미발행 잔액 <b>{won(gap.left)}</b></> : "발행 완료"}</span>
                 {sums.expect > 0 ? <small className="muted">{projYear ? `${projYear}년 말까지 발행한 계산서 기준(이월 후보와 같음)` : "발행한 계산서 전체 기준"}</small> : null}
                 {carriedTo ? <span className="chip info">{carriedTo}년으로 이월됨</span> : null}
+                {kept ? <span className="chip no">이월 안 함</span> : null}
                 {isAdminTeam(me) && carriedTo ? (
-                  <ConfirmButton message={`이월을 되돌리시겠습니까?\n이 화면에서 수정하던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="undo">이월 되돌리기</ConfirmButton>
+                  <ConfirmButton message={`이월을 되돌리시겠습니까?\n이 화면에서 수정하던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="undo" off={kept}>이월 되돌리기</ConfirmButton>
                 ) : null}
                 {isAdminTeam(me) && !carriedTo && carryAllowed(projYear) ? (
-                  <ConfirmButton message={`이 프로젝트를 ${projYear + 1}년으로 이월하시겠습니까?\n${projYear + 1}년 프로젝트 목록과 합계로 옮겨지고, 그 전에 발행한 계산서는 선수금으로 표시됩니다.\n이 화면에서 수정하던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="carry">{projYear + 1}년으로 이월</ConfirmButton>
+                  <ConfirmButton message={`이 프로젝트를 ${projYear + 1}년으로 이월하시겠습니까?\n${projYear + 1}년 프로젝트 목록과 합계로 옮겨지고, 그 전에 발행한 계산서는 선수금으로 표시됩니다.\n이 화면에서 수정하던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="carry" off={kept}>{projYear + 1}년으로 이월</ConfirmButton>
                 ) : null}
               </div>
             )}

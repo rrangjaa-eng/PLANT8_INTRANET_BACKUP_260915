@@ -275,8 +275,11 @@ export async function cancelLeave(me: Member, id: number, seen: string, reason: 
 export const OWN_LEAVE = "본인의 연차는 다른 관리팀 직원이 입력해야 합니다.";
 /** 관리팀 직원이 본인 연차를 혼자 조정하지 못하게 한다. 로그인할 수 있는 관리팀 직원이 혼자뿐이면 맡길 사람이 없어 막지 않는다 */
 async function notOwn(me: Member, neoId: string, c: Db) {
-  if (sameId(me.neo_id, neoId) && (await one(`SELECT 1 FROM fone_member WHERE ${adminTeamSql("neo_subteam")} AND ${activeSql("")} AND neo_id <> ? LIMIT 1`, [me.neo_id], c))) throw new FormError(OWN_LEAVE);
+  if (await ownShut(me, neoId, c)) throw new FormError(OWN_LEAVE);
 }
+/** 본인 연차라 직접 조정할 수 없는가. 화면은 이것으로 단추를 끈다 */
+export const ownShut = async (me: Member, neoId: string, c: Db = pool()): Promise<boolean> =>
+  isAdminTeam(me) && sameId(me.neo_id, neoId) && !!(await one(`SELECT 1 FROM fone_member WHERE ${adminTeamSql("neo_subteam")} AND ${activeSql("")} AND neo_id <> ? LIMIT 1`, [me.neo_id], c));
 
 const addLotIn = (c: Db, me: Member, neoId: string, kind: LotRow["kind"], v: { key: string | null; from: string; to: string; q: number; reason: string }) =>
   exec("INSERT INTO app_leave_lot (neo_id, kind, grant_key, from_date, to_date, q, reason, by_id, by_name, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",

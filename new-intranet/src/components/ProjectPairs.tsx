@@ -27,7 +27,7 @@ const sayPo = (v: Po) => (yes(v.po_gbn) ? poJoin(poList(v.po_number)) || "입력
  * 쥐는 값은 저장되는 글 그대로 쉼표로 이은 하나라, 쉼표로 이은 번호를 붙여 넣으면 칸이 나뉜다(lib/po).
  * 「없음」을 잘못 체크했다 풀면 비운 번호가 돌아온다. 번호를 직접 지웠으면 지운 것이므로 돌아오지 않는다.
  */
-export function PoFields({ saved }: { saved: Po }) {
+export function PoFields({ saved, keep }: { saved: Po; /** 「없음」으로 바꿀 수 없음(repo/projects.poNoneShut) */ keep?: boolean }) {
   const load = (v: Po): Po => ({ ...v, po_number: poList(v.po_number).join(",") });
   const { box, val, setVal, clash, take } = useKeptValue<Po>({ key: "po", now: saved, same: samePo, load, tell: (v) => `PO 번호: ${sayPo(v)}` });
   const last = useRef(load(saved).po_number);
@@ -49,7 +49,7 @@ export function PoFields({ saved }: { saved: Po }) {
       <input type="hidden" ref={box as React.Ref<HTMLInputElement>} />
       <div className="po-head">
         <FieldName req>PO 번호</FieldName>
-        <label className="inline"><input type="checkbox" name="po_gbn" value="N" checked={none} onChange={(e) => {
+        <label className="inline"><input type="checkbox" name="po_gbn" value="N" checked={none} disabled={keep && !none} onChange={(e) => {
           if (e.target.checked) last.current = val.po_number;
           setVal(e.target.checked ? poOf("N", "") : { ...PO_ASK, po_number: last.current });
         }} />없음</label>
