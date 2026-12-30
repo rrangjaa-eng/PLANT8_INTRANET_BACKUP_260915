@@ -5,6 +5,7 @@ import type { Connection, Pool, PoolConnection } from "mysql2/promise";
 import { rebuildPaymentLines } from "./repo/paymentLines";
 import { ensureCutoverConstraints } from "./constraints";
 import { nowKst } from "./dates";
+import { PO_NUMBER_LEN } from "./po";
 import { maskStoredAccounts, maskStoredViewNotes } from "./audit";
 
 /**
@@ -315,20 +316,22 @@ export async function ensureOldIndexes(db: Queryable, log: (m: string) => void =
  * 옛 표에서 넓혀 쓰는 칸. 예전 인트라넷 표는 원래 폭이라, 옛 표를 다시 들인 뒤에는 다시 맞춘다.
  *   fitOldTables 가 부른다.
  *   QUOTATION_PAYMENT.quo_num: 한 요청서에 묶은 줄 번호를 쉼표로 잇는 칸. 원래 45자라 새 번호(7자리)는 5줄까지만 들어갔다.
- * sql/017_widen_quo_num.sql 도 같은 일을 한다(기록상 처음 한 번). 폭 값은 여기 한 곳(QUO_NUM_LEN)과 그 파일이 같아야 한다(시험이 대조).
+ *   fone_project.po_number: PO 번호 여러 개를 쉼표로 잇는 칸(po.poJoin). 원래 45자는 번호 하나의 폭이다.
+ * sql/017_widen_quo_num.sql·sql/116_widen_po_number.sql 도 같은 일을 한다(기록상 처음 한 번). 폭 값은 여기 한 곳(WIDENED)과 그 파일이 같아야 한다(시험이 대조).
  */
 export const QUO_NUM_LEN = 255;
+export const WIDENED = [
+  { table: "QUOTATION_PAYMENT", col: "quo_num", len: QUO_NUM_LEN, file: "017_widen_quo_num.sql" },
+  { table: "fone_project", col: "po_number", len: PO_NUMBER_LEN, file: "116_widen_po_number.sql" },
+] as const;
 export async function widenOldColumns(db: Queryable, log: (m: string) => void = () => {}) {
-  const run = (sql: string) => q(db, sql);
-  const out = rowsOf(
-    await run(
-      "SELECT CHARACTER_MAXIMUM_LENGTH n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'QUOTATION_PAYMENT' AND COLUMN_NAME = 'quo_num'",
-    ),
-  );
-  const now = Number(out[0]?.n ?? 0);
-  if (!now || now >= QUO_NUM_LEN) return;
-  await run(`ALTER TABLE QUOTATION_PAYMENT MODIFY quo_num VARCHAR(${QUO_NUM_LEN}) DEFAULT NULL`);
-  log(`칸 넓힘: QUOTATION_PAYMENT.quo_num ${now} → ${QUO_NUM_LEN}자`);
+  for (const { table, col, len } of WIDENED) {
+    const out = rowsOf(await q(db, "SELECT CHARACTER_MAXIMUM_LENGTH n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?", [table, col]));
+    const now = Number(out[0]?.n ?? 0);
+    if (!now || now >= len) continue;
+    await q(db, `ALTER TABLE ${table} MODIFY ${col} VARCHAR(${len}) DEFAULT NULL`);
+    log(`칸 넓힘: ${table}.${col} ${now} → ${len}자`);
+  }
 }
 
 /**

@@ -55,7 +55,7 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
   /** 그날의 휴일: 공휴일 이름과 관리팀이 추가한 휴일 */
   const offOf = (d: string) => ({ name: holidaysOf(yearOfDate(d) ?? 0).get(d) ?? "", own: off.filter((i) => i.start <= d && d <= i.end) });
   const red = (d: string, o = offOf(d)) => weekday(d) === 0 || !!o.name || o.own.length > 0;
-  const href = (i: CalItem) => (i.paper ? `/leave/papers/${i.paper}` : i.open === null ? null : i.kind === "행사" ? `/projects/${i.open}` : isLeave(i) ? `/leave/${i.open}` : `${base}&open=${i.open}`);
+  const href = (i: CalItem) => (i.paper ? `/leave/papers/${i.paper}` : i.open === null ? null : i.kind === "행사" ? `/projects/${i.open}/lines` : isLeave(i) ? `/leave/${i.open}` : `${base}&open=${i.open}`);
   const onDay = (d: string) => list.filter((i) => i.start <= d && d <= i.end);
   // 휴대폰 목록: 월별은 내용이 있는 날만, 주별·일별은 모든 날
   const days = shown.filter((d) => view !== "month" || d.startsWith(ym)).map((d) => ({ d, o: offOf(d), has: onDay(d) })).filter((x) => view !== "month" || x.has.length || x.o.name || x.o.own.length || x.d === today);
@@ -187,7 +187,7 @@ function EventWin({ me, win: { ev, projects, linked, picks, names }, back, show,
   const seen = <><input type="hidden" name="view" value={show.view} /><input type="hidden" name="seen_day" value={show.day} /></>;
   // 바꾼 뒤에도 다룰 수 있는 종류만(repo updateEvent 와 같은 규칙)
   const name = ev?.kind ?? "일정", kinds = calKinds(me).filter((k) => !ev || k === ev.kind || editsEvent(me, { ...ev, kind: k }));
-  const go = linked?.see && <Link href={`/projects/${linked.num}`}>관련 행사 보기</Link>;
+  const go = linked?.see && <Link href={`/projects/${linked.num}/lines`}>관련 행사 보기</Link>;
   if (ev && !editsEvent(me, ev)) {
     const line = (label: string, v: React.ReactNode, wide = false) => v ? <div className={wide ? "field-view w" : "field-view"}><span>{label}</span><b>{v}</b></div> : null;
     const oneDay = ev.end_date === ev.start_date, at = (d: string, t: string) => `${showDate(d)}${t && ` ${t}`}`;

@@ -262,7 +262,7 @@ export async function reserveMenuAction(fd: FormData) {
         const why = closeBlock(await ledgerTotals(c));
         if (why) throw new FormError(why);
       }, null);
-      redirect(to("reserve", !changed.length ? (on ? "이미 열려 있습니다." : "이미 닫혀 있습니다.") : on ? "리저브 메뉴를 열었습니다. 왼쪽 메뉴에 「리저브 현황」이 표시됩니다." : "리저브 메뉴를 닫았습니다. 입력해 둔 기록은 그대로 남아 있고, 다시 열면 그대로 표시됩니다."));
+      redirect(to("reserve", !changed.length ? (on ? "이미 열려 있습니다." : "이미 닫혀 있습니다.") : on ? "리저브 메뉴를 열었습니다. 왼쪽 메뉴에 「리저브」가 표시됩니다." : "리저브 메뉴를 닫았습니다. 입력해 둔 기록은 그대로 남아 있고, 다시 열면 그대로 표시됩니다."));
     });
   }, "/settings");
 }

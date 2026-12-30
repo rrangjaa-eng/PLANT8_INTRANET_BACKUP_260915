@@ -101,7 +101,7 @@ export function closeBlock(s: { left: number; leftCount: number; planned: number
   if (s.left > 0) parts.push(`잔액이 있는 PO별 리저브 ${s.leftCount}건(합계 ${s.left.toLocaleString("ko-KR")}원)`);
   if (s.plannedCount > 0) parts.push(`완료 전인 사용 예정 ${s.plannedCount}건(합계 ${s.planned.toLocaleString("ko-KR")}원)`);
   if (!parts.length) return "";
-  return `${parts.join("과 ")}이 남아 있어 닫을 수 없습니다. 리저브 현황에서 환불·조정으로 정리하거나 사용을 확정한 뒤 닫아 주세요.`;
+  return `${parts.join("과 ")}이 남아 있어 닫을 수 없습니다. 「리저브」에서 환불·조정으로 정리하거나 사용을 확정한 뒤 닫아 주세요.`;
 }
 
 /** 메뉴가 닫혀 있을 때 쓰기를 막는 안내 (화면·서버가 같이 쓴다) */

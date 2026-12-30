@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { registerClient, type ClientItem as Item } from "@/app/(app)/clients/actions";
 import { yes } from "@/lib/flags";
-import { poOf, samePo, type Po } from "@/lib/po";
+import { PO_ASK, PO_ONE_MAX, poJoin, poList, poOf, samePo, type Po } from "@/lib/po";
 import { DATE_RANGE, showDate } from "@/lib/dates";
 import { sameClient, sameDates, type ClientPick, type DatePair } from "@/lib/sameSaved";
 import { AskDialog } from "./AskDialog";
@@ -15,43 +15,62 @@ import { FieldName } from "./FieldName";
 
 /**
  * 프로젝트 양식에서 짝을 이루는 칸. 따로 합치면 두 사람 값이 섞여 아무도 정하지 않은 것이 저장된다(4차 검토 4):
- *  - PO 여부·번호: 번호가 있으면 「있음」이라, 한 칸씩 되채우면 여부를 넣는 순간 번호가 지워지거나 다른 사람 번호에 내 여부가 붙었다.
+ *  - PO 번호·「없음」: 한 칸씩 되채우면 「없음」을 넣는 순간 번호가 지워지거나 다른 사람 번호에 내 「없음」이 붙었다.
  *  - 행사 시작·종료일: 한 사람은 시작일을, 다른 사람은 종료일을 바꾸면 아무도 정하지 않은 기간이나 거꾸로 된 기간이 됐다. 시간도 그 날짜의 시각이라 함께 다룬다.
  *  - 클라이언트·담당자: 담당자는 그 클라이언트의 사람이라, 한 사람이 클라이언트를 바꾸면 다른 사람이 적은 예전 클라이언트의 담당자가 붙었다.
  */
 const own = (clash: unknown) => ({ "data-keep-own": "", "data-clash": clash ? "1" : undefined });
-const sayPo = (v: Po) => (yes(v.po_gbn) ? ["있음", v.po_number.trim()].filter(Boolean).join(" · ") : "없음");
+const sayPo = (v: Po) => (yes(v.po_gbn) ? poJoin(poList(v.po_number)) || "입력 안 함" : "없음");
 
 /**
- * PO 여부·PO 번호 두 칸. 번호를 적으면 여부가 저절로 「있음」이 되고(lib/po), 「없음」을 고르면 번호를 비운다.
- * 잘못 골랐을 때 다시 「있음」으로 바꾸면 비운 번호가 돌아온다. 번호를 직접 지웠으면 지운 것이므로 돌아오지 않는다.
+ * PO 번호(필수, 여러 개)와 「없음」. 번호는 하나씩 칸에 적고, 번호가 없는 프로젝트만 「없음」에 체크한다(사용자 결정 2026-12-31).
+ * 쥐는 값은 저장되는 글 그대로 쉼표로 이은 하나라, 쉼표로 이은 번호를 붙여 넣으면 칸이 나뉜다(lib/po).
+ * 「없음」을 잘못 체크했다 풀면 비운 번호가 돌아온다. 번호를 직접 지웠으면 지운 것이므로 돌아오지 않는다.
  */
 export function PoFields({ saved }: { saved: Po }) {
-  const { box, val, setVal, clash, take } = useKeptValue<Po>({ key: "po", now: saved, same: samePo, tell: (v) => `PO 여부·번호: ${sayPo(v)}` });
-  const last = useRef(saved.po_number);
+  const load = (v: Po): Po => ({ ...v, po_number: poList(v.po_number).join(",") });
+  const { box, val, setVal, clash, take } = useKeptValue<Po>({ key: "po", now: saved, same: samePo, load, tell: (v) => `PO 번호: ${sayPo(v)}` });
+  const last = useRef(load(saved).po_number);
+  const none = !yes(val.po_gbn), nos = none ? [""] : val.po_number.split(","), empty = !poList(val.po_number).length;
+  const put = (list: string[]) => {
+    const v = list.join(",");
+    last.current = v;
+    setVal({ ...PO_ASK, po_number: v });
+  };
+  /** 칸이 늘거나 준 뒤 커서를 둘 자리. 새 칸은 다시 그려진 다음에 생긴다 */
+  const go = useRef<number | null>(null);
+  const focus = (i: number) => { go.current = i; };
+  useEffect(() => {
+    if (go.current === null) return;
+    const at = box.current?.parentElement?.querySelectorAll<HTMLInputElement>("input[name=po_number]");
+    at?.[Math.min(go.current, at.length - 1)]?.focus();
+    go.current = null;
+  });
   return (
-    <>
+    <div className="po-pick span2" role="group" aria-label="PO 번호" {...own(clash)}>
       <input type="hidden" ref={box as React.Ref<HTMLInputElement>} />
-      <label {...own(clash)}>PO 여부
-        <select name="po_gbn" value={val.po_gbn} onChange={(e) => {
-          if (e.target.value === "N") {
-            if (val.po_number.trim()) last.current = val.po_number;
-            setVal(poOf("N", ""));
-          } else setVal(poOf("Y", val.po_number.trim() ? val.po_number : last.current));
-        }}>
-          <option value="N">없음</option>
-          <option value="Y">있음</option>
-        </select>
-      </label>
-      <label {...own(clash)}>PO 번호
-        <input name="po_number" value={val.po_number} maxLength={45} placeholder="입력하면 PO 여부가 「있음」"
-          onChange={(e) => {
-            last.current = e.target.value;
-            setVal({ po_gbn: poOf(val.po_gbn, e.target.value).po_gbn, po_number: e.target.value });
-          }} />
-      </label>
-      {clash && <div className="wide"><ClashNote box={box} label="PO 여부·번호" other={sayPo(clash)} onTake={take} /></div>}
-    </>
+      <div className="po-head">
+        <FieldName req>PO 번호</FieldName>
+        <label className="inline"><input type="checkbox" name="po_gbn" value="N" checked={none} onChange={(e) => setVal(e.target.checked ? poOf("N", "") : { ...PO_ASK, po_number: last.current })} />없음</label>
+      </div>
+      <div className="po-nos">
+        {nos.map((n, i) => (
+          <span key={i}>
+            <input name="po_number" aria-label={`PO 번호 ${i + 1}`} value={n} maxLength={PO_ONE_MAX} disabled={none} required={!none && empty && i === 0}
+              onPaste={(e) => { /* 여러 번호를 한 번에 붙여 넣으면 한 칸의 글자 수에 잘리지 않게 직접 나눈다 */
+                const t = e.clipboardData.getData("text");
+                if (!/[,\n\t]/.test(t.trim())) return;
+                e.preventDefault();
+                put([...nos.slice(0, i), ...[n, ...poList(t.replace(/[\n\t]+/g, ","))].filter((x) => x.trim()), ...nos.slice(i + 1)]);
+              }}
+              onChange={(e) => { put(nos.map((x, k) => (k === i ? e.target.value : x))); if (e.target.value.includes(",")) focus(i + 1); /* 쉼표를 적으면 다음 칸으로 */ }} />
+            {nos.length > 1 && <button type="button" aria-label={`PO 번호 ${i + 1} 제외`} title="제외" onClick={() => { put(nos.filter((_, k) => k !== i)); focus(i); }}>×</button>}
+          </span>
+        ))}
+        <button type="button" className="btn small" disabled={none || !nos[nos.length - 1].trim()} onClick={() => { put([...nos, ""]); focus(nos.length); }}>번호 추가</button>
+      </div>
+      {clash && <ClashNote box={box} label="PO 번호" other={sayPo(clash)} onTake={take} />}
+    </div>
   );
 }
 

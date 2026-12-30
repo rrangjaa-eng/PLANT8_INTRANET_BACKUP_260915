@@ -18,6 +18,7 @@ import { payGap } from "@/lib/payAmount";
 import { listCode, shownName } from "@/lib/projectCode";
 import { leaderOf } from "@/lib/repo/members";
 import type { ProjectRow } from "@/lib/repo/projects";
+import { PoNone } from "@/components/PoNone";
 import { ProjectApprove } from "@/components/ProjectApprove";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { daysText, projectTurnText, turnText } from "@/components/Turn";
@@ -182,7 +183,7 @@ export function ProSection({ st, box, sc }: Sorted) {
                   <td className="nowrap code m-no" data-l="번호">{codeOf(p.project_name) || "-"}</td>
                   <td className="m-client"><b className="cl">{p.client_kor}</b>{p.client_name ? <span className="sub">{p.client_name}</span> : null}</td>
                   <td className="dates m-date">{dateLines(p.project_date)}</td>
-                  <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link></td>
+                  <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link><PoNone p={p} /></td>
                   <RequestedCell p={p} />
                   <td className="nowrap name-cell" data-l="국 · 팀">{teamName(p.subteam)}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
                   <td className="nowrap name-cell" data-l="등록자">{writerOf(box, p)}</td>

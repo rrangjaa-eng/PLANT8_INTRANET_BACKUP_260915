@@ -398,7 +398,7 @@ describe("사용설명서(불편-57)", () => {
     const on = await settings.getSettings();
     const spy = vi.spyOn(settings, "getSettings");
     try {
-      const LEAVE = ["leave", "연차", "신규기능_연차.pdf"], RESERVE = ["reserve", "리저브 현황", "신규기능_리저브현황.pdf"];
+      const LEAVE = ["leave", "연차", "신규기능_연차.pdf"], RESERVE = ["reserve", "리저브", "신규기능_리저브.pdf"];
       for (const [o, reserveOn, sees] of [
         [{}, true, [LEAVE, RESERVE]], [{ neo_manager: "기획1팀" }, true, [LEAVE, RESERVE]], [{ neo_subteam: "대표", neo_manager: "ceo" }, true, [LEAVE, RESERVE]],
         [{ neo_subteam: "관리팀" }, true, []], [{}, false, [LEAVE, RESERVE]], [{ neo_subteam: "대표", neo_manager: "ceo" }, false, [LEAVE, RESERVE]], [{ neo_subteam: "관리팀" }, false, []],

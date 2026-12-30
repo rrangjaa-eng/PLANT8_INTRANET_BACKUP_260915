@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { poOf } from "@/lib/po";
+import fs from "node:fs";
+import { poJoin, poList, poOf, samePo } from "@/lib/po";
+import { WIDENED } from "@/lib/schema";
 import { seesInvoices, type Member } from "@/lib/roles";
 
 describe("PO 여부와 번호", () => {
@@ -9,6 +11,25 @@ describe("PO 여부와 번호", () => {
   it("「있음」이면 번호가 아직 없어도 「있음」이고, 둘 다 없으면 「없음」", () => {
     expect(poOf("Y", "")).toEqual({ po_gbn: "Y", po_number: "" });
     expect(poOf("N", "  ")).toEqual({ po_gbn: "N", po_number: "" });
+  });
+});
+
+describe("PO 번호 여러 개", () => {
+  it("쉼표로 이은 번호를 나누고, 빈 것과 되풀이한 것은 뺀다", () => {
+    expect(poList(" KA-1,KA-2 , ,KA-1")).toEqual(["KA-1", "KA-2"]);
+    expect(poOf("N", "KA-1,KA-2")).toEqual({ po_gbn: "Y", po_number: "KA-1, KA-2" });
+    expect(poJoin(poList(null))).toBe("");
+  });
+  it("쉼표 뒤 빈칸만 다르면 같은 PO 다(팀장 승인이 풀리지 않게)", () => {
+    expect(samePo({ po_gbn: "Y", po_number: "KA-1,KA-2" }, { po_gbn: "Y", po_number: "KA-1, KA-2" })).toBe(true);
+    expect(samePo({ po_gbn: "Y", po_number: "KA-1" }, { po_gbn: "Y", po_number: "KA-1, KA-2" })).toBe(false);
+  });
+  it("넓힌 칸의 폭은 sql 파일과 코드가 같다", () => {
+    for (const w of WIDENED) {
+      const sql = fs.readFileSync(`sql/${w.file}`, "utf8");
+      expect(sql).toContain(`ALTER TABLE ${w.table} MODIFY ${w.col} VARCHAR(${w.len}) DEFAULT NULL`);
+      expect(sql).toContain(`CHARACTER_MAXIMUM_LENGTH < ${w.len}`);
+    }
   });
 });
 

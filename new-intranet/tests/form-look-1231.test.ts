@@ -94,4 +94,11 @@ describe("연차와 합친 뒤 검토에서 고친 공통 모양", () => {
   it("표 머리칸에 이름 없는 칸이 없다", () => {
     expect(walk(SRC).filter((f) => /<th\b[^>]*(\/>|><\/th>)/.test(fs.readFileSync(f, "utf8")))).toEqual([]);
   });
+  it("경로 줄은 자리가 모자라면 단추가 아니라 경로 글이 줄바꿈된다", () => {
+    expect(all(".crumbbar > .btn", "flex")).toEqual(["none"]);
+    expect(all(".crumbbar > :first-child", "min-width")).toEqual(["0"]);
+  });
+  it("상세 화면의 값은 PC에서도 긴 글이 칸을 넘지 않는다", () => expect(all(".meta dd", "overflow-wrap")).toEqual(["anywhere"]));
+  it("휴대폰 표 머리의 「모두 선택」에는 칸 그림자가 남지 않는다", () => expect(css).toMatch(/\.m-cards thead th:has\(input\[type=checkbox\]\) \{[^}]*box-shadow: none/));
+  it("고대비 화면에서는 기다리는 동안에도 메뉴 그림이 보인다", () => expect(css).toMatch(/forced-colors: active\) \{ \.link-wait[^\n]*\.icon \{ visibility: visible; \}/));
 });

@@ -15,12 +15,12 @@ import { Flash } from "@/components/Flash";
 import { ProjName, ReserveClosed } from "./parts";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
-export const metadata = { title: "리저브 현황" };
+export const metadata = { title: "리저브" };
 
 type Tab = "client" | "each" | "project" | "manual";
 
 /**
- * 리저브 현황: 클라이언트별 · PO별(PO별 리저브) · 프로젝트별. 숫자는 모두 PO별 리저브와 사용 내역에서 매번 센다(lib/reserveRules.ts).
+ * 리저브: 클라이언트별 · PO별(PO별 리저브) · 프로젝트별. 숫자는 모두 PO별 리저브와 사용 내역에서 매번 센다(lib/reserveRules.ts).
  * 1단계는 관리팀이 적고, 담당자·팀장·대표는 보기만 한다(12-24 사용자 결정). 「기존 수기 입력분」은 관리팀만.
  */
 export default async function ReservePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -42,7 +42,7 @@ async function listView(me: Member, admin: boolean, q: Record<string, string>) {
   return (
     <>
       <div className="head">
-        <h1>리저브 현황</h1>
+        <h1>리저브</h1>
         {admin && <div className="row-actions"><Link className="btn primary" href="/reserve/new">계산서 등록</Link></div>}
       </div>
       <SegTabs>

@@ -1,3 +1,4 @@
+import { PO_REASON } from "@/lib/po";
 import Link from "next/link";
 import { showStamp } from "@/lib/dates";
 import { requireUser } from "@/lib/session";
@@ -56,7 +57,7 @@ async function editView(me: Member, id: number, q: Record<string, string>) {
         <div className="panel">
           <h2>승인 기록</h2>
           <ul className="log">
-            {log.map((l, i) => <li key={i}>{showStamp(l.created_at)} · {l.actor_name} · {approvalStepLabel(l.action)}{l.reason ? (l.action in PROJECT_REJECT_LABEL ? ` · 사유: ${l.reason}` : ` · ${l.reason}`) : ""}</li>)}
+            {log.map((l, i) => <li key={i}>{showStamp(l.created_at)} · {l.actor_name} · {approvalStepLabel(l.action)}{l.reason ? (l.action in PROJECT_REJECT_LABEL ? ` · 사유: ${l.reason}` : l.action === "manager" ? ` · ${PO_REASON}: ${l.reason}` : ` · ${l.reason}`) : ""}</li>)}
           </ul>
         </div>
       )}

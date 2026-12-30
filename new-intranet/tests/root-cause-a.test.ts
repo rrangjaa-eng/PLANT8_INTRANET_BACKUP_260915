@@ -9,7 +9,7 @@ import { reqCut } from "./cutover-req";
 import fs from "node:fs";
 
 import { connectionOptions, exec, one, pool, rows } from "@/lib/db";
-import { applySchema, pendingSchema, QUO_NUM_LEN, schemaFiles } from "@/lib/schema";
+import { applySchema, pendingSchema, schemaFiles, WIDENED } from "@/lib/schema";
 
 let up = false;
 let savedCut: Record<string, unknown> | undefined;
@@ -38,12 +38,14 @@ describe("표 만들기(마이그레이션)", () => {
 
   it("옛 표를 다시 들여 넓힌 칸이 원래 폭으로 돌아와도(기록은 남음) 다시 돌리면 넓힌다", async (ctx) => {
     if (!up) return ctx.skip();
-    const width = async () =>
-      Number((await rows<{ n: number }>("SELECT CHARACTER_MAXIMUM_LENGTH n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'QUOTATION_PAYMENT' AND COLUMN_NAME = 'quo_num'"))[0]?.n);
-    if (!(await width())) return ctx.skip();
-    await exec("ALTER TABLE QUOTATION_PAYMENT MODIFY quo_num VARCHAR(45) DEFAULT NULL");
-    expect(await applySchema(pool())).toEqual([]);
-    expect(await width()).toBe(QUO_NUM_LEN);
+    for (const { table, col, len } of WIDENED) {
+      const width = async () =>
+        Number((await rows<{ n: number }>("SELECT CHARACTER_MAXIMUM_LENGTH n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?", [table, col]))[0]?.n);
+      if (!(await width())) return ctx.skip();
+      await exec(`ALTER TABLE ${table} MODIFY ${col} VARCHAR(45) DEFAULT NULL`);
+      expect(await applySchema(pool())).toEqual([]);
+      expect(await width()).toBe(len);
+    }
   });
 
   it("화면 요청 길(db.ts)에는 표를 만드는 코드가 없다", () => {

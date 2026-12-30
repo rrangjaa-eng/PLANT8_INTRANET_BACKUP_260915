@@ -19,7 +19,7 @@ export const mainManual = (me: Who): Manual => {
  * 리저브 사용이 확정되어 사용설명서에 넣으면 이 항목과 PDF 를 지운다.
  */
 export const reserveManual = (me: Who): Manual | null =>
-  isAdminTeam(me) ? null : { href: "/manual/reserve", label: "리저브 현황", group: NEW, icon: "note", file: "new-reserve.pdf", saveAs: "신규기능_리저브현황.pdf" };
+  isAdminTeam(me) ? null : { href: "/manual/reserve", label: "리저브", group: NEW, icon: "note", file: "new-reserve.pdf", saveAs: "신규기능_리저브.pdf" };
 
 /**
  * 연차 안내. 기능보다 먼저 올려 사용 방법을 미리 알린다(사용자 결정 2026-12-30). 리저브처럼 메뉴가 열렸는지와 상관없이 기획팀·대표에게 보인다.

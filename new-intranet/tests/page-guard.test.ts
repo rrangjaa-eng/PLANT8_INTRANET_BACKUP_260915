@@ -36,7 +36,7 @@ const PAGES: Record<string, Level> = {
   "projects/carry": "AdminTeam",
   "projects/new": "User",
   projects: "User",
-  reserve: "User", // 리저브 현황: 1단계는 모두 보기, 적기는 관리팀(12-24 결정)
+  reserve: "User", // 리저브: 1단계는 모두 보기, 적기는 관리팀(12-24 결정)
   "reserve/new": "AdminTeam",
   "reserve/bill/[id]": "User",
   "reserve/[id]": "User",

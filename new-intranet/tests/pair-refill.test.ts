@@ -1,5 +1,5 @@
 /**
- * 프로젝트 양식의 짝 칸(PO 여부·번호, 행사 시작·종료일)이 저장이 거절된 뒤 다시 채워질 때 하는 일.
+ * 프로젝트 양식의 짝 칸(PO 번호·「없음」, 행사 시작·종료일)이 저장이 거절된 뒤 다시 채워질 때 하는 일.
  * 두 칸은 늘 한 사람이 정한 한 쌍이어야 한다: 따로 채우면 아무도 정하지 않은 짝이 저장됐다. 부품을 실제로 움직여 본다(runHooks).
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,7 +18,7 @@ import { AccountFields, useKeptAccount } from "@/components/AccountFields";
 import { PayeeFields } from "@/components/PayeeFields";
 import { StartMoney } from "@/components/StartMoney";
 import type { TaxRule } from "@/lib/taxFormula";
-import type { Po } from "@/lib/po";
+import { PO_ASK, type Po } from "@/lib/po";
 import { mount } from "./runHooks";
 
 class Field { constructor(public form: unknown) {} }
@@ -43,10 +43,13 @@ function open<P extends object>(part: Part<P>, props: P) {
   };
 }
 const po = (gbn: "Y" | "N", number: string): { saved: Po } => ({ saved: { po_gbn: gbn, po_number: number } });
-const poNow = (x: { field: (n: string) => { props: Record<string, any> } }) => [x.field("po_gbn").props.value, x.field("po_number").props.value];
+const poNow = (x: { field: (n: string) => { props: Record<string, any> } }) => [x.field("po_gbn").props.checked ? "N" : "Y", x.field("po_number").props.value];
+/** 「없음」 체크 칸 */
+const tick = (x: { field: (n: string) => { props: Record<string, any> } }, checked: boolean) => x.field("po_gbn").props.onChange({ target: { checked } });
+const nosOf = (x: { all: () => { props: Record<string, any> }[] }) => x.all().filter((e) => e.props.name === "po_number");
 const datesNow = (x: { all: () => { type: unknown; props: Record<string, any> }[] }) => x.all().filter((e) => e.type === DateInput).map((e) => e.props.value);
 
-describe("PO 여부·번호 다시 채우기", () => {
+describe("PO 번호·「없음」 다시 채우기", () => {
   it("고치지 않았으면 보관하지 않고, 다른 사람이 저장한 값을 그대로 보인다", () => {
     const a = open(PoFields, po("N", ""));
     expect(a.kept()).toBeNull();
@@ -65,18 +68,18 @@ describe("PO 여부·번호 다시 채우기", () => {
   });
   it("「없음」으로 바꾼 것도 돌아온다: 저장된 번호가 남아 다시 「있음」이 되지 않는다", () => {
     const a = open(PoFields, po("Y", "KA-1"));
-    a.type("po_gbn", "N");
+    tick(a, true);
     const b = open(PoFields, po("Y", "KA-1"));
     b.refill(a.kept());
     expect(poNow(b)).toEqual(["N", ""]);
   });
   it("둘이 다르게 고쳤으면 내 한 쌍을 두고 다른 사람의 한 쌍을 알린다. 「그 값으로」는 두 칸을 함께 바꾼다", () => {
     const a = open(PoFields, po("Y", "KA-1"));
-    a.type("po_gbn", "N");
+    tick(a, true);
     const b = open(PoFields, po("Y", "KB-2"));
     b.refill(a.kept());
     expect(poNow(b)).toEqual(["N", ""]);
-    expect(b.clash()?.other).toBe("있음 · KB-2");
+    expect(b.clash()?.other).toBe("KB-2");
     b.clash()!.onTake();
     expect(poNow(b)).toEqual(["Y", "KB-2"]);
     expect(b.clash()).toBeUndefined();
@@ -89,16 +92,16 @@ describe("PO 여부·번호 다시 채우기", () => {
     const c = open(PoFields, po("Y", "KB-2"));
     c.refill(b.kept());
     expect(poNow(c)).toEqual(["Y", "KA-1"]);
-    expect(c.clash()?.other).toBe("있음 · KB-2");
+    expect(c.clash()?.other).toBe("KB-2");
   });
   it("「없음」을 잘못 골랐다 되돌리면 번호가 돌아오고, 직접 지운 번호는 돌아오지 않는다", () => {
     const a = open(PoFields, po("Y", "KA-1"));
-    a.type("po_gbn", "N");
-    a.type("po_gbn", "Y");
+    tick(a, true);
+    tick(a, false);
     expect(poNow(a)).toEqual(["Y", "KA-1"]);
     a.type("po_number", "");
-    a.type("po_gbn", "N");
-    a.type("po_gbn", "Y");
+    tick(a, true);
+    tick(a, false);
     expect(poNow(a)).toEqual(["Y", ""]);
   });
   it("고치면 그 폼을 적던 폼으로 알리고, 저장이 끝나면 보관할 것이 없다", () => {
@@ -113,6 +116,29 @@ describe("PO 여부·번호 다시 채우기", () => {
     a.update(po("Y", "KA-1"));
     window.dispatchEvent(new CustomEvent(FORM_SAVED, { detail: a.form }));
     expect(a.kept()).toBeNull();
+  });
+});
+
+describe("PO 번호 여러 개", () => {
+  it("저장된 번호가 하나씩 칸에 나뉘고, 하나를 더하거나 제외해도 나머지는 그대로다", () => {
+    const a = open(PoFields, po("Y", "KA-1, KA-2"));
+    expect(nosOf(a).map((e) => e.props.value)).toEqual(["KA-1", "KA-2"]);
+    expect(a.kept()).toBeNull();
+    a.all().find((e) => e.props.children === "번호 추가")!.props.onClick();
+    expect(nosOf(a)).toHaveLength(3);
+    nosOf(a)[2].props.onChange({ target: { value: "KA-3" } });
+    a.all().find((e) => e.props["aria-label"] === "PO 번호 1 제외")!.props.onClick();
+    expect(nosOf(a).map((e) => e.props.value)).toEqual(["KA-2", "KA-3"]);
+    const b = open(PoFields, po("Y", "KA-1, KA-2"));
+    b.refill(a.kept());
+    expect(nosOf(b).map((e) => e.props.value)).toEqual(["KA-2", "KA-3"]);
+  });
+  it("번호도 없고 「없음」도 아니면 첫 칸이 필수이고, 「없음」이면 칸이 잠긴다", () => {
+    const a = open(PoFields, { saved: PO_ASK });
+    expect(nosOf(a)[0].props).toMatchObject({ required: true, disabled: false });
+    tick(a, true);
+    expect(nosOf(a)[0].props).toMatchObject({ required: false, disabled: true });
+    expect(nosOf(open(PoFields, po("Y", "KA-1")))[0].props.required).toBe(false);
   });
 });
 

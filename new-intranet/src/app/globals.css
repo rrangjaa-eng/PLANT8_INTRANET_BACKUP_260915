@@ -458,7 +458,7 @@ details.reject form { display: flex; gap: 4px; margin-top: 4px; }
 /* 이름 칸은 가장 긴 이름에 맞춘다: 폭을 못 박으면 긴 이름이 두 줄이 된다 */
 .meta { display: grid; grid-template-columns: minmax(90px, max-content) minmax(0, 1fr); gap: 4px 12px; margin: 0; }
 .meta dt { color: var(--muted); }
-.meta dd { margin: 0; }
+.meta dd { margin: 0; overflow-wrap: anywhere; }
 /* 결재란은 위 표·입력 칸과 같은 폭으로 (작게 왼쪽에만 있으면 오른쪽이 비어 보였다) */
 table.sign { width: 100%; --cell: var(--cell-in); --cell-th: var(--cell-in); }
 table.sign th, table.sign td { min-width: 110px; text-align: center; }
@@ -504,7 +504,8 @@ table.sign td { height: 58px; vertical-align: middle; }
 .lines-filter label.inline { display: flex; flex-direction: row; align-items: center; gap: 4px; font-size: var(--f-body); color: var(--fg); }
 h1.lines-title { font-size: var(--f-input); margin: 0; }
 .crumbbar { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 6px; font-size: var(--f-body); }
-.crumbbar > :first-child { margin-right: auto; }
+.crumbbar > :first-child { margin-right: auto; min-width: 0; overflow-wrap: anywhere; }
+.crumbbar > .btn { flex: none; } /* 자리가 모자라면 단추가 아니라 경로 글이 줄바꿈된다 */
 /* 마지막 저장(LastEdit): 제목 줄·경로 줄 안에 두고, 자리가 모자라면 이 글이 먼저 줄어든다 */
 .last-edit { margin: 0; font-size: var(--f-body); }
 @media screen and (min-width: 761px) { .last-edit { flex: 1 1 0; min-width: 10em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 4px; } .crumbbar:has(> .last-edit) > :first-child { margin-right: 0; } }
@@ -1099,7 +1100,7 @@ td.n.plus { color: var(--ok-text); }
   :is(.tbl-wrap:not(.m-cards), .taxrules) td .btn:is(*, .small, .mini) { min-height: var(--touch-cell); padding: 4px 10px; font-size: var(--f-m); white-space: nowrap; }
   html:not([data-pop]) .m-page .btn.pop-only { display: none; }
   /* 경로 줄(프로젝트 목록 > 행사명 > …) 옆 단추(「항목 추가」·「조정 항목 추가」)는 줄어들며 두 줄로 꺾이지 않는다. 좁으면 경로 글자가 꺾인다 */
-  .crumbbar > .btn { flex: none; white-space: nowrap; }
+  .crumbbar > .btn { white-space: nowrap; }
   .main .head { gap: 8px; }
   .inbox-jump { flex: 0 0 100%; margin-top: 6px; } /* 제목과 한 묶음이어도 휴대폰에서는 늘 제목 아래 줄에 둔다 */
   /* 양식(직원·내정보·설정): 이름표 칸 96px + 입력 칸을 나란히 두면 휴대폰에선 입력 칸이 좁아져 이름표 위·입력 칸 아래 한 줄씩 */
@@ -1168,7 +1169,7 @@ td.n.plus { color: var(--ok-text); }
   .m-cards thead:has(input[type=checkbox])::before { content: none; }
   .m-cards thead tr { display: contents; } /* 머리글이 두 줄인 표(이월 후보·대조표)도 정렬 단추는 한 줄로 */
   .m-cards thead th { display: none; }
-  .m-cards thead th:has(input[type=checkbox]) { display: block; padding: 0; background: none; border: 0; }
+  .m-cards thead th:has(input[type=checkbox]) { display: block; padding: 0; background: none; border: 0; box-shadow: none; }
   .m-cards thead th > .pick-all { display: flex; align-items: center; gap: 6px; min-height: var(--touch); font-size: var(--f-m); }
   /* 두 줄 머리글의 위 줄 이름(「매출」·「비용」): 카드에서는 위 줄이 없으므로 정렬 단추에 함께 적는다 */
   .m-cards thead .grp-of { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; clip: auto; }
@@ -1259,7 +1260,6 @@ td.n.plus { color: var(--ok-text); }
   /* 지급요청서·완료보고서(보기) */
   .m-page.report { gap: 10px; }
   .m-page .meta { background: var(--surface); box-shadow: var(--sh-box); border-radius: var(--r2); padding: 6px 12px; grid-template-columns: minmax(76px, max-content) minmax(0, 1fr); gap: 0; }
-  .m-page .meta dd { overflow-wrap: anywhere; }
   .m-page table.sign { font-size: var(--f-lead); }
   .m-page table.sign th, .m-page table.sign td { min-width: 0; padding: 6px 2px; }
   .m-page .log { font-size: var(--f-lead); }
@@ -1792,11 +1792,19 @@ dialog:not([open]) { display: none; }
 .cal-form:has([name="kind"][value="휴일"]:checked) .no-off { display: none; } /* 휴일은 하루 단위라 시간·관련 행사가 없다(서버도 받지 않는다) */
 .cal-form:has([name="kind"]:is([value="휴일"], [value="공지"]):checked) .ev-only:not([data-clash]) { display: none; } /* 참여 직원은 일정에만 있다(서버도 받지 않는다). 두 사람이 겹쳐 고쳤으면 그 안내는 보인다 */
 /* 참여 직원 선택(MemberPick) */
+/* PO 번호: 이름 줄에 「없음」, 아래에 번호 칸들과 「번호 추가」 */
+.po-pick { min-width: 0; font-size: var(--f-body); }
+.po-head { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; font-weight: 700; color: var(--fg); }
+.po-nos { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.po-nos > span { flex: 1 1 130px; min-width: 0; display: flex; align-items: center; }
+.po-nos > span > input { flex: 1; min-width: 0; }
+.po-nos > .btn { flex: none; }
+:is(.po-nos > span, .mpick li) > button { min-width: 24px; min-height: 24px; padding: 0; border: 0; background: none; color: var(--faint); font: inherit; cursor: pointer; }
+:is(.po-nos > span, .mpick li) > button:hover { color: var(--bad-text); }
+@media print { .po-nos button { display: none; } }
 .mpick { min-width: 0; }
 .mpick ul { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; padding: 0; list-style: none; }
 .mpick li { display: inline-flex; align-items: center; gap: 2px; }
-.mpick li button { min-width: 24px; min-height: 24px; padding: 0; border: 0; background: none; color: var(--faint); font: inherit; cursor: pointer; }
-.mpick li button:hover { color: var(--bad-text); }
 @media print { .mpick :is(select, li button), .mpick:not(:has(li)) { display: none; } } /* 종이에는 고르는 칸 없이 이름만 */
 .cal-dialog .flash { margin-bottom: 14px; }
 .cal-dialog .cal-by { margin: 10px 0 0; color: var(--muted); }
@@ -1839,7 +1847,7 @@ dialog:not([open]) { display: none; }
   .cal-list .r b { font-weight: 600; }
   .cal-list .r.dim b { font-weight: 400; color: var(--off-fg); }
   .cal-dialog .actions .btn { flex: 1; }
-  .mpick li button { min-width: var(--touch); min-height: var(--touch); }
+  :is(.po-nos > span, .mpick li) > button { min-width: var(--touch); min-height: var(--touch); }
 }
 /* 캘린더의 모양(사용자 결정 12-30 「떠 있는 층」). 자리와 색의 뜻은 위 그대로 두고 선·면·그림자만 다듬는다. 없앤 선은 투명하게 두어 칸 폭이 같다. 종이는 격자 그대로다 */
 @media screen {
@@ -1987,8 +1995,8 @@ tr.arrived > td { background: var(--pick); }
 .seg-tabs .link-wait { --size: 10px; left: auto; right: 5px; }
 :is(.tabbar a, .btn:has(> .link-wait)) { position: relative; }
 :is(.btn, .pager a):has(> .link-wait) { color: transparent !important; } /* 마우스를 올린 단추의 글자색보다 앞선다 */
-/* 색을 강제로 바꾸는 화면(고대비)은 투명한 글자를 다시 보인다: 동그라미를 겹치지 않고 글자만 흐리게 둔다 */
-@media (forced-colors: active) { .link-wait { display: none; } [data-wait]::after { display: none; } }
+/* 색을 강제로 바꾸는 화면(고대비)은 투명한 글자를 다시 보인다: 동그라미를 띄우지 않고 글자와 메뉴 그림을 그대로 둔다 */
+@media (forced-colors: active) { .link-wait { display: none; } [data-wait]::after { display: none; } :is(.nav .menu, .tabbar) a:has(> .link-wait) .icon { visibility: visible; } }
 .btn.primary > .link-wait { --wait-fg: var(--on-fill); }
 @keyframes link-wait-show { to { opacity: 1; } }
 @keyframes link-wait-spin { to { transform: rotate(360deg); } }

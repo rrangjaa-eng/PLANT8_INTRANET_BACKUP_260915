@@ -1,5 +1,5 @@
 import { choiceOf, COMMON, commonValue, deptLabel, isAdminTeam, isMgmt, sameName, seesInvoices, TEAM_ONLY, teamChoices, teamName, teamOfSubteam, type Member } from "@/lib/roles";
-import { poOf } from "@/lib/po";
+import { PO_ASK, poOf } from "@/lib/po";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canEditProject, lockedProject } from "@/lib/rules";
@@ -106,7 +106,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         <label className="span2">장소<input name="place" defaultValue={p?.project_place ?? ""} maxLength={500} /></label>
         <label>규모<input name="targetsize" defaultValue={p?.project_target ?? ""} maxLength={500} /></label>
         <label>사전견적<MoneyInput name="quotation" defaultValue={p?.project_quotation ?? ""} /></label>
-        <PoFields saved={poOf(p?.po_gbn ?? "", p?.po_number ?? "")} />
+        <PoFields saved={p ? poOf(p.po_gbn ?? "", p.po_number ?? "") : PO_ASK} />
         <MemberPick locked={!can} className="span2" saved={event.members} {...picks} />
         <label className="wide">설명<textarea name="description" defaultValue={p?.description ?? ""} rows={4} maxLength={5000} /></label>
         {mgmt && (

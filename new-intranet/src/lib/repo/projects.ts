@@ -17,7 +17,7 @@ import { invoiceExtra, invoiceExtraSql, invoiceRecord, invoiceTotalOf, invoiceTo
 import { yearSql } from "./extraTables";
 import { originOf } from "../origin";
 import { busyText, nowLocked, sameVer, STALE_DELETE, verJoin, verOf } from "../ver";
-import { poOf, samePo } from "../po";
+import { PO_ASK, PO_REASON, poList, poOf, samePo } from "../po";
 import { josa } from "../josa";
 import { won } from "../money";
 import { holdActing } from "../actorRole";
@@ -171,7 +171,7 @@ function where(f: ProjectFilter, m: Member, alias = "") {
 /** carry_year: 이월된 해(이월되지 않았으면 null) */
 export type ProjectRow = Project & { expect_total: number; execute_total: number; carry_year: number | null; /** 등록자가 승인요청할 수 없게 됨(0/1) */ writer_gone: number; /** 회계 원장 대조표에 적힌 건수 */ ledger_n: number; /** 견적 줄 수 (삭제 확인 창에 보여 준다) */ line_n: number;
   /** 페이먼트·법인카드 사용 건수, 리저브 장부 기록 수 (삭제 단추를 서버와 같은 규칙으로 보이게) */ pay_n: number; card_n: number; reserve_n: number;
-  /** 결재 기록의 마지막 동작·사유·한 사람 (반려되어 돌아온 까닭을 보일 때) */ last_action: string | null; last_reason: string | null; last_actor: string | null;
+  /** 결재 기록의 마지막 동작·사유·한 사람 (반려되어 돌아온 까닭을 보일 때) */ last_action: string | null; last_reason: string | null; last_actor: string | null; /** 마지막 승인요청의 PO 없음 사유 */ po_reason: string | null;
   /** 마지막으로 승인요청한 때. 기록이 없는 옛 건은 null */ requested_at: string | null;
   /** 승인요청 차례 (lib/round.ts) */ round: number };
 
@@ -216,6 +216,8 @@ export const PROJECT_SORT: Record<string, string> = {
 export const projectScope = (m: Member) => where({}, m, "p");
 
 const PROJECT_REQUESTED_SQL = `(SELECT MAX(LQ.created_at) FROM app_approval_log LQ WHERE LQ.target = 'project' AND LQ.target_num = p.pro_num AND ${isRequestSql("project", "LQ.")})`;
+/** 마지막 승인요청에 적은 PO 없음 사유 */
+const PO_REASON_SQL = PROJECT_REQUESTED_SQL.replace("MAX(LQ.created_at)", "LQ.reason").replace(/\)$/, " ORDER BY LQ.id DESC LIMIT 1)");
 PROJECT_SORT.req = PROJECT_REQUESTED_SQL;
 /** 결재 대기의 처음 차례: 오래 기다린 것부터. 요청한 때를 모르는 옛 건은 그보다 앞이다 */
 export const PROJECT_QUEUE_ORDER = `${PROJECT_REQUESTED_SQL} ASC, p.pro_num ASC`;
@@ -234,7 +236,7 @@ export async function listProjects(f: ProjectFilter, m: Member, offset: number, 
     `SELECT p.*, COALESCE(s.expect_total, 0) AS expect_total, COALESCE(s.execute_total, 0) AS execute_total, c.to_year AS carry_year,
        ${WRITER_GONE} AS writer_gone, (SELECT COUNT(*) FROM app_ledger g WHERE g.pro_num = p.pro_num) AS ledger_n, COALESCE(s.line_n, 0) AS line_n,
        COALESCE(pq.n, 0) AS pay_n, COALESCE(cu.n, 0) AS card_n, ${reserveRefSql("p")} AS reserve_n,
-       ${lastLog("p.", "action")} AS last_action, ${lastLog("p.", "reason")} AS last_reason, ${lastLog("p.", "actor_name")} AS last_actor, ${PROJECT_REQUESTED_SQL} AS requested_at, ${roundSql("project", "p.pro_num")} AS round
+       ${lastLog("p.", "action")} AS last_action, ${lastLog("p.", "reason")} AS last_reason, ${lastLog("p.", "actor_name")} AS last_actor, ${PROJECT_REQUESTED_SQL} AS requested_at, ${PO_REASON_SQL} AS po_reason, ${roundSql("project", "p.pro_num")} AS round
      FROM fone_project p
      LEFT JOIN (SELECT pro_num, ${lineSumSql("quo_expect")} expect_total, ${lineSumSql("quo_execute")} execute_total, COUNT(*) line_n
                 FROM QUOTATION_LINE GROUP BY pro_num) s ON s.pro_num = p.pro_num
@@ -546,7 +548,7 @@ export type CopiedProject = { id: number; code: string; lines: number; name: str
 
 /**
  * 프로젝트 복사 (옛 get_project_copy): 내용과 견적 줄을 새 프로젝트로 복사한다.
- * 행사일은 새로 받고(번호의 해가 시작일로 정해진다. 시간·참여 직원도 새 행사의 것이 아니라 비운다), PO 번호는 새 행사의 것이 아니므로 비운다.
+ * 행사일은 새로 받고(번호의 해가 시작일로 정해진다. 시간·참여 직원도 새 행사의 것이 아니라 비운다), PO 번호는 새 행사의 것이 아니므로 아직 정하지 않은 것(PO_ASK)으로 둔다: 수정 화면에서 번호를 적거나 「없음」에 체크해야 저장된다.
  * 원본은 잠근 뒤 다시 읽어 그 내용을 복사한다: 번호 잠금을 기다리는 사이 공개 범위가 바뀌어 볼 수 없게 됐으면 복사하지 않는다.
  * 새 번호를 받고, 승인·계산서는 비우며, 줄은 모두 '페이먼트등록' 상태로 시작한다. 법인카드 줄은 복사하지 않는다.
  */
@@ -581,7 +583,7 @@ export async function copyProject(
       [
         writer, src.client, clientKor, src.client_name, teamOfSubteam(src.subteam), teamName(src.subteam), src.project_quotation, d.project_date,
         d.project_edate, src.project_place, src.project_target, composeName(code, listCode(src.project_name).rest),
-        "N", "", src.description, commonValue(src.common_project), at,
+        PO_ASK.po_gbn, PO_ASK.po_number, src.description, commonValue(src.common_project), at,
       ],
       conn,
     );
@@ -762,9 +764,10 @@ const lastRequest = (proNum: number, c: Db) =>
  * 승인요청은 담당자 자신의 내용이라 보지 않지만, 팀장 승인까지 함께 하는 때는 팀장 승인이므로 본다.
  * 그 지문은 견적 줄도 번호순으로 잠그고 만든다: 업체·카드·분류 이름 바꾸기(masters.renameCopies)는 프로젝트 행을 잠그지 않아,
  * 평범하게 읽으면 아직 커밋되지 않은 이름 바꾸기를 못 보고 승인한 뒤 줄이 바뀌었다.
+ * poReason: PO 번호가 없는 프로젝트의 승인요청에 꼭 적는 사유(사용자 결정 2026-12-31). 잠근 뒤의 번호로 보고, 번호가 있으면 적지 않는다.
  * round: 화면이 본 승인요청 차례(lib/round.ts). 승인요청 단추는 앞 차례를 볼 일이 없어 견주지 않는다.
  */
-export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, actor: Member, seen = "", round?: string, onLock?: (p: Project) => void): Promise<boolean> {
+export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, actor: Member, seen = "", round?: string, onLock?: (p: Project) => void, poReason = ""): Promise<boolean> {
   return tx(async (c) => {
     await holdActorRole(actor, c);
     const cur = await lockSeenProject(proNum, actor, c);
@@ -787,11 +790,12 @@ export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, ac
     }
     // 팀장이 없는 팀은 승인요청부터 막는다 (페이먼트와 같게)
     if (step === "manager" && !leader) throw new FormError(noLeaderText(cur.subteam, "request"));
+    if (step === "manager" && !poList(cur.po_number).length && !poReason.trim()) throw new FormError(`PO 번호가 없는 프로젝트입니다. ${PO_REASON}를 입력해 주세요.`);
     const alsoLeader = step === "manager" && sameId(leader, actor.neo_id);
     if ((step !== "manager" || alsoLeader) && !sameVer(seen, (await projectSeen([cur], c, true)).get(proNum) ?? ""))
       throw new FormError("이 화면을 연 뒤에 프로젝트 내용이나 견적이 바뀌었습니다. 화면을 새로 불러왔으니 바뀐 내용을 확인하고 다시 승인해 주세요.");
     await exec(`UPDATE fone_project SET ${FLAG[step]} = 'Y' WHERE pro_num = ?`, [proNum], c);
-    await logApproval("project", proNum, proNum, step, actor, "", c);
+    await logApproval("project", proNum, proNum, step, actor, step === "manager" && !poList(cur.po_number).length ? poReason.trim() : "", c);
     if (alsoLeader) {
       await exec("UPDATE fone_project SET confirm_kuckjang = 'Y' WHERE pro_num = ?", [proNum], c);
       await logApproval("project", proNum, proNum, "leader", actor, "담당자가 팀장이라 함께 승인", c);
@@ -902,7 +906,7 @@ export async function logApproval(
       num: targetNum,
       pro: proNum,
       title: target === "payment" ? `P.NO ${targetNum} · ${name}` : name,
-      note: step.label + (reason ? ` · 사유: ${reason}` : ""),
+      note: step.label + (reason ? ` · ${action === "manager" ? PO_REASON : "사유"}: ${reason}` : ""),
     },
     db,
   );
