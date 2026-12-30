@@ -183,6 +183,41 @@ describe("저장", () => {
     expect(await getEvent(id, ceo)).toMatchObject({ memo: "비밀 메모", pro_num: p1 });
   });
 
+  it("팀 색을 고를 팀은 관리팀·대표에게만, 행사에만 보내고 우리 팀 행사에도 팀 이름을 적는다", async () => {
+    await add(a1); const mine = await last();
+    const own = await project("__t관리팀행사", "관리팀", "2031.03.21");
+    const at = async (m: Member) => { const l = await listCalendar(m, FROM, TO); return [`p${pc}`, `p${own}`, `e${mine}`].map((k) => l.find((i) => i.key === k)).map((i) => [i?.hue, i?.team]); };
+    for (const m of [adm, ceo]) expect(await at(m), m.neo_id).toEqual([[T2, T2], ["관리팀", "관리팀"], [undefined, T1]]);
+    expect(await at(a1)).toEqual([[undefined, T2], [undefined, "관리팀"], [undefined, ""]]);
+    await exec("DELETE FROM fone_project WHERE pro_num = ?", [own]);
+  });
+
+  it("추가한 일정의 제목 앞에 관련 행사의 번호가 보인다. 제목에는 저장하지 않고, 다른 팀에는 알리지 않는다", async () => {
+    await exec("UPDATE fone_project SET project_name = '[31001]__t행사1' WHERE pro_num = ?", [p1]);
+    await exec("UPDATE fone_project SET project_name = '[31002] __t공통' WHERE pro_num = ?", [pc]);
+    await add(a1, { pro_num: p1 }); const e1 = await last();
+    await add(a1, { pro_num: pc, title: "답사2" }); const e2 = await last();
+    await add(adm, { kind: "공지", pro_num: p1, title: "알림" }); const note = await last();
+    const at = async (m: Member, id: number) => (await listCalendar(m, FROM, TO)).find((x) => x.key === `e${id}`)?.title;
+    expect([await at(a2, e1), await at(adm, e1), await at(ceo, e2)]).toEqual(["[31001] 답사", "[31001] 답사", "[31002] 답사2"]);
+    expect([await at(b1, e1), await at(a1, note)]).toEqual(["답사", "알림"]);
+    expect((await get(e1)).title).toBe("답사");
+    // 직접 적어 둔 같은 번호는 두 번 적지 않는다
+    await edit(a1, e1, { title: "[31001] 답사" });
+    expect(await at(a1, e1)).toBe("[31001] 답사");
+    // 볼 수 없게 된 행사: 캘린더에 이름이 보일 때만 번호를 적는다
+    await edit(a1, e1, { title: "답사" });
+    await exec("UPDATE fone_project SET subteam = ? WHERE pro_num = ?", [T2, p1]);
+    expect(await at(a1, e1)).toBe("[31001] 답사");
+    await exec("UPDATE fone_project SET project_date = '' WHERE pro_num = ?", [p1]);
+    expect(await at(a1, e1)).toBe("답사");
+    // 번호가 없는 행사로 바꾸거나 연결을 풀면 제목만
+    await edit(adm, e2, { pro_num: p2 });
+    expect(await at(adm, e2)).toBe("답사2");
+    await edit(adm, e2, { pro_num: "" });
+    expect(await at(adm, e2)).toBe("답사2");
+  });
+
   describe("연차·재택·휴가", () => {
     const boss: Member = { ...who("__t_cal_lead", T1), neo_manager: T1 };
     const ask = async (kind: string, status: string, a = "2031-03-11", b = a, start_time: string | null = null) =>
