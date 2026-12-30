@@ -38,7 +38,7 @@ describe("버튼 색 네 가지", () => {
     const css = read("src/app/globals.css").replace(/\/\*[\s\S]*?\*\//g, "");
     const off = css.match(/^[^\n{}]*(\.btn|\.row-save)[^\n{}]*disabled[^\n{}]*\{[^}]*\}/gm)?.filter((r) => !/:not\([^)]*:disabled/.test(r)) ?? []; // 막힌 단추를 「빼는」 규칙은 모양을 정하는 것이 아니다
     expect(off).toHaveLength(1);
-    expect(off[0]).toMatch(/^\.btn\.btn:is\(:disabled, \[aria-disabled="true"\]\) \{ background: var\(--off-bg\); border-color: transparent; box-shadow: none; filter: none; transform: none; color: var\(--off-fg\); cursor: not-allowed; \}/);
+    expect(off[0]).toMatch(/^\.btn\.btn:is\(:disabled, \[aria-disabled="true"\]\) \{ background: var\(--off-bg\); border-color: transparent; box-shadow: none; filter: none; color: var\(--off-fg\); cursor: not-allowed; \}/);
     for (const c of [".btn:hover", ".btn.primary:hover", ".btn.approve:hover", ".btn.danger:hover"]) expect(css.indexOf(`${c} {`), c).toBeLessThan(css.indexOf(off[0] ?? "없음"));
   });
 

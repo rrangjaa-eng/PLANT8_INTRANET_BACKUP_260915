@@ -441,30 +441,40 @@ export type PaymentRow = Payment & {
 /** 예전 인트라넷에서 승인돼 결재 기록(승인자 이름)이 없는 단계의 결재란 글자. 누가 승인했는지 모르므로 사람 이름을 짐작하지 않는다 (2026-12-17 결정) */
 export const OLD_INTRANET_SIGN = "예전 인트라넷 승인";
 
-type SignLog = { action: string; actor_name: string; reason?: string | null; created_at?: string };
-/** 결재 기록에서 지금 결재에 맞는 마지막 승인 기록만 고른다. 이름(signers)과 도장 날짜(signDates)가 같이 쓴다. request: 마지막 승인요청 */
+type SignLog = { action: string; actor_id?: string; actor_name: string; reason?: string | null; created_at?: string };
+/**
+ * 결재 기록에서 지금 결재에 맞는 마지막 승인 기록만 고른다. 이름(signers)과 도장 날짜(signDates)가 같이 쓴다.
+ * request: 지금 결재의 승인요청. 예전 인트라넷에서 승인 칸만 바뀌었으면 요청은 그대로 유효하고(moved), 거기서 다시 요청했으면 언제인지 모른다(없음).
+ */
 function lastSigns<T extends SignLog>(list: readonly T[]) {
-  let s: { request?: T; leader?: T; admin?: T; ceo?: T } = {};
+  let s: { request?: T; moved?: boolean; leader?: T; admin?: T; ceo?: T } = {};
   for (const l of list) {
-    if (l.action === "request") s.request = l;
+    if (l.action === "request") s = { request: l };
     else if (l.action === "leaderApprove") s.leader = l;
     else if (l.action === "adminApprove" || l.action === AUTO_PASS_ACTION.admin) s.admin = l;
     else if (l.action === "ceoApprove" || l.action === AUTO_PASS_ACTION.ceo) s.ceo = l;
     // 반려·요청 취소·예전 인트라넷에서 바뀜: 그 앞 결재자 이름은 지금 결재와 맞지 않는다
-    else if (isRejectAction(l.action) || l.action === "requestCancel" || l.action === OLD_INTRANET_ACTION) s = l.reason === REQUEST_AGAIN ? { request: l } : {};
+    else if (l.action === OLD_INTRANET_ACTION && l.reason !== REQUEST_AGAIN) s = { request: s.request, moved: true };
+    else if (isRejectAction(l.action) || l.action === "requestCancel" || l.action === OLD_INTRANET_ACTION) s = {};
   }
   return s;
 }
 
 /**
- * 결재란 도장에 찍을 승인 날짜(「2026.12.29」). 이름이 없는 단계와, 결재 기록이 없어 언제인지 모르는 단계(예전 인트라넷 승인)는 빈 글자: 도장을 찍지 않는다.
- * writer: 마지막으로 승인요청한 날(담당 칸). 팀장이 직접 올려 팀장 단계를 자동 통과한 건은 따로 기록이 없고 요청과 함께 끝난 것이라 요청한 날이다.
+ * 결재란 도장에 찍을 날짜(「2026.12.29」). 빈 글자면 도장 대신 글자다. 도장은 그 이름의 사람이 직접 누른 단계에만 찍는다:
+ *  - 담당: 등록자가 직접 승인요청한 날. 관리팀·대표가 대신 요청했으면 글자.
+ *  - 자동 통과(팀장이 올린 건의 팀장 칸, 관리팀장이 올린 건의 관리팀 칸): 등록자가 직접 올렸을 때만. 팀장 칸은 따로 기록이 없어 요청한 날이다.
+ *  - 대표가 직접 올린 건의 대표 칸: 관리팀이 승인해 결재가 끝난 날(rules.ownPaymentRule.ceoAfterAdmin 이 직접 올린 것만 통과시킨다).
+ *  - 언제인지 모르는 것(예전 인트라넷의 승인·재요청): 글자. 가져온 때를 결재한 날로 적지 않는다.
  */
-export function signDates(sign: Awaited<ReturnType<typeof signers>>, log: readonly SignLog[]) {
+export function signDates(sign: Awaited<ReturnType<typeof signers>>, log: readonly SignLog[], writerId: string) {
   const s = lastSigns(log);
+  const isWriter = (l?: SignLog) => !!writerId && !!l && sameId(l.actor_id, writerId);
+  const own = isWriter(s.request) ? s.request : undefined;
   const at = (name: string, l?: SignLog) => (name && name !== OLD_INTRANET_SIGN ? showDate(l?.created_at) : "");
-  const passed = s.request?.action === "request" ? s.request : undefined; // 예전 인트라넷에서 다시 요청한 것은 팀장이 언제 승인했는지 모른다
-  return { writer: showDate(s.request?.created_at), leader: at(sign.leader, s.leader ?? passed), admin: at(sign.admin, s.admin), ceo: at(sign.ceo, s.ceo) };
+  // 등록자 이름으로 끝난 관리팀 단계는 자동 통과뿐이다(자기 건은 결재 단추로 승인하지 못한다)
+  const admin = isWriter(s.admin) && !own ? undefined : s.admin;
+  return { writer: showDate(own?.created_at), leader: at(sign.leader, s.leader ?? (s.moved ? undefined : own)), admin: at(sign.admin, admin), ceo: at(sign.ceo, s.ceo) };
 }
 
 /**

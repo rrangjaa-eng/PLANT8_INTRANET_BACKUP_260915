@@ -154,7 +154,7 @@ describe("파랑 B안 다듬기(사용자 결정 12-29 23:00)", () => {
     // 알림(--info)과 같은 남색 계열이라 굵기로 가른다
     expect(css).toMatch(/\n\.chip\.warn \{ color: var\(--warn\); font-weight: 600/);
   });
-  it("단추 선은 바탕에서 보이고, 입력 표 안에서는 칸 선보다 진하다", () => {
+  it("테두리로 그리는 선(순서 단추·검색 단추)은 바탕에서 보이고, 입력 표 안에서는 칸 선보다 진하다", () => {
     expect(gap("--btn-line", "--btn")).toBeGreaterThan(50);
     expect(light("--btn-line-in")).toBeLessThan(light("--field-line") * 0.75);
     expect(css).toMatch(/\n\.lines-tbl, \.entry-tbl[^{]*\{[^}]*--btn-line: var\(--btn-line-in\)/);
@@ -162,9 +162,11 @@ describe("파랑 B안 다듬기(사용자 결정 12-29 23:00)", () => {
   // 12-30 사용자 결정 「B 떠 있는 층」: 단추의 선은 테두리 대신 그림자 이름(--sh-lift, 첫 겹이 1px 선)이 그린다
   it("누를 수 있는 보조 단추는 떠 있고, 막힌 단추는 그림자가 없고 바탕이 다르다", () => {
     expect(css).toMatch(/\n\.btn \{[^}]*box-shadow: var\(--sh-lift\)/);
-    expect(css).toMatch(/--sh-lift: 0 0 0 1px rgba\(var\(--tone\),\.1\d*\)/);
+    // 첫 겹이 실제로 보이는 선이다: 흰 단추·회색 묶음 위에서 바탕과 얼마나 다른지 잰다
+    const [, tone] = css.match(/--tone: ([\d,]+)/)!, a = Number(css.match(/--sh-lift: 0 0 0 1px rgba\(var\(--tone\),([.\d]+)\)/)![1]);
+    for (const n of ["--btn", "--soft"]) expect(Math.max(...rgb(n).map((v, i) => (v - Number(tone.split(",")[i])) * a)), n).toBeGreaterThan(20);
     expect(css).toMatch(/\.btn:hover \{ box-shadow: var\(--sh-over\)/);
-    expect(css).toMatch(/\.btn\.btn:is\(:disabled[^{]*\{[^}]*box-shadow: none; filter: none; transform: none/);
+    expect(css).toMatch(/\.btn\.btn:is\(:disabled[^{]*\{[^}]*box-shadow: none; filter: none/);
     for (const n of ["--btn", "--btn-m"]) expect(gap(n, "--off-bg")).toBeGreaterThan(8);
     expect(css).toMatch(/\.btn\.btn:is\(:disabled[^{]*\{ background: var\(--off-bg\); border-color: transparent/);
   });

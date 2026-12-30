@@ -143,7 +143,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   const rejected = stage === "rejected";
   const writerState = stage === "rejected" ? "반려됨" : stage === "notRequested" ? "요청 전" : "요청";
   // 결재란 한 벌: 화면 결재 칸과 인쇄본이 같은 배열을 그린다. at 이 있는 칸은 도장(components/Sign)
-  const at = signDates(sign, log);
+  const at = signDates(sign, log, writerId);
   const signs = [
     { title: "담당", name: writerName, state: writerState, at: stage === "rejected" || stage === "notRequested" ? "" : at.writer },
     { title: "팀장", name: sign.leader, state: sign.leader ? "승인" : "", at: at.leader },

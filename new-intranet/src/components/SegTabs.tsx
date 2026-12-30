@@ -50,17 +50,17 @@ export function SegTabs({ children }: { children: ReactNode }) {
     const el = nav.current;
     if (!el) return;
     const at = location.pathname;
-    const leave = () => {
+    const keepSpot = () => {
       if (!el.dataset.on) return;
       const spot: Spot = { at, x: el.style.getPropertyValue("--x"), w: el.style.getPropertyValue("--w"), t: Date.now() };
       try {
         sessionStorage.setItem(KEY, JSON.stringify(spot));
       } catch {}
     };
-    addEventListener("pagehide", leave);
+    addEventListener("pagehide", keepSpot);
     return () => {
-      removeEventListener("pagehide", leave);
-      leave(); // 「결재 대기 ↔ 캘린더」처럼 화면 틀이 통째로 바뀌는 탭
+      removeEventListener("pagehide", keepSpot);
+      keepSpot(); // 「결재 대기 ↔ 캘린더」처럼 화면 틀이 통째로 바뀌는 탭
     };
   }, []);
   return <nav ref={nav} className="seg-tabs" aria-label="보기"><i className="seg-ind" aria-hidden="true" />{children}</nav>;

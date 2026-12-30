@@ -35,6 +35,8 @@ describe("탭과 안내", () => {
   it("보기 탭(.seg-tabs)의 링크에는 모두 불러오는 중 표시가 있다", () => {
     const files = walk(SRC).filter((f) => fs.readFileSync(f, "utf8").includes("<SegTabs>"));
     expect(files.length).toBeGreaterThanOrEqual(3);
+    // 틀을 손으로 적으면 이 검사에서 빠지고 미끄러지는 조각도 없다
+    expect(walk(SRC).filter((f) => /className="seg-tabs/.test(fs.readFileSync(f, "utf8"))).map((f) => path.basename(f))).toEqual(["SegTabs.tsx"]);
     for (const f of files) {
       const links = fs.readFileSync(f, "utf8").match(/<Link [^\n]*aria-current=[^\n]*<\/Link>/g) ?? [];
       expect(links.length, f).toBeGreaterThan(0);
