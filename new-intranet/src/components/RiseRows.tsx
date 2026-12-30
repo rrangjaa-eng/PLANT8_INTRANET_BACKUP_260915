@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef } from "react";
+import { pageZoom } from "@/lib/pageZoom";
 
 /**
  * 결재 대기에서 승인·반려한 줄이 빠지면 아래 줄이 그 자리로 부드럽게 올라온다(한 줄이 사라진 것을 눈으로 따라가게).
@@ -12,8 +13,8 @@ export function RiseRows() {
     const root = mark.current?.parentElement;
     if (!root) return;
     let was = new Map<Element, number>();
-    // 표 안에서의 자리: 위에 완료 안내가 떠서 표째 밀린 것은 세지 않는다
-    const top = (tr: Element) => tr.getBoundingClientRect().top - (tr.parentElement?.getBoundingClientRect().top ?? 0);
+    // 표 안에서의 자리(translateY 에 적을 배율 전 좌표): 위에 완료 안내가 떠서 표째 밀린 것은 세지 않는다
+    const top = (tr: Element) => (tr.getBoundingClientRect().top - (tr.parentElement?.getBoundingClientRect().top ?? 0)) / pageZoom();
     const note = () => {
       was = new Map([...root.querySelectorAll("tbody > tr")].map((tr) => [tr, top(tr)]));
     };
