@@ -43,7 +43,7 @@ export function PoFields({ saved }: { saved: Po }) {
     const at = box.current?.parentElement?.querySelectorAll<HTMLInputElement>("input[name=po_number]");
     at?.[Math.min(go.current, at.length - 1)]?.focus();
     go.current = null;
-  });
+  }, [nos.length, box]);
   return (
     <div className="po-pick span2" role="group" aria-label="PO 번호" {...own(clash)}>
       <input type="hidden" ref={box as React.Ref<HTMLInputElement>} />
@@ -62,8 +62,9 @@ export function PoFields({ saved }: { saved: Po }) {
                 const t = e.clipboardData.getData("text");
                 if (!/[,\n\t]/.test(t.trim())) return;
                 e.preventDefault();
-                const { selectionStart: from, selectionEnd: to } = e.currentTarget; // 선택한 글자는 붙여 넣은 번호로 바뀐다
-                put([...nos.slice(0, i), ...[n.slice(0, from ?? n.length), ...poList(t.replace(/[\n\t]+/g, ",")), n.slice(to ?? n.length)].filter((x) => x.trim()), ...nos.slice(i + 1)]);
+                const { selectionStart: from, selectionEnd: to } = e.currentTarget; // 선택한 글자는 붙여 넣은 번호로 바뀐다. 선택이 없으면 있던 번호를 쪼개지 않고 그 뒤에 넣는다
+                const cut = from !== null && to !== null && from < to;
+                put([...nos.slice(0, i), ...[cut ? n.slice(0, from) : n, ...poList(t.replace(/[\n\t]+/g, ",")), cut ? n.slice(to) : ""].filter((x) => x.trim()), ...nos.slice(i + 1)]);
               }}
               onChange={(e) => { put(nos.map((x, k) => (k === i ? e.target.value : x))); if (e.target.value.includes(",")) focus(i + 1); /* 쉼표를 적으면 다음 칸으로 */ }} />
             {nos.length > 1 && <button type="button" aria-label={`PO 번호 ${i + 1} 제외`} title="제외" onClick={() => { put(nos.filter((_, k) => k !== i)); focus(i); }}>×</button>}
@@ -71,7 +72,7 @@ export function PoFields({ saved }: { saved: Po }) {
         ))}
         <button type="button" className="btn small" disabled={none || !nos[nos.length - 1].trim()} onClick={() => { put([...nos, ""]); focus(nos.length); }}>번호 추가</button>
       </div>
-      {clash && <ClashNote box={box} label="PO 번호" other={sayPo(clash)} onTake={take} />}
+      {clash && <ClashNote box={box} label="PO 번호" other={sayPo(clash)} onTake={() => { if (!none) last.current = val.po_number; take(); }} />}
     </div>
   );
 }

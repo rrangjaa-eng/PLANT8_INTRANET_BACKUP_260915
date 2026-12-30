@@ -42,7 +42,15 @@ describe("표 만들기(마이그레이션)", () => {
       const width = async () =>
         Number((await rows<{ n: number }>("SELECT CHARACTER_MAXIMUM_LENGTH n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?", [table, col]))[0]?.n);
       if (!(await width())) return ctx.skip();
-      await exec(`ALTER TABLE ${table} MODIFY ${col} VARCHAR(45) DEFAULT NULL`);
+      // 빈 날짜가 남은 표도 좁힐 수 있게 이 접속만 검사를 끈다
+      const c = await pool().getConnection();
+      try {
+        await c.query("SET SESSION sql_mode = ''");
+        await c.query(`ALTER TABLE ${table} MODIFY ${col} VARCHAR(45) DEFAULT NULL`);
+      } finally {
+        await c.query("SET SESSION sql_mode = ?", [STRICT_SQL_MODE]);
+        c.release();
+      }
       expect(await applySchema(pool())).toEqual([]);
       expect(await width()).toBe(len);
     }
