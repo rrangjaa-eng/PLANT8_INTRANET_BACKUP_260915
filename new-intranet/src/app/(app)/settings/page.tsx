@@ -14,9 +14,11 @@ import { Flash } from "@/components/Flash";
 import { TaxRulesEditor } from "@/components/TaxRulesEditor";
 import { ScrollTo } from "@/components/ScrollTo";
 import { ConfirmButton } from "@/components/Confirm";
-import { renameTeamAction, reserveMenuAction, saveSettingsAction, testMailAction } from "./actions";
+import { renameTeamAction, leaveMenuAction, reserveMenuAction, saveSettingsAction, testMailAction } from "./actions";
 import { closeBlock } from "@/lib/reserveRules";
 import { ledgerTotals } from "@/lib/repo/reserve";
+import { leaveCloseBlock } from "@/lib/repo/leave";
+import { pool } from "@/lib/db";
 import { won } from "@/lib/money";
 import { DateInput } from "@/components/DateInput";
 import { ActionForm } from "@/components/ActionForm";
@@ -37,6 +39,7 @@ const SECTIONS = [
   ["logo", "회사 로고"],
   ["screen", "화면"],
   ["reserve", "리저브 메뉴"],
+  ["leave", "연차 메뉴"],
 ] as const;
 
 const MAIL_STATUS: Record<string, string> = { sent: "발송", failed: "실패", skipped: "미발송" };
@@ -46,7 +49,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const q = sp(await searchParams);
   const st = await readSettingsNow();
   const thisYear = kstYear();
-  const [years, counts, mailLog, renameOpen, reserveT] = await Promise.all([
+  const [years, counts, mailLog, renameOpen, reserveT, leaveBlock] = await Promise.all([
     projectYears(thisYear),
     memberCountBySubteam(),
     // 읽지 못하면 「보낸 메일 없음」과 구분해 화면에 알린다(빈 목록으로 보이지 않게)
@@ -56,6 +59,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     }),
     cutoverDone(),
     ledgerTotals(),
+    leaveCloseBlock(pool()),
   ]);
   const reserveBlock = closeBlock(reserveT);
   const smtp = smtpConfig(st);
@@ -347,6 +351,18 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             ? reserveBlock
               ? <><button className="btn" type="submit" disabled>메뉴 닫기</button><small className="muted full">{reserveBlock}</small></>
               : <ConfirmButton className="btn" message={"리저브 메뉴를 닫으시겠습니까?\n왼쪽 메뉴와 리저브 화면이 모두 숨겨집니다. 입력해 둔 기록은 그대로 유지되고, 다시 열면 그대로 표시됩니다."}>메뉴 닫기</ConfirmButton>
+            : <button className="btn primary" type="submit">메뉴 열기</button>}
+        </ActionForm>
+      </Section>
+
+      <Section id="leave">
+        <p>지금 <b>{st.leaveOn ? "열림" : "닫힘"}</b></p>
+        <ActionForm action={leaveMenuAction} className="form">
+          <input type="hidden" name="on" value={st.leaveOn ? "N" : "Y"} />
+          {st.leaveOn
+            ? leaveBlock
+              ? <><button className="btn" type="submit" disabled>메뉴 닫기</button><small className="muted full">{leaveBlock}</small></>
+              : <ConfirmButton className="btn" message={"연차 메뉴를 닫으시겠습니까?\n왼쪽 메뉴와 연차 화면, 결재 대기와 캘린더의 연차 표시가 모두 숨겨집니다. 입력해 둔 내역은 그대로 유지됩니다."}>메뉴 닫기</ConfirmButton>
             : <button className="btn primary" type="submit">메뉴 열기</button>}
         </ActionForm>
       </Section>

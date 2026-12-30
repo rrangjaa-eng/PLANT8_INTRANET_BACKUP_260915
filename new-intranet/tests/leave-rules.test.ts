@@ -1,6 +1,6 @@
 /** 연차 규칙(lib/leaveRules). 기댓값은 설계안(12-30)의 예시 그대로다 */
 import { describe, expect, it } from "vitest";
-import { DAY, daysText, LEAVE_KINDS, balanceOf, clashes, grantsDue, kindLabel, monthGrants, monthsAfter, promoWhen, sendBy, settle, sickSplit, stepsOf, turnOf, workDays, yearGrant, type Lot } from "@/lib/leaveRules";
+import { DAY, daysText, LEAVE_KINDS, balanceOf, clashes, grantsDue, kindLabel, monthGrants, monthsAfter, promoWhen, quartersOf, sendBy, settle, sickSplit, stepsOf, turnOf, workDays, yearGrant, type Lot } from "@/lib/leaveRules";
 
 const g = (hired: string, y: number) => { const x = yearGrant(hired, y); return x && x.q / DAY; };
 const lot = (id: number, from: string, to: string, days: number, legal = true): Lot => ({ id, from, to, q: days * DAY, legal });
@@ -110,5 +110,12 @@ describe("차례·남은 연차·겹침·부여할 때", () => {
     expect(keys("2026-12-31", "2027-01-05")).toEqual(["M4", "Y2027"]);
     expect(keys("2027-01-01", "2027-02-01", "M5")).toEqual([]);
     expect(keys(null, "2028-01-02")).toEqual(["Y2028"]);
+  });
+});
+
+describe("일수 칸", () => {
+  it("0.25일 단위만 받는다", () => {
+    expect(["11.25", "15", "0.5일"].map((v) => quartersOf(v, "일수"))).toEqual([45, 60, 2]);
+    for (const v of ["", "1.3", "-1", "열흘", "1e2"]) expect(() => quartersOf(v, "일수")).toThrow("0.25일 단위");
   });
 });

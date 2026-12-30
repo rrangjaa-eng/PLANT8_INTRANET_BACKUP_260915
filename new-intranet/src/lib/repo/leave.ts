@@ -6,11 +6,11 @@ import type { PoolConnection } from "mysql2/promise";
 import { exec, nowKst, one, pool, rows, type Db } from "../db";
 import { FormError } from "../form";
 import { inMenuLock } from "../settings";
-import { lockFresh } from "../fresh";
+import { checkSeen, lockFresh } from "../fresh";
 import { verOf } from "../ver";
 import { addDaysIso, kstTodayIso } from "../dates";
 import { isAdminTeam, isCeo, isMgmt, leaderKeyForSubteam, nameKey, roleOf, sameId, sameName, type Member } from "../roles";
-import { balanceNow, daysText, grantsDue, lackOf, LEAVE_KINDS, leaveSpan, planKey, planOf, turnOf, type Balance, type Grant, type LeaveFacts, type LeaveInput, type LeaveKind, type LeavePlan, type LeaveStep, type Lot, type Taken, type Use } from "../leaveRules";
+import { balanceNow, daysText, grantsDue, kindLabel, lackOf, LEAVE_KINDS, leaveSpan, planKey, planOf, turnOf, type Balance, type Grant, type LeaveFacts, type LeaveInput, type LeaveKind, type LeavePlan, type LeaveStep, type Lot, type Taken, type Use } from "../leaveRules";
 import { getMemberById, leadersByKey } from "./members";
 
 export const LEAVE_CLOSED = "연차 메뉴가 닫혀 있습니다.";
@@ -125,6 +125,15 @@ export const leavesIn = (from: string, to: string, c: Db = pool()) =>
 /** 볼 수 있는가: 본인, 관리팀·대표, 같은 팀의 팀장 */
 export const seesLeave = (me: Member, r: Pick<LeaveRequest, "neo_id" | "team">) => sameId(me.neo_id, r.neo_id) || isMgmt(me) || (roleOf(me).leader && sameName(roleOf(me).team, r.team));
 
+/** 변경 기록에 적는 모양. 일수는 날짜별 표에서 센다 */
+export async function leaveLog(r: LeaveRequest, c: Db) {
+  const d = await one<{ q: string }>("SELECT COALESCE(SUM(q), 0) q FROM app_leave_day WHERE request_id = ?", [r.id], c);
+  return {
+    name: r.name, kind: kindLabel(r.kind), start_date: r.start_date, end_date: r.end_date, start_time: r.start_time, days: daysText(Number(d!.q)), reason: r.reason,
+    status: r.status, lead_name: r.lead_name, ceo_name: r.ceo_name, end_reason: r.end_reason,
+  };
+}
+
 /* ───── 쓰기 ───── */
 
 type Also<T> = (c: PoolConnection, x: T) => Promise<unknown>;
@@ -214,11 +223,16 @@ const addLotIn = (c: Db, me: Member, neoId: string, kind: LotRow["kind"], v: { k
   exec("INSERT INTO app_leave_lot (neo_id, kind, grant_key, from_date, to_date, q, reason, by_id, by_name, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
     [neoId, kind, v.key, v.from, v.to, v.q, v.reason, me.neo_id, me.neo_name ?? "", nowKst()], c);
 
+const BOOK_VER = ["hire_date", "start_date"];
+const bookKeys = (b: LeaveBook) => ({ hire_date: b.hire_date, start_date: b.start_date });
+/** 입사일·남은 일수 입력 창의 지문 */
+export const bookVer = (b: LeaveBook) => verOf(bookKeys(b), BOOK_VER);
 /** 입사일과, 처음 한 번만 입력하는 남은 일수(기한마다 한 줄). 남은 일수를 입력한 뒤에는 추가·공제로 바로잡는다 */
-export async function startLeave(me: Member, neoId: string, v: { hire_date: string; start_date: string | null; lefts: { to: string; q: number }[] }, alsoDo: Also<{ before: LeaveBook; after: LeaveBook }>): Promise<void> {
+export async function startLeave(me: Member, neoId: string, v: { hire_date: string; start_date: string | null; lefts: { to: string; q: number }[] }, seen: string, alsoDo: Also<{ before: LeaveBook; after: LeaveBook }>): Promise<void> {
   await prepare(me, async (c) => {
     if (!(await getMemberById(neoId, c))) throw new FormError("직원이 없습니다. 이미 삭제되었을 수 있습니다.");
     const before = await leaveBook(neoId, c);
+    checkSeen(seen, bookKeys(before), BOOK_VER);
     if (before.start_date && (v.start_date || v.lefts.length)) throw new FormError("시작할 때 남은 일수는 이미 입력했습니다. 추가나 공제로 조정해 주세요.");
     if (before.hire_date && before.hire_date !== v.hire_date && before.lots.some((l) => l.kind === "부여")) throw new FormError("부여한 연차가 있어 입사일을 바꿀 수 없습니다.");
     if (v.lefts.some((l) => !v.start_date || l.to < v.start_date || l.q <= 0)) throw new FormError("남은 일수의 기준일과 사용 기한을 확인해 주세요.");

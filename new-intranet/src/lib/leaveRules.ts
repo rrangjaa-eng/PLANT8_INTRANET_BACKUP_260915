@@ -5,11 +5,18 @@
  *   - 회계연도 기준: 1월 1일에 부여하고 12월 31일까지 쓴다. 입사 첫해 매월분만 입사 1년이 되는 날 전까지다.
  */
 import { addDaysIso, isoOf, parseYmd } from "./dates";
+import { FormError } from "./form";
 import { holidaysOf, weekday } from "./holidays";
 
 /** 하루를 나눈 칸 수 */
 export const DAY = 4;
 export const daysText = (q: number) => `${q / DAY}일`;
+/** 일수 칸(「11.25」)을 칸으로. 0.25일보다 잘게는 받지 않는다 */
+export function quartersOf(raw: string, label: string): number {
+  const v = raw.trim().replace(/일$/, "").trim(), q = Number(v) * DAY;
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(v) || !Number.isInteger(q)) throw new FormError(`「${label}」 칸은 0.25일 단위로 입력해 주세요. 예: 11.25`);
+  return q;
+}
 
 /** days: 하루에 줄어드는 연차(칸). ceo: 팀장 다음에 대표도 승인하는가. oneDay: 하루만 신청하는 구분인가 */
 export const LEAVE_KINDS = {

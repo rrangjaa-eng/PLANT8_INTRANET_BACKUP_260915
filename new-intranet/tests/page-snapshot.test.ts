@@ -16,7 +16,7 @@ vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/session", () => ({ requireUser: async () => h.me, requireAdminTeam: async () => h.me, currentUser: async () => h.me }));
 vi.mock("@/lib/settings", async (orig) => {
   const { DEFAULTS } = await import("@/lib/settingsRules");
-  return { ...(await orig<typeof import("@/lib/settings")>()), getSettings: async () => ({ ...DEFAULTS, reserveOn: true }) };
+  return { ...(await orig<typeof import("@/lib/settings")>()), getSettings: async () => ({ ...DEFAULTS, reserveOn: true, leaveOn: true }) };
 });
 
 import { connectionOptions, exec, pool } from "@/lib/db";

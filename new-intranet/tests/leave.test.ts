@@ -9,7 +9,7 @@ import { addDaysIso, kstTodayIso } from "@/lib/dates";
 import { exec, one, pool, rows } from "@/lib/db";
 import { DAY, planKey, workDays, type LeaveInput, type LeaveKind } from "@/lib/leaveRules";
 import {
-  adjustLeave, approveLeave, balance, cancelLeave, dueOf, getLeave, grantLeave, leaveBook, leaveCloseBlock, leaveVer, myTurn, planLeave, rejectLeave, requestLeave, saveLeaveMemo, startLeave,
+  adjustLeave, approveLeave, balance, bookVer, cancelLeave, dueOf, getLeave, grantLeave, leaveBook, leaveCloseBlock, leaveVer, myTurn, planLeave, rejectLeave, requestLeave, saveLeaveMemo, startLeave,
 } from "@/lib/repo/leave";
 import type { Member } from "@/lib/roles";
 import { applySchema } from "@/lib/schema";
@@ -26,7 +26,7 @@ const input = (kind: LeaveKind, a: string, b = a, start_time: string | null = nu
 const ask = async (m: Member, v: LeaveInput) => requestLeave(m, v, planKey(await planLeave(m, v)), none);
 const left = async (m: Member) => balance(await leaveBook(m.neo_id)).left / DAY;
 const ver = async (id: number) => leaveVer((await getLeave(id))!);
-const start = (m: Member, d: number) => startLeave(adm, m.neo_id, { hire_date: `${y - 4}-03-02`, start_date: `${y - 1}-01-01`, lefts: d ? [{ to: `${y + 1}-12-31`, q: d * DAY }] : [] }, none);
+const start = async (m: Member, d: number) => startLeave(adm, m.neo_id, { hire_date: `${y - 4}-03-02`, start_date: `${y - 1}-01-01`, lefts: d ? [{ to: `${y + 1}-12-31`, q: d * DAY }] : [] }, bookVer(await leaveBook(m.neo_id)), none);
 
 let up = false;
 async function clean() {
@@ -132,10 +132,16 @@ describe("연차 저장", () => {
     expect(await left(staff)).toBe(5);
   });
 
+  it("두 관리팀이 같은 직원의 입사일을 동시에 입력하면 뒤의 것은 저장하지 않는다", async (t) => {
+    if (!up) return t.skip();
+    const seen = bookVer(await leaveBook(solo.neo_id)), put = (d: string) => startLeave(adm, solo.neo_id, { hire_date: d, start_date: null, lefts: [] }, seen, none);
+    const done = await Promise.allSettled([put(`${y - 2}-01-02`), put(`${y - 3}-01-02`)]);
+    expect(done.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+  });
   it("관리팀: 시작 일수는 한 번만, 부여는 두 번 눌러도 한 번, 추가·공제는 사유 필수, 메모는 따로", async () => {
     await start(staff, 2);
     await expect(start(staff, 2)).rejects.toThrow("이미 입력");
-    await expect(start(ceo, 0).then(() => startLeave(staff, solo.neo_id, { hire_date: today, start_date: null, lefts: [] }, none))).rejects.toThrow("관리팀만");
+    await expect(start(ceo, 0).then(() => startLeave(staff, solo.neo_id, { hire_date: today, start_date: null, lefts: [] }, "", none))).rejects.toThrow("관리팀만");
     const keys = dueOf(await leaveBook(staff.neo_id)).map((g) => g.key);
     expect(keys).toEqual([`Y${y}`]);
     const n = await Promise.all([grantLeave(adm, staff.neo_id, keys, none), grantLeave(adm, staff.neo_id, keys, none)]);
