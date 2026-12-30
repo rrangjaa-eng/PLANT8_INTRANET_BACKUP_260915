@@ -112,3 +112,27 @@ describe("수익률 선", () => {
     expect(rate(100, 75, true)).not.toContain("--v");
   });
 });
+
+describe("캘린더의 모양", () => {
+  const raw = fs.readFileSync(path.resolve(__dirname, "../src/app/globals.css"), "utf8"); // 주석으로 자리를 찾는다
+  const at = raw.indexOf("/* 캘린더의 모양"), look = raw.slice(at, raw.indexOf("/* 고르는 칸 + 「새로 등록」 */", at));
+  it("화면에서만 걸린다: 종이는 격자 그대로", () => {
+    expect(at).toBeGreaterThan(0);
+    expect(look.match(/^@media[^{]*/gm)?.map((m) => m.trim())).toEqual(["@media screen", "@media screen and (min-width: 761px)", "@media screen and (max-width: 760px)"]);
+    expect(look).not.toMatch(/^\.cal/m);
+  });
+  it("보기 단추(월별·주별·일별)의 틀은 위 탭과 같다", () => {
+    const frame = (s: string) => ["border-radius", "background", "box-shadow"].map((k) => s.match(new RegExp(`[ ;]${k}: ([^;]+);`))?.[1]);
+    expect(frame(look.match(/\.cal-view \{([^}]*)\}/)![1])).toEqual(frame(css.match(/\n\.seg-tabs \{([^}]*)\}/)![1]));
+    expect(look).toMatch(/\.cal-view \.btn \{ border-radius: var\(--r\);/);
+    expect(css).toMatch(/\.seg-ind \{[^}]*border-radius: var\(--r\);/); // 안쪽 흰 조각의 모서리도
+  });
+  it("단추 틀의 여백과 요일 밑선이 달력의 높이를 줄이지 않는다: 한 주가 몇 px 낮아져도 칸에 보이는 일정이 한 줄 준다", () => {
+    const pad = look.match(/\.cal-view \{ padding: (\d+)px/)![1];
+    expect(look).toContain(`@media screen and (min-width: 761px) { .cal-view { margin-block: -${pad}px; } .cal-dow { border-top-width: 0; } }`);
+  });
+  it("시간표의 추가 일정은 선이 한 겹이고, 다른 팀 막대는 끝이 보인다", () => {
+    expect(look).toMatch(/\.cal-ev\.at\.cal-add[^{]*\{ border-color: transparent;/);
+    expect(look).toContain(".cal-dim { border-color: var(--line); }");
+  });
+});
