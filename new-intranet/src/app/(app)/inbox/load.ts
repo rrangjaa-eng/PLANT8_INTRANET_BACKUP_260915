@@ -45,9 +45,9 @@ async function gatherLeaves(me: Member): Promise<LeaveItem[]> {
     leaveBooks(who), listCalendar(me, from, to), leavesIn(from, to),
     Promise.all(who.map(async (id) => [id, await joinedBy(PROJECT_MEMBER, id), await joinedBy(CAL_MEMBER, id)] as const)),
   ]);
-  const mine = roleOf(me).team, shown = cal.filter((i) => !i.dim && i.kind !== "공지" && i.kind !== "휴일");
+  const mine = roleOf(me).team, shown = cal.filter((i) => !i.dim && !i.paper && i.kind !== "공지" && i.kind !== "휴일");
   return list.map((r) => {
-    const book = books(r.neo_id), [, pros, events] = joins.find(([id]) => id === r.neo_id)!;
+    const book = books(r.neo_id), [, pros, events] = joins.find(([id]) => sameId(id, r.neo_id))!;
     // 신청자 본인의 연차는 같은 날 일정이 아니다
     const own = new Set(leaves.filter((x) => sameId(x.neo_id, r.neo_id)).map((x) => `leave-${x.id}`));
     const near = shown.filter((i) => i.start <= r.end_date && i.end >= r.start_date && !own.has(i.key)

@@ -5,11 +5,10 @@ import { leaveVer, type LeaveRequest } from "@/lib/repo/leave";
 import { ActionForm } from "./ActionForm";
 import { LEAVE_APPROVE_TONE } from "./btnTone";
 import { ConfirmButton } from "./Confirm";
-import { ReasonPick } from "./ReasonPick";
 import { RejectBox } from "./RejectBox";
 
-/** 연차·휴가 신청의 승인·반려 단추 한 벌. 지금 결재할 수 있는 사람인지는 부르는 쪽(repo/leave.myLeaves)이 고르고, 저장할 때 서버가 다시 본다 */
-export function LeaveApprove({ r, back, reasons }: { r: LeaveRequest; back: string; reasons: readonly string[] }) {
+/** 연차·휴가 신청의 승인·반려 단추 한 벌. 반려 사유는 직접 입력한다: 시스템 설정의 반려 사유 목록은 페이먼트용이다. 지금 결재할 수 있는 사람인지는 부르는 쪽(repo/leave.myLeaves)이 고르고, 저장할 때 서버가 다시 본다 */
+export function LeaveApprove({ r, back }: { r: LeaveRequest; back: string }) {
   const what = `${r.name} ${kindLabel(r.kind)} ${periodText(r.start_date, r.end_date)}`, ver = leaveVer(r);
   const fields = (
     <>
@@ -28,7 +27,7 @@ export function LeaveApprove({ r, back, reasons }: { r: LeaveRequest; back: stri
         <ActionForm action={rejectLeaveAction} ver={ver}>
           {fields}
           <p className="reject-what">{what}</p>
-          <ReasonPick name="reason_pick" textName="reason" options={reasons} required label="반려 사유" textLabel="사유 직접 입력" maxLength={300} />
+          <label>반려 사유<input name="reason" required maxLength={300} /></label>
           <button className="btn small danger" type="submit">반려 보내기</button>
         </ActionForm>
       </RejectBox>

@@ -4,7 +4,7 @@
  *   - 남은 연차는 적어 두지 않는다: 들어온 것(Lot)과 나간 것(Use)에서 늘 다시 센다(settle).
  *   - 회계연도 기준: 1월 1일에 부여하고 12월 31일까지 쓴다. 입사 첫해 매월분만 입사 1년이 되는 날 전까지다.
  */
-import { addDaysIso, isoOf, parseYmd } from "./dates";
+import { addDaysIso, isoOf, parseYmd, yearOfDate } from "./dates";
 import { FormError } from "./form";
 import { holidaysOf, weekday } from "./holidays";
 
@@ -53,7 +53,7 @@ export function workDays(start: string, end: string, off: ReadonlySet<string> = 
   return out;
 }
 export const isWorkDay = (d: string, off: ReadonlySet<string> = new Set()) =>
-  weekday(d) !== 0 && weekday(d) !== 6 && !off.has(d) && !holidaysOf(Number(d.slice(0, 4))).has(d);
+  weekday(d) !== 0 && weekday(d) !== 6 && !off.has(d) && !holidaysOf(yearOfDate(d)!).has(d);
 
 /** 들어온 연차. from~to(끝 포함)에 쉬는 날에만 쓴다. legal: 법정 부여인가(회사 추가는 아니다) */
 export type Lot = { id: number; from: string; to: string; q: number; legal: boolean };
@@ -133,7 +133,7 @@ export type Grant = { from: string; to: string; q: number; name: string };
 export function yearGrant(hired: string, year: number): Grant | null {
   const from = `${year}-01-01`, to = `${year}-12-31`;
   if (hired >= from) return null;
-  let n = year - Number(hired.slice(0, 4));
+  let n = year - yearOfDate(hired)!;
   while (n > 0 && monthsAfter(hired, 12 * n) > from) n--;
   if (n >= 1) return { from, to, q: DAY * Math.min(25, 15 + Math.floor((n - 1) / 2)), name: "정기 부여" };
   const y0 = `${year - 1}-01-01`;
@@ -161,7 +161,7 @@ export function sendBy(day: string, off: ReadonlySet<string> = new Set()): strin
 /** 부여할 때가 됐는데 아직 부여하지 않은 연차. startDate: 처음 남은 일수를 입력한 기준일(그날까지 생긴 것은 그 입력에 들어 있다). have: 이미 부여한 열쇠(app_leave_lot.grant_key) */
 export function grantsDue(hired: string, startDate: string | null, today: string, have: ReadonlySet<string>): (Grant & { key: string })[] {
   const all = monthGrants(hired).map((g, i) => ({ ...g, key: `M${i + 1}` }));
-  for (let y = Number(hired.slice(0, 4)) + 1; y <= Number(today.slice(0, 4)); y++) { const g = yearGrant(hired, y); if (g) all.push({ ...g, key: `Y${y}` }); }
+  for (let y = yearOfDate(hired)! + 1; y <= yearOfDate(today)!; y++) { const g = yearGrant(hired, y); if (g) all.push({ ...g, key: `Y${y}` }); }
   return all.filter((g) => g.from <= today && today <= g.to && (!startDate || g.from > startDate) && !have.has(g.key));
 }
 
@@ -192,7 +192,7 @@ const partOf = (kind: LeaveKind, start_time: string | null, u: readonly Use[], s
 });
 export const NO_HIRE = "입사일과 남은 연차가 아직 등록되지 않았습니다. 관리팀에 요청해 주세요.";
 /** 신청할 수 있는 날짜: 작년부터 내년까지 */
-export const leaveSpan = (today: string) => { const y = Number(today.slice(0, 4)); return { min: `${y - 1}-01-01`, max: `${y + 1}-12-31` }; };
+export const leaveSpan = (today: string) => { const y = yearOfDate(today)!; return { min: `${y - 1}-01-01`, max: `${y + 1}-12-31` }; };
 
 /** 신청할 수 있는지 보고, 만들 신청과 신청 뒤 남은 연차를 센다. 신청 창의 미리 계산과 저장이 이 하나를 함께 쓴다. 글자면 신청할 수 없는 까닭 */
 export function planOf(f: LeaveFacts, v: Omit<LeaveInput, "reason">, today: string): LeavePlan | string {

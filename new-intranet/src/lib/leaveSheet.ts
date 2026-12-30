@@ -1,7 +1,7 @@
 /**
  * 신청 상세 화면과 신청서(LeavePrint)에 적는 글자를 만드는 규칙. DB 를 읽지 않는다. 자료는 repo/leaveSheet.ts 가 읽는다.
  */
-import { addDaysIso, showDate } from "./dates";
+import { addDaysIso, showDate, yearOfDate } from "./dates";
 import { holidaysOf, weekday } from "./holidays";
 import { LEAVE_KINDS, type LeaveKind, type LeaveStep } from "./leaveRules";
 import { dotDate } from "./leaveText";
@@ -26,7 +26,7 @@ export function skippedText(start: string, end: string, days: readonly string[],
   for (let d = start; d <= end; d = addDaysIso(d, 1)) {
     if (had.has(d)) continue;
     if (weekday(d) % 6 === 0) { weekend++; continue; }
-    const name = holidaysOf(Number(d.slice(0, 4))).get(d) ?? off.get(d);
+    const name = holidaysOf(yearOfDate(d)!).get(d) ?? off.get(d);
     if (name) names.set(name, (names.get(name) ?? 0) + 1);
   }
   return [...(weekend ? [`주말 ${weekend}일`] : []), ...[...names].map(([n, c]) => (c > 1 ? `${n} ${c}일` : n))].join(", ");

@@ -145,7 +145,7 @@ export function LeaveSection({ st, box, sc }: Omit<Sorted, "me">) {
                     {near.length > NEAR_MAX && <Why className="chip no" text={near.slice(NEAR_MAX).map(nearText).join(", ")}>외 {near.length - NEAR_MAX}건</Why>}
                   </td>
                   <td className="nowrap" data-l="다음 결재">{next ? "대표" : <span className="muted">없음</span>}</td>
-                  <td className="c step m-step m-first"><div className="row-actions tight"><LeaveApprove r={r} back={backOf(sc)} reasons={st.rejectReasons} /></div><span className="printonly">{r.turn} 대기</span></td>
+                  <td className="c step m-step m-first"><div className="row-actions tight"><LeaveApprove r={r} back={backOf(sc)} /></div><span className="printonly">{r.turn} 대기</span></td>
                 </tr>
               );
             })}

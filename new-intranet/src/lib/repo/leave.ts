@@ -107,7 +107,7 @@ export type LeaveFilter = { neo_id?: string; year?: number; team?: string; kind?
 export type LeaveListed = LeaveRequest & { q: number; turn: LeaveStep | null };
 export async function listLeaves(f: LeaveFilter, c: Db = pool()): Promise<LeaveListed[]> {
   const w: string[] = [], p: unknown[] = [], add = (sql: string, ...v: unknown[]) => { w.push(sql); p.push(...v); };
-  if (f.neo_id !== undefined) add("neo_id = ?", f.neo_id);
+  if ("neo_id" in f) add("neo_id = ?", f.neo_id);
   if (f.year) add("start_date <= ? AND end_date >= ?", `${f.year}-12-31`, `${f.year}-01-01`);
   if (f.team) add("team = ?", f.team);
   if (f.kind) add("kind = ?", f.kind);

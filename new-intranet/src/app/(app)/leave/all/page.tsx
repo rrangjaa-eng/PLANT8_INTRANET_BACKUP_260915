@@ -29,7 +29,7 @@ export default async function LeaveAllPage({ searchParams }: { searchParams: Pro
 async function view(me: Member, order: readonly string[], q: Record<string, string>) {
   const now = kstYear(), admin = isAdminTeam(me);
   const [years, members] = await Promise.all([leaveYears(), listMembers()]);
-  const year = q.year === "all" ? 0 : idOf(q.year) || now;
+  const year = idOf(q.year);
   const teams = teamChoices(order, [...members.map((m) => m.neo_subteam), q.team]), team = choiceOf(teams, q.team);
   const kind = isLeaveKind(q.kind ?? "") ? (q.kind as LeaveKind) : undefined, status = STATUS.find((s) => s === q.status);
   const list = await listLeaves({ year: year || undefined, team: team || undefined, kind, status });
@@ -43,7 +43,7 @@ async function view(me: Member, order: readonly string[], q: Record<string, stri
       <LeaveTabs me={me} at="/leave/all" />
       <Flash q={q} />
       <form className="panel filters one" method="get">
-        <label>연도<select name="year" defaultValue={year || "all"}><option value="all">전체</option>{[...new Set([now, year || now, ...years])].sort((a, b) => b - a).map((y) => <option key={y} value={y}>{y}년</option>)}</select></label>
+        <label>연도<select name="year" defaultValue={year || ""}><option value="">전체</option>{[...new Set([now, year || now, ...years])].sort((a, b) => b - a).map((y) => <option key={y} value={y}>{y}년</option>)}</select></label>
         <label>팀<select name="team" defaultValue={team}><option value="">전체</option>{teams.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
         <label>구분<select name="kind" defaultValue={kind ?? ""}><option value="">전체</option>{(Object.keys(LEAVE_KINDS) as LeaveKind[]).map((k) => <option key={k} value={k}>{kindLabel(k)}</option>)}</select></label>
         <label>상태<select name="status" defaultValue={status ?? ""}><option value="">전체</option>{STATUS.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>

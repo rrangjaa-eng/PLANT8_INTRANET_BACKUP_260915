@@ -18,6 +18,7 @@ import { getSettings } from "@/lib/settings";
 import { askLeave } from "./actions";
 import { CancelLeave } from "./CancelLeave";
 import { LeaveForm } from "./LeaveForm";
+import { PromoNotice } from "./PromoNotice";
 import { KindText, LeaveClosed, LeaveTabs, SignText, StatusChip, usedOf } from "./parts";
 
 export const metadata = { title: "연차" };
@@ -47,6 +48,7 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
       </div>
       <LeaveTabs me={me} at="/leave" />
       <Flash q={q} />
+      <PromoNotice me={me} />
       <Summary facts={facts} today={today} />
       <div className="stats">
         <b>휴가 사용일수</b>
@@ -93,6 +95,7 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
       {q.new === "1" && (
         <CalDialog title="연차·휴가 신청">
           <Flash q={q} />
+      <PromoNotice me={me} />
           <ActionForm action={askLeave} className="cal-form">
             <Once />
             <LeaveForm facts={facts} today={today} back={back} />

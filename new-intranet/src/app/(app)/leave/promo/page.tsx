@@ -104,14 +104,14 @@ export default async function LeavePromo({ searchParams }: { searchParams: Promi
     return { board, years, year, row, sent: await sentPapers(year, c, today), ceo: await ceoName(c), open: view ? await paperPage(view, c, today) : null, rule: q.days && row ? await companyRule(row, board.off, c, today) : null };
   });
   const stamp = { site: st.siteName, logo: logoOf(st), printed: { at: Date.now(), by: personName(me.neo_name, me.neo_id) } }, off = new Set(board.off);
-  const count = board.first.rows.length + board.second.rows.length, step: PromoStep = q.look?.startsWith("1") ? 1 : 2, look = q.look && row?.ready ? preview(row, step, today, ceo) : null;
+  const step: PromoStep = q.look?.startsWith("1") ? 1 : 2, look = q.look && row?.ready ? preview(row, step, today, ceo) : null;
   const home = years[0] === year || !years.length ? AT : to({ year: String(year) }), win = !!(open || (q.days && rule && row));
   const shown = open ? { p: paperData(open.paper), kind: q.doc === "plan" && open.paper.step === 1 && open.paper.plan_at ? "plan" as const : "paper" as const, off: open.off, stamp } : null;
   const flash = <Flash q={q} />;
   return (
     <div className="report has-print m-page">
       <div className="head"><h1>연차</h1></div>
-      <LeaveTabs me={me} at={AT} promo={count} />
+      <LeaveTabs me={me} at={AT} />
       {!win && flash}
       <Side step={1} side={board.first} today={today} />
       <Side step={2} side={board.second} today={today} />

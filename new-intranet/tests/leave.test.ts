@@ -30,9 +30,8 @@ const start = async (m: Member, d: number) => startLeave(adm, m.neo_id, { hire_d
 
 let up = false;
 async function clean() {
-  const p = likeStart("__t_lv_");
-  await exec("DELETE D FROM app_leave_day D JOIN app_leave_request R ON R.id = D.request_id WHERE R.neo_id LIKE ?", [p]);
-  for (const t of ["app_leave_request", "app_leave_lot", "app_leave_member", "fone_member"]) await exec(`DELETE FROM ${t} WHERE neo_id LIKE ?`, [p]);
+  await exec("DELETE D FROM app_leave_day D JOIN app_leave_request R ON R.id = D.request_id WHERE R.neo_id LIKE ?", [likeStart("__t_lv_")]);
+  for (const t of ["app_leave_request", "app_leave_lot", "app_leave_member", "fone_member"]) await exec(`DELETE FROM ${t} WHERE neo_id LIKE ?`, [likeStart("__t_lv_")]);
 }
 const open = (v: string) => exec("INSERT INTO app_setting (k, v, updated_at) VALUES ('leaveOn', ?, NOW()) AS n ON DUPLICATE KEY UPDATE v = n.v", [v]);
 

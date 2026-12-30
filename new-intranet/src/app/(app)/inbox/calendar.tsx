@@ -54,7 +54,7 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
   /** 그날의 휴일: 공휴일 이름과 관리팀이 추가한 휴일 */
   const offOf = (d: string) => ({ name: holidaysOf(yearOfDate(d) ?? 0).get(d) ?? "", own: off.filter((i) => i.start <= d && d <= i.end) });
   const red = (d: string, o = offOf(d)) => weekday(d) === 0 || !!o.name || o.own.length > 0;
-  const href = (i: CalItem) => (i.open === null ? null : i.kind === "행사" ? `/projects/${i.open}` : i.kind === "연차" ? `/leave/${i.open}` : `${base}&open=${i.open}`);
+  const href = (i: CalItem) => (i.paper ? `/leave/papers/${i.paper}` : i.open === null ? null : i.kind === "행사" ? `/projects/${i.open}` : i.kind === "연차" ? `/leave/${i.open}` : `${base}&open=${i.open}`);
   const onDay = (d: string) => list.filter((i) => i.start <= d && d <= i.end);
   // 휴대폰 목록: 월별은 내용이 있는 날만, 주별·일별은 모든 날
   const days = shown.filter((d) => view !== "month" || d.startsWith(ym)).map((d) => ({ d, o: offOf(d), has: onDay(d) })).filter((x) => view !== "month" || x.has.length || x.o.name || x.o.own.length || x.d === today);

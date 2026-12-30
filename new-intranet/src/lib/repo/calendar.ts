@@ -20,6 +20,7 @@ import { kindLabel, LEAVE_KINDS } from "../leaveRules";
 import { spanText } from "../leaveText";
 import { getSettings } from "../settings";
 import { leavesIn, seesLeave, type LeaveRequest } from "./leave";
+import { planDaysIn } from "./leavePromo";
 
 /** 달력에 그리는 한 건. 다른 팀 것(dim)은 날짜 칸에 이름과 팀뿐이다: 시간·메모·관련 행사·참여 직원은 서버에서 보내지 않는다 */
 export type CalItem = {
@@ -30,6 +31,8 @@ export type CalItem = {
   open: number | null;
   /** 승인 전인 연차·재택·휴가 */
   wait?: boolean;
+  /** 사용계획서에서 정한 날(본인에게만): 열 문서 번호 */
+  paper?: number;
 };
 export type CalEvent = {
   id: number; kind: CalKind; title: string; start_date: string; end_date: string; start_time: string; end_time: string;
@@ -85,7 +88,12 @@ export async function listCalendar(me: Member, from: string, to: string, c: Db =
     const see = seesEvent(me, x, myEvents.has(Number(x.id)));
     items.push({ key: `e${x.id}`, kind: x.kind, title: x.title, start: x.start_date, end: x.end_date, time: see ? showTimes(x.start_time, x.end_time) : "", team: x.kind === "일정" ? shown(x.team) : "", dim: !see, open: see ? x.id : null });
   }
-  if ((await getSettings(c)).leaveOn) for (const r of await leavesIn(from, to, c)) if (onCalendar(me, r)) items.push(leaveItem(me, r, shown(r.team)));
+  if ((await getSettings(c)).leaveOn) {
+    for (const r of await leavesIn(from, to, c)) if (onCalendar(me, r)) items.push(leaveItem(me, r, shown(r.team)));
+    // 사용계획서의 날은 본인에게만. 그날 연차를 쓰면 신청한 연차가 대신 보인다
+    for (const p of await planDaysIn(me, from, to, c)) if (p.state !== "사용")
+      items.push({ key: `plan-${p.paper_id}-${p.from}`, kind: "연차", title: `연차사용계획서${p.state === "미사용" ? " 미사용" : ""}`, start: p.from, end: p.to, time: "", team: "", dim: false, open: null, paper: p.paper_id });
+  }
   // 줄을 정하는 차례: 공지, 먼저 시작하는 것, 긴 것, 흐리지 않은 것, 시간
   const rank = (i: CalItem) => (i.kind === "공지" ? 0 : 1);
   return items.sort((a, b) => rank(a) - rank(b) || a.start.localeCompare(b.start) || b.end.localeCompare(a.end) || Number(a.dim) - Number(b.dim) || a.time.localeCompare(b.time) || a.key.localeCompare(b.key));

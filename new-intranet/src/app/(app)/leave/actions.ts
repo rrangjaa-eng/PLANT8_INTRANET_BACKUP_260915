@@ -10,10 +10,8 @@ import { firstTime, run } from "@/lib/action";
 import { keepResult } from "@/lib/once";
 import { audit } from "@/lib/audit";
 import type { Db } from "@/lib/db";
-import { isoOf, parseYmd } from "@/lib/dates";
-import { reasonMissing, resolveReason } from "@/lib/reasons";
+import { isoOf, parseYmd, yearOfDate } from "@/lib/dates";
 import { sameId, type Member } from "@/lib/roles";
-import { getSettings } from "@/lib/settings";
 import { daysText, isLeaveKind, kindLabel, leaveInput, quartersOf, type LeaveInput } from "@/lib/leaveRules";
 import { getMemberByNo } from "@/lib/repo/members";
 import {
@@ -41,7 +39,7 @@ export async function askLeave(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
     if (!(await firstTime(fd, { kept: true }))) redirect(withMsg("/leave", "이미 신청했습니다."));
-    const v = inputOf(fd), back = `/leave?year=${v.start_date.slice(0, 4)}`;
+    const v = inputOf(fd), back = `/leave?year=${yearOfDate(v.start_date)}`;
     await requestLeave(me, v, str(fd, "_plan", 8000), async (c, r) => {
       await audit(me, { kind: "leave", action: "추가", num: r.id, title: titleOf(r), after: await leaveLog(r, c) }, c);
       keepResult("신청했습니다.", back);
@@ -67,9 +65,7 @@ export async function approveLeaveAction(fd: FormData) {
 export async function rejectLeaveAction(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
-    const id = num(fd, "id"), back = backOf(fd, "/inbox"), pick = str(fd, "reason_pick", 80);
-    const reason = resolveReason(pick, text(fd, "reason", 300, "반려 사유"), (await getSettings()).rejectReasons);
-    if (!reason) throw new FormError(reasonMissing(pick, "반려 사유"));
+    const id = num(fd, "id"), back = backOf(fd, "/inbox"), reason = text(fd, "reason", 300, "반려 사유");
     if (didEnd(me, await getLeave(id), "반려", reason)) redirect(withMsg(back, "이미 반려했습니다."));
     await rejectLeave(me, id, str(fd, "_ver", 40), reason, logChange(me));
     redirect(withMsg(back, "반려했습니다."));

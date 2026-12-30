@@ -7,6 +7,7 @@ import { SegTabs } from "@/components/SegTabs";
 import { daysText, kindLabel, usedDays } from "@/lib/leaveRules";
 import { isAdminTeam, isCeo, isMgmt, type Member } from "@/lib/roles";
 import { LEAVE_CLOSED, type LeaveListed, type LeaveRequest } from "@/lib/repo/leave";
+import { promoCount } from "@/lib/repo/leavePromo";
 import { dotDate, spanText } from "@/lib/leaveText";
 
 /** 메뉴가 닫혀 있을 때 연차 화면이 보이는 것. 관리팀은 직원별 연차에서 여는 날 전에 입력할 수 있다 */
@@ -29,14 +30,15 @@ const TABS = [
   ["/leave/promo", "사용촉진", isAdminTeam],
 ] as const;
 export type LeaveTab = (typeof TABS)[number][0];
-/** 관리팀·대표에게만 보이는 탭. 볼 탭이 하나뿐인 직원에게는 그리지 않는다. promo: 사용촉진에서 보낼 직원 수 */
-export function LeaveTabs({ me, at, promo = 0 }: { me: Member; at: LeaveTab; promo?: number }) {
+/** 관리팀·대표에게만 보이는 탭. 볼 탭이 하나뿐인 직원에게는 그리지 않는다. 사용촉진에는 지금 문서를 보낼 직원 수를 붙인다 */
+export async function LeaveTabs({ me, at }: { me: Member; at: LeaveTab }) {
   const list = TABS.filter(([, , can]) => can(me));
   if (list.length < 2) return null;
+  const promo = isAdminTeam(me) ? await promoCount() : 0;
   return (
     <SegTabs>
       {list.map(([href, label]) => (
-        <Link key={href} href={href} aria-current={href === at ? "page" : undefined}>{label}{href === "/leave/promo" && promo > 0 && <> <b>{promo}</b></>}<LinkWait /></Link>
+        <Link key={href} href={href} aria-current={href === at ? "page" : undefined}>{href === "/leave/promo" && promo > 0 ? `${label} ${promo}` : label}<LinkWait /></Link>
       ))}
     </SegTabs>
   );
