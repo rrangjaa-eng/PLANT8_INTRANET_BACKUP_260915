@@ -755,6 +755,9 @@ html[data-pop] .main { padding: 10px; }
   .print-doc table.pd-sign { flex: 0 0 auto; width: 248pt; font-size: 9pt; }
   .pd-sign th, .pd-sign td { text-align: center; padding: 2pt 3pt; }
   .print-doc .pd-sign td { height: 42pt; vertical-align: middle; font-size: 8.5pt; }
+  /* 연차 신청서: 구분마다 결재란이 두 칸이나 세 칸이라 칸 폭을 페이먼트 네 칸과 같게 둔다 */
+  .leave-print table.pd-sign { width: auto; }
+  .leave-print .pd-sign th { width: 62pt; }
   /* 행사·지급 내용·입금 계좌 표: 이름 칸 두 개를 같은 폭으로 두어 세 표의 세로선이 맞는다 */
   .pd-info col.k { width: 15%; }
   .pd-notes { list-style: none; margin: 0 0 8pt; padding: 5pt 7pt; border: 1.5pt solid #000; font-size: 9.5pt; }
@@ -1579,6 +1582,7 @@ dialog:not([open]) { display: none; }
 .ask-body p { margin: 8px 0; line-height: var(--l-text); overflow-wrap: break-word; }
 .ask-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
 .ask-fields label { display: flex; flex-direction: column; gap: 4px; font-weight: 700; }
+.ask-fields > .field-view.w { grid-column: 1 / -1; }
 .ask-fields :is(input, select) { width: 100%; height: 29px; font-weight: 400; }
 .ask-lock { border: 0; margin: 0; padding: 0; min-width: 0; }
 @media screen and (max-width: 760px) { .ask-fields { grid-template-columns: minmax(0, 1fr); } }
