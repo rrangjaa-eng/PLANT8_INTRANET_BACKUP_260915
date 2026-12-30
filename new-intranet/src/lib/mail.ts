@@ -157,6 +157,30 @@ export async function sendRejectMail(p: Payment, step: string, actorName: string
   }
 }
 
+/** 연차 사용촉진 문서를 보냈다는 메일. 반려 메일과 같은 설정·기록을 쓴다(기록의 페이먼트 번호는 0). 결과는 문서에도 적는다(repo/leavePromo.noteMail) */
+export async function sendLeavePaperMail(p: { neo_id: string; name: string }, title: string, lines: readonly string[], path: string): Promise<MailResult> {
+  const s = await getSettings();
+  if (!s.mailOn) return "off";
+  const subject = `${s.mailPrefix.trim()} ${title}`.trim(), to = ((await getMemberById(p.neo_id))?.neo_mail ?? "").trim();
+  if (!to) {
+    await logMail(0, null, subject, "skipped", "직원 메일 주소가 비어 있음");
+    return "noaddr";
+  }
+  if (!smtpConfig(s)) {
+    await logMail(0, to, subject, "skipped", "SMTP 설정 없음");
+    return "nosmtp";
+  }
+  const text = [`${p.name}님,`, "", ...lines, ...(s.siteUrl ? ["", `바로가기: ${s.siteUrl.replace(/\/+$/, "")}${path}`] : []), "", `${s.siteName.trim() || "인트라넷"}에서 자동으로 보낸 메일입니다.`].join("\n");
+  try {
+    await deliver(s, to, subject, text);
+    await logMail(0, to, subject, "sent");
+    return "sent";
+  } catch (e) {
+    await logMail(0, to, subject, "failed", (mailUnsure(e) ? UNSURE : "") + errText(e));
+    return mailUnsure(e) ? "unknown" : "failed";
+  }
+}
+
 /** 시스템 설정 화면의 시험 발송. 실패하면 메일 서버가 돌려준 까닭을 그대로 돌려준다. (기록의 지급요청 번호는 0) */
 export async function sendTestMail(to: string, actorName: string): Promise<{ ok: boolean; error: string }> {
   const s = await getSettings();

@@ -46,6 +46,7 @@ const PAGES: Record<string, Level> = {
   "leave/members/[no]": "Mgmt",
   "leave/all": "Mgmt",
   "leave/promo": "AdminTeam",
+  "leave/papers/[id]": "User", // 받은 본인과 관리팀만(seesPaper)
   search: "User", // 전체 찾기: 볼 수 있는 자료만(목록 함수의 열람 범위)
   "settings/audit": "AdminTeam",
   "settings/categories": "AdminTeam",
@@ -136,6 +137,13 @@ const ACTIONS: Record<string, Level> = {
   "leave/actions giveLeave": "AdminTeam",
   "leave/actions addAdjust": "AdminTeam",
   "leave/actions saveMemo": "AdminTeam",
+  "leave/promo/actions sendPaperAction": "AdminTeam",
+  "leave/promo/actions remailPaper": "AdminTeam",
+  "leave/promo/actions saveCompanyDaysAction": "AdminTeam",
+  "leave/promo/actions givePaperAction": "AdminTeam",
+  "leave/promo/actions checkPlanAction": "AdminTeam",
+  "leave/promo/actions readPaperAction": "User",
+  "leave/promo/actions submitPlanAction": "User",
   "settings/actions testMailAction": "AdminTeam",
   "settings/actions renameTeamAction": "AdminTeam",
   "settings/categories/actions addCate1": "AdminTeam",
