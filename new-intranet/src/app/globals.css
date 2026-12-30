@@ -269,7 +269,7 @@ input[type=checkbox], input[type=radio] { height: auto; }
   input[type=checkbox]:checked { background: var(--act) var(--mark) center / 100% no-repeat; border-color: var(--act); }
   input[type=checkbox]:indeterminate { background: var(--act) var(--dash) center / 100% no-repeat; border-color: var(--act); }
   input[type=checkbox]:disabled { opacity: .55; }
-  input[type=checkbox]:disabled:not(:checked, :indeterminate) { background: var(--off-bg); }
+  input[type=checkbox]:disabled:not(:checked, :indeterminate) { background: var(--off-bg); border-color: var(--check-edge); }
   @media (forced-colors: active) { input[type=checkbox] { appearance: auto; } } /* 색을 강제로 바꾸는 화면에서는 바탕 그림이 사라져 고른 것이 안 보인다 */
 }
 /* 칸 이름의 필수·선택 표시(components/FieldName) */

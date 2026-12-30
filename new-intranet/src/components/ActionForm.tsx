@@ -4,6 +4,8 @@ import { flushSync, useFormStatus } from "react-dom";
 import { UNSAVED_RECHECK } from "@/lib/unsaved";
 import { ROUND_FIELD } from "@/lib/round";
 import { isEl, sayAgain, typedEarly } from "./formDom";
+import { markDirty } from "./dirtyForms";
+import { tellEdited } from "./keepGroup";
 
 /** 저장 폼의 전송이 끝났다는 알림(폼을 함께 보낸다) */
 export const SENT = "p8:sent";
@@ -106,7 +108,12 @@ function useTypedEarly(form: RefObject<HTMLFormElement | null>) {
     served.current = false;
     const typed = typedEarly(form.current);
     // 그리는 도중에는 한 칸씩 반영할 수 없다. 한 칸씩 반영해야 다음 칸이 앞 칸의 값을 덮지 않는다
-    if (typed.length) queueMicrotask(() => { for (const x of typed) flushSync(() => sayAgain(x)); });
+    if (typed.length) queueMicrotask(() => {
+      for (const x of typed) flushSync(() => sayAgain(x));
+      // 다시 낸 알림은 사람이 낸 것이 아니라, 저장하지 않은 내용이 있음을 따로 적고 알린다(FormKeeper 는 이 폼보다 늦게 켜질 수 있어 켜질 때 이 표시를 본다)
+      if (form.current) markDirty(form.current);
+      tellEdited(form.current);
+    });
   }, [form]);
 }
 /** 누른 단추에는 도는 동그라미가 보이고(CSS [data-wait]), 화면 읽기 프로그램은 이 말을 읽는다: 적은 것을 남기는 단추는 「저장 중」, 승인·삭제 같은 나머지는 「처리 중」 */

@@ -15,6 +15,7 @@ vi.mock("react-dom", async (real) => ({ ...(await real<typeof import("react-dom"
 vi.mock("next/navigation", () => ({ useRouter: () => at }));
 import { ActionForm } from "@/components/ActionForm";
 import { UnknownPartners } from "@/components/PartnerNames";
+import { EDITED } from "@/components/keepGroup";
 import { mount } from "./runHooks";
 
 afterEach(() => { vi.unstubAllGlobals(); at.refresh.mockClear(); });
@@ -27,13 +28,19 @@ it("저장 폼은 켜지기 전에 적은 것을 다시 알린다. 폼의 ref �
   vi.stubGlobal("HTMLSelectElement", Other);
   vi.stubGlobal("HTMLTextAreaElement", Other);
   vi.stubGlobal("window", new EventTarget());
+  const told = vi.fn();
+  window.addEventListener(EDITED, told);
+  vi.stubGlobal("location", { pathname: "/projects/new" });
+  vi.stubGlobal("document", { documentElement: { hasAttribute: () => false, toggleAttribute: () => undefined } });
   const memo = new In(), heard: string[] = [];
   memo.addEventListener("input", () => heard.push(memo.value));
-  const form = Object.assign(new EventTarget(), { elements: [memo] });
+  const form = Object.assign(new EventTarget(), { elements: [memo], dataset: {} as Record<string, string>, isConnected: true, getAttribute: () => null });
   const Busy = mount(ActionForm, {}).all().find((e) => "form" in e.props)!.type as (p: object) => unknown;
   mount(Busy, { form: { get current() { return at.layout ? null : form; } }, turn: 0, look: () => undefined });
   await rest();
   expect(heard).toEqual(["먼저 적음"]);
+  expect(form.dataset.dirty).toBe("1");
+  expect(told).toHaveBeenCalledTimes(1); // 「저장 전」 표시와 입력 보관
 });
 
 it("새 탭에서 업체를 등록하고 돌아오면 안내에서 빼고 표도 새로 읽는다. 그대로면 읽지 않는다", async () => {
