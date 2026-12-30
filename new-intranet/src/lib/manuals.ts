@@ -29,4 +29,4 @@ export const leaveManual = (me: Who): Manual | null =>
   isAdminTeam(me) ? null : { href: "/manual/leave", label: "연차", group: NEW, icon: "note", file: "new-leave.pdf", saveAs: "신규기능_연차.pdf" };
 
 /** 메뉴에 보일 안내 문서. PC 왼쪽 메뉴와 휴대폰 「전체」 메뉴가 같은 목록을 쓰고, 주소(/manual/○○)로 열 때도 이 목록에 있는 것만 연다 */
-export const manualsFor = (me: Who): Manual[] => [mainManual(me), leaveManual(me), reserveManual(me)].filter((m) => m !== null);
+export const manualsFor = (me: Who): Manual[] => [mainManual(me), reserveManual(me), leaveManual(me)].filter((m) => m !== null);
