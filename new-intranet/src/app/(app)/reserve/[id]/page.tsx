@@ -114,7 +114,7 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
                 <label>예정·확정(사용만)
                   <select name="state" defaultValue="예정"><option>예정</option><option>확정</option></select>
                 </label>
-                <label className="span2">사용 프로젝트(사용만)
+                <label className="span2">사용 프로젝트(사용만) *
                   <ProjectPick name="pro_num" options={projects} defaultValue="" empty="프로젝트 선택" />
                 </label>
                 <label className="span2">근거<input name="basis" maxLength={300} placeholder="클라이언트 메일 날짜 등" /></label>

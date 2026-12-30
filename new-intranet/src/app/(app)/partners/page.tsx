@@ -89,7 +89,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
             <SimilarNameInput label="업체명" name="company" defaultValue={edit?.company ?? ""} prefill={!edit && q.new !== "1" && (q.new ?? "").length <= PAY_COMPANY_MAX ? q.new : undefined} maxLength={Math.max(PAY_COMPANY_MAX, (edit?.company ?? "").length)} what="업체" bizNo={edit?.biz_no ?? ""}
               others={names.filter((n) => n.num !== edit?.num).map((n) => ({ num: n.num, name: n.company, note: Number(n.stopped) ? "사용 중지" : undefined, along: rename?.accounts.includes(n.num) || undefined }))}
               note={rename && renameNote(rename)} noteApart={rename && renameNote(rename.apart)} />
-            <label>사업자등록번호<input name="biz_no" defaultValue={showBizNo(edit?.biz_no)} maxLength={20} inputMode="numeric" placeholder="예: 123-45-67891" /></label>
+            <label>사업자등록번호{edit && !edit.biz_no ? "" : " *"}<input name="biz_no" defaultValue={showBizNo(edit?.biz_no)} maxLength={20} inputMode="numeric" placeholder="예: 123-45-67891" /></label>
             <label className="inline"><input type="checkbox" name="no_biz" value="1" defaultChecked={!!Number(edit?.no_biz)} /> 사업자 아님 (프리랜서 등)</label>
             <label>담당자<input name="contact_name" defaultValue={edit?.contact_name ?? ""} maxLength={Math.max(PAY_CONTACT_MAX, (edit?.contact_name ?? "").length)} /></label>
             <label>전화<input name="contact_phone" defaultValue={edit?.contact_phone ?? ""} maxLength={Math.max(PAY_CONTACT_MAX, (edit?.contact_phone ?? "").length)} /></label>
