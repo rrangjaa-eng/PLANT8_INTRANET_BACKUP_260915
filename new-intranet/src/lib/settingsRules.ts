@@ -9,6 +9,7 @@ import { checkTaxRules, DEFAULT_TAX_RULES, findRule, OTHER_INCOME, rulesOf, type
 import { josa } from "./josa";
 import { toIso, YEAR_MAX, YEAR_MIN, yearInRange } from "./dates";
 import { logError } from "./log";
+import { readLogoKey } from "./logoRules";
 
 /** 메일 서버 포트로 쓸 수 있는 값 (아무 포트로나 접속해 보는 데 쓰이지 않게) */
 export const MAIL_PORTS = [587, 465, 25] as const;
@@ -49,6 +50,8 @@ export type Settings = {
   /** 변경 기록 한 쪽 줄 수 */
   perAudit: number;
   siteName: string;
+  /** 업로드한 회사 로고의 번호와 크기(logoRules). "" = 기본 로고. 이미지는 app_logo 표 */
+  logo: string;
   /** 모든 화면 위에 보이는 관리팀 공지. "" = 없음 */
   notice: string;
   /** 공지를 보일 마지막 날(2026-12-31). "" = 지울 때까지 */
@@ -91,6 +94,7 @@ export const DEFAULTS: Settings = {
   perPartners: 30,
   perAudit: 50,
   siteName: "PLANT8",
+  logo: "",
   siteShort: "P8",
   notice: "",
   noticeUntil: "",
@@ -212,6 +216,7 @@ export function parseSettings(raw: Record<string, string>): Settings {
     perPartners: intIn(s("perPartners"), 5, 200) ?? d.perPartners,
     perAudit: intIn(s("perAudit"), 5, 200) ?? d.perAudit,
     siteName,
+    logo: readLogoKey(s("logo")) ? s("logo") : d.logo,
     notice: (s("notice") ?? "").trim(),
     noticeUntil: toIso(s("noticeUntil")),
     siteShort: (s("siteShort") ?? "").trim() || d.siteShort,
@@ -231,6 +236,7 @@ export const SECTION_KEYS = {
   payment: ["taxRules", "payDateReasons", "rejectReasons"],
   mail: ["mailOn", "smtpHost", "smtpPort", "smtpUser", "smtpPass", "mailFrom", "mailPrefix", "siteUrl"],
   login: ["sessionHours", "passMin"],
+  logo: ["logo"],
   screen: ["siteName", "siteShort", "perProjects", "perPayments", "perCards", "perPartners", "perAudit"],
 } as const satisfies Record<string, readonly (keyof Settings)[]>;
 export type SettingsSection = keyof typeof SECTION_KEYS;

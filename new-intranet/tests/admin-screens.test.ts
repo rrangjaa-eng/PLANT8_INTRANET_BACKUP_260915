@@ -2,7 +2,8 @@
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import { baseAfter } from "@/lib/keepForm";
-import { listCond, withoutFlash } from "@/lib/flashParams";
+import { FLASH_KEYS, listCond, withoutFlash } from "@/lib/flashParams";
+import { withMsg } from "@/lib/form";
 
 const read = (p: string) => fs.readFileSync(p, "utf8");
 const APP = "src/app/(app)/";
@@ -25,6 +26,21 @@ describe("휴대폰 카드", () => {
     const cells = body.match(/<td[^>]*>/g) ?? [];
     expect(cells.length).toBeGreaterThan(4);
     for (const c of cells) expect(c).toMatch(/data-l=|m-title|m-date|m-acts|m-full/);
+  });
+});
+
+describe("시스템 설정의 안내는 저장한 묶음 자리에 뜬다", () => {
+  it("안내를 붙이면 앞서 붙은 안내 칸은 모두 떼고 조건은 남긴다", () => {
+    expect(withMsg("/settings?sec=mail&year=2026&msg=a", "b")).toBe("/settings?year=2026&msg=b");
+  });
+  it("묶음 이름은 안내를 붙인 뒤에 붙인다", () => {
+    expect(read(APP + "settings/actions.ts")).toContain('`${withMsg("/settings", msg, kind)}&sec=${sec}`');
+  });
+  it("withMsg 에 넘기는 주소에는 안내 칸을 적지 않는다: 떼어져 없어진다", () => {
+    const files = (fs.readdirSync("src", { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f));
+    const lost = new RegExp(`withMsg\\([^,]*[?&](${FLASH_KEYS.join("|")})=`);
+    expect("withMsg(`/settings?sec=${sec}`, msg)").toMatch(lost);
+    expect(files.filter((f) => lost.test(read(`src/${f}`)))).toEqual([]);
   });
 });
 

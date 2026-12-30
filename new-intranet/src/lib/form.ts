@@ -108,6 +108,7 @@ export function stripMsg(path: string): string {
   return s ? `${p}?${s}` : p;
 }
 
+/** 주소에 안내를 붙인다. 앞서 붙은 안내 칸(FLASH_KEYS)은 모두 떼므로, 묶음 자리(sec)나 항목(showline)은 path 에 적지 말고 결과 뒤에 붙인다 */
 export const withMsg = (path: string, msg: string, kind: "msg" | "error" = "msg") => {
   const base = stripMsg(path);
   return `${base}${base.includes("?") ? "&" : "?"}${kind}=${encodeURIComponent(msg)}`;

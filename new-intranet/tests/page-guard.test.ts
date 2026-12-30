@@ -48,7 +48,7 @@ const PAGES: Record<string, Level> = {
   "settings/sync/after-cutover": "AdminTeam",
 };
 
-/** 내려받기 등 화면 밖 주소(route.ts)의 동작(GET·POST …)도 화면과 같이 스스로 막아야 한다. 로그인 없이 여는 주소는 두지 않는다(막지 않으면 null 이 되어 이 표와 어긋난다) */
+/** 내려받기 등 화면 밖 주소(route.ts)의 동작(GET·POST …)도 화면과 같이 스스로 막아야 한다. 로그인 없이 여는 주소는 아래 OPEN 에 까닭과 함께 적은 것뿐이다(막지 않으면 null 이 되어 이 표와 어긋난다) */
 const ROUTES: Record<string, Level> = {
   "inbox/count GET": "User",
   "settings/sync/after-cutover/csv GET": "AdminTeam",
@@ -65,6 +65,11 @@ const ROUTES: Record<string, Level> = {
   "site-notes GET": "User(401)",
   "manual GET": "User(307)",
   "manual/reserve GET": "User(307)", // 누구에게 보이는지는 lib/manuals(tests/member-records.test.ts)
+};
+
+/** 로그인 없이 여는 주소와 까닭. 여기 적은 것만 허락한다. 화면마다 보이는 자료가 아니라 로그인 전에 꼭 필요한 것만 */
+const OPEN: Record<string, string> = {
+  "../logo GET": "회사 로고: 로그인 화면에 보인다. 지금 쓰는 이미지 하나(app_logo)만 내준다",
 };
 
 const ACTIONS: Record<string, Level> = {
@@ -192,7 +197,7 @@ describe("내려받기 주소(route.ts)마다 로그인·권한 확인", () => {
       got[`${name} ${body.match(/^export async function (\w+)/)![1]}`] = levelOf(body);
   }
   it("모든 주소가 표에 있고 표의 권한으로 막는다", () => {
-    expect(got).toEqual(ROUTES);
+    expect(got).toEqual({ ...ROUTES, ...Object.fromEntries(Object.keys(OPEN).map((k) => [k, null])) });
   });
   it("안내 문서 주소는 로그인을 가장 먼저 확인하고, manualLogin 은 로그인 화면으로 보낸다", () => {
     expect(fs.readFileSync("src/lib/manualFile.ts", "utf8")).toMatch(/manualAway = \(to: string\) => new Response\(null, \{ status: 307, headers: \{ Location: to,[\s\S]*manualLogin = \(href: string\) => manualAway\(`\/login\?next=/);

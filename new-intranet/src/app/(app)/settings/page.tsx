@@ -21,6 +21,8 @@ import { won } from "@/lib/money";
 import { DateInput } from "@/components/DateInput";
 import { ActionForm } from "@/components/ActionForm";
 import { logError } from "@/lib/log";
+import { LogoPicker } from "@/components/LogoPicker";
+import { logoOf } from "@/lib/siteLogo";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "시스템 설정" };
@@ -32,6 +34,7 @@ const SECTIONS = [
   ["payment", "페이먼트"],
   ["mail", "반려 메일"],
   ["login", "로그인·비밀번호"],
+  ["logo", "회사 로고"],
   ["screen", "화면"],
   ["reserve", "리저브 메뉴"],
 ] as const;
@@ -290,13 +293,27 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </ActionForm>
       </Section>
 
+      <Section id="logo">
+        <ActionForm ver={settingsVer(st, SECTION_KEYS.logo)} action={saveSettingsAction} className="form">
+          <input type="hidden" name="section" value="logo" />
+          <LogoPicker logo={logoOf(st)} />
+          <Save />
+        </ActionForm>
+        {st.logo && (
+          <ActionForm ver={settingsVer(st, SECTION_KEYS.logo)} action={saveSettingsAction} className="mt12">
+            <input type="hidden" name="section" value="logo" />
+            <ConfirmButton className="btn" name="reset" value="Y" message="업로드한 로고를 삭제하고 기본 로고로 되돌리시겠습니까?">기본 로고로 되돌리기</ConfirmButton>
+          </ActionForm>
+        )}
+      </Section>
+
       <Section id="screen">
         <ActionForm ver={settingsVer(st, SECTION_KEYS.screen)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="screen" />
           <label className="label" htmlFor="st-siteName">화면 이름</label>
           <span>
             <input id="st-siteName" name="siteName" defaultValue={st.siteName} required maxLength={20} />
-            <small className="muted"> 왼쪽 위와 브라우저 탭에 표시되는 이름</small>
+            <small className="muted"> 브라우저 탭과 인쇄물 맨 아래에 표시되는 이름</small>
           </span>
           <label className="label" htmlFor="st-siteShort">짧은 이름</label>
           <span>
