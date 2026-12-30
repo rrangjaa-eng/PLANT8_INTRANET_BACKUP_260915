@@ -1,3 +1,4 @@
+import { logoOf } from "@/lib/siteLogo";
 import { Fragment } from "react";
 import { requireUser } from "@/lib/session";
 import { snapshot } from "@/lib/db";
@@ -41,7 +42,7 @@ async function previewView(me: Member, id: number, st: Settings) {
     <div className="report has-print m-page">
       <PrintUnsaved />
       <ReportPrint
-        site={st.siteName} printed={{ at: Date.now(), by: personName(me.neo_name, me.neo_id) }} code={listCode(p.project_name).code} info={info}
+        site={st.siteName} logo={logoOf(st)} printed={{ at: Date.now(), by: personName(me.neo_name, me.neo_id) }} code={listCode(p.project_name).code} info={info}
         lines={lines.map((l) => ({
           num: l.num, cate1: l.cate1_name ?? "", cate2: l.cate2_name ?? "", price: won(l.quo_price), qty: won(l.quo_soo), day: won(l.quo_day),
           expect: won(l.quo_expect), execute: won(l.quo_execute), benefit: won(lineBenefit(l)), company: l.company_text, remark: l.remark_text,

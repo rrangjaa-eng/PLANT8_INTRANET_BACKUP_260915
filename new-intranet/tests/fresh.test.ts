@@ -113,7 +113,12 @@ describe("잠그고 다시 확인 — 코드 검사", () => {
       "reserve/[id]/page.tsx": /ver=\{reserveVer\(/,
     };
     for (const [p, re] of Object.entries(pages)) expect(read(`src/app/(app)/${p}`), p).toMatch(re);
-    expect(read("src/app/(app)/settings/page.tsx").match(/ver=\{settingsVer\(st, SECTION_KEYS\.\w+\)\} action=\{saveSettingsAction\}/g)?.length).toBe(Object.keys(SECTION_KEYS).length);
+    // 설정: 저장 폼은 하나도 빠짐없이 지문을 보내고, 지문의 묶음과 보내는 묶음 이름이 같다(한 묶음에 폼이 둘일 수 있다: 회사 로고의 저장과 되돌리기)
+    const setPage = read("src/app/(app)/settings/page.tsx");
+    const forms = [...setPage.matchAll(/ver=\{settingsVer\(st, SECTION_KEYS\.(\w+)\)\} action=\{saveSettingsAction\}[^>]*>\s*<input type="hidden" name="section" value="(\w+)" \/>/g)];
+    expect(forms.length).toBe(setPage.match(/action=\{saveSettingsAction\}/g)?.length);
+    for (const [, keys, section] of forms) expect(section).toBe(keys);
+    expect([...new Set(forms.map((f) => f[1]))].sort()).toEqual(Object.keys(SECTION_KEYS).sort());
     expect(read("src/app/(app)/ledger/page.tsx")).toMatch(/ledgerSig\(/);
     // 숨은 지문 칸을 직접 그리는 곳은 ActionForm 하나뿐이다(직접 그리면 지문이 바뀌어도 폼이 새로 서지 않는다)
     const raw = filesUnder(path.join(ROOT, "src")).filter((f) => /name="_ver"/.test(fs.readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, ""))).map((f) => path.relative(ROOT, f));

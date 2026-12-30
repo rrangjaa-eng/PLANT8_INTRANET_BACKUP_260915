@@ -15,6 +15,7 @@ import { TAX_MODE_LABEL } from "./taxFormula";
 import { keyMarks, needsReseal, opensNow, seal, secretMark, unseal } from "./secretBox";
 import { logError } from "./log";
 import { holdSettingGate } from "./settingGate";
+import { logoText } from "./logoRules";
 
 const TTL_MS = 5000;
 
@@ -122,7 +123,7 @@ export async function saveSettings(
   patch: SettingsPatch | ((cur: Settings, c: Db) => SettingsPatch | Promise<SettingsPatch>),
   actor: Pick<Member, "neo_id" | "neo_name">,
   also: ((c: Db, cur: Settings, patch: SettingsPatch) => Promise<void>) | undefined,
-  seen: { keys: readonly (keyof Settings)[]; ver: string } | null,
+  seen: { keys: readonly (keyof Settings)[]; ver: string; stale?: string } | null,
 ): Promise<string[]> {
   const now = nowKst();
   const changed: string[] = [];
@@ -131,7 +132,7 @@ export async function saveSettings(
     changed.length = 0; // 교착으로 tx 가 다시 하면 처음부터 다시 센다
     const raw = await readRaw(c);
     const cur = parseSettings(raw);
-    if (seen) checkSeen(seen.ver, snapOf(cur, seen.keys), seen.keys);
+    if (seen) checkSeen(seen.ver, snapOf(cur, seen.keys), seen.keys, seen.stale);
     const p = typeof patch === "function" ? await patch(cur, c) : patch;
     const outside = seen ? Object.keys(p).filter((k) => !(seen.keys as readonly string[]).includes(k)) : [];
     if (outside.length) throw new Error(`설정 묶음 밖의 칸을 저장하려 함: ${outside.join(", ")}`);
@@ -165,7 +166,7 @@ export async function saveSettings(
     // 목록은 읽기 쉽게 쉼표로 잇는다
     // 지운 세금 구분은 목록 끝에 남으므로 「(지움)」을 붙인다. 예전엔 붙이지 않아 전후 글이 같아져, 지운 기록이 남지 않았다(5차 검토 79)
     const showOf = (k: keyof Settings, v: Settings[keyof Settings]) =>
-      SECRET_KEYS.has(k) ? (v ? "(있음)" : "") : Array.isArray(v) ? v.map((x) => (typeof x === "string" ? x : `${x.name}(${x.mode === "none" ? "계산 없음" : `${TAX_MODE_LABEL[x.mode]}: ${x.formula}`})${x.off ? "(삭제함)" : ""}`)).join(", ") : typeof v === "boolean" ? (v ? "켜기" : "끄기") : encodeSetting(k, v);
+      SECRET_KEYS.has(k) ? (v ? "(있음)" : "") : k === "logo" ? logoText(String(v)) : Array.isArray(v) ? v.map((x) => (typeof x === "string" ? x : `${x.name}(${x.mode === "none" ? "계산 없음" : `${TAX_MODE_LABEL[x.mode]}: ${x.formula}`})${x.off ? "(삭제함)" : ""}`)).join(", ") : typeof v === "boolean" ? (v ? "켜기" : "끄기") : encodeSetting(k, v);
     const pick = (src: Settings) =>
       Object.fromEntries(changed.map((k) => [k, showOf(k as keyof Settings, src[k as keyof Settings])]));
     const afterAll = parseSettings(await readRaw(c));

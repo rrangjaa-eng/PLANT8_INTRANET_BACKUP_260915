@@ -1,0 +1,154 @@
+/** 회사 로고: 시스템 설정에서 업로드한 이미지가 로그인 화면·위 띠·인쇄물에 함께 보인다. 이미지와 설정 값은 늘 함께 바뀐다 */
+import fs from "node:fs";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+vi.mock("@/assets/logo.png", () => ({ default: { src: "/basic.png", width: 1701, height: 298 } }));
+import { exec, one } from "@/lib/db";
+import { STALE_LOGO } from "@/lib/ver";
+import { dbUp } from "./dbUp";
+import { checkLogo, imageSize, LOGO_ACCEPT, LOGO_BIG, LOGO_BROKEN, LOGO_MAX_BYTES, LOGO_TYPE, logoText, readLogoKey } from "@/lib/logoRules";
+import { logoFrom, readLogo, storeLogo } from "@/lib/repo/logo";
+import { saveSettings, forgetSettings, getSettings, settingsVer } from "@/lib/settings";
+import { SECTION_KEYS } from "@/lib/settingsRules";
+import { logoOf } from "@/lib/siteLogo";
+import { GET } from "@/app/logo/route";
+
+const ROOT = path.resolve(__dirname, "..");
+const basic = fs.readFileSync(path.join(ROOT, "src/assets/logo.png"));
+/** 크기만 바꾼 PNG(그림 자료 없이 머리와 끝 표시만) */
+const png = (w: number, h: number, before = "") => {
+  const b = Buffer.alloc(33 + (before ? 12 : 0) + 12);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b);
+  b.writeUInt32BE(13, 8); b.write("IHDR", 12); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20);
+  if (before) b.write(before, 37);
+  b.write("IDAT", 37 + (before ? 12 : 0));
+  return Buffer.concat([b, Buffer.from([0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82])]);
+};
+const webp = (kind: string, fill: (b: Buffer) => void) => {
+  const b = Buffer.alloc(40);
+  b.write("RIFF"); b.write("WEBP", 8); b.write(kind, 12); fill(b);
+  return b;
+};
+
+describe("받는 파일", () => {
+  it("형식마다 머리 바이트에서 크기를 읽는다", () => {
+    expect(imageSize(basic)).toEqual({ w: 1701, h: 298 });
+    const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xc4, 0, 3, 9, 0xff, 0xc2, 0, 17, 8, 0, 90, 2, 88, 3]);
+    expect(imageSize(jpg)).toEqual({ w: 600, h: 90 });
+    expect(imageSize(webp("VP8X", (b) => { b.writeUIntLE(599, 24, 3); b.writeUIntLE(89, 27, 3); }))).toEqual({ w: 600, h: 90 });
+    expect(imageSize(webp("VP8L", (b) => { b[20] = 0x2f; b.writeUInt32LE(599 | (89 << 14), 21); }))).toEqual({ w: 600, h: 90 });
+    expect(imageSize(webp("VP8 ", (b) => { b.writeUInt16LE(600, 26); b.writeUInt16LE(90, 28); }))).toEqual({ w: 600, h: 90 });
+  });
+  it("SVG·PDF·이름만 PNG 인 파일, 깨진 파일은 받지 않는다", () => {
+    expect(checkLogo(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>'))).toBe(LOGO_TYPE);
+    expect(checkLogo(Buffer.from("%PDF-1.7 ..."))).toBe(LOGO_TYPE);
+    expect(checkLogo(png(600, 90).subarray(0, 12))).toBe(LOGO_BROKEN);
+    expect(checkLogo(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]))).toBe(LOGO_BROKEN); // 길이가 0 인 조각에서 돌지 않는다
+    expect(LOGO_ACCEPT).not.toMatch(/svg|pdf/);
+  });
+  it("받다가 끊겨 뒤가 잘린 파일은 받지 않는다(머리만 멀쩡하면 빈 그림으로 저장되었다)", () => {
+    for (const n of [60, 1000, basic.length - 1]) expect(checkLogo(basic.subarray(0, n)), String(n)).toBe(LOGO_BROKEN);
+    const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0, 90, 2, 88, 3, 1, 2, 3]);
+    expect(checkLogo(jpg)).toBe(LOGO_BROKEN);
+    expect(checkLogo(Buffer.concat([jpg, Buffer.from([0xff, 0xd9, 0])]))).toEqual({ mime: "image/jpeg", w: 600, h: 90 });
+    const w = webp("VP8L", (b) => { b[20] = 0x2f; b.writeUInt32LE(599 | (89 << 14), 21); });
+    w.writeUInt32LE(w.length - 8, 4);
+    expect(checkLogo(w)).toEqual({ mime: "image/webp", w: 600, h: 90 });
+    expect(checkLogo(w.subarray(0, 35))).toBe(LOGO_BROKEN);
+  });
+  it("크기·비율·움직이는 이미지·용량을 막고, 알맞은 것은 받는다", () => {
+    expect(checkLogo(basic)).toEqual({ mime: "image/png", w: 1701, h: 298 });
+    expect(checkLogo(png(1, 1))).toMatch(/너무 작습니다/);
+    expect(checkLogo(png(6000, 1000))).toMatch(/너무 큽니다/);
+    expect(checkLogo(png(1300, 100))).toMatch(/길쭉/);
+    expect(checkLogo(png(100, 300))).toMatch(/길쭉/);
+    expect(checkLogo(png(300, 300))).toMatchObject({ w: 300 });
+    expect(checkLogo(png(600, 90, "acTL"))).toMatch(/움직이는/);
+    expect(checkLogo(Buffer.concat([png(600, 90), Buffer.alloc(LOGO_MAX_BYTES)]))).toBe(LOGO_BIG);
+    expect(LOGO_MAX_BYTES).toBeLessThan(1024 * 1024); // 저장 동작이 받는 크기(Next 기본 1MB)를 넘으면 안내 없이 끊긴다
+  });
+  it("모양이 다른 설정 값은 기본 로고로 본다", () => {
+    for (const v of ["", "x", "0123456789abcdef:0x10", "../../etc:1x1"]) expect(logoOf({ logo: v, siteName: "가" })).toEqual({ src: "/basic.png", width: 1701, height: 298, name: "가" });
+    expect(readLogoKey("0123456789abcdef:600x90")).toEqual({ hash: "0123456789abcdef", w: 600, h: 90 });
+    expect(logoText("0123456789abcdef:600x90")).not.toBe(logoText("1123456789abcdef:600x90"));
+  });
+});
+
+describe("회사 이름은 로고 부품과 설정 값으로만 보인다", () => {
+  it("화면 파일에 회사 이름을 글자로 박지 않는다", () => {
+    const files = ["src/components", "src/app"].flatMap((d) => fs.readdirSync(path.join(ROOT, d), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx")).map((f) => path.join(d, f)));
+    const bad = files.filter((f) => /PLANT8/.test(fs.readFileSync(path.join(ROOT, f), "utf8").replace(/\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, "")));
+    expect(files.length).toBeGreaterThan(50);
+    expect(bad).toEqual([]);
+  });
+});
+
+describe("글자 이름이 자리를 넘지 않는다", () => {
+  const css = fs.readFileSync(path.join(ROOT, "src/app/globals.css"), "utf8");
+  it("접힌 메뉴의 짧은 이름은 석 자부터 작게 적는다", () => {
+    expect(fs.readFileSync(path.join(ROOT, "src/app/(app)/layout.tsx"), "utf8")).toContain('siteShort.length > 2 ? "short long" : "short"');
+    expect(css).toContain(".topbar .logo .short.long { font-size: var(--f-body); letter-spacing: 0; }");
+  });
+  it("인쇄물 머리의 이름은 띄어쓰기가 없어도 종이 폭에서 줄을 바꾼다", () => {
+    expect(css).toMatch(/\.pr-name > \.site-name \{[^}]*min-width: 0; overflow-wrap: anywhere;/);
+  });
+});
+
+describe("저장", () => {
+  it("겹쳐 막힌 안내는 다시 채웠다고 하지 않는다(파일 칸은 다시 채울 수 없다)", () => {
+    expect(STALE_LOGO).not.toMatch(/채웠/);
+    expect(fs.readFileSync(path.join(ROOT, "src/app/(app)/settings/actions.ts"), "utf8")).toMatch(/stale: sec === "logo" \? STALE_LOGO : undefined/);
+  });
+  const actor = { neo_id: "__t_logo", neo_name: "시험" };
+  let up = false, set: { v: string } | undefined, was: Awaited<ReturnType<typeof readLogo>>;
+  beforeAll(async () => {
+    up = await dbUp();
+    if (!up) return;
+    set = await one("SELECT v FROM app_setting WHERE k = 'logo'");
+    was = await readLogo();
+    await exec("DELETE FROM app_setting WHERE k = 'logo'");
+    await exec("DELETE FROM app_logo");
+    forgetSettings();
+  });
+  afterAll(async () => {
+    if (!up) return;
+    await exec("DELETE FROM app_setting WHERE k = 'logo'");
+    await exec("DELETE FROM app_logo");
+    if (set) await exec("INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES ('logo', ?, NOW(), 'restore')", [set.v]);
+    if (was) await exec("INSERT INTO app_logo (id, hash, mime, img, updated_at) VALUES (1, ?, ?, ?, NOW())", [was.hash, was.mime, was.img]);
+    await exec("DELETE FROM app_audit_log WHERE actor_id = ?", [actor.neo_id]);
+    forgetSettings();
+  });
+  const upload = async (b: Buffer, seen: string | null = null) => {
+    const x = await logoFrom(new File([new Uint8Array(b)], "로고.png"));
+    return saveSettings({ logo: x.key }, actor, (c) => storeLogo(c, x).then(() => {}), seen === null ? null : { keys: SECTION_KEYS.logo, ver: seen });
+  };
+  const get = (v = "") => GET(new Request(`http://x/logo${v && `?v=${v}`}`));
+
+  it("업로드하면 그 이미지가 나오고, 되돌리면 이미지도 지워져 기본 로고로 간다. 기록에 전후가 남는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    expect((await get()).headers.get("location")).toBe("/basic.png");
+    expect(await upload(basic)).toEqual(["logo"]);
+    const st = await getSettings(), x = readLogoKey(st.logo)!;
+    expect(logoOf(st)).toMatchObject({ src: `/logo?v=${x.hash}`, width: 1701, height: 298 });
+    const r = await get(x.hash);
+    expect(Buffer.from(await r.arrayBuffer()).equals(basic)).toBe(true);
+    expect([r.headers.get("content-type"), r.headers.get("cache-control")]).toEqual(["image/png", "public, max-age=31536000, immutable"]);
+    expect((await get("0000000000000000")).headers.get("cache-control")).toBe("no-store"); // 예전 화면: 지금 로고를 받되 보관하지 않는다
+    await saveSettings({ logo: "" }, actor, (c) => storeLogo(c, null).then(() => {}), null);
+    expect(await readLogo()).toBeUndefined();
+    expect((await get(x.hash)).status).toBe(307);
+    const last = await one<{ detail: string }>("SELECT detail FROM app_audit_log WHERE actor_id = ? ORDER BY id DESC LIMIT 1", [actor.neo_id]);
+    expect(last?.detail).toContain("기본 로고");
+    expect(last?.detail).toContain("업로드한 로고");
+  });
+  it("남이 먼저 바꿨으면 저장하지 않고 이미지도 그대로다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const seen = settingsVer(await getSettings(), SECTION_KEYS.logo);
+    await upload(basic);
+    const now = (await readLogo())!.hash;
+    await expect(upload(png(600, 90), seen)).rejects.toThrow();
+    expect((await readLogo())!.hash).toBe(now);
+    expect(readLogoKey((await getSettings()).logo)?.hash).toBe(now);
+  });
+});

@@ -114,8 +114,8 @@ describe("다시 채우기 — 코드 검사", () => {
     expect(src("src/components/leftOver.tsx")).not.toMatch(/new Set\(\[\.\.\.left/);
     expect(src("src/components/FormKeeper.tsx")).toMatch(/el\.labels/);
   });
-  it("휴대폰 맨 위 띠의 이름은 한 줄이고 넘치면 「…」다: 길면 본문 위로 흘렀다(5차 검토 90)", () => {
-    expect(src("src/app/globals.css")).toMatch(/line-height: var\(--top-h\); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;/);
+  it("맨 위 띠의 이름은 PC·휴대폰 모두 한 줄이고 넘치면 「…」다: 길면 본문 위로 흘렀다(5차 검토 90)", () => {
+    expect(src("src/app/globals.css")).toMatch(/^\.topbar \.logo \{ min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;/m);
   });
   it("저장하지 않은 폼 모음은 창에 하나다: 화면 조건이 바뀔 때 새로 만들면 되채운 폼이 빠졌다(5차 검토 16)", () => {
     expect(src("src/components/dirtyForms.ts")).toMatch(/^const dirty = new Set<HTMLFormElement>\(\);/m);

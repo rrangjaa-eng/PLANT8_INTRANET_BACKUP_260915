@@ -173,7 +173,6 @@ describe("고른 것의 내용을 다른 칸에 옮겨 적는 고르는 칸 (오
 const BARE_SELECT: Record<string, string> = {
   "MemberPick.tsx ": "고른 직원은 숨은 칸 member 로 보내고, 저장할 때 서버가 그 직원을 다시 본다(eventExtra.saveMembers)",
   "PayFiles.tsx ": "폼으로 보내지 않고(form=\"\") 고르는 즉시 그 파일에 저장한다",
-  "ProjectPick.tsx ": "고르던 값은 FormKeeper 가 붙이고, 저장된 프로젝트는 부르는 화면이 목록에 더한다",
   "PayeeFields.tsx picked": "고른 업체의 계좌·담당자를 옮겨 적는다. 목록이 바뀌면 다시 넣지 않는다",
   "TaxRulesEditor.tsx r.mode": "코드에 적힌 정해진 목록이라 빠지지 않고, 표 전체를 숨은 칸 하나로 보낸다",
 };

@@ -26,7 +26,7 @@ import { BASE_LOST_DO, type CutPhase, SYNC_LATE_MIN, SYNC_NEXT, syncLate, type S
  * 장부가 가리키는 예전 인트라넷 클라이언트·프로젝트는 번호가 그대로라 전환 뒤에도 이어진다(전환 전에는 새 인트라넷에서만 만든 것을 고르지 못하게 막음).
  */
 export const CUTOVER_KEEP_LIST: { label: string; tables: string[] }[] = [
-  { label: "시스템 설정", tables: ["app_setting"] },
+  { label: "시스템 설정", tables: ["app_setting", "app_logo"] },
   { label: "새 인트라넷에서 바꾼 비밀번호", tables: ["app_member_auth"] },
   { label: "변경 기록", tables: ["app_audit_log"] },
   { label: "업체에 나눠 채운 은행·계좌번호·예금주", tables: ["app_partner_account"] },

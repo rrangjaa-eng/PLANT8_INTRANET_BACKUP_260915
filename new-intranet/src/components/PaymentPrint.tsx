@@ -43,7 +43,7 @@ export function PaymentPrint(props: PrintStamp & {
   const dash = (v: string) => (v.trim() ? v : "-");
   return (
     <section className={payDense(p) ? "print-doc pay-print dense" : "print-doc pay-print"} aria-hidden="true">
-      <PrintHead title="페이먼트" sub={`P.NO ${p.no} · 등록일 ${dash(p.registered)}`} site={p.site} printed={p.printed}>
+      <PrintHead title="페이먼트" sub={`P.NO ${p.no} · 등록일 ${dash(p.registered)}`} site={p.site} logo={p.logo} printed={p.printed}>
         <table className="pd-sign">
           <thead><tr>{p.signs.map((s) => <th key={s.title}>{s.title}</th>)}</tr></thead>
           <tbody>
