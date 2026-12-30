@@ -1596,6 +1596,9 @@ dialog:not([open]) { display: none; }
 .cal-ev.cal-add, .cal-key .cal-add { background: var(--surface); color: var(--ink); border-color: var(--btn-line); }
 .cal-note { background: var(--warn-soft); color: var(--ink); }
 .cal-dim { background: var(--off-bg); color: var(--off-fg); }
+.cal-leave { background: color-mix(in srgb, var(--ok-text) 18%, var(--surface)); color: var(--ok-text); }
+.cal-key .cal-wait, .cal-ev.cal-wait, .cal-ev.at.cal-wait { background: var(--surface); border: 1px dashed var(--ok-text); font-weight: 400; } /* 승인 전: 점선. 승인되면 같은 자리에서 색이 찬다 */
+.cal-ev.cal-wait .t { color: inherit; }
 .cal-mon { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .cal-dow { padding: 6px; text-align: center; font-weight: 600; color: var(--th-fg); border-right: 1px solid var(--line); border-top: 1px solid var(--line); }
 .cal-mon .red, .cal-mon .red a, .cal-list .red, .cal-list .red a { color: var(--bad-text); }
@@ -1734,6 +1737,8 @@ dialog:not([open]) { display: none; }
   .cal-ev.cal-add { background: var(--surface); border: 1px solid var(--act); }
   .cal-ev.cal-note { border: 1px solid var(--field-on); }
   .cal-ev.cal-dim { background: var(--btn-line); }
+  .cal-ev.cal-leave { background: var(--ok-text); }
+  .cal-ev.cal-wait { background: var(--surface); border: 1px dashed var(--ok-text); }
   .inbox .cal-list { display: block; }
   .inbox .cal-list section { gap: 0; }
   .cal-list h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 14px 0 4px; font-size: var(--f-lead); }

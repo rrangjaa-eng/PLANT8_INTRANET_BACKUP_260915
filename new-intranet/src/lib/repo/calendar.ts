@@ -1,6 +1,6 @@
 /**
  * 캘린더 읽기·쓰기. 규칙은 lib/calendarRules.ts, 표는 sql/108_calendar.sql.
- * 행사일은 프로젝트에서 바로 읽는다(따로 적어 두지 않는다): 등록·수정·삭제한 것이 그대로 보인다.
+ * 행사일은 프로젝트에서, 연차·재택·휴가는 신청에서 바로 읽는다(따로 적어 두지 않는다): 등록·수정·삭제한 것이 그대로 보인다.
  */
 import type { PoolConnection } from "mysql2/promise";
 import { exec, nowKst, one, pool, rows, tx, type Db } from "../db";
@@ -16,14 +16,20 @@ import { showTimes } from "../eventTime";
 import { holdActing } from "../actorRole";
 import { CAL_MEMBER, holdPicked, joined, joinedBy, memberNames, membersOf, projectTimes, PROJECT_MEMBER, saveMembers } from "./eventExtra";
 import { calKinds, editsEvent, seesEvent, type CalKind } from "../calendarRules";
+import { kindLabel, LEAVE_KINDS } from "../leaveRules";
+import { spanText } from "../leaveText";
+import { getSettings } from "../settings";
+import { leavesIn, seesLeave, type LeaveRequest } from "./leave";
 
 /** 달력에 그리는 한 건. 다른 팀 것(dim)은 날짜 칸에 이름과 팀뿐이다: 시간·메모·관련 행사·참여 직원은 서버에서 보내지 않는다 */
 export type CalItem = {
-  key: string; kind: "행사" | CalKind; title: string; start: string; end: string; time: string;
+  key: string; kind: "행사" | "연차" | CalKind; title: string; start: string; end: string; time: string;
   /** 보여 줄 팀 이름. 우리 팀 것이면 "" */
   team: string; dim: boolean;
-  /** 프로젝트 번호(행사) 또는 일정 번호. 열 수 없는 것이면 null */
+  /** 프로젝트 번호(행사), 신청 번호(연차) 또는 일정 번호. 열 수 없는 것이면 null */
   open: number | null;
+  /** 승인 전인 연차·재택·휴가 */
+  wait?: boolean;
 };
 export type CalEvent = {
   id: number; kind: CalKind; title: string; start_date: string; end_date: string; start_time: string; end_time: string;
@@ -46,7 +52,15 @@ export const CAL_PATH = "/inbox?tab=cal";
 export const NOT_MINE = "이 일정을 수정·삭제할 권한이 없습니다.";
 const gone = (id: number) => new GoneForm(CAL_GONE, `${CAL_PATH}&open=${id}`, CAL_PATH);
 
-/** 이 기간(from~to, 끝 포함)에 걸친 행사와 추가한 일정·공지·휴일 */
+/** 연차·재택·휴가를 캘린더에서 보는 사람: 본인, 같은 팀, 관리팀·대표. 다른 팀에는 흐리게도 보내지 않는다. 신청 내용은 seesLeave 인 사람만 연다 */
+const onCalendar = (me: Member, r: LeaveRequest) => seesLeave(me, r) || (!!roleOf(me).team && sameName(roleOf(me).team, r.team));
+/** 이름과 구분뿐이다: 사유는 보내지 않고, 병가·경조휴가·기타휴가는 모두 「휴가」로만 적는다 */
+const leaveItem = (me: Member, r: LeaveRequest, team: string): CalItem => ({
+  key: `leave-${r.id}`, kind: "연차", title: `${r.name} ${LEAVE_KINDS[r.kind].group === "휴가" ? "휴가" : kindLabel(r.kind)}`, start: r.start_date, end: r.end_date,
+  time: r.start_time ? spanText(r.start_time).replace("~", "-") : "", team, dim: false, open: seesLeave(me, r) ? r.id : null, wait: r.status === "대기",
+});
+
+/** 이 기간(from~to, 끝 포함)에 걸친 행사, 추가한 일정·공지·휴일, 연차·재택·휴가 */
 export async function listCalendar(me: Member, from: string, to: string, c: Db = pool()): Promise<CalItem[]> {
   const mine = roleOf(me).team;
   const shown = (team: string) => (mine && sameName(roleTeam(team), mine) ? "" : roleTeam(team) || "팀 없음");
@@ -71,6 +85,7 @@ export async function listCalendar(me: Member, from: string, to: string, c: Db =
     const see = seesEvent(me, x, myEvents.has(Number(x.id)));
     items.push({ key: `e${x.id}`, kind: x.kind, title: x.title, start: x.start_date, end: x.end_date, time: see ? showTimes(x.start_time, x.end_time) : "", team: x.kind === "일정" ? shown(x.team) : "", dim: !see, open: see ? x.id : null });
   }
+  if ((await getSettings(c)).leaveOn) for (const r of await leavesIn(from, to, c)) if (onCalendar(me, r)) items.push(leaveItem(me, r, shown(r.team)));
   // 줄을 정하는 차례: 공지, 먼저 시작하는 것, 긴 것, 흐리지 않은 것, 시간
   const rank = (i: CalItem) => (i.kind === "공지" ? 0 : 1);
   return items.sort((a, b) => rank(a) - rank(b) || a.start.localeCompare(b.start) || b.end.localeCompare(a.end) || Number(a.dim) - Number(b.dim) || a.time.localeCompare(b.time) || a.key.localeCompare(b.key));
