@@ -5,6 +5,7 @@ import { getSettings } from "@/lib/settings";
 import { idOf, sp } from "@/lib/form";
 import { kstTodayIso } from "@/lib/dates";
 import { shownName } from "@/lib/projectCode";
+import { moveDay } from "@/lib/reserveRules";
 import { clientChoices, manualReserveLines, projectChoices, sameBillList } from "@/lib/repo/reserve";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
@@ -30,8 +31,9 @@ export default async function NewReserveBill({ searchParams }: { searchParams: P
   const [clients, projects, manual, same, after] = await Promise.all([clientChoices(), projectChoices(), manualReserveLines(), sameBillList(), cutoverDone()]);
   const moved = idOf(q.moved);
   const from = manual.find((m) => m.pro_num === moved);
-  // 전환 뒤에는 계산서 한 장(발행일 하나)씩 이관한다: 아직 이관하지 않은 첫 발행일과 그 날짜 항목의 합을 채운다
-  const items = !from ? [] : after ? from.rest.filter((i) => i.date === from.rest[0].date) : from.items;
+  // 전환 뒤에는 계산서 한 장(발행일 하나)씩 이관한다: 「이관」이 정해 준 항목(line)과 그 발행일의 합을 채운다. 주소에 적혀 있어 저장이 거절되거나 그사이 다른 사람이 이관해도 다른 항목으로 바뀌지 않는다
+  const day = !from || !after ? undefined : q.line === undefined ? from.rest[0]?.day : moveDay(q.line);
+  const items = !from ? [] : after ? from.items.filter((i) => i.day === day) : from.items;
   const fromSum = items.reduce((s, i) => s + i.amount, 0);
   return (
     <>
@@ -39,6 +41,7 @@ export default async function NewReserveBill({ searchParams }: { searchParams: P
       <Flash q={q} />
       <ActionForm data-keep={`bill-new:${moved || ""}`} action={saveBill} className="panel form-grid">
         <Once />
+        {from && day !== undefined && <input type="hidden" name="moved_day" value={`${from.pro_num}:${day}`} />}
         <input type="hidden" name="back" value="/reserve/new" />
         <fieldset className="fields">
           <legend>계산서</legend>

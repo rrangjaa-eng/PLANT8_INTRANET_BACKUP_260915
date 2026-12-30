@@ -295,30 +295,33 @@ export const isManualReserve = async (proNum: number, db: Db = pool()): Promise<
  * 기존 수기 입력분 찾기(12-24 결정 「장부에 이관만」): 2026년 이후 번호의 프로젝트 가운데 행사명에 Reserve·리저브가 든 것과 계산서 줄.
  * 2025 프로젝트는 건드리지 않기로 해서 뺀다. 이관했는지는 계산서의 moved_from(이관한 예전 프로젝트)으로 본다.
  * 전환 뒤에는 이관한 다음 행사명을 바꾼 프로젝트도, 이관한 날까지 발행한 줄이나 발행일이 없는 줄이 남아 있으면 보인다: 빠지면 같은 매출이 두 번 들어간 것을 알 수 없다.
- * (발행일을 고쳐 이관할 수 있어 발행일이 같은지로는 고르지 않는다. 이관한 뒤에 발행한 계산서는 바꾼 행사의 것이다)
+ * (이관한 뒤에 발행한 계산서는 바꾼 행사의 것이라 이관할 항목으로 보지 않는다)
+ * 어느 항목을 이관했는지는 계산서의 moved_day(이관한 항목의 발행일, 없는 항목은 "")로 본다. 계산서의 발행일은 고쳐 등록할 수 있어 견주지 않는다.
  */
-export type ManualLine = ProjectRef & { client: string | null; items: (InvoiceItem & { amount: number })[]; moved: number; moved_n: number; /** 아직 이관하지 않은 발행일의 항목(이관할 때 먼저 채울 것) */ rest: (InvoiceItem & { amount: number })[] };
+/** day: 발행일(YYYY-MM-DD). 발행일이 없는 항목은 "" */
+export type ManualItem = InvoiceItem & { amount: number; day: string };
+export type ManualLine = ProjectRef & { client: string | null; items: ManualItem[]; moved: number; moved_n: number; /** 아직 이관하지 않은 항목(이관할 때 먼저 채울 것) */ rest: ManualItem[] };
 export async function manualReserveLines(db: Db = pool()): Promise<ManualLine[]> {
   const list = await rows<Record<string, unknown>>(
     `SELECT p.pro_num, p.project_name, p.subteam, p.common_project, p.client_kor, p.invoice_money, p.invoice_date, p.invoice_price, ${invoiceExtraSql("p.")} AS invoice_extra,
             (SELECT COALESCE(SUM(b.total), 0) FROM app_reserve_bill b WHERE b.moved_from = p.pro_num) moved,
             (SELECT COUNT(*) FROM app_reserve_bill b WHERE b.moved_from = p.pro_num) moved_n,
-            (SELECT GROUP_CONCAT(DISTINCT DATE_FORMAT(b.issue_date, '%Y-%m-%d')) FROM app_reserve_bill b WHERE b.moved_from = p.pro_num) moved_dates,
+            (SELECT GROUP_CONCAT(DISTINCT COALESCE(b.moved_day, DATE_FORMAT(b.issue_date, '%Y-%m-%d'))) FROM app_reserve_bill b WHERE b.moved_from = p.pro_num) moved_days,
             (SELECT DATE_FORMAT(MAX(b.created_at), '%Y-%m-%d') FROM app_reserve_bill b WHERE b.moved_from = p.pro_num) moved_at, (${MANUAL}) named
      FROM fone_project p
      WHERE (${MANUAL}) OR (${AFTER} AND EXISTS (SELECT 1 FROM app_reserve_bill b WHERE b.moved_from = p.pro_num))
      ORDER BY p.project_name, p.pro_num`,
     [], db,
   );
-  const iso = (i: InvoiceItem) => { const d = parseYmd(i.date); return d ? isoOf(d) : ""; };
   return list.flatMap((r) => {
-    const items = invoiceItems(r as never).map((i) => ({ ...i, amount: leadingAmount(i.money) }));
-    const dates = String(r.moved_dates ?? "").split(",");
-    if (!num(r.named) && !items.some((i) => iso(i) <= String(r.moved_at ?? ""))) return [];
+    const items = invoiceItems(r as never).map((i) => { const d = parseYmd(i.date); return { ...i, amount: leadingAmount(i.money), day: d ? isoOf(d) : "" }; });
+    const done = r.moved_days === null ? [] : String(r.moved_days).split(",");
+    const own = num(r.named) ? items : items.filter((i) => i.day <= String(r.moved_at ?? ""));
+    if (!num(r.named) && !own.length) return [];
     return [{
       pro_num: num(r.pro_num), project_name: (r.project_name as string | null) ?? null, subteam: (r.subteam as string | null) ?? null,
       common_project: (r.common_project as string | null) ?? null, gone: 0, client: (r.client_kor as string | null) ?? null,
-      items, moved: num(r.moved), moved_n: num(r.moved_n), rest: items.filter((i) => !dates.includes(iso(i))),
+      items, moved: num(r.moved), moved_n: num(r.moved_n), rest: own.filter((i) => !done.includes(i.day)),
     }];
   });
 }
@@ -367,7 +370,18 @@ async function lockRefs(c: Db, projects: Ref[], clientNum?: number) {
 
 export type ReserveInput = { po_no: string; amount: number; from_pro_num: number | null; memo: string };
 /** moved_from: 기존 수기 입력분이 있는 예전 리저브 프로젝트의 계산서 줄을 이관한 것이면 그 프로젝트 */
-export type BillInput = { client_num: number; issue_date: string; total: number; memo: string; moved_from: number | null };
+export type BillInput = { client_num: number; issue_date: string; total: number; memo: string; moved_from: number | null; /** 이관한 항목의 발행일(ManualItem.day). 「이관」으로 열어 등록할 때만 있다 */ moved_day?: string };
+
+/**
+ * 이 계산서가 이관한 항목의 발행일. 「이관」으로 열었으면 그 항목이다. 「이관 원본 프로젝트」만 고른 것은 발행일이 같은 항목, 없으면 하나 남은 항목으로 본다.
+ * 그래도 정할 수 없으면 null(그 프로젝트는 「일부 미이관」으로 남는다). 전환 전에는 적지 않는다
+ */
+async function movedDayOf(c: Db, b: BillInput): Promise<string | null> {
+  if (!b.moved_from || !(await cutoverDone(c))) return null;
+  if (b.moved_day !== undefined) return b.moved_day;
+  const left = new Set((await manualReserveLines(c)).find((m) => m.pro_num === b.moved_from)?.rest.map((i) => i.day));
+  return left.has(b.issue_date) ? b.issue_date : left.size === 1 ? [...left][0] : null;
+}
 
 /** 계산서 1장과 그 첫 PO별 리저브(들)를 한 번에. ok: 같은 계산서가 아니라고 표시한 값(sameMark, 전환 뒤에만 묻는다) */
 export async function insertBill(me: Who, b: BillInput, reserves: ReserveInput[], alsoDo: (c: PoolConnection, billId: number, ids: number[]) => Promise<unknown>, ok = ""): Promise<number> {
@@ -383,8 +397,8 @@ export async function insertBillIn(c: PoolConnection, me: Who, b: BillInput, res
   if (why) throw new FormError(why);
   const now = nowKst();
   const made = await exec(
-    "INSERT INTO app_reserve_bill (client_num, issue_date, total, memo, moved_from, by_id, by_name, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
-    [b.client_num, b.issue_date, b.total, b.memo, b.moved_from, me.neo_id, me.neo_name ?? "", now, now], c,
+    "INSERT INTO app_reserve_bill (client_num, issue_date, total, memo, moved_from, moved_day, by_id, by_name, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+    [b.client_num, b.issue_date, b.total, b.memo, b.moved_from, await movedDayOf(c, b), me.neo_id, me.neo_name ?? "", now, now], c,
   );
   const ids: number[] = [];
   for (const r of reserves) ids.push(await addReserveIn(c, me, made.insertId, r, now));
@@ -430,6 +444,8 @@ export async function updateBill(id: number, seen: string, b: BillInput, alsoDo:
     const have = await rows<{ amount: number }>("SELECT amount FROM app_reserve WHERE bill_id = ? FOR UPDATE", [id], c);
     const why = checkSplit(b.total, have.map((x) => num(x.amount)));
     if (why) throw new FormError(why);
+    // 이관 원본이 그대로면 이관한 항목도 그대로다(발행일을 고쳐도 바뀌지 않는다)
+    if (b.moved_from !== before.moved.pro_num) await exec("UPDATE app_reserve_bill SET moved_day = ? WHERE id = ?", [await movedDayOf(c, b), id], c);
     await exec("UPDATE app_reserve_bill SET client_num = ?, issue_date = ?, total = ?, memo = ?, moved_from = ?, updated_at = ? WHERE id = ?", [b.client_num, b.issue_date, b.total, b.memo, b.moved_from, nowKst(), id], c);
     await alsoDo(c, before);
   });

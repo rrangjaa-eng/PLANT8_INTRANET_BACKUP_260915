@@ -7,7 +7,7 @@ import { qs, sp, idOf } from "@/lib/form";
 import { won } from "@/lib/money";
 import { showDate } from "@/lib/dates";
 import { shownName } from "@/lib/projectCode";
-import { moveStateOf, statusOf } from "@/lib/reserveRules";
+import { moveStateOf, moveUrl, statusOf } from "@/lib/reserveRules";
 import { cutoverDone } from "@/lib/cutover";
 import { clientSums, ledgerTotals, listReserves, manualReserveLines, orphanCounts, projectSums } from "@/lib/repo/reserve";
 import { SegTabs } from "@/components/SegTabs";
@@ -178,7 +178,7 @@ async function ManualTab() {
                   <td className="n">{won(sum)}</td>
                   <td className="n">{noted ? won(noted) : "-"}</td>
                   <td>{state === "이관 완료" || state === "이관할 항목 없음" ? state : <span className="error">{state}</span>}</td>
-                  <td>{((state !== "이관할 항목 없음" && p.moved_n === 0) || state === "일부 미이관") && <Link className="btn mini" href={"/reserve/new" + qs({ moved: p.pro_num })}>이관</Link>}{(state === "계산서 항목 정리 필요" || state === "일부 미이관") && <Link className="btn mini" href={`/projects/${p.pro_num}/edit`}>계산서 수정</Link>}</td>
+                  <td>{((state !== "이관할 항목 없음" && p.moved_n === 0) || state === "일부 미이관") && <Link className="btn mini" href={moveUrl(p.pro_num, after ? p.rest[0]?.day : undefined)}>이관</Link>}{(state === "계산서 항목 정리 필요" || state === "일부 미이관") && <Link className="btn mini" href={`/projects/${p.pro_num}/edit`}>계산서 수정</Link>}</td>
                 </tr>
               );
             })}

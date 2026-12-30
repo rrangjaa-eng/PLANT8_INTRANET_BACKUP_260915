@@ -18,11 +18,16 @@ import { removalEffect, RESERVE_MAX, SAME_OK, USE_KINDS, USE_STATES, type UseKin
 import {
   addReserve, addUse, deleteBill, deleteReserve, deleteUse, fixUse, getReserve, insertBill, needBill, needReserve, sameInvoiceLine, setUseState, updateBill, updateReserve,
   type Bill, type BillInput, type Reserve, type ReserveInput,
-  getBill, listReserves,
+  listReserves,
 } from "@/lib/repo/reserve";
 
 const money = (fd: FormData, k: string, label: string, min = 1) => intOf(fd.get(k), label, { min, max: RESERVE_MAX });
 
+/** 「이관」으로 연 화면이 보내는 「프로젝트:항목의 발행일」. 이관 원본 프로젝트를 다른 것으로 바꿨으면 쓰지 않는다 */
+function movedDay(fd: FormData, pro: number | null): Pick<BillInput, "moved_day"> {
+  const m = /^(\d+):(\d{4}-\d{2}-\d{2})?$/.exec(str(fd, "moved_day", 30));
+  return m && Number(m[1]) === pro ? { moved_day: m[2] ?? "" } : {};
+}
 function billOf(fd: FormData): BillInput {
   const client_num = num(fd, "client_num");
   if (!client_num) throw new FormError("클라이언트를 선택해 주세요.");
@@ -57,7 +62,7 @@ export async function saveBill(fd: FormData) {
     if (!(await firstTime(fd))) redirect(withMsg("/reserve?tab=each", "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
     const b = billOf(fd);
     const r = reserveOf(fd);
-    const id = await insertBill(me, b, [r], async (c, billId, ids) => {
+    const id = await insertBill(me, { ...b, ...movedDay(fd, b.moved_from) }, [r], async (c, billId, ids) => {
       await audit(me, { kind: "reserve", action: "추가", num: billId, pro: b.moved_from, title: "리저브 계산서", after: b }, c);
       await audit(me, { kind: "reserve", action: "추가", num: ids[0], pro: r.from_pro_num, title: `PO별 리저브 ${r.po_no}`.trim(), after: { bill_id: billId, ...r } }, c);
       keepResult("등록했습니다.", `/reserve/bill/${billId}`);
@@ -111,9 +116,9 @@ export async function saveReserve(fd: FormData) {
     if (id) {
       await updateReserve(id, str(fd, "_ver", 40), r, async (c, before) => {
         await audit(me, { kind: "reserve", action: "수정", num: id, pro: r.from_pro_num, title: `PO별 리저브 ${r.po_no}`.trim(), before: reserveWas(before), after: r }, c);
-        said = await cutNote(before.amount - r.amount, before.from_pro_num ?? (await getBill(before.bill_id, c))?.moved.pro_num, c);
+        // 배정액만 줄이면 그 금액은 계산서에 남아 있다. 줄인 금액 안내는 계산서 금액을 줄일 때만 한다(editBill)
       });
-      redirect(withMsg(back, said));
+      redirect(withMsg(back, "저장했습니다."));
     }
     await addReserve(me, billId, str(fd, "_ver", 40), r, async (c, newId) => {
       await audit(me, { kind: "reserve", action: "추가", num: newId, pro: r.from_pro_num, title: `PO별 리저브 ${r.po_no}`.trim(), after: { bill_id: billId, ...r } }, c);

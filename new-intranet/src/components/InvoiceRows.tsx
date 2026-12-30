@@ -7,7 +7,7 @@ import { newOnceToken } from "@/lib/onceToken";
 import { AmountInput } from "./AmountInput";
 import { ClashNote } from "./ClashNote";
 import { useEffect, useRef, useState } from "react";
-import { REFILLED } from "./ActionForm";
+import { CLIENT_SET } from "./ActionForm";
 import { SameBillBox } from "./SameBills";
 import { SAME_LABEL, sameBills, sameMark, type SameBill } from "@/lib/reserveRules";
 import { useKeptValue } from "./keepGroup";
@@ -54,7 +54,7 @@ export function InvoiceRows({ rows, advance = [], amountOnly = false, cut, moveH
   // 메모가 적힌 채 저장된 금액의 칸은 글자를 받는다: 숫자만 받는 칸에 넣으면 고치지 않은 옛 값이 잘못된 값으로 표시된다
   const plain = (i: number, money: string) => amountOnly && !hasMemo(rows[i]?.money) && !rows.some((r) => r.money === money && hasMemo(money));
   const [cutOn, setCutOn] = useState(false);
-  // 발행일은 줄에서, 클라이언트는 같은 폼의 칸에서 읽는다
+  // 발행일은 줄에서, 클라이언트는 같은 폼의 칸에서 읽는다(ClientFields 가 바뀔 때마다 알린다)
   const [client, setClient] = useState("");
   const add = useRef<HTMLDivElement>(null), on = !!cut;
   useEffect(() => {
@@ -62,12 +62,8 @@ export function InvoiceRows({ rows, advance = [], amountOnly = false, cut, moveH
     if (!on || !form) return;
     const again = () => { const e = form.elements.namedItem("client"); setClient(e instanceof HTMLSelectElement || e instanceof HTMLInputElement ? e.value : ""); };
     again();
-    window.addEventListener(REFILLED, again);
-    for (const e of ["input", "change"]) form.addEventListener(e, again);
-    return () => {
-      window.removeEventListener(REFILLED, again);
-      for (const e of ["input", "change"]) form.removeEventListener(e, again);
-    };
+    form.addEventListener(CLIENT_SET, again);
+    return () => form.removeEventListener(CLIENT_SET, again);
   }, [on]);
   const same = (r: Row) => (cut && r.cut?.trim() ? sameBills(cut.list, { client_code: client, date: r.date, pros: [cut.pro] }) : []);
   const cutting = !!cut && (cutOn || list.some((r) => r.cut?.trim() || r.po?.trim()));

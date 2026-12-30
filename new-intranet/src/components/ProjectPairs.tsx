@@ -5,6 +5,7 @@ import { yes } from "@/lib/flags";
 import { PO_ASK, PO_ONE_MAX, poJoin, poList, poOf, samePo, type Po } from "@/lib/po";
 import { DATE_RANGE, showDate } from "@/lib/dates";
 import { sameClient, sameDates, type ClientPick, type DatePair } from "@/lib/sameSaved";
+import { CLIENT_SET } from "./ActionForm";
 import { AskDialog } from "./AskDialog";
 import { ClashNote } from "./ClashNote";
 import { DateInput } from "./DateInput";
@@ -122,6 +123,7 @@ export function ClientFields(props: ClientPick & { clients: Item[]; gone?: strin
     setSaid(`「${it.name}」 ${r.msg} 이 프로젝트의 클라이언트로 선택해 두었습니다. 프로젝트는 아직 저장 전입니다.`);
   }, (r) => add(r.taken ?? []));
   useEffect(() => { if (said) sel.current?.focus(); }, [said]);
+  useEffect(() => { sel.current?.form?.dispatchEvent(new Event(CLIENT_SET)); }, [val.client]);
   const full = nameOf(val.client);
   return (
     <>

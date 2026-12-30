@@ -85,11 +85,15 @@ export const USE_SETTLED = "대표가 완료 승인한 프로젝트의 사용 �
 
 /**
  * 이관 상태(「기존 수기 입력분」 탭): 예전 리저브 프로젝트의 계산서 줄이 장부로 옮겨졌는가. noted: 이관한 계산서 합계, count: 이관한 계산서 수, sum: 지금 프로젝트 계산서 칸의 합계
- * 전환 뒤에는 이관한 다음 프로젝트 계산서 칸을 비워야 끝난다. 발행일이 여러 개면 하나씩 이관하므로, 남은 발행일이 있으면 「일부 미이관」이다. 남겨 두면 같은 매출이 계산서 칸과 「리저브 사용」에 두 번 들어간다. 사용분을 덜어 냈던 줄을 원래 금액으로 이관했으면 옮긴 금액이 남은 줄보다 많다.
+ * 전환 뒤에는 이관한 다음 프로젝트 계산서 칸을 비워야 끝난다. 발행일이 여러 개면 하나씩 이관하므로, 이관하지 않은 항목이 있으면 「일부 미이관」이다. 남겨 두면 같은 매출이 계산서 칸과 「리저브 사용」에 두 번 들어간다. 사용분을 덜어 냈던 줄을 원래 금액으로 이관했으면 옮긴 금액이 남은 줄보다 많다.
  */
 export type MoveState = "이관할 항목 없음" | "일부 미이관" | "미이관" | "이관 완료" | "금액 다름" | "계산서 항목 정리 필요";
-export const moveStateOf = (o: { noted: number; count: number; sum: number; after: boolean; /** 아직 이관하지 않은 발행일의 항목이 남았나 */ rest?: boolean }): MoveState =>
+export const moveStateOf = (o: { noted: number; count: number; sum: number; after: boolean; /** 아직 이관하지 않은 항목이 남았나 */ rest?: boolean }): MoveState =>
   o.count === 0 ? (o.after && o.sum === 0 ? "이관할 항목 없음" : "미이관") : !o.after ? (o.noted === o.sum ? "이관 완료" : "금액 다름") : o.sum === 0 ? "이관 완료" : o.rest ? "일부 미이관" : o.noted < o.sum ? "금액 다름" : "계산서 항목 정리 필요";
+
+/** 「이관」 화면의 주소: 프로젝트와 이관할 항목의 발행일. 발행일이 없는 항목은 none */
+export const moveUrl = (pro: number | null, day?: string) => `/reserve/new?moved=${pro ?? ""}${day === undefined ? "" : `&line=${day || "none"}`}`;
+export const moveDay = (line: string) => (line === "none" ? "" : line);
 
 export type ReserveStatus = "지정 대기" | "잔액 지정 대기" | "소진";
 /** PO별 리저브 상태(화면 글자). 잔액이 있으면 늘 지정 대기다. left: 잔액, useCount: 사용 내역 수 */

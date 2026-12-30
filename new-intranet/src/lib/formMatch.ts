@@ -13,7 +13,7 @@ export const FORM_KEYS = new Set([
 /** 숨은 칸이지만 폼을 가리는 데 쓰지 않는 것: 돌아갈 곳, 화면이 열 때 본 값, 사용자가 고르는 대로 바뀌는 값 */
 export const NOT_KEYS = new Set([
   "l_num", "l_ver", "l_cate1_text", "n_cate1_text", "back", "next", "was", "note", "dump_ref", "taxRules", "cate1_text", "cate2", "cate2_text", "gubun", "sort", "dir", "tab", "event_num",
-  "view", "returned", "any", "find", "search", "company", "client_id", "fp", "seen", "l_dirty", "n_once", "invoice_once", "invoice_ok", "ref", "editor",
+  "view", "returned", "any", "find", "search", "company", "client_id", "fp", "seen", "l_dirty", "n_once", "invoice_once", "invoice_ok", "moved_day", "ref", "editor",
   "seen_day", // 캘린더: 저장한 뒤 돌아갈 보던 날
   "kind", // 캘린더: 고를 종류가 하나뿐일 때만 숨은 칸이다. 어느 일정인지는 id 가 말한다
   "key", // 연차 부여: 화면이 열 때 본 부여할 연차

@@ -25,11 +25,11 @@ import { exec, one, pool, rows } from "@/lib/db";
 import { billedTotalOf, billedTotalSql, invoiceItems, invoiceTotalOf } from "@/lib/invoices";
 import { newOnceToken } from "@/lib/onceToken";
 import { getProject, listProjects, projectSeen, PROJECT_VER, rejectProject, setProjectFlag } from "@/lib/repo/projects";
-import { addUse, billVer, deleteUse, fixUse, getBill, getReserve, insertBill, listReserves, listUses, manualReserveLines, projectUses, reserveTargetVer, sameBillList, setUseState, verOfUse } from "@/lib/repo/reserve";
+import { addUse, billVer, deleteUse, fixUse, getBill, getReserve, insertBill, insertBillIn, listReserves, listUses, manualReserveLines, projectUses, reserveTargetVer, sameBillList, setUseState, verOfUse } from "@/lib/repo/reserve";
 import { closeBlock, moveStateOf, SAME_OK, sameBills, sameLeft, sameMark, type SameBill } from "@/lib/reserveRules";
 import type { Member } from "@/lib/roles";
 import { applySchema } from "@/lib/schema";
-import { readSettingsNow, saveSettings } from "@/lib/settings";
+import { inMenuLock, readSettingsNow, saveSettings } from "@/lib/settings";
 import { verOf } from "@/lib/ver";
 import { dropClient, makeClient } from "./clientFixture";
 import { dbUp } from "./dbUp";
@@ -422,6 +422,66 @@ describe("리저브 2단계 (로컬 DB)", () => {
       expect(await rest()).toEqual([1000, 2000, 3000]);
       expect((await moveIt(3000)).error).toBe("");
       expect(await rest()).toEqual([3000]);
+    });
+    describe("이관한 항목은 계산서에 적어 둔 것으로 본다(계산서의 발행일로 짐작하지 않는다)", () => {
+      const lines = (dates: string[]) => exec("UPDATE fone_project SET project_name = '[26997] __t이단계 리저브', invoice_money = ?, invoice_date = ?, invoice_price = ? WHERE pro_num = ?",
+        [JSON.stringify(dates.map((_, i) => String((i + 1) * 1000))), JSON.stringify(dates), dates.length * 1000, pro]);
+      const rest = async () => (await manualReserveLines()).find((x) => x.pro_num === pro)!.rest.map((i) => i.amount);
+      /** 「이관」으로 연 화면이 보내는 것 */
+      const move = async (day: string, date: string, from = pro) =>
+        act(saveBill, { client_num: String(cli), issue_date: date, total: "1000", amount: "1000", bill_memo: "", memo: "", po_no: "", from_pro_num: "", moved_from: String(pro), moved_day: `${from}:${day}`, [SAME_OK]: await checked(date) }, (fd) => { const t = newOnceToken(); tokens.push(t); fd.set("_once", t); });
+      it("발행일이 없는 항목만 있어도 이관할 항목으로 나오고, 이관하면 남지 않는다", async (ctx) => {
+        if (!up) return ctx.skip();
+        await lines([""]);
+        expect(await rest()).toEqual([1000]);
+        expect((await move("", "2026-12-07")).error).toBe("");
+        expect(await rest()).toEqual([]);
+      });
+      it("발행일이 있는 항목과 없는 항목이 섞여 있고, 발행일을 고쳐 이관해도 하나씩 줄어든다. 나중에 계산서의 발행일을 고쳐도 그대로다", async (ctx) => {
+        if (!up) return ctx.skip();
+        await lines(["2026.11.20", "", "2026.12.01"]);
+        expect((await move("2026-11-20", "2026-12-01")).error).toBe("");
+        expect(await rest()).toEqual([2000, 3000]);
+        const id = (await mine())[0].bill_id;
+        expect((await act(editBill, { id: String(id), _ver: billVer((await getBill(id))!), client_num: String(cli), issue_date: "2026-12-03", total: "1000", bill_memo: "", moved_from: String(pro) })).error).toBe("");
+        expect(await rest()).toEqual([2000, 3000]);
+        expect((await move("", "2026-12-08")).error).toBe("");
+        expect(await rest()).toEqual([3000]);
+        // 「이관」으로 열지 않고 원본 프로젝트만 골라도, 하나 남은 항목이면 그것이다
+        expect((await moveIt(3000, "2026-12-09", pro, await checked("2026-12-09"))).error).toBe("");
+        expect(await rest()).toEqual([]);
+      });
+      it("다른 프로젝트의 「이관」 화면에서 원본을 바꿨으면 그 항목으로 적지 않고, 전환 전에는 적지 않는다", async (ctx) => {
+        if (!up) return ctx.skip();
+        await lines(["2026.11.20", "2026.12.01"]);
+        const day = async () => (await one<{ d: string | null }>("SELECT moved_day d FROM app_reserve_bill WHERE client_num = ? ORDER BY id DESC LIMIT 1", [cli]))!.d;
+        expect((await move("2026-12-01", "2026-11-20", pro + 1)).error).toBe("");
+        expect(await day()).toBe("2026-11-20");
+        await after(false);
+        expect((await move("2026-12-01", "2026-11-20")).error).toBe("");
+        expect(await day()).toBeNull();
+      });
+      it("이관한 뒤 행사명을 바꾼 프로젝트에서는 이관한 뒤에 발행한 새 행사의 계산서를 이관할 항목으로 보지 않는다", async (ctx) => {
+        if (!up) return ctx.skip();
+        await lines(["2026.11.20", "2026.12.01", "2027.03.01"]);
+        expect((await move("2026-11-20", "2026-11-20")).error).toBe("");
+        await exec("UPDATE app_reserve_bill SET created_at = '2026-12-20 10:00:00' WHERE client_num = ?", [cli]);
+        await rename("__t이단계행사");
+        expect(await rest()).toEqual([2000]);
+      });
+    });
+    it("다른 저장이 리저브를 등록하는 동안 온 전환은 그 저장이 끝난 뒤의 계산서를 보고 묻는다", async (ctx) => {
+      if (!up) return ctx.skip();
+      let sent: ReturnType<typeof send> | undefined;
+      const page = await open();
+      await inMenuLock("reserve", async (c) => {
+        sent = send([{ money: "7,000,000", date: "2026-12-05", cut: "1,000" }], page);
+        const early = await Promise.race([sent.then(() => "끝남"), new Promise((r) => setTimeout(() => r("기다림"), 400))]);
+        expect(early).toBe("기다림");
+        await insertBillIn(c, mgr, { client_num: cli, issue_date: "2026-12-05", total: 5_000, memo: "", moved_from: null }, [{ po_no: "", amount: 5_000, from_pro_num: null, memo: "" }], nothing);
+      });
+      expect((await sent!).error).toMatch(ASK);
+      expect((await mine()).map((r) => r.amount)).toEqual([5_000]);
     });
     it("직접 등록·전환은 금액이 달라도 서로 묻고, 다른 계산서라고 확인하면 등록한다", async (ctx) => {
       if (!up) return ctx.skip();

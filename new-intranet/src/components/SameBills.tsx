@@ -23,6 +23,11 @@ export function SameBillBox({ hits, label, children }: { hits: SameBill[]; label
   );
 }
 
+/** 「다른 계산서임」 칸. 관련된 계산서가 바뀌면 다시 체크하게 새 칸으로 그린다 */
+export const SameBillCheck = ({ hits }: { hits: SameBill[] }) => (
+  <SameBillBox hits={hits} label={SAME_LABEL.bill}><input key={sameMark(hits)} type="checkbox" name={SAME_OK} value={sameMark(hits)} required /></SameBillBox>
+);
+
 /** 「계산서 등록」·「계산서 수정」 폼 안에서 고른 클라이언트·발행일·프로젝트를 보고 관련된 계산서를 보인다. 규칙은 reserveRules.sameBills 하나이고, 저장할 때 서버(repo/reserve.askSame)가 다시 본다 */
 export function SameBillAsk({ list, was, self }: { list: SameBill[]; was?: SameAt; self?: number }) {
   const spot = useRef<HTMLSpanElement>(null);
@@ -44,12 +49,11 @@ export function SameBillAsk({ list, was, self }: { list: SameBill[]; was?: SameA
     };
   }, []);
   const hits = at.client_num || at.pros.length ? sameBills(list, at, was, self) : [];
-  const mark = sameMark(hits);
   return (
     <>
       <span ref={spot} hidden />
       {hits.length > 0 && (
-        <SameBillBox hits={hits} label={SAME_LABEL.bill}>{/* 관련된 계산서가 바뀌면 다시 체크하게 새 칸으로 그린다 */}<input key={mark} type="checkbox" name={SAME_OK} value={mark} required /></SameBillBox>
+        <SameBillCheck hits={hits} />
       )}
     </>
   );
