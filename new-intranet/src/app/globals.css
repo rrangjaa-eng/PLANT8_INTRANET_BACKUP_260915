@@ -1535,7 +1535,8 @@ dialog:not([open]) { display: none; }
 .cal-ev.at.thin .t { display: none; } /* 셋 이상 겹쳐 좁으면 이름만: 시각은 놓인 자리로 보인다 */
 .cal-ev.at.cal-add { border-color: var(--btn-line); }
 .cal-more { min-width: 0; margin: 0 4px; padding: 0 7px; overflow: hidden; white-space: nowrap; line-height: var(--l20); color: var(--muted); }
-.cal-more.on { display: block; z-index: var(--z-cell); }
+@media screen { .cal-more.week { display: block; z-index: var(--z-cell); } .cal-ev.over { display: none; } .cal-all { grid-template-rows: repeat(var(--fit), var(--ev-h)); } }
+@media print { .cal-hours .col { -webkit-print-color-adjust: exact; print-color-adjust: exact; } } /* 시간 줄은 바탕으로 그려, 바탕을 빼고 찍어도 남게 한다 */
 .cal-day > a.h { position: relative; z-index: var(--z-cell); }
 @media screen and (min-width: 761px) {
   /* 흰 상자를 창 아래까지 늘리고, 달력이 남은 높이를 채운다. 더 줄일 수 없으면(크게 보기, 아주 낮은 창) 그때만 스크롤 */
@@ -1614,7 +1615,7 @@ dialog:not([open]) { display: none; }
   .cal-week { --day-h: 30px; --ev-h: 7px; grid-template-rows: var(--day-h) repeat(3, var(--ev-h)) 1fr; min-height: 58px; }
   .cal-ev:not(.need-1, .need-2, .need-3), .cal-clock { display: none; }
   .cal-week .more-3 { display: block; margin: -5px 0 0; padding: 0; text-align: center; line-height: 1; }
-  .cal-week .more-3 > span { display: none; }
+  .cal-week .more-3 > span:not(.sr) { display: none; }
   .cal-bar { flex-wrap: wrap; }
   .cal-bar .y { display: none; } /* 주별 제목이 길어 「일정 추가」가 다음 줄로 밀리지 않게 */
   .cal-view { order: 1; flex: 1 1 100%; margin: 0; }

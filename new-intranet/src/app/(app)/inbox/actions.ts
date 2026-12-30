@@ -12,7 +12,7 @@ import { audit } from "@/lib/audit";
 import { isoOf, parseYmd } from "@/lib/dates";
 import { readTimes } from "@/lib/eventTime";
 import { readMembers } from "@/lib/repo/eventExtra";
-import { CAL_KINDS, calBack, calQuery, type CalKind } from "@/lib/calendarRules";
+import { CAL_KINDS, calBack, calQuery, calSeen, type CalKind } from "@/lib/calendarRules";
 import { CAL_GONE, CAL_PATH, calLog, deleteEvent, insertEvent, updateEvent, type CalInput } from "@/lib/repo/calendar";
 
 function inputOf(fd: FormData): CalInput {
@@ -34,12 +34,14 @@ function showPath(fd: FormData, { start_date, end_date }: { start_date: string; 
   const view = str(fd, "view", 10);
   return CAL_PATH + calQuery(view, calBack(view, str(fd, "seen_day", 10), start_date, end_date));
 }
+/** 저장한 것이 없을 때(두 번 보냄, 이미 삭제됨)는 보던 그대로 */
+const seenPath = (fd: FormData) => CAL_PATH + calSeen(str(fd, "view", 10), str(fd, "seen_day", 10));
 
 export async function saveEvent(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
     const id = num(fd, "id");
-    if (!id && !(await firstTime(fd, { kept: true }))) redirect(withMsg(CAL_PATH, "이미 등록했습니다."));
+    if (!id && !(await firstTime(fd, { kept: true }))) redirect(withMsg(seenPath(fd), "이미 등록했습니다."));
     const v = inputOf(fd);
     const back = showPath(fd, v);
     let said = "저장했습니다.";
@@ -59,6 +61,6 @@ export async function removeEvent(fd: FormData) {
     const id = num(fd, "id");
     const was = await deleteEvent(id, str(fd, "_ver", 40), me, async (c, before) =>
       audit(me, { kind: "calendar", action: "삭제", num: id, pro: before.pro_num, title: before.title, before: { ...(await calLog(before, c)), team: before.team, by_name: before.by_name } }, c));
-    redirect(withMsg(was ? showPath(fd, was) : CAL_PATH, was ? "삭제했습니다." : CAL_GONE));
+    redirect(withMsg(was ? showPath(fd, was) : seenPath(fd), was ? "삭제했습니다." : CAL_GONE));
   }, CAL_PATH);
 }

@@ -55,6 +55,8 @@ export function calShow(q: { view?: string; ym?: string; d?: string }, today: st
 export const ymOf = (day: string) => monthOf(day.slice(0, 7), day);
 /** 보기와 그날을 주소로 */
 export const calQuery = (view: string, day: string) => (view === "week" || view === "day" ? `&view=${view}&d=${day}` : `&ym=${ymOf(day)}`);
+/** 보던 곳의 주소. 보던 날을 모르면 처음 화면 */
+export const calSeen = (view: string, seen: string) => (parseYmd(seen) ? calQuery(view, seen) : "");
 /** 저장·삭제 뒤 돌아갈 날: 보던 달·주·날에 그 일정이 걸쳐 있으면 보던 그대로, 아니면 일정이 시작하는 날 */
 export function calBack(view: string, seen: string, start: string, end: string): string {
   const p = parseYmd(seen);
@@ -68,12 +70,11 @@ export const calMove = (view: CalView, day: string, n: number) => (view === "mon
 /** 그날이 든 주(일요일 시작) */
 export const weekOf = (day: string): string[] => Array.from({ length: 7 }, (_, i) => addDaysIso(day, i - weekday(day)));
 
-/** 한 주(또는 하루) 안에서 겹치지 않게 줄을 정한다: 위에서부터 비어 있는 첫 줄 */
+/** 한 주(또는 하루) 안에서 겹치지 않게 줄을 정한다: 이 주에서 여러 날을 덮는 것부터, 위에서부터 비어 있는 첫 줄. 긴 것이 아래로 밀리면 하루가 붐빌 때 한가한 날에서까지 함께 가려진다 */
 export function placeWeek<T extends { start: string; end: string }>(days: readonly string[], list: readonly T[]): { e: T; from: number; to: number; row: number }[] {
   const used: boolean[][] = [], last = days[days.length - 1];
-  return list.filter((e) => e.start <= last && e.end >= days[0]).map((e) => {
-    const from = Math.max(0, days.indexOf(e.start));
-    const to = e.end > last ? days.length - 1 : days.indexOf(e.end);
+  const spans = list.filter((e) => e.start <= last && e.end >= days[0]).map((e) => ({ e, from: Math.max(0, days.indexOf(e.start)), to: e.end > last ? days.length - 1 : days.indexOf(e.end) }));
+  return spans.sort((a, b) => b.to - b.from - (a.to - a.from)).map(({ e, from, to }) => {
     let row = 0;
     while (used[row]?.slice(from, to + 1).some(Boolean)) row++;
     used[row] ??= Array(days.length).fill(false);

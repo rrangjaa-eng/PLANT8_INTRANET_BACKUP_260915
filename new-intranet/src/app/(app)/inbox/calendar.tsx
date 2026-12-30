@@ -56,7 +56,7 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
   const onDay = (d: string) => list.filter((i) => i.start <= d && d <= i.end);
   // 휴대폰 목록: 월별은 내용이 있는 날만, 주별·일별은 모든 날
   const days = shown.filter((d) => view !== "month" || d.startsWith(ym)).map((d) => ({ d, o: offOf(d), has: onDay(d) })).filter((x) => view !== "month" || x.has.length || x.o.name || x.o.own.length || x.d === today);
-  const step = CAL_STEP[view], dayName = (d: string) => `${Number(d.slice(8))}일 일정 전부 보기`;
+  const step = CAL_STEP[view], dayName = (d: string) => `${md(d)} 일정 전부 보기`;
   /** 막대 하나. 다음 주로 이어지는 막대에는 시작 시간을 다시 적지 않는다 */
   const bar = (e: CalItem, first: string, at: { className: string; style: CSSProperties }) => {
     const t = first === e.start ? e.time.slice(0, 5) : "", go = href(e);
@@ -99,14 +99,14 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
                       <span className="d">{Number(d.slice(8))}</span>
                       {offs(o)}
                       <Link className="cal-go" href={to("day", d)} aria-label={dayName(d)} scroll={false}><LinkWait /></Link>
-                      {!out && days.some((x) => x.d === d) && <a className="cal-go down" href={`#d-${d}`} aria-label={`${Number(d.slice(8))}일 일정 보기`} />}
+                      {!out && days.some((x) => x.d === d) && <a className="cal-go down" href={`#d-${d}`} aria-label={`${md(d)} 일정 보기`} />}
                     </div>
                   );
                 })}
                 {placed.map(({ e, from, to, row, need }) => bar(e, ds[from], { className: `need-${Math.min(need, CAL_LANES + 1)}`, style: { gridColumn: `${from + 1} / ${to + 2}`, gridRow: row + 2 } }))}
                 {ds.flatMap((d, i) => Array.from({ length: CAL_LANES }, (_, k) => k + 1).map((n) => {
                   const hid = hiddenOn(placed, i, n);
-                  return hid > 0 && <span key={`${d}-${n}`} className={`cal-more more-${n}`} style={{ gridColumn: i + 1, gridRow: n + 1 }}>…<span> 외 {hid}건</span></span>;
+                  return hid > 0 && <span key={`${d}-${n}`} className={`cal-more more-${n}`} style={{ gridColumn: i + 1, gridRow: n + 1 }}><span className="sr">{md(d)}</span>…<span> 외 {hid}건</span></span>;
                 }))}
               </div>
             );
@@ -141,20 +141,20 @@ const dot = (d: string) => `${d.slice(5, 7)}.${d.slice(8)}`;
 /** 앞뒤 단추가 넘기는 만큼 */
 const CAL_STEP: Record<CalView, string> = { month: "달", week: "주", day: "날" };
 
-/** 주별·일별: 위는 종일 줄(여러 날이거나 시간이 없는 것), 아래는 시간표. 주별 종일 줄이 많으면 줄이고, 일별은 전부 보인다 */
+/** 주별·일별: 위는 종일 줄(여러 날이거나 시간이 없는 것), 아래는 시간표. 주별 종일 줄이 많으면 화면에서만 줄이고(종이에는 전부), 일별은 전부 보인다 */
 function Clock({ ds, list, today, bar, head }: { ds: string[]; list: CalItem[]; today: string; bar: (e: CalItem, first: string, at: { className: string; style: CSSProperties }) => React.ReactNode; head: (d: string) => React.ReactNode }) {
   const placed = withNeed(placeWeek(ds, list.filter((e) => !onClock(e))));
-  const max = ds.length > 1 ? WEEK_LANES : Infinity, rows = Math.min(max, Math.max(1, ...placed.map((p) => p.row + 1)));
+  const max = ds.length > 1 ? WEEK_LANES : Infinity, rows = Math.max(1, ...placed.map((p) => p.row + 1));
   const timed = ds.map((d) => placeDay(list.filter((e) => onClock(e) && e.start === d)));
   const [from, to] = clockHours(timed.flat()), pct = (m: number) => `${(m / ((to - from) * 60)) * 100}%`;
   return (
     <div className="cal-clock" style={{ "--n": ds.length, "--hours": to - from } as CSSProperties}>
       <div className="cal-heads"><span />{ds.map((d) => <Fragment key={d}>{head(d)}</Fragment>)}</div>
-      <div className="cal-all" style={{ "--lanes": rows } as CSSProperties}>
+      <div className="cal-all" style={{ "--lanes": rows, "--fit": Math.min(max, rows) } as CSSProperties}>
         <span className="hr">종일</span>
         {ds.map((d, i) => <i key={d} style={{ gridColumn: i + 2 }} />)}
-        {placed.filter((p) => p.need <= max).map((p) => bar(p.e, ds[p.from], { className: "", style: { gridColumn: `${p.from + 2} / ${p.to + 3}`, gridRow: p.row + 1 } }))}
-        {ds.map((d, i) => { const hid = hiddenOn(placed, i, max); return hid > 0 && <Link key={d} className="cal-more on" href={CAL_PATH + calQuery("day", d)} scroll={false} style={{ gridColumn: i + 2, gridRow: WEEK_LANES }}>… 외 {hid}건<LinkWait /></Link>; })}
+        {placed.map((p) => bar(p.e, ds[p.from], { className: p.need > max ? "over" : "", style: { gridColumn: `${p.from + 2} / ${p.to + 3}`, gridRow: p.row + 1 } }))}
+        {ds.map((d, i) => { const hid = hiddenOn(placed, i, max); return hid > 0 && <Link key={d} className="cal-more week" href={CAL_PATH + calQuery("day", d)} scroll={false} style={{ gridColumn: i + 2, gridRow: WEEK_LANES }}><span className="sr">{md(d)}</span>… 외 {hid}건<LinkWait /></Link>; })}
       </div>
       <div className="cal-hours">
         <div className="hrs">{Array.from({ length: to - from }, (_, k) => <span key={k} className="hr">{from + k}시</span>)}</div>

@@ -5,7 +5,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { CAL_LANES, calBack, calMove, calQuery, calShow, clockHours, hiddenOn, onClock, placeDay, placeWeek, weekOf, withNeed } from "@/lib/calendarRules";
+import { CAL_LANES, calBack, calMove, calQuery, calSeen, calShow, clockHours, hiddenOn, onClock, placeDay, placeWeek, weekOf, weeksOf, withNeed } from "@/lib/calendarRules";
+import { yearOfDate } from "@/lib/dates";
+import { holidaysOf } from "@/lib/holidays";
 
 const css = fs.readFileSync(path.resolve(__dirname, "../src/app/globals.css"), "utf8");
 const T = "2026-12-30";
@@ -22,6 +24,13 @@ describe("주소와 보기", () => {
     expect([calMove("month", T, 1), calMove("week", T, 1), calMove("day", "2026-12-31", 1), calMove("month", "2027-01-31", -1)]).toEqual(["2027-01-01", "2027-01-06", "2027-01-01", "2026-12-01"]);
     expect([calQuery("month", T), calQuery("week", T), calQuery("이상한 값", T)]).toEqual(["&ym=2026-12", "&view=week&d=2026-12-30", "&ym=2026-12"]);
     expect(weekOf(T)).toEqual(["2026-12-27", "2026-12-28", "2026-12-29", T, "2026-12-31", "2027-01-01", "2027-01-02"]);
+  });
+  it("다루는 해의 양 끝: 섞여 나오는 바깥 해 날짜에서 오류가 나지 않는다", () => {
+    for (const d of ["1990-01-01", "2100-12-31"]) for (const x of [...weekOf(d), ...weeksOf(d.slice(0, 7)).flat()]) expect(() => holidaysOf(yearOfDate(x) ?? 0)).not.toThrow();
+    expect(holidaysOf(2101).size).toBe(0);
+  });
+  it("저장한 것이 없으면 보던 그대로, 보던 날을 모르면 처음 화면", () => {
+    expect([calSeen("week", T), calSeen("", T), calSeen("week", ""), calSeen("week", "x")]).toEqual(["&view=week&d=2026-12-30", "&ym=2026-12", "", ""]);
   });
   it("저장·삭제 뒤: 보던 곳에 걸친 일정이면 보던 그대로, 아니면 시작하는 날로", () => {
     expect(calBack("day", "2026-12-11", "2026-12-10", "2026-12-12")).toBe("2026-12-11");
@@ -50,6 +59,11 @@ describe("들어가는 만큼 보이고 나머지는 줄임표", () => {
   it("딱 맞으면 줄임표 없이 모두, 넘치면 한 줄만 줄임표에 내준다", () => {
     const five = withNeed(placeWeek(w, lists[2]));
     expect([2, 3, 4, 5].map((n) => hiddenOn(five, 2, n))).toEqual([4, 3, 2, 0]);
+  });
+  it("여러 날 일정은 위 줄에 둔다: 하루가 붐벼도 한가한 날에서까지 가려지지 않는다", () => {
+    const busy = withNeed(placeWeek(w, [...Array.from({ length: 3 }, () => ({ start: "2026-12-13", end: "2026-12-14" })), { start: "2026-12-14", end: "2026-12-18" }, ...one("2026-12-14", 2)]));
+    expect([2, 3, 4, 5].map((i) => hiddenOn(busy, i, 3))).toEqual([0, 0, 0, 0]);
+    expect(hiddenOn(busy, 1, 3)).toBe(4);
   });
   it("칸 높이 단계(CSS)가 줄 높이와 맞고, 빠진 단계가 없다", () => {
     const [, dayH, evH] = css.match(/--day-h: (\d+)px; --ev-h: (\d+)px; container: cal-week/)!.map(Number);

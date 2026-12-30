@@ -90,7 +90,7 @@ describe("달력 모양", () => {
   it("겹치는 일정은 다른 줄, 주를 넘는 일정은 그 주에서 잘린다", () => {
     const w = weeksOf("2026-12")[1]; // 12-06 ~ 12-12
     const got = placeWeek(w, [{ start: "2026-12-01", end: "2026-12-07" }, { start: "2026-12-07", end: "2026-12-20" }, { start: "2026-12-08", end: "2026-12-08" }, { start: "2026-12-13", end: "2026-12-13" }]);
-    expect(got.map(({ from, to, row }) => [from, to, row])).toEqual([[0, 1, 0], [1, 6, 1], [2, 2, 0]]);
+    expect(got.map(({ from, to, row }) => [from, to, row])).toEqual([[1, 6, 0], [0, 1, 1], [2, 2, 1]]);
   });
 });
 
