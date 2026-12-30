@@ -15,7 +15,7 @@ import { useAsk } from "./useAsk";
 /**
  * 프로젝트 양식에서 짝을 이루는 칸. 따로 합치면 두 사람 값이 섞여 아무도 정하지 않은 것이 저장된다(4차 검토 4):
  *  - PO 여부·번호: 번호가 있으면 「있음」이라, 한 칸씩 되채우면 여부를 넣는 순간 번호가 지워지거나 다른 사람 번호에 내 여부가 붙었다.
- *  - 행사 시작·종료일: 한 사람은 시작일을, 다른 사람은 종료일을 바꾸면 아무도 정하지 않은 기간이나 거꾸로 된 기간이 됐다.
+ *  - 행사 시작·종료일: 한 사람은 시작일을, 다른 사람은 종료일을 바꾸면 아무도 정하지 않은 기간이나 거꾸로 된 기간이 됐다. 시간도 그 날짜의 시각이라 함께 다룬다.
  *  - 클라이언트·담당자: 담당자는 그 클라이언트의 사람이라, 한 사람이 클라이언트를 바꾸면 다른 사람이 적은 예전 클라이언트의 담당자가 붙었다.
  */
 const own = (clash: unknown) => ({ "data-keep-own": "", "data-clash": clash ? "1" : undefined });
@@ -54,11 +54,11 @@ export function PoFields({ saved }: { saved: Po }) {
   );
 }
 
-const sayDates = (v: DatePair) => [v.start, v.end].filter(Boolean).map(showDate).join(" ~ ") || "없음";
+const sayDates = (v: DatePair) => [[v.start && showDate(v.start), v.startTime], [v.end && showDate(v.end), v.endTime]].map((x) => x.filter(Boolean).join(" ")).filter(Boolean).join(" ~ ") || "없음";
 
-/** 행사 시작·종료일 두 칸. odd: 날짜로 읽을 수 없는 옛 행사일(비워 두면 그 값을 그대로 둔다) */
-export function EventDates({ start, end, odd }: DatePair & { odd?: string }) {
-  const { box, val, setVal, clash, take } = useKeptValue<DatePair>({ key: "dates", now: { start, end }, same: sameDates, tell: (v) => `행사일: ${sayDates(v)}` });
+/** 행사 시작·종료일과 시간 네 칸. odd: 날짜로 읽을 수 없는 옛 행사일(비워 두면 그 값을 그대로 둔다) */
+export function EventDates({ start, end, startTime = "", endTime = "", odd }: DatePair & { odd?: string }) {
+  const { box, val, setVal, clash, take } = useKeptValue<DatePair>({ key: "dates", now: { start, end, startTime, endTime }, same: sameDates, tell: (v) => `행사일: ${sayDates(v)}` });
   return (
     <>
       <input type="hidden" ref={box as React.Ref<HTMLInputElement>} />
@@ -66,7 +66,9 @@ export function EventDates({ start, end, odd }: DatePair & { odd?: string }) {
         <DateInput name="start_date" value={val.start} onChange={(e) => setVal({ ...val, start: e.target.value })} required={odd === undefined} {...DATE_RANGE} />
         {odd !== undefined && <small className="muted">저장된 행사일: {odd ? `「${odd}」` : "없음"}. 날짜를 선택하면 바뀌고, 비워 두면 그대로 둡니다.</small>}
       </label>
+      <label {...own(clash)}>시작 시간 (선택)<input type="time" name="start_time" value={val.startTime ?? ""} onChange={(e) => setVal({ ...val, startTime: e.target.value })} /></label>
       <label {...own(clash)}>행사 종료일<DateInput name="end_date" value={val.end} onChange={(e) => setVal({ ...val, end: e.target.value })} {...DATE_RANGE} /></label>
+      <label {...own(clash)}>종료 시간 (선택)<input type="time" name="end_time" value={val.endTime ?? ""} onChange={(e) => setVal({ ...val, endTime: e.target.value })} /></label>
       {clash && <div className="wide"><ClashNote box={box} label="행사일" other={sayDates(clash)} onTake={take} /></div>}
     </>
   );

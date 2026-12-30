@@ -3,7 +3,7 @@
  * 음력(설날·부처님오신날·추석)은 자바스크립트에 든 한국 음력(dangi)으로 찾는다.
  * 선거일·임시공휴일은 그때마다 정해지므로 여기 없다: 관리팀이 캘린더에 「휴일」로 추가한다.
  */
-import { addDaysIso } from "./dates";
+import { addDaysIso, yearInRange } from "./dates";
 
 type Rule = {
   name: string;
@@ -46,8 +46,9 @@ function lunarDays(year: number): Map<string, string> {
 export const weekday = (iso: string) => new Date(`${iso}T00:00:00Z`).getUTCDay();
 
 const made = new Map<number, Map<string, string>>();
-/** 그 해의 공휴일: "2027-02-07" → "설날". 겹친 날은 이름을 모두 적는다 */
+/** 그 해의 공휴일: "2027-02-07" → "설날". 겹친 날은 이름을 모두 적는다. 다루지 않는 해(달력 끝 주에 섞이는 1989·2101년 날짜)는 비어 있다 */
 export function holidaysOf(year: number): Map<string, string> {
+  if (!yearInRange(year)) return new Map();
   const had = made.get(year);
   if (had) return had;
   const days = new Map<string, Rule[]>();

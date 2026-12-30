@@ -3,12 +3,14 @@ import { poOf } from "@/lib/po";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canEditProject, lockedProject } from "@/lib/rules";
-import { PROJECT_VER, type Project } from "@/lib/repo/projects";
+import { eventExtraOf, PROJECT_VER, type Project } from "@/lib/repo/projects";
+import { memberPicks } from "@/lib/repo/eventExtra";
 import { activeSubteams } from "@/lib/repo/members";
 import { listCode } from "@/lib/projectCode";
 import { splitProjectDate, toIso } from "@/lib/dates";
 import { verOf } from "@/lib/action";
 import { clientChoices } from "@/lib/repo/masters";
+import { MemberPick } from "@/components/MemberPick";
 import { MoneyInput } from "@/components/AmountInput";
 import { InvoiceRows } from "@/components/InvoiceRows";
 import { ClientFields, EventDates, PoFields } from "@/components/ProjectPairs";
@@ -29,7 +31,8 @@ import { ActionForm } from "@/components/ActionForm";
 /** 프로젝트 등록·수정 공통 양식 (옛 project/write) */
 export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const mgmt = isMgmt(me);
-  const [clients, active, amountOnly] = await Promise.all([clientChoices(), mgmt ? activeSubteams() : Promise.resolve([] as string[]), mgmt && cutoverDone()]);
+  const event = eventExtraOf(p);
+  const [clients, picks, active, amountOnly] = await Promise.all([clientChoices(), memberPicks(event.members), mgmt ? activeSubteams() : Promise.resolve([] as string[]), mgmt && cutoverDone()]);
   const d = splitProjectDate(p?.project_date ?? null);
   const start = toIso(d.start);
   const end = toIso(d.end);
@@ -98,11 +101,12 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         {p && <label>프로젝트 번호<input value={code || "없음"} readOnly disabled /></label>}
         <label className={p ? "span3" : "wide"}>행사명 *<input name="projectname" defaultValue={rest} maxLength={480} required /></label>
         {!p && <small className="wide muted hint">프로젝트 번호는 행사 시작일의 연도로 부여되며 바꿀 수 없습니다.</small>}
-        <EventDates start={start} end={end} odd={oddDate ? p?.project_date ?? "" : undefined} />
+        <EventDates start={start} end={end} startTime={event.start_time} endTime={event.end_time} odd={oddDate ? p?.project_date ?? "" : undefined} />
         <label className="span2">장소<input name="place" defaultValue={p?.project_place ?? ""} maxLength={500} /></label>
         <label>규모<input name="targetsize" defaultValue={p?.project_target ?? ""} maxLength={500} /></label>
         <label>사전견적<MoneyInput name="quotation" defaultValue={p?.project_quotation ?? ""} /></label>
         <PoFields saved={poOf(p?.po_gbn ?? "", p?.po_number ?? "")} />
+        <MemberPick locked={!can} className="span2" saved={event.members} {...picks} />
         <label className="wide">설명<textarea name="description" defaultValue={p?.description ?? ""} rows={4} maxLength={5000} /></label>
         {mgmt && (
           <fieldset className="wide">

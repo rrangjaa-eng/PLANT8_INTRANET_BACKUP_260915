@@ -33,8 +33,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   if (q.tab === "cal")
     return (
       <div className="m-page inbox cal">
-        <div className="head"><h1>결재·일정</h1></div>
-        {tabs(await awaitingCount(me), true)}
+        <div className="head"><h1>결재·일정</h1>{tabs(await awaitingCount(me), true)}</div>
         <CalendarTab me={me} q={q} />
       </div>
     );
@@ -58,13 +57,13 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
     <div className="m-page inbox">
       <div className="head">
         <h1>결재·일정</h1>
+        {tabs(box.payCount + box.proCount)}
         {jumps.length > 1 && (
           <nav className="inbox-jump" aria-label="결재 종류 바로가기">
             {jumps.map((j) => <a key={j.id} className="btn" href={`#${j.id}`}>{j.label} <b>{j.n}건</b></a>)}
           </nav>
         )}
       </div>
-      {tabs(box.payCount + box.proCount)}
       <Flash q={q} />
       {nothing && (
         <div className="panel inbox-empty">

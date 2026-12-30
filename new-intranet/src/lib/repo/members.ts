@@ -84,6 +84,8 @@ export const WORK_BY_ID: [table: string, col: string][] = [
   ["app_reserve", "by_id"],
   ["app_reserve_use", "by_id"],
   ["app_calendar", "by_id"],
+  ["app_project_member", "neo_id"],
+  ["app_calendar_member", "neo_id"],
   ["app_file", "by_id"],
   ["app_setting", "updated_by"],
   ["app_cutover", "requested_by"],
@@ -122,7 +124,7 @@ export const DUP_ID = "이미 있는 아이디입니다. 다른 아이디를 입
 /** 혼자 팀장(대표)인 직원을 삭제하려 할 때. 대표는 「팀장」 표시가 아니라 팀이 「대표」인 사람이라 정하는 곳이 다르다 */
 export const ONLY_LEADER = "지금 팀장인 직원은 삭제할 수 없습니다. 먼저 다른 직원을 팀장으로 정해 주세요.";
 export const ONLY_CEO = "로그인할 수 있는 대표가 이 직원뿐이라 삭제할 수 없습니다. 먼저 다른 직원의 팀을 「대표」로 바꿔 주세요.";
-export const HAS_RECORDS = "이 직원이 남긴 기록이 있어 삭제할 수 없습니다. 「수정」에서 로그인을 「차단」으로 바꿔 주세요. 기록과 이름은 그대로 남습니다.";
+export const HAS_RECORDS = "업무 기록이 있거나 행사·일정의 참여 직원으로 선택되어 있어 삭제할 수 없습니다. 「수정」에서 로그인을 「차단」으로 바꿔 주세요. 기록과 이름은 그대로 남습니다.";
 
 /** 직원 이름. label 은 고르는 칸에 쓰는 이름: 같은 이름의 직원이 있을 때만 팀을 붙인다(불편-35) */
 export type PersonName = { neo_id: string; name: string; label: string };
@@ -142,15 +144,15 @@ export function personLabels(list: { neo_id: string; neo_name: string | null; ne
  * 아이디(nameKey) → 이름. ids 에 지금 직원이 아닌 아이디가 있으면 새 인트라넷 기록(변경 기록·결재 기록)에 적힌 그때 이름을 찾는다.
  * 등록자를 보여 주는 화면은 모두 이 함수로 찾는다. 예전엔 직원 표만 봐서 삭제된 직원은 아이디가 그대로 보였다(불편-30).
  */
-export async function personNames(ids: Iterable<string | null | undefined> = []): Promise<Map<string, PersonName>> {
-  const out = new Map(personLabels(await rows<{ neo_id: string; neo_name: string | null; neo_subteam: string | null }>(`SELECT neo_id, neo_name, neo_subteam FROM fone_member WHERE ${hasIdSql("")} ORDER BY neo_no ASC`)).map((p) => [nameKey(p.neo_id), p]));
+export async function personNames(ids: Iterable<string | null | undefined> = [], db: Db = pool()): Promise<Map<string, PersonName>> {
+  const out = new Map(personLabels(await rows<{ neo_id: string; neo_name: string | null; neo_subteam: string | null }>(`SELECT neo_id, neo_name, neo_subteam FROM fone_member WHERE ${hasIdSql("")} ORDER BY neo_no ASC`, [], db)).map((p) => [nameKey(p.neo_id), p]));
   const gone = new Set([...ids].map((x) => (x ?? "").trim()).filter((x) => x && !out.has(nameKey(x))));
   for (const id of gone) {
     const r =
-      (await one<{ n: string }>("SELECT actor_name n FROM app_audit_log WHERE actor_id = ? AND actor_name <> '' ORDER BY id DESC LIMIT 1", [id])) ??
-      (await one<{ n: string }>("SELECT actor_name n FROM app_approval_log WHERE actor_id = ? AND actor_name <> '' ORDER BY id DESC LIMIT 1", [id])) ??
+      (await one<{ n: string }>("SELECT actor_name n FROM app_audit_log WHERE actor_id = ? AND actor_name <> '' ORDER BY id DESC LIMIT 1", [id], db)) ??
+      (await one<{ n: string }>("SELECT actor_name n FROM app_approval_log WHERE actor_id = ? AND actor_name <> '' ORDER BY id DESC LIMIT 1", [id], db)) ??
       // 새 인트라넷에서 한 일이 없는 직원: 직원을 삭제할 때 남긴 기록의 제목 「이름 (아이디)」
-      (await one<{ n: string }>("SELECT LEFT(title, CHAR_LENGTH(title) - CHAR_LENGTH(?)) n FROM app_audit_log WHERE kind = 'member' AND action = '삭제' AND RIGHT(title, CHAR_LENGTH(?)) = ? ORDER BY id DESC LIMIT 1", [` (${id})`, ` (${id})`, ` (${id})`]));
+      (await one<{ n: string }>("SELECT LEFT(title, CHAR_LENGTH(title) - CHAR_LENGTH(?)) n FROM app_audit_log WHERE kind = 'member' AND action = '삭제' AND RIGHT(title, CHAR_LENGTH(?)) = ? ORDER BY id DESC LIMIT 1", [` (${id})`, ` (${id})`, ` (${id})`], db));
     const name = r?.n.trim() || id;
     out.set(nameKey(id), { neo_id: id, name, label: name });
   }
@@ -567,7 +569,7 @@ export async function updateMember(
     const admins = await lockAdmins(no, c);
     if (opts.by) await holdActorRole(opts.by, c);
     else await holdActing(c);
-    const before = await lockFresh<Member>(c, { table: "fone_member", key: "neo_no", id: no, seen, keys: MEMBER_VER, gone: "그사이 삭제된 직원입니다.", cols: BASE_COLS, more: passVerNow(c) });
+    const before = await lockFresh<Member>(c, { table: "fone_member", key: "neo_no", id: no, seen, keys: MEMBER_VER, gone: "그사이 삭제된 직원입니다.", cols: BASE_COLS, more: passVerNow(c), moreLocks: true });
     if (listed) await listed(w.neo_subteam, before.neo_subteam);
     const seat = await leaderSeat(before, c);
     await exec(

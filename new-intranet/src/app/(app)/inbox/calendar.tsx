@@ -1,13 +1,14 @@
 import Link from "next/link";
-import type { CSSProperties } from "react";
+import { Fragment, type CSSProperties } from "react";
 import type { Member } from "@/lib/roles";
 import { isMgmt } from "@/lib/roles";
 import { snapshot } from "@/lib/db";
 import { DATE_RANGE, kstTodayIso, showDate, yearOfDate } from "@/lib/dates";
 import { idOf } from "@/lib/form";
 import { holidaysOf, weekday } from "@/lib/holidays";
-import { addMonth, calKinds, editsEvent, monthOf, placeWeek, weeksOf } from "@/lib/calendarRules";
+import { CAL_LANES, CAL_VIEWS, calKinds, calMove, calQuery, calShow, clockHours, editsEvent, hiddenOn, onClock, placeDay, placeWeek, timeOnDay, WEEK_LANES, weekOf, weeksOf, withNeed, ymOf, type CalView } from "@/lib/calendarRules";
 import { CAL_GONE, CAL_PATH, calVer, eventProjects, getEvent, linkedProject, listCalendar, type CalEvent, type CalItem } from "@/lib/repo/calendar";
+import { memberNames, memberPicks } from "@/lib/repo/eventExtra";
 import { ActionForm } from "@/components/ActionForm";
 import { CalDialog } from "@/components/CalDialog";
 import { DateInput } from "@/components/DateInput";
@@ -15,27 +16,34 @@ import { DelButton } from "@/components/DelButton";
 import { Flash } from "@/components/Flash";
 import { LinkWait } from "@/components/LinkWait";
 import { Once } from "@/components/Once";
+import { MemberPick } from "@/components/MemberPick";
 import { ProjectPick } from "@/components/ProjectPick";
 import { removeEvent, saveEvent } from "./actions";
 
 const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
 type Linked = { num: number; label: string; see: boolean } | null;
-type Win = { ev: CalEvent | null; projects: { value: string; label: string }[]; linked: Linked } | null;
+type Win = { ev: CalEvent | null; projects: { value: string; label: string }[]; linked: Linked; picks: Awaited<ReturnType<typeof memberPicks>>; names: string } | null;
 
 /**
  * 「결재·일정」의 캘린더(12-30 사용자 요청): 행사일은 프로젝트에서 바로 읽고, 직접 추가한 일정·공지·휴일을 함께 그린다. 날짜와 「오늘」은 한국 시간이다.
  * 창은 주소로 연다: &add=1 추가, &open=번호 보기·수정. 볼 수 없는 일정의 번호면 없는 것과 같다.
  */
 export async function CalendarTab({ me, q }: { me: Member; q: Record<string, string> }) {
-  const today = kstTodayIso(), ym = monthOf(q.ym, today), weeks = weeksOf(ym);
-  const base = `${CAL_PATH}&ym=${ym}`, id = idOf(q.open), add = !id && q.add === "1";
+  const today = kstTodayIso(), show = calShow(q, today), { view } = show, ym = ymOf(show.day);
+  const weeks = view === "month" ? weeksOf(ym) : [view === "week" ? weekOf(show.day) : [show.day]], shown = weeks.flat();
+  const to = (v: CalView, d: string) => CAL_PATH + calQuery(v, d);
+  const base = to(view, show.day), id = idOf(q.open), add = !id && q.add === "1";
   const { items, win } = await snapshot(async (c) => {
-    const items = await listCalendar(me, weeks[0][0], weeks[weeks.length - 1][6], c);
+    const items = await listCalendar(me, shown[0], shown[shown.length - 1], c);
     const ev = id ? await getEvent(id, me, c) : null;
     let win: Win = null;
     if (add || ev) {
       const p = ev?.pro_num ? await linkedProject(ev.pro_num, me, c) : null;
-      win = { ev, projects: add || (ev && editsEvent(me, ev)) ? await eventProjects(me, c) : [], linked: p && ev?.pro_num ? { num: ev.pro_num, ...p } : null };
+      const edit = add || (ev && editsEvent(me, ev)), members = ev?.members ?? [];
+      win = {
+        ev, projects: edit ? await eventProjects(me, c) : [], linked: p && ev?.pro_num ? { num: ev.pro_num, ...p } : null,
+        picks: edit ? await memberPicks(members, c) : { options: [], gone: [] }, names: edit ? "" : await memberNames(members, c),
+      };
     }
     return { items, win };
   });
@@ -46,50 +54,69 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
   const red = (d: string, o = offOf(d)) => weekday(d) === 0 || !!o.name || o.own.length > 0;
   const href = (i: CalItem) => (i.open === null ? null : i.kind === "행사" ? `/projects/${i.open}` : `${base}&open=${i.open}`);
   const onDay = (d: string) => list.filter((i) => i.start <= d && d <= i.end);
-  const days = weeks.flat().filter((d) => d.startsWith(ym)).map((d) => ({ d, o: offOf(d), has: onDay(d) })).filter((x) => x.has.length || x.o.name || x.o.own.length || x.d === today);
+  // 휴대폰 목록: 월별은 내용이 있는 날만, 주별·일별은 모든 날
+  const days = shown.filter((d) => view !== "month" || d.startsWith(ym)).map((d) => ({ d, o: offOf(d), has: onDay(d) })).filter((x) => view !== "month" || x.has.length || x.o.name || x.o.own.length || x.d === today);
+  const step = CAL_STEP[view], dayName = (d: string) => `${md(d)} 일정 전부 보기`;
+  /** 막대 하나. 다음 주로 이어지는 막대에는 시작 시간을 다시 적지 않는다 */
+  const bar = (e: CalItem, first: string, at: { className: string; style: CSSProperties }) => {
+    const t = first === e.start ? e.time.slice(0, 5) : "", go = href(e);
+    const body = <>{(t || e.kind === "공지") && <span className="t">{e.kind === "공지" ? "공지" : t}</span>}<span className="nm">{e.title}</span>{e.team && <span className="tm">{e.team}</span>}<span className="sr">{spanOf(e)}</span></>;
+    const p = { ...at, className: `cal-ev ${look(e)} ${at.className}`, title: [e.title, spanOf(e), ...(e.start === e.end ? [e.time] : [timeOnDay(e, e.start), timeOnDay(e, e.end)]), e.team].filter(Boolean).join(" · ") };
+    return go ? <Link key={e.key} {...p} href={go} scroll={e.kind === "행사"}>{body}</Link> : <div key={e.key} {...p}>{body}</div>;
+  };
+  const offs = (o: ReturnType<typeof offOf>) => <>
+    {o.name && <span className="h" title={o.name}>{o.name}</span>}
+    {o.own.map((x) => <Link key={x.key} className="h" href={`${base}&open=${x.open}`} title={x.title} scroll={false}>{x.title}</Link>)}
+  </>;
   return (
     <>
       {!win && flash}
       <div className="cal-bar">
-        <Link className="btn" href={`${CAL_PATH}&ym=${addMonth(ym, -1)}`} aria-label="이전 달" scroll={false}>‹<LinkWait /></Link>
-        <h2>{ym.replace("-", ".")}</h2>
-        <Link className="btn" href={`${CAL_PATH}&ym=${addMonth(ym, 1)}`} aria-label="다음 달" scroll={false}>›<LinkWait /></Link>
-        <Link className="btn" href={CAL_PATH} scroll={false}>오늘<LinkWait /></Link>
+        <Link className="btn" href={to(view, calMove(view, show.day, -1))} aria-label={`이전 ${step}`} scroll={false}>‹<LinkWait /></Link>
+        <h2>{view === "month" ? ym.replace("-", ".") : view === "week" ? <><span className="y">{yearOfDate(shown[0])}.</span>{dot(shown[0])} ~ {dot(shown[6])}</> : `${showDate(show.day)} (${WEEK[weekday(show.day)]})`}</h2>
+        <Link className="btn" href={to(view, calMove(view, show.day, 1))} aria-label={`다음 ${step}`} scroll={false}>›<LinkWait /></Link>
+        <Link className="btn" href={to(view, today)} scroll={false}>오늘<LinkWait /></Link>
+        <nav className="cal-view" aria-label="캘린더 보기">
+          {(Object.keys(CAL_VIEWS) as CalView[]).map((v) => <Link key={v} className="btn" href={to(v, show.day)} aria-current={v === view ? "true" : undefined} scroll={false}>{CAL_VIEWS[v]}<LinkWait /></Link>)}
+        </nav>
         <span className="cal-key">
           <span><i className="cal-pro" />행사</span><span><i className="cal-add" />추가 일정</span><span><i className="cal-note" />공지</span>
           {!isMgmt(me) && <span><i className="cal-dim" />다른 팀</span>}
         </span>
         <Link className="btn primary" href={`${base}&add=1`} scroll={false}>일정 추가<LinkWait /></Link>
       </div>
-      <div className="cal-mon">
-        {WEEK.map((w, i) => <div key={w} className={i ? "cal-dow" : "cal-dow red"}>{w}</div>)}
-        {weeks.map((ds) => {
-          const placed = placeWeek(ds, list);
-          const lanes = Math.max(3, ...placed.map((p) => p.row + 1));
-          return (
-            <div className="cal-week" key={ds[0]} style={{ "--lanes": lanes } as CSSProperties}>
-              {ds.map((d, i) => {
-                const o = offOf(d), out = !d.startsWith(ym);
-                return (
-                  <div key={d} style={{ gridColumn: i + 1 }} className={`cal-day${red(d, o) ? " red" : ""}${out ? " off" : ""}${d === today ? " now" : ""}`}>
-                    <span className="d">{Number(d.slice(8))}</span>
-                    {o.name && <span className="h" title={o.name}>{o.name}</span>}
-                    {o.own.map((x) => <Link key={x.key} className="h" href={`${base}&open=${x.open}`} title={x.title} scroll={false}>{x.title}</Link>)}
-                    {!out && days.some((x) => x.d === d) && <a className="cal-go" href={`#d-${d}`} aria-label={`${Number(d.slice(8))}일 일정 보기`} />}
-                  </div>
-                );
-              })}
-              {placed.map(({ e, from, to, row }) => {
-                const body = <>{(e.time || e.kind === "공지") && <span className="t">{e.kind === "공지" ? "공지" : e.time.slice(0, 5)}</span>}<span className="nm">{e.title}</span>{e.team && <span className="tm">{e.team}</span>}<span className="sr">{spanOf(e)}</span></>;
-                const at = { className: `cal-ev ${look(e)}`, style: { gridColumn: `${from + 1} / ${to + 2}`, gridRow: row + 2 }, title: [e.title, spanOf(e), e.time, e.team].filter(Boolean).join(" · ") };
-                const to2 = href(e);
-                return to2 ? <Link key={e.key} {...at} href={to2} scroll={e.kind === "행사"}>{body}</Link> : <div key={e.key} {...at}>{body}</div>;
-              })}
-            </div>
-          );
-        })}
-      </div>
-      <div className="cal-list">
+      {view === "month" ? (
+        <div className="cal-mon">
+          {WEEK.map((w, i) => <div key={w} className={i ? "cal-dow" : "cal-dow red"}>{w}</div>)}
+          {weeks.map((ds) => {
+            const placed = withNeed(placeWeek(ds, list));
+            return (
+              <div className="cal-week" key={ds[0]} style={{ "--lanes": Math.max(3, ...placed.map((p) => p.row + 1)) } as CSSProperties}>
+                {ds.map((d, i) => {
+                  const o = offOf(d), out = !d.startsWith(ym);
+                  return (
+                    <div key={d} style={{ gridColumn: i + 1 }} className={`cal-day${red(d, o) ? " red" : ""}${out ? " off" : ""}${d === today ? " now" : ""}`}>
+                      <span className="d">{Number(d.slice(8))}</span>
+                      {offs(o)}
+                      <Link className="cal-go" href={to("day", d)} aria-label={dayName(d)} scroll={false}><LinkWait /></Link>
+                      {!out && days.some((x) => x.d === d) && <a className="cal-go down" href={`#d-${d}`} aria-label={`${md(d)} 일정 보기`} />}
+                    </div>
+                  );
+                })}
+                {placed.map(({ e, from, to, row, need }) => bar(e, ds[from], { className: `need-${Math.min(need, CAL_LANES + 1)}`, style: { gridColumn: `${from + 1} / ${to + 2}`, gridRow: row + 2 } }))}
+                {ds.flatMap((d, i) => Array.from({ length: CAL_LANES }, (_, k) => k + 1).map((n) => {
+                  const hid = hiddenOn(placed, i, n);
+                  return hid > 0 && <span key={`${d}-${n}`} className={`cal-more more-${n}`} style={{ gridColumn: i + 1, gridRow: n + 1 }}><span className="sr">{md(d)}</span>…<span> 외 {hid}건</span></span>;
+                }))}
+              </div>
+            );
+          })}
+        </div>
+      ) : <Clock ds={shown} list={list} today={today} bar={bar} head={(d) => {
+        const o = offOf(d), label = `${Number(d.slice(8))} (${WEEK[weekday(d)]})`;
+        return <div className={`cal-day${red(d, o) ? " red" : ""}${d === today ? " now" : ""}`}><span className="d">{label}</span>{offs(o)}{view === "week" && <Link className="cal-go" href={to("day", d)} aria-label={dayName(d)} scroll={false}><LinkWait /></Link>}</div>;
+      }} />}
+      <div className={view === "month" ? "cal-list" : "cal-list all"}>
         {days.map(({ d, o, has }) => (
           <section key={d} id={`d-${d}`}>
             <h3 className={red(d, o) ? "red" : undefined}>
@@ -98,37 +125,74 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
               {o.own.map((x) => <Link key={x.key} href={`${base}&open=${x.open}`} scroll={false}>{x.title}</Link>)}
             </h3>
             {has.map((e) => {
-              const body = <><span className="t">{e.kind === "공지" ? "공지" : e.kind === "행사" ? "행사" : e.time || (e.dim ? "" : "종일")}</span><span><b>{e.title}</b>{e.team && <span className="tm">{e.team}</span>}</span></>;
-              const cls = e.dim ? "r dim" : "r", to = href(e);
-              return to ? <Link key={e.key} className={cls} href={to} scroll={e.kind === "행사"}>{body}</Link> : <div key={e.key} className={cls}>{body}</div>;
+              const body = <><span className="t">{e.kind === "공지" ? "공지" : e.kind === "행사" ? "행사" : e.time ? timeOnDay(e, d) : e.dim ? "" : "종일"}</span><span><b>{e.title}</b>{under(e, d) && <span className="tm">{under(e, d)}</span>}</span></>;
+              const cls = e.dim ? "r dim" : "r", go = href(e);
+              return go ? <Link key={e.key} className={cls} href={go} scroll={e.kind === "행사"}>{body}</Link> : <div key={e.key} className={cls}>{body}</div>;
             })}
+            {!has.length && view !== "month" && <p className="none">일정 없음</p>}
           </section>
         ))}
       </div>
-      {win && <EventWin me={me} win={win} back={base} day={today.startsWith(ym) ? today : `${ym}-01`} flash={flash} />}
+      {win && <EventWin me={me} win={win} back={base} show={show} day={view === "week" && shown.includes(today) ? today : show.day} flash={flash} />}
     </>
   );
 }
+const dot = (d: string) => `${d.slice(5, 7)}.${d.slice(8)}`;
+/** 앞뒤 단추가 넘기는 만큼 */
+const CAL_STEP: Record<CalView, string> = { month: "달", week: "주", day: "날" };
+
+/** 주별·일별: 위는 종일 줄(여러 날이거나 시간이 없는 것), 아래는 시간표. 주별 종일 줄이 많으면 화면에서만 줄이고(종이에는 전부), 일별은 전부 보인다 */
+function Clock({ ds, list, today, bar, head }: { ds: string[]; list: CalItem[]; today: string; bar: (e: CalItem, first: string, at: { className: string; style: CSSProperties }) => React.ReactNode; head: (d: string) => React.ReactNode }) {
+  const placed = withNeed(placeWeek(ds, list.filter((e) => !onClock(e))));
+  const max = ds.length > 1 ? WEEK_LANES : Infinity, rows = Math.max(1, ...placed.map((p) => p.row + 1));
+  const timed = ds.map((d) => placeDay(list.filter((e) => onClock(e) && e.start === d)));
+  const [from, to] = clockHours(timed.flat()), pct = (m: number) => `${(m / ((to - from) * 60)) * 100}%`;
+  return (
+    <div className="cal-clock" style={{ "--n": ds.length, "--hours": to - from } as CSSProperties}>
+      <div className="cal-heads"><span />{ds.map((d) => <Fragment key={d}>{head(d)}</Fragment>)}</div>
+      <div className="cal-all" style={{ "--lanes": rows, "--fit": Math.min(max, rows) } as CSSProperties}>
+        <span className="hr">종일</span>
+        {ds.map((d, i) => <i key={d} style={{ gridColumn: i + 2 }} />)}
+        {placed.map((p) => bar(p.e, ds[p.from], { className: p.need > max ? "over" : "", style: { gridColumn: `${p.from + 2} / ${p.to + 3}`, gridRow: p.row + 1 } }))}
+        {ds.map((d, i) => { const hid = hiddenOn(placed, i, max); return hid > 0 && <Link key={d} className="cal-more week" href={CAL_PATH + calQuery("day", d)} scroll={false} style={{ gridColumn: i + 2, gridRow: WEEK_LANES }}><span className="sr">{md(d)}</span>… 외 {hid}건<LinkWait /></Link>; })}
+      </div>
+      <div className="cal-hours">
+        <div className="hrs">{Array.from({ length: to - from }, (_, k) => <span key={k} className="hr">{from + k}시</span>)}</div>
+        {timed.map((col, i) => (
+          <div key={ds[i]} className={ds[i] === today ? "col now" : "col"}>
+            {col.map((x) => bar(x.e, ds[i], { className: ds.length > 1 && x.cols > 2 ? "at thin" : "at", style: { top: pct(x.from - from * 60), height: pct(x.to - x.from), left: `${(x.col / x.cols) * 100}%`, width: `${100 / x.cols}%` } }))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** 막대의 날짜: 「12월 10일」·「12월 10일~11일」·「12월 30일~1월 2일」 */
 const md = (d: string) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일`;
 const spanOf = ({ start, end }: CalItem) => (start === end ? md(start) : `${md(start)}~${start.slice(0, 7) === end.slice(0, 7) ? `${Number(end.slice(8))}일` : md(end)}`);
+/** 휴대폰 목록에서 이름 아래 줄: 행사는 앞 칸이 「행사」라 시간을 여기에 적는다 */
+const under = (e: CalItem, d: string) => [e.kind === "행사" && timeOnDay(e, d), e.team].filter(Boolean).join(" · ");
 const look = (e: CalItem) => (e.dim ? "cal-dim" : e.kind === "공지" ? "cal-note" : e.kind === "행사" ? "cal-pro" : "cal-add");
 
 /** 추가(ev 없음)·수정·보기 창 */
-function EventWin({ me, win: { ev, projects, linked }, back, day, flash }: { me: Member; win: NonNullable<Win>; back: string; day: string; flash: React.ReactNode }) {
+function EventWin({ me, win: { ev, projects, linked, picks, names }, back, show, day, flash }: { me: Member; win: NonNullable<Win>; back: string; show: { view: CalView; day: string }; day: string; flash: React.ReactNode }) {
+  const seen = <><input type="hidden" name="view" value={show.view} /><input type="hidden" name="seen_day" value={show.day} /></>;
   // 바꾼 뒤에도 다룰 수 있는 종류만(repo updateEvent 와 같은 규칙)
   const name = ev?.kind ?? "일정", kinds = calKinds(me).filter((k) => !ev || k === ev.kind || editsEvent(me, { ...ev, kind: k }));
   const go = linked?.see && <Link href={`/projects/${linked.num}`}>관련 행사 보기</Link>;
   if (ev && !editsEvent(me, ev)) {
     const line = (label: string, v: React.ReactNode, wide = false) => v ? <div className={wide ? "field-view w" : "field-view"}><span>{label}</span><b>{v}</b></div> : null;
+    const oneDay = ev.end_date === ev.start_date, at = (d: string, t: string) => `${showDate(d)}${t && ` ${t}`}`;
     return (
       <CalDialog key={ev.id} title={name}>
         {flash}
         <div className="ask-fields">
           {line("제목", ev.title, true)}
-          {line("날짜", ev.end_date === ev.start_date ? showDate(ev.start_date) : `${showDate(ev.start_date)}~${showDate(ev.end_date)}`)}
-          {line("시간", ev.start_time && `${ev.start_time}${ev.end_time && `~${ev.end_time}`}`)}
+          {line("날짜", oneDay ? showDate(ev.start_date) : `${at(ev.start_date, ev.start_time)} ~ ${at(ev.end_date, ev.end_time)}`)}
+          {line("시간", oneDay && ev.start_time && `${ev.start_time}${ev.end_time && `~${ev.end_time}`}`)}
           {line("관련 행사", linked?.label, true)}
+          {line("참여 직원", names, true)}
           {line("메모", ev.memo && <span className="pre">{ev.memo}</span>, true)}
           {line("등록자", ev.by_name)}
         </div>
@@ -143,6 +207,7 @@ function EventWin({ me, win: { ev, projects, linked }, back, day, flash }: { me:
       {flash}
       <ActionForm action={saveEvent} className="cal-form" data-item={ev ? `cal:${ev.id}` : undefined} ver={ev ? calVer(ev) : undefined}>
         {ev ? <input type="hidden" name="id" value={ev.id} /> : <Once />}
+        {seen}
         <div className="ask-fields">
           {kinds.length < 2 ? <input type="hidden" name="kind" value={name} /> : (
             <fieldset className="cal-kind w">
@@ -155,7 +220,8 @@ function EventWin({ me, win: { ev, projects, linked }, back, day, flash }: { me:
           <label>종료일 (선택)<DateInput name="end_date" data-together="days" {...DATE_RANGE} defaultValue={ev && ev.end_date !== ev.start_date ? ev.end_date : ""} /></label>
           <label className="no-off">시작 시간 (선택)<input type="time" name="start_time" data-together="times" defaultValue={ev?.start_time} /></label>
           <label className="no-off">종료 시간 (선택)<input type="time" name="end_time" data-together="times" defaultValue={ev?.end_time} /></label>
-          <label className="w no-off">관련 행사 (선택)<ProjectPick name="pro_num" label="관련 행사" options={options} defaultValue={ev?.pro_num ? String(ev.pro_num) : ""} empty="없음" /></label>
+          <label className="w no-off">관련 행사 (선택)<ProjectPick name="pro_num" options={options} defaultValue={ev?.pro_num ? String(ev.pro_num) : ""} empty="없음" /></label>
+          {kinds.includes("일정") && <MemberPick className="w ev-only" saved={ev?.members ?? []} {...picks} />}
           <label className="w">메모 (선택)<textarea name="memo" rows={2} maxLength={500} defaultValue={ev?.memo} /></label>
         </div>
         {ev && <p className="cal-by">등록자 {ev.by_name}{go && <> · {go}</>}</p>}
@@ -165,7 +231,7 @@ function EventWin({ me, win: { ev, projects, linked }, back, day, flash }: { me:
           <button className="btn primary">{ev ? "저장" : "등록"}</button>
         </div>
       </ActionForm>
-      {ev && <ActionForm id="cal-del" data-drops={`cal:${ev.id}`} action={removeEvent} ver={calVer(ev)}><input type="hidden" name="id" value={ev.id} /></ActionForm>}
+      {ev && <ActionForm id="cal-del" data-drops={`cal:${ev.id}`} action={removeEvent} ver={calVer(ev)}><input type="hidden" name="id" value={ev.id} />{seen}</ActionForm>}
     </CalDialog>
   );
 }

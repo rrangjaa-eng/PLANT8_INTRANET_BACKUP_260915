@@ -6,7 +6,7 @@
  * tests/fresh.test.ts 가 수정 저장 함수마다 이 함수를 거치는지, 저장하는 칸이 지문 칸에 들어 있는지 본다.
  */
 import type { PoolConnection } from "mysql2/promise";
-import { one } from "./db";
+import { needsFreshReads, one } from "./db";
 import { FormError } from "./form";
 import { sameVer, STALE_SAVE, verOf } from "./ver";
 
@@ -26,8 +26,9 @@ export function checkSeen(sent: string, now: object | null | undefined, keys: re
 export async function lockFresh<T extends object>(
   c: PoolConnection,
   /** cols: 읽을 칸(기본 전부). 비밀번호 같은 칸이 있는 표는 보여 줄 칸만 읽는다(돌려준 행이 변경 기록에 남는다) */
-  q: { table: string; key: string; id: number; seen: string; keys: readonly string[]; gone: string | FormError; cols?: string; open?: (row: T) => void; more?: (row: T) => Promise<object | undefined>; /** 지문이 다를 때의 글. 삭제는 ver.STALE_DELETE */ stale?: string },
+  q: { table: string; key: string; id: number; seen: string; keys: readonly string[]; gone: string | FormError; cols?: string; open?: (row: T) => void; more?: (row: T) => Promise<object | undefined>; /** more 가 스스로 잠가 읽는다(FOR UPDATE). 아니면 문장마다 새로 읽는 트랜잭션이어야 한다 */ moreLocks?: true; /** 지문이 다를 때의 글. 삭제는 ver.STALE_DELETE */ stale?: string },
 ): Promise<T> {
+  if (q.more && !q.moreLocks) needsFreshReads(c);
   const locked = await one<T>(`SELECT ${q.cols ?? "*"} FROM ${q.table} WHERE ${q.key} = ? FOR UPDATE`, [q.id], c);
   if (!locked) throw typeof q.gone === "string" ? new FormError(q.gone) : q.gone;
   const row = q.more ? { ...locked, ...(await q.more(locked)) } : locked;

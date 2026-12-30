@@ -48,7 +48,8 @@ const STEP = {
     await p.locator('tbody tr').filter({ hasText: '[26002]' }).locator('button:has-text("복사"), a:has-text("복사")').first().click(); await p.waitForTimeout(400); await shot(p, 'project-copy', { sel: 'dialog[open]' });
     await L.go(p, '/projects/new');
     await p.selectOption('[name=client]', 'HBB');
-    for (const [k, v] of Object.entries({ client_name: '정부장', projectname: '한빛은행 신년 VIP 간담회', start_date: '2027-01-22', end_date: '2027-01-22', place: '예시호텔 연회장', targetsize: 'VIP 고객 60명', quotation: '15000000' })) await p.fill(`[name=${k}]`, v);
+    for (const [k, v] of Object.entries({ client_name: '정부장', projectname: '한빛은행 신년 VIP 간담회', start_date: '2027-01-22', end_date: '2027-01-22', start_time: '18:00', end_time: '21:00', place: '예시호텔 연회장', targetsize: 'VIP 고객 60명', quotation: '15000000' })) await p.fill(`[name=${k}]`, v);
+    for (const m of ['staff2', 'staff3']) await p.selectOption('.mpick select', m);
     await shot(p, 'project-new');
     await L.go(p, '/projects/1/quotation'); await shot(p, 'quotation');
     await L.go(p, '/projects/1/lines'); await shot(p, 'lines');
@@ -180,16 +181,18 @@ const STEP = {
   }, PC),
   // 캘린더: 일정·공지·휴일을 화면에서 등록하고, 보는 사람마다 찍는다
   calendar: async () => {
-    const add = async (p, v, kind) => {
+    const add = async (p, v, kind, members = []) => {
       await L.go(p, '/inbox?tab=cal&ym=2026-12&add=1'); if (kind) await p.check(`dialog[open] input[value="${kind}"]`);
       for (const [k, x] of Object.entries(v)) await p.fill(`dialog[open] [name=${k}]`, x);
+      for (const m of members) await p.selectOption('dialog[open] .mpick select', m);
       await L.sub(p, 'dialog[open] button.primary'); log(await L.flash(p));
     };
     const see = async (p, aud) => {
       await L.go(p, '/inbox?tab=cal&ym=2026-12'); await shot(p, 'calendar-' + aud);
+      await L.go(p, '/inbox?tab=cal&view=week&d=2026-12-22'); await shot(p, 'calendar-week-' + aud);
       await L.go(p, '/inbox?tab=cal&ym=2026-12&add=1'); await p.waitForSelector('dialog[open] [name=title]'); await shot(p, 'calendar-add-' + aud, { sel: 'dialog[open]' });
     };
-    await L.as('staff3', async p => { await add(p, { title: '대리점 세미나 정산 회의', start_date: '2026-12-22', start_time: '14:00' }); }, PC);
+    await L.as('staff3', async p => { await add(p, { title: '대리점 세미나 정산 회의', start_date: '2026-12-22', start_time: '14:00' }, null, ['staff1']); }, PC);
     await L.as('manage', async p => {
       await add(p, { title: '연말정산 서류 제출', start_date: '2026-12-21', end_date: '2026-12-23' }, '공지');
       await add(p, { title: '창립기념일', start_date: '2026-12-24' }, '휴일');
