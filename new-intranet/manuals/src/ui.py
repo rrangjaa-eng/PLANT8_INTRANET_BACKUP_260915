@@ -14,8 +14,17 @@ KIND = {**{t: 'btn primary' for t in PRIMARY}, '항목 추가': 'btn primary add
 TOP = ('로그아웃', '크게 보기')  # 위 띠의 단추는 테두리가 없는 글자다
 
 
-def B(t):
-    return '<b>%s</b>' % t if t in TOP else '<span class="%s">%s</span>' % (KIND.get(t, 'btn'), t)
+# 목록 표 안에 있는 단추. 화면에서는 마우스를 올리기 전까지 글자만 표시되어, 문장에서는 「 」로 묶는다(모양은 아래 system_css 가 화면의 규칙에서 읽는다)
+CELL = ('견적', '완료보고서', '복사', '사용 중지', '다시 사용', '요청', '실행가·페이먼트 등록')
+
+
+def B(t, kind=None):
+    """화면의 단추. 같은 이름이 화면마다 모양이 다르면 kind 로 그 화면의 것을 준다(예: 통합 검색의 「검색」은 보통 단추, 표 안의 글자 단추는 'cell')"""
+    if t in TOP:
+        return '<b>%s</b>' % t
+    if kind != 'cell' and (kind or t not in CELL):
+        return '<span class="%s">%s</span>' % (kind or KIND.get(t, 'btn'), t)
+    return '「<span class="in-cell">%s</span>」' % t
 
 
 def chip(kind, t):
@@ -80,6 +89,10 @@ def _blocks(css, head, keep):
 def system_css():
     css = re.sub(r'/\*.*?\*/', '', open(os.path.join(APP, 'globals.css'), encoding='utf8').read(), flags=re.S)
     css = _blocks(_blocks(css, r'@media([^{]*)\{', _pc), r'@page([^{]*)\{', lambda q: False)
+    # 표 안 단추의 규칙(td .btn…)을 문장 속 단추에도 준다. 규칙이 없어지면 멈춘다
+    blue = re.search(r'\ntd \.btn\.primary[^{]*\{([^}]*)\}', css)
+    flat = re.search(r'\.m-cards tbody tr[^{]*td[^{]*\.btn:not\([^{]*\{( background: transparent[^}]*)\}', css)
+    css += '\n.in-cell.in-cell.in-cell .btn.primary {%s}\n.in-cell.in-cell.in-cell.in-cell .btn {%s padding: 0; margin: 0; }' % (blue.group(1), flat.group(1))
     fonts = open(os.path.join(APP, 'fonts/pretendard.css'), encoding='utf8').read()
     here = os.path.realpath(os.path.join(APP, 'fonts'))
     return re.sub(r'url\((["\']?)\./', lambda m: 'url(%sfile://%s/' % (m.group(1), here), fonts) + '\n' + css

@@ -7,7 +7,7 @@
 /* 화면의 보통 단추(.btn)와 상자 안의 묶음(.panel). 이름과 값은 src/app/globals.css 와 같다(tests/manual-src.test.ts) */
 :root{--soft:#f5f7fa;--r-in:11px;--btn:#ffffff;--ink:#1c2730;--tone:28,58,104;--sh-lift:0 0 0 1px rgba(var(--tone),.11), 0 1px 2px rgba(var(--tone),.14), 0 3px 7px -1px rgba(var(--tone),.13);--pad-btn:3px 12px}
 .btn{display:inline-block;width:auto;min-height:0;min-width:56px;margin:0;border:1px solid transparent;background:var(--btn);box-shadow:var(--sh-lift);color:var(--ink);border-radius:var(--r);padding:var(--pad-btn);font-weight:400;text-align:center;white-space:nowrap}
-@media print{.btn{display:none}.num{break-inside:avoid}}
+@media print{.btn{display:none}.num,#plan .ex+.ex{break-inside:avoid}}
 .panel{background:var(--soft);border:0;border-radius:var(--r-in)}
 .num td,.num thead th:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}.num td:last-child{font-weight:700}
 </style></head><body>
@@ -18,7 +18,7 @@
 <div class="card">
 <p class="t"><span>가나다모터스 PO-2026-0101</span><b>잔액 2,500,000원</b></p>
 <div class="stats"><span class="stat"><span>배정액</span><b>10,000,000원</b></span><span class="stat"><span>사용 확정</span><b>6,500,000원</b></span><span class="stat"><span>사용 예정</span><b>1,000,000원</b></span></div>
-<p>사용 확정은 사용 금액이 확정된 금액이고, 사용 예정은 프로젝트를 지정했고 확정 전인 금액입니다. 잔액은 배정액에서 두 금액을 차감한 금액이며, 다른 프로젝트에 지정할 수 있습니다.</p>
+<p>사용 확정은 실제 사용이 확정된 금액이고, 사용 예정은 프로젝트를 지정했고 확정 전인 금액입니다. 잔액은 배정액에서 두 금액을 차감한 금액이며, 다른 프로젝트에 지정할 수 있습니다.</p>
 <p><small>회사, 행사, 금액은 모두 설명용으로 만든 예시입니다.</small></p></div>
 <table class="stack"><tbody>
 <tr><th>기획팀</th><td>잔액을 확인하고, 리저브를 사용할 프로젝트와 금액을 정합니다.</td></tr>
@@ -58,12 +58,12 @@ PO 번호: <span class="nb">PO-2026-0101</span>
 </tbody></table>
 <p>프로젝트 완료 승인을 받아도 리저브는 자동으로 확정되지 않습니다. 행사가 끝나면 금액이 같아도 확정 금액을 공유해 주세요.</p></div>
 
-<div class="ex"><h3>예시 3. 행사가 취소됐을 때</h3>
-<p>클라이언트가 “딜러 세미나는 다음으로 미룰게요. 날짜는 아직 모르겠어요.”라고 알려 왔습니다.</p>
-<p class="do"><b>할 일</b>취소된 사실을 공유합니다. 사용 예정이 삭제되고 1,000,000원이 다시 잔액에 포함됩니다. 공유하지 않으면 사용 예정이 그대로 남아 다른 프로젝트에 지정할 수 없습니다.</p>
+<div class="ex"><h3>예시 3. 행사가 취소되거나 미뤄졌을 때</h3>
+<p>클라이언트가 “딜러 세미나는 취소할게요.” 또는 “딜러 세미나는 다음으로 미룰게요. 날짜는 아직 모르겠어요.”라고 알려 왔습니다.</p>
+<p class="do"><b>할 일</b>행사가 취소됐는지, 날짜를 정하지 않고 미뤄졌는지 공유합니다. 두 경우 모두 반영되면 사용 예정이 삭제되고 1,000,000원이 다시 잔액에 포함됩니다. 공유하지 않으면 사용 예정이 그대로 남아 다른 프로젝트에 지정할 수 없습니다.</p>
 <table class="stack num"><thead><tr><th class="nb">PO-2026-0101</th><th>배정액</th><th>사용 확정</th><th>사용 예정</th><th>잔액</th></tr></thead><tbody>
-<tr><th>취소 전</th><td data-l="배정액">10,000,000원</td><td data-l="사용 확정">6,500,000원</td><td data-l="사용 예정">1,000,000원</td><td data-l="잔액">2,500,000원</td></tr>
-<tr><th>취소한 뒤</th><td data-l="배정액">10,000,000원</td><td data-l="사용 확정">6,500,000원</td><td data-l="사용 예정">0원</td><td data-l="잔액">3,500,000원</td></tr>
+<tr><th>공유하기 전</th><td data-l="배정액">10,000,000원</td><td data-l="사용 확정">6,500,000원</td><td data-l="사용 예정">1,000,000원</td><td data-l="잔액">2,500,000원</td></tr>
+<tr><th>반영된 뒤</th><td data-l="배정액">10,000,000원</td><td data-l="사용 확정">6,500,000원</td><td data-l="사용 예정">0원</td><td data-l="잔액">3,500,000원</td></tr>
 </tbody></table></div>
 
 <div class="ex"><h3>예시 4. 필요한 금액이 잔액보다 클 때</h3>
@@ -76,7 +76,7 @@ PO 번호: <span class="nb">PO-2026-0101</span>
 
 <div class="ex"><h3>예시 5. 행사 뒤 남은 금액을 리저브로 전환할 때</h3>
 <p>클라이언트가 “가을 전시에서 남은 500만 원은 다음 행사 때 사용할게요. 뭘 할지는 아직 몰라요.”라고 요청했습니다.</p>
-<p class="do"><b>할 일</b>[26001] 가을 전시에서 남은 5,000,000원을 리저브로 전환한다고 공유합니다. 반영되면 위 화면의 <span class="nb">PO-2026-0102</span>처럼 ‘발생 프로젝트’에 가을 전시가 표시됩니다.</p>
+<p class="do"><b>할 일</b>[26001] 가을 전시에서 남은 5,000,000원을 리저브로 전환한다고 공유합니다. 반영되면 예시 1 화면의 <span class="nb">PO-2026-0102</span>처럼 ‘발생 프로젝트’에 가을 전시가 표시됩니다.</p>
 <p>다음 행사가 이미 정해져 있다면 리저브로 전환하지 않습니다. 어느 프로젝트로 옮길 금액인지 공유해 주세요.</p></div>
 
 <div class="ex"><h3>예시 6. 계산서 선발행을 요청받았을 때</h3>
@@ -91,7 +91,7 @@ PO 번호: <span class="nb">PO-2026-0101</span>
 <section id="ceo" class="role"><div class="in">
 <h2>대표: 잔액과 사용 내역 확인</h2>
 <p class="one">‘리저브 현황’ 맨 위의 ‘잔액’과 ‘사용 예정’을 먼저 확인합니다.</p>
-<figure class="shot"><div><img src="img/client.png" alt="클라이언트별 탭. 전체 잔액 7,500,000원 2건, 사용 예정 1,000,000원 1건"></div><figcaption class="cap">‘리저브 현황’을 열면 먼저 표시되는 화면입니다. <span class="hint">그림은 옆으로 밀어 볼 수 있습니다.</span></figcaption></figure>
+<figure class="shot"><div><img src="img/client.png" alt="클라이언트별 탭. 전체 잔액 7,500,000원 2건, 사용 예정 1,000,000원 1건"></div><figcaption class="cap">‘리저브 현황’을 열면 먼저 표시되는 화면입니다. 예시전자의 사용액 3,000,000원은 송년 행사의 사용 확정 2,600,000원과 클라이언트에 환불한 잔액 400,000원을 더한 금액입니다. 환불은 프로젝트에 사용한 금액이 아니므로 ‘프로젝트별’ 탭에는 표시되지 않습니다. <span class="hint">그림은 옆으로 밀어 볼 수 있습니다.</span></figcaption></figure>
 
 <div class="ex"><h3>예시 1. 전체 잔액을 확인할 때</h3>
 <table class="stack"><tbody>

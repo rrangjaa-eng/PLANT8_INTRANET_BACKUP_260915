@@ -1,5 +1,5 @@
 // 그림 찍기. build1~3 이 만든 자료에서 시작하고, 차례대로 결재·이월·잠금을 만들어 가며 찍는다(그래서 순서를 바꾸지 않는다).
-// 묶음 이름을 주면 그 묶음만 돈다: node shots.js staff phone
+// 묶음 이름을 주면 그 묶음만 돈다: node shots.js staff phoneStaff
 const L = require('./lib');
 const { execFileSync } = require('child_process');
 const OUT = __dirname + '/shots/';
@@ -42,13 +42,34 @@ async function addRow(p, i, v) {
 }
 const pick = async (s, text) => s.selectOption(await s.evaluate((e, t) => [...e.options].find(o => o.text.includes(t)).value, text));
 
+// 한 사람의 휴대폰 그림 네 장. down 만큼 내려 결재 단추가 보이게 한다
+const phone = (id, down = 0) => L.as(id, async p => {
+  await L.go(p, '/inbox'); if (down) { await p.evaluate(y => window.scrollTo(0, y), down); await p.waitForTimeout(300); } await shot(p, `m-${id}-home`, { view: 1 });
+  await L.go(p, '/projects?gyear=2026'); await shot(p, `m-${id}-projects`, { view: 1 });
+  await L.go(p, '/payments?gyear=2026'); await shot(p, `m-${id}-payments`, { view: 1 });
+  await p.locator('button:has-text("전체"):visible').last().click(); await p.waitForTimeout(400); await shot(p, `m-${id}-menu`, { view: 1 });
+}, PH);
+
+// 캘린더에 등록하고(add), 보는 사람마다 찍는다(see)
+const add = async (p, v, kind, members = []) => {
+  await L.go(p, '/inbox?tab=cal&ym=2026-12&add=1'); if (kind) await p.check(`dialog[open] input[value="${kind}"]`);
+  for (const [k, x] of Object.entries(v)) await p.fill(`dialog[open] [name=${k}]`, x);
+  for (const m of members) await p.selectOption('dialog[open] .mpick select', m);
+  await L.sub(p, 'dialog[open] button.primary'); log(await L.flash(p));
+};
+const see = async (p, aud) => {
+  await L.go(p, '/inbox?tab=cal&ym=2026-12'); await shot(p, 'calendar-' + aud);
+  await L.go(p, '/inbox?tab=cal&view=week&d=2026-12-22'); await shot(p, 'calendar-week-' + aud);
+  await L.go(p, '/inbox?tab=cal&ym=2026-12&add=1'); await p.waitForSelector('dialog[open] [name=title]'); await shot(p, 'calendar-add-' + aud, { sel: 'dialog[open]' });
+};
+
 const STEP = {
   staff: () => L.as('staff1', async p => {
     await L.go(p, '/projects?gyear=2026'); await shot(p, 'staff-home', { view: 1 }); await shot(p, 'staff-projects');
     await p.locator('tbody tr').filter({ hasText: '[26002]' }).locator('button:has-text("복사"), a:has-text("복사")').first().click(); await p.waitForTimeout(400); await shot(p, 'project-copy', { sel: 'dialog[open]' });
     await L.go(p, '/projects/new');
-    await p.selectOption('[name=client]', 'HBB');
-    for (const [k, v] of Object.entries({ client_name: '정부장', projectname: '한빛은행 신년 VIP 간담회', start_date: '2027-01-22', end_date: '2027-01-22', start_time: '18:00', end_time: '21:00', place: '예시호텔 연회장', targetsize: 'VIP 고객 60명', quotation: '15000000' })) await p.fill(`[name=${k}]`, v);
+    await p.selectOption('[name=client]', 'SPF');
+    for (const [k, v] of Object.entries({ client_name: '정부장', projectname: '샘플금융 신년 VIP 간담회', start_date: '2027-01-22', end_date: '2027-01-22', start_time: '18:00', end_time: '21:00', place: '예시호텔 연회장', targetsize: 'VIP 고객 60명', quotation: '15000000' })) await p.fill(`[name=${k}]`, v);
     for (const m of ['staff2', 'staff3']) await p.selectOption('.mpick select', m);
     await shot(p, 'project-new');
     await L.go(p, '/projects/1/quotation'); await shot(p, 'quotation');
@@ -58,7 +79,7 @@ const STEP = {
     await L.go(p, '/projects/1/lines'); for (const [i, v] of [[1, '현수막 4장'], [2, '기획료']]) await p.locator('[name=l_remark]').nth(i).fill(v).catch(e => log('unsaved', i, e.message.slice(0, 80)));
     await shot(p, 'lines-unsaved');
     await L.go(p, '/payments/request?num=11');
-    await p.fill('[name=pay_date]', '2026-12-31'); await p.waitForTimeout(200); await p.selectOption('[name=date_reason_pick]', '행사 전에 지급 필요');
+    await p.fill('[name=pay_date]', '2026-12-31'); await p.waitForTimeout(200); await p.selectOption('[name=date_reason_pick]', '계약서에 정한 지급일');
     await shot(p, 'request');
     await L.go(p, '/payments/request?num=11'); await p.selectOption('[name=tax]', '사업소득'); await clipU(p, money4, 'request-tax-biz');
     await p.selectOption('[name=tax]', T); await clipU(p, money4, 'request-tax-vat');
@@ -79,20 +100,23 @@ const STEP = {
     await L.go(p, '/projects?gyear=2026'); await shot(p, 'projects-lead');
   }, PC),
   narrow: () => L.as('lead1', async p => { await L.go(p, '/projects?gyear=2026'); await shot(p, 'projects-narrow', { view: 1 }); }, { w: 1200, h: 760, dsf: 2 }),
+  phoneStaff: async () => { await phone('staff1'); await phone('lead1', 330); },
+  // 업체 계좌가 바뀐 뒤의 표시(「등록 계좌와 다름」)가 관리팀 그림마다 같게 먼저 바꾼다
+  partnerAccount: async () => {
+    // 앱의 savePartnerAccount 처럼 두 곳(나눈 값·옛 한 칸)을 함께 바꾼다.
+    sql("UPDATE app_partner_account a JOIN fone_partners p ON p.num = a.partner_num SET a.account_no='220-000-009999', a.raw=CONCAT(a.bank,' 220-000-009999 ',a.holder), p.account_number=CONCAT(a.bank,' 220-000-009999 ',a.holder) WHERE p.company='샘플영상'");
+  },
   manage: () => L.as('manage', async p => {
     await L.go(p, '/projects?gyear=2026'); await shot(p, 'manage-home', { view: 1 }); await shot(p, 'projects-manage');
     await L.go(p, '/payments?gyear=2026'); await shot(p, 'payments-manage');
     await L.go(p, '/payments/request?num=12'); await shot(p, 'request-manage');
+    await L.go(p, '/search?q=' + encodeURIComponent('예시')); await shot(p, 'search-manage');
     await L.go(p, '/projects/4/edit'); await shot(p, 'project-edit-invoice-pre');
     await L.go(p, '/projects/carry?year=2026'); await shot(p, 'carry-pre');
-    log(await L.projAct(p, 26003));
   }, PC),
-  ceo: () => L.as('ceo', async p => {
-    await L.go(p, '/projects?gyear=2026'); await shot(p, 'ceo-home', { view: 1 }); await shot(p, 'projects-ceo');
-    await L.go(p, '/inbox'); await shot(p, 'inbox-ceo');
-    await L.go(p, '/payments?gyear=2026'); await shot(p, 'payments-ceo');
-    await L.go(p, '/payments/request?num=9'); await shot(p, 'request-ceo');
-  }, PC),
+  // 휴대폰 그림은 같은 사람의 PC 그림과 같은 시점에 찍는다. 뒤로 미루면 건수와 합계가 서로 달라진다
+  phoneManage: () => phone('manage'),
+  approve: async () => log(await L.as('manage', p => L.projAct(p, 26003))),
   admin: () => L.as('manage', async p => {
     await L.go(p, '/projects/carry?year=2026');
     await L.sub(p, p.locator('tbody tr').filter({ hasText: '[26004]' }).locator('button:has-text("이월 확정")')); log(await L.flash(p));
@@ -102,7 +126,7 @@ const STEP = {
     log(await ledger(p, 2026, '발표회', '59000000', '43100000', '퀵·주차비 현금 지출 300,000'));
     await L.go(p, `/ledger?year=2026&find=${encodeURIComponent('대리점')}`); await p.fill('[name=sales]', '17000000'); await p.fill('[name=cost]', '10200000'); await shot(p, 'ledger-find');
     await L.sub(p, 'tr:has([name=sales]) button[type=submit]');
-    await ledger(p, 2026, '킥오프', '10000000', '0', ''); await ledger(p, 2026, '한빛은행', '30000000', '0', '');
+    await ledger(p, 2026, '킥오프', '10000000', '0', ''); await ledger(p, 2026, '샘플금융', '30000000', '0', '');
     await L.go(p, '/ledger?year=2026'); await shot(p, 'ledger');
     await p.emulateMedia({ media: 'print' }); await p.setViewportSize({ width: 1123, height: 794 }); await shot(p, 'ledger-print', { full: 1 }); await p.emulateMedia({ media: 'screen' }); await p.setViewportSize({ width: 1440, height: 900 });
     await L.go(p, '/ledger?tab=basis&year=2026'); await shot(p, 'ledger-basis');
@@ -121,15 +145,27 @@ const STEP = {
     await L.go(p, '/settings/categories?c1=31'); await shot(p, 'categories-sub', { sel: '#detail' });
   }, PC),
   ledgerCeo: () => L.as('ceo', async p => { await L.go(p, '/ledger?year=2026'); await shot(p, 'ledger-ceo'); await L.go(p, '/ledger?tab=basis&year=2026'); await shot(p, 'ledger-basis-ceo'); }, PC),
-  phone: async () => {
-    for (const id of ['staff1', 'lead1', 'manage', 'ceo']) await L.as(id, async p => {
-      await L.go(p, '/inbox'); await shot(p, `m-${id}-home`, { view: 1 });
-      await L.go(p, '/projects?gyear=2026'); await shot(p, `m-${id}-projects`, { view: 1 });
-      await L.go(p, '/payments?gyear=2026'); await shot(p, `m-${id}-payments`, { view: 1 });
-      await p.locator('button:has-text("전체"):visible').last().click(); await p.waitForTimeout(400); await shot(p, `m-${id}-menu`, { view: 1 });
-    }, PH);
+  // 캘린더: 일정·공지·휴일을 화면에서 등록한다. 대표 그림은 대표 목록과 같은 시점이어야 행사가 서로 맞는다
+  calendar: async () => {
+    await L.as('staff3', async p => { await add(p, { title: '대리점 세미나 정산 회의', start_date: '2026-12-22', start_time: '14:00' }, null, ['staff1']); }, PC);
+    await L.as('manage', async p => {
+      await add(p, { title: '연말정산 서류 제출', start_date: '2026-12-21', end_date: '2026-12-23' }, '공지');
+      await add(p, { title: '창립기념일', start_date: '2026-12-24' }, '휴일');
+      await see(p, 'admin');
+    }, PC);
+    await L.as('staff1', p => add(p, { title: '행사장 사전 답사', start_date: '2026-12-15', start_time: '10:00', end_time: '12:00', memo: '예시호텔 로비에서 만남' }), PC);
+    await L.as('ceo', p => see(p, 'ceo'), PC);
   },
-  // 팀장 승인 뒤 수정, 업체 계좌 바뀜, 팀장이 없어 멈춘 건
+  // 대표는 이월과 대조표 입력이 끝난 뒤에 찍는다. 먼저 찍으면 목록과 「두 기준 매출」의 프로젝트가 서로 다르다
+  ceo: () => L.as('ceo', async p => {
+    await L.go(p, '/projects?gyear=2026'); await shot(p, 'ceo-home', { view: 1 }); await shot(p, 'projects-ceo');
+    await L.go(p, '/inbox'); await shot(p, 'inbox-ceo');
+    await L.go(p, '/payments?gyear=2026'); await shot(p, 'payments-ceo');
+    await L.go(p, '/payments/request?num=9'); await shot(p, 'request-ceo');
+    await L.go(p, '/search?q=' + encodeURIComponent('예시')); await shot(p, 'search-ceo');
+  }, PC),
+  phoneCeo: () => phone('ceo'),
+  // 팀장 승인 뒤 수정, 팀장이 없어 멈춘 건
   stuck: async () => {
     log(await L.as('staff1', p => L.projAct(p, 26001)), await L.as('lead1', p => L.projAct(p, 26001)));
     await L.as('staff1', async p => {
@@ -137,10 +173,8 @@ const STEP = {
       await L.sub(p, 'form.form-grid .actions button[type=submit]'); log(await L.flash(p));
       await shot(p, 'reopen-flash', { sel: p.locator('.flash').filter({ hasText: '팀장 승인' }) });
     }, PC);
-    // 앱의 savePartnerAccount 처럼 두 곳(나눈 값·옛 한 칸)을 함께 바꾼다.
-    sql("UPDATE app_partner_account a JOIN fone_partners p ON p.num = a.partner_num SET a.account_no='220-000-009999', a.raw=CONCAT(a.bank,' 220-000-009999 ',a.holder), p.account_number=CONCAT(a.bank,' 220-000-009999 ',a.holder) WHERE p.company='샘플영상'");
     await L.as('staff3', async p => {
-      await L.newProject(p, { client: 'SMP', contact: '이차장', name: '샘플제약 봄 워크숍', from: '2026-12-22', place: '예시호텔 세미나실', target: '임직원 40명', pre: 9000000 }); log(await L.flash(p));
+      await L.newProject(p, { client: 'GND', contact: '김담당', name: '가나다모터스 연말 워크숍', from: '2026-12-22', place: '예시호텔 세미나실', target: '임직원 40명', pre: 9000000 }); log(await L.flash(p));
       await L.go(p, '/projects/7/lines'); await addRow(p, 0, { c2: '워크숍 진행 키트', price: 800000, exe: 800000, company: '가나다인쇄' });
       await L.sub(p, 'button:has-text("일괄 저장")'); log(await L.flash(p));
       const n = await p.$$eval('input[name=l_num]', es => Math.max(...es.map(e => +e.value)));
@@ -170,40 +204,17 @@ const STEP = {
     await shot(p, 'reserve-new', { sel: 'form.panel' });
     await L.sub(p, 'form.panel button[type=submit]:has-text("등록")'); log(await L.flash(p));
     await L.go(p, '/reserve?tab=each'); const bill = await p.locator('tbody a[href^="/reserve/bill/"]').first().getAttribute('href');
-    await L.go(p, bill); await p.fill('[name=po_no]', 'PO-2026-0102'); await p.fill('[name=amount]', '5000000'); await pick(p.locator('select[name=from_pro_num]').last(), '[26003]');
+    await L.go(p, bill); await p.fill('[name=po_no]', 'PO-2026-0102'); await p.fill('[name=amount]', '5000000'); await pick(p.locator('select[name=from_pro_num]').last(), '[26001]');
     await L.sub(p, 'button:has-text("PO별 리저브 등록")'); await L.go(p, bill); await shot(p, 'reserve-bill', { full: 1 });
     await L.go(p, '/reserve?tab=each'); await p.locator('tbody a:has-text("PO-2026-0101")').click(); await p.waitForLoadState('networkidle');
     const use = async (won, code, basis) => { await p.selectOption('[name=kind]', '사용'); await p.fill('[name=use_amount]', won); await pick(p.locator('select[name=pro_num]').last(), `[${code}]`); await p.fill('[name=basis]', basis); await L.sub(p, 'form:has([name=use_amount]) button:has-text("등록")'); };
-    await use('6500000', 26001, '클라이언트 메일 2026.12.20'); await L.sub(p, 'tbody button:has-text("확정")'); await use('1000000', 26004, '클라이언트 메일 2026.12.22');
+    await use('6500000', 26001, '클라이언트 메일 2026.12.20'); await L.sub(p, 'tbody button:has-text("확정")'); await use('1000000', 26006, '클라이언트 메일 2026.12.22');
     await shot(p, 'reserve-po', { full: 1 });
     for (const [q, n] of [['', 'clients'], ['?tab=each', 'each'], ['?tab=project', 'project']]) { await L.go(p, '/reserve' + q); await shot(p, 'reserve-' + n); }
     await L.go(p, '/settings#reserve'); await shot(p, 'reserve-settings', { sel: '#reserve' });
   }, PC),
-  // 캘린더: 일정·공지·휴일을 화면에서 등록하고, 보는 사람마다 찍는다
-  calendar: async () => {
-    const add = async (p, v, kind, members = []) => {
-      await L.go(p, '/inbox?tab=cal&ym=2026-12&add=1'); if (kind) await p.check(`dialog[open] input[value="${kind}"]`);
-      for (const [k, x] of Object.entries(v)) await p.fill(`dialog[open] [name=${k}]`, x);
-      for (const m of members) await p.selectOption('dialog[open] .mpick select', m);
-      await L.sub(p, 'dialog[open] button.primary'); log(await L.flash(p));
-    };
-    const see = async (p, aud) => {
-      await L.go(p, '/inbox?tab=cal&ym=2026-12'); await shot(p, 'calendar-' + aud);
-      await L.go(p, '/inbox?tab=cal&view=week&d=2026-12-22'); await shot(p, 'calendar-week-' + aud);
-      await L.go(p, '/inbox?tab=cal&ym=2026-12&add=1'); await p.waitForSelector('dialog[open] [name=title]'); await shot(p, 'calendar-add-' + aud, { sel: 'dialog[open]' });
-    };
-    await L.as('staff3', async p => { await add(p, { title: '대리점 세미나 정산 회의', start_date: '2026-12-22', start_time: '14:00' }, null, ['staff1']); }, PC);
-    await L.as('manage', async p => {
-      await add(p, { title: '연말정산 서류 제출', start_date: '2026-12-21', end_date: '2026-12-23' }, '공지');
-      await add(p, { title: '창립기념일', start_date: '2026-12-24' }, '휴일');
-      await see(p, 'admin');
-    }, PC);
-    await L.as('staff1', async p => {
-      await add(p, { title: '행사장 사전 답사', start_date: '2026-12-15', start_time: '10:00', end_time: '12:00', memo: '예시호텔 로비에서 만남' });
-      await see(p, 'plan');
-    }, PC);
-    await L.as('ceo', p => see(p, 'ceo'), PC);
-  },
+  // 다른 팀 행사(26006)가 있어야 흐린 모양이 찍힌다
+  calendarPlan: () => L.as('staff1', p => see(p, 'plan'), PC),
   // 여러 작업을 한 뒤라 기록이 가장 많다. 계좌 열람 기록이 보이게 업체 화면을 먼저 연다.
   audit: () => L.as('manage', async p => { await L.go(p, '/partners'); await L.go(p, '/settings/audit'); await shot(p, 'audit', { full: 1 }); }),
 };
