@@ -78,10 +78,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
             <input type="hidden" name="_seen" value={verOf(p, PAYMENT_BODY)} />
             <FilesHold num={p.num} seen={verOf(p, PAYMENT_BODY)} />
             {a === "adminApprove" && dueSaved !== undefined ? (
-              <>
-                <label>지급예정일 <PayDueField seen={dueSeenOf(p)} saved={dueSaved} wish={duePrefill(p)} approve /></label>
-                <button className={size} type="submit" formAction={savePayDue} data-files-free="">지급예정일 저장</button>
-              </>
+              <PayDueField seen={dueSeenOf(p)} saved={dueSaved} wish={duePrefill(p)} approve title="지급예정일" save={{ action: savePayDue, className: size, text: "지급예정일 저장" }} />
             ) : null}
             <ApproveButton message={`${what} ${LABEL[a]} 하시겠습니까?`} finishes={finishesPayment(a, p)} due={p.due_date} className={`${size} ${PAY_APPROVE_TONE}`} title={LABEL[a]}>{name(a)}</ApproveButton>
           </ActionForm>

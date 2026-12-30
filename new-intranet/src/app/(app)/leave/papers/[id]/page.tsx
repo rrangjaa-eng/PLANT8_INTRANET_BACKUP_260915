@@ -56,8 +56,7 @@ export default async function LeavePaperPage({ params, searchParams }: { params:
           {missed.length > 0 && <p className="chip danger">미사용: {spansOf(missed, off).map((s) => `${periodText(s.from, s.to)} (${daysText(s.q)})`).join(", ")}</p>}
           <ActionForm action={submitPlanAction} ver={paperVer(p)}>
             <input type="hidden" name="id" value={p.id} />
-            <PlanRows rule={rule} spans={spansOf(later, off)} />
-            <div className="actions mt12"><button className="btn primary">{p.plan_at ? "변경 제출" : "제출"}</button></div>
+            <PlanRows rule={rule} spans={spansOf(later, off)} send={p.plan_at ? "변경 제출" : "제출"} />
           </ActionForm>
         </div>
       )}

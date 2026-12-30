@@ -17,7 +17,7 @@ import { qs, sp } from "@/lib/form";
 import { invoiceTotalOf } from "@/lib/invoices";
 import { deptLabel, isAdminTeam, isCeo, isCommon, isMgmt, nameKey, roleOf, sameId, sameName, teamName, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { noLeaderText, projectDeleteBlock, projectActions, projectStepNow, PROJECT_REJECT_LABEL, PROJECT_STEP_LABEL, projectReturned, stuckNoLeader, type ProjectAction, type ProjectRejectAction, type ProjectStep } from "@/lib/rules";
+import { noLeaderText, projectDeleteBlock, projectActions, projectGo, projectStepNow, PROJECT_REJECT_LABEL, PROJECT_STEP_LABEL, projectReturned, stuckNoLeader, type ProjectAction, type ProjectRejectAction, type ProjectStep } from "@/lib/rules";
 import { leaderMap, leaderOf, personNames } from "@/lib/repo/members";
 import { childrenOf, listProjects, PROJECT_SORT, projectDeleteMessage, projectDeleteSeen, projectSeen, projectFilterOptions, projectTotals, projectYears, withCompanyMatch, type ProjectFilter, type Totals } from "@/lib/repo/projects";
 import { clientChoices } from "@/lib/repo/masters";
@@ -198,23 +198,26 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
               const { code } = listCode(p.project_name);
               const gone = Number(p.writer_gone) === 1;
               const acts = projectActions(me, p, leaderOf(leaders, p.subteam), gone);
+              const noLeader = !leaderOf(leaders, p.subteam);
+              const noLeaderChip = (when: "stuck" | "request") => <Why className="chip danger" text={noLeaderText(p.subteam, when)}>팀장 없음</Why>;
               const proxy = gone && !sameId(p.writeid, me.neo_id);
               const btn = (...as: ProjectAction[]) => {
                 const show = as.filter((a) => acts.includes(a));
                 /* 인쇄에는 단추가 빠지므로 지금 상태를 글자로 */
-                return show.length ? <><div className="row-actions tight">{show.map((a) => <ProjectApprove key={a} p={p} a={a} seen={seen.get(p.pro_num) ?? ""} back={back} reasons={st.rejectReasons} proxy={a === "manager" && proxy} />)}</div><span className="printonly">{show.includes("manager") ? "요청 전" : show.includes("ceoCancel") ? "승인" : "대기"}</span></> : null;
+                return show.length ? <><div className="row-actions tight">{show.map((a) => <ProjectApprove key={a} p={p} a={a} seen={seen.get(p.pro_num) ?? ""} back={back} reasons={st.rejectReasons} proxy={a === "manager" && proxy} off={a === "manager" && noLeader} />)}</div><span className="printonly">{show.includes("manager") ? "요청 전" : show.includes("ceoCancel") ? "승인" : "대기"}</span></> : null;
               };
               /* 반려되어 돌아왔으면 담당자 칸에 누가 왜 돌려보냈는지 */
               const returned = projectReturned(p) ? <Why className="chip danger" text={`${p.last_actor ?? ""} · ${p.last_reason ?? ""}`}>{PROJECT_REJECT_LABEL[p.last_action as ProjectRejectAction]}</Why> : null;
               const request = btn("manager");
               /* 승인 칸마다 승인·미승인 대신 보일 것(내 단추, 또는 막힌 까닭). 없으면 null → 승인 표시. 4칸과 「결재 차례」 한 칸이 같이 쓴다 */
               const step: Record<ProjectStep, ReactNode | null> = {
-                manager: returned && request ? <>{returned}{request}</> : request ?? returned,
-                leader: btn("leader", "leaderReject") ?? (stuckNoLeader(p, leaderOf(leaders, p.subteam)) ? <Why className="chip danger" text={noLeaderText(p.subteam, "stuck")}>팀장 없음</Why> : null),
+                manager: request ? <>{returned}{noLeader && noLeaderChip("request")}{request}</> : returned,
+                leader: btn("leader", "leaderReject") ?? (stuckNoLeader(p, leaderOf(leaders, p.subteam)) ? noLeaderChip("stuck") : null),
                 admin: btn("admin", "adminReject"),
                 ceo: btn("ceo", "ceoReject", "ceoCancel"),
               };
               const now = projectStepNow(p);
+              const go = projectGo(me, p, Number(p.payable) === 1);
               return (
                 <tr key={p.pro_num} className={yes(p.confirm_ceo) ? "done" : ""}>
                   <td className="nowrap code m-no" data-l="번호">{code || "-"}</td>
@@ -239,8 +242,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   <td className="row-actions go m-full print-drop">
                     {/* 바로가기(균형-13): 위 줄 흰 단추 셋, 아래 줄은 가장 자주 쓰는 「실행가·페이먼트 등록」을 주 단추(파랑)로 칸 전체 폭에 */}
                     <div className="go-grid">
-                      <Link className="btn mini" href={`/projects/${p.pro_num}/quotation`} title="견적등록">견적</Link>
-                      <Link className="btn mini wide primary" href={`/projects/${p.pro_num}/lines`}>실행가·페이먼트 등록</Link>
+                      {go.quote ? <Link className="btn mini" href={`/projects/${p.pro_num}/quotation`} title="견적등록">견적</Link> : <button type="button" className="btn mini" disabled>견적</button>}
+                      {go.lines ? <Link className="btn mini wide primary" href={`/projects/${p.pro_num}/lines`}>실행가·페이먼트 등록</Link> : <button type="button" className="btn mini wide primary" disabled>실행가·페이먼트 등록</button>}
                       <PopLink kind="report" className="btn mini" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
                       <CopyProject pro={p.pro_num} name={shownName(p.project_name)} />
                     </div>

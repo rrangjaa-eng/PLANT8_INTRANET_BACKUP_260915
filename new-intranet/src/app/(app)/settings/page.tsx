@@ -253,7 +253,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <label className="label" htmlFor="st-to"><FieldName req>시험 발송</FieldName></label>
           <span className="inline">
             <input id="st-to" name="to" type="email" pattern="[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+" title="예: hong@plant8.co.kr" defaultValue={me.neo_mail ?? ""} required maxLength={200} placeholder="수신 메일 주소" />
-            <button className="btn" type="submit">시험 메일 보내기</button>
+            <button className="btn" type="submit" disabled={!smtp}>시험 메일 보내기</button>
             <small className="muted">저장된 설정으로 발송합니다.</small>
           </span>
         </ActionForm>
@@ -319,11 +319,6 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <span>
             <input id="st-siteName" name="siteName" defaultValue={st.siteName} required maxLength={20} />
             <small className="muted"> 브라우저 탭과 인쇄물 맨 아래에 표시되는 이름</small>
-          </span>
-          <label className="label" htmlFor="st-siteShort"><FieldName req>짧은 이름</FieldName></label>
-          <span>
-            <input id="st-siteShort" name="siteShort" defaultValue={st.siteShort} required maxLength={4} className="w110" />
-            <small className="muted"> 왼쪽 메뉴를 좁혔을 때 왼쪽 위에 표시되는 이름</small>
           </span>
           <span className="label">페이지당 건수</span>
           <span className="inline wrap-row">

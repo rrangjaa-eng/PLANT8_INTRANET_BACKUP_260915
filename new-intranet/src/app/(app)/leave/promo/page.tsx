@@ -151,8 +151,7 @@ export default async function LeavePromo({ searchParams }: { searchParams: Promi
           {flash}
           <ActionForm data-keep={`leave-days:${rowKey(row)}`} action={saveCompanyDaysAction} ver={row.seen}>
             <input type="hidden" name="_pick" value={`${rowKey(row)}|${row.seen}`} />
-            <PlanRows rule={rule} spans={spansOf(row.picked, off)} />
-            <div className="actions"><Link className="btn" data-close href={home} scroll={false}>닫기</Link><button className="btn primary">저장</button></div>
+            <PlanRows rule={rule} spans={spansOf(row.picked, off)} send="저장" beside={<Link className="btn" data-close href={home} scroll={false}>닫기</Link>} />
           </ActionForm>
         </CalDialog>
       )}

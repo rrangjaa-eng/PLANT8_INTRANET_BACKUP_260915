@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { NAMES_MAX } from "@/lib/rules";
 import { namesList, type NamesFrom } from "@/lib/namesFrom";
 
@@ -55,9 +56,10 @@ export function PartnerNames({ from }: { from?: NamesFrom }) {
 
 /**
  * 「업체등록에 없는 업체명」 안내. 새 탭에서 업체를 등록하고 이 탭으로 돌아오면 그 이름만 다시 물어 등록된 것을 뺀다.
- * 화면 전체를 새로 받지 않으므로 표에 적던 내용은 그대로다.
+ * 하나라도 등록됐으면 표를 새로 읽는다(적던 내용은 줄마다 남는다): 그 줄의 「페이먼트등록」과 「선택」은 서버가 업체 등록을 보고 끈 것이라, 안내만 지우면 꺼진 채로 남는다.
  */
 export function UnknownPartners({ names }: { names: string[] }) {
+  const router = useRouter();
   const [left, setLeft] = useState(names);
   const key = JSON.stringify(names);
   useEffect(() => {
@@ -76,12 +78,15 @@ export function UnknownPartners({ names }: { names: string[] }) {
           if (!r.ok || !r.headers.get("content-type")?.includes("json")) return;
           out.push(...(await r.json() as string[]));
         }
-        if (ctl === mine) setLeft(out);
+        if (ctl === mine) {
+          setLeft(out);
+          if (out.length < all.length) router.refresh();
+        }
       } catch { /* 못 물었으면 안내를 그대로 둔다. 다음에 돌아올 때 다시 묻는다 */ }
     };
     window.addEventListener("focus", ask);
     return () => { ctl?.abort(); ctl = null; window.removeEventListener("focus", ask); };
-  }, [key]);
+  }, [key, router]);
   if (!left.length) return null;
   return (
     <div className="flash warn long-names" role="note">

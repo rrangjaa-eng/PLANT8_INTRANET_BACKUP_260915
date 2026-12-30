@@ -3,7 +3,8 @@
  * 화면의 입력 양식을 그대로 찍지 않고 A4 한 장짜리 문서로 따로 짠다. 화면에서는 보이지 않고 인쇄할 때만 나온다.
  * 순서: 제목·결재란 → (금액 표시: 실행가 바뀜·다름) → 행사 → 지급 내용(지급 금액 강조, 지급희망일·지급예정일) → 입금 계좌 → 줄 명세 → 세부사항.
  */
-import { payDense } from "@/lib/payPrint";
+import type { CSSProperties } from "react";
+import { payFit } from "@/lib/payPrint";
 import { PrintFoot, PrintHead, type PrintStamp } from "./PrintHead";
 import { Sign, type SignCell } from "./Sign";
 
@@ -40,9 +41,10 @@ export function PaymentPrint(props: PrintStamp & {
   notes?: { label: string; text: string }[];
 }) {
   const p = props;
+  const fit = payFit(p);
   const dash = (v: string) => (v.trim() ? v : "-");
   return (
-    <section className={payDense(p) ? "print-doc pay-print dense" : "print-doc pay-print"} aria-hidden="true">
+    <section className={fit.dense ? "print-doc pay-print dense" : "print-doc pay-print"} style={{ "--tall": `${fit.tall}pt`, "--pages": fit.pages, "--gap": `${fit.gap}pt`, "--rows": p.lines.length + 2 } as CSSProperties} aria-hidden="true">
       <PrintHead title="페이먼트" sub={`P.NO ${p.no} · 등록일 ${dash(p.registered)}`} site={p.site} logo={p.logo} printed={p.printed}>
         <table className="pd-sign">
           <thead><tr>{p.signs.map((s) => <th key={s.title}>{s.title}</th>)}</tr></thead>

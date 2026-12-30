@@ -77,7 +77,7 @@ export function TaxRulesEditor(props: { rules: TaxRule[] }) {
                 </td>
                 <td>
                   {r.mode === "none" ? <span className="muted">공급가 그대로</span> : (
-                    <input className={bad ? "bad" : undefined} value={r.formula} maxLength={FORMULA_MAX} aria-label={rowLabel(rowName(i), "계산식")} spellCheck={false}
+                    <input ref={(el) => el?.setCustomValidity(bad ?? "")} className={bad ? "bad" : undefined} value={r.formula} maxLength={FORMULA_MAX} aria-label={rowLabel(rowName(i), "계산식")} spellCheck={false}
                       placeholder={r.mode === "pay" ? "공급가 * 0.967" : "반올림(공급가 * 10%)"} onChange={(e) => set(r.key, { formula: e.target.value })} />
                   )}
                 </td>

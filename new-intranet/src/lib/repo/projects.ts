@@ -2,7 +2,7 @@ import { NAMES_SHOWN } from "../namesFrom";
 import { exec, nowKst, one, rows, snapshot, tx, type Db, pool } from "../db";
 import { canSeeProject, commonValue, isAdminTeam, isCeo, isMgmt, nameKey, sameId, teamName, teamOfSubteam, type Member } from "../roles";
 import { RESERVE_PROJECT_REFS } from "../reserveRules";
-import { AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, lineCompanySql, isCardLine, lineStatusSql, lockedProject, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, noLeaderText, projectActions, LINE_STATUS, PAYMENT_ACTION_LABEL, PROJECT_REJECT_LABEL, projectLocked, projectNotYetSql, projectRequestedSql, projectRequestWait, projectRequestWaitFor, projectWaitsSql, PROJECT_REJECT_ACTIONS, type PaymentAction, type ProjectChildren, type ProjectRejectAction } from "../rules";
+import { linePayableSql, AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, lineCompanySql, isCardLine, lineStatusSql, lockedProject, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, noLeaderText, projectActions, LINE_STATUS, PAYMENT_ACTION_LABEL, PROJECT_REJECT_LABEL, projectLocked, projectNotYetSql, projectRequestedSql, projectRequestWait, projectRequestWaitFor, projectWaitsSql, PROJECT_REJECT_ACTIONS, type PaymentAction, type ProjectChildren, type ProjectRejectAction } from "../rules";
 import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
@@ -169,7 +169,7 @@ function where(f: ProjectFilter, m: Member, alias = "") {
 }
 
 /** carry_year: 이월된 해(이월되지 않았으면 null) */
-export type ProjectRow = Project & { expect_total: number; execute_total: number; carry_year: number | null; /** 등록자가 승인요청할 수 없게 됨(0/1) */ writer_gone: number; /** 회계 원장 대조표에 적힌 건수 */ ledger_n: number; /** 견적 줄 수 (삭제 확인 창에 보여 준다) */ line_n: number;
+export type ProjectRow = Project & { expect_total: number; execute_total: number; carry_year: number | null; /** 등록자가 승인요청할 수 없게 됨(0/1) */ writer_gone: number; /** 회계 원장 대조표에 적힌 건수 */ ledger_n: number; /** 견적 줄 수 (삭제 확인 창에 보여 준다) */ line_n: number; /** 페이먼트로 올릴 항목이 남았나(0/1) */ payable: number;
   /** 페이먼트·법인카드 사용 건수, 리저브 장부 기록 수 (삭제 단추를 서버와 같은 규칙으로 보이게) */ pay_n: number; card_n: number; reserve_n: number;
   /** 결재 기록의 마지막 동작·사유·한 사람 (반려되어 돌아온 까닭을 보일 때) */ last_action: string | null; last_reason: string | null; last_actor: string | null; /** 마지막 승인요청의 PO 없음 사유 */ po_reason: string | null;
   /** 마지막으로 승인요청한 때. 기록이 없는 옛 건은 null */ requested_at: string | null;
@@ -235,6 +235,7 @@ export async function listProjects(f: ProjectFilter, m: Member, offset: number, 
   const list = await rows<ProjectRow>(
     `SELECT p.*, COALESCE(s.expect_total, 0) AS expect_total, COALESCE(s.execute_total, 0) AS execute_total, c.to_year AS carry_year,
        ${WRITER_GONE} AS writer_gone, (SELECT COUNT(*) FROM app_ledger g WHERE g.pro_num = p.pro_num) AS ledger_n, COALESCE(s.line_n, 0) AS line_n,
+       EXISTS (SELECT 1 FROM QUOTATION_LINE ql WHERE ql.pro_num = p.pro_num AND ${linePayableSql("ql.")}) AS payable,
        COALESCE(pq.n, 0) AS pay_n, COALESCE(cu.n, 0) AS card_n, ${reserveRefSql("p")} AS reserve_n,
        ${lastLog("p.", "action")} AS last_action, ${lastLog("p.", "reason")} AS last_reason, ${lastLog("p.", "actor_name")} AS last_actor, ${PROJECT_REQUESTED_SQL} AS requested_at, ${PO_REASON_SQL} AS po_reason, ${roundSql("project", "p.pro_num")} AS round
      FROM fone_project p
@@ -336,6 +337,10 @@ const eventText = async (proNum: number, db: Db): Promise<string | null> => {
 };
 /** getProject 로 읽은 프로젝트의 행사 시간·참여 직원 */
 export const eventExtraOf = (p: Pick<Project, "event_extra"> | null | undefined): EventExtra => ({ start_time: "", end_time: "", members: [], ...(p?.event_extra ? (JSON.parse(p.event_extra) as EventExtra) : {}) });
+/** PO 번호를 「없음」으로 바꿀 수 없는 프로젝트인가: 번호가 있는 채 승인요청했고, 없는 사유도 적힌 적이 없다. 수정 화면과 저장이 함께 쓴다 */
+export const poNoneShut = async (p: Pick<Project, "pro_num" | "confirm_manager" | "po_number">, db: Db = pool()): Promise<boolean> =>
+  yes(p.confirm_manager) && poList(p.po_number).length > 0
+  && !(await rows<{ r: string | null }>(`SELECT ${PO_REASON_SQL} r FROM fone_project p WHERE p.pro_num = ?`, [p.pro_num], db))[0]?.r;
 const extraOf = async (nums: number[], db: Db) =>
   new Map((await rows<{ pro_num: number; items: string }>("SELECT pro_num, items FROM app_invoice_extra WHERE pro_num IN (?)", [nums], db)).map((r) => [Number(r.pro_num), r.items]));
 
@@ -505,8 +510,7 @@ export async function updateProject(
       if (actor && !isMgmt(actor) && projectLocked(p)) throw new FormError(`그사이 ${lockedProject(p)}라 수정할 수 없습니다. 화면을 새로 불러와 확인해 주세요.`);
     } });
     await listed(v.subteam, cur.subteam);
-    if (yes(cur.confirm_manager) && poList(cur.po_number).length && !poList(v.po_number).length
-      && !(await rows<{ r: string | null }>(`SELECT ${PO_REASON_SQL} r FROM fone_project p WHERE p.pro_num = ?`, [proNum], c))[0]?.r) throw new FormError(poKeep(yes(cur.confirm_ceo)));
+    if (!poList(v.po_number).length && (await poNoneShut(cur, c))) throw new FormError(poKeep(yes(cur.confirm_ceo)));
     // 옛 3자리 번호([131])도 번호로 보고 그대로 둔다
     const code = listCode(cur?.project_name).code;
     const name = composeName(code, listCode(v.project_name).rest);
