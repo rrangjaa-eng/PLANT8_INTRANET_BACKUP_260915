@@ -26,7 +26,8 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
   const me = await requireUser();
   const q = sp(await searchParams);
   const sort = parseSort(q, CLIENT_SORT);
-  const [list, inProjects, inReserve] = await Promise.all([listClients(q.q ?? "", sort, projectScope(me)), clientProjectCounts(), reserveClients()]);
+  const list = await listClients(q.q ?? "", sort, projectScope(me));
+  const [inProjects, inReserve] = await Promise.all([clientProjectCounts(list.map((c) => c.partner_id)), reserveClients()]);
   const keep = { q: q.q, ...sortParams(sort) };
   const back = "/clients" + qs(keep);
   const sc: SortCtx = { base: "/clients", params: { q: q.q }, sort };

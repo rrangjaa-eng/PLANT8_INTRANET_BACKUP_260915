@@ -20,7 +20,7 @@ export default async function CardMasterPage({ searchParams }: { searchParams: P
   await requireMgmt();
   const q = sp(await searchParams);
   const sort = parseSort(q, CARD_MASTER_SORT);
-  const [list, used] = await Promise.all([listCards(sort), cardUseCounts()]);
+  const list = await listCards(sort), used = await cardUseCounts(list.map((c) => c.card_num));
   const keep = sortParams(sort);
   const back = "/cards/master" + qs(keep);
   const sc: SortCtx = { base: "/cards/master", params: {}, sort };

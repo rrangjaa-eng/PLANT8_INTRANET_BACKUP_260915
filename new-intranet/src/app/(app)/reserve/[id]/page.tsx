@@ -109,7 +109,7 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
               <input type="hidden" name="back" value={back} />
               <fieldset className="fields">
                 <label>종류
-                  <select key={r.left > 0 ? "on" : "off"} name="kind" defaultValue={r.left > 0 ? "사용" : "조정"}>{USE_KINDS.map((k) => <option key={k} disabled={k !== "조정" && r.left <= 0}>{k}</option>)}</select>
+                  <select name="kind" defaultValue={r.left > 0 ? "사용" : "조정"}>{USE_KINDS.map((k) => <option key={k}>{k}</option>)}</select>
                 </label>
                 <StartMoney name="use_amount" label="금액" start={r.left > 0 ? r.left : ""} neg />
                 <label>예정·확정(사용만)

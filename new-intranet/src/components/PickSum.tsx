@@ -26,7 +26,8 @@ export function PickSum({ formId, rev }: { formId: string; rev: string }) {
     read();
     const form = document.getElementById(formId);
     form?.addEventListener("change", read);
-    return () => form?.removeEventListener("change", read);
+    window.addEventListener("pageshow", read); // 뒤로 가기로 돌아오면 브라우저가 체크를 되살리며 알리지 않는다
+    return () => { form?.removeEventListener("change", read); window.removeEventListener("pageshow", read); };
   }, [formId, rev]);
   const all = () => {
     for (const x of boxes(formId)) if (x.dataset.co === s.cos[0]) x.checked = true;

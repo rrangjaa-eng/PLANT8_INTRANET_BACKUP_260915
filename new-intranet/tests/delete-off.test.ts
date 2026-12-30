@@ -36,7 +36,7 @@ it("카드와 클라이언트", async (t) => {
     await exec("INSERT INTO fone_project (project_name, client) VALUES ('__do', ?)", [used]);
   }
   const blank = await id("INSERT INTO fone_card (card_num, card_name) VALUES ('', '__do빈')", []);
-  const used = [await cardUseCounts(), await clientProjectCounts()];
+  const used = [await cardUseCounts(cards.map((c) => c[1])), await clientProjectCounts(clients.map((c) => c[1]))];
   await exec("DELETE FROM fone_card WHERE num = ?", [blank]);
   for (const [n, name] of cards) expect([name, used[0].get(n) ?? 0]).toEqual([name, await cardUseCount(name)]);
   for (const [n, name] of clients) expect([name, used[1].get(n) ?? 0]).toEqual([name, await clientProjectCount(name)]);
