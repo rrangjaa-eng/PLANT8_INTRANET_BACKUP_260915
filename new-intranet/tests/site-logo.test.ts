@@ -178,6 +178,15 @@ describe("업로드한 로고의 빈 여백", () => {
     const plain = await sharp(d, { raw: { width: w, height: h, channels: 4 } }).png({ compressionLevel: 9 }).toBuffer();
     expect(plain.length).toBeGreaterThan(sent.length);
     expect((await send(sent)).img.length).toBeLessThanOrEqual(sent.length);
+    // 투명 칸이 없거나 흑백·16색인 PNG 는 그 방식대로 저장한다
+    const flat = () => sharp(sent).flatten({ background: "#fff" });
+    for (const [x, want] of [[flat(), { channels: 3 }], [flat().toColourspace("b-w"), { channels: 1 }]] as const) {
+      const b = await x.png({ adaptiveFiltering: true, compressionLevel: 9 }).toBuffer(), got = (await send(b)).img;
+      expect(await sharp(got).metadata()).toMatchObject({ ...want, width: 1160, height: 560 });
+      expect(got.length).toBeLessThanOrEqual(b.length);
+    }
+    const few = await flat().png({ palette: true, colours: 16, compressionLevel: 9 }).toBuffer();
+    expect(await sharp((await send(few)).img).metadata()).toMatchObject({ isPalette: true, bitsPerSample: 4 });
   });
   it("이미지 부품이 고장 난 것은 파일 탓으로 안내하지 않는다", () => {
     const src = fs.readFileSync(path.join(ROOT, "src/lib/repo/logoTrim.ts"), "utf8");

@@ -53,7 +53,7 @@ async function trim(sent: Buffer, mime: FileMime): Promise<{ img: Buffer; w: num
   sharp.concurrency(1);
   const read = () => sharp(sent, { limitInputPixels: LOGO_MAX_PIXELS, failOn: "error" });
   try {
-    const { orientation = 1, isPalette } = await read().metadata();
+    const { orientation = 1, isPalette, bitsPerSample = 8, hasAlpha, space } = await read().metadata();
     // 한 번만 풀어 재고 자른다(풀 때마다 메모리가 는다). 휴대폰 사진처럼 「돌려서 보기」가 적힌 파일은 보이는 방향으로 돌린다
     const { data: d, info: { width, height, channels } } = await read().autoOrient().toColourspace("srgb").ensureAlpha().raw({ depth: "uchar" }).toBuffer({ resolveWithObject: true });
     /** 흰 종이에 놓았을 때 비치는 진하기. 세 색 가운데 가장 진한 것 */
@@ -72,18 +72,25 @@ async function trim(sent: Buffer, mime: FileMime): Promise<{ img: Buffer; w: num
     const size = { w: box.width, h: box.height };
     if (size.w === width && size.h === height && orientation === 1) return { img: sent, ...size };
     const cut = () => sharp(d, { raw: { width, height, channels } }).extract(box);
-    // 색을 256개로 줄여 둔 PNG 는 그대로 줄여 둔 채 저장한다(풀어 저장하면 받은 파일보다 커진다)
     if (mime === "image/png") {
-      const png = (adaptiveFiltering: boolean) => cut().png({ compressionLevel: 9, palette: isPalette, adaptiveFiltering }).toBuffer();
+      // 받은 파일의 저장 방식(색 수, 투명 칸, 흑백)을 그대로 쓴다. 풀어 둔 네 칸으로 저장하면 받은 파일보다 커진다
+      const png = (adaptiveFiltering: boolean) => {
+        const x = hasAlpha ? cut() : cut().removeAlpha();
+        return (!hasAlpha && /^(b-w|grey16)$/.test(space ?? "") ? x.toColourspace("b-w") : x)
+          .png({ compressionLevel: 9, adaptiveFiltering, ...(isPalette && { palette: true, colours: 2 ** bitsPerSample }) }).toBuffer();
+      };
       // 단색은 줄 필터가 없는 쪽이, 색이 번지는 그림은 있는 쪽이 작다. 받은 파일보다 커졌을 때만 다시 저장해 작은 쪽을 쓴다
       const plain = await png(false);
       const tight = plain.length > sent.length ? await png(true) : plain;
       return { img: tight.length < plain.length ? tight : plain, ...size };
     }
-    if (lossless) return { img: await cut().webp({ lossless: true }).toBuffer(), ...size };
+    if (lossless) {
+      const img = await cut().webp({ lossless: true }).toBuffer();
+      if (img.length <= LOGO_MAX_BYTES) return { img, ...size };
+    }
     // 원래보다 높은 품질로 저장하면 받은 파일보다 커진다. 한도를 넘으면 품질을 낮춘다
     let img = sent;
-    for (const quality of [95, 85, 75, 60]) {
+    for (const quality of [95, 85, 75, 60, 45, 30]) {
       img = await (mime === "image/webp" ? cut().webp({ quality }) : cut().jpeg({ quality, chromaSubsampling: quality > 80 ? "4:4:4" : "4:2:0" })).toBuffer();
       if (img.length <= LOGO_MAX_BYTES) break;
     }
