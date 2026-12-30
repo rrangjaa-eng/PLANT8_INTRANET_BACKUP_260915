@@ -5,7 +5,7 @@ import { SiteLogo } from "./SiteLogo";
 
 /**
  * 인쇄 문서(.print-doc)의 공통 머리·꼬리.
- * 페이먼트·회계 원장 대조표·완료보고서·견적서가 같은 모양을 쓴다: 왼쪽 큰 제목과 한 줄 설명, 오른쪽에 회사 로고·출력일(결재란이 있으면 그 자리는 결재란이고 로고는 제목 위),
+ * 페이먼트·회계 원장 대조표·완료보고서·견적서가 같은 모양을 쓴다: 왼쪽 큰 제목과 한 줄 설명, 오른쪽에 회사 로고·출력일(결재란이 있으면 그 자리는 결재란이고 로고는 제목 앞),
  * 맨 아래에 회사명·출력일 한 줄. 쪽 번호는 globals.css 의 @page 가 쪽마다 오른쪽 아래에 찍는다.
  * 예전에는 문서마다 머리 모양·글자 크기가 따로라(페이먼트 9pt·대조표 7pt·완료보고서 화면 그대로 5pt) 같은 회사 서류로 보이지 않았다.
  */
@@ -22,8 +22,10 @@ export function PrintHead(props: PrintStamp & { title: string; sub: ReactNode; u
   return (
     <header className="pr-head">
       <div className="pr-title">
-        {props.children ? <SiteLogo logo={props.logo} /> : null}
-        <h1>{props.title}</h1>
+        <div className="pr-name">
+          {props.children ? <SiteLogo logo={props.logo} /> : null}
+          <h1>{props.title}</h1>
+        </div>
         <p>{props.sub}</p>
       </div>
       {props.children ?? (

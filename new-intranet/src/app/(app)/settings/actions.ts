@@ -21,6 +21,7 @@ import { sendTestMail, smtpConfig } from "@/lib/mail";
 import { closeBlock } from "@/lib/reserveRules";
 import { ledgerTotals } from "@/lib/repo/reserve";
 import { logoFrom, storeLogo } from "@/lib/repo/logo";
+import { LOGO_STALE } from "@/lib/logoRules";
 
 const SECTIONS = Object.keys(SECTION_KEYS) as SettingsSection[];
 type Section = SettingsSection;
@@ -187,7 +188,7 @@ export async function saveSettingsAction(fd: FormData) {
         await lockTaxRules(c, "UPDATE");
         await holdActing(c); // 페이먼트를 잠그기 전에 누른 사람부터(차례는 db.ts 의 tx 주석)
         if (taxCalcChanged(cur.taxRules, patch.taxRules, await paymentTaxNames(c))) await freezePayCalcs(cur.taxRules, c);
-      }, { keys: SECTION_KEYS[sec], ver: str(fd, "_ver", 40) });
+      }, { keys: SECTION_KEYS[sec], ver: str(fd, "_ver", 40), stale: sec === "logo" ? LOGO_STALE : undefined });
       redirect(to(sec, changed.length ? `「${NAME[sec]}」 설정을 저장했습니다. ${WHEN[sec] ?? "지금부터 적용됩니다."}` : "바뀐 내용이 없습니다."));
     });
   }, "/settings");

@@ -133,7 +133,7 @@ h2 { font-size: var(--f-m); margin: 0 0 8px; }
 .shell { --rail: var(--rail-wide); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: var(--top-h) 1fr; min-height: 100vh; }
 .shell[data-rail="mini"] { --rail: var(--rail-mini); }
 .topbar { grid-column: 1 / -1; display: grid; grid-template-columns: var(--rail) 1fr; height: var(--top-h); }
-.topbar .logo { background: var(--top-logo); color: var(--act-dark); box-shadow: inset -1px 0 var(--nav-line); font-size: var(--f-num); font-weight: 700; line-height: var(--top-h); text-align: center; letter-spacing: .5px; }
+.topbar .logo { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--top-logo); color: var(--act-dark); box-shadow: inset -1px 0 var(--nav-line); font-size: var(--f-num); font-weight: 700; line-height: var(--top-h); text-align: center; letter-spacing: .5px; }
 .topbar .logo:hover { text-decoration: none; }
 /* 회사 로고(SiteLogo): 비율은 그대로 두고 자리마다 넘지 않을 폭·높이만 정한다 */
 .site-logo { width: auto; height: auto; max-width: 100%; vertical-align: middle; }
@@ -654,7 +654,10 @@ html[data-pop] .main { padding: 10px; }
   .pr-meta { margin: 0; flex: 0 0 auto; max-width: 45%; text-align: right; font-size: 8.5pt; line-height: 1.5; color: #333; }
   .print-doc .site-logo { max-width: 100pt; max-height: 26pt; }
   .pr-meta .site-logo { margin-bottom: 3pt; }
-  .pr-title > .site-logo { display: block; margin-bottom: 5pt; }
+  /* 결재란이 있는 문서: 로고는 제목 줄 안에 든다. 머리가 높아지면 한 쪽에 담는 줄 수(lib/payPrint PAGE_ROWS)가 어긋난다 */
+  .pr-name { display: flex; align-items: center; gap: 8pt; }
+  .print-doc .pr-name > .site-logo { max-height: 20pt; min-width: 0; margin-bottom: 4pt; }
+  .print-doc .pr-name > .site-name { font-size: 9.5pt; margin-bottom: 4pt; }
   /* 꼬리: 왼쪽 설명, 오른쪽 회사명·출력일 */
   .pr-foot { display: flex; justify-content: space-between; gap: 16pt; margin-top: 8pt; padding-top: 4pt; border-top: 1px solid #999; font-size: 8.5pt; color: #333; break-inside: avoid; }
   .pr-foot > span:last-child { flex: 0 0 auto; max-width: 60%; text-align: right; }
@@ -876,7 +879,7 @@ td.n.plus { color: var(--ok-text); }
   html { scroll-padding-top: var(--top-h); } /* 바로가기·저장 뒤 옮겨 간 자리·키보드로 간 칸이 붙어 있는 위 띠 뒤에 숨지 않게 */
   .inbox h2 { scroll-margin-top: 12px; }
   /* 긴 화면 이름은 한 줄로 두고 넘치면 「…」: 줄이 바뀌면 띠 아래로 흘러 본문을 가리고, 로그아웃 단추도 눌렸다(5차 검토 90) */
-  .topbar .logo { box-shadow: inset 0 -1px var(--nav-line); padding: 0 14px; font-size: var(--f-input); line-height: var(--top-h); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar .logo { box-shadow: inset 0 -1px var(--nav-line); padding: 0 14px; font-size: var(--f-input); line-height: var(--top-h); }
   .topbar .bar { flex: 1 0 auto; gap: 4px; padding-right: 6px; }
   .topbar .bar button { min-height: var(--touch); padding: 0 10px; font-size: var(--f-m); line-height: var(--l-tight); word-break: keep-all; } /* 좁은 휴대폰에선 띄어쓰기에서만 줄을 바꾼다 */
   .nav { display: none; }

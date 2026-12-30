@@ -12,6 +12,9 @@ export const LOGO_BIG = `로고 파일은 ${showBytes(LOGO_MAX_BYTES)}까지 업
 export const LOGO_TYPE = "로고는 PNG·JPG·WebP 이미지만 업로드할 수 있습니다.";
 export const LOGO_BROKEN = "이미지로 열 수 없는 파일입니다. 다른 파일을 선택해 주세요.";
 
+/** 다른 사람이 먼저 로고를 바꿔 저장을 받지 않을 때. 파일 칸은 다시 채울 수 없어 STALE_SAVE 의 「다시 채웠습니다」를 쓰지 않는다 */
+export const LOGO_STALE = "이 화면을 연 뒤에 다른 사람이 로고를 변경하여 저장하지 않았습니다. 현재 로고를 확인하고, 변경하려면 다시 진행해 주세요.";
+
 export type LogoKey = { hash: string; w: number; h: number };
 export const logoKey = (k: LogoKey) => `${k.hash}:${k.w}x${k.h}`;
 /** 설정 값 → 번호와 크기. 모양이 다르면 null(기본 로고) */

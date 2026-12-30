@@ -123,7 +123,7 @@ export async function saveSettings(
   patch: SettingsPatch | ((cur: Settings, c: Db) => SettingsPatch | Promise<SettingsPatch>),
   actor: Pick<Member, "neo_id" | "neo_name">,
   also: ((c: Db, cur: Settings, patch: SettingsPatch) => Promise<void>) | undefined,
-  seen: { keys: readonly (keyof Settings)[]; ver: string } | null,
+  seen: { keys: readonly (keyof Settings)[]; ver: string; stale?: string } | null,
 ): Promise<string[]> {
   const now = nowKst();
   const changed: string[] = [];
@@ -132,7 +132,7 @@ export async function saveSettings(
     changed.length = 0; // 교착으로 tx 가 다시 하면 처음부터 다시 센다
     const raw = await readRaw(c);
     const cur = parseSettings(raw);
-    if (seen) checkSeen(seen.ver, snapOf(cur, seen.keys), seen.keys);
+    if (seen) checkSeen(seen.ver, snapOf(cur, seen.keys), seen.keys, seen.stale);
     const p = typeof patch === "function" ? await patch(cur, c) : patch;
     const outside = seen ? Object.keys(p).filter((k) => !(seen.keys as readonly string[]).includes(k)) : [];
     if (outside.length) throw new Error(`설정 묶음 밖의 칸을 저장하려 함: ${outside.join(", ")}`);

@@ -135,6 +135,9 @@ describe("출력물 서식 한 벌", () => {
       expect(html.match(/<img class="site-logo" src="\/logo\.png"[^>]* alt="PLANT8"/g)).toHaveLength(1); // 결재란이 있는 페이먼트에도 머리에 로고가 한 번
       expect(text(html)).toContain("PLANT8 · 출력일 2026.12.24 15:30 · 홍길동");
     }
+    // 페이먼트는 한 쪽에 담는 줄 수를 정해 두었다: 로고가 제목 글자보다 높으면 머리가 높아져 꼬리만 다음 쪽으로 넘어간다
+    const pt = (re: RegExp) => Number(re.exec(printCss)?.[1]);
+    expect(pt(/\.pr-name > \.site-logo \{[^}]*max-height: (\d+)pt/)).toBeLessThanOrEqual(pt(/\.pr-title h1 \{ font-size: (\d+)pt/));
     expect(ledger).toMatch(/<PrintHead [^>]*site=\{st\.siteName\} logo=\{logoOf\(st\)\}/);
     expect(ledger).toMatch(/<PrintFoot /);
     // 문서마다 따로 있던 머리 규칙은 없어졌다
