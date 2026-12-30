@@ -95,7 +95,7 @@ describe("인쇄 문서의 숫자는 꺾이지 않는다", () => {
     expect(dense(pay(11))).toBe(false);
     expect(dense(pay(14))).toBe(true);
     expect(dense(pay(25))).toBe(true);
-    expect(dense(pay(40))).toBe(false); // 어차피 두 쪽이면 글자를 줄이지 않는다
+    expect(dense(pay(40))).toBe(true); // 두 쪽짜리도 글자를 키우지 않는다: 종이 여백이 넓으면 세 쪽이 된다
     expect(dense(pay(1, "글\n".repeat(11)))).toBe(false);
     expect(dense(pay(8, "글\n".repeat(12)))).toBe(true);
     expect(dense(pay(12, "", { notes: [{ label: "실행가와 다름", text: "" }, { label: "실행가 바뀜", text: "" }] }))).toBe(true);

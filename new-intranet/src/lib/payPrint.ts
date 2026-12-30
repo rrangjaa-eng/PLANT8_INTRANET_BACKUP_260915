@@ -44,7 +44,7 @@ export function payFit(p: Pay): { dense: boolean; tall: number; pages: number; g
   const { h, longest } = height(p), air = AIR_BASE + AIR_ITEM * p.lines.length;
   const pages = p.lines.length < TWO_PAGES ? 1 : 2;
   const gap = pages === 1 ? 0 : Math.round(SPLIT + longest), room = Math.max(PAGE, pages * PAGE - gap);
-  return { dense: h + MIN_AIR * air > room, tall: Math.min(room, Math.round(h + air)), pages, gap };
+  return { dense: pages === 2 || h + MIN_AIR * air > room, tall: Math.min(room, Math.round(h + air)), pages, gap };
 }
 
 /** 완료보고서·견적서 항목 표의 글 칸: 띄어쓰기 없이 한글 10자(영문·숫자 20자) 폭을 넘는 글이 있으면 그 칸만 글자에서도 줄을 바꾼다(globals.css .rp-lines td.any) */
