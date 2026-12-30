@@ -527,7 +527,8 @@ form[data-busy] button[type=submit], form[data-busy] button:not([type]) { opacit
 [data-wait]::after { content: ""; --size: 14px; }
 @supports (content: "" / attr(data-wait)) { [data-wait]::after { content: "" / attr(data-wait); } }
 .btn:is(.primary, .approve)[data-wait], .login button[data-wait], .fv-stage > [data-wait] { --wait-fg: var(--on-fill); }
-:is(td .btn.primary:not(.row-save), .btn:is(:disabled, [aria-disabled="true"]))[data-wait] { --wait-fg: var(--act-dark); }
+td .btn.primary:not(.row-save)[data-wait] { --wait-fg: var(--act-dark); }
+[data-wait][data-wait]:is(:disabled, [aria-disabled="true"]) { --wait-fg: var(--act-dark); }
 td .btn.primary:not(.row-save)[data-wait] { background: var(--act-soft); } /* 표 안 주 단추는 연한 면이라 짙은 동그라미 */
 .btn.danger[data-wait] { --wait-fg: var(--bad-text); }
 small.error, small.muted { font-weight: 400; font-size: var(--f-body); }

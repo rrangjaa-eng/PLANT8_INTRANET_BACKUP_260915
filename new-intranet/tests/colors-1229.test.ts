@@ -109,7 +109,7 @@ describe("바탕과 글자가 같은 색이 되지 않는다", () => {
     expect(css).toMatch(/select \{ --arrow-room: 26px; \}/);
   });
   it("표 안의 연한 주 단추와 로그인 단추의 도는 동그라미, 끌기 안내", () => {
-    expect(css).toMatch(/:is\(td \.btn\.primary:not\(\.row-save\), [^{]*\)\[data-wait\] \{ --wait-fg: var\(--act-dark\)/);
+    expect(css).toMatch(/td \.btn\.primary:not\(\.row-save\)\[data-wait\] \{ --wait-fg: var\(--act-dark\); \}\s*\[data-wait\]\[data-wait\]:is\(:disabled[^{]*\{ --wait-fg: var\(--act-dark\)/);
     expect(css).toMatch(/\.login button\[data-wait\][^{]* \{ --wait-fg: var\(--on-fill\)/);
     // 흰 글자(--on-fill)를 흰색일 수 있는 이름 위에 놓지 않는다
     const white = new Set([...css.matchAll(/(--[\w-]+)\s*:\s*#ffffff/g)].map((m) => m[1]));
