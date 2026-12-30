@@ -26,7 +26,7 @@ const log = (...a) => console.log(...a);
   });
   await L.as('lead1', async p => { for (const n of [1,2,3,6,7,9]) { await L.payApprove(p, n); } log('lead1', await L.flash(p)); await L.payReject(p, 10, '세부사항 보완 필요'); log(await L.flash(p)); });
   await L.as('lead2', async p => { for (const n of [4,5]) await L.payApprove(p, n); log('lead2', await L.flash(p)); });
-  await L.as('manage', async p => { const due = {1:'2026-10-30',2:'2026-10-30',3:'2026-11-10',4:'2026-11-20',5:'2026-11-20',6:'2026-12-10',9:'2026-12-31'}; for (const n of [1,2,3,4,5,6,9]) await L.payApprove(p, n, due[n]); log('manage', await L.flash(p)); });
+  await L.as('manage', async p => { const due = {1:'2026-10-30',2:'2026-10-30',3:'2026-11-10',4:'2026-11-20',5:'2026-11-20',6:'2026-12-10',9:'2027-01-08'}; for (const n of [1,2,3,4,5,6,9]) await L.payApprove(p, n, due[n]); log('manage', await L.flash(p)); });
   await L.as('ceo', async p => { for (const n of [1,2,3,4,5,6]) await L.payApprove(p, n); log('ceo', await L.flash(p)); });
   // 프로젝트 승인
   log(await L.as('staff1', async p => [await L.projAct(p, 26002), await L.projAct(p, 26004)]));

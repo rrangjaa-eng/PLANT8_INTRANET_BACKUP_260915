@@ -46,7 +46,7 @@ async function main() {
   const tax = [
     { id:"none", name:"계산서", mode:"none", formula:"" },
     { id:"vat", name:"세금계산서, 현금영수증", mode:"add", formula:"반올림(공급가 * 10%)" },
-    { id:"withhold", name:"사업소득", mode:"pay", formula:"절사10(공급가 * 0.967)" },
+    { id:"withhold", name:"사업소득", mode:"pay", formula:"절사10(공급가 * 0.978)" },
     { id:"card", name:"개인카드정산", mode:"none", formula:"" },
   ];
   await db.query("INSERT INTO app_setting (k, v, updated_at, updated_by) VALUES ('taxRules', ?, NOW(), 'manage')",[JSON.stringify(tax)]);
