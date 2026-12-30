@@ -37,7 +37,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
       <div className="panel">
         <ActionForm action={addCate1} className="filters">
           <Once />
-          <label>새 대분류 이름<input name="title" required maxLength={45} /></label>
+          <label>새 대분류 이름 *<input name="title" required maxLength={45} /></label>
           <button className="btn primary" type="submit">대분류 등록</button>
         </ActionForm>
       </div>
@@ -88,13 +88,13 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
             <>
               <ActionForm data-item={`cate1:${sel.cate_num}`} ver={verOf(sel, CATE1_VER)} action={renameCate1Action} className="filters">
                 <input type="hidden" name="num" value={sel.cate_num} />
-                <label>대분류 이름<input name="title" defaultValue={sel.cate_title} required maxLength={45} className="minw260" /></label>
+                <label>대분류 이름 *<input name="title" defaultValue={sel.cate_title} required maxLength={45} className="minw260" /></label>
                 <button className="btn" type="submit">이름 바꾸기</button>
               </ActionForm>
               <ActionForm data-item={`cate1:${sel.cate_num}`} action={addCate2} className="filters mt8">
                 <Once />
                 <input type="hidden" name="c1" value={sel.cate_num} />
-                <label>새 소분류 이름<input name="title" required maxLength={45} className="minw260" /></label>
+                <label>새 소분류 이름 *<input name="title" required maxLength={45} className="minw260" /></label>
                 <label>순서<input name="align" type="number" min={0} max={9999} defaultValue={nextAlign} className="w80" /></label>
                 <button className="btn primary" type="submit">소분류 등록</button>
               </ActionForm>

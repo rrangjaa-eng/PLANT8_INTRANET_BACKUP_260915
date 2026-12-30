@@ -130,7 +130,7 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
               <input type="hidden" name="back" value={back} />
               <fieldset className="fields">
                 <label>PO 번호<input name="po_no" maxLength={60} defaultValue={r.po_no} /></label>
-                <label>배정액<MoneyInput name="amount" required defaultValue={r.amount} /></label>
+                <label>배정액 *<MoneyInput name="amount" required defaultValue={r.amount} /></label>
                 <label className="span2">발생 프로젝트(잔액 전환분이면)
                   <ProjectPick name="from_pro_num" options={r.from.pro_num !== null && !projects.some((p) => p.value === String(r.from.pro_num)) ? [{ value: String(r.from.pro_num), label: `#${r.from.pro_num}` }, ...projects] : projects} defaultValue={r.from.pro_num === null ? "" : String(r.from.pro_num)} empty="없음(선결제분)" />
                 </label>

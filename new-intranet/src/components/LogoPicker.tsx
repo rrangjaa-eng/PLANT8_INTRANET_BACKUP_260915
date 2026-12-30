@@ -17,7 +17,7 @@ export function LogoPicker({ logo }: { logo: Logo }) {
           ? <img className="site-logo" src={url} alt="저장할 로고 미리보기" onError={() => (document.getElementById("st-logo") as HTMLInputElement | null)?.setCustomValidity(LOGO_BROKEN)} />
           : <SiteLogo logo={logo} />}
       </span>
-      <label className="label" htmlFor="st-logo">로고 파일</label>
+      <label className="label" htmlFor="st-logo">로고 파일 *</label>
       <span>
         <input id="st-logo" name="logo" type="file" accept={LOGO_ACCEPT} required onChange={(e) => {
           const f = e.target.files?.[0];

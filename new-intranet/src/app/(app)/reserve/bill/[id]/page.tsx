@@ -101,14 +101,14 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
               <input type="hidden" name="id" value={id} />
               <input type="hidden" name="back" value={back} />
               <fieldset className="fields">
-                <label className="span2">클라이언트
+                <label className="span2">클라이언트 *
                   <select name="client_num" required defaultValue={String(b.client_num)}>
                     {!clients.some((c) => c.num === b.client_num) && <option value={b.client_num}>{b.client_name ?? `#${b.client_num}`}</option>}
                     {clients.map((c) => <option key={c.num} value={c.num}>{c.name}</option>)}
                   </select>
                 </label>
-                <label>발행일<DateInput name="issue_date" required defaultValue={b.issue_date} /></label>
-                <label>계산서 금액<MoneyInput name="total" required defaultValue={b.total} /></label>
+                <label>발행일 *<DateInput name="issue_date" required defaultValue={b.issue_date} /></label>
+                <label>계산서 금액 *<MoneyInput name="total" required defaultValue={b.total} /></label>
                 <label className="span2">이관 원본 프로젝트
                   <select name="moved_from" defaultValue={b.moved.pro_num === null ? "" : String(b.moved.pro_num)}>
                     <option value="">없음(새로 받은 리저브)</option>

@@ -78,7 +78,7 @@ export function LeaderGap({ seat, waits, lead }: { seat: { key: string; team: st
           </p>
           {seat.next.length > 0 && (
             <label className="inline mt12">
-              다음 {seat.team} 팀장
+              다음 {seat.team} 팀장 *
               <select name="neo_next" required defaultValue="">
                 <option value="" disabled>선택</option>
                 {seat.next.map((x) => <option key={x.no} value={x.no}>{x.label}</option>)}

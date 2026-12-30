@@ -45,48 +45,12 @@ function unmarked(file: string): string[] {
   return out;
 }
 
-/** 아직 * 가 없는 칸(2026-12-30 조사, 고칠지는 사용자 결정 대기). 여기에 새 칸을 더하지 않는다 */
-const LEFT = [
-  "clients/page.tsx 코드",
-  "components/SimilarNameInput.tsx {label}",
-  "inbox/calendar.tsx 시작일",
-  "inbox/calendar.tsx 제목",
-  "profile/page.tsx 이름",
-  "cards/master/page.tsx 카드명",
-  "cards/master/page.tsx 카드번호(뒤 4자리)",
-  "components/LeaderSave.tsx 다음{seat.team}팀장",
-  "components/TeamFields.tsx 팀",
-  "members/page.tsx 비밀번호",
-  "members/page.tsx 아이디",
-  "members/page.tsx 이름",
-  "components/StartMoney.tsx {label}",
-  "reserve/[id]/page.tsx 배정액",
-  "reserve/bill/[id]/page.tsx 계산서 금액",
-  "reserve/bill/[id]/page.tsx 발행일",
-  "reserve/bill/[id]/page.tsx 클라이언트",
-  "reserve/new/page.tsx 계산서 금액",
-  "reserve/new/page.tsx 발행일",
-  "reserve/new/page.tsx 배정액",
-  "reserve/new/page.tsx 클라이언트",
-  "settings/categories/page.tsx 대분류 이름",
-  "settings/categories/page.tsx 새 대분류 이름",
-  "settings/categories/page.tsx 새 소분류 이름",
-  "components/LogoPicker.tsx 로고 파일",
-  "settings/page.tsx {PLAN_TEAM}팀",
-  "settings/page.tsx {label}",
-  "settings/page.tsx 로그인 유지 시간",
-  "settings/page.tsx 비밀번호 최소 글자 수",
-  "settings/page.tsx 시험 발송",
-  "settings/page.tsx 짧은 이름",
-  "settings/page.tsx 팀 이름 바꾸기",
-  "settings/page.tsx 화면 이름",
-];
 /** * 를 붙이지 않는 칸: 로그인 아이디, 검색 칸, 묶음 제목(「사용 카드 *」)에 이미 표시한 선택지 */
 const NO_MARK = ["app/login/page.tsx 아이디", "ledger/page.tsx 대조표에 추가할 프로젝트 검색", "cards/CardPick.tsx {k.label}"];
 
 describe("필수 표시", () => {
   it("이름에 * 가 없는 필수 칸이 새로 생기지 않는다", () => {
-    expect(files("src").flatMap(unmarked).sort()).toEqual([...LEFT, ...NO_MARK].sort());
+    expect(files("src").flatMap(unmarked).sort()).toEqual([...NO_MARK].sort());
   });
   it("분류 칸은 필수일 때만 대분류에 * 를 붙인다", () => {
     const html = (optional: boolean) => renderToStaticMarkup(createElement(CategoryPicker, { cate1: [], cate2: [], optional }));
