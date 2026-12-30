@@ -196,12 +196,14 @@ export type Menu = keyof typeof MENUS;
  * 열고 닫는 메뉴의 쓰기 틀: 그 메뉴의 이름 잠금으로 쓰기끼리 차례로 돌게 하고(같은 PO별 리저브를 두 사람이 동시에 지정해도 잔액을 넘지 않고,
  * 같은 연차를 두 번 신청해도 남은 일수를 넘지 않게), 메뉴 열림의 문(settingGate)을 함께 잡고 지금 열려 있는지 알려 준다.
  * 메뉴 닫기(holdMenuSwitch)는 같은 문을 혼자 잡은 뒤 남은 것을 세므로, 쓰기와 닫기는 서로 끝나기를 기다린다.
+ * first: 저장하는 사람 말고 직원 줄을 더 잡아야 하면 여기서 번호 차례로 함께 잡는다(eventExtra.holdPicked). 사람을 확인한 뒤에 잡으면 직원 저장과 서로 기다리다 막힌다.
  * 예전에는 설정 잠금을 함께 써서, 리저브 저장이 다른 설정 저장을 기다리다 설정 저장이 끝나지 않았다는 안내로 막혔다.
  */
-export async function inMenuLock<T>(menu: Menu, fn: (c: PoolConnection, open: boolean) => Promise<T>): Promise<T> {
+export async function inMenuLock<T>(menu: Menu, fn: (c: PoolConnection, open: boolean) => Promise<T>, first?: (c: PoolConnection) => Promise<unknown> | undefined): Promise<T> {
   const { on, gate, lock } = MENUS[menu];
   return tx(async (c) => {
     await holdSettingGate(c, gate, "함께");
+    await first?.(c);
     await holdActing(c);
     const r = await one<{ v: string }>("SELECT v FROM app_setting WHERE k = ?", [on], c);
     return fn(c, parseSettings(r ? { [on]: r.v } : {})[on]);

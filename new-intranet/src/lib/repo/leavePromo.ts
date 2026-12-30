@@ -14,7 +14,7 @@ import { activeSql, ceoTeamSql } from "../roleSql";
 import { isAdminTeam, isCeo, nameKey, roleOf, sameId, type Member } from "../roles";
 import { daysText, usesOf, type PromoGroup, type Use } from "../leaveRules";
 import {
-  busyDays, dayStates, docNo, docPrefix, dueSet, firstWindow, heldDays, inWindow, mergePlan, openOf, PAPER_TITLE, pickDays, PLAN_TITLE, promoSets, replyBy, secondWindow, spansOf, undecided,
+  busyDays, dayStates, docNo, docPrefix, dueSet, firstWindow, heldDays, inWindow, MAIL_WAIT_MS, mergePlan, openOf, PAPER_TITLE, pickDays, PLAN_TITLE, promoSets, replyBy, secondWindow, spansOf, undecided,
   type DayState, type PickRule, type PromoSet, type PromoStep, type PromoWindow, type Span,
 } from "../leavePromo";
 import { periodText } from "../leaveText";
@@ -27,11 +27,11 @@ export const PROMO_CHANGED = "그사이 보낼 직원이나 남은 연차가 바
 
 export type Paper = {
   id: number; neo_id: string; name: string; team: string; hire_date: string; grp: PromoGroup; expires: string; step: PromoStep; doc_year: number | null; doc_no: number | null;
-  granted_q: number; used_q: number; q: number; ceo_name: string; sent_at: string | null; by_name: string; mail: "" | MailResult; read_at: string | null; given_date: string | null;
+  granted_q: number; used_q: number; q: number; ceo_name: string; sent_at: string | null; by_name: string; mail: "" | MailResult; /** 마지막으로 메일을 보내기 시작한 때(초까지) */ mail_at: string | null; read_at: string | null; given_date: string | null;
   plan_at: string | null; plan_name: string | null; check_at: string | null; check_name: string | null; rev: number;
 };
 const D = (c: string) => `DATE_FORMAT(${c}, '%Y-%m-%d') ${c}`, T = (c: string) => `DATE_FORMAT(${c}, '%Y-%m-%d %H:%i') ${c}`;
-const COLS = `id, neo_id, name, team, ${D("hire_date")}, grp, ${D("expires")}, step, doc_year, doc_no, granted_q, used_q, q, ceo_name, ${T("sent_at")}, by_name, mail, ${T("read_at")}, ${D("given_date")},
+const COLS = `id, neo_id, name, team, ${D("hire_date")}, grp, ${D("expires")}, step, doc_year, doc_no, granted_q, used_q, q, ceo_name, ${T("sent_at")}, by_name, mail, DATE_FORMAT(mail_at, '%Y-%m-%d %H:%i:%s') mail_at, ${T("read_at")}, ${D("given_date")},
   ${T("plan_at")}, plan_name, ${T("check_at")}, check_name, rev`;
 const PAPER_VER = ["rev"];
 export const paperVer = (p: Paper) => verOf(p, PAPER_VER);
@@ -237,10 +237,10 @@ export async function sendPapers(me: Member, step: PromoStep, picks: readonly Pr
     const ceo = await ceoName(c);
     for (const r of go) {
       const before = r.draft ? (await getPaper(r.draft.id, c, today))! : null;
-      const v = [r.name, r.team, r.hire_date, year, ++no, r.granted, r.granted - r.left, r.q, ceo, now, me.neo_id, me.neo_name ?? ""];
+      const v = [r.name, r.team, r.hire_date, year, ++no, r.granted, r.granted - r.left, r.q, ceo, now, nowKst(), me.neo_id, me.neo_name ?? ""];
       const id = r.draft
-        ? (await exec("UPDATE app_leave_paper SET name = ?, team = ?, hire_date = ?, doc_year = ?, doc_no = ?, granted_q = ?, used_q = ?, q = ?, ceo_name = ?, sent_at = ?, by_id = ?, by_name = ?, rev = rev + 1 WHERE id = ?", [...v, r.draft.id], c), r.draft.id)
-        : (await exec("INSERT INTO app_leave_paper (name, team, hire_date, doc_year, doc_no, granted_q, used_q, q, ceo_name, sent_at, by_id, by_name, neo_id, grp, expires, step) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [...v, r.neo_id, r.grp, r.expires, step], c)).insertId;
+        ? (await exec("UPDATE app_leave_paper SET name = ?, team = ?, hire_date = ?, doc_year = ?, doc_no = ?, granted_q = ?, used_q = ?, q = ?, ceo_name = ?, sent_at = ?, mail_at = ?, by_id = ?, by_name = ?, rev = rev + 1 WHERE id = ?", [...v, r.draft.id], c), r.draft.id)
+        : (await exec("INSERT INTO app_leave_paper (name, team, hire_date, doc_year, doc_no, granted_q, used_q, q, ceo_name, sent_at, mail_at, by_id, by_name, neo_id, grp, expires, step) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [...v, r.neo_id, r.grp, r.expires, step], c)).insertId;
       const p = (await getPaper(id, c, today))!;
       await alsoDo(c, { before, after: p });
       sent.push(p);
@@ -270,20 +270,32 @@ export async function companyRule(r: PromoRow, off: readonly string[], c: Db = p
 
 /** 메일 결과. 발송은 저장 뒤라 따로 적는다. 한 번 간 메일은 겹쳐 보낸 다른 메일의 실패로 바꾸지 않는다 */
 export const noteMail = (id: number, r: MailResult) => exec("UPDATE app_leave_paper SET mail = ? WHERE id = ? AND mail <> 'sent'", [r, id]);
-const MAIL_VER = ["mail"];
+/** 보내는 중: 결과가 아직 없고 시작한 지 MAIL_WAIT_MS 안이다. 그보다 지났으면 보내다 끊긴 것으로 보아 「메일 확인 안 됨」이고 다시 보낼 수 있다 */
+export const mailing = (p: Pick<Paper, "mail" | "mail_at">): boolean => p.mail === "" && !!p.mail_at && p.mail_at > nowKst(new Date(Date.now() - MAIL_WAIT_MS));
+/**
+ * 메일 한 통을 보내기 바로 앞에 부른다. 저장할 때(sendPapers·claimMail) 맡은 것이 아직 내 것이면 시작한 때를 지금으로 고친다.
+ * 여러 명에게 차례로 보내다 앞 메일이 늦어져 그사이 다른 관리팀이 다시 보내기를 눌렀으면 false: 여기서는 보내지 않는다
+ */
+export const beginMail = async (p: Pick<Paper, "id" | "mail_at">): Promise<boolean> =>
+  (await exec("UPDATE app_leave_paper SET mail_at = ? WHERE id = ? AND mail = '' AND mail_at = ?", [nowKst(), p.id, p.mail_at], pool())).affectedRows > 0;
+const MAIL_VER = ["mail", "mail_at"];
 /** 「메일 다시 보내기」의 지문 */
 export const mailVer = (p: Paper) => verOf(p, MAIL_VER);
+export const MAIL_BUSY = "메일을 보내는 중입니다. 잠시 뒤 결과를 확인해 주세요.";
 /**
- * 메일을 다시 보내기 전에 맡는다. 같은 화면에서 두 번 누르거나 두 관리팀이 함께 눌러도 한 사람만 보내게 한다.
- * 맡으면 결과를 확인하지 못한 값(''·unknown)으로 바꿔 둔다: 보내다 끊겨도 「메일 확인 안 됨」으로 남아 다시 보낼 수 있다
+ * 메일을 다시 보내기 전에 맡는다. 같은 화면에서 두 번 누르거나 두 관리팀이 함께 눌러도, 첫 발송이 아직 끝나지 않았어도 한 통만 보내게 한다.
+ * 맡으면 결과를 비우고 시작한 때를 적는다: 보내다 끊기면 MAIL_WAIT_MS 뒤 「메일 확인 안 됨」이 되어 다시 보낼 수 있다
  */
-export async function claimMail(me: Member, id: number, seen: string, today = kstTodayIso()): Promise<FullPaper> {
+export async function claimMail(me: Member, id: number, seen: string, alsoDo: Also<Change>, today = kstTodayIso()): Promise<FullPaper> {
   adminOnly(me);
   return write(async (c) => {
-    await lockFresh<Paper>(c, { table: "app_leave_paper", key: "id", id, seen, keys: MAIL_VER, gone: PAPER_GONE, cols: COLS, stale: "이미 메일을 다시 보내고 있습니다. 잠시 뒤 결과를 확인해 주세요.",
-      open: (p) => { if (!p.sent_at) throw new FormError(PAPER_GONE); if (p.mail === "sent") throw new FormError("이미 메일을 보냈습니다."); } });
-    await exec("UPDATE app_leave_paper SET mail = IF(mail = '', 'unknown', '') WHERE id = ?", [id], c);
-    return (await getPaper(id, c, today))!;
+    await lockFresh<Paper>(c, { table: "app_leave_paper", key: "id", id, seen, keys: MAIL_VER, gone: PAPER_GONE, cols: COLS, stale: MAIL_BUSY,
+      open: (p) => { if (!p.sent_at) throw new FormError(PAPER_GONE); if (p.mail === "sent") throw new FormError("이미 메일을 보냈습니다."); if (mailing(p)) throw new FormError(MAIL_BUSY); } });
+    const before = (await getPaper(id, c, today))!;
+    await exec("UPDATE app_leave_paper SET mail = '', mail_at = ? WHERE id = ?", [nowKst(), id], c);
+    const after = (await getPaper(id, c, today))!;
+    await alsoDo(c, { before, after });
+    return after;
   });
 }
 

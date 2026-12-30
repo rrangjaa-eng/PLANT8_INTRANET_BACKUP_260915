@@ -13,6 +13,11 @@ export const PAPER_TITLE = { 1: "연차 사용 촉구서", 2: "연차 사용 시
 export const PLAN_TITLE = "연차 사용계획서";
 /** 2차 통보서에 회사가 정한 날의 이름. 화면·문서·메일·캘린더가 함께 쓴다 */
 export const COMPANY_DAY = "회사 지정일";
+/** 메일 결과(lib/mail MailResult)를 화면과 변경 기록에 적는 이름. 빈칸: 결과를 적지 못하고 끊긴 것 */
+const MAIL_NAMES: Record<string, string> = { sent: "메일 보냄", failed: "메일 실패", unknown: "메일 확인 안 됨", noaddr: "메일 주소 없음", nosmtp: "메일 설정 없음", off: "메일 안 보냄" };
+export const mailName = (r: string) => MAIL_NAMES[r] ?? "메일 확인 안 됨";
+/** 메일 한 통을 보내는 데 걸리는 가장 긴 시간으로 보는 값: 화면 요청 하나의 제한(Cloud Run 기본 5분). 이 안에는 다시 보내지 않는다 */
+export const MAIL_WAIT_MS = 5 * 60_000;
 /** 캘린더에 보이는 이름: 1차는 직원이 계획서에 정한 날, 2차는 회사가 정한 날 */
 export const PLAN_DAY_NAME = { 1: "연차사용계획서", 2: COMPANY_DAY } as const;
 /** 받은 날부터 이 안에 사용할 날짜를 알린다 */

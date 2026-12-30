@@ -15,7 +15,7 @@ import { DAY } from "@/lib/leaveRules";
 import { sendLeavePaperMail } from "@/lib/mail";
 import { bookVer, dueOf, leaveBook, startLeave } from "@/lib/repo/leave";
 import {
-  checkPlan, claimMail, getPaper, gotDate, givePaper, mailVer, myPapers, noteMail, paperPage, paperVer, parsePick, planDaysIn, promoBoard, readPaper, rowKey, saveCompanyDays, seesPaper, sendPapers, sentPapers, submitPlan, type PromoRow,
+  beginMail, checkPlan, claimMail, getPaper, gotDate, givePaper, MAIL_BUSY, mailing, mailVer, myPapers, noteMail, paperPage, paperVer, parsePick, planDaysIn, promoBoard, readPaper, rowKey, saveCompanyDays, seesPaper, sendPapers, sentPapers, submitPlan, type PromoRow,
 } from "@/lib/repo/leavePromo";
 import { RESTORE_LOST_MARK } from "@/lib/restoreHold";
 import type { Member } from "@/lib/roles";
@@ -270,17 +270,36 @@ describe("사용촉진 문서", () => {
     const p = await send1();
     await noteMail(p.id, "failed");
     const seen = mailVer((await getPaper(p.id, pool(), OPEN))!);
-    await expect(claimMail(a, p.id, seen, OPEN)).rejects.toThrow("관리팀만");
+    await expect(claimMail(a, p.id, seen, none, OPEN)).rejects.toThrow("관리팀만");
     await set("leaveOn", "N");
-    await expect(claimMail(adm, p.id, seen, OPEN)).rejects.toThrow("닫혀");
+    await expect(claimMail(adm, p.id, seen, none, OPEN)).rejects.toThrow("닫혀");
     await set("leaveOn", "Y");
-    const two = await Promise.allSettled([adm, adm2].map((m) => claimMail(m, p.id, seen, OPEN)));
+    const log = vi.fn(async (_c: unknown, _x: { before: { mail: string } | null; after: { mail: string } }) => undefined);
+    const two = await Promise.allSettled([adm, adm2].map((m) => claimMail(m, p.id, seen, log, OPEN)));
     expect(two.map((x) => x.status).sort()).toEqual(["fulfilled", "rejected"]);
+    // 변경 기록은 맡은 쪽만, 이전 결과와 함께 남긴다
+    expect(log.mock.calls.map(([, x]) => [x.before!.mail, x.after.mail])).toEqual([["failed", ""]]);
     await noteMail(p.id, "sent");
     await noteMail(p.id, "failed");
     const now = (await getPaper(p.id, pool(), OPEN))!;
     expect(now.mail).toBe("sent");
-    await expect(claimMail(adm, p.id, mailVer(now), OPEN)).rejects.toThrow("이미 메일을 보냈습니다");
+    await expect(claimMail(adm, p.id, mailVer(now), none, OPEN)).rejects.toThrow("이미 메일을 보냈습니다");
+  });
+
+  it("메일을 보내는 중에는 다시 보내지 않고, 보내다 끊긴 것은 시간이 지나면 다시 보낸다. 그사이 맡긴 앞 발송은 보내지 않는다", async () => {
+    await start(a, 2);
+    const p = await send1(), now = async () => (await getPaper(p.id, pool(), OPEN))!, claim = async () => claimMail(adm, p.id, mailVer(await now()), none, OPEN);
+    expect(mailing(await now())).toBe(true);
+    await expect(claim()).rejects.toThrow(MAIL_BUSY);
+    await exec("UPDATE app_leave_paper SET mail_at = DATE_SUB(mail_at, INTERVAL 6 MINUTE) WHERE id = ?", [p.id]);
+    const old = await now();
+    expect(mailing(old)).toBe(false);
+    const again = await claim();
+    // 앞 발송이 차례를 기다리다 뒤늦게 시작해도 보내지 않는다
+    expect([await beginMail(old), await beginMail(again)]).toEqual([false, true]);
+    await expect(claim()).rejects.toThrow(MAIL_BUSY);
+    await noteMail(p.id, "off");
+    expect((await claim()).mail).toBe("");
   });
 
   it("회신 기한이 지나면 지났다고 보인다", async () => {

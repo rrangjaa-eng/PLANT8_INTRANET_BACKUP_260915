@@ -44,6 +44,8 @@ import { STALE_SAVE, verOf } from "@/lib/ver";
 import { isFreeCate2 } from "@/lib/cateRules";
 import { CARD_VER, getCardUse, insertCardUses, updateCardUse, type CardUseInput } from "@/lib/repo/cards";
 import { CLIENT_VER, getClient, getPartner, holdPartner, holdRefs, PARTNER_VER, pickableCates, updateClient, updatePartner } from "@/lib/repo/masters";
+import { bookVer, leaveBook, startLeave } from "@/lib/repo/leave";
+import { holdMembersInOrder } from "@/lib/repo/members";
 import { getLine, LINE_VER } from "@/lib/repo/lines";
 import { copyProject, getProject, PROJECT_VER, updateProject } from "@/lib/repo/projects";
 import { addQuoteLines, saveLinesBulk } from "@/app/(app)/projects/lineActions";
@@ -77,6 +79,7 @@ const clean = async () => {
   await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE LEFT(P.company, ?) = ?", [T.length, T]);
   await exec("DELETE FROM fone_partners WHERE LEFT(company, ?) = ?", [T.length, T]);
   await exec("DELETE FROM fone_client WHERE LEFT(partner_id, ?) = ?", [CO.length, CO]);
+  await exec("DELETE FROM app_leave_member WHERE LEFT(neo_id, ?) = ?", [T.length, T]);
   await exec("DELETE FROM fone_member WHERE LEFT(neo_id, ?) = ?", [T.length, T]);
   await exec("DELETE FROM app_audit_log WHERE LEFT(actor_id, ?) = ?", [T.length, T]);
 };
@@ -191,6 +194,23 @@ describe("설정 문 → 직원 → 페이먼트 차례", () => {
     if (!up) return ctx.skip();
     const msg = await waitsBefore(lockNow("fone_member", "neo_no", admin.neo_no), lockNow("QUOTATION_PAYMENT", "num", pay), saveTax);
     expect(msg).toContain("설정을 저장했습니다");
+  });
+});
+
+describe("직원 줄은 번호 차례", () => {
+  it("입사일 저장은 그 직원 줄을 기다리는 동안 저장하는 관리팀의 줄을 쥐고 있지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const seen = bookVer(await leaveBook(staff.neo_id));
+    await waitsBefore(lockNow("fone_member", "neo_no", staff.neo_no), lockNow("fone_member", "neo_no", admin.neo_no),
+      () => as(admin, () => startLeave(admin, staff.neo_id, { hire_date: "2024-03-02", start_date: null, lefts: [] }, seen, async () => undefined)));
+    expect((await leaveBook(staff.neo_id)).hire_date).toBe("2024-03-02");
+  });
+  it("여러 줄을 번호로 함께 잡을 때는 줄을 잠근다: 번호만 읽으면 겹쳐 있는 번호 색인만 잠그고 지나간다", async (ctx) => {
+    const files = (fs.readdirSync("src", { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f));
+    const bad = files.flatMap((f) => (fs.readFileSync(path.join("src", f), "utf8").match(/SELECT \w+ FROM \w+ WHERE \w+ IN \([^\n]*FOR SHARE/g) ?? []).map((q) => `${f}: ${q}`));
+    expect(bad).toEqual([]);
+    if (!up) return ctx.skip();
+    await waitsBefore(lockNow("fone_member", "neo_no", staff.neo_no), async () => undefined, () => tx((c) => holdMembersInOrder([staff.neo_id, admin.neo_id], c), undefined, RC));
   });
 });
 

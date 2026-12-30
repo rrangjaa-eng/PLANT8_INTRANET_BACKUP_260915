@@ -42,12 +42,13 @@ export async function holdMemberById(id: string, c: Db): Promise<Member | undefi
 /**
  * 한 저장이 직원을 둘 이상 잡을 때(저장하는 사람과 등록자) 먼저 부른다: 직원 번호 순서로 함께 잡는다.
  * 직원 저장(lockAdmins)도 번호 순서로 잡으므로, 저장하는 사람부터 잡으면 번호가 거꾸로일 때 서로 기다리다 막힌다
+ * FORCE INDEX (PRIMARY): 이 표들에는 같은 번호의 색인이 하나 더 있어(neo_no_UNIQUE), 번호만 읽으면 DB 가 그 색인만 잠그고 줄은 잠그지 않는다. 다른 저장이 줄을 고쳐도 기다리지 않는다(tests/lock-order)
  */
 export async function holdMembersInOrder(ids: (string | null | undefined)[], c: Db) {
   const names = ids.map(teamName).filter(Boolean);
   if (!names.length) return;
   const at = await rows<{ neo_no: number }>("SELECT neo_no FROM fone_member WHERE neo_id IN (?)", [names], c);
-  if (at.length) await rows("SELECT neo_no FROM fone_member WHERE neo_no IN (?) ORDER BY neo_no FOR SHARE", [at.map((x) => x.neo_no)], c);
+  if (at.length) await rows("SELECT neo_no FROM fone_member FORCE INDEX (PRIMARY) WHERE neo_no IN (?) ORDER BY neo_no FOR SHARE", [at.map((x) => x.neo_no)], c);
 }
 
 export const MEMBER_SORT: Record<string, string> = {

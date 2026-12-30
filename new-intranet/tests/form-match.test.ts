@@ -69,6 +69,15 @@ describe("적던 폼 찾기", () => {
     expect(src("app/(app)/partners/page.tsx")).toMatch(/data-keep=\{edit \? undefined : `partner-new:\$\{q\.new/);
     expect(src("app/(app)/reserve/new/page.tsx")).toMatch(/data-keep=\{`bill-new:\$\{moved/);
   });
+  it("연차 화면의 입력 폼은 여백 상자(.panel)와 칸 배치(.form-grid)를 한 요소에 겹치지 않고, 직원마다 다른 이름표가 있고, 이름 없는 머리칸이 없다", () => {
+    const at = path.join(__dirname, "../src/app/(app)/leave"), files = (fs.readdirSync(at, { recursive: true }) as string[]).filter((f) => /\.tsx$/.test(f));
+    const text = files.map((f) => [f, fs.readFileSync(path.join(at, f), "utf8")] as const), hit = (re: RegExp) => text.filter(([, s]) => re.test(s)).map(([f]) => f);
+    expect(hit(/className="[^"]*\bpanel form-grid/)).toEqual([]);
+    expect(hit(/<th(\s[^>]*)?\/>|<th[^>]*><\/th>/)).toEqual([]);
+    // 적는 칸이 있는데 어느 건의 폼인지 알 것(data-keep 이나 건 번호 칸)이 없는 폼. 본인의 새 신청(askLeave)은 창마다 하나뿐이다
+    const bare = text.flatMap(([f, s]) => (s.match(/<ActionForm\b[\s\S]*?<\/ActionForm>/g) ?? []).filter((b) => !/data-keep|name="(id|neo_no|step)"|\{fields\}|askLeave/.test(b)).map((b) => `${f}: ${b.slice(0, 60)}`));
+    expect(bare).toEqual([]);
+  });
   it("저장 폼의 숨은 칸 이름은 모두 두 목록 가운데 한 곳에 있다", () => {
     const missing = new Set<string>();
     const walk = (d: string) => {

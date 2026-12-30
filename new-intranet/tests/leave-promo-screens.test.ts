@@ -2,28 +2,30 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ me: null as unknown, on: true }));
+const h = vi.hoisted(() => ({ me: null as unknown, on: true, mail: true }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-p8-path": "/here" }), cookies: async () => ({ get: () => undefined }) }));
 vi.mock("next/navigation", () => ({
-  redirect: (u: string) => { throw new Error(`redirect ${u}`); }, notFound: () => { throw new Error("notFound"); }, unstable_rethrow: () => undefined,
+  redirect: (u: string) => { throw new Error(`redirect ${u}`); }, notFound: () => { throw new Error("notFound"); }, unstable_rethrow: (e: unknown) => { if (e instanceof Error && e.message.startsWith("redirect ")) throw e; },
   useRouter: () => ({}), usePathname: () => "/leave", useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/session", () => ({ requireUser: async () => h.me, requireMgmt: async () => h.me, requireAdminTeam: async () => h.me, currentUser: async () => h.me }));
 vi.mock("@/lib/settings", async (orig) => {
-  const { DEFAULTS } = await import("@/lib/settingsRules"), st = async () => ({ ...DEFAULTS, leaveOn: h.on });
-  return { ...(await orig<typeof import("@/lib/settings")>()), getSettings: st, readSettingsNow: st };
+  const { DEFAULTS } = await import("@/lib/settingsRules"), st = async () => ({ ...DEFAULTS, leaveOn: h.on, mailOn: h.mail });
+  const real = await orig<typeof import("@/lib/settings")>(), inMenuLock: typeof real.inMenuLock = (menu, fn, first) => real.inMenuLock(menu, (c) => fn(c, h.on), first);
+  return { ...real, inMenuLock, getSettings: st, readSettingsNow: st };
 });
 
-import { exec, pool } from "@/lib/db";
+import { sendPaperAction } from "@/app/(app)/leave/promo/actions";
+import { exec, one, pool } from "@/lib/db";
 import { DAY } from "@/lib/leaveRules";
 import type { Member } from "@/lib/roles";
 import { applySchema } from "@/lib/schema";
 import { dbUp } from "./dbUp";
 
 const who = (id: string, sub: string): Member => ({ neo_no: 0, neo_id: `__t_ps_${id}`, neo_name: `시험${id}`, neo_team: "", neo_subteam: sub, neo_manager: "", neo_auth: 1, neo_mail: null });
-const late = who("가", "__t촉진화면"), due = who("나", "__t촉진화면"), adm = who("관리", "관리팀"), all = [late, due, adm], ids = all.map((m) => m.neo_id);
+const late = who("가", "__t촉진화면"), due = who("나", "__t촉진화면"), fresh = who("다", "__t촉진화면"), adm = who("관리", "관리팀"), all = [late, due, fresh, adm], ids = all.map((m) => m.neo_id);
 const YEAR = 2027, END = "2027-12-31";
 let up = false, paper = 0;
 const clean = async () => {
@@ -64,6 +66,34 @@ describe("사용촉진 화면", () => {
     expect(l).toContain("회사 지정일");
     expect(l).toMatch(/회신 기한.*지남/);
     expect(l).toContain("메일 확인 안 됨");
+  });
+  it("메일 다시 보내기: 끊긴 문서는 누를 수 있고, 보내는 중이거나 메일 발송이 꺼져 있으면 누를 수 없다", async (t) => {
+    if (!up) return t.skip();
+    const button = async () => /<button([^>]*)>메일 다시 보내기/.exec(await show("promo", adm, { view: String(paper) }))![1];
+    expect(await button()).not.toContain("disabled");
+    h.mail = false;
+    expect(await button()).toContain("disabled");
+    h.mail = true;
+    await exec("UPDATE app_leave_paper SET mail = '', mail_at = '2027-07-14 09:58:00' WHERE id = ?", [paper]);
+    expect(await button()).toContain("disabled");
+    expect(await show("promo", adm)).toContain("메일 보내는 중");
+    await exec("UPDATE app_leave_paper SET mail = 'unknown' WHERE id = ?", [paper]);
+  });
+  it("고른 칸의 값에는 직원과 묶음만 있고 본 값은 따로 보낸다. 메일 발송이 꺼져 있으면 보낸 뒤 그렇다고 알린다", async (t) => {
+    if (!up) return t.skip();
+    vi.setSystemTime(new Date("2027-07-05T10:00:00+09:00"));
+    h.mail = false;
+    try {
+      await exec("INSERT INTO app_leave_member (neo_id, hire_date, start_date, by_id, by_name, updated_at) VALUES (?, '2020-01-02', '2027-01-01', 'x', 'x', NOW())", [fresh.neo_id]);
+      await exec("INSERT INTO app_leave_lot (neo_id, kind, grant_key, from_date, to_date, q, reason, by_id, by_name, created_at) VALUES (?, '시작', ?, '2027-01-01', ?, ?, '', 'x', 'x', NOW())", [fresh.neo_id, `S${END}`, END, 2 * DAY]);
+      const row = rows(await show("promo", adm), fresh.neo_name!)[0], val = (n: string) => new RegExp(`name="${n}"[^>]*value="([^"]+)"`).exec(row)![1];
+      expect(val("_seen").startsWith(`${val("pick")}|`)).toBe(true);
+      const f = new FormData();
+      for (const [k, v] of [["step", "1"], ["pick", val("pick")], ["_seen", val("_seen")]]) f.set(k, v);
+      const to = await sendPaperAction(f).then(() => "", (e: Error) => decodeURIComponent(e.message.replace(/\+/g, " ")));
+      expect(to).toContain("1명에게 1차를 보냈습니다. 메일 발송이 꺼져 있어 1명에게는 메일이 발송되지 않았습니다.");
+      expect(await one("SELECT mail FROM app_leave_paper WHERE neo_id = ?", [fresh.neo_id])).toEqual({ mail: "off" });
+    } finally { h.mail = true; vi.setSystemTime(new Date("2027-07-14T10:00:00+09:00")); }
   });
   it("문서 화면의 「출력」은 다른 화면으로 옮기지 않고 단추다", async (t) => {
     if (!up) return t.skip();

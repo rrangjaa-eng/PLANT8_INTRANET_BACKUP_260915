@@ -11,7 +11,8 @@ import { verOf } from "../ver";
 import { addDaysIso, kstTodayIso, yearOfDate, yearOfDateSql } from "../dates";
 import { canLogin, isAdminTeam, isCeo, isMgmt, leaderKeyForSubteam, nameKey, roleOf, roleTeam, sameId, sameName, type Member } from "../roles";
 import { activeSql, adminTeamSql, roleTeamSql, teamNameSql } from "../roleSql";
-import { balanceNext, balanceNow, daysText, grantsDue, kindLabel, lackOf, LEAVE_KINDS, leaveSpan, monthsAfter, nextGrant, planKey, planOf, settle, turnOf, usesOf, type Balance, type Grant, type LeaveFacts, type LeaveInput, type LeaveKind, type LeavePlan, type LeaveStep, type Lot, type Taken, type Use } from "../leaveRules";
+import { balanceNext, balanceNow, daysText, dueLot, grantsDue, kindLabel, lackOf, LEAVE_KINDS, leaveSpan, monthsAfter, nextGrant, planKey, planOf, settle, turnOf, usesOf, type Balance, type Grant, type LeaveFacts, type LeaveInput, type LeaveKind, type LeavePlan, type LeaveStep, type Lot, type Taken, type Use } from "../leaveRules";
+import { holdPicked } from "./eventExtra";
 import { holdMemberById, leadersByKey } from "./members";
 
 export const LEAVE_CLOSED = "연차 메뉴가 닫혀 있습니다.";
@@ -68,12 +69,12 @@ export async function leaveBooks(ids?: readonly string[], c: Db = pool()): Promi
 export const leaveBook = async (neoId: string, c: Db = pool()): Promise<LeaveBook> => (await leaveBooks([neoId], c))(neoId);
 const keysOf = (b: LeaveBook) => new Set(b.lots.map((l) => l.grant_key ?? ""));
 /**
- * 쓸 수 있는 연차: 장부의 줄과 1월 1일에 부여할 것(leaveRules.nextGrant: 내년, 그리고 아직 부여를 누르지 않은 올해). 남은 연차·신청·승인·공제·신청서가 모두 이것으로 센다.
- * 올해 것을 빼면 12월 31일까지 받던 신청이 1월 1일부터 관리팀이 부여할 때까지 막힌다. 입사일만 입력한 직원(남은 일수 입력도 부여도 없음)은 이미 쓴 일수를 모르므로 올해 것은 세지 않는다
+ * 쓸 수 있는 연차: 장부의 줄, 때가 됐는데 관리팀이 아직 부여를 누르지 않은 것(dueOf: 올해 정기분과 첫해 매월분), 내년 1월 1일에 부여할 것(leaveRules.nextGrant). 남은 연차·신청·승인·공제·신청서가 모두 이것으로 센다.
+ * 부여하지 않은 것을 빼면 생긴 연차가 있어도 관리팀이 누를 때까지 신청이 막히고, 병가는 그만큼 무급이 된다. 입사일만 입력한 직원(남은 일수 입력도 부여도 없음)은 이미 쓴 일수를 모르므로 내년 것만 센다
  */
 export const lotsOf = (b: LeaveBook, today: string): Lot[] => {
-  const have = keysOf(b), y = yearOfDate(today)!, ready = !!b.start_date || b.lots.some((l) => l.kind === "부여");
-  const coming = b.hire_date ? [...(ready ? [y] : []), y + 1].flatMap((n) => nextGrant(b.hire_date!, b.start_date, today, have, n) ?? []) : [];
+  const ready = !!b.start_date || b.lots.some((l) => l.kind === "부여"), next = b.hire_date && nextGrant(b.hire_date, b.start_date, today, keysOf(b));
+  const coming = [...(ready ? dueOf(b, today).map(dueLot) : []), ...(next ? [next] : [])];
   return [...b.lots.filter((l) => l.kind !== "공제").map((l) => ({ id: l.id, from: l.from_date, to: l.to_date, q: l.q, legal: l.kind !== "추가" })), ...coming];
 };
 /** 관리팀이 공제한 것. 사용촉진 문서도 같은 것을 쓴다(회사 추가분부터 빠진다: leaveRules.settle) */
@@ -173,11 +174,11 @@ const write = <T>(fn: (c: PoolConnection) => Promise<T>) => inMenuLock("leave", 
   if (!open) throw new FormError(LEAVE_CLOSED);
   return fn(c);
 });
-/** 관리팀 입력은 메뉴가 닫혀 있어도 된다: 여는 날 전에 입사일과 남은 일수를 채워 둔다 */
-const prepare = <T>(me: Member, fn: (c: PoolConnection) => Promise<T>) => inMenuLock("leave", async (c) => {
+/** 관리팀 입력은 메뉴가 닫혀 있어도 된다: 여는 날 전에 입사일과 남은 일수를 채워 둔다. of: 직원 줄도 잡아야 하면 그 직원(저장하는 사람과 번호 차례로 함께 잡는다: eventExtra.holdPicked) */
+const prepare = <T>(me: Member, fn: (c: PoolConnection) => Promise<T>, of?: string) => inMenuLock("leave", async (c) => {
   if (!isAdminTeam(me)) throw new FormError("관리팀만 입력할 수 있습니다.");
   return fn(c);
-});
+}, of === undefined ? undefined : (c) => holdPicked([of], c));
 
 /** 만들 신청을 센다. 할 수 없으면 까닭을 안내한다 */
 export async function planLeave(me: Pick<Member, "neo_id">, v: LeaveInput, c: Db = pool(), today = kstTodayIso()): Promise<LeavePlan> {
@@ -273,7 +274,7 @@ export const bookVer = (b: LeaveBook) => verOf(bookKeys(b), BOOK_VER);
 /** 입사일과, 처음 한 번만 입력하는 남은 일수(기한마다 한 줄). 남은 일수를 입력한 뒤에는 추가·공제로 바로잡는다 */
 export async function startLeave(me: Member, neoId: string, v: { hire_date: string; start_date: string | null; lefts: { to: string; q: number }[] }, seen: string, alsoDo: Also<{ before: LeaveBook; after: LeaveBook }>): Promise<void> {
   await prepare(me, async (c) => {
-    // 직원 줄을 잡고 본다: 저장하는 사이 직원이 삭제되면 주인 없는 연차 기록이 남는다
+    // 직원 줄을 잡고 본다(차례는 아래 prepare 의 neoId 가 맞춘다): 저장하는 사이 직원이 삭제되면 주인 없는 연차 기록이 남는다
     if (!(await holdMemberById(neoId, c))) throw new FormError("직원이 없습니다. 이미 삭제되었을 수 있습니다.");
     await notOwn(me, neoId, c);
     const before = await leaveBook(neoId, c);
@@ -289,9 +290,9 @@ export async function startLeave(me: Member, neoId: string, v: { hire_date: stri
       [neoId, v.hire_date, v.start_date, me.neo_id, me.neo_name ?? "", nowKst()], c);
     for (const l of v.lefts) await addLotIn(c, me, neoId, "시작", { key: `S${l.to}`, from: v.start_date!, to: l.to, q: l.q, reason: "" });
     const after = await leaveBook(neoId, c), today = kstTodayIso();
-    if (before.hire_date && shortOf(after, today) > shortOf(before, today)) throw new FormError("입사일을 바꾸면 이미 신청한 내년 연차가 부여할 일수보다 많아집니다. 신청을 먼저 취소해 주세요.");
+    if (before.hire_date && shortOf(after, today) > shortOf(before, today)) throw new FormError("입사일을 바꾸면 이미 신청한 연차가 부여할 일수보다 많아집니다. 신청을 먼저 취소해 주세요.");
     await alsoDo(c, { before, after });
-  });
+  }, neoId);
 }
 /** 첫해 매월분을 쓸 수 있는 마지막 날 */
 const firstEnd = (hired: string) => addDaysIso(monthsAfter(hired, 12), -1);
