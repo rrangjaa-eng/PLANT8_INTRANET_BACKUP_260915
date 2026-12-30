@@ -355,8 +355,7 @@ html[data-other]::before { content: "로그인한 직원이 바뀌어 화면을 
 .login-back .site-name { display: none; }
 .login form { position: relative; background: var(--surface); width: min(420px, 90vw); margin: 0 auto; padding: 44px 38px 34px; display: flex; flex-direction: column; border-radius: var(--r3); box-shadow: var(--sh-login); animation: rise .6s var(--ease) backwards; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
-.login .brand { display: flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; margin: 0 0 22px; font-size: var(--f-brand); line-height: var(--l-tight); font-weight: 700; color: var(--act); }
-.login .brand .site-name { white-space: normal; }
+.login .brand { display: flex; align-items: center; justify-content: center; margin: 0 0 32px; font-size: var(--f-brand); line-height: var(--l-tight); font-weight: 700; color: var(--act); }
 .login label { font-size: var(--f-lead); color: var(--ink); margin: 0 0 4px; }
 .login input { height: 48px; font-size: var(--f-m); margin-bottom: 18px; padding: 0 12px; border-radius: var(--r-in); }
 .login button { height: 50px; border: 0; border-radius: var(--r-in); background: var(--act); color: var(--on-fill); font: inherit; font-size: var(--f-input); font-weight: 700; cursor: pointer; }
