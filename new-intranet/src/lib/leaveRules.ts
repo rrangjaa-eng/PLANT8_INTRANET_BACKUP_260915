@@ -1,0 +1,102 @@
+/**
+ * 연차 규칙 한 곳(12-30 사용자 결정). 화면(미리 계산)과 서버(저장)가 같이 쓴다. DB 를 읽지 않는다.
+ *   - 일수는 모두 「칸」(하루의 1/4 = 반반차 하나)으로 센 정수다. 소수 덧셈으로 0.25일이 어긋나지 않게.
+ *   - 남은 연차는 적어 두지 않는다: 들어온 것(Lot)과 나간 것(Use)에서 늘 다시 센다(settle).
+ *   - 회계연도 기준: 1월 1일에 부여하고 12월 31일까지 쓴다. 입사 첫해 매월분만 입사 1년이 되는 날 전까지다.
+ */
+import { addDaysIso, isoOf, parseYmd } from "./dates";
+import { holidaysOf, weekday } from "./holidays";
+
+/** 하루를 나눈 칸 수 */
+export const DAY = 4;
+export const daysText = (q: number) => `${q / DAY}일`;
+
+/** days: 하루에 줄어드는 연차(칸). ceo: 팀장 다음에 대표도 승인하는가. oneDay: 하루만 신청하는 구분인가 */
+export const LEAVE_KINDS = {
+  "연차": { days: 4, ceo: true, oneDay: false, group: "연차" },
+  "오전 반차": { days: 2, ceo: true, oneDay: true, group: "연차" },
+  "오후 반차": { days: 2, ceo: true, oneDay: true, group: "연차" },
+  "반반차": { days: 1, ceo: false, oneDay: true, group: "연차" },
+  "재택": { days: 0, ceo: false, oneDay: false, group: "재택" },
+  "병가": { days: 0, ceo: true, oneDay: false, group: "휴가" },
+  "경조휴가": { days: 0, ceo: true, oneDay: false, group: "휴가" },
+  "기타휴가": { days: 0, ceo: true, oneDay: false, group: "휴가" },
+} as const;
+export type LeaveKind = keyof typeof LEAVE_KINDS;
+export const isLeaveKind = (v: string): v is LeaveKind => Object.hasOwn(LEAVE_KINDS, v);
+
+export type LeaveStep = "팀장" | "대표";
+/** 승인 차례. lead: 신청자 본인이 아닌 팀장이 있는가. 팀장이 없는 팀과 팀장 본인은 대표가 바로 승인한다 */
+export const stepsOf = (kind: LeaveKind, lead: boolean): LeaveStep[] => (!lead ? ["대표"] : LEAVE_KINDS[kind].ceo ? ["팀장", "대표"] : ["팀장"]);
+
+/** 쉬는 날(주말·공휴일·회사 휴일)을 뺀 날짜. off: 관리팀이 캘린더에 추가한 휴일 */
+export function workDays(start: string, end: string, off: ReadonlySet<string> = new Set()): string[] {
+  const out: string[] = [];
+  for (let d = start; d <= end; d = addDaysIso(d, 1)) if (isWorkDay(d, off)) out.push(d);
+  return out;
+}
+export const isWorkDay = (d: string, off: ReadonlySet<string> = new Set()) =>
+  weekday(d) !== 0 && weekday(d) !== 6 && !off.has(d) && !holidaysOf(Number(d.slice(0, 4))).has(d);
+
+/** 들어온 연차. from~to(끝 포함)에 쉬는 날에만 쓴다. legal: 법정 부여인가(회사 추가는 아니다) */
+export type Lot = { id: number; from: string; to: string; q: number; legal: boolean };
+/** 나간 연차: 쉬는 날(또는 공제한 날) 하루의 칸 수 */
+export type Use = { date: string; q: number };
+/**
+ * 어느 연차에서 나갔는지 정한다: 쉬는 날 기준으로 기한이 먼저 끝나는 것부터, 기한이 같으면 법정 먼저.
+ * 날짜 차례로 기한이 빠른 것을 쓰면 채울 수 있는 만큼 늘 채워진다. left: 연차마다 남은 칸, short: 채우지 못한 날(신청을 막는다)
+ */
+export function settle(lots: readonly Lot[], uses: readonly Use[]): { left: Map<number, number>; short: Use[] } {
+  const left = new Map(lots.map((l) => [l.id, l.q]));
+  const order = [...lots].sort((a, b) => a.to.localeCompare(b.to) || Number(b.legal) - Number(a.legal) || a.from.localeCompare(b.from) || a.id - b.id);
+  const short: Use[] = [];
+  for (const u of [...uses].sort((a, b) => a.date.localeCompare(b.date))) {
+    let q = u.q;
+    for (const l of order) {
+      if (!q) break;
+      if (u.date < l.from || u.date > l.to) continue;
+      const n = Math.min(q, left.get(l.id)!);
+      left.set(l.id, left.get(l.id)! - n);
+      q -= n;
+    }
+    if (q) short.push({ date: u.date, q });
+  }
+  return { left, short };
+}
+
+/** iso 에서 n 달 뒤의 같은 날. 그날이 없으면 다음 달 1일(그 달 말일에 한 달을 채우므로, 민법 제160조) */
+export function monthsAfter(iso: string, n: number): string {
+  const { y, m, d } = parseYmd(iso)!, at = y * 12 + (m - 1) + n, p = { y: Math.floor(at / 12), m: (((at % 12) + 12) % 12) + 1, d };
+  return parseYmd(isoOf(p)) ? isoOf(p) : isoOf({ ...(p.m === 12 ? { y: p.y + 1, m: 1 } : { y: p.y, m: p.m + 1 }), d: 1 });
+}
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
+
+export type Grant = { from: string; to: string; q: number; name: string };
+/** 그해 1월 1일에 부여할 연차. 그날까지 채운 근속 연수로 정하고, 한 해를 못 채웠으면 일한 날만큼 나누어 0.25일로 올린다. 아직 입사 전이면 null */
+export function yearGrant(hired: string, year: number): Grant | null {
+  const from = `${year}-01-01`, to = `${year}-12-31`;
+  if (hired >= from) return null;
+  let n = year - Number(hired.slice(0, 4));
+  while (n > 0 && monthsAfter(hired, 12 * n) > from) n--;
+  if (n >= 1) return { from, to, q: DAY * Math.min(25, 15 + Math.floor((n - 1) / 2)), name: "정기 부여" };
+  const y0 = `${year - 1}-01-01`;
+  return { from, to, q: Math.ceil((15 * DAY * daysBetween(hired, from)) / daysBetween(y0, from)), name: "정기 부여(첫해 비례)" };
+}
+/** 입사 첫해 매월 1일, 모두 11일. 입사 1년이 되는 날 전까지 쓴다 */
+export const monthGrants = (hired: string): Grant[] =>
+  Array.from({ length: 11 }, (_, i) => ({ from: monthsAfter(hired, i + 1), to: addDaysIso(monthsAfter(hired, 12), -1), q: DAY, name: `첫해 매월 부여 ${i + 1}개월` }));
+
+/** 사용촉진 시기(근로기준법 제61조). 매월분은 먼저 생긴 9일과 나중에 생긴 2일의 때가 다르다 */
+export type PromoGroup = "정기" | "첫해 9일" | "첫해 2일";
+export type PromoWhen = { first: [string, string]; second: string };
+export function promoWhen(group: PromoGroup, expires: string): PromoWhen {
+  const end = addDaysIso(expires, 1), [months, span] = group === "정기" ? [6, 10] : group === "첫해 9일" ? [3, 10] : [1, 5];
+  const start = monthsAfter(end, -months);
+  return { first: [start, addDaysIso(start, span - 1)], second: group === "첫해 2일" ? addDaysIso(expires, -10) : addDaysIso(monthsAfter(end, group === "정기" ? -2 : -1), -1) };
+}
+/** 마지막 날이 쉬는 날이면 그 앞 근무일까지 보낸다 */
+export function sendBy(day: string, off: ReadonlySet<string> = new Set()): string {
+  let d = day;
+  while (!isWorkDay(d, off)) d = addDaysIso(d, -1);
+  return d;
+}
