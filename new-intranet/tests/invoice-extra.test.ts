@@ -62,10 +62,17 @@ describe("발행처·메모 붙이기", () => {
     // 두 항목의 발행처를 서로 바꾼 것도 바뀐 것이다
     expect(ch([a, b], [{ ...a, issuer: "나", memo: "" }, { ...b, issuer: "가", memo: "선금" }])[0]).toContain("발행처 가");
   });
-  it("항목마다 있을 수도 없을 수도 있는 「선수금」 표시 자리로 다른 칸이 밀려 들어가지 않게 칸의 열을 정해 둔다", () => {
+  it("계산서 칸의 자리는 폭마다 배치도 하나로 정하고, 배치도마다 네 칸이 모두 있다", () => {
     const css = readFileSync("src/app/globals.css", "utf8");
-    const block = css.slice(css.indexOf("@media screen and (max-width: 900px), print { /* 네 칸을"));
-    expect(block.slice(0, block.indexOf("\n}"))).toMatch(/label:nth-of-type\(odd\) \{ grid-column: 1; \}[\s\S]*label:nth-of-type\(even\) \{ grid-column: 2; \}/);
+    const rules = [...css.matchAll(/([^{}\n]*\.invoice-row[^{}]*)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }));
+    const plans = rules.filter((r) => r.body.includes("grid-template:"));
+    expect(plans).toHaveLength(5);
+    for (const p of plans) {
+      const names = [...p.body.matchAll(/"([^"]+)"/g)].flatMap((m) => m[1].split(" "));
+      expect(names).toEqual(expect.arrayContaining(["money", "date", "issuer", "memo", ...(p.sel.includes(".adv") ? ["adv"] : [])]));
+    }
+    // 폭별 예외로 자리를 옮기는 규칙이 다시 생기지 않게: 자리를 정하는 규칙은 칸 이름 다섯과 안내 한 줄뿐이다
+    expect(rules.filter((r) => /grid-(area|row|column):/.test(r.body)).map((r) => r.body.match(/grid-(?:area|row|column): ([^;]+)/)![1])).toEqual(["money", "date", "issuer", "memo", "adv", "1 / -1"]);
   });
   it("항목이 많아도 변경 기록이 잘리지 않는다", () => {
     const many = Array.from({ length: 12 }, (_, i) => ({ money: `${i + 1},000`, date: "2026.01.01", issuer: "가".repeat(60), memo: "" }));

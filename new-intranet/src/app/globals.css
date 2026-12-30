@@ -736,25 +736,25 @@ td.wrap.name { overflow-wrap: anywhere; }
 /* 프로젝트 수정 > 계산서 발행 칸 아래: 합계·미발행·이월 단추 */
 .carry-line { gap: 6px 16px; padding-top: 6px; border-top: 1px solid var(--line); flex-basis: 100%; }
 .form-grid fieldset :is(.inline, .invoice-row) .chip.info { font-weight: 700; }
-/* 계산서 항목: 금액·발행일·발행처·메모·선수금. 항목마다 칸이 같은 자리에 선다. 휴대폰은 한 칸에 한 줄(선수금은 발행일 옆), 항목 사이에 선 */
-.invoice-row { display: grid; grid-template-columns: minmax(0, 5fr) 124px minmax(0, 5fr) minmax(0, 6fr); gap: 4px 12px; align-items: end; flex: 1 1 100%; min-width: 0; }
-.invoice-row.adv { grid-template-columns: minmax(0, 5fr) 124px minmax(0, 5fr) minmax(0, 6fr) 44px; }
+/* 계산서 항목. 칸마다 이름(money·date·issuer·memo·adv)을 주고 폭마다 배치도(grid-template-areas)만 새로 그린다. 칸 자리를 폭별 예외 규칙으로 적지 않는다:
+   겹친 규칙이 다른 폭의 자리를 옮긴다(12-30 검토에서 두 번 어긋남). 「선수금」 표시가 없는 항목도 그 자리는 비워 둔다. tests/invoice-extra.test.ts 가 배치도를 확인한다 */
+.invoice-row { display: grid; grid-template: "money date issuer memo" / minmax(0, 5fr) 124px minmax(0, 5fr) minmax(0, 6fr); gap: 4px 12px; align-items: end; flex: 1 1 100%; min-width: 0; }
+.invoice-row.adv { grid-template: "money date issuer memo adv" / minmax(0, 5fr) 124px minmax(0, 5fr) minmax(0, 6fr) 44px; }
 .invoice-row > label { min-width: 0; }
+.invoice-row > label:nth-of-type(1) { grid-area: money; }
+.invoice-row > label:nth-of-type(2) { grid-area: date; }
+.invoice-row > label:nth-of-type(3) { grid-area: issuer; }
+.invoice-row > label:nth-of-type(4) { grid-area: memo; }
 .invoice-row > label input { width: 100%; box-sizing: border-box; }
-.invoice-row > .chip { align-self: center; padding-top: 20px; white-space: nowrap; }
+.invoice-row > .chip { grid-area: adv; align-self: center; padding-top: 20px; white-space: nowrap; }
 .invoice-row > small { grid-column: 1 / -1; }
 .invoice-add { flex-basis: 100%; }
-@media screen and (max-width: 900px), print { /* 네 칸을 한 줄에 두면 금액 칸의 메모가 잘린다: 금액·발행일 / 발행처·메모 두 줄 */
-  .invoice-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-bottom: 8px; border-bottom: 1px solid var(--line); }
-  .invoice-row.adv { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; }
-  .invoice-row > label:nth-of-type(odd) { grid-column: 1; } /* 자리를 정해 두지 않으면 선수금이 아닌 항목의 발행처가 빈 선수금 칸(44px)으로 들어간다 */
-  .invoice-row > label:nth-of-type(even) { grid-column: 2; }
-  .invoice-row > .chip { grid-column: 3; grid-row: 1; }
+@media screen and (max-width: 900px), print { /* 네 칸을 한 줄에 두면 금액 칸의 메모가 잘린다 */
+  .invoice-row { grid-template: "money date" "issuer memo" / minmax(0, 1fr) minmax(0, 1fr); padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  .invoice-row.adv { grid-template: "money date adv" "issuer memo ." / minmax(0, 1fr) minmax(0, 1fr) 44px; }
 }
-@media screen and (max-width: 760px) {
-  .invoice-row, .invoice-row.adv { grid-template-columns: 132px minmax(0, 1fr); gap: 8px 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
-  .invoice-row > label:not(:nth-of-type(2)) { grid-column: 1 / -1; }
-  .invoice-row > .chip { grid-column: 2; grid-row: 2; }
+@media screen and (max-width: 760px) { /* 휴대폰: 한 칸에 한 줄, 선수금은 발행일 옆 */
+  .invoice-row, .invoice-row.adv { grid-template: "money money" "date adv" "issuer issuer" "memo memo" / 132px minmax(0, 1fr); gap: 8px 10px; padding-bottom: 12px; }
 }
 /* 지급요청 목록의 지급예정일 칸: 날짜 칸을 좁게 두어 표가 가로로 넘치지 않게 */
 td.due { white-space: nowrap; }
