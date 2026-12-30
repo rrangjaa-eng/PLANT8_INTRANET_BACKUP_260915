@@ -15,6 +15,7 @@ const ALLOW: [RegExp, string][] = [
   [/title=\{rule\.formula\}/, "세액 계산식(금액이 보인다)"],
   [/className="who" title=\{who\}/, "로그인한 사람(PC 는 글자 그대로 보이고, 휴대폰은 「전체」 메뉴 맨 위에 보인다)"],
   [/className="line-grip"[^>]*title="끌어서 순서를 바꿉니다"/, "끄는 손잡이 이름(마우스를 쓰는 PC 에만 나온다. 휴대폰·태블릿·키보드는 ▲▼ 를 쓴다)"],
+  [/className="h" title=\{o\.name\}/, "말줄임된 공휴일 이름 전체"],
   [/title="지급희망일 사유"/, "무슨 칸인지 이름(사유 글자가 보인다)"],
 ];
 const files = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(d, e.name)) : e.name.endsWith(".tsx") ? [path.join(d, e.name)] : []));

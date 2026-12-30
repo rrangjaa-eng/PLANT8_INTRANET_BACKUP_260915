@@ -1470,6 +1470,72 @@ dialog:not([open]) { display: none; }
 .ask-lock { border: 0; margin: 0; padding: 0; min-width: 0; }
 @media screen and (max-width: 760px) { .ask-fields { grid-template-columns: minmax(0, 1fr); } }
 .ask-body .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+/* 캘린더(「결재·일정」): 한 주가 한 격자. 첫 줄은 날짜, --lanes 줄에 막대, 남는 자리는 아래로. 막대가 많은 주는 그만큼 높아져 가려지는 일정이 없다 */
+.cal-bar { display: flex; align-items: center; gap: 6px; }
+.inbox .cal-bar h2 { display: block; margin: 0; min-width: 84px; text-align: center; font-size: var(--f-title); font-variant-numeric: tabular-nums; }
+.cal-key { display: inline-flex; gap: 12px; margin: 0 6px 0 auto; color: var(--muted); }
+.cal-key i { display: inline-block; width: 12px; height: 12px; margin-right: 4px; vertical-align: -2px; border: 1px solid transparent; border-radius: var(--r-s); }
+.cal-pro { background: var(--act-soft); color: var(--act-dark); }
+.cal-ev.cal-add, .cal-key .cal-add { background: var(--surface); color: var(--ink); border-color: var(--btn-line); }
+.cal-note { background: var(--warn-soft); color: var(--ink); }
+.cal-dim { background: var(--off-bg); color: var(--off-fg); }
+.cal-mon { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.cal-dow { padding: 6px; text-align: center; font-weight: 600; color: var(--th-fg); border-right: 1px solid var(--line); border-top: 1px solid var(--line); }
+.cal-mon .red, .cal-mon .red a, .cal-list .red, .cal-list .red a { color: var(--bad-text); }
+.cal-week { --day-h: 28px; --ev-h: 25px; display: grid; grid-column: 1 / -1; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: var(--day-h) repeat(var(--lanes), var(--ev-h)) 1fr; min-height: 112px; }
+.cal-day { position: relative; grid-row: 1 / -1; min-width: 0; padding: 5px 6px; border-right: 1px solid var(--line); border-top: 1px solid var(--line); height: 100%; box-sizing: border-box; }
+.cal-day { display: flex; align-items: flex-start; gap: 5px; line-height: var(--l18); }
+.cal-day .h { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--f-sub); }
+.cal-day span.h:has(+ .h) { flex: none; } /* 공휴일과 회사 휴일이 겹치면 회사 휴일 이름만 줄인다 */
+.cal-day.off > * { opacity: .55; }
+.cal-day.now .d { min-width: 20px; padding: 0 5px; text-align: center; border-radius: var(--r-pill); background: var(--act); color: var(--on-fill); box-sizing: border-box; }
+.cal-go { display: none; }
+.cal-ev { z-index: var(--z-cell); min-width: 0; margin: 1px 4px; padding: 1px 7px; border: 1px solid transparent; border-radius: var(--r-s); display: flex; align-items: baseline; overflow: hidden; white-space: nowrap; font-weight: 500; line-height: var(--l20); }
+.cal-ev > * { flex: none; }
+.cal-ev .nm { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* 좁으면 이름만 줄인다: 뒤에 붙은 팀 이름은 늘 보인다 */
+.cal-ev.cal-dim { font-weight: 400; }
+.cal-ev .t { margin-right: 4px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cal-ev .tm { margin-left: 5px; font-weight: 400; font-size: var(--f-sub); }
+.cal-list { display: none; }
+/* 일정 추가·보기 창 */
+.cal-dialog .w { grid-column: 1 / -1; }
+.cal-dialog .ask-fields :is(label, .date-in, select, textarea) { min-width: 0; }
+.cal-dialog .ask-fields :is(select, textarea, .date-in) { width: 100%; max-width: none; box-sizing: border-box; font-weight: 400; }
+.cal-kind { display: flex; gap: 14px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.cal-kind legend { float: left; margin-right: 14px; padding: 0; font-weight: 700; }
+.cal-dialog .cal-kind label { flex-direction: row; align-items: center; gap: 5px; font-weight: 400; }
+.cal-dialog .cal-kind input { width: auto; height: auto; min-height: 0; }
+.cal-form:has([name="kind"][value="휴일"]:checked) .no-off { display: none; } /* 휴일은 하루 단위라 시간·관련 행사가 없다(서버도 받지 않는다) */
+.cal-dialog .flash { margin-bottom: 14px; }
+.cal-dialog .cal-by { margin: 10px 0 0; color: var(--muted); }
+.cal-dialog .actions .del { margin-right: auto; }
+.cal-dialog .pre { white-space: pre-wrap; font-weight: 400; }
+@media screen and (max-width: 760px) {
+  .cal-key { display: none; }
+  .cal-bar .btn.primary { margin-left: auto; }
+  .cal-mon { border: 0; }
+  .cal-dow { border: 0; }
+  /* 휴대폰: 칸에는 날짜와 가는 막대만, 내용은 아래 날짜별 목록에. 날짜를 누르면 그날로 내려간다 */
+  .cal-week { --day-h: 30px; --ev-h: 7px; min-height: 58px; }
+  .cal-day { justify-content: center; padding: 5px 0; border-right: 0; }
+  .cal-day .h { display: none; }
+  .cal-go { display: block; position: absolute; inset: 0; z-index: var(--z-pop); }
+  .cal-ev { height: 5px; margin: 1px 2px; padding: 0; border: 0; box-sizing: border-box; pointer-events: none; }
+  .cal-ev > * { display: none; }
+  .cal-ev.cal-pro { background: var(--act); }
+  .cal-ev.cal-add { background: var(--surface); border: 1px solid var(--act); }
+  .cal-ev.cal-note { border: 1px solid var(--field-on); }
+  .cal-ev.cal-dim { background: var(--btn-line); }
+  .inbox .cal-list { display: block; }
+  .inbox .cal-list section { gap: 0; }
+  .cal-list h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 14px 0 4px; font-size: var(--f-lead); }
+  .cal-list .r { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 8px; align-items: center; min-height: var(--touch); padding: 6px 0; border-top: 1px solid var(--line); box-sizing: border-box; font-size: var(--f-m); color: var(--ink); overflow-wrap: anywhere; }
+  .cal-list .r :is(.t, .tm) { color: var(--muted); font-size: var(--f-body); }
+  .cal-list .r .tm { display: block; }
+  .cal-list .r b { font-weight: 600; }
+  .cal-list .r.dim b { font-weight: 400; color: var(--off-fg); }
+  .cal-dialog .actions .btn { flex: 1; }
+}
 /* 고르는 칸 + 「새로 등록」 */
 .pick-add { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } /* 칸이 좁으면 단추가 아래로 내려가 이름이 가려지지 않는다 */
 .pick-add select { flex: 1 1 180px; min-width: 0; }

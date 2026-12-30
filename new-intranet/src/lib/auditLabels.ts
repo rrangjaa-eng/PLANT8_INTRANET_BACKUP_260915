@@ -12,6 +12,7 @@ export const KIND_LABEL: Record<AuditKind, string> = {
   member: "직원",
   setting: "시스템 설정",
   category: "비용 분류",
+  calendar: "캘린더",
   reserve: "리저브",
   login: "로그인",
 };
@@ -76,6 +77,9 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
     bill_id: "계산서 번호", po_no: "PO 번호", amount: "금액", moved_from: "이관 원본 프로젝트",
     from_pro_num: "발생 프로젝트 번호", from_project: "발생 프로젝트",
     reserve_id: "PO별 리저브 번호", kind: "종류", project: "프로젝트", state: "상태", basis: "근거",
+  },
+  calendar: {
+    kind: "종류", title: "제목", start_date: "시작일", end_date: "종료일", start_time: "시작 시간", end_time: "종료 시간", team: "팀", pro_num: "관련 행사 번호", project: "관련 행사", memo: "메모", by_name: "등록자",
   },
   category: { cate_num: "대분류 번호", cate_title: "대분류 이름", NUM: "번호", CATE_NUM: "대분류 번호", CATE_TIT: "대분류", SUBCATE_TIT: "소분류 이름", SUBCATE_ALIGN: "순서", CATE_DIVISION: "구분", stopped: "사용 중지" },
 };

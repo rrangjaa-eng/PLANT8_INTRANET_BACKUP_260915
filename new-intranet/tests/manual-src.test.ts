@@ -95,6 +95,13 @@ describe("사용설명서 원본과 화면", () => {
     const text = SRC.split("\n");
     expect(GLOSSARY.flatMap((t) => text.filter((l) => t.avoid.test(l)).map((l) => `${t.avoidText}: ${l.trim().slice(0, 60)}`))).toEqual([]);
   });
+  it("배포하는 PDF 세 권의 목차를 누르면 그 장으로 간다", () => {
+    expect(SRC).toContain('<li><a href="#%s">%s</a></li>');
+    for (const f of ["staff", "ceo", "admin"]) {
+      const pdf = fs.readFileSync(path.join(ROOT, `manuals/${f}.pdf`), "latin1");
+      expect((pdf.match(/\/Subtype\s*\/Link\b/g) ?? []).length, `${f}.pdf 목차 링크`).toBeGreaterThan(4);
+    }
+  });
   it("따로 둔 새 기능 안내(신규기능_리저브현황)도 화면에 있는 이름만 쓰고, 쓰지 않을 말이 없다", () => {
     const text = read("manuals/src/reserve/index.html").replace(/<style>[\s\S]*?<\/style>|<script>[\s\S]*?<\/script>/g, "").replace(/<[^>]+>/g, "\n");
     const q = uniq([...text.matchAll(/‘([^’\n]*[가-힣][^’\n]*)’/g)].map((m) => m[1]));

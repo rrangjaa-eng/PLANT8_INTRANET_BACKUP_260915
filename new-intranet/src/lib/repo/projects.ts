@@ -25,6 +25,7 @@ import { checkRound, isRequestSql, roundSql } from "../round";
 import { lockFresh } from "../fresh";
 import { copyLines, type CopiedLines, LINE_BODY, LINE_DELETE_VER, linesOf, type Line } from "./lines";
 import { lockProjectLines } from "./lineOrder";
+import { unlinkProject, type CalEvent } from "./calendar";
 import type { Carry } from "./carry";
 import { holdClient, holdRefs } from "./masters";
 import { leaderIdForSubteam, personNames } from "./members";
@@ -667,8 +668,8 @@ export const deleteProject = async (
   proNum: number,
   /** guard: 잠근 뒤 다시 보는 규칙(까닭을 돌려주면 멈춘다). seen: 화면을 열 때의 지문(projectDeleteSeen) */
   check?: { guard: (p: Project, n: ProjectChildren) => string | null; seen: string },
-  /** 같은 트랜잭션에서 할 일(변경 기록): 잠근 뒤 읽은 지우기 전 모습 */
-  gone?: (c: Db, before: DeletedProject) => Promise<unknown>,
+  /** 같은 트랜잭션에서 할 일(변경 기록): 잠근 뒤 읽은 지우기 전 모습, 연결이 풀린 캘린더 일정 */
+  gone?: (c: Db, before: DeletedProject, events: CalEvent[]) => Promise<unknown>,
 ) => {
   return tx(async (c) => {
     await one("SELECT pro_num FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], c);
@@ -693,13 +694,15 @@ export const deleteProject = async (
     await exec("DELETE FROM app_project_carry WHERE pro_num = ?", [proNum], c);
     await exec("DELETE FROM app_ledger WHERE pro_num = ?", [proNum], c);
     await exec("DELETE FROM app_invoice_extra WHERE pro_num = ?", [proNum], c);
+    // 캘린더에 추가한 일정은 남기고 관련 행사 연결만 푼다
+    const events = await unlinkProject(proNum, c);
     // 예전 인트라넷·구버전 자료의 프로젝트는 지웠다고 여기서 적는다(적는 곳은 여기 한 곳). 15분 가져오기가 다시 넣지 않게 한다. 전환 때는 되살아난다(cutover.CUTOVER_WIPE)
     if (cur && (await originOf("fone_project", proNum, c)) !== "native")
       await exec("INSERT IGNORE INTO app_project_gone (pro_num, project_name, noted_at) VALUES (?, LEFT(?, 500), ?)", [proNum, cur.project_name ?? "", nowKst()], c);
     // 확인한 뒤 들어온 것이 남아 있으면 모두 되돌린다. 가져오기는 프로젝트를 잠그지 않고 넣으므로, 그대로 지우면 주인 없는 항목·페이먼트가 남는다
     if (check && Object.values(await childCounts(proNum, c)).some((n) => n > 0)) throw new FormError(STALE_DELETE);
     const r = await exec("DELETE FROM fone_project WHERE pro_num = ?", [proNum], c);
-    if (gone && now) await gone(c, now);
+    if (gone && now) await gone(c, now, events);
     return r;
   }, undefined, { readCommitted: true });
 };

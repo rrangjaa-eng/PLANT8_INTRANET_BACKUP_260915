@@ -588,11 +588,11 @@ export async function asking<T>(act: () => Promise<T>, job: string): Promise<T> 
 }
 
 /**
- * 저장하지 않은 폼마다 적던 것. rec: 마지막으로 고친 때의 모습, els: 고친 칸, items: 그때 있던 덩어리(값은 덩어리가 쥔 것을 그때그때 읽는다),
+ * 저장하지 않은 폼마다 적던 것. rec: 마지막으로 고친 때의 모습, els: 고친 칸과 그 열쇠, items: 그때 있던 덩어리(값은 덩어리가 쥔 것을 그때그때 읽는다),
  * own: 그때 있던 칸·덩어리 전부(그대로 남아 있으면 값도 남아 있으니 건드리지 않는다).
  * 폼 되채우기가 필요 없는 폼(data-nokeep)도 넣어 두되 담는 칸이 없다: 기준값을 지키는 것은 같다.
  */
-type Held = { rec: Rec; own: WeakSet<object>; els: El[]; items: KeepItem[] };
+type Held = { rec: Rec; own: WeakSet<object>; els: Map<El, string>; items: KeepItem[] };
 const held = new Map<HTMLFormElement, Held>();
 /**
  * 폼에 적은 것을 보관한다. 부품이 새 값으로 다시 그린 뒤에 부른다.
@@ -603,10 +603,10 @@ function hold(form: HTMLFormElement) {
   const own = new WeakSet<object>();
   const rec = snapshot(form);
   const typed = new Set(rec.fields.filter((f) => f[5]).map((f) => f[0]));
-  const els: El[] = [];
+  const els: Held["els"] = new Map();
   each(form, (el, key, type) => {
     own.add(el);
-    if (typed.has(key) || (type === "password" && rec.pass.some(([n]) => n === el.name))) els.push(el);
+    if (typed.has(key) || (type === "password" && rec.pass.some(([n]) => n === el.name))) els.set(el, key);
   });
   const items = form.dataset.nokeep !== undefined ? [] : groupsOf(form).filter(({ g }) => !g.locked?.()).map(({ it }) => it);
   items.forEach((it) => own.add(it));
@@ -649,7 +649,7 @@ function keepPicks(form: HTMLFormElement, h: Held) {
   });
 }
 /** 적던 칸이 화면에서 빠졌는가 */
-const lost = (form: HTMLFormElement, h: Held) => !form.isConnected || h.els.some((el) => !el.isConnected) || h.items.some((it) => !isLive(it) && it.last);
+const lost = (form: HTMLFormElement, h: Held) => !form.isConnected || [...h.els.keys()].some((el) => !el.isConnected) || h.items.some((it) => !isLive(it) && it.last);
 /**
  * 적던 칸이 화면에서 빠진 폼을 다시 채운다. 채울 칸이 없으면 글로 남긴다(restore).
  * 왜 빠졌는지는 가리지 않는다: 다른 폼의 저장, 줄 저장, 팝업을 닫아 새로 읽힌 목록, 다른 사람이 지우거나 잠근 자료가 모두 이 길이다.
@@ -929,8 +929,15 @@ export function FormKeeper() {
       if (how === "saved") {
         unmarkDirty(sent);
         clearClash(sent);
-        // 내가 지운 줄에 적던 것은 알리지 않는다(삭제 폼의 data-drops)
-        if (drops) held.forEach((h) => { h.items = h.items.filter((it) => it.now.key !== drops); });
+        // 내가 지운 자료에 적던 것은 알리지 않는다: 삭제 폼의 data-drops 와 같은 이름의 줄(덩어리 key), 수정 폼과 표의 줄(data-item)
+        if (drops) held.forEach((h, f) => {
+          if (f.dataset.item === drops) return void held.delete(f);
+          h.items = h.items.filter((it) => it.now.key !== drops);
+          for (const [el, key] of [...h.els]) if (el.closest<HTMLElement>("[data-item]")?.dataset.item === drops) {
+            h.els.delete(el);
+            h.rec = { ...h.rec, fields: h.rec.fields.filter((x) => x[0] !== key) };
+          }
+        });
         if (sent.isConnected) window.dispatchEvent(new CustomEvent<HTMLFormElement>(FORM_SAVED, { detail: sent }));
       }
     }

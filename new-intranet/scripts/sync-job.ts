@@ -21,6 +21,7 @@ import zlib from "node:zlib";
 import bcrypt from "bcryptjs";
 import mysql from "mysql2/promise";
 import { dropCutoverFiles } from "../src/lib/cutoverFiles";
+import { unlinkNativeProjects } from "../src/lib/repo/calendar";
 import { connectionOptions, pool, nowKst, tx, type Db } from "../src/lib/db";
 import { applyAppTables, rehash } from "./dbSetup";
 import { fitOldTables, MIGRATE_LOCK, MIGRATE_WAIT_SEC, oldTablesWhole } from "../src/lib/schema";
@@ -716,6 +717,8 @@ export async function cutoverBody(
   log(`비밀번호: 새 직원 ${r.made}명 만듦, 예전 인트라넷에서 방금 바뀐 ${changed}명 맞춤, 양쪽에서 바꿔 새 인트라넷 것을 둔 ${own}명, 나머지는 그대로`);
   // 시험 자료의 번호에 붙은 기록은 비운다. 시스템 설정(app_setting)·변경 기록(app_audit_log)·비밀번호(app_member_auth)는 남긴다
   log(`시험 기간의 증빙 ${await dropCutoverFiles()}개를 뗌(내용은 며칠 뒤 지움)`);
+  // 남기는 캘린더 일정이 없어질 프로젝트(새 인트라넷에서만 만든 것)를 가리키던 연결을 푼다
+  log(`캘린더 일정의 관련 행사 연결 ${await unlinkNativeProjects()}건을 풂`);
   for (const w of CUTOVER_WIPE) {
     await pool().query(wipeSql(w));
     log(`비움: ${w.table}`);

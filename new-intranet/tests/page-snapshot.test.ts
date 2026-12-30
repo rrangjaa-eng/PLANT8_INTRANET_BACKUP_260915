@@ -184,6 +184,7 @@ describe("스스로 자료를 읽는 비동기 부품", () => {
     "projects/page.tsx RenumberNote": "전환 때 바뀐 번호만 보인다. 목록의 금액·상태와 견주지 않는다",
     "projects/new/page.tsx ProjectForm": "새로 쓰는 양식이라 저장된 프로젝트·금액이 없다(고르는 목록뿐)",
     "profile/page.tsx MyInfo": "읽기가 하나뿐이다(내 팀장)",
+    "inbox/page.tsx CalendarTab": "안에서 읽는 것을 스스로 한 시점(snapshot)으로 묶는다. 탭의 건수는 메뉴 건수와 같은 값이라 일정과 견주지 않는다",
     "ledger/page.tsx BasisTab": "두 기준 매출을 한 질의로 읽은 줄에서 센다",
     "settings/sync/after-cutover/page.tsx Part": "두 자료를 견주는 사이 바뀌었는지 다시 읽어 본다(afterCutoverDiff). 한 시점으로 묶으면 바뀐 것을 보지 못한다",
   };

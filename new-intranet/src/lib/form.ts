@@ -47,7 +47,15 @@ export class GoneForm extends StaleForm {
     super(msg);
   }
   backFrom(back: string) {
-    return back.split(/[?#]/)[0] === this.page ? this.to : back;
+    const [path, query] = this.page.split("?");
+    const b = new URL(back, "http://in.app");
+    if (b.pathname !== path) return back;
+    if (!query) return this.to;
+    // 주소 조건(open=번호)으로 여는 화면: 그 조건까지 같아야 그 자료의 화면이고, 나머지 조건(보던 달)은 그대로 둔다
+    const own = [...new URLSearchParams(query)], to = new URL(this.to, b);
+    if (own.some(([k, v]) => b.searchParams.get(k) !== v)) return back;
+    b.searchParams.forEach((v, k) => { if (!own.some(([o]) => o === k)) to.searchParams.set(k, v); });
+    return to.pathname + to.search;
   }
 }
 
