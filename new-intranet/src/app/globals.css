@@ -735,7 +735,20 @@ td.wrap.name { overflow-wrap: anywhere; }
 .sync-drop small { display: block; color: var(--muted); }
 /* 프로젝트 수정 > 계산서 발행 칸 아래: 합계·미발행·이월 단추 */
 .carry-line { gap: 6px 16px; padding-top: 6px; border-top: 1px solid var(--line); flex-basis: 100%; }
-.form-grid fieldset .inline .chip.info { font-weight: 700; }
+.form-grid fieldset :is(.inline, .invoice-row) .chip.info { font-weight: 700; }
+/* 계산서 항목: 금액·발행일·발행처·메모·선수금. 항목마다 칸이 같은 자리에 선다. 휴대폰은 세 줄로 놓고 항목 사이에 선 */
+.invoice-row { display: grid; grid-template-columns: minmax(0, 5fr) 124px minmax(0, 5fr) minmax(0, 6fr); gap: 4px 12px; align-items: end; flex: 1 1 100%; min-width: 0; }
+.invoice-row.adv { grid-template-columns: minmax(0, 5fr) 124px minmax(0, 5fr) minmax(0, 6fr) 44px; }
+.invoice-row > label { min-width: 0; }
+.invoice-row > label input { width: 100%; box-sizing: border-box; }
+.invoice-row > .chip { align-self: center; padding-top: 20px; white-space: nowrap; }
+.invoice-row > small { grid-column: 1 / -1; }
+.invoice-add { flex-basis: 100%; }
+@media screen and (max-width: 760px) {
+  .invoice-row, .invoice-row.adv { grid-template-columns: 132px minmax(0, 1fr); gap: 8px 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .invoice-row > :is(label:nth-of-type(1), label:nth-of-type(4), .chip) { grid-column: 1 / -1; }
+  .invoice-row > .chip { padding-top: 0; }
+}
 /* 지급요청 목록의 지급예정일 칸: 날짜 칸을 좁게 두어 표가 가로로 넘치지 않게 */
 td.due { white-space: nowrap; }
 td.due input[type=date] { width: 112px; height: 22px; padding: 0 2px; font-size: var(--f-body); }

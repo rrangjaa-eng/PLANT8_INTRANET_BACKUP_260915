@@ -18,7 +18,7 @@ import { CARD_VER, cardDeleteSeen, deleteCardUse, getCardUse } from "@/lib/repo/
 import { LINE_DELETE_VER } from "@/lib/repo/lines";
 import { CARD_MASTER_VER, CATE1_VER, CATE2_VER, CLIENT_VER, deleteCard, deleteCate1, deleteCate2, getCard, getCate1, getCate2, PARTNER_VER, setCardOff, setCateOff } from "@/lib/repo/masters";
 import { deletePayment, getPayment, PAYMENT_DELETE_VER } from "@/lib/repo/payments";
-import { CARRY_DELETE_VER, deleteProject, getProject, LEDGER_DELETE_VER, listProjects, PROJECT_DELETE_VER, projectDeleteSeen } from "@/lib/repo/projects";
+import { CARRY_DELETE_VER, deleteProject, EXTRA_DELETE_VER, getProject, LEDGER_DELETE_VER, listProjects, PROJECT_DELETE_VER, projectDeleteSeen } from "@/lib/repo/projects";
 import type { Member } from "@/lib/roles";
 
 const SRC = path.resolve(__dirname, "../src");
@@ -57,7 +57,7 @@ const arrow = (name: string) => new RegExp(`export const ${name} = [\\s\\S]*?;\\
 const GUARDED: { file: string; at: RegExp; tables: Record<string, Kept | string>; /** 지문을 견주는 곳이 삭제 함수 밖이면 그 까닭 */ outside?: string }[] = [
   { file: "projects", at: /export const deleteProject = [\s\S]*?\n\};\n/, tables: {
     fone_project: kept(PROJECT_DELETE_VER, "project_name", "confirm_manager"), QUOTATION_LINE: kept(LINE_DELETE_VER, "quo_execute", "quo_expect", "card_num"),
-    app_line_order: "지문이 항목을 보이던 차례대로 담는다(projectDeleteSeen)", app_project_carry: kept(CARRY_DELETE_VER, "to_year", "kept_year"), app_ledger: kept(LEDGER_DELETE_VER, "sales", "cost", "memo") } },
+    app_line_order: "지문이 항목을 보이던 차례대로 담는다(projectDeleteSeen)", app_project_carry: kept(CARRY_DELETE_VER, "to_year", "kept_year"), app_ledger: kept(LEDGER_DELETE_VER, "sales", "cost", "memo"), app_invoice_extra: kept(EXTRA_DELETE_VER, "items") } },
   { file: "cards", at: fn("deleteCardUse"), tables: { CARD_USED: kept(CARD_VER, "used_money", "event_num"), app_card_return: "돌려보내면 내역의 프로젝트(event_num)가 바뀌어 사용 내역의 지문이 지킨다" } },
   { file: "cards", at: /async function dropLines[\s\S]*?\n\}\n/, outside: "deleteCardUse 가 부르기 전에 딸린 항목까지 견준다(cardDeleteSeen)", tables: { QUOTATION_LINE: kept(LINE_DELETE_VER, "quo_execute", "card_num") } },
   { file: "masters", at: arrow("deleteCard"), tables: { fone_card: kept(CARD_MASTER_VER, "card_name", "card_num"), app_card_off: kept(CARD_MASTER_VER, "stopped") } },
@@ -135,7 +135,7 @@ describe("DB", () => {
   afterAll(async () => {
     if (!up) return;
     await exec("DELETE FROM CARD_USED WHERE num = ?", [use]);
-    for (const t of ["QUOTATION_LINE", "app_ledger", "app_project_carry"]) await exec(`DELETE FROM ${t} WHERE pro_num = ?`, [pro]);
+    for (const t of ["QUOTATION_LINE", "app_ledger", "app_project_carry", "app_invoice_extra"]) await exec(`DELETE FROM ${t} WHERE pro_num = ?`, [pro]);
     await exec("DELETE FROM app_project_gone WHERE pro_num = ?", [pro]);
     await exec("DELETE FROM fone_project WHERE project_name = ?", [NAME]);
   });
@@ -164,6 +164,8 @@ describe("DB", () => {
       "올해에 둠": () => setKept(pro, 2026, boss),
       "원장 추가": () => exec("INSERT INTO app_ledger (pro_num, year, sales, cost, memo, updated_at) VALUES (?, 2026, 100, 50, '', NOW())", [pro]),
       "원장 금액": () => exec("UPDATE app_ledger SET sales = 200 WHERE pro_num = ?", [pro]),
+      "계산서 메모 추가": () => exec("INSERT INTO app_invoice_extra (pro_num, items, updated_at) VALUES (?, '[]', NOW())", [pro]),
+      "계산서 메모 변경": () => exec(`UPDATE app_invoice_extra SET items = '[{"money":"1","memo":"가"}]' WHERE pro_num = ?`, [pro]),
       "원장 메모": () => exec("UPDATE app_ledger SET memo = '확인함' WHERE pro_num = ?", [pro]),
     };
     for (const [what, change] of Object.entries(steps)) {
@@ -176,6 +178,7 @@ describe("DB", () => {
     expect((await one<{ n: number }>("SELECT COUNT(*) n FROM QUOTATION_LINE WHERE pro_num = ?", [pro]))?.n).toBe(1);
     await deleteProject(pro, guard(await seen()));
     expect(await getProject(pro)).toBeUndefined();
+    expect(await one("SELECT 1 x FROM app_invoice_extra WHERE pro_num = ?", [pro])).toBeUndefined();
     // 지운 뒤 늦게 온 이월 저장은 막는다: 지워진 프로젝트에 이월만 남지 않게
     await expect(setCarry(pro, 2027, boss)).rejects.toThrow("삭제된 프로젝트");
     expect(await one("SELECT 1 x FROM app_project_carry WHERE pro_num = ?", [pro])).toBeUndefined();

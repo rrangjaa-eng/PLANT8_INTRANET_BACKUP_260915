@@ -12,12 +12,15 @@
  *     저장된 합계 칸(invoice_price)은 줄 금액이 없는 옛 자료에서만 쓴다. 예전 인트라넷이 줄과 다른 합계를 적어도
  *     목록·검색·합계·대조표·두 기준 매출이 모두 같은 숫자를 본다.
  *     옛 표의 값은 바꾸지 않는다(전환 전에는 예전 인트라넷과 같이 쓰는 표라서).
+ *   항목마다 적는 발행처·메모는 app_invoice_extra 에 따로 있다(sql/107). 읽는 쪽이 그 칸(invoice_extra, INVOICE_EXTRA_SQL)을 함께 가져오면 항목에 붙여 준다.
  *   JSON으로 읽을 수 없는 값은 「없음」과 구분해 broken 으로 알린다(관리팀 화면에 원문을 보인다).
  */
+import { parseYmd } from "./dates";
 import { leadingAmount } from "./money";
 
-export type InvoiceItem = { money: string; date: string };
-export type InvoiceSource = { invoice_money: string | null; invoice_date: string | null; invoice_price?: number | string | null };
+/** issuer(발행처)·memo(메모): 적은 것이 있을 때만 있다 */
+export type InvoiceItem = { money: string; date: string; issuer?: string; memo?: string };
+export type InvoiceSource = { invoice_money: string | null; invoice_date: string | null; invoice_price?: number | string | null; /** app_invoice_extra.items */ invoice_extra?: string | null };
 export type InvoiceRead = {
   items: InvoiceItem[];
   /** 줄 없이 합계만 있어 합계를 한 줄로 본 경우 */
@@ -39,8 +42,77 @@ function arr(v: string | null | undefined): string[] | null {
   }
 }
 
+/** 발행처·메모의 글자 수 한도 */
+export const ISSUER_MAX = 100, INVOICE_MEMO_MAX = 200;
+
+/** SQL: 프로젝트의 발행처·메모 칸. a: 프로젝트 별칭과 점 */
+export const invoiceExtraSql = (a: string) => `(SELECT ix.items FROM app_invoice_extra ix WHERE ix.pro_num = ${a}pro_num)`;
+
+/** 저장된 발행처·메모. 읽을 수 없는 값은 빈 목록 */
+export function extraItems(v: string | null | undefined): Required<InvoiceItem>[] {
+  try {
+    const x: unknown = JSON.parse(v || "[]");
+    const s = (y: unknown) => (typeof y === "string" ? y : "");
+    return Array.isArray(x) ? x.map((y) => ({ money: s(y?.money), date: s(y?.date), issuer: s(y?.issuer), memo: s(y?.memo) })) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** 변경 기록에 보일 글: 어느 계산서의 발행처·메모인지. 읽을 수 없으면(길어서 잘린 값 등) 원문 */
+export function extraText(v: string): string {
+  const l = extraItems(v).filter((i) => i.issuer || i.memo);
+  return l.length ? l.map((i) => `${i.money || i.date}: ${[i.issuer && `발행처 ${i.issuer}`, i.memo && `메모 ${i.memo}`].filter(Boolean).join(", ")}`).join(" / ") : v;
+}
+
+/** 저장할 발행처·메모. 하나도 없으면 null(행을 두지 않는다) */
+export function invoiceExtra(items: InvoiceItem[]): string | null {
+  const kept = items.map((i) => ({ money: i.money.trim(), date: i.date.trim(), issuer: i.issuer?.trim() ?? "", memo: i.memo?.trim() ?? "" })).filter((i) => i.money || i.date);
+  return kept.some((i) => i.issuer || i.memo) ? JSON.stringify(kept) : null;
+}
+
+/** 견줄 꼴: 쉼표·빈칸, 날짜 표기(2026-06-16·2026.06.16)만 다른 것은 같은 항목이다 */
+const moneyKey = (v: string) => v.replace(/[,\s]/g, "");
+const dateKey = (v: string) => {
+  const d = parseYmd(v);
+  return d ? `${d.y}-${d.m}-${d.d}` : v.trim();
+};
+
+/**
+ * 저장된 발행처·메모를 지금 항목에 붙인다. 전환 전에는 예전 인트라넷에서 항목을 고치거나 지운 것이 들어와 차례가 달라질 수 있어 내용으로 찾는다.
+ * ① 같은 자리의 같은 항목 ② 자리가 옮겨진 같은 항목 ③ 같은 자리에서 금액이나 발행일 한쪽만 바뀐 항목.
+ * 셋 다 아니면 다른 계산서로 보고 붙이지 않는다(남의 발행처가 붙는 것보다 비는 쪽이 낫다).
+ */
+function attachExtra(items: InvoiceItem[], saved: Required<InvoiceItem>[]): InvoiceItem[] {
+  if (!saved.length) return items;
+  const key = (i: InvoiceItem) => ({ m: moneyKey(i.money), d: dateKey(i.date) });
+  const now = items.map(key), old = saved.map(key);
+  const from = new Array<number>(items.length).fill(-1);
+  const used = new Set<number>();
+  const take = (i: number, k: number) => (from[i] = k, used.add(k));
+  const same = (i: number, k: number) => now[i].m === old[k].m && now[i].d === old[k].d;
+  now.forEach((_, i) => i < old.length && same(i, i) && take(i, i));
+  now.forEach((_, i) => {
+    if (from[i] >= 0) return;
+    const k = old.findIndex((_, k) => !used.has(k) && same(i, k));
+    if (k >= 0) take(i, k);
+  });
+  now.forEach((n, i) => {
+    if (from[i] >= 0 || i >= old.length || used.has(i)) return;
+    if ((n.m && n.m === old[i].m) || (n.d && n.d === old[i].d)) take(i, i);
+  });
+  return items.map((x, i) => {
+    const e = from[i] >= 0 ? saved[from[i]] : undefined;
+    return { ...x, ...(e?.issuer && { issuer: e.issuer }), ...(e?.memo && { memo: e.memo }) };
+  });
+}
+
 /** 프로젝트의 계산서 줄. 금액·발행일이 모두 빈 줄은 없는 것으로 본다 */
 export function readInvoices(p: InvoiceSource): InvoiceRead {
+  const r = readItems(p);
+  return p.invoice_extra ? { ...r, items: attachExtra(r.items, extraItems(p.invoice_extra)) } : r;
+}
+function readItems(p: InvoiceSource): InvoiceRead {
   const money = arr(p.invoice_money);
   const dates = arr(p.invoice_date);
   const broken = money === null || dates === null;

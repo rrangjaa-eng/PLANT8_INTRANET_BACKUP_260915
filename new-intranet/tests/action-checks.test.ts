@@ -1054,7 +1054,7 @@ describe("손대지 않은 읽을 수 없는 날짜는 원문을 지킨다(점�
       const fd = new FormData();
       const v = { pro_num: String(proNum), _ver: verOf(p, PROJECT_VER), client: "__a", subteam: p.subteam ?? "", projectname: "__서버검사", start_date: "2026-12-20", end_date: "", quotation: "0", po_gbn: "N", common_project: "team", _once: crypto.randomUUID() };
       for (const [k, x] of Object.entries(v)) fd.set(k, x);
-      for (const [m, d, raw] of rows) { fd.append("invoice_money", m); fd.append("invoice_date", d); fd.append("invoice_raw", raw); }
+      for (const [m, d, raw] of rows) { fd.append("invoice_money", m); fd.append("invoice_date", d); fd.append("invoice_raw", raw); fd.append("invoice_issuer", ""); fd.append("invoice_memo", ""); }
       const r = await moved(saveProject(fd));
       const n = (await getProject(proNum))!;
       return { ...r, money: n.invoice_money, date: n.invoice_date };
