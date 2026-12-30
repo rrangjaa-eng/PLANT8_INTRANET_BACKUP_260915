@@ -70,7 +70,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ];
   // 위 띠의 전체 찾기 칸이 휴대폰에는 없어 「전체」 메뉴에 둔다
   const more = [{ href: "/search", label: "통합 검색", icon: "search" as const }, ...items.filter((i) => !tabs.some((t) => t.href === i.href))];
-  const manuals = manualsFor(me, reserveOn);
+  const manuals = manualsFor(me);
   const who = whoLabel(me);
   return (
     <AwaitingCount>

@@ -40,7 +40,7 @@ describe("마지막으로 고친 사람과 시각 (로컬 DB)", () => {
     await auditView(KIM, { kind: "payment", num: N, pro: N, title: "시험", note: "인쇄" });
     expect(await lastEdit("payment", N)).toMatchObject({ who: "이시험", what: "페이먼트 수정" });
     const html = renderToStaticMarkup(await LastEdit({ of: "payment", num: N }));
-    expect(html).toMatch(/^<p class="muted noprint">마지막 저장: 이시험 · \d{4}\.\d{2}\.\d{2} \d{2}:\d{2} · 페이먼트 수정<\/p>$/);
+    expect(html).toMatch(/^<p class="last-edit muted noprint" title="[^"]+">마지막 저장: 이시험 · \d{4}\.\d{2}\.\d{2} \d{2}:\d{2} · 페이먼트 수정<\/p>$/);
   });
   it("실행가 화면: 지운 항목도 나오고, 프로젝트·페이먼트 기록과 섞이지 않는다", async (ctx) => {
     if (!up) return ctx.skip();

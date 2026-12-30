@@ -173,7 +173,8 @@ function formOf(rec: Rec): HTMLFormElement | null {
   return forms[findForm(rec.mark, forms.map(markOf))] ?? null;
 }
 
-const words = (el: Element) => Array.from(el.childNodes).filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join(" ");
+/** 이름표에 바로 적은 글과 이름 덩어리(FieldName)의 글. 칸 옆의 안내 글은 이름이 아니다 */
+const words = (el: Element) => Array.from(el.childNodes).filter((n) => n.nodeType === Node.TEXT_NODE || (n as Element).className === "f-name").map((n) => n.textContent).join(" ");
 /** 사람이 읽는 칸 이름: 칸을 감싼 이름표뿐 아니라 for 로 이은 이름표(직원·설정 양식)와 표 머리글을 가리키는 것까지 본다(5차 검토 64) */
 const labelOf = (el: El) => {
   const by = (el.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => (id && document.getElementById(id)?.textContent) || "").join(" ");

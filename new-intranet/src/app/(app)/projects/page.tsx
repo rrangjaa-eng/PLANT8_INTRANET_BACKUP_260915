@@ -62,7 +62,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const st = await getSettings();
   const PER = st.perProjects;
   const thisYear = String(kstYear());
-  // 「내 차례」: 결재 대기 화면의 프로젝트와 같은 건을 목록 표로 본다. 승인하는 사람(팀장·관리팀·대표)에게만 있다
+  // 「결재 대기」 탭: 결재 대기 화면의 프로젝트와 같은 건을 목록 표로 본다. 승인하는 사람(팀장·관리팀·대표)에게만 있다
   const approver = isAdminTeam(me) || isCeo(me) || roleOf(me).level === "leader";
   const turn = approver && q.view === "turn";
   const f: ProjectFilter = {

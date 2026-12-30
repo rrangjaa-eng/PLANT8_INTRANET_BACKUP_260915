@@ -105,8 +105,10 @@ describe("목록 인쇄", () => {
 
 describe("수익률 선", () => {
   const rate = (expect: number, execute: number, gold = false) => renderToStaticMarkup(createElement("table", null, createElement("tbody", null, createElement("tr", null, createElement(ProjectFigureCells, { f: { invoice: 0, expect, execute }, gold })))));
-  it("0~100% 안에서만 차고, 합계와 계산할 수 없는 칸에는 없다", () => {
-    expect(rate(100, 75)).toContain("--v:25%");
+  it("수익률 50%에서 가득 차고(12-31 사용자 결정), 합계와 계산할 수 없는 칸에는 없다", () => {
+    expect(rate(100, 75)).toContain("--v:50%");
+    expect(rate(100, 50)).toContain("--v:100%");
+    expect(rate(100, 20)).toContain("--v:100%");
     expect(rate(100, 150)).toContain("--v:0%");
     expect(rate(0, 10)).not.toContain("--v");
     expect(rate(100, 75, true)).not.toContain("--v");

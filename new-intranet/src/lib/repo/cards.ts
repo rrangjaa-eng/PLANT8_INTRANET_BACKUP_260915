@@ -183,6 +183,7 @@ export async function cardDeleteSeen(cards: CardUse[], db: Db = pool(), shown: L
 export const CARD_SORT: Record<string, string> = {
   kind: `COALESCE(NULLIF(${kindSql("A.gubun")}, ''), '행사')`,
   cate: `${sqlText("A.cate1_name")} ;; ${sqlText("A.cate2_name")}`,
+  cate2: `${sqlText("A.cate2_name")} ;; ${sqlText("A.cate1_name")}`,
   used: sqlDate("A.used_date"),
   company: sqlText("A.used_reason"),
   card: `COALESCE((SELECT MIN(K.card_name) FROM fone_card K WHERE ${teamNameSql("K.card_num")} = ${teamNameSql("A.card_gbn")}), ${sqlText("A.card_gbn")})`,

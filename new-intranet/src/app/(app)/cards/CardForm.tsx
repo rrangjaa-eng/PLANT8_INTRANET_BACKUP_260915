@@ -21,6 +21,7 @@ import { CardPick } from "./CardPick";
 import { Once } from "@/components/Once";
 import { saveCardUse } from "./actions";
 import { ActionForm } from "@/components/ActionForm";
+import { FieldName } from "@/components/FieldName";
 
 /** 법인카드 사용 등록·수정 양식 (옛 CardUsedwrite). 새로 쓸 때는 영수증 여러 장을 한 번에. back: 저장하고 돌아갈(보던) 목록 */
 export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: CardUse; eventNum?: number; back: string }) {
@@ -68,7 +69,7 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
         <input type="hidden" name="back" value={back} />
         {!c && <Once />}
         <CardKind defaultValue={c ? kindOf(c.gubun) : ""} fixed={!!c}>
-          <label className="wide">프로젝트 *
+          <label className="wide"><FieldName req>프로젝트</FieldName>
             <ProjectPick
               name="event_num"
               defaultValue={String(selected ?? "")}
@@ -82,7 +83,7 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
           </div>
         </CardKind>
         {mgmt ? (
-          <label>사용한 팀 *
+          <label><FieldName req>사용한 팀</FieldName>
             <select name="neo_subteam" defaultValue={choiceOf(teamOptions, teamNow)} required>
               <option value="">선택</option>
               {teamOptions.map((t) => <option key={t} value={t}>{t}</option>)}
@@ -92,8 +93,11 @@ export async function CardForm({ me, c, eventNum, back }: { me: Member; c?: Card
           <label>사용한 팀<input value={teamName(teamNow)} readOnly disabled /></label>
         )}
         <label>등록자<input value={c ? (c.writer ?? "").trim() || "(미입력)" : me.neo_name} readOnly disabled /></label>
-        <CardPick cards={cardChoices} now={cardNow} add={!c} />
-        <CardItems first={first} names={names} add={!c} oldDate={first.date ? "" : (c?.used_date ?? "").trim()} />
+        {/* 사용 카드부터 「항목 추가」까지 하늘색 칸 하나(사용자 결정 12-30 23:56) */}
+        <div className="wide card-use">
+          <CardPick cards={cardChoices} now={cardNow} add={!c} />
+          <CardItems first={first} names={names} add={!c} oldDate={first.date ? "" : (c?.used_date ?? "").trim()} />
+        </div>
         <small className="wide muted">취소·환불은 금액 앞에 - 를 붙여 입력합니다(예: -50,000).</small>
         <div className="wide actions">
           <button className="btn primary" type="submit">{c ? "저장" : "등록"}</button>

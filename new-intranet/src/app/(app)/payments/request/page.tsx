@@ -52,6 +52,7 @@ import { ActionForm } from "@/components/ActionForm";
 import { FilesMoved } from "@/components/FilesMoved";
 import { FilesHold } from "@/components/FilesHold";
 import { PayFiles } from "@/components/PayFiles";
+import { FieldName } from "@/components/FieldName";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "페이먼트" };
@@ -216,6 +217,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
       <UnsavedPage when={!!existing && (form.refill || companyChanged)} />
       <div className="head noprint">
         <h1>페이먼트 {existing ? <small className="muted">P.NO {existing.num}</small> : <small className="muted">등록</small>}</h1>
+        {existing && (await LastEdit({ of: "payment", num: existing.num }))}
         <div className="row-actions">
           {next && <Link className={canDecide ? "btn" : "btn primary"} href={`/payments/request?num=${next.num}`}>다음 결재 건 (대기 기간이 긴 순, {next.left}건)</Link>}
           {/* 인쇄 문서는 저장된 요청서로 만든다. 새로 쓰는 중에는 저장된 것이 없어 단추를 두지 않는다.
@@ -232,7 +234,6 @@ async function requestView(me: Member, raw: Query, st: Settings) {
       <Flash q={q} />
       {/* 스스로 DB 를 읽는 두 부품도 여기서 불러 같은 시점으로 읽는다(부품으로 두면 화면을 돌려준 뒤에 따로 읽는다) */}
       {existing && (await SyncDropNote({ refs: [{ tbl: "QUOTATION_PAYMENT", pk: existing.num, what: `이 페이먼트(P.NO ${existing.num})`, fix: payDropFix({ open: paymentEditable(existing), mine }) }] }))}
-      {existing && (await LastEdit({ of: "payment", num: existing.num }))}
       {existing && <FilesMoved />}
       {rejected && lastReject && (
         <div className="flash error" role="alert">반려됨 · {lastReject.actor_name} · {showStamp(lastReject.created_at)}<br />사유: {lastReject.reason}</div>
@@ -316,7 +317,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
           <PayeeFields of={payeeOf.trim()} name={v.pay_name} phone={v.pay_phone} bank={acc.bank} account={acc.account} holder={acc.holder} cut={!!auto?.cut} choices={distinct > 1 ? payees : []} />
           <PayDateReason date={v.pay_date} reason={dateReason} options={payDateReasons} lenient={!!existing && !dateReason && !!v.pay_date} raw={oddDate} />
           <span className="gap" />
-          <label className="wide">세부사항 *<textarea name="pay_remark" defaultValue={v.remark} required rows={8} maxLength={2000} placeholder="무엇에 대한 지급인지 입력해 주세요 (예: 무대 설치 2일, 인력 4명)" /></label>
+          <label className="wide"><FieldName req>세부사항</FieldName><textarea name="pay_remark" defaultValue={v.remark} required rows={8} maxLength={2000} placeholder="무엇에 대한 지급인지 입력해 주세요 (예: 무대 설치 2일, 인력 4명)" /></label>
         </fieldset>
         <PayFiles target={existing ? `pay=${existing.num}` : `pro=${proNum}${lineNums.map((n) => `&line=${n}`).join("")}`} pay={existing?.num} party={partyOf(existing ? [existing.com_name] : lines.map((l) => l.quo_company))} files={files} canAdd={mine} canEdit={editable} approving={canDecide} />
         {editable && !taxBlocked && (

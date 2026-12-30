@@ -5,6 +5,7 @@ import { AmountInput } from "@/components/AmountInput";
 import { ClashNote } from "@/components/ClashNote";
 import { GoneOption } from "@/components/GoneOption";
 import { useKeepGroup, useKeptValue } from "@/components/keepGroup";
+import { FieldName } from "@/components/FieldName";
 import { CARD_ITEM_MAX, CARD_USER_ETC } from "@/lib/cardKinds";
 import { DATE_RANGE } from "@/lib/dates";
 import { rowLabel, rowName } from "@/lib/form";
@@ -69,7 +70,7 @@ export function CardItems({ first, names, add, oldDate }: { first: CardRowVals; 
   return (
     <div className="wide" ref={box} data-keep-own={add ? "" : undefined}>
       <table className="entry">
-        <thead><tr><th className={add ? "no-del" : undefined}>#</th><th style={{ width: 150 }}>사용일 *</th><th style={{ width: 150 }}>사용자 *</th><th>업체 *</th><th className="n">금액 *</th><th>사용 내용</th></tr></thead>
+        <thead><tr><th className={add ? "no-del" : undefined}>#</th><th style={{ width: 150 }}><FieldName req>사용일</FieldName></th><th style={{ width: 150 }}><FieldName req>사용자</FieldName></th><th><FieldName req>업체</FieldName></th><th className="n"><FieldName req>금액</FieldName></th><th>사용 내용</th></tr></thead>
         <tbody>
           {rows.map(({ id, v }, i) => {
             const row = rowName(i);

@@ -16,7 +16,7 @@ describe("아래 단추 줄", () => {
   });
   it("안내문은 잠긴 때만 표 바로 밑에 한 줄로 나오고, 인쇄에는 나오지 않는다", () => {
     expect(page.match(/className="note"/g)).toHaveLength(1);
-    expect(page).toMatch(/<\/table>\s*<\/div>\s*<\/LineCates>\s*<\/form>\s*(\{\/\*.*\*\/\}\s*)?\{locked && \(\s*<div className="lines-note">\s*<p className="note">/);
+    expect(page).toMatch(/<\/table>\s*<\/div>\s*<\/LineCates>\s*<\/form>\s*<\/div>\s*(\{\/\*.*\*\/\}\s*)?\{locked && \(\s*<div className="lines-note">\s*<p className="note">/);
     expect(read("src/app/globals.css")).toMatch(/@media print \{[^}]*\.lines-note[^}]*display: none/);
   });
   it("위·아래 「항목 추가」는 같은 부품이고, 주 단추 색에 + 를 붙인다", () => {
