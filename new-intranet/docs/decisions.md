@@ -98,7 +98,7 @@
 | 2026-12-03 | 사건 | 운영 26272: 계산서의 합계만 넘어오고 줄이 비었다. 그래서 계산서 줄·발행일·합계를 함께 받는다 | scripts/syncMerge.ts, tests/sync-merge.test.ts |
 | 2026-12-08 | 요청 | 30줄이 찬 뒤 「줄 추가」를 누르면 한도 안내를 띄운다. 휴대폰에서는 아래 메뉴 위에 띄운다 | src/components/NewLineRows.tsx, src/app/globals.css |
 | 2026-12-10 | 결정 | 결재 대기는 PC에서는 목록과 같은 표로, 휴대폰에서는 카드로 보인다 | (app)/inbox/parts.tsx, src/app/globals.css |
-| 2026-12-10 | 결정 | 결재 대기를 PC 메뉴에도 둔다. 해가 바뀌어도 지난 해 결재 건을 찾을 수 있다 | (app)/layout.tsx |
+| 2026-12-10 | 결정 | 결재 대기를 PC 메뉴에도 둔다(메뉴 이름은 2026-12-30부터 「결재·일정」). 해가 바뀌어도 지난 해 결재 건을 찾을 수 있다 | (app)/layout.tsx |
 | 2026-12-10 | 결정 | 팀장이 없는 팀은 프로젝트 승인요청을 막는다. 팀장 단계에서 멈춘 건은 관리팀 결재 대기에 보인다. ~~(페이먼트와 같게)~~ → 그때 페이먼트는 다른 팀 팀장에게 넘어갔다. 12-17 G4-06에서 페이먼트도 같은 규칙(막음)으로 맞췄다 | (app)/projects/actions.ts, src/lib/rules.ts, (app)/inbox/load.ts |
 | 2026-12-10 | 결정 | 법카 년도 칸은 처음 열면 올해를 보인다. 날짜 기준을 바꿔도 년도는 사용일로 정한다 | (app)/cards/page.tsx, src/lib/repo/cards.ts |
 | 2026-12-10 | 결정 | 새 인트라넷에서 지운 예전 프로젝트를 기록해 두고 ~~전환 뒤 다시 지운다~~(→ 2026-12-29 결정: 전환 때 모두 되살린다). 2027년 번호부터는 겹치거나 빈 번호에 새 번호를 붙인다 | src/lib/cutover.ts, src/lib/projectCode.ts, scripts/syncMerge.ts, sql/013_project_gone.sql, tests/imported-codes.test.ts, tests/sync-merge.test.ts |
@@ -924,3 +924,9 @@
 | 2026-12-29 | 결정 | 수정할 수 없는 양식(페이먼트·프로젝트)은 칸마다 표와 같은 선으로 나누고, 입력하지 않은 칸의 「선택」·「연도.월.일」은 비운다. 페이먼트는 위 칸들을 낮추고 세부사항을 여덟 줄로 보인다(사용자 23:43·23:51 KST). 입력 상자의 테두리를 지우면서 대신할 선을 두지 않은 것이 원인이었다 | src/app/globals.css, (app)/payments/request/page.tsx, tests/balance-ui.test.ts |
 | 2026-12-30 | 요청 | 인트라넷에 들어오면 PC·휴대폰, 결재할 건이 있는지와 상관없이 프로젝트 목록이 먼저 보인다. 로그인이 풀려 다시 로그인하면 지금처럼 보던 화면으로 돌아간다. 결재할 건은 메뉴 「결재 대기」의 건수로 안다. 첫 화면을 기기·화면 폭·결재 건수로 고르던 규칙을 없애고 한 곳(HOME)에만 적는다 | src/lib/home.ts, src/app/login/actions.ts, src/app/login/page.tsx, src/app/page.tsx |
 | 2026-12-30 | 요청 | 법인카드 사용 목록의 사용일 아래에 등록일을 「등록 2026.12.29」처럼 작고 연하게 표시한다(사용자 카드 답 18:12 KST). 목록의 기본 순서와 「날짜 기준」 검색은 등록일을 쓰는데 화면에는 없던 것이 원인이었다. 칸 수는 그대로이고, 표 상자가 1029px 이하로 좁으면 「등록」 뒤에서 줄을 바꾼다 | (app)/cards/page.tsx, src/components/ListCols.tsx, src/app/globals.css, tests/list-cols-1229.test.ts |
+| 2026-12-30 | 요청 | 캘린더는 새 메뉴 대신 「결재 대기」 메뉴 안에 탭으로 두고 메뉴 이름을 「결재·일정」으로 바꾼다(탭: 결재 대기 N, 캘린더). 결재 상태·탭 이름 「결재 대기」와 메뉴 건수는 그대로이고, 메뉴를 누르면 지금처럼 결재 대기가 먼저 나온다 | (app)/layout.tsx, (app)/inbox/page.tsx, (app)/inbox/calendar.tsx, src/components/CalDialog.tsx |
+| 2026-12-30 | 요청 | 행사일은 캘린더에 복사하지 않고 프로젝트에서 바로 읽는다: 등록·수정·삭제한 것이 그대로 보인다. 직접 추가한 것만 app_calendar 에 둔다. 종류 목록 없이 제목·날짜·시간을 자유로 입력하고 관련 행사는 행사명으로 검색해 선택한다(선택 입력) | src/lib/repo/calendar.ts, sql/107_calendar.sql, (app)/inbox/actions.ts |
+| 2026-12-30 | 결정 | 캘린더에서 기획팀은 자기 팀 것만 그대로, 다른 팀 것은 이름과 팀만 흐리게 보고 열지 못한다(메모·관련 행사는 서버에서 보내지 않음). 관리팀·대표는 모두 그대로 본다. 추가한 일정은 같은 팀 모두와 관리팀이 수정·삭제하고 변경 기록에 남긴다 | src/lib/calendarRules.ts, src/lib/repo/calendar.ts, tests/calendar.test.ts |
+| 2026-12-30 | 결정 | 캘린더 공지는 관리팀·대표가 종류 「공지」로 입력하고 모든 팀에 그대로 보인다. 시스템 설정의 공지와는 잇지 않는다. 임시공휴일·회사 휴일은 관리팀이 「휴일」로 등록해 모든 팀에 빨간 휴일로 보인다 | src/lib/calendarRules.ts, (app)/inbox/calendar.tsx |
+| 2026-12-30 | 결정 | 공휴일·대체공휴일은 「관공서의 공휴일에 관한 규정」대로 계산한다(음력은 Intl dangi). 정부가 그때그때 정하는 임시공휴일·선거일은 계산하지 않는다 | src/lib/holidays.ts, tests/calendar.test.ts |
+| 2026-12-30 | 결정 | 전환 때 캘린더에 추가한 일정·공지·휴일은 남긴다(리저브 장부처럼). 새 인트라넷에서만 만든 프로젝트는 없어지므로 그 연결만 푼다: 두면 그 번호를 나중에 받은 다른 프로젝트에 붙는다 | src/lib/cutover.ts, scripts/sync-job.ts |

@@ -25,6 +25,7 @@ import { checkRound, isRequestSql, roundSql } from "../round";
 import { lockFresh } from "../fresh";
 import { copyLines, type CopiedLines, LINE_BODY, LINE_DELETE_VER, linesOf, type Line } from "./lines";
 import { lockProjectLines } from "./lineOrder";
+import { unlinkProject } from "./calendar";
 import type { Carry } from "./carry";
 import { holdClient, holdRefs } from "./masters";
 import { leaderIdForSubteam, personNames } from "./members";
@@ -682,6 +683,8 @@ export const deleteProject = async (
     // 이월 표시와 대조표에 적은 값도 함께 지운다(번호는 다시 쓰이지 않는다)
     await exec("DELETE FROM app_project_carry WHERE pro_num = ?", [proNum], c);
     await exec("DELETE FROM app_ledger WHERE pro_num = ?", [proNum], c);
+    // 캘린더에 추가한 일정은 남기고 관련 행사 연결만 푼다
+    await unlinkProject(proNum, c);
     // 예전 인트라넷·구버전 자료의 프로젝트는 지웠다고 여기서 적는다(적는 곳은 여기 한 곳). 15분 가져오기가 다시 넣지 않게 한다. 전환 때는 되살아난다(cutover.CUTOVER_WIPE)
     if (cur && (await originOf("fone_project", proNum, c)) !== "native")
       await exec("INSERT IGNORE INTO app_project_gone (pro_num, project_name, noted_at) VALUES (?, LEFT(?, 500), ?)", [proNum, cur.project_name ?? "", nowKst()], c);

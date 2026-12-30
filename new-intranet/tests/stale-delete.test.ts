@@ -13,6 +13,7 @@ import { PAYMENT_TABLES } from "@/lib/paymentTables";
 import { STALE_DELETE, verOf } from "@/lib/ver";
 import { MEMBER_VER } from "@/lib/repo/members";
 import { BILL_VER, RESERVE_VER, USE_VER } from "@/lib/repo/reserve";
+import { CAL_VER } from "@/lib/repo/calendar";
 import { setCarry, setKept } from "@/lib/repo/carry";
 import { CARD_VER, cardDeleteSeen, deleteCardUse, getCardUse } from "@/lib/repo/cards";
 import { LINE_DELETE_VER } from "@/lib/repo/lines";
@@ -70,6 +71,7 @@ const GUARDED: { file: string; at: RegExp; tables: Record<string, Kept | string>
   { file: "members", at: fn("deleteMember"), tables: { fone_member: kept(MEMBER_VER, "neo_name", "neo_subteam", "neo_auth"), app_member_auth: kept(MEMBER_VER, "pass_ver"), app_session_cut: "한 번도 쓰지 않은 아이디의 로그인 끊은 표시: 화면에 적는 값이 아니다" } },
   { file: "ledger", at: fn("deleteLedger"), outside: "부르는 removeLedger 가 lockLedger 로 잠그고 견준다", tables: { app_ledger: "적은 값 전부를 ledgerSig 로 견준다" } },
   { file: "paymentNotes", at: /export (?:async function|const) deleteDateReason[\s\S]*?\n(?:\}\n|\n)/, outside: "삭제 단추가 아니라 페이먼트 저장(savePayment)의 한 부분이라 그 지문이 지킨다", tables: { app_payment_note: kept(PAYMENT_DELETE_VER, "body_reason") } },
+  { file: "calendar", at: fn("deleteEvent"), tables: { app_calendar: kept(CAL_VER, "kind", "title", "start_date", "end_date", "start_time", "end_time", "pro_num", "memo") } },
   { file: "reserve", at: fn("deleteBill"), tables: { app_reserve_bill: kept(BILL_VER, "client_num", "issue_date", "total", "memo", "moved_from"), app_reserve: kept(RESERVE_VER, "po_no", "amount") } },
   { file: "reserve", at: fn("deleteReserve"), tables: { app_reserve: kept(RESERVE_VER, "po_no", "amount", "from_pro_num", "memo") } },
   { file: "reserve", at: fn("deleteUse"), tables: { app_reserve_use: kept(USE_VER, "kind", "amount", "pro_num", "state", "basis") } },

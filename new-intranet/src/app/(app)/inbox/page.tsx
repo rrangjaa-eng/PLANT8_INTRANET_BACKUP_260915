@@ -5,13 +5,18 @@ import { getSettings } from "@/lib/settings";
 import { Flash } from "@/components/Flash";
 import { parseSort } from "@/lib/sort";
 import type { SortCtx } from "@/components/SortTh";
+import { LinkWait } from "@/components/LinkWait";
+import { awaitingCount } from "@/lib/repo/awaiting";
+import { CAL_PATH } from "@/lib/repo/calendar";
+import { CalendarTab } from "./calendar";
 import { INBOX_SORT, loadInbox } from "./load";
 import { InFlightProSection, InFlightSection, PaySection, ProSection, ReturnedProSection, ReturnedSection, StuckPaySection, StuckSection } from "./parts";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
-export const metadata = { title: "결재 대기" };
+export const metadata = { title: "결재·일정" };
 
 /**
+ * 결재·일정: 탭 둘. 「캘린더」(?tab=cal)는 calendar.tsx, 기본 탭은 「결재 대기」다.
  * 결재 대기: 내가 지금 승인·반려할 수 있는 페이먼트와 프로젝트, 반려되어 돌아온 내 페이먼트·프로젝트,
  * 내가 올려 결재 중인 페이먼트·프로젝트, 그리고 관리팀에게만 팀장이 없어 멈춘 프로젝트·페이먼트를 모아 보여 준다.
  * 무엇을 모으는지는 load.ts, 묶음마다 그리는 것은 parts.tsx.
@@ -19,6 +24,20 @@ export const metadata = { title: "결재 대기" };
 export default async function InboxPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const me = await requireUser();
   const q = sp(await searchParams);
+  const tabs = (n: number, cal = false) => (
+    <nav className="seg-tabs" aria-label="보기">
+      <Link href="/inbox" aria-current={cal ? undefined : "page"}>결재 대기 {n}<LinkWait /></Link>
+      <Link href={CAL_PATH} aria-current={cal ? "page" : undefined}>캘린더<LinkWait /></Link>
+    </nav>
+  );
+  if (q.tab === "cal")
+    return (
+      <div className="m-page inbox cal">
+        <div className="head"><h1>결재·일정</h1></div>
+        {tabs(await awaitingCount(me), true)}
+        <CalendarTab me={me} q={q} />
+      </div>
+    );
   const sort = parseSort(q, INBOX_SORT);
   const [st, box] = await Promise.all([getSettings(), loadInbox(me, sort)]);
   const sc: SortCtx = { base: "/inbox", params: {}, sort };
@@ -38,13 +57,14 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   return (
     <div className="m-page inbox">
       <div className="head">
-        <h1>결재 대기</h1>
+        <h1>결재·일정</h1>
         {jumps.length > 1 && (
           <nav className="inbox-jump" aria-label="결재 종류 바로가기">
             {jumps.map((j) => <a key={j.id} className="btn" href={`#${j.id}`}>{j.label} <b>{j.n}건</b></a>)}
           </nav>
         )}
       </div>
+      {tabs(box.payCount + box.proCount)}
       <Flash q={q} />
       {nothing && (
         <div className="panel inbox-empty">
