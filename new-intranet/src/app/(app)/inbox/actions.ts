@@ -11,7 +11,7 @@ import { keepResult } from "@/lib/once";
 import { audit } from "@/lib/audit";
 import { isoOf, parseYmd } from "@/lib/dates";
 import { CAL_KINDS, type CalKind } from "@/lib/calendarRules";
-import { CAL_GONE, CAL_PATH, deleteEvent, insertEvent, updateEvent, type CalEvent, type CalInput } from "@/lib/repo/calendar";
+import { CAL_GONE, CAL_PATH, calLog, deleteEvent, insertEvent, updateEvent, type CalInput } from "@/lib/repo/calendar";
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 function timeOf(fd: FormData, k: string, label: string): string {
@@ -35,7 +35,6 @@ function inputOf(fd: FormData): CalInput {
   if (end_time && start_date === end_date && end_time < start_time) throw new FormError("종료 시간이 시작 시간보다 빠릅니다.");
   return { kind, title, start_date, end_date, start_time, end_time, pro_num: idOf(fd.get("pro_num")) || null, memo: text(fd, "memo", 500, "메모") };
 }
-const wasOf = ({ kind, title, start_date, end_date, start_time, end_time, pro_num, memo }: CalEvent): CalInput => ({ kind, title, start_date, end_date, start_time, end_time, pro_num, memo });
 /** 저장한 일정이 보이는 달로 */
 const monthPath = (day: string) => `${CAL_PATH}&ym=${day.slice(0, 7)}`;
 
@@ -47,10 +46,10 @@ export async function saveEvent(fd: FormData) {
     const v = inputOf(fd);
     const back = monthPath(v.start_date);
     let said = "저장했습니다.";
-    if (id) await updateEvent(id, str(fd, "_ver", 40), me, v, (c, before) =>
-      audit(me, { kind: "calendar", action: "수정", num: id, pro: v.pro_num, title: v.title, before: wasOf(before), after: v }, c));
+    if (id) await updateEvent(id, str(fd, "_ver", 40), me, v, async (c, before) =>
+      audit(me, { kind: "calendar", action: "수정", num: id, pro: v.pro_num, title: v.title, before: await calLog(before, c), after: await calLog(v, c) }, c));
     else await insertEvent(me, v, async (c, newId) => {
-      await audit(me, { kind: "calendar", action: "추가", num: newId, pro: v.pro_num, title: v.title, after: v }, c);
+      await audit(me, { kind: "calendar", action: "추가", num: newId, pro: v.pro_num, title: v.title, after: await calLog(v, c) }, c);
       said = keepResult("등록했습니다.", back);
     });
     redirect(withMsg(back, said));
@@ -61,8 +60,8 @@ export async function removeEvent(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
     const id = num(fd, "id");
-    const was = await deleteEvent(id, str(fd, "_ver", 40), me, (c, before) =>
-      audit(me, { kind: "calendar", action: "삭제", num: id, pro: before.pro_num, title: before.title, before: { ...wasOf(before), team: before.team, by_name: before.by_name } }, c));
+    const was = await deleteEvent(id, str(fd, "_ver", 40), me, async (c, before) =>
+      audit(me, { kind: "calendar", action: "삭제", num: id, pro: before.pro_num, title: before.title, before: { ...(await calLog(before, c)), team: before.team, by_name: before.by_name } }, c));
     redirect(withMsg(was ? monthPath(was.start_date) : CAL_PATH, was ? "삭제했습니다." : CAL_GONE));
   }, CAL_PATH);
 }

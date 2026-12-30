@@ -35,7 +35,7 @@ export default async function CardMasterPage({ searchParams }: { searchParams: P
       <Flash q={q} />
       {showForm && <div className="panel">
         <h2>{edit ? `${edit.card_name ?? "법인카드"} 수정` : "새 법인카드"}</h2>
-        <ActionForm ver={edit ? verOf(edit, CARD_MASTER_VER) : undefined} action={saveCard} className="form">
+        <ActionForm data-item={edit ? `card:${edit.num}` : undefined} ver={edit ? verOf(edit, CARD_MASTER_VER) : undefined} action={saveCard} className="form">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
           <input type="hidden" name="back" value={back} />
           {!edit && <Once />}
@@ -69,7 +69,7 @@ export default async function CardMasterPage({ searchParams }: { searchParams: P
                       ? <button className="btn mini" type="submit" aria-label={`${c.card_name ?? ""} 다시 사용`}>다시 사용</button>
                       : <ConfirmButton className="btn mini" ariaLabel={`${c.card_name ?? ""} 사용 중지`} message={`「${c.card_name ?? ""}」 카드를 사용 중지하시겠습니까?\n사용 내역은 그대로 유지되고, 사용 등록 화면의 카드 선택에서만 제외됩니다.`}>사용 중지</ConfirmButton>}
                   </ActionForm>
-                  <ActionForm ver={verOf(c, CARD_MASTER_VER)} action={removeCard}>
+                  <ActionForm data-drops={`card:${c.num}`} ver={verOf(c, CARD_MASTER_VER)} action={removeCard}>
                     <input type="hidden" name="num" value={c.num} />
                     <input type="hidden" name="back" value={backOf(c.num, true)} />
                     <DelButton message={`「${c.card_name ?? ""}」 카드를 삭제하시겠습니까?`} what={c.card_name ?? "카드"} />

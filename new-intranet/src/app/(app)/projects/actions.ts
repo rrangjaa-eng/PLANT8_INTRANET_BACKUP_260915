@@ -251,7 +251,7 @@ export async function removeProject(fd: FormData) {
     if (why) throw new FormError(why);
     // 잠근 최신 행과 다시 센 수에 같은 규칙을 적용한다: 그사이 승인요청·페이먼트가 생기면 견적 줄까지 지우지 않게
     let lines = 0;
-    await deleteProject(proNum, { guard: (now, n) => (canSeeProject(me, now) ? projectDeleteBlock(me, now, n) : NOT_SEEN), seen: str(fd, "_ver", 40) }, async (c, b) => {
+    await deleteProject(proNum, { guard: (now, n) => (canSeeProject(me, now) ? projectDeleteBlock(me, now, n) : NOT_SEEN), seen: str(fd, "_ver", 40) }, async (c, b, events) => {
       lines = b.lines.length;
       // 함께 지운 것도 하나하나 남긴다: 예전엔 건수만 적어, 잘못 지운 견적·이월·대조표 값을 기록에서 되살릴 수 없었다
       const { carry, ledger } = b.side;
@@ -262,6 +262,8 @@ export async function removeProject(fd: FormData) {
       }, c);
       for (const [i, l] of b.lines.entries())
         await audit(me, { kind: "line", action: "삭제", num: l.num, pro: proNum, title: lineTitle(l), before: l, note: `프로젝트 삭제로 함께 삭제함 (${i + 1}번째 항목)` }, c);
+      for (const e of events)
+        await audit(me, { kind: "calendar", action: "수정", num: e.id, pro: proNum, title: e.title, before: { pro_num: proNum, project: b.project.project_name ?? "" }, after: { pro_num: null, project: "" }, note: "프로젝트 삭제로 관련 행사 연결을 해제함" }, c);
     });
     redirect(withMsg(back, lines ? `삭제했습니다. 견적 항목 ${lines}건도 함께 삭제했습니다.` : "삭제했습니다."));
   }, "/projects");

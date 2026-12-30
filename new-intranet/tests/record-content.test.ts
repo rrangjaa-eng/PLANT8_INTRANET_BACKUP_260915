@@ -219,7 +219,7 @@ describe("기록 칸 이름표와 글", () => {
     const c2 = await getCate2((await one<{ n: number }>("SELECT NUM n FROM REPORT_CATEGORY2 LIMIT 1"))!.n);
     const keys: [string, string][] = [...Object.keys({ ...c1, ...c2 }).map((k): [string, string] => ["category", k]), ["project", "carry_year"], ["project", "kept_year"],
       ...["client_num", "client", "issue_date", "total", "memo", "moved_from", "bill_id", "po_no", "amount", "from_pro_num"].map((k): [string, string] => ["reserve", k]),
-      ...["kind", "title", "start_date", "end_date", "start_time", "end_time", "pro_num", "memo", "team", "by_name"].map((k): [string, string] => ["calendar", k])];
+      ...["kind", "title", "start_date", "end_date", "start_time", "end_time", "pro_num", "project", "memo", "team", "by_name"].map((k): [string, string] => ["calendar", k])];
     expect(keys.filter(([kind, k]) => !/[가-힣]/.test(fieldLabel(kind, k)))).toEqual([]);
   });
   it("리저브 기록은 모두 딸린 프로젝트 번호를 넘긴다", () => {

@@ -127,9 +127,31 @@ describe("함께 정하는 칸", () => {
     expect(src("src/app/(app)/projects/ProjectForm.tsx")).toContain("<EventDates ");
     for (const n of ["yearFrom", "yearTo"]) expect(set("settings/page.tsx", n), n).toBe("years");
     for (const n of ["smtpHost", "smtpPort", "smtpUser"]) expect(set("settings/page.tsx", n), n).toBe("smtp");
+    for (const n of ["start_date", "end_date"]) expect(set("inbox/calendar.tsx", n), n).toBe("days");
+    for (const n of ["start_time", "end_time"]) expect(set("inbox/calendar.tsx", n), n).toBe("times");
     expect(src("src/components/FormKeeper.tsx")).toMatch(/togetherClash\(form, /);
   });
 });
+
+describe("지운 자료에 적던 것 (12-30)", () => {
+  /** `이름:${번호}` 의 이름 */
+  const kind = (t: Tag, a: string) => t.open.split(`${a}={`)[1]?.match(/^[^`}]*`([\w-]+):/)?.[1];
+  const all = tags("ActionForm");
+  it("삭제 폼에는 무엇을 지우는지(data-drops)를 적는다: 같은 화면에서 그 자료를 고치던 글이 「다시 채우지 못한 것」으로 뜨지 않게", () => {
+    const bare = all.filter((t) => /\baction=\{remove/.test(t.open) && !kind(t, "data-drops")).map((t) => `${t.file.replace(/^src\/(app\/\(app\)\/|components\/)?/, "")} ${attrCode(t, "action")}`);
+    same(bare, NO_DROPS);
+  });
+  it("그 이름은 고치는 폼이나 줄(data-item·견적 항목의 덩어리)에도 있다", () => {
+    const items = new Set([...tsx.values()].flatMap((s) => [...s.matchAll(/data-item=\{[^`}]*`([\w-]+):/g)].map((m) => m[1])));
+    items.add("line"); // 견적 항목은 줄마다 덩어리(useKeep)의 key 로 가린다
+    expect(all.map((t) => kind(t, "data-drops")).filter((k) => k && !items.has(k))).toEqual([]);
+  });
+});
+const NO_DROPS: Record<string, string> = {
+  "cards/page.tsx removeCardUse": "고치는 폼은 다른 화면(cards/[id]/edit)에 있다",
+  "projects/page.tsx removeProject": "고치는 폼은 다른 화면(projects/[id]/edit)에 있다",
+  "reserve/[id]/page.tsx removeUse": "사용 내역은 고치지 않고 해제만 한다",
+};
 
 describe("고른 것의 내용을 다른 칸에 옮겨 적는 고르는 칸 (오-01)", () => {
   it("고른 값(열쇠)을 보내지 않는 것은 정해 둔 것뿐이다: 서버가 고른 것이 아직 있는지 알 수 없으므로, 목록이 바뀌면 옮겨 적은 내용을 다시 넣지 않아야 한다", () => {

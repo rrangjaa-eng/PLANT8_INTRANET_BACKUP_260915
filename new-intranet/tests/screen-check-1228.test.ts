@@ -17,6 +17,11 @@ describe("지워진 자료의 화면으로 되돌리지 않는다", () => {
     expect(e).toBeInstanceOf(StaleForm);
     expect(e).toBeInstanceOf(FormError);
   });
+  it("주소 조건으로 여는 화면은 그 조건까지 같을 때만 보내고, 보던 달은 그대로 둔다", () => {
+    const c = new GoneForm("없는 일정입니다.", "/inbox?tab=cal&open=7", "/inbox?tab=cal");
+    expect(c.backFrom("/inbox?tab=cal&ym=2026-11&open=7")).toBe("/inbox?tab=cal&ym=2026-11");
+    for (const other of ["/inbox?tab=cal&ym=2026-11&open=8", "/inbox?tab=cal", "/inbox"]) expect(c.backFrom(other)).toBe(other);
+  });
   it("run 이 그 규칙을 쓰고, 상세 화면이 목록으로 옮기는 리저브 저장은 모두 GoneForm 을 던진다", () => {
     expect(src("src/lib/action.ts")).toMatch(/e instanceof GoneForm \? e\.backFrom\(back\)/);
     expect(src("src/lib/repo/reserve.ts")).not.toMatch(/"이미 (지운|삭제한|삭제된) (리저브 )?(계산서|PO별 리저브)입니다\."/);

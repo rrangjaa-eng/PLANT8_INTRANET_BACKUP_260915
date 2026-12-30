@@ -948,7 +948,7 @@ async function changesOf(c: PoolConnection, live: string, s: Snap | undefined): 
 }
 
 /** 가져오기가 바꾼 것을 변경 기록에 적는다(누른 사람 대신 「예전 인트라넷」). 모양은 화면의 저장(lib/audit.ts)과 같다 */
-const noteAudit = (c: PoolConnection, live: string, runAt: string, e: { kind: "partner" | "payment" | "project"; action: "추가" | "수정"; num: number; pro?: number | null; title: string; detail: Record<string, unknown> }) =>
+const noteAudit = (c: PoolConnection, live: string, runAt: string, e: { kind: "partner" | "payment" | "project" | "calendar"; action: "추가" | "수정"; num: number; pro?: number | null; title: string; detail: Record<string, unknown> }) =>
   c.query(
     `INSERT INTO ${t(live, "app_audit_log")} (created_at, actor_id, actor_name, kind, action, target_num, pro_num, title, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [runAt, SYSTEM_ACTOR, OLD_INTRANET_NAME, e.kind, e.action, e.num, e.pro ?? null, e.title.slice(0, 255), JSON.stringify(e.detail)],
@@ -1320,6 +1320,7 @@ async function markSameNames(c: PoolConnection, { live, base, stage }: MergeName
  *   - 없어진 견적 항목의 순서를 치운다
  *   - 없어진 비용 분류의 「사용 중지」 표시를 치운다(같은 번호로 새로 만든 분류가 처음부터 중지된 채 나오지 않게)
  *   - 페이먼트에 묶은 견적 줄 표(app_payment_line)를 옛 칸에 맞춘다(paymentLines.rebuildPaymentLines)
+ *   - 캘린더에 추가한 일정은 남기고, 없어진 프로젝트를 가리키던 「관련 행사」 연결만 푼다(화면에서 프로젝트를 지울 때와 같다)
  * 회계 원장 대조표는 지우지 않는다.
  * 남아 있는 건에서 직원이 정한 값(이월·지급예정일)을 치울 때는 변경 기록에도 적는다(작업 기록만으로는 관리팀이 까닭을 볼 수 없다).
  */
@@ -1417,6 +1418,18 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
   if (have.has("app_payment_line") && have.has("QUOTATION_LINE")) {
     const k = await rebuildPaymentLines(c, live);
     if (k) log(`정리: 페이먼트에 묶은 견적 항목 ${k}건 맞춤`);
+    n += k;
+  }
+  if (have.has("app_calendar")) {
+    const [from, where] = orphan(live, "app_calendar", "pro_num", "fone_project", "pro_num");
+    let k = 0;
+    // 잠그지 않고 고른 뒤 한 건씩 고친다. 고칠 때 조건을 다시 본다(run 과 같은 까닭)
+    for (const x of await rowsOf<{ id: number; title: string; pro_num: number }>(c, `SELECT x.id, x.title, x.pro_num FROM ${from} WHERE x.pro_num IS NOT NULL AND ${where} ORDER BY x.id`)) {
+      if (!(await affected(c, `UPDATE ${from} SET x.pro_num = NULL WHERE x.id = ? AND x.pro_num = ? AND ${where}`, [x.id, x.pro_num]))) continue;
+      k++;
+      if (audited) await noteAudit(c, live, audited, { kind: "calendar", action: "수정", num: x.id, pro: x.pro_num, title: x.title, detail: { changes: { pro_num: [String(x.pro_num), ""] }, note: "예전 인트라넷에서 프로젝트가 삭제되어 관련 행사 연결을 해제함" } });
+    }
+    if (k) log(`정리: 없어진 프로젝트를 가리키던 캘린더 일정의 연결 ${k}건`);
     n += k;
   }
   return n;

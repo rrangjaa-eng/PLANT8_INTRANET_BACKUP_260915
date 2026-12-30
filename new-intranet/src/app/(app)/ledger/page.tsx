@@ -243,7 +243,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
           <tbody>
             {lines.map((l) => (
               // key 에 지문: 다른 관리팀이 고친 줄은 칸도 새 값으로 바꾼다. 지문만 새것이 되면 옛 금액이 「내가 고친 것」으로 저장된다
-              <tr key={`${l.r.pro_num}-${ledgerSig(l.r)}`}>
+              <tr key={`${l.r.pro_num}-${ledgerSig(l.r)}`} data-item={`ledger:${l.r.pro_num}`}>
                 <td className="nowrap code m-no">{l.code || "-"}</td>
                 <td className="wrap name m-title"><Link href={`/projects/${l.r.pro_num}/edit`}>{shownName(l.r.project_name)}</Link></td>
                 <td className="dates m-date">{projectDateLines(l.r.project_date).map((d, i) => <span key={i}>{d}</span>)}</td>
@@ -258,7 +258,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                   {canEdit ? (
                     <div className="memo-row">
                       <input name={`memo_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.memo} maxLength={300} placeholder="비용 차이 메모" aria-label={`${shownName(l.r.project_name)} 비용 메모`} />
-                      <ActionForm action={removeLedger}>
+                      <ActionForm data-drops={`ledger:${l.r.pro_num}`} action={removeLedger}>
                         <input type="hidden" name="year" value={year} />
                         <input type="hidden" name="pro_num" value={l.r.pro_num} />
                         <input type="hidden" name="was" value={ledgerSig(l.r)} />

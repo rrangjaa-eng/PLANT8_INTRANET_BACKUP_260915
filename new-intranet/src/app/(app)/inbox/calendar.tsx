@@ -80,8 +80,8 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
                 );
               })}
               {placed.map(({ e, from, to, row }) => {
-                const body = <>{(e.time || e.kind === "공지") && <span className="t">{e.kind === "공지" ? "공지" : e.time.slice(0, 5)}</span>}<span>{e.title}</span>{e.team && <span className="tm">{e.team}</span>}</>;
-                const at = { className: `cal-ev ${look(e)}`, style: { gridColumn: `${from + 1} / ${to + 2}`, gridRow: row + 2 }, title: [e.title, e.time, e.team].filter(Boolean).join(" · ") };
+                const body = <>{(e.time || e.kind === "공지") && <span className="t">{e.kind === "공지" ? "공지" : e.time.slice(0, 5)}</span>}<span className="nm">{e.title}</span>{e.team && <span className="tm">{e.team}</span>}<span className="sr">{spanOf(e)}</span></>;
+                const at = { className: `cal-ev ${look(e)}`, style: { gridColumn: `${from + 1} / ${to + 2}`, gridRow: row + 2 }, title: [e.title, spanOf(e), e.time, e.team].filter(Boolean).join(" · ") };
                 const to2 = href(e);
                 return to2 ? <Link key={e.key} {...at} href={to2} scroll={e.kind === "행사"}>{body}</Link> : <div key={e.key} {...at}>{body}</div>;
               })}
@@ -98,7 +98,7 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
               {o.own.map((x) => <Link key={x.key} href={`${base}&open=${x.open}`} scroll={false}>{x.title}</Link>)}
             </h3>
             {has.map((e) => {
-              const body = <><span className="t">{e.kind === "공지" ? "공지" : e.kind === "행사" ? "행사" : e.time || "종일"}</span><span><b>{e.title}</b>{e.team && <span className="tm">{e.team}</span>}</span></>;
+              const body = <><span className="t">{e.kind === "공지" ? "공지" : e.kind === "행사" ? "행사" : e.time || (e.dim ? "" : "종일")}</span><span><b>{e.title}</b>{e.team && <span className="tm">{e.team}</span>}</span></>;
               const cls = e.dim ? "r dim" : "r", to = href(e);
               return to ? <Link key={e.key} className={cls} href={to} scroll={e.kind === "행사"}>{body}</Link> : <div key={e.key} className={cls}>{body}</div>;
             })}
@@ -109,11 +109,15 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
     </>
   );
 }
+/** 막대의 날짜: 「12월 10일」·「12월 10일~11일」·「12월 30일~1월 2일」 */
+const md = (d: string) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일`;
+const spanOf = ({ start, end }: CalItem) => (start === end ? md(start) : `${md(start)}~${start.slice(0, 7) === end.slice(0, 7) ? `${Number(end.slice(8))}일` : md(end)}`);
 const look = (e: CalItem) => (e.dim ? "cal-dim" : e.kind === "공지" ? "cal-note" : e.kind === "행사" ? "cal-pro" : "cal-add");
 
 /** 추가(ev 없음)·수정·보기 창 */
 function EventWin({ me, win: { ev, projects, linked }, back, day, flash }: { me: Member; win: NonNullable<Win>; back: string; day: string; flash: React.ReactNode }) {
-  const kinds = calKinds(me), name = ev?.kind ?? "일정";
+  // 바꾼 뒤에도 다룰 수 있는 종류만(repo updateEvent 와 같은 규칙)
+  const name = ev?.kind ?? "일정", kinds = calKinds(me).filter((k) => !ev || k === ev.kind || editsEvent(me, { ...ev, kind: k }));
   const go = linked?.see && <Link href={`/projects/${linked.num}`}>관련 행사 보기</Link>;
   if (ev && !editsEvent(me, ev)) {
     const line = (label: string, v: React.ReactNode, wide = false) => v ? <div className={wide ? "field-view w" : "field-view"}><span>{label}</span><b>{v}</b></div> : null;
@@ -137,20 +141,20 @@ function EventWin({ me, win: { ev, projects, linked }, back, day, flash }: { me:
   return (
     <CalDialog key={ev?.id ?? "add"} title={ev ? `${name} 수정` : "일정 추가"}>
       {flash}
-      <ActionForm action={saveEvent} className="cal-form" ver={ev ? calVer(ev) : undefined}>
+      <ActionForm action={saveEvent} className="cal-form" data-item={ev ? `cal:${ev.id}` : undefined} ver={ev ? calVer(ev) : undefined}>
         {ev ? <input type="hidden" name="id" value={ev.id} /> : <Once />}
         <div className="ask-fields">
-          {kinds.length > 1 && (
+          {kinds.length < 2 ? <input type="hidden" name="kind" value={name} /> : (
             <fieldset className="cal-kind w">
               <legend>종류</legend>
               {kinds.map((k) => <label key={k}><input type="radio" name="kind" value={k} defaultChecked={k === name} />{k}</label>)}
             </fieldset>
           )}
           <label className="w">제목<input name="title" maxLength={100} required defaultValue={ev?.title} /></label>
-          <label>시작일<DateInput name="start_date" required {...DATE_RANGE} defaultValue={ev?.start_date ?? day} /></label>
-          <label>종료일 (선택)<DateInput name="end_date" {...DATE_RANGE} defaultValue={ev && ev.end_date !== ev.start_date ? ev.end_date : ""} /></label>
-          <label className="no-off">시작 시간 (선택)<input type="time" name="start_time" defaultValue={ev?.start_time} /></label>
-          <label className="no-off">종료 시간 (선택)<input type="time" name="end_time" defaultValue={ev?.end_time} /></label>
+          <label>시작일<DateInput name="start_date" data-together="days" required {...DATE_RANGE} defaultValue={ev?.start_date ?? day} /></label>
+          <label>종료일 (선택)<DateInput name="end_date" data-together="days" {...DATE_RANGE} defaultValue={ev && ev.end_date !== ev.start_date ? ev.end_date : ""} /></label>
+          <label className="no-off">시작 시간 (선택)<input type="time" name="start_time" data-together="times" defaultValue={ev?.start_time} /></label>
+          <label className="no-off">종료 시간 (선택)<input type="time" name="end_time" data-together="times" defaultValue={ev?.end_time} /></label>
           <label className="w no-off">관련 행사 (선택)<ProjectPick name="pro_num" label="관련 행사" options={options} defaultValue={ev?.pro_num ? String(ev.pro_num) : ""} empty="없음" /></label>
           <label className="w">메모 (선택)<textarea name="memo" rows={2} maxLength={500} defaultValue={ev?.memo} /></label>
         </div>
@@ -161,7 +165,7 @@ function EventWin({ me, win: { ev, projects, linked }, back, day, flash }: { me:
           <button className="btn primary">{ev ? "저장" : "등록"}</button>
         </div>
       </ActionForm>
-      {ev && <ActionForm id="cal-del" action={removeEvent} ver={calVer(ev)}><input type="hidden" name="id" value={ev.id} /></ActionForm>}
+      {ev && <ActionForm id="cal-del" data-drops={`cal:${ev.id}`} action={removeEvent} ver={calVer(ev)}><input type="hidden" name="id" value={ev.id} /></ActionForm>}
     </CalDialog>
   );
 }

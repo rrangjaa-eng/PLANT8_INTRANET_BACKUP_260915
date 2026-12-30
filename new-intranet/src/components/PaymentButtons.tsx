@@ -42,7 +42,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
     <div className={compact ? "row-actions tight" : "row-actions"}>
       {acts.map((a) =>
         a === "delete" ? (
-          <ActionForm key={a} ver={verOf(p, PAYMENT_DELETE_VER)} action={removePayment}>
+          <ActionForm key={a} data-drops={`pay:${p.num}`} ver={verOf(p, PAYMENT_DELETE_VER)} action={removePayment}>
             <input type="hidden" name="num" value={p.num} />
             <input type="hidden" name="back" value={back} />
             {!compact && <FilesHold free />}

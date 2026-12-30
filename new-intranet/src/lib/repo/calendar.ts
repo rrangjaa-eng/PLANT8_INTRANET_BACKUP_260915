@@ -14,7 +14,7 @@ import { checkSeen, lockFresh } from "../fresh";
 import { STALE_DELETE, verOf } from "../ver";
 import { calKinds, editsEvent, seesEvent, type CalKind } from "../calendarRules";
 
-/** 달력에 그리는 한 건. 다른 팀 것(dim)은 이름·때·팀뿐이다: 메모와 관련 행사는 서버에서 보내지 않는다 */
+/** 달력에 그리는 한 건. 다른 팀 것(dim)은 날짜 칸에 이름과 팀뿐이다: 시간·메모·관련 행사는 서버에서 보내지 않는다 */
 export type CalItem = {
   key: string; kind: "행사" | CalKind; title: string; start: string; end: string; time: string;
   /** 보여 줄 팀 이름. 우리 팀 것이면 "" */
@@ -46,8 +46,8 @@ export async function listCalendar(me: Member, from: string, to: string, c: Db =
   const s = sqlDate("project_date"), e = eventEndSql("project_date");
   const pros = await rows<{ pro_num: number; project_name: string | null; project_date: string | null; subteam: string | null; common_project: string | null }>(
     `SELECT pro_num, project_name, project_date, subteam, common_project FROM fone_project
-     WHERE ${s} <= ? AND COALESCE(${e}, ${s}) >= ? ORDER BY pro_num`,
-    [to, from], c,
+     WHERE ${s} <= ? AND (${s} >= ? OR ${e} >= ?) ORDER BY pro_num`,
+    [to, from, from], c,
   );
   const added = await rows<CalEvent>(`SELECT ${COLS} FROM app_calendar WHERE start_date <= ? AND end_date >= ? ORDER BY id`, [to, from], c);
   const items: CalItem[] = [];
@@ -59,7 +59,7 @@ export async function listCalendar(me: Member, from: string, to: string, c: Db =
   }
   for (const x of added) {
     const see = seesEvent(me, x);
-    items.push({ key: `e${x.id}`, kind: x.kind, title: x.title, start: x.start_date, end: x.end_date, time: x.start_time && `${x.start_time}${x.end_time && `-${x.end_time}`}`, team: x.kind === "일정" ? shown(x.team) : "", dim: !see, open: see ? x.id : null });
+    items.push({ key: `e${x.id}`, kind: x.kind, title: x.title, start: x.start_date, end: x.end_date, time: see && x.start_time ? `${x.start_time}${x.end_time && `-${x.end_time}`}` : "", team: x.kind === "일정" ? shown(x.team) : "", dim: !see, open: see ? x.id : null });
   }
   // 줄을 정하는 차례: 공지, 먼저 시작하는 것, 긴 것, 흐리지 않은 것, 시간
   const rank = (i: CalItem) => (i.kind === "공지" ? 0 : 1);
@@ -82,11 +82,21 @@ export async function eventProjects(me: Member, c: Db = pool()): Promise<{ value
 }
 const labelOf = (p: { pro_num: number; project_name: string | null; project_date: string | null }) =>
   `${p.project_name || `#${p.pro_num}`}${p.project_date?.trim() ? ` (${showDates(p.project_date)})` : ""}`;
-/** 이미 연결된 행사의 이름. see: 그 프로젝트를 열 수 있는가. 지워졌으면 null */
+/**
+ * 이미 연결된 행사의 이름. see: 그 프로젝트를 열 수 있는가. 지워졌으면 null.
+ * 볼 수 없는 프로젝트의 이름은 캘린더에 이름이 보이는 것(행사일이 있는 것)만 말한다. 공지에 연결한 행사는 모든 팀이 본다
+ */
 export async function linkedProject(num: number, me: Member, c: Db = pool()): Promise<{ label: string; see: boolean } | null> {
   const p = await one<{ pro_num: number; project_name: string | null; project_date: string | null; subteam: string | null; common_project: string | null }>(
     "SELECT pro_num, project_name, project_date, subteam, common_project FROM fone_project WHERE pro_num = ?", [num], c);
-  return p ? { label: labelOf(p), see: isMgmt(me) || canSeeProject(me, p) } : null;
+  if (!p) return null;
+  const see = isMgmt(me) || canSeeProject(me, p);
+  return { label: see || parseYmd(splitProjectDate(p.project_date).start) ? labelOf(p) : `#${p.pro_num}`, see };
+}
+/** 변경 기록에 적을 내용: 저장한 칸과 관련 행사 이름(번호만으로는 무엇인지 알 수 없고, 프로젝트가 지워지면 찾을 수도 없다) */
+export async function calLog({ kind, title, start_date, end_date, start_time, end_time, pro_num, memo }: CalInput, c: Db) {
+  const project = pro_num ? ((await one<{ project_name: string | null }>("SELECT project_name FROM fone_project WHERE pro_num = ?", [pro_num], c))?.project_name ?? "") : "";
+  return { kind, title, start_date, end_date, start_time, end_time, pro_num, project, memo };
 }
 
 /** 새로 고른 관련 행사: 있는지, 볼 수 있는지 잠그고 본다. 프로젝트 삭제가 프로젝트부터 잠그므로 일정보다 먼저 잠근다 */
@@ -125,7 +135,11 @@ export async function updateEvent(id: number, seen: string, me: Member, v: CalIn
       table: "app_calendar", key: "id", id, seen, keys: CAL_VER, gone: gone(id), cols: COLS,
       open: (row) => { if (!editsEvent(me, row)) throw new FormError(NOT_MINE); },
     });
-    if (v.kind !== before.kind) checkKind(me, v.kind);
+    if (v.kind !== before.kind) {
+      checkKind(me, v.kind);
+      // 바꾼 뒤에도 다룰 수 있는 것만: 대표가 관리팀 공지를 일정으로 바꾸면 되돌릴 수 없다
+      if (!editsEvent(me, { ...before, kind: v.kind })) throw new FormError(`다른 팀에서 등록한 것은 「${v.kind}」으로 변경할 수 없습니다.`);
+    }
     await exec("UPDATE app_calendar SET kind = ?, title = ?, start_date = ?, end_date = ?, start_time = ?, end_time = ?, pro_num = ?, memo = ?, updated_at = ? WHERE id = ?", [...vals(v), nowKst(), id], c);
     await alsoDo(c, before);
   });
@@ -144,8 +158,12 @@ export async function deleteEvent(id: number, seen: string, me: Member, alsoDo: 
   });
 }
 
-/** 프로젝트를 지울 때 그 행사를 가리키던 일정의 연결만 푼다(일정은 남는다). 프로젝트를 잠근 트랜잭션 안에서 부른다 */
-export const unlinkProject = (num: number, c: Db) => exec("UPDATE app_calendar SET pro_num = NULL WHERE pro_num = ?", [num], c);
+/** 프로젝트를 지울 때 그 행사를 가리키던 일정의 연결만 푼다(일정은 남는다). 프로젝트를 잠근 트랜잭션 안에서 부르고, 푼 일정을 돌려준다(변경 기록) */
+export async function unlinkProject(num: number, c: Db): Promise<CalEvent[]> {
+  const list = await rows<CalEvent>(`SELECT ${COLS} FROM app_calendar WHERE pro_num = ? ORDER BY id FOR UPDATE`, [num], c);
+  if (list.length) await exec("UPDATE app_calendar SET pro_num = NULL WHERE id IN (?)", [list.map((x) => x.id)], c);
+  return list;
+}
 /** 전환 때: 새 인트라넷에서만 만든 프로젝트는 없어지므로 그 연결을 푼다(번호가 뒤에 다른 프로젝트에 붙지 않게). 구버전 번호 기록이 비워지기 전에 부른다 */
 export const unlinkNativeProjects = async (c: Db = pool()): Promise<number> =>
   (await exec(`UPDATE app_calendar SET pro_num = NULL WHERE pro_num IS NOT NULL AND ${nativeSql("fone_project", "pro_num")}`, [], c)).affectedRows;

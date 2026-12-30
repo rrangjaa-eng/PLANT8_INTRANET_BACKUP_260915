@@ -25,6 +25,9 @@ import { holidaysOf } from "@/lib/holidays";
 import { addMonth, calKinds, editsEvent, monthOf, placeWeek, seesEvent, weeksOf, type CalOwner } from "@/lib/calendarRules";
 import { calVer, eventProjects, getEvent, linkedProject, listCalendar, unlinkNativeProjects, unlinkProject, type CalEvent } from "@/lib/repo/calendar";
 import { renameSubteam } from "@/lib/repo/members";
+import { getProject, projectDeleteSeen } from "@/lib/repo/projects";
+import { removeProject } from "@/app/(app)/projects/actions";
+import { listAudit } from "@/lib/audit";
 import { parseDetail } from "@/lib/auditLabels";
 import { exec, one, pool, rows, tx } from "@/lib/db";
 import { newOnceToken } from "@/lib/onceToken";
@@ -149,6 +152,11 @@ describe("저장", () => {
     expect((await see(ceo)).every((x) => x[4] === false && x[5] !== null)).toBe(true);
     await exec("UPDATE fone_project SET project_date = '2031.04.05' WHERE pro_num = ?", [p1]);
     expect((await see(a1)).map((x) => x[0])).not.toContain("__t행사1");
+    // 0 을 채우지 않은 기간과, 끝이 앞서게 잘못 적힌 기간(시작일 하루로 본다)
+    for (const [d, start, end] of [["2031.3.7-2031.3.9", "2031-03-07", "2031-03-09"], ["2031.03.12-2031.03.02", "2031-03-12", "2031-03-12"]]) {
+      await exec("UPDATE fone_project SET project_date = ? WHERE pro_num = ?", [d, p1]);
+      expect((await see(a1)).find((x) => x[0] === "__t행사1")?.slice(1, 3), d).toEqual([start, end]);
+    }
   });
 
   it("추가한 일정은 우리 팀에 그대로, 다른 팀에는 이름과 팀만 흐리게. 번호를 알아도 열리지 않는다", async () => {
@@ -157,7 +165,7 @@ describe("저장", () => {
     const at = async (m: Member) => (await listCalendar(m, FROM, TO)).find((i) => i.key === `e${id}`);
     expect(await at(a2)).toMatchObject({ title: "답사", start: "2031-03-10", end: "2031-03-10", time: "14:00-16:30", team: "", dim: false, open: id });
     const other = await at(b1);
-    expect(other).toMatchObject({ title: "답사", team: T1, dim: true, open: null });
+    expect(other).toMatchObject({ title: "답사", team: T1, dim: true, open: null, time: "" });
     expect(JSON.stringify(other)).not.toContain("비밀");
     expect(await getEvent(id, b1)).toBeNull();
     expect(await getEvent(id, ceo)).toMatchObject({ memo: "비밀 메모", pro_num: p1 });
@@ -187,6 +195,9 @@ describe("저장", () => {
     // 공지가 된 뒤에는 등록한 사람도 고치지 못한다
     expect((await edit(a1, id, { title: "다시" })).error).toContain("권한이 없습니다");
     expect((await get(id)).title).toBe("답사 변경");
+    // 대표는 공지를 고치지만, 다른 팀 것을 「일정」으로 바꾸면 스스로 되돌릴 수 없으므로 막는다
+    expect((await edit(ceo, id, { kind: "일정" })).error).toContain("변경할 수 없습니다");
+    expect((await edit(ceo, id, { title: "대표 수정" })).msg).toBe("저장했습니다.");
   });
 
   it("두 사람이 함께 고치면 나중 저장을 막고, 그사이 고친 일정은 삭제도 막는다", async () => {
@@ -216,6 +227,19 @@ describe("저장", () => {
     const log = await rows<{ action: string; pro_num: number; actor_id: string; detail: string }>("SELECT action, pro_num, actor_id, detail FROM app_audit_log WHERE kind = 'calendar' AND target_num = ? ORDER BY id", [id]);
     expect(log.map((r) => [r.action, r.pro_num, r.actor_id])).toEqual([["추가", p1, a1.neo_id], ["수정", p1, a2.neo_id], ["삭제", p1, a2.neo_id]]);
     expect(JSON.stringify(parseDetail(log[2].detail))).toContain("변경");
+    expect(JSON.stringify(parseDetail(log[2].detail))).toContain("__t행사1");
+  });
+
+  it("관련 행사를 바꾸거나 프로젝트를 지우면, 떠난 행사의 기록에서도 찾힌다", async () => {
+    await add(adm, { pro_num: p1 });
+    const id = await last();
+    await edit(adm, id, { pro_num: p2 });
+    const of = async (pro: number) => (await listAudit({ pro }, 0, 100)).list.filter((r) => r.kind === "calendar" && r.target_num === id).map((r) => r.action).sort();
+    expect(await of(p1)).toEqual(["수정", "추가"]);
+    expect(await of(p2)).toEqual(["수정"]);
+    await as(adm, removeProject, form({ pro_num: p2, _ver: (await projectDeleteSeen([(await getProject(p2))!])).get(p2)!.ver }));
+    expect((await get(id)).pro_num).toBeNull();
+    expect(await of(p2)).toEqual(["수정", "수정"]);
   });
 
   it("입력값: 날짜가 거꾸로거나 시간이 어긋나면 저장하지 않는다. 종료일을 비우면 하루", async () => {
@@ -234,7 +258,10 @@ describe("저장", () => {
     await add(a1, { pro_num: p1 });
     const id = await last();
     await exec("UPDATE fone_project SET subteam = ? WHERE pro_num = ?", [T2, p1]);
-    expect(await linkedProject(p1, a1)).toMatchObject({ see: false });
+    expect(await linkedProject(p1, a1)).toMatchObject({ see: false, label: "__t행사1 (2031.03.05)" });
+    // 행사일이 없으면 캘린더에 이름이 보이지 않는 행사다: 이름을 말하지 않는다
+    await exec("UPDATE fone_project SET project_date = '' WHERE pro_num = ?", [p1]);
+    expect(await linkedProject(p1, a1)).toEqual({ see: false, label: `#${p1}` });
     expect((await edit(a1, id, { memo: "계속" })).msg).toBe("저장했습니다.");
     expect((await get(id)).pro_num).toBe(p1);
   });
@@ -242,7 +269,7 @@ describe("저장", () => {
   it("프로젝트를 지우면 일정은 남고 연결만 풀린다. 전환 때는 새 인트라넷에서만 만든 프로젝트의 연결만 풀린다", async () => {
     await add(a1, { pro_num: p1 });
     const id = await last();
-    await tx((c) => unlinkProject(p1, c));
+    expect((await tx((c) => unlinkProject(p1, c))).map((e) => e.id)).toEqual([id]);
     expect((await get(id)).pro_num).toBeNull();
     const c = await pool().getConnection();
     try {

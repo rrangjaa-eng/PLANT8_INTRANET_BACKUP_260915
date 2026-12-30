@@ -65,7 +65,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                     </ActionForm>
                   )}
                   {!isFixedCate1(c.cate_num) && (
-                    <ActionForm ver={verOf(c, CATE1_VER)} action={removeCate1}>
+                    <ActionForm data-drops={`cate1:${c.cate_num}`} ver={verOf(c, CATE1_VER)} action={removeCate1}>
                       <input type="hidden" name="num" value={c.cate_num} />
                       <DelButton message={`대분류 「${c.cate_title}」${josa(String(c.cate_title), "을를")} 삭제하시겠습니까?`} what={`대분류 ${c.cate_title}`} />
                     </ActionForm>
@@ -86,12 +86,12 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
             <p className="muted">「기타」는 견적 항목에서 분류 이름을 직접 입력하게 하는 고정 분류라 바꿀 수 없습니다.</p>
           ) : (
             <>
-              <ActionForm ver={verOf(sel, CATE1_VER)} action={renameCate1Action} className="filters">
+              <ActionForm data-item={`cate1:${sel.cate_num}`} ver={verOf(sel, CATE1_VER)} action={renameCate1Action} className="filters">
                 <input type="hidden" name="num" value={sel.cate_num} />
                 <label>대분류 이름<input name="title" defaultValue={sel.cate_title} required maxLength={45} className="minw260" /></label>
                 <button className="btn" type="submit">이름 바꾸기</button>
               </ActionForm>
-              <ActionForm action={addCate2} className="filters mt8">
+              <ActionForm data-item={`cate1:${sel.cate_num}`} action={addCate2} className="filters mt8">
                 <Once />
                 <input type="hidden" name="c1" value={sel.cate_num} />
                 <label>새 소분류 이름<input name="title" required maxLength={45} className="minw260" /></label>
@@ -123,7 +123,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                       <td className="row-actions">
                         {lock ? <span className="muted">고정</span> : (
                           <>
-                            <ActionForm id={fid} ver={verOf(x, CATE2_VER)} action={saveCate2}>
+                            <ActionForm id={fid} data-item={`cate2:${x.NUM}`} ver={verOf(x, CATE2_VER)} action={saveCate2}>
                               <input type="hidden" name="num" value={x.NUM} />
                               <button className="btn small" type="submit" aria-label={`소분류 ${x.SUBCATE_TIT} 저장`}>저장</button>
                             </ActionForm>
@@ -135,7 +135,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                                 ? <button className="btn small" type="submit" aria-label={`소분류 ${x.SUBCATE_TIT} 다시 사용`}>다시 사용</button>
                                 : <ConfirmButton className="btn small" message={`소분류 「${x.SUBCATE_TIT}」${josa(String(x.SUBCATE_TIT), "을를")} 사용 중지하시겠습니까?\n이미 입력한 항목은 그대로 유지되고, 선택 목록에서만 제외됩니다.`}>사용 중지</ConfirmButton>}
                             </ActionForm>
-                            <ActionForm ver={verOf(x, CATE2_VER)} action={removeCate2}>
+                            <ActionForm data-drops={`cate2:${x.NUM}`} ver={verOf(x, CATE2_VER)} action={removeCate2}>
                               <input type="hidden" name="num" value={x.NUM} />
                               <DelButton message={`소분류 「${x.SUBCATE_TIT}」${josa(String(x.SUBCATE_TIT), "을를")} 삭제하시겠습니까?`} what={`소분류 ${x.SUBCATE_TIT}`} />
                             </ActionForm>

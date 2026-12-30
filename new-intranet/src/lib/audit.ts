@@ -319,8 +319,8 @@ export const LIVE_SAVES = { sql: `${SAVES_ONLY.sql} AND title NOT LIKE ?`, param
  * 다른 프로젝트로 옮긴 기록은 옮겨 간 쪽 번호(pro_num)로 남는다. 떠난 프로젝트는 바뀐 칸의 전 값으로 찾는다(diffRows 의 [전, 후]).
  * 프로젝트를 옮길 수 있는 종류와 그 번호 칸. 변경 기록의 「이 프로젝트 기록만」과 repo/lastEdit 가 함께 쓴다
  */
-const PROJECT_COLS = { card: ["event_num"], reserve: ["moved_from", "from_pro_num"] } as const satisfies Partial<Record<AuditKind, readonly string[]>>;
-export const movedOut = (pro: number, kinds: readonly (keyof typeof PROJECT_COLS)[] = ["card", "reserve"]): { sql: string; params: unknown[] } => {
+const PROJECT_COLS = { card: ["event_num"], reserve: ["moved_from", "from_pro_num"], calendar: ["pro_num"] } as const satisfies Partial<Record<AuditKind, readonly string[]>>;
+export const movedOut = (pro: number, kinds: readonly (keyof typeof PROJECT_COLS)[] = ["card", "reserve", "calendar"]): { sql: string; params: unknown[] } => {
   const hits = kinds.flatMap((kind) => PROJECT_COLS[kind].map((col) => [kind, `%"${col}":["${pro}",%`]));
   return { sql: `(${hits.map(() => "(kind = ? AND detail LIKE ?)").join(" OR ")})`, params: hits.flat() };
 };
