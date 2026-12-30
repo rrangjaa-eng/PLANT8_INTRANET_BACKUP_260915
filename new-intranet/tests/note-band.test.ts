@@ -24,6 +24,11 @@ describe("안내 띠(시험 기간·관리팀 공지)", () => {
     expect(css).toMatch(/@media \(hover: hover\) \{ \.site-note:hover \.note-run \{ animation-play-state: paused/);
     expect(css).not.toMatch(/\.site-note[^{]*:focus-within/);
   });
+  it("파란 띠 위의 초점 테두리는 글자색이고, 글이 바뀌면 첫머리부터 다시 흐른다", () => {
+    expect(css).toMatch(/\.note-more:focus-visible \{ outline-color: currentColor/);
+    const notes = fs.readFileSync(path.join(process.cwd(), "src/components/SiteNotes.tsx"), "utf8");
+    expect(notes.match(/<NoteBand key=\{(notes\.\w+)\} [^>]*text=\{\1\}/g)).toHaveLength(2);
+  });
   it("움직임 줄이기를 켠 기기에서는 흐르던 글이 줄을 바꿔 전부 보이고, 같은 글이 두 번 보이지 않는다", () => {
     const reduce = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce) {\n  .note-run") + 1);
     expect(reduce).toMatch(/^[^@]*\.note-run > span \{ white-space: pre-line/);

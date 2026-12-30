@@ -16,7 +16,7 @@ import { qs, sp } from "@/lib/form";
 import { invoiceTotalOf } from "@/lib/invoices";
 import { deptLabel, isAdminTeam, isCeo, isCommon, isMgmt, nameKey, roleOf, sameId, sameName, teamName, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { noLeaderText, projectDeleteBlock, projectActions, projectRequestWaitFor, projectStepNow, PROJECT_REJECT_LABEL, PROJECT_STEP_LABEL, projectReturned, stuckNoLeader, type ProjectAction, type ProjectRejectAction, type ProjectStep } from "@/lib/rules";
+import { noLeaderText, projectDeleteBlock, projectActions, projectStepNow, PROJECT_REJECT_LABEL, PROJECT_STEP_LABEL, projectReturned, stuckNoLeader, type ProjectAction, type ProjectRejectAction, type ProjectStep } from "@/lib/rules";
 import { leaderMap, leaderOf, personNames } from "@/lib/repo/members";
 import { childrenOf, listProjects, PROJECT_SORT, projectDeleteMessage, projectDeleteSeen, projectSeen, projectFilterOptions, projectTotals, projectYears, withCompanyMatch, type ProjectFilter, type Totals } from "@/lib/repo/projects";
 import { clientChoices } from "@/lib/repo/masters";
@@ -38,13 +38,6 @@ import { yes } from "@/lib/flags";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "프로젝트" };
-
-
-/** 「2027.01.01부터」를 해 / 월.일 / 부터에서만 꺾는다: 승인 네 칸을 같은 좁은 폭으로 두려고(균형-14) */
-const waitLines = (chip: string) => {
-  const m = /^(\d{4}\.)?(.+)부터$/.exec(chip);
-  return m ? <>{m[1]}{m[1] && <wbr className="y" />}{m[2]}<wbr />부터</> : chip;
-};
 
 function Flag({ v }: { v: string | null }) {
   return yes(v) ? <span className="chip yes">승인</span> : <span className="chip no">미승인</span>;
@@ -204,7 +197,6 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
               const { code } = listCode(p.project_name);
               const gone = Number(p.writer_gone) === 1;
               const acts = projectActions(me, p, leaderOf(leaders, p.subteam), gone);
-              const reqWait = projectRequestWaitFor(me, p, leaderOf(leaders, p.subteam), gone);
               const proxy = gone && !sameId(p.writeid, me.neo_id);
               const btn = (...as: ProjectAction[]) => {
                 const show = as.filter((a) => acts.includes(a));
@@ -216,7 +208,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
               const request = btn("manager");
               /* 승인 칸마다 승인·미승인 대신 보일 것(내 단추, 또는 막힌 까닭). 없으면 null → 승인 표시. 4칸과 「결재 차례」 한 칸이 같이 쓴다 */
               const step: Record<ProjectStep, ReactNode | null> = {
-                manager: returned && request ? <>{returned}{request}</> : request ?? returned ?? (reqWait ? <Why className="chip warn" text={reqWait.text}>{waitLines(reqWait.chip)}</Why> : null),
+                manager: returned && request ? <>{returned}{request}</> : request ?? returned,
                 leader: btn("leader", "leaderReject") ?? (stuckNoLeader(p, leaderOf(leaders, p.subteam)) ? <Why className="chip danger" text={noLeaderText(p.subteam, "stuck")}>팀장 없음</Why> : null),
                 admin: btn("admin", "adminReject"),
                 ceo: btn("ceo", "ceoReject", "ceoCancel"),

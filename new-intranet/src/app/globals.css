@@ -556,10 +556,8 @@ td.step { position: relative; white-space: nowrap; }
 .step-set + .step-set { margin-top: 6px; } /* 결재 대기: 한 건에서 두 단계를 결재하면 단계마다 한 줄 */
 /* 프로젝트 목록 승인 칸: 4칸이 다 안 들어가는 자리에서는 4칸(.step-all) 대신 「결재 차례」 한 칸(.step-now)만 보인다(사용자 결정 12-24).
    창 폭이 아니라 표 상자의 폭으로 가른다: 같은 창이라도 메뉴를 펼치거나 「크게 보기」를 켜면 자리가 줄어든다(예전엔 이때 표가 밀렸다).
-   휴대폰 카드·인쇄는 늘 4칸(그때는 상자가 list 가 아니다). 「2027.01.01부터」는 좁은 칸에서만 해·월일·부터로 꺾는다 */
+   휴대폰 카드·인쇄는 늘 4칸(그때는 상자가 list 가 아니다) */
 .m-projects .step-now { display: none; }
-.m-projects wbr.y { display: none; }
-@container list (width > 0px) { .m-projects wbr.y { display: inline; } }
 @container list (width < 1160px) {
   .m-projects .step-all { display: none; }
   .m-projects :is(td, th).step-now { display: table-cell; }
@@ -1924,6 +1922,7 @@ tr.arrived > td { background: var(--pick); }
 @keyframes note-run { to { transform: translateX(-50%); } }
 .note-more { flex: none; width: 28px; height: 28px; margin: -5px -6px -5px 0; padding: 0; border: 0; border-radius: var(--r-in); background: none; box-shadow: none; color: inherit; cursor: pointer; }
 .note-more::before { content: ""; display: block; width: 7px; height: 7px; margin: -3px auto 0; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.note-more:focus-visible { outline-color: currentColor; } /* 초점 테두리의 파랑은 파란 띠 위에서 보이지 않는다 */
 .site-note[data-open] .note-more::before { margin-top: 4px; transform: rotate(225deg); }
 .site-note[data-open] .note-run { display: block; width: auto; min-width: 0; animation: none; }
 .site-note[data-open] .note-run > span { white-space: pre-line; padding: 0; }

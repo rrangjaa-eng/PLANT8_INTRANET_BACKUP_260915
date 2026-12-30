@@ -61,8 +61,9 @@ export function SiteNotes({ initial, children }: { initial: Notes; children: Rea
   return (
     <>
       {notes.blocked && <div className="flash block-note" role="status" data-save-block>{notes.blocked}</div>}
-      {notes.trial && <NoteBand label="시험 기간" text={notes.trial} />}
-      {notes.notice && <NoteBand label="공지" text={notes.notice} />}
+      {/* 글이 바뀌면 새 띠로(key): 흐르던 가운데가 아니라 첫머리부터 보인다 */}
+      {notes.trial && <NoteBand key={notes.trial} label="시험 기간" text={notes.trial} />}
+      {notes.notice && <NoteBand key={notes.notice} label="공지" text={notes.notice} />}
       {children}
       {notes.source && <p className={notes.source.bad ? "source-note bad noprint" : "source-note noprint"} role="status">{notes.source.text}</p>}
     </>
