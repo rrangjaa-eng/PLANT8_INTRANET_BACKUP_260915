@@ -41,7 +41,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
       <Flash q={q} />
       {showForm && <div className="panel">
         <h2>{edit ? "클라이언트 수정" : "새 클라이언트"}</h2>
-        <ActionForm ver={edit ? verOf(edit, CLIENT_VER) : undefined} action={saveClient} className="form-grid">
+        <ActionForm data-item={edit ? `client:${edit.num}` : undefined} ver={edit ? verOf(edit, CLIENT_VER) : undefined} action={saveClient} className="form-grid">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
           <input type="hidden" name="back" value={back} />
           {!edit && <Once />}
@@ -83,7 +83,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
                 <td className="c" data-l="프로젝트">{Number(c.projects) ? <a href={"/projects" + qs({ client_id: c.partner_id ?? "", gyear: "all" })} aria-label={`${c.partner_name ?? ""} 프로젝트 ${c.projects}건 보기`}>{cases(c.projects)}</a> : orDash("")}</td>
                 <td className="row-actions m-acts">
                   <a className="btn mini" href={"/clients" + qs({ ...keep, edit: c.num })} aria-label={`${c.partner_name ?? ""} 수정`}>수정</a>
-                  <ActionForm ver={verOf(c, CLIENT_VER)} action={removeClient}>
+                  <ActionForm data-drops={`client:${c.num}`} ver={verOf(c, CLIENT_VER)} action={removeClient}>
                     <input type="hidden" name="num" value={c.num} />
                     <input type="hidden" name="back" value={backOf(c.num, true)} />
                     <DelButton message={`「${c.partner_name ?? ""}」 클라이언트를 삭제하시겠습니까?`} what={c.partner_name ?? "클라이언트"} />

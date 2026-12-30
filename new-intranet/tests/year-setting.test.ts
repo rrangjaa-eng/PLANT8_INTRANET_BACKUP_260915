@@ -281,7 +281,7 @@ describe("팀 이름 바꾸기 (로컬 DB)", () => {
     const card = (await exec("INSERT INTO CARD_USED (neo_subteam, used_reason, used_money, used_date) VALUES (?, ?, 1000, '2026.05.01')", [TEAM_A, TAG])).insertId;
     made.cards.push(card);
 
-    expect(await tx((c) => renameSubteam(TEAM_A, TEAM_B, c))).toEqual({ members: 2, leaders: 1, projects: 1, payments: 0, cards: 1 });
+    expect(await tx((c) => renameSubteam(TEAM_A, TEAM_B, c))).toEqual({ members: 2, leaders: 1, projects: 1, payments: 0, cards: 1, events: 0 });
     expect((await one<{ t: string }>("SELECT subteam t FROM fone_project WHERE pro_num = ?", [pro]))?.t).toBe(TEAM_B);
     expect((await one<{ t: string }>("SELECT neo_subteam t FROM CARD_USED WHERE num = ?", [card]))?.t).toBe(TEAM_B);
     expect((await teamLeaders())[TEAM_B]?.map((l) => l.no)).toEqual([base]);

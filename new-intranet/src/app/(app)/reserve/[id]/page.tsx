@@ -102,7 +102,7 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
         <>
           <div className="panel">
             <h2>사용 내역 등록</h2>
-            <ActionForm ver={reserveTargetVer(r)} action={saveUse} className="form-grid">
+            <ActionForm data-item={`reserve:${r.id}`} ver={reserveTargetVer(r)} action={saveUse} className="form-grid">
               <Once />
               <input type="hidden" name="reserve_id" value={id} />
               <input type="hidden" name="back" value={back} />
@@ -124,7 +124,7 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
           </div>
           <div className="panel">
             <h2>PO별 리저브 수정</h2>
-            <ActionForm ver={reserveVer(r)} action={saveReserve} className="form-grid">
+            <ActionForm data-item={`reserve:${r.id}`} ver={reserveVer(r)} action={saveReserve} className="form-grid">
               <input type="hidden" name="id" value={id} />
               <input type="hidden" name="bill_id" value={r.bill_id} />
               <input type="hidden" name="back" value={back} />
@@ -140,7 +140,7 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
             </ActionForm>
             {r.use_n === 0 && (siblings.length > 1
               ? (
-                <ActionForm ver={reserveVer(r)} action={removeReserve} className="actions">
+                <ActionForm data-drops={`reserve:${r.id}`} ver={reserveVer(r)} action={removeReserve} className="actions">
                   <input type="hidden" name="id" value={id} />
                   <DelButton label message="이 PO별 리저브를 삭제하시겠습니까?" what="PO별 리저브" />
                 </ActionForm>

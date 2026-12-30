@@ -81,7 +81,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
         <h2>{edit ? "업체 수정" : "새 업체"}</h2>
         <p className="muted mt0 mb8">은행·계좌번호·예금주를 모두 입력해야 페이먼트를 만들 수 있습니다.</p>
         {/* 등록 양식(균형-05): 다른 등록 화면과 같은 4칸 격자, 버튼은 맨 아래 줄에 따로(예전엔 검정 저장 단추가 입력칸 사이에 끼어 있었다) */}
-        <ActionForm data-keep={edit ? undefined : `partner-new:${q.new ?? ""}`} ver={edit ? verOf(edit, PARTNER_VER) : undefined} action={savePartner} className="form-grid">
+        <ActionForm data-keep={edit ? undefined : `partner-new:${q.new ?? ""}`} data-item={edit ? `partner:${edit.num}` : undefined} ver={edit ? verOf(edit, PARTNER_VER) : undefined} action={savePartner} className="form-grid">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
           <input type="hidden" name="back" value={back} />
           {!edit && <Once />}
@@ -150,7 +150,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                       ? <button className="btn mini" type="submit" aria-label={`${p.company ?? ""} 다시 사용`}>다시 사용</button>
                       : <ConfirmButton className="btn mini" ariaLabel={`${p.company ?? ""} 사용 중지`} message={`「${p.company ?? ""}」 업체를 사용 중지하시겠습니까?\n이미 입력된 견적 항목과 페이먼트는 그대로 유지되고, 새 견적 항목에서만 선택할 수 없게 됩니다.\n같은 업체명의 다른 등록이 사용 중이면 계속 선택할 수 있습니다.`}>사용 중지</ConfirmButton>}
                   </ActionForm>
-                  <ActionForm ver={verOf(p, PARTNER_VER)} action={removePartner}>
+                  <ActionForm data-drops={`partner:${p.num}`} ver={verOf(p, PARTNER_VER)} action={removePartner}>
                     <input type="hidden" name="num" value={p.num} />
                     <input type="hidden" name="back" value={backOf(p.num, true)} />
                     <DelButton message={`「${p.company ?? ""}」 업체를 삭제하시겠습니까?`} what={p.company ?? "업체"} />

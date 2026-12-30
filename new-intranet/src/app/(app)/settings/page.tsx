@@ -157,7 +157,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                 {st.teams.map((t) => <option key={t}>{t}</option>)}
               </select>
               <input name="to" maxLength={20} required placeholder="새 팀 이름" aria-label="새 팀 이름" />
-              <ConfirmButton className="btn" message="이 팀의 직원·프로젝트·법인카드와 페이먼트의 결재 팀에 저장된 팀 이름이 모두 새 이름으로 바뀝니다. 바꾸시겠습니까?">이름 바꾸기</ConfirmButton>
+              <ConfirmButton className="btn" message="이 팀의 직원·프로젝트·법인카드·캘린더 일정과 페이먼트의 결재 팀에 저장된 팀 이름이 모두 새 이름으로 바뀝니다. 바꾸시겠습니까?">이름 바꾸기</ConfirmButton>
             </span>
           </ActionForm>
         ) : (
