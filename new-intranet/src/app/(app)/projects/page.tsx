@@ -36,6 +36,7 @@ import { AnyNote } from "@/components/AnyNote";
 import { ActionForm } from "@/components/ActionForm";
 import { snapshot } from "@/lib/db";
 import { yes } from "@/lib/flags";
+import { poLabel } from "@/lib/po";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "프로젝트" };
@@ -225,7 +226,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                     {p.carry_year ? <> <Why className="chip info" text={`${p.carry_year}년으로 이월된 프로젝트`}>이월</Why></> : null}
                     {isCommon(p.common_project) ? <> <Why className="chip info" text="모든 팀이 보는 공통 프로젝트">공통</Why></> : null}
                     <PoNone p={p} />
-                    {p.po_number ? <span className="sub">PO {p.po_number}</span> : null}
+                    {p.po_number ? <span className="sub">{poLabel(p.po_number)}</span> : null}
                   </td>
                   <td className="nowrap name-cell" data-l="국 · 팀">{teamName(p.subteam)}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
                   <td className="nowrap name-cell" data-l="등록자" title={p.writeid ?? undefined}>{people.get(nameKey(p.writeid))?.name}</td>
