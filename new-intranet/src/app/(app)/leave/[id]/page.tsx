@@ -38,7 +38,7 @@ async function leaveView(me: Member, id: number, q: Record<string, string>, st: 
   const sheet = await leaveSheet(req), { r, skipped, left } = sheet, signs = leaveSigns(r, r.turn);
   const group = LEAVE_KINDS[r.kind].group, live = r.status === "대기" || r.status === "승인";
   const [list, listName] = sameId(me.neo_id, r.neo_id) ? ["/leave", "내 연차"] : isMgmt(me) ? ["/leave/all", "전체 신청"] : ["/inbox", "결재 대기"];
-  const line = (label: string, v: React.ReactNode, wide = false) => <div className={wide ? "field-view w" : "field-view"}><span>{label}</span><b>{v}</b></div>;
+  const line = (label: string, v: React.ReactNode) => <><dt>{label}</dt><dd>{v}</dd></>;
   return (
     <div className={live ? "report has-print m-page" : "report m-page"}>
       {/* 반려·취소한 신청은 신청서를 뽑지 않는다: 승인 도장이 남은 종이가 유효한 신청서로 보인다 */}
@@ -52,26 +52,26 @@ async function leaveView(me: Member, id: number, q: Record<string, string>, st: 
         </div>
       </div>
       <Flash q={q} />
+      <dl className="meta">
+        {line("신청자", <>{r.name}{r.team && ` · ${r.team}`}</>)}
+        {line("상태", <StatusChip r={r} />)}
+        {line("구분", <KindText r={r} />)}
+        {line("기간", periodDays(r.start_date, r.end_date))}
+        {group !== "재택" && line(group === "연차" ? "사용 연차" : "사용 휴가", <>{daysText(r.q)}{skipped && ` (${skipped} 제외)`}</>)}
+        {left && line("신청 뒤 남은 연차", daysText(left.left))}
+        {line("신청일", <>{showDate(r.created_at)}{!!r.late && " · 사후 신청"}</>)}
+        {r.reason && line("사유", r.reason)}
+        {!live && line(`${r.status}한 사람`, `${r.end_name ?? ""} ${showDate(r.end_at)}`)}
+        {r.end_reason && line(`${r.status} 사유`, r.end_reason)}
+        {isMgmt(me) && r.memo && line("관리팀 메모", r.memo)}
+      </dl>
       <div className="panel">
-        <div className="ask-fields">
-          {line("신청자", <>{r.name}{r.team && ` · ${r.team}`}</>)}
-          {line("상태", <StatusChip r={r} />)}
-          {line("구분", <KindText r={r} />)}
-          {line("기간", periodDays(r.start_date, r.end_date))}
-          {group !== "재택" && line(group === "연차" ? "사용 연차" : "사용 휴가", <>{daysText(r.q)}{skipped && ` (${skipped} 제외)`}</>)}
-          {left && line("신청 뒤 남은 연차", daysText(left.left))}
-          {line("신청일", <>{showDate(r.created_at)}{!!r.late && " · 사후 신청"}</>)}
-          {r.reason && line("사유", r.reason, true)}
-          {!live && line(`${r.status}한 사람`, `${r.end_name ?? ""} ${showDate(r.end_at)}`)}
-          {r.end_reason && line(`${r.status} 사유`, r.end_reason, true)}
-          {isMgmt(me) && r.memo && line("관리팀 메모", r.memo, true)}
-        </div>
+        <h2>결재</h2>
+        <table className="sign">
+          <thead><tr>{signs.map((s) => <th key={s.title}>{s.title}</th>)}</tr></thead>
+          <tbody><tr>{signs.map((s) => <td key={s.title}><Sign s={s} /></td>)}</tr></tbody>
+        </table>
       </div>
-      <h2>결재</h2>
-      <table className="sign">
-        <thead><tr>{signs.map((s) => <th key={s.title}>{s.title}</th>)}</tr></thead>
-        <tbody><tr>{signs.map((s) => <td key={s.title}><Sign s={s} /></td>)}</tr></tbody>
-      </table>
       <div className="row-actions"><CancelLeave r={r} me={me} back={`/leave/${r.id}`} size="small" /></div>
     </div>
   );

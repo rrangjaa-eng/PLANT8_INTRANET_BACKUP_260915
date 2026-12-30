@@ -178,7 +178,7 @@ const spanOf = ({ start, end }: CalItem) => (start === end ? md(start) : `${md(s
 const leaves = (e: CalItem) => e.kind === "행사" || e.kind === "연차";
 /** 휴대폰 목록에서 이름 아래 줄: 행사와 연차는 앞 칸이 종류라 시간을 여기에 적는다 */
 const under = (e: CalItem, d: string) => [e.wait && "승인 전", leaves(e) && timeOnDay(e, d), e.team].filter(Boolean).join(" · ");
-const look = (e: CalItem) => (e.dim ? "cal-dim" : e.kind === "공지" ? "cal-note" : e.kind === "행사" ? "cal-pro" : e.kind === "연차" ? `cal-leave${e.wait ? " cal-wait" : ""}` : "cal-add");
+const look = (e: CalItem) => (e.dim ? "cal-dim" : e.kind === "공지" ? "cal-note" : e.kind === "행사" ? "cal-pro" : e.kind === "연차" ? `cal-leave${e.wait ? " cal-wait" : e.paper ? " cal-plan" : ""}` : "cal-add");
 
 /** 추가(ev 없음)·수정·보기 창 */
 function EventWin({ me, win: { ev, projects, linked, picks, names }, back, show, day, flash }: { me: Member; win: NonNullable<Win>; back: string; show: { view: CalView; day: string }; day: string; flash: React.ReactNode }) {

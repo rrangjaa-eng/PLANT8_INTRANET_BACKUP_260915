@@ -95,7 +95,6 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
       {q.new === "1" && (
         <CalDialog title="연차·휴가 신청">
           <Flash q={q} />
-      <PromoNotice me={me} />
           <ActionForm action={askLeave} className="cal-form">
             <Once />
             <LeaveForm facts={facts} today={today} back={back} />
