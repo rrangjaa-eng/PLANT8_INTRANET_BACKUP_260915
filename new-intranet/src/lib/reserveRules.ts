@@ -94,6 +94,7 @@ export const moveStateOf = (o: { noted: number; count: number; sum: number; left
 /** 「이관」 화면의 주소: 프로젝트와 이관할 항목의 지문(repo/reserve.moveGroups). 전환 전에는 프로젝트만 */
 export const moveUrl = (pro: number | null, mark?: string) => `/reserve/new?moved=${pro ?? ""}${mark ? `&line=${mark}` : ""}`;
 export const MOVE_CHANGED = "이관할 계산서 항목이 그사이 바뀌었거나 이미 이관되었습니다. 저장하지 않았습니다. 「기존 수기 입력분」에서 다시 「이관」을 눌러 주세요.";
+export const MOVE_FIX = "취소 계산서가 있거나 계산서 항목을 읽을 수 없어 이관할 수 없습니다. 「계산서 수정」에서 계산서 항목을 먼저 정리해 주세요.";
 export const MOVE_ONLY = "이관 원본 프로젝트에 계산서 항목이 남아 있습니다. 「기존 수기 입력분」의 「이관」으로 등록하거나, 「계산서 수정」이 표시되면 계산서 항목을 먼저 정리해 주세요.";
 
 export type ReserveStatus = "지정 대기" | "잔액 지정 대기" | "소진";

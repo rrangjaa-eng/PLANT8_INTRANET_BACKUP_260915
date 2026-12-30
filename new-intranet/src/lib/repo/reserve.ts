@@ -21,7 +21,7 @@ import { STALE_DELETE, verJoin, verOf } from "../ver";
 import {
   BILL_CHANGED, TARGET_CHANGED, checkAmountEdit, checkSplit, checkUse, checkUseRemoval, LAST_RESERVE, RESERVE_CLIENT_REFS, RESERVE_CLOSED, reserveLeft, reserveLeftSql,
   SAME_ASK, sameBills, sameLeft, type SameAt, type SameBill, reserveWordSql, type ReserveUse, type UseKind, type UseState,
-  BILL_GONE, MOVE_CHANGED, MOVE_ONLY, RESERVE_GONE, USE_SETTLED,
+  BILL_GONE, MOVE_CHANGED, MOVE_FIX, MOVE_ONLY, RESERVE_GONE, USE_SETTLED,
 } from "../reserveRules";
 import { getProject, updateInvoices, type Project } from "./projects";
 
@@ -331,6 +331,7 @@ export const moveGroups = (inv: InvoiceRead): MoveGroup[] => (needsFix(inv) ? []
 async function findMove(c: Db, proNum: number, mark: string) {
   const before = (await isManualReserve(proNum, c)) ? await getProject(proNum, c) : undefined;
   const inv = before && readInvoices(before);
+  if (inv && needsFix(inv)) throw new FormError(MOVE_FIX);
   const g = inv && moveGroups(inv).find((x) => x.mark === mark);
   if (!g) throw new FormError(MOVE_CHANGED);
   return { before, inv, g };

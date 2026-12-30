@@ -445,7 +445,7 @@ describe("리저브 2단계 (로컬 DB)", () => {
       expect((await moveIt(7_000, "2026-11-20", null, "", { move: m[7000] })).error).toMatch(/그사이 바뀌었거나/);
       expect([await left(), await mine()]).toEqual([["7,000"], []]);
       await lines([["7,000", "2026.11.20"], ["-3,000", "2026.12.01"]]); // 화면을 연 뒤 취소 계산서가 입력되면 취소된 금액까지 등록하지 않는다
-      expect((await move(m[7000], 7_000)).error).toMatch(/그사이 바뀌었거나/);
+      expect((await move(m[7000], 7_000)).error).toMatch(/취소 계산서가 있거나/);
       expect([await left(), await mine()]).toEqual([["7,000", "-3,000"], []]);
     });
     it("계산서 항목이 남은 프로젝트는 「계산서 등록」·「계산서 수정」에서 이관 원본으로 고를 수 없고, 항목이 없으면 고를 수 있다. 전환 전에는 1단계 동작 그대로다", async (ctx) => {

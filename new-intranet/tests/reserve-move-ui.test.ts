@@ -56,6 +56,14 @@ it("가리킨 항목이 이미 이관되었거나 바뀌었으면 등록 칸을 
   h.list = [];
   expect(await html({ moved: "3", line: "0123456789abcdef" })).toContain("이관할 항목이 없습니다");
 });
+it("화면을 연 뒤 취소 계산서가 입력되었으면 「이관할 항목이 없습니다」가 아니라 「계산서 수정」으로 보낸다", async () => {
+  h.list = [project(3, [["10,000", "2026.11.20"], ["-3,000", "2026.12.01"]])];
+  for (const q of [{ moved: "3" }, { moved: "3", line: three.groups[0].mark }] as Record<string, string>[]) {
+    const s = await html(q);
+    expect(s).toMatch(/취소 계산서가 있거나.*href="\/projects\/3\/edit"/);
+    expect([s.includes("이관할 항목이 없습니다"), s.includes('name="total"')]).toEqual([false, false]);
+  }
+});
 it("「계산서 등록」: 전환 뒤에는 계산서 항목이 없는 프로젝트만 이관 원본으로 고를 수 있고, 전환 전에는 모두 고른다", async () => {
   const picks = async (q = {}) => [...(/<select name="moved_from".*?<\/select>/.exec(await html(q))![0]).matchAll(/value="(\d+)"/g)].map((m) => m[1]);
   expect(await picks()).toEqual(["4"]);
@@ -79,6 +87,12 @@ it("「기존 수기 입력분」 표: 남은 항목이 있으면 첫 항목의 
   const all = await rows();
   expect(all.map((r) => /계산서 수정 필요|미이관|일부 미이관|이관 완료|이관할 항목 없음/.exec(r)?.[0])).toEqual(["미이관", "이관할 항목 없음", "이관 완료", "일부 미이관", "계산서 수정 필요"]);
   expect(all.map((r) => /<a class="btn mini" href="([^"]*)">([^<]*)/.exec(r)?.slice(1))).toEqual([[`/reserve/new?moved=3&amp;line=${three.groups[0].mark}`, "이관"], undefined, undefined, [expect.stringContaining("moved=6&amp;line="), "이관"], ["/projects/7/edit", "계산서 수정"]]);
+  // 이미 이관한 계산서가 나중에 취소된 프로젝트가 있을 때만 리저브를 줄이도록 안내한다
+  const hint = async () => renderToStaticMarkup((await open(await draw("list", { tab: "manual" }))) as React.ReactElement).includes("이미 이관한 계산서가 취소되었으면");
+  expect(await hint()).toBe(true);
+  h.list = h.list.slice(0, 4);
+  expect(await hint()).toBe(false);
+  h.list = [...h.list, project(7, [], 1)];
   h.after = false;
   expect((await rows()).map((r) => /<a class="btn mini" href="([^"]*)"/.exec(r)?.[1])).toEqual(["/reserve/new?moved=3", "/reserve/new?moved=4", undefined, undefined, undefined]);
 });
