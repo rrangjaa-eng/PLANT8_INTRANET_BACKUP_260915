@@ -251,7 +251,7 @@ describe("바뀐 것만 반영", () => {
     expect(await all(`SELECT DISTINCT actor_id a FROM ${D(lv, "app_audit_log")}`)).toEqual([{ a: SYSTEM_ACTOR }]);
     const notes = await all<{ kind: string; target_num: number; pro_num: number; actor_name: string; title: string; detail: string }>(`SELECT kind, target_num, pro_num, actor_name, title, detail FROM ${D(lv, "app_audit_log")} ORDER BY kind`);
     expect(notes.map((x) => ({ ...x, detail: JSON.parse(x.detail) }))).toEqual([
-      { kind: "calendar", target_num: 1, pro_num: 11, actor_name: "예전 인트라넷", title: "답사", detail: { changes: { pro_num: ["11", ""] }, note: "예전 인트라넷에서 프로젝트가 삭제되어 관련 행사 연결을 해제함" } },
+      { kind: "calendar", target_num: 1, pro_num: 11, actor_name: "예전 인트라넷", title: "답사", detail: { changes: { pro_num: ["11", ""], project: ["원장 없음", ""] }, note: "예전 인트라넷에서 프로젝트가 삭제되어 관련 행사 연결을 해제함" } },
       { kind: "payment", target_num: 21, pro_num: 12, actor_name: "예전 인트라넷", title: "P.NO 21 · 나", detail: { changes: { pay_due: ["2026.12.10", ""] }, note: "반려되었거나 승인요청이 취소되어 지급예정일을 지움" } },
       { kind: "project", target_num: 12, pro_num: 12, actor_name: "예전 인트라넷", title: "이월", detail: { changes: { carry_year: ["2027", ""] }, note: "행사 시작일이 바뀌어 이월(2027년)을 지움" } },
     ]);

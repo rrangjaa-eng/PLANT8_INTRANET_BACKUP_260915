@@ -871,7 +871,7 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
     if (liveTables.has("app_payment_note")) await dropDateReasons(c, live, snaps, audited);
     const marked = liveTables.has("app_approval_log") ? await noteApprovalChanges(c, live, snaps, runAt, liveTables.has("app_payment_file") ? (opts.lastDump ?? null) : null) : 0;
     if (marked) log(`예전 인트라넷에서 결재 상태나 대표 본인 건의 내용이 바뀐 ${marked}건을 결재 기록에 남김`);
-    out.tidied = await tidyAfterMerge(c, live, log, audited); // 방금 남긴 결재 기록까지 보고 정리한다
+    out.tidied = await tidyAfterMerge(c, live, log, audited, baseTables.has("fone_project") ? base : ""); // 방금 남긴 결재 기록까지 보고 정리한다
     const teams = liveTables.has("app_payment_team") ? await dropStaleTeams(c, live, snaps) : 0;
     if (teams) log(`팀장 승인이 예전 인트라넷에서 바뀐 페이먼트 ${teams}건의 결재 팀 기록을 지움`);
     out.tidied += teams;
@@ -1324,7 +1324,7 @@ async function markSameNames(c: PoolConnection, { live, base, stage }: MergeName
  * 회계 원장 대조표는 지우지 않는다.
  * 남아 있는 건에서 직원이 정한 값(이월·지급예정일)을 치울 때는 변경 기록에도 적는다(작업 기록만으로는 관리팀이 까닭을 볼 수 없다).
  */
-export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: string) => void, /** 변경 기록에 적을 때. 기록 표가 없으면 null */ audited: string | null): Promise<number> {
+export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: string) => void, /** 변경 기록에 적을 때. 기록 표가 없으면 null */ audited: string | null, /** 지난번에 가져온 예전 인트라넷 자료. 이미 지워진 프로젝트의 이름을 여기서 읽는다 */ base = ""): Promise<number> {
   const have = new Set(await tablesOf(c, live));
   if (!have.has("fone_project") || !have.has("QUOTATION_PAYMENT")) return 0;
   const P = t(live, "fone_project"), Q = t(live, "QUOTATION_PAYMENT");
@@ -1427,7 +1427,9 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
     for (const x of await rowsOf<{ id: number; title: string; pro_num: number }>(c, `SELECT x.id, x.title, x.pro_num FROM ${from} WHERE x.pro_num IS NOT NULL AND ${where} ORDER BY x.id`)) {
       if (!(await affected(c, `UPDATE ${from} SET x.pro_num = NULL WHERE x.id = ? AND x.pro_num = ? AND ${where}`, [x.id, x.pro_num]))) continue;
       k++;
-      if (audited) await noteAudit(c, live, audited, { kind: "calendar", action: "수정", num: x.id, pro: x.pro_num, title: x.title, detail: { changes: { pro_num: [String(x.pro_num), ""] }, note: "예전 인트라넷에서 프로젝트가 삭제되어 관련 행사 연결을 해제함" } });
+      // 번호만으로는 어느 행사였는지 알 수 없어 이름도 적는다(화면에서 지울 때와 같다)
+      const name = audited && base ? (await rowsOf<{ v: string | null }>(c, `SELECT project_name v FROM ${t(base, "fone_project")} WHERE pro_num = ?`, [x.pro_num]))[0]?.v : "";
+      if (audited) await noteAudit(c, live, audited, { kind: "calendar", action: "수정", num: x.id, pro: x.pro_num, title: x.title, detail: { changes: { pro_num: [String(x.pro_num), ""], ...(name ? { project: [name, ""] } : {}) }, note: "예전 인트라넷에서 프로젝트가 삭제되어 관련 행사 연결을 해제함" } });
     }
     if (k) log(`정리: 없어진 프로젝트를 가리키던 캘린더 일정의 연결 ${k}건`);
     n += k;

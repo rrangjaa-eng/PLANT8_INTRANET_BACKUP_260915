@@ -141,6 +141,11 @@ describe("지운 자료에 적던 것 (12-30)", () => {
     const bare = all.filter((t) => /\baction=\{remove/.test(t.open) && !kind(t, "data-drops")).map((t) => `${t.file.replace(/^src\/(app\/\(app\)\/|components\/)?/, "")} ${attrCode(t, "action")}`);
     same(bare, NO_DROPS);
   });
+  it("페이먼트의 결재 폼 가운데 입력칸이 있는 것(반려 사유, 승인의 지급예정일)에도 삭제 폼과 같은 이름이 있다", () => {
+    const pay = all.filter((t) => t.file.endsWith("PaymentButtons.tsx") && /action=\{decidePayment\}/.test(t.open));
+    expect(pay.filter((t) => /data-item=\{`pay:/.test(t.open)).length).toBe(2);
+    expect(pay.length).toBe(3); // 나머지 하나(요청 취소)는 입력칸이 없다
+  });
   it("그 이름은 고치는 폼이나 줄(data-item·견적 항목의 덩어리)에도 있다", () => {
     const items = new Set([...tsx.values()].flatMap((s) => [...s.matchAll(/data-item=\{[^`}]*`([\w-]+):/g)].map((m) => m[1])));
     items.add("line"); // 견적 항목은 줄마다 덩어리(useKeep)의 key 로 가린다
