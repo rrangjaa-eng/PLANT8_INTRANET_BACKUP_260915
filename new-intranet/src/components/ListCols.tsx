@@ -7,7 +7,7 @@
 export const LIST_COLS = {
   projects: ["no", "client", "date", "name", "team", "writer", "amt", "amt", "amt", "amt", "rate", "step", "step", "step", "step", "now", "go", "del"],
   payments: ["no", "name", "co", "date", "date", "amt", "date", "due", "writer", "step", "step", "step", "del"],
-  cards: ["no", "kind", "cate", "date", "co", "card", "writer", "writer", "date", "name", "amt", "memo", "del"],
+  cards: ["no", "kind", "cate", "used", "co", "card", "writer", "writer", "date", "name", "amt", "memo", "del"],
   carry: ["no", "name", "date", "amt", "amt", "amt", "why", "amt", "acts"],
   partners: ["no", "name", "person", "tel", "tel", "bank", "acc", "holder", "biz", "count", "acts"],
   clients: ["no", "name", "code", "count", "acts"],

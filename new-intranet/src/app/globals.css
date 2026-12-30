@@ -1016,6 +1016,7 @@ td.n.plus { color: var(--ok-text); }
   .m-cards td.m-step form, .m-cards td.m-step details.reject, .m-cards td.m-step details.reject[open] { display: block; }
   .m-cards td.m-step .btn { width: 100%; padding: 8px 4px; }
   .m-cards td.m-step .sub { display: block; margin: 0; }
+  .m-cards td .sub.reg { display: block; margin: 0; } /* 카드의 반 칸에는 사용일과 등록일이 한 줄에 들지 않는다 */
   .m-cards tbody tr > td.due:has(input) { grid-column: 1 / -1; }
   .m-cards td.due input[type=date] { width: 100%; min-width: 0; height: var(--touch); font-size: var(--f-input); padding: 6px 10px; }
   /* 바로가기 단추 4개를 한 줄에 */
@@ -1678,6 +1679,7 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-cards .c-no { width: 41px; } /* 건수를 세는 번호: 다섯 자리까지 */
   .cols-cards .c-kind { width: 34px; }
   .cols-cards .c-cate { width: calc(112px + var(--grow) * .1); }
+  .cols-cards .c-used { width: 88px; } /* 사용일 아래 「등록 2026.12.29」가 한 줄에 */
   .cols-cards .c-date { width: 71px; }
   .cols-cards .c-co { width: calc(140px + var(--grow) * .1); }
   .cols-cards .c-card { width: calc(76px + var(--grow) * .05); }
@@ -1823,6 +1825,8 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-payments .c-del { width: 58px; }
   .cols-cards .c-no { width: 39px; }
   .cols-cards .c-cate { width: 102px; }
+  .cols-cards .c-used { width: 71px; } /* 좁은 자리에서는 「등록」 뒤에서 꺾어 행사명 칸을 지킨다 */
+  .cols-cards .sub.reg { white-space: normal; }
   .cols-cards .c-co { width: 114px; }
   .cols-cards .c-memo { width: clamp(95px, 100cqw - 775px, 118px); }
   .cols-partners .c-no { width: 39px; }
