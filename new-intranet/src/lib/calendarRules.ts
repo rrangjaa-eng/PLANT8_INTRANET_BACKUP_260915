@@ -2,6 +2,7 @@
  * 캘린더 규칙 한 곳(12-30 사용자 결정). 화면(단추)과 서버(저장)가 같이 쓴다.
  *   - 종류: 일정은 누구나, 공지는 관리팀·대표, 휴일(임시공휴일·회사 휴일)은 관리팀만 추가한다.
  *   - 보이기: 공지·휴일은 모든 팀에 그대로. 행사와 일정은 관리팀·대표와 그 팀에는 그대로, 다른 팀에는 이름과 팀만 흐리게.
+ *     참여 직원으로 고른 사람에게는 다른 팀 것도 시간·참여 직원·메모까지 그대로 보인다. 프로젝트를 여는 권한과 수정·삭제는 그대로다.
  *   - 수정·삭제: 일정은 같은 팀 모두와 관리팀, 공지는 관리팀·대표, 휴일은 관리팀.
  */
 import { isAdminTeam, isCeo, isMgmt, roleOf, sameId, sameName, type Member } from "./roles";
@@ -18,8 +19,8 @@ export const calKinds = (m: Member): CalKind[] => (isAdminTeam(m) ? [...CAL_KIND
 /** 우리 팀 것인가. 팀이 없는 사람이 추가한 일정은 그 사람 것이다 */
 const mineOf = (m: Member, e: { team: string; by_id: string }) => (e.team ? sameName(e.team, roleOf(m).team) : sameId(e.by_id, m.neo_id));
 
-/** 흐리지 않게, 메모·관련 행사까지 보이는가 */
-export const seesEvent = (m: Member, e: CalOwner) => e.kind !== "일정" || isMgmt(m) || mineOf(m, e);
+/** 흐리지 않게, 메모·관련 행사까지 보이는가. joined: 참여 직원인가 */
+export const seesEvent = (m: Member, e: CalOwner, joined = false) => e.kind !== "일정" || isMgmt(m) || mineOf(m, e) || joined;
 /** 수정·삭제할 수 있는가 */
 export const editsEvent = (m: Member, e: CalOwner) => (e.kind === "일정" ? isAdminTeam(m) || mineOf(m, e) : calKinds(m).includes(e.kind));
 

@@ -1506,6 +1506,14 @@ dialog:not([open]) { display: none; }
 .cal-dialog .cal-kind label { flex-direction: row; align-items: center; gap: 5px; font-weight: 400; }
 .cal-dialog .cal-kind input { width: auto; height: auto; min-height: 0; }
 .cal-form:has([name="kind"][value="휴일"]:checked) .no-off { display: none; } /* 휴일은 하루 단위라 시간·관련 행사가 없다(서버도 받지 않는다) */
+.cal-form:has([name="kind"]:is([value="휴일"], [value="공지"]):checked) .ev-only { display: none; } /* 참여 직원은 일정에만 있다(서버도 받지 않는다) */
+/* 참여 직원 선택(MemberPick) */
+.who { min-width: 0; }
+.who ul { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; padding: 0; list-style: none; }
+.who li { display: inline-flex; align-items: center; gap: 2px; }
+.who li button { min-width: 24px; min-height: 24px; padding: 0; border: 0; background: none; color: var(--faint); font: inherit; cursor: pointer; }
+.who li button:hover { color: var(--bad-text); }
+fieldset[disabled] .who li button { display: none; }
 .cal-dialog .flash { margin-bottom: 14px; }
 .cal-dialog .cal-by { margin: 10px 0 0; color: var(--muted); }
 .cal-dialog .actions .del { margin-right: auto; }
@@ -1535,6 +1543,7 @@ dialog:not([open]) { display: none; }
   .cal-list .r b { font-weight: 600; }
   .cal-list .r.dim b { font-weight: 400; color: var(--off-fg); }
   .cal-dialog .actions .btn { flex: 1; }
+  .who li button { min-width: var(--touch); min-height: var(--touch); }
 }
 /* 고르는 칸 + 「새로 등록」 */
 .pick-add { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } /* 칸이 좁으면 단추가 아래로 내려가 이름이 가려지지 않는다 */

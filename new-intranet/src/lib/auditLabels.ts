@@ -32,7 +32,7 @@ const COMMON: Record<string, string> = {
 const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
   project: {
     client: "클라이언트 코드", client_kor: "클라이언트", client_name: "클라이언트 담당자", team: "국", subteam: "팀",
-    project_edate: "행사 시작일", project_quotation: "사전견적", project_date: "행사일", project_place: "장소", project_target: "규모",
+    project_edate: "행사 시작일", project_quotation: "사전견적", project_date: "행사일", start_time: "행사 시작 시간", end_time: "행사 종료 시간", members: "참여 직원", project_place: "장소", project_target: "규모",
     project_name: "행사명", invoice_money: "계산서 금액", invoice_date: "계산서 발행일", invoice_price: "계산서 합계", invoice_extra: "계산서 발행처·메모",
     confirm_manager: "승인요청", confirm_kuckjang: "팀장 승인", confirm_admin: "관리팀 승인", confirm_ceo: "대표 승인",
     carry_year: "이월된 해", kept_year: "「이월 안 함」으로 정한 해", ledger_rows: "회계 원장 대조표", ledger_sales: "회계 원장 매출", ledger_cost: "회계 원장 비용", ledger_memo: "대조표 비용 메모", project_appdate: "등록일", po_gbn: "PO 구분", po_number: "PO 번호", description: "비고", common_project: "공통 프로젝트",
@@ -79,7 +79,7 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
     reserve_id: "PO별 리저브 번호", kind: "종류", project: "프로젝트", state: "상태", basis: "근거",
   },
   calendar: {
-    kind: "종류", title: "제목", start_date: "시작일", end_date: "종료일", start_time: "시작 시간", end_time: "종료 시간", team: "팀", pro_num: "관련 행사 번호", project: "관련 행사", memo: "메모", by_name: "등록자",
+    kind: "종류", title: "제목", start_date: "시작일", end_date: "종료일", start_time: "시작 시간", end_time: "종료 시간", team: "팀", pro_num: "관련 행사 번호", project: "관련 행사", members: "참여 직원", memo: "메모", by_name: "등록자",
   },
   category: { cate_num: "대분류 번호", cate_title: "대분류 이름", NUM: "번호", CATE_NUM: "대분류 번호", CATE_TIT: "대분류", SUBCATE_TIT: "소분류 이름", SUBCATE_ALIGN: "순서", CATE_DIVISION: "구분", stopped: "사용 중지" },
 };

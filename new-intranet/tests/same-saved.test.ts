@@ -1,6 +1,6 @@
 /** 두 사람이 고친 것을 견줄 때 화면 글자가 아니라 저장될 값으로 견준다 (lib/sameSaved, 3차 검토 5·6) */
 import { describe, expect, it } from "vitest";
-import { sameAccount, sameAmount, sameClient, sameDates, sameField, sameInvoices, sameMoney, samePayAsk, savedInvoices } from "@/lib/sameSaved";
+import { sameAccount, sameAmount, sameClient, sameDates, sameField, sameInvoices, sameMembers, sameMoney, samePayAsk, savedInvoices } from "@/lib/sameSaved";
 import { poOf, samePo } from "@/lib/po";
 import { REASON_ETC, reasonOf } from "@/lib/reasons";
 import { BLANK, mergeRow, sameVals, tellRow } from "@/lib/lineMerge";
@@ -116,5 +116,12 @@ describe("행사 시작·종료일은 한 묶음", () => {
     const mine = { ...was, start: "2026-12-11" }, now = { ...was, end: "2026-12-10" };
     expect(mergeMine(was, mine, now, sameDates)).toEqual({ value: mine, clash: now });
     expect(mergeMine(was, was, now, sameDates)).toEqual({ value: now });
+  });
+  it("행사 시간도 날짜와 한 덩어리이고, 비운 시간과 없는 시간은 같다. 참여 직원은 고른 차례·대소문자를 가리지 않는다", () => {
+    const d = { start: "2026-12-10", end: "" };
+    expect(sameDates(d, { ...d, startTime: "", endTime: "" })).toBe(true);
+    expect(sameDates(d, { ...d, startTime: "09:00" })).toBe(false);
+    expect(sameMembers(["kim", "Lee "], ["lee", "kim"])).toBe(true);
+    expect(sameMembers(["kim"], [])).toBe(false);
   });
 });

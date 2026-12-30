@@ -26,12 +26,12 @@ type RowLike = object | null | undefined;
 
 /** 값을 남기지 않는 칸 (비밀번호) */
 const SECRET = new Set(["neo_pass", "pass_hash", "smtpPass", "pass"]);
-/** 전후 비교에서 빼는 칸: 저장할 때마다 바뀌는 시각, 사람이 읽을 수 없는 지문(묶인 항목·증빙 파일. 증빙은 올리고 뺄 때 따로 남긴다) 등 */
+/** 전후 비교에서 빼는 칸: 저장할 때마다 바뀌는 시각, 사람이 읽을 수 없는 지문(묶인 항목·증빙 파일. 증빙은 올리고 뺄 때 따로 남긴다. 행사 시간·참여 직원은 start_time·end_time·members 로 풀어 적는다) 등 */
 /* pass_ver: 비밀번호가 바뀌었는지 가리는 화면 지문용 값(repo/members PASS_VER). 비밀번호를 바꾼 사실은 note 로 남긴다 */
-const NOISE = new Set(["pass_ver", "body_lines", "body_files", "app_date", "modi_date", "enter_date", "updated_at", "write_date", "wdate"]);
+const NOISE = new Set(["pass_ver", "body_lines", "body_files", "event_extra", "app_date", "modi_date", "enter_date", "updated_at", "write_date", "wdate"]);
 const MAX_VALUE = 500;
-/** 자르지 않는 칸: 증빙 파일 이름, 계산서 발행처·메모(잘리면 어느 항목이 어떻게 바뀌었는지 알 수 없다) */
-const UNCUT = new Set([FILE_NAMES, "invoice_extra"]);
+/** 자르지 않는 칸: 증빙 파일 이름, 계산서 발행처·메모, 참여 직원(잘리면 무엇이 어떻게 바뀌었는지 알 수 없다) */
+const UNCUT = new Set([FILE_NAMES, "invoice_extra", "members"]);
 /** 계좌 칸: 업체 account_number, 페이먼트 pay_account·body_account, 나눈 계좌 account_no 등. 새 칸도 이름에 account 가 있으면 저절로 가린다 */
 export const isAccountKey = (k: string) => /account/i.test(k);
 /** 열람 기록 이름 */

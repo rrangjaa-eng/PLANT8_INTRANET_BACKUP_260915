@@ -8,6 +8,7 @@ import { idOf } from "@/lib/form";
 import { holidaysOf, weekday } from "@/lib/holidays";
 import { addMonth, calKinds, editsEvent, monthOf, placeWeek, weeksOf } from "@/lib/calendarRules";
 import { CAL_GONE, CAL_PATH, calVer, eventProjects, getEvent, linkedProject, listCalendar, type CalEvent, type CalItem } from "@/lib/repo/calendar";
+import { memberNames, memberPicks } from "@/lib/repo/eventExtra";
 import { ActionForm } from "@/components/ActionForm";
 import { CalDialog } from "@/components/CalDialog";
 import { DateInput } from "@/components/DateInput";
@@ -15,12 +16,13 @@ import { DelButton } from "@/components/DelButton";
 import { Flash } from "@/components/Flash";
 import { LinkWait } from "@/components/LinkWait";
 import { Once } from "@/components/Once";
+import { MemberPick } from "@/components/MemberPick";
 import { ProjectPick } from "@/components/ProjectPick";
 import { removeEvent, saveEvent } from "./actions";
 
 const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
 type Linked = { num: number; label: string; see: boolean } | null;
-type Win = { ev: CalEvent | null; projects: { value: string; label: string }[]; linked: Linked } | null;
+type Win = { ev: CalEvent | null; projects: { value: string; label: string }[]; linked: Linked; picks: Awaited<ReturnType<typeof memberPicks>>; names: string } | null;
 
 /**
  * 「결재·일정」의 캘린더(12-30 사용자 요청): 행사일은 프로젝트에서 바로 읽고, 직접 추가한 일정·공지·휴일을 함께 그린다. 날짜와 「오늘」은 한국 시간이다.
@@ -35,7 +37,11 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
     let win: Win = null;
     if (add || ev) {
       const p = ev?.pro_num ? await linkedProject(ev.pro_num, me, c) : null;
-      win = { ev, projects: add || (ev && editsEvent(me, ev)) ? await eventProjects(me, c) : [], linked: p && ev?.pro_num ? { num: ev.pro_num, ...p } : null };
+      const edit = add || (ev && editsEvent(me, ev)), members = ev?.members ?? [];
+      win = {
+        ev, projects: edit ? await eventProjects(me, c) : [], linked: p && ev?.pro_num ? { num: ev.pro_num, ...p } : null,
+        picks: edit ? await memberPicks(members, c) : { options: [], gone: [] }, names: edit ? "" : await memberNames(members, c),
+      };
     }
     return { items, win };
   });
@@ -98,7 +104,7 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
               {o.own.map((x) => <Link key={x.key} href={`${base}&open=${x.open}`} scroll={false}>{x.title}</Link>)}
             </h3>
             {has.map((e) => {
-              const body = <><span className="t">{e.kind === "공지" ? "공지" : e.kind === "행사" ? "행사" : e.time || (e.dim ? "" : "종일")}</span><span><b>{e.title}</b>{e.team && <span className="tm">{e.team}</span>}</span></>;
+              const body = <><span className="t">{e.kind === "공지" ? "공지" : e.kind === "행사" ? "행사" : e.time || (e.dim ? "" : "종일")}</span><span><b>{e.title}</b>{under(e) && <span className="tm">{under(e)}</span>}</span></>;
               const cls = e.dim ? "r dim" : "r", to = href(e);
               return to ? <Link key={e.key} className={cls} href={to} scroll={e.kind === "행사"}>{body}</Link> : <div key={e.key} className={cls}>{body}</div>;
             })}
@@ -112,10 +118,12 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
 /** 막대의 날짜: 「12월 10일」·「12월 10일~11일」·「12월 30일~1월 2일」 */
 const md = (d: string) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일`;
 const spanOf = ({ start, end }: CalItem) => (start === end ? md(start) : `${md(start)}~${start.slice(0, 7) === end.slice(0, 7) ? `${Number(end.slice(8))}일` : md(end)}`);
+/** 휴대폰 목록에서 이름 아래 줄: 행사는 앞 칸이 「행사」라 시간을 여기에 적는다 */
+const under = (e: CalItem) => [e.kind === "행사" && e.time, e.team].filter(Boolean).join(" · ");
 const look = (e: CalItem) => (e.dim ? "cal-dim" : e.kind === "공지" ? "cal-note" : e.kind === "행사" ? "cal-pro" : "cal-add");
 
 /** 추가(ev 없음)·수정·보기 창 */
-function EventWin({ me, win: { ev, projects, linked }, back, day, flash }: { me: Member; win: NonNullable<Win>; back: string; day: string; flash: React.ReactNode }) {
+function EventWin({ me, win: { ev, projects, linked, picks, names }, back, day, flash }: { me: Member; win: NonNullable<Win>; back: string; day: string; flash: React.ReactNode }) {
   // 바꾼 뒤에도 다룰 수 있는 종류만(repo updateEvent 와 같은 규칙)
   const name = ev?.kind ?? "일정", kinds = calKinds(me).filter((k) => !ev || k === ev.kind || editsEvent(me, { ...ev, kind: k }));
   const go = linked?.see && <Link href={`/projects/${linked.num}`}>관련 행사 보기</Link>;
@@ -129,6 +137,7 @@ function EventWin({ me, win: { ev, projects, linked }, back, day, flash }: { me:
           {line("날짜", ev.end_date === ev.start_date ? showDate(ev.start_date) : `${showDate(ev.start_date)}~${showDate(ev.end_date)}`)}
           {line("시간", ev.start_time && `${ev.start_time}${ev.end_time && `~${ev.end_time}`}`)}
           {line("관련 행사", linked?.label, true)}
+          {line("참여 직원", names, true)}
           {line("메모", ev.memo && <span className="pre">{ev.memo}</span>, true)}
           {line("등록자", ev.by_name)}
         </div>
@@ -156,6 +165,7 @@ function EventWin({ me, win: { ev, projects, linked }, back, day, flash }: { me:
           <label className="no-off">시작 시간 (선택)<input type="time" name="start_time" data-together="times" defaultValue={ev?.start_time} /></label>
           <label className="no-off">종료 시간 (선택)<input type="time" name="end_time" data-together="times" defaultValue={ev?.end_time} /></label>
           <label className="w no-off">관련 행사 (선택)<ProjectPick name="pro_num" label="관련 행사" options={options} defaultValue={ev?.pro_num ? String(ev.pro_num) : ""} empty="없음" /></label>
+          {kinds.includes("일정") && <MemberPick className="w ev-only" saved={ev?.members ?? []} {...picks} />}
           <label className="w">메모 (선택)<textarea name="memo" rows={2} maxLength={500} defaultValue={ev?.memo} /></label>
         </div>
         {ev && <p className="cal-by">등록자 {ev.by_name}{go && <> · {go}</>}</p>}

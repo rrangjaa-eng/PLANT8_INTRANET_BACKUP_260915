@@ -10,15 +10,11 @@ import { firstTime, run } from "@/lib/action";
 import { keepResult } from "@/lib/once";
 import { audit } from "@/lib/audit";
 import { isoOf, parseYmd } from "@/lib/dates";
+import { readTimes } from "@/lib/eventTime";
+import { readMembers } from "@/lib/repo/eventExtra";
 import { CAL_KINDS, type CalKind } from "@/lib/calendarRules";
 import { CAL_GONE, CAL_PATH, calLog, deleteEvent, insertEvent, updateEvent, type CalInput } from "@/lib/repo/calendar";
 
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-function timeOf(fd: FormData, k: string, label: string): string {
-  const v = str(fd, k, 8).slice(0, 5);
-  if (v && !TIME.test(v)) throw new FormError(`${label}을 다시 입력해 주세요.`);
-  return v;
-}
 function inputOf(fd: FormData): CalInput {
   const kind = (str(fd, "kind", 10) || "일정") as CalKind;
   if (!CAL_KINDS.includes(kind)) throw new FormError("종류를 다시 선택해 주세요.");
@@ -29,11 +25,9 @@ function inputOf(fd: FormData): CalInput {
   const start_date = isoOf(a), end_date = isoOf(b);
   if (end_date < start_date) throw new FormError("종료일이 시작일보다 빠릅니다.");
   // 휴일은 하루 단위라 시간·관련 행사 칸이 화면에 없다
-  if (kind === "휴일") return { kind, title, start_date, end_date, start_time: "", end_time: "", pro_num: null, memo: text(fd, "memo", 500, "메모") };
-  const start_time = timeOf(fd, "start_time", "시작 시간"), end_time = timeOf(fd, "end_time", "종료 시간");
-  if (end_time && !start_time) throw new FormError("시작 시간을 입력해 주세요.");
-  if (end_time && start_date === end_date && end_time < start_time) throw new FormError("종료 시간이 시작 시간보다 빠릅니다.");
-  return { kind, title, start_date, end_date, start_time, end_time, pro_num: idOf(fd.get("pro_num")) || null, memo: text(fd, "memo", 500, "메모") };
+  if (kind === "휴일") return { kind, title, start_date, end_date, start_time: "", end_time: "", pro_num: null, memo: text(fd, "memo", 500, "메모"), members: [] };
+  // 공지는 모든 팀에 보여 참여 직원 칸이 화면에 없다
+  return { kind, title, start_date, end_date, ...readTimes(fd, start_date === end_date), pro_num: idOf(fd.get("pro_num")) || null, memo: text(fd, "memo", 500, "메모"), members: kind === "일정" ? readMembers(fd) : [] };
 }
 /** 저장한 일정이 보이는 달로 */
 const monthPath = (day: string) => `${CAL_PATH}&ym=${day.slice(0, 7)}`;

@@ -8,7 +8,7 @@ import { splitInvoiceAmount, typedAmount } from "./money";
 import { listCode } from "./projectCode";
 import { reasonShown, type Reason } from "./reasons";
 import { linesOf } from "./textLines";
-import { sameName } from "./roles";
+import { nameKey, sameName } from "./roles";
 
 export const sameText = (a: string, b: string) => a.trim() === b.trim();
 /** 금액: 쉼표·빈칸(0) 차이는 같은 값. 숫자로 읽을 수 없는 글은 글자가 같을 때만 같다 */
@@ -51,9 +51,12 @@ export type PayAsk = { date: string; raw?: string } & Reason;
 /** 날짜가 없으면 사유는 저장되지 않는다. 직접 적은 글은 「기타」를 골랐을 때만 저장된다 */
 export const samePayAsk = (a: PayAsk, b: PayAsk) => a.date === b.date && (a.raw ?? "") === (b.raw ?? "") && (!a.date || sameText(reasonShown(a), reasonShown(b)));
 
-/** 행사 시작·종료일 */
-export type DatePair = { start: string; end: string };
-export const sameDates = (a: DatePair, b: DatePair) => a.start === b.start && a.end === b.end;
+/** 행사 시작·종료일과 시간. 시간은 선택 입력이라 없을 수 있다 */
+export type DatePair = { start: string; end: string; startTime?: string; endTime?: string };
+export const sameDates = (a: DatePair, b: DatePair) => a.start === b.start && a.end === b.end && (a.startTime ?? "") === (b.startTime ?? "") && (a.endTime ?? "") === (b.endTime ?? "");
+
+/** 참여 직원 아이디들. 고른 차례는 저장되지 않는다 */
+export const sameMembers = (a: string[], b: string[]) => a.map(nameKey).sort().join("\n") === b.map(nameKey).sort().join("\n");
 
 /** raw: 날짜로 읽을 수 없는 옛 발행일. alone: 저장된 줄에 금액 없이 그 글만 있었다 */
 export type InvoiceRow = { money: string; date: string; raw?: string; alone?: boolean; issuer?: string; memo?: string };
