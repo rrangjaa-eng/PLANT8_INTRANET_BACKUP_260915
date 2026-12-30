@@ -36,7 +36,7 @@ import type { Member } from "@/lib/roles";
 import { DEFAULT_REJECT_REASONS, REASON_ETC } from "@/lib/reasons";
 import { OLD_INTRANET_ACTION, projectActions, REQUEST_AGAIN, type ProjectAction } from "@/lib/rules";
 import { ROUND_FIELD, roundSql } from "@/lib/round";
-import { approvalLog, approvalStepLabel, deleteProject, getProject, insertProject, listProjects, logApproval, projectDeleteSeen, projectSeen, setProjectFlag } from "@/lib/repo/projects";
+import { approvalLog, approvalStepLabel, deleteProject, getProject, insertProject, listProjects, logApproval, projectDeleteSeen, projectSeen, setProjectFlag, updateProject } from "@/lib/repo/projects";
 import { insertLine } from "@/lib/repo/lines";
 import { CARD_VER, cardDeleteSeen, deleteCardUse, getCardUse, insertCardUses, updateCardUse } from "@/lib/repo/cards";
 import { STALE_DELETE, verOf } from "@/lib/ver";
@@ -186,12 +186,21 @@ describe("프로젝트 승인은 잠근 뒤 지금 규칙으로 다시 본다", 
     // 팀장이 승인한 뒤에도 요청 때의 사유가 보인다
     expect(await setProjectFlag(pro, "leader", lead, await seenOf(pro), await roundOf(pro))).toBe(true);
     expect(await row()).toMatchObject({ po_reason: "구두 발주", last_action: "leader" });
+    // 예전 인트라넷에서 다시 올라온 요청에는 사유가 없다: 가져오기가 적은 「승인요청」을 사유로 읽지 않는다
+    await logApproval("project", pro, pro, OLD_INTRANET_ACTION, staff, REQUEST_AGAIN);
+    expect(await row()).toMatchObject({ po_reason: null });
     await flags(pro, "NNNN");
     await exec("UPDATE fone_project SET po_gbn = 'Y', po_number = 'KA-1, KA-2' WHERE pro_num = ?", [pro]);
     try {
       await approve(staff, "manager", { po_reason: "그사이 번호가 들어옴" });
       expect(await flagsOf(pro)).toBe("YNNN");
       expect((await approvalLog("project", pro)).at(-1)?.reason).toBeNull();
+      // 요청한 뒤 번호를 모두 지우는 저장은 막는다: 받으면 사유 없는 「없음」이 결재된다
+      const p = (await getProject(pro))!, v = { client: p.client!, client_kor: "", client_name: "", team: "", subteam: p.subteam!, project_quotation: 0, start_date: "", end_date: "", project_place: "", project_target: "",
+        project_name: "__알행사", description: "", common_project: "team" };
+      await expect(updateProject(pro, verOf(p, PROJECT_VER), { ...v, po_gbn: "N", po_number: "" }, null, staff)).rejects.toThrow("「없음」으로 바꿀 수 없습니다");
+      await updateProject(pro, verOf(p, PROJECT_VER), { ...v, po_gbn: "Y", po_number: "KA-3" }, null, staff);
+      expect((await getProject(pro))?.po_number).toBe("KA-3");
     } finally {
       await exec("UPDATE fone_project SET po_gbn = 'N', po_number = '' WHERE pro_num = ?", [pro]);
       await flags(pro, "NNNN");

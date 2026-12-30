@@ -1274,6 +1274,8 @@ td.n.plus { color: var(--ok-text); }
   .m-page .form-grid fieldset { border-radius: var(--r); padding: 10px 12px; }
   .m-page .form-grid fieldset.form-grid > .filters { width: 100%; }
   .m-page .form-grid fieldset:is(.form-grid, .fields), .m-page .card-use > fieldset { padding: 0; } /* 바탕도 선도 없는 묶음은 들이지 않는다(칸의 왼쪽 줄이 어긋났다) */
+  .m-page .form-grid .po-head > label.inline { flex: none; }
+  .main .po-nos > span { flex-basis: 100%; }
   .m-page .form-grid label.inline { align-items: center; gap: 8px; min-height: var(--touch); font-size: var(--f-mbtn); font-weight: 400; flex-basis: 100%; }
   .m-page table.entry, .m-page table.entry tbody { display: block; }
   .m-page table.entry thead { display: none; }
@@ -1799,6 +1801,7 @@ dialog:not([open]) { display: none; }
 .po-nos > span { flex: 1 1 130px; min-width: 0; display: flex; align-items: center; }
 .po-nos > span > input { flex: 1; min-width: 0; }
 .po-nos > .btn { flex: none; }
+.po-head > * { flex: none; }
 :is(.po-nos > span, .mpick li) > button { min-width: 24px; min-height: 24px; padding: 0; border: 0; background: none; color: var(--faint); font: inherit; cursor: pointer; }
 :is(.po-nos > span, .mpick li) > button:hover { color: var(--bad-text); }
 @media print { .po-nos button { display: none; } }

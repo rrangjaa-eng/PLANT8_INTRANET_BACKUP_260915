@@ -12,7 +12,7 @@ const routes = walk(APP).filter((f) => /[\\/](page\.tsx|route\.ts)$/.test(f))
 const tops = new Set(routes.map((r) => r[0]).filter(Boolean));
 /** 주소의 한 도막이 ${…} 면 값(null)이다. 도막 끝에 붙은 ${qs(…)} 같은 물음표 뒤 조건은 뺀다 */
 const HOLE = "\u0000";
-const partsOf = (url: string) => url.split(/[?#]/)[0].split("/").slice(1).map((s) => (s === HOLE ? null : s.replaceAll(HOLE, ""))).filter((s) => s !== "");
+const partsOf = (url: string) => url.split(/[?#]/)[0].split("/").slice(1).map((s) => (/^\u0000+$/.test(s) ? null : s.replaceAll(HOLE, ""))).filter((s) => s !== "");
 const exists = (url: string) => {
   const p = partsOf(url);
   return routes.some((r) => r.length === p.length && r.every((s, i) => s === null || s === p[i]));
@@ -34,6 +34,7 @@ describe("안쪽 주소", () => {
     expect(exists(`/projects/${HOLE}/lines`)).toBe(true);
     expect(exists(`/projects/${HOLE}`)).toBe(false);
     expect(exists("/projects")).toBe(true);
+    expect(exists(`/projects/${HOLE}${HOLE}`)).toBe(false); // 번호 뒤에 붙은 조건까지 구멍이어도 값 한 도막이다
   });
   it("화면·저장 동작에 적은 주소는 모두 실제로 있다", () => {
     const bad: string[] = [];

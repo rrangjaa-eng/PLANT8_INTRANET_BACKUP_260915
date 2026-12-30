@@ -104,6 +104,23 @@ describe("PO 번호·「없음」 다시 채우기", () => {
     tick(a, false);
     expect(poNow(a)).toEqual(["Y", ""]);
   });
+  it("되채운 번호도 「없음」을 켰다 끄면 돌아온다", () => {
+    const a = open(PoFields, po("Y", "KA-1"));
+    a.type("po_number", "KA-9");
+    const b = open(PoFields, po("Y", "KA-1"));
+    b.refill(a.kept());
+    tick(b, true);
+    tick(b, false);
+    expect(poNow(b)).toEqual(["Y", "KA-9"]);
+  });
+  it("여러 번호를 붙여 넣으면 선택한 글자는 바뀌고, 커서만 있으면 적힌 번호가 남는다", () => {
+    const paste = (x: Parameters<typeof nosOf>[0], from: number, to: number) => nosOf(x)[0].props.onPaste({ clipboardData: { getData: () => "KB-1, KB-2" }, preventDefault() {}, currentTarget: { selectionStart: from, selectionEnd: to } });
+    const a = open(PoFields, po("Y", "KA-1")), b = open(PoFields, po("Y", "KA-1"));
+    paste(a, 0, 4);
+    expect(nosOf(a).map((e) => e.props.value)).toEqual(["KB-1", "KB-2"]);
+    paste(b, 4, 4);
+    expect(nosOf(b).map((e) => e.props.value)).toEqual(["KA-1", "KB-1", "KB-2"]);
+  });
   it("고치면 그 폼을 적던 폼으로 알리고, 저장이 끝나면 보관할 것이 없다", () => {
     const told: unknown[] = [];
     window.addEventListener(EDITED, (e) => told.push((e as CustomEvent).detail));

@@ -69,12 +69,12 @@ export async function leaveBooks(ids?: readonly string[], c: Db = pool()): Promi
 export const leaveBook = async (neoId: string, c: Db = pool()): Promise<LeaveBook> => (await leaveBooks([neoId], c))(neoId);
 const keysOf = (b: LeaveBook) => new Set(b.lots.map((l) => l.grant_key ?? ""));
 /**
- * 때가 됐는데 아직 부여하지 않은 연차. 이 메뉴에서 세기 시작한 날(기준일, 없으면 처음 부여한 날)에 쓸 수 있던 것은 사용 기한이 지나도 센다:
+ * 때가 됐는데 아직 부여하지 않은 연차. 이 메뉴에서 세기 시작한 날(기준일, 없으면 처음 부여한 날과 가장 이른 사용일·공제일 가운데 빠른 날)에 쓸 수 있던 것은 사용 기한이 지나도 센다:
  * 부여했다면 장부에 남았을 줄이라, 빼면 부여를 언제 누르는지에 따라 남은 연차가 달라진다(12-31 재검토). 그날 전에 끝난 것은 쓴 일수를 모르므로 세지 않는다
  */
 const pendingOf = (b: LeaveBook, today: string): (Grant & { key: string })[] => {
   if (!b.hire_date) return [];
-  const since = b.start_date ?? b.lots.filter((l) => l.kind === "부여").map((l) => l.created_at.slice(0, 10)).sort()[0];
+  const since = b.start_date ?? [...b.lots.filter((l) => l.kind === "부여").map((l) => l.created_at.slice(0, 10)), ...[...usesOf(b.taken), ...cutsOf(b)].map((u) => u.date)].sort()[0];
   return grantsDue(b.hire_date, b.start_date, today, keysOf(b)).filter((g) => today <= g.to || (!!since && since <= g.to));
 };
 /**

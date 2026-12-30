@@ -518,6 +518,8 @@ describe("PO 두 칸과 항목 순서", () => {
       [4, [null, null], ["Y", "C"], ["N", ""], ["Y", "C"]], // 빈 값끼리는 같다
       [5, ["N", ""], ["N", "D"], ["Y", "D"], ["Y", "D"]], // 양쪽에서 같은 번호를 적음
       [6, ["Y", "E"], ["Y", "E"], ["Y", "F"], ["Y", "F"]], // 새 쪽만 고침
+      [7, ["Y", "G-1 ,,  G-2,"], ["Y", "G-3"], ["Y", "G-1, G-2"], ["Y", "G-3"]], // 새 쪽은 저장하며 쉼표 모양만 고침 → 옛 쪽 수정을 받음
+      [8, ["N", " , "], ["Y", "H"], ["N", ""], ["Y", "H"]], // 쉼표뿐인 칸은 번호가 없는 것이다
     ];
     for (const [i, base, stage, live] of cases)
       for (const [d, v] of [[names.base, base], [names.stage, stage], [names.live, live]] as const)

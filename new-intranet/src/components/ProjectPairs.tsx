@@ -33,9 +33,7 @@ export function PoFields({ saved }: { saved: Po }) {
   const last = useRef(load(saved).po_number);
   const none = !yes(val.po_gbn), nos = none ? [""] : val.po_number.split(","), empty = !poList(val.po_number).length;
   const put = (list: string[]) => {
-    const v = list.join(",");
-    last.current = v;
-    setVal({ ...PO_ASK, po_number: v });
+    setVal({ ...PO_ASK, po_number: list.join(",") });
   };
   /** 칸이 늘거나 준 뒤 커서를 둘 자리. 새 칸은 다시 그려진 다음에 생긴다 */
   const go = useRef<number | null>(null);
@@ -51,7 +49,10 @@ export function PoFields({ saved }: { saved: Po }) {
       <input type="hidden" ref={box as React.Ref<HTMLInputElement>} />
       <div className="po-head">
         <FieldName req>PO 번호</FieldName>
-        <label className="inline"><input type="checkbox" name="po_gbn" value="N" checked={none} onChange={(e) => setVal(e.target.checked ? poOf("N", "") : { ...PO_ASK, po_number: last.current })} />없음</label>
+        <label className="inline"><input type="checkbox" name="po_gbn" value="N" checked={none} onChange={(e) => {
+          if (e.target.checked) last.current = val.po_number;
+          setVal(e.target.checked ? poOf("N", "") : { ...PO_ASK, po_number: last.current });
+        }} />없음</label>
       </div>
       <div className="po-nos">
         {nos.map((n, i) => (
@@ -61,7 +62,8 @@ export function PoFields({ saved }: { saved: Po }) {
                 const t = e.clipboardData.getData("text");
                 if (!/[,\n\t]/.test(t.trim())) return;
                 e.preventDefault();
-                put([...nos.slice(0, i), ...[n, ...poList(t.replace(/[\n\t]+/g, ","))].filter((x) => x.trim()), ...nos.slice(i + 1)]);
+                const { selectionStart: from, selectionEnd: to } = e.currentTarget; // 선택한 글자는 붙여 넣은 번호로 바뀐다
+                put([...nos.slice(0, i), ...[n.slice(0, from ?? n.length), ...poList(t.replace(/[\n\t]+/g, ",")), n.slice(to ?? n.length)].filter((x) => x.trim()), ...nos.slice(i + 1)]);
               }}
               onChange={(e) => { put(nos.map((x, k) => (k === i ? e.target.value : x))); if (e.target.value.includes(",")) focus(i + 1); /* 쉼표를 적으면 다음 칸으로 */ }} />
             {nos.length > 1 && <button type="button" aria-label={`PO 번호 ${i + 1} 제외`} title="제외" onClick={() => { put(nos.filter((_, k) => k !== i)); focus(i); }}>×</button>}

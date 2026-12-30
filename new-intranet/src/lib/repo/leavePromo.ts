@@ -123,8 +123,8 @@ export async function promoBoard(c: Db = pool(), today = kstTodayIso(), only?: n
   const side = (s: typeof one, or: PromoWindow): PromoSide => ({ rows: s.rows, missed: s.missed, window: pick(s, or) });
   return { first: side(one, next), second: side(two, secondWindow("정기", `${end}-12-31`, next.from, off)), off: [...off] };
 }
-/** 「사용촉진」 탭의 숫자: 지금 보낼 문서의 수(부여 전인 직원은 아직 보낼 수 없어 세지 않는다). 메뉴가 열려 있는 화면에서만 부른다 */
-export const promoCount = async (c: Db = pool(), today = kstTodayIso()) => { const b = await promoBoard(c, today); return [...b.first.rows, ...b.second.rows].filter((r) => !r.due).length; };
+/** 「사용촉진」 탭의 숫자: 지금 보낼 문서의 수. 1차는 부여 전이면 세지 않는다(부여할 것은 직원별 연차가 알린다). 2차는 발송 기한이 정해져 있어 부여가 남아 막힌 것도 센다. 메뉴가 열려 있는 화면에서만 부른다 */
+export const promoCount = async (c: Db = pool(), today = kstTodayIso()) => { const b = await promoBoard(c, today); return b.first.rows.filter((r) => !r.due).length + b.second.rows.length; };
 
 /** 직원이 할 일(다음 할 일 칸과 직원 화면이 같이 쓴다). reply: 회신 기한, late: 정하지 않은 채 그 기한이 지났는가 */
 export type SentPaper = FullPaper & { undecided: number; missed: number; planQ: number; next: "" | "종이로 전달" | "제출 대기" | "2차 발송" | "날짜 변경 대기" | "기한 지남"; reply: string | null; late: boolean };

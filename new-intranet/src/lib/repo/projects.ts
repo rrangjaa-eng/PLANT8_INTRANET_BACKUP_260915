@@ -11,13 +11,13 @@ import { yearList } from "../settingsRules";
 import { cmpYmd, kstTodayIso, parseYmd, dotOf, isoOf } from "../dates";
 import { cardEventOf } from "../cardKinds";
 import { FormError, StaleForm } from "../form";
-import { notYesSql, yesSql } from "../flags";
+import { notYesSql, yes, yesSql } from "../flags";
 import { anyOf, eventEndSql, likeOf, looseIs, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
 import { invoiceExtra, invoiceExtraSql, invoiceRecord, invoiceTotalOf, invoiceTotalSql, readInvoices, type InvoiceItem } from "../invoices";
 import { yearSql } from "./extraTables";
 import { originOf } from "../origin";
 import { busyText, nowLocked, sameVer, STALE_DELETE, verJoin, verOf } from "../ver";
-import { PO_ASK, PO_REASON, poList, poOf, samePo } from "../po";
+import { PO_ASK, PO_KEEP, PO_REASON, poList, poOf, samePo } from "../po";
 import { josa } from "../josa";
 import { won } from "../money";
 import { holdActing } from "../actorRole";
@@ -216,8 +216,8 @@ export const PROJECT_SORT: Record<string, string> = {
 export const projectScope = (m: Member) => where({}, m, "p");
 
 const PROJECT_REQUESTED_SQL = `(SELECT MAX(LQ.created_at) FROM app_approval_log LQ WHERE LQ.target = 'project' AND LQ.target_num = p.pro_num AND ${isRequestSql("project", "LQ.")})`;
-/** 마지막 승인요청에 적은 PO 없음 사유 */
-const PO_REASON_SQL = PROJECT_REQUESTED_SQL.replace("MAX(LQ.created_at)", "LQ.reason").replace(/\)$/, " ORDER BY LQ.id DESC LIMIT 1)");
+/** 마지막 승인요청에 적은 PO 없음 사유. 예전 인트라넷에서 올라온 요청의 사유 칸은 가져오기가 적은 글(REQUEST_AGAIN)이라 읽지 않는다 */
+const PO_REASON_SQL = `(SELECT CASE WHEN LP.action = 'manager' THEN LP.reason END FROM app_approval_log LP WHERE LP.target = 'project' AND LP.target_num = p.pro_num AND ${isRequestSql("project", "LP.")} ORDER BY LP.id DESC LIMIT 1)`;
 PROJECT_SORT.req = PROJECT_REQUESTED_SQL;
 /** 결재 대기의 처음 차례: 오래 기다린 것부터. 요청한 때를 모르는 옛 건은 그보다 앞이다 */
 export const PROJECT_QUEUE_ORDER = `${PROJECT_REQUESTED_SQL} ASC, p.pro_num ASC`;
@@ -505,6 +505,7 @@ export async function updateProject(
       if (actor && !isMgmt(actor) && projectLocked(p)) throw new FormError(`그사이 ${lockedProject(p)}라 수정할 수 없습니다. 화면을 새로 불러와 확인해 주세요.`);
     } });
     await listed(v.subteam, cur.subteam);
+    if (yes(cur.confirm_manager) && poList(cur.po_number).length && !poList(v.po_number).length) throw new FormError(PO_KEEP);
     // 옛 3자리 번호([131])도 번호로 보고 그대로 둔다
     const code = listCode(cur?.project_name).code;
     const name = composeName(code, listCode(v.project_name).rest);

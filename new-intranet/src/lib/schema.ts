@@ -150,16 +150,49 @@ async function addMissing(run: (sql: string, params?: unknown[]) => Promise<unkn
 }
 
 /**
+ * 옛 표에서 넓혀 쓰는 칸. 예전 인트라넷 표는 원래 폭이라, 옛 표를 다시 들인 뒤에는 다시 맞춘다.
+ *   fitOldTables 가 부른다.
+ *   QUOTATION_PAYMENT.quo_num: 한 요청서에 묶은 줄 번호를 쉼표로 잇는 칸. 원래 45자라 새 번호(7자리)는 5줄까지만 들어갔다.
+ *   fone_project.po_number: PO 번호 여러 개를 쉼표로 잇는 칸(po.poJoin). 원래 45자는 번호 하나의 폭이다.
+ * sql/017_widen_quo_num.sql·sql/116_widen_po_number.sql 도 같은 일을 한다(기록상 처음 한 번). 폭 값은 여기 한 곳(WIDENED)과 그 파일이 같아야 한다(시험이 대조).
+ */
+export const QUO_NUM_LEN = 255;
+export const WIDENED = [
+  { table: "QUOTATION_PAYMENT", col: "quo_num", len: QUO_NUM_LEN, file: "017_widen_quo_num.sql" },
+  { table: "fone_project", col: "po_number", len: PO_NUMBER_LEN, file: "116_widen_po_number.sql" },
+] as const;
+type Run = (sql: string, params?: unknown[]) => Promise<unknown>;
+/**
+ * 칸 하나를 넓힌다. 넓혔으면 전의 폭, 이미 넓거나 표가 없으면 0. run 은 한 연결이어야 한다.
+ * 글자 칸을 45자에서 255자로 넓히면 DB 가 표를 통째로 다시 쓰면서 다른 칸까지 검사한다. 예전 인트라넷 표에는 빈 날짜(0000-00-00)가 있고
+ * 그것을 비우는 일(zeroDatesToNull)은 전환·첫 설치 모두 이보다 뒤라, 엄격 검사 그대로면 여기서 멈춘다(2026-12-31 확인 검토). 다시 쓰는 동안만 빈 날짜 검사를 끈다
+ */
+async function widenColumn(run: Run, { table, col, len }: (typeof WIDENED)[number]): Promise<number> {
+  const now = Number(rowsOf(await run("SELECT CHARACTER_MAXIMUM_LENGTH n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?", [table, col]))[0]?.n ?? 0);
+  if (!now || now >= len) return 0;
+  const mode = String(rowsOf(await run("SELECT @@SESSION.sql_mode mode"))[0]?.mode ?? "");
+  await run("SET SESSION sql_mode = ?", [mode.split(",").filter((m) => !["NO_ZERO_DATE", "NO_ZERO_IN_DATE", "TRADITIONAL"].includes(m)).join(",")]);
+  try {
+    await run(`ALTER TABLE ${table} MODIFY ${col} VARCHAR(${len}) DEFAULT NULL`);
+  } finally {
+    await run("SET SESSION sql_mode = ?", [mode]);
+  }
+  return now;
+}
+
+/**
  * 이름 바꾸기·옮기기처럼 「없으면 더함」으로는 이어지지 않는 파일: 도중에 끊긴 모습이면 처음 모습으로 돌려놓고 파일을 처음부터 다시 돌린다.
  * 이미 합쳐진 sql 파일은 고칠 수 없어 여기에 둔다. 기록(app_migration)이 없는 파일에만 부르므로 끝난 DB 에는 닿지 않는다.
  */
-const BEFORE_FILE: Record<string, (run: (sql: string) => Promise<unknown>) => Promise<void>> = {
+export const BEFORE_FILE: Record<string, (run: Run) => Promise<unknown>> = {
   // 옛 표를 …_old 로 옮긴 뒤 끊기면, 다시 돌 때 옛 표가 없는 것으로 보고 떠 둔 업체 계좌를 옮기지 않았다
   "020_partner_account_keep.sql": async (run) => {
     if (!rowsOf(await run("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'app_partner_account_keep_old'")).length) return;
     await run("DROP TABLE IF EXISTS app_partner_account_keep");
     await run("RENAME TABLE app_partner_account_keep_old TO app_partner_account_keep");
   },
+  // 옛 표의 칸을 넓히는 파일(017·116): 빈 날짜가 든 표에서도 되게 먼저 넓힌다(widenColumn). 파일은 이미 넓은 칸을 보고 지나간다
+  ...Object.fromEntries(WIDENED.map((w) => [w.file, (run: Run) => widenColumn(run, w)])),
 };
 
 type Queryable = Pool | PoolConnection | Connection;
@@ -312,25 +345,17 @@ export async function ensureOldIndexes(db: Queryable, log: (m: string) => void =
   }
 }
 
-/**
- * 옛 표에서 넓혀 쓰는 칸. 예전 인트라넷 표는 원래 폭이라, 옛 표를 다시 들인 뒤에는 다시 맞춘다.
- *   fitOldTables 가 부른다.
- *   QUOTATION_PAYMENT.quo_num: 한 요청서에 묶은 줄 번호를 쉼표로 잇는 칸. 원래 45자라 새 번호(7자리)는 5줄까지만 들어갔다.
- *   fone_project.po_number: PO 번호 여러 개를 쉼표로 잇는 칸(po.poJoin). 원래 45자는 번호 하나의 폭이다.
- * sql/017_widen_quo_num.sql·sql/116_widen_po_number.sql 도 같은 일을 한다(기록상 처음 한 번). 폭 값은 여기 한 곳(WIDENED)과 그 파일이 같아야 한다(시험이 대조).
- */
-export const QUO_NUM_LEN = 255;
-export const WIDENED = [
-  { table: "QUOTATION_PAYMENT", col: "quo_num", len: QUO_NUM_LEN, file: "017_widen_quo_num.sql" },
-  { table: "fone_project", col: "po_number", len: PO_NUMBER_LEN, file: "116_widen_po_number.sql" },
-] as const;
+/** 넓혀 쓰는 칸(WIDENED)을 모두 맞춘다 */
 export async function widenOldColumns(db: Queryable, log: (m: string) => void = () => {}) {
-  for (const { table, col, len } of WIDENED) {
-    const out = rowsOf(await q(db, "SELECT CHARACTER_MAXIMUM_LENGTH n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?", [table, col]));
-    const now = Number(out[0]?.n ?? 0);
-    if (!now || now >= len) continue;
-    await q(db, `ALTER TABLE ${table} MODIFY ${col} VARCHAR(${len}) DEFAULT NULL`);
-    log(`칸 넓힘: ${table}.${col} ${now} → ${len}자`);
+  // 접속 설정을 잠시 바꾸므로 한 연결로 한다
+  const conn = "getConnection" in db ? await db.getConnection() : db;
+  try {
+    for (const w of WIDENED) {
+      const was = await widenColumn((sql, params) => q(conn, sql, params), w);
+      if (was) log(`칸 넓힘: ${w.table}.${w.col} ${was} → ${w.len}자`);
+    }
+  } finally {
+    if (conn !== db) (conn as PoolConnection).release();
   }
 }
 

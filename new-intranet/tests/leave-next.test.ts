@@ -109,6 +109,22 @@ describe("부여를 누르는 때와 상관없이 같은 일수", () => {
     await expect(ask(staff, input("연차", workDays(`${y - 1}-11-01`, `${y - 1}-11-30`)[0]))).rejects.toThrow("부족합니다");
     expect(dueOf(await book())).toEqual([]);
   });
+  it("입사일만 입력한 직원이 미리 신청해 쓴 뒤 처음 부여해도, 부여한 날이 매월분 기한 앞이든 뒤든 같다", async () => {
+    const got = [];
+    for (const day of [`${y}-07-31`, `${y}-08-01`]) {
+      await clean();
+      for (const m of all) await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?, ?, '', ?, ?, 1)", [m.neo_id, m.neo_name, m.neo_subteam, m.neo_manager]);
+      at(`${y - 1}-12-20`);
+      await startLeave(adm, staff.neo_id, { hire_date: `${y - 1}-08-01`, start_date: null, lefts: [] }, bookVer(await book()), none);
+      const [id] = await ask(staff, input("연차", workDays(`${y}-01-04`, `${y}-01-31`)[0]));
+      await yes(id);
+      at(day);
+      await give(`Y${y}`);
+      at(`${y}-08-02`);
+      got.push(balance(await book()));
+    }
+    expect(got[1]).toEqual(got[0]);
+  });
   it("부여 전인 연차가 있으면 그 직원의 촉진 문서는 1차·2차 모두 보낼 수 없고, 정기분 일수는 부여한 뒤와 같다", async () => {
     await first();
     at(`${y}-07-05`);
@@ -124,9 +140,11 @@ describe("부여를 누르는 때와 상관없이 같은 일수", () => {
     await readPaper(staff, sent[0].id, none);
     at(`${y}-07-22`);
     expect(await row("second")).toMatchObject({ due: false, q: 4 * DAY });
+    const tabs = await promoCount();
     await exec("DELETE FROM app_leave_lot WHERE neo_id = ? AND grant_key = 'M11'", [staff.neo_id]);
     const held = await row("second");
     expect(held).toMatchObject({ due: true, ready: false, q: 4 * DAY });
+    expect(await promoCount()).toBe(tabs); // 부여가 남아 막힌 2차도 탭 숫자에 남는다: 발송 기한은 그대로 지나간다
     await expect(saveCompanyDays(adm, pick(held), [], none)).rejects.toThrow("그사이");
   });
   it("신청서의 부여와 사용은 신청한 때 그대로다: 그 뒤 입사일을 바로잡아도 「신청 전 사용」이 생기지 않는다", async () => {
