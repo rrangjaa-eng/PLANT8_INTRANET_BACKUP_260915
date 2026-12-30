@@ -71,6 +71,7 @@
   --bone: #e6ebf1;        /* 불러오는 동안 글자 자리 */
   --bone-on: #f4f7fa;
   --login: #dfe7f1;       /* 로그인 화면 바탕 */
+  --today: #f5f9ff;       /* 캘린더의 오늘 칸 */
   --stamp: #b8433a;       /* 결재란 도장(화면·종이 같은 색) */
   /* 표 줄 밑선(화면에는 세로선이 없다). 입력 표는 아래 .lines-tbl 묶음에서 한 단계 진하게. 종이는 @media print 에서 격자 색으로 되돌린다 */
   --cell: #edf0f4; --cell-th: transparent; --cell-grp: #e6ebf0; --cell-total: transparent; --cell-done: #edf0f4;
@@ -82,6 +83,7 @@
   --pad-touch: 8px 14px;  /* 손가락으로 누르는 단추 */
   --pad-band: 8px 12px;   /* 안내 띠·테두리 상자 */
   --r-s: 4px;             /* 표 안 작은 것 */
+  --r-bar: 6px;           /* 캘린더 막대 */
   --r: 8px;               /* 단추·입력 칸·안내 띠 */
   --r-in: 11px;           /* 상자 안의 묶음·메뉴·합계 줄·탭 틀·로그인 칸 */
   --r-pop: 13px;          /* 단추 옆에 뜨는 창·휴대폰 단추 */
@@ -116,6 +118,7 @@
   --sh-danger: 0 0 0 1px color-mix(in srgb, var(--bad-text) 45%, transparent), 0 1px 2px rgba(var(--tone),.08); /* 위험 단추(붉은 선 포함) */
   --sh-focus: 0 0 0 4px color-mix(in srgb, var(--act) 16%, transparent); /* 적고 있는 칸 */
   --sh-nav: 0 0 0 1px rgba(var(--tone),.06), 0 1px 2px rgba(var(--tone),.12); /* 고른 메뉴: 볼록해 보이지 않게 한 겹만(사용자 결정 12-30 20:31) */
+  --sh-today: 0 1px 2px rgba(var(--tone),.3), 0 3px 8px -2px color-mix(in srgb, var(--act) 55%, transparent); /* 캘린더의 오늘 날짜 */
   --sh-top: 0 1px 0 rgba(var(--tone),.09); /* 위 띠 밑 */
   --sh-tab: 0 -1px 0 rgba(var(--tone),.05), 0 -10px 26px -8px rgba(var(--tone),.2); /* 휴대폰 아래쪽 메뉴 */
   --sh-seg: inset 0 1px 3px rgba(var(--tone),.1); /* 탭 틀 */
@@ -1611,10 +1614,6 @@ dialog:not([open]) { display: none; }
 .cal-ev .tm { margin-left: 5px; font-weight: 400; font-size: var(--f-sub); }
 .cal-list { display: none; }
 .cal-view { display: flex; margin-left: 8px; }
-.cal-view .btn { border-radius: 0; margin-left: -1px; }
-.cal-view .btn:first-child { border-radius: var(--r) 0 0 var(--r); }
-.cal-view .btn:last-child { border-radius: 0 var(--r) var(--r) 0; }
-.cal-view .btn[aria-current] { position: relative; border-color: var(--act); color: var(--act-text); font-weight: 700; }
 .inbox > .head .seg-tabs { margin: 0 auto 0 8px; } /* 제목과 한 줄. 캘린더와 결재 대기에서 탭 자리가 같다 */
 /* 주별·일별: 머리(날짜)·종일·시간표가 같은 칸 나누기를 쓴다 */
 .cal-clock { --ev-h: 21px; display: flex; flex-direction: column; border: 1px solid var(--line); border-right: 0; }
@@ -1717,7 +1716,7 @@ dialog:not([open]) { display: none; }
   .cal-week .more-3 { display: block; margin: -5px 0 0; padding: 0; text-align: center; line-height: 1; }
   .cal-week .more-3 > span:not(.sr) { display: none; }
   .cal-bar { flex-wrap: wrap; }
-  .cal-bar .y { display: none; } /* 주별 제목이 길어 「일정 추가」가 다음 줄로 밀리지 않게 */
+  .cal-bar .y { display: none; } /* 주별·일별 제목이 길어 「일정 추가」가 다음 줄로 밀리지 않게 연도는 PC·종이에만 */
   .cal-view { order: 1; flex: 1 1 100%; margin: 0; }
   .cal-view .btn { flex: 1; }
   .inbox > .head .seg-tabs { flex: 1 1 100%; margin: 0; }
@@ -1740,6 +1739,38 @@ dialog:not([open]) { display: none; }
   .cal-list .r.dim b { font-weight: 400; color: var(--off-fg); }
   .cal-dialog .actions .btn { flex: 1; }
   .mpick li button { min-width: var(--touch); min-height: var(--touch); }
+}
+/* 캘린더의 모양(사용자 결정 12-30 「떠 있는 층」). 자리와 색의 뜻은 위 그대로 두고 선·면·그림자만 다듬는다. 없앤 선은 투명하게 두어 칸 폭이 같다. 종이는 격자 그대로다 */
+@media screen {
+  .cal-view { padding: 2px; border-radius: var(--r-in); background: color-mix(in srgb, var(--bg) 70%, var(--surface)); box-shadow: var(--sh-seg); } /* 위 탭(.seg-tabs)과 같은 틀 */
+  .cal-view .btn { border-radius: var(--r); background: none; box-shadow: none; color: var(--muted); }
+  .cal-view .btn:hover { color: var(--ink); }
+  .cal-view .btn[aria-current] { background: var(--surface); box-shadow: var(--sh-lift); color: var(--ink); font-weight: 700; }
+  .cal-mon, .cal-clock { border-color: transparent; }
+  .cal-dow { border-color: transparent; border-bottom: 1px solid var(--th-line); }
+  .cal-dow + .cal-week > .cal-day { border-top-color: transparent; }
+  .cal-week > .cal-day:nth-child(7), .cal-clock :is(.cal-day, .col):last-child, .cal-all > i:last-of-type { border-right-color: transparent; }
+  .cal-all, .cal-hours { border-top-color: var(--th-line); }
+  .cal-clock:has(.col:nth-child(2):last-child) { --today: transparent; } /* 일별은 한 칸뿐이라 물들이지 않는다 */
+  .cal-day.now, .cal-all > i.now { background: var(--today); }
+  .cal-hours .col.now { background-color: var(--today); }
+  .cal-day.now .d { font-weight: 700; box-shadow: var(--sh-today); }
+  .cal-ev { border-radius: var(--r-bar); transition: box-shadow .2s; }
+  .cal-key i { border-radius: var(--r-s); }
+  .cal-ev.cal-add, .cal-ev.at.cal-add, .cal-key .cal-add { border-color: transparent; box-shadow: var(--sh-lift); }
+  .cal-dim { border-color: var(--line); } /* 오늘 칸 위에서도 막대의 끝이 보이게 */
+  a.cal-ev:hover { box-shadow: var(--sh-over); text-decoration: none; }
+}
+@media screen and (min-width: 761px) { .cal-view { margin-block: -2px; } .cal-dow { border-top-width: 0; } } /* 단추 틀과 요일 밑선이 달력의 높이를 줄이지 않게(칸에 보이는 일정 수가 높이로 정해진다) */
+@media screen and (max-width: 760px) {
+  .main > .box:has(> .cal) { padding: 16px 13px 20px; background: var(--surface); box-shadow: var(--sh-box); }
+  .cal-view { margin-top: 4px; padding: 3px; }
+  .cal-bar { gap: 4px; }
+  .inbox .cal-bar h2:has(.y) { font-size: var(--f-input); } /* 주별·일별 제목이 길어도 「일정 추가」가 한 줄에 */
+  .cal-dow { border-bottom: 0; }
+  .cal-day.now { background: none; }
+  .cal-ev { border-radius: var(--r-s); }
+  .cal-ev.cal-add { border-color: var(--act); box-shadow: none; }
 }
 /* 고르는 칸 + 「새로 등록」 */
 .pick-add { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } /* 칸이 좁으면 단추가 아래로 내려가 이름이 가려지지 않는다 */
