@@ -210,6 +210,7 @@ h2 { font-size: var(--f-m); margin: 0 0 8px; }
 .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; min-height: 28px; } /* 균형-25: 버튼이 있는 머리와 없는 머리의 높이가 같게(회계 원장 탭을 바꾸면 제목이 4~8px 튀었다) */
 
 .panel { background: var(--soft); border-radius: var(--r-in); padding: 9px 11px; }
+@media print { .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r2); padding: 8px 10px; } } /* 종이에는 바탕색이 찍히지 않으므로 묶음을 선으로 가른다 */
 @media screen and (min-width: 761px) { .panel table { background: var(--surface); } } /* 회색 묶음 안의 표도 흰 바탕: 아니면 머리만 흰 띠로 뜬다 */
 .filters { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: flex-end; background: none; border-radius: 0; padding: 0; }
 .filters label { display: flex; flex-direction: column; gap: 1px; font-size: var(--f-body); color: var(--muted); }

@@ -89,6 +89,9 @@ describe("움직임이 기능을 막지 않는다", () => {
 });
 
 describe("목록 인쇄", () => {
+  it("바탕색으로만 가른 묶음(.panel)은 종이에서 선으로 가른다: 종이에는 바탕색이 찍히지 않는다", () => {
+    expect(css).toMatch(/@media print \{ \.panel \{[^}]*border: 1px solid var\(--line\)/);
+  });
   it("화면에서 굵게·흐리게 한 이름·번호·제목은 종이에 옮기지 않는다: 굵으면 줄이 더 접혀 쪽이 늘어난다", () => {
     for (const r of [/\ntd:is\(\.name, \.ev, \.co\) a:not\(\.btn\) \{[^}]*font-weight: 500/, /\ntd\.code \{ font-variant-numeric: tabular-nums; \}/, /\nh1 \{ font-size: var\(--f-input\); margin: 0; \}/, /\nth, h1, h2, td\.code, td b\.cl, \.chip\.yes \{ font-weight: 600; \}/, /\ntr\.total td \{[^}]*font-weight: 600/]) expect(css).toMatch(r);
   });
