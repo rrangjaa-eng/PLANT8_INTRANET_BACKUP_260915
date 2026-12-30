@@ -114,3 +114,11 @@ describe("연차와 합친 뒤 검토에서 고친 공통 모양", () => {
   it("휴대폰 표 머리의 「모두 선택」에는 칸 그림자가 남지 않는다", () => expect(css).toMatch(/\.m-cards thead th:has\(input\[type=checkbox\]\) \{[^}]*box-shadow: none/));
   it("고대비 화면에서는 기다리는 동안에도 메뉴 그림이 보인다", () => expect(css).toMatch(/forced-colors: active\) \{ \.link-wait[^\n]*\.icon \{ visibility: visible; \}/));
 });
+
+describe("칸 폭 규칙", () => {
+  it("입력칸을 가로로 꽉 채우는 규칙이 그 안의 체크 칸까지 눌러 없애지 않는다", () => {
+    // 「리저브로 전환할 금액」의 규칙이 아래 확인 목록의 체크 칸에도 걸려 2px로 눌렸다. 표 칸(td)과 휴대폰 규칙은 체크 칸이 없는 곳이다
+    const wide = rules.filter((r) => r.decls.some((d) => d.p === "width" && d.v === "100%")).flatMap((r) => r.sel);
+    expect(wide.filter((s) => / input$/.test(s) && !/> input$| td|\.m-page/.test(s))).toEqual([".invoice-row > label input"]);
+  });
+});
