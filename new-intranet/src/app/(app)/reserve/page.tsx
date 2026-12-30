@@ -163,7 +163,7 @@ async function ManualTab() {
       <p className="muted">행사명에 Reserve·리저브가 포함된 2026년 이후 프로젝트입니다. 계산서를 등록할 때 「이관 원본 프로젝트」로 선택하면 이관 완료로 봅니다. 프로젝트의 계산서 칸은 전환 때 정리합니다.</p>
       <div className="tbl-wrap">
         <table>
-          <thead><tr><th>프로젝트</th><th>클라이언트</th><th>계산서 내역</th><th className="n">계산서 합계</th><th className="n">이관액</th><th>이관 여부</th><th></th></tr></thead>
+          <thead><tr><th>프로젝트</th><th>클라이언트</th><th>계산서 내역</th><th className="n">계산서 합계</th><th className="n">이관액</th><th>이관 여부</th><th><span className="sr">처리</span></th></tr></thead>
           <tbody>
             {list.map((p) => {
               const sum = p.items.reduce((s, i) => s + i.amount, 0);
