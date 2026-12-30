@@ -16,7 +16,9 @@ const forCell = (v: unknown): string => {
  * 날짜 입력 칸(균형-09). 브라우저 날짜 칸은 브라우저 언어에 따라 「07/09/2026」·「연도-월-일」로 보여
  * 표의 「2026.07.09」와 모양이 달랐다. 칸은 브라우저 날짜 칸 그대로 두고(달력·키보드 입력·보내는 값 2026-07-09 그대로),
  * 칸 위에 앱 표기 「2026.07.09」를 겹쳐 보인다. 칸을 눌러 고치는 동안만 브라우저 표기가 보인다.
- * 값은 브라우저 이벤트로 따라간다: 임시 저장 되채우기(FormKeeper)처럼 코드가 값을 넣고 input 이벤트를 보내도 맞게.
+ * 값을 부품이 스스로 쥔 칸(defaultValue)은 브라우저 이벤트로 따라간다: 임시 저장 되채우기(FormKeeper)처럼 코드가 값을 넣고 input 이벤트를 보내도 맞게.
+ * 값을 바깥에서 쥔 칸(value)은 브라우저 이벤트를 듣지 않는다: 이 칸의 이벤트는 React 의 onChange 보다 먼저 와서, 여기서 다시 그리면
+ * 고른 날짜가 바깥에 전해지기 전에 옛 날짜로 되돌아간다(달력을 마우스로 눌러도 지급예정일이 안 바뀌던 오류, 2026-12-31).
  * 화면이 새 값(defaultValue)을 보내면(저장 뒤·검색 초기화) 칸도 따라간다. 단, 적고 저장하지 않은 칸은 그대로 둔다.
  * 모든 날짜 칸은 이 부품으로 그린다(tests/balance-ui.test.ts 가 type="date" 직접 쓰기를 막는다).
  */
@@ -39,7 +41,7 @@ export function DateInput({ className, value, defaultValue, ...props }: Omit<Inp
   }, [def, controlled]);
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || controlled) return;
     const sync = () => setV(el.value);
     // 양식 초기화(reset) 이벤트는 값이 돌아가기 전에 온다: 돌아갈 값(defaultValue)을 바로 보여 준다(시간 짐작 없이)
     const reset = (e: Event) => {
@@ -56,7 +58,7 @@ export function DateInput({ className, value, defaultValue, ...props }: Omit<Inp
       el.removeEventListener("change", sync);
       document.removeEventListener("reset", reset);
     };
-  }, []);
+  }, [controlled]);
   const shown = controlled ? now : v;
   return (
     <span className={className ? `date-in ${className}` : "date-in"}>
