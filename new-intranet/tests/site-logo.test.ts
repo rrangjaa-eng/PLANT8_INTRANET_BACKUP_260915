@@ -4,8 +4,9 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("@/assets/logo.png", () => ({ default: { src: "/basic.png", width: 1701, height: 298 } }));
 import { exec, one } from "@/lib/db";
+import { STALE_LOGO } from "@/lib/ver";
 import { dbUp } from "./dbUp";
-import { checkLogo, imageSize, LOGO_ACCEPT, LOGO_BIG, LOGO_BROKEN, LOGO_MAX_BYTES, LOGO_STALE, LOGO_TYPE, logoText, readLogoKey } from "@/lib/logoRules";
+import { checkLogo, imageSize, LOGO_ACCEPT, LOGO_BIG, LOGO_BROKEN, LOGO_MAX_BYTES, LOGO_TYPE, logoText, readLogoKey } from "@/lib/logoRules";
 import { logoFrom, readLogo, storeLogo } from "@/lib/repo/logo";
 import { saveSettings, forgetSettings, getSettings, settingsVer } from "@/lib/settings";
 import { SECTION_KEYS } from "@/lib/settingsRules";
@@ -84,8 +85,8 @@ describe("회사 이름은 로고 부품과 설정 값으로만 보인다", () =
 
 describe("저장", () => {
   it("겹쳐 막힌 안내는 다시 채웠다고 하지 않는다(파일 칸은 다시 채울 수 없다)", () => {
-    expect(LOGO_STALE).not.toMatch(/채웠/);
-    expect(fs.readFileSync(path.join(ROOT, "src/app/(app)/settings/actions.ts"), "utf8")).toMatch(/stale: sec === "logo" \? LOGO_STALE : undefined/);
+    expect(STALE_LOGO).not.toMatch(/채웠/);
+    expect(fs.readFileSync(path.join(ROOT, "src/app/(app)/settings/actions.ts"), "utf8")).toMatch(/stale: sec === "logo" \? STALE_LOGO : undefined/);
   });
   const actor = { neo_id: "__t_logo", neo_name: "시험" };
   let up = false, set: { v: string } | undefined, was: Awaited<ReturnType<typeof readLogo>>;
