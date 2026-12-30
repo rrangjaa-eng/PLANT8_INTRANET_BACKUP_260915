@@ -104,11 +104,12 @@ describe("사용설명서 원본과 화면", () => {
       expect((pdf.match(/\/Subtype\s*\/Link\b/g) ?? []).length, `${f}.pdf 목차 링크`).toBeGreaterThan(4);
     }
   });
-  it("따로 둔 새 기능 안내(신규기능_리저브현황)도 화면에 있는 이름만 쓰고, 쓰지 않을 말이 없다", () => {
-    const text = read("manuals/src/reserve/index.html").replace(/<style>[\s\S]*?<\/style>|<script>[\s\S]*?<\/script>/g, "").replace(/<[^>]+>/g, "\n");
+  // 연차 안내는 기능보다 먼저 올렸다(사용자 결정 2026-12-30). 화면 이름은 연차 화면이 생기는 때부터 저절로 견준다
+  it.each([["reserve", true], ["leave", fs.existsSync(path.join(ROOT, "src/app/(app)/leave/page.tsx"))]] as const)("따로 둔 새 기능 안내(%s)도 화면에 있는 이름만 쓰고, 쓰지 않을 말이 없다", (name, built) => {
+    const text = read(`manuals/src/${name}/index.html`).replace(/<style>[\s\S]*?<\/style>|<script>[\s\S]*?<\/script>/g, "").replace(/<[^>]+>/g, "\n");
     const q = uniq([...text.matchAll(/‘([^’\n]*[가-힣][^’\n]*)’/g)].map((m) => m[1]));
     expect(q.length).toBeGreaterThan(8);
-    expect(q.filter((x) => !shown(x))).toEqual([]);
+    if (built) expect(q.filter((x) => !shown(x))).toEqual([]);
     expect(GLOSSARY.flatMap((t) => text.split("\n").filter((l) => t.avoid.test(l)).map((l) => `${t.avoidText}: ${l.trim().slice(0, 60)}`))).toEqual([]);
   });
   it("설명서와 새 기능 안내에 통장·선불카드 같은 비유가 없다", () => {
@@ -148,6 +149,14 @@ describe("사용설명서 원본과 화면", () => {
   it("사업소득 세율은 2.2%로만 적는다(2027-01-01 지급분부터, 사용자 지시 2026-12-30)", () => {
     expect(SRC).toContain("2.2%");
     expect(SRC.split("\n").filter((l) => /3\.3 ?%|0\.967/.test(l)).map((l) => l.trim().slice(0, 80))).toEqual([]);
+  });
+  it("안내 문서의 색·글꼴·둥글기는 실제 시스템(globals.css)의 값과 같다", () => {
+    const vars = (f: string) => new Map([...read(f).matchAll(/(--[\w-]+):\s*([^;}]+)/g)].reverse().map((m) => [m[1], m[2].trim()]));
+    const sys = vars("src/app/globals.css"), css = read("manuals/src/guide.css"), mine = vars("manuals/src/guide.css");
+    expect(mine.size).toBeGreaterThan(10);
+    expect([...mine].filter(([k, v]) => sys.get(k) !== v)).toEqual([]);
+    // 이름을 거치지 않고 색을 직접 적지 않는다
+    expect(css.slice(css.indexOf("*{box-sizing")).match(/#[0-9a-f]{3,8}\b/gi) ?? []).toEqual([]);
   });
   it("그림과 만든 것은 저장소에, 원본은 배포 이미지에 들어가지 않는다", () => {
     expect(read(".gitignore")).toMatch(/^\/manuals\/src\/cap\/shots\/?$/m);

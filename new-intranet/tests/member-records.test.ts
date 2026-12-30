@@ -27,7 +27,7 @@ import {
 } from "@/lib/repo/members";
 import { TEAM_GONE } from "@/lib/repo/teamGate";
 import { GET as manual } from "@/app/(app)/manual/route";
-import { GET as reserveGuide } from "@/app/(app)/manual/reserve/route";
+import { GET as openGuide } from "@/app/(app)/manual/[guide]/route";
 import { manualsFor } from "@/lib/manuals";
 import * as settings from "@/lib/settings";
 import ProfilePage from "@/app/(app)/profile/page";
@@ -384,6 +384,7 @@ describe.skipIf(!up)("동시 저장·화면이 본 값·대표 자리 (DB)", () 
 
 describe("사용설명서(불편-57)", () => {
   const m = (o: Partial<Member>) => ({ neo_no: 1, neo_id: "x", neo_name: "x", neo_team: "", neo_subteam: "기획1팀", neo_manager: "", neo_auth: 1, neo_mail: null, ...o });
+  const guide = (name: string) => openGuide(new Request(`http://x/manual/${name}`), { params: Promise.resolve({ guide: name }) });
   it("자격에 맞는 판을 연다", async () => {
     for (const [o, name] of [[{}, "기획팀용"], [{ neo_manager: "기획1팀" }, "기획팀용"], [{ neo_subteam: "관리팀" }, "관리팀용"], [{ neo_subteam: "대표", neo_manager: "ceo" }, "대표용"]] as const) {
       user.now = m(o);
@@ -393,30 +394,34 @@ describe("사용설명서(불편-57)", () => {
       expect(Buffer.from(await r.arrayBuffer()).subarray(0, 4).toString()).toBe("%PDF");
     }
   });
-  it("「신규기능」 아래 「리저브 현황」은 리저브 메뉴가 열려 있을 때 기획팀·대표에게만 보이고 열린다", async () => {
+  it("「신규기능」 안내는 기획팀·대표에게만 보이고 열린다. 「연차」는 늘, 「리저브 현황」은 리저브 메뉴가 열려 있을 때만", async () => {
     const on = await settings.getSettings();
     const spy = vi.spyOn(settings, "getSettings");
     try {
+      const LEAVE = ["leave", "연차", "신규기능_연차.pdf"], RESERVE = ["reserve", "리저브 현황", "신규기능_리저브현황.pdf"];
       for (const [o, reserveOn, sees] of [
-        [{}, true, true], [{ neo_manager: "기획1팀" }, true, true], [{ neo_subteam: "대표", neo_manager: "ceo" }, true, true],
-        [{ neo_subteam: "관리팀" }, true, false], [{}, false, false], [{ neo_subteam: "대표", neo_manager: "ceo" }, false, false],
-      ] as const) {
+        [{}, true, [LEAVE, RESERVE]], [{ neo_manager: "기획1팀" }, true, [LEAVE, RESERVE]], [{ neo_subteam: "대표", neo_manager: "ceo" }, true, [LEAVE, RESERVE]],
+        [{ neo_subteam: "관리팀" }, true, []], [{}, false, [LEAVE]], [{ neo_subteam: "대표", neo_manager: "ceo" }, false, [LEAVE]], [{ neo_subteam: "관리팀" }, false, []],
+      ] as [Partial<Member>, boolean, string[][]][]) {
         spy.mockResolvedValue({ ...on, reserveOn });
         user.now = m(o);
-        expect(manualsFor(m(o), reserveOn).map((x) => [x.group, x.label])).toEqual([[undefined, "사용설명서"], ...(sees ? [["신규기능", "리저브 현황"]] : [])]);
-        expect(new Set(manualsFor(m(o), reserveOn).map((x) => x.icon)).size).toBe(sees ? 2 : 1); // 접힌 메뉴는 그림만 보인다
-        const r = await reserveGuide();
-        // 메뉴에 없는 사람이 주소로 열면 자기 사용설명서로 간다
-        if (!sees) { expect([r.status, r.headers.get("location")]).toEqual([307, "/manual"]); continue; }
-        expect(decodeURIComponent(r.headers.get("content-disposition")!)).toContain("신규기능_리저브현황.pdf");
-        expect(Buffer.from(await r.arrayBuffer()).subarray(0, 4).toString()).toBe("%PDF");
+        expect(manualsFor(m(o), reserveOn).map((x) => [x.group, x.label])).toEqual([[undefined, "사용설명서"], ...sees.map(([, label]) => ["신규기능", label])]);
+        expect(new Set(manualsFor(m(o), reserveOn).map((x) => x.icon)).size).toBe(sees.length ? 2 : 1); // 접힌 메뉴는 그림만 보인다: 사용설명서와 안내는 그림이 다르다
+        for (const [name, , saveAs] of [LEAVE, RESERVE, ["없는이름", "", ""], ["..", "", ""]]) {
+          const r = await guide(name);
+          // 메뉴에 없는 문서를 주소로 열면 자기 사용설명서로 간다
+          if (!sees.some(([n]) => n === name)) { expect([r.status, r.headers.get("location")]).toEqual([307, "/manual"]); continue; }
+          expect(decodeURIComponent(r.headers.get("content-disposition")!)).toContain(saveAs);
+          expect(Buffer.from(await r.arrayBuffer()).subarray(0, 4).toString()).toBe("%PDF");
+        }
       }
     } finally { spy.mockRestore(); }
   });
   it("로그인이 풀렸으면 로그인 화면으로 가고, 로그인하면 보려던 문서로 돌아온다", async () => {
     user.now = null as never;
     expect((await manual()).headers.get("location")).toBe("/login?next=%2Fmanual");
-    expect((await reserveGuide()).headers.get("location")).toBe("/login?next=%2Fmanual%2Freserve");
+    expect((await guide("reserve")).headers.get("location")).toBe("/login?next=%2Fmanual%2Freserve");
+    expect((await guide("leave")).headers.get("location")).toBe("/login?next=%2Fmanual%2Fleave");
   });
   it("배포하는 이미지에 설명서 파일이 들어간다", () => {
     expect(fs.readFileSync("Dockerfile", "utf8")).toMatch(/^COPY --from=build .*\/manuals \.\/manuals$/m);

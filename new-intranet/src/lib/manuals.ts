@@ -21,5 +21,12 @@ export const mainManual = (me: Who): Manual => {
 export const reserveManual = (me: Who, reserveOn: boolean): Manual | null =>
   reserveOn && !isAdminTeam(me) ? { href: "/manual/reserve", label: "리저브 현황", group: NEW, icon: "note", file: "new-reserve.pdf", saveAs: "신규기능_리저브현황.pdf" } : null;
 
-/** 메뉴에 보일 안내 문서. PC 왼쪽 메뉴와 휴대폰 「전체」 메뉴가 같은 목록을 쓴다 */
-export const manualsFor = (me: Who, reserveOn: boolean): Manual[] => [mainManual(me), reserveManual(me, reserveOn)].filter((m) => m !== null);
+/**
+ * 연차 안내. 기능보다 먼저 올려 사용 방법을 미리 알린다(사용자 결정 2026-12-30). 그래서 메뉴가 열렸는지와 상관없이 기획팀·대표에게 보인다.
+ * 사용설명서에 연차를 넣으면 이 항목과 PDF 를 지운다.
+ */
+export const leaveManual = (me: Who): Manual | null =>
+  isAdminTeam(me) ? null : { href: "/manual/leave", label: "연차", group: NEW, icon: "note", file: "new-leave.pdf", saveAs: "신규기능_연차.pdf" };
+
+/** 메뉴에 보일 안내 문서. PC 왼쪽 메뉴와 휴대폰 「전체」 메뉴가 같은 목록을 쓰고, 주소(/manual/○○)로 열 때도 이 목록에 있는 것만 연다 */
+export const manualsFor = (me: Who, reserveOn: boolean): Manual[] => [mainManual(me), leaveManual(me), reserveManual(me, reserveOn)].filter((m) => m !== null);
