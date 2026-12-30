@@ -10,7 +10,7 @@ import { getSettings } from "@/lib/settings";
 import { RailToggle } from "@/components/RailToggle";
 import { TabBar } from "@/components/TabBar";
 import { AwaitingCount } from "@/components/Awaiting";
-import { logoutAction, logoutAllAction } from "../login/actions";
+import { logoutAction } from "../login/actions";
 import { ActionForm } from "@/components/ActionForm";
 import { FilePrune } from "@/components/FilePrune";
 import { FileCancels } from "@/components/FileCancels";
@@ -74,12 +74,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const more = [{ href: "/search", label: "통합 검색", icon: "search" as const }, ...items.filter((i) => !tabs.some((t) => t.href === i.href))];
   const manuals = manualsFor(me, reserveOn);
   const who = whoLabel(me);
-  // 다른 PC·휴대폰에 켜 둔 로그인까지 모두 끊는다(동시-20). 동시 로그인 자체는 그대로 둔다
-  const logoutAll = (
-    <ActionForm action={logoutAllAction}>
-      <LogoutButton className="all-out" title="이 기기와 다른 PC·휴대폰에서 모두 로그아웃합니다">모든 기기에서 로그아웃</LogoutButton>
-    </ActionForm>
-  );
   return (
     <AwaitingCount>
     {/* data-who: 지금 로그인한 사람. 입력 보관(FormKeeper)이 다른 사람이 적던 내용을 이 사람 화면에 채우지 않게 견준다(동시-19) */}
@@ -99,8 +93,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <ActionForm action={logoutAction}>
             <LogoutButton>로그아웃</LogoutButton>
           </ActionForm>
-          {/* 휴대폰은 자리가 좁아 「전체」 메뉴 맨 아래에 둔다 */}
-          <div className="all-out-bar">{logoutAll}</div>
         </div>
       </header>
       <nav className="nav" aria-label="메뉴">
@@ -119,7 +111,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <main className="main" id="main" tabIndex={-1}>
         <SiteNotes initial={notes}><FileCancels /><div className="box">{children}</div></SiteNotes>
       </main>
-      <TabBar tabs={tabs} more={more} manuals={manuals.map(({ href, label, icon }) => ({ href, label, icon }))} who={who}>{logoutAll}</TabBar>
+      <TabBar tabs={tabs} more={more} manuals={manuals.map(({ href, label, icon }) => ({ href, label, icon }))} who={who} />
       <FilePrune />
     </div>
     </AwaitingCount>

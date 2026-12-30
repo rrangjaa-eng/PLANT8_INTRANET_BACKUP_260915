@@ -1,13 +1,14 @@
 /**
  * 로그인 실패 잠금 (결정 2026-12-28 동시-22): 같은 아이디로 비밀번호를 5번 연달아 틀리면 잠기고, 관리팀이 직원 현황에서 푼다.
  * 맞히면 셈이 0으로, 새 비밀번호를 정하면 잠금도 풀린다. 여러 기기에서 동시에 틀려도 횟수가 빠지지 않는다.
- * 모든 기기에서 로그아웃(동시-20)은 비밀번호 바꿀 때와 같은 로그인 끊기(cutSessions)를 쓴다.
+ * 로그아웃(2026-12-30 요청: 모든 기기에서)은 비밀번호 바꿀 때와 같은 로그인 끊기(cutSessions)를 쓴다.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
 import { exec, one, pool, tx } from "@/lib/db";
+import { ACTIONS, actionLabel, LOGOUT_ACTION } from "@/lib/auditLabels";
 import { cutSessions, insertMember, LOGIN_LOCK_AT, lockedLogins, setPassword, unlockLogin, verifyLogin } from "@/lib/repo/members";
 import { nameKey } from "@/lib/roles";
 import { sessionValid } from "@/lib/sessionEnd";
@@ -144,18 +145,20 @@ describe("로그인 실패 잠금 (로컬 DB)", () => {
   });
 });
 
-describe("로그인 화면 글과 모든 기기 로그아웃 (코드 검사)", () => {
+describe("로그인 화면 글과 로그아웃 단추 (코드 검사)", () => {
   const src = fs.readFileSync(path.resolve(__dirname, "../src/app/login/actions.ts"), "utf8");
   it("잠기지 않은 실패는 아이디가 있든 없든 같은 글이고, 잠금 안내를 미리 적는다", () => {
     expect(src).toMatch(/r\.locked \? LOCKED_MSG : WRONG_MSG/);
     expect(src).toMatch(/WRONG_MSG = `아이디 또는 비밀번호가 맞지 않습니다\. 같은 아이디로 \$\{LOGIN_LOCK_AT\}번 연속으로 잘못 입력하면/);
   });
-  it("모든 기기에서 로그아웃은 로그인한 사람의 로그인을 모두 끊고 기록을 남긴다", () => {
-    const body = src.slice(src.indexOf("export async function logoutAllAction"));
-    expect(body).toMatch(/requireUser\(\)/);
-    // 끊기와 기록은 한 트랜잭션에서
-    expect(body).toMatch(/tx\(async \(c\) => \{\s*await cutSessions\(me\.neo_id, c\);\s*await audit\([^;]*, c\);/);
-    expect(body).toMatch(/모든 기기 로그아웃/);
-    expect(fs.readFileSync(path.resolve(__dirname, "../src/app/(app)/layout.tsx"), "utf8")).toMatch(/action=\{logoutAllAction\}/);
+  it("로그아웃 단추는 하나이고(위 띠), 휴대폰 「전체」 메뉴에 따로 두지 않는다. 화면 이름은 「로그아웃」이다(2026-12-30 요청)", () => {
+    const layout = fs.readFileSync(path.resolve(__dirname, "../src/app/(app)/layout.tsx"), "utf8");
+    expect(layout.match(/<LogoutButton/g)).toHaveLength(1);
+    expect(layout).toMatch(/<ActionForm action=\{logoutAction\}>\s*<LogoutButton>로그아웃<\/LogoutButton>/);
+    expect(layout).not.toMatch(/모든 기기/);
+    // 예전 기록과 같은 값으로 저장하고 화면에는 「로그아웃」으로 보인다(검색이 갈리지 않게)
+    expect(ACTIONS).toContain(LOGOUT_ACTION);
+    expect(actionLabel(LOGOUT_ACTION)).toBe("로그아웃");
+    expect(ACTIONS.map(actionLabel).filter((a) => /기기/.test(a))).toEqual([]);
   });
 });
