@@ -380,6 +380,7 @@ html[data-other]::before { content: "로그인한 직원이 바뀌어 화면을 
 .pager .mo { display: none; } /* 휴대폰 폭 전용 쪽 번호·화살표(Pager) */
 /* 요약 숫자: 옛 화면엔 카드가 없어 한 줄 글자로만 */
 .stats { display: flex; gap: 16px; flex-wrap: wrap; font-size: var(--f-body); }
+.stats + .form-grid { margin-top: 12px; }
 .stat { overflow-wrap: anywhere; } /* 띄어쓰기 없는 긴 행사명이 휴대폰 화면 폭을 넓히지 않게 */
 .stat span { color: var(--muted); margin-right: 4px; }
 .stat b { font-variant-numeric: tabular-nums; }

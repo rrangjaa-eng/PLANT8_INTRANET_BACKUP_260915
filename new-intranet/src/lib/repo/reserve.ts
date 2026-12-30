@@ -265,7 +265,7 @@ export async function orphanCounts(db: Db = pool()): Promise<{ bills: number; fr
 
 /** 이관 대상 프로젝트를 고르는 조건: 아래 목록과 「리저브로 전환」이 같이 쓴다 */
 const MANUAL = `${reserveWordSql("p.project_name")} AND p.project_name REGEXP '^\\\\[(2[6-9]|[3-9][0-9])[0-9]{3}'`;
-/** 예전 리저브 프로젝트(「이관」 탭 대상)인가 */
+/** 예전 리저브 프로젝트(「기존 수기 입력분」 탭 대상)인가 */
 export const isManualReserve = async (proNum: number, db: Db): Promise<boolean> => !!(await one(`SELECT p.pro_num FROM fone_project p WHERE p.pro_num = ? AND ${MANUAL}`, [proNum], db));
 /**
  * 기존 수기 입력분 찾기(12-24 결정 「장부에 이관만」): 2026년 이후 번호의 프로젝트 가운데 행사명에 Reserve·리저브가 든 것과 계산서 줄.

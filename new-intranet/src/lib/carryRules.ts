@@ -118,7 +118,7 @@ const total = (uses: readonly ReserveUsed[]) => uses.reduce((s, u) => s + u.amou
  * 쓴 리저브가 매출이 되는 해. 받을 때는 선수금이라 쓴 프로젝트가 속한 해의 매출이고,
  * 계산서를 그 뒤 해에 발행했으면(2026년 행사에 2027년 발행분 사용) 계산서 줄과 같이 발행한 해의 매출이다.
  */
-const reserveYear = (u: ReserveUsed, projYear: number | null): number => Math.max(yearOfDate(u.date) ?? 0, projYear ?? 0);
+export const reserveYear = (u: Pick<ReserveUsed, "date">, projYear: number | null): number => Math.max(yearOfDate(u.date) ?? 0, projYear ?? 0);
 /** 그 해 말까지 발행한 리저브 계산서에서 쓴 금액 (해를 모르면 전체) */
 export const reserveThrough = (uses: readonly ReserveUsed[], year: number | null): number => total(uses.filter((u) => year === null || (yearOfDate(u.date) ?? 0) <= year));
 /** 확정된 리저브 사용을 매출의 해에 발행한 계산서로 본 것: 매출 화면들이 계산서 줄과 한 규칙으로 해를 가른다 */

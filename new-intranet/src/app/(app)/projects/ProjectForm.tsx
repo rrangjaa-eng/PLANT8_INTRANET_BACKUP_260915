@@ -33,7 +33,7 @@ import { FieldName } from "@/components/FieldName";
 
 /** 「리저브 사용」 줄(읽기 전용): 구분·메모·금액. 대표가 완료 승인하기 전이면 「예정」, 승인한 뒤 금액을 정정했으면 정정 전 금액과 사유를 함께 보인다 */
 const useKind = (u: ProjectUse) => (u.state === "예정" ? "리저브 사용 예정" : "리저브 사용");
-const usePo = (u: ProjectUse) => (u.po_no ? `PO ${u.po_no}` : "PO 없음");
+const usePo = (u: ProjectUse) => (u.po_no ? (/^po/i.test(u.po_no) ? u.po_no : `PO ${u.po_no}`) : "PO 없음");
 const UseAmount = ({ u }: { u: ProjectUse }) => <>{won(u.amount)}{u.was_amount !== null && <small className="muted">정정 전 {won(u.was_amount)} · {u.fix_why}</small>}</>;
 
 /** 프로젝트 등록·수정 공통 양식 (옛 project/write) */

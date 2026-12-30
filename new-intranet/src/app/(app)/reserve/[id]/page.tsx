@@ -21,7 +21,7 @@ import { FixSubmit } from "@/components/FixSubmit";
 import { cutoverDone } from "@/lib/cutover";
 import { getProject } from "@/lib/repo/projects";
 import { getCarry } from "@/lib/repo/carry";
-import { baseYearOf } from "@/lib/carryRules";
+import { baseYearOf, reserveYear } from "@/lib/carryRules";
 import { listCode } from "@/lib/projectCode";
 import { correctUse, removeReserve, removeUse, saveReserve, saveUse, toggleUse } from "../actions";
 import { ProjName, ReserveClosed } from "../parts";
@@ -108,7 +108,7 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
         </table>
       </div>
 
-      {fix && (await FixPanel({ u: fix, back, reserveId: id, left: r.left }))}
+      {fix && (await FixPanel({ u: fix, back, reserveId: id, left: r.left, issued: r.issue_date }))}
 
       {admin && (
         <>
@@ -166,11 +166,11 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
 }
 
 /** 「금액 정정」 칸: 어느 프로젝트의 어느 해 매출이 바뀌는지 저장하기 전에 보인다. 목록과 같은 시점에 읽도록 `await`로 부른다 */
-async function FixPanel({ u, back, reserveId, left }: { u: Use; back: string; reserveId: number; left: number }) {
+async function FixPanel({ u, back, reserveId, left, issued }: { u: Use; back: string; reserveId: number; left: number; issued: string }) {
   const pro = u.project.pro_num;
   const [p, carry] = pro ? await Promise.all([getProject(pro), getCarry(pro)]) : [undefined, undefined];
   const name = p ? `${listCode(p.project_name).code ? `[${listCode(p.project_name).code}] ` : ""}${listCode(p.project_name).rest}` : `삭제된 프로젝트(#${pro})`;
-  const year = carry?.to_year ?? baseYearOf(p?.project_edate, p?.project_name);
+  const year = reserveYear({ date: issued }, carry?.to_year ?? baseYearOf(p?.project_edate, p?.project_name));
   const form = `fix-${u.id}`;
   return (
     <div className="panel" id="fix">

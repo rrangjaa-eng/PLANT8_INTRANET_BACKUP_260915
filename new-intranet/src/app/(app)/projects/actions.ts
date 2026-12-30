@@ -208,7 +208,7 @@ async function addCuts(me: Member, fd: FormData, cuts: Cut[], pro: Project, c: P
   // 같은 저장이 두 번 와도 한 번만, 다른 창·다른 사람이 먼저 전환했으면 알린다: 줄 금액이 저장 전과 같을 수 있어 프로젝트 지문만으로는 못 막는다
   for (const x of cuts) if (!(await claimRow(x.once, c, bodySig({ date: x.issue_date, amount: x.amount, po: x.po_no }))).first) throw new FormError(CUT_AGAIN);
   if (str(fd, "_cut_seen", 40) !== (await reservesFrom(pro.pro_num, c))) throw new FormError(CUT_OTHER);
-  // 예전 리저브 프로젝트의 줄이면 「이관」과 같게 적는다: 「이관」 탭이 옮긴 금액을 이것으로 안다
+  // 예전 리저브 프로젝트의 줄이면 「이관」과 같게 적는다: 「기존 수기 입력분」 탭이 옮긴 금액을 이것으로 안다
   const moved = await isManualReserve(pro.pro_num, c);
   const client = await clientByCode(pro.client ?? "", 0, c);
   if (!client) throw new FormError("리저브로 전환하려면 등록된 클라이언트가 필요합니다. 클라이언트를 다시 선택해 주세요.");

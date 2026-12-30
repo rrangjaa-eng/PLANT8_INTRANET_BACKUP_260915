@@ -61,13 +61,13 @@ export function InvoiceRows({ rows, advance = [], amountOnly = false, cutSeen }:
           <label>발행처<input name="invoice_issuer" value={r.issuer ?? ""} onChange={(e) => set(i, { issuer: e.target.value })} maxLength={ISSUER_MAX} /></label>
           <label>메모<input name="invoice_memo" value={r.memo ?? ""} onChange={(e) => set(i, { memo: e.target.value })} maxLength={INVOICE_MEMO_MAX} /></label>
           <input type="hidden" name="invoice_raw" value={keptRaw(r)} />
-          {cutting && (
+          {cutting && (r.money.trim() || r.cut?.trim() || r.po?.trim() ? (
             <div className="invoice-cut">
               <label>리저브로 전환할 금액<AmountInput name="invoice_cut" value={r.cut ?? ""} onValue={(cut) => set(i, { cut, once: r.once ?? newOnceToken() })} maxLength={20} /></label>
               <label>리저브 PO 번호<input name="invoice_po" value={r.po ?? ""} onChange={(e) => set(i, { po: e.target.value })} maxLength={60} /></label>
               <input type="hidden" name="invoice_once" value={r.once ?? ""} />
             </div>
-          )}
+          ) : ["invoice_cut", "invoice_po", "invoice_once"].map((n) => <input key={n} type="hidden" name={n} value="" />))}
           {advance[i] && kept(i) ? <span className="chip info">선수금</span> : null}
           {keptRaw(r) ? <small className="muted">저장된 발행일: 「{keptRaw(r)}」. 날짜를 선택하면 바뀌고, 비워 두면 그대로 둡니다.</small> : null}
         </div>
@@ -75,7 +75,7 @@ export function InvoiceRows({ rows, advance = [], amountOnly = false, cutSeen }:
       {clash && <ClashNote label="계산서" other={say(clash)} onTake={take} />}
       <div className="inline invoice-add">
         <button type="button" className="btn small" onClick={() => setList((l) => [...l, EMPTY])}>계산서 항목 추가</button>
-        {cutSeen !== undefined && !cutting && <button type="button" className="btn small" onClick={() => setCutOn(true)}>리저브로 전환</button>}
+        {cutSeen !== undefined && !cutting && <button type="button" className="btn small" disabled={!list.some((r) => r.money.trim())} onClick={() => setCutOn(true)}>리저브로 전환</button>}
         {cutting && <input type="hidden" name="_cut_seen" value={cutSeen} />}
       </div>
     </div>

@@ -2,6 +2,7 @@
  * 리저브 2단계(사용자 결정 2026-12-31): 프로젝트에 쓴 리저브가 계산서 합계에 들어가고, 대표 완료 승인으로 확정된다.
  * 전환이 끝나기 전에는 아무것도 달라지지 않아야 한다: 같은 자료로 전환 전·뒤를 견준다. 로컬 DB에 닿지 않으면 건너뛴다. 만든 자료와 전환 기록은 끝에 되돌린다.
  */
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 class Moved extends Error {
@@ -19,7 +20,7 @@ vi.mock("@/lib/session", () => ({ requireUser: async () => who.me, requireMgmt: 
 
 import { correctUse, saveUse } from "@/app/(app)/reserve/actions";
 import { saveProject } from "@/app/(app)/projects/actions";
-import { carryBasis, carryGap, ledgerCalc, REASON_RESERVE_MISSING, REASON_RESERVE_PLANNED, REASON_UNEXPLAINED, salesByBasis, type ReserveUsed } from "@/lib/carryRules";
+import { carryBasis, carryGap, ledgerCalc, REASON_RESERVE_MISSING, REASON_RESERVE_PLANNED, REASON_UNEXPLAINED, reserveYear, salesByBasis, type ReserveUsed } from "@/lib/carryRules";
 import { exec, one, pool, rows } from "@/lib/db";
 import { billedTotalOf, billedTotalSql, invoiceItems, invoiceTotalOf } from "@/lib/invoices";
 import { newOnceToken } from "@/lib/onceToken";
@@ -42,6 +43,12 @@ describe("리저브 2단계 규칙 (DB 없음)", () => {
     expect([s(0, 100, true, 0), s(0, 0, false, 0)]).toEqual(["미이관", "미이관"]);
   });
   const used = (amount: number, done = true, date = "2026-06-01") => [{ date, amount, done }];
+  it("매출의 해는 리저브 계산서를 발행한 해와 프로젝트의 해 중 늦은 해다(금액 정정 화면도 이 함수로 보인다)", () => {
+    expect(reserveYear({ date: "2026.10.20" }, 2027)).toBe(2027);
+    expect(reserveYear({ date: "2027.01.05" }, 2026)).toBe(2027);
+    expect(reserveYear({ date: "2026.10.20" }, null)).toBe(2026);
+    expect(readFileSync("src/app/(app)/reserve/[id]/page.tsx", "utf8")).toMatch(/const year = reserveYear\(/);
+  });
   it("이월 후보: 리저브로 받은 금액은 발행한 것으로 보고, 화면을 연 뒤 달라지면 지문이 바뀐다", () => {
     expect(carryGap(10_000_000, inv, 2027, 2027, [])).toEqual({ issued: 7_000_000, left: 3_000_000, reason: "계산서 일부 미발행" });
     expect(carryGap(10_000_000, inv, 2027, 2027, used(3_000_000, false)).reason).toBe("");
