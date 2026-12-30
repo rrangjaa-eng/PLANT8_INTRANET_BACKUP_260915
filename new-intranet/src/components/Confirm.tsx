@@ -1,15 +1,16 @@
 "use client";
 /** 서버 동작 전에 확인을 받는 버튼 (옛 화면의 confirm 창과 같은 역할) */
 export function ConfirmButton({
-  message, className = "btn small", form, name, value, title, ariaLabel, children,
+  message, className = "btn small", form, name, value, title, ariaLabel, off, children,
 }: {
-  message: string | (() => string); className?: string; form?: string; name?: string; value?: string; title?: string; ariaLabel?: string;
+  message: string | (() => string); className?: string; form?: string; name?: string; value?: string; title?: string; ariaLabel?: string; /** 지금 누를 수 없음: 서버가 거절할 것을 화면이 이미 안다 */ off?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <button
       type="submit"
       form={form}
+      disabled={off}
       name={name}
       value={value}
       className={className}

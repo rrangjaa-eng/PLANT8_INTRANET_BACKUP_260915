@@ -86,8 +86,8 @@ export function PayDueCell({ p, editable, approveForm, back, moved }: {
             <input type="hidden" name="back" value={back} />
           </ActionForm>
         )}
-        <PayDueField form={form} seen={dueSeenOf(p)} saved={p.due_date ?? ""} wish={duePrefill(p)} approve={approveForm} label={`P.NO ${p.num} 지급예정일`} />
-        <button className="btn mini" type="submit" form={form} formAction={savePayDue} data-files-free="" aria-label={`P.NO ${p.num} 지급예정일 저장`}>저장</button>
+        <PayDueField form={form} seen={dueSeenOf(p)} saved={p.due_date ?? ""} wish={duePrefill(p)} approve={approveForm} label={`P.NO ${p.num} 지급예정일`}
+          save={{ action: savePayDue, className: "btn mini", text: "저장", label: `P.NO ${p.num} 지급예정일 저장` }} />
       </span>
       {note}
     </td>

@@ -88,7 +88,7 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
                       <input type="hidden" name="id" value={u.id} />
                       <input type="hidden" name="back" value={back} />
                       <input type="hidden" name="reserve_id" value={id} />
-                      <DelButton message={`이 ${u.kind} 내역(${u.kind === "조정" ? signedAmount(u.amount) : won(u.amount)}원)을 삭제하시겠습니까?\n잔액이 그만큼 ${removalEffect(u.amount).will}.`} what={`${u.kind} 내역`} />
+                      <DelButton message={`이 ${u.kind} 내역(${u.kind === "조정" ? signedAmount(u.amount) : won(u.amount)}원)을 삭제하시겠습니까?\n잔액이 그만큼 ${removalEffect(u.amount).will}.`} what={`${u.kind} 내역`} off={u.amount < 0 && r.left + u.amount < 0} />
                     </ActionForm>
                   </td>
                 )}
@@ -109,7 +109,7 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
               <input type="hidden" name="back" value={back} />
               <fieldset className="fields">
                 <label>종류
-                  <select name="kind" defaultValue="사용">{USE_KINDS.map((k) => <option key={k}>{k}</option>)}</select>
+                  <select key={r.left > 0 ? "on" : "off"} name="kind" defaultValue={r.left > 0 ? "사용" : "조정"}>{USE_KINDS.map((k) => <option key={k}>{k}</option>)}</select>
                 </label>
                 <StartMoney name="use_amount" label="금액" start={r.left > 0 ? r.left : ""} neg />
                 <label>예정·확정(사용만)

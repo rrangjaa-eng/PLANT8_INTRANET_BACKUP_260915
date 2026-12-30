@@ -13,7 +13,7 @@ import { showStamp } from "@/lib/dates";
 import { requireAdminTeam } from "@/lib/session";
 import { idOf, qs, rowBack, sp } from "@/lib/form";
 import { Once } from "@/components/Once";
-import { canLogin, choiceOf, deptLabel, isCeo, leaderKeyForSubteam, managerLabel, nameKey, noLeadText, roleOf, teamChoices } from "@/lib/roles";
+import { canLogin, choiceOf, deptLabel, isAdminTeam, isCeo, leaderKeyForSubteam, managerLabel, nameKey, noLeadText, roleOf, teamChoices } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { futureLeaves } from "@/lib/repo/leave";
 import { kindLabel } from "@/lib/leaveRules";
@@ -37,6 +37,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const back = "/members" + qs(keep);
   const sc: SortCtx = { base: "/members", params: {}, sort };
   const edit = idOf(q.edit) ? await getMemberByNo(idOf(q.edit)) : undefined;
+  const self = edit?.neo_no === me.neo_no; // 자기 계정은 막거나 관리팀 밖으로 옮길 수 없다(actions.saveMember)
   const showForm = !!edit || q.new === "1";
   const backOf = rowBack("/members", keep, edit?.neo_no, showForm);
   const st = await getSettings();
@@ -94,12 +95,12 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
             <label className="label" htmlFor="mb-id"><FieldName req={!(edit)}>아이디</FieldName></label><input id="mb-id" name="neo_id" defaultValue={edit?.neo_id ?? ""} readOnly={!!edit} required={!edit} maxLength={45} pattern="[A-Za-z0-9._\-]+" title="영문·숫자와 . _ - 만" autoComplete="off" />
             <label className="label" htmlFor="mb-pass"><FieldName req={!(edit)}>비밀번호</FieldName></label><input id="mb-pass" name="neo_pass" type="password" autoComplete="new-password" placeholder={edit ? `바꿀 때만 입력 (${st.passMin}자 이상)` : `${st.passMin}자 이상`} required={!edit} minLength={st.passMin} />
             <label className="label" htmlFor="mb-mail">메일</label><input id="mb-mail" name="neo_mail" type="email" pattern="[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+" title="예: hong@plant8.co.kr" defaultValue={edit?.neo_mail ?? ""} maxLength={45} placeholder="메일 수신 주소" />
-            <TeamFields team={choiceOf(ALL_SUBTEAMS, edit?.neo_subteam)} leader={edit && roleOf(edit).leader ? "Y" : ""} teams={ALL_SUBTEAMS} />
+            <TeamFields team={choiceOf(ALL_SUBTEAMS, edit?.neo_subteam)} leader={edit && roleOf(edit).leader ? "Y" : ""} teams={ALL_SUBTEAMS} shut={self ? ALL_SUBTEAMS.filter((t) => !isAdminTeam({ neo_subteam: t, neo_manager: null })) : []} />
             <label className="label" htmlFor="mb-auth">로그인</label>
             <span>
               <select id="mb-auth" name="neo_auth" defaultValue={String(edit?.neo_auth ?? 1)}>
                 <option value="1">허용</option>
-                <option value="0">차단 (팀장 해제)</option>
+                <option value="0" disabled={self}>차단 (팀장 해제)</option>
               </select>
             </span>
             {(seat || lead) && <LeaderGap seat={seat} waits={waits} lead={lead} />}

@@ -93,7 +93,7 @@ export function PopLink({ href, kind, className, title, children }: { href: stri
 
 /**
  * GET 양식(묶음 지급요청)을 팝업으로 보낸다.
- * 창을 띄워 봐야 바로 닫힐 경우(묶을 수 있는 줄이 없거나 groupPickProblem 에 걸림)는 창을 띄우지 않고 이 자리에서 까닭을 알려 준다.
+ * 「그룹페이먼트」는 묶을 수 있게 골랐을 때만 켜진다(PickSum). 단추를 거치지 않고 보낸 것(체크 상자에서 Enter 등)이 묶을 수 없는 것이면 창을 띄우지 않고 여기서 까닭을 알린다.
  * 선택 칸에는 name="line" 과 저장된 업체명 data-co 가 있어야 한다.
  */
 export function PopForm({ formId, kind }: { formId: string; kind: PopKind }) {

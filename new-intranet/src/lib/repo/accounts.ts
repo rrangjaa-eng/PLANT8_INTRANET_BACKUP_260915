@@ -171,7 +171,7 @@ type RegisteredPartner = { num: number; name: string; phone: string; stopped: bo
  * 열쇠는 넘긴 이름(teamName). 어느 이름과 같은 업체인지는 DB 가 정한다: JS 에서 다시 견주면 DB 는 같다고 찾은 「Café」·「Cafe」를 다르다고 보아 계좌를 못 찾았다.
  * 앞뒤 빈칸은 JS trim 과 같은 글자로 지우고 견준다(업체명 바꾸기·쓰인 줄 세기·같은 이름 막기의 copyIsSql 과 같은 규칙)
  */
-async function partnersByCompany(companies: string[], db: Db = pool()): Promise<Map<string, RegisteredPartner[]>> {
+export async function partnersByCompany(companies: string[], db: Db = pool()): Promise<Map<string, RegisteredPartner[]>> {
   const names = [...new Set(companies.map(teamName).filter(Boolean))];
   const out = new Map<string, RegisteredPartner[]>();
   if (!names.length) return out;
@@ -235,10 +235,6 @@ export async function payeesOf(company: string, db: Db = pool()): Promise<{ paye
     : `「${co}」${josa(co, "은는")} 「업체 등록」에 없는 업체라 페이먼트를 만들 수 없습니다. 업체 등록에서 은행·계좌번호·예금주와 함께 등록한 뒤 다시 눌러 주세요.`;
   return { payees, problem };
 }
-
-/** 이 이름의 등록 가운데 num 말고 입금 계좌로 쓸 수 있는(usableAccount) 등록이 있는가 (업체 삭제가 마지막 계좌를 지우지 않게) */
-export const otherUsable = async (company: string, num: number, db: Db): Promise<boolean> =>
-  ((await partnersByCompany([company], db)).get(teamName(company)) ?? []).some((x) => x.num !== num && usableAccount(x.acc));
 
 /**
  * 페이먼트의 입금 계좌를 그 업체 등록 계좌(usableAccount)와 견준다 (결재 화면의 「등록 계좌와 다름」「예금주 다름」, 판단은 bankAccount.matchAccount).

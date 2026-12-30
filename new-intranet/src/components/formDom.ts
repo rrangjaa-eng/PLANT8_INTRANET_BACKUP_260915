@@ -61,10 +61,12 @@ export function sayAgain([el, value]: [El, string | boolean]) {
     return;
   }
   // React 는 칸에 마지막으로 넣은 값과 다를 때만 알아챈다: 서버 값을 넣어 두고, React 를 거치지 않는 브라우저 본래 방법으로 적은 값을 넣는다
-  const now = el.value;
+  // 적던 중에 켜졌으면 커서도 있던 자리에 둔다(날짜·숫자 칸은 커서 자리가 없다)
+  const now = el.value, at = el instanceof HTMLSelectElement || el.ownerDocument?.activeElement !== el ? null : [el.selectionStart, el.selectionEnd];
   el.value = String(servedOf(el, el.type));
   protoOf(el).set!.call(el, value);
   // 앞 칸(대분류)이 바뀌어 고를 것에서 빠졌으면 알리지 않는다
   if (el instanceof HTMLSelectElement && el.value !== value) { el.value = now; return; }
   el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+  if (at && at[0] !== null && el.value === value) (el as HTMLInputElement).setSelectionRange(at[0], at[1]);
 }

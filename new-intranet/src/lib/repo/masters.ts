@@ -11,7 +11,7 @@ import { CATE1_ETC, isFreeCate2 } from "../cateRules";
 import { checkSeen, lockFresh } from "../fresh";
 import { busyText, STALE_DELETE } from "../ver";
 import { halfWidth } from "../money";
-import { accCols, accJoin, accountFreshSql, otherUsable, partnerAccounts, savePartnerAccount, splitAcc, unregisteredCompanies, usableAccount, usablePartnerSql, type PartnerAccount } from "./accounts";
+import { accCols, accJoin, accountFreshSql, partnerAccounts, partnersByCompany as registeredOf, savePartnerAccount, splitAcc, unregisteredCompanies, usableAccount, usablePartnerSql, type PartnerAccount } from "./accounts";
 import { accountComplete, type Account } from "../bankAccount";
 import { flatName, showBizNo, similarName } from "../partnerRules";
 import type { PoolConnection } from "mysql2/promise";
@@ -634,6 +634,12 @@ export const partnerLineCount = async (company: string, db: Db = pool()) =>
 /** 이 업체명으로 올린 페이먼트 수 */
 const partnerPayCount = async (company: string, db: Db) =>
   Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM QUOTATION_PAYMENT WHERE ${copyIsSql("com_name")}`, [teamName(company)], db))?.n ?? 0);
+/** 이 등록을 지우면 그 업체명으로 페이먼트를 만들 수 없게 되는가(sole). lastAcc: 같은 이름의 다른 등록은 있지만 쓸 수 있는 계좌는 이 등록뿐 */
+function soleName(p: { num: number; company: string | null; acc: PartnerAccount }, regs: Awaited<ReturnType<typeof registeredOf>>) {
+  const name = teamName(p.company), others = (regs.get(name) ?? []).filter((x) => x.num !== p.num);
+  const lastAcc = others.length > 0 && usableAccount(p.acc) && !others.some((x) => usableAccount(x.acc));
+  return { sole: !!name && (!others.length || lastAcc), lastAcc };
+}
 /**
  * 업체 삭제: 업체 행을 잠그고, 나눠 둔 계좌(app_partner_account)·더 적어 둔 것(app_partner_info)·업체 행·변경 기록(alsoDo)을 한 트랜잭션으로 지운다.
  * 견적 항목이나 페이먼트에 쓰인 업체는 지우지 않는다: 지우면 그 항목으로 페이먼트를 만들 수 없고, 올린 페이먼트의 계좌를 견줄 곳이 없어진다. 「사용 중지」를 쓴다.
@@ -646,9 +652,8 @@ export async function deletePartner(num: number, seen: string, alsoDo?: (c: Pool
     if (!(await one("SELECT num FROM fone_partners WHERE num = ? FOR UPDATE", [num], c))) return null;
     const { acc, ...before } = (await partnerWithAcc(num, c))!;
     const name = teamName(before.company);
-    const others = name ? await otherSameName(name, [num], c) : 0;
-    const lastAcc = others > 0 && usableAccount(acc) && !(await otherUsable(name, num, c));
-    if (name && (!others || lastAcc)) {
+    const { sole, lastAcc } = soleName({ num, company: name, acc }, await registeredOf([name], c));
+    if (sole) {
       const lines = await partnerLineCount(name, c), pays = await partnerPayCount(name, c);
       const used = [lines ? `견적 항목 ${lines}건` : "", pays ? `페이먼트 ${pays}건` : ""].filter(Boolean).join(", ");
       if (used && lastAcc)
@@ -776,6 +781,31 @@ export async function holdCard(cardNum: string, c: Db, keep?: string | null) {
   const r = await holdNamed(c, "fone_card", copyIsSql("card_num"), [n], "SELECT card_id FROM app_card_off WHERE card_id = ?");
   if (r.stopped && !kept) throw new FormError(cardStopNote((await one<{ card_name: string | null }>(`SELECT card_name FROM fone_card WHERE ${copyIsSql("card_num")} LIMIT 1`, [n], c))?.card_name || n));
   if (!r.held && !kept) throw new FormError("선택한 카드가 그사이 삭제되었습니다. 화면을 새로 불러와 다른 카드를 선택해 주세요.");
+}
+/**
+ * 목록에서 「삭제」를 미리 막을 것을 고르려고 한 번에 센다: 등록 번호 → 그 이름·코드를 쓰는 건수(쓰이지 않으면 없음).
+ * 견주는 규칙은 지울 때 하나씩 세는 것(copyIsSql)과 같다: 앞뒤 빈칸을 지우고 DB 가 견주며, 이름이 비었으면 세지 않는다(tests/delete-off.test.ts 가 견준다).
+ * names: 화면에 보이는 등록의 이름·코드만 센다.
+ */
+async function usedCounts(m: { table: string; col: string }, use: { table: string; col: string; where?: string }, names: (string | null)[]): Promise<Map<number, number>> {
+  const only = [...new Set(names.map(teamName).filter(Boolean))], at = only.map(() => "?").join(",");
+  if (!only.length) return new Map();
+  const list = await rows<{ num: number; n: number }>(
+    `SELECT M.num, U.n FROM (SELECT num, ${teamNameSql(m.col)} k FROM ${m.table} WHERE ${teamNameSql(m.col)} IN (${at})) M
+     JOIN (SELECT ${teamNameSql(use.col)} k, COUNT(*) n FROM ${use.table} WHERE ${teamNameSql(use.col)} IN (${at})${use.where ? ` AND ${use.where}` : ""} GROUP BY k) U ON U.k = M.k`, [...only, ...only]);
+  return new Map(list.map((r) => [Number(r.num), Number(r.n)]));
+}
+export const cardUseCounts = (names: (string | null)[]) => usedCounts({ table: "fone_card", col: "card_num" }, { table: "CARD_USED", col: "card_gbn" }, names);
+export const clientProjectCounts = (names: (string | null)[]) => usedCounts({ table: "fone_client", col: "partner_id" }, { table: "fone_project", col: "client" }, names);
+/** 지울 수 없는 업체의 번호: 쓰인 업체 가운데, 남는 다른 등록이 그 이름을 대신할 수 없는 것 (deletePartner 와 같은 규칙) */
+export async function partnersInUse(list: { num: number; company: string | null; acc: PartnerAccount }[]): Promise<Set<number>> {
+  const at = { table: "fone_partners", col: "company" }, names = list.map((p) => p.company ?? "");
+  const [lines, pays, regs] = await Promise.all([
+    usedCounts(at, { table: "QUOTATION_LINE", col: "quo_company", where: `NOT ${cardLineSql("QUOTATION_LINE.")}` }, names),
+    usedCounts(at, { table: "QUOTATION_PAYMENT", col: "com_name" }, names),
+    registeredOf(names),
+  ]);
+  return new Set(list.filter((p) => (lines.has(p.num) || pays.has(p.num)) && soleName(p, regs).sole).map((p) => p.num));
 }
 /** 번호가 비었으면 0 (clientProjectCount 와 같은 까닭) */
 export const cardUseCount = async (cardNum: string | null, db: Db = pool()) =>

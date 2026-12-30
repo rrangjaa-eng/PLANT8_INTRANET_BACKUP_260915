@@ -32,7 +32,7 @@ export const inLocked = (el: Element | null) => !!el?.closest("fieldset[disabled
  * 떠날까요 보호(InputGuard)와 보관(FormKeeper)이 몰랐다(4차 검토 11). 되채워 넣은 것은 FormKeeper 가 스스로 적어 둔다.
  */
 export const EDITED = "p8:edited";
-const tellEdited = (form: HTMLFormElement | null) => {
+export const tellEdited = (form: HTMLFormElement | null) => {
   if (form) window.dispatchEvent(new CustomEvent<HTMLFormElement>(EDITED, { detail: form }));
 };
 

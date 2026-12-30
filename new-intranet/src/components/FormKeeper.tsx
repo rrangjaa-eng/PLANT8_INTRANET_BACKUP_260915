@@ -878,6 +878,8 @@ export function FormKeeper() {
       // 기준값을 아직 못 적은 칸을 사용자가 처음 건드리기 직전에 적는다(감시가 놓친 칸 대비)
       [window, "focusin", () => markBase(), true],
     ]);
+    // 이 부품보다 먼저 켜진 폼에 켜지기 전부터 적던 것(ActionForm useTypedEarly)
+    document.querySelectorAll<HTMLFormElement>("form[data-dirty]").forEach((f) => edited(f, false));
     return () => {
       seenObs.disconnect();
       off();

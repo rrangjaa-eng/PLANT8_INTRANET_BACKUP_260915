@@ -198,19 +198,21 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
               const { code } = listCode(p.project_name);
               const gone = Number(p.writer_gone) === 1;
               const acts = projectActions(me, p, leaderOf(leaders, p.subteam), gone);
+              const noLeader = !leaderOf(leaders, p.subteam);
+              const noLeaderChip = (when: "stuck" | "request") => <Why className="chip danger" text={noLeaderText(p.subteam, when)}>팀장 없음</Why>;
               const proxy = gone && !sameId(p.writeid, me.neo_id);
               const btn = (...as: ProjectAction[]) => {
                 const show = as.filter((a) => acts.includes(a));
                 /* 인쇄에는 단추가 빠지므로 지금 상태를 글자로 */
-                return show.length ? <><div className="row-actions tight">{show.map((a) => <ProjectApprove key={a} p={p} a={a} seen={seen.get(p.pro_num) ?? ""} back={back} reasons={st.rejectReasons} proxy={a === "manager" && proxy} />)}</div><span className="printonly">{show.includes("manager") ? "요청 전" : show.includes("ceoCancel") ? "승인" : "대기"}</span></> : null;
+                return show.length ? <><div className="row-actions tight">{show.map((a) => <ProjectApprove key={a} p={p} a={a} seen={seen.get(p.pro_num) ?? ""} back={back} reasons={st.rejectReasons} proxy={a === "manager" && proxy} off={a === "manager" && noLeader} />)}</div><span className="printonly">{show.includes("manager") ? "요청 전" : show.includes("ceoCancel") ? "승인" : "대기"}</span></> : null;
               };
               /* 반려되어 돌아왔으면 담당자 칸에 누가 왜 돌려보냈는지 */
               const returned = projectReturned(p) ? <Why className="chip danger" text={`${p.last_actor ?? ""} · ${p.last_reason ?? ""}`}>{PROJECT_REJECT_LABEL[p.last_action as ProjectRejectAction]}</Why> : null;
               const request = btn("manager");
               /* 승인 칸마다 승인·미승인 대신 보일 것(내 단추, 또는 막힌 까닭). 없으면 null → 승인 표시. 4칸과 「결재 차례」 한 칸이 같이 쓴다 */
               const step: Record<ProjectStep, ReactNode | null> = {
-                manager: returned && request ? <>{returned}{request}</> : request ?? returned,
-                leader: btn("leader", "leaderReject") ?? (stuckNoLeader(p, leaderOf(leaders, p.subteam)) ? <Why className="chip danger" text={noLeaderText(p.subteam, "stuck")}>팀장 없음</Why> : null),
+                manager: request ? <>{returned}{noLeader && noLeaderChip("request")}{request}</> : returned,
+                leader: btn("leader", "leaderReject") ?? (stuckNoLeader(p, leaderOf(leaders, p.subteam)) ? noLeaderChip("stuck") : null),
                 admin: btn("admin", "adminReject"),
                 ceo: btn("ceo", "ceoReject", "ceoCancel"),
               };
