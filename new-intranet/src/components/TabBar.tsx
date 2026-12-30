@@ -3,7 +3,7 @@ import { closeDialog, openDialog } from "@/lib/browser";
 import { PHONE_QUERY } from "@/lib/breakpoints";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { ICON } from "@/lib/icons";
 import { Icon } from "./Icon";
 import { LinkWait } from "./LinkWait";
@@ -21,7 +21,7 @@ export function TabBar({ tabs, more, manuals, who }: {
   tabs: Item[];
   more: Item[];
   /** 사용설명서 등 안내 문서(lib/manuals) */
-  manuals: Item[];
+  manuals: (Item & { group?: string })[];
   /** 「김○○, 기획1팀, 팀장」 */
   who: string;
 }) {
@@ -72,13 +72,16 @@ export function TabBar({ tabs, more, manuals, who }: {
             </li>
           ))}
           {/* 사용설명서 등 안내 문서는 PDF 라 새 탭으로 연다 */}
-          {manuals.map((m) => (
-            <li key={m.href}>
-              <a href={m.href} target="_blank" rel="noopener">
-                <Icon of={m.icon} />
-                {m.label}
-              </a>
-            </li>
+          {manuals.map((m, i) => (
+            <Fragment key={m.href}>
+              {m.group && m.group !== manuals[i - 1]?.group ? <li className="group">{m.group}</li> : null}
+              <li className={m.group ? "sub" : undefined}>
+                <a href={m.href} target="_blank" rel="noopener">
+                  <Icon of={m.icon} />
+                  {m.label}
+                </a>
+              </li>
+            </Fragment>
           ))}
         </ul>
       </dialog>
