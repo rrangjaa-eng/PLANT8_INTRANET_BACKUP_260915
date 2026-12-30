@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { LOGO_ACCEPT, LOGO_BIG, LOGO_BROKEN, LOGO_MAX_BYTES } from "@/lib/logoRules";
+import { LOGO_ACCEPT, LOGO_BIG, LOGO_BROKEN, LOGO_MAX_BYTES, LOGO_MIN_WIDTH, logoSmall } from "@/lib/logoRules";
 import { showBytes } from "@/lib/fileKinds";
 import type { Logo } from "@/lib/siteLogo";
 import { SiteLogo } from "./SiteLogo";
@@ -9,12 +9,15 @@ import { SiteLogo } from "./SiteLogo";
 export function LogoPicker({ logo }: { logo: Logo }) {
   const [url, setUrl] = useState("");
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+  const block = (why: string) => (document.getElementById("st-logo") as HTMLInputElement | null)?.setCustomValidity(why);
   return (
     <>
       <span className="label">{url ? "저장할 로고" : "현재 로고"}</span>
       <span className="logo-view">
         {url
-          ? <img className="site-logo" src={url} alt="저장할 로고 미리보기" onError={() => (document.getElementById("st-logo") as HTMLInputElement | null)?.setCustomValidity(LOGO_BROKEN)} />
+          ? <img className="site-logo" src={url} alt="저장할 로고 미리보기" onError={() => block(LOGO_BROKEN)}
+            // 여백까지 재도 작은 파일은 보내기 전에 막는다. 여백을 뺀 크기는 서버가 본다
+            onLoad={(e) => { const { naturalWidth: w, naturalHeight: h } = e.currentTarget; if (w < LOGO_MIN_WIDTH) block(logoSmall(`${w}×${h}`)); }} />
           : <SiteLogo logo={logo} />}
       </span>
       <label className="label" htmlFor="st-logo">로고 파일</label>
@@ -25,7 +28,7 @@ export function LogoPicker({ logo }: { logo: Logo }) {
           if (f) e.target.reportValidity();
           setUrl(f ? URL.createObjectURL(f) : "");
         }} />
-        <small className="muted"> PNG·JPG·WebP, {showBytes(LOGO_MAX_BYTES)}까지</small>
+        <small className="muted"> PNG·JPG·WebP, {showBytes(LOGO_MAX_BYTES)}까지, 가로 {LOGO_MIN_WIDTH}픽셀 이상</small>
       </span>
     </>
   );

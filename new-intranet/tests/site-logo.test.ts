@@ -1,12 +1,13 @@
 /** 회사 로고: 시스템 설정에서 업로드한 이미지가 로그인 화면·위 띠·인쇄물에 함께 보인다. 이미지와 설정 값은 늘 함께 바뀐다 */
 import fs from "node:fs";
 import path from "node:path";
+import sharp, { type Sharp } from "sharp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("@/assets/logo.png", () => ({ default: { src: "/basic.png", width: 1701, height: 298 } }));
 import { exec, one } from "@/lib/db";
 import { STALE_LOGO } from "@/lib/ver";
 import { dbUp } from "./dbUp";
-import { checkLogo, imageSize, LOGO_ACCEPT, LOGO_BIG, LOGO_BROKEN, LOGO_MAX_BYTES, LOGO_TYPE, logoText, readLogoKey } from "@/lib/logoRules";
+import { checkLogo, imageSize, LOGO_ACCEPT, LOGO_BIG, LOGO_BROKEN, LOGO_MAX_BYTES, LOGO_MIN_WIDTH, LOGO_TYPE, logoShape, logoText, readLogoKey } from "@/lib/logoRules";
 import { logoFrom, readLogo, storeLogo } from "@/lib/repo/logo";
 import { saveSettings, forgetSettings, getSettings, settingsVer } from "@/lib/settings";
 import { SECTION_KEYS } from "@/lib/settingsRules";
@@ -58,11 +59,11 @@ describe("받는 파일", () => {
   });
   it("크기·비율·움직이는 이미지·용량을 막고, 알맞은 것은 받는다", () => {
     expect(checkLogo(basic)).toEqual({ mime: "image/png", w: 1701, h: 298 });
-    expect(checkLogo(png(1, 1))).toMatch(/너무 작습니다/);
+    expect(logoShape(LOGO_MIN_WIDTH - 1, 100)).toMatch(/작아/);
+    expect(logoShape(LOGO_MIN_WIDTH, 100)).toBeNull();
+    expect(logoShape(1300, 100)).toMatch(/길쭉/);
+    expect(logoShape(500, 1100)).toMatch(/길쭉/);
     expect(checkLogo(png(6000, 1000))).toMatch(/너무 큽니다/);
-    expect(checkLogo(png(1300, 100))).toMatch(/길쭉/);
-    expect(checkLogo(png(100, 300))).toMatch(/길쭉/);
-    expect(checkLogo(png(300, 300))).toMatchObject({ w: 300 });
     expect(checkLogo(png(600, 90, "acTL"))).toMatch(/움직이는/);
     expect(checkLogo(Buffer.concat([png(600, 90), Buffer.alloc(LOGO_MAX_BYTES)]))).toBe(LOGO_BIG);
     expect(LOGO_MAX_BYTES).toBeLessThan(1024 * 1024); // 저장 동작이 받는 크기(Next 기본 1MB)를 넘으면 안내 없이 끊긴다
@@ -71,6 +72,73 @@ describe("받는 파일", () => {
     for (const v of ["", "x", "0123456789abcdef:0x10", "../../etc:1x1"]) expect(logoOf({ logo: v, siteName: "가" })).toEqual({ src: "/basic.png", width: 1701, height: 298, name: "가" });
     expect(readLogoKey("0123456789abcdef:600x90")).toEqual({ hash: "0123456789abcdef", w: 600, h: 90 });
     expect(logoText("0123456789abcdef:600x90")).not.toBe(logoText("1123456789abcdef:600x90"));
+  });
+});
+
+/** 바탕 w×h 의 (x, y)에 색칠한 네모(글자 자리)를 놓은 그림 */
+const art = (w: number, h: number, bg: string | { r: number; g: number; b: number; alpha: number }, x: number, y: number, bw: number, bh: number, ink: string | { r: number; g: number; b: number; alpha: number } = "#005446") =>
+  sharp({ create: { width: w, height: h, channels: 4, background: bg } })
+    .composite([{ input: { create: { width: bw, height: bh, channels: 4, background: ink } }, left: x, top: y }]);
+const CLEAR = { r: 0, g: 0, b: 0, alpha: 0 };
+const send = (b: Buffer) => logoFrom(new File([new Uint8Array(b)], "로고.png"));
+const sizeOf = async (b: Buffer) => { const x = await send(b); return { ...imageSize(x.img), key: x.key.split(":")[1], mime: x.mime }; };
+
+describe("업로드한 로고의 빈 여백", () => {
+  it("투명한 여백과 흰 여백을 형식마다 잘라 내고, 설정 값의 크기도 자른 크기다", async () => {
+    const cut = { w: 600, h: 100, key: "600x100" };
+    expect(await sizeOf(await art(1000, 500, CLEAR, 100, 200, 600, 100).png().toBuffer())).toEqual({ ...cut, mime: "image/png" });
+    expect(await sizeOf(await art(1000, 500, CLEAR, 100, 200, 600, 100).webp({ lossless: true }).toBuffer())).toEqual({ ...cut, mime: "image/webp" });
+    expect(await sizeOf(await art(1000, 500, "#fff", 100, 200, 600, 100).removeAlpha().png().toBuffer())).toEqual({ ...cut, mime: "image/png" });
+    const jpg = await sizeOf(await art(1000, 500, "#fff", 104, 200, 600, 104).removeAlpha().jpeg({ quality: 80 }).toBuffer());
+    expect(jpg.mime).toBe("image/jpeg");
+    expect(Math.abs(jpg.w! - 600)).toBeLessThanOrEqual(4);
+    expect(Math.abs(jpg.h! - 104)).toBeLessThanOrEqual(4);
+  });
+  it("흰 글씨·검은 글씨·흑백·색을 줄인 그림·16비트·CMYK 도 글자를 잘라 먹지 않는다", async () => {
+    const cut = { w: 600, h: 100 };
+    for (const ink of ["#fff", "#000"]) expect(await sizeOf(await art(1000, 500, CLEAR, 100, 200, 600, 100, ink).png().toBuffer()), ink).toMatchObject(cut);
+    const clear = () => art(1000, 500, CLEAR, 100, 200, 600, 100, "#000"), white = () => art(1000, 500, "#fff", 100, 200, 600, 100, "#000").removeAlpha();
+    const flat = async (x: Sharp) => sharp(await x.png().toBuffer());
+    expect(await sizeOf(await (await flat(clear())).toColourspace("b-w").png().toBuffer())).toMatchObject(cut);
+    expect(await sizeOf(await (await flat(white())).toColourspace("b-w").png().toBuffer())).toMatchObject(cut);
+    expect(await sizeOf(await (await flat(clear())).toColourspace("rgb16").png().toBuffer())).toMatchObject(cut);
+    expect(await sizeOf(await (await flat(white())).toColourspace("rgb16").png().toBuffer())).toMatchObject(cut);
+    expect(await sizeOf(await (await flat(clear())).png({ palette: true }).toBuffer())).toMatchObject(cut);
+    const few = await send(await (await flat(clear())).png({ palette: true }).toBuffer());
+    expect((await sharp(few.img).metadata()).isPalette, "색을 줄인 PNG 는 줄인 채로").toBeTruthy();
+    const cmyk = await sizeOf(await (await flat(white())).toColourspace("cmyk").jpeg({ quality: 95 }).toBuffer());
+    expect(Math.abs(cmyk.w! - 600)).toBeLessThanOrEqual(4);
+  });
+  it("자른 뒤에도 색과 투명한 바탕이 그대로다", async () => {
+    const x = await send(await art(1000, 500, CLEAR, 100, 200, 600, 100).composite([
+      { input: { create: { width: 600, height: 10, channels: 4, background: "#005446" } }, left: 100, top: 200 },
+      { input: { create: { width: 600, height: 10, channels: 4, background: "#005446" } }, left: 100, top: 290 }]).png().toBuffer());
+    const d = await sharp(x.img).raw().toBuffer();
+    expect([...d.subarray(0, 4)]).toEqual([0, 0x54, 0x46, 255]);
+    expect(d[(50 * 600 + 300) * 4 + 3]).toBe(0);
+  });
+  it("자를 것이 없거나 바탕에 색이 있으면 받은 파일 그대로 둔다", async () => {
+    const blue = await art(800, 200, "#2a5fb0", 300, 80, 200, 40, "#fff").removeAlpha().png().toBuffer();
+    expect((await send(basic)).img.equals(basic)).toBe(true);
+    expect((await send(blue)).img.equals(blue)).toBe(true);
+  });
+  it("옆으로 돌려 적힌 사진은 보이는 방향으로 저장한다", async () => {
+    const side = await art(300, 900, "#fff", 0, 0, 300, 900).removeAlpha().withMetadata({ orientation: 6 }).jpeg().toBuffer();
+    expect(await sizeOf(side)).toMatchObject({ w: 900, h: 300 });
+  });
+  it("여백을 뺀 크기로 막는다: 파일은 커도 로고가 작으면 막고, 여백 때문에 길쭉한 것은 받는다", async () => {
+    await expect(send(await art(500, 300, CLEAR, 80, 120, 340, 60).png().toBuffer())).rejects.toThrow(/작아.*340×60.*400픽셀/);
+    await expect(send(await art(144, 36, CLEAR, 6, 5, 134, 27).png().toBuffer())).rejects.toThrow(/134×27/);
+    expect(await sizeOf(await art(700, 1600, CLEAR, 50, 700, 600, 100).png().toBuffer())).toMatchObject({ w: 600, h: 100 });
+  });
+  it("비어 있거나 그림 자료가 깨진 파일은 까닭을 알리고 막는다", async () => {
+    await expect(send(await art(600, 200, CLEAR, 0, 0, 1, 1, CLEAR).png().toBuffer())).rejects.toThrow(/보이는 내용이 없습니다/);
+    await expect(send(await art(600, 200, "#fff", 0, 0, 1, 1, "#fff").removeAlpha().png().toBuffer())).rejects.toThrow(/보이는 내용이 없습니다/);
+    await expect(send(png(600, 90))).rejects.toThrow(LOGO_BROKEN);
+  });
+  it("작은 파일은 보내기 전에도 같은 기준으로 막는다", () => {
+    const src = fs.readFileSync(path.join(ROOT, "src/components/LogoPicker.tsx"), "utf8");
+    expect(src).toContain("w < LOGO_MIN_WIDTH) block(logoSmall(`${w}×${h}`))");
   });
 });
 
@@ -151,7 +219,7 @@ describe("저장", () => {
     const seen = settingsVer(await getSettings(), SECTION_KEYS.logo);
     await upload(basic);
     const now = (await readLogo())!.hash;
-    await expect(upload(png(600, 90), seen)).rejects.toThrow();
+    await expect(upload(await art(600, 90, CLEAR, 0, 0, 600, 90).png().toBuffer(), seen)).rejects.toThrow(STALE_LOGO.slice(0, 10));
     expect((await readLogo())!.hash).toBe(now);
     expect(readLogoKey((await getSettings()).logo)?.hash).toBe(now);
   });

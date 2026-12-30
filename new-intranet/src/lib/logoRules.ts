@@ -3,7 +3,10 @@ import { manyFrames, showBytes, sniffMime, type FileMime } from "./fileKinds";
 
 /** 저장 동작이 한 번에 받는 크기(1MB, Next 기본값)보다 작아야 한다 */
 export const LOGO_MAX_BYTES = 500 * 1024;
-const MIN_SIDE = 32, MAX_SIDE = 5000;
+/** 여백을 뺀 가로 픽셀. 가장 크게 쓰는 자리에서 흐리지 않은 크기로 정한다: 인쇄 100pt 를 300dpi 로 찍으면 약 417, 로그인 화면 180px 을 두 배 화면에서 보면 360 */
+export const LOGO_MIN_WIDTH = 400;
+/** 풀어 볼 때 메모리를 지키는 한도(repo/logoTrim.ts 도 이 값으로 막는다) */
+export const LOGO_MAX_SIDE = 5000;
 /** 이보다 길쭉하면 위 띠에서 읽을 수 없는 크기가 된다 */
 const MAX_RATIO = 12;
 export const LOGO_ACCEPT = "image/png,image/jpeg,image/webp";
@@ -56,7 +59,15 @@ function whole(b: Uint8Array, mime: FileMime): boolean {
   return false;
 }
 
-/** 올린 파일 검사. 안 되면 안내 문구. 이름·보낸 형식은 믿지 않고 내용으로 본다 */
+export const logoSmall = (size: string) => `로고 이미지가 작아 화면과 인쇄물에서 흐려집니다(${size}). 여백을 제외한 가로가 ${LOGO_MIN_WIDTH}픽셀 이상인 파일을 선택해 주세요.`;
+/** 여백을 잘라 낸 로고의 크기와 비율 검사. 여백이 넓은 파일을 여백 때문에 받거나 막지 않게 자른 뒤에 본다 */
+export function logoShape(w: number, h: number): string | null {
+  if (w < LOGO_MIN_WIDTH) return logoSmall(`여백 제외 ${w}×${h}`);
+  if (w > h * MAX_RATIO || h > w * 2) return `로고 이미지가 너무 길쭉합니다(여백 제외 ${w}×${h}). 다른 파일을 선택해 주세요.`;
+  return null;
+}
+
+/** 올린 파일을 풀어 보기 전의 검사. 안 되면 안내 문구. 이름·보낸 형식은 믿지 않고 내용으로 본다 */
 export function checkLogo(b: Uint8Array): { mime: FileMime; w: number; h: number } | string {
   if (b.length > LOGO_MAX_BYTES) return LOGO_BIG;
   const mime = sniffMime(b);
@@ -65,8 +76,6 @@ export function checkLogo(b: Uint8Array): { mime: FileMime; w: number; h: number
   if (!at || !whole(b, mime)) return LOGO_BROKEN;
   if (mime !== "image/jpeg" && manyFrames(b)) return "움직이는 이미지는 로고로 사용할 수 없습니다. 다른 파일을 선택해 주세요.";
   const { w, h } = at;
-  if (Math.min(w, h) < MIN_SIDE) return `로고 이미지가 너무 작습니다(${w}×${h}). 가로·세로가 모두 ${MIN_SIDE}픽셀 이상인 파일을 선택해 주세요.`;
-  if (Math.max(w, h) > MAX_SIDE) return `로고 이미지가 너무 큽니다(${w}×${h}). 가로·세로가 모두 ${MAX_SIDE}픽셀 이하인 파일을 선택해 주세요.`;
-  if (w > h * MAX_RATIO || h > w * 2) return `로고 이미지가 너무 길쭉합니다(${w}×${h}). 여백을 잘라 내거나 다른 파일을 선택해 주세요.`;
+  if (Math.max(w, h) > LOGO_MAX_SIDE) return `로고 이미지가 너무 큽니다(${w}×${h}). 가로·세로가 모두 ${LOGO_MAX_SIDE}픽셀 이하인 파일을 선택해 주세요.`;
   return { mime, w, h };
 }
