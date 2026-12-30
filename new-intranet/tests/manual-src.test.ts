@@ -50,6 +50,7 @@ const MADE: RegExp[] = [
   /^(대표 차례|기획1팀 팀장)$/, // 단계·팀 이름을 붙여 만드는 말
   /^카드명 \(사용 중지\)$/,
   /^칸: 전 → 후$/,
+  /^15일 부여$/, // 일수에 「부여」를 붙여 만드는 단추(GiveButton)
 ];
 
 const made = (x: string) => MADE.some((r) => r.test(x));

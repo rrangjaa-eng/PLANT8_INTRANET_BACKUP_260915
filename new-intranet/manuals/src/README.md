@@ -11,7 +11,7 @@
 | `ui.py` | 설명서의 단추(`B`)·상태 표시(`mark`)·표(`table`)를 화면과 같은 클래스로 그리고, 모양은 만들 때마다 `src/app/globals.css`에서 읽는다. 화면 디자인이 바뀌면 다시 만들기만 하면 된다 |
 | `seed-fake.ts` | 빈 로컬 DB에 가짜 직원·업체·프로젝트를 넣는다 |
 | `cap/run.sh` | 가짜 자료로 처음부터 화면을 다시 찍는다(`build1~3.js` 자료 만들기 → `shots.js` 찍기). 그림은 `cap/shots/`에 생기고 저장소에는 두지 않는다 |
-| `reserve/`, `leave/` | 메뉴 「신규기능」 아래 「리저브」(`../new-reserve.pdf`)·「연차」(`../new-leave.pdf`)의 글·그림. 리저브 그림은 `cap.js`가 찍는다(아래 「리저브 그림」). 연차 그림은 기능을 만들기 전 시안이라, 기능이 완성되면 실제 화면으로 바꾸고 맨 위 「아직 열리지 않았습니다」 안내를 지운다 |
+| `reserve/`, `leave/` | 메뉴 「신규기능」 아래 「리저브」(`../new-reserve.pdf`)·「연차」(`../new-leave.pdf`)의 글·그림. 리저브 그림은 `cap.js`가 찍는다(아래 「리저브 그림」). 연차 그림은 `leave/cap.js`가 찍는다(아래 「연차 그림」). 맨 위 「아직 열리지 않았습니다」 안내는 연차 메뉴를 열 때 지운다 |
 | `guide.css`, `guide-pdf.js` | 두 안내가 함께 쓰는 모양과 PDF 만들기. 글을 고친 뒤 `NODE_PATH=$(npm root -g) node manuals/src/guide-pdf.js reserve`(또는 `leave`). 한글 글꼴 Noto Sans CJK KR(`fonts-noto-cjk`)이 없으면 멈춘다(없는 채로 만들면 다른 글꼴로 그려진다) |
 | `pdf.js`, `sheets.py` | HTML → PDF, PDF 쪽마다 그림(`out/rv/`) |
 
@@ -40,6 +40,23 @@ NODE_PATH=$(npm root -g) node manuals/src/guide-pdf.js reserve
 
 `cap.js`는 막 채운 자료에서 한 번만 돈다(프로젝트 번호 26001~26004를 쓴다). 예시 금액·행사명은 `reserve/index.html`의 글과 같아야 하므로 한쪽을 고치면 함께 고친다.
 
+## 연차 그림
+
+연차 안내의 그림 9장(`leave/img/`)과 세 권의 연차 장 그림(`cap/shots/leave-*.png`, `inbox-leave.png`)을 한 번에 찍는다. 연차는 2027년 화면이 필요해 앱의 오늘 날짜를 바꿔 가며 찍는다.
+
+```bash
+echo 2026-12-31 > /tmp/clock
+NODE_OPTIONS="--require $PWD/manuals/src/cap/clock.js" MANUAL_CLOCK=/tmp/clock PORT=4109 npm start   # 다른 창에서 켜 둔다
+npx tsx manuals/src/seed-fake.ts
+MANUAL_CLOCK=/tmp/clock MANUAL_URL=http://localhost:4109 NODE_PATH=$(npm root -g) node manuals/src/leave/cap.js
+echo 2026-12-31 > /tmp/clock
+NODE_PATH=$(npm root -g) node manuals/src/guide-pdf.js leave
+```
+
+`cap/clock.js`는 `MANUAL_CLOCK` 파일에 적힌 날을 앱의 오늘로 쓴다. 가짜 자료는 2026-12-31을 기준으로 만들었으므로, 해가 바뀐 뒤에는 `cap/run.sh`와 `reserve/cap.js`도 이렇게 켠 앱에서 찍는다.
+
+모두 다시 찍는 차례: `cap/run.sh` → `seed-fake.ts` → `reserve/cap.js` → `seed-fake.ts` → `leave/cap.js` → `build.sh`.
+
 ## 기획팀용·대표용의 구성 (사용자 결정 2026-12-31)
 
 - 앞쪽 장에는 주 업무와 자주 사용하는 기능만 둔다. 예시 행사 하나를 처음부터 끝까지 따라가고, 단계마다 「어디서·이렇게·예시·기억」으로 적는다. 대표용은 결재를 먼저 둔다.
@@ -50,8 +67,8 @@ NODE_PATH=$(npm root -g) node manuals/src/guide-pdf.js reserve
 
 - `tests/manual-src.test.ts`는 「 」·단추·표시 이름과 큰따옴표로 인용한 안내 글이 화면에 있는지, 쓰지 않을 말이 없는지만 본다. **동작 설명이 맞는지는 모른다.** 규칙이 바뀌면 사람이 글을 고친다.
 - 리저브 장은 관리팀용에만 둔다(사용자 결정 2026-12-25). 기획팀·대표용 글은 사용설명서에 넣지 않고 메뉴 「신규기능」 아래 「리저브」로 따로 둔다. 리저브 사용이 확정되면 두 권에 양식에 맞게 `easy.py`로 넣고 `reserve/`·`../new-reserve.pdf`·`src/lib/manuals.ts`의 항목을 지운다(사용자 결정 2026-12-30). 직원·대표용에는 관리팀만 쓰는 화면을 넣지 않는다.
-- 가짜 자료의 날짜는 `build1~3.js`에 적힌 날이고 화면은 오늘 날짜로 판단한다. 다른 해에 찍으면 날짜를 그해에 맞게 고친다(지급예정일 당일 반려 막기, 행사 다음 날부터 요청, 올해 목록).
+- 가짜 자료의 날짜는 `build1~3.js`에 적힌 날이고 화면은 오늘 날짜로 판단한다. 다른 해에 찍을 때는 날짜를 고치지 말고 `cap/clock.js`로 오늘을 2026-12-31로 둔다(지급예정일 당일 반려 막기, 행사 다음 날부터 요청, 올해 목록).
 - 안내 문서(`reserve/`, `leave/`)에는 비유(통장·선불카드·도서관 등)를 쓰지 않는다. 화면에 있는 업무 용어로 무엇을 하는 기능인지, 어디를 누르면 무엇이 바뀌는지 쉽게 적는다(사용자 결정 2026-12-30).
 - 리저브 안내는 기획팀이 메뉴 「리저브」를 조회하고 사용은 지금처럼 메일로 신청하는 방식을 설명한다. 인트라넷에 신청 단추가 있는 것처럼 쓰지 않는다. 「전환한 뒤 달라지는 점」은 리저브 2단계가 배포된 것을 확인하고 PDF로 올린다(사용자 결정 2026-12-31).
 - 기획팀·대표가 보는 글(기획팀용·대표용 설명서, 안내 문서)에는 관리팀이 하는 일을 꼭 필요할 때만 적는다. 읽는 사람이 문의할 곳, 누가 볼 수 있는지처럼 빼면 행동할 수 없거나 사실과 달라지는 것만 남긴다. 적을 때는 허락을 받는 곳이 아니라 함께 업무를 진행하는 동료로 쓴다. 결재 순서는 실제와 같게 적는다. 관리팀용에는 해당하지 않는다(사용자 결정 2026-12-30).
-- 글에 나오는 화면 요소(단추·표·요약 칸 등)는 실제 시스템의 것을 쓴다. 안내 문서의 글꼴·색·둥글기는 `guide.css` 맨 위에 `src/app/globals.css`와 같은 이름과 값으로 두고 시험이 견준다. 아직 만들지 않은 화면만 시안을 쓰고, 기능이 완성되면 실제 화면으로 바꾼다(사용자 결정 2026-12-30).
+- 글에 나오는 화면 요소(단추·표·요약 칸 등)는 실제 시스템의 것을 쓴다. 안내 문서의 글꼴·색·둥글기는 `guide.css` 맨 위에 `src/app/globals.css`와 같은 이름과 값으로 두고 시험이 견준다. 아직 만들지 않은 화면은 시안을 쓰고, 기능이 완성되면 실제 화면으로 바꾼다(사용자 결정 2026-12-30).

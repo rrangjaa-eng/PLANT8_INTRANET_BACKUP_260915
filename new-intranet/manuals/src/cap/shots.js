@@ -71,7 +71,7 @@ const STEP = {
     await p.locator('tbody tr').filter({ hasText: '[26002]' }).locator('button:has-text("복사"), a:has-text("복사")').first().click(); await p.waitForTimeout(400); await shot(p, 'project-copy', { sel: 'dialog[open]' });
     await L.go(p, '/projects/new');
     await p.selectOption('[name=client]', 'SPF');
-    for (const [k, v] of Object.entries({ client_name: '정부장', projectname: '샘플금융 신년 VIP 간담회', start_date: '2027-01-22', end_date: '2027-01-22', start_time: '18:00', end_time: '21:00', place: '예시호텔 연회장', targetsize: 'VIP 고객 60명', quotation: '15000000' })) await p.fill(`[name=${k}]`, v);
+    for (const [k, v] of Object.entries({ client_name: '정부장', projectname: '샘플금융 신년 VIP 간담회', start_date: '2027-01-22', end_date: '2027-01-22', start_time: '18:00', end_time: '21:00', place: '예시호텔 연회장', targetsize: 'VIP 고객 60명', quotation: '15000000', po_number: 'SPF-2027-008' })) await p.fill(`[name=${k}]`, v);
     for (const m of ['staff2', 'staff3']) await p.selectOption('.mpick select', m);
     await shot(p, 'project-new');
     await L.go(p, '/projects/1/quotation'); await shot(p, 'quotation');
@@ -134,7 +134,7 @@ const STEP = {
     await L.go(p, '/ledger?tab=basis&year=2026'); await shot(p, 'ledger-basis');
     await L.go(p, '/members'); await shot(p, 'members');
     await L.go(p, await p.locator('tr', { hasText: 'lead1' }).locator('a', { hasText: '수정' }).first().getAttribute('href')); await shot(p, 'member-edit');
-    await L.go(p, '/settings'); for (const i of ['notice', 'years', 'teams', 'payment', 'mail', 'login', 'screen']) await shot(p, 'settings-' + i, { sel: '#' + i }).catch(e => log('settings', i, e.message.slice(0, 80)));
+    await L.go(p, '/settings'); for (const i of ['notice', 'years', 'teams', 'payment', 'mail', 'login', 'screen', 'leave']) await shot(p, 'settings-' + i, { sel: '#' + i }).catch(e => log('settings', i, e.message.slice(0, 80)));
     await L.go(p, '/settings/sync'); await shot(p, 'sync', { full: 1 });
     await L.go(p, '/profile'); await shot(p, 'profile');
     // 카드·비용 분류 「사용 중지」
@@ -176,7 +176,7 @@ const STEP = {
       await shot(p, 'reopen-flash', { sel: p.locator('.flash').filter({ hasText: '팀장 승인' }) });
     }, PC);
     await L.as('staff3', async p => {
-      await L.newProject(p, { client: 'GND', contact: '김담당', name: '가나다모터스 연말 워크숍', from: '2026-12-22', place: '예시호텔 세미나실', target: '임직원 40명', pre: 9000000 }); log(await L.flash(p));
+      await L.newProject(p, { client: 'GND', contact: '김담당', name: '가나다모터스 연말 워크숍', from: '2026-12-22', place: '예시호텔 세미나실', target: '임직원 40명', pre: 9000000, po: 'GND-2026-044' }); log(await L.flash(p));
       await L.go(p, '/projects/7/lines'); await addRow(p, 0, { c2: '워크숍 진행 키트', price: 800000, exe: 800000, company: '가나다인쇄' });
       await L.sub(p, 'button:has-text("일괄 저장")'); log(await L.flash(p));
       const n = await p.$$eval('input[name=l_num]', es => Math.max(...es.map(e => +e.value)));
