@@ -110,6 +110,14 @@ describe("목록 칸 폭", () => {
         expect(minOf(t, { box }), `${t} ${w}px`).toBeLessThanOrEqual(box);
       }
   });
+  it("메뉴를 직접 펼쳐 둔 사람도 기본 배율 때문에 표가 새로 밀리지 않는다: 배율 없이 들어가던 창에서는 배율이 걸려도 들어간다", () => {
+    const LINES = 958; // 실행가 표(tests/screen-widths-1229 의 NARROW)
+    for (let w = BREAKPOINTS.pcZoomOffMax + 1; w <= 1920; w++) {
+      const box = room(w, "wide");
+      for (const t of NAMES) expect(minOf(t, { box }), `${t} ${w}px`).toBeLessThanOrEqual(box);
+      expect(LINES, `실행가 ${w}px`).toBeLessThanOrEqual(box);
+    }
+  });
   it("폭을 고정하지 않는 좁은 자리에서는 정한 칸 폭도 푼다: 자동 배치에서 col 폭은 최소 폭이 되어 표를 민다", () => {
     const loose = rules.filter((r) => r.sel.some((s) => s.endsWith("> .list-cols > col[class]")) && r.decls.some((d) => d.p === "width" && d.v === "auto"));
     expect(loose.length).toBe(2); // 업체 목록은 고정하는 자리가 달라 따로 푼다

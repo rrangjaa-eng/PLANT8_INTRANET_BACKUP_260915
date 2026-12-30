@@ -145,7 +145,7 @@
   --touch-cell: 36px;     /* 휴대폰에서 옆으로 미는 표 안의 단추·입력 칸·정렬 단추 높이: 줄이 지나치게 높아지지 않게 한 단계 작게 */
   --tab-h: 56px;          /* 휴대폰 아래쪽 메뉴 높이(「전체」 목록이 그 위에 뜬다) */
 }
-/* 화면 폭 기준(760·900·1100·1150·1300·1500px)은 @media 가 변수를 못 써 숫자로 적는다.
+/* 화면 폭 기준(760·900·1100·1270·1300·1500px)은 @media 가 변수를 못 써 숫자로 적는다.
    값과 뜻은 src/lib/breakpoints.ts 한 곳이고, tests/breakpoints.test.ts 가 여기 숫자가 그 값과 같은지 검사한다.
    좁은 폭(max-width) 규칙에는 screen 을 꼭 적는다: A4 세로는 인쇄 창의 여백을 빼면 690~720px 이라, 안 적으면 휴대폰 모양이 종이에 섞인다.
    종이에도 쓸 규칙만 print 를 함께 적고 그 시험의 PAPER_OK 에 까닭을 남긴다. */
@@ -1921,13 +1921,12 @@ html[data-pop] :is(.site-note, .source-note) { display: none; }
    배율은 여기 한 곳(기본값은 breakpoints.ts 의 pcZoom 과 같아야 한다). 휴대폰은 이미 크고 종이는 용지에 맞춘 크기라 걸지 않는다.
    화면 틀(.shell) 밖(body 바로 아래)에 뜨는 것도 여기 적는다. 틀 안에 놓인 작은 창(CalDialog)은 이미 커져 있어 body > 로 가른다. 자리를 스크립트로 적는 것은 lib/pageZoom.ts 로 나눈다 */
 @media screen and (min-width: 761px) {
-  :root { --big: 1.07; }
-  :root:has(.shell[data-big]) { --big: 1.17; }
-  :is(.shell, body > :is(.toasts, .ask-dialog, .why-box, .line-drag), body > .fv :is(.fv-head, .fv-side)) { zoom: var(--big); }
+  @supports (zoom: 1) { :root { --big: 1.07; } :root:has(.shell[data-big]) { --big: 1.17; } } /* zoom 을 모르는 옛 브라우저는 커지지 않으므로 자리 계산도 배율 없이 */
+  :is(.shell, body > :is(.toasts, .ask-dialog, .why-box, .line-drag), body > .fv :is(.fv-head, .fv-side, .fv-stage > :is(p, .fv-fail))) { zoom: var(--big); }
   .shell { min-height: calc(100vh / var(--big)); }
 }
-/* 창이 이보다 좁으면(1366 화면의 125% 확대 = 1093px 등) 키운 만큼 표가 옆으로 밀린다. 기본 배율을 걸지 않는다. 직접 고른 「크게 보기」는 그대로 */
-@media screen and (max-width: 1150px) { :root { --big: 1; } }
+/* 창이 이보다 좁으면(1366 화면의 125% 확대 = 1093px 등) 키운 만큼, 메뉴를 펼쳐 둔 사람의 표가 옆으로 밀린다. 기본 배율을 걸지 않는다. 직접 고른 「크게 보기」는 그대로 */
+@media screen and (max-width: 1270px) { :root { --big: 1; } }
 
 /* 표 머리글 붙이기(불편-85). 어느 쪽인지는 ScrollCue 가 표 폭을 재서 적는다.
    page = 옆으로 넘치지 않는 표: 틀이 따로 굴러가지 않게 해(overflow visible) 창을 내릴 때 머리글이 창 위에 붙는다.

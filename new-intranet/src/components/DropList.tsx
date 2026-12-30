@@ -83,7 +83,9 @@ function start() {
     // 휴대폰 자판이 올라오면 그 위까지만 쓴다(아이폰은 innerHeight 가 줄지 않는다)
     const vv = window.visualViewport, end = vv ? Math.min(innerHeight, vv.offsetTop + vv.height) : innerHeight;
     const gap = 3, edge = 8, low = Math.max(0, Math.min(r.bottom, end)), high = Math.max(0, Math.min(r.top, end)); // 자판에 가린 칸은 자판 바로 위에 선 것으로 본다
-    const z = pageZoom(), o = around(el), full = box.offsetHeight * o + (list.scrollHeight - list.clientHeight) * z; // 높이 제한을 풀고 재면 내려 둔 목록이 맨 위로 돌아간다
+    const z = pageZoom(), o = around(el);
+    inner.style.setProperty("zoom", String(z / o)); // 연 채로 창 폭을 바꾸면 배율도 바뀐다
+    const full = box.offsetHeight * o + (list.scrollHeight - list.clientHeight) * z; // 높이 제한을 풀고 재면 내려 둔 목록이 맨 위로 돌아간다
     const below = end - low - gap - edge, above = high - gap - edge;
     const up = below < Math.min(full, 220) && above > below;
     const max = Math.min(320, up ? above : below);
@@ -177,7 +179,6 @@ function start() {
     find.hidden = !(to instanceof HTMLSelectElement && itemsOf(to).length >= SEARCH_FROM);
     find.value = "";
     (to.closest("dialog") ?? document.body).append(box);
-    inner.style.setProperty("zoom", String(pageZoom() / around(to)));
     to.setAttribute("aria-controls", "drop-list");
     // Esc 와 Enter 는 목록이 받는다. 추천 칸의 Enter 는 짚은 것이 있을 때만(없으면 전처럼 저장·검색)
     holdKeys((key) => key === "Escape" ? box.matches(":popover-open") : key === "Enter" && (at >= 0 || to instanceof HTMLSelectElement));
