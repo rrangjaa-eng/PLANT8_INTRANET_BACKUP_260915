@@ -28,7 +28,7 @@ export function LogoPicker({ logo }: { logo: Logo }) {
           if (f) e.target.reportValidity();
           setUrl(f ? URL.createObjectURL(f) : "");
         }} />
-        <small className="muted"> PNG·JPG·WebP, {showBytes(LOGO_MAX_BYTES)}까지, 가로 {LOGO_MIN_WIDTH}픽셀 이상</small>
+        <small className="muted"> PNG·JPG·WebP, {showBytes(LOGO_MAX_BYTES)}까지, 빈 여백은 자동으로 제외하고 가로 {LOGO_MIN_WIDTH}픽셀 이상</small>
       </span>
     </>
   );

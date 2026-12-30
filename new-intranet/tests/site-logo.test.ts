@@ -63,7 +63,8 @@ describe("받는 파일", () => {
     expect(logoShape(LOGO_MIN_WIDTH, 100)).toBeNull();
     expect(logoShape(1300, 100)).toMatch(/길쭉/);
     expect(logoShape(500, 1100)).toMatch(/길쭉/);
-    expect(checkLogo(png(6000, 1000))).toMatch(/너무 큽니다/);
+    expect(checkLogo(png(2001, 1000))).toMatch(/너무 큽니다.*200만/); // 한 변만 보면 5000×5000 을 풀다가 서버 메모리를 넘긴다
+    expect(checkLogo(png(2800, 700))).toMatchObject({ w: 2800 });
     expect(checkLogo(png(600, 90, "acTL"))).toMatch(/움직이는/);
     expect(checkLogo(Buffer.concat([png(600, 90), Buffer.alloc(LOGO_MAX_BYTES)]))).toBe(LOGO_BIG);
     expect(LOGO_MAX_BYTES).toBeLessThan(1024 * 1024); // 저장 동작이 받는 크기(Next 기본 1MB)를 넘으면 안내 없이 끊긴다
@@ -130,6 +131,44 @@ describe("업로드한 로고의 빈 여백", () => {
     await expect(send(await art(500, 300, CLEAR, 80, 120, 340, 60).png().toBuffer())).rejects.toThrow(/작아.*340×60.*400픽셀/);
     await expect(send(await art(144, 36, CLEAR, 6, 5, 134, 27).png().toBuffer())).rejects.toThrow(/134×27/);
     expect(await sizeOf(await art(700, 1600, CLEAR, 50, 700, 600, 100).png().toBuffer())).toMatchObject({ w: 600, h: 100 });
+  });
+  it("투명한 곳이 조금 있어도 흰 바탕이면 흰 여백을 자르고, 투명한 바탕의 흰 글씨와 흰 테두리는 그대로 둔다", async () => {
+    const hole = (x: Sharp, w: number, h: number) => x.composite([
+      { input: { create: { width: 600, height: 100, channels: 4, background: "#005446" } }, left: 100, top: 200 },
+      { input: Buffer.from(`<svg width="${w}" height="${h}"><rect width="${w}" height="${h}" rx="40" fill="#fff"/></svg>`), blend: "dest-in" }]);
+    const card = () => sharp({ create: { width: 1000, height: 500, channels: 4, background: "#fff" } });
+    expect(await sizeOf(await hole(card(), 1000, 500).png().toBuffer())).toMatchObject({ w: 600, h: 100 });
+    const dot = art(1000, 500, "#fff", 100, 200, 300, 100).composite([
+      { input: { create: { width: 300, height: 100, channels: 4, background: "#005446" } }, left: 100, top: 200 },
+      { input: { create: { width: 1, height: 1, channels: 4, background: "#fff" } }, left: 0, top: 0, blend: "dest-out" }]);
+    await expect(send(await dot.png().toBuffer())).rejects.toThrow(/300×100/);
+    const frame = await sharp({ create: { width: 700, height: 300, channels: 4, background: CLEAR } }).composite([
+      { input: Buffer.from('<svg width="700" height="300"><rect x="55" y="55" width="590" height="190" fill="none" stroke="#fff" stroke-width="10"/><rect x="200" y="100" width="300" height="100" fill="#005446"/></svg>') }]).png().toBuffer();
+    expect(await sizeOf(frame)).toMatchObject({ w: 600, h: 200 });
+  });
+  it("아주 옅은 회색 띠와 옅은 회색 바탕은 흰 여백으로 보지 않는다", async () => {
+    const band = (bg: string) => sharp({ create: { width: 1000, height: 500, channels: 3, background: bg } }).composite([
+      { input: { create: { width: 600, height: 100, channels: 3, background: "#005446" } }, left: 200, top: 100 },
+      { input: { create: { width: 800, height: 40, channels: 3, background: "#ebebeb" } }, left: 100, top: 300 }]);
+    expect(await sizeOf(await band("#fff").png().toBuffer())).toMatchObject({ w: 800, h: 240 });
+    const jpg = await sizeOf(await band("#fff").jpeg({ quality: 90 }).toBuffer());
+    expect(Math.abs(jpg.w! - 800)).toBeLessThanOrEqual(16);
+    for (const x of [await band("#f0f0f0").png().toBuffer(), await band("#f0f0f0").jpeg({ quality: 90 }).toBuffer()]) expect((await send(x)).img.equals(x)).toBe(true);
+  });
+  it("질감이 있는 JPG 는 자른 뒤에도 한도 안으로 저장하고, 무손실 WebP 는 무손실로 저장한다", async () => {
+    const noise = await sharp({ create: { width: 1900, height: 900, channels: 3, background: "#888", noise: { type: "gaussian", mean: 128, sigma: 30 } } }).png().toBuffer();
+    const jpg = await sharp({ create: { width: 1980, height: 980, channels: 3, background: "#fff" } }).composite([{ input: noise, left: 40, top: 40 }]).jpeg({ quality: 45 }).toBuffer();
+    expect(jpg.length).toBeLessThan(LOGO_MAX_BYTES);
+    expect((await sharp(jpg).extract({ left: 40, top: 40, width: 1900, height: 900 }).jpeg({ quality: 95, chromaSubsampling: "4:4:4" }).toBuffer()).length).toBeGreaterThan(LOGO_MAX_BYTES);
+    expect((await send(jpg)).img.length).toBeLessThanOrEqual(LOGO_MAX_BYTES);
+    const webp = await art(1000, 500, "#fff", 100, 200, 600, 100, "#d02040").webp({ lossless: true }).toBuffer();
+    const x = await send(webp);
+    expect(x.img.includes("VP8L")).toBe(true);
+    expect([...(await sharp(x.img).removeAlpha().raw().toBuffer()).subarray(0, 3)]).toEqual([0xd0, 0x20, 0x40]);
+  });
+  it("이미지 부품이 고장 난 것은 파일 탓으로 안내하지 않는다", () => {
+    const src = fs.readFileSync(path.join(ROOT, "src/lib/repo/logoTrim.ts"), "utf8");
+    expect(src.indexOf('import("sharp")')).toBeLessThan(src.indexOf("  try {"));
   });
   it("비어 있거나 그림 자료가 깨진 파일은 까닭을 알리고 막는다", async () => {
     await expect(send(await art(600, 200, CLEAR, 0, 0, 1, 1, CLEAR).png().toBuffer())).rejects.toThrow(/보이는 내용이 없습니다/);

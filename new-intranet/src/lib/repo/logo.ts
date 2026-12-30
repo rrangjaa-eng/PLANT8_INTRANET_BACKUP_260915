@@ -2,7 +2,7 @@
 import crypto from "node:crypto";
 import { exec, nowKst, one, type Db } from "../db";
 import { FormError } from "../form";
-import { checkLogo, LOGO_BIG, LOGO_MAX_BYTES, logoKey, logoShape } from "../logoRules";
+import { checkLogo, LOGO_BIG, LOGO_GREW, LOGO_MAX_BYTES, logoKey, logoShape } from "../logoRules";
 import { trimLogo } from "./logoTrim";
 
 export type LogoImage = { hash: string; mime: string; img: Buffer };
@@ -14,7 +14,7 @@ export async function logoFrom(file: unknown): Promise<LogoImage & { key: string
   const ok = checkLogo(sent);
   if (typeof ok === "string") throw new FormError(ok);
   const cut = await trimLogo(sent, ok.mime);
-  const bad = typeof cut === "string" ? cut : logoShape(cut.w, cut.h) ?? (cut.img.length > LOGO_MAX_BYTES ? LOGO_BIG : null);
+  const bad = typeof cut === "string" ? cut : logoShape(cut.w, cut.h) ?? (cut.img.length > LOGO_MAX_BYTES ? LOGO_GREW : null);
   if (typeof cut === "string" || bad) throw new FormError(bad!);
   const { img, w, h } = cut;
   const hash = crypto.createHash("sha256").update(img).digest("hex").slice(0, 16);
