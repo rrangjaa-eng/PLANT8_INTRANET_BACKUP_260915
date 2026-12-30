@@ -1,9 +1,9 @@
 "use client";
-import { useEffect, useRef, useState, type ComponentProps, type RefObject } from "react";
-import { useFormStatus } from "react-dom";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type RefObject } from "react";
+import { flushSync, useFormStatus } from "react-dom";
 import { UNSAVED_RECHECK } from "@/lib/unsaved";
 import { ROUND_FIELD } from "@/lib/round";
-import { isEl } from "./formDom";
+import { isEl, sayAgain, typedEarly } from "./formDom";
 
 /** 저장 폼의 전송이 끝났다는 알림(폼을 함께 보낸다) */
 export const SENT = "p8:sent";
@@ -47,6 +47,7 @@ export function ActionForm({ children, ver, round, ...props }: Omit<ComponentPro
  */
 function Busy({ form, turn, look }: { form: RefObject<HTMLFormElement | null>; turn: number; look: () => void }) {
   const { pending } = useFormStatus();
+  useTypedEarly(form);
   const from = useRef<HTMLElement | null>(null);
   /** 이 전송 때문에 잠근 폼 밖 칸들. 보내는 중이 아니면 null */
   const out = useRef<HTMLElement[] | null>(null);
@@ -92,6 +93,20 @@ function Busy({ form, turn, look }: { form: RefObject<HTMLFormElement | null>; t
     window.dispatchEvent(new Event(UNSAVED_RECHECK));
   }, []);
   return null;
+}
+const never = () => () => undefined;
+/** 화면이 켜지기 전에 이 폼에 적은 것(formDom.EARLY_SCRIPT)을 켜진 뒤 다시 알린다. 저장 폼은 모두 ActionForm 이라 여기 한 곳이다 */
+function useTypedEarly(form: RefObject<HTMLFormElement | null>) {
+  // 서버가 그린 화면을 이어받을 때만 React 가 셋째 함수를 부른다. 답은 늘 같아 한 번 더 그리지 않는다
+  const served = useRef(false), list = useRef<ReturnType<typeof typedEarly>>([]);
+  useSyncExternalStore(never, () => false, () => { served.current = true; return false; });
+  useLayoutEffect(() => { if (served.current) list.current = typedEarly(form.current); }, [form]);
+  useEffect(() => {
+    const typed = list.current;
+    list.current = [];
+    // 그리는 도중에는 한 칸씩 반영할 수 없다. 한 칸씩 반영해야 다음 칸이 앞 칸의 값을 덮지 않는다
+    if (typed.length) queueMicrotask(() => { for (const x of typed) flushSync(() => sayAgain(x)); });
+  }, []);
 }
 /** 「저장 중」 석 자가 들어가는 단추 폭(px). 이보다 좁은 휴지통·목록의 작은 단추에는 「…」만 보인다 */
 const WAIT_ROOM = 46;

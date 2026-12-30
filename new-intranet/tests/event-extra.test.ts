@@ -210,7 +210,11 @@ describe("저장", () => {
     await exec("UPDATE fone_project SET project_date = '2031.05.10', project_edate = '2031-05-10' WHERE pro_num = ?", [pro]);
     expect(await extra()).toMatchObject({ start_time: "22:00", end_time: "" });
     expect((await bar(a1)).time).toBe("22:00");
-    expect((await save(a1, { start_time: "22:00" })).error).toBe("");
+    expect((await save(a1, { start_time: "22:00", place: "다른 칸만" })).error).toBe("");
+    const kept = async () => (await one<{ e: string | null }>("SELECT TIME_FORMAT(end_time, '%H:%i') e FROM app_project_time WHERE pro_num = ?", [pro]))!.e;
+    expect(await kept()).toBe("06:00"); // 보이지 않던 값을 말없이 지우지 않는다
+    expect((await save(a1, { start_time: "21:00" })).error).toBe("");
+    expect(await kept()).toBeNull();
   });
 
   it("프로젝트 삭제 확인 글에 행사 시간과 참여 직원 수가 나온다", async () => {

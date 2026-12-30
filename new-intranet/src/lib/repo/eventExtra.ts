@@ -45,7 +45,7 @@ export const joined = (me: { neo_id: string }, members: readonly string[]) => me
 
 /**
  * 행사 시간. 하루짜리인데 종료가 시작보다 빠르면 종료 시간을 뺀다: 이틀 행사에 22:00~06:00 을 적은 뒤 예전 인트라넷에서 행사일을 하루로 줄이면 날짜만 넘어와
- * 짝이 맞지 않는다. 날짜(프로젝트)와 시간(이 표)의 짝은 읽는 여기 한 곳에서 맞춘다. 저장된 값은 그대로라 행사일을 되돌리면 다시 보인다
+ * 짝이 맞지 않는다. 날짜(프로젝트)와 시간(이 표)의 짝은 읽는 여기 한 곳에서 맞춘다. 저장된 값은 그대로라 행사일을 되돌리면 다시 보인다(그동안 다른 칸만 고친 저장도 지우지 않는다: saveProjectExtra)
  */
 export async function projectTimes(nums: number[], c: Db = pool()): Promise<Map<number, Pick<EventExtra, "start_time" | "end_time">>> {
   if (!nums.length) return new Map();
@@ -83,7 +83,12 @@ export async function saveMembers(o: Owner, num: number, ids: string[], c: Db): 
   }
 }
 export async function saveProjectExtra(num: number, v: EventExtra, c: Db): Promise<void> {
-  if (v.start_time) await exec("REPLACE INTO app_project_time (pro_num, start_time, end_time, updated_at) VALUES (?, ?, ?, ?)", [num, v.start_time, v.end_time || null, nowKst()], c);
+  // 화면에 보이지 않은 종료 시간(projectTimes)은 비운 것이 아니다: 시작 시간이 그대로면 저장된 것을 둔다
+  const kept = v.start_time && !v.end_time ? await one<{ e: string; project_date: string | null }>(
+    `SELECT TIME_FORMAT(t.end_time, '%H:%i') e, p.project_date FROM app_project_time t JOIN fone_project p ON p.pro_num = t.pro_num
+     WHERE t.pro_num = ? AND t.start_time = ? AND t.end_time < t.start_time`, [num, v.start_time], c) : undefined;
+  const end = v.end_time || (kept && isOneDay(kept.project_date) ? kept.e : null);
+  if (v.start_time) await exec("REPLACE INTO app_project_time (pro_num, start_time, end_time, updated_at) VALUES (?, ?, ?, ?)", [num, v.start_time, end, nowKst()], c);
   else await exec("DELETE FROM app_project_time WHERE pro_num = ?", [num], c);
   await saveMembers(PROJECT_MEMBER, num, v.members, c);
 }

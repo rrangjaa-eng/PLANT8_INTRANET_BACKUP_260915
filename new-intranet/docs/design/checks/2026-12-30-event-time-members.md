@@ -1,5 +1,5 @@
 # 행사 시간과 참여 직원 — 점검표
-화면: src/app/(app)/inbox/calendar.tsx, src/app/(app)/projects/ProjectForm.tsx, src/components/ProjectPairs.tsx, src/components/MemberPick.tsx, src/app/globals.css
+화면: src/app/(app)/inbox/calendar.tsx, src/app/(app)/projects/ProjectForm.tsx, src/components/ProjectPairs.tsx, src/components/MemberPick.tsx, src/components/ActionForm.tsx, src/app/layout.tsx, src/app/globals.css
 기준: 이미 있는 화면에 칸만 더한다. 배치·색·글꼴은 그대로(globals.css 맨 위 이름만).
 
 - [x] 프로젝트 등록·수정에서 시작일·시작 시간·종료일·종료 시간이 한 줄에 놓이고 다른 칸과 줄이 맞는다 — 근거: 1366px 캡처. 390px에서는 한 칸씩 아래로.
@@ -12,4 +12,4 @@
 - [x] 여러 날 행사의 시간이 날마다 되풀이되는 것처럼 보이지 않는다 — 근거: 휴대폰 목록은 첫날 「09:00 시작」·마지막 날 「18:00 종료」, PC 막대는 시작하는 날에만 시간. 두 화면 캡처.
 - [x] 고칠 수 없는 화면과 종이에는 고르는 칸이 없다 — 근거: 승인 끝난 프로젝트를 팀장으로 열어 이름만 보임, 인쇄 모습에서 「직원 추가」와 × 없음.
 - [x] 제외한 뒤 초점이 남고 화면 읽기에 알린다 — 근거: 초점이 직원 칸으로 가고 「○○ 제외함」이 읽는 줄에 적힘.
-- [x] 화면이 다 켜지기 전에 고른 직원·적은 시간이 저장된다 — 근거: 스크립트를 늦춘 채 고른 뒤 켜서, 보낼 값에 들어 있음을 확인(프로젝트·일정 창 모두. PO 번호도).
+- [x] 화면이 다 켜지기 전에 입력한 것이 어느 저장 화면에서나 남는다 — 근거: 스크립트를 늦춘 채 직접 입력한 뒤 켜서 프로젝트 수정·법인카드 등록과 수정·견적·실행가의 칸 66개가 화면과 보낼 값에 그대로임을 확인. 콘솔 오류 없음. 보이는 모양은 바뀐 것 없음.

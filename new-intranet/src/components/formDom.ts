@@ -34,29 +34,37 @@ export const servedOf = (el: El, type: string): string | boolean => {
 };
 
 /**
- * 화면이 다 켜지기 전에(느린 휴대폰) 부품이 쥔 칸에 적거나 고른 것. 부품은 서버가 보낸 값으로 시작해 이것을 모른다:
- * 칸에는 보이는데 저장되지 않거나, 옆 칸을 고치는 순간 지워졌다. 켜질 때 폼마다 한 번 모아, 다 켜진 뒤 사람이 지금 적은 것처럼 칸마다 다시 알린다
- * (그 칸의 규칙, 예를 들어 번호를 적으면 PO 여부가 「있음」이 되는 것까지 그대로 돈다).
+ * 화면이 다 켜지기 전에(느린 휴대폰) 사람이 적거나 고른 것을 칸마다 적어 두는 글(app/layout 의 head 에 넣는다). React 는 그전의 입력을 모른다:
+ * 부품이 값을 쥔 칸은 보이는데 저장되지 않거나 옆 칸을 고치는 순간 지워지고, 글이 든 여러 줄 칸은 켜질 때 저장된 글로 돌아간다.
+ * 서버 값과 다른지로 짐작하지 않고 실제 입력만 적는다: 브라우저가 옛 값을 다듬은 것(한 줄 칸의 줄바꿈)이나 되살린 것을 사람이 적은 것으로 보지 않게.
  */
-const looked = new WeakSet<HTMLFormElement>();
-const now = (el: El) => (el instanceof HTMLInputElement && /^(checkbox|radio)$/.test(el.type) ? el.checked : el.value);
-export function typedEarly(form: HTMLFormElement | null): [El, string | boolean, string | boolean][] {
-  if (!form || looked.has(form)) return [];
-  looked.add(form);
-  return Array.from(form.elements).filter((el): el is El => isEl(el) && el.type !== "hidden" && el.type !== "file" && !!el.closest("[data-keep-own]"))
-    .map((el): [El, string | boolean, string | boolean] => [el, el instanceof HTMLInputElement && el.type === "radio" ? el.defaultChecked : servedOf(el, el.type), now(el)])
-    .filter(([el, was, is]) => was !== is && !(el.type === "radio" && !is));
+export const EARLY_SCRIPT = `(function(){var n=0,f=function(e){var t=e.target;if(t&&t.form&&!/^(hidden|password|file|submit|button|reset)$/.test(t.type))t.p8early=[++n,/^(checkbox|radio)$/.test(t.type)?t.checked:t.value]};addEventListener("input",f,true);addEventListener("change",f,true)})()`;
+type Early = El & { p8early?: [order: number, value: string | boolean] };
+/** 이 폼의 칸에 켜지기 전 적은 것을 적은 차례대로 꺼낸다(한 번만). 서버 값으로 되돌려 놓은 것은 뺀다 */
+export function typedEarly(form: HTMLFormElement | null): [El, string | boolean][] {
+  const got = Array.from(form?.elements ?? []).filter((el): el is Early => isEl(el) && !!(el as Early).p8early).map((el) => {
+    const [order, value] = el.p8early!;
+    delete el.p8early;
+    return { el, order, value };
+  });
+  return got.filter(({ el, value }) => value !== (el.type === "radio" ? (el as HTMLInputElement).defaultChecked : servedOf(el, el.type)))
+    .sort((a, b) => a.order - b.order).map(({ el, value }) => [el, value]);
 }
 const protoOf = (el: El) => Object.getOwnPropertyDescriptor((el instanceof HTMLInputElement ? HTMLInputElement : el instanceof HTMLSelectElement ? HTMLSelectElement : HTMLTextAreaElement).prototype, "value")!;
-export function sayAgain([el, was, is]: [El, string | boolean, string | boolean]) {
+/** 사람이 지금 적은 것처럼 칸에 넣고 알린다: 그 칸의 규칙(번호를 적으면 PO 여부가 「있음」이 되는 것)까지 그대로 돈다 */
+export function sayAgain([el, value]: [El, string | boolean]) {
   if (!el.isConnected || el.matches(":disabled")) return;
-  if (typeof is === "boolean") {
-    (el as HTMLInputElement).checked = was as boolean;
+  if (typeof value === "boolean") {
+    if (el.type === "radio" && !value) return;
+    (el as HTMLInputElement).checked = !value;
     el.click();
     return;
   }
   // React 는 칸에 마지막으로 넣은 값과 다를 때만 알아챈다: 서버 값을 넣어 두고, React 를 거치지 않는 브라우저 본래 방법으로 적은 값을 넣는다
-  el.value = was as string;
-  protoOf(el).set!.call(el, is);
+  const now = el.value;
+  el.value = String(servedOf(el, el.type));
+  protoOf(el).set!.call(el, value);
+  // 앞 칸(대분류)이 바뀌어 고를 것에서 빠졌으면 알리지 않는다
+  if (el instanceof HTMLSelectElement && el.value !== value) { el.value = now; return; }
   el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
 }
