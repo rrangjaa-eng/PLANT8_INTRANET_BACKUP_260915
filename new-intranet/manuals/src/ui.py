@@ -33,7 +33,7 @@ def chip(kind, t):
 
 CHIP = {**{t: 'yes' for t in ['예전 인트라넷 입력 없음', '승인', '완료']}, **{t: 'no' for t in ['대기', '미승인', '요청 전']}, **{t: 'info' for t in ['이월', '공통']},
         **{t: 'bad' for t in ['돌지 않음', '멈춘 것 같음', '예전 인트라넷 입력 있음']}, **{t: 'danger' for t in ['반려', '팀장 없음']},
-        **{t: 'warn' for t in ['반영 전', '승인 뒤 추가', '행사일 없음']}}
+        **{t: 'warn' for t in ['반영 전', '승인 뒤 추가']}}
 GAP = ['실행가와 다름', '실행가 바뀜', '등록 계좌와 다름', '예금주 다름', '업체명 없음']
 PAY = {'페이먼트등록': 'btn small pay', '임시저장': 'btn small primary pay', '법카사용': 'btn small primary pay', '팀장승인요청중': 'btn small primary pay wait',
        **{t: 'btn small primary pay ok' for t in ['팀장승인', '관리팀승인', '대표승인']}, **{t: 'btn small primary pay bad' for t in ['팀장반려', '관리팀반려', '대표반려']}}
@@ -47,7 +47,7 @@ def mark(t):
         return '<span class="adjust-tag">조정</span>'
     if t in GAP:  # 표의 금액·업체 아래
         return '<span class="sub gap">%s</span>' % t
-    return chip('warn' if re.fullmatch(r'\d+\.\d+부터', t) else CHIP[t], t)
+    return chip(CHIP[t], t)
 
 
 def table(head, rows, cls=''):
