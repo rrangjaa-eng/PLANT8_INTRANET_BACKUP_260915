@@ -32,7 +32,7 @@ export function skippedText(start: string, end: string, days: readonly string[],
   return [...(weekend ? [`주말 ${weekend}일`] : []), ...[...names].map(([n, c]) => (c > 1 ? `${n} ${c}일` : n))].join(", ");
 }
 
-type Signed = { name: string; kind: LeaveKind; status: string; created_at: string; lead_name: string | null; lead_at: string | null; ceo_name: string | null; ceo_at: string | null };
+type Signed = { name: string; asked_name?: string; kind: LeaveKind; status: string; created_at: string; lead_name: string | null; lead_at: string | null; ceo_name: string | null; ceo_at: string | null };
 /**
  * 결재란: 담당·팀장·대표 가운데 이 신청에 필요한 칸만. 승인 전 단계는 빈칸이다.
  * 팀장이 없는 팀(과 팀장 본인)은 대표가 바로 승인하므로 팀장 칸이 없고, 반반차·재택은 팀장 승인으로 끝나 대표 칸이 없다.
@@ -40,7 +40,7 @@ type Signed = { name: string; kind: LeaveKind; status: string; created_at: strin
 export function leaveSigns(r: Signed, turn: LeaveStep | null): SignCell[] {
   const cell = (title: string, name: string | null, at: string | null): SignCell => ({ title, name: at ? name ?? "" : "", state: at ? "승인" : "", at: at ? showDate(at) : "" });
   return [
-    { title: "담당", name: r.name, state: "신청", at: showDate(r.created_at) },
+    { title: "담당", name: r.asked_name ?? r.name, state: "신청", at: showDate(r.created_at) },
     ...(r.lead_at || turn === "팀장" ? [cell("팀장", r.lead_name, r.lead_at)] : []),
     ...(r.ceo_at || turn === "대표" || (turn && LEAVE_KINDS[r.kind].ceo) ? [cell("대표", r.ceo_name, r.ceo_at)] : []),
   ];
@@ -51,6 +51,7 @@ export type LeftRow = { granted: number; before: number; q: number; left: number
  * 「남은 연차」 표. 「신청 뒤 남은 연차」는 신청한 때 저장한 left_q 그대로다: 그 뒤의 승인·취소·부여로 바뀌지 않아 언제 뽑아도 같은 신청서다.
  * 「부여」는 신청한 날 쓸 수 있던 부여(그때까지 입력된 것, 공제를 뺀 것). 부여 줄은 고치거나 지우지 않고 더하기만 하므로 나중에도 같게 센다.
  * 「신청 전 사용」은 부여 - 이번 신청 - 남은 연차다. 다른 신청은 그 뒤 취소될 수 있어 지금 자료로 다시 세면 left_q 와 어긋난다.
+ * 내년 연차를 쓰는 신청은 내년 표를 따로 센다(next_use_q·next_q). 이때 「이번 신청」은 그해 연차에서 나간 칸만이다.
  * 신청한 날에 기한이 시작되지 않았거나 지난 연차에서 쓴 신청은 남은 연차를 줄이지 않아 뺄셈이 0보다 작아질 수 있다. 그때는 0으로 적는다.
  */
 export const leftRow = (granted: number, q: number, left: number): LeftRow => ({ granted, before: Math.max(0, granted - q - left), q, left });

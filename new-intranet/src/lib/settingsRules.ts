@@ -39,7 +39,7 @@ export type Settings = {
   smtpUser: string;
   smtpPass: string;
   mailFrom: string;
-  /** 반려 메일 본문에 넣는 인트라넷 주소. "" = 넣지 않음 */
+  /** 메일 본문에 넣는 인트라넷 주소. "" = 넣지 않음 */
   siteUrl: string;
   sessionHours: number;
   passMin: number;

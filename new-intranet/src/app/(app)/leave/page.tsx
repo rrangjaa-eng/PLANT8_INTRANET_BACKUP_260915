@@ -8,18 +8,17 @@ import { Once } from "@/components/Once";
 import { kstTodayIso, kstYear, yearOfDate } from "@/lib/dates";
 import { snapshot } from "@/lib/db";
 import { sp } from "@/lib/form";
-import { balanceNow, daysText, kindLabel, LEAVE_KINDS, settle, usesOf, type LeaveFacts, type LeaveKind } from "@/lib/leaveRules";
+import { balanceNext, balanceNow, daysText, kindLabel, LEAVE_KINDS, settle, usesOf, type LeaveFacts, type LeaveKind } from "@/lib/leaveRules";
 import { dotDate, periodText } from "@/lib/leaveText";
 import { leaveBook, leaveFacts, leaveYears, listLeaves, type LeaveListed, type LotRow } from "@/lib/repo/leave";
-import { leadersByKey } from "@/lib/repo/members";
-import { isCeo, leaderKeyForSubteam, nameKey, roleOf, type Member } from "@/lib/roles";
+import { isCeo, type Member } from "@/lib/roles";
 import { requireUser } from "@/lib/session";
 import { getSettings } from "@/lib/settings";
 import { askLeave } from "./actions";
-import { CancelLeave } from "./CancelLeave";
+import { canCancel, CancelLeave } from "./CancelLeave";
 import { LeaveForm } from "./LeaveForm";
 import { PromoNotice } from "./PromoNotice";
-import { KindText, LeaveClosed, LeaveTabs, SignText, StatusChip, usedOf } from "./parts";
+import { KindText, LeaveClosed, leadNames, LeaveTabs, SignText, StatusChip, usedOf, type LeadName } from "./parts";
 
 export const metadata = { title: "연차" };
 
@@ -31,11 +30,11 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
   if (!(await getSettings()).leaveOn) return <LeaveClosed me={me} />;
   if (isCeo(me)) redirect("/leave/members");
   const q = sp(await searchParams), today = kstTodayIso(), thisYear = kstYear();
-  const { facts, book, list, years, year, lead } = await snapshot(async () => {
+  const { facts, book, list, years, year, lead, tabs, papers } = await snapshot(async () => {
     const had = await leaveYears(me.neo_id), book = await leaveBook(me.neo_id);
     const years = [...new Set([thisYear, ...had, ...book.lots.map((l) => yearOfDate(l.from_date)!)])].sort((a, b) => b - a);
     const year = years.includes(Number(q.year)) ? Number(q.year) : thisYear;
-    return { book, years, year, facts: await leaveFacts(me.neo_id), list: await listLeaves({ neo_id: me.neo_id, year }), lead: await leadName(me) };
+    return { book, years, year, facts: await leaveFacts(me.neo_id), list: await listLeaves({ neo_id: me.neo_id, year }), lead: await leadNames(), tabs: await LeaveTabs({ me, at: "/leave" }), papers: await PromoNotice({ me }) };
   });
   const back = `/leave${year === thisYear ? "" : `?year=${year}`}`, ask = `/leave?${year === thisYear ? "" : `year=${year}&`}new=1`;
   const rested = (k: LeaveKind) => facts.taken.filter((t) => t.kind === k && t.status === "승인" && t.day.startsWith(`${thisYear}-`)).reduce((n, t) => n + t.q, 0);
@@ -46,9 +45,9 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
         <h1>연차</h1>
         <div className="row-actions"><Link className="btn primary" href={ask} scroll={false}>연차·휴가 신청</Link></div>
       </div>
-      <LeaveTabs me={me} at="/leave" />
-      <Flash q={q} />
-      <PromoNotice me={me} />
+      {tabs}
+      {q.new !== "1" && <Flash q={q} />}
+      {papers}
       <Summary facts={facts} today={today} />
       <div className="stats">
         <b>휴가 사용일수</b>
@@ -65,7 +64,7 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
       <div className="tbl-wrap m-cards">
         <table className="cols-myleave">
           <ListCols of="myleave" />
-          <thead><tr><th>기간</th><th>구분</th><th className="n">사용 연차</th><th className="n">사용 휴가</th><th>사유</th><th>상태</th><th>결재</th><th aria-label="취소·출력" /></tr></thead>
+          <thead><tr><th>기간</th><th>구분</th><th className="n">사용 연차</th><th className="n">사용 휴가</th><th>사유</th><th>상태</th><th>결재</th><th><span className="sr">취소·출력</span></th></tr></thead>
           <tbody>
             {list.map((r) => <Row key={r.id} r={r} me={me} back={back} lead={lead} />)}
             {!list.length && <tr><td colSpan={8} className="c muted">신청 내역이 없습니다.</td></tr>}
@@ -106,14 +105,10 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
 }
 
 const lotName = (l: LotRow) => (l.kind === "부여" ? l.reason : l.kind === "시작" ? "시작할 때 남은 연차" : l.kind);
-/** 본인이 아닌 우리 팀 팀장 이름(승인 차례를 정하는 것과 같은 팀장) */
-async function leadName(me: Member) {
-  const k = nameKey(leaderKeyForSubteam(roleOf(me).team));
-  return (k && (await leadersByKey()).get(k)?.find((x) => nameKey(x.id) !== nameKey(me.neo_id))?.name) || "팀장";
-}
 
+/** 내년 남은 연차는 내년 연차를 이미 신청한 직원에게만 보인다 */
 function Summary({ facts, today }: { facts: LeaveFacts; today: string }) {
-  const b = balanceNow(facts, today), { left } = settle(facts.lots, [...facts.cuts, ...usesOf(facts.taken)]);
+  const b = balanceNow(facts, today), next = balanceNext(facts, today), { left } = settle(facts.lots, [...facts.cuts, ...usesOf(facts.taken)]);
   const until = new Map<string, number>();
   for (const l of facts.lots) if (l.from <= today && today <= l.to && left.get(l.id)!) until.set(l.to, (until.get(l.to) ?? 0) + left.get(l.id)!);
   const ends = [...until].sort(([x], [y]) => x.localeCompare(y)), days = (n: number) => (facts.hired ? daysText(n) : "-");
@@ -124,12 +119,13 @@ function Summary({ facts, today }: { facts: LeaveFacts; today: string }) {
       <span className="stat"><span>사용</span><b>{days(b.used)}</b></span>
       <span className="stat"><span>신청 중</span><b>{days(b.waiting)}</b></span>
       <span className="stat"><span>사용 기한</span><b>{ends.map(([to, n]) => (ends.length < 2 ? dotDate(to) : `${dotDate(to)}까지 ${daysText(n)}`)).join(", ") || "-"}</b></span>
+      {next.used + next.waiting > 0 && <span className="stat"><span>내년 남은 연차</span><b>{days(next.left)}</b></span>}
     </div>
   );
 }
 
-function Row({ r, me, back, lead }: { r: LeaveListed; me: Member; back: string; lead: string }) {
-  const used = usedOf(r), next = r.turn === "팀장" ? lead : r.turn;
+function Row({ r, me, back, lead }: { r: LeaveListed; me: Member; back: string; lead: LeadName }) {
+  const used = usedOf(r), out = r.status === "승인";
   return (
     <tr>
       <td className="m-title"><Link href={`/leave/${r.id}`}>{periodText(r.start_date, r.end_date)}</Link></td>
@@ -138,12 +134,14 @@ function Row({ r, me, back, lead }: { r: LeaveListed; me: Member; back: string; 
       <td className="n" data-l="사용 휴가">{used.rest}</td>
       <td className="wrap" data-l="사유">{r.reason}</td>
       <td className="wrap" data-l="상태"><StatusChip r={r} />{r.end_reason && <span className="sub">{r.end_reason}</span>}</td>
-      <td className="wrap" data-l="결재">{(r.lead_at || r.ceo_at || r.end_at) && <SignText r={r} />}{next && `${r.lead_at ? ", " : ""}${next}`}</td>
+      <td className="wrap" data-l="결재"><SignText r={r} lead={lead} /></td>
       <td className="c m-step m-first">
-        <div className="row-actions tight">
-          <CancelLeave r={r} me={me} back={back} />
-          {r.status === "승인" && <Link className="btn mini" href={`/leave/${r.id}`}>출력</Link>}
-        </div>
+        {(out || canCancel(me, r)) && (
+          <div className="row-actions tight">
+            <CancelLeave r={r} me={me} back={back} />
+            {out && <Link className="btn mini" href={`/leave/${r.id}`} aria-label={`${periodText(r.start_date, r.end_date)} 신청서 출력`}>출력</Link>}
+          </div>
+        )}
       </td>
     </tr>
   );

@@ -1,6 +1,6 @@
 /**
  * 연차 저장(repo/leave): 신청·승인·반려·취소·부여·조정이 규칙대로 되고, 동시에 눌러도 남은 연차를 넘지 않는지.
- * 로컬 DB 에 닿지 않으면 건너뛴다. 날짜는 오늘을 기준으로 잡아 언제 돌려도 같은 답이다.
+ * 로컬 DB 에 닿지 않으면 건너뛴다. 시계는 6월 15일에 세운다(midYear). 내년 연차는 leave-next.test 가 본다.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
@@ -16,7 +16,9 @@ import { applySchema } from "@/lib/schema";
 import { verOf } from "@/lib/ver";
 import { dbUp } from "./dbUp";
 import { likeStart } from "./likeStart";
+import { midYear } from "./midYear";
 
+midYear();
 const T = "__t연팀", who = (id: string, sub: string, manager = ""): Member => ({ neo_no: 0, neo_id: `__t_lv_${id}`, neo_name: id, neo_team: "", neo_subteam: sub, neo_manager: manager, neo_auth: 1, neo_mail: null });
 const staff = who("a", T), lead = who("lead", T, T), solo = who("solo", "__t연혼자"), adm = who("adm", "관리팀"), ceo = who("ceo", "대표", "ceo");
 const all = [staff, lead, solo, adm, ceo];

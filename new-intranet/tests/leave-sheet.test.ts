@@ -14,6 +14,9 @@ import { leaveSheet, type LeaveSheet } from "@/lib/repo/leaveSheet";
 import type { Member } from "@/lib/roles";
 import { applySchema } from "@/lib/schema";
 import { dbUp } from "./dbUp";
+import { midYear } from "./midYear";
+
+midYear();
 
 const r = (kind: LeaveKind, over: Partial<LeaveSheet["r"]> = {}): LeaveSheet["r"] => ({
   id: 3, neo_id: "x", name: "이예시", team: "기획1팀", kind, start_date: "2027-02-26", end_date: "2027-03-02", start_time: null, reason: "가족 여행", status: "대기", late: 0, left_q: 45,
@@ -52,7 +55,7 @@ describe("신청서 글자", () => {
 
 describe("신청서 칸", () => {
   const draw = (s: Partial<LeaveSheet> & { r: LeaveSheet["r"] }) => renderToStaticMarkup(createElement(LeavePrint, {
-    sheet: { hire: "2024-03-04", until: ["2027-08-31", "2027-12-31"], skipped: "주말 2일, 삼일절", left: leftRow(60, 8, 45), ...s }, site: "PLANT8", logo: { src: "/logo.png", alt: "PLANT8" } as never, printed: { at: Date.parse("2027-01-05T06:30:00Z"), by: "이예시" },
+    sheet: { hire: "2024-03-04", until: ["2027-08-31", "2027-12-31"], skipped: "주말 2일, 삼일절", left: leftRow(60, 8, 45), full: true, next: null, leftAfter: 45, nextAfter: null, ...s }, site: "PLANT8", logo: { src: "/logo.png", alt: "PLANT8" } as never, printed: { at: Date.parse("2027-01-05T06:30:00Z"), by: "이예시" },
   })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
   it("연차", () => {
     const t = draw({ r: r("연차") });
@@ -94,7 +97,7 @@ describe("신청서 자료", () => {
       const v = { kind: "연차" as const, start_date: d, end_date: d, start_time: null, reason: "" };
       return (await requestLeave(staff, v, planKey(await planLeave(staff, v)), none))[0];
     };
-    const first = await ask(days[0]), id = await ask(days[1]), sheet = async () => (await leaveSheet((await getLeave(id))!)).left;
+    const first = await ask(days[0]), id = await ask(days[1]), sheet = async () => (await leaveSheet((await getLeave(id))!, staff)).left;
     const was = { granted: 40, before: 4, q: 4, left: 32 };
     expect(await sheet()).toEqual(was);
     await exec("UPDATE app_leave_request SET status = '취소' WHERE id = ?", [first]);

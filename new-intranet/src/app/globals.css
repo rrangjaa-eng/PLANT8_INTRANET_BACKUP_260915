@@ -2009,7 +2009,7 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
    --grow: 표 상자가 1207px보다 넓은 만큼. 일부 칸이 나눠 받는다 */
 @media screen and (min-width: 761px) { .tbl-wrap:has(> table > .list-cols) { container: list / inline-size; } }
 @container list (width > 0px) {
-  :is(.cols-projects, .cols-payments, .cols-cards, .cols-carry, .cols-partners, .cols-clients, .cols-ledger, .cols-gaps, .cols-mismatch, .cols-audit, .cols-myleave, .cols-lots, .cols-leavedocs) { --grow: max(0px, 100cqw - 1207px); }
+  :is(.cols-projects, .cols-payments, .cols-cards, .cols-carry, .cols-partners, .cols-clients, .cols-ledger, .cols-gaps, .cols-mismatch, .cols-audit, .cols-myleave, .cols-lots, .cols-leaves, .cols-leavepeople, .cols-leavelots, .cols-leavedocs) { --grow: max(0px, 100cqw - 1207px); }
   :is(.cols-projects, .cols-payments, .cols-ledger) { table-layout: fixed; }
   /* 이름·은행은 길면 칸 안에서 꺾는다: 폭이 정해진 칸에서 한 줄로 두면 옆 칸을 덮는다 */
   :is(.cols-projects, .cols-payments, .cols-cards, .cols-partners, .cols-audit) td.name-cell { white-space: normal; overflow-wrap: anywhere; }
@@ -2110,6 +2110,23 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
 
   .cols-lots .c-date { width: 160px; }
   .cols-lots .c-days { width: 100px; }
+  .cols-leaves .c-who { width: calc(62px + var(--grow) * .08); }
+  .cols-leaves .c-team { width: calc(56px + var(--grow) * .05); }
+  .cols-leaves .c-span { width: calc(156px + var(--grow) * .08); }
+  .cols-leaves .c-kind { width: calc(112px + var(--grow) * .06); }
+  .cols-leaves .c-days { width: 58px; }
+  .cols-leaves .c-state { width: calc(104px + var(--grow) * .15); }
+  .cols-leaves .c-sign { width: calc(130px + var(--grow) * .15); }
+  .cols-leaves .c-act { width: 52px; }
+  .cols-leavepeople .c-team { width: calc(56px + var(--grow) * .08); }
+  .cols-leavepeople .c-date { width: calc(78px + var(--grow) * .06); }
+  .cols-leavepeople .c-days { width: calc(52px + var(--grow) * .06); }
+  .cols-leavepeople .c-until { width: calc(142px + var(--grow) * .1); }
+  .cols-leavepeople .c-act { width: 136px; }
+  .cols-leavelots .c-date { width: calc(80px + var(--grow) * .06); }
+  .cols-leavelots .c-kind { width: calc(150px + var(--grow) * .1); }
+  .cols-leavelots .c-days { width: 70px; }
+  .cols-leavelots .c-by { width: calc(130px + var(--grow) * .06); }
   /* 사용촉진의 보낸 문서: 남는 폭은 문서 이름이 */
   .cols-leavedocs :is(.c-who, .c-team) { width: calc(75px + var(--grow) * .1); }
   .cols-leavedocs .c-sent { width: 165px; }
@@ -2119,13 +2136,13 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-leavedocs .c-act { width: 80px; }
 }
 /* 나머지 목록은 정한 폭이 다 들어가는 자리에서만 고정한다. 그보다 좁으면(1024px 창에 메뉴를 펼친 때) 내용에 맞춰 줄어, 옆으로 밀리지 않는 쪽을 고른다 */
-@container list (min-width: 870px) { :is(.cols-cards, .cols-carry, .cols-clients, .cols-gaps, .cols-audit, .cols-myleave, .cols-lots, .cols-leavedocs) { table-layout: fixed; } }
+@container list (min-width: 870px) { :is(.cols-cards, .cols-carry, .cols-clients, .cols-gaps, .cols-audit, .cols-myleave, .cols-lots, .cols-leaves, .cols-leavepeople, .cols-leavelots, .cols-leavedocs) { table-layout: fixed; } }
 /* 업체 목록은 번호 칸이 많아 870px 에서는 업체명이 60px 남짓만 남는다: 업체명이 100px 넘게 남는 자리부터 고정한다 */
 @container list (min-width: 930px) { .cols-partners { table-layout: fixed; } }
-@container list (width < 870px) { :is(.cols-cards, .cols-carry, .cols-clients, .cols-gaps, .cols-audit, .cols-myleave, .cols-lots, .cols-leavedocs) > .list-cols > col[class] { width: auto; } }
+@container list (width < 870px) { :is(.cols-cards, .cols-carry, .cols-clients, .cols-gaps, .cols-audit, .cols-myleave, .cols-lots, .cols-leaves, .cols-leavepeople, .cols-leavelots, .cols-leavedocs) > .list-cols > col[class] { width: auto; } }
 @container list (width < 930px) { .cols-partners > .list-cols > col[class] { width: auto; } }
 /* 띄어쓰기 없는 긴 글자 하나가 표를 밀지 않게, 긴 글 칸은 어디서나 꺾는다 */
-@container list (width < 870px) { :is(.cols-cards, .cols-carry, .cols-clients, .cols-gaps, .cols-audit, .cols-myleave, .cols-lots, .cols-leavedocs) td.wrap { min-width: 64px; overflow-wrap: anywhere; } }
+@container list (width < 870px) { :is(.cols-cards, .cols-carry, .cols-clients, .cols-gaps, .cols-audit, .cols-myleave, .cols-lots, .cols-leaves, .cols-leavepeople, .cols-leavelots, .cols-leavedocs) td.wrap { min-width: 64px; overflow-wrap: anywhere; } }
 @container list (width < 930px) { .cols-partners td.wrap { min-width: 64px; overflow-wrap: anywhere; } }
 /* 이 좁은 자리에서만 전화·계좌번호를 「-」 뒤에서 나눈다: 한 줄로 두면 표가 200px 쯤 옆으로 밀린다. 줄 번호는 「-」가 없어 갈라지지 않는다 */
 @container list (width < 930px) { .cols-partners td.keep:not(.nowrap) { white-space: normal; } }

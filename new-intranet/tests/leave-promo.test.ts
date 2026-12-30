@@ -13,10 +13,11 @@ import { addDaysIso, kstTodayIso } from "@/lib/dates";
 import { exec, one, pool, rows } from "@/lib/db";
 import { DAY } from "@/lib/leaveRules";
 import { sendLeavePaperMail } from "@/lib/mail";
-import { bookVer, leaveBook, startLeave } from "@/lib/repo/leave";
+import { bookVer, dueOf, leaveBook, startLeave } from "@/lib/repo/leave";
 import {
-  checkPlan, getPaper, givePaper, myPapers, noteMail, paperPage, paperVer, parsePick, planDaysIn, promoBoard, readPaper, rowKey, saveCompanyDays, seesPaper, sendPapers, sentPapers, submitPlan, type PromoRow,
+  checkPlan, claimMail, getPaper, gotDate, givePaper, mailVer, myPapers, noteMail, paperPage, paperVer, parsePick, planDaysIn, promoBoard, readPaper, rowKey, saveCompanyDays, seesPaper, sendPapers, sentPapers, submitPlan, type PromoRow,
 } from "@/lib/repo/leavePromo";
+import { RESTORE_LOST_MARK } from "@/lib/restoreHold";
 import type { Member } from "@/lib/roles";
 import { applySchema } from "@/lib/schema";
 import { forgetSettings } from "@/lib/settings";
@@ -193,5 +194,110 @@ describe("사용촉진 문서", () => {
     await set("mailOn", "N");
     expect(await go()).toBe("off");
     await exec("DELETE FROM app_mail_log WHERE to_addr = 'a@example.com' OR subject LIKE ?", [`%${likeText("연차 사용 촉구서")}`]);
+  });
+
+  const T2 = "2027-07-13";
+  /** 받음 확인까지 한 1차와, 날짜를 정해 두고 아직 보내지 않은 2차 */
+  const drafted = async (d = 2) => {
+    await start(a, d);
+    const p = await send1();
+    await readPaper(a, p.id, none, OPEN);
+    await saveCompanyDays(adm, pick((await mine(2, T2))!), [{ from: "2027-11-22", to: "2027-11-23" }], none, T2);
+    return p;
+  };
+  /** 다른 묶음에서 이미 보낸 문서에 정한 날 */
+  const other = async (day: string) => {
+    const { insertId } = await exec("INSERT INTO app_leave_paper (neo_id, hire_date, grp, expires, step, q, doc_year, doc_no, sent_at) VALUES (?, '2020-03-02', '첫해 9일', '2027-12-30', 1, 4, 1999, 2, '2027-07-01 09:00')", [a.neo_id]);
+    await exec("INSERT INTO app_leave_paper_day (paper_id, day, q) VALUES (?, ?, ?)", [insertId, day, DAY]);
+  };
+
+  it("보내지 않은 2차의 날짜는 직원에게 보이지 않고 계획서도 막지 않는다", async () => {
+    const p = await drafted();
+    const x = (await paperPage(p.id, pool(), T2))!;
+    expect([x.paper.other, x.paper.undecided, x.rule?.limit]).toEqual([null, 2 * DAY, 2 * DAY]);
+    expect(await planDaysIn(a, "2027-11-01", "2027-11-30", pool(), T2)).toEqual([]);
+    await plan(p.id, [["2027-11-22", "2027-11-23"]], T2);
+    // 직원이 모두 정했으니 2차 대상에서 빠진다
+    expect(await mine(2, T2)).toBeUndefined();
+  });
+
+  it("2차 발송은 날짜를 정해 둔 기록과 구분되게 전·후를 넘긴다", async () => {
+    await drafted();
+    const log = vi.fn(async (_c: unknown, _x: { before: unknown; after: unknown }) => undefined);
+    await sendPapers(adm, 2, [pick((await mine(2, T2))!)], log, T2);
+    expect(log.mock.lastCall![1]).toMatchObject({ before: { sent_at: null, doc_no: null }, after: { sent_at: expect.stringContaining(T2), step: 2 } });
+  });
+
+  it("종이로 받은 날은 나중에 인트라넷에서 확인해도 그대로다", async () => {
+    await start(a, 2);
+    const p = await send1();
+    await givePaper(adm, p.id, "2027-07-05", await ver(p.id, "2027-07-05"), none, "2027-07-05");
+    expect(await readPaper(a, p.id, none, "2027-07-20")).toBe(false);
+    const now = (await getPaper(p.id, pool(), "2027-07-20"))!;
+    expect([gotDate(now), now.read_at]).toEqual(["2027-07-05", null]);
+    expect((await mine(2, "2027-07-20"))!.window.from).toBe("2027-07-16");
+  });
+
+  it("연차를 부여하지 않은 직원은 보이기만 하고, 부여한 뒤에 보낸다", async () => {
+    await start(a, 2);
+    const day = "2028-07-04", r = (await mine(1, day))!;
+    expect(r).toMatchObject({ grp: "정기", expires: "2028-12-31", due: true, ready: false });
+    await expect(sendPapers(adm, 1, [pick(r)], none, day)).rejects.toThrow("바뀌었습니다");
+    // 부여는 진짜 오늘을 보므로, 그 뒤의 연차는 직접 넣는다
+    for (const g of dueOf(await leaveBook(a.neo_id), day))
+      await exec("INSERT INTO app_leave_lot (neo_id, kind, grant_key, from_date, to_date, q, reason, by_id, by_name, created_at) VALUES (?, '부여', ?, ?, ?, ?, '', '', '', NOW())", [a.neo_id, g.key, g.from, g.to, g.q]);
+    const ok = (await mine(1, day))!;
+    expect([ok.due, ok.ready, (await sendPapers(adm, 1, [pick(ok)], none, day)).sent.length]).toEqual([false, true, 1]);
+  });
+
+  it("다른 문서에 정한 날은 계획서와 회사 지정일에 다시 정하지 않는다", async () => {
+    await start(a, 2);
+    const p = await send1();
+    await readPaper(a, p.id, none, OPEN);
+    await other("2027-11-22");
+    await expect(plan(p.id, [["2027-11-22", "2027-11-22"]], OPEN)).rejects.toThrow("이미 신청했거나 정한");
+    const r = (await mine(2, T2))!, day = (from: string, to: string) => saveCompanyDays(adm, pick(r), [{ from, to }], none, T2);
+    await expect(day("2027-11-22", "2027-11-23")).rejects.toThrow("이미 신청했거나 정한");
+    await day("2027-11-23", "2027-11-24");
+    expect((await mine(2, T2))!.ready).toBe(true);
+    // 정해 둔 뒤 다른 문서가 같은 날을 가지면 보내지 못한다
+    await exec("UPDATE app_leave_paper_day SET day = '2027-11-23' WHERE day = '2027-11-22' AND paper_id IN (SELECT id FROM app_leave_paper WHERE neo_id = ?)", [a.neo_id]);
+    expect((await mine(2, T2))!.ready).toBe(false);
+  });
+
+  it("메일 다시 보내기는 한 번만 맡고, 메뉴가 닫혀 있으면 맡지 않는다", async () => {
+    await start(a, 2);
+    const p = await send1();
+    await noteMail(p.id, "failed");
+    const seen = mailVer((await getPaper(p.id, pool(), OPEN))!);
+    await expect(claimMail(a, p.id, seen, OPEN)).rejects.toThrow("관리팀만");
+    await set("leaveOn", "N");
+    await expect(claimMail(adm, p.id, seen, OPEN)).rejects.toThrow("닫혀");
+    await set("leaveOn", "Y");
+    const two = await Promise.allSettled([adm, adm2].map((m) => claimMail(m, p.id, seen, OPEN)));
+    expect(two.map((x) => x.status).sort()).toEqual(["fulfilled", "rejected"]);
+    await noteMail(p.id, "sent");
+    await noteMail(p.id, "failed");
+    const now = (await getPaper(p.id, pool(), OPEN))!;
+    expect(now.mail).toBe("sent");
+    await expect(claimMail(adm, p.id, mailVer(now), OPEN)).rejects.toThrow("이미 메일을 보냈습니다");
+  });
+
+  it("회신 기한이 지나면 지났다고 보인다", async () => {
+    await start(a, 2);
+    const p = await send1();
+    await readPaper(a, p.id, none, OPEN);
+    const late = async (day: string) => (await myPapers(a, pool(), day))[0].late;
+    expect([await late("2027-07-12"), await late("2027-07-13")]).toEqual([false, true]);
+    await plan(p.id, [["2027-08-02", "2027-08-03"]], "2027-07-13");
+    expect(await late("2027-07-14")).toBe(false);
+  });
+
+  it("되살리기로 사라진 문서의 번호는 다시 쓰지 않는다", async () => {
+    await start(a, 2);
+    const title = `${RESTORE_LOST_MARK}__t_pm 촉구서`;
+    await exec("INSERT INTO app_audit_log (created_at, actor_id, kind, action, title, detail) VALUES (NOW(), '__t_pm_adm', 'leave', '추가', ?, ?)", [title, JSON.stringify({ values: { doc_no: "촉진 27-0777" } })]);
+    try { expect((await send1()).doc_no).toBe(778); }
+    finally { await exec("DELETE FROM app_audit_log WHERE title = ?", [title]); }
   });
 });

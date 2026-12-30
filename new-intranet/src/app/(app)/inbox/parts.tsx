@@ -131,7 +131,7 @@ export function LeaveSection({ st, box, sc }: Omit<Sorted, "me">) {
           <ListCols of="inleave" />
           <thead><tr><th>신청자</th><th>기간</th><th>구분</th><th className="n">사용 일수</th><th className="n">남은 연차</th><th className="l">같은 날 일정</th><th>다음 결재</th><th className="c">결재</th></tr></thead>
           <tbody>
-            {leaves.map(({ r, left, near }) => {
+            {leaves.map(({ r, left, nextLeft, near }) => {
               const next = r.turn === "팀장" && LEAVE_KINDS[r.kind].ceo;
               return (
                 <tr key={r.id}>
@@ -139,7 +139,7 @@ export function LeaveSection({ st, box, sc }: Omit<Sorted, "me">) {
                   <td className="m-full" data-l="기간"><span className="nowrap">{periodText(r.start_date, r.end_date)}</span>{r.start_time && <> <span className="nowrap">{spanText(r.start_time)}</span></>}</td>
                   <td className="nowrap" data-l="구분">{kindLabel(r.kind)}{r.late ? <span className="sub">사후 신청 {dotDate(r.created_at.slice(5, 10))}</span> : null}</td>
                   <td className="n" data-l="사용 일수">{leaveDays(r.q)}</td>
-                  <td className="n" data-l="남은 연차">{left === null ? "-" : leaveDays(left)}</td>
+                  <td className="n" data-l="남은 연차">{left === null ? "-" : leaveDays(left)}{nextLeft !== null && <span className="sub">내년 {leaveDays(nextLeft)}</span>}</td>
                   <td className="wrap m-full" data-l="같은 날 일정">
                     {near.slice(0, NEAR_MAX).map((i) => <div key={i.key}>{nearText(i)}</div>)}
                     {near.length > NEAR_MAX && <Why className="chip no" text={near.slice(NEAR_MAX).map(nearText).join(", ")}>외 {near.length - NEAR_MAX}건</Why>}

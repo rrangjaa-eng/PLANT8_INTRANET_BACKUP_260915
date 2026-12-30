@@ -3,7 +3,7 @@ import { requireAdminTeam } from "@/lib/session";
 import { sp } from "@/lib/form";
 import { DATE_RANGE, kstTodayIso, kstYear, showStamp, YEAR_MAX, YEAR_MIN } from "@/lib/dates";
 import { readSettingsNow, settingsVer } from "@/lib/settings";
-import { smtpConfig } from "@/lib/mail";
+import { MAIL_UNSURE, smtpConfig } from "@/lib/mail";
 import { isMailPort, MAIL_PORTS, SECTION_KEYS, TEAM_RENAME_WAIT } from "@/lib/settingsRules";
 import { cutoverDone } from "@/lib/cutover";
 import { MGMT_SUBTEAMS, nameKey, PLAN_TEAM } from "@/lib/roles";
@@ -34,7 +34,7 @@ const SECTIONS = [
   ["years", "목록 연도"],
   ["teams", "팀 목록"],
   ["payment", "페이먼트"],
-  ["mail", "반려 메일"],
+  ["mail", "메일"],
   ["login", "로그인·비밀번호"],
   ["logo", "회사 로고"],
   ["screen", "화면"],
@@ -205,14 +205,14 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <p className={smtp ? "muted" : "error"} style={{ marginTop: 0 }}>
           {smtp
             ? `지금 상태: 메일 서버 ${smtp.host}:${smtp.port} (${smtp.source}에서 읽음), 발신 주소 ${smtp.from || "없음"}${st.mailOn ? "" : " · 발송은 꺼져 있음"}`
-            : "지금 상태: 메일 서버가 정해지지 않아 반려 메일이 발송되지 않습니다. 아래 칸을 채우고 저장한 뒤 시험 발송으로 확인해 주세요."}
+            : "지금 상태: 메일 서버가 정해지지 않아 메일이 발송되지 않습니다. 아래 칸을 채우고 저장한 뒤 시험 발송으로 확인해 주세요."}
         </p>
         <ActionForm ver={settingsVer(st, SECTION_KEYS.mail)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="mail" />
-          <label className="label" htmlFor="st-mailOn">반려 메일 발송</label>
+          <label className="label" htmlFor="st-mailOn">메일 발송</label>
           <span>
             <select id="st-mailOn" name="mailOn" defaultValue={st.mailOn ? "Y" : "N"}>
-              <option value="Y">켜기 (반려하면 등록자에게 메일)</option>
+              <option value="Y">켜기 (페이먼트 반려, 연차 사용촉진 문서)</option>
               <option value="N">끄기</option>
             </select>
           </span>
@@ -244,7 +244,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <span>
             <input id="st-siteUrl" name="siteUrl" defaultValue={st.siteUrl} maxLength={200} placeholder="https://..." style={{ width: "min(420px, 100%)" }} />
             <br />
-            <small className="muted">반려 메일의 페이먼트 링크에 사용합니다.</small>
+            <small className="muted">메일의 「바로가기」 링크에 사용합니다.</small>
           </span>
           <Save />
         </ActionForm>
@@ -269,7 +269,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                       <td>{showStamp(l.created_at)}</td>
                       <td>{l.to_addr || <span className="muted">없음</span>}</td>
                       <td className="wrap">{l.subject}</td>
-                      <td><span className={`chip ${l.status === "sent" ? "ok" : l.status === "failed" ? "bad" : "warn"}`}>{MAIL_STATUS[l.status] ?? l.status}</span></td>
+                      <td>{l.error?.startsWith(MAIL_UNSURE) ? <span className="chip warn">확인 안 됨</span> : <span className={`chip ${l.status === "sent" ? "ok" : l.status === "failed" ? "bad" : "warn"}`}>{MAIL_STATUS[l.status] ?? l.status}</span>}</td>
                       <td className="wrap">{l.error ?? ""}</td>
                     </tr>
                   ))}
@@ -357,6 +357,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
       <Section id="leave">
         <p>지금 <b>{st.leaveOn ? "열림" : "닫힘"}</b></p>
+        <p className="row-actions"><Link className="btn" href="/leave/members">직원별 연차</Link></p>
         <ActionForm action={leaveMenuAction} className="form">
           <input type="hidden" name="on" value={st.leaveOn ? "N" : "Y"} />
           {st.leaveOn

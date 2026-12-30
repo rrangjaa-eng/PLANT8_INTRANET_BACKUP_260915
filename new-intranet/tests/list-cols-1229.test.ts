@@ -239,7 +239,7 @@ describe("목록 칸 폭", () => {
   it("칸 차례는 표 머리와 칸 수가 같다(표에 칸을 더하면 ListCols 도 고친다)", () => {
     const n: Record<ListName, [string, number]> = {
       projects: ["projects/page.tsx", 18], payments: ["payments/page.tsx", 13], cards: ["cards/page.tsx", 13], carry: ["projects/carry/page.tsx", 9],
-      partners: ["partners/page.tsx", 11], clients: ["clients/page.tsx", 5], ledger: ["ledger/page.tsx", 10], gaps: ["ledger/page.tsx", 6], mismatch: ["ledger/page.tsx", 5], audit: ["settings/audit/page.tsx", 6], myleave: ["leave/page.tsx", 8], lots: ["leave/page.tsx", 4], leavedocs: ["leave/promo/page.tsx", 8],
+      partners: ["partners/page.tsx", 11], clients: ["clients/page.tsx", 5], ledger: ["ledger/page.tsx", 10], gaps: ["ledger/page.tsx", 6], mismatch: ["ledger/page.tsx", 5], audit: ["settings/audit/page.tsx", 6], myleave: ["leave/page.tsx", 8], lots: ["leave/page.tsx", 4], leaves: ["leave/RequestTable.tsx", 10], leavepeople: ["leave/members/page.tsx", 12], leavelots: ["leave/members/[no]/page.tsx", 7], leavedocs: ["leave/promo/page.tsx", 8],
       inleave: ["inbox/parts.tsx", 8], inpay: ["inbox/parts.tsx", 10], inpro: ["inbox/parts.tsx", 13], stuckpro: ["inbox/parts.tsx", 6], stuckpay: ["inbox/parts.tsx", 9],
       backpay: ["inbox/parts.tsx", 7], backpro: ["inbox/parts.tsx", 5], minepay: ["inbox/parts.tsx", 8], minepro: ["inbox/parts.tsx", 5],
     };
@@ -247,13 +247,13 @@ describe("목록 칸 폭", () => {
       const s = read(`src/app/(app)/${n[t][0]}`);
       expect(LIST_COLS[t].length, t).toBe(n[t][1]);
       // 폭 규칙을 고르는 이름(cols-…)과 칸 차례가 같은 표에 붙는다
-      expect(s, t).toMatch(new RegExp(`<table className=[^>]*\\bcols-${t}\\b[^>]*>\\s*<ListCols of="${t}" />`));
+      expect(s, t).toMatch(new RegExp(`<table className=[^>]*\\bcols-${t}\\b[^>]*>\\s*<ListCols of="${t}"(?: skip=\\{[^>]*\\})? />`));
       if (t === "ledger") {
         // 머리를 함수로 그려 여기서 못 센다. 넓게 걸친 빈 줄로 본다
         expect(s).toMatch(/!lines\.length && \(\s*<tr><td colSpan=\{10\}/);
         continue;
       }
-      const table = s.slice(s.indexOf(`<ListCols of="${t}" />`));
+      const table = s.slice(s.indexOf(`<ListCols of="${t}"`));
       const head = table.slice(table.indexOf("<thead>"), table.indexOf("</thead>"));
       // 묶음 머리(colSpan)는 아래 줄이 대신 센다
       expect((head.match(/<th\b/g) ?? []).length + (head.match(/<\w+Th\b/g) ?? []).length - (head.match(/colSpan/g) ?? []).length, t).toBe(n[t][1]);

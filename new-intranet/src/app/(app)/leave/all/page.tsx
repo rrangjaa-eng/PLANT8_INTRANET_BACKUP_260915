@@ -9,12 +9,16 @@ import { getSettings } from "@/lib/settings";
 import { leaveYears, listLeaves, type LeaveRequest } from "@/lib/repo/leave";
 import { listMembers } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
-import { LeaveClosed, LeaveTabs } from "../parts";
+import { Pager } from "@/components/Pager";
+import { LeaveClosed, leadNames, LeaveTabs } from "../parts";
+import { memoKey } from "../MemoEdit";
 import { RequestTable } from "../RequestTable";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "전체 신청" };
 
+/** 한 쪽에 보이는 신청 수 */
+const PER = 50;
 const STATUS: LeaveRequest["status"][] = ["대기", "승인", "반려", "취소"];
 
 /** 모든 직원의 연차·휴가 신청(대표·관리팀). 메모와 시작한 뒤의 취소는 관리팀만 한다 */
@@ -33,15 +37,18 @@ async function view(me: Member, order: readonly string[], q: Record<string, stri
   const teams = teamChoices(order, [...members.map((m) => m.neo_subteam), q.team]), team = choiceOf(teams, q.team);
   const kind = isLeaveKind(q.kind ?? "") ? (q.kind as LeaveKind) : undefined, status = STATUS.find((s) => s === q.status);
   const list = await listLeaves({ year: year || undefined, team: team || undefined, kind, status });
-  const at = (memo?: string) => "/leave/all" + qs({ year: q.year, team, kind, status, memo });
+  const page = Math.min(Math.max(1, idOf(q.page)), Math.max(1, Math.ceil(list.length / PER)));
+  const shown = list.slice((page - 1) * PER, page * PER), win = admin && shown.some((r) => memoKey("request", r.id) === q.memo);
+  const params = { year: q.year ?? "", team, kind: kind ?? "", status: status ?? "" }, at = (memo?: string) => "/leave/all" + qs({ ...params, page: page > 1 ? page : "", memo });
+  const tabs = await LeaveTabs({ me, at: "/leave/all" }), lead = await leadNames();
   return (
     <div className="m-page">
       <div className="head">
         <h1>연차</h1>
         {!isCeo(me) && <div className="row-actions"><Link className="btn primary" href="/leave?new=1">연차·휴가 신청</Link></div>}
       </div>
-      <LeaveTabs me={me} at="/leave/all" />
-      <Flash q={q} />
+      {tabs}
+      {!win && <Flash q={q} />}
       <form className="panel filters one" method="get">
         <label>연도<select name="year" defaultValue={year || ""}><option value="">전체</option>{[...new Set([now, year || now, ...years])].sort((a, b) => b - a).map((y) => <option key={y} value={y}>{y}년</option>)}</select></label>
         <label>팀<select name="team" defaultValue={team}><option value="">전체</option>{teams.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
@@ -52,7 +59,8 @@ async function view(me: Member, order: readonly string[], q: Record<string, stri
         <span className="f-count"><b>{list.length}건</b></span>
       </form>
       <p className="muted f-count-m">{list.length}건</p>
-      <RequestTable list={list} me={me} who edit={admin} memo={admin} at={at} open={q.memo} />
+      <RequestTable list={shown} me={me} who edit={admin} memo={admin} at={at} q={q} lead={lead} />
+      <Pager base="/leave/all" page={page} total={list.length} per={PER} params={params} />
     </div>
   );
 }

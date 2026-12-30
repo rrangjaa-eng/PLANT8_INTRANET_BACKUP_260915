@@ -58,13 +58,14 @@ export function LeaveForm({ facts, today, back }: { facts: LeaveFacts; today: st
   );
 }
 
-function PlanRows({ p, kind, span }: { p: LeavePlan; kind: LeaveKind; span: string }) {
+export function PlanRows({ p, kind, span }: { p: LeavePlan; kind: LeaveKind; span: string }) {
   const name = (x: LeavePart) => (kind === "병가" ? kindLabel(x.kind) : usedDays(x.kind, x.q).rest === null ? "사용 연차" : "사용 휴가");
   return (
     <>
       <div className="stats">
         {p.parts.map((x) => <span key={x.kind} className="stat"><span>{name(x)}{p.parts.length > 1 && ` ${periodText(x.start_date, x.end_date)}`}</span><b>{daysText(usedDays(x.kind, x.q).leave ?? x.q)}</b></span>)}
-        {p.left !== null && <span className="stat"><span>신청 뒤 남은 연차</span><b>{daysText(p.left)}</b></span>}
+        {p.now && p.left !== null && <span className="stat"><span>신청 뒤 남은 연차</span><b>{daysText(p.left)}</b></span>}
+        {p.next !== null && <span className="stat"><span>신청 뒤 내년 남은 연차</span><b>{daysText(p.next)}</b></span>}
       </div>
       {(span || p.late) && <p className="muted">{[span, p.late && "사후 신청"].filter(Boolean).join(" · ")}</p>}
     </>

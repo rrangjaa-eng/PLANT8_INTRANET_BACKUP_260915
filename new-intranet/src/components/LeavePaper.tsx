@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { weekday } from "@/lib/holidays";
 import { yearOfDate } from "@/lib/dates";
 import { DAY, daysText, type PromoGroup } from "@/lib/leaveRules";
-import { docNo, PAPER_TITLE, paperText, PLAN_TITLE, replyBy, spansOf, type DayState, type PromoStep } from "@/lib/leavePromo";
+import { COMPANY_DAY, docNo, PAPER_TITLE, paperText, PLAN_TITLE, replyBy, spansOf, type DayState, type PromoStep } from "@/lib/leavePromo";
 import { dotDate } from "@/lib/leaveText";
 import { PrintFoot, PrintHead, type PrintStamp } from "./PrintHead";
 
@@ -82,7 +82,7 @@ export function LeavePaper({ p, kind, off, stamp }: { p: PaperData; kind: PaperK
         p.step === 1 ? ["회신 기한", "받은 날부터 10일"] : ["1차 촉구일", p.first_date ? dotDate(p.first_date) : ""],
       ]} />
       {/* 촉구서의 날짜 칸은 늘 비운다: 직원이 낸 날짜는 사용계획서에 있다 */}
-      {p.step === 1 ? <Days title="사용할 날짜 (직원 작성)" days={[]} off={off} blank={Math.min(6, Math.max(3, Math.ceil(p.q / DAY)))} /> : <Days title="회사가 정한 날짜" days={p.days.map((d) => ({ ...d, state: "예정" }))} off={off} blank={0} />}
+      {p.step === 1 ? <Days title="사용할 날짜 (직원 작성)" days={[]} off={off} blank={Math.min(6, Math.max(3, Math.ceil(p.q / DAY)))} /> : <Days title={COMPANY_DAY} days={p.days.map((d) => ({ ...d, state: "예정" }))} off={off} blank={0} />}
       <p className="muted">{law}</p>
       <div className="lp-sign"><p>{longDate(p.date)}</p><p className="strong">{stamp.site} 대표이사 {p.ceo_name}</p></div>
       <p className="lp-cut">위 문서를 받았습니다. <span>받은 날 {p.got ? longDate(p.got) : <>{yearOfDate(p.date)}년 <i /> 월 <i /> 일</>}</span><span>이름 {p.got ? p.name : <i />} <i /> (서명)</span></p>

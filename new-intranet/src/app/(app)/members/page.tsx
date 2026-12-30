@@ -14,8 +14,12 @@ import { idOf, qs, rowBack, sp } from "@/lib/form";
 import { Once } from "@/components/Once";
 import { canLogin, choiceOf, deptLabel, isCeo, leaderKeyForSubteam, managerLabel, nameKey, noLeadText, roleOf, teamChoices } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
+import { futureLeaves } from "@/lib/repo/leave";
+import { kindLabel } from "@/lib/leaveRules";
+import { periodText } from "@/lib/leaveText";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { Flash } from "@/components/Flash";
+import { LeaveGap } from "./LeaveGap";
 import { removeMember, saveMember, unlockLoginAction } from "./actions";
 import { DelButton } from "@/components/DelButton";
 import { ActionForm } from "@/components/ActionForm";
@@ -64,9 +68,11 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const waits = edit && seat
     ? await Promise.all([listPayments({ awaitsMe: true, gyear: "all" }, edit, 0, 1), listProjects({ awaitsMe: true, gyear: "all" }, edit, 0, 1)]).then(([a, b]) => ({ pays: a.total, projects: b.total }))
     : null;
+  // 로그인을 막을 때 취소할 신청(퇴사한 직원의 앞날 연차). 연차 메뉴가 닫혀 있으면 열어 볼 화면이 없다
+  const rests = edit && st.leaveOn ? (await futureLeaves(edit.neo_id)).map((r) => ({ id: r.id, what: `${kindLabel(r.kind)} ${periodText(r.start_date, r.end_date)} (${r.status})` })) : [];
   /** 삭제 확인 글 (기록이 하나도 없는 직원만 삭제할 수 있다) */
   const delMessage = (m: { neo_no: number; neo_name: string | null }) =>
-    `${m.neo_name} 직원을 삭제하시겠습니까?\n\n이 직원이 남긴 프로젝트·페이먼트·결재 기록은 없습니다.\n삭제한 직원은 되살릴 수 없습니다.${leadGone.has(Number(m.neo_no)) ? `\n\n${noLeadText(leadGone.get(Number(m.neo_no))!)}` : ""}`;
+    `${m.neo_name} 직원을 삭제하시겠습니까?\n\n이 직원이 남긴 프로젝트·페이먼트·결재·연차 기록은 없습니다.\n삭제한 직원은 되살릴 수 없습니다.${leadGone.has(Number(m.neo_no)) ? `\n\n${noLeadText(leadGone.get(Number(m.neo_no))!)}` : ""}`;
   const noMail = list.filter((m) => !m.neo_mail).length;
   return (
     <div className="m-page">
@@ -96,6 +102,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
               </select>
             </span>
             {(seat || lead) && <LeaderGap seat={seat} waits={waits} lead={lead} />}
+            {rests.length > 0 && <LeaveGap list={rests} />}
             <div className="full inline">
               <LeaderSave edit={!!edit} leaders={leaders} selfNo={edit?.neo_no ?? 0} />
               <a className="btn" href={back}>취소</a>

@@ -61,6 +61,7 @@ const SELECT_EXCEPT: Record<string, string> = {
   "cards/page.tsx kind": "코드에 적힌 정해진 목록이라 빠지지 않는다",
   "leave/all/page.tsx year": "고른 해를 목록에 넣어 둔다",
   "leave/all/page.tsx team": "고른 팀을 목록에 넣어 둔다",
+  "leave/members/page.tsx team": "고른 팀을 목록에 넣어 둔다",
   "leave/all/page.tsx kind": "코드에 적힌 정해진 목록이라 빠지지 않는다",
   "leave/all/page.tsx status": "코드에 적힌 정해진 목록이라 빠지지 않는다",
   "projects/carry/page.tsx state": "코드에 적힌 정해진 목록이라 빠지지 않는다",

@@ -40,7 +40,7 @@ export default async function LeavePaperPage({ params, searchParams }: { params:
         <span className="row-actions">
           <Link className="btn" href={mine ? "/leave" : `/leave/promo?view=${p.id}`}>목록<LinkWait /></Link>
           {(!plan || p.plan_at) && <PrintButton label="출력" />}
-          {!plan && mine && !p.read_at && <ActionForm action={readPaperAction}><input type="hidden" name="id" value={p.id} /><button className="btn primary">받음 확인</button></ActionForm>}
+          {!plan && mine && !gotDate(p) && <ActionForm action={readPaperAction}><input type="hidden" name="id" value={p.id} /><button className="btn primary">받음 확인</button></ActionForm>}
           {!plan && write && gotDate(p) && <Link className="btn primary" href={`${at}?doc=plan`}>{p.plan_at ? "날짜 변경" : `${PLAN_TITLE} 작성`}<LinkWait /></Link>}
         </span>
       </div>

@@ -57,19 +57,21 @@ export const isWorkDay = (d: string, off: ReadonlySet<string> = new Set()) =>
 
 /** 들어온 연차. from~to(끝 포함)에 쉬는 날에만 쓴다. legal: 법정 부여인가(회사 추가는 아니다) */
 export type Lot = { id: number; from: string; to: string; q: number; legal: boolean };
-/** 나간 연차: 쉬는 날(또는 공제한 날) 하루의 칸 수 */
-export type Use = { date: string; q: number };
+/** 나간 연차: 쉬는 날(또는 공제한 날) 하루의 칸 수. cut: 관리팀이 공제한 것 */
+export type Use = { date: string; q: number; cut?: true };
 /**
- * 어느 연차에서 나갔는지 정한다: 쉬는 날 기준으로 기한이 먼저 끝나는 것부터, 기한이 같으면 법정 먼저.
+ * 어느 연차에서 나갔는지 정한다: 쉬는 날 기준으로 기한이 먼저 끝나는 것부터, 기한이 같으면 법정 먼저. 그것도 같으면 적힌 차례대로다.
+ * 공제는 회사가 추가한 연차부터 뺀다: 잘못 추가한 것을 공제로 바로잡을 때 법정 연차가 깎이지 않게(12-31 검토).
  * 날짜 차례로 기한이 빠른 것을 쓰면 채울 수 있는 만큼 늘 채워진다. left: 연차마다 남은 칸, short: 채우지 못한 날(신청을 막는다)
  */
 export function settle(lots: readonly Lot[], uses: readonly Use[]): { left: Map<number, number>; short: Use[] } {
   const left = new Map(lots.map((l) => [l.id, l.q]));
-  const order = [...lots].sort((a, b) => a.to.localeCompare(b.to) || Number(b.legal) - Number(a.legal) || a.from.localeCompare(b.from) || a.id - b.id);
+  const order = [...lots].sort((a, b) => a.to.localeCompare(b.to) || Number(b.legal) - Number(a.legal) || a.from.localeCompare(b.from));
+  const cutOrder = [...order.filter((l) => !l.legal), ...order.filter((l) => l.legal)];
   const short: Use[] = [];
   for (const u of [...uses].sort((a, b) => a.date.localeCompare(b.date))) {
     let q = u.q;
-    for (const l of order) {
+    for (const l of u.cut ? cutOrder : order) {
       if (!q) break;
       if (u.date < l.from || u.date > l.to) continue;
       const n = Math.min(q, left.get(l.id)!);
@@ -100,10 +102,10 @@ export function sickSplit(lots: readonly Lot[], uses: readonly Use[], days: read
 export type Balance = { granted: number; used: number; waiting: number; left: number };
 /**
  * 오늘 쓸 수 있는 연차의 부여·사용·신청 중·남은 칸. 네 숫자는 늘 부여 = 사용 + 신청 중 + 남음이다.
- * 기한이 지난 연차는 거기서 나간 것과 함께 빠진다. 공제는 부여에서 뺀다
+ * 기한이 지난 연차는 거기서 나간 것과 함께 빠진다. 공제는 부여에서 뺀다. of: 셀 연차(주지 않으면 오늘 쓸 수 있는 것)
  */
-export function balanceOf(lots: readonly Lot[], uses: { cut: readonly Use[]; ok: readonly Use[]; wait: readonly Use[] }, today: string): Balance {
-  const live = lots.filter((l) => l.from <= today && today <= l.to);
+export function balanceOf(lots: readonly Lot[], uses: { cut: readonly Use[]; ok: readonly Use[]; wait: readonly Use[] }, today: string, of: (l: Lot) => boolean = (l) => l.from <= today && today <= l.to): Balance {
+  const live = lots.filter(of);
   const sum = (u: readonly Use[]) => { const { left } = settle(lots, u); return live.reduce((n, l) => n + left.get(l.id)!, 0); };
   const granted = sum(uses.cut), afterOk = sum([...uses.cut, ...uses.ok]), left = sum([...uses.cut, ...uses.ok, ...uses.wait]);
   return { granted, used: granted - afterOk, waiting: afterOk - left, left };
@@ -113,12 +115,24 @@ export function balanceOf(lots: readonly Lot[], uses: { cut: readonly Use[]; ok:
 export type Taken = { day: string; kind: LeaveKind; q: number; start_time: string | null };
 /** 그날 쉬는 몫(재택은 쉬는 것이 아니다) */
 export const restOn = (taken: readonly Taken[], day: string) => taken.reduce((n, t) => n + (t.day === day && t.kind !== "재택" ? t.q : 0), 0);
-/** 새로 신청하는 하루가 이미 신청한 것과 겹치는가: 하루를 넘게 쉬거나, 같은 반차를 두 번 내거나, 종일 쉬는 날 재택하는 것 */
+/**
+ * 하루의 일부만 쉬는 구분이 쉬는 시간(분). 근무 09:00~18:00, 점심 12:00~13:00 으로 보아 오전 반차는 09:00~14:00, 오후 반차는 14:00~18:00 이고 반반차는 고른 시각부터 2시간이다.
+ * 시간을 정하지 않는 구분(종일, 하루의 나머지만 연차·병가가 된 날)은 null
+ */
+function restSpan(t: Pick<Taken, "kind" | "start_time">): [number, number] | null {
+  if (t.kind === "오전 반차") return [9 * 60, 14 * 60];
+  if (t.kind === "오후 반차") return [14 * 60, 18 * 60];
+  if (t.kind !== "반반차" || !t.start_time) return null;
+  const at = Number(t.start_time.slice(0, 2)) * 60 + Number(t.start_time.slice(3, 5));
+  return [at, at + 120];
+}
+/** 새로 신청하는 하루가 이미 신청한 것과 겹치는가: 하루를 넘게 쉬거나, 반차·반반차의 시간이 겹치거나, 종일 쉬는 날 재택하는 것 */
 export function clashes(taken: readonly Taken[], n: Taken): boolean {
   const on = taken.filter((t) => t.day === n.day), rest = restOn(taken, n.day);
   if (n.kind === "재택") return rest >= DAY || on.some((t) => t.kind === "재택");
   if (rest + n.q > DAY || (rest + n.q === DAY && on.some((t) => t.kind === "재택"))) return true;
-  return LEAVE_KINDS[n.kind].oneDay && on.some((t) => t.kind === n.kind && t.start_time === n.start_time);
+  const a = restSpan(n);
+  return !!a && on.some((t) => { const b = restSpan(t); return !!b && a[0] < b[1] && b[0] < a[1]; });
 }
 
 /** iso 에서 n 달 뒤의 같은 날. 그날이 없으면 다음 달 1일(그 달 말일에 한 달을 채우므로, 민법 제160조) */
@@ -164,17 +178,31 @@ export function grantsDue(hired: string, startDate: string | null, today: string
   for (let y = yearOfDate(hired)! + 1; y <= yearOfDate(today)!; y++) { const g = yearGrant(hired, y); if (g) all.push({ ...g, key: `Y${y}` }); }
   return all.filter((g) => g.from <= today && today <= g.to && (!startDate || g.from > startDate) && !have.has(g.key));
 }
+/**
+ * 내년 1월 1일에 부여할 연차를 미리 세는 한 줄(12-31 사용자 결정: 내년 연차는 올해 아무 때나 신청). 부여와 같은 규칙(grantsDue)에서 정하므로,
+ * 이미 부여했으면 null 이고(겹쳐 세지 않는다) 실제로 부여하면 그 줄이 이 줄을 대신해 미리 신청한 만큼 빠져 있다. 첫해 매월 1일분은 세지 않는다.
+ * 장부에 없는 줄이라 번호는 음수(-연도)다
+ */
+export function nextGrant(hired: string, startDate: string | null, today: string, have: ReadonlySet<string>): Lot | null {
+  const y = yearOfDate(today)! + 1, g = grantsDue(hired, startDate, `${y}-01-01`, have).find((x) => x.key === `Y${y}`);
+  return g ? { id: -y, from: g.from, to: g.to, q: g.q, legal: true } : null;
+}
 
 /* ───── 신청 계산 ───── */
 
 export type LeaveInput = { kind: LeaveKind; start_date: string; end_date: string; start_time: string | null; reason: string };
-/** 계산에 쓰는 한 직원의 사실. 신청 창에도 보내므로 메모·사유는 담지 않는다. off: 관리팀이 추가한 휴일 */
+/** 계산에 쓰는 한 직원의 사실. lots 에는 내년에 부여할 것(nextGrant)도 있다. 신청 창에도 보내므로 메모·사유는 담지 않는다. off: 관리팀이 추가한 휴일 */
 export type LeaveFacts = { hired: boolean; lots: Lot[]; cuts: Use[]; taken: (Taken & { status: string })[]; off: string[] };
 /** 연차에서 나간 날(병가·경조휴가·기타휴가·재택은 아니다) */
 export const usesOf = (taken: LeaveFacts["taken"], status?: string): Use[] =>
   taken.filter((t) => LEAVE_KINDS[t.kind].group === "연차" && (!status || t.status === status)).map((t) => ({ date: t.day, q: t.q }));
 export const balanceNow = (f: Pick<LeaveFacts, "lots" | "cuts" | "taken">, today: string): Balance =>
   balanceOf(f.lots, { cut: f.cuts, ok: usesOf(f.taken, "승인"), wait: usesOf(f.taken, "대기") }, today);
+/** 내년 연차의 부여·사용·신청 중·남은 칸: 내년에 쓰기 시작하는 연차만 센다. 올해 것(balanceNow)과 겹치지 않는다 */
+export const balanceNext = (f: Pick<LeaveFacts, "lots" | "cuts" | "taken">, today: string): Balance => {
+  const y = yearOfDate(today)! + 1;
+  return balanceOf(f.lots, { cut: f.cuts, ok: usesOf(f.taken, "승인"), wait: usesOf(f.taken, "대기") }, today, (l) => yearOfDate(l.from) === y);
+};
 /** more 를 더 쓰면 새로 모자라는 칸 수 */
 export const lackOf = (f: Pick<LeaveFacts, "lots" | "cuts" | "taken">, more: readonly Use[]): number => {
   const short = (u: readonly Use[]) => settle(f.lots, [...f.cuts, ...usesOf(f.taken), ...u]).short.reduce((n, x) => n + x.q, 0);
@@ -183,7 +211,11 @@ export const lackOf = (f: Pick<LeaveFacts, "lots" | "cuts" | "taken">, more: rea
 
 /** 신청 한 번이 만드는 한 건. 병가는 연차와 병가(무급) 두 건이 될 수 있다 */
 export type LeavePart = { kind: LeaveKind; start_date: string; end_date: string; q: number; days: Taken[] };
-export type LeavePlan = { parts: LeavePart[]; left: number | null; late: boolean };
+/**
+ * left: 신청 뒤 올해 남은 연차(오늘 쓸 수 있는 것), next: 신청 뒤 내년 남은 연차. 연차를 세지 않는 구분은 둘 다 null 이고, next 는 내년 날짜가 없는 신청도 null.
+ * now: 올해 연차에서 나가는 칸이 있는가. 내년 연차만 쓰는 신청이면 false(화면은 next 만 보인다), nextUse: 내년 연차에서 나가는 칸
+ */
+export type LeavePlan = { parts: LeavePart[]; left: number | null; late: boolean; next: number | null; nextUse: number; now: boolean };
 /** 화면에서 확인한 나뉨. 신청하는 사이 남은 연차가 바뀌면 달라진다 */
 export const planKey = (p: LeavePlan) => p.parts.map((x) => `${x.kind}:${x.days.map((d) => `${d.day}=${d.q}`).join(",")}`).join("|");
 const partOf = (kind: LeaveKind, start_time: string | null, u: readonly Use[], span?: [string, string]): LeavePart => ({
@@ -208,10 +240,14 @@ export function planOf(f: LeaveFacts, v: Omit<LeaveInput, "reason">, today: stri
   const hit = days.find((d) => clashes(f.taken, { day: d.date, kind: v.kind, q: d.q, start_time: v.start_time }));
   if (hit) return `${hit.date.replaceAll("-", ".")}에 이미 신청한 내역이 있습니다.`;
   const whole = partOf(v.kind, v.start_time, days, [v.start_date, v.end_date]);
-  const plan = (parts: LeavePart[], count: boolean): LeavePlan => ({
-    parts, late: v.start_date < today,
-    left: count ? balanceNow({ ...f, taken: [...f.taken, ...parts.flatMap((x) => x.days.map((d) => ({ ...d, status: "대기" })))] }, today).left : null,
-  });
+  const ahead = yearOfDate(v.end_date)! > yearOfDate(today)!;
+  const plan = (parts: LeavePart[], count: boolean): LeavePlan => {
+    const base = { parts, late: v.start_date < today };
+    if (!count) return { ...base, left: null, next: null, nextUse: 0, now: false };
+    const after = { ...f, taken: [...f.taken, ...parts.flatMap((x) => x.days.map((d) => ({ ...d, status: "대기" })))] }, next = balanceNext(after, today).left;
+    const nextUse = balanceNext(f, today).left - next, q = parts.reduce((n, x) => n + (LEAVE_KINDS[x.kind].group === "연차" ? x.q : 0), 0);
+    return { ...base, left: balanceNow(after, today).left, next: ahead ? next : null, nextUse, now: !ahead || q > nextUse };
+  };
   if (k.group !== "연차" && v.kind !== "병가") return plan([whole], false);
   if (!f.hired) return NO_HIRE;
   if (v.kind === "병가") {
@@ -219,7 +255,7 @@ export function planOf(f: LeaveFacts, v: Omit<LeaveInput, "reason">, today: stri
     return plan(!leave.length ? [whole] : !sick.length ? [{ ...whole, kind: "연차", days: whole.days.map((d) => ({ ...d, kind: "연차" as const })) }] : [partOf("연차", null, leave), partOf("병가", null, sick)], true);
   }
   const lack = lackOf(f, days);
-  return lack > 0 ? `남은 연차가 ${daysText(lack)} 부족합니다.` : plan([whole], true);
+  return lack > 0 ? `${yearOfDate(v.start_date)! > yearOfDate(today)! ? "내년 " : ""}남은 연차가 ${daysText(lack)} 부족합니다.` : plan([whole], true);
 }
 /** 반반차 시작 시각. 2시간이 18시 안에 끝나게 고른다 */
 export const QUARTER_TIMES = Array.from({ length: 15 }, (_, i) => `${String(9 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);

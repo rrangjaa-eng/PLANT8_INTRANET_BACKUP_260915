@@ -163,7 +163,7 @@ const NAME: Record<Section, string> = {
   years: "목록 연도",
   teams: "팀 목록",
   payment: "페이먼트",
-  mail: "반려 메일",
+  mail: "메일",
   login: "로그인·비밀번호",
   logo: "회사 로고",
   screen: "화면",

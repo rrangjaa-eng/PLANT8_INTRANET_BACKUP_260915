@@ -13,10 +13,10 @@ import { kstTodayIso, yearOfDate } from "@/lib/dates";
 import { snapshot } from "@/lib/db";
 import { idOf, sp } from "@/lib/form";
 import { daysText } from "@/lib/leaveRules";
-import { daysLeft, inWindow, setName, spansOf, type PromoStep, type PromoWindow } from "@/lib/leavePromo";
+import { COMPANY_DAY, daysLeft, inWindow, setName, spansOf, type PromoStep, type PromoWindow } from "@/lib/leavePromo";
 import { dotDate, periodText } from "@/lib/leaveText";
 import { personName } from "@/lib/personName";
-import { ceoName, companyRule, gotDate, paperPage, paperVer, paperYears, promoBoard, rowKey, sentPapers, type PromoRow, type PromoSide, type SentPaper } from "@/lib/repo/leavePromo";
+import { ceoName, companyRule, gotDate, mailVer, paperPage, paperVer, paperYears, promoBoard, rowKey, sentPapers, type PromoRow, type PromoSide, type SentPaper } from "@/lib/repo/leavePromo";
 import { requireAdminTeam } from "@/lib/session";
 import { getSettings } from "@/lib/settings";
 import { verJoin } from "@/lib/ver";
@@ -50,8 +50,8 @@ function Side({ step, side, today }: { step: PromoStep; side: PromoSide; today: 
           <div className="tbl-wrap m-cards mt12">
             <table>
               <thead><tr>
-                <th><PickAll off={!ready} /></th><th className="l">이름</th><th className="l">팀</th>
-                {step === 1 ? <><th className="l">대상 연차</th><th>사용하지 않은 연차</th></> : <><th className="l">사용계획서</th><th>정하지 않은 연차</th><th className="l">회사가 정한 날짜</th></>}<th />
+                <th><PickAll n={ready} /></th><th className="l">이름</th><th className="l">팀</th>
+                {step === 1 ? <><th className="l">대상 연차</th><th>사용하지 않은 연차</th></> : <><th className="l">사용계획서</th><th>정하지 않은 연차</th><th className="l">{COMPANY_DAY}</th></>}<th />
               </tr></thead>
               <tbody>
                 {rows.map((r) => {
@@ -62,9 +62,9 @@ function Side({ step, side, today }: { step: PromoStep; side: PromoSide; today: 
                       <td className="l m-title">{r.name}</td><td className="l" data-l="팀">{r.team}</td>
                       {step === 1 ? <td className="l" data-l="대상 연차">{setName(r.grp)}{r.window.to !== w.to && <span className="muted"> ~{md(r.window.by)}</span>}</td>
                         : <td className="l" data-l="사용계획서"><span className={n ? undefined : "chip danger"}>{planText(n, r.q)}</span>{r.window.to !== w.to && <span className="muted"> ~{md(r.window.by)}</span>}</td>}
-                      <td className="num" data-l={step === 1 ? "사용하지 않은 연차" : "정하지 않은 연차"}>{daysText(r.q)}</td>
-                      {step === 2 && <td className="l" data-l="회사가 정한 날짜">{r.ready ? <Link href={to({ days: k })} scroll={false}>{spansOf(r.picked).map((s) => periodText(s.from, s.to)).join(", ")}</Link> : <Link className="btn small" href={to({ days: k })} scroll={false}>날짜 선택<LinkWait /></Link>}</td>}
-                      <td>{r.ready ? <Link className="btn small" href={to({ look: `${step}|${k}` })} scroll={false}>미리 보기<LinkWait /></Link> : <button type="button" className="btn small" disabled>미리 보기</button>}</td>
+                      <td className="num" data-l={step === 1 ? "사용하지 않은 연차" : "정하지 않은 연차"}>{r.due ? "부여 전" : daysText(r.q)}</td>
+                      {step === 2 && <td className="l" data-l={COMPANY_DAY}>{r.ready ? <Link href={to({ days: k })} scroll={false}>{spansOf(r.picked).map((s) => periodText(s.from, s.to)).join(", ")}</Link> : <Link className="btn small" href={to({ days: k })} scroll={false}>날짜 선택<LinkWait /></Link>}</td>}
+                      <td>{r.due ? <Link className="btn small" href={`/leave/members/${r.neo_no}`}>연차 부여<LinkWait /></Link> : r.ready ? <Link className="btn small" href={to({ look: `${step}|${k}` })} scroll={false}>미리 보기<LinkWait /></Link> : <button type="button" className="btn small" disabled>미리 보기</button>}</td>
                     </tr>
                   );
                 })}
@@ -84,8 +84,9 @@ function Got({ p }: { p: SentPaper }) {
 }
 function Plan({ p }: { p: SentPaper }) {
   if (p.step === 2) return <>-</>;
-  if (!p.planQ) return p.reply && p.next === "제출 대기" ? <span className="chip info">{md(p.reply)}까지</span> : gotDate(p) ? <span className="chip danger">제출 안 함</span> : <>-</>;
-  return <><span className={p.undecided ? undefined : "chip yes"}>{planText(p.planQ, p.undecided)}</span>{p.missed > 0 && <span className="chip danger"> 미사용 {daysText(p.missed)}</span>}</>;
+  const late = p.late && <span className="chip danger"> 회신 기한 {md(p.reply!)} 지남</span>;
+  if (!p.planQ) return late || (p.reply && p.next === "제출 대기" ? <span className="chip info">{md(p.reply)}까지</span> : gotDate(p) ? <span className="chip danger">제출 안 함</span> : <>-</>);
+  return <><span className={p.undecided ? undefined : "chip yes"}>{planText(p.planQ, p.undecided)}</span>{late}{p.missed > 0 && <span className="chip danger"> 미사용 {daysText(p.missed)}</span>}</>;
 }
 
 function preview(r: PromoRow, step: PromoStep, today: string, ceo: string): PaperData {
@@ -98,10 +99,10 @@ export default async function LeavePromo({ searchParams }: { searchParams: Promi
   const me = await requireAdminTeam(), st = await getSettings();
   if (!st.leaveOn) return <LeaveClosed me={me} />;
   const q = sp(await searchParams), today = kstTodayIso(), view = idOf(q.view);
-  const { board, years, year, sent, ceo, open, rule, row } = await snapshot(async (c) => {
+  const { board, years, year, sent, ceo, open, rule, row, tabs } = await snapshot(async (c) => {
     const board = await promoBoard(c, today), years = await paperYears(c), year = years.includes(idOf(q.year)) ? idOf(q.year) : (years[0] ?? yearOfDate(today)!);
     const [step, ...rest] = (q.look ?? "").split("|"), key = q.days || rest.join("|"), row = (step === "1" ? board.first : board.second).rows.find((r) => rowKey(r) === key);
-    return { board, years, year, row, sent: await sentPapers(year, c, today), ceo: await ceoName(c), open: view ? await paperPage(view, c, today) : null, rule: q.days && row ? await companyRule(row, board.off, c, today) : null };
+    return { board, years, year, row, tabs: await LeaveTabs({ me, at: AT }), sent: await sentPapers(year, c, today), ceo: await ceoName(c), open: view ? await paperPage(view, c, today) : null, rule: q.days && row ? await companyRule(row, board.off, c, today) : null };
   });
   const stamp = { site: st.siteName, logo: logoOf(st), printed: { at: Date.now(), by: personName(me.neo_name, me.neo_id) } }, off = new Set(board.off);
   const step: PromoStep = q.look?.startsWith("1") ? 1 : 2, look = q.look && row?.ready ? preview(row, step, today, ceo) : null;
@@ -111,7 +112,7 @@ export default async function LeavePromo({ searchParams }: { searchParams: Promi
   return (
     <div className="report has-print m-page">
       <div className="head"><h1>연차</h1></div>
-      <LeaveTabs me={me} at={AT} />
+      {tabs}
       {!win && flash}
       <Side step={1} side={board.first} today={today} />
       <Side step={2} side={board.second} today={today} />
@@ -142,7 +143,7 @@ export default async function LeavePromo({ searchParams }: { searchParams: Promi
         </table>
       </div>
       {q.days && rule && row && (
-        <CalDialog title={`${row.name} · 회사가 정한 날짜`}>
+        <CalDialog title={`${row.name} · ${COMPANY_DAY}`}>
           {flash}
           <ActionForm action={saveCompanyDaysAction} ver={row.seen}>
             <input type="hidden" name="_pick" value={`${rowKey(row)}|${row.seen}`} />
@@ -166,7 +167,7 @@ export default async function LeavePromo({ searchParams }: { searchParams: Promi
 
 /** 「보기」 창: 1차·사용계획서·2차 탭, 고른 문서와 할 일 */
 function Look({ p, shown, home, year, flash, today }: { p: SentPaper; shown: Parameters<typeof PaperSheet>[0]; home: string; year: number; flash: React.ReactNode; today: string }) {
-  const one = p.step === 1 ? p : p.other, two = p.step === 2 ? p : p.other?.sent_at ? p.other : null, plan = shown.kind === "plan", ver = paperVer(p);
+  const one = p.step === 1 ? p : p.other, two = p.step === 2 ? p : p.other, plan = shown.kind === "plan", ver = paperVer(p);
   const here = (id: number, doc?: string) => to({ year: String(year), view: String(id), ...(doc ? { doc } : {}) }), back = here(p.id, plan ? "plan" : undefined);
   const got = (x: NonNullable<typeof one>) => { const g = gotDate(x); return `${md(x.sent_at!.slice(0, 10))} 발송 · ${g ? `${md(g)} 받음` : "미확인"}`; };
   const docs = [
@@ -179,7 +180,7 @@ function Look({ p, shown, home, year, flash, today }: { p: SentPaper; shown: Par
       <SegTabs>{docs.map((d) => d.href && <Link key={d.label} href={d.href} aria-current={d.on ? "page" : undefined} scroll={false}>{d.label}<LinkWait /></Link>)}</SegTabs>
       <div className="stats mt12">{docs.map((d) => <span key={d.label} className="stat"><span>{d.label}</span><b>{d.sub}</b></span>)}</div>
       <div className="row-actions mt12">
-        {!plan && !["sent", "off"].includes(p.mail) && <ActionForm action={remailPaper}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="back" value={back} /><ConfirmButton className="btn" message={`${p.name}에게 메일을 다시 보냅니다.`}>메일 다시 보내기</ConfirmButton></ActionForm>}
+        {!plan && !["sent", "off"].includes(p.mail) && <ActionForm action={remailPaper} ver={mailVer(p)}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="back" value={back} /><ConfirmButton className="btn" message={`${p.name}에게 메일을 다시 보냅니다.`}>메일 다시 보내기</ConfirmButton></ActionForm>}
         {p.step === 1 && p.given_date && <Link className="btn" href={`/leave/papers/${p.id}?doc=plan`}>계획서 입력<LinkWait /></Link>}
         <PrintButton label="출력" />
         {plan && (p.check_at ? <button type="button" className="btn" disabled>확인함</button>

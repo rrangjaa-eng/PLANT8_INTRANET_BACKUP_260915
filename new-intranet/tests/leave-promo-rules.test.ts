@@ -1,7 +1,7 @@
 /** 사용촉진 규칙(lib/leavePromo): 묶음 나누기, 보내는 기간, 정한 날 셈 */
 import { describe, expect, it } from "vitest";
 import { DAY } from "@/lib/leaveRules";
-import { dayStates, daysLeft, docNo, firstWindow, mergePlan, openOf, paperText, pickDays, promoSets, replyBy, secondWindow, spansOf, undecided, type PromoLot } from "@/lib/leavePromo";
+import { dayStates, daysLeft, docNo, docPrefix, dueSet, firstWindow, mergePlan, openOf, PLAN_DAY_NAME, paperText, pickDays, promoSets, replyBy, secondWindow, spansOf, undecided, type PromoLot } from "@/lib/leavePromo";
 
 const lot = (id: number, key: string | null, from: string, to: string, d: number, legal = true): PromoLot => ({ id, key, from, to, q: d * DAY, legal });
 const on = (date: string, q = DAY) => ({ date, q });
@@ -61,4 +61,10 @@ it("첫해분은 제61조 제2항, 문서번호는 네 자리", () => {
   expect(paperText({ step: 1, grp: "정기", first_date: null }).law).toContain("제61조 제1항 제1호");
   expect(paperText({ step: 2, grp: "첫해 9일", first_date: "2027-06-01" })).toMatchObject({ lead: expect.stringContaining("2027년 6월 1일에"), law: expect.stringContaining("제2항 제2호") });
   expect(docNo({ doc_year: 2027, doc_no: 12 })).toBe("촉진 27-0012");
+});
+
+it("부여할 연차의 묶음과 2차의 날 이름", () => {
+  expect(["M9", "M10", "Y2028"].map((key) => dueSet({ key, to: "2028-12-31" }).grp)).toEqual(["첫해 9일", "첫해 2일", "정기"]);
+  expect(PLAN_DAY_NAME).toEqual({ 1: "연차사용계획서", 2: "회사 지정일" });
+  expect(docNo({ doc_year: 2027, doc_no: 3 }).startsWith(docPrefix(2027))).toBe(true);
 });

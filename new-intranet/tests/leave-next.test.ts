@@ -1,0 +1,215 @@
+/**
+ * 내년 연차 미리 신청과 12-31 검토에서 고친 것(repo/leave, leave/actions): 신청서의 올해·내년, 팀을 옮긴 직원, 팀장이 보는 만큼, 본인 연차 조정, 퇴사 직원, 변경 기록의 이름.
+ * 로컬 DB 에 닿지 않으면 건너뛴다. 시계는 올해 6월 15일에 세운다(midYear).
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+class Moved extends Error { constructor(public url: string) { super(`redirect ${url}`); } }
+const { acting } = vi.hoisted(() => ({ acting: { m: null as unknown } }));
+vi.mock("server-only", () => ({}));
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-p8-path": "/leave" }), cookies: async () => ({ get: () => undefined }) }));
+vi.mock("next/navigation", () => ({ redirect: (u: string) => { throw new Moved(u); }, unstable_rethrow: (e: unknown) => { if (e instanceof Moved) throw e; } }));
+vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
+vi.mock("@/lib/session", async () => {
+  const { noteActing } = await import("@/lib/once");
+  const me = async () => { const m = { ...(acting.m as object) }; noteActing(m as never); return m; };
+  return { requireUser: me, requireAdminTeam: me, resumeSession: async () => "" };
+});
+vi.mock("@/lib/settings", async (orig) => {
+  const { DEFAULTS } = await import("@/lib/settingsRules"), real = await orig<typeof import("@/lib/settings")>(), st = async () => ({ ...DEFAULTS, teams: [...DEFAULTS.teams, "__t내팀"], leaveOn: true });
+  const inMenuLock: typeof real.inMenuLock = (menu, fn) => real.inMenuLock(menu, (c) => fn(c, true));
+  return { ...real, inMenuLock, getSettings: st, readSettingsNow: st };
+});
+
+import { loadInbox } from "@/app/(app)/inbox/load";
+import { addAdjust, approveLeaveAction, cancelLeaveAction, giveLeave, rejectLeaveAction, saveMemo, saveStart } from "@/app/(app)/leave/actions";
+import { saveMember } from "@/app/(app)/members/actions";
+import { verOf } from "@/lib/action";
+import { addDaysIso, kstTodayIso } from "@/lib/dates";
+import { exec, pool, rows } from "@/lib/db";
+import { DAY, planKey, workDays, yearGrant, type LeaveInput, type LeaveKind } from "@/lib/leaveRules";
+import { leaveSigns } from "@/lib/leaveSheet";
+import { newOnceToken } from "@/lib/onceToken";
+import { listCalendar } from "@/lib/repo/calendar";
+import {
+  adjustLeave, approveLeave, balance, balanceNextYear, bookVer, cancelLeave, dueOf, futureLeaves, getLeave, GRANT_STALE, grantLeave, LEAVE_GONE, leaveBook, leaveVer, listLeaves, listsLeave, myTurn, OWN_LEAVE, planLeave,
+  rejectLeave, requestLeave, seesLeave, startLeave,
+} from "@/lib/repo/leave";
+import { leaveSheet } from "@/lib/repo/leaveSheet";
+import { getMemberByNo, MEMBER_VER } from "@/lib/repo/members";
+import type { Member } from "@/lib/roles";
+import { applySchema } from "@/lib/schema";
+import { dbUp } from "./dbUp";
+import { likeStart } from "./likeStart";
+import { midYear } from "./midYear";
+
+midYear();
+const T = "__t내팀", T2 = "__t새팀";
+const who = (id: string, sub: string, manager = ""): Member => ({ neo_no: 0, neo_id: `__t_ln_${id}`, neo_name: id, neo_team: "", neo_subteam: sub, neo_manager: manager, neo_auth: 1, neo_mail: null });
+const staff = who("a", T), mate = who("b", T), lead = who("lead", T, T), lead2 = who("lead2", T2, T2), adm = who("adm", "관리팀", "admin"), adm2 = who("adm2", "관리팀", "admin"), ceo = who("ceo", "대표", "ceo");
+const all = [staff, mate, lead, lead2, adm, adm2, ceo];
+const today = kstTodayIso(), y = Number(today.slice(0, 4)), hire = `${y - 4}-03-02`, days = workDays(addDaysIso(today, 1), addDaysIso(today, 40)), ahead = workDays(`${y + 1}-01-02`, `${y + 1}-03-31`);
+const all_next = yearGrant(hire, y + 1)!.q, none = async () => undefined;
+const input = (kind: LeaveKind, a: string, b = a): LeaveInput => ({ kind, start_date: a, end_date: b, start_time: null, reason: "" });
+const ask = async (m: Member, v: LeaveInput) => requestLeave(m, v, planKey(await planLeave(m, v)), none);
+const ver = async (id: number) => leaveVer((await getLeave(id))!), req = async (id: number) => (await getLeave(id))!;
+const start = async (m: Member, d: number, hire_date = hire) => startLeave(adm, m.neo_id, { hire_date, start_date: `${y}-01-01`, lefts: [{ to: `${y}-12-31`, q: d * DAY }] }, bookVer(await leaveBook(m.neo_id)), none);
+const yes = async (id: number) => { await approveLeave(lead, id, await ver(id), none); await approveLeave(ceo, id, await ver(id), none); };
+/** 화면의 동작을 부르고 안내 글을 돌려준다 */
+const as = async (m: Member, act: (f: FormData) => Promise<unknown>, o: Record<string, string | number>) => {
+  const f = new FormData();
+  for (const [k, v] of Object.entries(o)) f.set(k, String(v));
+  acting.m = m;
+  const e = await act(f).catch((x: unknown) => x);
+  if (!(e instanceof Moved)) return JSON.stringify(e);
+  const u = new URL(e.url, "http://x");
+  return u.searchParams.get("msg") ?? u.searchParams.get("error") ?? "";
+};
+const logs = () => rows<{ action: string; title: string; detail: string }>("SELECT action, title, detail FROM app_audit_log WHERE kind = 'leave' AND actor_id LIKE ? ORDER BY id", [likeStart("__t_ln_")]);
+
+let up = false;
+async function clean() {
+  await exec("DELETE D FROM app_leave_day D JOIN app_leave_request R ON R.id = D.request_id WHERE R.neo_id LIKE ?", [likeStart("__t_ln_")]);
+  for (const t of ["app_leave_request", "app_leave_lot", "app_leave_member", "fone_member", "app_session_cut"]) await exec(`DELETE FROM ${t} WHERE neo_id LIKE ?`, [likeStart("__t_ln_")]);
+  await exec("DELETE FROM app_audit_log WHERE actor_id LIKE ?", [likeStart("__t_ln_")]);
+}
+beforeAll(async () => { up = await dbUp(); if (up) await applySchema(pool()); }, 60_000);
+beforeEach(async (ctx) => {
+  if (!up) return ctx.skip();
+  midYear();
+  await clean();
+  for (const m of all) m.neo_no = (await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?, ?, '', ?, ?, 1)", [m.neo_id, m.neo_name, m.neo_subteam, m.neo_manager])).insertId;
+});
+afterAll(async () => { if (up) await clean(); await pool().end(); });
+
+describe("내년 연차 미리 신청", () => {
+  it("올해 남은 연차는 그대로이고, 신청서는 올해와 내년을 나눠 적으며, 1월 1일에 부여하면 미리 쓴 만큼 빠져 있다", async () => {
+    await start(staff, 5);
+    const [id] = await ask(staff, input("연차", ahead[0], ahead[1])), last = workDays(`${y}-12-28`, `${y}-12-31`).at(-1)!;
+    const book = () => leaveBook(staff.neo_id);
+    expect([balance(await book()).left, balanceNextYear(await book()).left]).toEqual([5 * DAY, all_next - 2 * DAY]);
+    const only = await leaveSheet(await req(id), staff);
+    expect([only.left, only.next, only.leftAfter, only.nextAfter, only.until]).toEqual([null, { granted: all_next, before: 0, q: 2 * DAY, left: all_next - 2 * DAY }, null, all_next - 2 * DAY, [`${y + 1}-12-31`]]);
+    // 해를 넘기는 신청(먼저 신청한 날과 겹치지 않게 먼저 것을 취소한다)
+    await cancelLeave(staff, id, await ver(id), "", none);
+    const [both] = await ask(staff, input("연차", last, ahead[0])), s = await leaveSheet(await req(both), staff);
+    expect([s.left, s.next, s.until]).toEqual([{ granted: 5 * DAY, before: 0, q: DAY, left: 4 * DAY }, { granted: all_next, before: 0, q: DAY, left: all_next - DAY }, [`${y}-12-31`, `${y + 1}-12-31`]]);
+    await yes(both);
+    vi.setSystemTime(new Date(`${y + 1}-01-02T03:00:00Z`));
+    expect(await grantLeave(adm, staff.neo_id, dueOf(await book()).map((g) => g.key), none)).toBe(1);
+    expect(balance(await book())).toEqual({ granted: all_next, used: DAY, waiting: 0, left: all_next - DAY });
+    expect(await leaveSheet(await req(both), staff)).toMatchObject({ left: s.left, next: s.next });
+  });
+  it("동시에 신청해도 내년에 부여할 일수를 넘지 않고, 입사일을 바꿔 모자라게 하면 막는다", async () => {
+    await startLeave(adm, staff.neo_id, { hire_date: `${y}-01-02`, start_date: null, lefts: [] }, bookVer(await leaveBook(staff.neo_id)), none);
+    const n = Math.floor(yearGrant(`${y}-01-02`, y + 1)!.q / DAY);
+    await ask(staff, input("연차", ahead[0], ahead[n - 2]));
+    const go = await Promise.allSettled([ahead[n], ahead[n + 1], ahead[n + 2]].map((d) => ask(staff, input("연차", d))));
+    expect(go.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    await expect(startLeave(adm, staff.neo_id, { hire_date: `${y}-05-01`, start_date: null, lefts: [] }, bookVer(await leaveBook(staff.neo_id)), none)).rejects.toThrow("이미 신청한 내년 연차");
+  });
+  it("결재 대기에는 내년 날짜가 있는 신청에만 내년 남은 연차가 있다", async () => {
+    await start(staff, 5);
+    await ask(staff, input("연차", days[0]));
+    await ask(staff, input("연차", ahead[0]));
+    expect((await loadInbox(lead)).leaves.map((x) => [x.left, x.nextLeft])).toEqual([[4 * DAY, null], [4 * DAY, all_next - DAY]]);
+  });
+});
+
+describe("팀을 옮긴 직원과 이름을 바꾼 직원", () => {
+  it("결재 차례·열람·캘린더·같은 날 일정·목록이 모두 지금 팀이다. 신청서에는 신청한 때의 이름과 팀이 남는다", async () => {
+    await start(staff, 5);
+    const [id] = await ask(staff, input("연차", days[0]));
+    await ask(mate, input("재택", days[0]));
+    await exec("UPDATE fone_member SET neo_subteam = ?, neo_name = '새이름' WHERE neo_id = ?", [T2, staff.neo_id]);
+    const r = await req(id), cal = async (m: Member) => (await listCalendar(m, days[0], days[0])).filter((i) => i.key === `leave-${id}`).map((i) => [i.title, i.team, i.open !== null]);
+    expect([r.team, r.name, r.asked_team, r.asked_name, leaveSigns({ ...r }, "팀장")[0].name]).toEqual([T2, "새이름", T, "a", "a"]);
+    expect([await myTurn(lead, r), await myTurn(lead2, r), seesLeave(lead, r), seesLeave(lead2, r)]).toEqual([null, "팀장", false, true]);
+    expect([await cal(lead), await cal(mate), await cal(lead2), await cal(adm)]).toEqual([[], [], [["새이름 연차", "", true]], [["새이름 연차", T2, true]]]);
+    expect([(await listLeaves({ team: T2 })).map((x) => x.id), (await listLeaves({ team: T })).some((x) => x.id === id)]).toEqual([[id], false]);
+    const mine = (await loadInbox(lead2)).leaves;
+    expect([mine.map((x) => x.r.id), mine[0].near]).toEqual([[id], []]);
+  });
+  it("팀장이 둘이어도 팀장 본인의 신청은 바로 대표 차례다", async () => {
+    const [id] = await ask(adm, input("재택", days[0])), r = await req(id);
+    expect([await myTurn(adm2, r), await myTurn(ceo, r)]).toEqual([null, "대표"]);
+  });
+});
+
+describe("권한", () => {
+  it("팀장에게는 신청 뒤 남은 연차만 보낸다", async () => {
+    await start(staff, 5);
+    const [id] = await ask(staff, input("연차", days[0], days[1])), r = await req(id);
+    const [mine, his, unknown] = [await leaveSheet(r, staff), await leaveSheet(r, lead), await leaveSheet(r)];
+    expect(mine).toMatchObject({ full: true, hire, left: { granted: 5 * DAY }, leftAfter: 3 * DAY });
+    for (const s of [his, unknown]) expect(s).toMatchObject({ full: false, hire: null, until: [], left: null, next: null, leftAfter: 3 * DAY, r: { memo: "", left_q: null } });
+    expect((await leaveSheet(r, adm)).full && (await leaveSheet(r, ceo)).full).toBe(true);
+  });
+  it("볼 수 없는 신청 번호로 저장하면 없는 신청과 같은 답이다", async () => {
+    const [id] = await ask(staff, input("재택", days[0]));
+    for (const m of [mate, lead2]) for (const go of [() => approveLeave(m, id, "x", none), () => rejectLeave(m, id, "x", "사유", none), () => cancelLeave(m, id, "x", "사유", none)]) await expect(go()).rejects.toThrow(LEAVE_GONE);
+  });
+  it("관리팀 직원은 본인 연차를 혼자 조정하지 못한다. 맡길 관리팀 직원이 없으면 막지 않는다", async () => {
+    const own = () => adjustLeave(adm, adm.neo_id, { kind: "추가", from: today, to: `${y}-12-31`, q: DAY, reason: "보상" }, none);
+    await expect(startLeave(adm, adm.neo_id, { hire_date: hire, start_date: null, lefts: [] }, bookVer(await leaveBook(adm.neo_id)), none)).rejects.toThrow(OWN_LEAVE);
+    await startLeave(adm2, adm.neo_id, { hire_date: hire, start_date: null, lefts: [] }, bookVer(await leaveBook(adm.neo_id)), none);
+    await expect(own()).rejects.toThrow(OWN_LEAVE);
+    const other = (await rows<{ n: string }>("SELECT neo_id n FROM fone_member WHERE neo_subteam IN ('관리팀', '경영관리') AND neo_auth <> 0 AND neo_id NOT LIKE ?", [likeStart("__t_ln_")])).length;
+    await exec("UPDATE fone_member SET neo_auth = 0 WHERE neo_id = ?", [adm2.neo_id]);
+    if (!other) expect(await own()).toBeGreaterThan(0);
+  });
+  it("퇴사해 로그인을 막은 직원도 연차 기록이 있으면 목록에 남고, 앞날 신청은 취소되지 않은 채 알려 준다", async () => {
+    await start(staff, 5);
+    const [a] = await ask(staff, input("연차", days[3])), [b] = await ask(staff, input("재택", days[1]));
+    await cancelLeave(staff, (await ask(staff, input("재택", days[5])))[0], await ver((await listLeaves({ neo_id: staff.neo_id }))[0].id), "", none);
+    const cur = (await getMemberByNo(staff.neo_no))!;
+    expect(await as(adm, saveMember, { neo_no: staff.neo_no, neo_name: "a", neo_id: staff.neo_id, neo_subteam: T, neo_auth: 0, _ver: verOf(cur, MEMBER_VER) })).toContain("남은 연차·휴가 신청 2건은 「연차 > 전체 신청」에서 취소해 주세요");
+    expect((await futureLeaves(staff.neo_id)).map((r) => [r.id, r.status])).toEqual([[b, "대기"], [a, "대기"]]);
+    const gone = { ...staff, neo_auth: 0 };
+    expect([listsLeave(gone, await leaveBook(staff.neo_id)), listsLeave({ ...mate, neo_auth: 0 }, await leaveBook(mate.neo_id)), listsLeave(mate, await leaveBook(mate.neo_id)), listsLeave(ceo, await leaveBook(ceo.neo_id))]).toEqual([true, false, true, false]);
+  });
+});
+
+describe("부여와 시작 입력", () => {
+  it("이미 부여했으면 그대로 알리고, 그사이 입사일이 바뀌었으면 다시 확인하게 한다", async () => {
+    await startLeave(adm, staff.neo_id, { hire_date: hire, start_date: null, lefts: [] }, bookVer(await leaveBook(staff.neo_id)), none);
+    const book = await leaveBook(staff.neo_id), keys = dueOf(book).map((g) => g.key), seen = bookVer(book);
+    await expect(grantLeave(adm, staff.neo_id, ["Y1999"], none)).rejects.toThrow(GRANT_STALE);
+    await startLeave(adm, staff.neo_id, { hire_date: `${y - 9}-03-02`, start_date: null, lefts: [] }, seen, none);
+    await expect(grantLeave(adm, staff.neo_id, keys, none, seen)).rejects.toThrow(GRANT_STALE);
+    const f = { neo_no: staff.neo_no, key: keys[0] };
+    expect([await as(adm, giveLeave, f), await as(adm, giveLeave, f)]).toEqual(["부여했습니다.", "이미 부여했습니다."]);
+  });
+  it("기준일은 오늘까지만 받고, 첫해 매월분을 입력한 뒤에는 입사일을 바꿀 수 없다", async () => {
+    const f = { neo_no: staff.neo_no, hire_date: hire, left_days: "3", left_to: `${y}-12-31` };
+    expect(await as(adm, saveStart, { ...f, start_date: addDaysIso(today, 1), _ver: bookVer(await leaveBook(staff.neo_id)) })).toContain("기준일은 오늘까지");
+    const hired = `${y}-02-01`;
+    await startLeave(adm, mate.neo_id, { hire_date: hired, start_date: today, lefts: [{ to: `${y + 1}-01-31`, q: DAY }] }, bookVer(await leaveBook(mate.neo_id)), none);
+    await expect(startLeave(adm, mate.neo_id, { hire_date: `${y}-03-01`, start_date: null, lefts: [] }, bookVer(await leaveBook(mate.neo_id)), none)).rejects.toThrow("첫해 매월분");
+  });
+});
+
+describe("변경 기록", () => {
+  it("승인·반려·취소는 그 이름으로, 누구의 언제 신청인지와 함께 남는다. 메모와 공제도 같다", async () => {
+    await start(staff, 5);
+    const [a] = await ask(staff, input("재택", days[0])), [b] = await ask(staff, input("재택", days[1])), dot = (d: string) => d.replaceAll("-", ".");
+    expect(await as(lead, approveLeaveAction, { id: a, _ver: await ver(a) })).toBe("승인했습니다.");
+    expect(await as(lead, approveLeaveAction, { id: a, _ver: await ver(a) })).toBe("이미 승인했습니다.");
+    expect(await as(lead, rejectLeaveAction, { id: b, _ver: await ver(b), reason: "행사" })).toBe("반려했습니다.");
+    expect(await as(staff, cancelLeaveAction, { id: a, _ver: await ver(a) })).toBe("신청을 취소했습니다.");
+    await as(adm, saveMemo, { where: "request", id: a, memo: "확인", _ver: verOf({ memo: "" }, ["memo"]) });
+    await as(adm, addAdjust, { neo_no: staff.neo_no, kind: "공제", from_date: today, days: "1", reason: "결근", _once: newOnceToken() });
+    const list = await logs(), cut = (await leaveBook(staff.neo_id)).lots.at(-1)!;
+    await as(adm, saveMemo, { where: "lot", id: cut.id, memo: "확인", _ver: verOf({ memo: "" }, ["memo"]) });
+    expect(list.map((x) => [x.action, x.title])).toEqual([["승인", `a 재택 ${dot(days[0])}`], ["반려", `a 재택 ${dot(days[1])}`], ["취소", `a 재택 ${dot(days[0])}`], ["수정", `a 재택 ${dot(days[0])} 메모`], ["추가", "a 연차"]]);
+    expect(list[4].detail).not.toContain("to_date");
+    expect((await logs()).at(-1)!.title).toBe(`a 공제 ${dot(today)} 메모`);
+  });
+  it("팀장으로 승인한 사람이 대표가 되면 대표 승인도 할 수 있다", async () => {
+    await start(staff, 5);
+    const [id] = await ask(staff, input("연차", days[0]));
+    await approveLeave(lead, id, await ver(id), none);
+    await exec("UPDATE fone_member SET neo_subteam = '대표', neo_manager = 'ceo' WHERE neo_id = ?", [lead.neo_id]);
+    expect(await as({ ...lead, neo_subteam: "대표", neo_manager: "ceo" }, approveLeaveAction, { id, _ver: await ver(id) })).toBe("승인했습니다.");
+    expect((await req(id)).status).toBe("승인");
+  });
+});

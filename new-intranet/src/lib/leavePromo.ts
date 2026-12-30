@@ -11,12 +11,19 @@ export type PromoStep = 1 | 2;
 export type Span = { from: string; to: string };
 export const PAPER_TITLE = { 1: "연차 사용 촉구서", 2: "연차 사용 시기 지정 통보서" } as const;
 export const PLAN_TITLE = "연차 사용계획서";
+/** 2차 통보서에 회사가 정한 날의 이름. 화면·문서·메일·캘린더가 함께 쓴다 */
+export const COMPANY_DAY = "회사 지정일";
+/** 캘린더에 보이는 이름: 1차는 직원이 계획서에 정한 날, 2차는 회사가 정한 날 */
+export const PLAN_DAY_NAME = { 1: "연차사용계획서", 2: COMPANY_DAY } as const;
 /** 받은 날부터 이 안에 사용할 날짜를 알린다 */
 export const REPLY_DAYS = 10;
 
 /** 장부 한 줄. key: 부여 열쇠(M1~M11 · Y2027 · S2027-12-31) */
 export type PromoLot = Lot & { key: string | null };
 export type PromoSet = { grp: PromoGroup; expires: string; granted: number; left: number };
+/** 부여할 연차(leaveRules.grantsDue)가 어느 묶음인가. 부여하지 않은 묶음은 일수가 모자라므로 보내지 않는다 */
+export const dueSet = (g: { key: string; to: string }): Pick<PromoSet, "grp" | "expires"> => ({ grp: monthGrp(g.key) ?? "정기", expires: g.to });
+const monthGrp = (key: string | null): PromoGroup | null => { const m = /^M(\d+)$/.exec(key ?? ""); return m && (Number(m[1]) <= 9 ? "첫해 9일" : "첫해 2일"); };
 
 /**
  * 촉진할 묶음. 첫해 매월분은 먼저 생긴 9일(M1~M9)과 나중에 생긴 2일(M10·M11)의 때가 다르다.
@@ -26,8 +33,8 @@ export function promoSets(hired: string, startDate: string | null, lots: readonl
   const yearEnd = addDaysIso(monthsAfter(hired, 12), -1), late = startDate ? Math.max(0, monthGrants(hired).filter((g) => g.from <= startDate).length - 9) * DAY : 0;
   const parts = lots.flatMap((l): (Lot & { grp: PromoGroup | null })[] => {
     if (!l.legal) return [{ ...l, grp: null }];
-    const m = /^M(\d+)$/.exec(l.key ?? "");
-    if (m) return [{ ...l, grp: Number(m[1]) <= 9 ? "첫해 9일" : "첫해 2일" }];
+    const m = monthGrp(l.key);
+    if (m) return [{ ...l, grp: m }];
     if (!l.key?.startsWith("S") || l.to !== yearEnd) return [{ ...l, grp: "정기" }];
     const two = Math.min(l.q, late);
     return [{ ...l, q: l.q - two, grp: "첫해 9일" as const }, { ...l, id: -l.id, q: two, grp: "첫해 2일" as const }].filter((x) => x.q > 0);
@@ -122,7 +129,9 @@ export function spansOf<D extends Use & { state?: string }>(days: readonly D[], 
 /** 이미 쉬는 날(재택은 아니다) */
 export const busyDays = (taken: LeaveFacts["taken"]) => [...new Set(taken.map((t) => t.day))].filter((d) => restOn(taken, d) > 0);
 
-export const docNo = (p: { doc_year: number | null; doc_no: number | null }) => (p.doc_no ? `촉진 ${String(p.doc_year).slice(2)}-${String(p.doc_no).padStart(4, "0")}` : "");
+/** 문서번호의 앞부분. 「촉진 27-」 */
+export const docPrefix = (year: number) => `촉진 ${String(year).slice(2)}-`;
+export const docNo = (p: { doc_year: number | null; doc_no: number | null }) => (p.doc_no ? `${docPrefix(p.doc_year!)}${String(p.doc_no).padStart(4, "0")}` : "");
 export const setName = (grp: PromoGroup) => (grp === "정기" ? "1월 1일 부여분" : `첫해 매월 1일분 (${grp === "첫해 9일" ? "먼저 생긴 9일" : "나중에 생긴 2일"})`);
 
 /** 문서와 메일이 같이 쓰는 글. 첫해 매월분은 같은 조 제2항이다 */

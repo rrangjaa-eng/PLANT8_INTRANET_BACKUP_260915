@@ -1,4 +1,5 @@
 import { snapshot } from "@/lib/db";
+import { kstYear, yearOfDate } from "@/lib/dates";
 import { isAdminTeam, nameKey, roleOf, sameId, sameName, type Member } from "@/lib/roles";
 import { isRejectAction, paymentActions, paymentStuckNoLeader, projectActions, projectReturned, stuckNoLeader, type PaymentAction, type ProjectAction } from "@/lib/rules";
 import type { Sort } from "@/lib/sort";
@@ -10,7 +11,7 @@ import { listPayments, PAYMENT_SORT, QUEUE_ORDER, type PaymentRow } from "@/lib/
 import { leaveQueue } from "@/lib/repo/awaiting";
 import { listCalendar, type CalItem } from "@/lib/repo/calendar";
 import { CAL_MEMBER, joinedBy, PROJECT_MEMBER } from "@/lib/repo/eventExtra";
-import { balance, leaveBooks, leavesIn, type LeaveListed } from "@/lib/repo/leave";
+import { balance, balanceNextYear, leaveBooks, leavesIn, type LeaveListed } from "@/lib/repo/leave";
 import { listProjects, PROJECT_QUEUE_ORDER, PROJECT_SORT, projectSeen, type ProjectRow } from "@/lib/repo/projects";
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -29,8 +30,8 @@ export type PayItem = { p: PaymentRow; show: readonly PaymentAction[] };
 /** seen: 승인 단추가 보낼 「본 내용」 지문(repo/projects.projectSeen) */
 export type ProItem = { p: ProjectRow; acts: ProjectAction[]; seen: string };
 
-/** left: 신청자가 지금 쓸 수 있는 남은 연차(칸). 입사일을 입력하지 않은 직원은 null. near: 신청한 기간에 걸친 같은 팀 일정과 신청자가 참여하는 일정 */
-export type LeaveItem = { r: LeaveListed; left: number | null; near: CalItem[] };
+/** left: 신청자가 지금 쓸 수 있는 남은 연차(칸). 입사일을 입력하지 않은 직원은 null. nextLeft: 내년 날짜가 있는 신청이면 내년 남은 연차. near: 신청한 기간에 걸친 같은 팀 일정과 신청자가 참여하는 일정 */
+export type LeaveItem = { r: LeaveListed; left: number | null; nextLeft: number | null; near: CalItem[] };
 
 /**
  * 내가 결재할 연차·휴가. 「같은 날 일정」은 결재하는 사람이 캘린더에서 또렷하게 볼 수 있는 것(listCalendar) 안에서만 고른다.
@@ -52,7 +53,7 @@ async function gatherLeaves(me: Member): Promise<LeaveItem[]> {
     const own = new Set(leaves.filter((x) => sameId(x.neo_id, r.neo_id)).map((x) => `leave-${x.id}`));
     const near = shown.filter((i) => i.start <= r.end_date && i.end >= r.start_date && !own.has(i.key)
       && (sameName(i.team || mine, r.team) || (i.open !== null && (i.kind === "행사" ? pros : i.kind === "일정" ? events : null)?.has(i.open))));
-    return { r, left: book.hire_date ? balance(book).left : null, near };
+    return { r, left: book.hire_date ? balance(book).left : null, nextLeft: book.hire_date && yearOfDate(r.end_date)! > kstYear() ? balanceNextYear(book).left : null, near };
   });
 }
 

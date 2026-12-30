@@ -1,6 +1,6 @@
 /** 연차 규칙(lib/leaveRules). 기댓값은 설계안(12-30)의 예시 그대로다 */
 import { describe, expect, it } from "vitest";
-import { DAY, daysText, LEAVE_KINDS, balanceOf, clashes, grantsDue, kindLabel, leaveInput, monthGrants, monthsAfter, promoWhen, quartersOf, sendBy, settle, sickSplit, stepsOf, turnOf, usedDays, workDays, yearGrant, type Lot } from "@/lib/leaveRules";
+import { DAY, daysText, LEAVE_KINDS, balanceNext, balanceNow, balanceOf, nextGrant, planOf, type LeaveFacts, clashes, grantsDue, kindLabel, leaveInput, monthGrants, monthsAfter, promoWhen, quartersOf, sendBy, settle, sickSplit, stepsOf, turnOf, usedDays, workDays, yearGrant, type Lot } from "@/lib/leaveRules";
 import { skippedText } from "@/lib/leaveText";
 
 const g = (hired: string, y: number) => { const x = yearGrant(hired, y); return x && x.q / DAY; };
@@ -132,5 +132,51 @@ describe("신청 창", () => {
   });
   it("빠진 날을 적는다", () => {
     expect([skippedText("2027-02-26", "2027-03-02", new Set()), skippedText("2027-02-24", "2027-02-24", new Set())]).toEqual(["주말 2일, 삼일절 제외", ""]);
+  });
+});
+
+describe("12-31 검토: 공제 순서, 같은 기한의 순서, 반차 시간", () => {
+  it("공제는 회사가 추가한 연차부터 빠지고, 모자란 만큼만 법정에서 빠진다. 신청은 법정부터 그대로다", () => {
+    const lots = [lot(1, "2027-01-01", "2027-12-31", 15), lot(2, "2027-01-01", "2027-12-31", 2, false)], cut = (days: number) => [{ date: "2027-05-03", q: days * DAY, cut: true as const }];
+    const left = (u: Parameters<typeof settle>[1]) => [...settle(lots, u).left.values()].map((q) => q / DAY);
+    expect([left(cut(2)), left(cut(3)), left(use(2, "2027-05-03"))]).toEqual([[15, 0], [14, 0], [13, 2]]);
+  });
+  it("기한과 시작이 같은 줄은 적힌 차례대로 쓴다: 나눈 줄의 번호가 음수여도 뒤의 것이 먼저 나가지 않는다", () => {
+    const s = settle([lot(5, "2027-07-01", "2027-08-31", 9), lot(-5, "2027-07-01", "2027-08-31", 2)], use(1, "2027-07-05"));
+    expect([...s.left.values()].map((q) => q / DAY)).toEqual([8, 2]);
+  });
+  it("반차와 반반차의 시간이 겹치면 막고, 이어지기만 하면 받는다", () => {
+    const d = (kind: "오전 반차" | "오후 반차" | "반반차", start_time: string | null = null) => ({ day: "2027-03-02", kind, q: kind === "반반차" ? 1 : 2, start_time });
+    const both = (a: ReturnType<typeof d>, b: ReturnType<typeof d>) => { const x = clashes([a], b); expect(clashes([b], a)).toBe(x); return x; };
+    expect([both(d("오전 반차"), d("반반차", "10:00")), both(d("오전 반차"), d("반반차", "13:30")), both(d("오후 반차"), d("반반차", "16:00")), both(d("반반차", "10:00"), d("반반차", "11:30"))]).toEqual([true, true, true, true]);
+    expect([both(d("오전 반차"), d("반반차", "14:00")), both(d("오후 반차"), d("반반차", "12:00")), both(d("반반차", "10:00"), d("반반차", "12:00")), both(d("오전 반차"), d("오후 반차"))]).toEqual([false, false, false, false]);
+  });
+});
+
+describe("내년 연차 미리 신청(12-31 사용자 결정)", () => {
+  const today = "2027-03-02", hired = "2022-05-02", now = lot(1, "2027-01-01", "2027-12-31", 5);
+  const facts = (have: string[] = [], more: Lot[] = []) => { const n = nextGrant(hired, "2027-01-01", today, new Set(have)); return { hired: true, lots: [now, ...more, ...(n ? [n] : [])], cuts: [], taken: [], off: [] } as LeaveFacts; };
+  const plan = (f: LeaveFacts, kind: "연차" | "병가", a: string, b = a) => planOf(f, { kind, start_date: a, end_date: b, start_time: null }, today);
+  it("부여할 일수는 1월 1일 부여와 같고, 이미 부여했으면 겹쳐 세지 않는다. 첫해 매월분은 세지 않는다", () => {
+    expect(nextGrant(hired, "2027-01-01", today, new Set())).toEqual({ id: -2028, from: "2028-01-01", to: "2028-12-31", q: yearGrant(hired, 2028)!.q, legal: true });
+    expect(nextGrant(hired, null, today, new Set(["Y2028"]))).toBeNull();
+    expect(nextGrant("2027-02-01", null, today, new Set())!.q).toBe(yearGrant("2027-02-01", 2028)!.q);
+  });
+  it("내년 날짜는 내년 것만 줄고 올해 남은 연차는 그대로다. 부여할 일수를 넘으면 받지 않는다", () => {
+    const f = facts(), all = yearGrant(hired, 2028)!.q;
+    expect(plan(f, "연차", "2028-01-04", "2028-01-05")).toMatchObject({ left: 5 * DAY, next: all - 2 * DAY, nextUse: 2 * DAY, now: false });
+    expect(plan(f, "연차", "2027-03-03")).toMatchObject({ left: 4 * DAY, next: null, nextUse: 0, now: true });
+    expect(plan(f, "연차", "2027-12-31", "2028-01-03")).toMatchObject({ left: 4 * DAY, next: all - DAY, nextUse: DAY, now: true });
+    expect(plan(f, "연차", "2028-01-03", "2028-03-31")).toMatch(/^내년 남은 연차가 .+ 부족합니다/);
+    expect(balanceNext(f, today)).toEqual({ granted: all, used: 0, waiting: 0, left: all });
+  });
+  it("병가도 내년 연차부터 채운다", () => {
+    const p = plan(facts(), "병가", "2028-01-04");
+    expect(typeof p !== "string" && p.parts.map((x) => x.kind)).toEqual(["연차"]);
+  });
+  it("실제로 부여하면 미리 쓴 만큼 그해 것에서 빠져 있다", () => {
+    const taken = [{ day: "2028-01-04", kind: "연차" as const, q: DAY, start_time: null, status: "승인" }], q = yearGrant(hired, 2028)!.q;
+    const before = balanceNext({ ...facts(), taken }, today), given = { lots: [lot(9, "2028-01-01", "2028-12-31", q / DAY)], cuts: [], taken };
+    expect(balanceNow(given, "2028-01-02")).toEqual(before);
   });
 });

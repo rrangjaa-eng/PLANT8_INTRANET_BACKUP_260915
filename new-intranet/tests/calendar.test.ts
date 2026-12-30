@@ -186,7 +186,7 @@ describe("저장", () => {
   describe("연차·재택·휴가", () => {
     const boss: Member = { ...who("__t_cal_lead", T1), neo_manager: T1 };
     const ask = async (kind: string, status: string, a = "2031-03-11", b = a, start_time: string | null = null) =>
-      (await exec("INSERT INTO app_leave_request (neo_id, name, team, kind, start_date, end_date, start_time, reason, status, end_reason, created_at, updated_at) VALUES (?, '김예시', ?, ?, ?, ?, ?, '비밀 사유', ?, ?, NOW(), NOW())",
+      (await exec("INSERT INTO app_leave_request (neo_id, name, team, kind, start_date, end_date, start_time, reason, status, end_reason, created_at, updated_at) VALUES (?, '예전 이름', ?, ?, ?, ?, ?, '비밀 사유', ?, ?, NOW(), NOW())",
         [a1.neo_id, T1, kind, a, b, start_time, status, status === "반려" ? "일정 겹침" : ""])).insertId;
     const see = async (m: Member) => (await listCalendar(m, FROM, TO)).filter((i) => i.kind === "연차");
     const menu = async (on: boolean) => { const st = await getSettings(); globalThis.__plant8Settings = { at: Date.now(), value: { ...st, leaveOn: on } }; };
@@ -195,7 +195,7 @@ describe("저장", () => {
 
     it("본인·팀장·관리팀·대표는 열 수 있고, 같은 팀은 이름과 구분만, 다른 팀은 받지 않는다", async () => {
       const id = await ask("연차", "대기", "2031-03-11", "2031-03-12");
-      const base = { key: `leave-${id}`, title: "김예시 연차", start: "2031-03-11", end: "2031-03-12", time: "", dim: false, wait: true };
+      const base = { key: `leave-${id}`, title: "cal_a1 연차", start: "2031-03-11", end: "2031-03-12", time: "", dim: false, wait: true };
       for (const m of [a1, boss]) expect(await see(m), m.neo_id).toMatchObject([{ ...base, team: "", open: id }]);
       for (const m of [adm, ceo]) expect(await see(m), m.neo_id).toMatchObject([{ ...base, team: T1, open: id }]);
       expect(await see(a2)).toMatchObject([{ ...base, team: "", open: null }]);
@@ -206,7 +206,7 @@ describe("저장", () => {
       for (const k of ["병가", "경조휴가", "기타휴가"]) await ask(k, "승인");
       for (const m of [a1, a2, adm]) {
         const list = await see(m);
-        expect(list.map((i) => i.title)).toEqual(Array(3).fill("김예시 휴가"));
+        expect(list.map((i) => i.title)).toEqual(Array(3).fill("cal_a1 휴가"));
         expect(JSON.stringify(list)).not.toMatch(/비밀|병가|경조|기타/);
       }
     });
@@ -216,7 +216,7 @@ describe("저장", () => {
       await ask("오전 반차", "승인", "2031-03-13");
       await ask("연차", "반려", "2031-03-14");
       await ask("연차", "취소", "2031-03-17");
-      expect((await see(a2)).map((i) => [i.title, i.time, i.wait])).toEqual([["김예시 재택", "", false], ["김예시 반반차", "16:00-18:00", true], ["김예시 오전 반차", "", false]]);
+      expect((await see(a2)).map((i) => [i.title, i.time, i.wait])).toEqual([["cal_a1 재택", "", false], ["cal_a1 반반차", "16:00-18:00", true], ["cal_a1 오전 반차", "", false]]);
     });
     it("연차 메뉴가 닫혀 있으면 보이지 않는다", async () => {
       await ask("연차", "승인");

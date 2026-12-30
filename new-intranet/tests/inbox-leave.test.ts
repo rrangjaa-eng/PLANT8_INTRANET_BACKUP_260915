@@ -20,7 +20,10 @@ import { approveLeave, getLeave, LEAVE_STALE, leaveVer } from "@/lib/repo/leave"
 import type { Member } from "@/lib/roles";
 import { applySchema } from "@/lib/schema";
 import { dbUp } from "./dbUp";
+import { likeStart } from "./likeStart";
+import { midYear } from "./midYear";
 
+midYear();
 const T = "__t대기팀", T2 = "__t다른팀";
 const who = (id: string, sub: string, manager = ""): Member => ({ neo_no: 0, neo_id: `__t_il_${id}`, neo_name: id, neo_team: "", neo_subteam: sub, neo_manager: manager, neo_auth: 1, neo_mail: null });
 const staff = who("a", T), mate = who("b", T), lead = who("lead", T, T), lead2 = who("lead2", T, T), other = who("o", T2), otherLead = who("ol", T2, T2), adm = who("adm", "관리팀", "admin"), ceo = who("ceo", "대표", "ceo");
@@ -28,9 +31,9 @@ const all = [staff, mate, lead, lead2, other, otherLead, adm, ceo];
 const day = addDaysIso(kstTodayIso(), 10), y = kstTodayIso().slice(0, 4);
 let up = false;
 const clean = async () => {
-  await exec("DELETE FROM app_leave_day WHERE request_id IN (SELECT id FROM app_leave_request WHERE neo_id LIKE '\\_\\_t\\_il\\_%')");
-  for (const t of ["app_leave_request", "app_leave_lot", "app_leave_member", "fone_member"]) await exec(`DELETE FROM ${t} WHERE neo_id LIKE '\\_\\_t\\_il\\_%'`);
-  await exec("DELETE FROM app_calendar WHERE title LIKE '\\_\\_t\\_il\\_%'");
+  await exec("DELETE FROM app_leave_day WHERE request_id IN (SELECT id FROM app_leave_request WHERE neo_id LIKE ?)", [likeStart("__t_il_")]);
+  for (const t of ["app_leave_request", "app_leave_lot", "app_leave_member", "fone_member"]) await exec(`DELETE FROM ${t} WHERE neo_id LIKE ?`, [likeStart("__t_il_")]);
+  await exec("DELETE FROM app_calendar WHERE title LIKE ?", [likeStart("__t_il_")]);
 };
 const leave = async (m: Member, kind: string, q: number, status = "대기", leadDone = false) => {
   const { insertId } = await exec("INSERT INTO app_leave_request (neo_id, name, team, kind, start_date, end_date, reason, late, status, lead_id, lead_name, lead_at, created_at, updated_at) VALUES (?,?,?,?,?,?,'',0,?,?,?,?,NOW(),NOW())",
