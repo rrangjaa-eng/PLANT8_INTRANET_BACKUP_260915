@@ -138,9 +138,7 @@ it("예전 인트라넷에 입력하라는 고정 글은 전환 상태로 고르
   const hits = (fs.readdirSync("src", { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f) && f !== path.join("lib", "siteNotesText.ts"))
     .flatMap((f) => fs.readFileSync(path.join("src", f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*/g, "$1").split("\n")
       .filter((l) => /예전 인트라넷에(서)? [^.]{0,30}(입력|등록|수정|고)(해|하세요|하고|쳐)|TRIAL_(NOTE|STOP)/.test(l)).map((l) => `${f}: ${l.trim()}`));
-  expect(hits).toEqual([
-    expect.stringContaining("예전 인트라넷에 같은 클라이언트를 등록하고"), // 리저브를 저장하다 거절될 때만 나온다: 저장이 막힌 동안에는 그 앞에서 막힌다
-  ]);
+  expect(hits).toEqual([]);
 });
 
 it("전환·자동 실행의 상태를 말하는 글은 siteNotesText 한 곳에만 있고, 오래됐는지도 거기서만 따로 본다", () => {

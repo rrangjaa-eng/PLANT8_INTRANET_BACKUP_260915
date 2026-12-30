@@ -78,13 +78,11 @@ describe("모든 화면의 안내", () => {
     expect([j.trial, j.source]).toEqual([TRIAL_STOP, null]);
     expect(j.blocked).toContain("전환이 예약되어 있어");
   });
-  it("시험 기간 안내가 남는다고 한 것은 전환이 남기는 것이다", async () => {
-    const { CUTOVER_KEEP } = await vi.importActual<typeof import("@/lib/cutover")>("@/lib/cutover");
+  it("시험 기간 안내는 새 인트라넷에만 입력한 자료가 모두 삭제된다고 알리고, 남는 것을 따로 적지 않는다", () => {
     for (const t of [TRIAL_NOTE, TRIAL_STOP]) {
-      expect(t).toContain("(업체의 은행·계좌번호·예금주 제외)");
-      expect(t).toContain("프로젝트·페이먼트·법인카드·업체·클라이언트는"); // 무엇이 삭제되는지 이름으로(리저브 등은 남는다)
+      expect(t).toMatch(/ 새 인트라넷에만 입력한 자료는 전환할 때 모두 삭제됩니다\.$/);
+      expect(t).not.toContain("제외");
     }
-    expect(CUTOVER_KEEP).toContain("업체에 나눠 채운 은행·계좌번호·예금주");
   });
   it("틀은 처음 값만 그리지 않고 다시 묻는 안내를 쓴다", () => {
     expect(src("src/app/(app)/layout.tsx")).toContain("<SiteNotes initial={notes}>");

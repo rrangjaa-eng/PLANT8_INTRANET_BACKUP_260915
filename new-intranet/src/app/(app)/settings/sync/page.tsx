@@ -238,7 +238,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
           /* data-nokeep: 확인 글자는 지금 보이는 자료를 보고 적는 것이라 되돌아온 화면에 다시 채우지 않는다. 그사이 대상 자료가 바뀌었을 수 있다(5차 검토 30) */
           <ActionForm action={requestCutoverAction} data-nokeep>
             <p>
-              <b>지금까지 새 인트라넷에서 시험 삼아 입력·수정한 업무 자료(프로젝트·견적 항목·페이먼트·법인카드 사용 등)가 사라지고</b>, 예전 인트라넷의 마지막 자료와 cafe24 인트라넷(2025·2026) 자료로 바뀝니다. <b>시험 자료는 되돌릴 수 없습니다.</b>
+              <b>지금까지 새 인트라넷에서 시험 삼아 입력·수정한 업무 자료가 모두 사라지고</b>, 예전 인트라넷의 마지막 자료와 cafe24 인트라넷(2025·2026) 자료로 바뀝니다. <b>시험 자료는 되돌릴 수 없습니다.</b>
             </p>
             <ol>
               <li>예전 인트라넷과 새 인트라넷 입력을 모두 멈추고 <b>{CUTOVER_QUIET_MIN}분 이상</b> 기다립니다.</li>
@@ -252,11 +252,11 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
               <thead><tr><th className="w150">전환하면</th><th className="l">무엇이</th></tr></thead>
               <tbody>
                 <tr><td><span className="chip yes">그대로 남음</span></td><td className="wrap">{CUTOVER_KEEP}</td></tr>
-                <tr><td><span className="chip warn">예전 인트라넷 것으로 바뀜</span></td><td className="wrap">프로젝트, 견적 항목, 페이먼트, 법인카드 사용, 직원, 업체, 클라이언트, 법인카드, 비용 분류. 새 인트라넷에서 새로 만든 것은 사라집니다. 새 인트라넷에서 삭제한 프로젝트도 예전 인트라넷이나 cafe24 인트라넷에 있던 것이면 모두 복구됩니다. 필요 없는 프로젝트는 전환 뒤에 다시 삭제하세요(행사일과 번호가 없는 것은 목록의 연도를 「전체」로 바꿔야 표시됩니다). {2000 + RENUMBER_FROM_YY}년 번호부터 겹치거나 누락된 프로젝트 번호에는 새 번호가 붙습니다.</td></tr>
+                <tr><td><span className="chip warn">예전 인트라넷 것으로 바뀜</span></td><td className="wrap">프로젝트, 견적 항목, 페이먼트, 법인카드 사용, 직원, 업체(은행·계좌번호·예금주 포함), 클라이언트, 법인카드, 비용 분류. 새 인트라넷에서 새로 만든 것은 사라집니다. 새 인트라넷에서 삭제한 프로젝트도 예전 인트라넷이나 cafe24 인트라넷에 있던 것이면 모두 복구됩니다. 필요 없는 프로젝트는 전환 뒤에 다시 삭제하세요(행사일과 번호가 없는 것은 목록의 연도를 「전체」로 바꿔야 표시됩니다). {2000 + RENUMBER_FROM_YY}년 번호부터 겹치거나 누락된 프로젝트 번호에는 새 번호가 붙습니다.</td></tr>
                 <tr>
                   <td><span className="chip bad">모두 삭제됨</span></td>
                   <td className="wrap">
-                    {wipes.map((w) => `${w.label} ${cases(w.n)}`).join(" · ")}
+                    {wipes.filter((w) => w.n > 0).map((w) => `${w.label} ${cases(w.n)}`).join(" · ") || "삭제할 자료 없음"}
                     <br /><small className="muted">전환 뒤에 다시 입력해야 하는 것이 있으면 전환 전에 따로 기록해 두세요.</small>
                   </td>
                 </tr>
@@ -285,7 +285,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
                 <input type="hidden" name="seen" value={cutoverSeen(cut)} />
                 {editors.map((e) => <input key={e.id} type="hidden" name="editor" value={e.id} />)}
                 <label>확인: <input name="confirm" placeholder="전환" autoComplete="off" className="w80" /></label>
-                <ConfirmButton className="btn danger" message={`예전 인트라넷 자료(${dumpWhen(pick)})로 바꿉니다. 시험으로 입력한 업무 자료(프로젝트·견적 항목·페이먼트·법인카드 사용 등)가 사라지고, 되돌릴 수 없습니다. 그대로 남는 것: ${CUTOVER_KEEP}.${editors.length ? ` 최근 ${CUTOVER_QUIET_MIN}분 안에 저장한 ${editors.map((e) => e.name).join(", ")}(${editors.length}명)도 저장이 막힙니다.` : ""} 전환을 예약할까요?`}>전환 예약</ConfirmButton>
+                <ConfirmButton className="btn danger" message={`예전 인트라넷 자료(${dumpWhen(pick)})로 바꿉니다. 시험으로 입력한 업무 자료(프로젝트·견적 항목·페이먼트·법인카드 사용·캘린더·리저브·연차 등)가 사라지고, 되돌릴 수 없습니다. 그대로 남는 것: ${CUTOVER_KEEP}.${editors.length ? ` 최근 ${CUTOVER_QUIET_MIN}분 안에 저장한 ${editors.map((e) => e.name).join(", ")}(${editors.length}명)도 저장이 막힙니다.` : ""} 전환을 예약할까요?`}>전환 예약</ConfirmButton>
               </p>
             )}
           </ActionForm>

@@ -4,7 +4,7 @@
 # 전환 뒤 30일 동안 예전 인트라넷에 입력이 들어오는지 살피고, 30일 뒤 deploy/stop-sync.sh 로 정리한다(12-17 결정).
 #   bash deploy/cutover.sh <PROJECT_ID>
 # 절차와 무엇이 남고 지워지는지는 README.md 의 「넘어가는 날(전환)」 한 곳에만 적는다. 실행 전에 그 순서를 따른다.
-# 방식은 한 가지다(고르는 값 없음): 시스템 설정·비밀번호·변경 기록·업체 계좌는 남기고, 시험 자료와 거기에 붙은 기록은 비운다.
+# 방식은 한 가지다(고르는 값 없음): CUTOVER_KEEP_LIST(src/lib/cutover.ts)에 있는 것만 남기고, 시험 자료와 거기에 붙은 기록은 비운다.
 set -euo pipefail
 PROJECT_ID="${1:?PROJECT_ID}"
 # shellcheck source=common.sh
@@ -14,7 +14,7 @@ gcloud config set project "$PROJECT_ID" >/dev/null
 gexists gcloud run jobs describe "$JOB" --region="$REGION" || { echo "동기화 작업($JOB)이 없습니다. 먼저 bash deploy/setup-sync.sh $PROJECT_ID 를 실행하세요."; exit 1; }
 
 echo "새 인트라넷에서 지금까지 입력·수정한 자료가 사라지고, 예전 인트라넷 자료와 구버전 자료만 남습니다."
-echo "시스템 설정·비밀번호·변경 기록·업체 계좌·사용 중지 표시·리저브 장부는 그대로 남고, 이월·회계 원장 대조표·지급예정일·결재 기록은 지워집니다."
+echo "그대로 남는 것: 시스템 설정, 새 인트라넷에서 바꾼 비밀번호, 변경 기록, 업체 사업자등록번호·사용 중지, 비용 분류·법인카드의 사용 중지 표시. 업체의 은행·계좌번호·예금주도 예전 인트라넷 것으로 바뀝니다."
 echo "화면에서 해 둔 예약이 기다리고 있으면 그 예약에서 확인한 자료로 바꿉니다. 그 뒤 예전 인트라넷 자료가 바뀌었으면 아무것도 바꾸지 않고 멈추며, 다시 실행하면 그때의 가장 새 자료로 바꿉니다. 예약이 없으면 가장 새 자료로 바꿉니다."
 echo "실행하는 동안 새 인트라넷은 저장을 받지 않습니다. 이미 전환이 끝난 뒤라면 다시 실행되지 않고 멈춥니다."
 echo "예전 인트라넷과 새 인트라넷 입력을 모두 멈추고, 옛 EC2 터미널에서 sudo /usr/local/sbin/plant8-intranet-sync 가 「완료」 또는 「변경 없음」으로 끝났는지 확인하세요."

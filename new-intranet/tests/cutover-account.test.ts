@@ -1,5 +1,5 @@
 /**
- * 전환 때 업체 계좌(scripts/sync-job.ts keepPartnerAccounts·carryPartnerAccounts).
+ * 전환 때 업체 계좌(scripts/sync-job.ts keepPartnerNames·tidyPartnerInfo).
  * 시험용 DB 두 개(지금 DB·지난 가져오기 기준)를 만들어 돌리고 끝에 지운다. DB에 닿지 않으면 건너뛴다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -12,7 +12,9 @@ process.env.DB_NAME = LIVE;
 import type { PoolConnection } from "mysql2/promise";
 import { connectionOptions, pool } from "@/lib/db";
 import { createTableSql } from "@/lib/schema";
-import { carryPartnerAccounts, checkPartnerBase, clearPartnerKeep, finishCutoverDone, keepPartnerAccounts, clearPasswordNotes, notePasswordApplied, notePasswordsBefore, notePasswordsMissing, passwordsChangedSince } from "../scripts/sync-job";
+import { CUTOVER_WIPE, wipeSql } from "@/lib/cutover";
+import { syncPartnerAccounts } from "@/lib/repo/accounts";
+import { clearPartnerKeep, finishCutoverDone, keepPartnerNames, tidyPartnerInfo, clearPasswordNotes, notePasswordApplied, notePasswordsBefore, notePasswordsMissing, passwordsChangedSince } from "../scripts/sync-job";
 
 let c: PoolConnection | undefined;
 let up = false;
@@ -35,90 +37,59 @@ afterAll(async () => {
   await pool().end();
 });
 
-describe("전환 때 업체 계좌", () => {
-  it("이 시스템에서 고친 계좌만 남기고, 고치지 않은 계좌는 예전 인트라넷의 새 값을 따른다", async (ctx) => {
+describe("전환 때 업체", () => {
+  it("은행·계좌번호·예금주는 새 인트라넷에서 고친 것도 비우고 예전 인트라넷 계좌로 다시 나눈다. 사업자등록번호·사용 중지는 같은 업체에만 남는다", async (ctx) => {
     if (!up) return ctx.skip();
     for (const d of [LIVE, BASE]) await run(`CREATE TABLE \`${d}\`.fone_partners (num INT PRIMARY KEY, company VARCHAR(100), account_number VARCHAR(100))`);
     for (const x of ["app_partner_account", "app_partner_account_keep", "app_partner_info"]) await run(createTableSql(x, LIVE));
-    // 지난 가져오기 기준(예전 인트라넷): 1·2·3·4·5
-    await run(`INSERT INTO \`${BASE}\`.fone_partners VALUES (1,'가','국민 111 가'),(2,'나','신한 222 나'),(3,'다','우리 333 다'),(4,'마','부산 444 마'),(5,'바','제일 666 바'),(6,'아','국민 600 아')`);
-    // 지금 DB: 1·5·6은 이 시스템에서 고침(6은 업체 이름도), 2·3은 자동으로 나눈 값 그대로, 1000001은 이 시스템에서 만든 업체
-    // 4는 예전 인트라넷에서 444(옛 값 A)→444(새 값 B)로 바뀌어 가져왔는데 나눈 값은 옛 값 그대로
-    await run(`INSERT INTO \`${LIVE}\`.fone_partners VALUES (1,'가','농협 999 가'),(2,'나','신한 222 나'),(3,'다','우리 333 다'),(4,'마','부산 444 마'),(5,'바','씨티 123 바'),(6,'아 새이름','농협 601 아'),(1000001,'라','하나 555 라')`);
+    await run(`INSERT INTO \`${BASE}\`.fone_partners VALUES (1,'가','국민은행 111-11-111111 가'),(2,'나','신한은행 222-22-222222 나'),(5,'바','제일은행 666-66-666666 바'),(6,'아','')`);
+    // 지금 DB: 1·5·6은 새 인트라넷에서 계좌를 고침(6은 업체 이름도), 2는 그대로, 7·1000001은 새 인트라넷에서 만든 업체
+    await run(`INSERT INTO \`${LIVE}\`.fone_partners VALUES (1,'가','농협 999 가'),(2,'나','신한은행 222-22-222222 나'),(5,'바','씨티 123 바'),(6,'아 새이름','농협 601 아'),(7,'시험 업체',''),(1000001,'라','하나 555 라')`);
     await run(`INSERT INTO \`${LIVE}\`.app_partner_account VALUES
-      (1,'농협','999','가','농협 999 가',1,'',NOW()),(2,'신한','222','나','신한 222 나',1,'',NOW()),
-      (3,'우리','333','다','우리 333 다',0,'',NOW()),(4,'경남','888','마','경남 888 마',1,'',NOW()),(5,'씨티','123','바','씨티 123 바',1,'',NOW()),(6,'농협','601','아','농협 601 아',1,'',NOW()),
-      (1000001,'하나','555','라','하나 555 라',1,'',NOW())`);
-
-    // 사업자등록번호·사용 중지는 이 시스템에만 있는 값: 같은 업체(1·6·1000001)에는 남고, 번호만 같은 다른 업체(5)와 없어진 업체(7)에서는 치운다
-    await run(`INSERT INTO \`${LIVE}\`.fone_partners VALUES (7,'시험 업체','')`);
+      (1,'농협','999','가','농협 999 가',1,'',NOW()),(2,'신한은행','222-22-222222','사람이 고친 예금주','신한은행 222-22-222222 나',1,'',NOW()),(5,'씨티','123','바','씨티 123 바',1,'',NOW()),
+      (6,'농협','601','아','농협 601 아',1,'',NOW()),(1000001,'하나','555','라','하나 555 라',1,'',NOW())`);
     await run(`INSERT INTO \`${LIVE}\`.app_partner_info (partner_num, biz_no, off_at, updated_at) VALUES
       (1,'1234567891',NULL,NOW()),(5,'2208162517',NULL,NOW()),(6,'',NOW(),NOW()),(7,'1018192937',NULL,NOW()),(1000001,'',NOW(),NOW())`);
 
-    await keepPartnerAccounts(BASE, false);
-    // 앞선 전환이 끝나지 못해 다시 하더라도 처음 떠 둔 값을 쓴다(그 사이 화면이 덤프 값으로 다시 나눴어도)
-    await run(`UPDATE \`${LIVE}\`.app_partner_account SET bank='덤프', raw='덤프 0 가' WHERE partner_num = 1`);
-    await keepPartnerAccounts(BASE, true);
-    // 통째로 바꾸기: 예전 인트라넷에서 그 뒤 2의 계좌가 바뀌었고, 5번은 지워졌다가 다른 업체가 같은 번호를 받았고, 1000001은 cafe24 자료로 다시 들어온다
+    await keepPartnerNames(BASE, false);
+    // 통째로 바꾸기: 5번은 지워졌다가 다른 업체가 같은 번호를 받았고, 1000001은 cafe24 자료로 다시 들어온다
     await run(`DELETE FROM \`${LIVE}\`.fone_partners`);
-    await run(`INSERT INTO \`${LIVE}\`.fone_partners VALUES (1,'가','국민 111 가'),(2,'나','기업 777 나'),(3,'다','우리 333 다'),(4,'마','부산 444 마'),(5,'다른 업체','수협 321 사'),(6,'아','국민 600 아'),(1000001,'라','하나 555 라')`);
-    await carryPartnerAccounts();
+    await run(`INSERT INTO \`${LIVE}\`.fone_partners VALUES (1,'가','국민은행 111-11-111111 가'),(2,'나','기업은행 777-77-777777 나'),(5,'다른 업체','수협은행 321-32-321321 사'),(6,'아',''),(1000001,'라','하나은행 555-55-555555 라')`);
+    // 앞선 전환이 여기서 멈춰 다시 하더라도 처음 적은 이름을 쓴다: 다시 적으면 5가 같은 업체로 보인다
+    await keepPartnerNames(BASE, true);
+    await run(wipeSql(CUTOVER_WIPE.find((x) => x.table === "app_partner_account")!));
+    await tidyPartnerInfo();
+    await syncPartnerAccounts();
 
-    const [p] = await run(`SELECT num, account_number a FROM \`${LIVE}\`.fone_partners ORDER BY num`);
-    expect(p).toEqual([
-      { num: 1, a: "농협 999 가" }, // 이 시스템에서 고친 값을 가져감
-      { num: 2, a: "기업 777 나" }, // 예전 인트라넷의 새 값(옛 값으로 되돌리지 않음)
-      { num: 3, a: "우리 333 다" },
-      { num: 4, a: "부산 444 마" }, // 나눈 값이 낡은 것이라 옛 값으로 되돌리지 않음
-      { num: 5, a: "수협 321 사" }, // 번호만 같고 다른 업체: 고친 계좌를 붙이지 않음
-      { num: 6, a: "농협 601 아" }, // 이 시스템에서 이름도 고쳤지만 덤프 이름이 지난 기준 이름과 같아 같은 업체로 본다
-      { num: 1000001, a: "하나 555 라" },
+    const [acc] = await run(`SELECT partner_num n, bank, account_no a, holder h FROM \`${LIVE}\`.app_partner_account WHERE raw <> '' ORDER BY partner_num`);
+    expect(acc).toEqual([
+      { n: 1, bank: "KB국민은행", a: "111-11-111111", h: "가" },
+      { n: 2, bank: "IBK기업은행", a: "777-77-777777", h: "나" },
+      { n: 5, bank: "수협은행", a: "321-32-321321", h: "사" },
+      { n: 1000001, bank: "하나은행", a: "555-55-555555", h: "라" },
     ]);
-    const [kept] = await run(`SELECT partner_num n, raw FROM \`${LIVE}\`.app_partner_account ORDER BY partner_num`);
-    // 2는 나눈 값이 옛 것으로 남아 있어 새 값으로 다시 나눈다(raw 가 달라 syncPartnerAccounts 대상)
-    expect(kept).toContainEqual({ n: 1, raw: "농협 999 가" });
-    expect(kept).toContainEqual({ n: 2, raw: "신한 222 나" });
-    // 5는 다른 업체의 나눈 값이 남지 않는다(덤프 값으로 다시 나눔)
-    expect((kept as { n: number }[]).some((x) => x.n === 5)).toBe(false);
+    const [p] = await run(`SELECT account_number a FROM \`${LIVE}\`.fone_partners WHERE num IN (1, 6) ORDER BY num`);
+    expect(p).toEqual([{ a: "국민은행 111-11-111111 가" }, { a: "" }]); // 예전 칸에도 새 인트라넷에서 고친 계좌를 되쓰지 않는다
     const [info] = await run(`SELECT partner_num n, biz_no b, off_at IS NOT NULL off FROM \`${LIVE}\`.app_partner_info ORDER BY partner_num`);
     expect(info).toEqual([
       { n: 1, b: "1234567891", off: 0 },
-      { n: 6, b: "", off: 1 },
+      { n: 6, b: "", off: 1 }, // 새 인트라넷에서 이름도 고쳤지만 덤프 이름이 지난 기준 이름과 같아 같은 업체로 본다
       { n: 1000001, b: "", off: 1 },
     ]);
   });
-  it("계좌를 되살린 뒤 멈춰 더 새 자료로 다시 해도, 고치지 않은 업체는 새 계좌를 따르고 고친 계좌만 남는다", async (ctx) => {
+  it("완료로 적은 뒤에만 적어 둔 업체 이름과 지난 기준을 지운다", async (ctx) => {
     if (!up) return ctx.skip();
-    // 앞 시험이 첫 시도(되살리기까지 끝남)다. 화면이 그 사이 덤프 값으로 나눠 적었어도(2번) 처음 떠 둔 것으로 가린다
-    await run(`UPDATE \`${LIVE}\`.app_partner_account SET bank='기업', account_no='777', raw='기업 777 나' WHERE partner_num = 2`);
-    await checkPartnerBase(BASE, true);
-    await keepPartnerAccounts(BASE, true);
-    await run(`DELETE FROM \`${LIVE}\`.fone_partners`);
-    await run(`INSERT INTO \`${LIVE}\`.fone_partners VALUES (1,'가','국민 111 가'),(2,'나','토스 888 나'),(3,'다','카카오 999 다'),(4,'마','부산 444 마'),(6,'아','국민 600 아')`);
-    await carryPartnerAccounts();
-    const [p] = await run(`SELECT num, account_number a FROM \`${LIVE}\`.fone_partners ORDER BY num`);
-    expect(p).toEqual([
-      { num: 1, a: "농협 999 가" }, { num: 2, a: "토스 888 나" }, { num: 3, a: "카카오 999 다" }, { num: 4, a: "부산 444 마" }, { num: 6, a: "농협 601 아" },
-    ]);
-  });
-  it("완료로 적은 뒤에만 떠 둔 계좌와 지난 기준을 지운다", async (ctx) => {
-    if (!up) return ctx.skip();
-    const left = async () => Number(((await run(`SELECT COUNT(*) n FROM \`${LIVE}\`.app_partner_account_keep`))[0] as { n: number }[])[0].n);
     // app_cutover 표가 없어 「완료」를 적지 못하면 아무것도 지우지 않는다
     await run(`DROP TABLE IF EXISTS \`${LIVE}\`.app_cutover`);
     await expect(finishCutoverDone("끝", BASE)).rejects.toThrow();
-    expect(await left()).toBeGreaterThan(0);
-    await expect(checkPartnerBase(BASE, false)).resolves.toBeUndefined();
-  });
-  it("다시 하는데 지난 기준도 떠 둔 계좌도 없으면 넘겨짚지 않고 멈춘다", async (ctx) => {
-    if (!up) return ctx.skip();
-    await expect(checkPartnerBase("__t_cut_none", true)).resolves.toBeUndefined(); // 떠 둔 것이 있으면 된다
-    await expect(checkPartnerBase("__t_cut_none", false)).rejects.toThrow("가릴 지난 기준");
-    // 비우기는 계좌뿐 아니라 업체 번호·사용 중지 줄에 떠 둔 이름까지 되돌린다
+    const names = async () => (await run(`SELECT com_name c, has_base h FROM \`${LIVE}\`.app_partner_info ORDER BY partner_num`))[0];
+    expect(await names()).toEqual([{ c: "가", h: 1 }, { c: "아 새이름", h: 1 }, { c: "라", h: 0 }]);
+    await expect(run(`SELECT 1 FROM \`${BASE}\`.fone_partners`)).resolves.toBeTruthy();
+    // 12-31 전 버전이 떠 둔 계좌 사본이 남아 있으면 함께 비운다
+    await run(`INSERT INTO \`${LIVE}\`.app_partner_account_keep (partner_num, bank, account_no, holder, sure, note, updated_at) VALUES (1, '국민', '1', '가', 1, '', NOW())`);
     await clearPartnerKeep();
-    const [info] = await run(`SELECT com_name c, has_base h FROM \`${LIVE}\`.app_partner_info`);
-    expect(info).toEqual([1, 6].map(() => ({ c: null, h: 0 })));
-    await expect(checkPartnerBase("__t_cut_none", true)).rejects.toThrow("떠 둔 계좌가 없어 전환하지 않았습니다");
+    expect(await names()).toEqual([1, 2, 3].map(() => ({ c: null, h: 0 })));
+    expect((await run(`SELECT 1 FROM \`${LIVE}\`.app_partner_account_keep`))[0]).toEqual([]);
   });
 });
 

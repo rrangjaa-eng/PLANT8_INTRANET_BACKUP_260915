@@ -546,7 +546,7 @@ describe("DB 되살리기 스크립트", () => {
     expect(ok.calls).toContain(`closed_at = '${T}'`);
     expect(ok.stdout).toContain("한 달 정리를 마친 상태");
   });
-  it("전환이 끝나기 전 시각으로 되살려 지문·떠 둔 계좌가 남았으면 비웠다고 하지 않고 남겼다고 알린다", () => {
+  it("전환이 끝나기 전 시각으로 되살려 지문·적어 둔 업체 이름이 남았으면 비웠다고 하지 않고 남겼다고 알린다", () => {
     const r = runRestore(["2026-12-20 15:00"], "되살리기\n", "", { closed: "2027-02-01 10:00:00", notDone: true });
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).not.toMatch(/비웠습니다|한 달 정리를 마친 상태/);

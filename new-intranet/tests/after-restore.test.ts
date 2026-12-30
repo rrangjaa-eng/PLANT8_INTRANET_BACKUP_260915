@@ -102,7 +102,7 @@ describe("되살린 뒤 하던 일 끊기 (로컬 DB)", () => {
     }
   }, 120_000);
 
-  it("정리를 마친 뒤 그 전 시각으로 되살리면 예전 비밀번호 지문·떠 둔 계좌가 비고 정리를 마친 때가 되돌아온다. 전환이 끝나지 않은 자료면 그대로 둔다", async (ctx) => {
+  it("정리를 마친 뒤 그 전 시각으로 되살리면 예전 비밀번호 지문·적어 둔 업체 이름이 비고 정리를 마친 때가 되돌아온다. 전환이 끝나지 않은 자료면 그대로 둔다", async (ctx) => {
     if (!up) return ctx.skip();
     const sh = (fn: string) => spawnSync("bash", ["-c", `. deploy/common.sh; ${fn}`], { env: { ...process.env, PROJECT_ID: "" }, encoding: "utf8" }).stdout;
     const TABLES = ["app_cutover_pass", "app_partner_account_keep"];
@@ -136,7 +136,7 @@ describe("되살린 뒤 하던 일 끊기 (로컬 DB)", () => {
         await run();
         expect(await left()).toEqual([0, 0, null, null, [`done|${FIN}|${T}`, "끝"]]);
       }
-      // 끝나지 않은 전환은 다시 할 때 지문·떠 둔 계좌를 쓴다
+      // 끝나지 않은 전환은 다시 할 때 지문·적어 둔 업체 이름을 쓴다
       await put1("broken");
       await run();
       expect(await left()).toEqual([1, 1, "시험", st ? "sig" : null, [`broken|${FIN}|`, "끝"]]);

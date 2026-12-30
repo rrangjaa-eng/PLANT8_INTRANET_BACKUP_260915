@@ -30,6 +30,11 @@ describe("전환 때 남는 것", () => {
     for (const x of CUTOVER_KEEP_LIST) expect(row, x.label).toContain(x.label);
     expect([...new Set([...row.matchAll(/`(app_[a-z0-9_]+)`/g)].map((m) => m[1]))].sort()).toEqual([...keep].sort());
   });
+  it("전환 명령(deploy/cutover.sh)의 안내도 목록과 같다", () => {
+    const say = read("deploy/cutover.sh").split("\n").filter((l) => l.includes("그대로 남"));
+    expect(say).toHaveLength(1);
+    expect(say[0]).toContain(`그대로 남는 것: ${CUTOVER_KEEP}.`);
+  });
   it("새 표(app_*)마다 남음·지움·내부용 가운데 하나로 정해져 있다", () => {
     const now = new Set<string>();
     for (const { statements } of schemaFiles())

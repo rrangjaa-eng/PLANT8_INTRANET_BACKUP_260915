@@ -10,10 +10,8 @@
  *   - PO별 리저브 한 건 = PO 하나. 섞인 계산서는 아직 모르는 몫만 PO별 리저브로 나눈다.
  *   - 1단계(전환 전)는 관리팀이 모두 적고 담당자·팀장·대표는 현황만 본다.
  *   - 메뉴는 관리팀이 시스템 설정에서 닫고 연다. 잔액이 0원이고 사용 예정이 없을 때만 닫힌다. 처음엔 닫힌 채로 배포한다.
- *   - 기존 수기 입력분(예전 리저브 계산서 줄)은 장부에 이관만 한다(프로젝트 계산서 칸은 전환 때 정리).
+ *   - 기존 수기 입력분(예전 리저브 계산서 줄)은 장부에 이관만 한다(프로젝트 계산서 칸은 전환 뒤 이관을 마치고 정리).
  */
-import { NATIVE_ID_START } from "./paymentTables";
-
 export const USE_KINDS = ["사용", "환불", "조정"] as const;
 export type UseKind = (typeof USE_KINDS)[number];
 export const USE_STATES = ["예정", "확정"] as const;
@@ -106,16 +104,6 @@ export function closeBlock(s: { left: number; leftCount: number; planned: number
 
 /** 메뉴가 닫혀 있을 때 쓰기를 막는 안내 (화면·서버가 같이 쓴다) */
 export const RESERVE_CLOSED = "리저브 메뉴가 닫혀 있습니다. 관리팀이 「시스템 설정 → 리저브 메뉴」에서 열면 다시 사용할 수 있습니다(닫기 전 기록은 그대로 남아 있습니다).";
-
-/**
- * 전환 전에는 예전 인트라넷에 있는 클라이언트만 고른다. 새 인트라넷에서만 만든 클라이언트는 전환 때 예전 인트라넷 자료로 바뀌며 없어진다
- * (클라이언트는 구버전 자료에 없어, 번호가 NATIVE_ID_START 아래면 예전 인트라넷 것이다. origin.ts 머리말).
- */
-export const clientKeptOnCutover = (num: number) => num > 0 && num < NATIVE_ID_START;
-export const CLIENT_NATIVE_WAIT =
-  "새 인트라넷에서만 만든 클라이언트는 전환 때 없어지므로, 전환 전에는 리저브에 선택할 수 없습니다. 예전 인트라넷에 같은 클라이언트를 등록하고 그 자료가 넘어오면 그것을 선택해 주세요.";
-export const PROJECT_NATIVE_WAIT =
-  "새 인트라넷에서만 만든 프로젝트는 전환 때 없어지므로, 전환 전에는 리저브에 선택할 수 없습니다. 예전 인트라넷의 프로젝트를 선택해 주세요.";
 
 /** 리저브 장부가 클라이언트(fone_client.num)를 가리키는 칸. 화면 삭제·15분 가져오기 삭제·전환 뒤 제약이 이 목록 하나를 본다 */
 export const RESERVE_CLIENT_REFS = [{ table: "app_reserve_bill", col: "client_num" }] as const;

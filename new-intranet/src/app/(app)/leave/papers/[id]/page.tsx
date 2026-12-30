@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import { ActionForm } from "@/components/ActionForm";
 import { Flash } from "@/components/Flash";
 import { PaperPrint, PaperSheet } from "@/components/LeavePaper";
@@ -8,12 +8,12 @@ import { PrintButton, PrintUnsaved } from "@/components/PrintButton";
 import { SegTabs } from "@/components/SegTabs";
 import { kstTodayIso } from "@/lib/dates";
 import { snapshot } from "@/lib/db";
-import { idOf, sp } from "@/lib/form";
+import { idOf, sp, withMsg } from "@/lib/form";
 import { heldDays, PAPER_TITLE, PLAN_TITLE, spansOf } from "@/lib/leavePromo";
 import { daysText } from "@/lib/leaveRules";
 import { periodText } from "@/lib/leaveText";
 import { personName } from "@/lib/personName";
-import { canPlan, gotDate, paperPage, paperVer, seesPaper } from "@/lib/repo/leavePromo";
+import { canPlan, gotDate, PAPER_GONE, paperPage, paperVer, seesPaper } from "@/lib/repo/leavePromo";
 import { sameId } from "@/lib/roles";
 import { requireUser } from "@/lib/session";
 import { getSettings } from "@/lib/settings";
@@ -28,7 +28,8 @@ export default async function LeavePaperPage({ params, searchParams }: { params:
   const me = await requireUser(), st = await getSettings();
   if (!st.leaveOn) return <LeaveClosed me={me} />;
   const q = sp(await searchParams), id = idOf((await params).id), today = kstTodayIso(), x = await snapshot((c) => paperPage(id, c, today));
-  if (!x || !seesPaper(me, x.paper)) notFound();
+  // 볼 수 없는 문서도 없는 문서와 같은 답. 전환·되살리기로 사라진 문서의 링크가 메일에 남아 있다
+  if (!x || !seesPaper(me, x.paper)) redirect(withMsg("/leave", PAPER_GONE, "error"));
   const { paper: p, rule, off } = x, mine = sameId(me.neo_id, p.neo_id), write = !!rule && canPlan(me, p);
   const plan = q.doc === "plan" && p.step === 1 && (!!p.plan_at || write), at = `/leave/papers/${p.id}`;
   const stamp = { site: st.siteName, logo: logoOf(st), printed: { at: Date.now(), by: personName(me.neo_name, me.neo_id) } };

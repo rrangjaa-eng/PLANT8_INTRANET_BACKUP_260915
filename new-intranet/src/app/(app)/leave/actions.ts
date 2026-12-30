@@ -40,7 +40,7 @@ const logEnd = (me: Member, action: "승인" | "반려" | "취소") => async (c:
 export async function askLeave(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
-    if (!(await firstTime(fd, { kept: true }))) redirect(withMsg("/leave", "이미 신청했습니다."));
+    if (!(await firstTime(fd))) redirect(withMsg("/leave", "이미 신청했습니다."));
     const v = inputOf(fd), back = `/leave?year=${yearOfDate(v.start_date)}`;
     await requestLeave(me, v, str(fd, "_plan", 8000), async (c, r) => {
       await audit(me, { kind: "leave", action: "추가", num: r.id, title: titleOf(r), after: await leaveLog(r, c) }, c);
@@ -126,7 +126,7 @@ export async function addAdjust(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
     const { m, page, title } = await memberOf(fd);
-    if (!(await firstTime(fd, { kept: true }))) redirect(withMsg(page, "이미 저장했습니다."));
+    if (!(await firstTime(fd))) redirect(withMsg(page, "이미 저장했습니다."));
     const kind = str(fd, "kind", 10);
     if (kind !== "추가" && kind !== "공제") throw new FormError("추가와 공제 중에서 선택해 주세요.");
     const from = dateOf(str(fd, "from_date", 20), kind === "추가" ? "부여일" : "공제일");

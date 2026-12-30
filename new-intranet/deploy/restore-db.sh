@@ -242,9 +242,9 @@ put_closed() {
   if [ -n "$CLOSED" ]; then S_cut=closed; elif [ "$CUT" = broken ]; then S_cut=broken; elif [ "$CUT" != done ]; then S_cut=before; elif [ "$bad" = 0 ]; then S_cut=after; fi
   [ -n "$all" ] || return "$bad"
   if [ -n "$CLOSED" ]; then
-    echo "전환 뒤 한 달 정리를 마친 상태(${CLOSED#*|})를 되살린 자료에도 적고, 함께 돌아온 예전 비밀번호 지문과 떠 둔 업체 계좌를 비웠습니다."
+    echo "전환 뒤 한 달 정리를 마친 상태(${CLOSED#*|})를 되살린 자료에도 적고, 함께 돌아온 예전 비밀번호 지문과 적어 둔 업체 이름을 비웠습니다."
   elif [ "$CUT" != done ]; then
-    TODO+=("되살린 자료는 전환이 끝나기 전의 것이라, 다시 전환할 때 쓰는 예전 비밀번호 지문과 떠 둔 업체 계좌를 남겨 두었습니다. 다시 전환하려면 가져오기 작업이 있어야 하는데 한 달 정리를 마치면 지우므로, 먼저 시스템 담당에게 알려 주세요.")
+    TODO+=("되살린 자료는 전환이 끝나기 전의 것이라, 다시 전환할 때 쓰는 예전 비밀번호 지문과 적어 둔 업체 이름을 남겨 두었습니다. 다시 전환하려면 가져오기 작업이 있어야 하는데 한 달 정리를 마치면 지우므로, 먼저 시스템 담당에게 알려 주세요.")
   else return "$bad"; fi
 }
 put_lost() {
