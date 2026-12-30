@@ -64,6 +64,7 @@ const ROUTES: Record<string, Level> = {
   "partners/names POST": "User", // 보낸 이름 가운데 업체 등록에 없는 것
   "site-notes GET": "User(401)",
   "manual GET": "User(307)",
+  "manual/reserve GET": "User(307)", // 누구에게 보이는지는 lib/manuals(tests/member-records.test.ts)
 };
 
 const ACTIONS: Record<string, Level> = {
@@ -140,8 +141,8 @@ function levelOf(body: string, helpers: Record<string, string> = {}): Level | nu
   const req = [...all.matchAll(/(?:await|return) require(User|Mgmt|AdminTeam)\(\)/g)].map((m) => m[1] as "User" | "Mgmt" | "AdminTeam");
   // 화면이 아니라 화면 코드가 부르는 주소: 로그인 화면으로 넘기지 않고 401 로 답한다
   if (/if \(!\(await currentUser\(\)\)\) return Response\.json\(\{\}, \{ status: 401/.test(all)) return "User(401)";
-  // 새 탭으로 여는 주소(사용설명서): 로그인 화면으로 보낸다
-  if (/if \(!me\) return new Response\(null, \{ status: 307, headers: \{ Location: "\/login/.test(all) && /const me = await currentUser\(\);/.test(all)) return "User(307)";
+  // 새 탭으로 여는 주소(안내 문서): 공통 도우미 manualLogin 이 로그인 화면으로 보낸다
+  if (/^  const me = await currentUser\(\);\n  (if \(!me\) return manualLogin\("|return me \? [^:\n]+ : manualLogin\(")/m.test(all)) return "User(307)";
   if (!req.length) return null;
   if (req.includes("AdminTeam")) return "AdminTeam";
   if (req.includes("Mgmt")) return "Mgmt";
@@ -190,6 +191,11 @@ describe("내려받기 주소(route.ts)마다 로그인·권한 확인", () => {
   }
   it("모든 주소가 표에 있고 표의 권한으로 막는다", () => {
     expect(got).toEqual(ROUTES);
+  });
+  it("안내 문서 주소는 로그인을 가장 먼저 확인하고, manualLogin 은 로그인 화면으로 보낸다", () => {
+    expect(fs.readFileSync("src/lib/manualFile.ts", "utf8")).toMatch(/manualAway = \(to: string\) => new Response\(null, \{ status: 307, headers: \{ Location: to,[\s\S]*manualLogin = \(href: string\) => manualAway\(`\/login\?next=/);
+    expect(levelOf('export async function GET() {\n  const me = await currentUser();\n  if (!me) return manualLogin("/manual");\n}')).toBe("User(307)");
+    expect(levelOf('export async function GET() {\n  const me = await currentUser();\n  if (x) return manualPdf(m);\n  if (!me) return manualLogin("/manual");\n}')).toBeNull();
   });
   it("증빙을 바꾸는 주소는 저장 관문 안에서 직원을 확인한다: 밖에서 하면 올리는 사이 막힌 직원의 것도 저장된다", () => {
     expect(fs.readFileSync("src/lib/fileHttp.ts", "utf8")).toMatch(/reply\(\[\], async \(\) => fn\(await requireUser\(\)\)\)/);

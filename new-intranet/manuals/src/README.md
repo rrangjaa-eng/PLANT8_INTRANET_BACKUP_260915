@@ -7,7 +7,7 @@
 | `gen.py`, `style.css` | 세 권의 글과 모양. 직원·팀장 글은 대표용도 함께 쓴다 |
 | `seed-fake.ts` | 빈 로컬 DB에 가짜 직원·업체·프로젝트를 넣는다 |
 | `cap/run.sh` | 가짜 자료로 처음부터 화면을 다시 찍는다(`build1~3.js` 자료 만들기 → `shots.js` 찍기). 그림은 `cap/shots/`에 생기고 저장소에는 두지 않는다 |
-| `reserve/` | 메뉴 「신규기능_리저브현황」(`../new-reserve.pdf`)의 글·그림. 글을 고친 뒤 `node manuals/src/reserve/pdf.js`로 PDF를 다시 만든다 |
+| `reserve/` | 메뉴 「신규기능_리저브현황」(`../new-reserve.pdf`)의 글·그림. 글을 고친 뒤 `NODE_PATH=$(npm root -g) node manuals/src/reserve/pdf.js`로 PDF를 다시 만든다. 그림은 `cap.js`가 찍는다(아래 「리저브현황 그림」) |
 | `pdf.js`, `sheets.py` | HTML → PDF, PDF 쪽마다 그림(`out/rv/`) |
 
 ## 차례
@@ -22,6 +22,18 @@
 6. `out/rv/` 그림으로 모든 쪽을 직접 본다: 잘린 그림, 빈 쪽, 깨진 글자, 실제 직원·업체·계좌가 없는지.
 7. `manual-plan.pdf` → `../staff.pdf`, `manual-ceo.pdf` → `../ceo.pdf`, `manual-mgmt.pdf` → `../admin.pdf`
 8. `npx vitest run tests/manual-src.test.ts`
+
+## 리저브현황 그림
+
+위 1~2번까지 한 뒤(로컬 DB, 켜 둔 앱) 아래를 차례로 돌린다. 업무 자료를 모두 지우고 새로 채운다.
+
+```bash
+npx tsx manuals/src/seed-fake.ts
+MANUAL_URL=http://localhost:4109 NODE_PATH=$(npm root -g) node manuals/src/reserve/cap.js
+NODE_PATH=$(npm root -g) node manuals/src/reserve/pdf.js
+```
+
+`cap.js`는 막 채운 자료에서 한 번만 돈다(프로젝트 번호 26001~26004를 쓴다). 예시 금액·행사명은 `reserve/index.html`의 글과 같아야 하므로 한쪽을 고치면 함께 고친다.
 
 ## 알아 둘 것
 
