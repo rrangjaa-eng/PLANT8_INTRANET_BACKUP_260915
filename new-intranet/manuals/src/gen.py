@@ -864,7 +864,7 @@ BOOKS = [('기획팀용', '기획팀 직원 · 팀장용', book_plan, 'manual-pl
 for short, who, fn, fname in BOOKS:
     body = fn()
     import re
-    toc = ''.join('<li>%s</li>' % t for t in re.findall(r'<section id="[^"]+"><h2>(.*?)</h2>', body))
+    toc = ''.join('<li><a href="#%s">%s</a></li>' % (i, t) for i, t in re.findall(r'<section id="([^"]+)"><h2>(.*?)</h2>', body))  # PDF에서 누르면 그 장으로 간다
     html = ('<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>PLANT8 인트라넷 수정본 사용설명서 %s</title><style>%s</style></head><body><div class="wrap">'
             '<header class="top"><div class="brand">PLANT8 INTRANET</div><h1>인트라넷 수정본 사용설명서</h1><p>%s</p></header>'
             '<ol class="toc">%s</ol><p style="font-size:8.8pt;color:#777;margin:6px 0 0">화면 그림은 설명용 가짜 자료로 시험 환경에서 찍었습니다.</p>%s'
