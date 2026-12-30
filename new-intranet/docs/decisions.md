@@ -53,7 +53,7 @@
 | 2026-11-25 | 작업 | 오류 수정과 가시성 개선에 딸린 모양(CSS 구역 제목) | src/app/globals.css |
 | 2026-11-26 | 결정 | 프로젝트를 고를 때 글자로 찾을 수 있다 | src/components/ProjectPick.tsx |
 | 2026-11-26 | 결정 | 프로젝트 이월·지급예정일·회계 원장 대조표를 만든다. 새 색은 쓰지 않는다 | src/lib/carryRules.ts, src/lib/repo/carry.ts, src/lib/repo/ledger.ts, sql/007_carry_ledger_due.sql, src/app/globals.css, tests/carry.test.ts |
-| 2026-11-26 | 결정 | 휴대폰 화면은 결재·조회가 중심이다. 결재 대기가 휴대폰의 첫 화면이다 | src/app/globals.css, (app)/inbox/page.tsx |
+| 2026-11-26 | 결정 | 휴대폰 화면은 결재·조회가 중심이다. ~~결재 대기가 휴대폰의 첫 화면이다~~(2026-12-30 결정이 대신함) | src/app/globals.css, (app)/inbox/page.tsx |
 | 2026-11-26 | 결정 | 행사일 기간이나 P.NO로 찾으면 년도 칸과 상관없이 모든 해에서 찾는다 | (app)/projects/page.tsx, (app)/payments/page.tsx |
 | 2026-11-26 | 결정 | 목록 맨 앞 칸은 순번 대신 프로젝트 번호다. 옛 3자리 번호도 알아본다 | (app)/projects/page.tsx |
 | 2026-11-26 | 결정 | 직원현황은 관리팀 계정만 쓴다. 대표 계정도 못 쓴다: 대표 계정이 팀·비밀번호를 바꿔 관리팀 전용 화면에 들어갈 수 있었다 | (app)/members/actions.ts, (app)/members/page.tsx, (app)/layout.tsx |
@@ -661,7 +661,7 @@
 | 2026-12-28 | 여러 명 6·14번, 요청 | 결재 화면이 업체 계좌가 최근 30일 안에 바뀐 것(바꾼 사람·날, 계좌번호는 끝 4자리)을 알린다. ~~같은 업체·금액의 다른 페이먼트도 알리고 볼 수 없는 건은 건수만 보인다~~(2026-12-29 없앰). 승인을 막지는 않는다 | src/lib/repo/paymentSigns.ts |
 | 2026-12-28 | 여러 명 9·10·18번, 요청 | 결재 대기는 오래 기다린 것부터(한도 100건 그대로), 승인요청한 날과 며칠째인지 보인다. 관리팀에게는 팀장 승인이 완료된 것을 위로. 목록의 「대기」를 누르면 지금 누구 차례이고 며칠째인지 보인다 | src/lib/repo/awaiting.ts, src/components/Turn.tsx |
 | 2026-12-28 | 여러 명 23·24·25번, 요청 | 페이먼트 목록의 처음 조건은 「올해 + 미완료 건」(결재나 지급이 끝나지 않은 것은 해와 상관없이). 지급예정일 기간 검색과 합계, ~~여러 건 지급예정일 한 번에 저장~~(2026-12-29 없앰), 바뀐 날짜 표시를 둔다 | (app)/payments/page.tsx, src/lib/repo/payments.ts |
-| 2026-12-28 | 여러 명 77·78번, 요청 | PC에서도 결재할 것이 있으면 로그인 뒤 결재 대기를 먼저 연다. 직원의 결재 대기에는 돌아온 건과 결재 중인 내 건을 보인다 | src/lib/device.ts, (app)/inbox/page.tsx |
+| 2026-12-28 | 여러 명 77·78번, 요청 | ~~PC에서도 결재할 것이 있으면 로그인 뒤 결재 대기를 먼저 연다.~~(2026-12-30 결정이 대신함) 직원의 결재 대기에는 돌아온 건과 결재 중인 내 건을 보인다 | (app)/inbox/page.tsx |
 | 2026-12-28 | 여러 명 65번, 요청 | 목록은 화면이 쓰는 칸만 읽는다 | src/lib/repo/payments.ts, src/lib/repo/projects.ts |
 | 2026-12-28 | 점검 | 페이먼트 저장·결재·요청 취소·삭제는 프로젝트를 먼저 잠그고, 잠근 담당 팀·공통 여부로 볼 수 있는지 다시 본다(projects.lockSeenProject). 처음 한 번만 확인해, 그사이 담당 팀이 바뀐 사람도 저장할 수 있었다. 잠그는 차례는 프로젝트 → 견적 줄 → 페이먼트 → 법인카드 사용 그대로 | src/lib/repo/payments.ts, tests/multi-user-queue.test.ts |
 | 2026-12-28 | 점검 | 프로젝트 승인·반려·삭제와 견적 항목 저장도 잠근 프로젝트로 볼 수 있는지 다시 본다(projects.lockSeenProject, lockOpenProject). 반려는 지금 담당 팀의 팀장인지까지 다시 본다 | src/lib/repo/projects.ts, src/app/(app)/projects/lineActions.ts |
@@ -922,3 +922,4 @@
 | 2026-12-30 | 요청 | 펼침 목록은 브라우저 기본 대신 한 부품(DropList)이 그린다. 모든 고르는 칸(select)은 화면·기기에 상관없이 항목이 여덟 개 이상이면 맨 위에 검색 칸을 두고 그보다 짧으면 두지 않는다(사용자 12-30 00:26 KST 「모든 드롭다운에 이 규칙대로」). 업체명·소분류·은행·클라이언트 칸과 목록 위 검색의 업체 칸(페이먼트·실행가·프로젝트·법인카드·업체 등록, 볼 수 있는 자료의 업체명만, 입력한 글자가 든 것을 서버에서 30곳까지 받는다. 업체 등록은 사용 중지한 업체도)은 입력하는 대로 일치하는 항목을 추천한다. 목록에 없는 업체명·소분류도 그대로 입력할 수 있다.(사용자 12-29 23:58 KST) | src/components/DropList.tsx, src/lib/dropMatch.ts, src/lib/namesFrom.ts, (app)/partners/names/route.ts |
 | 2026-12-30 | 요청 | 페이먼트 「등록일」 날짜 아래에 시각을 작고 연하게 표시한다. 같은 칸 부품을 쓰는 통합 검색·결재 대기의 등록일도 같다. 시각이 없는 옛 자료는 날짜만(사용자 00:05 KST) | src/components/PayCells.tsx |
 | 2026-12-29 | 결정 | 수정할 수 없는 양식(페이먼트·프로젝트)은 칸마다 표와 같은 선으로 나누고, 입력하지 않은 칸의 「선택」·「연도.월.일」은 비운다. 페이먼트는 위 칸들을 낮추고 세부사항을 여덟 줄로 보인다(사용자 23:43·23:51 KST). 입력 상자의 테두리를 지우면서 대신할 선을 두지 않은 것이 원인이었다 | src/app/globals.css, (app)/payments/request/page.tsx, tests/balance-ui.test.ts |
+| 2026-12-30 | 요청 | 인트라넷에 들어오면 PC·휴대폰, 결재할 건이 있는지와 상관없이 프로젝트 목록이 먼저 보인다. 로그인이 풀려 다시 로그인하면 지금처럼 보던 화면으로 돌아간다. 결재할 건은 메뉴 「결재 대기」의 건수로 안다. 첫 화면을 기기·화면 폭·결재 건수로 고르던 규칙을 없애고 한 곳(HOME)에만 적는다 | src/lib/home.ts, src/app/login/actions.ts, src/app/login/page.tsx, src/app/page.tsx |
