@@ -1,5 +1,5 @@
 import { choiceOf, COMMON, commonValue, deptLabel, isAdminTeam, isMgmt, sameName, seesInvoices, TEAM_ONLY, teamChoices, teamName, teamOfSubteam, type Member } from "@/lib/roles";
-import { poOf } from "@/lib/po";
+import { PO_ASK, poOf } from "@/lib/po";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canEditProject, lockedProject } from "@/lib/rules";
@@ -27,6 +27,7 @@ import { invoiceTotalOf, readInvoices } from "@/lib/invoices";
 import { invoiceView } from "@/lib/invoiceView";
 import { ListLink } from "@/components/ListLink";
 import { ActionForm } from "@/components/ActionForm";
+import { FieldName } from "@/components/FieldName";
 
 /** 프로젝트 등록·수정 공통 양식 (옛 project/write) */
 export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
@@ -80,7 +81,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         <ClientFields client={client?.partner_id ?? ""} name={p?.client_name ?? ""} gone={clientGone ? p?.client_kor ?? "" : undefined} locked={!can}
           clients={clients.map((c) => ({ code: c.partner_id ?? "", name: c.partner_name ?? "" }))} />
         {mgmt ? (
-          <label>담당 팀 *
+          <label><FieldName req>담당 팀</FieldName>
             <select name="subteam" defaultValue={choiceOf(teams, p ? p.subteam : me.neo_subteam)} required>
               <option value="">선택</option>
               {teams.map((t) => <option key={t} value={t}>{teamOfSubteam(t)} · {t}</option>)}
@@ -99,13 +100,13 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
           </select>
         </label>
         {p && <label>프로젝트 번호<input value={code || "없음"} readOnly disabled /></label>}
-        <label className={p ? "span3" : "wide"}>행사명 *<input name="projectname" defaultValue={rest} maxLength={480} required /></label>
+        <label className={p ? "span3" : "wide"}><FieldName req>행사명</FieldName><input name="projectname" defaultValue={rest} maxLength={480} required /></label>
         {!p && <small className="wide muted hint">프로젝트 번호는 행사 시작일의 연도로 부여되며 바꿀 수 없습니다.</small>}
         <EventDates start={start} end={end} startTime={event.start_time} endTime={event.end_time} odd={oddDate ? p?.project_date ?? "" : undefined} />
         <label className="span2">장소<input name="place" defaultValue={p?.project_place ?? ""} maxLength={500} /></label>
         <label>규모<input name="targetsize" defaultValue={p?.project_target ?? ""} maxLength={500} /></label>
         <label>사전견적<MoneyInput name="quotation" defaultValue={p?.project_quotation ?? ""} /></label>
-        <PoFields saved={poOf(p?.po_gbn ?? "", p?.po_number ?? "")} />
+        <PoFields saved={p ? poOf(p.po_gbn ?? "", p.po_number ?? "") : PO_ASK} />
         <MemberPick locked={!can} className="span2" saved={event.members} {...picks} />
         <label className="wide">설명<textarea name="description" defaultValue={p?.description ?? ""} rows={4} maxLength={5000} /></label>
         {mgmt && (

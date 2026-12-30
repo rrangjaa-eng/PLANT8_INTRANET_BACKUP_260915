@@ -1,5 +1,6 @@
 import { snapshot } from "@/lib/db";
-import { isAdminTeam, nameKey, type Member } from "@/lib/roles";
+import { kstYear, yearOfDate } from "@/lib/dates";
+import { isAdminTeam, nameKey, roleOf, sameId, sameName, type Member } from "@/lib/roles";
 import { isRejectAction, paymentActions, paymentStuckNoLeader, projectActions, projectReturned, stuckNoLeader, type PaymentAction, type ProjectAction } from "@/lib/rules";
 import type { Sort } from "@/lib/sort";
 import { leaderMap, leaderOf, personNames } from "@/lib/repo/members";
@@ -7,6 +8,10 @@ import { dateReasons } from "@/lib/repo/paymentNotes";
 import { accountMismatch } from "@/lib/repo/accounts";
 import { dueChanges, listSigns } from "@/lib/repo/paymentSigns";
 import { listPayments, PAYMENT_SORT, QUEUE_ORDER, type PaymentRow } from "@/lib/repo/payments";
+import { leaveQueue } from "@/lib/repo/awaiting";
+import { listCalendar, type CalItem } from "@/lib/repo/calendar";
+import { CAL_MEMBER, joinedBy, PROJECT_MEMBER } from "@/lib/repo/eventExtra";
+import { balance, balanceNextYear, leaveBooks, leavesIn, type LeaveListed } from "@/lib/repo/leave";
 import { listProjects, PROJECT_QUEUE_ORDER, PROJECT_SORT, projectSeen, type ProjectRow } from "@/lib/repo/projects";
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -25,6 +30,33 @@ export type PayItem = { p: PaymentRow; show: readonly PaymentAction[] };
 /** seen: 승인 단추가 보낼 「본 내용」 지문(repo/projects.projectSeen) */
 export type ProItem = { p: ProjectRow; acts: ProjectAction[]; seen: string };
 
+/** left: 신청자가 지금 쓸 수 있는 남은 연차(칸). 입사일을 입력하지 않은 직원은 null. nextLeft: 내년 날짜가 있는 신청이면 내년 남은 연차. near: 신청한 기간에 걸친 같은 팀 일정과 신청자가 참여하는 일정 */
+export type LeaveItem = { r: LeaveListed; left: number | null; nextLeft: number | null; near: CalItem[] };
+
+/**
+ * 내가 결재할 연차·휴가. 「같은 날 일정」은 결재하는 사람이 캘린더에서 또렷하게 볼 수 있는 것(listCalendar) 안에서만 고른다.
+ * 달력·장부는 신청이 여러 건이어도 한 번만 읽는다.
+ */
+async function gatherLeaves(me: Member): Promise<LeaveItem[]> {
+  const list = await leaveQueue(me);
+  if (!list.length) return [];
+  const from = list.reduce((a, r) => (r.start_date < a ? r.start_date : a), list[0].start_date), to = list.reduce((a, r) => (r.end_date > a ? r.end_date : a), list[0].end_date);
+  const who = [...new Set(list.map((r) => r.neo_id))];
+  const [books, cal, leaves, joins] = await Promise.all([
+    leaveBooks(who), listCalendar(me, from, to), leavesIn(from, to),
+    Promise.all(who.map(async (id) => [id, await joinedBy(PROJECT_MEMBER, id), await joinedBy(CAL_MEMBER, id)] as const)),
+  ]);
+  const mine = roleOf(me).team, shown = cal.filter((i) => !i.dim && !i.paper && i.kind !== "공지" && i.kind !== "휴일");
+  return list.map((r) => {
+    const book = books(r.neo_id), [, pros, events] = joins.find(([id]) => sameId(id, r.neo_id))!;
+    // 신청자 본인의 연차는 같은 날 일정이 아니다
+    const own = new Set(leaves.filter((x) => sameId(x.neo_id, r.neo_id)).map((x) => `leave-${x.id}`));
+    const near = shown.filter((i) => i.start <= r.end_date && i.end >= r.start_date && !own.has(i.key)
+      && (sameName(i.team || mine, r.team) || (i.open !== null && (i.kind === "행사" ? pros : i.kind === "일정" ? events : null)?.has(i.open))));
+    return { r, left: book.hire_date ? balance(book).left : null, nextLeft: book.hire_date && yearOfDate(r.end_date)! > kstYear() ? balanceNextYear(book).left : null, near };
+  });
+}
+
 /**
  * 결재 대기에 보일 것을 모은다. 누가 무엇을 결재할 수 있는지는 목록 화면과 같은 규칙(rules.ts paymentActions·projectActions)으로 정한다.
  * 여기서 새로 정하는 권한은 없다. 줄과 줄에 붙는 표시는 한 시점으로 읽는다(db.snapshot).
@@ -35,7 +67,7 @@ async function gather(me: Member, sort?: Sort) {
   const none = { list: [] as ProjectRow[], total: 0 };
   const proSort = sort?.key.startsWith(PRO_KEY) ? { ...sort, key: sort.key.slice(PRO_KEY.length) } : undefined;
 
-  const [payList, proList, returned, returnedPros, inFlight, proByTeam, proByCeo, leaders, stuckPayList, stuckList] = await Promise.all([
+  const [payList, proList, returned, returnedPros, inFlight, proByTeam, proByCeo, leaders, stuckPayList, stuckList, leaves] = await Promise.all([
     // 어느 단계든 지금 내가 승인할 수 있는 페이먼트 (한 건은 한 번만, 건수도 SQL 한 번)
     // 순서는 팀장 승인이 끝난 것, 그 안에서 오래 기다린 것부터: 100건이 넘어도 오래된 건이 빠지지 않는다
     listPayments({ awaitsMe: true, gyear: "all" }, me, 0, MAX, proSort ? undefined : sort, QUEUE_ORDER),
@@ -54,6 +86,7 @@ async function gather(me: Member, sort?: Sort) {
     adminTeam ? listPayments({ noLeader: true, gyear: "all" }, me, 0, MAX) : Promise.resolve({ list: [] as PaymentRow[], total: 0 }),
     // 관리팀에게만: 담당 팀에 팀장이 없어 팀장 승인에서 멈춘 프로젝트. 직원 현황에서 팀장을 지정해야 이어진다
     adminTeam ? listProjects({ noLeader: true, gyear: "all" }, me, 0, MAX) : Promise.resolve(none),
+    gatherLeaves(me),
   ]);
   const stuckPays = stuckPayList.list.filter(paymentStuckNoLeader);
   // 한 건의 단추는 그 건에서 내가 할 수 있는 결재 전부(rules.ts paymentActions). 두 단계에 함께 걸린 건(관리팀 팀장이 쓴 건 등)도 단추가 모두 붙는다
@@ -78,6 +111,7 @@ async function gather(me: Member, sort?: Sort) {
   const proCount = proList.total;
   return {
     adminTeam,
+    leaves,
     pays,
     pros,
     // 건수(total)는 SQL 건수 그대로: 100건이 넘어도 줄지 않는다

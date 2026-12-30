@@ -135,19 +135,10 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
         {filtered && <Link className="btn" href={base + qs(sortParams(sort))}>초기화</Link>}
       </form>
 
-      <div className="panel crumbbar">
-        <span>
-          <ListLink base="/projects">프로젝트 목록</ListLink> &gt; <Link href={`/projects/${p.pro_num}/edit`}>{p.project_name}</Link> &gt; 실행가·페이먼트 등록
-        </span>
-        {hasFiles && <Download className="btn" href={`/projects/${p.pro_num}/files`}>증빙 모두 받기</Download>}
-        {canAdd && <AddRowButton form="bulk">{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
-      </div>
       <Flash q={q} />
       {/* 스스로 DB 를 읽는 부품은 여기서 불러 같은 시점으로 읽는다(부품으로 두면 화면을 돌려준 뒤에 따로 읽는다, 삼-04) */}
       {await SyncDropNote({ refs: [{ tbl: "fone_project", pk: p.pro_num, what: "이 프로젝트", ...projectDropFix({ can: canEditProject(me, p), here: false, invoice: isMgmt(me) }) }, ...[...lineTitles(all)].map(([pk, t]) => ({ tbl: "QUOTATION_LINE", pk, what: `견적 항목 [${t}]${match && !match.has(pk) ? "(검색 조건 밖)" : ""}`, fix: fixOf.get(pk) ?? "" }))] })}
       {await CarryNote({ p })}
-      {await LastEdit({ of: "lines", num: p.pro_num })}
-
       {tooLong.length > 0 && (
         <div className="flash warn long-names" role="note">
           업체명이 {PAY_COMPANY_MAX}자를 넘는 항목은 페이먼트를 올릴 수 없습니다. 항목의 업체명을 줄여 주세요.
@@ -163,6 +154,16 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
       )}
       <UnknownPartners names={unknown} />
       <PopForm formId="group" kind="pay" />
+      {/* 경로 줄과 항목 표를 카드 하나로(사용자 결정 12-30 23:41): 둘 사이의 여백을 없앤다. 안내 띠는 카드 위에 둔다 */}
+      <div className="joined">
+      <div className="crumbbar">
+        <span>
+          <ListLink base="/projects">프로젝트 목록</ListLink> &gt; <Link href={`/projects/${p.pro_num}/edit`}>{p.project_name}</Link> &gt; 실행가·페이먼트 등록
+        </span>
+        {await LastEdit({ of: "lines", num: p.pro_num })}
+        {hasFiles && <Download className="btn" href={`/projects/${p.pro_num}/files`}>증빙 모두 받기</Download>}
+        {canAdd && <AddRowButton form="bulk">{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
+      </div>
       <form method="get" action="/payments/request" id="group">
         <input type="hidden" name="pro_num" value={p.pro_num} />
         <LineCates cate1={c1} cate2={c2}>
@@ -293,6 +294,7 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
         </div>
         </LineCates>
       </form>
+      </div>
       {/* 안내문은 단추 줄에 넣지 않고 표 바로 밑에 한 줄로 둔다(사용자 결정 12-29). 폭에 맞춰 글자를 11~12px 로 맞추는 것은 globals.css .lines-note */}
       {locked && (
         <div className="lines-note">

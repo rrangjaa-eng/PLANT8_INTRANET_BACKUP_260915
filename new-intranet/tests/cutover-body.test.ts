@@ -13,8 +13,9 @@ import { connectionOptions, pool } from "@/lib/db";
 import { markDump, syncDbs } from "@/lib/afterCutover";
 import { isLegacyTable } from "@/lib/legacyTables";
 import { CUTOVER_WIPE } from "@/lib/cutover";
+import { syncPartnerAccounts } from "@/lib/repo/accounts";
 import { applyAppTables } from "../scripts/dbSetup";
-import { cutoverBody, finishCutoverDone, keepPartnerAccounts } from "../scripts/sync-job";
+import { cutoverBody, finishCutoverDone, keepPartnerNames } from "../scripts/sync-job";
 
 // 복사해 올 곳(로컬 DB)은 지금 설정의 DB, 시험은 새로 만든 DB 에서 (pool 은 처음 쓸 때 DB 이름을 읽는다)
 const SRC = process.env.DB_NAME || "PLANT8_INTRANET";
@@ -58,13 +59,13 @@ afterAll(async () => {
 });
 
 describe("전환 본체", () => {
-  it("업체 계좌를 되살린 뒤에 멈추면, 다시 할 때 쓸 떠 둔 계좌와 지난 기준이 남아 있다", async (ctx) => {
+  it("비운 뒤에 멈추면, 다시 할 때 쓸 업체 이름과 지난 기준이 남아 있다", async (ctx) => {
     if (!up) return ctx.skip();
     await q("INSERT INTO fone_partners (company, account_number) VALUES ('__cb_partner', '국민 1 가')");
     const num = (await one<{ num: number }>("SELECT num FROM fone_partners WHERE company = '__cb_partner'"))!.num;
-    await q("INSERT INTO app_partner_account (partner_num, bank, account_no, holder, raw, sure, note, updated_at) VALUES (?, '국민', '1', '가', '국민 1 가', 1, '', NOW())", [num]);
-    await keepPartnerAccounts(names.base, false);
-    await q("RENAME TABLE app_cate_off TO __cb_cate_off"); // 계좌 되살리기 바로 뒤 단계(없어진 분류 표시 치우기)에서 멈추게
+    await q("INSERT INTO app_partner_info (partner_num, biz_no, updated_at) VALUES (?, '1234567891', NOW())", [num]);
+    await keepPartnerNames(names.base, false);
+    await q("RENAME TABLE app_cate_off TO __cb_cate_off"); // 업체 정보 정리 뒤 단계(없어진 분류 표시 치우기)에서 멈추게
     try {
       await expect(cutoverBody({ database: LIVE, ref: REF, names }, {
         cafe24: async () => ({ state: "ok", mismatch: null }),
@@ -72,7 +73,7 @@ describe("전환 본체", () => {
     } finally {
       await q("RENAME TABLE __cb_cate_off TO app_cate_off");
     }
-    expect((await q("SELECT 1 x FROM app_partner_account_keep WHERE partner_num = ?", [num])).length).toBe(1);
+    expect((await q("SELECT 1 x FROM app_partner_info WHERE partner_num = ? AND com_name = '__cb_partner'", [num])).length).toBe(1);
     expect((await q("SELECT 1 x FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'fone_partners'", [names.base])).length).toBe(1);
     await q("DELETE FROM fone_partners WHERE num = ?", [num]);
   });
@@ -116,6 +117,34 @@ describe("전환 본체", () => {
     await q("DELETE FROM fone_project WHERE pro_num = ?", [cafe]);
     const before = Number((await one<{ n: number }>("SELECT COUNT(*) n FROM fone_project"))!.n);
 
+    // 전환 전에 새 인트라넷에서 시험 사용한 캘린더·리저브·행사 시간·참여 직원·연차: 예전 인트라넷 프로젝트·직원에 입력한 것이어도 모두 사라진다(사용자 결정 2026-12-31)
+    const old = back[0], who = "__cb_kept";
+    await q("INSERT INTO app_project_time VALUES (?, '09:00', '18:00', NOW())", [old]);
+    await q("INSERT INTO app_project_member VALUES (?, ?)", [old, who]);
+    const cal = await add("INSERT INTO app_calendar (kind, title, start_date, end_date, pro_num, by_id, created_at, updated_at) VALUES ('일정', '시험', '2027-03-10', '2027-03-10', ?, ?, NOW(), NOW())", [old, who]);
+    await q("INSERT INTO app_calendar (kind, title, start_date, end_date, by_id, created_at, updated_at) VALUES ('휴일', '시험', '2027-03-11', '2027-03-11', ?, NOW(), NOW())", [who]);
+    await q("INSERT INTO app_calendar_member VALUES (?, ?)", [cal, who]);
+    const client = (await one<{ num: number }>("SELECT num FROM fone_client LIMIT 1"))!.num;
+    const bill = await add("INSERT INTO app_reserve_bill (client_num, issue_date, total, by_id, created_at, updated_at) VALUES (?, '2026-12-01', 1000, ?, NOW(), NOW())", [client, who]);
+    const reserve = await add("INSERT INTO app_reserve (bill_id, amount, from_pro_num, by_id, created_at, updated_at) VALUES (?, 1000, ?, ?, NOW(), NOW())", [bill, old, who]);
+    await q("INSERT INTO app_reserve_use (reserve_id, kind, pro_num, amount, state, by_id, created_at, updated_at) VALUES (?, '사용', ?, 500, '예정', ?, NOW(), NOW())", [reserve, old, who]);
+    await q("INSERT INTO app_leave_member (neo_id, hire_date, updated_at) VALUES (?, '2024-01-02', NOW())", [who]);
+    await q("INSERT INTO app_leave_lot (neo_id, kind, grant_key, from_date, to_date, q, created_at) VALUES (?, '부여', 'Y2027', '2027-01-01', '2027-12-31', 60, NOW())", [who]);
+    const leave = await add("INSERT INTO app_leave_request (neo_id, kind, start_date, end_date, status, memo, created_at, updated_at) VALUES (?, '연차', '2027-03-10', '2027-03-10', '승인', '메모', NOW(), NOW())", [who]);
+    await q("INSERT INTO app_leave_day VALUES (?, '2027-03-10', 4)", [leave]);
+    const paper = await add("INSERT INTO app_leave_paper (neo_id, hire_date, grp, expires, step, doc_year, doc_no, q, sent_at, plan_at) VALUES (?, '2024-01-02', '정기', '2027-12-31', 1, 27, 1, 4, NOW(), NOW())", [who]);
+    await q("INSERT INTO app_leave_paper_day VALUES (?, '2027-11-10', 4)", [paper]);
+    // 새 표가 생기면 여기서도 넣어 보게 표 이름은 DB 에서 읽는다
+    const trial = (await q<{ n: string }>("SELECT TABLE_NAME n FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME REGEXP '^app_(calendar|reserve|leave|project_time|project_member)' ORDER BY 1", [LIVE])).map((x) => x.n);
+    const filled = async () => { const out: string[] = []; for (const t of trial) if (await one(`SELECT 1 x FROM \`${t}\` LIMIT 1`)) out.push(t); return out; };
+    expect(await filled()).toEqual(trial);
+    // 업체: 새 인트라넷에서 고친 계좌는 버리고 사업자등록번호는 남긴다. 메뉴 열림 설정과 변경 기록은 남는다
+    const co = await add("INSERT INTO fone_partners (company, account_number) VALUES ('__cb_co', '국민은행 111-11-111111 가')");
+    await q("INSERT INTO app_partner_account (partner_num, bank, account_no, holder, raw, sure, note, updated_at) VALUES (?, '농협', '999', '나', '농협 999 나', 1, '', NOW())", [co]);
+    await q("INSERT INTO app_partner_info (partner_num, biz_no, updated_at) VALUES (?, '1234567891', NOW())", [co]);
+    await q("INSERT INTO app_setting (k, v, updated_at) VALUES ('leaveOn', '1', NOW()) ON DUPLICATE KEY UPDATE v = '1'");
+    const log0 = await add("INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, title) VALUES (NOW(), ?, '시험', 'leave', '등록', '__cb 연차')", [who]);
+
     const called: string[] = [];
     const msg = await cutoverBody({ database: LIVE, ref: REF, names }, {
       cafe24: async () => {
@@ -155,7 +184,13 @@ describe("전환 본체", () => {
     for (const { table, where } of CUTOVER_WIPE)
       if (table !== "app_payment_line" && (await one(`SELECT 1 x FROM \`${table}\`${where ? ` WHERE ${where}` : ""} LIMIT 1`))) left.push(table);
     expect(left).toEqual([]);
-    // 다시 할 때 업체 계좌를 가리는 데 쓰는 지난 기준은 「완료」로 적을 때까지 남고, 적은 뒤 지운다
+    expect(await filled()).toEqual([]);
+    expect(await one("SELECT v FROM app_setting WHERE k = 'leaveOn'")).toEqual({ v: "1" });
+    expect(await one("SELECT title FROM app_audit_log WHERE id = ?", [log0])).toEqual({ title: "__cb 연차" });
+    expect(await one("SELECT biz_no FROM app_partner_info WHERE partner_num = ?", [co])).toEqual({ biz_no: "1234567891" });
+    await syncPartnerAccounts(); // 회차 끝(runOnce)에서 부르는 일
+    expect(await one("SELECT bank, account_no, holder FROM app_partner_account WHERE partner_num = ?", [co])).toEqual({ bank: "KB국민은행", account_no: "111-11-111111", holder: "가" });
+    // 다시 할 때 비밀번호를 가리는 데 쓰는 지난 기준은 「완료」로 적을 때까지 남고, 적은 뒤 지운다
     const dbs = async () => (await q<{ d: string }>("SELECT SCHEMA_NAME d FROM information_schema.SCHEMATA")).map((x) => x.d);
     expect(await dbs()).toContain(names.base);
     // 순서: 「완료」로 적은 뒤에 가져오기 기록을 적는다. 그 기록이 실패해도 완료는 그대로고 지난 기준은 지운다
@@ -164,7 +199,7 @@ describe("전환 본체", () => {
     await finishCutoverDone(msg, names.base, async () => { at = await status(); throw new Error("시험"); });
     expect([at, await status()]).toEqual(["done", "done"]);
     expect(await dbs()).not.toContain(names.base);
-    expect(await q("SELECT 1 FROM app_partner_account_keep LIMIT 1")).toEqual([]);
+    expect(await q("SELECT 1 FROM app_partner_info WHERE com_name IS NOT NULL LIMIT 1")).toEqual([]);
 
     // 페이먼트에 묶은 견적 줄을 옛 칸에서 다시 만들고, 전환 뒤 장치(중복 막기·연결)를 걸었다
     const [{ n: src }] = await q<{ n: number }>(`SELECT COUNT(*) n FROM \`${SRC}\`.app_payment_line`);

@@ -138,8 +138,8 @@ describe("전환이 멈춘 시각으로 되살린 뒤 이어서 전환", () => {
     await oldPass("__cr_both", "both-old");
     await oldPass("__cr_old", "old-new");
     await upload(B);
-    // 업체 계좌를 떠 두게 한다(다시 할 때 떠 둔 계좌만 보고 기준을 갖췄다고 하던 곳)
-    await q("INSERT INTO app_partner_account (partner_num, bank, account_no, holder, raw, sure, note, updated_at) SELECT num, '국민', '1', '가', '국민 1 가', 1, '', NOW() FROM fone_partners ORDER BY num LIMIT 1");
+    // 업체 이름을 적어 두게 한다(다시 할 때 적어 둔 것만 보고 기준을 갖췄다고 하던 곳)
+    await q("INSERT INTO app_partner_info (partner_num, biz_no, updated_at) SELECT num, '1234567891', NOW() FROM fone_partners ORDER BY num LIMIT 1");
     fake.objects.set("cafe24/import.sql.keep", Buffer.from("x"));
 
     // 1) 옛 표를 갈아 끼우다 멈춘다
@@ -148,7 +148,7 @@ describe("전환이 멈춘 시각으로 되살린 뒤 이어서 전환", () => {
     await expect(work()).rejects.toThrow("가져오기 요청 실패");
     fake.fail = null;
     expect(await status()).toBe("broken");
-    expect((await q("SELECT 1 FROM app_partner_account_keep LIMIT 1")).length).toBe(1);
+    expect((await q("SELECT 1 FROM app_partner_info WHERE com_name IS NOT NULL")).length).toBe(1);
     await q(`UPDATE fone_member m JOIN \`${ORIGIN}\`.fone_member o USING (neo_id) SET m.neo_pass = o.neo_pass`); // 이미 들어온 표
     await restore();
 

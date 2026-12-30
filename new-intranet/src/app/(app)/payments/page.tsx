@@ -67,7 +67,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
 async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
   const PER = st.perPayments;
   const thisYear = String(kstYear());
-  // 「내 차례」: 결재 대기 화면에 모이는 것과 같은 건을 목록 표로 본다
+  // 「결재 대기」 탭: 결재 대기 화면에 모이는 것과 같은 건을 목록 표로 본다
   const turn = q.view === "turn";
   // 처음 화면: 올해 것과, 해와 상관없이 결재나 지급이 안 끝난 것. 1월에 열어도 지난해 행사의 안 보낸 건이 보인다 (여러 명이 쓸 때 보고서 23번)
   const firstYear = `${thisYear}+`;

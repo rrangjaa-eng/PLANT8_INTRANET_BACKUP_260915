@@ -11,6 +11,7 @@ import { checkSeen } from "@/lib/fresh";
 import { keepResult } from "@/lib/once";
 import { canLogin, choiceOf, isAdminTeam, leaderKeyForSubteam, sameName, teamChoices, teamOfSubteam, type Member } from "@/lib/roles";
 import { readSettingsNow } from "@/lib/settings";
+import { futureLeaves } from "@/lib/repo/leave";
 import { TEAM_GONE } from "@/lib/repo/teamGate";
 import { allSubteamsOf, type Settings } from "@/lib/settingsRules";
 
@@ -105,7 +106,9 @@ export async function saveMember(fd: FormData) {
       });
       // 내 비밀번호를 바꿨으면 다른 기기의 로그인은 끊기고, 지금 이 기기는 이어 준다
       const relogin = cut !== undefined && no === me.neo_no ? await resumeSession(me.neo_no, cut) : "";
-      const was = (next ? ` ${next.key} 팀장은 ${next.neo_name} 님이 이어받았습니다.` : "") + noteDemoted(demoted);
+      // 막은 뒤에도 신청은 그대로다: 저장한 뒤에 세어 그사이 들어온 것까지 알린다
+      const rests = st.leaveOn && canLogin(cur) && !v.neo_auth ? (await futureLeaves(cur.neo_id)).length : 0;
+      const was = (rests ? ` 남은 연차·휴가 신청 ${rests}건은 「연차 > 전체 신청」에서 취소해 주세요.` : "") + (next ? ` ${next.key} 팀장은 ${next.neo_name} 님이 이어받았습니다.` : "") + noteDemoted(demoted);
       redirect(withMsg(back, `${v.neo_name} 직원 정보를 저장했습니다.${pass ? " 비밀번호도 바꿨습니다." : ""}${was}${relogin}`));
     }
     if (!v.neo_id || !pass) throw new FormError("새 직원은 아이디와 비밀번호가 필요합니다.");

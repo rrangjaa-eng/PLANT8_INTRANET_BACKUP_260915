@@ -15,7 +15,7 @@ import { NATIVE_ID_START } from "@/lib/paymentTables";
 import { childCounts } from "@/lib/repo/projects";
 import { projectChildBlockSql } from "@/lib/rules";
 import {
-  BILL_CHANGED, removalEffect, TARGET_CHANGED, checkAmountEdit, checkSplit, checkUseRemoval, LAST_RESERVE, RESERVE_PROJECT_REFS, checkUse, closeBlock, clientKeptOnCutover, plannedOf, RESERVE_CLOSED, reserveLeft, reserveStatus,
+  BILL_CHANGED, removalEffect, TARGET_CHANGED, checkAmountEdit, checkSplit, checkUseRemoval, LAST_RESERVE, RESERVE_PROJECT_REFS, checkUse, closeBlock, plannedOf, RESERVE_CLOSED, reserveLeft, reserveStatus,
 } from "@/lib/reserveRules";
 import {
   addReserve, addUse, billDeleteVer, billTargetVer, billVer, listUses, reserveTargetVer, verOfUse, clientSums, deleteBill, deleteReserve, deleteUse, getBill, getReserve, insertBill, ledgerTotals, listReserves, projectSums,
@@ -69,11 +69,6 @@ describe("리저브 규칙 (DB 없음)", () => {
     expect(closeBlock({ left: 0, leftCount: 0, planned: 0, plannedCount: 0 })).toBe("");
     expect(closeBlock({ left: 500, leftCount: 1, planned: 0, plannedCount: 0 })).toContain("잔액");
     expect(closeBlock({ left: 0, leftCount: 0, planned: 300, plannedCount: 2 })).toContain("사용 예정 2건");
-  });
-  it("전환 전 고를 수 있는 클라이언트: 예전 인트라넷 번호만", () => {
-    expect(clientKeptOnCutover(41)).toBe(true);
-    expect(clientKeptOnCutover(NATIVE_ID_START)).toBe(false);
-    expect(clientKeptOnCutover(0)).toBe(false);
   });
 });
 

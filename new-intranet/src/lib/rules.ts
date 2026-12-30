@@ -241,7 +241,7 @@ export const projectRequested = (p: Pick<ProjectFlags, (typeof PROJECT_REQUEST_F
 export const projectRequestedSql = (a = "") => `(${PROJECT_REQUEST_FLAGS.map((k) => yesSql(`${a}${k}`)).join(" OR ")})`;
 
 /** 프로젝트에 딸린 것의 수 (삭제 판단에 쓴다) */
-/** reserve: 리저브 장부에서 이 프로젝트를 가리키는 기록 수(발생 행사 + 사용 + 이관 원본 행사). 장부는 전환 때 비우지 않아, 지우면 가리킬 곳이 없어진다 */
+/** reserve: 리저브 장부에서 이 프로젝트를 가리키는 기록 수(발생 행사 + 사용 + 이관 원본 행사). 지우면 장부가 가리킬 곳이 없어진다 */
 export type ProjectChildren = { lines: number; payments: number; cards: number; ledger: number; reserve: number };
 
 /**
@@ -254,7 +254,7 @@ export function projectDeleteBlock(m: Member, p: ProjectFlags, n: ProjectChildre
   // 관리팀이 적은 회계 원장 대조표가 함께 지워지므로, 적힌 프로젝트는 관리팀만 지운다
   if (n.ledger > 0 && !isAdminTeam(m)) return "회계 원장 대조표에 입력된 프로젝트입니다. 삭제하면 대조표 값도 함께 삭제되므로 관리팀만 삭제할 수 있습니다.";
   if (n.payments || n.cards) return `페이먼트 ${n.payments}건, 법인카드 사용 ${n.cards}건이 남아 있어 삭제할 수 없습니다. 먼저 정리해 주세요.`;
-  if (n.reserve) return `리저브 장부에 이 프로젝트를 입력한 기록 ${n.reserve}건이 있어 삭제할 수 없습니다. 관리팀이 리저브 현황에서 먼저 수정해야 합니다.`;
+  if (n.reserve) return `리저브 장부에 이 프로젝트를 입력한 기록 ${n.reserve}건이 있어 삭제할 수 없습니다. 관리팀이 「리저브」에서 먼저 수정해야 합니다.`;
   // 승인요청이 올라갔거나 승인된 프로젝트는 줄을 먼저 정리해야 한다 (승인된 견적이 한 번에 사라지지 않게)
   if (n.lines && projectRequested(p)) return `승인요청했거나 승인된 프로젝트입니다. 견적 항목 ${n.lines}건을 먼저 삭제한 뒤 삭제해 주세요.`;
   return null;

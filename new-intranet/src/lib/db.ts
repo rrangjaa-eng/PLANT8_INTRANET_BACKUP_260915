@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import mysql, { type ConnectionOptions, type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { nowKst } from "./dates";
 import { holdActing } from "./actorRole";
-import { DuplicateSubmit, gate, giveBack, heldSig, keptResult, MADE_SQL, madeParams, noteSaved, noteTxFailed, takeToken, tokenKept, tokenWritten } from "./once";
+import { DuplicateSubmit, gate, giveBack, heldSig, keptResult, MADE_SQL, madeParams, noteSaved, noteTxFailed, takeToken, tokenWritten } from "./once";
 import { errorSummary, logSlow, logWarn, scrubDbError } from "./log";
 import { SLOW, secText } from "./slow";
 import { newOnceToken } from "./onceToken";
@@ -348,7 +348,7 @@ async function txOn<T>(fn: (conn: PoolConnection) => Promise<T>, lock: { name: s
       // 두 번 눌림 방지 표는 만드는 저장과 같은 트랜잭션에 적는다(once.ts). 같은 표가 먼저 커밋됐으면 멈춘다
       if (once) {
         try {
-          await conn.query("INSERT INTO app_submit_token (token, created_at, body_sig, attempt, kept) VALUES (?, ?, ?, ?, ?)", [once, nowKst(), heldSig() ?? null, attempt, tokenKept() ? 1 : 0]);
+          await conn.query("INSERT INTO app_submit_token (token, created_at, body_sig, attempt) VALUES (?, ?, ?, ?)", [once, nowKst(), heldSig() ?? null, attempt]);
         } catch (e) {
           if ((e as { errno?: number }).errno === 1062) throw new DuplicateSubmit(once);
           throw e;

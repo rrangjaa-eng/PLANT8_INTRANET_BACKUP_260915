@@ -7,14 +7,15 @@
 export const LIST_COLS = {
   projects: ["no", "client", "date", "name", "team", "writer", "amt", "amt", "amt", "amt", "rate", "step", "step", "step", "step", "now", "go", "del"],
   payments: ["no", "name", "co", "date", "date", "amt", "date", "due", "writer", "step", "step", "step", "del"],
-  cards: ["no", "kind", "cate", "used", "co", "card", "writer", "writer", "date", "name", "amt", "memo", "del"],
+  cards: ["no", "kind", "cate", "cate2", "used", "co", "card", "writer", "writer", "date", "name", "amt", "memo", "del"],
   carry: ["no", "name", "date", "amt", "amt", "amt", "why", "amt", "acts"],
   partners: ["no", "name", "person", "tel", "tel", "bank", "acc", "holder", "biz", "count", "acts"],
   clients: ["no", "name", "code", "count", "acts"],
   ledger: ["no", "name", "date", "amt", "fill", "amt", "amt", "fill", "amt", "why"],
   gaps: ["no", "name", "year", "kind", "detail", "amt"],
   mismatch: ["no", "name", "amt", "amt", "amt"],
-  // 결재 대기의 여덟 묶음
+  // 결재 대기의 아홉 묶음
+  inleave: ["writer", "date", "kind", "amt", "amt", "detail", "next", "act"],
   inpay: ["no", "name", "co", "date", "date", "amt", "date", "due", "writer", "act"],
   inpro: ["no", "client", "date", "name", "date", "team", "writer", "amt", "amt", "amt", "rate", "go", "act"],
   stuckpro: ["no", "date", "name", "team", "writer", "act"],
@@ -24,6 +25,15 @@ export const LIST_COLS = {
   minepay: ["no", "name", "co", "date", "date", "amt", "due", "act"],
   minepro: ["no", "date", "name", "date", "act"],
   audit: ["at", "who", "kind", "act", "target", "detail"],
+  // 내 연차의 신청 내역과 부여 내역
+  myleave: ["span", "kind", "days", "days", "why", "state", "sign", "act"],
+  lots: ["date", "detail", "days", "date"],
+  // 전체 신청과 직원 한 명의 신청 내역, 직원별 연차, 직원 한 명의 부여 내역
+  leaves: ["who", "team", "span", "kind", "days", "days", "state", "sign", "why", "act"],
+  leavepeople: ["name", "team", "date", "days", "days", "days", "days", "until", "days", "days", "days", "act"],
+  leavelots: ["date", "kind", "days", "date", "why", "by", "why"],
+  // 사용촉진의 보낸 문서
+  leavedocs: ["who", "team", "name", "sent", "got", "plan", "next", "act"],
 } as const;
 export type ListName = keyof typeof LIST_COLS;
 
@@ -32,11 +42,11 @@ const DROP: Partial<Record<ListName, readonly string[]>> = { projects: ["go", "d
 /** 프로젝트 승인 4칸과 「결재 차례」 한 칸은 표가 놓인 자리의 폭에 따라 한쪽만 보인다. 폭 정의도 같이 숨긴다 */
 const SWAP: Record<string, string> = { step: "step-all", now: "step-now" };
 
-/** 표 바로 안 첫머리에 넣는다: <table className="cols-projects"><ListCols of="projects" /> */
-export function ListCols({ of }: { of: ListName }) {
+/** 표 바로 안 첫머리에 넣는다: <table className="cols-projects"><ListCols of="projects" />. skip: 그 화면에서 그리지 않는 칸 */
+export function ListCols({ of, skip = [] }: { of: ListName; skip?: readonly string[] }) {
   return (
     <colgroup className="list-cols">
-      {LIST_COLS[of].map((k, i) => (
+      {LIST_COLS[of].filter((k) => !skip.includes(k)).map((k, i) => (
         <col key={i} className={[`c-${k}`, of === "projects" ? SWAP[k] : "", DROP[of]?.includes(k) ? "print-drop" : ""].filter(Boolean).join(" ")} />
       ))}
     </colgroup>

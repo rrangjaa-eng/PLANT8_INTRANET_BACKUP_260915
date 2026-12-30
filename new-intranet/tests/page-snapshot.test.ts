@@ -16,7 +16,7 @@ vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/session", () => ({ requireUser: async () => h.me, requireAdminTeam: async () => h.me, currentUser: async () => h.me }));
 vi.mock("@/lib/settings", async (orig) => {
   const { DEFAULTS } = await import("@/lib/settingsRules");
-  return { ...(await orig<typeof import("@/lib/settings")>()), getSettings: async () => ({ ...DEFAULTS, reserveOn: true }) };
+  return { ...(await orig<typeof import("@/lib/settings")>()), getSettings: async () => ({ ...DEFAULTS, reserveOn: true, leaveOn: true }) };
 });
 
 import { connectionOptions, exec, pool } from "@/lib/db";
@@ -148,7 +148,7 @@ describe("상세 화면은 읽는 것 전부를 한 시점으로 읽는다", () 
     expect(seen).not.toContain("2,222,222");
     expect(await open(Page, args(pro))).toContain("2,222,222");
   });
-  it("리저브 현황: 여는 사이 사용이 적혀도 위 합계와 아래 표가 같은 때의 것이다(보기 넷)", async (ctx) => {
+  it("리저브: 여는 사이 사용이 적혀도 위 합계와 아래 표가 같은 때의 것이다(보기 넷)", async (ctx) => {
     if (!up) return ctx.skip();
     const at = "2026-12-28 00:00:00";
     bill = (await exec("INSERT INTO app_reserve_bill (client_num, issue_date, total, memo, created_at, updated_at) VALUES (0, '2026-12-01', 7654321, ?, ?, ?)", [OLD, at, at])).insertId;

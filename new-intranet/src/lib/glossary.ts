@@ -114,6 +114,7 @@ export const GLOSSARY: Term[] = [
   { use: "부가세 별도", avoid: /\bvat\b\s*(별도|포함)/i, avoidText: "Vat 별도", why: "완료보고서에만 영어로 남아 있었다. 다른 화면은 「부가세」." },
   { use: "합계", avoid: /\bTotal\b/, avoidText: "Total", why: "프로젝트 목록에만 영어로 남아 있었다." },
   { use: "규모 (프로젝트의 참석 규모)", avoid: /^대상$/, avoidText: "대상", allow: ["src/app/(app)/settings/audit/page.tsx"], why: "등록 화면의 「규모」가 인쇄물과 변경 기록에서는 「대상」이었다. 변경 기록 표의 「대상」은 무엇을 바꿨는지라 다른 뜻." },
+  { use: "내 등록 · 결재 대기 (목록 위 탭)", avoid: /^내 것$|^내 차례$/, avoidText: "내 것·내 차례", why: "무엇을 할 차례인지 드러나지 않았다. 「결재 대기」는 「결재·일정」 메뉴와 같은 건을 같은 이름으로 부른다(사용자 카드 12-31)." },
   { use: "서버", avoid: /데이터베이스|기본 키/, avoidText: "데이터베이스·기본 키", why: "직원에게는 「서버」가 익숙하고 「기본 키」는 DB 용어." },
   ...STYLE_TERMS,
 ];

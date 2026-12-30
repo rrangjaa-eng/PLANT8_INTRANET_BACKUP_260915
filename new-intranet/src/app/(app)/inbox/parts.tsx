@@ -8,6 +8,9 @@ import { yes } from "@/lib/flags";
 import { invoiceTotalOf } from "@/lib/invoices";
 import { projectDateLines, showDate } from "@/lib/dates";
 import { deptLabel, teamName, type Member } from "@/lib/roles";
+import { daysText as leaveDays, kindLabel, LEAVE_KINDS } from "@/lib/leaveRules";
+import { dotDate, periodText, spanText } from "@/lib/leaveText";
+import type { CalItem } from "@/lib/repo/calendar";
 import { noLeaderText, paymentDueEditable, PROJECT_REJECT_LABEL, type PaymentAction, type ProjectAction, type ProjectRejectAction } from "@/lib/rules";
 import { PayDueCell, PayLeadCells, PayMoneyCell, PayWishCell, PayWriterCell, RejectedChip } from "@/components/PayCells";
 import type { getSettings } from "@/lib/settings";
@@ -15,9 +18,11 @@ import { payGap } from "@/lib/payAmount";
 import { listCode, shownName } from "@/lib/projectCode";
 import { leaderOf } from "@/lib/repo/members";
 import type { ProjectRow } from "@/lib/repo/projects";
+import { PoNone } from "@/components/PoNone";
 import { ProjectApprove } from "@/components/ProjectApprove";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { daysText, projectTurnText, turnText } from "@/components/Turn";
+import { LeaveApprove } from "@/components/LeaveApprove";
 import { PaymentButtons } from "@/components/PaymentButtons";
 import { PopLink } from "@/components/Pop";
 import { orDash } from "@/components/Dash";
@@ -110,6 +115,48 @@ export function PaySection(c: Sorted) {
   );
 }
 
+/** 같은 날 일정 한 줄에 적는 날짜. 「03.02」, 「02.26 ~ 03.02」 */
+const nearText = (i: CalItem) => `${i.title} ${dotDate(i.start).slice(5)}${i.end === i.start ? "" : ` ~ ${dotDate(i.end).slice(5)}`}`;
+/** 같은 날 일정은 세 건까지 적고, 더 있으면 눌러서 본다 */
+const NEAR_MAX = 3;
+
+/** 연차·휴가: 남은 연차와 같은 날 일정을 보고 결재한다. 사유는 신청자 이름을 눌러 상세에서 본다 */
+export function LeaveSection({ st, box, sc }: Omit<Sorted, "me">) {
+  const { leaves } = box;
+  if (!leaves.length) return null;
+  return (
+    <section aria-labelledby="inbox-leave">
+      <h2 id="inbox-leave">연차·휴가 <span className="count">{leaves.length}건</span></h2>
+      <div className="tbl-wrap m-cards">
+        <table className="cols-inleave">
+          <ListCols of="inleave" />
+          <thead><tr><th>신청자</th><th>기간</th><th>구분</th><th className="n">사용 일수</th><th className="n">남은 연차</th><th className="l">같은 날 일정</th><th>다음 결재</th><th className="c">결재</th></tr></thead>
+          <tbody>
+            {leaves.map(({ r, left, nextLeft, near }) => {
+              const next = r.turn === "팀장" && LEAVE_KINDS[r.kind].ceo;
+              return (
+                <tr key={r.id}>
+                  <td className="name-cell m-title"><Link href={`/leave/${r.id}`}>{r.name}</Link></td>
+                  <td className="m-full" data-l="기간"><span className="nowrap">{periodText(r.start_date, r.end_date)}</span>{r.start_time && <> <span className="nowrap">{spanText(r.start_time)}</span></>}</td>
+                  <td className="nowrap" data-l="구분">{kindLabel(r.kind)}{r.late ? <span className="sub">사후 신청 {dotDate(r.created_at.slice(5, 10))}</span> : null}</td>
+                  <td className="n" data-l="사용 일수">{leaveDays(r.q)}</td>
+                  <td className="n" data-l="남은 연차">{left === null ? "-" : leaveDays(left)}{nextLeft !== null && <span className="sub">내년 {leaveDays(nextLeft)}</span>}</td>
+                  <td className="wrap m-full" data-l="같은 날 일정">
+                    {near.slice(0, NEAR_MAX).map((i) => <div key={i.key}>{nearText(i)}</div>)}
+                    {near.length > NEAR_MAX && <Why className="chip no" text={near.slice(NEAR_MAX).map(nearText).join(", ")}>외 {near.length - NEAR_MAX}건</Why>}
+                  </td>
+                  <td className="nowrap" data-l="다음 결재">{next ? "대표" : <span className="muted">없음</span>}</td>
+                  <td className="c step m-step m-first"><div className="row-actions tight"><LeaveApprove r={r} back={backOf(sc)} /></div><span className="printonly">{r.turn} 대기</span></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 /** 프로젝트의 승인요청 칸: 요청한 날과 「5일째」. 기록이 없는 옛 건은 「-」 */
 const RequestedCell = ({ p }: { p: ProjectRow }) => <td className="nowrap" data-l="승인요청">{orDash(showDate(p.requested_at))}{p.requested_at ? <span className="sub">{daysText(p.requested_at)}</span> : null}</td>;
 
@@ -136,7 +183,7 @@ export function ProSection({ st, box, sc }: Sorted) {
                   <td className="nowrap code m-no" data-l="번호">{codeOf(p.project_name) || "-"}</td>
                   <td className="m-client"><b className="cl">{p.client_kor}</b>{p.client_name ? <span className="sub">{p.client_name}</span> : null}</td>
                   <td className="dates m-date">{dateLines(p.project_date)}</td>
-                  <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link></td>
+                  <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link><PoNone p={p} /></td>
                   <RequestedCell p={p} />
                   <td className="nowrap name-cell" data-l="국 · 팀">{teamName(p.subteam)}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
                   <td className="nowrap name-cell" data-l="등록자">{writerOf(box, p)}</td>

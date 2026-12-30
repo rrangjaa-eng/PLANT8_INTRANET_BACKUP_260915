@@ -33,12 +33,19 @@ const ACTIONS: Record<string, Kind> = {
   "reserve/actions removeReserve": "delete", "reserve/actions saveUse": "make", "reserve/actions toggleUse": "toggle", "reserve/actions removeUse": "delete",
   "members/actions saveMember": "make+edit", "members/actions removeMember": "delete", "members/actions unlockLoginAction": "edit",
   "profile/actions saveProfile": "edit",
-  "settings/actions saveSettingsAction": "edit", "settings/actions reserveMenuAction": "toggle",
+  "settings/actions saveSettingsAction": "edit", "settings/actions reserveMenuAction": "toggle", "settings/actions leaveMenuAction": "toggle",
+  "leave/actions askLeave": "make", "leave/actions approveLeaveAction": "approve", "leave/actions rejectLeaveAction": "approve", "leave/actions cancelLeaveAction": "edit",
+  "leave/actions saveStart": "edit", "leave/actions giveLeave": "other", // 확인한 부여(key)만, 이미 부여한 것은 건너뛴다
+  "leave/actions addAdjust": "make", "leave/actions saveMemo": "edit",
   "settings/actions testMailAction": "other", // 메일만 보낸다
   "settings/actions renameTeamAction": "other", // 바꿀 이름(from)이 지금 목록에 있을 때만 바꾼다
   "settings/categories/actions addCate1": "make", "settings/categories/actions renameCate1Action": "edit", "settings/categories/actions removeCate1": "delete",
   "settings/categories/actions addCate2": "make", "settings/categories/actions saveCate2": "edit", "settings/categories/actions removeCate2": "delete", "settings/categories/actions toggleCate": "toggle",
   "settings/sync/actions requestCutoverAction": "other", "settings/sync/actions cancelCutoverAction": "other", "settings/sync/actions ackOldInputAction": "other", // 전환: 본 자료(dump_ref·seen·fp)를 견준다
+  // 사용촉진: 두 번 발송은 유일 열쇠(직원·묶음·소멸일·차수)와 고른 줄의 지문(pick)이 막는다. 받음 확인·메일 다시 보내기는 남의 자료를 덮지 않는다
+  "leave/promo/actions sendPaperAction": "other", "leave/promo/actions remailPaper": "other", "leave/promo/actions readPaperAction": "other",
+  "leave/promo/actions saveCompanyDaysAction": "other", // 본 지문은 _pick 안에 있다
+  "leave/promo/actions givePaperAction": "edit", "leave/promo/actions submitPlanAction": "edit", "leave/promo/actions checkPlanAction": "approve",
   "login/actions loginAction": "other", "login/actions logoutAction": "other",
 };
 

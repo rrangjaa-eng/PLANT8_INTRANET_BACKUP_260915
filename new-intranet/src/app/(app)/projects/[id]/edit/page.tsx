@@ -1,3 +1,4 @@
+import { PO_REASON } from "@/lib/po";
 import Link from "next/link";
 import { showStamp } from "@/lib/dates";
 import { requireUser } from "@/lib/session";
@@ -38,6 +39,7 @@ async function editView(me: Member, id: number, q: Record<string, string>) {
     <div className="m-page">
       <div className="head">
         <h1>프로젝트 수정{listCode(p.project_name).code ? <small className="muted"> 번호 {listCode(p.project_name).code}</small> : null}</h1>
+        {await LastEdit({ of: "project", num: p.pro_num })}
         <div className="row-actions">
           <Link className="btn" href={`/projects/${p.pro_num}/quotation`}>견적서</Link>
           <Link className="btn" href={`/projects/${p.pro_num}/lines`}>실행가·페이먼트 등록</Link>
@@ -50,13 +52,12 @@ async function editView(me: Member, id: number, q: Record<string, string>) {
         <div className="flash error" role="alert">{PROJECT_REJECT_LABEL[last.action as ProjectRejectAction]} · {last.actor_name} · {showStamp(last.created_at)}{last.reason ? <><br />사유: {last.reason}</> : null}<br />수정한 뒤 프로젝트 목록의 담당자 칸에서 다시 승인요청해 주세요.</div>
       )}
       {await CarryNote({ p })}
-      {await LastEdit({ of: "project", num: p.pro_num })}
       {await ProjectForm({ me, p })}
       {log.length > 0 && (
         <div className="panel">
           <h2>승인 기록</h2>
           <ul className="log">
-            {log.map((l, i) => <li key={i}>{showStamp(l.created_at)} · {l.actor_name} · {approvalStepLabel(l.action)}{l.reason ? (l.action in PROJECT_REJECT_LABEL ? ` · 사유: ${l.reason}` : ` · ${l.reason}`) : ""}</li>)}
+            {log.map((l, i) => <li key={i}>{showStamp(l.created_at)} · {l.actor_name} · {approvalStepLabel(l.action)}{l.reason ? (l.action in PROJECT_REJECT_LABEL ? ` · 사유: ${l.reason}` : l.action === "manager" ? ` · ${PO_REASON}: ${l.reason}` : ` · ${l.reason}`) : ""}</li>)}
           </ul>
         </div>
       )}

@@ -72,7 +72,8 @@ export function mailUnsure(e: unknown): boolean {
   if (!x || x.responseCode || !["ETIMEDOUT", "ECONNECTION", "ESOCKET"].includes(x.code ?? "")) return false;
   return !/connection timeout|greeting never|ECONNREFUSED|ENOTFOUND|EHOSTUNREACH|ENETUNREACH|certificate/i.test(x.message ?? "");
 }
-const UNSURE = "보냈는지 확인하지 못함: ";
+/** 발송 기록의 실패 원인 앞에 붙는 표시. 화면은 이것으로 실패와 확인하지 못한 것을 가른다 */
+export const MAIL_UNSURE = "보냈는지 확인하지 못함: ";
 
 /**
  * 메일 서버 설정: 시스템 설정 화면에 적은 값이 먼저, 비어 있으면 배포 환경 변수(SMTP_*)를 쓴다.
@@ -152,7 +153,31 @@ export async function sendRejectMail(p: Payment, step: string, actorName: string
     await logMail(p.num, to, subject, "sent");
     return "sent";
   } catch (e) {
-    await logMail(p.num, to, subject, "failed", (mailUnsure(e) ? UNSURE : "") + errText(e));
+    await logMail(p.num, to, subject, "failed", (mailUnsure(e) ? MAIL_UNSURE : "") + errText(e));
+    return mailUnsure(e) ? "unknown" : "failed";
+  }
+}
+
+/** 연차 사용촉진 문서를 보냈다는 메일. 반려 메일과 같은 설정·기록을 쓴다(기록의 페이먼트 번호는 0). 결과는 문서에도 적는다(repo/leavePromo.noteMail) */
+export async function sendLeavePaperMail(p: { neo_id: string; name: string }, title: string, lines: readonly string[], path: string): Promise<MailResult> {
+  const s = await getSettings();
+  if (!s.mailOn) return "off";
+  const subject = `${s.mailPrefix.trim()} ${title}`.trim(), to = ((await getMemberById(p.neo_id))?.neo_mail ?? "").trim();
+  if (!to) {
+    await logMail(0, null, subject, "skipped", "직원 메일 주소가 비어 있음");
+    return "noaddr";
+  }
+  if (!smtpConfig(s)) {
+    await logMail(0, to, subject, "skipped", "SMTP 설정 없음");
+    return "nosmtp";
+  }
+  const text = [`${p.name}님,`, "", ...lines, ...(s.siteUrl ? ["", `바로가기: ${s.siteUrl.replace(/\/+$/, "")}${path}`] : []), "", `${s.siteName.trim() || "인트라넷"}에서 자동으로 보낸 메일입니다.`].join("\n");
+  try {
+    await deliver(s, to, subject, text);
+    await logMail(0, to, subject, "sent");
+    return "sent";
+  } catch (e) {
+    await logMail(0, to, subject, "failed", (mailUnsure(e) ? MAIL_UNSURE : "") + errText(e));
     return mailUnsure(e) ? "unknown" : "failed";
   }
 }
@@ -161,13 +186,13 @@ export async function sendRejectMail(p: Payment, step: string, actorName: string
 export async function sendTestMail(to: string, actorName: string): Promise<{ ok: boolean; error: string }> {
   const s = await getSettings();
   const subject = `${s.mailPrefix.trim()} 메일 발송 시험`.trim();
-  const text = [`${actorName}님이 시스템 설정 화면에서 보낸 시험 메일입니다.`, "", "이 메일을 받았다면 반려 메일도 같은 설정으로 발송됩니다."].join("\n");
+  const text = [`${actorName}님이 시스템 설정 화면에서 보낸 시험 메일입니다.`, "", "이 메일을 받았다면 인트라넷의 다른 메일도 같은 설정으로 발송됩니다."].join("\n");
   try {
     await deliver(s, to, subject, text);
     await logMail(0, to, subject, "sent");
     return { ok: true, error: "" };
   } catch (e) {
-    await logMail(0, to, subject, "failed", (mailUnsure(e) ? UNSURE : "") + errText(e));
-    return { ok: false, error: (mailUnsure(e) ? UNSURE : "") + errText(e) };
+    await logMail(0, to, subject, "failed", (mailUnsure(e) ? MAIL_UNSURE : "") + errText(e));
+    return { ok: false, error: (mailUnsure(e) ? MAIL_UNSURE : "") + errText(e) };
   }
 }

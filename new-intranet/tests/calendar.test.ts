@@ -2,6 +2,7 @@
  * 캘린더(12-30 사용자 요청): 공휴일 계산, 누가 무엇을 보고 고치는지, 저장·동시 수정·삭제, 프로젝트·팀 이름·전환과 이어진 곳.
  * 저장 시험은 화면이 부르는 동작을 그대로 부른다. 로컬 DB 에 닿지 않으면 그 묶음만 건너뛴다.
  */
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 class Moved extends Error {
@@ -23,7 +24,7 @@ vi.mock("@/lib/session", async () => {
 import { removeEvent, saveEvent } from "@/app/(app)/inbox/actions";
 import { holidaysOf } from "@/lib/holidays";
 import { addMonth, calKinds, editsEvent, monthOf, placeWeek, seesEvent, timeOnDay, weeksOf, type CalOwner } from "@/lib/calendarRules";
-import { calVer, eventProjects, getEvent, linkedProject, listCalendar, unlinkNativeProjects, unlinkProject, type CalEvent } from "@/lib/repo/calendar";
+import { calVer, eventProjects, getEvent, linkedProject, listCalendar, unlinkProject, type CalEvent } from "@/lib/repo/calendar";
 import { renameSubteam } from "@/lib/repo/members";
 import { getProject, projectDeleteSeen } from "@/lib/repo/projects";
 import { removeProject } from "@/app/(app)/projects/actions";
@@ -31,8 +32,8 @@ import { listAudit } from "@/lib/audit";
 import { parseDetail } from "@/lib/auditLabels";
 import { exec, one, pool, rows, tx } from "@/lib/db";
 import { newOnceToken } from "@/lib/onceToken";
-import { NATIVE_ID_START } from "@/lib/paymentTables";
 import { applySchema } from "@/lib/schema";
+import { getSettings } from "@/lib/settings";
 import type { Member } from "@/lib/roles";
 import { dbUp } from "./dbUp";
 import { likeStart } from "./likeStart";
@@ -134,6 +135,7 @@ describe("저장", () => {
     return as(m, saveEvent, form({ id, _ver: ver ?? calVer(e), kind: e.kind, title: e.title, start_date: e.start_date, end_date: e.end_date, start_time: e.start_time, end_time: e.end_time, pro_num: e.pro_num ?? "", memo: e.memo, ...o }));
   };
   const clean = async () => {
+    await exec("DELETE FROM app_leave_request WHERE neo_id LIKE ?", [likeStart("__t_cal_")]);
     await exec("DELETE FROM app_calendar WHERE by_id LIKE ?", [likeStart("__t_cal_")]);
     await exec("DELETE FROM app_audit_log WHERE actor_id LIKE ?", [likeStart("__t_cal_")]);
     await exec("DELETE FROM fone_project WHERE writeid LIKE ?", [likeStart("__t_cal_")]);
@@ -179,6 +181,50 @@ describe("저장", () => {
     expect(JSON.stringify(other)).not.toContain("비밀");
     expect(await getEvent(id, b1)).toBeNull();
     expect(await getEvent(id, ceo)).toMatchObject({ memo: "비밀 메모", pro_num: p1 });
+  });
+
+  describe("연차·재택·휴가", () => {
+    const boss: Member = { ...who("__t_cal_lead", T1), neo_manager: T1 };
+    const ask = async (kind: string, status: string, a = "2031-03-11", b = a, start_time: string | null = null) =>
+      (await exec("INSERT INTO app_leave_request (neo_id, name, team, kind, start_date, end_date, start_time, reason, status, end_reason, created_at, updated_at) VALUES (?, '예전 이름', ?, ?, ?, ?, ?, '비밀 사유', ?, ?, NOW(), NOW())",
+        [a1.neo_id, T1, kind, a, b, start_time, status, status === "반려" ? "일정 겹침" : ""])).insertId;
+    const see = async (m: Member) => (await listCalendar(m, FROM, TO)).filter((i) => i.kind === "연차" || i.kind === "재택");
+    const menu = async (on: boolean) => { const st = await getSettings(); globalThis.__plant8Settings = { at: Date.now(), value: { ...st, leaveOn: on } }; };
+    beforeEach(() => menu(true));
+    afterAll(() => { globalThis.__plant8Settings = undefined; });
+
+    it("본인·팀장·관리팀·대표는 열 수 있고, 같은 팀은 이름과 구분만, 다른 팀은 받지 않는다", async () => {
+      const id = await ask("연차", "대기", "2031-03-11", "2031-03-12");
+      const base = { key: `leave-${id}`, title: "cal_a1 연차", start: "2031-03-11", end: "2031-03-12", time: "", dim: false, wait: true };
+      for (const m of [a1, boss]) expect(await see(m), m.neo_id).toMatchObject([{ ...base, team: "", open: id }]);
+      for (const m of [adm, ceo]) expect(await see(m), m.neo_id).toMatchObject([{ ...base, team: T1, open: id }]);
+      expect(await see(a2)).toMatchObject([{ ...base, team: "", open: null }]);
+      expect(await see(b1)).toEqual([]);
+      expect(await see(who("__t_cal_none", ""))).toEqual([]);
+    });
+    it("사유와 병가·경조 여부는 누구에게도 보내지 않는다", async () => {
+      for (const k of ["병가", "경조휴가", "기타휴가"]) await ask(k, "승인");
+      for (const m of [a1, a2, adm]) {
+        const list = await see(m);
+        expect(list.map((i) => i.title)).toEqual(Array(3).fill("cal_a1 휴가"));
+        expect(JSON.stringify(list)).not.toMatch(/비밀|병가|경조|기타/);
+      }
+    });
+    it("승인되면 승인 전 표시가 없어지고, 반려·취소하면 사라진다. 반반차는 시간이 있다", async () => {
+      await ask("재택", "승인");
+      await ask("반반차", "대기", "2031-03-12", "2031-03-12", "16:00");
+      await ask("오전 반차", "승인", "2031-03-13");
+      await ask("연차", "반려", "2031-03-14");
+      await ask("연차", "취소", "2031-03-17");
+      expect((await see(a2)).map((i) => [i.title, i.time, i.wait])).toEqual([["cal_a1 재택", "", false], ["cal_a1 반반차", "16:00-18:00", true], ["cal_a1 오전 반차", "", false]]);
+      // 재택은 근무하는 날이라 쉬는 날과 나눈다(색이 다르다)
+      expect((await see(a2)).map((i) => i.kind)).toEqual(["재택", "연차", "연차"]);
+    });
+    it("연차 메뉴가 닫혀 있으면 보이지 않는다", async () => {
+      await ask("연차", "승인");
+      await menu(false);
+      expect(await see(a1)).toEqual([]);
+    });
   });
 
   it("공지와 휴일은 모든 팀에 그대로 보이고, 자격 없는 사람은 등록하지 못한다", async () => {
@@ -276,20 +322,11 @@ describe("저장", () => {
     expect((await get(id)).pro_num).toBe(p1);
   });
 
-  it("프로젝트를 지우면 일정은 남고 연결만 풀린다. 전환 때는 새 인트라넷에서만 만든 프로젝트의 연결만 풀린다", async () => {
+  it("프로젝트를 지우면 일정은 남고 연결만 풀린다", async () => {
     await add(a1, { pro_num: p1 });
     const id = await last();
     expect((await tx((c) => unlinkProject(p1, c))).map((e) => e.id)).toEqual([id]);
     expect((await get(id)).pro_num).toBeNull();
-    const c = await pool().getConnection();
-    try {
-      await c.beginTransaction();
-      await exec("UPDATE app_calendar SET pro_num = ? WHERE id = ?", [NATIVE_ID_START + 7, id], c);
-      const kept = (await exec("INSERT INTO app_calendar (kind, title, start_date, end_date, pro_num, by_id, created_at, updated_at) VALUES ('일정', '예전 행사', '2031-03-10', '2031-03-10', 7, ?, NOW(), NOW())", [a1.neo_id], c)).insertId;
-      await unlinkNativeProjects(c);
-      expect((await getEvent(id, adm, c))?.pro_num).toBeNull();
-      expect((await getEvent(kept, adm, c))?.pro_num).toBe(7);
-    } finally { await c.rollback(); c.release(); }
   });
 
   it("팀 이름을 바꾸면 그 팀 일정도 함께 바뀐다", async () => {
@@ -299,4 +336,10 @@ describe("저장", () => {
     expect((await one<{ team: string }>("SELECT team FROM app_calendar WHERE id = ?", [id]))?.team).toBe(T3);
     expect(await getEvent(id, { ...a2, neo_subteam: T3 })).not.toBeNull();
   });
+});
+
+it("휴대폰의 가는 막대도 종류마다 진한 색을 따로 정한다(PC의 옅은 바탕을 그대로 쓰면 거의 안 보인다)", () => {
+  const css = readFileSync("src/app/globals.css", "utf8"), kinds = [...new Set([...css.matchAll(/^\.(cal-(?:pro|add|note|dim|leave|home|plan))\b[^{]*\{[^}]*background/gm)].map((m) => m[1]))];
+  expect(kinds).toContain("cal-home");
+  for (const k of kinds) expect(css, k).toMatch(new RegExp(`^  \\.cal-ev\\.${k} \\{`, "m"));
 });

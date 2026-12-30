@@ -121,7 +121,7 @@ describe("항목 순서", () => {
       await exec("DELETE FROM QUOTATION_LINE WHERE num IN (?)", [[src, r.firstId]]);
     }
   });
-  it("프로젝트를 복사하면 바꾼 순서대로, 새 행사일의 해로 번호가 붙고 PO는 빈다", async (ctx) => {
+  it("프로젝트를 복사하면 바꾼 순서대로, 새 행사일의 해로 번호가 붙고 PO는 아직 정하지 않은 것이 된다", async (ctx) => {
     if (!up) return ctx.skip();
     await exec("UPDATE fone_project SET po_gbn = 'Y', po_number = 'KA-1' WHERE pro_num = ?", [pro]);
     const seq = await rows<{ prefix: string; last_no: number }>("SELECT prefix, last_no FROM app_project_code_seq WHERE prefix = '31'");
@@ -129,7 +129,7 @@ describe("항목 순서", () => {
     made.push(r.id);
     expect(await names(r.id)).toEqual(["가", "다", "나", "라"]);
     expect(r.code.slice(0, 2)).toBe("31");
-    expect(await getProject(r.id)).toMatchObject({ po_gbn: "N", po_number: "" });
+    expect(await getProject(r.id)).toMatchObject({ po_gbn: "Y", po_number: "" });
     if (!seq.length) await exec("DELETE FROM app_project_code_seq WHERE prefix = '31'");
     else await exec("UPDATE app_project_code_seq SET last_no = ? WHERE prefix = '31'", [seq[0].last_no]);
   });

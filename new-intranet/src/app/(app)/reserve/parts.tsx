@@ -19,7 +19,7 @@ export function ProjName({ p, me }: { p: ProjectRef; me: Member }) {
 export function ReserveClosed({ admin }: { admin: boolean }) {
   return (
     <>
-      <div className="head"><h1>리저브 현황</h1></div>
+      <div className="head"><h1>리저브</h1></div>
       <div className="panel">
         <p>{RESERVE_CLOSED}</p>
         {admin && <p><Link className="btn" href="/settings#reserve">시스템 설정 → 리저브 메뉴</Link></p>}

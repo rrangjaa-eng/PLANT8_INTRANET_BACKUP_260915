@@ -5,7 +5,7 @@ import { holdActing } from "@/lib/actorRole";
 import { requireAdminTeam } from "@/lib/session";
 import { FormError, intOf, str, text, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
-import { getSettings, holdReserveSwitch, lockTaxRules, saveSettings } from "@/lib/settings";
+import { getSettings, holdMenuSwitch, lockTaxRules, saveSettings } from "@/lib/settings";
 import { allSubteamsOf, checkTeams, isMailPort, linesOf, MAIL_PORTS, SECTION_KEYS, TEAM_RENAME_WAIT, type Settings, type SettingsPatch, type SettingsSection } from "@/lib/settingsRules";
 import { checkTaxRules, mergeTaxRules, taxCalcChanged, taxInputsOf } from "@/lib/taxFormula";
 import { checkReasons } from "@/lib/reasons";
@@ -20,6 +20,7 @@ import type { Db } from "@/lib/db";
 import { sendTestMail, smtpConfig } from "@/lib/mail";
 import { closeBlock } from "@/lib/reserveRules";
 import { ledgerTotals } from "@/lib/repo/reserve";
+import { leaveCloseBlock } from "@/lib/repo/leave";
 import { logoFrom, storeLogo } from "@/lib/repo/logo";
 import { STALE_LOGO } from "@/lib/ver";
 
@@ -162,7 +163,7 @@ const NAME: Record<Section, string> = {
   years: "목록 연도",
   teams: "팀 목록",
   payment: "페이먼트",
-  mail: "반려 메일",
+  mail: "메일",
   login: "로그인·비밀번호",
   logo: "회사 로고",
   screen: "화면",
@@ -228,7 +229,7 @@ export async function renameTeamAction(fd: FormData) {
       if (next === from) throw new FormError("지금 이름과 같습니다.");
       // 팀 목록은 설정 잠금을 잡은 뒤 다시 읽은 지금 값으로 만든다 (그사이 다른 관리팀이 더한 팀을 지우지 않게)
       // 적힌 이름 바꾸기·팀 목록 저장·변경 기록은 한 트랜잭션: 하나만 되면 권한이 반쯤 바뀐 상태가 남는다
-      let n = { members: 0, leaders: 0, projects: 0, payments: 0, cards: 0, events: 0 };
+      let n = { members: 0, leaders: 0, projects: 0, payments: 0, cards: 0, events: 0, leaves: 0 };
       await saveSettings((cur) => {
         if (!cur.teams.includes(from)) throw new FormError("이름을 바꿀 팀을 선택해 주세요. (그사이 팀 목록이 바뀌었으면 화면을 새로 불러와 주세요)");
         // 대소문자만 다른 이름도 같은 팀으로 본다(DB가 가리지 않음). 바꾼 뒤의 전체 목록으로 확인한다
@@ -240,16 +241,16 @@ export async function renameTeamAction(fd: FormData) {
         return { teams };
       }, me, async (c) => {
         n = await renameSubteam(from, next, c);
-        await audit(me, { kind: "setting", action: "수정", title: `팀 이름 바꾸기: ${from} → ${next}`, note: `직원 ${n.members}명, 팀장 ${n.leaders}명, 프로젝트 ${n.projects}건, 페이먼트의 결재 팀 ${n.payments}건, 법인카드 ${n.cards}건, 캘린더 일정 ${n.events}건의 팀 이름을 함께 바꿨습니다.` }, c);
+        await audit(me, { kind: "setting", action: "수정", title: `팀 이름 바꾸기: ${from} → ${next}`, note: `직원 ${n.members}명, 팀장 ${n.leaders}명, 프로젝트 ${n.projects}건, 페이먼트의 결재 팀 ${n.payments}건, 법인카드 ${n.cards}건, 캘린더 일정 ${n.events}건, 연차 신청 ${n.leaves}건의 팀 이름을 함께 바꿨습니다.` }, c);
       }, null);
-      redirect(to("teams", `「${from}」 팀 이름을 「${next}」${josa(next, "으로")} 바꿨습니다. 직원 ${n.members}명, 프로젝트 ${n.projects}건, 페이먼트의 결재 팀 ${n.payments}건, 법인카드 ${n.cards}건, 캘린더 일정 ${n.events}건의 이름도 함께 바꿨습니다.`));
+      redirect(to("teams", `「${from}」 팀 이름을 「${next}」${josa(next, "으로")} 바꿨습니다. 직원 ${n.members}명, 프로젝트 ${n.projects}건, 페이먼트의 결재 팀 ${n.payments}건, 법인카드 ${n.cards}건, 캘린더 일정 ${n.events}건, 연차 신청 ${n.leaves}건의 이름도 함께 바꿨습니다.`));
     });
   }, "/settings");
 }
 
 /**
  * 리저브 메뉴 열기·닫기(12-24 사용자 결정). 일반 설정 묶음과 따로 저장한다: 닫기는 잔액이 0원이고 사용 예정이 없을 때만이라,
- * 메뉴 열림의 문을 잡은 뒤 장부를 다시 세서 막는다(settings.holdReserveSwitch: 리저브 쓰기도 같은 문을 잡아 세는 사이에 새 기록이 끼어들지 않는다).
+ * 메뉴 열림의 문을 잡은 뒤 장부를 다시 세서 막는다(settings.holdMenuSwitch: 리저브 쓰기도 같은 문을 잡아 세는 사이에 새 기록이 끼어들지 않는다).
  */
 export async function reserveMenuAction(fd: FormData) {
   return run(fd, async () => {
@@ -257,11 +258,27 @@ export async function reserveMenuAction(fd: FormData) {
     await inSection("reserve", async () => {
       const on = fd.get("on") === "Y";
       const changed = await saveSettings({ reserveOn: on }, me, on ? undefined : async (c) => {
-        await holdReserveSwitch(c);
+        await holdMenuSwitch("reserve", c);
         const why = closeBlock(await ledgerTotals(c));
         if (why) throw new FormError(why);
       }, null);
-      redirect(to("reserve", !changed.length ? (on ? "이미 열려 있습니다." : "이미 닫혀 있습니다.") : on ? "리저브 메뉴를 열었습니다. 왼쪽 메뉴에 「리저브 현황」이 표시됩니다." : "리저브 메뉴를 닫았습니다. 입력해 둔 기록은 그대로 남아 있고, 다시 열면 그대로 표시됩니다."));
+      redirect(to("reserve", !changed.length ? (on ? "이미 열려 있습니다." : "이미 닫혀 있습니다.") : on ? "리저브 메뉴를 열었습니다. 왼쪽 메뉴에 「리저브」가 표시됩니다." : "리저브 메뉴를 닫았습니다. 입력해 둔 기록은 그대로 남아 있고, 다시 열면 그대로 표시됩니다."));
+    });
+  }, "/settings");
+}
+
+/** 연차 메뉴 열기·닫기(12-30 사용자 결정 「리저브처럼 끄고 켤 수 있게」). 닫기는 승인 대기 신청이 없을 때만이다 */
+export async function leaveMenuAction(fd: FormData) {
+  return run(fd, async () => {
+    const me = await requireAdminTeam();
+    await inSection("leave", async () => {
+      const on = fd.get("on") === "Y";
+      const changed = await saveSettings({ leaveOn: on }, me, on ? undefined : async (c) => {
+        await holdMenuSwitch("leave", c);
+        const why = await leaveCloseBlock(c);
+        if (why) throw new FormError(why);
+      }, null);
+      redirect(to("leave", !changed.length ? (on ? "이미 열려 있습니다." : "이미 닫혀 있습니다.") : on ? "연차 메뉴를 열었습니다." : "연차 메뉴를 닫았습니다. 입력한 내역은 그대로 유지됩니다."));
     });
   }, "/settings");
 }

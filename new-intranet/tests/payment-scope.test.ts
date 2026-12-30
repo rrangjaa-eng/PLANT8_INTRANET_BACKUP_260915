@@ -247,7 +247,7 @@ describe("금액으로 찾기·내가 등록하거나 쓴 법인카드(불편-80
     }
     expect((await listPayments({ partner: MARK, money: "백만원" }, admin, 0, 100)).total).toBe(0);
   });
-  it("법인카드 「내 것」은 내가 등록했거나 내가 쓴 것", async (ctx) => {
+  it("법인카드 「내 등록」은 내가 등록했거나 내가 쓴 것", async (ctx) => {
     if (!up) return ctx.skip();
     const add = (writer: string, used: string, money: number) =>
       exec("INSERT INTO CARD_USED (neo_subteam, writeID, used_name, gubun, used_reason, used_money, used_date) VALUES ('기획1팀', ?, ?, '일반관리비', ?, ?, '2026.11.01')", [writer, used, MARK, money]);
@@ -328,7 +328,7 @@ describe("결재 대기 목록(mine)과 결재 단추가 같은 규칙 (로컬 D
       expect(new Set(list.map((p) => p.num)).size).toBe(list.length);
       expect(list.map((p) => p.num).sort((a, b) => a - b), `${me.neo_id} awaitsMe`).toEqual([...union].sort((a, b) => a - b));
       expect(list.map((p) => p.num).sort((a, b) => a - b), `${me.neo_id} awaitsMe=규칙`).toEqual(fromAll);
-      // 페이먼트 목록의 「내 차례」(불편-79) = 결재 대기 + 반려되어 내가 다시 올릴 건
+      // 페이먼트 목록의 「결재 대기」 탭(불편-79) = 결재 대기 + 반려되어 내가 다시 올릴 건
       const back = (await listPayments({ confirm: "R", writer: me.neo_id, gyear: "all" }, me, 0, 100000)).list.map((p) => p.num);
       const turn = (await listPayments({ myTurn: true, gyear: "all" }, me, 0, 100000)).list.map((p) => p.num);
       expect(turn.sort((a, b) => a - b), `${me.neo_id} 내 차례`).toEqual([...new Set([...fromAll, ...back])].sort((a, b) => a - b));

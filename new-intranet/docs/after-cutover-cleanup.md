@@ -19,6 +19,7 @@
 | 예전 서버 쪽 | deploy/ec2-*.sh, deploy/dump-from-ec2.sh, deploy/remote-dump.sh, deploy/prepare-ec2-upload.sh, deploy/show-ec2-command.sh, deploy/setup-sync.sh, deploy/cutover.sh, deploy/stop-sync.sh | 예전 서버에서 덤프를 떠 보내기, 가져오기 작업 설치·정리 |
 | 전환 화면 | src/app/(app)/settings/sync/ 전체, src/lib/afterCutover.ts, src/lib/syncDump.ts | 자료 가져오기·전환 화면, 전환 뒤 바뀐 것·엑셀 |
 | 옛 값 정리 | src/lib/legacyNormalize.ts, src/lib/legacyTables.ts | 가져온 옛 값 모양 맞추기, 옛 표 이름표 |
+| 쓰지 않는 칸 | `app_submit_token.kept`(sql/099) | 전환 때 남길 줄을 가리던 표시. 이제 모두 비워 쓰지 않는다. 새 sql 파일로 지운다 |
 | 시험 | 위 파일을 부르는 시험 | 같이 지운다 |
 
 ## 남길 것 (다른 화면이 쓴다)

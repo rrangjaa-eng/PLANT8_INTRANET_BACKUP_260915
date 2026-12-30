@@ -67,7 +67,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
           <Group name="업체" {...found.partners} head={<><th className="l">업체명</th><th>담당자</th><th>전화</th></>}>
             {found.partners.list.map((p) => (
               <tr key={p.num}>
-                <td className="wrap m-title"><Link href={"/partners" + qs({ q: p.company })}>{p.company || "(업체명 없음)"}</Link></td>
+                <td className="wrap m-title ev"><Link href={"/partners" + qs({ q: p.company })}>{p.company || "(업체명 없음)"}</Link></td>
                 <td data-l="담당자">{orDash(p.contact_name)}</td>
                 <td className="nowrap" data-l="전화">{orDash(p.contact_phone)}</td>
               </tr>
@@ -78,9 +78,9 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
               <tr key={c.num}>
                 <td className="nowrap m-no">{kindOf(c.gubun) || "행사"}</td>
                 <td className="nowrap" data-l="사용일">{showDates(c.used_date)}</td>
-                <td className="wrap m-title">{canEditCardUse(me, c, cardProjectOf(c)) ? <Link href={`/cards/${c.num}/edit${qs({ back })}`}>{c.used_reason || "(업체 없음)"}</Link> : c.used_reason}</td>
+                <td className="wrap m-title ev">{canEditCardUse(me, c, cardProjectOf(c)) ? <Link href={`/cards/${c.num}/edit${qs({ back })}`}>{c.used_reason || "(업체 없음)"}</Link> : c.used_reason}</td>
                 <td className="nowrap" data-l="사용자">{c.used_name}</td>
-                <td className="wrap m-full" data-l="행사명">{c.project_name ?? c.event_tit}</td>
+                <td className="wrap m-full ev" data-l="행사명">{c.project_name ?? c.event_tit}</td>
                 <td className="n m-money"><span className="amt">{won(c.used_money)}</span></td>
                 <td className="wrap m-full" data-l="사용 내용">{c.used_remark}</td>
               </tr>

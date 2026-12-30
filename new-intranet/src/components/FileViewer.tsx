@@ -149,7 +149,7 @@ export function FileViewer({ pay, files, start, ver, onClose }: { /** 저장된 
       <div ref={body} className="fv-body">
         <div ref={stage} tabIndex={-1} className={real ? "fv-stage real" : "fv-stage"}>
           {!f ? (
-            wait ? <p role="status">{LOADING}</p>
+            wait ? <p role="status" data-wait="">{LOADING}</p>
               : fail ? <div className="fv-fail"><p role="alert">{fail}</p>{again}</div>
               : <p role="status">{id === undefined ? "첨부한 증빙이 없습니다." : "그사이 제외된 파일입니다."}</p>
           ) : f.gone ? <p>보관 기간이 지나 열 수 없는 파일입니다.</p>
@@ -162,7 +162,7 @@ export function FileViewer({ pay, files, start, ver, onClose }: { /** 저장된 
               </>
             ) : (
               <>
-                {loaded !== key && <p role="status">{LOADING}</p>}
+                {loaded !== key && <p role="status" data-wait="">{LOADING}</p>}
                 {/* disabled 로 막으면 초점을 잃어 방향키가 듣지 않는다 */}
                 <button type="button" className="fv-img" aria-disabled={!shrunk || undefined} onClick={() => shrunk && setReal(!real)} aria-label={!shrunk ? undefined : `${f.kind} ${f.name} ${real ? "화면에 맞게 보기" : "원래 크기로 보기"}`}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -183,7 +183,7 @@ export function FileViewer({ pay, files, start, ver, onClose }: { /** 저장된 
               <dt>입금 계좌</dt><dd>{[facts.account.bank, facts.account.account, facts.account.holder].filter(Boolean).map((x, i) => <div key={i}>{x}</div>)}{!facts.account.sure && facts.account.account && <span className="error">{UNSURE_ACCOUNT}</span>}</dd>
               <dt>세부사항</dt><dd className="prewrap">{facts.remark}</dd>
             </dl>
-          ) : !f ? null : wait ? <p role="status">{LOADING}</p> : fail ? <><p className="error" role="alert">{fail}</p>{again}</> : null}
+          ) : !f ? null : wait ? <p role="status" data-wait="">{LOADING}</p> : fail ? <><p className="error" role="alert">{fail}</p>{again}</> : null}
           {(list.length > 1 || (!f && list.length > 0)) && (
             <ul>
               {list.map((x) => (

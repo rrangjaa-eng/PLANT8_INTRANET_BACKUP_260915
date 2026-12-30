@@ -20,7 +20,7 @@ import { FILE_KEEP_YEARS } from "./fileKinds";
 import { FILE_NAMES } from "./fileLog";
 import { RESTORE_LOST_MARK, restoreHeld } from "./restoreHold";
 
-export type AuditKind = "project" | "line" | "payment" | "card" | "cardMaster" | "client" | "partner" | "member" | "setting" | "category" | "calendar" | "reserve" | "login";
+export type AuditKind = "project" | "line" | "payment" | "card" | "cardMaster" | "client" | "partner" | "member" | "setting" | "category" | "calendar" | "reserve" | "leave" | "login";
 type Actor = { neo_id: string; neo_name?: string | null; neo_no?: number };
 type RowLike = object | null | undefined;
 

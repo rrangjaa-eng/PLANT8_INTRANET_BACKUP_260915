@@ -4,6 +4,7 @@ import { ListCols } from "@/components/ListCols";
 import { cases } from "@/lib/money";
 import { Why } from "@/components/Why";
 import { DateInput } from "@/components/DateInput";
+import { PoNone } from "@/components/PoNone";
 import { ProjectApprove } from "@/components/ProjectApprove";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -62,7 +63,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const st = await getSettings();
   const PER = st.perProjects;
   const thisYear = String(kstYear());
-  // 「내 차례」: 결재 대기 화면의 프로젝트와 같은 건을 목록 표로 본다. 승인하는 사람(팀장·관리팀·대표)에게만 있다
+  // 「결재 대기」 탭: 결재 대기 화면의 프로젝트와 같은 건을 목록 표로 본다. 승인하는 사람(팀장·관리팀·대표)에게만 있다
   const approver = isAdminTeam(me) || isCeo(me) || roleOf(me).level === "leader";
   const turn = approver && q.view === "turn";
   const f: ProjectFilter = {
@@ -223,6 +224,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                     <Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link>
                     {p.carry_year ? <> <Why className="chip info" text={`${p.carry_year}년으로 이월된 프로젝트`}>이월</Why></> : null}
                     {isCommon(p.common_project) ? <> <Why className="chip info" text="모든 팀이 보는 공통 프로젝트">공통</Why></> : null}
+                    <PoNone p={p} />
                     {p.po_number ? <span className="sub">PO {p.po_number}</span> : null}
                   </td>
                   <td className="nowrap name-cell" data-l="국 · 팀">{teamName(p.subteam)}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>

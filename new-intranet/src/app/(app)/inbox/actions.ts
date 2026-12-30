@@ -41,7 +41,7 @@ export async function saveEvent(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
     const id = num(fd, "id");
-    if (!id && !(await firstTime(fd, { kept: true }))) redirect(withMsg(seenPath(fd), "이미 등록했습니다."));
+    if (!id && !(await firstTime(fd))) redirect(withMsg(seenPath(fd), "이미 등록했습니다."));
     const v = inputOf(fd);
     const back = showPath(fd, v);
     let said = "저장했습니다.";

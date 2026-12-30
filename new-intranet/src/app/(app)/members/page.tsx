@@ -1,4 +1,5 @@
 import { Why } from "@/components/Why";
+import { FieldName } from "@/components/FieldName";
 import { getMemberByNo, listMembers, lockedLogins, MEMBER_SORT, MEMBER_VER, idsWithRecords, leaderSeat, soleLead, teamLeaders } from "@/lib/repo/members";
 import { verOf } from "@/lib/action";
 import { listPayments } from "@/lib/repo/payments";
@@ -14,8 +15,12 @@ import { idOf, qs, rowBack, sp } from "@/lib/form";
 import { Once } from "@/components/Once";
 import { canLogin, choiceOf, deptLabel, isCeo, leaderKeyForSubteam, managerLabel, nameKey, noLeadText, roleOf, teamChoices } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
+import { futureLeaves } from "@/lib/repo/leave";
+import { kindLabel } from "@/lib/leaveRules";
+import { periodText } from "@/lib/leaveText";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { Flash } from "@/components/Flash";
+import { LeaveGap } from "./LeaveGap";
 import { removeMember, saveMember, unlockLoginAction } from "./actions";
 import { DelButton } from "@/components/DelButton";
 import { ActionForm } from "@/components/ActionForm";
@@ -64,9 +69,11 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const waits = edit && seat
     ? await Promise.all([listPayments({ awaitsMe: true, gyear: "all" }, edit, 0, 1), listProjects({ awaitsMe: true, gyear: "all" }, edit, 0, 1)]).then(([a, b]) => ({ pays: a.total, projects: b.total }))
     : null;
+  // 로그인을 막을 때 취소할 신청(퇴사한 직원의 앞날 연차). 연차 메뉴가 닫혀 있으면 열어 볼 화면이 없다
+  const rests = edit && st.leaveOn ? (await futureLeaves(edit.neo_id)).map((r) => ({ id: r.id, what: `${kindLabel(r.kind)} ${periodText(r.start_date, r.end_date)} (${r.status})` })) : [];
   /** 삭제 확인 글 (기록이 하나도 없는 직원만 삭제할 수 있다) */
   const delMessage = (m: { neo_no: number; neo_name: string | null }) =>
-    `${m.neo_name} 직원을 삭제하시겠습니까?\n\n이 직원이 남긴 프로젝트·페이먼트·결재 기록은 없습니다.\n삭제한 직원은 되살릴 수 없습니다.${leadGone.has(Number(m.neo_no)) ? `\n\n${noLeadText(leadGone.get(Number(m.neo_no))!)}` : ""}`;
+    `${m.neo_name} 직원을 삭제하시겠습니까?\n\n이 직원이 남긴 프로젝트·페이먼트·결재·연차 기록은 없습니다.\n삭제한 직원은 되살릴 수 없습니다.${leadGone.has(Number(m.neo_no)) ? `\n\n${noLeadText(leadGone.get(Number(m.neo_no))!)}` : ""}`;
   const noMail = list.filter((m) => !m.neo_mail).length;
   return (
     <div className="m-page">
@@ -75,7 +82,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
         {!showForm && <a className="btn primary" href={"/members" + qs({ ...keep, new: 1 })}>직원 등록</a>}
       </div>
       <Flash q={q} />
-      {noMail > 0 && <p className="muted">메일 주소가 없어 반려 메일을 받지 못하는 직원이 {noMail}명 있습니다.</p>}
+      {noMail > 0 && <p className="muted">메일 주소가 없어 메일을 받지 못하는 직원이 {noMail}명 있습니다.</p>}
       {showForm && (
         <div className="panel">
           <h2>{edit ? `${edit.neo_name} 수정` : "새 직원"}</h2>
@@ -83,10 +90,10 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
             <input type="hidden" name="neo_no" value={edit?.neo_no ?? ""} />
             <input type="hidden" name="back" value={back} />
             {!edit && <Once />}
-            <label className="label" htmlFor="mb-name">이름 *</label><input id="mb-name" name="neo_name" defaultValue={edit?.neo_name ?? ""} required maxLength={45} />
-            <label className="label" htmlFor="mb-id">아이디{edit ? "" : " *"}</label><input id="mb-id" name="neo_id" defaultValue={edit?.neo_id ?? ""} readOnly={!!edit} required={!edit} maxLength={45} pattern="[A-Za-z0-9._\-]+" title="영문·숫자와 . _ - 만" autoComplete="off" />
-            <label className="label" htmlFor="mb-pass">비밀번호{edit ? "" : " *"}</label><input id="mb-pass" name="neo_pass" type="password" autoComplete="new-password" placeholder={edit ? `바꿀 때만 입력 (${st.passMin}자 이상)` : `${st.passMin}자 이상`} required={!edit} minLength={st.passMin} />
-            <label className="label" htmlFor="mb-mail">메일</label><input id="mb-mail" name="neo_mail" type="email" pattern="[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+" title="예: hong@plant8.co.kr" defaultValue={edit?.neo_mail ?? ""} maxLength={45} placeholder="반려 메일 수신 주소" />
+            <label className="label" htmlFor="mb-name"><FieldName req>이름</FieldName></label><input id="mb-name" name="neo_name" defaultValue={edit?.neo_name ?? ""} required maxLength={45} />
+            <label className="label" htmlFor="mb-id"><FieldName req={!(edit)}>아이디</FieldName></label><input id="mb-id" name="neo_id" defaultValue={edit?.neo_id ?? ""} readOnly={!!edit} required={!edit} maxLength={45} pattern="[A-Za-z0-9._\-]+" title="영문·숫자와 . _ - 만" autoComplete="off" />
+            <label className="label" htmlFor="mb-pass"><FieldName req={!(edit)}>비밀번호</FieldName></label><input id="mb-pass" name="neo_pass" type="password" autoComplete="new-password" placeholder={edit ? `바꿀 때만 입력 (${st.passMin}자 이상)` : `${st.passMin}자 이상`} required={!edit} minLength={st.passMin} />
+            <label className="label" htmlFor="mb-mail">메일</label><input id="mb-mail" name="neo_mail" type="email" pattern="[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+" title="예: hong@plant8.co.kr" defaultValue={edit?.neo_mail ?? ""} maxLength={45} placeholder="메일 수신 주소" />
             <TeamFields team={choiceOf(ALL_SUBTEAMS, edit?.neo_subteam)} leader={edit && roleOf(edit).leader ? "Y" : ""} teams={ALL_SUBTEAMS} />
             <label className="label" htmlFor="mb-auth">로그인</label>
             <span>
@@ -96,6 +103,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
               </select>
             </span>
             {(seat || lead) && <LeaderGap seat={seat} waits={waits} lead={lead} />}
+            {rests.length > 0 && <LeaveGap list={rests} />}
             <div className="full inline">
               <LeaderSave edit={!!edit} leaders={leaders} selfNo={edit?.neo_no ?? 0} />
               <a className="btn" href={back}>취소</a>

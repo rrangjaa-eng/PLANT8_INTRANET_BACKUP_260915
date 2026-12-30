@@ -42,7 +42,7 @@ const fk = (table: string, col: string, ref: string, refCol: string, onDelete: L
   kind: "fk", table, col, ref, refCol, onDelete, label, orphans, report, name: `fk_${table.replace(/^app_/, "")}_${col}`.slice(0, 64),
 });
 
-const reserveOrphan = (gone: string) => ({ gone, fix: "리저브 현황(관리팀)에서 그 기록의 클라이언트·프로젝트를 다시 선택하면 다음 회차에 걸립니다." });
+const reserveOrphan = (gone: string) => ({ gone, fix: "「리저브」(관리팀)에서 그 기록의 클라이언트·프로젝트를 다시 선택하면 다음 회차에 걸립니다." });
 
 export const CUTOVER_CONSTRAINTS: ConstraintRule[] = [
   { kind: "unique", table: "fone_member", name: "uq_member_id", cols: ["neo_id"], label: "직원 아이디" },
