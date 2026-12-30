@@ -737,7 +737,8 @@ td.row-actions:not(.go) { width: 1%; white-space: nowrap; text-align: left; } /*
 /* 삭제: 옛 인트라넷처럼 작은 휴지통만. 평소엔 옅게, 마우스를 올리면 빨강 */
 .del { background: none; border: 0; padding: 0 2px; margin: 0; color: var(--faint); cursor: pointer; font: inherit; font-size: var(--f-body); line-height: var(--l18); display: inline-flex; align-items: center; gap: 2px; vertical-align: middle; position: relative; } /* position: 숨긴 「삭제」 글자가 표 밖으로 나가 화면 전체를 넓히지 않게 */
 .del svg { width: 15px; height: 15px; display: block; }
-.del:hover, .del:focus-visible { color: var(--bad-text); }
+.del:is(:hover, :focus-visible):enabled { color: var(--bad-text); }
+.del.del:disabled { color: var(--off-fg); opacity: .55; cursor: not-allowed; }
 /* 눈에는 보이지 않고 화면 읽기만 읽는 글은 이 클래스 하나로 */
 .sr,
 .shell[data-rail="mini"] .nav .menu li:not(:hover) a:not(:focus-visible) .label,

@@ -9,6 +9,7 @@ import { PlanRows } from "@/app/(app)/leave/PlanRows";
 import { REFILLED } from "@/components/ActionForm";
 import { ConfirmButton } from "@/components/Confirm";
 import { DateInput } from "@/components/DateInput";
+import { DAY } from "@/lib/leaveRules";
 import { mount } from "./runHooks";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -45,13 +46,27 @@ describe("발송 단추와 모두 선택", () => {
 it("사용계획서: 거절돼 돌아오면 늘린 날짜 줄이 다시 선다", () => {
   const rule = { min: "2027-07-06", max: "2027-12-31", off: [], busy: [], limit: 40, all: false };
   const rows = (b: ReturnType<typeof mount>) => b.all().filter((e) => e.type === DateInput && e.props.name === "from").length;
-  const b = mount(PlanRows, { rule, spans: [] });
+  const b = mount(PlanRows, { rule, spans: [], send: "제출" });
   expect([rows(b), kept.g.get()]).toEqual([2, null]);
   (b.part("button")!.props as any).onClick();
   (b.part("button")!.props as any).onClick();
   const held = kept.g.get();
   expect([rows(b), held]).toEqual([4, { orig: 2, mine: 4 }]);
-  const again = mount(PlanRows, { rule, spans: [] });
+  const again = mount(PlanRows, { rule, spans: [], send: "제출" });
   kept.g.put(held.orig, held.mine);
   expect(rows(again)).toBe(4);
+});
+
+it("사용계획서: 저장이 거절할 날짜면 제출 단추가 꺼지고, 다 맞으면 켜진다", () => {
+  vi.stubGlobal("window", new EventTarget());
+  const vals: Record<string, string[]> = { from: ["", ""], to: ["", ""] }, form = new EventTarget();
+  const el = { closest: () => form, querySelectorAll: (s: string) => vals[/name="(\w+)"/.exec(s)![1]].map((value) => ({ value })) };
+  const rule = { min: "2027-07-06", max: "2027-12-31", off: [], busy: [], limit: 2 * DAY, all: true };
+  const b = mount(PlanRows, { rule, spans: [], send: "제출" }, el), off = () => b.all().find((e) => e.props.className === "btn primary")!.props.disabled;
+  const put = (from: string, to: string) => { vals.from[0] = from; vals.to[0] = to; form.dispatchEvent(new Event("input")); return off(); };
+  expect(off()).toBe(true);
+  expect(put("2027-08-03", "2027-08-02")).toBe(true); // 거꾸로
+  expect(put("2027-08-03", "")).toBe(true); // 이틀을 모두 정해야 함
+  expect(put("2027-08-03", "2027-08-04")).toBe(false);
+  expect(put("", "")).toBe(true);
 });

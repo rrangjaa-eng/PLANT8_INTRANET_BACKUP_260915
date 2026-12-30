@@ -19,11 +19,12 @@ const SHORT = (a: ProjectAction) => (a === "manager" ? "요청" : a === "ceoCanc
  * PO 번호가 없는 프로젝트의 승인요청은 그 사유를 적는 창을 연다(사용자 결정 2026-12-31). 적었는지는 저장하는 함수가 다시 본다(setProjectFlag).
  * seen: 승인 단추가 보낼 「본 내용」 지문(repo/projects.projectSeen). proxy: 등록자가 요청할 수 없어 대신 요청하는 것
  */
-export function ProjectApprove({ p, a, seen, back, reasons, proxy }: {
-  p: { pro_num: number; project_name: string | null; po_number: string | null; round: number }; a: ProjectAction; seen: string; back: string; reasons: readonly string[]; proxy?: boolean;
+export function ProjectApprove({ p, a, seen, back, reasons, proxy, off }: {
+  p: { pro_num: number; project_name: string | null; po_number: string | null; round: number }; a: ProjectAction; seen: string; back: string; reasons: readonly string[]; proxy?: boolean; /** 지금 보낼 수 없음(팀장이 없는 팀의 승인요청) */ off?: boolean;
 }) {
   const label = PROJECT_ACTION_LABEL[a], name = (p.project_name ?? "").trim();
   const what = `「${name}」${josa(name, "을를")} `;
+  if (off) return <button className={`btn mini ${projectTone(a)}`} type="button" title={label} disabled>{SHORT(a)}</button>;
   const fields = (
     <>
       <input type="hidden" name="pro_num" value={p.pro_num} />

@@ -192,6 +192,8 @@ async function requestView(me: Member, raw: Query, st: Settings) {
     : (noPayee ? `현재 상태로는 저장되지 않습니다. ${noPayee}`
       : `저장하면 항목의 업체명으로 맞춰집니다. ${auto ? "담당자·입금 계좌(은행·계좌번호·예금주)를 새 업체 것으로 바꿔 두었으니 확인하고 저장해 주세요." : `「${payeeOf}」 이름으로 등록된 계좌가 ${distinct}개라 담당자·입금 계좌를 비워 두었습니다. 아래에서 지급할 곳을 선택해 주세요.`}`)
       + " 인쇄는 저장한 뒤에 할 수 있습니다.");
+  // 저장이 거절할 것을 화면이 이미 아는 때는 저장 단추를 끈다(까닭은 위 안내와 항목 표에 이미 보인다)
+  const saveOff = !!pickProblem || (companyChanged && !!noPayee) || (!!existing && lines.length !== lineNums.length);
   // 목록에서 뺀 옛 구분이 적힌 요청서는 그 값을 그대로 보여 준다
   // 새 요청서는 설정 목록의 첫 구분이 기본값이고, 설정에 없는 이름은 나오지 않는다(설정에서 「없음」을 지우면 여기서도 사라진다).
   // 옛 요청서에 세금 구분이 비어 있으면 예전처럼 「없음」으로 본다.
@@ -324,11 +326,11 @@ async function requestView(me: Member, raw: Query, st: Settings) {
           <div className="wide actions noprint">
             {requestable ? (
               <>
-                <ConfirmButton message={`${payeeOf} 페이먼트를 저장하고 승인요청 하시겠습니까?`} className="btn primary" name="intent" value="request">저장하고 승인요청</ConfirmButton>
-                <button className="btn" type="submit" name="intent" value="save">저장만 (임시저장)</button>
+                <ConfirmButton message={`${payeeOf} 페이먼트를 저장하고 승인요청 하시겠습니까?`} className="btn primary" name="intent" value="request" off={saveOff}>저장하고 승인요청</ConfirmButton>
+                <button className="btn" type="submit" name="intent" value="save" disabled={saveOff}>저장만 (임시저장)</button>
               </>
             ) : (
-              <button className="btn primary" type="submit" name="intent" value="save">저장</button>
+              <button className="btn primary" type="submit" name="intent" value="save" disabled={saveOff}>저장</button>
             )}
           </div>
         )}
@@ -361,9 +363,8 @@ async function requestView(me: Member, raw: Query, st: Settings) {
               <ActionForm data-item={`pay:${existing.num}`} action={savePayDue} data-keep={dueKeep(existing.num)} className="due-edit">
                 <input type="hidden" name="num" value={existing.num} />
                 <input type="hidden" name="back" value={back} />
-                <label>지급예정일 <PayDueField seen={dueSeenOf(existing)} saved={due} wish={duePrefill(existing)} /></label>
                 <FilesHold free />
-                <button className="btn small" type="submit">지급예정일 저장</button>
+                <PayDueField seen={dueSeenOf(existing)} saved={due} wish={duePrefill(existing)} title="지급예정일" save={{ action: savePayDue, className: "btn small", text: "지급예정일 저장" }} />
               </ActionForm>
             )}
           </div>

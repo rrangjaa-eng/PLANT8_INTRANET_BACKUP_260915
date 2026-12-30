@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 import { won } from "@/lib/money";
+import { groupPickProblem } from "@/lib/rules";
 
-const boxes = (formId: string) => [...document.querySelectorAll<HTMLInputElement>(`#${formId} input[type="checkbox"][name="line"]`)];
+const boxes = (formId: string) => [...document.querySelectorAll<HTMLInputElement>(`#${formId} input[type="checkbox"][name="line"]:enabled`)];
 
 /**
  * 항목을 고르는 동안 화면 아래 자리(RowToasts)에 붙어 다닌다. 「그룹페이먼트」 단추도 함께 있고, 그동안 맨 아래 단추 줄의 같은 단추는 숨긴다(CSS).
@@ -37,7 +38,7 @@ export function PickSum({ formId, rev }: { formId: string; rev: string }) {
       <span role="status">선택한 항목 <b>{s.n}건</b> · 실행가 합계 <b>{won(s.sum)}원</b>
       {s.cos.length > 1 && <span className="warn-text"> · 업체가 {s.cos.length}곳이라 묶을 수 없습니다</span>}</span>
       {s.more > 0 && <button type="button" className="btn small" onClick={all}>같은 업체 모두 선택 (+{s.more})</button>}
-      <button className="btn small primary" type="submit" form={formId} title="체크한 항목을 한 페이먼트로 묶습니다">그룹페이먼트</button>
+      <button className="btn small primary" type="submit" form={formId} disabled={!!groupPickProblem(s.cos)} title="체크한 항목을 한 페이먼트로 묶습니다">그룹페이먼트</button>
     </div>
   );
 }

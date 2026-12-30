@@ -6,7 +6,7 @@ import { idOf, qs, sp } from "@/lib/form";
 import { isLeaveKind, kindLabel, LEAVE_KINDS, type LeaveKind } from "@/lib/leaveRules";
 import { choiceOf, isAdminTeam, isCeo, teamChoices, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { leaveYears, listLeaves, type LeaveRequest } from "@/lib/repo/leave";
+import { leaveYears, listLeaves, ownShut, type LeaveRequest } from "@/lib/repo/leave";
 import { listMembers } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
@@ -32,7 +32,7 @@ export default async function LeaveAllPage({ searchParams }: { searchParams: Pro
 
 async function view(me: Member, order: readonly string[], q: Record<string, string>) {
   const now = kstYear(), admin = isAdminTeam(me);
-  const [years, members] = await Promise.all([leaveYears(), listMembers()]);
+  const [years, members, shut] = await Promise.all([leaveYears(), listMembers(), ownShut(me, me.neo_id)]);
   const year = idOf(q.year);
   const teams = teamChoices(order, [...members.map((m) => m.neo_subteam), q.team]), team = choiceOf(teams, q.team);
   const kind = isLeaveKind(q.kind ?? "") ? (q.kind as LeaveKind) : undefined, status = STATUS.find((s) => s === q.status);
@@ -59,7 +59,7 @@ async function view(me: Member, order: readonly string[], q: Record<string, stri
         <span className="f-count"><b>{list.length}건</b></span>
       </form>
       <p className="muted f-count-m">{list.length}건</p>
-      <RequestTable list={shown} me={me} who edit={admin} memo={admin} at={at} q={q} lead={lead} />
+      <RequestTable list={shown} me={me} shut={shut} who edit={admin} memo={admin} at={at} q={q} lead={lead} />
       <Pager base="/leave/all" page={page} total={list.length} per={PER} params={params} />
     </div>
   );

@@ -3,7 +3,8 @@ import { FieldName } from "@/components/FieldName";
 import { cases } from "@/lib/money";
 import { orDash } from "@/components/Dash";
 import { requireUser } from "@/lib/session";
-import { CLIENT_SORT, CLIENT_VER, clientNames, clientRenamePreview, listClients, getClient } from "@/lib/repo/masters";
+import { CLIENT_SORT, CLIENT_VER, clientNames, clientProjectCounts, clientRenamePreview, listClients, getClient } from "@/lib/repo/masters";
+import { reserveClients } from "@/lib/repo/reserve";
 import { verOf } from "@/lib/action";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
@@ -25,7 +26,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
   const me = await requireUser();
   const q = sp(await searchParams);
   const sort = parseSort(q, CLIENT_SORT);
-  const list = await listClients(q.q ?? "", sort, projectScope(me));
+  const [list, inProjects, inReserve] = await Promise.all([listClients(q.q ?? "", sort, projectScope(me)), clientProjectCounts(), reserveClients()]);
   const keep = { q: q.q, ...sortParams(sort) };
   const back = "/clients" + qs(keep);
   const sc: SortCtx = { base: "/clients", params: { q: q.q }, sort };
@@ -87,7 +88,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
                   <ActionForm data-drops={`client:${c.num}`} ver={verOf(c, CLIENT_VER)} action={removeClient}>
                     <input type="hidden" name="num" value={c.num} />
                     <input type="hidden" name="back" value={backOf(c.num, true)} />
-                    <DelButton message={`「${c.partner_name ?? ""}」 클라이언트를 삭제하시겠습니까?`} what={c.partner_name ?? "클라이언트"} />
+                    <DelButton message={`「${c.partner_name ?? ""}」 클라이언트를 삭제하시겠습니까?`} what={c.partner_name ?? "클라이언트"} off={inProjects.has(c.num) || inReserve.has(c.num)} />
                   </ActionForm>
                 </td>
               </tr>

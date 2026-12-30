@@ -284,7 +284,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
                 <input type="hidden" name="dump_ref" value={pick} />
                 <input type="hidden" name="seen" value={cutoverSeen(cut)} />
                 {editors.map((e) => <input key={e.id} type="hidden" name="editor" value={e.id} />)}
-                <label>확인: <input name="confirm" placeholder="전환" autoComplete="off" className="w80" /></label>
+                <label>확인: <input name="confirm" required pattern="\s*전환\s*" title="전환" placeholder="전환" autoComplete="off" className="w80" /></label>
                 <ConfirmButton className="btn danger" message={`예전 인트라넷 자료(${dumpWhen(pick)})로 바꿉니다. 시험으로 입력한 업무 자료(프로젝트·견적 항목·페이먼트·법인카드 사용·캘린더·리저브·연차 등)가 사라지고, 되돌릴 수 없습니다. 그대로 남는 것: ${CUTOVER_KEEP}.${editors.length ? ` 최근 ${CUTOVER_QUIET_MIN}분 안에 저장한 ${editors.map((e) => e.name).join(", ")}(${editors.length}명)도 저장이 막힙니다.` : ""} 전환을 예약할까요?`}>전환 예약</ConfirmButton>
               </p>
             )}
