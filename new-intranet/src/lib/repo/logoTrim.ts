@@ -60,7 +60,7 @@ async function trim(sent: Buffer, mime: FileMime): Promise<{ img: Buffer; w: num
     const dark = (i: number) => (255 - Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2])) * d[i * 4 + 3] / 255;
     const lossless = mime === "image/png" || (mime === "image/webp" && sent.includes("VP8L"));
     // 손실 압축은 흰 곳도 조금 얼룩진다
-    const stain = lossless ? 4 : 16;
+    const stain = lossless ? 4 : 10;
     const seen = inkBox({ left: 0, top: 0, width, height }, width, (i) => d[i * 4 + 3] > FAINT);
     let box = seen;
     if (seen && onWhite(seen, width, d, dark)) {
@@ -73,7 +73,13 @@ async function trim(sent: Buffer, mime: FileMime): Promise<{ img: Buffer; w: num
     if (size.w === width && size.h === height && orientation === 1) return { img: sent, ...size };
     const cut = () => sharp(d, { raw: { width, height, channels } }).extract(box);
     // 색을 256개로 줄여 둔 PNG 는 그대로 줄여 둔 채 저장한다(풀어 저장하면 받은 파일보다 커진다)
-    if (mime === "image/png") return { img: await cut().png({ compressionLevel: 9, palette: isPalette }).toBuffer(), ...size };
+    if (mime === "image/png") {
+      const png = (adaptiveFiltering: boolean) => cut().png({ compressionLevel: 9, palette: isPalette, adaptiveFiltering }).toBuffer();
+      // 단색은 줄 필터가 없는 쪽이, 색이 번지는 그림은 있는 쪽이 작다. 받은 파일보다 커졌을 때만 다시 저장해 작은 쪽을 쓴다
+      const plain = await png(false);
+      const tight = plain.length > sent.length ? await png(true) : plain;
+      return { img: tight.length < plain.length ? tight : plain, ...size };
+    }
     if (lossless) return { img: await cut().webp({ lossless: true }).toBuffer(), ...size };
     // 원래보다 높은 품질로 저장하면 받은 파일보다 커진다. 한도를 넘으면 품질을 낮춘다
     let img = sent;

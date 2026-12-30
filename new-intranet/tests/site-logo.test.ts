@@ -132,7 +132,7 @@ describe("업로드한 로고의 빈 여백", () => {
     await expect(send(await art(144, 36, CLEAR, 6, 5, 134, 27).png().toBuffer())).rejects.toThrow(/134×27/);
     expect(await sizeOf(await art(700, 1600, CLEAR, 50, 700, 600, 100).png().toBuffer())).toMatchObject({ w: 600, h: 100 });
   });
-  it("투명한 곳이 조금 있어도 흰 바탕이면 흰 여백을 자르고, 투명한 바탕의 흰 글씨와 흰 테두리는 그대로 둔다", async () => {
+  it("투명한 곳이 조금 있어도 흰 바탕이면 흰 여백을 자르고, 투명한 바탕의 흰 글씨와 안이 빈 흰 테두리는 그대로 둔다", async () => {
     const hole = (x: Sharp, w: number, h: number) => x.composite([
       { input: { create: { width: 600, height: 100, channels: 4, background: "#005446" } }, left: 100, top: 200 },
       { input: Buffer.from(`<svg width="${w}" height="${h}"><rect width="${w}" height="${h}" rx="40" fill="#fff"/></svg>`), blend: "dest-in" }]);
@@ -153,6 +153,11 @@ describe("업로드한 로고의 빈 여백", () => {
     expect(await sizeOf(await band("#fff").png().toBuffer())).toMatchObject({ w: 800, h: 240 });
     const jpg = await sizeOf(await band("#fff").jpeg({ quality: 90 }).toBuffer());
     expect(Math.abs(jpg.w! - 800)).toBeLessThanOrEqual(16);
+    // 손실 압축도 얼룩(10 이내)보다 진한 옅은 회색 판은 로고로 본다
+    const plate = sharp({ create: { width: 1000, height: 500, channels: 3, background: "#fff" } }).composite([
+      { input: { create: { width: 800, height: 304, channels: 3, background: "#f0f0f0" } }, left: 96, top: 96 },
+      { input: { create: { width: 600, height: 100, channels: 3, background: "#005446" } }, left: 200, top: 200 }]);
+    for (const x of [await plate.clone().webp({ quality: 80 }).toBuffer(), await plate.clone().jpeg({ quality: 80 }).toBuffer()]) expect(Math.abs((await sizeOf(x)).w! - 800)).toBeLessThanOrEqual(16);
     for (const x of [await band("#f0f0f0").png().toBuffer(), await band("#f0f0f0").jpeg({ quality: 90 }).toBuffer()]) expect((await send(x)).img.equals(x)).toBe(true);
   });
   it("질감이 있는 JPG 는 자른 뒤에도 한도 안으로 저장하고, 무손실 WebP 는 무손실로 저장한다", async () => {
@@ -165,6 +170,14 @@ describe("업로드한 로고의 빈 여백", () => {
     const x = await send(webp);
     expect(x.img.includes("VP8L")).toBe(true);
     expect([...(await sharp(x.img).removeAlpha().raw().toBuffer()).subarray(0, 3)]).toEqual([0xd0, 0x20, 0x40]);
+  });
+  it("색이 번지는 PNG 도 자른 뒤에 받은 파일보다 커지지 않는다", async () => {
+    const [w, h] = [1160, 560], d = Buffer.alloc(w * h * 4);
+    for (let i = 0; i < w * h; i++) d.set([(i % w) / 5, Math.floor(i / w) / 3, 90 + 60 * Math.sin(((i % w) + i / w) / 70), 255], i * 4);
+    const sent = await sharp(d, { raw: { width: w, height: h, channels: 4 } }).extend({ top: 20, bottom: 20, left: 20, right: 20, background: CLEAR }).png({ adaptiveFiltering: true, compressionLevel: 9 }).toBuffer();
+    const plain = await sharp(d, { raw: { width: w, height: h, channels: 4 } }).png({ compressionLevel: 9 }).toBuffer();
+    expect(plain.length).toBeGreaterThan(sent.length);
+    expect((await send(sent)).img.length).toBeLessThanOrEqual(sent.length);
   });
   it("이미지 부품이 고장 난 것은 파일 탓으로 안내하지 않는다", () => {
     const src = fs.readFileSync(path.join(ROOT, "src/lib/repo/logoTrim.ts"), "utf8");
