@@ -17,6 +17,7 @@ import { saveProject } from "./actions";
 import { carryDecide } from "./carryActions";
 import { advanceFlags, baseYearOf, carryAllowed, carryGap, carrySeen } from "@/lib/carryRules";
 import { getCarry } from "@/lib/repo/carry";
+import { cutoverDone } from "@/lib/cutover";
 import { lineSums } from "@/lib/repo/lines";
 import { won } from "@/lib/money";
 import { ConfirmButton } from "@/components/Confirm";
@@ -28,14 +29,14 @@ import { ActionForm } from "@/components/ActionForm";
 /** 프로젝트 등록·수정 공통 양식 (옛 project/write) */
 export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const mgmt = isMgmt(me);
-  const [clients, active] = await Promise.all([clientChoices(), mgmt ? activeSubteams() : Promise.resolve([] as string[])]);
+  const [clients, active, amountOnly] = await Promise.all([clientChoices(), mgmt ? activeSubteams() : Promise.resolve([] as string[]), mgmt && cutoverDone()]);
   const d = splitProjectDate(p?.project_date ?? null);
   const start = toIso(d.start);
   const end = toIso(d.end);
   // 옛 자료 중 행사일이 비었거나 날짜로 읽을 수 없는 건: 날짜를 고르지 않으면 원래 값을 그대로 둔다
   const oddDate = !!p && !start;
   const inv = p ? readInvoices(p) : null;
-  const invoices = inv ? inv.items.map((r) => ({ money: r.money, date: toIso(r.date), raw: toIso(r.date) ? "" : r.date })) : [];
+  const invoices = inv ? inv.items.map((r) => ({ money: r.money, date: toIso(r.date), raw: toIso(r.date) ? "" : r.date, issuer: r.issuer, memo: r.memo })) : [];
   const { code, rest } = listCode(p?.project_name);
   const can = !p || canEditProject(me, p);
   // 팀 선택 칸: 지금 직원이 있는 팀만 (없는 팀을 골라 아무도 못 보는 프로젝트가 생기지 않게)
@@ -53,6 +54,9 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const gap = carryGap(sums.expect, inv?.items ?? [], projYear, eventYear);
   // 줄마다 선수금 표시: 선수금 합(advanceOf, 위 이월 안내)과 같은 판단
   const advance = carriedTo && inv ? advanceFlags(inv.items, carriedTo, eventYear) : [];
+  // 담당 팀이 보는 표: 발행처·메모 열은 적은 것이 있을 때만
+  const view = (inv?.items ?? []).map(invoiceView);
+  const cols = { issuer: view.some((r) => r.issuer), note: view.some((r) => r.note) };
   const client = clients.find((c) => sameName(c.partner_id, p?.client));
   const clientGone = !!teamName(p?.client) && !client;
   return (
@@ -105,7 +109,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
             <legend>계산서 발행 (관리팀·대표만)</legend>
             {inv?.broken ? <p className="flash error">저장된 계산서 값을 읽을 수 없습니다: 「{inv.raw.slice(0, 200)}」. 아래 칸에 다시 입력해 저장해 주세요(저장하면 이 값은 아래 칸 내용으로 바뀝니다).</p> : null}
             {inv?.fromTotal ? <p className="muted">예전 인트라넷에 항목 없이 합계만 저장된 계산서라 발행일이 없는 항목 하나로 표시합니다. 발행일을 선택해 저장하면 그 항목으로 바뀝니다.</p> : null}
-            <InvoiceRows rows={invoices} advance={advance} />
+            <InvoiceRows rows={invoices} advance={advance} amountOnly={amountOnly} />
             {p && (
               <div className="inline carry-line">
                 <span>계산서 합계 <b>{won(invoiceTotal)}</b></span>
@@ -125,16 +129,16 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         )}
         {!mgmt && p && inv && seesInvoices(me, p) && (
           <fieldset className="wide">
-            <legend>계산서 발행 (조회 전용 · 입력은 관리팀·대표)</legend>
+            <legend>계산서 발행(조회 전용)</legend>
             {inv.broken ? <p className="muted">저장된 계산서 값을 읽을 수 없습니다. 관리팀에 문의해 주세요.</p>
               : !inv.items.length ? <p className="muted">발행한 계산서가 없습니다.</p>
               : (
                 <>
                 {inv.fromTotal && <p className="muted">예전 인트라넷에 합계만 저장된 계산서입니다. 금액은 전체 합계이고, 항목별 금액은 알 수 없습니다.</p>}
                 <table className="inv-view">
-                  <thead><tr><th>발행일</th><th className="n">금액</th></tr></thead>
-                  <tbody>{inv.items.map(invoiceView).map((r, i) => <tr key={i}><td>{r.date}</td><td className="n">{r.amount}{r.memo && <small className="muted">{r.memo}</small>}</td></tr>)}</tbody>
-                  <tfoot><tr><td>합계</td><td className="n">{won(invoiceTotal)}</td></tr></tfoot>
+                  <thead><tr><th>발행일</th><th className="n">금액</th>{cols.issuer && <th>발행처</th>}{cols.note && <th>메모</th>}</tr></thead>
+                  <tbody>{view.map((r, i) => <tr key={i}><td>{r.date}</td><td className="n">{r.amount}{r.memo && <small className="muted">{r.memo}</small>}</td>{cols.issuer && <td>{r.issuer}</td>}{cols.note && <td>{r.note}</td>}</tr>)}</tbody>
+                  <tfoot><tr><td>합계</td><td className="n">{won(invoiceTotal)}</td>{cols.issuer && <td />}{cols.note && <td />}</tr></tfoot>
                 </table>
                 </>
               )}

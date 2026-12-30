@@ -171,7 +171,7 @@ async function ManualTab() {
                 <tr key={p.pro_num ?? 0}>
                   <td><Link href={`/projects/${p.pro_num}/lines`}>{shownName(p.project_name)}</Link></td>
                   <td>{p.client ?? ""}</td>
-                  <td className="wrap">{p.items.length ? p.items.map((i, k) => <div key={k}>{showDate(i.date) || "날짜 없음"} · {i.money}</div>) : <span className="muted">없음</span>}</td>
+                  <td className="wrap">{p.items.length ? p.items.map((i, k) => <div key={k}>{showDate(i.date) || "날짜 없음"} · {i.money}{[i.issuer, i.memo].filter(Boolean).map((t, n) => <span key={n} className="muted"> · {t}</span>)}</div>) : <span className="muted">없음</span>}</td>
                   <td className="n">{won(sum)}</td>
                   <td className="n">{noted ? won(noted) : "-"}</td>
                   <td>{p.moved_n === 0 ? <span className="error">미이관</span> : noted === sum ? "이관 완료" : <span className="error">금액 다름</span>}</td>

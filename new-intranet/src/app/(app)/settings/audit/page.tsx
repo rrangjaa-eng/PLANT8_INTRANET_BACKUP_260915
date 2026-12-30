@@ -14,6 +14,7 @@ import { getCutover } from "@/lib/cutover";
 import { GoneOption } from "@/components/GoneOption";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
+import { extraText } from "@/lib/invoices";
 import { managerLabel } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 
@@ -22,7 +23,7 @@ export const metadata = { title: "변경 기록" };
 
 const CHIP: Record<string, string> = { 삭제: "bad", 반려: "bad", "로그인 실패": "bad", "로그인 잠김": "bad", "기록 실패": "bad", 추가: "ok", 승인: "ok" };
 /** 저장된 값을 화면의 말로: 직원의 결재 역할은 「기획2팀」이 아니라 「기획2팀 팀장」 */
-const shown = (kind: string, key: string, v: string) => (kind === "member" && key === "neo_manager" && v ? managerLabel(v) : v);
+const shown = (kind: string, key: string, v: string) => (kind === "member" && key === "neo_manager" && v ? managerLabel(v) : kind === "project" && key === "invoice_extra" ? extraText(v) : v);
 const blank = (v: string) => (v === "" ? <span className="muted">(미입력)</span> : v);
 
 export default async function AuditPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
