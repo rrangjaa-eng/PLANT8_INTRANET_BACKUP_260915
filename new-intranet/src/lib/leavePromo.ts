@@ -26,7 +26,7 @@ export const REPLY_DAYS = 10;
 /** 장부 한 줄. key: 부여 열쇠(M1~M11 · Y2027 · S2027-12-31) */
 export type PromoLot = Lot & { key: string | null };
 export type PromoSet = { grp: PromoGroup; expires: string; granted: number; left: number };
-/** 부여할 연차(leaveRules.grantsDue)가 어느 묶음인가. 부여하지 않은 묶음은 일수가 모자라므로 보내지 않는다 */
+/** 부여할 연차(leaveRules.grantsDue)가 어느 묶음인가. 아직 장부에 없는 묶음도 화면에 보이려고 쓴다 */
 export const dueSet = (g: { key: string; to: string }): Pick<PromoSet, "grp" | "expires"> => ({ grp: monthGrp(g.key) ?? "정기", expires: g.to });
 const monthGrp = (key: string | null): PromoGroup | null => { const m = /^M(\d+)$/.exec(key ?? ""); return m && (Number(m[1]) <= 9 ? "첫해 9일" : "첫해 2일"); };
 
@@ -42,7 +42,7 @@ export function promoSets(hired: string, startDate: string | null, lots: readonl
     if (m) return [{ ...l, grp: m }];
     if (!l.key?.startsWith("S") || l.to !== yearEnd) return [{ ...l, grp: "정기" }];
     const two = Math.min(l.q, late);
-    return [{ ...l, q: l.q - two, grp: "첫해 9일" as const }, { ...l, id: -l.id, q: two, grp: "첫해 2일" as const }].filter((x) => x.q > 0);
+    return [{ ...l, q: l.q - two, grp: "첫해 9일" as const }, { ...l, id: l.id + 0.5, q: two, grp: "첫해 2일" as const }].filter((x) => x.q > 0);
   });
   const { left } = settle(parts, uses), out = new Map<string, PromoSet>();
   for (const l of parts) {

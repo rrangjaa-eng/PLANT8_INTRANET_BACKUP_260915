@@ -173,7 +173,7 @@ describe("내년 연차", () => {
   it("신청 상세와 신청서: 올해와 내년을 나눠 적고, 팀장에게는 신청 뒤 남은 연차만 보인다", async (t) => {
     if (!up) return t.skip();
     const n = await ask({ at: `${y + 1}-03-03` });
-    await exec("UPDATE app_leave_request SET kind = '연차', left_q = ?, next_q = ?, next_use_q = ?, team = '__t옛팀' WHERE id = ?", [3 * DAY, 14 * DAY, DAY, n]);
+    await exec("UPDATE app_leave_request SET kind = '연차', given_q = ?, left_q = ?, next_given_q = ?, next_q = ?, next_use_q = ?, team = '__t옛팀' WHERE id = ?", [3 * DAY, 3 * DAY, 15 * DAY, 14 * DAY, DAY, n]);
     const see = async (me: Member) => (await show("one", me, {}, { id: String(n) })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     const mine = await see(staff), boss = await see(lead);
     for (const x of ["신청 뒤 내년 남은 연차 14일", "내년 남은 연차 부여", "입사일 2020.01.02", "팀 __t옛팀"]) expect(mine).toContain(x);

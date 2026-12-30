@@ -49,9 +49,9 @@ export function leaveSigns(r: Signed, turn: LeaveStep | null): SignCell[] {
 export type LeftRow = { granted: number; before: number; q: number; left: number };
 /**
  * 「남은 연차」 표. 「신청 뒤 남은 연차」는 신청한 때 저장한 left_q 그대로다: 그 뒤의 승인·취소·부여로 바뀌지 않아 언제 뽑아도 같은 신청서다.
- * 「부여」는 신청한 날 쓸 수 있던 부여(그때까지 입력된 것, 공제를 뺀 것). 부여 줄은 고치거나 지우지 않고 더하기만 하므로 나중에도 같게 센다.
+ * 「부여」도 신청한 때 left_q 와 함께 센 given_q 그대로다(공제를 뺀 것, 때가 됐지만 부여 전인 것 포함). 나중에 다시 세면 그 뒤의 입력과 규칙으로 세어 left_q 와 기준이 달라진다.
  * 「신청 전 사용」은 부여 - 이번 신청 - 남은 연차다. 다른 신청은 그 뒤 취소될 수 있어 지금 자료로 다시 세면 left_q 와 어긋난다.
- * 내년 연차를 쓰는 신청은 내년 표를 따로 센다(next_use_q·next_q). 이때 「이번 신청」은 그해 연차에서 나간 칸만이다.
+ * 내년 연차를 쓰는 신청은 내년 표를 따로 센다(next_use_q·next_given_q·next_q). 이때 「이번 신청」은 그해 연차에서 나간 칸만이다.
  * 신청한 날에 기한이 시작되지 않았거나 지난 연차에서 쓴 신청은 남은 연차를 줄이지 않아 뺄셈이 0보다 작아질 수 있다. 그때는 0으로 적는다.
  */
 export const leftRow = (granted: number, q: number, left: number): LeftRow => ({ granted, before: Math.max(0, granted - q - left), q, left });
