@@ -5,12 +5,19 @@ import { copyLine, moveLine } from "@/app/(app)/projects/lineActions";
 import { lineAnchor } from "@/lib/lineAnchor";
 import { dropAt, edgeScroll, scrollEnds, type Drop } from "@/lib/lineDrag";
 import { moveNote } from "@/lib/lineNotes";
+import { pageZoom } from "@/lib/pageZoom";
 import { LineBoard } from "./LineCells";
 import { useRowAct } from "./RowToasts";
 import { sendDone, sendToken } from "./sendOnce";
 
 /** 끄는 동안 보이는 것: 놓일 자리의 선과 「몇 번째로」. 표 상자(@container)와 「크게 보기」(zoom) 안에서는 화면 좌표가 어긋나므로 body 바로 아래에 그린다 */
 type Drag = { drop: Drop | null; x: number; y: number; line?: { top: number; left: number; width: number } };
+/** 「몇 번째로」 표시(폭 320·높이 27px까지)의 자리: 마우스 오른쪽 아래, 창 아래 끝에서는 위. 표시에는 배율이 걸려 있어 나눠 적는다 */
+function tipAt(x: number, y: number) {
+  const z = pageZoom(), h = window.innerHeight;
+  const top = y + 44 * z > h ? y - 38 * z : y + 14;
+  return { top: Math.max(0, Math.min(top, h - 30 * z)) / z, left: Math.max(0, Math.min(x + 14, window.innerWidth - 330 * z)) / z };
+}
 
 /**
  * 항목이 보이는 자리. 표가 옆으로 넘치면 창이 아니라 표 틀이 굴러간다(ScrollCue 의 data-head="inner").
@@ -153,7 +160,7 @@ export function LineMove({ pro, num, label, pos, above, below }: { pro: number; 
       {drag && createPortal(
         <>
           {drag.line && <span className="line-drop" style={drag.line} />}
-          <span className="line-drag" style={{ top: Math.max(0, Math.min(drag.y + 44 > window.innerHeight ? drag.y - 38 : drag.y + 14, window.innerHeight - 30)), left: Math.max(0, Math.min(drag.x + 14, window.innerWidth - 330)) }}>{drag.drop ? `${drag.drop.to}번째로` : "제자리"} · {label}</span>
+          <span className="line-drag" style={tipAt(drag.x, drag.y)}>{drag.drop ? `${drag.drop.to}번째로` : "제자리"} · {label}</span>
         </>, document.body)}
     </span>
   );
