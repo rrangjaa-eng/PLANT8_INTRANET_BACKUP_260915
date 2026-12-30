@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 /**
  * 누르면 단추 바로 아래에 작은 창이 뜨는 details. summary 다음의 한 칸이 창이다. 표 칸(td) 안에서는 창을 화면 기준(position: fixed)으로 띄운다.
  * 반려 사유 창(RejectBox)과 목록의 「대기」(Turn)가 같이 쓴다. 표 틀(.tbl-wrap)의 넘침 자르기 밖에 그려지므로 마지막 줄에서 열어도 잘리지 않는다.
- * 아래 공간이 모자라면 단추 위로 띄우고, 스크롤·화면 폭·「크게 보기」·메뉴 접기로 단추 자리가 바뀌면 따라간다. 휴대폰 폭의 모양은 CSS 가 맡는다.
+ * 아래 공간이 모자라면 단추 위로 띄우고, 스크롤·화면 폭·「크게 보기」·메뉴 접기·줄 정렬로 단추 자리가 바뀌면 따라간다. 휴대폰 폭의 모양은 CSS 가 맡는다.
  * 적던 사유를 다시 채우면 FormKeeper(unfold)가 연다.
  */
 export function FloatDetails({ className, children }: { className: string; children: ReactNode }) {
@@ -28,16 +28,21 @@ export function FloatDetails({ className, children }: { className: string; child
       d.style.setProperty("--pop-top", `${Math.round(top / zoom)}px`);
       d.style.setProperty("--pop-left", `${Math.round(left / zoom)}px`);
     };
+    for (const a of d.closest("tr")?.getAnimations() ?? []) a.finish(); // 올라오는 중인 줄(RiseRows)에서 열면 제자리에서 잰다
     place();
     const ro = new ResizeObserver(place);
     const box = d.querySelector(":scope > summary + *");
     if (box) ro.observe(box);
     const table = d.closest("table");
     if (table) ro.observe(table); // 메뉴를 접고 펴거나 「크게 보기」를 누르면 표 폭이 바뀌어 단추가 옮겨 간다
+    const mo = new MutationObserver(place); // 정렬하면 표 크기는 그대로인 채 줄만 옮겨 간다
+    const body = d.closest("tbody");
+    if (body) mo.observe(body, { childList: true });
     addEventListener("scroll", place, { capture: true, passive: true });
     addEventListener("resize", place);
     return () => {
       ro.disconnect();
+      mo.disconnect();
       removeEventListener("scroll", place, { capture: true });
       removeEventListener("resize", place);
     };

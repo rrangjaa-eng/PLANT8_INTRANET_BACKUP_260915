@@ -7,7 +7,7 @@ import { REFILLED, SENT } from "./ActionForm";
 import { DROPPED, markDirty, unmarkDirty } from "./dirtyForms";
 import { fieldKeys } from "@/lib/formMatch";
 import { byHand } from "./dropState";
-import { isEl, isFilter, isGet, listen, type El } from "./formDom";
+import { isBox, isEl, isFilter, isGet, listen, radios, servedOf, type El } from "./formDom";
 import { EDITED, FORM_SAVED, groupsOf, isLive, keptOf, type KeepItem, type KeptGroup } from "./keepGroup";
 import { goneText } from "./GoneOption";
 import { askOneMore } from "./oneMore";
@@ -100,10 +100,6 @@ const stale = (r: Pack) => r.fmt !== FMT || Date.now() - r.at > MAX_AGE;
 const store = (k: string, r: Pack | null): boolean => writeTab(k, r);
 
 const SKIP = new Set(["hidden", "password", "file", "submit", "button", "reset"]);
-const isBox = (type: string) => type === "checkbox";
-/** 같은 이름의 라디오 칸들. 하나만 고르는 한 칸으로 다룬다(하나씩 견주면 두 사람이 다른 것을 골랐을 때 겹친 것을 모른다) */
-const radios = (el: El) =>
-  Array.from(el.form?.elements ?? []).filter((x): x is HTMLInputElement => x instanceof HTMLInputElement && x.type === "radio" && x.name === el.name);
 const valueOf = (el: El, type: string): string | boolean =>
   isBox(type) ? (el as HTMLInputElement).checked : type === "radio" ? radios(el).find((r) => r.checked)?.value ?? "" : el.value;
 
@@ -118,17 +114,6 @@ const asSent = new WeakMap<El, string | boolean>();
 const clashes = new Map<El, () => void>();
 /** 겹친 표시를 뗀다(form 을 주면 그 폼 것만) */
 const clearClash = (form?: HTMLFormElement) => clashes.forEach((off, el) => (!form || el.form === form || !el.isConnected) && off());
-/**
- * 서버가 그려 보낸 값(HTML 에 적힌 값). 첫 화면에서만 쓴다: 화면이 다 켜지기 전에(느린 휴대폰) 적은 글자가 있으면
- * 지금 값은 이미 내 값이라, 그것을 기준값으로 적으면 저장이 거절돼 돌아왔을 때 「내가 안 고친 칸」으로 보여 적은 내용이 사라진다.
- * 이때는 아직 React 가 칸을 고치기 전이라 defaultValue 를 믿을 수 있다.
- */
-const servedOf = (el: El, type: string): string | boolean => {
-  if (isBox(type)) return (el as HTMLInputElement).defaultChecked;
-  if (type === "radio") return radios(el).find((r) => r.defaultChecked)?.value ?? "";
-  if (el instanceof HTMLSelectElement) return (Array.from(el.options).find((o) => o.defaultSelected) ?? el.options[0])?.value ?? "";
-  return el.defaultValue;
-};
 /** 첫 화면에서 한 번: 기준값을 서버가 보낸 값으로 적고, 이미 적기 시작한 폼은 적던 중으로 센다 */
 function markServed() {
   for (const form of posts()) {

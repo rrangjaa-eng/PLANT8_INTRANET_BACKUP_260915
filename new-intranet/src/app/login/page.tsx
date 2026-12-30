@@ -22,9 +22,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const ended = sessionEndText(q.expired);
   return (
     <div className="login">
+      <div className="login-back" aria-hidden="true"><SiteLogo logo={logoOf(st)} /></div>
       <ActionForm action={loginAction}>
-        {/* 회사 이름(균형-18): 예전엔 어느 화면인지 알려 주는 이름이 없었다 */}
-        <h1 className="brand"><SiteLogo logo={logoOf(st)} /> 인트라넷</h1>
+        {/* 로고만 둔다(사용자 12-30 22:14 KST). 화면 이름은 로고의 대체 글자와 탭 이름이 알려 준다 */}
+        <h1 className="brand"><SiteLogo logo={logoOf(st)} /></h1>
         {q.error && <><div className="flash error" role="alert">{q.error}</div><FlashUrl /></>}
         {!q.error && ended && (
           <div className="flash msg" role="status">

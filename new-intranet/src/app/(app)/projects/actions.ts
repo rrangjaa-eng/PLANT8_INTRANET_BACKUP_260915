@@ -19,9 +19,11 @@ import { canEditProject, isProjectReject, lockedProject, noLeaderText, projectDe
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
 import { TEAM_GONE } from "@/lib/repo/teamGate";
 import {
-  approvalLog, childCounts, copyProject, deleteProject, insertProject, NOT_SEEN, OTHER_REJECTED, projectReasonName, PROJECT_VER, projectRejectedText, rejectedByMe, REOPEN_NOTE, rejectProject, setProjectFlag, updateProject, writerGone,
+  approvalLog, childCounts, copyProject, deleteProject, eventExtraOf, insertProject, NOT_SEEN, OTHER_REJECTED, projectReasonName, PROJECT_VER, projectRejectedText, rejectedByMe, REOPEN_NOTE, rejectProject, setProjectFlag, updateProject, writerGone,
   type InvoiceItem, type Project, type ProjectInput,
 } from "@/lib/repo/projects";
+import { memberNames, readMembers, type EventExtra } from "@/lib/repo/eventExtra";
+import { readTimes } from "@/lib/eventTime";
 import { clientByCode } from "@/lib/repo/masters";
 import { copyStopNote, lineTitle } from "@/lib/repo/lines";
 import { listCode, splitCode } from "@/lib/projectCode";
@@ -83,6 +85,8 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
 
   // 옛 자료 중 행사일이 비어 있던 건을 고칠 때만 비워 둘 수 있다.
   const dates = readDates(fd, !!cur && !parseYmd(splitProjectDate(cur.project_date ?? null).start));
+  const times = readTimes(fd, !dates.end_date || dates.end_date === dates.start_date, "행사 ");
+  if (times.start_time && !dates.start_date) throw new FormError("행사 시작일을 선택해 주세요.");
 
   return {
     client: clientCode,
@@ -98,6 +102,7 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
     ...poOf(str(fd, "po_gbn", 1), text(fd, "po_number", 45, "PO 번호")),
     description: text(fd, "description", 5000, "설명"),
     common_project: commonValue(str(fd, "common_project")),
+    event: { ...times, members: readMembers(fd) },
     code,
   };
 }
@@ -157,6 +162,9 @@ function readInvoices(fd: FormData, cur: Project | undefined, amountOnly: boolea
   return out;
 }
 
+/** 변경 기록에 적을 행사 시간·참여 직원 이름 */
+const eventLog = async (x: EventExtra, c: Parameters<typeof memberNames>[1]) => ({ start_time: x.start_time, end_time: x.end_time, members: await memberNames(x.members, c) });
+
 export async function saveProject(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
@@ -191,7 +199,7 @@ export async function saveProject(fd: FormData) {
           throw new FormError(`${carry?.to_year}년으로 이월된 프로젝트입니다. 행사 시작일을 ${carry?.to_year}년 이후로 옮기면 이월이 해제되므로 관리팀만 바꿀 수 있습니다. 관리팀에 요청해 주세요.`);
         const [was, is] = extraChange(r.before?.invoice_extra, r.after?.invoice_extra);
         if (uncarry) await setCarry(cur.pro_num, null, me, c);
-        await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title, before: { ...r.before, invoice_extra: was }, after: { ...r.after, invoice_extra: is } }, c);
+        await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title, before: { ...r.before, invoice_extra: was, ...(await eventLog(eventExtraOf(r.before), c)) }, after: { ...r.after, invoice_extra: is, ...(await eventLog(eventExtraOf(r.after), c)) } }, c);
         if (uncarry)
           await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title, before: carryLog(carry), after: carryLog(undefined), note: `행사 시작일이 ${eventYear}년으로 바뀌어 이월(${carry?.to_year}년)을 해제함` }, c);
       });
@@ -210,7 +218,7 @@ export async function saveProject(fd: FormData) {
     }
     const done = (code: string) => `프로젝트를 등록했습니다. 번호 [${code}]`;
     const made = await insertProject(v, me.neo_id, invoices, undefined, async (c, neo) => {
-      await audit(me, { kind: "project", action: "추가", num: neo?.pro_num ?? 0, pro: neo?.pro_num, title: neo?.project_name ?? v.project_name, after: neo }, c);
+      await audit(me, { kind: "project", action: "추가", num: neo?.pro_num ?? 0, pro: neo?.pro_num, title: neo?.project_name ?? v.project_name, after: { ...neo, ...(await eventLog(eventExtraOf(neo), c)) } }, c);
       keepResult(done(splitCode(neo?.project_name).code), list);
     });
     redirect(withMsg(list, done(made.code)));
@@ -278,7 +286,7 @@ export async function removeProject(fd: FormData) {
       const { carry, ledger } = b.side;
       await audit(me, {
         kind: "project", action: "삭제", num: proNum, pro: proNum, title: b.project.project_name ?? "",
-        before: { ...b.project, carry_year: carry?.to_year, kept_year: carry?.kept_year, ...(ledger.length ? { ledger_rows: ledger } : {}) },
+        before: { ...b.project, carry_year: carry?.to_year, kept_year: carry?.kept_year, ...(await eventLog(b.side.event, c)), ...(ledger.length ? { ledger_rows: ledger } : {}) },
         note: lines ? `견적 항목 ${lines}건도 함께 삭제함` : undefined,
       }, c);
       for (const [i, l] of b.lines.entries())

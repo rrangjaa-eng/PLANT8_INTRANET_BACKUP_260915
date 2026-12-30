@@ -34,7 +34,9 @@ export const CUTOVER_KEEP_LIST: { label: string; tables: string[] }[] = [
   { label: "비용 분류·법인카드의 사용 중지 표시", tables: ["app_cate_off", "app_card_off"] },
   { label: "리저브 장부", tables: ["app_reserve", "app_reserve_bill", "app_reserve_use"] },
   // 행사일은 프로젝트에서 읽으므로 직접 추가한 것만. 새 인트라넷에서만 만든 프로젝트와의 연결은 전환이 푼다(repo/calendar.unlinkNativeProjects)
-  { label: "캘린더에 추가한 일정·공지·휴일", tables: ["app_calendar"] },
+  { label: "캘린더에 추가한 일정·공지·휴일", tables: ["app_calendar", "app_calendar_member"] },
+  // 표는 CUTOVER_WIPE 에 있다: 새 인트라넷에서 만든 프로젝트 것만 비운다
+  { label: "예전 인트라넷 프로젝트에 입력한 행사 시간·참여 직원", tables: [] },
 ];
 /** 화면·확인 창·전환 결과·변경 기록에 보이는 글. 따로 적지 않고 늘 위 목록에서 만든다(README 전환 표와는 tests/cutover-keep.test.ts 가 견준다) */
 export const CUTOVER_KEEP = CUTOVER_KEEP_LIST.map((x) => x.label).join(", ");
@@ -74,6 +76,9 @@ export const CUTOVER_WIPE: { table: string; label: string; where?: string; /** �
   { table: "app_project_carry", label: "이월 확정·이월 안 함" },
   { table: "app_ledger", label: "회계 원장 대조표" },
   { table: "app_invoice_extra", label: "계산서 발행처·메모" },
+  // 예전 인트라넷·구버전 프로젝트는 번호가 그대로라 전환 뒤에도 같은 행사다. 캘린더에 추가한 일정처럼 남긴다
+  { table: "app_project_time", label: "행사 시간(새 인트라넷에서 만든 프로젝트 것만)", where: nativeSql("fone_project", "pro_num") },
+  { table: "app_project_member", label: "행사 참여 직원(새 인트라넷에서 만든 프로젝트 것만)", where: nativeSql("fone_project", "pro_num") },
   { table: "app_card_return", label: "프로젝트에서 떼어 낸 법인카드 표시" },
   { table: "app_line_order", label: "바꾼 견적 항목 순서" },
   ...PAYMENT_TABLES.map((t) =>

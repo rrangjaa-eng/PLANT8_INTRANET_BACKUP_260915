@@ -5,6 +5,8 @@ import { getSettings } from "@/lib/settings";
 import { Flash } from "@/components/Flash";
 import { parseSort } from "@/lib/sort";
 import type { SortCtx } from "@/components/SortTh";
+import { RiseRows } from "@/components/RiseRows";
+import { SegTabs } from "@/components/SegTabs";
 import { LinkWait } from "@/components/LinkWait";
 import { awaitingCount } from "@/lib/repo/awaiting";
 import { CAL_PATH } from "@/lib/repo/calendar";
@@ -25,16 +27,15 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const me = await requireUser();
   const q = sp(await searchParams);
   const tabs = (n: number, cal = false) => (
-    <nav className="seg-tabs" aria-label="보기">
+    <SegTabs>
       <Link href="/inbox" aria-current={cal ? undefined : "page"}>결재 대기 {n}<LinkWait /></Link>
       <Link href={CAL_PATH} aria-current={cal ? "page" : undefined}>캘린더<LinkWait /></Link>
-    </nav>
+    </SegTabs>
   );
   if (q.tab === "cal")
     return (
       <div className="m-page inbox cal">
-        <div className="head"><h1>결재·일정</h1></div>
-        {tabs(await awaitingCount(me), true)}
+        <div className="head"><h1>결재·일정</h1>{tabs(await awaitingCount(me), true)}</div>
         <CalendarTab me={me} q={q} />
       </div>
     );
@@ -58,13 +59,14 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
     <div className="m-page inbox">
       <div className="head">
         <h1>결재·일정</h1>
+        {tabs(box.payCount + box.proCount)}
         {jumps.length > 1 && (
           <nav className="inbox-jump" aria-label="결재 종류 바로가기">
             {jumps.map((j) => <a key={j.id} className="btn" href={`#${j.id}`}>{j.label} <b>{j.n}건</b></a>)}
           </nav>
         )}
       </div>
-      {tabs(box.payCount + box.proCount)}
+      <RiseRows />
       <Flash q={q} />
       {nothing && (
         <div className="panel inbox-empty">
