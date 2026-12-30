@@ -7,7 +7,7 @@ const h = vi.hoisted(() => ({ on: true }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/settings", async (orig) => {
   const { DEFAULTS } = await import("@/lib/settingsRules"), real = await orig<typeof import("@/lib/settings")>();
-  const inMenuLock: typeof real.inMenuLock = (menu, fn) => real.inMenuLock(menu, (c) => fn(c, h.on));
+  const inMenuLock: typeof real.inMenuLock = (menu, fn, first) => real.inMenuLock(menu, (c) => fn(c, h.on), first);
   return { ...real, inMenuLock, getSettings: async () => ({ ...DEFAULTS, leaveOn: h.on }) };
 });
 

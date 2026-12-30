@@ -16,7 +16,7 @@ vi.mock("@/lib/session", async () => {
 });
 vi.mock("@/lib/settings", async (orig) => {
   const { DEFAULTS } = await import("@/lib/settingsRules"), real = await orig<typeof import("@/lib/settings")>(), st = async () => ({ ...DEFAULTS, teams: [...DEFAULTS.teams, "__t내팀"], leaveOn: true });
-  const inMenuLock: typeof real.inMenuLock = (menu, fn) => real.inMenuLock(menu, (c) => fn(c, true));
+  const inMenuLock: typeof real.inMenuLock = (menu, fn, first) => real.inMenuLock(menu, (c) => fn(c, true), first);
   return { ...real, inMenuLock, getSettings: st, readSettingsNow: st };
 });
 
@@ -111,6 +111,20 @@ describe("내년 연차 미리 신청", () => {
     await startLeave(adm, mate.neo_id, { hire_date: hire, start_date: null, lefts: [] }, bookVer(await leaveBook(mate.neo_id)), none);
     expect(balance(await leaveBook(mate.neo_id)).left).toBe(0);
   });
+  it("첫해 매월분도 때가 되면 관리팀이 부여를 누르기 전부터 센다: 연차를 신청할 수 있고 병가가 무급이 되지 않는다. 부여해도 두 번 세지 않는다", async () => {
+    await startLeave(adm, staff.neo_id, { hire_date: `${y}-02-01`, start_date: `${y}-04-15`, lefts: [{ to: `${y + 1}-01-31`, q: DAY }] }, bookVer(await leaveBook(staff.neo_id)), none);
+    const book = () => leaveBook(staff.neo_id), keys = dueOf(await book()).map((g) => g.key);
+    // 6월 15일: 5월 1일·6월 1일분이 때가 됐다. 7월 1일분은 아직 세지 않는다
+    expect([keys, balance(await book()).left]).toEqual([["M3", "M4"], 3 * DAY]);
+    const sick = await planLeave(staff, input("병가", days[0], days[1]));
+    expect(sick.parts.map((x) => [x.kind, x.q])).toEqual([["연차", 2 * DAY]]);
+    await ask(staff, input("연차", days[0], days[2]));
+    await expect(ask(staff, input("연차", days[4]))).rejects.toThrow("부족합니다");
+    const want = { granted: 3 * DAY, used: 0, waiting: 3 * DAY, left: 0 };
+    expect(balance(await book())).toEqual(want);
+    await grantLeave(adm, staff.neo_id, keys, none);
+    expect(balance(await book())).toEqual(want);
+  });
   it("내후년 날짜는 받지 않는다(12-31 사용자 결정)", async () => {
     await start(staff, 5);
     const at = workDays(`${y + 2}-01-02`, `${y + 2}-01-31`)[0];
@@ -122,7 +136,7 @@ describe("내년 연차 미리 신청", () => {
     await ask(staff, input("연차", ahead[0], ahead[n - 2]));
     const go = await Promise.allSettled([ahead[n], ahead[n + 1], ahead[n + 2]].map((d) => ask(staff, input("연차", d))));
     expect(go.filter((x) => x.status === "fulfilled")).toHaveLength(1);
-    await expect(startLeave(adm, staff.neo_id, { hire_date: `${y}-05-01`, start_date: null, lefts: [] }, bookVer(await leaveBook(staff.neo_id)), none)).rejects.toThrow("이미 신청한 내년 연차");
+    await expect(startLeave(adm, staff.neo_id, { hire_date: `${y}-05-01`, start_date: null, lefts: [] }, bookVer(await leaveBook(staff.neo_id)), none)).rejects.toThrow("이미 신청한 연차");
   });
   it("결재 대기에는 내년 날짜가 있는 신청에만 내년 남은 연차가 있다", async () => {
     await start(staff, 5);

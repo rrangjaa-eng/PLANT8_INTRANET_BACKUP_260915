@@ -1,6 +1,6 @@
 /** 연차 규칙(lib/leaveRules). 기댓값은 설계안(12-30)의 예시 그대로다 */
 import { describe, expect, it } from "vitest";
-import { DAY, daysText, LEAVE_KINDS, balanceNext, balanceNow, balanceOf, nextGrant, planOf, type LeaveFacts, clashes, grantsDue, kindLabel, leaveInput, monthGrants, monthsAfter, promoWhen, quartersOf, sendBy, settle, sickSplit, stepsOf, turnOf, usedDays, workDays, yearGrant, type Lot } from "@/lib/leaveRules";
+import { DAY, daysText, LEAVE_KINDS, balanceNext, balanceNow, balanceOf, dueLot, nextGrant, planOf, type LeaveFacts, clashes, grantsDue, kindLabel, leaveInput, monthGrants, monthsAfter, promoWhen, quartersOf, sendBy, settle, sickSplit, stepsOf, turnOf, usedDays, workDays, yearGrant, type Lot } from "@/lib/leaveRules";
 import { skippedText } from "@/lib/leaveText";
 
 const g = (hired: string, y: number) => { const x = yearGrant(hired, y); return x && x.q / DAY; };
@@ -160,6 +160,9 @@ describe("내년 연차 미리 신청(12-31 사용자 결정)", () => {
   it("부여할 일수는 1월 1일 부여와 같고, 이미 부여했으면 겹쳐 세지 않는다. 첫해 매월분은 세지 않는다", () => {
     expect(nextGrant(hired, "2027-01-01", today, new Set())).toEqual({ id: -2028, from: "2028-01-01", to: "2028-12-31", q: yearGrant(hired, 2028)!.q, legal: true });
     expect(nextGrant(hired, null, today, new Set(["Y2028"]))).toBeNull();
+    // 부여 전 줄의 번호는 정기분·매월분이 섞여도 겹치지 않는다
+    const due = grantsDue("2026-09-01", null, "2027-07-31", new Set()).map(dueLot), next = nextGrant("2026-09-01", null, "2027-07-31", new Set())!;
+    expect(new Set([...due, next].map((l) => l.id)).size).toBe(12);
     expect(nextGrant("2027-02-01", null, today, new Set())!.q).toBe(yearGrant("2027-02-01", 2028)!.q);
   });
   it("내년 날짜는 내년 것만 줄고 올해 남은 연차는 그대로다. 부여할 일수를 넘으면 받지 않는다", () => {

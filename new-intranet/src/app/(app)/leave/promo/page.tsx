@@ -14,10 +14,10 @@ import { kstTodayIso, yearOfDate } from "@/lib/dates";
 import { snapshot } from "@/lib/db";
 import { idOf, sp } from "@/lib/form";
 import { daysText } from "@/lib/leaveRules";
-import { COMPANY_DAY, daysLeft, inWindow, setName, spansOf, type PromoStep, type PromoWindow } from "@/lib/leavePromo";
+import { COMPANY_DAY, daysLeft, inWindow, mailName, setName, spansOf, type PromoStep, type PromoWindow } from "@/lib/leavePromo";
 import { dotDate, periodText } from "@/lib/leaveText";
 import { personName } from "@/lib/personName";
-import { ceoName, companyRule, gotDate, mailVer, paperPage, paperVer, paperYears, promoBoard, rowKey, sentPapers, type PromoRow, type PromoSide, type SentPaper } from "@/lib/repo/leavePromo";
+import { ceoName, companyRule, gotDate, mailing, mailVer, paperPage, paperVer, paperYears, promoBoard, rowKey, sentPapers, type PromoRow, type PromoSide, type SentPaper } from "@/lib/repo/leavePromo";
 import { requireAdminTeam } from "@/lib/session";
 import { getSettings } from "@/lib/settings";
 import { verJoin } from "@/lib/ver";
@@ -31,7 +31,6 @@ import { PickAll, SendButton } from "./SendBar";
 const AT = "/leave/promo";
 const md = (iso: string) => dotDate(iso).slice(5), to = (q: Record<string, string>) => `${AT}?${new URLSearchParams(q)}`;
 const NAME = { 1: "1차 촉구서", 2: "2차 통보서" } as const;
-const MAIL_BAD: Record<string, string> = { failed: "메일 실패", unknown: "메일 확인 안 됨", noaddr: "메일 주소 없음", nosmtp: "메일 설정 없음", off: "메일 안 보냄", "": "메일 확인 안 됨" };
 
 function When({ w, on, today }: { w: PromoWindow; on: boolean; today: string }) {
   const text = `${yearOfDate(w.from) === yearOfDate(today) ? md(w.from) : dotDate(w.from)} ~ ${md(w.by)}`;
@@ -52,14 +51,14 @@ function Side({ step, side, today }: { step: PromoStep; side: PromoSide; today: 
             <table>
               <thead><tr>
                 <th><PickAll n={ready} /></th><th className="l">이름</th><th className="l">팀</th>
-                {step === 1 ? <><th className="l">대상 연차</th><th>사용하지 않은 연차</th></> : <><th className="l">사용계획서</th><th>정하지 않은 연차</th><th className="l">{COMPANY_DAY}</th></>}<th />
+                {step === 1 ? <><th className="l">대상 연차</th><th>사용하지 않은 연차</th></> : <><th className="l">사용계획서</th><th>정하지 않은 연차</th><th className="l">{COMPANY_DAY}</th></>}<th><span className="sr">미리 보기</span></th>
               </tr></thead>
               <tbody>
                 {rows.map((r) => {
                   const k = rowKey(r), n = r.first?.days.reduce((s, d) => s + d.q, 0) ?? 0;
                   return (
                     <tr key={k}>
-                      <td><input type="checkbox" name="pick" value={`${k}|${r.seen}`} defaultChecked={r.ready} disabled={!r.ready} aria-label={`${r.name} 선택`} /></td>
+                      <td><input type="checkbox" name="pick" value={k} defaultChecked={r.ready} disabled={!r.ready} aria-label={`${r.name} 선택`} />{r.ready && <input type="hidden" name="_seen" value={`${k}|${r.seen}`} />}</td>
                       <td className="l m-title">{r.name}</td><td className="l" data-l="팀">{r.team}</td>
                       {step === 1 ? <td className="l" data-l="대상 연차">{setName(r.grp)}{r.window.to !== w.to && <span className="muted"> ~{md(r.window.by)}</span>}</td>
                         : <td className="l" data-l="사용계획서"><span className={n ? undefined : "chip danger"}>{planText(n, r.q)}</span>{r.window.to !== w.to && <span className="muted"> ~{md(r.window.by)}</span>}</td>}
@@ -79,6 +78,10 @@ function Side({ step, side, today }: { step: PromoStep; side: PromoSide; today: 
   );
 }
 
+function Mail({ p }: { p: SentPaper }) {
+  if (p.mail === "sent") return null;
+  return mailing(p) ? <span className="chip info"> 메일 보내는 중</span> : <span className={`chip ${p.mail === "off" ? "no" : "danger"}`}> {mailName(p.mail)}</span>;
+}
 function Got({ p }: { p: SentPaper }) {
   if (p.read_at) return <span className="chip yes">{md(p.read_at.slice(0, 10))} {p.read_at.slice(11)}</span>;
   return p.given_date ? <span className="chip yes">{md(p.given_date)} 종이 서명</span> : <span className="chip danger">미확인</span>;
@@ -129,12 +132,12 @@ export default async function LeavePromo({ searchParams }: { searchParams: Promi
       <div className="tbl-wrap m-cards">
         <table className="cols-leavedocs">
           <ListCols of="leavedocs" />
-          <thead><tr><th className="l">이름</th><th className="l">팀</th><th className="l">문서</th><th className="l">보낸 날</th><th className="l">받은 확인</th><th className="l">사용계획서</th><th className="l">다음 할 일</th><th /></tr></thead>
+          <thead><tr><th className="l">이름</th><th className="l">팀</th><th className="l">문서</th><th className="l">보낸 날</th><th className="l">받은 확인</th><th className="l">사용계획서</th><th className="l">다음 할 일</th><th><span className="sr">보기</span></th></tr></thead>
           <tbody>
             {sent.map((p) => (
               <tr key={p.id}>
                 <td className="l m-title">{p.name}</td><td className="l" data-l="팀">{p.team}</td><td className="l" data-l="문서">{NAME[p.step]}{p.grp !== "정기" && " (매월 1일분)"}</td>
-                <td className="l" data-l="보낸 날">{dotDate(p.sent_at!.slice(0, 10))}{p.mail !== "sent" && <span className={`chip ${p.mail === "off" ? "no" : "danger"}`}> {MAIL_BAD[p.mail]}</span>}</td>
+                <td className="l" data-l="보낸 날">{dotDate(p.sent_at!.slice(0, 10))}<Mail p={p} /></td>
                 <td className="l" data-l="받은 확인"><Got p={p} /></td><td className="l" data-l="사용계획서"><Plan p={p} /></td><td className="l" data-l="다음 할 일">{p.next || <span className="muted">없음</span>}</td>
                 <td><Link className="btn small" href={to({ year: String(year), view: String(p.id) })} scroll={false}>보기<LinkWait /></Link></td>
               </tr>
@@ -146,7 +149,7 @@ export default async function LeavePromo({ searchParams }: { searchParams: Promi
       {q.days && rule && row && (
         <CalDialog title={`${row.name} · ${COMPANY_DAY}`}>
           {flash}
-          <ActionForm action={saveCompanyDaysAction} ver={row.seen}>
+          <ActionForm data-keep={`leave-days:${rowKey(row)}`} action={saveCompanyDaysAction} ver={row.seen}>
             <input type="hidden" name="_pick" value={`${rowKey(row)}|${row.seen}`} />
             <PlanRows rule={rule} spans={spansOf(row.picked, off)} />
             <div className="actions"><Link className="btn" data-close href={home} scroll={false}>닫기</Link><button className="btn primary">저장</button></div>
@@ -159,7 +162,7 @@ export default async function LeavePromo({ searchParams }: { searchParams: Promi
           <div className="panel mt12"><PaperSheet p={look} kind="paper" off={off} stamp={stamp} /></div>
         </CalDialog>
       )}
-      {open && shown && <Look p={open.paper} shown={shown} home={home} year={year} flash={flash} today={today} />}
+      {open && shown && <Look p={open.paper} shown={shown} home={home} year={year} flash={flash} today={today} mailOn={st.mailOn} />}
       {shown && <PaperPrint {...shown} />}
       <PrintUnsaved />
     </div>
@@ -167,7 +170,7 @@ export default async function LeavePromo({ searchParams }: { searchParams: Promi
 }
 
 /** 「보기」 창: 1차·사용계획서·2차 탭, 고른 문서와 할 일 */
-function Look({ p, shown, home, year, flash, today }: { p: SentPaper; shown: Parameters<typeof PaperSheet>[0]; home: string; year: number; flash: React.ReactNode; today: string }) {
+function Look({ p, shown, home, year, flash, today, mailOn }: { p: SentPaper; shown: Parameters<typeof PaperSheet>[0]; home: string; year: number; flash: React.ReactNode; today: string; mailOn: boolean }) {
   const one = p.step === 1 ? p : p.other, two = p.step === 2 ? p : p.other, plan = shown.kind === "plan", ver = paperVer(p);
   const here = (id: number, doc?: string) => to({ year: String(year), view: String(id), ...(doc ? { doc } : {}) }), back = here(p.id, plan ? "plan" : undefined);
   const got = (x: NonNullable<typeof one>) => { const g = gotDate(x); return `${md(x.sent_at!.slice(0, 10))} 발송 · ${g ? `${md(g)} 받음` : "미확인"}`; };
@@ -181,7 +184,7 @@ function Look({ p, shown, home, year, flash, today }: { p: SentPaper; shown: Par
       <SegTabs>{docs.map((d) => d.href && <Link key={d.label} href={d.href} aria-current={d.on ? "page" : undefined} scroll={false}>{d.label}<LinkWait /></Link>)}</SegTabs>
       <div className="stats mt12">{docs.map((d) => <span key={d.label} className="stat"><span>{d.label}</span><b>{d.sub}</b></span>)}</div>
       <div className="row-actions mt12">
-        {!plan && !["sent", "off"].includes(p.mail) && <ActionForm action={remailPaper} ver={mailVer(p)}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="back" value={back} /><ConfirmButton className="btn" message={`${p.name}에게 메일을 다시 보냅니다.`}>메일 다시 보내기</ConfirmButton></ActionForm>}
+        {!plan && p.mail !== "sent" && (!mailOn || mailing(p) ? <button type="button" className="btn" disabled>메일 다시 보내기</button> : <ActionForm action={remailPaper} ver={mailVer(p)}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="back" value={back} /><ConfirmButton className="btn" message={`${p.name}에게 메일을 다시 보냅니다.`}>메일 다시 보내기</ConfirmButton></ActionForm>)}
         {p.step === 1 && p.given_date && <Link className="btn" href={`/leave/papers/${p.id}?doc=plan`}>계획서 입력<LinkWait /></Link>}
         <PrintButton label="출력" />
         {plan && (p.check_at ? <button type="button" className="btn" disabled>확인함</button>

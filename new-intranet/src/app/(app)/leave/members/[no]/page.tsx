@@ -107,11 +107,13 @@ async function view(me: Member, no: number, on: boolean, q: Record<string, strin
 
 function HireForm({ m, b }: { m: Member; b: LeaveBook }) {
   return (
-    <ActionForm data-keep={`leave-hire:${m.neo_no}`} action={saveStart} className="panel form-grid" ver={bookVer(b)}>
-      <input type="hidden" name="neo_no" value={m.neo_no} />
-      <label><FieldName req>입사일</FieldName><DateInput name="hire_date" required min="1950-01-01" max="2099-12-31" defaultValue={b.hire_date ?? ""} /></label>
-      <div className="actions wide"><button className={`btn${b.hire_date ? "" : " primary"}`} type="submit">저장</button></div>
-    </ActionForm>
+    <div className="panel">
+      <ActionForm data-keep={`leave-hire:${m.neo_no}`} action={saveStart} className="form-grid" ver={bookVer(b)}>
+        <input type="hidden" name="neo_no" value={m.neo_no} />
+        <label><FieldName req>입사일</FieldName><DateInput name="hire_date" required min="1950-01-01" max="2099-12-31" defaultValue={b.hire_date ?? ""} /></label>
+        <div className="actions wide"><button className={`btn${b.hire_date ? "" : " primary"}`} type="submit">저장</button></div>
+      </ActionForm>
+    </div>
   );
 }
 
@@ -120,20 +122,22 @@ function StartForm({ m, b, hire, today }: { m: Member; b: LeaveBook; hire: strin
   const first = addDaysIso(monthsAfter(hire, 12), -1), year = `${yearOfDate(today)}-12-31`;
   const rows = [...(first >= today && first !== year ? [{ name: "첫해 매월분", to: first }] : []), { name: "올해분", to: year }];
   return (
-    <ActionForm data-keep={`leave-start:${m.neo_no}`} action={saveStart} className="panel form-grid" ver={bookVer(b)}>
-      <h2 className="wide">시작할 때 남은 연차</h2>
-      <input type="hidden" name="neo_no" value={m.neo_no} />
-      <input type="hidden" name="hire_date" value={hire} />
-      <fieldset className="fields wide"><label><FieldName req>기준일</FieldName><DateInput name="start_date" required max={today} defaultValue={today} /></label></fieldset>
-      {rows.map((r) => (
-        <fieldset key={r.name} className="fields wide">
-          <legend>{r.name}</legend>
-          <label><FieldName req>남은 연차(일)</FieldName><input name="left_days" required inputMode="decimal" maxLength={7} placeholder="예: 11.25" /></label>
-          <label><FieldName req>사용 기한</FieldName><DateInput name="left_to" required defaultValue={r.to} /></label>
-        </fieldset>
-      ))}
-      <div className="actions wide"><button className="btn primary" type="submit">저장</button></div>
-    </ActionForm>
+    <div className="panel">
+      <ActionForm data-keep={`leave-start:${m.neo_no}`} action={saveStart} className="form-grid" ver={bookVer(b)}>
+        <h2 className="wide">시작할 때 남은 연차</h2>
+        <input type="hidden" name="neo_no" value={m.neo_no} />
+        <input type="hidden" name="hire_date" value={hire} />
+        <fieldset className="fields wide"><label><FieldName req>기준일</FieldName><DateInput name="start_date" required max={today} defaultValue={today} /></label></fieldset>
+        {rows.map((r) => (
+          <fieldset key={r.name} className="fields wide">
+            <legend>{r.name}</legend>
+            <label><FieldName req>남은 연차(일)</FieldName><input name="left_days" required inputMode="decimal" maxLength={7} placeholder="예: 11.25" /></label>
+            <label><FieldName req>사용 기한</FieldName><DateInput name="left_to" required defaultValue={r.to} /></label>
+          </fieldset>
+        ))}
+        <div className="actions wide"><button className="btn primary" type="submit">저장</button></div>
+      </ActionForm>
+    </div>
   );
 }
 
