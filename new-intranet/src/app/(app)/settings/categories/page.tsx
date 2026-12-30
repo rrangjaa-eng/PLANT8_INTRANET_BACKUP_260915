@@ -107,7 +107,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
           )}
           <div className="tbl-wrap mt8">
             <table>
-              <thead><tr><th>번호</th><th>소분류 이름 *</th><th>순서</th><th>사용 항목</th><th>상태</th><th>관리</th></tr></thead>
+              <thead><tr><th>번호</th><th>소분류 이름{fixed ? "" : " *"}</th><th>순서</th><th>사용 항목</th><th>상태</th><th>관리</th></tr></thead>
               <tbody>
                 {subs.map((x) => {
                   const lock = fixed || isFixedCate2(x.NUM);

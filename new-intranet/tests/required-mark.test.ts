@@ -76,8 +76,13 @@ describe("필수 표시", () => {
     has("app/(app)/partners/page.tsx", '사업자등록번호{edit && !edit.biz_no ? "" : " *"}');
     has("components/TaxMoney.tsx", "공급가 *");
     has("components/TaxRulesEditor.tsx", "구분 이름 *</th>");
-    has("app/(app)/settings/categories/page.tsx", "소분류 이름 *</th>");
+    has("app/(app)/settings/categories/page.tsx", '소분류 이름{fixed ? "" : " *"}</th>');
     has("components/QuoteRows.tsx", "<th>대분류 *</th><th>소분류</th><th>단가 *</th>");
+    // 휴대폰에서는 표 머리글 대신 칸의 data-l 이 이름이다
+    for (const n of ["사용일", "사용자", "업체", "금액"]) {
+      has("app/(app)/cards/CardItems.tsx", `${n} *</th>`);
+      has("app/(app)/cards/CardItems.tsx", `data-l="${n} *"`);
+    }
   });
   it("분류 칸은 필수일 때만 대분류에 * 를 붙인다", () => {
     const html = (optional: boolean) => renderToStaticMarkup(createElement(CategoryPicker, { cate1: [], cate2: [], optional }));
