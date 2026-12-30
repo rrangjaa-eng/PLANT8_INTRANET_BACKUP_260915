@@ -27,6 +27,7 @@ const ACTIONS: Record<string, Kind> = {
   "cards/master/actions saveCard": "make+edit", "cards/master/actions removeCard": "delete", "cards/master/actions toggleCard": "toggle",
   "partners/actions savePartner": "make+edit", "partners/actions removePartner": "delete", "partners/actions togglePartner": "toggle",
   "clients/actions saveClient": "make+edit", "clients/actions removeClient": "delete", "clients/actions registerClient": "make",
+  "inbox/actions saveEvent": "make+edit", "inbox/actions removeEvent": "delete",
   "ledger/actions addLedger": "make", "ledger/actions saveLedgerAll": "edit", "ledger/actions removeLedger": "delete",
   "reserve/actions saveBill": "make", "reserve/actions editBill": "edit", "reserve/actions removeBill": "delete", "reserve/actions saveReserve": "make+edit",
   "reserve/actions removeReserve": "delete", "reserve/actions saveUse": "make", "reserve/actions toggleUse": "toggle", "reserve/actions removeUse": "delete",
@@ -104,7 +105,7 @@ describe("쓰기 동작 전수 검사", () => {
     expect(of("toggle").filter((k) => !/fd\.get\("(?:stop|on|state)"\) ===/.test(bodyOf(k)))).toEqual([]);
   });
   it("(나) 지문을 받는 지우기는 STALE_DELETE 로 거절한다", () => {
-    const repo = ["members", "reserve", "lineLock", "cards", "masters", "payments", "projects"].map((x) => read(`lib/repo/${x}.ts`)).join("\n");
+    const repo = ["members", "reserve", "lineLock", "cards", "masters", "payments", "projects", "calendar"].map((x) => read(`lib/repo/${x}.ts`)).join("\n");
     const bad = of("delete").filter((k) => !(k in NO_VER)).filter((k) => {
       const b = bodyOf(k);
       if (/STALE_DELETE/.test(b)) return false;

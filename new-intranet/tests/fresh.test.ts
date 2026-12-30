@@ -15,6 +15,7 @@ import { STALE_SAVE, verOf } from "@/lib/ver";
 import { CARD_MASTER_VER, CATE1_VER, CATE2_VER, CLIENT_VER, getCard, getCate1, getCate2, getClient, getPartner, insertCard, insertCate1, insertCate2, insertPartner, PARTNER_VER, renameCate1, setCateOff, updateCard, updateCate2, updateClient, updatePartner } from "@/lib/repo/masters";
 import { PROJECT_SAVE_COLS, PROJECT_VER } from "@/lib/repo/projects";
 import { CARD_VER } from "@/lib/repo/cards";
+import { CAL_VER } from "@/lib/repo/calendar";
 import { BILL_VER, RESERVE_VER } from "@/lib/repo/reserve";
 import { deleteMember, getMemberByNo, insertMember, MEMBER_VER, PROFILE_VER, updateMember } from "@/lib/repo/members";
 import { getSettings, readSettingsNow, saveSettings, settingsVer } from "@/lib/settings";
@@ -63,6 +64,7 @@ describe("잠그고 다시 확인 — 코드 검사", () => {
     { file: "src/lib/repo/masters.ts", fn: "updateCard", table: "fone_card", ver: CARD_MASTER_VER, derived: [] },
     { file: "src/lib/repo/masters.ts", fn: "renameCate1", table: "REPORT_CATEGORY1", ver: CATE1_VER, derived: [] },
     { file: "src/lib/repo/masters.ts", fn: "updateCate2", table: "REPORT_CATEGORY2", ver: CATE2_VER, derived: [] },
+    { file: "src/lib/repo/calendar.ts", fn: "updateEvent", table: "app_calendar", ver: [...CAL_VER] as string[], derived: ["updated_at"] },
     { file: "src/lib/repo/reserve.ts", fn: "updateBill", table: "app_reserve_bill", ver: [...BILL_VER] as string[], derived: ["updated_at"] },
     { file: "src/lib/repo/reserve.ts", fn: "updateReserve", table: "app_reserve", ver: [...RESERVE_VER] as string[], derived: ["updated_at"] },
   ];
@@ -106,6 +108,7 @@ describe("잠그고 다시 확인 — 코드 검사", () => {
       "payments/request/page.tsx": /ver=\{existing \? verOf\(existing, PAYMENT_VER\)/,
       "cards/master/page.tsx": /ver=\{edit \? verOf\(edit, CARD_MASTER_VER\)/,
       "settings/categories/page.tsx": /ver=\{verOf\(sel, CATE1_VER\)\}[\s\S]*ver=\{verOf\(x, CATE2_VER\)\}/,
+      "inbox/calendar.tsx": /ver=\{ev \? calVer\(ev\)/,
       "reserve/bill/[id]/page.tsx": /ver=\{billVer\(/,
       "reserve/[id]/page.tsx": /ver=\{reserveVer\(/,
     };

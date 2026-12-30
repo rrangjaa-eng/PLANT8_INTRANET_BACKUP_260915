@@ -183,6 +183,9 @@ describe("바뀐 것만 반영", () => {
     await run(`CREATE TABLE ${D(lv, "app_member_auth")} (neo_id VARCHAR(45) PRIMARY KEY)`);
     await run(`CREATE TABLE ${D(lv, "app_payment_amount")} (pay_num INT PRIMARY KEY, supply BIGINT, tax_amount BIGINT, pay_money VARCHAR(45) NULL, tax VARCHAR(45) NULL)`);
     await run(createTableSql("app_audit_log", lv));
+    await run(createTableSql("app_calendar", lv));
+    // 관련 행사가 11(지워짐)·12(남음)인 캘린더 일정
+    await run(`INSERT INTO ${D(lv, "app_calendar")} (id, kind, title, start_date, end_date, pro_num, by_id, created_at, updated_at) VALUES (1,'일정','답사','2026-12-01','2026-12-01',11,'kim',NOW(),NOW()), (2,'일정','설치','2026-12-01','2026-12-01',12,'kim',NOW(),NOW())`);
     // 예전 인트라넷에서 지운 카드·업체에 남은 중지 표시와 나눠 둔 계좌(가리키는 곳 1은 없고 2는 있다)
     await run(`CREATE TABLE ${D(lv, "fone_card")} (num INT PRIMARY KEY)`);
     await run(`CREATE TABLE ${D(lv, "fone_partners")} (num INT PRIMARY KEY)`);
@@ -239,13 +242,16 @@ describe("바뀐 것만 반영", () => {
       { kind: "양쪽수정", tbl: "QUOTATION_LINE", pk: "1" },
       { kind: "중복의심", tbl: "QUOTATION_PAYMENT", pk: String(NATIVE_ID_START) },
     ]);
-    expect(r.tidied).toBe(9);
+    expect(r.tidied).toBe(10);
+    // 일정은 남기고 없어진 프로젝트의 연결만 푼다
+    expect(await all(`SELECT id, pro_num FROM ${D(lv, "app_calendar")} ORDER BY id`)).toEqual([{ id: 1, pro_num: null }, { id: 2, pro_num: 12 }]);
     expect(await all(`SELECT card_id n FROM ${D(lv, "app_card_off")} UNION ALL SELECT partner_num FROM ${D(lv, "app_partner_account")}`)).toEqual([{ n: 2 }, { n: 2 }]);
-    // 남아 있는 건에서 직원이 정한 값을 치운 것(12의 이월, 21의 지급예정일)은 변경 기록에도 남는다. 건째 없어진 것(11·20)은 적지 않는다
+    // 남아 있는 건에서 직원이 정한 값을 치운 것(12의 이월, 21의 지급예정일, 일정 1의 관련 행사)은 변경 기록에도 남는다. 건째 없어진 것(11·20)은 적지 않는다
     // 누른 사람이 아니라 자동 작업이다: 「최근 저장한 사람」(audit.recentEditors)에 세지 않게
     expect(await all(`SELECT DISTINCT actor_id a FROM ${D(lv, "app_audit_log")}`)).toEqual([{ a: SYSTEM_ACTOR }]);
     const notes = await all<{ kind: string; target_num: number; pro_num: number; actor_name: string; title: string; detail: string }>(`SELECT kind, target_num, pro_num, actor_name, title, detail FROM ${D(lv, "app_audit_log")} ORDER BY kind`);
     expect(notes.map((x) => ({ ...x, detail: JSON.parse(x.detail) }))).toEqual([
+      { kind: "calendar", target_num: 1, pro_num: 11, actor_name: "예전 인트라넷", title: "답사", detail: { changes: { pro_num: ["11", ""], project: ["원장 없음", ""] }, note: "예전 인트라넷에서 프로젝트가 삭제되어 관련 행사 연결을 해제함" } },
       { kind: "payment", target_num: 21, pro_num: 12, actor_name: "예전 인트라넷", title: "P.NO 21 · 나", detail: { changes: { pay_due: ["2026.12.10", ""] }, note: "반려되었거나 승인요청이 취소되어 지급예정일을 지움" } },
       { kind: "project", target_num: 12, pro_num: 12, actor_name: "예전 인트라넷", title: "이월", detail: { changes: { carry_year: ["2027", ""] }, note: "행사 시작일이 바뀌어 이월(2027년)을 지움" } },
     ]);

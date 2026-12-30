@@ -44,8 +44,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const big = jar.get("big")?.value === "1";
   const rail = railCookie === "mini" ? "mini" : "wide";
   const items = [
-    // 결재 대기는 PC 메뉴에도 둔다: 목록은 처음에 올해만 보여 주므로, 해가 바뀌면 지난 해에 올라온 결재 건을 여기서 찾는다
-    { href: "/inbox", label: "결재 대기", icon: "check" as const },
+    // 결재 대기와 캘린더는 한 메뉴에 둔다(12-30 사용자 결정). PC 메뉴에도 둔다: 목록은 처음에 올해만 보여 주므로, 해가 바뀌면 지난 해에 올라온 결재 건을 여기서 찾는다
+    { href: "/inbox", label: "결재·일정", icon: "check" as const },
     { href: "/projects", label: "프로젝트", icon: "folder" as const },
     { href: "/payments", label: "페이먼트", icon: "pen" as const },
     { href: "/cards", label: "법인카드", icon: "card" as const },
@@ -65,7 +65,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ];
   // 휴대폰 폭의 아래쪽 메뉴: 결재·조회에 쓰는 네 화면은 바로, 나머지는 「전체」에 모은다. PC 왼쪽 메뉴는 그대로다
   const tabs = [
-    { href: "/inbox", label: "결재 대기", icon: "check" as const },
+    { href: "/inbox", label: "결재·일정", icon: "check" as const },
     { href: "/projects", label: "프로젝트", icon: "folder" as const },
     { href: "/payments", label: "페이먼트", icon: "pen" as const },
     { href: "/cards", label: "법인카드", icon: "card" as const },

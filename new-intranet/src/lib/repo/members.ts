@@ -83,6 +83,7 @@ export const WORK_BY_ID: [table: string, col: string][] = [
   ["app_reserve_bill", "by_id"],
   ["app_reserve", "by_id"],
   ["app_reserve_use", "by_id"],
+  ["app_calendar", "by_id"],
   ["app_file", "by_id"],
   ["app_setting", "updated_by"],
   ["app_cutover", "requested_by"],
@@ -663,9 +664,9 @@ export async function saveOwnProfile(
  * 팀 이름 바꾸기: 팀 이름은 직원·프로젝트·법인카드에 글자로 적혀 있어, 설정의 이름만 바꾸면 옛 이름으로 적힌 자료가
  * "다른 팀 것"이 된다(그 팀 직원·팀장에게 안 보이고 팀장 결재가 건너뛰어진다). 적힌 곳을 한 번에 새 이름으로 바꾼다.
  * 설정의 팀 목록 저장과 같은 트랜잭션(c)에서 부른다: 따로 하면 한쪽만 바뀌어 권한이 반쯤 바뀐 상태가 남는다.
- * 돌려주는 값: 바꾼 건수 (직원 · 팀장 역할 · 프로젝트 · 페이먼트의 결재한 팀 · 법인카드)
+ * 돌려주는 값: 바꾼 건수 (직원 · 팀장 역할 · 프로젝트 · 페이먼트의 결재한 팀 · 법인카드 · 캘린더에 추가한 일정)
  */
-export async function renameSubteam(from: string, to: string, c: Db): Promise<{ members: number; leaders: number; projects: number; payments: number; cards: number }> {
+export async function renameSubteam(from: string, to: string, c: Db): Promise<{ members: number; leaders: number; projects: number; payments: number; cards: number; events: number }> {
   // 옛 이름과 같은 팀(roles.sameName: 앞뒤 빈칸·탭·대소문자 무시)으로 적힌 곳을 모두 바꾼다. TRIM 은 빈칸만 지워 「\t기획1팀」이 남았다
   const n = async (table: string, col: string) =>
     (await exec(`UPDATE ${table} SET ${col} = ? WHERE ${teamNameSql(col)} = ?`, [to, teamName(from)], c)).affectedRows;
@@ -676,10 +677,11 @@ export async function renameSubteam(from: string, to: string, c: Db): Promise<{ 
     [actingMember()?.neo_no ?? 0, teamName(from), teamName(from)],
     c,
   );
-  // 차례: 팀 목록 → 직원 → 프로젝트 → 페이먼트 → 법인카드. 결재 저장이 직원 줄을 먼저 잡으므로 여기서도 직원이 앞이다
+  // 차례: 팀 목록 → 직원 → 프로젝트 → 페이먼트 → 법인카드 → 캘린더 일정. 결재 저장이 직원 줄을 먼저 잡으므로 여기서도 직원이 앞이다
   const members = await n("fone_member", "neo_subteam");
   const leaders = await n("fone_member", "neo_manager");
   const projects = await n("fone_project", "subteam");
   const payments = await n("app_payment_team", "team");
-  return { members, leaders, projects, payments, cards: await n("CARD_USED", "neo_subteam") };
+  const cards = await n("CARD_USED", "neo_subteam");
+  return { members, leaders, projects, payments, cards, events: await n("app_calendar", "team") };
 }

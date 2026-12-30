@@ -19,7 +19,7 @@
    - 일부만 다시 찍기: `node manuals/src/cap/shots.js staff lead` 처럼 묶음 이름을 적는다. 이름은 `shots.js` 아래쪽에 있다.
 4. `gen.py`의 `DATE`를 새 판 날짜로 바꾸고 글을 고친다.
 5. `python3 manuals/src/gen.py manuals/src/out && node manuals/src/pdf.js "$PWD/manuals/src/out" && python3 manuals/src/sheets.py manuals/src/out`
-6. `out/rv/` 그림으로 모든 쪽을 직접 본다: 잘린 그림, 빈 쪽, 깨진 글자, 실제 직원·업체·계좌가 없는지.
+6. `out/rv/` 그림으로 모든 쪽을 직접 본다: 잘린 그림, 빈 쪽, 깨진 글자, 실제 직원·업체·계좌가 없는지. PDF를 열어 첫 쪽 목차를 누르면 그 장으로 가는지도 본다(목차 링크는 `gen.py`가 장 제목에서 저절로 만든다).
 7. `manual-plan.pdf` → `../staff.pdf`, `manual-ceo.pdf` → `../ceo.pdf`, `manual-mgmt.pdf` → `../admin.pdf`
 8. `npx vitest run tests/manual-src.test.ts`
 

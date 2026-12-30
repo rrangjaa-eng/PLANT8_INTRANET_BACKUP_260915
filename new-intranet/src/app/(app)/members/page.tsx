@@ -79,7 +79,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
       {showForm && (
         <div className="panel">
           <h2>{edit ? `${edit.neo_name} 수정` : "새 직원"}</h2>
-          <ActionForm ver={edit ? verOf(edit, MEMBER_VER) : undefined} action={saveMember} className="form">
+          <ActionForm data-item={edit ? `member:${edit.neo_no}` : undefined} ver={edit ? verOf(edit, MEMBER_VER) : undefined} action={saveMember} className="form">
             <input type="hidden" name="neo_no" value={edit?.neo_no ?? ""} />
             <input type="hidden" name="back" value={back} />
             {!edit && <Once />}
@@ -132,7 +132,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                   {onlyLeader.has(Number(m.neo_no)) ? (
                     <small className="muted">다른 {isCeo(m) ? "대표를" : "팀장을"} 정한 뒤 삭제</small>
                   ) : !recorded.has(nameKey(m.neo_id)) && (
-                    <ActionForm ver={verOf(m, MEMBER_VER)} action={removeMember}>
+                    <ActionForm data-drops={`member:${m.neo_no}`} ver={verOf(m, MEMBER_VER)} action={removeMember}>
                       <input type="hidden" name="neo_no" value={m.neo_no} />
                       <input type="hidden" name="back" value={backOf(m.neo_no, true)} />
                       <DelButton message={delMessage(m)} what={m.neo_name ?? m.neo_id} />

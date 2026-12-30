@@ -79,7 +79,7 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
           {rest > 0 && (
             <div className="panel">
               <h2>PO별 리저브 등록</h2>
-              <ActionForm ver={billTargetVer(b)} action={saveReserve} className="form-grid">
+              <ActionForm data-item={`bill:${b.id}`} ver={billTargetVer(b)} action={saveReserve} className="form-grid">
                 <Once />
                 <input type="hidden" name="bill_id" value={id} />
                 <input type="hidden" name="back" value={back} />
@@ -97,7 +97,7 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
           )}
           <div className="panel">
             <h2>계산서 수정</h2>
-            <ActionForm ver={billVer(b)} action={editBill} className="form-grid">
+            <ActionForm data-item={`bill:${b.id}`} ver={billVer(b)} action={editBill} className="form-grid">
               <input type="hidden" name="id" value={id} />
               <input type="hidden" name="back" value={back} />
               <fieldset className="fields">
@@ -122,7 +122,7 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
                 <button className="btn primary" type="submit">저장</button>
               </div>
             </ActionForm>
-            <ActionForm ver={billDeleteVer(b, list)} action={removeBill} className="actions">
+            <ActionForm data-drops={`bill:${b.id}`} ver={billDeleteVer(b, list)} action={removeBill} className="actions">
               <input type="hidden" name="id" value={id} />
               <DelButton label message={`이 계산서와 PO별 리저브 ${list.length}건을 삭제하시겠습니까?\n사용 내역이 있으면 삭제되지 않습니다.`} what="리저브 계산서" />
             </ActionForm>

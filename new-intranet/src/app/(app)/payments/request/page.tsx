@@ -295,7 +295,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
       {notes.map((n) => (
         <p key={n.label} className="pay-gap noprint" role="note"><span className="chip danger">{n.label}</span> {n.text}</p>
       ))}
-      <ActionForm ver={existing ? verOf(existing, PAYMENT_VER) : undefined} action={savePaymentAction} className="panel form-grid">
+      <ActionForm data-item={existing ? `pay:${existing.num}` : undefined} ver={existing ? verOf(existing, PAYMENT_VER) : undefined} action={savePaymentAction} className="panel form-grid">
         <input type="hidden" name="num" value={existing?.num ?? ""} />
         <input type="hidden" name="pro_num" value={p.pro_num} />
         {!existing && <Once />}
@@ -354,7 +354,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
           <div className="row-actions noprint">
             <PaymentButtons me={me} p={existing} back={back} reasons={rejectReasons} dueSaved={adminTeam ? due : undefined} />
             {paymentDueEditable(me, existing) && !paymentActions(me, existing).includes("adminApprove") && (
-              <ActionForm action={savePayDue} data-keep={dueKeep(existing.num)} className="due-edit">
+              <ActionForm data-item={`pay:${existing.num}`} action={savePayDue} data-keep={dueKeep(existing.num)} className="due-edit">
                 <input type="hidden" name="num" value={existing.num} />
                 <input type="hidden" name="back" value={back} />
                 <label>지급예정일 <PayDueField seen={dueSeenOf(existing)} saved={due} wish={duePrefill(existing)} /></label>

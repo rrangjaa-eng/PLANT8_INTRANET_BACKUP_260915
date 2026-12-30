@@ -164,6 +164,40 @@ describe("주소가 먼저 바뀌고 폼이 늦게 서는 화면 (삼-01)", () =
   });
 });
 
+describe("지운 자료에 적던 것 (12-30)", () => {
+  const edit = () => { const f = new Form("cal-edit", new Input("title", "답사")); f.dataset.item = "cal:7"; return f; };
+  const del = (drops: string) => { const f = new Form("cal-del"); f.dataset.drops = drops; return f; };
+  /** 고치던 채로 삭제를 누르고, 그 폼이 없어진 화면으로 돌아왔다 */
+  async function gone(drops: string) {
+    const f = edit(), d = del(drops), a = await start("/inbox", "tab=cal&open=7", f, d);
+    await a.type(f, "title", "적던 제목");
+    await a.send(d);
+    await show();
+    await a.go("/inbox", "tab=cal&msg=삭제했습니다.");
+    await paint();
+    const left = a.left();
+    a.leave();
+    return left;
+  }
+  it("내가 지운 자료의 수정 폼이면 알리지 않고, 다른 자료를 지운 것이면 알린다", async () => {
+    expect(await gone("cal:7")).toEqual([]);
+    expect(await gone("cal:8")).toEqual([expect.stringContaining("적던 제목")]);
+  });
+  it("한 폼에 여러 줄이 든 표는 지운 줄의 글만 잊는다", async () => {
+    const row = (n: number, v: string) => { const x = new Input(`memo_${n}`, v); x.closest = (s: string) => (s === "[data-item]" ? { dataset: { item: `ledger:${n}` } } : null); return x; };
+    const f = new Form("ledger-all", row(1, ""), row(2, "")), d = del("ledger:1"), a = await start("/ledger", "", f, d);
+    await a.type(f, "memo_1", "지울 줄");
+    await a.type(f, "memo_2", "남을 줄");
+    await a.send(d);
+    await show();
+    await a.go("/ledger", "msg=제외했습니다.");
+    await paint();
+    expect(a.left().join()).toContain("남을 줄");
+    expect(a.left().join()).not.toContain("지울 줄");
+    a.leave();
+  });
+});
+
 describe("답을 못 받은 등록 (삼-03)", () => {
   const T = "a".repeat(36);
   const bill = (date: string, once: string, memo = "") => new Form("bill-new:", new Input("_once", once, "hidden"), new Input("issue_date", date, "date"), new Input("memo", memo));

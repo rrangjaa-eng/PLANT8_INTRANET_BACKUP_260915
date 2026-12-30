@@ -178,6 +178,29 @@ const STEP = {
     for (const [q, n] of [['', 'clients'], ['?tab=each', 'each'], ['?tab=project', 'project']]) { await L.go(p, '/reserve' + q); await shot(p, 'reserve-' + n); }
     await L.go(p, '/settings#reserve'); await shot(p, 'reserve-settings', { sel: '#reserve' });
   }, PC),
+  // 캘린더: 일정·공지·휴일을 화면에서 등록하고, 보는 사람마다 찍는다
+  calendar: async () => {
+    const add = async (p, v, kind) => {
+      await L.go(p, '/inbox?tab=cal&ym=2026-12&add=1'); if (kind) await p.check(`dialog[open] input[value="${kind}"]`);
+      for (const [k, x] of Object.entries(v)) await p.fill(`dialog[open] [name=${k}]`, x);
+      await L.sub(p, 'dialog[open] button.primary'); log(await L.flash(p));
+    };
+    const see = async (p, aud) => {
+      await L.go(p, '/inbox?tab=cal&ym=2026-12'); await shot(p, 'calendar-' + aud);
+      await L.go(p, '/inbox?tab=cal&ym=2026-12&add=1'); await p.waitForSelector('dialog[open] [name=title]'); await shot(p, 'calendar-add-' + aud, { sel: 'dialog[open]' });
+    };
+    await L.as('staff3', async p => { await add(p, { title: '대리점 세미나 정산 회의', start_date: '2026-12-22', start_time: '14:00' }); }, PC);
+    await L.as('manage', async p => {
+      await add(p, { title: '연말정산 서류 제출', start_date: '2026-12-21', end_date: '2026-12-23' }, '공지');
+      await add(p, { title: '창립기념일', start_date: '2026-12-24' }, '휴일');
+      await see(p, 'admin');
+    }, PC);
+    await L.as('staff1', async p => {
+      await add(p, { title: '행사장 사전 답사', start_date: '2026-12-15', start_time: '10:00', end_time: '12:00', memo: '예시호텔 로비에서 만남' });
+      await see(p, 'plan');
+    }, PC);
+    await L.as('ceo', p => see(p, 'ceo'), PC);
+  },
   // 여러 작업을 한 뒤라 기록이 가장 많다. 계좌 열람 기록이 보이게 업체 화면을 먼저 연다.
   audit: () => L.as('manage', async p => { await L.go(p, '/partners'); await L.go(p, '/settings/audit'); await shot(p, 'audit', { full: 1 }); }),
 };

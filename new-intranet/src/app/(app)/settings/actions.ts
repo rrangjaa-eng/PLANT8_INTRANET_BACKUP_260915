@@ -219,7 +219,7 @@ export async function renameTeamAction(fd: FormData) {
       if (next === from) throw new FormError("지금 이름과 같습니다.");
       // 팀 목록은 설정 잠금을 잡은 뒤 다시 읽은 지금 값으로 만든다 (그사이 다른 관리팀이 더한 팀을 지우지 않게)
       // 적힌 이름 바꾸기·팀 목록 저장·변경 기록은 한 트랜잭션: 하나만 되면 권한이 반쯤 바뀐 상태가 남는다
-      let n = { members: 0, leaders: 0, projects: 0, payments: 0, cards: 0 };
+      let n = { members: 0, leaders: 0, projects: 0, payments: 0, cards: 0, events: 0 };
       await saveSettings((cur) => {
         if (!cur.teams.includes(from)) throw new FormError("이름을 바꿀 팀을 선택해 주세요. (그사이 팀 목록이 바뀌었으면 화면을 새로 불러와 주세요)");
         // 대소문자만 다른 이름도 같은 팀으로 본다(DB가 가리지 않음). 바꾼 뒤의 전체 목록으로 확인한다
@@ -231,9 +231,9 @@ export async function renameTeamAction(fd: FormData) {
         return { teams };
       }, me, async (c) => {
         n = await renameSubteam(from, next, c);
-        await audit(me, { kind: "setting", action: "수정", title: `팀 이름 바꾸기: ${from} → ${next}`, note: `직원 ${n.members}명, 팀장 ${n.leaders}명, 프로젝트 ${n.projects}건, 페이먼트의 결재 팀 ${n.payments}건, 법인카드 ${n.cards}건의 팀 이름을 함께 바꿨습니다.` }, c);
+        await audit(me, { kind: "setting", action: "수정", title: `팀 이름 바꾸기: ${from} → ${next}`, note: `직원 ${n.members}명, 팀장 ${n.leaders}명, 프로젝트 ${n.projects}건, 페이먼트의 결재 팀 ${n.payments}건, 법인카드 ${n.cards}건, 캘린더 일정 ${n.events}건의 팀 이름을 함께 바꿨습니다.` }, c);
       }, null);
-      redirect(to("teams", `「${from}」 팀 이름을 「${next}」${josa(next, "으로")} 바꿨습니다. 직원 ${n.members}명, 프로젝트 ${n.projects}건, 페이먼트의 결재 팀 ${n.payments}건, 법인카드 ${n.cards}건의 이름도 함께 바꿨습니다.`));
+      redirect(to("teams", `「${from}」 팀 이름을 「${next}」${josa(next, "으로")} 바꿨습니다. 직원 ${n.members}명, 프로젝트 ${n.projects}건, 페이먼트의 결재 팀 ${n.payments}건, 법인카드 ${n.cards}건, 캘린더 일정 ${n.events}건의 이름도 함께 바꿨습니다.`));
     });
   }, "/settings");
 }

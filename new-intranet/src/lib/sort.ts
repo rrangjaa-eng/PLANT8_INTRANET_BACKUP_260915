@@ -100,9 +100,9 @@ export function orderRange<T>(from: T | null, to: T | null, cmp: (a: T, b: T) =>
 export const sqlText = (col: string) => `NULLIF(${teamNameSql(col)}, '')`;
 /** "2026.09.01" · "2026-09-01" · "2026.09.01-2026.09.03"(기간은 시작일) 글자 칸을 날짜로 */
 export const sqlDate = (col: string) => {
-  const d = `LEFT(REPLACE(REPLACE(${teamNameSql(col)}, '-', '.'), '/', '.'), 10)`;
-  // 날짜 꼴일 때만 읽는다. 빈 칸·잘못 적힌 날짜를 DB 종류·설정에 따라 0000-00-00 으로 읽어 맨 앞에 오는 일이 없게 한다
-  return `CASE WHEN ${d} REGEXP '^[0-9]{4}\\\\.[0-9]{1,2}\\\\.[0-9]{1,2}$' THEN STR_TO_DATE(${d}, '%Y.%m.%d') END`;
+  // 맨 앞의 날짜 토막만 읽는다. 글자 수(10자)로 자르면 0 을 채우지 않은 기간(「2026.2.7-2026.2.9」)을 읽지 못했다.
+  // 날짜 꼴이 아니면 토막이 없어 NULL 이다: 빈 칸·잘못 적힌 날짜를 DB 종류·설정에 따라 0000-00-00 으로 읽어 맨 앞에 오는 일이 없다
+  return `STR_TO_DATE(REGEXP_REPLACE(REGEXP_SUBSTR(${teamNameSql(col)}, '^[0-9]{4}[./-][0-9]{1,2}[./-][0-9]{1,2}(?![0-9])'), '[/-]', '.'), '%Y.%m.%d')`;
 };
 /** 글자 금액을 숫자로 (규칙은 money.ts 의 storedAmount 와 한 곳) */
 export { sqlMoney } from "./money";
