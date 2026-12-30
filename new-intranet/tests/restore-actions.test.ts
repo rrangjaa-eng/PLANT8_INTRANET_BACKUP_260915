@@ -37,7 +37,6 @@ vi.mock("@/lib/session", () => ({
     at.started.push(no);
   },
   endSession: async () => void at.ended++,
-  endedBy: async () => "",
 }));
 
 import { exec, one, pool, rows } from "@/lib/db";

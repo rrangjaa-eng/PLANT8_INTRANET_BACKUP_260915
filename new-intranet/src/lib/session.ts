@@ -55,12 +55,6 @@ export async function resumeSession(neoNo: number, cut: number): Promise<string>
   }
 }
 
-/** 이 기기의 로그인이 통하지 않게 된 까닭(sessionEnd). 로그인한 적이 없으면 빈 글 */
-export async function endedBy(): Promise<string> {
-  const token = (await cookies()).get(COOKIE)?.value;
-  return token ? sessionEnd(token, secret()) : "";
-}
-
 export async function endSession() {
   (await cookies()).delete(COOKIE);
 }
@@ -95,8 +89,9 @@ export const currentUser = cache(async (): Promise<Member | null> => {
 export async function requireUser(): Promise<Member> {
   const m = await currentUser();
   if (!m) {
+    const token = (await cookies()).get(COOKIE)?.value;
     const here = safePath(stripMsg((await headers()).get("x-p8-path") ?? ""), "");
-    const ended = await endedBy();
+    const ended = token ? await sessionEnd(token, secret()) : "";
     // 새로 들어온 사람의 첫 화면(HOME)은 주소에 적지 않는다: 돌아갈 곳이 아니라 로그인 뒤 어차피 가는 곳이다
     redirect("/login" + qs({ next: here === HOME && !ended ? "" : here, expired: ended }));
   }

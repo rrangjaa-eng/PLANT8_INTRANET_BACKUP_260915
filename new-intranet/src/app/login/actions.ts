@@ -2,12 +2,13 @@
 import { audit, LOGIN_FAIL, LOGIN_LOCKED, pruneAudit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { cutSessions, LOGIN_LOCK_AT, verifyLogin } from "@/lib/repo/members";
-import { currentUser, endedBy, endSession, startSession } from "@/lib/session";
-import { ONLY_HERE, timedOut } from "@/lib/sessionEnd";
+import { currentUser, endSession, startSession } from "@/lib/session";
+import { ONLY_HERE } from "@/lib/sessionEnd";
 import { LOGOUT_ACTION } from "@/lib/auditLabels";
 import { backOf, FormError, qs, str } from "@/lib/form";
 import { ownScreen, run } from "@/lib/action";
 import { tx } from "@/lib/db";
+import { holdMemberRow } from "@/lib/actorRole";
 import { headers } from "next/headers";
 import { HOME } from "@/lib/home";
 import { deviceName } from "@/lib/deviceName";
@@ -59,18 +60,21 @@ export async function loginAction(fd: FormData) {
   }, "/login", { duringCutover: true, duringRestore: true, what: "로그인" });
 }
 
-/** 이 직원이 받은 로그인을 모두 끊는다(비밀번호를 바꿀 때와 같은 cutSessions). 끊지 못했으면 false */
+/** 로그아웃이 다른 기기를 끊는 저장을 기다리는 한도 */
+const CUT_WAIT_MS = 4_000;
+/** 이 직원이 받은 로그인을 모두 끊는다(비밀번호를 바꿀 때와 같은 cutSessions). 끊었는지 확실하지 않으면 false */
 async function cutMine(): Promise<boolean> {
   try {
     const me = await currentUser();
-    // 이미 끊긴 로그인이면 다른 기기도 함께 끊긴 것이다. 유지 시간이 지난 것이면 다른 기기에서 나중에 한 로그인이 남아 있을 수 있다
-    if (!me) return !timedOut(await endedBy());
+    // 이미 통하지 않는 로그인(끊김·시간 지남)으로는 아무도 끊지 않는다. 그 뒤 다른 기기에서 새로 한 로그인이 남아 있을 수 있다
+    if (!me) return false;
     // 다른 직원이 열어 둔 화면에서 눌렀으면 지금 로그인한 직원의 다른 기기는 건드리지 않는다
     await ownScreen(me);
     // 되살리는 동안은 적지 않는다: 적어도 되살린 자료에 덮인다. 되살리기가 끝나면 모든 직원의 로그인이 끊긴다(scripts/afterRestore.ts)
     if (await restoreHeld()) return false;
     // 끊기와 변경 기록은 한 트랜잭션: 끊지 못했는데 로그아웃 기록만 남지 않게 한다
     await tx(async (c) => {
+      await holdMemberRow(me.neo_no, c); // 직원 줄부터 잡는다(db.ts 잠그는 차례). 비밀번호를 바꾸는 저장과 거꾸로 잡으면 서로 기다린다
       await cutSessions(me.neo_id, c);
       await audit(me, { kind: "login", action: LOGOUT_ACTION, num: me.neo_no, title: `${me.neo_name} (${me.neo_id})` }, c);
     });
@@ -86,7 +90,10 @@ async function cutMine(): Promise<boolean> {
  * 무슨 일이 있어도 이 기기에서는 나간다: 공용 PC에서 나가지 못하면 안 된다. 다른 기기를 끊지 못했으면 로그인 화면이 알린다
  */
 export async function logoutAction() {
-  const all = await cutMine();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // DB 가 답하지 않아도 기다리지 않는다: 그사이 창을 닫으면 쿠키가 남는다. 늦게라도 끊기면 그대로 둔다
+  const late = new Promise<false>((r) => (timer = setTimeout(() => r(false), CUT_WAIT_MS)));
+  const all = await Promise.race([cutMine(), late]).finally(() => clearTimeout(timer));
   await endSession();
   redirect(all ? "/login" : `/login?expired=${ONLY_HERE}`);
 }
