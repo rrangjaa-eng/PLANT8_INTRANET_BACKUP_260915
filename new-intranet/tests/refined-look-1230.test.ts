@@ -112,3 +112,16 @@ describe("수익률 선", () => {
     expect(rate(100, 75, true)).not.toContain("--v");
   });
 });
+
+describe("캘린더의 모양", () => {
+  const at = css.indexOf("/* 캘린더의 모양"), look = css.slice(at, css.indexOf("/* 고르는 칸 + 「새로 등록」 */", at));
+  it("화면에서만 걸린다: 종이는 격자 그대로", () => {
+    expect(at).toBeGreaterThan(0);
+    expect(look.match(/^@media[^{]*/gm)?.map((m) => m.trim())).toEqual(["@media screen", "@media screen and (max-width: 760px)"]);
+    expect(look).not.toMatch(/^\.cal/m);
+  });
+  it("보기 단추(월별·주별·일별)의 틀은 위 탭과 같다", () => {
+    const frame = (s: string) => ["border-radius", "background", "box-shadow"].map((k) => s.match(new RegExp(`[ ;]${k}: ([^;]+);`))?.[1]);
+    expect(frame(look.match(/\.cal-view \{([^}]*)\}/)![1])).toEqual(frame(css.match(/\n\.seg-tabs \{([^}]*)\}/)![1]));
+  });
+});
