@@ -1923,7 +1923,7 @@ html[data-pop] :is(.site-note, .source-note) { display: none; }
 @media screen and (min-width: 761px) {
   @supports (zoom: 1) { :root { --big: 1.07; } :root:has(.shell[data-big]) { --big: 1.17; } } /* zoom 을 모르는 옛 브라우저는 커지지 않으므로 자리 계산도 배율 없이 */
   :is(.shell, body > :is(.toasts, .ask-dialog, .why-box, .line-drag), body > .fv :is(.fv-head, .fv-side, .fv-stage > :is(p, .fv-fail))) { zoom: var(--big); }
-  .shell { min-height: calc(100vh / var(--big)); }
+  .shell { min-height: calc(100vh / var(--big, 1)); }
 }
 /* 창이 이보다 좁으면(1366 화면의 125% 확대 = 1093px 등) 키운 만큼, 메뉴를 펼쳐 둔 사람의 표가 옆으로 밀린다. 기본 배율을 걸지 않는다. 직접 고른 「크게 보기」는 그대로 */
 @media screen and (max-width: 1270px) { :root { --big: 1; } }
