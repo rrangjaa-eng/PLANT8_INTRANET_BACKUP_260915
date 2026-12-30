@@ -14,6 +14,7 @@ import { STALE_DELETE, verOf } from "../ver";
 import { showTimes } from "../eventTime";
 import { holdActing } from "../actorRole";
 import { CAL_MEMBER, holdPicked, joined, joinedBy, memberNames, membersOf, projectTimes, PROJECT_MEMBER, saveMembers } from "./eventExtra";
+import { composeName, listCode } from "../projectCode";
 import { calKinds, editsEvent, seesEvent, type CalKind } from "../calendarRules";
 import { PLAN_DAY_NAME } from "../leavePromo";
 import { kindLabel, LEAVE_KINDS } from "../leaveRules";
@@ -25,8 +26,10 @@ import { planDaysIn } from "./leavePromo";
 /** 달력에 그리는 한 건. 다른 팀 것(dim)은 날짜 칸에 이름과 팀뿐이다: 시간·메모·관련 행사·참여 직원은 서버에서 보내지 않는다 */
 export type CalItem = {
   key: string; /** 재택은 근무하는 날이라 쉬는 날(연차·휴가)과 나눈다 */ kind: "행사" | "연차" | "재택" | CalKind; title: string; start: string; end: string; time: string;
-  /** 보여 줄 팀 이름. 우리 팀 것이면 "" */
+  /** 보여 줄 팀 이름. 우리 팀 것이면 "". 팀 색을 쓰는 관리팀·대표에게는 행사에 늘 적어 색과 이름이 함께 보인다 */
   team: string; dim: boolean;
+  /** 색을 고를 팀: 행사에만, 모든 팀을 보는 관리팀·대표에게만 */
+  hue?: string;
   /** 프로젝트 번호(행사), 신청 번호(연차) 또는 일정 번호. 열 수 없는 것이면 null */
   open: number | null;
   /** 승인 전인 연차·재택·휴가 */
@@ -63,10 +66,20 @@ const leaveItem = (me: Member, r: LeaveRequest, team: string): CalItem => ({
   time: r.start_time ? spanText(r.start_time).replace("~", "-") : "", team, dim: false, open: seesLeave(me, r) ? r.id : null, wait: r.status === "대기",
 });
 
+const NO_TEAM = "팀 없음";
+type LinkedRow = { pro_num: number; project_name: string | null; project_date: string | null; subteam: string | null; common_project: string | null };
+/** 일정에 연결한 행사들. 번호는 일정에 적어 두지 않고 여기서 그때그때 읽는다: 관련 행사를 바꾸거나 풀어도 어긋나지 않는다 */
+const linkedOf = async (nums: number[], c: Db) => new Map(nums.length ? (await rows<LinkedRow>(
+  "SELECT pro_num, project_name, project_date, subteam, common_project FROM fone_project WHERE pro_num IN (?)", [[...new Set(nums)]], c)).map((p) => [Number(p.pro_num), p] as const) : []);
+/** 연결한 행사의 이름(번호 포함)을 말해도 되는가: 볼 수 있는 프로젝트이거나, 캘린더에 이름이 보이는 것(행사일이 있는 것) */
+const nameSeen = (me: Member, p: Pick<LinkedRow, "project_date" | "subteam" | "common_project">) => canSeeProject(me, p) || !!parseYmd(splitProjectDate(p.project_date).start);
+/** 추가한 일정의 제목 앞에 관련 행사의 번호(12-31 사용자 요청). 제목에 같은 번호를 직접 적어 두었으면 그대로 */
+const numbered = (code: string, title: string) => (listCode(title).code === code ? title : composeName(code, title));
 /** 이 기간(from~to, 끝 포함)에 걸친 행사, 추가한 일정·공지·휴일, 연차·재택·휴가 */
 export async function listCalendar(me: Member, from: string, to: string, c: Db = pool()): Promise<CalItem[]> {
   const mine = roleOf(me).team;
-  const shown = (team: string) => (mine && sameName(roleTeam(team), mine) ? "" : roleTeam(team) || "팀 없음");
+  const real = (team: string) => roleTeam(team) || NO_TEAM;
+  const shown = (team: string) => (mine && sameName(roleTeam(team), mine) ? "" : real(team));
   const s = sqlDate("project_date"), e = eventEndSql("project_date");
   const pros = await rows<{ pro_num: number; project_name: string | null; project_date: string | null; subteam: string | null; common_project: string | null }>(
     `SELECT pro_num, project_name, project_date, subteam, common_project FROM fone_project
@@ -76,17 +89,18 @@ export async function listCalendar(me: Member, from: string, to: string, c: Db =
   const added = await rows<CalRow>(`SELECT ${COLS} FROM app_calendar WHERE start_date <= ? AND end_date >= ? ORDER BY id`, [to, from], c);
   const times = await projectTimes(pros.map((p) => p.pro_num), c);
   const myPros = await joinedBy(PROJECT_MEMBER, me.neo_id, c), myEvents = await joinedBy(CAL_MEMBER, me.neo_id, c);
+  const linked = await linkedOf(added.flatMap((x) => (x.kind === "일정" && x.pro_num ? [Number(x.pro_num)] : [])), c);
   const items: CalItem[] = [];
   for (const p of pros) {
     const d = parseYmd(splitProjectDate(p.project_date).start);
     if (!d) continue;
     const start = isoOf(d), last = eventEndIso(p.project_date) ?? start, see = canSeeProject(me, p), clear = see || myPros.has(Number(p.pro_num));
     const t = clear ? times.get(Number(p.pro_num)) : undefined;
-    items.push({ key: `p${p.pro_num}`, kind: "행사", title: p.project_name || `#${p.pro_num}`, start, end: last < start ? start : last, time: t ? showTimes(t.start_time, t.end_time) : "", team: shown(p.subteam ?? ""), dim: !clear, open: see ? p.pro_num : null });
+    items.push({ key: `p${p.pro_num}`, kind: "행사", title: p.project_name || `#${p.pro_num}`, start, end: last < start ? start : last, time: t ? showTimes(t.start_time, t.end_time) : "", ...(isMgmt(me) ? { team: real(p.subteam ?? ""), hue: real(p.subteam ?? "") } : { team: shown(p.subteam ?? "") }), dim: !clear, open: see ? p.pro_num : null });
   }
   for (const x of added) {
-    const see = seesEvent(me, x, myEvents.has(Number(x.id)));
-    items.push({ key: `e${x.id}`, kind: x.kind, title: x.title, start: x.start_date, end: x.end_date, time: see ? showTimes(x.start_time, x.end_time) : "", team: x.kind === "일정" ? shown(x.team) : "", dim: !see, open: see ? x.id : null });
+    const see = seesEvent(me, x, myEvents.has(Number(x.id))), p = see && x.kind === "일정" && x.pro_num ? linked.get(Number(x.pro_num)) : undefined;
+    items.push({ key: `e${x.id}`, kind: x.kind, title: numbered(p && nameSeen(me, p) ? listCode(p.project_name).code : "", x.title), start: x.start_date, end: x.end_date, time: see ? showTimes(x.start_time, x.end_time) : "", team: x.kind === "일정" ? shown(x.team) : "", dim: !see, open: see ? x.id : null });
   }
   if ((await getSettings(c)).leaveOn) {
     for (const r of await leavesIn(from, to, c)) if (onCalendar(me, r)) items.push(leaveItem(me, r, shown(r.team)));
@@ -123,11 +137,9 @@ const labelOf = (p: { pro_num: number; project_name: string | null; project_date
  * 볼 수 없는 프로젝트의 이름은 캘린더에 이름이 보이는 것(행사일이 있는 것)만 말한다. 공지에 연결한 행사는 모든 팀이 본다
  */
 export async function linkedProject(num: number, me: Member, c: Db = pool()): Promise<{ label: string; see: boolean } | null> {
-  const p = await one<{ pro_num: number; project_name: string | null; project_date: string | null; subteam: string | null; common_project: string | null }>(
-    "SELECT pro_num, project_name, project_date, subteam, common_project FROM fone_project WHERE pro_num = ?", [num], c);
+  const p = (await linkedOf([num], c)).get(num);
   if (!p) return null;
-  const see = isMgmt(me) || canSeeProject(me, p);
-  return { label: see || parseYmd(splitProjectDate(p.project_date).start) ? labelOf(p) : `#${p.pro_num}`, see };
+  return { label: nameSeen(me, p) ? labelOf(p) : `#${p.pro_num}`, see: canSeeProject(me, p) };
 }
 /** 변경 기록에 적을 내용: 저장한 칸과 관련 행사 이름(번호만으로는 무엇인지 알 수 없고, 프로젝트가 지워지면 찾을 수도 없다) */
 export async function calLog({ kind, title, start_date, end_date, start_time, end_time, pro_num, memo, members = [] }: Omit<CalInput, "members"> & { members?: string[] }, c: Db) {

@@ -5,7 +5,7 @@
  *     참여 직원으로 고른 사람에게는 다른 팀 것도 시간·참여 직원·메모까지 그대로 보인다. 프로젝트를 여는 권한과 수정·삭제는 그대로다.
  *   - 수정·삭제: 일정은 같은 팀 모두와 관리팀, 공지는 관리팀·대표, 휴일은 관리팀.
  */
-import { isAdminTeam, isCeo, isMgmt, roleOf, sameId, sameName, type Member } from "./roles";
+import { isAdminTeam, isCeo, isMgmt, MGMT_SUBTEAMS, NO_SUBTEAM, roleOf, sameId, sameName, type Member } from "./roles";
 import { addDaysIso, isoOf, parseYmd, yearInRange, YEAR_MAX, YEAR_MIN } from "./dates";
 import { weekday } from "./holidays";
 
@@ -23,6 +23,24 @@ const mineOf = (m: Member, e: { team: string; by_id: string }) => (e.team ? same
 export const seesEvent = (m: Member, e: CalOwner, joined = false) => e.kind !== "일정" || isMgmt(m) || mineOf(m, e) || joined;
 /** 수정·삭제할 수 있는가 */
 export const editsEvent = (m: Member, e: CalOwner) => (e.kind === "일정" ? isAdminTeam(m) || mineOf(m, e) : calKinds(m).includes(e.kind));
+
+/** 팀 색의 수(globals.css 의 --team-1 ~ --team-8 과 같다, tests/calendar-team-color.test.ts 가 견준다). 팀이 더 많으면 처음 색부터 다시 쓴다 */
+export const TEAM_TONES = 8;
+/**
+ * 관리팀·대표의 캘린더에서 쓰는 팀 색의 번호(12-31 사용자 요청). 시스템 설정 「팀 목록」의 차례로 정해 이름을 바꿔도 색이 그대로다.
+ * 대표·관리팀은 "m", 팀이 없거나(「현재없음」도) 목록에서 뺀 팀은 "x"
+ */
+export function teamTone(teams: readonly string[], team: string): string {
+  const i = sameName(team, NO_SUBTEAM) ? -1 : teams.findIndex((t) => sameName(t, team));
+  return i >= 0 ? String((i % TEAM_TONES) + 1) : MGMT_SUBTEAMS.some((t) => sameName(t, team)) ? "m" : "x";
+}
+/** 색 안내에 적을 팀: 보고 있는 기간에 나오는 팀만, 설정 차례대로. 목록에 없는 팀은 뒤에 */
+export function teamsShown(teams: readonly string[], names: readonly (string | undefined)[]): string[] {
+  const order = [...teams, ...MGMT_SUBTEAMS], at = (t: string) => { const i = order.findIndex((o) => sameName(o, t)); return i < 0 ? order.length : i; };
+  const out: string[] = [];
+  for (const n of names) if (n && !out.some((x) => sameName(x, n))) out.push(n);
+  return out.sort((a, b) => at(a) - at(b) || a.localeCompare(b));
+}
 
 /** 주소의 달 "2027-02". 모양이 아니거나 받아들이는 해 밖이면 오늘의 달 */
 export function monthOf(v: string | undefined, today: string): string {

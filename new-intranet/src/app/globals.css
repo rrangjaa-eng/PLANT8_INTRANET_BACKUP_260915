@@ -82,6 +82,18 @@
   --put: #f8fafd;         /* 증빙을 끌어다 놓는 칸 */
   --put-line: #b4c6e0;
   --put-mark: #e3ecf9;    /* 증빙 칸의 클립 그림 바탕 */
+  --added: #d6c3f7; --added-on: #46298a; --added-edge: #8f73cf; /* 캘린더에 직접 추가한 일정(보라). 팀 색·재택과 겹치지 않게 한다 */
+  /* 캘린더의 팀 색(바탕·글자). 관리팀·대표 화면에서 시스템 설정 「팀 목록」의 차례로 쓴다(calendarRules.teamTone). 6~8은 1~3을 진하게 한 것 */
+  --team-1: #c4d5fa; --team-1-on: #1f4482; /* 파랑 */
+  --team-2: #f7ced9; --team-2-on: #6d3344; /* 분홍 */
+  --team-3: #a9e0d8; --team-3-on: #17504c; /* 청록 */
+  --team-4: #dbe9a6; --team-4-on: #46531c; /* 연두 */
+  --team-5: #ade0f7; --team-5-on: #154d69; /* 하늘 */
+  --team-6: #93b3ea; --team-6-on: #142f5f;
+  --team-7: #e6a5b7; --team-7-on: #522333;
+  --team-8: #aecb72; --team-8-on: #33450f;
+  --team-m: #c9cfd6; --team-m-on: #363e47; /* 대표·관리팀 */
+  --team-x: #f3f5f6; --team-x-on: #4d5963; /* 팀 없음, 목록에서 뺀 팀 */
   --stamp: #b8433a;       /* 결재란 도장(화면·종이 같은 색) */
   /* 표 줄 밑선(화면에는 세로선이 없다). 입력 표는 아래 .lines-tbl 묶음에서 한 단계 진하게. 종이는 @media print 에서 격자 색으로 되돌린다 */
   --cell: #edf0f4; --cell-th: transparent; --cell-grp: #e6ebf0; --cell-total: transparent; --cell-done: #edf0f4;
@@ -1688,9 +1700,28 @@ dialog:not([open]) { display: none; }
 .cal-bar { display: flex; align-items: center; gap: 6px; }
 .inbox .cal-bar h2 { display: block; margin: 0; min-width: 84px; text-align: center; font-size: var(--f-title); font-variant-numeric: tabular-nums; }
 .cal-key { display: inline-flex; gap: 12px; margin: 0 6px 0 auto; color: var(--muted); }
+.cal-key, .cal-key .teams { flex-wrap: wrap; row-gap: 0; justify-content: flex-end; }
+.cal-key .teams { display: flex; column-gap: 12px; }
+@media screen { .cal-bar > * { flex: none; } .cal-bar h2 { white-space: nowrap; } .cal-bar > .cal-key { flex: 0 1 auto; min-width: 0; } .cal-key .teams { flex: 1 1 0; min-width: 0; max-height: var(--l18); overflow: hidden; } } /* 자리가 모자라면 색 안내만 줄어든다. 팀이 많아도 팀 이름은 한 줄(창이 1100px보다 좁으면 다른 안내와 두 줄이 될 수 있다): 이 줄이 두 줄이 되면 달력이 줄어 보이는 일정이 준다. 팀 이름은 행사마다 적혀 있다 */
+@media screen and (min-width: 761px) and (max-width: 900px) { .cal-bar { flex-wrap: wrap; } .cal-bar > .cal-key { order: 1; flex: 1 1 100%; margin: 0; } .cal-bar > .primary { margin-left: auto; } } /* 좁은 창: 색 안내는 다음 줄 하나로 */
 .cal-key i { display: inline-block; width: 12px; height: 12px; margin-right: 4px; vertical-align: -2px; border: 1px solid transparent; border-radius: var(--r-s); }
 .cal-pro { background: var(--act-soft); color: var(--act-dark); }
-.cal-ev.cal-add, .cal-key .cal-add { background: var(--surface); color: var(--ink); border-color: var(--btn-line); }
+.cal-ev.cal-add, .cal-ev.at.cal-add, .cal-key .cal-add { background: var(--added); color: var(--added-on); border-color: var(--added-edge); } /* 직접 추가한 일정: 흰 바탕은 눈에 안 띄어(사용자 지적 12-31) 어느 팀 색에도 없는 보라로 채우고 선을 두른다 */
+.cal-ev.cal-add .t { color: inherit; }
+/* 관리팀·대표에게 보이는 행사의 팀 색(사용자 요청 12-31) */
+.cal-t1 { --team: var(--team-1); --team-on: var(--team-1-on); }
+.cal-t2 { --team: var(--team-2); --team-on: var(--team-2-on); }
+.cal-t3 { --team: var(--team-3); --team-on: var(--team-3-on); }
+.cal-t4 { --team: var(--team-4); --team-on: var(--team-4-on); }
+.cal-t5 { --team: var(--team-5); --team-on: var(--team-5-on); }
+.cal-t6 { --team: var(--team-6); --team-on: var(--team-6-on); }
+.cal-t7 { --team: var(--team-7); --team-on: var(--team-7-on); }
+.cal-t8 { --team: var(--team-8); --team-on: var(--team-8-on); }
+.cal-tm { --team: var(--team-m); --team-on: var(--team-m-on); }
+.cal-tx { --team: var(--team-x); --team-on: var(--team-x-on); }
+.cal-team { --team-edge: color-mix(in srgb, var(--team-on) 55%, var(--team)); }
+.cal-pro.cal-team { background: var(--team); color: var(--team-on); }
+.cal-ev.cal-team .t { color: inherit; }
 .cal-note { background: var(--warn-soft); color: var(--ink); }
 .cal-dim { background: var(--off-bg); color: var(--off-fg); }
 .cal-leave { background: color-mix(in srgb, var(--ok-text) 18%, var(--surface)); color: var(--ok-text); }
@@ -1735,7 +1766,6 @@ dialog:not([open]) { display: none; }
 .cal-ev.at { position: absolute; margin: 0; padding: 0 5px; box-sizing: border-box; border-color: var(--surface); }
 .cal-ev.at { display: block; white-space: normal; overflow-wrap: anywhere; line-height: var(--l16); }
 .cal-ev.at.thin .t { display: none; } /* 셋 이상 겹쳐 좁으면 이름만: 시각은 놓인 자리로 보인다 */
-.cal-ev.at.cal-add { border-color: var(--btn-line); }
 .cal-more { min-width: 0; margin: 0 4px; padding: 0 7px; overflow: hidden; white-space: nowrap; line-height: var(--l20); color: var(--muted); }
 @media screen { .cal-more.week { display: block; z-index: var(--z-cell); } .cal-ev.over { display: none; } .cal-all { grid-template-rows: repeat(var(--fit), var(--ev-h)); } }
 @media print { .cal-hours .col { -webkit-print-color-adjust: exact; print-color-adjust: exact; } } /* 시간 줄은 바탕으로 그려, 바탕을 빼고 찍어도 남게 한다 */
@@ -1840,7 +1870,8 @@ fieldset[disabled] .po-pick :is(button, .po-head > label:not(:has(:checked))) { 
   .cal-ev { height: 5px; margin: 1px 2px; padding: 0; border: 0; box-sizing: border-box; pointer-events: none; }
   .cal-ev > * { display: none; }
   .cal-ev.cal-pro { background: var(--act); }
-  .cal-ev.cal-add { background: var(--surface); border: 1px solid var(--act); }
+  .cal-ev.cal-add { background: var(--added-edge); }
+  .cal-ev.cal-pro.cal-team { background: var(--team-edge); } /* 가는 막대는 옅은 색이 안 보여 진하게 */
   .cal-ev.cal-note { border: 1px solid var(--field-on); }
   .cal-ev.cal-dim { background: var(--btn-line); }
   .cal-ev.cal-leave { background: var(--ok-text); }
@@ -1853,6 +1884,9 @@ fieldset[disabled] .po-pick :is(button, .po-head > label:not(:has(:checked))) { 
   .cal-list .r { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 8px; align-items: center; min-height: var(--touch); padding: 6px 0; border-top: 1px solid var(--line); box-sizing: border-box; font-size: var(--f-m); color: var(--ink); overflow-wrap: anywhere; }
   .cal-list .r :is(.t, .tm) { color: var(--muted); font-size: var(--f-body); }
   .cal-list .r .tm { display: block; }
+  .cal-list .dot { display: inline-block; width: 10px; height: 10px; margin-right: 5px; vertical-align: -1px; border-radius: var(--r-s); }
+  .cal-list .dot.cal-add { background: var(--added-edge); }
+  .cal-list .dot.cal-pro { background: var(--team-edge); } /* 위 달력의 막대와 같은 색 */
   .cal-list .r b { font-weight: 600; }
   .cal-list .r.dim b { font-weight: 400; color: var(--off-fg); }
   .cal-dialog .actions .btn { flex: 1; }
@@ -1874,7 +1908,7 @@ fieldset[disabled] .po-pick :is(button, .po-head > label:not(:has(:checked))) { 
   .cal-day.now .d { font-weight: 700; box-shadow: var(--sh-today); }
   .cal-ev { border-radius: var(--r-bar); transition: box-shadow .2s; }
   .cal-key i { border-radius: var(--r-s); }
-  .cal-ev.cal-add, .cal-ev.at.cal-add, .cal-key .cal-add { border-color: transparent; box-shadow: var(--sh-lift); }
+  .cal-ev.cal-pro.cal-tx, .cal-key .cal-tx { border-color: var(--btn-line); } /* 옅은 회색이라 끝이 보이게 */
   .cal-dim { border-color: var(--line); } /* 오늘 칸 위에서도 막대의 끝이 보이게 */
   a.cal-ev:hover { box-shadow: var(--sh-over); text-decoration: none; }
 }
@@ -1886,7 +1920,6 @@ fieldset[disabled] .po-pick :is(button, .po-head > label:not(:has(:checked))) { 
   .inbox .cal-bar h2:has(.y) { font-size: var(--f-input); } /* 주별·일별 제목이 길어도 「일정 추가」가 한 줄에 */
   .cal-dow { border-bottom: 0; }
   .cal-ev { border-radius: var(--r-s); }
-  .cal-ev.cal-add { border-color: var(--act); box-shadow: none; }
 }
 /* 고르는 칸 + 「새로 등록」 */
 .pick-add { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } /* 칸이 좁으면 단추가 아래로 내려가 이름이 가려지지 않는다 */
