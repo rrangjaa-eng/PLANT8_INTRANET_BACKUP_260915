@@ -14,10 +14,11 @@ import { cutoverDone } from "@/lib/cutover";
 import { won } from "@/lib/money";
 import type { Member } from "@/lib/roles";
 import { parseYmd, isoOf } from "@/lib/dates";
-import { removalEffect, RESERVE_MAX, USE_KINDS, USE_STATES, type UseKind, type UseState } from "@/lib/reserveRules";
+import { removalEffect, RESERVE_MAX, SAME_OK, USE_KINDS, USE_STATES, type UseKind, type UseState } from "@/lib/reserveRules";
 import {
   addReserve, addUse, deleteBill, deleteReserve, deleteUse, fixUse, getReserve, insertBill, needBill, needReserve, sameInvoiceLine, setUseState, updateBill, updateReserve,
   type Bill, type BillInput, type Reserve, type ReserveInput,
+  getBill, listReserves,
 } from "@/lib/repo/reserve";
 
 const money = (fd: FormData, k: string, label: string, min = 1) => intOf(fd.get(k), label, { min, max: RESERVE_MAX });
@@ -45,6 +46,10 @@ function reserveOf(fd: FormData): ReserveInput {
 const billWas = (b: Bill) => ({ client_num: b.client_num, issue_date: b.issue_date, total: b.total, memo: b.memo, moved_from: b.moved.pro_num });
 const reserveWas = (r: Reserve) => ({ po_no: r.po_no, amount: r.amount, from_pro_num: r.from_pro_num, memo: r.memo });
 
+/** 저장 안내. 전환 뒤에는 이관·전환한 금액이 프로젝트 계산서 항목에 없으므로, 여기서 줄인 만큼은 어디에도 남지 않는다는 것을 알린다 */
+const cutNote = async (less: number, pro: number | null | undefined, c: Db) =>
+  less > 0 && pro && (await cutoverDone(c)) ? `저장했습니다. 줄인 ${won(less)}원이 프로젝트 매출이면 그 프로젝트의 계산서 항목에 입력해 주세요.` : "저장했습니다.";
+
 /** 계산서 1장과 첫 PO별 리저브 등록 → 그 계산서 화면으로 */
 export async function saveBill(fd: FormData) {
   return run(fd, async () => {
@@ -56,7 +61,7 @@ export async function saveBill(fd: FormData) {
       await audit(me, { kind: "reserve", action: "추가", num: billId, pro: b.moved_from, title: "리저브 계산서", after: b }, c);
       await audit(me, { kind: "reserve", action: "추가", num: ids[0], pro: r.from_pro_num, title: `PO별 리저브 ${r.po_no}`.trim(), after: { bill_id: billId, ...r } }, c);
       keepResult("등록했습니다.", `/reserve/bill/${billId}`);
-    });
+    }, str(fd, SAME_OK, 20000));
     redirect(withMsg(`/reserve/bill/${id}`, "등록했습니다."));
   }, "/reserve/new");
 }
@@ -68,10 +73,12 @@ export async function editBill(fd: FormData) {
     const back = backTo(fd, `/reserve/bill/${id}`);
     await needBill(id);
     const b = billOf(fd);
+    let said = "";
     await updateBill(id, str(fd, "_ver", 40), b, async (c, before) => {
       await audit(me, { kind: "reserve", action: "수정", num: id, pro: b.moved_from, title: "리저브 계산서", before: billWas(before), after: b }, c);
-    });
-    redirect(withMsg(back, "저장했습니다."));
+      said = await cutNote(before.total - b.total, before.moved.pro_num ?? (await listReserves({ bill: id }, c)).find((r) => r.from_pro_num)?.from_pro_num, c);
+    }, str(fd, SAME_OK, 20000));
+    redirect(withMsg(back, said));
   }, "/reserve");
 }
 
@@ -100,13 +107,14 @@ export async function saveReserve(fd: FormData) {
     if (!id && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다."));
     await (id ? needReserve(id) : needBill(billId));
     const r = reserveOf(fd);
+    let said = "";
     if (id) {
       await updateReserve(id, str(fd, "_ver", 40), r, async (c, before) => {
         await audit(me, { kind: "reserve", action: "수정", num: id, pro: r.from_pro_num, title: `PO별 리저브 ${r.po_no}`.trim(), before: reserveWas(before), after: r }, c);
+        said = await cutNote(before.amount - r.amount, before.from_pro_num ?? (await getBill(before.bill_id, c))?.moved.pro_num, c);
       });
-      redirect(withMsg(back, "저장했습니다."));
+      redirect(withMsg(back, said));
     }
-    let said = "";
     await addReserve(me, billId, str(fd, "_ver", 40), r, async (c, newId) => {
       await audit(me, { kind: "reserve", action: "추가", num: newId, pro: r.from_pro_num, title: `PO별 리저브 ${r.po_no}`.trim(), after: { bill_id: billId, ...r } }, c);
       said = keepResult("PO별 리저브를 추가했습니다.", back);

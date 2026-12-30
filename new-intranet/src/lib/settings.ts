@@ -209,7 +209,9 @@ export async function inMenuLock<T>(menu: Menu, fn: (c: PoolConnection, open: bo
     return fn(c, parseSettings(r ? { [on]: r.v } : {})[on]);
   }, lock, { readCommitted: true, actorLater: true });
 }
-/** 다른 저장의 트랜잭션 안에서 이 메뉴의 자료도 적을 때: 메뉴 열림의 문을 함께 잡고 지금 열려 있는지 알려 준다. 새 줄을 더하기만 하는 저장이 쓴다(이미 있는 줄을 세거나 고치면 inMenuLock) */
+/** 다른 저장의 트랜잭션에서 이 메뉴의 자료도 적을 때 tx 에 넘길 이름 잠금. 트랜잭션을 연 뒤에 잡으면 줄 잠금과 서로 기다리므로 여는 곳에 넘긴다 */
+export const menuLock = (menu: Menu) => MENUS[menu].lock;
+/** 다른 저장의 트랜잭션 안에서 이 메뉴의 자료도 적을 때: 메뉴 열림의 문을 함께 잡고 지금 열려 있는지 알려 준다. 이미 있는 줄을 보고 정하는 저장은 menuLock 도 잡아야 한다 */
 export async function menuOpenIn(menu: Menu, c: Db): Promise<boolean> {
   const { on, gate } = MENUS[menu];
   await holdSettingGate(c, gate, "함께");

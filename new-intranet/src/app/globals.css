@@ -1678,6 +1678,9 @@ dialog:not([open]) { display: none; }
 /* 등록 칸 아래 「비슷한 이름」 알림 */
 .note-box { border: 1px solid var(--line); border-radius: var(--r); padding: var(--pad-band); line-height: var(--l-text); }
 .similar-list { display: block; max-height: 9em; overflow-y: auto; }
+.same-bills ul { margin: 4px 0; padding-left: 16px; max-height: 12em; overflow-y: auto; }
+.invoice-cut .same-bills { grid-column: 1 / -1; background: var(--surface); }
+.invoice-cut .same-bills input { width: auto; }
 .note-box label.inline { display: flex; align-items: center; gap: 6px; font-weight: 700; margin-top: 4px; }
 /* 작은 창(AskDialog): 몇 가지만 적어 바로 처리한다(프로젝트 복사의 새 행사일, 클라이언트 등록) */
 .ask-dialog { width: min(440px, calc(100vw - 24px)); padding: 0; border: 0; border-radius: var(--r2); box-shadow: var(--sh-win); color: var(--fg); }

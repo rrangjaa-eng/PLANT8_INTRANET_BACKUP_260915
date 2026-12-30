@@ -6,7 +6,10 @@ import { splitInvoiceAmount } from "@/lib/money";
 import { newOnceToken } from "@/lib/onceToken";
 import { AmountInput } from "./AmountInput";
 import { ClashNote } from "./ClashNote";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { REFILLED } from "./ActionForm";
+import { SameBillBox } from "./SameBills";
+import { SAME_LABEL, sameBills, sameMark, type SameBill } from "@/lib/reserveRules";
 import { useKeptValue } from "./keepGroup";
 import { keptRaw, sameInvoices, savedInvoices, type InvoiceRow } from "@/lib/sameSaved";
 
@@ -29,15 +32,17 @@ const pad = (rows: Row[]) => {
  * 다시 저장 충돌 때는 계산서 전체를 한 덩어리로 합친다(1차 검토 3): 줄에 번호가 없어, 한 사람이 가운데 줄을 지우고 다른 사람이 줄을 더하면
  * 차례로 합칠 때 금액과 날짜가 서로 다른 계산서의 것으로 섞인다.
  */
-export function InvoiceRows({ rows, advance = [], amountOnly = false, cutSeen }: {
+export function InvoiceRows({ rows, advance = [], amountOnly = false, cut, moveHref }: {
   rows: { money: string; date: string; raw?: string; issuer?: string; memo?: string }[];
   /** 전환이 끝났는가: 금액 칸에 메모를 붙일 수 없다 */
   amountOnly?: boolean;
   /**
-   * 「리저브로 전환할 금액」을 받는가(전환 뒤, 리저브 메뉴가 열려 있을 때 관리팀만): 화면을 열 때 이 프로젝트에서 나온 리저브의 지문(repo/reserve.reservesFrom). 전환할 금액을 적은 때의 것을 줄마다 쥔다: 저장이 막힌 뒤 다시 그려질 때 새 지문으로 바뀌면 다음 저장이 그냥 통과한다. 지우고 다시 적으면 새로 받는다. 저장이 그만큼 줄에서 빼고 「리저브」에 등록한다(projects/actions).
-   * 계산서 한 장에 프로젝트분과 행사가 정해지지 않은 금액이 섞였을 때 같은 계산서를 두 번 등록하지 않게(12-31 사용자 결정)
+   * 「리저브로 전환할 금액」을 받는가(전환 뒤, 리저브 메뉴가 열려 있을 때 관리팀만). 저장이 그만큼 줄에서 빼고 「리저브」에 등록한다(projects/actions).
+   * 계산서 한 장에 프로젝트분과 행사가 정해지지 않은 금액이 섞였을 때 같은 계산서를 두 번 등록하지 않게(12-31 사용자 결정). 이미 등록된 관련 계산서(list)가 있으면 줄마다 보이고 체크를 받는다(reserveRules.sameBills).
    */
-  cutSeen?: string;
+  cut?: { pro: number; list: SameBill[] };
+  /** 예전에 리저브를 입력하던 프로젝트: 「리저브로 전환」 대신 이관 화면으로 보낸다 */
+  moveHref?: string;
   /** 줄마다 「선수금」인가 (rows 와 같은 순서). 판단은 서버가 carryRules.advanceFlags 로 한다. 이 부품은 연도를 읽지 않는다 */
   advance?: boolean[];
 }) {
@@ -49,7 +54,24 @@ export function InvoiceRows({ rows, advance = [], amountOnly = false, cutSeen }:
   // 메모가 적힌 채 저장된 금액의 칸은 글자를 받는다: 숫자만 받는 칸에 넣으면 고치지 않은 옛 값이 잘못된 값으로 표시된다
   const plain = (i: number, money: string) => amountOnly && !hasMemo(rows[i]?.money) && !rows.some((r) => r.money === money && hasMemo(money));
   const [cutOn, setCutOn] = useState(false);
-  const cutting = cutSeen !== undefined && (cutOn || list.some((r) => r.cut?.trim() || r.po?.trim()));
+  // 발행일은 줄에서, 클라이언트는 같은 폼의 칸에서 읽는다
+  const [client, setClient] = useState("");
+  const add = useRef<HTMLDivElement>(null), on = !!cut;
+  useEffect(() => {
+    const form = add.current?.closest("form");
+    if (!on || !form) return;
+    const again = () => { const e = form.elements.namedItem("client"); setClient(e instanceof HTMLSelectElement || e instanceof HTMLInputElement ? e.value : ""); };
+    const late = () => { again(); setTimeout(again, 0); };
+    late();
+    window.addEventListener(REFILLED, late);
+    for (const e of ["input", "change"]) form.addEventListener(e, late);
+    return () => {
+      window.removeEventListener(REFILLED, late);
+      for (const e of ["input", "change"]) form.removeEventListener(e, late);
+    };
+  }, [on]);
+  const same = (r: Row) => (cut && r.cut?.trim() ? sameBills(cut.list, { client_code: client, date: r.date, pros: [cut.pro] }) : []);
+  const cutting = !!cut && (cutOn || list.some((r) => r.cut?.trim() || r.po?.trim()));
   return (
     <div className="keep-own" data-keep-own="" data-clash={clash ? "1" : undefined} ref={box as React.Ref<HTMLDivElement>}>
       {list.map((r, i) => (
@@ -63,20 +85,24 @@ export function InvoiceRows({ rows, advance = [], amountOnly = false, cutSeen }:
           <input type="hidden" name="invoice_raw" value={keptRaw(r)} />
           {cutting && (r.money.trim() || r.cut?.trim() || r.po?.trim() ? (
             <div className="invoice-cut">
-              <label>리저브로 전환할 금액<AmountInput name="invoice_cut" value={r.cut ?? ""} onValue={(cut) => set(i, cut.trim() ? { cut, once: r.once ?? newOnceToken(), seen: r.seen ?? cutSeen } : { cut, once: undefined, seen: undefined })} maxLength={20} /></label>
-              <label>리저브 PO 번호<input name="invoice_po" value={r.po ?? ""} onChange={(e) => set(i, { po: e.target.value })} maxLength={60} /></label>
+              <label>리저브로 전환할 금액<AmountInput name="invoice_cut" value={r.cut ?? ""} onValue={(cut) => { setCutOn(true); set(i, cut.trim() ? { cut, once: r.once ?? newOnceToken() } : { cut, once: undefined, ok: undefined }); }} maxLength={20} /></label>
+              <label>리저브 PO 번호<input name="invoice_po" value={r.po ?? ""} onChange={(e) => { setCutOn(true); set(i, { po: e.target.value }); }} maxLength={60} /></label>
               <input type="hidden" name="invoice_once" value={r.once ?? ""} />
-              <input type="hidden" name="invoice_seen" value={r.seen ?? ""} />
+              <input type="hidden" name="invoice_ok" value={r.ok ?? ""} />
+              {same(r).length > 0 && (
+                <SameBillBox hits={same(r)} label={SAME_LABEL.cut}><input type="checkbox" required checked={r.ok === sameMark(same(r))} onChange={(e) => set(i, { ok: e.target.checked ? sameMark(same(r)) : undefined })} /></SameBillBox>
+              )}
             </div>
-          ) : ["invoice_cut", "invoice_po", "invoice_once", "invoice_seen"].map((n) => <input key={n} type="hidden" name={n} value="" />))}
+          ) : ["invoice_cut", "invoice_po", "invoice_once", "invoice_ok"].map((n) => <input key={n} type="hidden" name={n} value="" />))}
           {advance[i] && kept(i) ? <span className="chip info">선수금</span> : null}
           {keptRaw(r) ? <small className="muted">저장된 발행일: 「{keptRaw(r)}」. 날짜를 선택하면 바뀌고, 비워 두면 그대로 둡니다.</small> : null}
         </div>
       ))}
       {clash && <ClashNote label="계산서" other={say(clash)} onTake={take} />}
-      <div className="inline invoice-add">
+      <div className="inline invoice-add" ref={add}>
         <button type="button" className="btn small" onClick={() => setList((l) => [...l, EMPTY])}>계산서 항목 추가</button>
-        {cutSeen !== undefined && !cutting && <button type="button" className="btn small" disabled={!list.some((r) => r.money.trim())} onClick={() => setCutOn(true)}>리저브로 전환</button>}
+        {moveHref && <a className="btn small" href={moveHref}>리저브로 이관</a>}
+        {cut && !cutting && <button type="button" className="btn small" disabled={!list.some((r) => r.money.trim())} onClick={() => setCutOn(true)}>리저브로 전환</button>}
       </div>
     </div>
   );

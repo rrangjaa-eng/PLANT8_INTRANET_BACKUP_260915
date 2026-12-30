@@ -78,6 +78,7 @@ npm run typecheck
 npm test                     # 업무 규칙 + 로컬 DB 흐름(시험 전용 자료만 만들고 지움. Cloud SQL에 연결돼 있으면 시작하지 않음)
                              # 로컬 DB는 저장소의 db_backup_260915.sql(LFS)을 올린 MySQL 8.0. DB가 없으면 DB 시험은 「건너뜀」으로 나온다
                              # 시험 DB 판이 운영(deploy/config.env DB_VERSION)과 다르면(MariaDB 등) 시험을 시작하지 않는다(tests/guard.ts). 위 docker 명령의 mysql:8.0 을 쓴다
+                             # 화면을 보려고 「전환 완료」로 바꾼 DB 에서도 시작하지 않는다(시험 DB 를 새로 만든다)
                              # 한 DB 에는 시험을 한 벌만 돌린다(둘째는 시작하지 않는다). 나눠 돌릴 때(--shard)는 포트가 다른 DB 를 하나씩 쓴다
 npm run db:verify            # (1회 이관 검증용) 분석산출물/프로젝트_손익_요약.csv와 프로젝트별 금액·결재 대조
 ```

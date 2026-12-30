@@ -498,13 +498,13 @@ export async function updateProject(
   actor?: Member,
   /** 같은 트랜잭션 안에서 함께 할 일 (이월 표시 지우기·변경 기록 등). before·after: 잠근 뒤 읽은 저장 전·후 모습 */
   alsoDo?: (c: Db, r: { before: Project; after: Project | undefined }) => Promise<void>,
-  /** 직원·프로젝트를 잠그기 전에 잡을 설정 문이 더 있으면 */
-  gate?: (c: Db) => Promise<void>,
+  /** 다른 메뉴의 자료도 적으면: 그 메뉴의 이름 잠금(트랜잭션을 열기 전에 잡는다)과, 직원·프로젝트를 잠그기 전에 잡을 설정 문 */
+  also?: { lock: Parameters<typeof tx>[1]; gate: (c: Db) => Promise<void> },
 ): Promise<{ reopened: boolean; before: Project }> {
   const d = projectDates(v.start_date, v.end_date);
   return tx(async (c) => {
     const listed = await teamGate(c);
-    if (gate) await gate(c);
+    if (also) await also.gate(c);
     await holdPicked(v.event?.members ?? [], c);
     await holdActing(c);
     const cur = await lockFresh<Project>(c, { table: "fone_project", key: "pro_num", id: proNum, seen, keys: PROJECT_VER, gone: "그사이 삭제된 프로젝트입니다.", more: async () => ({ invoice_extra: (await extraOf([proNum], c)).get(proNum) ?? null, event_extra: await eventText(proNum, c) }), open: (p) => {
@@ -541,7 +541,7 @@ export async function updateProject(
     // 저장이 바꾸는 것을 모두 끝낸 뒤의 모습으로 부른다: 예전엔 팀장 승인을 풀기 전에 불러, 저절로 풀린 승인이 변경 기록에 빠졌다(3차 검토 10)
     if (alsoDo) await alsoDo(c, { before: cur, after: reopened ? await getProject(proNum, c) : after });
     return { reopened, before: cur };
-  }, undefined, { readCommitted: true, actorLater: true });
+  }, also?.lock, { readCommitted: true, actorLater: true });
 }
 
 /**

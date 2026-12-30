@@ -169,7 +169,7 @@ async function ManualTab() {
             {list.map((p) => {
               const sum = p.items.reduce((s, i) => s + i.amount, 0);
               const noted = p.moved;
-              const state = moveStateOf({ noted, count: p.moved_n, sum, after });
+              const state = moveStateOf({ noted, count: p.moved_n, sum, after, rest: p.rest.length > 0 });
               return (
                 <tr key={p.pro_num ?? 0}>
                   <td><Link href={`/projects/${p.pro_num}/lines`}>{shownName(p.project_name)}</Link></td>
@@ -178,7 +178,7 @@ async function ManualTab() {
                   <td className="n">{won(sum)}</td>
                   <td className="n">{noted ? won(noted) : "-"}</td>
                   <td>{state === "이관 완료" || state === "이관할 항목 없음" ? state : <span className="error">{state}</span>}</td>
-                  <td>{state !== "이관할 항목 없음" && p.moved_n === 0 && <Link className="btn mini" href={"/reserve/new" + qs({ moved: p.pro_num })}>이관</Link>}{state === "계산서 항목 정리 필요" && <Link className="btn mini" href={`/projects/${p.pro_num}/edit`}>계산서 수정</Link>}</td>
+                  <td>{((state !== "이관할 항목 없음" && p.moved_n === 0) || state === "일부 미이관") && <Link className="btn mini" href={"/reserve/new" + qs({ moved: p.pro_num })}>이관</Link>}{(state === "계산서 항목 정리 필요" || state === "일부 미이관") && <Link className="btn mini" href={`/projects/${p.pro_num}/edit`}>계산서 수정</Link>}</td>
                 </tr>
               );
             })}

@@ -11,13 +11,14 @@ import { won } from "@/lib/money";
 import { showDate } from "@/lib/dates";
 import { shownName } from "@/lib/projectCode";
 import { BILL_GONE, statusOf } from "@/lib/reserveRules";
-import { billDeleteVer, billTargetVer, billVer, clientChoices, getBill, listReserves, manualReserveLines, projectChoices } from "@/lib/repo/reserve";
+import { billDeleteVer, billTargetVer, billVer, clientChoices, getBill, listReserves, manualReserveLines, projectChoices, sameBillList } from "@/lib/repo/reserve";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
 import { ActionForm } from "@/components/ActionForm";
 import { MoneyInput } from "@/components/AmountInput";
 import { StartMoney } from "@/components/StartMoney";
 import { DateInput } from "@/components/DateInput";
+import { SameBillAsk } from "@/components/SameBills";
 import { ProjectPick } from "@/components/ProjectPick";
 import { DelButton } from "@/components/DelButton";
 import { editBill, removeBill, saveReserve } from "../../actions";
@@ -41,7 +42,7 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
   const b = id ? await getBill(id) : undefined;
   if (!b) redirect(withMsg("/reserve?tab=each", BILL_GONE, "error")); // PO별 리저브 화면과 같다
   const list = await listReserves({ bill: id });
-  const [clients, projects, manual] = admin ? await Promise.all([clientChoices(), projectChoices(), manualReserveLines()]) : [[], [], []];
+  const [clients, projects, manual, same] = admin ? await Promise.all([clientChoices(), projectChoices(), manualReserveLines(), sameBillList()]) : [[], [], [], []];
   // 전환 뒤에는 이관·전환한 금액이 프로젝트 계산서 항목에서 빠져 있다. 리저브만 지우면 그 금액이 어디에도 남지 않는다
   const lost = admin && (b.moved.pro_num !== null || list.some((r) => r.from_pro_num !== null)) && (await cutoverDone());
   const back = `/reserve/bill/${id}`;
@@ -122,6 +123,7 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
                 </label>
                 <label className="span2">메모<input name="bill_memo" maxLength={300} defaultValue={b.memo} /></label>
               </fieldset>
+              <SameBillAsk list={same} self={b.id} was={{ client_num: b.client_num, date: b.issue_date, pros: [b.moved.pro_num] }} />
               <div className="actions">
                 <button className="btn primary" type="submit">저장</button>
               </div>

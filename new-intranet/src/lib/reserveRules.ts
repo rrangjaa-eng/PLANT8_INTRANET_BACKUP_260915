@@ -48,11 +48,36 @@ export const reserveLeftSql = (r: string, db?: string) =>
 export const reserveUsedSql = (a: string, state?: UseState) =>
   `(SELECT COALESCE(SUM(ru.amount), 0) FROM app_reserve_use ru JOIN app_cutover rc ON rc.id = 1 AND rc.status = 'done' WHERE ru.kind = '사용' AND ru.pro_num = ${a}pro_num${state ? ` AND ru.state = '${state}'` : ""})`;
 
-/** 전환 뒤: 같은 돈이 장부에 두 번 등록되는 것을 막는다(repo/reserve.insertBill·cutTwin). 정말 다른 계산서일 때 할 일도 적는다 */
-const TWIN_OTHER = "다른 계산서이면 「리저브」에서 그 계산서의 금액을 두 장의 합계로 수정하고 PO별 리저브를 추가해 주세요.";
-export const BILL_TWIN = `클라이언트·발행일·금액이 같은 리저브가 이미 등록되어 있습니다. 같은 계산서이면 다시 등록하지 않습니다. ${TWIN_OTHER}`;
-export const MOVED_TWIN = `이관 원본 프로젝트에서 발행일이 같은 계산서를 이미 이관했습니다. 같은 계산서이면 다시 등록하지 않습니다. ${TWIN_OTHER}`;
-export const CUT_TWIN = `「리저브」에 발행일과 금액이 같은 계산서가 이미 있습니다. 같은 계산서이면 전환하지 않고 이 항목의 금액에서 그만큼 제외해 주세요. ${TWIN_OTHER}`;
+/**
+ * 같은 계산서를 두 번 등록하지 않게 하는 확인(전환 뒤). 계산서에는 고유 번호가 없어 시스템은 같은 계산서인지 알 수 없다.
+ * 예전엔 발행일·금액이 같은 것으로 짐작해 막아, 금액이 다른 같은 계산서는 지나가고 우연히 같은 다른 계산서는 막혔다(12-31 검토).
+ * 그래서 짐작하지 않고 관련된 계산서를 모두 보여 관리팀이 표시한다. 직접 등록·이관·전환·계산서 수정이 모두 이 규칙 하나를 화면(SameBills)과 저장(repo/reserve.askSame)에서 같이 쓴다.
+ */
+export type SameBill = {
+  id: number; client_num: number; client_code: string; client: string; date: string; total: number;
+  reserves: { po: string; amount: number }[];
+  /** 이 계산서가 나온 프로젝트(이관 원본·발생 프로젝트) */
+  pros: number[];
+  /** 어디서 등록했나(화면 글자) */
+  from: string;
+};
+/** 등록하려는 계산서. 클라이언트는 번호(리저브 화면)나 아이디(프로젝트 화면)로 온다. pros: 이관 원본·발생 프로젝트 */
+export type SameAt = { client_num?: number; client_code?: string; date: string; pros: (number | null)[] };
+const code = (x?: string) => (x ?? "").trim().toLowerCase();
+/** 관리팀이 확인할 계산서: 클라이언트와 발행일이 같거나, 같은 프로젝트에서 나온 것. was: 계산서를 고칠 때 고치기 전의 값(그때도 관련 있던 것은 다시 묻지 않는다), self: 그 계산서 */
+export function sameBills(list: readonly SameBill[], at: SameAt, was?: SameAt, self?: number): SameBill[] {
+  const hit = (b: SameBill, x: SameAt) =>
+    (!!x.date && b.date === x.date && (x.client_num ? b.client_num === x.client_num : !!code(x.client_code) && code(b.client_code) === code(x.client_code))) || b.pros.some((p) => x.pros.includes(p));
+  return list.filter((b) => b.id !== self && hit(b, at) && !(was && hit(b, was)));
+}
+const markOf = (b: SameBill) => `${b.id}:${b.client_num}:${b.date}:${b.total}:${b.reserves.map((r) => r.amount).join("+")}`;
+/** 표시한 칸이 보내는 값: 본 계산서들. 그 뒤 새로 생기거나 금액이 바뀐 것은 여기 없어 다시 묻는다 */
+export const sameMark = (hits: readonly SameBill[]) => hits.map(markOf).join("|");
+export const sameLeft = (hits: readonly SameBill[], ok: string) => hits.filter((b) => !ok.split("|").includes(markOf(b)));
+export const SAME_OK = "same_ok";
+/** 체크 칸의 이름. 전환은 같은 계산서의 다른 금액일 수도 있어 「다른 계산서」라고 묻지 않는다 */
+export const SAME_LABEL = { bill: "다른 계산서임", cut: "등록되지 않은 금액임" } as const;
+export const SAME_ASK = `이미 등록된 리저브 계산서가 있어 저장하지 않았습니다. 목록을 확인하고, 같은 금액이 아니면 「${SAME_LABEL.bill}」이나 「${SAME_LABEL.cut}」을 체크한 뒤 다시 저장해 주세요.`;
 export const CUT_MANUAL = "예전에 리저브를 입력하던 프로젝트의 계산서는 「리저브」의 「기존 수기 입력분」에서 이관해 주세요.";
 
 /** 확정된 사용 내역을 지우려 할 때 */
@@ -60,11 +85,11 @@ export const USE_SETTLED = "대표가 완료 승인한 프로젝트의 사용 �
 
 /**
  * 이관 상태(「기존 수기 입력분」 탭): 예전 리저브 프로젝트의 계산서 줄이 장부로 옮겨졌는가. noted: 이관한 계산서 합계, count: 이관한 계산서 수, sum: 지금 프로젝트 계산서 칸의 합계
- * 전환 뒤에는 이관한 다음 프로젝트 계산서 칸을 비워야 끝난다. 남겨 두면 같은 매출이 계산서 칸과 「리저브 사용」에 두 번 들어간다. 사용분을 덜어 냈던 줄을 원래 금액으로 이관했으면 옮긴 금액이 남은 줄보다 많다.
+ * 전환 뒤에는 이관한 다음 프로젝트 계산서 칸을 비워야 끝난다. 발행일이 여러 개면 하나씩 이관하므로, 남은 발행일이 있으면 「일부 미이관」이다. 남겨 두면 같은 매출이 계산서 칸과 「리저브 사용」에 두 번 들어간다. 사용분을 덜어 냈던 줄을 원래 금액으로 이관했으면 옮긴 금액이 남은 줄보다 많다.
  */
-export type MoveState = "이관할 항목 없음" | "미이관" | "이관 완료" | "금액 다름" | "계산서 항목 정리 필요";
-export const moveStateOf = (o: { noted: number; count: number; sum: number; after: boolean }): MoveState =>
-  o.count === 0 ? (o.after && o.sum === 0 ? "이관할 항목 없음" : "미이관") : !o.after ? (o.noted === o.sum ? "이관 완료" : "금액 다름") : o.sum === 0 ? "이관 완료" : o.noted < o.sum ? "금액 다름" : "계산서 항목 정리 필요";
+export type MoveState = "이관할 항목 없음" | "일부 미이관" | "미이관" | "이관 완료" | "금액 다름" | "계산서 항목 정리 필요";
+export const moveStateOf = (o: { noted: number; count: number; sum: number; after: boolean; /** 아직 이관하지 않은 발행일의 항목이 남았나 */ rest?: boolean }): MoveState =>
+  o.count === 0 ? (o.after && o.sum === 0 ? "이관할 항목 없음" : "미이관") : !o.after ? (o.noted === o.sum ? "이관 완료" : "금액 다름") : o.sum === 0 ? "이관 완료" : o.rest ? "일부 미이관" : o.noted < o.sum ? "금액 다름" : "계산서 항목 정리 필요";
 
 export type ReserveStatus = "지정 대기" | "잔액 지정 대기" | "소진";
 /** PO별 리저브 상태(화면 글자). 잔액이 있으면 늘 지정 대기다. left: 잔액, useCount: 사용 내역 수 */
@@ -129,7 +154,7 @@ export function closeBlock(s: { left: number; leftCount: number; planned: number
   if (s.left > 0) parts.push(`잔액이 있는 PO별 리저브 ${s.leftCount}건(합계 ${s.left.toLocaleString("ko-KR")}원)`);
   if (s.plannedCount > 0) parts.push(`완료 전인 사용 예정 ${s.plannedCount}건(합계 ${s.planned.toLocaleString("ko-KR")}원)`);
   if (!parts.length) return "";
-  return `${parts.join("과 ")}이 남아 있어 닫을 수 없습니다. 잔액은 「리저브」에서 환불·조정으로 정리하고, 사용 예정은 ${after ? "그 프로젝트가 완료 승인된 뒤에" : "확정한 뒤"} 닫아 주세요.`;
+  return `${parts.join("과 ")}이 남아 있어 닫을 수 없습니다. ${after ? "잔액은 「리저브」에서 환불·조정으로 정리하고, 사용 예정은 그 프로젝트가 완료 승인된 뒤에" : "「리저브」에서 환불·조정으로 정리하거나 사용을 확정한 뒤"} 닫아 주세요.`;
 }
 
 /** 메뉴가 닫혀 있을 때 쓰기를 막는 안내 (화면·서버가 같이 쓴다) */

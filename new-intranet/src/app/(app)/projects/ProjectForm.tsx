@@ -24,7 +24,7 @@ import { lineSums } from "@/lib/repo/lines";
 import { won } from "@/lib/money";
 import { ConfirmButton } from "@/components/Confirm";
 import { billedTotalOf, readInvoices } from "@/lib/invoices";
-import { isManualReserve, projectUses, reservesFrom, type ProjectUse } from "@/lib/repo/reserve";
+import { isManualReserve, manualReserveLines, projectUses, sameBillList, type ProjectUse } from "@/lib/repo/reserve";
 import { showDate } from "@/lib/dates";
 import { invoiceView } from "@/lib/invoiceView";
 import { ListLink } from "@/components/ListLink";
@@ -71,6 +71,11 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const cols = { issuer: view.some((r) => r.issuer), note: view.some((r) => r.note) || uses.length > 0 };
   const client = clients.find((c) => sameName(c.partner_id, p?.client));
   const clientGone = !!teamName(p?.client) && !client;
+  // 전환 뒤 관리팀: 계산서의 일부를 「리저브」로 옮기는 길. 예전 리저브 프로젝트는 전환이 아니라 이관만 쓴다
+  const reserving = p && can && mgmt && amountOnly && st.reserveOn && isAdminTeam(me);
+  const toReserve = !reserving ? {}
+    : !(await isManualReserve(p.pro_num)) ? { cut: { pro: p.pro_num, list: await sameBillList() } }
+    : (await manualReserveLines()).find((m) => m.pro_num === p.pro_num)?.rest.length ? { moveHref: `/reserve/new?moved=${p.pro_num}` } : {};
   return (
     <>
     {/* 이월 단추는 따로 둔 폼으로 보낸다: 수정 폼 안의 제출 단추가 되면 Enter 키가 「저장」 대신 이월을 누르게 된다 */}
@@ -122,7 +127,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
             <legend>계산서 발행 (관리팀·대표만)</legend>
             {inv?.broken ? <p className="flash error">저장된 계산서 값을 읽을 수 없습니다: 「{inv.raw.slice(0, 200)}」. 아래 칸에 다시 입력해 저장해 주세요(저장하면 이 값은 아래 칸 내용으로 바뀝니다).</p> : null}
             {inv?.fromTotal ? <p className="muted">예전 인트라넷에 항목 없이 합계만 저장된 계산서라 발행일이 없는 항목 하나로 표시합니다. 발행일을 선택해 저장하면 그 항목으로 바뀝니다.</p> : null}
-            <InvoiceRows rows={invoices} advance={advance} amountOnly={amountOnly} cutSeen={p && can && amountOnly && st.reserveOn && isAdminTeam(me) && !(await isManualReserve(p.pro_num)) ? await reservesFrom(p.pro_num) : undefined} />
+            <InvoiceRows rows={invoices} advance={advance} amountOnly={amountOnly} {...toReserve} />
             {uses.length > 0 && (
               <table className="inv-view">
                 <thead><tr><th>발행일</th><th>구분</th><th className="n">금액</th><th>메모</th></tr></thead>

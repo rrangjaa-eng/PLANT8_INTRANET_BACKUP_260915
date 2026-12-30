@@ -59,7 +59,7 @@ export const sameDates = (a: DatePair, b: DatePair) => a.start === b.start && a.
 export const sameMembers = (a: string[], b: string[]) => a.map(nameKey).sort().join("\n") === b.map(nameKey).sort().join("\n");
 
 /** raw: 날짜로 읽을 수 없는 옛 발행일. alone: 저장된 줄에 금액 없이 그 글만 있었다 */
-export type InvoiceRow = { money: string; date: string; raw?: string; alone?: boolean; issuer?: string; memo?: string; /** 「리저브로 전환할 금액」과 그 PO 번호(저장하면 비워진다) */ cut?: string; po?: string; /** 전환을 한 번만 등록하게 하는 표. 줄 값과 함께 보관되어, 응답이 끊긴 뒤 다시 저장해도 같은 표가 간다. 저장되는 값이 아니라 견주지 않는다 */ once?: string; /** 전환할 금액을 적은 때의 리저브 지문(once 와 함께 보관) */ seen?: string };
+export type InvoiceRow = { money: string; date: string; raw?: string; alone?: boolean; issuer?: string; memo?: string; /** 「리저브로 전환할 금액」과 그 PO 번호(저장하면 비워진다) */ cut?: string; po?: string; /** 전환을 한 번만 등록하게 하는 표. 줄 값과 함께 보관되어, 응답이 끊긴 뒤 다시 저장해도 같은 표가 간다. 저장되는 값이 아니라 견주지 않는다 */ once?: string; /** 이미 등록된 리저브가 아니라고 표시한 값(reserveRules.sameMark). 저장되는 값이 아니라 견주지 않는다 */ ok?: string };
 /** 이 줄에 그대로 남길 옛 발행일. 날짜를 골랐거나 있던 금액을 비웠으면(줄 지우기) 없다 */
 export const keptRaw = (r: InvoiceRow) => (!r.date && (r.money.trim() || r.alone) && r.raw) || "";
 /** 계산서 줄: 저장되는 줄만(칸을 모두 비운 줄은 저장하지 않는다. 발행처·메모만 있는 줄은 저장할 때 금액을 입력하라고 알리므로 여기서 버리지 않는다). 금액은 쉼표를 맞추고 뒤에 붙인 메모는 그대로 둔다. 저장(projects/actions)과 같은 규칙 */

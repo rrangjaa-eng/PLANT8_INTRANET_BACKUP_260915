@@ -1,15 +1,17 @@
 import { requireAdminTeam } from "@/lib/session";
 import { FieldName } from "@/components/FieldName";
+import { cutoverDone } from "@/lib/cutover";
 import { getSettings } from "@/lib/settings";
 import { idOf, sp } from "@/lib/form";
 import { kstTodayIso } from "@/lib/dates";
 import { shownName } from "@/lib/projectCode";
-import { clientChoices, manualReserveLines, projectChoices } from "@/lib/repo/reserve";
+import { clientChoices, manualReserveLines, projectChoices, sameBillList } from "@/lib/repo/reserve";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
 import { ActionForm } from "@/components/ActionForm";
 import { MoneyInput } from "@/components/AmountInput";
 import { DateInput } from "@/components/DateInput";
+import { SameBillAsk } from "@/components/SameBills";
 import { ProjectPick } from "@/components/ProjectPick";
 import { saveBill } from "../actions";
 import { ReserveClosed } from "../parts";
@@ -25,10 +27,12 @@ export default async function NewReserveBill({ searchParams }: { searchParams: P
   await requireAdminTeam();
   if (!(await getSettings()).reserveOn) return <ReserveClosed admin />;
   const q = sp(await searchParams);
-  const [clients, projects, manual] = await Promise.all([clientChoices(), projectChoices(), manualReserveLines()]);
+  const [clients, projects, manual, same, after] = await Promise.all([clientChoices(), projectChoices(), manualReserveLines(), sameBillList(), cutoverDone()]);
   const moved = idOf(q.moved);
   const from = manual.find((m) => m.pro_num === moved);
-  const fromSum = from ? from.items.reduce((s, i) => s + i.amount, 0) : 0;
+  // 전환 뒤에는 계산서 한 장(발행일 하나)씩 이관한다: 아직 이관하지 않은 첫 발행일과 그 날짜 항목의 합을 채운다
+  const items = !from ? [] : after ? from.rest.filter((i) => i.date === from.rest[0].date) : from.items;
+  const fromSum = items.reduce((s, i) => s + i.amount, 0);
   return (
     <>
       <div className="head"><h1>리저브 계산서 등록</h1></div>
@@ -44,7 +48,7 @@ export default async function NewReserveBill({ searchParams }: { searchParams: P
               {clients.map((c) => <option key={c.num} value={c.num}>{c.name}</option>)}
             </select>
           </label>
-          <label><FieldName req>발행일</FieldName><DateInput name="issue_date" required defaultValue={from?.items[0]?.date || kstTodayIso()} /></label>
+          <label><FieldName req>발행일</FieldName><DateInput name="issue_date" required defaultValue={items[0]?.date || kstTodayIso()} /></label>
           <label><FieldName req>계산서 금액</FieldName><MoneyInput name="total" required defaultValue={fromSum || ""} /></label>
           <label className="span2">이관 원본 프로젝트
             <select name="moved_from" defaultValue={from ? String(from.pro_num) : ""}>
@@ -63,6 +67,7 @@ export default async function NewReserveBill({ searchParams }: { searchParams: P
           </label>
           <label className="span2">메모<input name="memo" maxLength={300} /></label>
         </fieldset>
+        <SameBillAsk list={same} />
         <div className="actions">
           <button className="btn primary" type="submit">등록</button>
           <a className="btn" href="/reserve">취소</a>

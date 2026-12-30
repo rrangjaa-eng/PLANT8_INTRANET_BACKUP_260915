@@ -39,6 +39,14 @@ export async function holdTestDb(c: mysql.Connection, db: string): Promise<boole
   return Number((r as { ok: number | null }[])[0].ok) === 1;
 }
 
+/** 시험 DB에 남은 전환 상태(없거나 전환하지 않은 상태면 null) */
+export async function cutoverLeft(c: mysql.Connection, db: string): Promise<string | null> {
+  const [t] = await c.query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'app_cutover'", [db]);
+  if (!(t as unknown[]).length) return null;
+  const [r] = await c.query("SELECT status FROM ??.app_cutover WHERE id = 1 AND status NOT IN ('canceled', 'failed')", [db]);
+  return (r as { status: string }[])[0]?.status ?? null;
+}
+
 export default async function guard(project: Pick<TestProject, "provide">) {
   if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
   const host = process.env.DB_HOST || "127.0.0.1";
@@ -58,7 +66,7 @@ export default async function guard(project: Pick<TestProject, "provide">) {
     return;
   }
   const conn = c;
-  let held = false;
+  let held = false, ok = false;
   try {
     // 이 컴퓨터로 이어 놓은 Cloud SQL(프록시)도 막는다
     const [r] = await c.query("SELECT @@version v, @@hostname h");
@@ -70,9 +78,13 @@ export default async function guard(project: Pick<TestProject, "provide">) {
     const db = String(connectionOptions().database);
     held = await holdTestDb(conn, db);
     if (!held) throw new Error(`자동 시험을 시작하지 않았습니다: 같은 DB(${db}, 포트 ${connectionOptions().port})에서 다른 시험이 돌고 있습니다. 끝난 뒤 다시 돌리거나 다른 포트의 DB 로 돌려 주세요.`);
+    // 전환 상태도 한 줄짜리다. 「전환 완료」로 남은 DB(끊긴 시험, 화면을 보려고 손으로 바꾼 DB)에서는 전환 전 동작을 보는 시험이 엉뚱하게 실패한다(12-31, 8건)
+    const left = await cutoverLeft(conn, db);
+    if (left) throw new Error(`자동 시험을 시작하지 않았습니다: 시험 DB(${db}, 포트 ${connectionOptions().port})에 전환 상태(${left})가 남아 있습니다. 전환한 DB에는 연결 제약도 더해져 있으니 시험 DB를 새로 만들어 주세요(README 「검증」).`);
     project.provide("testLock", { id: conn.threadId!, db });
+    ok = true;
   } finally {
-    if (!held) await conn.end().catch(() => {});
+    if (!ok) await conn.end().catch(() => {});
   }
   conn.on("error", () => {}); // 시험 도중 연결이 끊기면 잠금도 풀린다: 남은 시험 파일은 dbUp 이 멈춘다
   return () => conn.end().catch(() => {});
