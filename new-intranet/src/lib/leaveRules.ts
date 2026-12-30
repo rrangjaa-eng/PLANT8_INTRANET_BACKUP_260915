@@ -154,3 +154,60 @@ export function grantsDue(hired: string, startDate: string | null, today: string
   for (let y = Number(hired.slice(0, 4)) + 1; y <= Number(today.slice(0, 4)); y++) { const g = yearGrant(hired, y); if (g) all.push({ ...g, key: `Y${y}` }); }
   return all.filter((g) => g.from <= today && today <= g.to && (!startDate || g.from > startDate) && !have.has(g.key));
 }
+
+/* ───── 신청 계산 ───── */
+
+export type LeaveInput = { kind: LeaveKind; start_date: string; end_date: string; start_time: string | null; reason: string };
+/** 계산에 쓰는 한 직원의 사실. 신청 창에도 보내므로 메모·사유는 담지 않는다. off: 관리팀이 추가한 휴일 */
+export type LeaveFacts = { hired: boolean; lots: Lot[]; cuts: Use[]; taken: (Taken & { status: string })[]; off: string[] };
+/** 연차에서 나간 날(병가·경조휴가·기타휴가·재택은 아니다) */
+export const usesOf = (taken: LeaveFacts["taken"], status?: string): Use[] =>
+  taken.filter((t) => LEAVE_KINDS[t.kind].group === "연차" && (!status || t.status === status)).map((t) => ({ date: t.day, q: t.q }));
+export const balanceNow = (f: Pick<LeaveFacts, "lots" | "cuts" | "taken">, today: string): Balance =>
+  balanceOf(f.lots, { cut: f.cuts, ok: usesOf(f.taken, "승인"), wait: usesOf(f.taken, "대기") }, today);
+/** more 를 더 쓰면 새로 모자라는 칸 수 */
+export const lackOf = (f: Pick<LeaveFacts, "lots" | "cuts" | "taken">, more: readonly Use[]): number => {
+  const short = (u: readonly Use[]) => settle(f.lots, [...f.cuts, ...usesOf(f.taken), ...u]).short.reduce((n, x) => n + x.q, 0);
+  return short(more) - short([]);
+};
+
+/** 신청 한 번이 만드는 한 건. 병가는 연차와 병가(무급) 두 건이 될 수 있다 */
+export type LeavePart = { kind: LeaveKind; start_date: string; end_date: string; q: number; days: Taken[] };
+export type LeavePlan = { parts: LeavePart[]; left: number | null; late: boolean };
+/** 화면에서 확인한 나뉨. 신청하는 사이 남은 연차가 바뀌면 달라진다 */
+export const planKey = (p: LeavePlan) => p.parts.map((x) => `${x.kind}:${x.days.map((d) => `${d.day}=${d.q}`).join(",")}`).join("|");
+const partOf = (kind: LeaveKind, start_time: string | null, u: readonly Use[], span?: [string, string]): LeavePart => ({
+  kind, start_date: span?.[0] ?? u[0].date, end_date: span?.[1] ?? u[u.length - 1].date, q: u.reduce((n, x) => n + x.q, 0),
+  days: u.map((x) => ({ day: x.date, kind, q: x.q, start_time })),
+});
+export const NO_HIRE = "입사일과 남은 연차가 아직 등록되지 않았습니다. 관리팀에 요청해 주세요.";
+/** 신청할 수 있는 날짜: 작년부터 내년까지 */
+export const leaveSpan = (today: string) => { const y = Number(today.slice(0, 4)); return { min: `${y - 1}-01-01`, max: `${y + 1}-12-31` }; };
+
+/** 신청할 수 있는지 보고, 만들 신청과 신청 뒤 남은 연차를 센다. 신청 창의 미리 계산과 저장이 이 하나를 함께 쓴다. 글자면 신청할 수 없는 까닭 */
+export function planOf(f: LeaveFacts, v: Omit<LeaveInput, "reason">, today: string): LeavePlan | string {
+  const k = LEAVE_KINDS[v.kind], { min, max } = leaveSpan(today);
+  if (v.end_date < v.start_date) return "종료일은 시작일보다 빠를 수 없습니다.";
+  if (k.oneDay && v.end_date !== v.start_date) return `${v.kind}는 하루만 신청할 수 있습니다.`;
+  if ((v.kind === "반반차") !== !!v.start_time) return "반반차의 시작 시각을 선택해 주세요.";
+  if (v.start_date < min || v.end_date > max) return "작년부터 내년까지의 날짜만 신청할 수 있습니다.";
+  const work = workDays(v.start_date, v.end_date, new Set(f.off));
+  if (!work.length) return "선택한 기간이 모두 휴일입니다.";
+  // 휴가는 이미 반차를 신청한 날이면 그날의 나머지 몫만 쉰다
+  const days = work.map((date): Use => { const r = k.group === "휴가" ? restOn(f.taken, date) : 0; return { date, q: k.oneDay ? k.days : r > 0 && r < DAY ? DAY - r : DAY }; });
+  const hit = days.find((d) => clashes(f.taken, { day: d.date, kind: v.kind, q: d.q, start_time: v.start_time }));
+  if (hit) return `${hit.date.replaceAll("-", ".")}에 이미 신청한 내역이 있습니다.`;
+  const whole = partOf(v.kind, v.start_time, days, [v.start_date, v.end_date]);
+  const plan = (parts: LeavePart[], count: boolean): LeavePlan => ({
+    parts, late: v.start_date < today,
+    left: count ? balanceNow({ ...f, taken: [...f.taken, ...parts.flatMap((x) => x.days.map((d) => ({ ...d, status: "대기" })))] }, today).left : null,
+  });
+  if (k.group !== "연차" && v.kind !== "병가") return plan([whole], false);
+  if (!f.hired) return NO_HIRE;
+  if (v.kind === "병가") {
+    const { leave, sick } = sickSplit(f.lots, [...f.cuts, ...usesOf(f.taken)], days);
+    return plan(!leave.length ? [whole] : !sick.length ? [{ ...whole, kind: "연차", days: whole.days.map((d) => ({ ...d, kind: "연차" as const })) }] : [partOf("연차", null, leave), partOf("병가", null, sick)], true);
+  }
+  const lack = lackOf(f, days);
+  return lack > 0 ? `남은 연차가 ${daysText(lack)} 부족합니다.` : plan([whole], true);
+}
