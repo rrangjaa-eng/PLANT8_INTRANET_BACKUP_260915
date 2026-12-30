@@ -350,7 +350,8 @@ html[data-other]::before { content: "로그인한 직원이 바뀌어 화면을 
    예전엔 상자가 맨 위 53px에 붙고 아래 600px가 비었으며 버튼만 청록(#349e9f)이라 앱 안 색과 달랐다 */
 .login { position: relative; overflow: hidden; min-height: 100vh; background: var(--login); display: flex; flex-direction: column; justify-content: center; padding: 24px 0; }
 /* 바탕에 크게 깔린 옅은 회사 로고. 바탕이 흰 로고를 올려도 네모가 보이지 않게 겹쳐 곱한다 */
-.login-back { position: absolute; left: -7vw; bottom: -9vw; width: 122vw; opacity: .055; mix-blend-mode: multiply; pointer-events: none; }
+/* 자리는 로고의 한가운데로 잡는다: 위아래 여백이 있는 로고를 업로드해도 로그인 상자 뒤로 올라가지 않는다 */
+.login-back { position: absolute; left: -7vw; bottom: 6vw; width: 122vw; transform: translateY(50%); opacity: .055; mix-blend-mode: multiply; pointer-events: none; }
 .login-back .site-logo { width: 100%; max-width: none; max-height: none; }
 .login-back .site-name { display: none; }
 .login form { position: relative; background: var(--surface); width: min(420px, 90vw); margin: 0 auto; padding: 44px 38px 34px; display: flex; flex-direction: column; border-radius: var(--r3); box-shadow: var(--sh-login); animation: rise .6s var(--ease) backwards; }
@@ -993,7 +994,7 @@ td.n.plus { color: var(--ok-text); }
   .tab-sheet li.on a { color: var(--act-text); font-weight: 700; }
   html[data-pop] .tabbar, html[data-pop] .tab-sheet { display: none; }
   .login form { padding: 34px 24px 26px; }
-  .login-back { left: -20vw; bottom: 0; width: 260vw; }
+  .login-back { left: -20vw; bottom: 32vw; width: 260vw; }
   .login input { font-size: var(--f-input); }
 
   /* ── 휴대폰의 모든 화면: 글자·입력 칸·단추를 손가락 크기로 (균형-01) ──
