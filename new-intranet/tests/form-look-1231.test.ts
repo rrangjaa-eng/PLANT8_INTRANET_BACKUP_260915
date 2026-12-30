@@ -78,3 +78,16 @@ describe("모양", () => {
     for (const n of ["--sh-field", "--sh-cell", "--sh-lift", "--sh-box"]) expect(print.find((d) => d.p === n)?.v, n).toBe("none");
   });
 });
+
+describe("연차와 합친 뒤 검토에서 고친 공통 모양", () => {
+  const css = read("app/globals.css");
+  it("일부만 고른 칸은 빈 칸으로 보이지 않는다", () => expect(css).toMatch(/input\[type=checkbox\]:indeterminate \{[^}]*var\(--dash\)/));
+  it("불러오는 단추의 글자는 마우스를 올려도 동그라미와 겹치지 않는다", () => expect(css).toMatch(/:has\(> \.link-wait\) \{ color: transparent !important; \}/));
+  it("고대비 화면에서는 기다림 동그라미를 겹치지 않는다", () => expect(css).toMatch(/forced-colors: active\) \{ \.link-wait \{ display: none; \} \[data-wait\]::after \{ display: none; \}/));
+  it("휴대폰 표 머리의 「모두 선택」이 남는다", () => {
+    const hide = css.indexOf(".m-cards thead:not(:has(th.sortable)) { display: none; }"), show = css.indexOf(".m-cards thead:has(input[type=checkbox]) { display: flex;");
+    expect(hide).toBeGreaterThan(0);
+    expect(show).toBeGreaterThan(hide); // 세기가 같아 뒤에 와야 이긴다
+  });
+  it("상세 화면의 이름 칸은 긴 이름에 맞춰 넓어진다", () => expect(css.match(/^ *(\.m-page )?\.meta \{[^}]*max-content/gm)).toHaveLength(2));
+});

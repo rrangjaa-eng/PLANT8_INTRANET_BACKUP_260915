@@ -35,9 +35,9 @@ export function SendButton({ step, n: first }: { step: number; n: number }) {
 export function PickAll({ n: first }: { n: number }) {
   const at = useRef<HTMLInputElement>(null), { on, all } = usePicks(first, at);
   useEffect(() => { if (at.current) at.current.indeterminate = on > 0 && on < all; }, [on, all]);
-  return <input ref={at} type="checkbox" aria-label="모두 선택" checked={all > 0 && on === all} disabled={!all} onChange={(e) => {
+  return <label className="pick-all"><input ref={at} type="checkbox" aria-label="모두 선택" checked={all > 0 && on === all} disabled={!all} onChange={(e) => {
     const list = boxes(e.currentTarget.closest("form")!), to = e.currentTarget.checked;
     for (const x of list) x.checked = to;
     list[0]?.dispatchEvent(new Event("change", { bubbles: true }));
-  }} />;
+  }} /><span className="m-only">모두 선택</span></label>;
 }
