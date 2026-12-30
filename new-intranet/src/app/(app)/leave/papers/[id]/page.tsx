@@ -13,8 +13,8 @@ import { heldDays, PAPER_TITLE, PLAN_TITLE, spansOf } from "@/lib/leavePromo";
 import { daysText } from "@/lib/leaveRules";
 import { periodText } from "@/lib/leaveText";
 import { personName } from "@/lib/personName";
-import { canPlan, gotDate, PAPER_GONE, paperPage, paperVer, seesPaper } from "@/lib/repo/leavePromo";
-import { sameId } from "@/lib/roles";
+import { canPlan, gotDate, paperPage, paperVer, seesPaper } from "@/lib/repo/leavePromo";
+import { isCeo, sameId } from "@/lib/roles";
 import { requireUser } from "@/lib/session";
 import { getSettings } from "@/lib/settings";
 import { logoOf } from "@/lib/siteLogo";
@@ -29,7 +29,7 @@ export default async function LeavePaperPage({ params, searchParams }: { params:
   if (!st.leaveOn) return <LeaveClosed me={me} />;
   const q = sp(await searchParams), id = idOf((await params).id), today = kstTodayIso(), x = await snapshot((c) => paperPage(id, c, today));
   // 볼 수 없는 문서도 없는 문서와 같은 답. 전환·되살리기로 사라진 문서의 링크가 메일에 남아 있다
-  if (!x || !seesPaper(me, x.paper)) redirect(withMsg("/leave", PAPER_GONE, "error"));
+  if (!x || !seesPaper(me, x.paper)) redirect(withMsg(isCeo(me) ? "/leave/members" : "/leave", "문서가 없습니다.", "error"));
   const { paper: p, rule, off } = x, mine = sameId(me.neo_id, p.neo_id), write = !!rule && canPlan(me, p);
   const plan = q.doc === "plan" && p.step === 1 && (!!p.plan_at || write), at = `/leave/papers/${p.id}`;
   const stamp = { site: st.siteName, logo: logoOf(st), printed: { at: Date.now(), by: personName(me.neo_name, me.neo_id) } };

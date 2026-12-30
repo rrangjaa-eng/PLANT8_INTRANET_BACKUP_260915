@@ -322,6 +322,16 @@ describe("사용촉진 문서", () => {
     finally { await exec("DELETE FROM app_audit_log WHERE title = ?", [title]); }
   });
 
+  it("신청 사유·메모에 적힌 문서번호는 세지 않고, 고친 기록의 문서번호는 센다", async () => {
+    await start(a, 2);
+    const title = "__t_pm 사유", add = (detail: object) => exec("INSERT INTO app_audit_log (created_at, actor_id, kind, action, title, detail) VALUES (NOW(), '__t_pm_adm', 'leave', '수정', ?, ?)", [title, JSON.stringify(detail)]);
+    try {
+      await add({ values: { doc_no: "촉진 27-0500", reason: '사용촉진 27-99999999999, "doc_no":"촉진 27-0900"' } });
+      await add({ changes: { doc_no: ["", "촉진 27-0600"], memo: ["", "촉진 27-1231 대상"] } });
+      expect((await send1()).doc_no).toBe(601);
+    } finally { await exec("DELETE FROM app_audit_log WHERE title = ?", [title]); }
+  });
+
   it("전환이 보낸 문서를 비워도 변경 기록에 남은 번호는 다시 쓰지 않는다", async () => {
     await start(a, 2);
     const send = async () => (await sendPapers(adm, 1, [pick((await mine(1, OPEN))!)], (c, x) => audit(adm, { kind: "leave", action: "추가", num: x.after.id, title: "__t_pm 전환 앞 발송", after: paperLog(x.after) }, c), OPEN)).sent[0];

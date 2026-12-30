@@ -209,12 +209,13 @@ const same = (r: PromoRow, p: PromoPick) => r.neo_no === p.neo_no && r.grp === p
 
 /**
  * 그해 마지막 문서번호. DB 되살리기나 전환으로 문서가 사라져도 종이와 메일은 직원에게 남아 있다.
- * 보낸 문서의 번호는 변경 기록에 남으므로(되살릴 때 다시 넣고, 전환 때도 비우지 않는다) 함께 보아 같은 번호를 다시 쓰지 않는다
+ * 보낸 문서의 번호는 변경 기록에 남으므로(되살릴 때 다시 넣고, 전환 때도 비우지 않는다) 함께 보아 같은 번호를 다시 쓰지 않는다.
+ * 문서번호 칸(doc_no)만 읽는다: 사유·메모에 사람이 적은 번호는 세지 않는다(JSON 글자 안의 따옴표는 \" 라 칸 이름으로 읽히지 않는다)
  */
 async function lastDocNo(year: number, c: Db): Promise<number> {
   const kept = await one<{ n: number | null }>("SELECT MAX(doc_no) n FROM app_leave_paper WHERE doc_year = ?", [year], c), head = docPrefix(year);
-  const lost = await rows<{ detail: string }>("SELECT detail FROM app_audit_log WHERE kind = 'leave' AND detail LIKE ?", [`%${head}%`], c);
-  return Math.max(Number(kept?.n ?? 0), ...lost.flatMap((r) => [...r.detail.matchAll(new RegExp(`${head}(\\d+)`, "g"))].map((m) => Number(m[1]))));
+  const lost = await rows<{ detail: string }>("SELECT detail FROM app_audit_log WHERE kind = 'leave' AND detail LIKE ?", [`%"doc_no":%${head}%`], c);
+  return Math.max(Number(kept?.n ?? 0), ...lost.flatMap((r) => [...r.detail.matchAll(new RegExp(`"doc_no":(?:\\["[^"]*",)?"${head}(\\d+)"`, "g"))].map((m) => Number(m[1]))));
 }
 /**
  * 고른 직원에게 1차 또는 2차를 보낸다. 하나라도 화면에서 본 것과 다르면 아무것도 보내지 않는다.
