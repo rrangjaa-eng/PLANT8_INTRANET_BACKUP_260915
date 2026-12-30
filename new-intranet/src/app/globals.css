@@ -1639,7 +1639,7 @@ dialog:not([open]) { display: none; }
   /* 흰 상자를 창 아래까지 늘리고, 달력이 남은 높이를 채운다. 더 줄일 수 없으면(크게 보기, 아주 낮은 창) 그때만 스크롤 */
   .main:has(> .box > .cal) { display: flex; flex-direction: column; align-self: start; box-sizing: border-box; min-height: calc(100vh / var(--big, 1) - var(--top-h)); padding-bottom: 6px; } /* 왼쪽 메뉴가 창보다 길어도(관리팀) 달력은 창에 맞춘다 */
   .main > .box:has(> .inbox) { padding-top: 10px; }
-  .main > .box:has(> .cal) { flex: 1 0 auto; padding-bottom: 6px; gap: 8px; }
+  .main > .box:has(> .cal) { flex: 1 0 auto; padding-bottom: 6px; gap: 6px; }
   .cal-mon { flex: 1 0 auto; grid-template-rows: auto; grid-auto-rows: minmax(61px, 1fr); }
   .cal-mon .cal-dow { padding: 3px 6px; }
   .cal-clock { flex: 1 0 auto; }
