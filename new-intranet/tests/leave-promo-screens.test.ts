@@ -67,12 +67,14 @@ describe("사용촉진 화면", () => {
     expect(l).toMatch(/회신 기한.*지남/);
     expect(l).toContain("메일 확인 안 됨");
   });
-  it("메일 다시 보내기: 끊긴 문서는 누를 수 있고, 보내는 중이거나 메일 발송이 꺼져 있으면 누를 수 없다", async (t) => {
+  it("메일 다시 보내기: 끊긴 문서는 누를 수 있고, 보내는 중이면 누를 수 없으며, 메일 발송이 꺼져 있으면 단추 대신 「메일 꺼짐」이 보인다", async (t) => {
     if (!up) return t.skip();
     const button = async () => /<button([^>]*)>메일 다시 보내기/.exec(await show("promo", adm, { view: String(paper) }))![1];
     expect(await button()).not.toContain("disabled");
     h.mail = false;
-    expect(await button()).toContain("disabled");
+    const offView = await show("promo", adm, { view: String(paper) });
+    expect(offView).not.toContain("메일 다시 보내기");
+    expect(offView).toContain("메일 꺼짐");
     h.mail = true;
     await exec("UPDATE app_leave_paper SET mail = '', mail_at = '2027-07-14 09:58:00' WHERE id = ?", [paper]);
     expect(await button()).toContain("disabled");

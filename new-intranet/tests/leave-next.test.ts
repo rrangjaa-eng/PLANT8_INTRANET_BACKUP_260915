@@ -34,6 +34,7 @@ import {
   adjustLeave, approveLeave, balance, balanceNextYear, bookVer, cancelLeave, dueOf, futureLeaves, getLeave, GRANT_STALE, grantLeave, LEAVE_GONE, leaveBook, leaveVer, listLeaves, listsLeave, myTurn, OWN_LEAVE, planLeave,
   rejectLeave, requestLeave, seesLeave, startLeave,
 } from "@/lib/repo/leave";
+import { promoBoard, promoCount, readPaper, saveCompanyDays, sendPapers } from "@/lib/repo/leavePromo";
 import { leaveSheet } from "@/lib/repo/leaveSheet";
 import { getMemberByNo, MEMBER_VER } from "@/lib/repo/members";
 import type { Member } from "@/lib/roles";
@@ -69,7 +70,7 @@ const logs = () => rows<{ action: string; title: string; detail: string }>("SELE
 let up = false;
 async function clean() {
   await exec("DELETE D FROM app_leave_day D JOIN app_leave_request R ON R.id = D.request_id WHERE R.neo_id LIKE ?", [likeStart("__t_ln_")]);
-  for (const t of ["app_leave_request", "app_leave_lot", "app_leave_member", "fone_member", "app_session_cut"]) await exec(`DELETE FROM ${t} WHERE neo_id LIKE ?`, [likeStart("__t_ln_")]);
+  for (const t of ["app_leave_paper", "app_leave_request", "app_leave_lot", "app_leave_member", "fone_member", "app_session_cut"]) await exec(`DELETE FROM ${t} WHERE neo_id LIKE ?`, [likeStart("__t_ln_")]);
   await exec("DELETE FROM app_audit_log WHERE actor_id LIKE ?", [likeStart("__t_ln_")]);
 }
 beforeAll(async () => { up = await dbUp(); if (up) await applySchema(pool()); }, 60_000);
@@ -80,6 +81,62 @@ beforeEach(async (ctx) => {
   for (const m of all) m.neo_no = (await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?, ?, '', ?, ?, 1)", [m.neo_id, m.neo_name, m.neo_subteam, m.neo_manager])).insertId;
 });
 afterAll(async () => { if (up) await clean(); await pool().end(); });
+
+describe("부여를 누르는 때와 상관없이 같은 일수", () => {
+  const at = (d: string) => vi.setSystemTime(new Date(`${d}T10:00:00+09:00`)), book = () => leaveBook(staff.neo_id);
+  const give = async (...keys: string[]) => grantLeave(adm, staff.neo_id, keys, none);
+  /** 첫해 직원: 기준일 뒤 6월 1일(M10)·7월 1일(M11)에 매월분이 생기고 7월 31일에 끝난다. 정기분은 4일 남음 */
+  const first = async () => {
+    at(`${y}-05-15`);
+    await startLeave(adm, staff.neo_id, { hire_date: `${y - 1}-08-01`, start_date: `${y}-05-15`, lefts: [{ to: `${y}-12-31`, q: 4 * DAY }] }, bookVer(await book()), none);
+    at(`${y}-06-15`);
+    const [id] = await ask(staff, input("연차", workDays(`${y}-06-16`, `${y}-06-30`)[0]));
+    await yes(id);
+  };
+  it("부여 전에 쓴 매월분은 기한이 지나도 정기분으로 옮겨 가지 않고, 쓴 줄만 관리팀이 부여할 수 있다", async () => {
+    await first();
+    at(`${y}-08-01`);
+    const want = { granted: 4 * DAY, used: 0, waiting: 0, left: 4 * DAY }, next = balanceNextYear(await book());
+    expect(balance(await book())).toEqual(want);
+    expect(dueOf(await book()).map((g) => g.key)).toEqual(["M10"]);
+    expect(await give("M10")).toBe(1);
+    expect([balance(await book()), balanceNextYear(await book()), dueOf(await book())]).toEqual([want, next, []]);
+  });
+  it("남은 일수 입력 없이 부여만 한 직원에게, 처음 부여하기 전에 끝난 연차가 생기지 않는다", async () => {
+    at(`${y}-08-20`);
+    await startLeave(adm, staff.neo_id, { hire_date: `${y - 3}-08-01`, start_date: null, lefts: [] }, bookVer(await book()), none);
+    await give(`Y${y}`);
+    await expect(ask(staff, input("연차", workDays(`${y - 1}-11-01`, `${y - 1}-11-30`)[0]))).rejects.toThrow("부족합니다");
+    expect(dueOf(await book())).toEqual([]);
+  });
+  it("부여 전인 연차가 있으면 그 직원의 촉진 문서는 1차·2차 모두 보낼 수 없고, 정기분 일수는 부여한 뒤와 같다", async () => {
+    await first();
+    at(`${y}-07-05`);
+    const row = async (step: "first" | "second") => (await promoBoard())[step].rows.find((r) => r.neo_id === staff.neo_id && r.grp === "정기")!;
+    const pick = (r: Awaited<ReturnType<typeof row>>) => ({ neo_no: r.neo_no, grp: r.grp, expires: r.expires, seen: r.seen });
+    const before = await row("first"), n = await promoCount();
+    expect(before).toMatchObject({ due: true, ready: false, granted: 4 * DAY, left: 4 * DAY });
+    await expect(sendPapers(adm, 1, [pick(before)], none)).rejects.toThrow();
+    await give("M10", "M11");
+    expect(await row("first")).toMatchObject({ due: false, ready: true, granted: 4 * DAY, left: 4 * DAY });
+    expect(await promoCount()).toBeGreaterThan(n);
+    const { sent } = await sendPapers(adm, 1, [pick(await row("first"))], none);
+    await readPaper(staff, sent[0].id, none);
+    at(`${y}-07-22`);
+    expect(await row("second")).toMatchObject({ due: false, q: 4 * DAY });
+    await exec("DELETE FROM app_leave_lot WHERE neo_id = ? AND grant_key = 'M11'", [staff.neo_id]);
+    const held = await row("second");
+    expect(held).toMatchObject({ due: true, ready: false, q: 4 * DAY });
+    await expect(saveCompanyDays(adm, pick(held), [], none)).rejects.toThrow("그사이");
+  });
+  it("신청서의 부여와 사용은 신청한 때 그대로다: 그 뒤 입사일을 바로잡아도 「신청 전 사용」이 생기지 않는다", async () => {
+    await start(staff, 5);
+    const [id] = await ask(staff, input("연차", ahead[0])), want = { granted: all_next, before: 0, q: DAY, left: all_next - DAY };
+    await startLeave(adm, staff.neo_id, { hire_date: `${y - 9}-03-02`, start_date: null, lefts: [] }, bookVer(await leaveBook(staff.neo_id)), none);
+    expect(balanceNextYear(await book()).granted).toBeGreaterThan(all_next);
+    expect((await leaveSheet(await req(id), staff)).next).toEqual(want);
+  });
+});
 
 describe("내년 연차 미리 신청", () => {
   it("올해 남은 연차는 그대로이고, 신청서는 올해와 내년을 나눠 적으며, 1월 1일에 부여하면 미리 쓴 만큼 빠져 있다", async () => {

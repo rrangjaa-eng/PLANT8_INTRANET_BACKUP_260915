@@ -4,7 +4,7 @@ import { pool, rows, type Db } from "../db";
 import { LEAVE_KINDS } from "../leaveRules";
 import { leftRow, skippedText, type LeftRow } from "../leaveSheet";
 import { isMgmt, sameId, type Member } from "../roles";
-import { balance, lotsOf, balanceNextYear, leaveBook, withTurn, type LeaveListed, type LeaveRequest } from "./leave";
+import { leaveBook, lotsOf, withTurn, type LeaveListed, type LeaveRequest } from "./leave";
 
 export type LeaveSheet = {
   r: LeaveListed;
@@ -36,13 +36,13 @@ export async function leaveSheet(req: LeaveRequest, me?: Member, c: Db = pool())
   const lots = book.lots.filter((l) => l.created_at <= req.created_at);
   const nextUse = req.next_use_q ?? 0, asked = { ...book, lots, taken: [] }, y = yearOfDate(day)!;
   const now = r.q > nextUse, live = lotsOf(asked, day).filter((l) => l.from <= day && day <= l.to).map((l) => l.to);
-  const left = counts && now && req.left_q !== null ? leftRow(balance(asked, day).granted, r.q - nextUse, req.left_q) : null;
-  const next = counts && nextUse && req.next_q != null ? leftRow(balanceNextYear(asked, day).granted, nextUse, req.next_q) : null;
+  const left = counts && now && req.given_q != null && req.left_q !== null ? leftRow(req.given_q, r.q - nextUse, req.left_q) : null;
+  const next = counts && nextUse && req.next_given_q != null && req.next_q != null ? leftRow(req.next_given_q, nextUse, req.next_q) : null;
   const full = !!me && (sameId(me.neo_id, req.neo_id) || isMgmt(me));
   const sheet: LeaveSheet = {
     r, full, hire: book.hire_date, until: counts ? [...new Set([...(now ? live : []), ...(nextUse ? [`${y + 1}-12-31`] : [])])].sort() : [],
     skipped: skippedText(req.start_date, req.end_date, days.map((d) => d.day), names),
     left, next, leftAfter: left?.left ?? null, nextAfter: next?.left ?? null,
   };
-  return full ? sheet : { ...sheet, r: { ...r, memo: "", left_q: null, next_q: null, next_use_q: null }, hire: null, until: [], left: null, next: null };
+  return full ? sheet : { ...sheet, r: { ...r, memo: "", given_q: null, left_q: null, next_given_q: null, next_q: null, next_use_q: null }, hire: null, until: [], left: null, next: null };
 }

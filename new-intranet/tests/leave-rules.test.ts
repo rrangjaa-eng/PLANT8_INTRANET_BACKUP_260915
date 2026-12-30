@@ -110,7 +110,9 @@ describe("차례·남은 연차·겹침·부여할 때", () => {
     const keys = (start: string | null, today: string, ...have: string[]) => grantsDue("2026-09-01", start, today, new Set(have)).map((x) => x.key);
     expect(keys("2026-12-31", "2027-01-05")).toEqual(["M4", "Y2027"]);
     expect(keys("2027-01-01", "2027-02-01", "M5")).toEqual([]);
-    expect(keys(null, "2028-01-02")).toEqual(["Y2028"]);
+    // 기한이 지난 것도 돌려준다(부여 전에 쓴 날이 거기서 나갔을 수 있다). 어디까지 셀지는 repo/leave 가 정한다
+    expect(keys("2027-01-01", "2028-01-02")).toEqual(expect.arrayContaining(["M6", "M11", "Y2028"]));
+    expect(keys("2027-01-01", "2028-01-02")).not.toContain("Y2027");
   });
 });
 

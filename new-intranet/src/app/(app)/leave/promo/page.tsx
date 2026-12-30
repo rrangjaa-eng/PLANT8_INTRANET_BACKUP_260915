@@ -63,7 +63,7 @@ function Side({ step, side, today }: { step: PromoStep; side: PromoSide; today: 
                       {step === 1 ? <td className="l" data-l="대상 연차">{setName(r.grp)}{r.window.to !== w.to && <span className="muted"> ~{md(r.window.by)}</span>}</td>
                         : <td className="l" data-l="사용계획서"><span className={n ? undefined : "chip danger"}>{planText(n, r.q)}</span>{r.window.to !== w.to && <span className="muted"> ~{md(r.window.by)}</span>}</td>}
                       <td className="num" data-l={step === 1 ? "사용하지 않은 연차" : "정하지 않은 연차"}>{r.due ? "부여 전" : daysText(r.q)}</td>
-                      {step === 2 && <td className="l" data-l={COMPANY_DAY}>{r.ready ? <Link href={to({ days: k })} scroll={false}>{spansOf(r.picked).map((s) => periodText(s.from, s.to)).join(", ")}</Link> : <Link className="btn small" href={to({ days: k })} scroll={false}>날짜 선택<LinkWait /></Link>}</td>}
+                      {step === 2 && <td className="l" data-l={COMPANY_DAY}>{r.ready ? <Link href={to({ days: k })} scroll={false}>{spansOf(r.picked).map((s) => periodText(s.from, s.to)).join(", ")}</Link> : r.due ? <button type="button" className="btn small" disabled>날짜 선택</button> : <Link className="btn small" href={to({ days: k })} scroll={false}>날짜 선택<LinkWait /></Link>}</td>}
                       <td>{r.due ? <Link className="btn small" href={`/leave/members/${r.neo_no}`}>연차 부여<LinkWait /></Link> : r.ready ? <Link className="btn small" href={to({ look: `${step}|${k}` })} scroll={false}>미리 보기<LinkWait /></Link> : <button type="button" className="btn small" disabled>미리 보기</button>}</td>
                     </tr>
                   );
@@ -106,7 +106,7 @@ export default async function LeavePromo({ searchParams }: { searchParams: Promi
   const { board, years, year, sent, ceo, open, rule, row, tabs } = await snapshot(async (c) => {
     const board = await promoBoard(c, today), years = await paperYears(c), year = years.includes(idOf(q.year)) ? idOf(q.year) : (years[0] ?? yearOfDate(today)!);
     const [step, ...rest] = (q.look ?? "").split("|"), key = q.days || rest.join("|"), row = (step === "1" ? board.first : board.second).rows.find((r) => rowKey(r) === key);
-    return { board, years, year, row, tabs: await LeaveTabs({ me, at: AT }), sent: await sentPapers(year, c, today), ceo: await ceoName(c), open: view ? await paperPage(view, c, today) : null, rule: q.days && row ? await companyRule(row, board.off, c, today) : null };
+    return { board, years, year, row, tabs: await LeaveTabs({ me, at: AT }), sent: await sentPapers(year, c, today), ceo: await ceoName(c), open: view ? await paperPage(view, c, today) : null, rule: q.days && row && !row.due ? await companyRule(row, board.off, c, today) : null };
   });
   const stamp = { site: st.siteName, logo: logoOf(st), printed: { at: Date.now(), by: personName(me.neo_name, me.neo_id) } }, off = new Set(board.off);
   const step: PromoStep = q.look?.startsWith("1") ? 1 : 2, look = q.look && row?.ready ? preview(row, step, today, ceo) : null;
@@ -184,7 +184,7 @@ function Look({ p, shown, home, year, flash, today, mailOn }: { p: SentPaper; sh
       <SegTabs>{docs.map((d) => d.href && <Link key={d.label} href={d.href} aria-current={d.on ? "page" : undefined} scroll={false}>{d.label}<LinkWait /></Link>)}</SegTabs>
       <div className="stats mt12">{docs.map((d) => <span key={d.label} className="stat"><span>{d.label}</span><b>{d.sub}</b></span>)}</div>
       <div className="row-actions mt12">
-        {!plan && p.mail !== "sent" && (!mailOn || mailing(p) ? <button type="button" className="btn" disabled>메일 다시 보내기</button> : <ActionForm action={remailPaper} ver={mailVer(p)}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="back" value={back} /><ConfirmButton className="btn" message={`${p.name}에게 메일을 다시 보냅니다.`}>메일 다시 보내기</ConfirmButton></ActionForm>)}
+        {!plan && p.mail !== "sent" && (!mailOn ? <span className="chip no">메일 꺼짐</span> : mailing(p) ? <button type="button" className="btn" disabled>메일 다시 보내기</button> : <ActionForm action={remailPaper} ver={mailVer(p)}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="back" value={back} /><ConfirmButton className="btn" message={`${p.name}에게 메일을 다시 보냅니다.`}>메일 다시 보내기</ConfirmButton></ActionForm>)}
         {p.step === 1 && p.given_date && <Link className="btn" href={`/leave/papers/${p.id}?doc=plan`}>계획서 입력<LinkWait /></Link>}
         <PrintButton label="출력" />
         {plan && (p.check_at ? <button type="button" className="btn" disabled>확인함</button>

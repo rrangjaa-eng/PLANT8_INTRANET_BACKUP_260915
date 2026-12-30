@@ -20,7 +20,7 @@ import {
 import { periodText } from "../leaveText";
 import type { MailResult } from "../mail";
 import { RESTORE_LOST_MARK } from "../restoreHold";
-import { cutsOf, dueOf, LEAVE_CLOSED, leaveBook, leaveBooks, offDays, type LeaveBook } from "./leave";
+import { cutsOf, dueOf, LEAVE_CLOSED, leaveBook, leaveBooks, lotsOf, offDays, type LeaveBook } from "./leave";
 
 export const PAPER_GONE = "문서가 없습니다. 화면을 새로 불러와 주세요.";
 export const PROMO_CHANGED = "그사이 보낼 직원이나 남은 연차가 바뀌었습니다. 다시 확인한 뒤 보내 주세요.";
@@ -65,18 +65,18 @@ const setDays = (list: readonly FullPaper[], not: (p: FullPaper) => boolean) => 
 /** 볼 수 있는가: 관리팀, 또는 보낸 문서를 받은 본인 */
 export const seesPaper = (me: Member, p: Paper) => isAdminTeam(me) || (!!p.sent_at && sameId(me.neo_id, p.neo_id));
 
-const setsOf = (b: LeaveBook): PromoSet[] =>
-  b.hire_date ? promoSets(b.hire_date, b.start_date, b.lots.filter((l) => l.kind !== "공제").map((l) => ({ id: l.id, key: l.grant_key, from: l.from_date, to: l.to_date, q: l.q, legal: l.kind !== "추가" })),
-    [...cutsOf(b), ...usesOf(b.taken, "승인")]) : [];
-const leftOf = (b: LeaveBook, p: Pick<Paper, "grp" | "expires">) => setsOf(b).find((s) => s.grp === p.grp && s.expires === p.expires)?.left ?? 0;
+/** 남은 연차와 같은 줄(lotsOf)로 센다. 부여 전인 것을 빼면 거기서 나간 날이 정기분의 사용으로 적힌다. 내년에 부여할 것은 아직 촉진할 것이 아니다 */
+const setsOf = (b: LeaveBook, today: string): PromoSet[] =>
+  b.hire_date ? promoSets(b.hire_date, b.start_date, lotsOf(b, today).filter((l) => l.id > 0 || l.from <= today), [...cutsOf(b), ...usesOf(b.taken, "승인")]) : [];
+const leftOf = (b: LeaveBook, p: Pick<Paper, "grp" | "expires">, today: string) => setsOf(b, today).find((s) => s.grp === p.grp && s.expires === p.expires)?.left ?? 0;
 /** 직원이 계획서로 정할 수 있는 몫: 지금 남은 연차에서 회사가 이미 정한 날을 뺀 것 */
-const planRoom = (b: LeaveBook, p: FullPaper) => leftOf(b, p) - (p.other ? openOf(p.other.days) : 0);
+const planRoom = (b: LeaveBook, p: FullPaper, today: string) => leftOf(b, p, today) - (p.other ? openOf(p.other.days) : 0);
 
 export type PromoRow = PromoSet & {
   neo_no: number; neo_id: string; name: string; team: string; hire_date: string; window: PromoWindow;
   /** 1차: 사용하지 않은 연차, 2차: 정하지 않은 연차 */ q: number;
   /** 화면에서 본 것. 보낼 때 다르면 멈춘다 */ seen: string;
-  /** 아직 부여하지 않은 연차가 있다: 부여한 뒤에 1차를 보낸다 */ due: boolean;
+  /** 아직 부여하지 않은 연차가 있다: 부여한 뒤에 보낸다 */ due: boolean;
   /** 2차만 */ first?: FullPaper; draft?: Paper; picked: DayState[]; ready: boolean;
 };
 export const rowKey = (r: Pick<PromoRow, "neo_no" | "grp" | "expires">) => `${r.neo_no}|${r.grp}|${r.expires}`;
@@ -97,12 +97,13 @@ export async function promoBoard(c: Db = pool(), today = kstTodayIso(), only?: n
   const one = { rows: [] as PromoRow[], missed: [] as PromoRow[], soon: [] as PromoWindow[] }, two = { rows: [] as PromoRow[], missed: [] as PromoRow[], soon: [] as PromoWindow[] };
   const put = (side: typeof one, r: PromoRow) => { if (inWindow(r.window, today)) side.rows.push(r); else if (today > r.window.to) side.missed.push(r); else side.soon.push(r.window); };
   for (const m of members) {
-    const b = books(m.neo_id), sets = setsOf(b), dues = dueOf(b, today).map(dueSet), hit = (s: Pick<PromoSet, "grp" | "expires">) => (d: typeof s) => d.grp === s.grp && d.expires === s.expires;
+    const b = books(m.neo_id), sets = setsOf(b, today), dues = dueOf(b, today).map(dueSet), hit = (s: Pick<PromoSet, "grp" | "expires">) => (d: typeof s) => d.grp === s.grp && d.expires === s.expires;
     // 하나도 부여하지 않은 묶음은 장부에 없다: 말없이 지나가지 않게 함께 보인다
     for (const d of dues) if (!sets.some(hit(d))) sets.push({ ...d, granted: 0, left: 0 });
+    // 부여할 것이 하나라도 있으면 그 직원의 문서는 1차·2차 모두 부여한 뒤에 보낸다: 문서의 부여·사용 일수는 관리팀이 확인한 장부로 적는다
+    const due = dues.length > 0;
     for (const s of sets) {
-      const due = dues.some(hit(s));
-      if (s.expires < today || (s.left <= 0 && !due)) continue;
+      if (s.expires < today || (s.left <= 0 && !dues.some(hit(s)))) continue;
       const k = `${nameKey(m.neo_id)}|${s.grp}|${s.expires}|`, first = at.get(`${k}1`), draft = at.get(`${k}2`);
       const base = { ...s, neo_no: m.neo_no, neo_id: m.neo_id, name: m.neo_name ?? "", team: roleOf(m as Member).team, hire_date: b.hire_date!, due };
       if (!first) { put(one, { ...base, window: firstWindow(s.grp, s.expires, off), q: s.left, seen: verJoin([String(s.left)]), picked: [], ready: !due }); continue; }
@@ -112,7 +113,7 @@ export async function promoBoard(c: Db = pool(), today = kstTodayIso(), only?: n
       // 받지 않은 문서는 10일이 시작되지 않았다: 종이로 전달하고 받은 날을 적은 뒤에 2차 대상이 된다. 기한만 지난다
       if (!got) { if (today > w.to) two.missed.push({ ...base, window: w, q, seen: "", picked: [], ready: false }); else two.soon.push(w); continue; }
       const picked = draft?.days ?? [], busy = new Set([...busyDays(b.taken), ...setDays(papers, (p) => !sameId(p.neo_id, m.neo_id) || p.id === draft?.id)]);
-      const ready = picked.length > 0 && picked.reduce((n, d) => n + d.q, 0) === q && picked.every((d) => d.date > today && !busy.has(d.date) && !off.has(d.date));
+      const ready = !due && picked.length > 0 && picked.reduce((n, d) => n + d.q, 0) === q && picked.every((d) => d.date > today && !busy.has(d.date) && !off.has(d.date));
       put(two, { ...base, window: w, q, seen: verJoin([String(q), ...picked.map((d) => `${d.date}=${d.q}`)]), first, draft, picked, ready });
     }
   }
@@ -123,12 +124,12 @@ export async function promoBoard(c: Db = pool(), today = kstTodayIso(), only?: n
   return { first: side(one, next), second: side(two, secondWindow("정기", `${end}-12-31`, next.from, off)), off: [...off] };
 }
 /** 「사용촉진」 탭의 숫자: 지금 보낼 문서의 수(부여 전인 직원은 아직 보낼 수 없어 세지 않는다). 메뉴가 열려 있는 화면에서만 부른다 */
-export const promoCount = async (c: Db = pool(), today = kstTodayIso()) => { const b = await promoBoard(c, today); return b.first.rows.filter((r) => !r.due).length + b.second.rows.length; };
+export const promoCount = async (c: Db = pool(), today = kstTodayIso()) => { const b = await promoBoard(c, today); return [...b.first.rows, ...b.second.rows].filter((r) => !r.due).length; };
 
 /** 직원이 할 일(다음 할 일 칸과 직원 화면이 같이 쓴다). reply: 회신 기한, late: 정하지 않은 채 그 기한이 지났는가 */
 export type SentPaper = FullPaper & { undecided: number; missed: number; planQ: number; next: "" | "종이로 전달" | "제출 대기" | "2차 발송" | "날짜 변경 대기" | "기한 지남"; reply: string | null; late: boolean };
 const reading = (p: FullPaper, b: LeaveBook, today: string): SentPaper => {
-  const got = gotDate(p), reply = got && p.step === 1 ? replyBy(got) : null, und = p.step === 1 && !p.other ? undecided(leftOf(b, p), p.days) : 0, live = p.expires >= today;
+  const got = gotDate(p), reply = got && p.step === 1 ? replyBy(got) : null, und = p.step === 1 && !p.other ? undecided(leftOf(b, p, today), p.days) : 0, live = p.expires >= today;
   const missed = p.days.reduce((n, d) => n + (d.state === "미사용" ? d.q - d.used : 0), 0), planQ = p.days.reduce((n, d) => n + d.q, 0);
   const next = !live ? "" : !got ? "종이로 전달" : und && today <= reply! ? "제출 대기" : und ? (today <= secondWindow(p.grp, p.expires, got).to ? "2차 발송" : "기한 지남") : missed && p.step === 1 ? "날짜 변경 대기" : "";
   return { ...p, undecided: und, missed, planQ, next, reply, late: und > 0 && !!reply && today > reply };
@@ -152,7 +153,7 @@ export async function paperPage(id: number, c: Db = pool(), today = kstTodayIso(
 }
 async function planRule(p: FullPaper, b: LeaveBook, off: ReadonlySet<string>, today: string, c: Db): Promise<PickRule | null> {
   const waiting = heldDays(p.days, new Set(busyDays(b.taken))).filter((h) => !p.days.some((d) => d.date === h.date && d.used)).reduce((n, d) => n + d.q, 0);
-  const limit = p.step === 1 && p.expires >= today && gotDate(p) ? planRoom(b, p) - waiting : 0;
+  const limit = p.step === 1 && p.expires >= today && gotDate(p) ? planRoom(b, p, today) - waiting : 0;
   if (limit <= 0) return null;
   return { min: today, max: p.expires, off: [...off], busy: [...busyDays(b.taken), ...setDays(await papersOf(p.neo_id, c, today), (x) => x.id === p.id || !x.sent_at)], limit, all: false };
 }
@@ -254,7 +255,7 @@ export async function saveCompanyDays(me: Member, pick: PromoPick, spans: readon
   adminOnly(me);
   await write(async (c) => {
     const b = await promoBoard(c, today, pick.neo_no), r = b.second.rows.find((x) => same(x, pick));
-    if (!r || r.seen !== pick.seen) throw new FormError("그사이 정하지 않은 연차나 날짜가 바뀌었습니다. 다시 확인해 주세요.");
+    if (!r || r.due || r.seen !== pick.seen) throw new FormError("그사이 정하지 않은 연차나 날짜가 바뀌었습니다. 다시 확인해 주세요.");
     const days = pickDays(spans, await companyRule(r, b.off, c, today));
     if (typeof days === "string") throw new FormError(days);
     const before = r.draft ? (await getPaper(r.draft.id, c, today))! : null;

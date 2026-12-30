@@ -172,11 +172,14 @@ export function sendBy(day: string, off: ReadonlySet<string> = new Set()): strin
   return d;
 }
 
-/** 부여할 때가 됐는데 아직 부여하지 않은 연차. startDate: 처음 남은 일수를 입력한 기준일(그날까지 생긴 것은 그 입력에 들어 있다). have: 이미 부여한 열쇠(app_leave_lot.grant_key) */
+/**
+ * 부여할 때가 됐는데 아직 부여하지 않은 연차. 사용 기한이 지난 것도 돌려준다: 부여 전에 쓴 날이 거기서 나갔으므로, 빼면 그 날이 다른 연차에서 나간 것으로 바뀐다.
+ * 어디까지 셀지는 repo/leave.pendingOf 가 정한다. startDate: 처음 남은 일수를 입력한 기준일(그날까지 생긴 것은 그 입력에 들어 있다). have: 이미 부여한 열쇠(app_leave_lot.grant_key)
+ */
 export function grantsDue(hired: string, startDate: string | null, today: string, have: ReadonlySet<string>): (Grant & { key: string })[] {
   const all = monthGrants(hired).map((g, i) => ({ ...g, key: `M${i + 1}` }));
   for (let y = yearOfDate(hired)! + 1; y <= yearOfDate(today)!; y++) { const g = yearGrant(hired, y); if (g) all.push({ ...g, key: `Y${y}` }); }
-  return all.filter((g) => g.from <= today && today <= g.to && (!startDate || g.from > startDate) && !have.has(g.key));
+  return all.filter((g) => g.from <= today && (!startDate || g.from > startDate) && !have.has(g.key));
 }
 /**
  * 부여할 연차를 부여하기 전에 셀 때의 한 줄. 실제로 부여하면 장부의 줄이 이 줄을 대신한다(grantsDue 가 이미 부여한 것을 빼므로 겹쳐 세지 않는다).
@@ -218,9 +221,10 @@ export const lackOf = (f: Pick<LeaveFacts, "lots" | "cuts" | "taken">, more: rea
 export type LeavePart = { kind: LeaveKind; start_date: string; end_date: string; q: number; days: Taken[] };
 /**
  * left: 신청 뒤 올해 남은 연차(오늘 쓸 수 있는 것), next: 신청 뒤 내년 남은 연차. 연차를 세지 않는 구분은 둘 다 null 이고, next 는 내년 날짜가 없는 신청도 null.
+ * given·nextGiven: left·next 를 셀 때의 부여 합계. 신청서가 뺄셈에 쓰므로 함께 저장한다.
  * now: 올해 연차에서 나가는 칸이 있는가. 내년 연차만 쓰는 신청이면 false(화면은 next 만 보인다), nextUse: 내년 연차에서 나가는 칸
  */
-export type LeavePlan = { parts: LeavePart[]; left: number | null; late: boolean; next: number | null; nextUse: number; now: boolean };
+export type LeavePlan = { parts: LeavePart[]; given: number | null; nextGiven: number | null; left: number | null; late: boolean; next: number | null; nextUse: number; now: boolean };
 /** 화면에서 확인한 나뉨. 신청하는 사이 남은 연차가 바뀌면 달라진다 */
 export const planKey = (p: LeavePlan) => p.parts.map((x) => `${x.kind}:${x.days.map((d) => `${d.day}=${d.q}`).join(",")}`).join("|");
 const partOf = (kind: LeaveKind, start_time: string | null, u: readonly Use[], span?: [string, string]): LeavePart => ({
@@ -248,10 +252,10 @@ export function planOf(f: LeaveFacts, v: Omit<LeaveInput, "reason">, today: stri
   const ahead = yearOfDate(v.end_date)! > yearOfDate(today)!;
   const plan = (parts: LeavePart[], count: boolean): LeavePlan => {
     const base = { parts, late: v.start_date < today };
-    if (!count) return { ...base, left: null, next: null, nextUse: 0, now: false };
-    const after = { ...f, taken: [...f.taken, ...parts.flatMap((x) => x.days.map((d) => ({ ...d, status: "대기" })))] }, next = balanceNext(after, today).left;
-    const nextUse = balanceNext(f, today).left - next, q = parts.reduce((n, x) => n + (LEAVE_KINDS[x.kind].group === "연차" ? x.q : 0), 0);
-    return { ...base, left: balanceNow(after, today).left, next: ahead ? next : null, nextUse, now: !ahead || q > nextUse };
+    if (!count) return { ...base, given: null, nextGiven: null, left: null, next: null, nextUse: 0, now: false };
+    const after = { ...f, taken: [...f.taken, ...parts.flatMap((x) => x.days.map((d) => ({ ...d, status: "대기" })))] }, now = balanceNow(after, today), next = balanceNext(after, today);
+    const nextUse = balanceNext(f, today).left - next.left, q = parts.reduce((n, x) => n + (LEAVE_KINDS[x.kind].group === "연차" ? x.q : 0), 0);
+    return { ...base, given: now.granted, left: now.left, nextGiven: ahead ? next.granted : null, next: ahead ? next.left : null, nextUse, now: !ahead || q > nextUse };
   };
   if (k.group !== "연차" && v.kind !== "병가") return plan([whole], false);
   if (!f.hired) return NO_HIRE;
