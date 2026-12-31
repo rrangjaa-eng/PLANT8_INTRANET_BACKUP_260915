@@ -1864,7 +1864,6 @@ fieldset[disabled] .po-pick :is(button, .po-head > label:not(:has(:checked))) { 
 .mpick { min-width: 0; }
 .mpick ul { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; padding: 0; list-style: none; }
 .mpick li { display: inline-flex; align-items: center; gap: 2px; }
-@media print { .mpick :is(select, li button), .mpick:not(:has(li)) { display: none; } } /* 종이에는 고르는 칸 없이 이름만 */
 .cal-dialog .flash { margin-bottom: 14px; }
 .cal-dialog .cal-by { margin: 10px 0 0; color: var(--muted); }
 .cal-dialog .actions .del { margin-right: auto; }

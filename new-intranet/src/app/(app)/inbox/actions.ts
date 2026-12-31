@@ -9,11 +9,11 @@ import { FormError, idOf, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { keepResult } from "@/lib/once";
 import { audit } from "@/lib/audit";
-import { isoOf, parseYmd } from "@/lib/dates";
+import { eventEndIso, isoOf, parseYmd, splitProjectDate } from "@/lib/dates";
 import { readTimes } from "@/lib/eventTime";
-import { readMembers } from "@/lib/repo/eventExtra";
+import { memberNames, readMembers } from "@/lib/repo/eventExtra";
 import { CAL_KINDS, calBack, calQuery, calSeen, type CalKind } from "@/lib/calendarRules";
-import { CAL_GONE, CAL_PATH, calLog, deleteEvent, insertEvent, updateEvent, type CalInput } from "@/lib/repo/calendar";
+import { CAL_GONE, CAL_PATH, calLog, deleteEvent, insertEvent, updateEvent, updateProjectMembers, type CalInput } from "@/lib/repo/calendar";
 
 function inputOf(fd: FormData): CalInput {
   const kind = (str(fd, "kind", 10) || "일정") as CalKind;
@@ -52,6 +52,21 @@ export async function saveEvent(fd: FormData) {
       said = keepResult("등록했습니다.", back);
     });
     redirect(withMsg(back, said));
+  }, CAL_PATH);
+}
+
+/** 행사에 참여하는 직원(12-31 사용자 요청: 프로젝트 화면이 아니라 캘린더에서만 넣고 뺀다) */
+export async function saveProjectMembers(fd: FormData) {
+  return run(fd, async () => {
+    const me = await requireUser();
+    const pro = num(fd, "pro_num"), ids = readMembers(fd);
+    let back = seenPath(fd);
+    await updateProjectMembers(pro, str(fd, "_ver", 40), me, ids, async (c, p) => {
+      const d = parseYmd(splitProjectDate(p.project_date).start), start = d && isoOf(d);
+      if (start) back = showPath(fd, { start_date: start, end_date: eventEndIso(p.project_date) ?? start });
+      await audit(me, { kind: "project", action: "수정", num: pro, pro, title: p.project_name ?? "", before: { members: await memberNames(p.members, c) }, after: { members: await memberNames(ids, c) } }, c);
+    });
+    redirect(withMsg(back, "저장했습니다."));
   }, CAL_PATH);
 }
 

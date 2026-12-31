@@ -12,16 +12,15 @@ type Pick1 = { value: string; label: string };
 /**
  * 참여 직원 여러 명 선택(12-30 사용자 요청). 목록에서 고르면 아래에 이름이 붙고, 이름 옆 단추로 제외한다.
  * 저장되는 값은 숨은 칸 member(직원마다 하나)다. gone: 이미 참여하지만 지금은 고를 수 없는 직원(퇴사·로그인 차단). 그대로 두거나 제외할 수 있다.
- * 그사이 차단되어 목록에서 사라진 직원(되돌아와 다시 채운 것)은 다른 목록 칸과 같은 글(goneText)로 보인다. locked: 고칠 수 없는 화면(이름만)
+ * 그사이 차단되어 목록에서 사라진 직원(되돌아와 다시 채운 것)은 다른 목록 칸과 같은 글(goneText)로 보인다.
  */
-export function MemberPick({ saved, options, gone, locked, className = "" }: { locked?: boolean; saved: string[]; options: Pick1[]; gone: Pick1[]; className?: string }) {
+export function MemberPick({ saved, options, gone, className = "" }: { saved: string[]; options: Pick1[]; gone: Pick1[]; className?: string }) {
   const nameOf = (id: string) => [...options, ...gone].find((o) => nameKey(o.value) === nameKey(id))?.label ?? goneText(id);
   const say = (v: string[]) => v.map(nameOf).join(", ") || "없음";
   const { box, val, setVal, clash, take } = useKeptValue<string[]>({ key: "members", now: saved, same: sameMembers, tell: (v) => `참여 직원: ${say(v)}` });
   const has = new Set(val.map(nameKey));
   const pick = useRef<HTMLSelectElement>(null);
   const [said, setSaid] = useState("");
-  if (locked) return <div className={`field-view ${className}`}><span>참여 직원</span><b>{say(val)}</b></div>;
   return (
     <div className={`mpick ${className}`} data-keep-own="" data-clash={clash ? "1" : undefined}>
       <input type="hidden" ref={box as React.Ref<HTMLInputElement>} />

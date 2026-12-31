@@ -108,7 +108,7 @@ describe("잠그고 다시 확인 — 코드 검사", () => {
       "payments/request/page.tsx": /ver=\{existing \? verOf\(existing, PAYMENT_VER\)/,
       "cards/master/page.tsx": /ver=\{edit \? verOf\(edit, CARD_MASTER_VER\)/,
       "settings/categories/page.tsx": /ver=\{verOf\(sel, CATE1_VER\)\}[\s\S]*ver=\{verOf\(x, CATE2_VER\)\}/,
-      "inbox/calendar.tsx": /ver=\{ev \? calVer\(ev\)/,
+      "inbox/calendar.tsx": /ver=\{memberVer\(p\)\}[\s\S]*ver=\{ev \? calVer\(ev\)/,
       "reserve/bill/[id]/page.tsx": /ver=\{billVer\(/,
       "reserve/[id]/page.tsx": /ver=\{reserveVer\(/,
     };

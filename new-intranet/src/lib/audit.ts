@@ -26,7 +26,7 @@ type RowLike = object | null | undefined;
 
 /** 값을 남기지 않는 칸 (비밀번호) */
 const SECRET = new Set(["neo_pass", "pass_hash", "smtpPass", "pass"]);
-/** 전후 비교에서 빼는 칸: 저장할 때마다 바뀌는 시각, 사람이 읽을 수 없는 지문(묶인 항목·증빙 파일. 증빙은 올리고 뺄 때 따로 남긴다. 행사 시간·참여 직원은 start_time·end_time·members 로 풀어 적는다) 등 */
+/** 전후 비교에서 빼는 칸: 저장할 때마다 바뀌는 시각, 사람이 읽을 수 없는 지문(묶인 항목·증빙 파일. 증빙은 올리고 뺄 때 따로 남긴다. 행사 시간은 start_time·end_time 으로 풀어 적는다) 등 */
 /* pass_ver: 비밀번호가 바뀌었는지 가리는 화면 지문용 값(repo/members PASS_VER). 비밀번호를 바꾼 사실은 note 로 남긴다 */
 const NOISE = new Set(["pass_ver", "body_lines", "body_files", "app_date", "modi_date", "enter_date", "updated_at", "write_date", "wdate"]);
 const MAX_VALUE = 500;
