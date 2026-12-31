@@ -60,6 +60,16 @@ describe("마지막으로 고친 사람과 시각 (로컬 DB)", () => {
       await audit(LEE, { kind: "project", action: "수정", num: N, pro: N, title: "시험", before: { ledger_sales: 1 }, after: { ledger_sales: 2 }, note });
     expect((await lastEdit("project", N))?.who).toBe("김시험");
   });
+  it("캘린더에서 참여 직원만 바꾼 것은 프로젝트를 고친 것으로 보지 않고, 다른 칸도 함께 바뀐 기록은 센다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await put("project", "수정");
+    const by = (before: Record<string, string>, after: Record<string, string>) => audit(LEE, { kind: "project", action: "수정", num: N, pro: N, title: "시험", before, after });
+    await by({ members: "" }, { members: "가직원, 나직원" });
+    await by({ members: "가직원, 나직원" }, { members: "나직원" });
+    expect((await lastEdit("project", N))?.who).toBe("김시험");
+    await by({ members: "나직원", place: "가" }, { members: "", place: "나" });
+    expect((await lastEdit("project", N))?.who).toBe("이시험");
+  });
   it("가져오기 작업이 적은 것은 사람 이름 대신, 기록하지 못한 작업은 종류만", async (ctx) => {
     if (!up) return ctx.skip();
     await put("project", "수정", { neo_id: SYSTEM_ACTOR, neo_name: "시스템" });
