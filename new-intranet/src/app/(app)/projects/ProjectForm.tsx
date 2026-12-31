@@ -1,5 +1,5 @@
 import { choiceOf, COMMON, commonValue, deptLabel, isAdminTeam, isMgmt, sameName, seesInvoices, TEAM_ONLY, teamChoices, teamName, teamOfSubteam, type Member } from "@/lib/roles";
-import { PO_ASK, poOf } from "@/lib/po";
+import { PO_ASK, poLabel, poOf } from "@/lib/po";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canEditProject, lockedProject } from "@/lib/rules";
@@ -21,19 +21,27 @@ import { advanceFlags, baseYearOf, carryAllowed, carryGap, carrySeen } from "@/l
 import { getCarry } from "@/lib/repo/carry";
 import { cutoverDone } from "@/lib/cutover";
 import { lineSums } from "@/lib/repo/lines";
+import { moveUrl } from "@/lib/reserveRules";
 import { won } from "@/lib/money";
 import { ConfirmButton } from "@/components/Confirm";
-import { invoiceTotalOf, readInvoices } from "@/lib/invoices";
+import { billedTotalOf, readInvoices } from "@/lib/invoices";
+import { isManualReserve, manualReserveLines, projectUses, sameBillList, type ProjectUse } from "@/lib/repo/reserve";
+import { showDate } from "@/lib/dates";
 import { invoiceView } from "@/lib/invoiceView";
 import { ListLink } from "@/components/ListLink";
 import { ActionForm } from "@/components/ActionForm";
 import { FieldName } from "@/components/FieldName";
 
+/** 「리저브 사용」 줄(읽기 전용): 구분·메모·금액. 대표가 완료 승인하기 전이면 「예정」, 승인한 뒤 금액을 정정했으면 정정 전 금액과 사유를 함께 보인다 */
+const useKind = (u: ProjectUse) => (u.state === "예정" ? "리저브 사용 예정" : "리저브 사용");
+const usePo = (u: ProjectUse) => (u.po_no ? poLabel(u.po_no) : "PO 없음");
+const UseAmount = ({ u }: { u: ProjectUse }) => <>{won(u.amount)}{u.was_amount !== null && <small className="muted">정정 전 {won(u.was_amount)} · {u.fix_why}</small>}</>;
+
 /** 프로젝트 등록·수정 공통 양식 (옛 project/write) */
 export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const mgmt = isMgmt(me);
   const event = eventExtraOf(p);
-  const [clients, picks, active, amountOnly] = await Promise.all([clientChoices(), memberPicks(event.members), mgmt ? activeSubteams() : Promise.resolve([] as string[]), mgmt && cutoverDone()]);
+  const [clients, picks, active, amountOnly, uses, st] = await Promise.all([clientChoices(), memberPicks(event.members), mgmt ? activeSubteams() : Promise.resolve([] as string[]), mgmt && cutoverDone(), p && seesInvoices(me, p) ? projectUses(p.pro_num) : Promise.resolve([] as ProjectUse[]), getSettings()]);
   const d = splitProjectDate(p?.project_date ?? null);
   const start = toIso(d.start);
   const end = toIso(d.end);
@@ -44,7 +52,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const { code, rest } = listCode(p?.project_name);
   const can = !p || canEditProject(me, p);
   // 팀 선택 칸: 지금 직원이 있는 팀만 (없는 팀을 골라 아무도 못 보는 프로젝트가 생기지 않게)
-  const order = allSubteamsOf(await getSettings());
+  const order = allSubteamsOf(st);
   const teams = teamChoices(order, [...active, p?.subteam]);
   const myTeam = `${deptLabel(p ? p.subteam : me.neo_subteam)} · ${teamName(p ? p.subteam : me.neo_subteam)}`;
   // 계산서 발행 칸의 합계·미발행과 이월 (경영관리만 본다. 이월 단추는 관리팀만)
@@ -53,18 +61,24 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const eventYear = baseYearOf(p?.project_edate, p?.project_name);
   const carriedTo = carry?.to_year ?? null;
   const projYear = carriedTo ?? eventYear;
+  const reserve = uses.reduce((s, u) => s + u.amount, 0);
+  const invoiceTotal = p ? billedTotalOf({ ...p, reserve_used: reserve }) : 0;
   // 「이월 안 함」으로 정한 해에는 이월도 되돌리기도 받지 않는다(carryActions 의 notKept)
   const kept = !!projYear && carry?.kept_year === projYear;
-  const invoiceTotal = p ? invoiceTotalOf(p) : 0;
   // 미발행은 이월 후보 화면과 같은 기준: 프로젝트의 해(이월됐으면 이월된 해) 말까지 발행한 계산서 (사용자 결정 2026-12-17)
-  const gap = carryGap(sums.expect, inv?.items ?? [], projYear, eventYear);
+  const gap = carryGap(sums.expect, inv?.items ?? [], projYear, eventYear, uses.map((u) => ({ date: u.issue_date, amount: u.amount, done: u.state === "확정" })));
   // 줄마다 선수금 표시: 선수금 합(advanceOf, 위 이월 안내)과 같은 판단
   const advance = carriedTo && inv ? advanceFlags(inv.items, carriedTo, eventYear) : [];
   // 담당 팀이 보는 표: 발행처·메모 열은 적은 것이 있을 때만
   const view = (inv?.items ?? []).map(invoiceView);
-  const cols = { issuer: view.some((r) => r.issuer), note: view.some((r) => r.note) };
+  const cols = { issuer: view.some((r) => r.issuer), note: view.some((r) => r.note) || uses.length > 0 };
   const client = clients.find((c) => sameName(c.partner_id, p?.client));
   const clientGone = !!teamName(p?.client) && !client;
+  // 전환 뒤 관리팀: 계산서의 일부를 「리저브」로 옮기는 길. 예전 리저브 프로젝트는 전환이 아니라 이관만 쓴다
+  const reserving = p && can && mgmt && amountOnly && st.reserveOn && isAdminTeam(me);
+  const toReserve = !reserving ? {}
+    : !(await isManualReserve(p.pro_num)) ? { cut: { pro: p.pro_num, list: await sameBillList() } }
+    : (await manualReserveLines()).filter((m) => m.pro_num === p.pro_num && m.groups.length).map((m) => ({ moveHref: moveUrl(p.pro_num, m.groups[0].mark) }))[0] ?? {};
   return (
     <>
     {/* 이월 단추는 따로 둔 폼으로 보낸다: 수정 폼 안의 제출 단추가 되면 Enter 키가 「저장」 대신 이월을 누르게 된다 */}
@@ -116,10 +130,16 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
             <legend>계산서 발행 (관리팀·대표만)</legend>
             {inv?.broken ? <p className="flash error">저장된 계산서 값을 읽을 수 없습니다: 「{inv.raw.slice(0, 200)}」. 아래 칸에 다시 입력해 저장해 주세요(저장하면 이 값은 아래 칸 내용으로 바뀝니다).</p> : null}
             {inv?.fromTotal ? <p className="muted">예전 인트라넷에 항목 없이 합계만 저장된 계산서라 발행일이 없는 항목 하나로 표시합니다. 발행일을 선택해 저장하면 그 항목으로 바뀝니다.</p> : null}
-            <InvoiceRows rows={invoices} advance={advance} amountOnly={amountOnly} />
+            <InvoiceRows rows={invoices} advance={advance} amountOnly={amountOnly} {...toReserve} />
+            {uses.length > 0 && (
+              <table className="inv-view">
+                <thead><tr><th>발행일</th><th>구분</th><th className="n">금액</th><th>메모</th></tr></thead>
+                <tbody>{uses.map((u) => <tr key={u.id}><td>{showDate(u.issue_date)}</td><td>{useKind(u)}</td><td className="n"><UseAmount u={u} /></td><td>{usePo(u)}</td></tr>)}</tbody>
+              </table>
+            )}
             {p && (
               <div className="inline carry-line">
-                <span>계산서 합계 <b>{won(invoiceTotal)}</b></span>
+                <span>계산서 합계 <b>{won(invoiceTotal)}</b>{reserve ? ` (리저브 ${won(reserve)} 포함)` : ""}</span>
                 <span>견적금액 <b>{won(sums.expect)}</b></span>
                 <span>{sums.expect <= 0 ? "견적 항목 없음" : gap.left > 0 ? <>미발행 잔액 <b>{won(gap.left)}</b></> : "발행 완료"}</span>
                 {sums.expect > 0 ? <small className="muted">{projYear ? `${projYear}년 말까지 발행한 계산서 기준(이월 후보와 같음)` : "발행한 계산서 전체 기준"}</small> : null}
@@ -139,14 +159,16 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
           <fieldset className="wide">
             <legend>계산서 발행(조회 전용)</legend>
             {inv.broken ? <p className="muted">저장된 계산서 값을 읽을 수 없습니다. 관리팀에 문의해 주세요.</p>
-              : !inv.items.length ? <p className="muted">발행한 계산서가 없습니다.</p>
+              : !inv.items.length && !uses.length ? <p className="muted">발행한 계산서가 없습니다.</p>
               : (
                 <>
                 {inv.fromTotal && <p className="muted">예전 인트라넷에 합계만 저장된 계산서입니다. 금액은 전체 합계이고, 항목별 금액은 알 수 없습니다.</p>}
                 <table className="inv-view">
-                  <thead><tr><th>발행일</th><th className="n">금액</th>{cols.issuer && <th>발행처</th>}{cols.note && <th>메모</th>}</tr></thead>
-                  <tbody>{view.map((r, i) => <tr key={i}><td>{r.date}</td><td className="n">{r.amount}{r.memo && <small className="muted">{r.memo}</small>}</td>{cols.issuer && <td>{r.issuer}</td>}{cols.note && <td>{r.note}</td>}</tr>)}</tbody>
-                  <tfoot><tr><td>합계</td><td className="n">{won(invoiceTotal)}</td>{cols.issuer && <td />}{cols.note && <td />}</tr></tfoot>
+                  <thead><tr><th>발행일</th>{uses.length > 0 && <th>구분</th>}<th className="n">금액</th>{cols.issuer && <th>발행처</th>}{cols.note && <th>메모</th>}</tr></thead>
+                  <tbody>{view.map((r, i) => <tr key={i}><td>{r.date}</td>{uses.length > 0 && <td>계산서</td>}<td className="n">{r.amount}{r.memo && <small className="muted">{r.memo}</small>}</td>{cols.issuer && <td>{r.issuer}</td>}{cols.note && <td>{r.note}</td>}</tr>)}
+                    {uses.map((u) => <tr key={`u${u.id}`}><td>{showDate(u.issue_date)}</td><td>{useKind(u)}</td><td className="n"><UseAmount u={u} /></td>{cols.issuer && <td />}<td>{usePo(u)}</td></tr>)}
+                  </tbody>
+                  <tfoot><tr><td>합계</td>{uses.length > 0 && <td />}<td className="n">{won(invoiceTotal)}</td>{cols.issuer && <td />}{cols.note && <td />}</tr></tfoot>
                 </table>
                 </>
               )}

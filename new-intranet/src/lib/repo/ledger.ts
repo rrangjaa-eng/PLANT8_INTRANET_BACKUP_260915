@@ -2,12 +2,14 @@ import { exec, nowKst, one, pool, rows, type Db } from "../db";
 import type { Member } from "../roles";
 import { yearSql } from "./extraTables";
 import { looseOf, looseSql, type SortValue } from "../sort";
-import type { BasisGap, BasisSummary } from "../carryRules";
+import type { BasisGap, BasisSummary, ReserveUsed } from "../carryRules";
 import { listCode } from "../projectCode";
 import { hasInvoiceSql } from "../invoices";
 import { STALE_SAVE, verOf } from "../ver";
 import { FormError, StaleForm } from "../form";
 import { lineSumSql } from "../rules";
+import { reserveUsedSql } from "../reserveRules";
+import { withUses } from "./reserve";
 
 /**
  * 회계 원장 대조표.
@@ -25,6 +27,8 @@ export type LedgerRow = {
   invoice_date: string | null;
   invoice_price: number | null;
   execute_total: number;
+  /** 이 프로젝트에 쓴 리저브(확정·예정). 전환 전에는 빈 목록 */
+  reserve: ReserveUsed[];
   /** 프로젝트가 속한 해(이월됐으면 이월된 해) */
   proj_year: number | null;
   carry_year: number | null;
@@ -36,28 +40,28 @@ const COLS = `p.pro_num, p.project_name, p.project_date, p.project_edate, p.invo
 
 /** 그 해 대조표에 적힌 프로젝트. search 는 행사명 일부 */
 export async function listLedger(year: number, search = ""): Promise<LedgerRow[]> {
-  return rows<LedgerRow>(
+  return withUses(await rows<LedgerRow>(
     `SELECT g.sales, g.cost, g.memo, ${COLS}
      FROM app_ledger g JOIN fone_project p ON p.pro_num = g.pro_num
      WHERE g.year = ?${search ? ` AND ${looseSql("p.project_name")}` : ""}
      ORDER BY p.project_edate ASC, p.pro_num ASC`,
     search ? [year, looseOf(search)] : [year],
-  );
+  ));
 }
 
-export type BasisRow = Pick<LedgerRow, "pro_num" | "project_name" | "project_edate" | "invoice_money" | "invoice_date" | "invoice_price" | "proj_year">;
+export type BasisRow = Pick<LedgerRow, "pro_num" | "project_name" | "project_edate" | "invoice_money" | "invoice_date" | "invoice_price" | "proj_year" | "reserve">;
 
 /**
- * 두 기준 매출 합계에 쓸 프로젝트: 계산서가 하나라도 있는 프로젝트 전부. 읽기만 한다.
+ * 두 기준 매출 합계에 쓸 프로젝트: 계산서나 확정된 리저브 사용이 하나라도 있는 프로젝트 전부. 읽기만 한다.
  * 어느 해 매출인지(프로젝트의 해·발행일의 해)는 carryRules.salesByBasis 가 날짜를 읽어 한 규칙으로 가른다.
  * (예전에는 SQL 에서 발행일 글자에 해 숫자가 들어 있는지(LIKE '%2026%')로 먼저 걸러, 해를 정하는 규칙이 두 벌이었다)
  */
 export async function listBasis(): Promise<BasisRow[]> {
-  return rows<BasisRow>(
+  return withUses(await rows<BasisRow>(
     `SELECT p.pro_num, p.project_name, p.project_edate, p.invoice_money, p.invoice_date, p.invoice_price, ${yearSql("p.")} AS proj_year
      FROM fone_project p
-     WHERE ${hasInvoiceSql("p.")}`,
-  );
+     WHERE ${hasInvoiceSql("p.")} OR ${reserveUsedSql("p.", "확정")} > 0`,
+  ));
 }
 
 const codeOf = (name: string | null) => { const { code } = listCode(name); return code ? Number(code) : null; };
@@ -90,13 +94,13 @@ export const LEDGER_FIND_MAX = 20;
  * 더 있는지 알 수 있게 한 건 더(21건까지) 돌려준다. 화면은 20건만 보여 주고 「더 있음」을 알린다.
  */
 export async function findForLedger(year: number, q: string): Promise<LedgerRow[]> {
-  return rows<LedgerRow>(
+  return withUses(await rows<LedgerRow>(
     `SELECT NULL AS sales, NULL AS cost, '' AS memo, ${COLS}
      FROM fone_project p
      WHERE ${looseSql("p.project_name")} AND NOT EXISTS (SELECT 1 FROM app_ledger g WHERE g.pro_num = p.pro_num AND g.year = ?)
      ORDER BY ABS(COALESCE(${yearSql("p.")}, 0) - ?) ASC, p.pro_num DESC LIMIT ${LEDGER_FIND_MAX + 1}`,
     [looseOf(q), year, year],
-  );
+  ));
 }
 
 export type LedgerValue = { sales: number | null; cost: number | null; memo: string };

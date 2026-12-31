@@ -21,7 +21,7 @@ describe("리저브 단추 뒤 돌아갈 곳", () => {
   });
   it("PO별 리저브 화면의 확정·삭제 폼은 reserve_id 를 보낸다", () => {
     const page = readFileSync("src/app/(app)/reserve/[id]/page.tsx", "utf8");
-    for (const act of ["toggleUse", "removeUse"]) {
+    for (const act of ["toggleUse", "removeUse", "correctUse"]) {
       const form = page.slice(page.indexOf(`action={${act}}`), page.indexOf("</ActionForm>", page.indexOf(`action={${act}}`)));
       expect(form).toContain('name="reserve_id"');
     }

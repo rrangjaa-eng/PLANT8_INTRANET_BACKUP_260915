@@ -165,7 +165,6 @@ describe("지운 자료에 적던 것 (12-30)", () => {
 const NO_DROPS: Record<string, string> = {
   "cards/page.tsx removeCardUse": "고치는 폼은 다른 화면(cards/[id]/edit)에 있다",
   "projects/page.tsx removeProject": "고치는 폼은 다른 화면(projects/[id]/edit)에 있다",
-  "reserve/[id]/page.tsx removeUse": "사용 내역은 고치지 않고 해제만 한다",
 };
 
 describe("고른 것의 내용을 다른 칸에 옮겨 적는 고르는 칸 (오-01)", () => {

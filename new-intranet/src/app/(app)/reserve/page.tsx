@@ -7,7 +7,8 @@ import { qs, sp, idOf } from "@/lib/form";
 import { won } from "@/lib/money";
 import { showDate } from "@/lib/dates";
 import { shownName } from "@/lib/projectCode";
-import { statusOf } from "@/lib/reserveRules";
+import { moveStateOf, moveUrl, statusOf } from "@/lib/reserveRules";
+import { cutoverDone } from "@/lib/cutover";
 import { clientSums, ledgerTotals, listReserves, manualReserveLines, orphanCounts, projectSums } from "@/lib/repo/reserve";
 import { SegTabs } from "@/components/SegTabs";
 import { LinkWait } from "@/components/LinkWait";
@@ -21,7 +22,7 @@ type Tab = "client" | "each" | "project" | "manual";
 
 /**
  * 리저브: 클라이언트별 · PO별(PO별 리저브) · 프로젝트별. 숫자는 모두 PO별 리저브와 사용 내역에서 매번 센다(lib/reserveRules.ts).
- * 1단계는 관리팀이 적고, 담당자·팀장·대표는 보기만 한다(12-24 사용자 결정). 「기존 수기 입력분」은 관리팀만.
+ * 관리팀이 적고, 담당자·팀장·대표는 보기만 한다(12-24 사용자 결정). 「기존 수기 입력분」은 관리팀만.
  */
 export default async function ReservePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const me = await requireUser();
@@ -155,12 +156,12 @@ async function ProjectTab({ me }: { me: Awaited<ReturnType<typeof requireUser>> 
   );
 }
 
-/** 기존 수기 입력분(2026 이후 프로젝트): 장부에 이관했는지 금액으로 견준다. 프로젝트 계산서 칸은 전환 뒤 이관을 마치고 정리한다 */
+/** 기존 수기 입력분(2026 이후 프로젝트). 전환 뒤에는 남은 항목이 곧 이관하지 않은 항목이다. 취소 계산서가 있거나 읽을 수 없으면 「계산서 수정」부터 하게 한다 */
 async function ManualTab() {
-  const list = await manualReserveLines();
+  const [list, after] = await Promise.all([manualReserveLines(), cutoverDone()]);
   return (
     <>
-      <p className="muted">행사명에 Reserve·리저브가 포함된 2026년 이후 프로젝트입니다. 계산서를 등록할 때 「이관 원본 프로젝트」로 선택하면 이관 완료로 봅니다.</p>
+      <p className="muted">행사명에 Reserve·리저브가 포함된 2026년 이후 프로젝트입니다. {after ? "「이관」으로 등록한 계산서 항목은 프로젝트에서 제외됩니다. 취소 계산서(0원 이하)가 있으면 「계산서 수정」에서 금액을 먼저 정리합니다." : "계산서를 등록할 때 「이관 원본 프로젝트」로 선택하면 이관 완료로 봅니다."}{after && list.some((p) => p.fix && p.moved_n > 0) && " 이미 이관한 계산서가 취소되었으면 리저브의 배정액과 계산서 금액을 줄인 뒤 프로젝트의 취소 항목을 삭제합니다."}</p>
       <div className="tbl-wrap">
         <table>
           <thead><tr><th>프로젝트</th><th>클라이언트</th><th>계산서 내역</th><th className="n">계산서 합계</th><th className="n">이관액</th><th>이관 여부</th><th><span className="sr">처리</span></th></tr></thead>
@@ -168,6 +169,7 @@ async function ManualTab() {
             {list.map((p) => {
               const sum = p.items.reduce((s, i) => s + i.amount, 0);
               const noted = p.moved;
+              const state = moveStateOf({ noted, count: p.moved_n, sum, after, left: p.left, fix: p.fix });
               return (
                 <tr key={p.pro_num ?? 0}>
                   <td><Link href={`/projects/${p.pro_num}/lines`}>{shownName(p.project_name)}</Link></td>
@@ -175,8 +177,8 @@ async function ManualTab() {
                   <td className="wrap">{p.items.length ? p.items.map((i, k) => <div key={k}>{showDate(i.date) || "날짜 없음"} · {i.money}{[i.issuer, i.memo].filter(Boolean).map((t, n) => <span key={n} className="muted"> · {t}</span>)}</div>) : <span className="muted">없음</span>}</td>
                   <td className="n">{won(sum)}</td>
                   <td className="n">{noted ? won(noted) : "-"}</td>
-                  <td>{p.moved_n === 0 ? <span className="error">미이관</span> : noted === sum ? "이관 완료" : <span className="error">금액 다름</span>}</td>
-                  <td>{p.moved_n === 0 && <Link className="btn mini" href={"/reserve/new" + qs({ moved: p.pro_num })}>이관</Link>}</td>
+                  <td>{state === "이관 완료" || state === "이관할 항목 없음" ? state : <span className="error">{state}</span>}</td>
+                  <td>{(after ? p.groups.length > 0 : p.moved_n === 0) && <Link className="btn mini" href={moveUrl(p.pro_num, after ? p.groups[0].mark : undefined)}>이관</Link>}{state === "계산서 수정 필요" && <Link className="btn mini" href={`/projects/${p.pro_num}/edit`}>계산서 수정</Link>}</td>
                 </tr>
               );
             })}

@@ -1,15 +1,20 @@
+import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { FieldName } from "@/components/FieldName";
+import { cutoverDone } from "@/lib/cutover";
 import { getSettings } from "@/lib/settings";
 import { idOf, sp } from "@/lib/form";
-import { kstTodayIso } from "@/lib/dates";
+import { kstTodayIso, showDate } from "@/lib/dates";
+import { leadingAmount, won } from "@/lib/money";
 import { shownName } from "@/lib/projectCode";
-import { clientChoices, manualReserveLines, projectChoices } from "@/lib/repo/reserve";
+import { MOVE_FIX, moveUrl } from "@/lib/reserveRules";
+import { clientChoices, manualReserveLines, projectChoices, sameBillList } from "@/lib/repo/reserve";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
 import { ActionForm } from "@/components/ActionForm";
 import { MoneyInput } from "@/components/AmountInput";
 import { DateInput } from "@/components/DateInput";
+import { SameBillAsk } from "@/components/SameBills";
 import { ProjectPick } from "@/components/ProjectPick";
 import { saveBill } from "../actions";
 import { ReserveClosed } from "../parts";
@@ -25,17 +30,51 @@ export default async function NewReserveBill({ searchParams }: { searchParams: P
   await requireAdminTeam();
   if (!(await getSettings()).reserveOn) return <ReserveClosed admin />;
   const q = sp(await searchParams);
-  const [clients, projects, manual] = await Promise.all([clientChoices(), projectChoices(), manualReserveLines()]);
+  const [clients, projects, manual, same, after] = await Promise.all([clientChoices(), projectChoices(), manualReserveLines(), sameBillList(), cutoverDone()]);
   const moved = idOf(q.moved);
   const from = manual.find((m) => m.pro_num === moved);
-  const fromSum = from ? from.items.reduce((s, i) => s + i.amount, 0) : 0;
+  // 전환 뒤의 「이관」은 계산서 한 장(발행일 하나)씩이고, 저장하면 그 항목이 프로젝트에서 빠진다. 주소의 지문(line)이 항목을 가리켜, 저장이 거절되거나 그사이 다른 사람이 이관해도 다른 항목으로 바뀌지 않는다
+  const groups = after ? from?.groups ?? [] : [];
+  const pick = q.line ? groups.find((g) => g.mark === q.line) : groups[0];
+  const fix = after && !!from?.fix; // 취소 계산서 등이 있어 먼저 정리해야 한다
+  const lost = fix || (after && !!q.line && !pick);
+  const items = after ? pick?.items ?? [] : from?.items ?? [];
+  const fromSum = pick?.sum ?? items.reduce((s, i) => s + leadingAmount(i.money), 0);
+  // 전환 뒤 직접 고르는 이관 원본은 계산서 항목이 남지 않은 프로젝트만이다(남아 있으면 「이관」으로만 옮긴다)
+  const origins = after ? manual.filter((m) => !m.left) : manual;
   return (
     <>
       <div className="head"><h1>리저브 계산서 등록</h1></div>
       <Flash q={q} />
-      <ActionForm data-keep={`bill-new:${moved || ""}`} action={saveBill} className="panel form-grid">
+      {(pick || lost) && (
+        <>
+          <h2>이관할 계산서 항목</h2>
+          {fix ? <p className="error">{MOVE_FIX}</p> : lost && <p className="error">선택한 항목이 그사이 바뀌었거나 이미 이관되었습니다.</p>}
+          {fix && <p><Link className="btn" href={`/projects/${moved}/edit`}>계산서 수정</Link></p>}
+          {from && !fix && <p className="muted">{shownName(from.project_name)} · 등록하면 선택한 항목이 프로젝트의 계산서 발행에서 제외됩니다.</p>}
+          {!fix && <div className="tbl-wrap">
+            <table>
+              <thead><tr><th>발행일</th><th>계산서 내역</th><th className="n">합계</th><th><span className="sr">선택</span></th></tr></thead>
+              <tbody>
+                {groups.map((g, k) => (
+                  <tr key={k}>
+                    <td>{showDate(g.date) || "날짜 없음"}</td>
+                    <td className="wrap">{g.items.map((i, n) => <div key={n}>{[i.money, i.issuer, i.memo].filter(Boolean).join(" · ")}</div>)}</td>
+                    <td className="n">{won(g.sum)}</td>
+                    <td>{g === pick ? <b>선택됨</b> : <Link className="btn mini" href={moveUrl(moved, g.mark)}>선택</Link>}</td>
+                  </tr>
+                ))}
+                {!groups.length && <tr><td colSpan={4} className="c muted">이관할 항목이 없습니다.</td></tr>}
+              </tbody>
+            </table>
+          </div>}
+        </>
+      )}
+      {!lost && <ActionForm key={pick?.mark ?? ""} data-keep={`bill-new:${moved || ""}:${pick?.mark ?? ""}`} action={saveBill} className="panel form-grid">
         <Once />
-        <input type="hidden" name="back" value="/reserve/new" />
+        {pick && <input type="hidden" name="move" value={pick.mark} />}
+        {pick && <input type="hidden" name="moved_from" value={from!.pro_num!} />}
+        <input type="hidden" name="back" value={pick ? moveUrl(moved, pick.mark) : "/reserve/new"} />
         <fieldset className="fields">
           <legend>계산서</legend>
           <label className="span2"><FieldName req>클라이언트</FieldName>
@@ -44,14 +83,14 @@ export default async function NewReserveBill({ searchParams }: { searchParams: P
               {clients.map((c) => <option key={c.num} value={c.num}>{c.name}</option>)}
             </select>
           </label>
-          <label><FieldName req>발행일</FieldName><DateInput name="issue_date" required defaultValue={from?.items[0]?.date || kstTodayIso()} /></label>
+          <label><FieldName req>발행일</FieldName><DateInput name="issue_date" required defaultValue={items[0]?.date || kstTodayIso()} /></label>
           <label><FieldName req>계산서 금액</FieldName><MoneyInput name="total" required defaultValue={fromSum || ""} /></label>
-          <label className="span2">이관 원본 프로젝트
-            <select name="moved_from" defaultValue={from ? String(from.pro_num) : ""}>
+          {!pick && <label className="span2">이관 원본 프로젝트
+            <select name="moved_from" defaultValue={origins.some((m) => m === from) ? String(moved) : ""}>
               <option value="">없음(새로 받은 리저브)</option>
-              {manual.map((m) => <option key={m.pro_num} value={m.pro_num ?? ""}>{shownName(m.project_name)}</option>)}
+              {origins.map((m) => <option key={m.pro_num} value={m.pro_num ?? ""}>{shownName(m.project_name)}</option>)}
             </select>
-          </label>
+          </label>}
           <label className="span2">메모<input name="bill_memo" maxLength={300} placeholder="섞인 계산서면 전체 금액·정해진 프로젝트 몫" /></label>
         </fieldset>
         <fieldset className="fields">
@@ -63,11 +102,12 @@ export default async function NewReserveBill({ searchParams }: { searchParams: P
           </label>
           <label className="span2">메모<input name="memo" maxLength={300} /></label>
         </fieldset>
+        <SameBillAsk list={same} />
         <div className="actions">
           <button className="btn primary" type="submit">등록</button>
           <a className="btn" href="/reserve">취소</a>
         </div>
-      </ActionForm>
+      </ActionForm>}
     </>
   );
 }

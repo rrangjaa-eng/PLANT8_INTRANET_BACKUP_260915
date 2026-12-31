@@ -10,6 +10,8 @@ export const PO_ONE_MAX = 45, PO_NUMBER_LEN = 255;
 /** 저장된 칸 하나에 쉼표로 이은 PO 번호들. 빈 것과 되풀이한 것은 뺀다. 나누고 잇는 곳은 여기뿐이다 */
 export const poList = (v: string | null | undefined): string[] => [...new Set((v ?? "").split(",").map((x) => x.trim()).filter(Boolean))];
 export const poJoin = (list: string[]) => list.join(", ");
+/** 화면에 보이는 PO 번호: 번호가 「PO」로 시작하면 앞에 한 번 더 붙이지 않는다 */
+export const poLabel = (v: string) => (/^po/i.test(v.trim()) ? v.trim() : `PO ${v.trim()}`);
 export const PO_MISSING = "PO 번호를 입력하거나 「없음」에 체크해 주세요.";
 /** 완료 승인요청 때 PO 번호가 없으면 받는 사유 */
 export const PO_REASON = "PO 없음 사유";

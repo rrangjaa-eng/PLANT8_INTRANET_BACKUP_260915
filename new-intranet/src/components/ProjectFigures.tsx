@@ -6,7 +6,7 @@ import { isLoss, profitRate, rateText } from "@/lib/rules";
 const RATE_FULL = 40;
 
 /** 프로젝트 금액 다섯 가지(계산서·사전견적·견적금액·실행가·수익률)의 값. 수익률은 견적금액과 실행가로 계산한다 */
-export type ProjectFigures = { invoice: number; quotation?: number; expect: number; execute: number };
+export type ProjectFigures = { invoice: number; /** 계산서 금액에 든 리저브 사용액(예정 포함, 전환 전에는 0) */ reserve?: number; quotation?: number; expect: number; execute: number };
 
 /*
  * 프로젝트 금액 칸 부품. 프로젝트 목록의 줄·합계 줄과 결재 대기의 프로젝트 줄이 같은 칸을 이 부품으로만 그린다.
@@ -23,7 +23,7 @@ export function ProjectFigureCells({ f, gold = false }: { f: ProjectFigures; gol
   const text = rateText(f.expect, f.execute);
   return (
     <>
-      <td className={`n ${top}`} data-l="계산서">{won(f.invoice)}</td>
+      <td className={`n ${top}`} data-l="계산서">{won(f.invoice)}{f.reserve ? <span className="sub">리저브 {won(f.reserve)}</span> : null}</td>
       {three && <td className={`n m-fig3${g}`} data-l="사전견적">{won(f.quotation ?? 0)}</td>}
       <td className={`n ${top}${g}`} data-l="견적금액">{won(f.expect)}</td>
       <td className={`n m-fig2${g}`} data-l="실행금액">{won(f.execute)}</td>

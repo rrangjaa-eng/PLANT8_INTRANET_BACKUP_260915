@@ -12,11 +12,14 @@
  *     저장된 합계 칸(invoice_price)은 줄 금액이 없는 옛 자료에서만 쓴다. 예전 인트라넷이 줄과 다른 합계를 적어도
  *     목록·검색·합계·대조표·두 기준 매출이 모두 같은 숫자를 본다.
  *     옛 표의 값은 바꾸지 않는다(전환 전에는 예전 인트라넷과 같이 쓰는 표라서).
+ *   프로젝트에 리저브를 쓰면(전환 뒤) 그 금액도 그 프로젝트의 계산서 합계다: 화면·검색·정렬·결재는 billedTotalOf·billedTotalSql 을 쓴다.
+ *     invoiceTotalOf·invoiceTotalSql 은 프로젝트에 직접 적은 줄만의 합이라 이 파일 밖에서는 삭제 확인 글만 쓴다(tests/no-bypass.test.ts).
  *   항목마다 적는 발행처·메모는 app_invoice_extra 에 따로 있다(sql/107). 읽는 쪽이 그 칸(invoice_extra, INVOICE_EXTRA_SQL)을 함께 가져오면 항목에 붙여 준다.
  *   JSON으로 읽을 수 없는 값은 「없음」과 구분해 broken 으로 알린다(관리팀 화면에 원문을 보인다).
  */
 import { parseYmd } from "./dates";
 import { leadingAmount } from "./money";
+import { reserveUsedSql } from "./reserveRules";
 
 /** issuer(발행처)·memo(메모): 적은 것이 있을 때만 있다 */
 export type InvoiceItem = { money: string; date: string; issuer?: string; memo?: string };
@@ -164,6 +167,9 @@ export const invoiceItems = (p: InvoiceSource): InvoiceItem[] => readInvoices(p)
 /** 계산서 합계: 줄 금액(맨 앞 숫자)의 합. 줄 금액이 없는 옛 자료는 저장된 합계. 화면·계산은 모두 이것을 쓴다(저장 칸을 직접 읽지 않는다) */
 export const invoiceTotalOf = (p: InvoiceSource): number => invoiceItems(p).reduce((s, i) => s + leadingAmount(i.money), 0);
 
+/** 프로젝트의 계산서 합계 = 직접 적은 줄 + 쓴 리저브(예정 포함). reserve_used: SQL reserveUsedSql 로 읽은 칸(전환 전에는 0) */
+export const billedTotalOf = (p: InvoiceSource & { reserve_used: number | string }): number => invoiceTotalOf(p) + Number(p.reserve_used);
+
 /** 저장할 세 칸. 합계는 줄 금액의 맨 앞 숫자를 더한 것("22,629,017(카결 28,999,000)" → 22,629,017) */
 export function invoiceRecord(items: InvoiceItem[]): { invoice_money: string | null; invoice_date: string | null; invoice_price: number } {
   const kept = items.map((i) => ({ money: i.money.trim(), date: i.date.trim() })).filter((i) => i.money || i.date);
@@ -196,5 +202,7 @@ export const invoiceTotalSql = (a: string) =>
   `(CASE WHEN ${invoiceEmptySql(`${a}invoice_money`)} OR NOT JSON_VALID(${a}invoice_money) OR JSON_TYPE(${a}invoice_money) <> 'ARRAY' THEN COALESCE(${a}invoice_price, 0)
     ELSE (SELECT COALESCE(SUM(CAST(REPLACE(COALESCE(REGEXP_SUBSTR(REGEXP_REPLACE(j.m, '^[[:space:]]+', ''), '^-?[0-9,]+'), ''), ',', '') AS SIGNED)), 0)
           FROM JSON_TABLE(${a}invoice_money, '$[*]' COLUMNS (m TEXT PATH '$')) j) END)`;
+/** SQL: 프로젝트의 계산서 합계 (billedTotalOf 와 같은 규칙) */
+export const billedTotalSql = (a: string) => `(${invoiceTotalSql(a)} + ${reserveUsedSql(a)})`;
 /** SQL: 계산서가 하나라도 있는 프로젝트 (줄이 있거나, 줄 없이 합계만 있는 옛 자료) */
 export const hasInvoiceSql = (a: string) => `(NOT ${invoiceEmptySql(`${a}invoice_money`)} OR NOT ${invoiceTotalEmptySql(`${a}invoice_price`)})`;

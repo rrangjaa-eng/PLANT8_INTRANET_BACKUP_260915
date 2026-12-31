@@ -1,7 +1,7 @@
 import { NAMES_SHOWN } from "../namesFrom";
 import { exec, nowKst, one, rows, snapshot, tx, type Db, pool } from "../db";
 import { canSeeProject, commonValue, isAdminTeam, isCeo, isMgmt, nameKey, sameId, teamName, teamOfSubteam, type Member } from "../roles";
-import { RESERVE_PROJECT_REFS } from "../reserveRules";
+import { RESERVE_PROJECT_REFS, reserveUsedSql } from "../reserveRules";
 import { linePayableSql, AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, lineCompanySql, isCardLine, lineStatusSql, lockedProject, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, noLeaderText, projectActions, LINE_STATUS, PAYMENT_ACTION_LABEL, PROJECT_REJECT_LABEL, projectLocked, projectNotYetSql, projectRequestedSql, projectRequestWait, projectRequestWaitFor, projectWaitsSql, PROJECT_REJECT_ACTIONS, type PaymentAction, type ProjectChildren, type ProjectRejectAction } from "../rules";
 import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
@@ -13,7 +13,7 @@ import { cardEventOf } from "../cardKinds";
 import { FormError, StaleForm } from "../form";
 import { notYesSql, yes, yesSql } from "../flags";
 import { anyOf, eventEndSql, likeOf, looseIs, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
-import { invoiceExtra, invoiceExtraSql, invoiceRecord, invoiceTotalOf, invoiceTotalSql, readInvoices, type InvoiceItem } from "../invoices";
+import { invoiceExtra, invoiceExtraSql, invoiceRecord, billedTotalSql, invoiceTotalOf, readInvoices, type InvoiceItem } from "../invoices";
 import { yearSql } from "./extraTables";
 import { originOf } from "../origin";
 import { busyText, nowLocked, sameVer, STALE_DELETE, verJoin, verOf } from "../ver";
@@ -31,6 +31,7 @@ import { holdClient, holdRefs } from "./masters";
 import { leaderIdForSubteam, personNames } from "./members";
 import { type EventExtra, holdPicked, projectExtras, saveProjectExtra } from "./eventExtra";
 import { keepTeams, teamGate } from "./teamGate";
+import { reserveUsedOf, settleUses } from "./reserve";
 
 export type Project = {
   pro_num: number;
@@ -141,10 +142,10 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   }
   // PO번호도 일부만 적어도 찾는다 ("22481695" 로 "KA-22481695" 를 찾는다)
   if (f.po_number) (w.push(`${a}po_number LIKE ?`), p.push(likeOf(f.po_number)));
-  // 계산서 합계는 줄 금액의 합 (invoices.invoiceTotalSql — 화면에 보이는 숫자와 같은 규칙)
+  // 계산서 합계는 줄 금액의 합 (invoices.billedTotalSql: 쓴 리저브 포함 — 화면에 보이는 숫자와 같은 규칙)
   // 환불로 합이 음수인 것도 발행한 것이다
-  if (f.invoice === "발행") w.push(`${invoiceTotalSql(a)} <> 0`);
-  else if (f.invoice === "미발행") w.push(`${invoiceTotalSql(a)} = 0`);
+  if (f.invoice === "발행") w.push(`${billedTotalSql(a)} <> 0`);
+  else if (f.invoice === "미발행") w.push(`${billedTotalSql(a)} = 0`);
   // 승인 구분·결재 대기·「팀장 없음」은 rules.ts 의 차례 규칙(projectWaits) 하나로 본다
   if (f.confirm === "K" || f.confirm === "A" || f.confirm === "Y") w.push(projectNotYetSql(f.confirm, a));
   else if (f.confirm === "R") w.push(projectReturnedSql(a));
@@ -169,7 +170,7 @@ function where(f: ProjectFilter, m: Member, alias = "") {
 }
 
 /** carry_year: 이월된 해(이월되지 않았으면 null) */
-export type ProjectRow = Project & { expect_total: number; execute_total: number; carry_year: number | null; /** 등록자가 승인요청할 수 없게 됨(0/1) */ writer_gone: number; /** 회계 원장 대조표에 적힌 건수 */ ledger_n: number; /** 견적 줄 수 (삭제 확인 창에 보여 준다) */ line_n: number; /** 페이먼트로 올릴 항목이 남았나(0/1) */ payable: number;
+export type ProjectRow = Project & { /** 이 프로젝트에 쓴 리저브(전환 전에는 0) */ reserve_used: number; expect_total: number; execute_total: number; carry_year: number | null; /** 등록자가 승인요청할 수 없게 됨(0/1) */ writer_gone: number; /** 회계 원장 대조표에 적힌 건수 */ ledger_n: number; /** 견적 줄 수 (삭제 확인 창에 보여 준다) */ line_n: number; /** 페이먼트로 올릴 항목이 남았나(0/1) */ payable: number;
   /** 페이먼트·법인카드 사용 건수, 리저브 장부 기록 수 (삭제 단추를 서버와 같은 규칙으로 보이게) */ pay_n: number; card_n: number; reserve_n: number;
   /** 결재 기록의 마지막 동작·사유·한 사람 (반려되어 돌아온 까닭을 보일 때) */ last_action: string | null; last_reason: string | null; last_actor: string | null; /** 마지막 승인요청의 PO 없음 사유 */ po_reason: string | null;
   /** 마지막으로 승인요청한 때. 기록이 없는 옛 건은 null */ requested_at: string | null;
@@ -199,7 +200,7 @@ export const PROJECT_SORT: Record<string, string> = {
   name: `NULLIF(${teamNameSql(`REGEXP_REPLACE(COALESCE(p.project_name, ''), ${CODE_RE}, '')`)}, '')`,
   team: `NULLIF(${roleTeamSql("p.subteam")}, '') ;; ${deptSql("p.subteam")}`,
   writer: `COALESCE((SELECT MIN(w.neo_name) FROM fone_member w WHERE ${sameIdSql("w.neo_id", "p.writeid")}), ${sqlText("p.writeid")})`,
-  invoice: invoiceTotalSql("p."),
+  invoice: billedTotalSql("p."),
   quotation: "COALESCE(p.project_quotation, 0)",
   expect: "COALESCE(s.expect_total, 0)",
   execute: "COALESCE(s.execute_total, 0)",
@@ -236,7 +237,7 @@ export async function listProjects(f: ProjectFilter, m: Member, offset: number, 
     `SELECT p.*, COALESCE(s.expect_total, 0) AS expect_total, COALESCE(s.execute_total, 0) AS execute_total, c.to_year AS carry_year,
        ${WRITER_GONE} AS writer_gone, (SELECT COUNT(*) FROM app_ledger g WHERE g.pro_num = p.pro_num) AS ledger_n, COALESCE(s.line_n, 0) AS line_n,
        EXISTS (SELECT 1 FROM QUOTATION_LINE ql WHERE ql.pro_num = p.pro_num AND ${linePayableSql("ql.")}) AS payable,
-       COALESCE(pq.n, 0) AS pay_n, COALESCE(cu.n, 0) AS card_n, ${reserveRefSql("p")} AS reserve_n,
+       COALESCE(pq.n, 0) AS pay_n, COALESCE(cu.n, 0) AS card_n, ${reserveRefSql("p")} AS reserve_n, ${reserveUsedSql("p.")} AS reserve_used,
        ${lastLog("p.", "action")} AS last_action, ${lastLog("p.", "reason")} AS last_reason, ${lastLog("p.", "actor_name")} AS last_actor, ${PROJECT_REQUESTED_SQL} AS requested_at, ${PO_REASON_SQL} AS po_reason, ${roundSql("project", "p.pro_num")} AS round
      FROM fone_project p
      LEFT JOIN (SELECT pro_num, ${lineSumSql("quo_expect")} expect_total, ${lineSumSql("quo_execute")} execute_total, COUNT(*) line_n
@@ -260,7 +261,7 @@ export async function projectTotals(f: ProjectFilter, m: Member, adminOnly: bool
   const w = where(await withCompanyMatch(f, db), m, "p");
   const extra = adminOnly ? ` AND ${yesSql("p.confirm_admin")}` : "";
   const a = await one<{ invoice: number; quotation: number }>(
-    `SELECT COALESCE(SUM(${invoiceTotalSql("p.")}),0) invoice, COALESCE(SUM(p.project_quotation),0) quotation
+    `SELECT COALESCE(SUM(${billedTotalSql("p.")}),0) invoice, COALESCE(SUM(p.project_quotation),0) quotation
      FROM fone_project p WHERE ${w.sql}${extra}`,
     w.params,
     db,
@@ -306,23 +307,25 @@ export const PROJECT_VER = [...PROJECT_SAVE_COLS.filter((k) => !DERIVED_COLS.inc
 const PROJECT_BODY = PROJECT_VER.filter((k) => !k.startsWith("confirm_") && k !== "invoice_extra" && k !== "event_extra");
 /** 프로젝트 결재자가 보는 줄 내용: 줄 칸(LINE_BODY) + 조정 줄인가(페이먼트로 올릴 줄인지가 바뀌면 다시 보게) */
 const SEEN_LINE = [...LINE_BODY, "line_adjust"];
-export async function projectSeen(projects: ({ pro_num: number; expect_total?: number | string; execute_total?: number | string } & object)[], db: Db = pool(), lock = false): Promise<Map<number, string>> {
+export async function projectSeen(projects: ({ pro_num: number; expect_total?: number | string; execute_total?: number | string; reserve_used?: number | string } & object)[], db: Db = pool(), lock = false): Promise<Map<number, string>> {
   const out = new Map<number, string>();
   if (!projects.length) return out;
   const nums = projects.map((p) => Number(p.pro_num));
   const lines = await rows<Record<string, unknown> & { pro_num: number }>(
     `SELECT pro_num, ${LINE_BODY.join(", ")}, (${lineStatusSql()} = '${LINE_STATUS.adjust}') AS line_adjust FROM QUOTATION_LINE WHERE pro_num IN (${nums.map(() => "?").join(",")}) ORDER BY pro_num, num${lock ? " FOR UPDATE" : ""}`, nums, db);
+  const used = await reserveUsedOf(nums, db, lock);
   for (const p of projects) {
     const own = lines.filter((l) => Number(l.pro_num) === Number(p.pro_num));
+    const reserve = used.get(Number(p.pro_num)) ?? 0;
     // 목록 행이 보여 준 견적·실행 합계(listProjects 가 따로 읽음)가 지문을 만든 줄과 다르면, 그사이 줄이 바뀐 것이다.
     // 화면에 보인 금액과 다른 내용으로 지문을 내주지 않는다(빈 지문 → 승인하면 다시 불러오라고 안내)
-    const shown = p as { expect_total?: unknown; execute_total?: unknown };
+    const shown = p as { expect_total?: unknown; execute_total?: unknown; reserve_used?: unknown };
     const sum = (k: string) => own.reduce((n, l) => n + Number(l[k] ?? 0), 0);
-    if (shown.expect_total !== undefined && (Number(shown.expect_total) !== sum("quo_expect") || Number(shown.execute_total) !== sum("quo_execute"))) {
+    if ((shown.expect_total !== undefined && (Number(shown.expect_total) !== sum("quo_expect") || Number(shown.execute_total) !== sum("quo_execute"))) || (shown.reserve_used !== undefined && Number(shown.reserve_used) !== reserve)) {
       out.set(Number(p.pro_num), "");
       continue;
     }
-    out.set(Number(p.pro_num), verJoin([verOf(p, PROJECT_BODY), ...own.map((l) => verOf(l, SEEN_LINE))]));
+    out.set(Number(p.pro_num), verJoin([verOf(p, PROJECT_BODY), ...own.map((l) => verOf(l, SEEN_LINE)), ...(reserve ? [`reserve:${reserve}`] : [])]));
   }
   return out;
 }
@@ -499,10 +502,13 @@ export async function updateProject(
   actor?: Member,
   /** 같은 트랜잭션 안에서 함께 할 일 (이월 표시 지우기·변경 기록 등). before·after: 잠근 뒤 읽은 저장 전·후 모습 */
   alsoDo?: (c: Db, r: { before: Project; after: Project | undefined }) => Promise<void>,
+  /** 다른 메뉴의 자료도 적으면: 그 메뉴의 이름 잠금(트랜잭션을 열기 전에 잡는다)과, 직원·프로젝트를 잠그기 전에 잡을 설정 문 */
+  also?: { lock: Parameters<typeof tx>[1]; gate: (c: Db) => Promise<void> },
 ): Promise<{ reopened: boolean; before: Project }> {
   const d = projectDates(v.start_date, v.end_date);
   return tx(async (c) => {
     const listed = await teamGate(c);
+    if (also) await also.gate(c);
     await holdPicked(v.event?.members ?? [], c);
     await holdActing(c);
     const cur = await lockFresh<Project>(c, { table: "fone_project", key: "pro_num", id: proNum, seen, keys: PROJECT_VER, gone: "그사이 삭제된 프로젝트입니다.", more: async () => ({ invoice_extra: (await extraOf([proNum], c)).get(proNum) ?? null, event_extra: await eventText(proNum, c) }), open: (p) => {
@@ -538,7 +544,7 @@ export async function updateProject(
     // 저장이 바꾸는 것을 모두 끝낸 뒤의 모습으로 부른다: 예전엔 팀장 승인을 풀기 전에 불러, 저절로 풀린 승인이 변경 기록에 빠졌다(3차 검토 10)
     if (alsoDo) await alsoDo(c, { before: cur, after: reopened ? await getProject(proNum, c) : after });
     return { reopened, before: cur };
-  }, undefined, { readCommitted: true, actorLater: true });
+  }, also?.lock, { readCommitted: true, actorLater: true });
 }
 
 /**
@@ -802,6 +808,8 @@ export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, ac
       throw new FormError("이 화면을 연 뒤에 프로젝트 내용이나 견적이 바뀌었습니다. 화면을 새로 불러왔으니 바뀐 내용을 확인하고 다시 승인해 주세요.");
     await exec(`UPDATE fone_project SET ${FLAG[step]} = 'Y' WHERE pro_num = ?`, [proNum], c);
     await logApproval("project", proNum, proNum, step, actor, step === "manager" && !poList(cur.po_number).length ? poReason.trim() : "", c);
+    // 대표 완료 승인이 이 프로젝트의 리저브 사용을 확정한다(전환 뒤)
+    if (step === "ceo") await settleUses(proNum, "확정", actor, c);
     if (alsoLeader) {
       await exec("UPDATE fone_project SET confirm_kuckjang = 'Y' WHERE pro_num = ?", [proNum], c);
       await logApproval("project", proNum, proNum, "leader", actor, "담당자가 팀장이라 함께 승인", c);
@@ -869,6 +877,8 @@ export async function rejectProject(proNum: number, action: ProjectRejectAction,
     checkRound(round, (await lastRequest(proNum, c))?.id ?? 0);
     await exec("UPDATE fone_project SET confirm_manager='N', confirm_kuckjang='N', confirm_admin='N', confirm_ceo='N' WHERE pro_num = ?", [proNum], c);
     await logApproval("project", proNum, proNum, action, actor, reason, c);
+    // 완료 승인이 풀리면 리저브 사용은 다시 예정이다(전환 뒤)
+    await settleUses(proNum, "예정", actor, c);
     return true;
   });
 }

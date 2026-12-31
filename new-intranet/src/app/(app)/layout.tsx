@@ -51,7 +51,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     ...(isAdminTeam(me) ? [{ href: "/projects/carry", label: "이월 후보", icon: "forward" as const }] : []),
     ...(mgmt ? [{ href: "/ledger", label: "회계 원장 대조표", icon: "table" as const }] : []),
     ...(mgmt ? [{ href: "/cards/master", label: "보유 법인카드", icon: "plus" as const }] : []),
-    // 리저브는 관리팀이 시스템 설정에서 메뉴를 열었을 때만(12-24 사용자 결정). 1단계는 관리팀이 적고 나머지는 보기만
+    // 리저브는 관리팀이 시스템 설정에서 메뉴를 열었을 때만(12-24 사용자 결정). 관리팀이 적고 나머지는 보기만
     ...(reserveOn ? [{ href: "/reserve", label: "리저브", icon: "wallet" as const }] : []),
     // 연차는 관리팀이 시스템 설정에서 메뉴를 열었을 때만(12-30 사용자 결정). 리저브 바로 아래(12-31 사용자 결정)
     ...(leaveOn ? [{ href: "/leave", label: "연차", icon: "leave" as const }] : []),

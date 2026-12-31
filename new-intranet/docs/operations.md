@@ -129,6 +129,9 @@ Cloud Shell 에서 `cd ~/intranet/new-intranet` 뒤, 먼저 버전 이름 없이
 이번 배포에 `sql/` 새 파일이 있었나(GitHub → 그 합침의 바뀐 파일). 있었다면 표는 되돌아가지 않는다.
 「먼저 넓히고 나중에 좁힌다」 규칙(`src/lib/schema.ts` 머리말, 다른 분야 B-03) 덕분에 표·칸을 더하기만 한 배포는 이전 버전도 그대로 돈다.
 이전 버전은 새 버전이 더한 기록 이름을 몰라 결재 기록·변경 기록에 영문 이름 그대로(예: `requestCancel`) 보일 수 있다. 승인 상태에는 영향이 없다.
+**전환이 끝난 뒤** 리저브 2단계(sql/119_reserve_fix.sql)보다 앞선 버전으로 되돌리면, 그동안 리저브 사용액이 프로젝트 계산서 합계에서 빠져 보이고 대표가 완료 승인해도 사용 내역이 「확정」으로 바뀌지 않는다. 고친 버전을 다시 올린 뒤 아래로 어긋난 것을 찾는다(보기만). 나온 줄이 있으면 두 번째 문장으로 사용 내역의 상태만 승인 여부에 맞춘다(금액은 바뀌지 않고 계산서 합계도 그대로다). 화면에서 승인을 취소했다가 다시 승인하는 방법은 쓰지 않는다: 취소하면 담당자 승인요청부터 다시 해야 한다.
+`SELECT u.id, u.pro_num, u.state, p.confirm_ceo FROM app_reserve_use u JOIN fone_project p ON p.pro_num = u.pro_num WHERE u.kind = '사용' AND (u.state = '확정') <> (p.confirm_ceo = 'Y');`
+`UPDATE app_reserve_use u JOIN fone_project p ON p.pro_num = u.pro_num SET u.state = IF(p.confirm_ceo = 'Y', '확정', '예정'), u.was_amount = NULL, u.fix_why = '' WHERE u.kind = '사용' AND (u.state = '확정') <> (p.confirm_ceo = 'Y');`
 `-- 좁히기:` 표시가 있는 파일이 들어간 배포라면 이전 버전이 지운 칸을 찾다 오류를 낼 수 있다: 되돌리지 말고 고친 코드를 새로 합친다.
 비밀(DB 비밀번호·로그인 서명 키)이나 실행 계정을 바꾸기 전의 버전으로는 되돌릴 수 없다: 화면이 열리지 않으므로 스크립트가 아무것도 바꾸지 않고 멈춘다. 고친 코드를 합친다.
 되돌린 뒤: 되돌리기 전에 합친 코드는 저절로 다시 올라가지 않는다. **문제를 고치기 전에 다른 것을 합치면 문제 코드도 함께 올라가니** 고친 것을 먼저 합친다. 되돌린 때는 실행하지 않는 빈 Cloud Run 작업 `<SERVICE>-rollback` 의 라벨에 적힌다(지우지 않는다, 요금 없음).

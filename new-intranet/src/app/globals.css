@@ -390,6 +390,7 @@ html[data-other]::before { content: "로그인한 직원이 바뀌어 화면을 
 .pager .mo { display: none; } /* 휴대폰 폭 전용 쪽 번호·화살표(Pager) */
 /* 요약 숫자: 옛 화면엔 카드가 없어 한 줄 글자로만 */
 .stats { display: flex; gap: 16px; flex-wrap: wrap; font-size: var(--f-body); }
+.stats + .form-grid { margin-top: 12px; }
 .stat { overflow-wrap: anywhere; } /* 띄어쓰기 없는 긴 행사명이 휴대폰 화면 폭을 넓히지 않게 */
 .stat span { color: var(--muted); margin-right: 4px; }
 .stat b { font-variant-numeric: tabular-nums; }
@@ -956,6 +957,9 @@ td.wrap.name { overflow-wrap: anywhere; }
 .invoice-row > label input { width: 100%; box-sizing: border-box; }
 .invoice-row > .chip { grid-area: adv; align-self: center; padding-top: 20px; white-space: nowrap; }
 .invoice-row > small { grid-column: 1 / -1; }
+/* 리저브로 전환할 금액·PO 번호: 그 항목 바로 아래 한 줄 */
+.invoice-cut { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 220px)) minmax(0, 1fr); gap: 4px 12px; padding: 6px 10px; border-radius: var(--r); background: var(--act-soft); }
+.invoice-cut > label > input { width: 100%; box-sizing: border-box; }
 .invoice-add { flex-basis: 100%; }
 @media screen and (max-width: 900px), print { /* 네 칸을 한 줄에 두면 금액 칸의 메모가 잘린다 */
   .invoice-row { grid-template: "money date" "issuer memo" / minmax(0, 1fr) minmax(0, 1fr); padding-bottom: 8px; border-bottom: 1px solid var(--line); }
@@ -1690,6 +1694,8 @@ dialog:not([open]) { display: none; }
 /* 등록 칸 아래 「비슷한 이름」 알림 */
 .note-box { border: 1px solid var(--line); border-radius: var(--r); padding: var(--pad-band); line-height: var(--l-text); }
 .similar-list { display: block; max-height: 9em; overflow-y: auto; }
+.same-bills ul { margin: 4px 0; padding-left: 16px; max-height: 12em; overflow-y: auto; }
+.invoice-cut .same-bills { grid-column: 1 / -1; background: var(--surface); }
 .note-box label.inline { display: flex; align-items: center; gap: 6px; font-weight: 700; margin-top: 4px; }
 /* 작은 창(AskDialog): 몇 가지만 적어 바로 처리한다(프로젝트 복사의 새 행사일, 클라이언트 등록) */
 .ask-dialog { width: min(440px, calc(100vw - 24px)); padding: 0; border: 0; border-radius: var(--r2); box-shadow: var(--sh-win); color: var(--fg); }
