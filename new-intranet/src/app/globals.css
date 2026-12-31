@@ -82,7 +82,7 @@
   --put: #f8fafd;         /* 증빙을 끌어다 놓는 칸 */
   --put-line: #b4c6e0;
   --put-mark: #e3ecf9;    /* 증빙 칸의 클립 그림 바탕 */
-  --added: #d6c3f7; --added-on: #46298a; --added-edge: #8f73cf; /* 캘린더에 직접 추가한 일정(보라). 팀 색·재택과 겹치지 않게 한다 */
+  --note-bar: #ecd9a0;    /* 휴대폰 달력의 가는 공지 막대: 공지 바탕(--warn-soft)이 가늘면 안 보여 진하게 */
   /* 캘린더의 팀 색(바탕·글자). 관리팀·대표 화면에서 시스템 설정 「팀 목록」의 차례로 쓴다(calendarRules.teamTone). 6~8은 1~3을 진하게 한 것 */
   --team-1: #c4d5fa; --team-1-on: #1f4482; /* 파랑 */
   --team-2: #f7ced9; --team-2-on: #6d3344; /* 분홍 */
@@ -1720,7 +1720,11 @@ dialog:not([open]) { display: none; }
 @media screen and (min-width: 761px) and (max-width: 900px) { .cal-bar { flex-wrap: wrap; } .cal-bar > .cal-key { order: 1; flex: 1 1 100%; margin: 0; } .cal-bar > .primary { margin-left: auto; } } /* 좁은 창: 색 안내는 다음 줄 하나로 */
 .cal-key i { display: inline-block; width: 12px; height: 12px; margin-right: 4px; vertical-align: -2px; border: 1px solid transparent; border-radius: var(--r-s); }
 .cal-pro { background: var(--act-soft); color: var(--act-dark); }
-.cal-ev.cal-add, .cal-ev.at.cal-add, .cal-key .cal-add { background: var(--added); color: var(--added-on); border-color: var(--added-edge); } /* 직접 추가한 일정: 흰 바탕은 눈에 안 띄어(사용자 지적 12-31) 어느 팀 색에도 없는 보라로 채우고 선을 두른다 */
+/* 직접 추가한 일정: 흰 바탕에 선과 글자만 행사 색이다. 관리팀·대표 화면에서는 그 일정의 팀 색(사용자 결정 12-31). 막대·색 안내·휴대폰 목록이 이 줄을 함께 쓴다 */
+.cal-add { color: var(--act); }
+.cal-add.cal-team { color: var(--team-line); }
+.cal-key .teams ~ span .cal-add { color: var(--muted); } /* 팀마다 색이 달라 색 안내에는 모양만 */
+.cal-ev.cal-add, .cal-ev.at.cal-add, .cal-key .cal-add, .cal-list .dot.cal-add { background: var(--surface); border: 1px solid currentColor; }
 .cal-ev.cal-add .t { color: inherit; }
 /* 관리팀·대표에게 보이는 행사의 팀 색(사용자 요청 12-31) */
 .cal-t1 { --team: var(--team-1); --team-on: var(--team-1-on); }
@@ -1733,7 +1737,7 @@ dialog:not([open]) { display: none; }
 .cal-t8 { --team: var(--team-8); --team-on: var(--team-8-on); }
 .cal-tm { --team: var(--team-m); --team-on: var(--team-m-on); }
 .cal-tx { --team: var(--team-x); --team-on: var(--team-x-on); }
-.cal-team { --team-edge: color-mix(in srgb, var(--team-on) 55%, var(--team)); }
+.cal-team { --team-edge: color-mix(in srgb, var(--team-on) 55%, var(--team)); --team-line: color-mix(in srgb, var(--team-on) 80%, var(--team)); } /* 가는 막대의 색, 흰 바탕의 선과 글자 색 */
 .cal-pro.cal-team { background: var(--team); color: var(--team-on); }
 .cal-ev.cal-team .t { color: inherit; }
 .cal-note { background: var(--warn-soft); color: var(--ink); }
@@ -1884,9 +1888,8 @@ fieldset[disabled] .po-pick :is(button, .po-head > label:not(:has(:checked))) { 
   .cal-ev { height: 5px; margin: 1px 2px; padding: 0; border: 0; box-sizing: border-box; pointer-events: none; }
   .cal-ev > * { display: none; }
   .cal-ev.cal-pro { background: var(--act); }
-  .cal-ev.cal-add { background: var(--added-edge); }
   .cal-ev.cal-pro.cal-team { background: var(--team-edge); } /* 가는 막대는 옅은 색이 안 보여 진하게 */
-  .cal-ev.cal-note { border: 1px solid var(--field-on); }
+  .cal-ev.cal-note { background: var(--note-bar); } /* 파란 선이면 파란 추가 일정과 같아 보인다. 테두리만 있는 막대는 추가 일정과 승인 전·사용계획서뿐 */
   .cal-ev.cal-dim { background: var(--btn-line); }
   .cal-ev.cal-leave { background: var(--ok-text); }
   .cal-ev.cal-home { background: var(--home-text); }
@@ -1898,8 +1901,7 @@ fieldset[disabled] .po-pick :is(button, .po-head > label:not(:has(:checked))) { 
   .cal-list .r { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 8px; align-items: center; min-height: var(--touch); padding: 6px 0; border-top: 1px solid var(--line); box-sizing: border-box; font-size: var(--f-m); color: var(--ink); overflow-wrap: anywhere; }
   .cal-list .r :is(.t, .tm) { color: var(--muted); font-size: var(--f-body); }
   .cal-list .r .tm { display: block; }
-  .cal-list .dot { display: inline-block; width: 10px; height: 10px; margin-right: 5px; vertical-align: -1px; border-radius: var(--r-s); }
-  .cal-list .dot.cal-add { background: var(--added-edge); }
+  .cal-list .dot { display: inline-block; box-sizing: border-box; width: 10px; height: 10px; margin-right: 5px; vertical-align: -1px; border-radius: var(--r-s); }
   .cal-list .dot.cal-pro { background: var(--team-edge); } /* 위 달력의 막대와 같은 색 */
   .cal-list .r b { font-weight: 600; }
   .cal-list .r.dim b { font-weight: 400; color: var(--off-fg); }

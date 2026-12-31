@@ -183,12 +183,13 @@ describe("저장", () => {
     expect(await getEvent(id, ceo)).toMatchObject({ memo: "비밀 메모", pro_num: p1 });
   });
 
-  it("팀 색을 고를 팀은 관리팀·대표에게만, 행사에만 보내고 우리 팀 행사에도 팀 이름을 적는다", async () => {
-    await add(a1); const mine = await last();
+  it("팀 색을 고를 팀은 관리팀·대표에게만, 행사와 추가 일정에만 보내고 우리 팀 행사에도 팀 이름을 적는다", async () => {
+    await add(a1); const mine = await last(); await add(adm, { kind: "공지", title: "알림" }); const note = await last();
+    await add(adm, { pro_num: p1 }); const linked = await last(); // 관리팀이 다른 팀 행사에 붙인 일정도 옆에 적히는 이름과 같은 관리팀 색
     const own = await project("__t관리팀행사", "관리팀", "2031.03.21");
-    const at = async (m: Member) => { const l = await listCalendar(m, FROM, TO); return [`p${pc}`, `p${own}`, `e${mine}`].map((k) => l.find((i) => i.key === k)).map((i) => [i?.hue, i?.team]); };
-    for (const m of [adm, ceo]) expect(await at(m), m.neo_id).toEqual([[T2, T2], ["관리팀", "관리팀"], [undefined, T1]]);
-    expect(await at(a1)).toEqual([[undefined, T2], [undefined, "관리팀"], [undefined, ""]]);
+    const at = async (m: Member) => { const l = await listCalendar(m, FROM, TO); return [`p${pc}`, `p${own}`, `e${mine}`, `e${linked}`, `e${note}`].map((k) => l.find((i) => i.key === k)).map((i) => [i?.hue, i?.team]); };
+    for (const m of [adm, ceo]) expect(await at(m), m.neo_id).toEqual([[T2, T2], ["관리팀", "관리팀"], [T1, T1], ["관리팀", "관리팀"], [undefined, ""]]);
+    expect(await at(a1)).toEqual([[undefined, T2], [undefined, "관리팀"], [undefined, ""], [undefined, "관리팀"], [undefined, ""]]);
     await exec("DELETE FROM fone_project WHERE pro_num = ?", [own]);
   });
 
