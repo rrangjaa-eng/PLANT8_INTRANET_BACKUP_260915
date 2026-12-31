@@ -27,7 +27,7 @@ const ACTIONS: Record<string, Kind> = {
   "cards/master/actions saveCard": "make+edit", "cards/master/actions removeCard": "delete", "cards/master/actions toggleCard": "toggle",
   "partners/actions savePartner": "make+edit", "partners/actions removePartner": "delete", "partners/actions togglePartner": "toggle",
   "clients/actions saveClient": "make+edit", "clients/actions removeClient": "delete", "clients/actions registerClient": "make",
-  "inbox/actions saveEvent": "make+edit", "inbox/actions removeEvent": "delete",
+  "inbox/actions saveEvent": "make+edit", "inbox/actions removeEvent": "delete", "inbox/actions saveProjectMembers": "edit",
   "ledger/actions addLedger": "make", "ledger/actions saveLedgerAll": "edit", "ledger/actions removeLedger": "delete",
   "reserve/actions saveBill": "make", "reserve/actions editBill": "edit", "reserve/actions removeBill": "delete", "reserve/actions saveReserve": "make+edit",
   "reserve/actions removeReserve": "delete", "reserve/actions saveUse": "make", "reserve/actions toggleUse": "toggle", "reserve/actions removeUse": "delete", "reserve/actions correctUse": "edit",

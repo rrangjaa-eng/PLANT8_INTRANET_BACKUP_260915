@@ -35,6 +35,9 @@ const NOT_APPROVAL = `action NOT IN (${NOT_SAVE.map(() => "?").join(", ")})`;
  */
 const NOT_SIDE = `NOT (kind = 'payment' AND action = '수정' AND COALESCE(detail, '') LIKE '{"changes":{%},"note":"%')`;
 
+/** 참여 직원은 캘린더의 행사 창에서만 넣고 뺀다. 프로젝트 화면의 내용이 아니므로, 바뀐 칸이 그것 하나뿐인 기록은 뺀다(「],"」이 있으면 다른 칸도 함께 바뀐 것) */
+const NOT_MEMBERS = `NOT (kind = 'project' AND action = '수정' AND COALESCE(detail, '') LIKE '{"changes":{"members":[%' AND COALESCE(detail, '') NOT LIKE '%],"%')`;
+
 export type LastEdit = { who: string; at: string; what: string };
 
 /** 기록이 없으면(예전 인트라넷에서만 고친 건 등) null */
@@ -42,7 +45,7 @@ export async function lastEdit(of: LastEditOf, num: number, db: Db = pool()): Pr
   const { kinds, col } = OF[of];
   const last = (where: string, params: unknown[]) => rows<{ id: number; created_at: string; actor_id: string; actor_name: string | null; kind: AuditKind; action: string }>(
     `SELECT id, created_at, actor_id, actor_name, kind, action FROM app_audit_log
-      WHERE ${where} AND ${LIVE_SAVES.sql} AND ${NOT_LEDGER} AND ${NOT_APPROVAL} AND ${NOT_SIDE} AND ${AFTER_CUTOVER}
+      WHERE ${where} AND ${LIVE_SAVES.sql} AND ${NOT_LEDGER} AND ${NOT_APPROVAL} AND ${NOT_SIDE} AND ${NOT_MEMBERS} AND ${AFTER_CUTOVER}
       ORDER BY id DESC LIMIT 1`,
     [...params, ...LIVE_SAVES.params, LEDGER_LIKE, ...NOT_SAVE],
     db,

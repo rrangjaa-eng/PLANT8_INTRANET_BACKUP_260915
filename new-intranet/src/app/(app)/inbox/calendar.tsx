@@ -8,7 +8,7 @@ import { DATE_RANGE, kstTodayIso, showDate, yearOfDate } from "@/lib/dates";
 import { idOf } from "@/lib/form";
 import { holidaysOf, weekday } from "@/lib/holidays";
 import { CAL_LANES, CAL_VIEWS, calKinds, calMove, calQuery, calShow, clockHours, editsEvent, hiddenOn, onClock, placeDay, placeWeek, teamsShown, teamTone, timeOnDay, WEEK_LANES, weekOf, weeksOf, withNeed, ymOf, type CalView } from "@/lib/calendarRules";
-import { CAL_GONE, CAL_PATH, calVer, eventProjects, getEvent, linkedProject, listCalendar, type CalEvent, type CalItem } from "@/lib/repo/calendar";
+import { CAL_GONE, CAL_PATH, calVer, eventProjects, getCalProject, getEvent, linkedProject, listCalendar, memberVer, PRO_GONE, type CalEvent, type CalItem, type CalProject } from "@/lib/repo/calendar";
 import { memberNames, memberPicks } from "@/lib/repo/eventExtra";
 import { ActionForm } from "@/components/ActionForm";
 import { CalDialog } from "@/components/CalDialog";
@@ -20,23 +20,24 @@ import { Once } from "@/components/Once";
 import { MemberPick } from "@/components/MemberPick";
 import { ProjectPick } from "@/components/ProjectPick";
 import { FieldName } from "@/components/FieldName";
-import { removeEvent, saveEvent } from "./actions";
+import { removeEvent, saveEvent, saveProjectMembers } from "./actions";
 
 const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
 type Linked = { num: number; label: string; see: boolean } | null;
 type Win = { ev: CalEvent | null; projects: { value: string; label: string }[]; linked: Linked; picks: Awaited<ReturnType<typeof memberPicks>>; names: string } | null;
+type ProWinData = { p: CalProject; picks: Awaited<ReturnType<typeof memberPicks>>; names: string } | null;
 
 /**
  * 「결재·일정」의 캘린더(12-30 사용자 요청): 행사일은 프로젝트에서, 연차·재택은 신청에서 바로 읽고, 직접 추가한 일정·공지·휴일을 함께 그린다. 날짜와 「오늘」은 한국 시간이다.
- * 창은 주소로 연다: &add=1 추가, &open=번호 보기·수정. 볼 수 없는 일정의 번호면 없는 것과 같다.
+ * 창은 주소로 연다: &add=1 추가, &open=번호 일정 보기·수정, &pro=번호 행사 보기와 참여 직원. 볼 수 없는 것의 번호면 없는 것과 같다.
  */
 export async function CalendarTab({ me, q }: { me: Member; q: Record<string, string> }) {
   const { leaveOn, teams } = await getSettings();
   const today = kstTodayIso(), show = calShow(q, today), { view } = show, ym = ymOf(show.day);
   const weeks = view === "month" ? weeksOf(ym) : [view === "week" ? weekOf(show.day) : [show.day]], shown = weeks.flat();
   const to = (v: CalView, d: string) => CAL_PATH + calQuery(v, d);
-  const base = to(view, show.day), id = idOf(q.open), add = !id && q.add === "1";
-  const { items, win } = await snapshot(async (c) => {
+  const base = to(view, show.day), id = idOf(q.open), pro = id ? 0 : idOf(q.pro), add = !id && !pro && q.add === "1";
+  const { items, win, proWin } = await snapshot(async (c) => {
     const items = await listCalendar(me, shown[0], shown[shown.length - 1], c);
     const ev = id ? await getEvent(id, me, c) : null;
     let win: Win = null;
@@ -48,14 +49,16 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
         picks: edit ? await memberPicks(members, c) : { options: [], gone: [] }, names: edit ? "" : await memberNames(members, c),
       };
     }
-    return { items, win };
+    const p = pro ? await getCalProject(pro, me, c) : null;
+    const proWin: ProWinData = p && { p, picks: p.edit ? await memberPicks(p.members, c) : { options: [], gone: [] }, names: p.edit ? "" : await memberNames(p.members, c) };
+    return { items, win, proWin };
   });
-  const flash = <Flash q={id && !win && !q.error ? { ...q, error: CAL_GONE } : q} />;
+  const flash = <Flash q={(id || pro) && !win && !proWin && !q.error ? { ...q, error: pro ? PRO_GONE : CAL_GONE } : q} />;
   const off = items.filter((i) => i.kind === "휴일"), list = items.filter((i) => i.kind !== "휴일");
   /** 그날의 휴일: 공휴일 이름과 관리팀이 추가한 휴일 */
   const offOf = (d: string) => ({ name: holidaysOf(yearOfDate(d) ?? 0).get(d) ?? "", own: off.filter((i) => i.start <= d && d <= i.end) });
   const red = (d: string, o = offOf(d)) => weekday(d) === 0 || !!o.name || o.own.length > 0;
-  const href = (i: CalItem) => (i.paper ? `/leave/papers/${i.paper}` : i.open === null ? null : i.kind === "행사" ? `/projects/${i.open}/lines` : isLeave(i) ? `/leave/${i.open}` : `${base}&open=${i.open}`);
+  const href = (i: CalItem) => (i.paper ? `/leave/papers/${i.paper}` : i.open === null ? null : i.kind === "행사" ? `${base}&pro=${i.open}` : isLeave(i) ? `/leave/${i.open}` : `${base}&open=${i.open}`);
   /** 막대의 색: 종류마다. 관리팀·대표에게는 행사(바탕)와 추가 일정(선과 글자)에 팀 색을 더한다 */
   const tint = (e: CalItem) => (e.hue ? `${look(e)} cal-team cal-t${teamTone(teams, e.hue)}` : look(e));
   const onDay = (d: string) => list.filter((i) => i.start <= d && d <= i.end);
@@ -67,7 +70,7 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
     const t = e.kind === "공지" ? "공지" : first === e.start ? e.time.slice(0, 5) : "", go = href(e);
     const body = <>{t && <span className="t">{t}</span>}<span className="nm">{e.title}</span>{e.team && <span className="tm">{e.team}</span>}<span className="sr">{spanOf(e)}{e.wait ? " 승인 전" : e.kind === "일정" && " 추가 일정"}</span></>;
     const p = { ...at, className: `cal-ev ${tint(e)} ${at.className}`, title: [e.title, spanOf(e), ...(e.start === e.end ? [e.time] : [timeOnDay(e, e.start), timeOnDay(e, e.end)]), e.team, e.kind === "일정" && "추가 일정"].filter(Boolean).join(" · ") };
-    return go ? <Link key={e.key} {...p} href={go} scroll={leaves(e)}>{body}</Link> : <div key={e.key} {...p}>{body}</div>;
+    return go ? <Link key={e.key} {...p} href={go} scroll={isLeave(e)}>{body}</Link> : <div key={e.key} {...p}>{body}</div>;
   };
   const offs = (o: ReturnType<typeof offOf>) => <>
     {o.name && <span className="h" title={o.name}>{o.name}</span>}
@@ -75,7 +78,7 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
   </>;
   return (
     <>
-      {!win && flash}
+      {!win && !proWin && flash}
       <div className="cal-bar">
         <Link className="btn" href={to(view, calMove(view, show.day, -1))} aria-label={`이전 ${step}`} scroll={false}>‹<LinkWait /></Link>
         <h2>{view === "month" ? ym.replace("-", ".") : view === "week" ? <><span className="y">{yearOfDate(shown[0])}.</span>{dot(shown[0])} ~ {dot(shown[6])}</> : <><span className="y">{yearOfDate(show.day)}.</span>{dot(show.day)} ({WEEK[weekday(show.day)]})</>}</h2>
@@ -133,13 +136,14 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
             {has.map((e) => {
               const body = <><span className="t">{e.kind === "공지" ? "공지" : e.kind === "행사" ? "행사" : e.kind === "연차" ? "연차·휴가" : e.kind === "재택" ? "재택" : e.time ? timeOnDay(e, d) : e.dim ? "" : "종일"}</span><span>{(e.hue || look(e) === "cal-add") && <i className={`${tint(e)} dot`} />}<b>{e.title}</b>{(e.wait || e.kind === "일정") && <span className="sr"> {e.wait ? "승인 전" : "추가 일정"}</span>}{under(e, d) && <span className="tm">{under(e, d)}</span>}</span></>;
               const cls = e.dim ? "r dim" : "r", go = href(e);
-              return go ? <Link key={e.key} className={cls} href={go} scroll={leaves(e)}>{body}</Link> : <div key={e.key} className={cls}>{body}</div>;
+              return go ? <Link key={e.key} className={cls} href={go} scroll={isLeave(e)}>{body}</Link> : <div key={e.key} className={cls}>{body}</div>;
             })}
             {!has.length && view !== "month" && <p className="none">일정 없음</p>}
           </section>
         ))}
       </div>
       {win && <EventWin me={me} win={win} back={base} show={show} day={view === "week" && shown.includes(today) ? today : show.day} flash={flash} />}
+      {proWin && <ProWin win={proWin} back={base} show={show} flash={flash} />}
     </>
   );
 }
@@ -177,33 +181,66 @@ function Clock({ ds, list, today, bar, head }: { ds: string[]; list: CalItem[]; 
 /** 막대의 날짜: 「12월 10일」·「12월 10일~11일」·「12월 30일~1월 2일」 */
 const md = (d: string) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일`;
 const spanOf = ({ start, end }: CalItem) => (start === end ? md(start) : `${md(start)}~${start.slice(0, 7) === end.slice(0, 7) ? `${Number(end.slice(8))}일` : md(end)}`);
-/** 누르면 캘린더를 떠나는 것(프로젝트, 연차 신청). 나머지는 이 화면 위에 창이 열린다 */
+/** 누르면 캘린더를 떠나는 것(연차 신청). 나머지는 이 화면 위에 창이 열린다 */
 const isLeave = (e: CalItem) => e.kind === "연차" || e.kind === "재택";
-const leaves = (e: CalItem) => e.kind === "행사" || isLeave(e);
 /** 휴대폰 목록에서 이름 아래 줄: 행사와 연차는 앞 칸이 종류라 시간을 여기에 적는다 */
-const under = (e: CalItem, d: string) => [leaves(e) && timeOnDay(e, d), e.team].filter(Boolean).join(" · ");
+const under = (e: CalItem, d: string) => [(e.kind === "행사" || isLeave(e)) && timeOnDay(e, d), e.team].filter(Boolean).join(" · ");
 const look = (e: CalItem) => (e.dim ? "cal-dim" : e.kind === "공지" ? "cal-note" : e.kind === "행사" ? "cal-pro" : isLeave(e) ? `${e.kind === "재택" ? "cal-home" : "cal-leave"}${e.wait ? " cal-wait" : e.paper ? " cal-plan" : ""}` : "cal-add");
+
+const viewLine = (label: string, v: React.ReactNode, wide = false) => (v ? <div className={wide ? "field-view w" : "field-view"}><span>{label}</span><b>{v}</b></div> : null);
+/** 보기 창의 날짜와 시간: 하루면 따로, 여러 날이면 날짜 옆에 시간을 붙인다 */
+function WhenLines({ start, end, from, to }: { start: string; end: string; from: string; to: string }) {
+  const oneDay = end === start, at = (d: string, t: string) => `${showDate(d)}${t && ` ${t}`}`;
+  return <>
+    {viewLine("날짜", oneDay ? showDate(start) : `${at(start, from)} ~ ${at(end, to)}`)}
+    {viewLine("시간", oneDay && from && `${from}${to && `~${to}`}`)}
+  </>;
+}
+const SeenAt = ({ show }: { show: { view: CalView; day: string } }) => <><input type="hidden" name="view" value={show.view} /><input type="hidden" name="seen_day" value={show.day} /></>;
+
+/** 행사 창(12-31 사용자 요청): 참여 직원은 여기에서만 넣고 뺀다. 날짜·시간은 프로젝트에서 고친다 */
+function ProWin({ win: { p, picks, names }, back, show, flash }: { win: NonNullable<ProWinData>; back: string; show: { view: CalView; day: string }; flash: React.ReactNode }) {
+  const lines = <>
+    {viewLine("행사명", p.title, true)}
+    <WhenLines start={p.start} end={p.end} from={p.start_time} to={p.end_time} />
+    {viewLine("담당 팀", p.team)}
+  </>;
+  const go = p.see && <Link className="btn" href={`/projects/${p.pro_num}/lines`}>프로젝트 보기<LinkWait /></Link>;
+  return (
+    <CalDialog key={`p${p.pro_num}`} title="행사">
+      {flash}
+      {p.edit ? (
+        <ActionForm action={saveProjectMembers} className="cal-form" ver={memberVer(p)}>
+          <input type="hidden" name="pro_num" value={p.pro_num} />
+          <SeenAt show={show} />
+          <div className="ask-fields">{lines}<MemberPick className="w" saved={p.members} {...picks} /></div>
+          <div className="actions">{go}<Link className="btn" data-close href={back} scroll={false}>취소</Link><button className="btn primary">저장</button></div>
+        </ActionForm>
+      ) : <>
+        <div className="ask-fields">{lines}{viewLine("참여 직원", names, true)}</div>
+        <div className="actions">{go}<Link className="btn" data-close href={back} scroll={false}>닫기</Link></div>
+      </>}
+    </CalDialog>
+  );
+}
 
 /** 추가(ev 없음)·수정·보기 창 */
 function EventWin({ me, win: { ev, projects, linked, picks, names }, back, show, day, flash }: { me: Member; win: NonNullable<Win>; back: string; show: { view: CalView; day: string }; day: string; flash: React.ReactNode }) {
-  const seen = <><input type="hidden" name="view" value={show.view} /><input type="hidden" name="seen_day" value={show.day} /></>;
+  const seen = <SeenAt show={show} />;
   // 바꾼 뒤에도 다룰 수 있는 종류만(repo updateEvent 와 같은 규칙)
   const name = ev?.kind ?? "일정", kinds = calKinds(me).filter((k) => !ev || k === ev.kind || editsEvent(me, { ...ev, kind: k }));
   const go = linked?.see && <Link href={`/projects/${linked.num}/lines`}>관련 행사 보기</Link>;
   if (ev && !editsEvent(me, ev)) {
-    const line = (label: string, v: React.ReactNode, wide = false) => v ? <div className={wide ? "field-view w" : "field-view"}><span>{label}</span><b>{v}</b></div> : null;
-    const oneDay = ev.end_date === ev.start_date, at = (d: string, t: string) => `${showDate(d)}${t && ` ${t}`}`;
     return (
       <CalDialog key={ev.id} title={name}>
         {flash}
         <div className="ask-fields">
-          {line("제목", ev.title, true)}
-          {line("날짜", oneDay ? showDate(ev.start_date) : `${at(ev.start_date, ev.start_time)} ~ ${at(ev.end_date, ev.end_time)}`)}
-          {line("시간", oneDay && ev.start_time && `${ev.start_time}${ev.end_time && `~${ev.end_time}`}`)}
-          {line("관련 행사", linked?.label, true)}
-          {line("참여 직원", names, true)}
-          {line("메모", ev.memo && <span className="pre">{ev.memo}</span>, true)}
-          {line("등록자", ev.by_name)}
+          {viewLine("제목", ev.title, true)}
+          <WhenLines start={ev.start_date} end={ev.end_date} from={ev.start_time} to={ev.end_time} />
+          {viewLine("관련 행사", linked?.label, true)}
+          {viewLine("참여 직원", names, true)}
+          {viewLine("메모", ev.memo && <span className="pre">{ev.memo}</span>, true)}
+          {viewLine("등록자", ev.by_name)}
         </div>
         <div className="actions">{go}<Link className="btn" data-close href={back} scroll={false}>닫기</Link></div>
       </CalDialog>

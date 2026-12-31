@@ -3,14 +3,12 @@ import { PO_ASK, poLabel, poOf } from "@/lib/po";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
 import { canEditProject, lockedProject } from "@/lib/rules";
-import { eventExtraOf, poNoneShut, PROJECT_VER, type Project } from "@/lib/repo/projects";
-import { memberPicks } from "@/lib/repo/eventExtra";
+import { eventTimesOf, poNoneShut, PROJECT_VER, type Project } from "@/lib/repo/projects";
 import { activeSubteams } from "@/lib/repo/members";
 import { listCode } from "@/lib/projectCode";
 import { splitProjectDate, toIso } from "@/lib/dates";
 import { verOf } from "@/lib/action";
 import { clientChoices } from "@/lib/repo/masters";
-import { MemberPick } from "@/components/MemberPick";
 import { MoneyInput } from "@/components/AmountInput";
 import { InvoiceRows } from "@/components/InvoiceRows";
 import { ClientFields, EventDates, PoFields } from "@/components/ProjectPairs";
@@ -40,8 +38,8 @@ const UseAmount = ({ u }: { u: ProjectUse }) => <>{won(u.amount)}{u.was_amount !
 /** 프로젝트 등록·수정 공통 양식 (옛 project/write) */
 export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const mgmt = isMgmt(me);
-  const event = eventExtraOf(p);
-  const [clients, picks, active, amountOnly, uses, st] = await Promise.all([clientChoices(), memberPicks(event.members), mgmt ? activeSubteams() : Promise.resolve([] as string[]), mgmt && cutoverDone(), p && seesInvoices(me, p) ? projectUses(p.pro_num) : Promise.resolve([] as ProjectUse[]), getSettings()]);
+  const event = eventTimesOf(p);
+  const [clients, active, amountOnly, uses, st] = await Promise.all([clientChoices(), mgmt ? activeSubteams() : Promise.resolve([] as string[]), mgmt && cutoverDone(), p && seesInvoices(me, p) ? projectUses(p.pro_num) : Promise.resolve([] as ProjectUse[]), getSettings()]);
   const d = splitProjectDate(p?.project_date ?? null);
   const start = toIso(d.start);
   const end = toIso(d.end);
@@ -123,7 +121,6 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         <label>규모<input name="targetsize" defaultValue={p?.project_target ?? ""} maxLength={500} /></label>
         <label>사전견적<MoneyInput name="quotation" defaultValue={p?.project_quotation ?? ""} /></label>
         <PoFields saved={p ? poOf(p.po_gbn ?? "", p.po_number ?? "") : PO_ASK} keep={!!p && (await poNoneShut(p))} />
-        <MemberPick locked={!can} className="span2" saved={event.members} {...picks} />
         <label className="wide">설명<textarea name="description" defaultValue={p?.description ?? ""} rows={4} maxLength={5000} /></label>
         {mgmt && (
           <fieldset className="wide">
