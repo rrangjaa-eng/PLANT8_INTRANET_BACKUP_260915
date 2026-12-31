@@ -19,6 +19,7 @@ const P = {
     if (+n < from) continue;
     const { browser, page } = await L.open(p.by);
     await L.newProject(page, p.v); console.log(n, await L.flash(page));
+    if (p.v.members) { await L.members(page, n, p.v.members); console.log(' m', await L.flash(page)); }
     await L.quote(page, n, p.lines); console.log(' q', await L.flash(page));
     const nums = await L.execs(page, n, p.lines); console.log(' e', await L.flash(page), nums.join(','));
     await browser.close();

@@ -63,6 +63,7 @@ const see = async (p, aud) => {
   await L.go(p, '/inbox?tab=cal&ym=2026-12'); await shot(p, 'calendar-' + aud);
   await L.go(p, '/inbox?tab=cal&view=week&d=2026-12-22'); await shot(p, 'calendar-week-' + aud);
   await L.go(p, '/inbox?tab=cal&ym=2026-12&add=1'); await p.waitForSelector('dialog[open] [name=title]'); await shot(p, 'calendar-add-' + aud, { sel: 'dialog[open]' });
+  await L.go(p, '/inbox?tab=cal&ym=2026-12&pro=1'); await p.waitForSelector('dialog[open]'); await shot(p, 'calendar-event-' + aud, { sel: 'dialog[open]' });
 };
 
 const STEP = {
@@ -72,7 +73,6 @@ const STEP = {
     await L.go(p, '/projects/new');
     await p.selectOption('[name=client]', 'SPF');
     for (const [k, v] of Object.entries({ client_name: '정부장', projectname: '샘플금융 신년 VIP 간담회', start_date: '2027-01-22', end_date: '2027-01-22', start_time: '18:00', end_time: '21:00', place: '예시호텔 연회장', targetsize: 'VIP 고객 60명', quotation: '15000000', po_number: 'SPF-2027-008' })) await p.fill(`[name=${k}]`, v);
-    for (const m of ['staff2', 'staff3']) await p.selectOption('.mpick select', m);
     await shot(p, 'project-new');
     await L.go(p, '/projects/1/quotation'); await shot(p, 'quotation');
     await L.go(p, '/projects/1/lines'); await shot(p, 'lines');
