@@ -104,12 +104,12 @@ const firstPaidAt = async (companies: string[], db: Db) =>
 /* ───── 목록 ───── */
 
 /** 표시 이름: 요청서 화면과 목록이 같은 말을 쓴다 */
-export const SIGN = { account: "계좌 바뀜", changed: "반려 뒤 바뀜" } as const;
+export const SIGN = { gone: "항목 삭제됨", account: "계좌 바뀜", changed: "반려 뒤 바뀜" } as const;
 /**
  * 목록에서 바로 승인할 수 있는 건에 붙일 표시(페이먼트 번호 → 이름들). 요청서를 열지 않고 승인해도 놓치지 않게 요청서 화면과 같은 규칙으로 본다.
  * 표시가 없는 건은 넣지 않는다. 질의 수는 건수와 상관없다.
  */
-export async function listSigns(pays: (Pick<Payment, "num" | "com_name"> & Parameters<typeof paymentStage>[0])[], today = kstTodayIso(), db: Db = pool()): Promise<Map<number, string[]>> {
+export async function listSigns(pays: (Pick<Payment, "num" | "com_name" | "lines_gone"> & Parameters<typeof paymentStage>[0])[], today = kstTodayIso(), db: Db = pool()): Promise<Map<number, string[]>> {
   if (!pays.length) return new Map();
   const [edits, changed] = await Promise.all([
     accountEdits(pays.map((p) => p.com_name), today, db),
@@ -120,7 +120,7 @@ export async function listSigns(pays: (Pick<Payment, "num" | "com_name"> & Param
   const out = new Map<number, string[]>();
   for (const p of pays) {
     const n = Number(p.num);
-    const signs = [edits.has(nameKey(p.com_name)) && SIGN.account, !!changed.get(n)?.length && SIGN.changed].filter((x) => x !== false);
+    const signs = [!!Number(p.lines_gone) && SIGN.gone, edits.has(nameKey(p.com_name)) && SIGN.account, !!changed.get(n)?.length && SIGN.changed].filter((x) => x !== false);
     if (signs.length) out.set(n, signs);
   }
   return out;

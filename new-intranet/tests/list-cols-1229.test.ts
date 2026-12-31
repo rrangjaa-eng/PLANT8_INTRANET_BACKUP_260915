@@ -52,7 +52,7 @@ function value(t: ListName, col: string, prop: string, v: View): string | undefi
 const GROW_FROM = Number(/--grow: max\(0px, 100cqw - (\d+)px\)/.exec(read("src/app/globals.css"))?.[1]);
 /** 결재 대기 표가 늘기 시작하는 상자 폭 */
 const ROOM_FROM = Number(/--room: max\(0px, 100cqw - (\d+)px\)/.exec(read("src/app/globals.css"))?.[1]);
-const INBOX = ["inleave", "inpay", "inpro", "stuckpro", "stuckpay", "backpay", "backpro", "minepay", "minepro"] as const;
+const INBOX = ["inleave", "inpay", "inpro", "stuckpro", "stuckpay", "backpay", "draftpay", "backpro", "minepay", "minepro"] as const;
 function px(raw: string, box: number): number {
   const js = raw
     .replaceAll("var(--grow)", `${Math.max(0, box - GROW_FROM)}px`)
@@ -153,7 +153,7 @@ describe("목록 칸 폭", () => {
     const money: [ListName, number, string][] = [
       ["projects", 89.4, "99,999,999,999"], ["ledger", 89.4, "99,999,999,999"], ["carry", 89.4, "99,999,999,999"],
       ["payments", 82.1, "9,999,999,999"], ["cards", 80, "-999,999,999"],
-      ["inpay", 82.1, "9,999,999,999"], ["inpro", 82.1, "9,999,999,999"], ["stuckpay", 82.1, "9,999,999,999"], ["backpay", 82.1, "9,999,999,999"], ["minepay", 82.1, "9,999,999,999"],
+      ["inpay", 82.1, "9,999,999,999"], ["inpro", 82.1, "9,999,999,999"], ["stuckpay", 82.1, "9,999,999,999"], ["backpay", 82.1, "9,999,999,999"], ["draftpay", 82.1, "9,999,999,999"], ["minepay", 82.1, "9,999,999,999"],
     ];
     const text: [ListName, string, number, string][] = [
       ["projects", "date", 69.7, "2026.10.22-"], ["payments", "date", 69.7, "2026.10.22-"], ["ledger", "date", 69.7, "2026.10.22-"], ["carry", "date", 69.7, "2026.10.22-"],
@@ -162,7 +162,7 @@ describe("목록 칸 폭", () => {
       ...INBOX.map((t): [ListName, string, number, string] => [t, "date", 69.7, "2026.10.22-"]),
       ["inpro", "team", 38.3, "기획2팀"], ["stuckpro", "team", 38.3, "기획2팀"], ["stuckpay", "team", 38.3, "기획2팀"],
       // 새 인트라넷에서 올린 페이먼트의 P.NO 는 1,000,000번부터(paymentTables.NATIVE_ID_START), 프로젝트 번호는 연도 두 자리+세 자리
-      ...(["payments", "inpay", "stuckpay", "backpay", "minepay"] as const).map((t): [ListName, string, number, string] => [t, "no", 53, "1000123"]),
+      ...(["payments", "inpay", "stuckpay", "backpay", "draftpay", "minepay"] as const).map((t): [ListName, string, number, string] => [t, "no", 53, "1000123"]),
       ...(["projects", "inpro", "stuckpro", "backpro", "minepro"] as const).map((t): [ListName, string, number, string] => [t, "no", 38, "26272"]),
       // 건수를 세는 번호는 줄이 쌓이면 다섯 자리가 된다: 법인카드 목록이 1,000건을 넘자 번호가 「108/25」로 꺾였다
       ["cards", "no", 36.6, "10825"], ["partners", "no", 36.6, "10825"], ["clients", "no", 36.6, "10825"],
@@ -236,7 +236,7 @@ describe("목록 칸 폭", () => {
       projects: ["projects/page.tsx", 18], payments: ["payments/page.tsx", 13], cards: ["cards/page.tsx", 14], carry: ["projects/carry/page.tsx", 9],
       partners: ["partners/page.tsx", 11], clients: ["clients/page.tsx", 5], ledger: ["ledger/page.tsx", 10], gaps: ["ledger/page.tsx", 6], mismatch: ["ledger/page.tsx", 5], audit: ["settings/audit/page.tsx", 6], myleave: ["leave/page.tsx", 8], lots: ["leave/page.tsx", 4], leaves: ["leave/RequestTable.tsx", 10], leavepeople: ["leave/members/page.tsx", 12], leavelots: ["leave/members/[no]/page.tsx", 7], leavedocs: ["leave/promo/page.tsx", 8],
       inleave: ["inbox/parts.tsx", 8], inpay: ["inbox/parts.tsx", 10], inpro: ["inbox/parts.tsx", 13], stuckpro: ["inbox/parts.tsx", 6], stuckpay: ["inbox/parts.tsx", 9],
-      backpay: ["inbox/parts.tsx", 7], backpro: ["inbox/parts.tsx", 5], minepay: ["inbox/parts.tsx", 8], minepro: ["inbox/parts.tsx", 5],
+      backpay: ["inbox/parts.tsx", 7], draftpay: ["inbox/parts.tsx", 7], backpro: ["inbox/parts.tsx", 5], minepay: ["inbox/parts.tsx", 8], minepro: ["inbox/parts.tsx", 5],
     };
     for (const t of NAMES) {
       const s = read(`src/app/(app)/${n[t][0]}`);

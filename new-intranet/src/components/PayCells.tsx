@@ -17,6 +17,7 @@ import { PopLink } from "./Pop";
 import { AccountDiff } from "./AccountDiff";
 import { FilesButton } from "./FileViewer";
 import { ActionForm } from "./ActionForm";
+import type { BtnTone } from "./btnTone";
 import { orDash } from "./Dash";
 import { savePayDue } from "@/app/(app)/payments/actions";
 
@@ -44,6 +45,11 @@ export function PayLeadCells({ p, waiting = false, signs }: { p: PaymentRow; wai
       <td className="dates" data-l="행사일">{projectDateLines(p.project_date).map((d, i) => <span key={i}>{d}</span>)}</td>
     </>
   );
+}
+
+/** 저장·승인요청하는 페이먼트 화면을 여는 단추 */
+export function PayOpen({ p, tone, children }: { p: Pick<PaymentRow, "num">; tone?: BtnTone; children: React.ReactNode }) {
+  return <PopLink kind="pay" className={`btn mini${tone ? ` ${tone}` : ""}`} href={`/payments/request?num=${p.num}`}>{children}</PopLink>;
 }
 
 /** 금액 칸: 지급 금액(휴대폰 카드의 「원」은 늘 .amt 뒤에 붙는다: 표시가 붙든 말든 한 곳에서. 예전엔 표시가 붙으면 「원」이 빠졌다, 균형-07), 실행가와 다르면 그 차이, 입금 계좌가 등록 계좌와 다르면 그 표시. gap 은 payAmount.payGap 의 답 */

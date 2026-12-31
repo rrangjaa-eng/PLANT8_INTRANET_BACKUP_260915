@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { FieldName } from "@/components/FieldName";
+import { ReserveState } from "@/components/ReserveState";
 import { rulesOf } from "./css-dup.test";
 
 const SRC = path.resolve(__dirname, "../src");
@@ -120,5 +121,22 @@ describe("칸 폭 규칙", () => {
     // 「리저브로 전환할 금액」의 규칙이 아래 확인 목록의 체크 칸에도 걸려 2px로 눌렸다. 표 칸(td)과 휴대폰 규칙은 체크 칸이 없는 곳이다
     const wide = rules.filter((r) => r.decls.some((d) => d.p === "width" && d.v === "100%")).flatMap((r) => r.sel);
     expect(wide.filter((s) => / input$/.test(s) && !/> input$| td|\.m-page/.test(s))).toEqual([".invoice-row > label input"]);
+  });
+});
+
+describe("지금 할 일이 눈에 띈다(사용자 결정 12-31 09:17)", () => {
+  const show = (left: number, uses: number) => renderToStaticMarkup(createElement(ReserveState, { left, uses }));
+  it("리저브 상태는 한 부품이 그린다: 지정할 잔액이 남으면 파랑, 끝난 「소진」은 회색", () => {
+    expect([show(1000, 0), show(600, 1), show(0, 1)]).toEqual(['<b class="chip info">지정 대기</b>', '<b class="chip info">잔액 지정 대기</b>', '<span class="chip no">소진</span>']);
+    const users = walk(SRC).filter((f) => /\bstatusOf\(/.test(fs.readFileSync(f, "utf8"))).map((f) => path.relative(SRC, f)).sort();
+    expect(users).toEqual(["components/ReserveState.tsx"]);
+  });
+  it("결재 대기는 내가 할 일이 먼저이고 남이 결재할 것이 마지막이다: 바로가기도 같은 차례다", () => {
+    const s = read("app/(app)/inbox/page.tsx");
+    const view = [...s.matchAll(/<(\w+Section)\b/g)].map((m) => m[1]);
+    expect(view).toEqual(["ReturnedSection", "ReturnedProSection", "DraftSection", "LeaveSection", "PaySection", "ProSection", "StuckSection", "StuckPaySection", "InFlightSection", "InFlightProSection"]);
+    const parts = read("app/(app)/inbox/parts.tsx");
+    const idOf = (name: string) => /<h2 id="([\w-]+)"/.exec(parts.slice(parts.indexOf(`function ${name}(`)))![1];
+    expect([...s.matchAll(/\{ id: "([\w-]+)", label/g)].map((m) => m[1])).toEqual(view.map(idOf));
   });
 });

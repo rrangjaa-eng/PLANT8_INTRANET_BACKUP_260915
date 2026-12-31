@@ -86,6 +86,8 @@ function Got({ p }: { p: SentPaper }) {
   if (p.read_at) return <span className="chip yes">{md(p.read_at.slice(0, 10))} {p.read_at.slice(11)}</span>;
   return p.given_date ? <span className="chip yes">{md(p.given_date)} 종이 서명</span> : <span className="chip danger">미확인</span>;
 }
+/** 직원이 낸 계획서를 관리팀이 확인할 차례: 「보기」도 「확인」이 있는 계획서로 바로 연다 */
+const CHECK = "사용계획서 확인";
 function Plan({ p }: { p: SentPaper }) {
   if (p.step === 2) return <>-</>;
   const late = p.late && <span className="chip danger"> 회신 기한 {md(p.reply!)} 지남</span>;
@@ -138,8 +140,8 @@ export default async function LeavePromo({ searchParams }: { searchParams: Promi
               <tr key={p.id}>
                 <td className="l m-title">{p.name}</td><td className="l" data-l="팀">{p.team}</td><td className="l" data-l="문서">{NAME[p.step]}{p.grp !== "정기" && " (매월 1일분)"}</td>
                 <td className="l" data-l="보낸 날">{dotDate(p.sent_at!.slice(0, 10))}<Mail p={p} /></td>
-                <td className="l" data-l="받은 확인"><Got p={p} /></td><td className="l" data-l="사용계획서"><Plan p={p} /></td><td className="l" data-l="다음 할 일">{p.next || <span className="muted">없음</span>}</td>
-                <td><Link className="btn small" href={to({ year: String(year), view: String(p.id) })} scroll={false}>보기<LinkWait /></Link></td>
+                <td className="l" data-l="받은 확인"><Got p={p} /></td><td className="l" data-l="사용계획서"><Plan p={p} /></td><td className="l" data-l="다음 할 일">{p.next === CHECK ? <b className="chip info">{p.next}</b> : p.next || <span className="muted">없음</span>}</td>
+                <td><Link className="btn small" href={to({ year: String(year), view: String(p.id), ...(p.next === CHECK ? { doc: "plan" } : {}) })} scroll={false}>보기<LinkWait /></Link></td>
               </tr>
             ))}
             {!sent.length && <tr><td colSpan={8} className="muted">보낸 문서가 없습니다.</td></tr>}

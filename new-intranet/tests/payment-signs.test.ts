@@ -39,7 +39,9 @@ import type { Member } from "@/lib/roles";
 import { PayLeadCells } from "@/components/PayCells";
 import { insertLine } from "@/lib/repo/lines";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
-import { getPayment, getPayments, type PaymentRow } from "@/lib/repo/payments";
+import { applyPaymentAction, getPayment, getPayments, PAYMENT_BODY, type PaymentRow } from "@/lib/repo/payments";
+import { verOf } from "@/lib/action";
+import { DraftSection, ReturnedSection } from "@/app/(app)/inbox/parts";
 import { deleteProject, insertProject } from "@/lib/repo/projects";
 import { paymentAccount, savePartnerAccount, savePaymentAccount } from "@/lib/repo/accounts";
 import { accountEdited, listSigns } from "@/lib/repo/paymentSigns";
@@ -299,5 +301,82 @@ describe("한 화면은 한 때의 값만 보인다(점검 15·17·18·19)", () 
     expect(h).toMatch(/<input(?=[^>]*name="pay_money")(?=[^>]*value="440,000")/);
     expect(h).not.toContain("저장하면 위 금액으로 바뀝니다");
     expect(h).not.toContain("공급가 그대로");
+  });
+});
+
+describe("묶인 실행가 항목이 삭제된 페이먼트", () => {
+  const lead = { ...base, neo_id: "__s_lead", neo_name: "표시팀장", neo_manager: T } as Member;
+  const ceo = { ...base, neo_id: "__s_ceo", neo_name: "표시대표", neo_team: "대표", neo_subteam: "대표", neo_manager: "ceo" } as Member;
+  // 팀장이 직원 자료에 있어야 팀장 차례가 생긴다
+  beforeAll(async () => {
+    if (up) made.members.push((await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?,?,?,?,?,1)", [lead.neo_id, lead.neo_name, lead.neo_team, lead.neo_subteam, lead.neo_manager])).insertId);
+  });
+  const drop = (n: number) => exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [n]);
+  const ask = async (n: number, a: "leaderApprove" | "adminApprove" | "ceoApprove" | "leaderReject" | "adminReject", m: Member) =>
+    applyPaymentAction(n, a, m, a.endsWith("Reject") ? "항목 없음" : "", verOf((await getPayment(n))!, PAYMENT_BODY));
+  /** 화면의 승인 단추들: 꺼졌는가 */
+  const approvals = (html: string) => [...html.matchAll(/<button\b([^>]*\bapprove\b[^>]*)>/g)].map((m) => /\bdisabled\b/.test(m[1]));
+
+  it("팀장·관리팀·대표 누구도 승인하지 못하고 반려는 된다: 하나만 삭제되어도 같다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const c = co("삭제"), a = await line(c), b = await line(c), some = await pay(c, { lines: [a, b] }), all = await pay(c), ok = await pay(c);
+    expect((await getPayments([some, all, ok], pool())).map((p) => Number(p.lines_gone))).toEqual([0, 0, 0]);
+    await drop(b); await drop(made.lines.at(-2)!);
+    const gone = async (n: number) => Number((await getPayment(n))!.lines_gone);
+    expect([await gone(some), await gone(all), await gone(ok)]).toEqual([1, 1, 0]);
+    for (const [act, who_, set] of [["leaderApprove", lead, ""], ["adminApprove", admin, "REQ_MANAGER = 'Y'"], ["ceoApprove", ceo, "REQ_ADMIN = 'Y'"]] as const) {
+      if (set) await exec(`UPDATE QUOTATION_PAYMENT SET ${set} WHERE num IN (?, ?)`, [some, all]);
+      for (const n of [some, all]) await expect(ask(n, act, who_)).rejects.toThrow("항목이 삭제되어 승인할 수 없습니다");
+    }
+    expect(await one("SELECT COUNT(*) AS n FROM app_approval_log WHERE target = 'payment' AND target_num IN (?, ?)", [some, all])).toMatchObject({ n: 0 });
+    await exec("UPDATE QUOTATION_PAYMENT SET REQ_MANAGER = 'N', REQ_ADMIN = 'N' WHERE num IN (?, ?)", [some, all]);
+    expect(await ask(ok, "leaderApprove", lead)).not.toBeNull();
+    expect(await ask(some, "leaderReject", lead)).not.toBeNull();
+    await exec("UPDATE QUOTATION_PAYMENT SET REQ_MANAGER = 'Y' WHERE num = ?", [all]);
+    expect(await ask(all, "adminReject", admin)).not.toBeNull();
+  });
+
+  it("다른 프로젝트의 항목 번호나 묶인 번호가 없는 것도 삭제된 것으로 본다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const n = await pay(co("없음")), m = await pay(co("남의것"));
+    await exec("DELETE FROM app_payment_line WHERE pay_num = ?", [n]);
+    await exec("UPDATE QUOTATION_LINE SET pro_num = 0 WHERE num = ?", [made.lines.at(-1)!]);
+    expect((await getPayments([n, m], pool())).map((p) => Number(p.lines_gone))).toEqual([1, 1]);
+  });
+
+  it("요청서·페이먼트 목록·결재 대기에서 「승인」이 꺼지고, 목록에는 「항목 삭제됨」이 보인다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const c = co("화면"), a = await line(c), b = await line(c), n = await pay(c, { lines: [a, b] });
+    const list = async () => { who.me = lead; return htmlOf(await PaymentsPage({ searchParams: Promise.resolve({ company: c, gyear: "all" }) })); };
+    expect([approvals(await page(n, lead)), approvals(await list())]).toEqual([[false], [false]]);
+    await drop(b);
+    const doc = await page(n, lead), rows = await list();
+    expect([approvals(doc), approvals(rows)]).toEqual([[true], [true]]);
+    expect(rows).toContain("항목 삭제됨");
+    expect(doc).toContain("팀장 반려 보내기");
+    expect((await loadInbox(lead)).signs.get(n)).toEqual(["항목 삭제됨"]);
+  });
+});
+
+describe("결재 대기의 내 페이먼트", () => {
+  it("승인요청 전 건에는 「승인요청」, 반려된 건에는 「수정」이 요청서로 이어지고, 항목이 삭제된 건은 표시한다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const me = { ...base, neo_id: "__s_draft" } as Member, c = co("내것");
+    const nums: number[] = [];
+    for (let i = 0; i < 6; i++) nums.push(await pay(c, { by: me }));
+    await exec(`UPDATE QUOTATION_PAYMENT SET PAY_STATUS = 'N' WHERE num IN (${nums.map(() => "?").join()})`, nums);
+    const back = await pay(c, { by: me });
+    await applyPaymentAction(back, "adminReject", admin, "금액 확인", "");
+    await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [made.lines.at(-2)!]);
+    const box = await loadInbox(me);
+    // 새것부터 다섯 건만: 결재할 것이 아래로 밀리지 않게
+    expect([box.drafts.total, box.drafts.list.map((p) => Number(p.num)), box.returned.list.map((p) => Number(p.num))]).toEqual([6, nums.slice(1).reverse(), [back]]);
+    const drafts = renderToStaticMarkup(DraftSection({ me, box })), returned = renderToStaticMarkup(ReturnedSection({ me, box }));
+    expect(drafts).toMatch(new RegExp(`<a[^>]*href="/payments/request\\?num=${nums[5]}"[^>]*>승인요청`));
+    expect(drafts.match(/항목 삭제됨/g)).toHaveLength(1);
+    expect(drafts).toContain("confirm=N");
+    expect(returned).toMatch(new RegExp(`<a[^>]*href="/payments/request\\?num=${back}"[^>]*>수정`));
+    // 다른 사람에게는 보이지 않는다
+    expect((await loadInbox(other)).drafts.total).toBe(0);
   });
 });

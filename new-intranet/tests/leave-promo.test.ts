@@ -117,7 +117,12 @@ describe("사용촉진 문서", () => {
     expect((await rows("SELECT id FROM app_leave_request WHERE neo_id = ?", [a.neo_id])).length).toBe(0);
     expect((await planDaysIn(a, "2027-08-01", "2027-08-31", pool(), OPEN)).map((d) => [d.from, d.to, d.state])).toEqual([["2027-08-02", "2027-08-04", "예정"]]);
     expect(await planDaysIn(b, "2027-08-01", "2027-08-31", pool(), OPEN)).toEqual([]);
-    expect((await sentPapers(2027, pool(), "2027-07-12")).find((x) => x.id === p.id)).toMatchObject({ next: "제출 대기", reply: "2027-07-12", undecided: 2 * DAY });
+    const next = async (day: string) => (await sentPapers(2027, pool(), day)).find((x) => x.id === p.id)!;
+    // 직원이 낸 계획서는 관리팀이 확인할 차례다. 확인하면 나머지 날짜를 기다리고, 기한이 지나면 발송 기한이 있는 2차가 먼저다
+    expect(await next("2027-07-12")).toMatchObject({ next: "사용계획서 확인", reply: "2027-07-12", undecided: 2 * DAY });
+    expect((await next("2027-07-13")).next).toBe("2차 발송");
+    await checkPlan(adm, p.id, await ver(p.id, "2027-07-12"), none, "2027-07-12");
+    expect((await next("2027-07-12")).next).toBe("제출 대기");
     expect(await mine(2, "2027-07-12")).toBeUndefined();
 
     // 2차: 정하지 않은 2일을 회사가 모두 정해야 보낼 수 있다
@@ -167,6 +172,9 @@ describe("사용촉진 문서", () => {
     expect((await myPapers(a, pool(), later))[0]).toMatchObject({ missed: DAY, undecided: 0, next: "날짜 변경 대기" });
     await plan(p.id, [["2027-10-05", "2027-10-05"]], later);
     const now = (await getPaper(p.id, pool(), later))!;
+    const next = async (day: string) => (await sentPapers(2027, pool(), day)).find((x) => x.id === p.id)!.next;
+    // 다시 낸 계획서도 확인할 차례이고, 사용 기한이 끝난 문서에는 할 일이 없다
+    expect([await next(later), await next("2028-01-01")]).toEqual(["사용계획서 확인", ""]);
     expect([now.days.map((d) => [d.date, d.state]), now.check_at]).toEqual([[["2027-08-02", "사용"], ["2027-10-05", "예정"]], null]);
     await expect(plan(p.id, [["2027-10-05", "2027-10-06"]], later)).rejects.toThrow("1일까지");
   });

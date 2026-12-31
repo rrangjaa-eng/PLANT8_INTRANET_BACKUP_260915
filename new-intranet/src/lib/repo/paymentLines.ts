@@ -16,6 +16,13 @@ import { parseQuoNums } from "../rules";
 export const PAYMENT_LINES_SQL = `(SELECT CAST(CONCAT('[', COALESCE(GROUP_CONCAT(PL.line_num ORDER BY PL.pos), ''), ']') AS JSON)
   FROM app_payment_line PL WHERE PL.pay_num = A.num) AS line_nums`;
 
+/**
+ * 묶인 항목이 삭제되었는가(1·0): 묶인 번호 가운데 그 프로젝트의 줄로 찾지 못하는 것이 있거나 묶인 번호가 없다. rules.linkedExecSum 이 null 인 것과 같은 뜻.
+ * 새 인트라넷은 페이먼트에 묶인 항목을 지우지 못하게 막으므로(lineLock·lineActions·cards) 예전 인트라넷에서 지운 자료에서만 생긴다. 막는 곳은 rules.approveBlock.
+ */
+export const LINES_GONE_SQL = `(NOT EXISTS (SELECT 1 FROM app_payment_line GL WHERE GL.pay_num = A.num)
+  OR EXISTS (SELECT 1 FROM app_payment_line GL LEFT JOIN QUOTATION_LINE GQ ON GQ.num = GL.line_num AND GQ.pro_num = A.pro_num WHERE GL.pay_num = A.num AND GQ.num IS NULL)) AS lines_gone`;
+
 /** 이 줄(line)을 담은 페이먼트가 있는가: SQL 조건. pay = 페이먼트 번호 식 */
 export const payHasLineSql = (pay: string, line: string) => `EXISTS (SELECT 1 FROM app_payment_line PLX WHERE PLX.pay_num = ${pay} AND PLX.line_num = ${line})`;
 

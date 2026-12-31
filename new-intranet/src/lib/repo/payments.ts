@@ -7,12 +7,12 @@ import { filesSeen } from "../fileKinds";
 import { anyOf, looseIs, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlMoney, sqlText, type Sort } from "../sort";
 import { canSeeProject, isAdminTeam, isCeo, isMgmt, nameKey, roleOf, roleTeam, sameId, sameName, teamName, type Member } from "../roles";
 import { activeSql, deptIsSql, deptSql, idIsSql, isLeaderSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
-import { AUTO_PASS_ACTION, CEO_OWN_REQUEST, finishesPayment, PAYMENT_ACTION_LABEL, lineStatusSql, OLD_INTRANET_ACTION, groupPickProblem, ownPaymentRule, REQUEST_AGAIN, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, paymentActions, paymentDueEditable, paymentEditable, paymentStage, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
+import { approveBlock, AUTO_PASS_ACTION, CEO_OWN_REQUEST, finishesPayment, PAYMENT_ACTION_LABEL, lineStatusSql, OLD_INTRANET_ACTION, groupPickProblem, ownPaymentRule, REQUEST_AGAIN, isRejectAction, isOpenLine, LINE_STATUS, linkedExecSum, lineStatusOf, paymentActions, paymentDueEditable, paymentEditable, paymentStage, paymentStageSql, paymentStepRankSql, paymentWaitsSql, paymentRequestable, paymentTransition, type PaymentAction } from "../rules";
 import { FormError, StaleForm } from "../form";
 import { holdActorRole } from "../audit";
 import { yes, yesSql } from "../flags";
 import { LINE_BODY, rowSetSig, setLineStatus, type LineRow } from "./lines";
-import { PAYMENT_LINES_SQL, payHasLineSql, setPaymentLines } from "./paymentLines";
+import { LINES_GONE_SQL, PAYMENT_LINES_SQL, payHasLineSql, setPaymentLines } from "./paymentLines";
 import { getMemberById, holdMembersInOrder, personNames } from "./members";
 import { lockProject, lockSeenProject, logApproval, NOT_SEEN, toFilterOptions, type FilterOptions, type Project } from "./projects";
 import { yearSql } from "./extraTables";
@@ -38,6 +38,8 @@ export type Payment = {
    * 묶은 견적 줄 번호(순서대로). app_payment_line 에서 읽는다(PAYMENT_LINES_SQL). 옛 칸 quo_num 은 읽지 않는다(paymentLines.ts 머리말)
    */
   line_nums: number[];
+  /** 묶인 항목이 삭제되었는가 (LINES_GONE_SQL) */
+  lines_gone: number;
   com_name: string | null;
   pay_money: string | null;
   pay_name: string | null;
@@ -133,7 +135,7 @@ const BODY_KEYS = [...BODY_TABLES.map((t) => t.body!.as), "body_lines"] as const
 /** 결재 기록의 마지막 동작 */
 const LAST_ACTION = "(SELECT LG.action FROM app_approval_log LG WHERE LG.target = 'payment' AND LG.target_num = A.num ORDER BY LG.id DESC LIMIT 1) AS last_action";
 const ROUND = `${roundSql("payment", "A.num")} AS round`;
-const PAYMENT_SELECT = `SELECT A.*, ${LEADER_NOW}, ${LAST_ACTION}, ${ROUND}, ${DUE_DATE} AS due_date, ${BODY_EXTRA}, ${PAYMENT_LINES_SQL} FROM QUOTATION_PAYMENT A`;
+const PAYMENT_SELECT = `SELECT A.*, ${LEADER_NOW}, ${LAST_ACTION}, ${ROUND}, ${DUE_DATE} AS due_date, ${BODY_EXTRA}, ${PAYMENT_LINES_SQL}, ${LINES_GONE_SQL} FROM QUOTATION_PAYMENT A`;
 
 export const getPayment = (num: number, db: Db = pool()) => one<Payment>(`${PAYMENT_SELECT} WHERE A.num = ?`, [num], db);
 export const getPayments = async (nums: number[], db: Db = pool()) =>
@@ -558,7 +560,7 @@ export async function listPayments(f: PaymentFilter, m: Member, offset: number, 
 async function readPayments(c: Db, f: PaymentFilter, m: Member, offset: number, limit: number, sort?: Sort, order = "A.app_date DESC, A.num DESC") {
   const w = where(f, m);
   const list = await rows<PaymentRow>(
-    `SELECT A.*, ${LEADER_NOW}, ${PAYMENT_LINES_SQL},
+    `SELECT A.*, ${LEADER_NOW}, ${PAYMENT_LINES_SQL}, ${LINES_GONE_SQL},
        (SELECT ${lineStatusSql("QL.")} FROM app_payment_line PL JOIN QUOTATION_LINE QL ON QL.num = PL.line_num
          WHERE PL.pay_num = A.num AND QL.pro_num = A.pro_num ORDER BY PL.pos LIMIT 1) AS line_status,
        ${LAST_ACTION}, ${ROUND},
@@ -856,6 +858,8 @@ export async function applyPaymentAction(
   return withLockedPayment(num, actor, async (p, c) => {
     if (!paymentActions(actor, p).includes(action)) return null;
     checkRound(round, p.round);
+    const blocked = approveBlock(action, p);
+    if (blocked) throw new FormError(blocked);
     const t = paymentTransition(action, p);
     const undo = t.needsReason || action === "requestCancel";
     // 승인: 결재자가 화면에서 본 내용 그대로일 때만 받는다

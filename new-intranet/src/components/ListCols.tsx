@@ -14,13 +14,14 @@ export const LIST_COLS = {
   ledger: ["no", "name", "date", "amt", "fill", "amt", "amt", "fill", "amt", "why"],
   gaps: ["no", "name", "year", "kind", "detail", "amt"],
   mismatch: ["no", "name", "amt", "amt", "amt"],
-  // 결재 대기의 아홉 묶음
+  // 결재 대기의 열 묶음
   inleave: ["writer", "date", "kind", "amt", "amt", "detail", "next", "act"],
   inpay: ["no", "name", "co", "date", "date", "amt", "date", "due", "writer", "act"],
   inpro: ["no", "client", "date", "name", "date", "team", "writer", "amt", "amt", "amt", "rate", "go", "act"],
   stuckpro: ["no", "date", "name", "team", "writer", "act"],
   stuckpay: ["no", "name", "co", "date", "date", "amt", "writer", "team", "act"],
   backpay: ["no", "name", "co", "date", "date", "amt", "act"],
+  draftpay: ["no", "name", "co", "date", "date", "amt", "act"],
   backpro: ["no", "date", "name", "act", "why"],
   minepay: ["no", "name", "co", "date", "date", "amt", "due", "act"],
   minepro: ["no", "date", "name", "date", "act"],

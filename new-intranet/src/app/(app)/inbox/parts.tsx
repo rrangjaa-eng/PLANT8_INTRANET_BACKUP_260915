@@ -12,7 +12,7 @@ import { daysText as leaveDays, kindLabel, LEAVE_KINDS } from "@/lib/leaveRules"
 import { dotDate, periodText, spanText } from "@/lib/leaveText";
 import type { CalItem } from "@/lib/repo/calendar";
 import { noLeaderText, paymentDueEditable, PROJECT_REJECT_LABEL, type PaymentAction, type ProjectAction, type ProjectRejectAction } from "@/lib/rules";
-import { PayDueCell, PayLeadCells, PayMoneyCell, PayWishCell, PayWriterCell, RejectedChip } from "@/components/PayCells";
+import { PayDueCell, PayLeadCells, PayMoneyCell, PayOpen, PayWishCell, PayWriterCell, RejectedChip } from "@/components/PayCells";
 import type { getSettings } from "@/lib/settings";
 import { payGap } from "@/lib/payAmount";
 import { listCode, shownName } from "@/lib/projectCode";
@@ -25,7 +25,11 @@ import { daysText, projectTurnText, turnText } from "@/components/Turn";
 import { LeaveApprove } from "@/components/LeaveApprove";
 import { PaymentButtons } from "@/components/PaymentButtons";
 import { PopLink } from "@/components/Pop";
+import { PAY_REQUEST_TONE } from "@/components/btnTone";
 import { orDash } from "@/components/Dash";
+import { LinkWait } from "@/components/LinkWait";
+import { SIGN } from "@/lib/repo/paymentSigns";
+import type { PaymentRow } from "@/lib/repo/payments";
 import { ListCols } from "@/components/ListCols";
 import { ProjectFigureCells } from "@/components/ProjectFigures";
 import { PRO_KEY, type Inbox, type PayItem, type ProItem } from "./load";
@@ -268,6 +272,9 @@ export function StuckPaySection({ box }: { box: Inbox }) {
 /** 내가 올린 것만 거른 목록 주소. 해와 상관없이 */
 const mineHref = (base: string, me: Member, confirm: string) => base + qs({ gyear: "all", confirm, writer: me.neo_id });
 
+/** 묶인 항목이 삭제되어 그대로는 올릴 수 없는 내 페이먼트의 표시 */
+const goneSign = (p: PaymentRow) => (Number(p.lines_gone) ? [SIGN.gone] : undefined);
+
 /** 반려되어 돌아온 내 페이먼트 */
 export function ReturnedSection({ me, box }: Pick<Ctx, "me" | "box">) {
   const { returned } = box;
@@ -282,15 +289,42 @@ export function ReturnedSection({ me, box }: Pick<Ctx, "me" | "box">) {
           <tbody>
             {returned.list.map((p) => (
               <tr key={p.num}>
-                <PayLeadCells p={p} />
+                <PayLeadCells p={p} signs={goneSign(p)} />
                 <PayMoneyCell p={p} />
-                <td className="c" data-l="반려"><RejectedChip p={p} /></td>
+                <td className="c m-step m-first back-act" data-l="반려"><RejectedChip p={p} /> <PayOpen p={p}>수정</PayOpen></td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
       <Rest total={returned.total} shown={returned.list.length}><Link href={mineHref("/payments", me, "R")}>페이먼트 목록</Link>에서 볼 수 있습니다.</Rest>
+    </section>
+  );
+}
+
+/** 등록만 하고 승인요청하지 않은 내 페이먼트. 승인요청은 내용을 확인하고 하도록 페이먼트 화면을 연다 */
+export function DraftSection({ me, box }: Pick<Ctx, "me" | "box">) {
+  const { list, total } = box.drafts;
+  if (!list.length) return null;
+  return (
+    <section aria-labelledby="inbox-draft">
+      <h2 id="inbox-draft">승인요청 전 내 페이먼트 <span className="count">{total}건</span></h2>
+      <div className="tbl-wrap m-cards">
+        <table className="cols-draftpay">
+          <ListCols of="draftpay" />
+          <thead><tr><th>P.NO</th><th className="l">행사명</th><th className="co">업체(페이먼트)</th><th>등록일</th><th>행사일</th><th className="n">금액</th><th><span className="sr">승인요청</span></th></tr></thead>
+          <tbody>
+            {list.map((p) => (
+              <tr key={p.num}>
+                <PayLeadCells p={p} signs={goneSign(p)} />
+                <PayMoneyCell p={p} />
+                <td className="c m-step m-first"><div className="row-actions tight"><PayOpen p={p} tone={PAY_REQUEST_TONE}>승인요청</PayOpen></div></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Rest total={total} shown={list.length}><Link href={mineHref("/payments", me, "N")}>페이먼트 목록</Link>에서 볼 수 있습니다.</Rest>
     </section>
   );
 }
@@ -312,7 +346,7 @@ export function ReturnedProSection({ me, box }: Pick<Ctx, "me" | "box">) {
                 <td className="nowrap code m-no" data-l="번호">{codeOf(p.project_name) || "-"}</td>
                 <td className="dates m-date">{dateLines(p.project_date)}</td>
                 <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link></td>
-                <td className="c" data-l="반려"><span className="chip danger">{PROJECT_REJECT_LABEL[p.last_action as ProjectRejectAction]}</span><span className="sub">{p.last_actor}</span></td>
+                <td className="c m-step m-first back-act" data-l="반려"><span className="chip danger">{PROJECT_REJECT_LABEL[p.last_action as ProjectRejectAction]}</span> <Link className="btn mini" href={`/projects/${p.pro_num}/edit`}>수정<LinkWait /></Link><span className="sub">{p.last_actor}</span></td>
                 <td className="wrap m-full" data-l="사유">{p.last_reason}</td>
               </tr>
             ))}
