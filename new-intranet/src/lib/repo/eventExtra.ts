@@ -1,5 +1,5 @@
 /**
- * 행사 시간과 참여 직원(sql/109, 12-30 사용자 요청). 프로젝트(repo/projects)와 캘린더 일정(repo/calendar)이 함께 쓴다.
+ * 행사 시간과 참여 직원(sql/109, 12-30 사용자 요청). 시간은 프로젝트(repo/projects)에서, 참여 직원은 행사와 추가한 일정 모두 캘린더(repo/calendar)에서만 넣고 뺀다(12-31 사용자 요청).
  * 직원은 아이디만 적고 이름은 읽을 때 찾는다. 누가 보는지는 lib/calendarRules.ts.
  */
 import { exec, needsFreshReads, nowKst, one, pool, rows, type Db } from "../db";
@@ -11,8 +11,9 @@ import { activeSql, idIsSql } from "../roleSql";
 import { actingMember } from "../once";
 import { holdMembersInOrder, personLabels, personNames } from "./members";
 
-export type EventExtra = { start_time: string; end_time: string; /** 직원 아이디, 아이디 차례 */ members: string[] };
-const NONE: EventExtra = { start_time: "", end_time: "", members: [] };
+export type EventTimes = { start_time: string; end_time: string };
+export type EventExtra = EventTimes & { /** 직원 아이디, 아이디 차례 */ members: string[] };
+export const NO_TIMES: EventTimes = { start_time: "", end_time: "" };
 type Owner = { table: "app_project_member"; key: "pro_num" } | { table: "app_calendar_member"; key: "cal_id" };
 export const PROJECT_MEMBER: Owner = { table: "app_project_member", key: "pro_num" };
 export const CAL_MEMBER: Owner = { table: "app_calendar_member", key: "cal_id" };
@@ -45,19 +46,19 @@ export const joined = (me: { neo_id: string }, members: readonly string[]) => me
 
 /**
  * 행사 시간. 하루짜리인데 종료가 시작보다 빠르면 종료 시간을 뺀다: 이틀 행사에 22:00~06:00 을 적은 뒤 예전 인트라넷에서 행사일을 하루로 줄이면 날짜만 넘어와
- * 짝이 맞지 않는다. 날짜(프로젝트)와 시간(이 표)의 짝은 읽는 여기 한 곳에서 맞춘다. 저장된 값은 그대로라 행사일을 되돌리면 다시 보인다(그동안 다른 칸만 고친 저장도 지우지 않는다: saveProjectExtra)
+ * 짝이 맞지 않는다. 날짜(프로젝트)와 시간(이 표)의 짝은 읽는 여기 한 곳에서 맞춘다. 저장된 값은 그대로라 행사일을 되돌리면 다시 보인다(그동안 다른 칸만 고친 저장도 지우지 않는다: saveProjectTimes)
  */
-export async function projectTimes(nums: number[], c: Db = pool()): Promise<Map<number, Pick<EventExtra, "start_time" | "end_time">>> {
+export async function projectTimes(nums: number[], c: Db = pool()): Promise<Map<number, EventTimes>> {
   if (!nums.length) return new Map();
   return new Map((await rows<{ pro_num: number; start_time: string; end_time: string; project_date: string | null }>(
     `SELECT t.pro_num, COALESCE(TIME_FORMAT(t.start_time, '%H:%i'), '') start_time, COALESCE(TIME_FORMAT(t.end_time, '%H:%i'), '') end_time, p.project_date
      FROM app_project_time t LEFT JOIN fone_project p ON p.pro_num = t.pro_num WHERE t.pro_num IN (?)`, [nums], c,
   )).map((r) => [Number(r.pro_num), { start_time: r.start_time, end_time: r.end_time < r.start_time && isOneDay(r.project_date) ? "" : r.end_time }]));
 }
-/** 프로젝트마다의 시간·참여 직원 */
+/** 프로젝트마다의 시간·참여 직원: 프로젝트를 지울 때 함께 지워지는 것 */
 export async function projectExtras(nums: number[], c: Db = pool()): Promise<Map<number, EventExtra>> {
   const times = await projectTimes(nums, c), who = await membersOf(PROJECT_MEMBER, nums, c);
-  return new Map(nums.map((n) => [Number(n), { ...NONE, ...times.get(Number(n)), members: who.get(Number(n)) ?? [] }]));
+  return new Map(nums.map((n) => [Number(n), { ...NO_TIMES, ...times.get(Number(n)), members: who.get(Number(n)) ?? [] }]));
 }
 
 /**
@@ -82,7 +83,7 @@ export async function saveMembers(o: Owner, num: number, ids: string[], c: Db): 
     await exec(`INSERT IGNORE INTO ${o.table} (${o.key}, neo_id) VALUES (?, ?)`, [num, m.neo_id.trim()], c);
   }
 }
-export async function saveProjectExtra(num: number, v: EventExtra, c: Db): Promise<void> {
+export async function saveProjectTimes(num: number, v: EventTimes, c: Db): Promise<void> {
   // 화면에 보이지 않은 종료 시간(projectTimes)은 비운 것이 아니다: 시작 시간이 그대로면 저장된 것을 둔다
   const kept = v.start_time && !v.end_time ? await one<{ e: string; project_date: string | null }>(
     `SELECT TIME_FORMAT(t.end_time, '%H:%i') e, p.project_date FROM app_project_time t JOIN fone_project p ON p.pro_num = t.pro_num
@@ -90,7 +91,6 @@ export async function saveProjectExtra(num: number, v: EventExtra, c: Db): Promi
   const end = v.end_time || (kept && isOneDay(kept.project_date) ? kept.e : null);
   if (v.start_time) await exec("REPLACE INTO app_project_time (pro_num, start_time, end_time, updated_at) VALUES (?, ?, ?, ?)", [num, v.start_time, end, nowKst()], c);
   else await exec("DELETE FROM app_project_time WHERE pro_num = ?", [num], c);
-  await saveMembers(PROJECT_MEMBER, num, v.members, c);
 }
 
 export type Pick1 = { value: string; label: string };

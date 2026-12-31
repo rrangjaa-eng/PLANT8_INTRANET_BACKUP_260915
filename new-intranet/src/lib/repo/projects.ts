@@ -29,7 +29,7 @@ import { unlinkProject, type CalRow } from "./calendar";
 import type { Carry } from "./carry";
 import { holdClient, holdRefs } from "./masters";
 import { leaderIdForSubteam, personNames } from "./members";
-import { type EventExtra, holdPicked, projectExtras, saveProjectExtra } from "./eventExtra";
+import { type EventExtra, type EventTimes, NO_TIMES, projectExtras, projectTimes, saveProjectTimes } from "./eventExtra";
 import { keepTeams, teamGate } from "./teamGate";
 import { reserveUsedOf, settleUses } from "./reserve";
 
@@ -52,7 +52,7 @@ export type Project = {
   invoice_price: number | null;
   /** 계산서 항목의 발행처·메모(app_invoice_extra). getProject 로 읽은 것에만 있다 */
   invoice_extra?: string | null;
-  /** 행사 시간·참여 직원(sql/109)을 담은 JSON. 없으면 null. getProject 로 읽은 것에만 있다. 읽기는 eventExtraOf */
+  /** 행사 시간(sql/109)을 담은 JSON. 없으면 null. getProject 로 읽은 것에만 있다. 읽기는 eventTimesOf. 참여 직원은 캘린더에서 고치므로 여기 없다 */
   event_extra?: string | null;
   confirm_manager: string | null;
   confirm_kuckjang: string | null;
@@ -296,14 +296,14 @@ export const PROJECT_SAVE_COLS: readonly string[] = [...UPDATE_COLS, ...DATE_COL
 /** client_kor 는 저장할 때마다 업체 목록의 지금 이름으로 다시 적혀 내용 변경으로 보지 않는다 (client 코드로 본다) */
 const DERIVED_COLS: readonly string[] = ["client_kor"];
 
-/** 프로젝트 내용 지문에 쓰는 칸 (두 사람이 같은 프로젝트를 고칠 때 덮어쓰기 막기): 저장 칸 전부 + 따로 적는 발행처·메모와 행사 시간·참여 직원 + 잠금을 정하는 승인 칸. 잠근 뒤 비교는 fresh.lockFresh */
+/** 프로젝트 내용 지문에 쓰는 칸 (두 사람이 같은 프로젝트를 고칠 때 덮어쓰기 막기): 저장 칸 전부 + 따로 적는 발행처·메모와 행사 시간 + 잠금을 정하는 승인 칸. 잠근 뒤 비교는 fresh.lockFresh */
 export const PROJECT_VER = [...PROJECT_SAVE_COLS.filter((k) => !DERIVED_COLS.includes(k)), "invoice_extra", "event_extra", "confirm_admin", "confirm_ceo"];
 
 /**
  * 결재자가 보고 승인하는 프로젝트 내용: 프로젝트 칸(승인 상태 칸은 뺌) + 견적 줄 전부(줄의 페이먼트 진행 상태는 뺌).
  * 승인 단추가 화면을 열 때의 지문(projectSeen)을 보내고, 승인할 때 프로젝트 행을 잠근 뒤 지금 지문과 같을 때만 받는다 (* 예전엔 팀장이 화면을 연 뒤 직원이 견적을 고쳐도, 아직 팀장 승인이 없던 때라 풀릴 승인이 없어 고친 견적이 그대로 승인됐다).
  */
-// 발행처·메모와 행사 시간·참여 직원은 뺀다: 결재 화면(목록·결재 대기)에 보이지 않고 그 화면들이 읽지도 않는다
+// 발행처·메모와 행사 시간은 뺀다: 결재 화면(목록·결재 대기)에 보이지 않고 그 화면들이 읽지도 않는다
 const PROJECT_BODY = PROJECT_VER.filter((k) => !k.startsWith("confirm_") && k !== "invoice_extra" && k !== "event_extra");
 /** 프로젝트 결재자가 보는 줄 내용: 줄 칸(LINE_BODY) + 조정 줄인가(페이먼트로 올릴 줄인지가 바뀌면 다시 보게) */
 const SEEN_LINE = [...LINE_BODY, "line_adjust"];
@@ -335,11 +335,11 @@ export async function getProject(proNum: number, db: Db = pool()): Promise<Proje
   return p && { ...p, event_extra: await eventText(proNum, db) };
 }
 const eventText = async (proNum: number, db: Db): Promise<string | null> => {
-  const x = (await projectExtras([proNum], db)).get(proNum)!;
-  return x.start_time || x.members.length ? JSON.stringify(x) : null;
+  const x = (await projectTimes([proNum], db)).get(proNum);
+  return x?.start_time ? JSON.stringify(x) : null;
 };
-/** getProject 로 읽은 프로젝트의 행사 시간·참여 직원 */
-export const eventExtraOf = (p: Pick<Project, "event_extra"> | null | undefined): EventExtra => ({ start_time: "", end_time: "", members: [], ...(p?.event_extra ? (JSON.parse(p.event_extra) as EventExtra) : {}) });
+/** getProject 로 읽은 프로젝트의 행사 시간 */
+export const eventTimesOf = (p: Pick<Project, "event_extra"> | null | undefined): EventTimes => ({ ...NO_TIMES, ...(p?.event_extra ? (JSON.parse(p.event_extra) as EventTimes) : {}) });
 /** PO 번호를 「없음」으로 바꿀 수 없는 프로젝트인가: 번호가 있는 채 승인요청했고, 없는 사유도 적힌 적이 없다. 수정 화면과 저장이 함께 쓴다 */
 export const poNoneShut = async (p: Pick<Project, "pro_num" | "confirm_manager" | "po_number">, db: Db = pool()): Promise<boolean> =>
   yes(p.confirm_manager) && poList(p.po_number).length > 0
@@ -363,8 +363,8 @@ export type ProjectInput = {
   po_number: string;
   description: string;
   common_project: string;
-  /** 행사 시간·참여 직원(선택 입력) */
-  event?: EventExtra;
+  /** 행사 시간(선택 입력) */
+  event?: EventTimes;
   /** 비우면 자동 채번. 같은 행사를 나눠 등록할 때처럼 기존 번호를 이어 쓰려면 적는다. */
   code?: string;
 };
@@ -465,7 +465,6 @@ export async function insertProject(
   const d = projectDates(v.start_date, v.end_date);
   return withCodeLock(async (conn) => {
     const listed = await teamGate(conn);
-    await holdPicked(v.event?.members ?? [], conn);
     await holdActing(conn);
     await listed(v.subteam);
     // 번호의 해는 행사 시작일 기준: 내년에 시작하는 행사는 내년 번호를 받는다
@@ -483,7 +482,7 @@ export async function insertProject(
       conn,
     );
     if (invoices) await updateInvoices(r.insertId, invoices, conn);
-    if (v.event) await saveProjectExtra(r.insertId, v.event, conn);
+    if (v.event) await saveProjectTimes(r.insertId, v.event, conn);
     if (alsoDo) await alsoDo(conn, await getProject(r.insertId, conn));
     return { id: r.insertId, code };
   }, { actorLater: true });
@@ -509,7 +508,6 @@ export async function updateProject(
   return tx(async (c) => {
     const listed = await teamGate(c);
     if (also) await also.gate(c);
-    await holdPicked(v.event?.members ?? [], c);
     await holdActing(c);
     const cur = await lockFresh<Project>(c, { table: "fone_project", key: "pro_num", id: proNum, seen, keys: PROJECT_VER, gone: "그사이 삭제된 프로젝트입니다.", more: async () => ({ invoice_extra: (await extraOf([proNum], c)).get(proNum) ?? null, event_extra: await eventText(proNum, c) }), open: (p) => {
       // 화면에서 확인한 뒤 저장 전에 관리팀·대표 승인이 났으면 경영관리가 아닌 사람의 수정은 받지 않는다
@@ -532,7 +530,7 @@ export async function updateProject(
     if (d) await exec(`UPDATE fone_project SET ${DATE_COLS.map((k) => `${k} = ?`).join(", ")} WHERE pro_num = ?`, [...DATE_COLS.map((k) => d[k]), proNum], c);
     // 계산서까지 다 적은 뒤에 저장 후 모습을 읽는다: 예전엔 계산서를 나중에 적어 변경 기록에 새 발행일·금액이 빠졌다(1차 검토 12)
     if (invoices) await updateInvoices(proNum, invoices, c);
-    if (v.event) await saveProjectExtra(proNum, v.event, c);
+    if (v.event) await saveProjectTimes(proNum, v.event, c);
     const after = await getProject(proNum, c);
     // 카드 사용 내역의 행사명·행사일 복사본도 같은 트랜잭션에서 (값은 cardKinds.cardEventOf 한 곳)
     const ev = cardEventOf(after);
@@ -636,7 +634,7 @@ export async function childCounts(proNum: number, db?: Db): Promise<ProjectChild
 /** 프로젝트와 함께 지워지는 딸린 값: 이월(해·그 해에 둠), 대조표에 적은 값, 계산서의 발행처·메모, 행사 시간, 참여 직원 */
 export type ProjectSide = { carry: Pick<Carry, "to_year" | "kept_year"> | undefined; ledger: { year: number; sales: number | null; cost: number | null; memo: string }[]; extra: { items: string } | undefined; event: EventExtra };
 async function sidesOf(nums: number[], db: Db): Promise<Map<number, ProjectSide>> {
-  const out = new Map(nums.map((n) => [n, { carry: undefined, ledger: [], extra: undefined, event: eventExtraOf(null) } as ProjectSide]));
+  const out = new Map(nums.map((n) => [n, { carry: undefined, ledger: [], extra: undefined, event: { ...NO_TIMES, members: [] } } as ProjectSide]));
   if (!nums.length) return out;
   for (const c of await rows<Carry>("SELECT pro_num, to_year, kept_year FROM app_project_carry WHERE pro_num IN (?)", [nums], db)) out.get(Number(c.pro_num))!.carry = c;
   for (const g of await rows<ProjectSide["ledger"][number] & { pro_num: number }>("SELECT pro_num, year, sales, cost, memo FROM app_ledger WHERE pro_num IN (?) ORDER BY pro_num, year", [nums], db)) out.get(Number(g.pro_num))!.ledger.push(g);

@@ -118,6 +118,7 @@ const ACTIONS: Record<string, Level> = {
   "projects/lineActions removeLine": "User",
   "inbox/actions saveEvent": "User", // 종류·팀 권한은 lib/calendarRules.ts 를 repo/calendar 가 잠근 뒤 본다(tests/calendar.test.ts)
   "inbox/actions removeEvent": "User",
+  "inbox/actions saveProjectMembers": "User", // 그 프로젝트를 수정할 수 있는 사람인지는 repo/calendar 가 잠근 뒤 본다(tests/event-extra.test.ts)
   "reserve/actions saveBill": "AdminTeam",
   "reserve/actions editBill": "AdminTeam",
   "reserve/actions removeBill": "AdminTeam",

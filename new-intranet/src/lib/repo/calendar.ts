@@ -5,6 +5,7 @@
 import type { PoolConnection } from "mysql2/promise";
 import { exec, nowKst, one, pool, rows, tx, type Db } from "../db";
 import { canSeeProject, isMgmt, roleOf, roleTeam, sameName, type Member } from "../roles";
+import { canEditProject, lockedProject } from "../rules";
 import { seeProjectWhere } from "../roleSql";
 import { FormError, GoneForm } from "../form";
 import { eventEndIso, isoOf, parseYmd, showDates, splitProjectDate } from "../dates";
@@ -13,7 +14,7 @@ import { checkSeen, lockFresh } from "../fresh";
 import { STALE_DELETE, verOf } from "../ver";
 import { showTimes } from "../eventTime";
 import { holdActing } from "../actorRole";
-import { CAL_MEMBER, holdPicked, joined, joinedBy, memberNames, membersOf, projectTimes, PROJECT_MEMBER, saveMembers } from "./eventExtra";
+import { CAL_MEMBER, holdPicked, NO_TIMES, joined, joinedBy, memberNames, membersOf, projectTimes, PROJECT_MEMBER, saveMembers } from "./eventExtra";
 import { composeName, listCode } from "../projectCode";
 import { calKinds, editsEvent, seesEvent, type CalKind } from "../calendarRules";
 import { PLAN_DAY_NAME } from "../leavePromo";
@@ -30,7 +31,7 @@ export type CalItem = {
   team: string; dim: boolean;
   /** 색을 고를 팀: 행사와 추가 일정에만, 모든 팀을 보는 관리팀·대표에게만 */
   hue?: string;
-  /** 프로젝트 번호(행사), 신청 번호(연차) 또는 일정 번호. 열 수 없는 것이면 null */
+  /** 캘린더에서 여는 번호: 프로젝트 번호(행사), 신청 번호(연차) 또는 일정 번호. 열 수 없는 것이면 null */
   open: number | null;
   /** 승인 전인 연차·재택·휴가 */
   wait?: boolean;
@@ -54,6 +55,8 @@ const COLS = `id, kind, title, DATE_FORMAT(start_date, '%Y-%m-%d') start_date, D
 export const CAL_VER = ["kind", "title", "start_date", "end_date", "start_time", "end_time", "pro_num", "memo", "members"] as const;
 export const calVer = (e: CalEvent) => verOf(e, [...CAL_VER]);
 export const CAL_GONE = "이미 삭제된 일정입니다.";
+/** 행사 창을 열 수 없을 때: 삭제됐거나, 참여 직원에서 빠져 더는 볼 수 없다. 어느 쪽인지는 알리지 않는다 */
+export const PRO_GONE = "삭제되었거나 볼 수 없는 행사입니다.";
 export const CAL_PATH = "/inbox?tab=cal";
 export const NOT_MINE = "이 일정을 수정·삭제할 권한이 없습니다.";
 const gone = (id: number) => new GoneForm(CAL_GONE, `${CAL_PATH}&open=${id}`, CAL_PATH);
@@ -96,7 +99,7 @@ export async function listCalendar(me: Member, from: string, to: string, c: Db =
     if (!d) continue;
     const start = isoOf(d), last = eventEndIso(p.project_date) ?? start, see = canSeeProject(me, p), clear = see || myPros.has(Number(p.pro_num));
     const t = clear ? times.get(Number(p.pro_num)) : undefined;
-    items.push({ key: `p${p.pro_num}`, kind: "행사", title: p.project_name || `#${p.pro_num}`, start, end: last < start ? start : last, time: t ? showTimes(t.start_time, t.end_time) : "", ...(isMgmt(me) ? { team: real(p.subteam ?? ""), hue: real(p.subteam ?? "") } : { team: shown(p.subteam ?? "") }), dim: !clear, open: see ? p.pro_num : null });
+    items.push({ key: `p${p.pro_num}`, kind: "행사", title: p.project_name || `#${p.pro_num}`, start, end: last < start ? start : last, time: t ? showTimes(t.start_time, t.end_time) : "", ...(isMgmt(me) ? { team: real(p.subteam ?? ""), hue: real(p.subteam ?? "") } : { team: shown(p.subteam ?? "") }), dim: !clear, open: clear ? p.pro_num : null });
   }
   for (const x of added) {
     const see = seesEvent(me, x, myEvents.has(Number(x.id))), p = see && x.kind === "일정" && x.pro_num ? linked.get(Number(x.pro_num)) : undefined;
@@ -120,6 +123,43 @@ export async function getEvent(id: number, me: Member, c: Db = pool()): Promise<
   if (!x) return null;
   const members = await calMembers(id, c);
   return seesEvent(me, x, joined(me, members)) ? { ...x, members } : null;
+}
+/**
+ * 캘린더에서 누른 행사 한 건(12-31 사용자 요청): 날짜·시간·참여 직원. 또렷하게 보이는 사람(볼 수 있는 프로젝트이거나 참여 직원)만 읽고, 아니면 없는 것과 같다.
+ * see: 프로젝트를 열 수 있는가(참여 직원이라고 열리지 않는다). edit: 참여 직원을 넣고 뺄 수 있는가 = 그 프로젝트를 수정할 수 있는가
+ */
+export type CalProject = { pro_num: number; title: string; start: string; end: string; start_time: string; end_time: string; team: string; members: string[]; see: boolean; edit: boolean };
+type ProjectRow = LinkedRow & { confirm_admin: string | null; confirm_ceo: string | null };
+const PROJECT_COLS = "pro_num, project_name, project_date, subteam, common_project, confirm_admin, confirm_ceo";
+const projectMembers = async (num: number, c: Db) => (await membersOf(PROJECT_MEMBER, [num], c)).get(num)!;
+export async function getCalProject(num: number, me: Member, c: Db = pool()): Promise<CalProject | null> {
+  const p = await one<ProjectRow>(`SELECT ${PROJECT_COLS} FROM fone_project WHERE pro_num = ?`, [num], c);
+  const d = parseYmd(splitProjectDate(p?.project_date ?? null).start);
+  if (!p || !d) return null;
+  const members = await projectMembers(num, c), see = canSeeProject(me, p);
+  if (!see && !joined(me, members)) return null;
+  const start = isoOf(d), last = eventEndIso(p.project_date) ?? start;
+  return { pro_num: num, title: p.project_name || `#${num}`, start, end: last < start ? start : last, ...((await projectTimes([num], c)).get(num) ?? NO_TIMES), team: roleTeam(p.subteam ?? "") || NO_TEAM, members, see, edit: see && canEditProject(me, p) };
+}
+/** 참여 직원 창의 지문: 이 창이 고치는 것은 명단뿐이라, 그사이 프로젝트의 다른 칸이 바뀐 것은 막지 않는다 */
+const MEMBER_VER = ["members"] as const;
+export const memberVer = (p: Pick<CalProject, "members">) => verOf(p, [...MEMBER_VER]);
+/** 행사의 참여 직원을 적는다. 프로젝트 줄을 잠가 프로젝트 수정·승인·삭제와 차례대로 한다 */
+export async function updateProjectMembers(num: number, seen: string, me: Member, ids: string[], alsoDo: (c: PoolConnection, before: ProjectRow & { members: string[] }) => Promise<unknown>): Promise<void> {
+  await tx(async (c) => {
+    await holdPicked(ids, c);
+    await holdActing(c);
+    const before = await lockFresh<ProjectRow & { members: string[] }>(c, {
+      table: "fone_project", key: "pro_num", id: num, seen, keys: MEMBER_VER, cols: PROJECT_COLS, gone: new GoneForm(PRO_GONE, `${CAL_PATH}&pro=${num}`, CAL_PATH),
+      more: async () => ({ members: await projectMembers(num, c) }),
+      open: (p) => {
+        if (!canSeeProject(me, p)) throw new FormError("이 행사의 참여 직원을 수정할 권한이 없습니다.");
+        if (!canEditProject(me, p)) throw new FormError(`${lockedProject(p)}입니다. 참여 직원은 관리팀·대표만 수정할 수 있습니다.`);
+      },
+    });
+    await saveMembers(PROJECT_MEMBER, num, ids, c);
+    await alsoDo(c, before);
+  }, undefined, FRESH_TX);
 }
 /** 관련 행사로 고를 수 있는 프로젝트: 내가 볼 수 있는 것 전부, 최근 행사부터 */
 export async function eventProjects(me: Member, c: Db = pool()): Promise<{ value: string; label: string }[]> {
