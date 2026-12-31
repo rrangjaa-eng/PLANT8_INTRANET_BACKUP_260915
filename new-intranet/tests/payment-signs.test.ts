@@ -347,6 +347,15 @@ describe("묶인 실행가 항목이 삭제된 페이먼트", () => {
     expect(approvals(doc)).toEqual([true]);
     expect(doc).toContain("이 페이먼트에 묶인 항목이 없습니다.");
     expect(doc).toContain("팀장 반려 보내기");
+    // 삭제할 수 없는 사람에게는 삭제하라고 하지 않고, 모르는 공급가를 0으로 보이지 않는다(화면·인쇄본)
+    expect(doc).not.toContain("삭제하고 다시 만들어");
+    expect(doc.match(/확인할 수 없음/g)).toHaveLength(2);
+    await exec("UPDATE QUOTATION_PAYMENT SET PAY_STATUS = 'N' WHERE num = ?", [n]);
+    const own = await page(n, base);
+    const saves = [...own.matchAll(/<button\b([^>]*\bname="intent"[^>]*)>/g)].map((m) => /\bdisabled\b/.test(m[1]));
+    expect(saves).toEqual([true, true]);
+    expect(own).toContain("페이먼트를 삭제하고 다시 만들어 주세요.");
+    expect(own).toMatch(/<button\b[^>]*>(?:(?!<\/button>).)*삭제/s);
   });
 
   it("요청서·페이먼트 목록·결재 대기에서 「승인」이 꺼지고, 목록에는 「항목 삭제됨」이 보인다", async (ctx) => {
@@ -388,7 +397,7 @@ describe("결재 대기의 내 페이먼트", () => {
     expect((await loadInbox(other)).drafts.total).toBe(0);
     // 결재할 것이 있는 사람에게는 반려된 건도 다섯 건까지만 위에 놓는다. 건수는 그대로다
     for (const n of nums) await exec("UPDATE QUOTATION_PAYMENT SET PAY_STATUS = 'R' WHERE num = ?", [n]);
-    const shown = async (m: Member) => { const r = (await loadInbox(m)).returned; return [r.total, r.list.length]; };
+    const shown = async (m: Member) => { const r = (await loadInbox(m)).returned; expect(renderToStaticMarkup(ReturnedSection({ me: m, box: { returned: r } as never })).includes("confirm=R")).toBe(r.total > r.list.length); return [r.total, r.list.length]; };
     expect(await shown(me)).toEqual([7, 7]);
     // 같은 사람이 그 팀의 팀장이 된다
     const chief = { ...me, neo_manager: T } as Member;

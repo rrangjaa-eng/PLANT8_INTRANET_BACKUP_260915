@@ -75,6 +75,9 @@ export function payNotes(o: { changed: boolean; refill: boolean; sumExec: number
   return out;
 }
 
+/** 묶인 항목이 삭제되어 알 수 없는 금액 자리에 0 대신 적는 글 */
+export const UNKNOWN = "확인할 수 없음";
+
 /**
  * 저장된 페이먼트의 공급가·세액(인쇄본·증빙 바로 보기가 함께 쓴다). 저장할 때 확정한 값이 있으면 그 값,
  * 확정 값이 없는 옛 페이먼트는 공급가를 실행가 합계로, 세액은 세금 구분의 더하기·빼기 방향대로 공급가와 지급 금액에서 거꾸로 낸다(두 금액이 모두 있을 때만).
