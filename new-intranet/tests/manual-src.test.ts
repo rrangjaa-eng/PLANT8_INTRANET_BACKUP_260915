@@ -87,7 +87,7 @@ describe("사용설명서 원본과 화면", () => {
     for (const [f, s, first] of [["easy.py", EASY, /^    head = .*\+ SWITCH$/m], ["gen.py", MGMT, /^    s = SWITCH$/m]] as const) {
       expect(/^SWITCH = .*\n.*$/m.exec(s)![0], f).toContain("+ WHERE +");
       expect(s, `${f} 첫 쪽`).toMatch(first);
-      expect(s, `${f} 자주 묻는 질문`).toMatch(/\('지금 새 인트라넷.{0,12} 되나요\?'.*'아직 안 됩니다\. ' \+ WHERE \+ /);
+      expect(s, `${f} 자주 묻는 질문`).toMatch(/\('지금 새 인트라넷.{0,12} 되나요\?'.*'지금은 미리 보는 기간이므로[^']*' \+ WHERE \+ /);
     }
     expect(SRC.replace(where, "").split("\n").filter((l) => /(?<!새 인트라넷, |받아 )예전 인트라넷에서? ?[^.<]{0,12}(하세요|합니다|해 주세요|넣으세요)/.test(l)).map((l) => l.trim().slice(0, 80))).toEqual([]);
   });
@@ -149,8 +149,14 @@ describe("사용설명서 원본과 화면", () => {
     expect(guide).not.toMatch(/관리팀만 ?[^.<]{0,8}(입력|등록)/);
     expect([...EASY.split("\n"), ...guide.split("\n")].filter((l) => gate.test(l)).map((l) => l.trim().slice(0, 120))).toEqual([]);
   });
-  it("기획팀용·대표용은 「~해 주세요」로 부탁한다: 「~하세요」로 시키지 않는다(사용자 결정 2026-12-31)", () => {
-    expect((COMMON + "\n" + EASY).split("\n").filter((l) => /[가-힣]세요/.test(l.replace(/주세요/g, ""))).map((l) => l.trim().slice(0, 80))).toEqual([]);
+  it("모든 설명서와 안내가 「~해 주세요」로 부탁하고, 무뚝뚝한 말을 쓰지 않는다(사용자 결정 2026-12-31)", () => {
+    // 근원: 이 규칙을 기획팀용·대표용에만 두어, 관리팀용과 신규기능 안내에는 「~하세요」·「미리 낸 돈」·「가짜 자료」가 남아 있었다. 새 안내 폴더도 저절로 검사한다
+    const guides = fs.readdirSync(path.join(ROOT, "manuals/src")).map((d) => `manuals/src/${d}/index.html`).filter((f) => fs.existsSync(path.join(ROOT, f)));
+    const blunt = /[가-힣]세요|가짜 자료|미리 낸 돈|돌려준 돈|남은 돈|아직 안 됩니다|안 (돼요|나와요|보여요)|(없|있|했|됐|해)어요|\[미정\]/;
+    const found = [["세 권", SRC] as const, ...guides.map((f) => [f, read(f).replace(/<!--[\s\S]*?-->/g, "")] as const)]
+      // 화면 문구를 그대로 옮긴 큰따옴표 안은 화면과 같아야 하므로 보지 않는다
+      .flatMap(([f, t]) => t.split("\n").filter((l) => blunt.test(l.replace(/주세요/g, "").replace(/(?<!=)"[^"<>]*"/g, ""))).map((l) => `${f}: ${l.trim().slice(0, 80)}`));
+    expect(found).toEqual([]);
   });
   it("앞쪽 장에는 주 업무를 두고, 드문 상황과 안내 문구는 마지막 장 「추가 안내」에 번호를 붙여 둔다(사용자 지시 2026-12-31)", () => {
     // 번호로 문의에 답하므로 두 권의 번호가 같아야 한다: 대표용에만 있는 묶음은 맨 뒤(K)에만 둔다
