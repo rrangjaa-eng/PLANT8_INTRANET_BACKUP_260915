@@ -148,6 +148,7 @@ describe("지급요청 열람 범위 (로컬 DB)", () => {
     const mk = async (o: string, mgrId: string | null) =>
       (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, pay_wirteid, PAY_STATUS, REQ_MANAGER, REQ_MANAGER_ID, REQ_ADMIN, REQ_CEO) VALUES (?, '', '__t공통', '1000', '__t_cw', 'Y', ?, ?, 'N', 'N')", [pro, o, mgrId])).insertId;
     const pay = await mk("N", "__t_cwA"), waiting = await mk("N", "__t_cwA"), old = await mk("Y", "__t_cwA"), lost = await mk("Y", "__t_none");
+    await setPaymentLines(pay, [(await exec("INSERT INTO QUOTATION_LINE (pro_num) VALUES (?)", [pro])).insertId], pool());
     const seen = async (id: string) => {
       const me = await who(id);
       const got = (await listPayments({}, me, 0, 1000)).list.map((x) => Number(x.num));
@@ -169,6 +170,8 @@ describe("지급요청 열람 범위 (로컬 DB)", () => {
       await tx((c) => renameSubteam(A, "__t공D", c));
       expect(await seen("__t_cwA")).toEqual([pay, old]);
     } finally {
+      await exec("DELETE FROM app_payment_line WHERE pay_num = ?", [pay]);
+      await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [pro]);
       await exec("DELETE FROM app_payment_team WHERE pay_num IN (?,?,?,?)", [pay, waiting, old, lost]);
       await exec("DELETE FROM app_approval_log WHERE pro_num = ?", [pro]);
       await exec("DELETE FROM app_audit_log WHERE pro_num = ?", [pro]);

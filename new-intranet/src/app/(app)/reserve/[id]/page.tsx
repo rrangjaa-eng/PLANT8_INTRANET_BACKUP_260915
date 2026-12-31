@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ReserveState } from "@/components/ReserveState";
 import { FieldName } from "@/components/FieldName";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
@@ -8,7 +9,7 @@ import { getSettings } from "@/lib/settings";
 import { idOf, sp, withMsg } from "@/lib/form";
 import { signedAmount, won } from "@/lib/money";
 import { showDate, showStamp } from "@/lib/dates";
-import { LAST_RESERVE, removalEffect, RESERVE_GONE, statusOf, USE_KINDS } from "@/lib/reserveRules";
+import { LAST_RESERVE, removalEffect, RESERVE_GONE, USE_KINDS } from "@/lib/reserveRules";
 import { getReserve, listReserves, listUses, projectChoices, reserveTargetVer, reserveVer, verOfUse, type Use } from "@/lib/repo/reserve";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
@@ -64,7 +65,7 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
         <span className="stat"><span>발생 프로젝트</span><b><ProjName p={r.from} me={me} /></b></span>
         <span className="stat"><span>배정액</span><b>{won(r.amount)}원</b></span>
         <span className="stat"><span>사용 예정</span><b>{won(r.planned)}원</b></span>
-        <span className="stat"><span>잔액</span><b>{won(r.left)}원</b> · {statusOf(r.left, r.use_n)}</span>
+        <span className="stat"><span>잔액</span><b>{won(r.left)}원</b> · <ReserveState left={r.left} uses={r.use_n} /></span>
       </div>
       {r.memo && <p className="muted">메모: {r.memo}</p>}
 

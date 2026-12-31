@@ -12,7 +12,7 @@ import { AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, duePrefill, groupPickP
 import { dueSeenOf } from "@/lib/round";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxCalcBy, taxNameOf } from "@/lib/taxFormula";
-import { payGap, payNotes, requestAmounts, savedAmounts } from "@/lib/payAmount";
+import { payGap, payNotes, requestAmounts, savedAmounts, UNKNOWN } from "@/lib/payAmount";
 import { PayDateReason } from "@/components/PayDateReason";
 import { readPayment } from "@/lib/repo/paymentRead";
 import { shownAccount, UNSURE_ACCOUNT } from "@/lib/bankAccount";
@@ -88,7 +88,8 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   const lineNums = existing
     ? existing.line_nums
     : [...new Set((Array.isArray(raw.line) ? raw.line : [raw.line ?? ""]).map(idOf).filter((n) => n > 0))];
-  if (!lineNums.length) redirect(withMsg(linesPage, "페이먼트로 올릴 항목을 선택해 주세요. 항목 왼쪽의 선택 칸을 체크한 뒤 「그룹페이먼트」를 누르거나, 항목 오른쪽의 「페이먼트등록」을 누릅니다.", "error"));
+  // 이미 있는 페이먼트는 묶인 번호가 없어도 연다: 돌려보내면 결재자는 까닭을 볼 수 없고 등록자는 삭제할 수 없다
+  if (!existing && !lineNums.length) redirect(withMsg(linesPage, "페이먼트로 올릴 항목을 선택해 주세요. 항목 왼쪽의 선택 칸을 체크한 뒤 「그룹페이먼트」를 누르거나, 항목 오른쪽의 「페이먼트등록」을 누릅니다.", "error"));
   const lines = got?.lines ?? (await getLines(proNum, lineNums));
 
   if (!existing) {
@@ -166,7 +167,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   const expectedPay = frozenPay ?? taxCalcBy(taxRules, existing?.tax, linked ?? sumExec).pay;
   // 저장할 때 확정한 공급가·세액이 있으면 화면과 인쇄본이 그 값을 쓴다
   const fixed = got?.amount;
-  const { supply, taxAmount: printTax, pay: printPay } = savedAmounts({ rules: taxRules, tax: existing?.tax ?? null, payMoney: existing?.pay_money ?? null, fixed, sumExec, linked });
+  const { supply, taxAmount: printTax, pay: printPay, known } = savedAmounts({ rules: taxRules, tax: existing?.tax ?? null, payMoney: existing?.pay_money ?? null, fixed, sumExec, linked });
   // 저장한 뒤에 줄의 실행가가 바뀌었으면, 고칠 수 있는 사람에게는 금액 칸을 새 실행가로 다시 계산해 채운다 (인쇄본은 저장된 금액 그대로)
   const form = requestAmounts({ exists: !!existing, editable, payMoney: existing?.pay_money ?? null, fixed, sumExec: linked, expectedPay });
   // 저장된 지급 금액이 실행가(세금 포함)와 다르면 결재자가 알 수 있게 보여 준다 (표시만 하고 승인은 그대로 받는다)
@@ -194,7 +195,8 @@ async function requestView(me: Member, raw: Query, st: Settings) {
       + " 인쇄는 저장한 뒤에 할 수 있습니다.");
   // 묶인 항목이 지워진 페이먼트는 저장할 길이 없어 저장 단추를 끈다(까닭은 위 안내와 항목 표에 보인다).
   // 업체명이 달라진 것은 끄지 않는다: 다른 창에서 항목이나 업체 등록을 고치면 저장되는데, 이 창은 그것을 몰라 꺼진 채로 남는다
-  const saveOff = !!existing && lines.length !== lineNums.length;
+  const saveOff = !!existing && !!Number(existing.lines_gone);
+  const goneText = lineNums.length ? "이 페이먼트에 묶인 항목 가운데 삭제된 항목이 있습니다." : "이 페이먼트에 묶인 항목이 없습니다.";
   // 목록에서 뺀 옛 구분이 적힌 요청서는 그 값을 그대로 보여 준다
   // 새 요청서는 설정 목록의 첫 구분이 기본값이고, 설정에 없는 이름은 나오지 않는다(설정에서 「없음」을 지우면 여기서도 사라진다).
   // 옛 요청서에 세금 구분이 비어 있으면 예전처럼 「없음」으로 본다.
@@ -208,11 +210,11 @@ async function requestView(me: Member, raw: Query, st: Settings) {
         <PaymentPrint
           no={existing.num} registered={showDate(existing.app_date)} client={p.client_kor ?? ""} project={p.project_name ?? ""} eventDate={showDates(p.project_date)} place={p.project_place ?? ""}
           company={company} writer={writerName}
-          supply={won(supply)} tax={taxNameOf(existing.tax)} taxAmount={printTax} pay={won(printPay)} payDate={showDate(existing.pay_date)} payDateReason={dateReason} dueDate={showDate(due)}
+          supply={known.supply ? won(supply) : UNKNOWN} tax={taxNameOf(existing.tax)} taxAmount={known.tax ? printTax : UNKNOWN} pay={won(printPay)} payDate={showDate(existing.pay_date)} payDateReason={dateReason} dueDate={showDate(due)}
           bank={showAcc.bank} account={showAcc.account} holder={showAcc.holder} contact={existing.pay_name ?? ""} phone={existing.pay_phone ?? ""}
           lines={lines.map((l) => ({ num: l.num, name: `${l.cate1_name ?? ""} / ${l.cate2_name ?? ""}`, price: won(l.quo_price ?? 0), qty: won(l.quo_soo ?? 0), day: won(l.quo_day ?? 0), expect: won(l.quo_expect ?? 0), execute: won(l.quo_execute ?? 0) }))}
           sumExpect={won(sumExpect)} sumExecute={won(sumExec)} remark={existing.remark ?? ""}
-          signs={signs} notes={notes} site={st.siteName} logo={logoOf(st)} printed={{ at: Date.now(), by: personName(me.neo_name, me.neo_id) }}
+          signs={signs} notes={saveOff ? [{ label: SIGN.gone, text: goneText }, ...notes] : notes} site={st.siteName} logo={logoOf(st)} printed={{ at: Date.now(), by: personName(me.neo_name, me.neo_id) }}
         />
       )}
       {existing && <PrintUnsaved />}
@@ -276,7 +278,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
           {lines.map((l) => (
             <tr key={l.num}><td className="m-hide keep">{l.num}</td><td className="m-title">{l.cate1_name} / {l.cate2_name}</td><td className="n" data-l="단가">{won(l.quo_price ?? 0)}</td><td className="n" data-l="수량">{won(l.quo_soo ?? 0)}</td><td className="n" data-l="일">{won(l.quo_day ?? 0)}</td><td className="n" data-l="견적가">{won(l.quo_expect ?? 0)}</td><td className="n" data-l="실행가">{won(l.quo_execute ?? 0)}</td></tr>
           ))}
-          {existing && lines.length !== lineNums.length && <tr><td colSpan={7} className="c error m-title">이 페이먼트에 묶인 항목 가운데 삭제된 항목이 있습니다. 페이먼트를 삭제하고 다시 만들어 주세요.</td></tr>}
+          {saveOff && <tr><td colSpan={7} className="c error m-title">{goneText}{paymentActions(me, existing).includes("delete") && " 페이먼트를 삭제하고 다시 만들어 주세요."}</td></tr>}
         </tbody>
         <tfoot><tr className="total"><td colSpan={5} className="m-title">합계</td><td className="n" data-l="견적가">{won(sumExpect)}</td><td className="n" data-l="실행가">{won(sumExec)}</td></tr></tfoot>
       </table>
@@ -314,7 +316,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
         <input type="hidden" name="_payee_seen" value={payeesVer(payees)} />
         {editable && taxBlocked && <p className="wide error" role="alert">{taxBlocked}</p>}
         <fieldset disabled={!editable} className="wide fields">
-          <TaxMoney of={String(sumExec)} supply={form.supply} amount={form.amount} tax={v.tax} pay={form.pay} options={taxes} rules={taxRules} locked={!editable} />
+          <TaxMoney of={String(sumExec)} supply={form.supply} amount={form.amount} tax={v.tax} pay={form.pay} options={taxes} rules={taxRules} locked={!editable || saveOff} known={existing ? known : undefined} />
           {existing && editable && !accountComplete(acc) && <p className="wide error">은행·계좌번호·예금주 가운데 비어 있는 칸이 있습니다. 예전 계좌 칸 「{existing.pay_account}」을 보고 채워 주세요. 세 칸이 다 있어야 저장됩니다.</p>}
           {existing && editable && accountComplete(acc) && !acc.sure && <p className="wide error">예전 계좌 칸 「{acc.raw}」을 자동으로 나눈 값입니다. 은행·계좌번호·예금주가 맞는지 확인하고 저장해 주세요.</p>}
           <PayeeFields of={payeeOf.trim()} name={v.pay_name} phone={v.pay_phone} bank={acc.bank} account={acc.account} holder={acc.holder} cut={!!auto?.cut} choices={distinct > 1 ? payees : []} />

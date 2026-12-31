@@ -14,6 +14,9 @@ export function projectTone(a: ProjectAction): BtnTone {
   return "approve";
 }
 
+/** 페이먼트의 승인요청: 내 일을 올리는 주 단추 */
+export const PAY_REQUEST_TONE: BtnTone = "primary";
+
 /** 페이먼트 결재의 승인(팀장·관리팀·대표): 반려·삭제는 각자 단추(RejectBox·DelButton)가 그린다 */
 export const PAY_APPROVE_TONE: BtnTone = "approve";
 

@@ -978,6 +978,14 @@ export function linkedExecSum(
   return sum;
 }
 
+/**
+ * 묶인 실행가 항목이 삭제된 페이먼트(lines_gone: paymentLines.LINES_GONE_SQL)는 승인하지 못한다(사용자 결정 2026-12-31). 못 하면 그 까닭, 되면 "".
+ * 반려·요청 취소·삭제는 된다. 화면의 승인 단추(PaymentButtons)와 서버(applyPaymentAction)가 이것 하나로 막는다.
+ * paymentActions 에서 승인을 빼지 않는다: 결재 대기와 건수에 남아 있어야 결재자가 반려한다.
+ */
+export const approveBlock = (a: PaymentAction, p: { lines_gone: number | string }) =>
+  a.endsWith("Approve") && Number(p.lines_gone) ? "묶인 실행가 항목이 삭제되어 승인할 수 없습니다. 반려하면 등록자가 페이먼트를 삭제하고 다시 등록합니다." : "";
+
 /* ───────── 법인카드 ───────── */
 
 /**

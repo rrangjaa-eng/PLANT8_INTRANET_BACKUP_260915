@@ -54,7 +54,7 @@ export const CUTOVER_CONSTRAINTS: ConstraintRule[] = [
   fk("app_partner_info", "partner_num", "fone_partners", "num", "CASCADE", "업체 사업자등록번호·사용 중지"),
   fk("app_card_return", "card_use_num", "CARD_USED", "num", "CASCADE", "프로젝트에서 떼어 낸 법인카드 표시"),
   ...PAYMENT_TABLES.map((t) => fk(t.table, "pay_num", "QUOTATION_PAYMENT", "num", "CASCADE", t.label)),
-  fk("app_payment_line", "line_num", "QUOTATION_LINE", "num", "RESTRICT", "페이먼트에 묶인 견적 항목", "report", { gone: "삭제된 견적 항목", fix: "그 페이먼트의 항목을 다시 선택하면 다음 회차에 걸립니다." }),
+  fk("app_payment_line", "line_num", "QUOTATION_LINE", "num", "RESTRICT", "페이먼트에 묶인 견적 항목", "report", { gone: "삭제된 견적 항목", fix: "그 페이먼트를 삭제하고 다시 등록하면 다음 회차에 걸립니다." }),
   fk("app_line_order", "num", "QUOTATION_LINE", "num", "CASCADE", "견적 항목 순서"),
   fk("app_project_carry", "pro_num", "fone_project", "pro_num", "CASCADE", "이월 기록"),
   fk("app_ledger", "pro_num", "fone_project", "pro_num", "CASCADE", "회계 원장 대조표"),

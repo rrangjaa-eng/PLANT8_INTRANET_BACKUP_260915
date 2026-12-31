@@ -36,7 +36,7 @@ const pro = { pro_num: 3, project_name: "[26001]행사", project_date: "2026.12.
 const box = {
   pays: [{ p: pay, show: ["ceoApprove"] }], payCount: 130, paySum: 1000, accDiff: new Map(), why: new Map(), writerName: new Map(), signs: new Map(), dueMoved: new Map(),
   pros: [{ p: pro, acts: ["ceo", "ceoReject"], seen: "" }], proCount: 130, inFlight: { list: [pay], total: 130 },
-  returned: { list: [pay], total: 130 }, returnedPros: { list: [pro], total: 130 }, inFlightPros: { list: [pro], total: 130 }, leaders: new Map(),
+  returned: { list: [pay], total: 130 }, drafts: { list: [pay], total: 130 }, returnedPros: { list: [pro], total: 130 }, inFlightPros: { list: [pro], total: 130 }, leaders: new Map(),
   stuck: { list: [pro], total: 130 }, stuckPays: { list: [pay], total: 130 },
 };
 const html = (S: (c: never) => ReactElement | null, sort?: { key: string; dir: "asc" }, more: object = {}) =>
@@ -127,7 +127,7 @@ describe("결재 대기 안내", () => {
   it("모든 묶음이 전체 건수를 적고, 다 못 보이면 보이는 건수와 나머지를 볼 곳을 알린다", () => {
     // 연차·휴가는 줄이지 않고 모두 그린다(tests/inbox-leave.test.ts)
     const all = Object.entries(parts).filter(([k]) => k.endsWith("Section") && k !== "LeaveSection");
-    expect(all).toHaveLength(8);
+    expect(all).toHaveLength(9);
     for (const [k, S] of all) {
       const h = html(S as never);
       expect(h, k).toMatch(/<span class="count">130건/);
@@ -137,7 +137,7 @@ describe("결재 대기 안내", () => {
   });
   it("맨 위 바로가기가 화면의 모든 묶음을 담는다", () => {
     const ids = [...read("src/app/(app)/inbox/parts.tsx").matchAll(/<h2 id="([^"]+)"/g)].map((m) => m[1]);
-    expect(ids).toHaveLength(9);
+    expect(ids).toHaveLength(10);
     for (const id of ids) expect(read("src/app/(app)/inbox/page.tsx")).toContain(`id: "${id}"`);
   });
 });

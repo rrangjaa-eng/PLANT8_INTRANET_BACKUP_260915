@@ -1,5 +1,6 @@
 "use client";
 import type { Ref } from "react";
+import { UNKNOWN } from "@/lib/payAmount";
 import { findRule, payOf, taxAmountOf, taxCalcBy, type TaxRule } from "@/lib/taxFormula";
 
 import { amountInput, fmtAmount as fmt, isAmountText, tidyAmount, typedAmount } from "@/lib/money";
@@ -24,7 +25,7 @@ const say = (v: Money) => `공급가 ${v.supply || 0} · ${v.tax} · 세액 ${v.
  * 서버(payAmountProblem)가 그 셈이 맞지 않으면 저장을 막으므로, 지급 금액을 따로 고치게 두면 고쳐도 저장되지 않는 칸이 된다.
  * 공급가·세금 구분·세액은 한 덩어리로 합친다: 칸마다 따로 합치면 한 사람의 세금 구분에 다른 사람의 세액이 붙어 아무도 정하지 않은 지급 금액이 된다(2차 검토 3).
  */
-type Props = { /** 금액을 채운 근거: 묶인 줄의 실행가 합계. 바뀌면 옛 합계로 적던 금액은 넣지 않고 새 합계로 다시 채운다(5차 검토 5) */ of: string; supply: number; /** 저장해 둔 세액(있으면 계산값 대신 보여 준다) */ amount?: number; tax: string; /** 저장된 지급 금액. 서버가 저장 글자를 숫자로 읽어 넘긴다(없으면 null) */ pay: number | null; options: readonly string[]; rules: readonly TaxRule[]; /** 고칠 수 없는 화면: 저장된 값을 그대로 보인다 */ locked?: boolean };
+type Props = { /** 금액을 채운 근거: 묶인 줄의 실행가 합계. 바뀌면 옛 합계로 적던 금액은 넣지 않고 새 합계로 다시 채운다(5차 검토 5) */ of: string; supply: number; /** 저장해 둔 세액(있으면 계산값 대신 보여 준다) */ amount?: number; tax: string; /** 저장된 지급 금액. 서버가 저장 글자를 숫자로 읽어 넘긴다(없으면 null) */ pay: number | null; options: readonly string[]; rules: readonly TaxRule[]; /** 고칠 수 없는 화면: 저장된 값을 그대로 보인다 */ locked?: boolean; /** 공급가·세액을 아는가(payAmount.savedAmounts). 모르면 0이 아니라 모른다고 보인다 */ known?: { supply: boolean; tax: boolean } };
 export const TaxMoney = (props: Props) => (props.locked ? <SavedMoney {...props} /> : <EditMoney {...props} />);
 
 /** 저장된 세액. 세액을 따로 저장하지 않은 옛 요청서는 저장된 지급 금액에서 세액을 거꾸로 낸다 (그래야 처음 화면의 지급 금액이 저장값과 같다) */
@@ -36,13 +37,13 @@ function savedTax(p: Props) {
 const taxLabel = (kind: string) => (kind === "withhold" ? "세액 (차감액)" : kind === "vat" ? "세액 (가산액)" : "세액");
 
 /** 결재자가 승인하는 금액은 저장된 것이다. 다시 계산하면 세금 구분이 빈 옛 요청서의 지급 금액 칸에 실행가가 나왔다(점검 18) */
-function SavedMoney(p: Props) {
+function SavedMoney({ known = { supply: true, tax: true }, ...p }: Props) {
   const tax = savedTax(p);
   return (
     <>
-      <label>공급가<input className="num" name="supply" value={fmt(p.supply)} readOnly /></label>
+      <label>공급가<input className="num" name="supply" value={known.supply ? fmt(p.supply) : UNKNOWN} readOnly /></label>
       <label>세금<input name="tax" value={p.tax} readOnly /></label>
-      <label>{taxLabel(taxCalcBy(p.rules, p.tax, 0).kind)}<input className="num" name="tax_amount" value={tax ? fmt(tax) : ""} readOnly /></label>
+      <label>{taxLabel(taxCalcBy(p.rules, p.tax, 0).kind)}<input className="num" name="tax_amount" value={!known.tax ? UNKNOWN : tax ? fmt(tax) : ""} readOnly /></label>
       <label>지급 금액<input className="num" name="pay_money" value={p.pay === null ? "" : fmt(p.pay)} readOnly /></label>
     </>
   );
