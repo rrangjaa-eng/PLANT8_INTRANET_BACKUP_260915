@@ -14,7 +14,7 @@ import { kstYear, projectDateLines } from "@/lib/dates";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
-import { invoiceTotalOf } from "@/lib/invoices";
+import { billedTotalOf } from "@/lib/invoices";
 import { deptLabel, isAdminTeam, isCeo, isCommon, isMgmt, nameKey, roleOf, sameId, sameName, teamName, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { noLeaderText, projectDeleteBlock, projectActions, projectGo, projectStepNow, PROJECT_REJECT_LABEL, PROJECT_STEP_LABEL, projectReturned, stuckNoLeader, type ProjectAction, type ProjectRejectAction, type ProjectStep } from "@/lib/rules";
@@ -36,6 +36,7 @@ import { AnyNote } from "@/components/AnyNote";
 import { ActionForm } from "@/components/ActionForm";
 import { snapshot } from "@/lib/db";
 import { yes } from "@/lib/flags";
+import { poLabel } from "@/lib/po";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "프로젝트" };
@@ -228,11 +229,11 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                     {p.carry_year ? <> <Why className="chip info" text={`${p.carry_year}년으로 이월된 프로젝트`}>이월</Why></> : null}
                     {isCommon(p.common_project) ? <> <Why className="chip info" text="모든 팀이 보는 공통 프로젝트">공통</Why></> : null}
                     <PoNone p={p} />
-                    {p.po_number ? <span className="sub">PO {p.po_number}</span> : null}
+                    {p.po_number ? <span className="sub">{poLabel(p.po_number)}</span> : null}
                   </td>
                   <td className="nowrap name-cell" data-l="국 · 팀">{teamName(p.subteam)}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
                   <td className="nowrap name-cell" data-l="등록자" title={p.writeid ?? undefined}>{people.get(nameKey(p.writeid))?.name}</td>
-                  <ProjectFigureCells f={{ invoice: invoiceTotalOf(p), quotation: Number(p.project_quotation ?? 0), expect: Number(p.expect_total), execute: Number(p.execute_total) }} />
+                  <ProjectFigureCells f={{ invoice: billedTotalOf(p), reserve: Number(p.reserve_used), quotation: Number(p.project_quotation ?? 0), expect: Number(p.expect_total), execute: Number(p.execute_total) }} />
                   <td className="c m-step m-first step-all" data-l="담당자">{step.manager ?? <Flag v={p.confirm_manager} />}</td>
                   <td className="c m-step step-all" data-l="팀장">{step.leader ?? <Flag v={p.confirm_kuckjang} />}</td>
                   <td className="c m-step step-all" data-l="관리팀">{step.admin ?? <Flag v={p.confirm_admin} />}</td>

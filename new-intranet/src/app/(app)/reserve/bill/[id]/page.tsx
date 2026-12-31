@@ -3,6 +3,7 @@ import { FieldName } from "@/components/FieldName";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { snapshot } from "@/lib/db";
+import { cutoverDone } from "@/lib/cutover";
 import { isAdminTeam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { idOf, sp, withMsg } from "@/lib/form";
@@ -10,13 +11,14 @@ import { won } from "@/lib/money";
 import { showDate } from "@/lib/dates";
 import { shownName } from "@/lib/projectCode";
 import { BILL_GONE, statusOf } from "@/lib/reserveRules";
-import { billDeleteVer, billTargetVer, billVer, clientChoices, getBill, listReserves, manualReserveLines, projectChoices } from "@/lib/repo/reserve";
+import { billDeleteVer, billTargetVer, billVer, clientChoices, getBill, listReserves, manualReserveLines, projectChoices, sameBillList } from "@/lib/repo/reserve";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
 import { ActionForm } from "@/components/ActionForm";
 import { MoneyInput } from "@/components/AmountInput";
 import { StartMoney } from "@/components/StartMoney";
 import { DateInput } from "@/components/DateInput";
+import { SameBillAsk } from "@/components/SameBills";
 import { ProjectPick } from "@/components/ProjectPick";
 import { DelButton } from "@/components/DelButton";
 import { editBill, removeBill, saveReserve } from "../../actions";
@@ -40,7 +42,12 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
   const b = id ? await getBill(id) : undefined;
   if (!b) redirect(withMsg("/reserve?tab=each", BILL_GONE, "error")); // PO별 리저브 화면과 같다
   const list = await listReserves({ bill: id });
-  const [clients, projects, manual] = admin ? await Promise.all([clientChoices(), projectChoices(), manualReserveLines()]) : [[], [], []];
+  const [clients, projects, manual, same] = admin ? await Promise.all([clientChoices(), projectChoices(), manualReserveLines(), sameBillList()]) : [[], [], [], []];
+  // 전환 뒤에는 계산서 항목이 남은 프로젝트를 이관 원본으로 고를 수 없다(「이관」으로만 옮긴다)
+  const done = admin && (await cutoverDone());
+  const origins = done ? manual.filter((m) => !m.left) : manual;
+  // 전환 뒤에는 이관·전환한 금액이 프로젝트 계산서 항목에서 빠져 있다. 리저브만 지우면 그 금액이 어디에도 남지 않는다
+  const lost = admin && (b.moved.pro_num !== null || list.some((r) => r.from_pro_num !== null)) && done;
   const back = `/reserve/bill/${id}`;
   const rest = b.total - b.reserved;
   return (
@@ -113,19 +120,20 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
                 <label className="span2">이관 원본 프로젝트
                   <select name="moved_from" defaultValue={b.moved.pro_num === null ? "" : String(b.moved.pro_num)}>
                     <option value="">없음(새로 받은 리저브)</option>
-                    {b.moved.pro_num !== null && !manual.some((m) => m.pro_num === b.moved.pro_num) && <option value={b.moved.pro_num}>{shownName(b.moved.project_name) || `#${b.moved.pro_num}`}</option>}
-                    {manual.map((m) => <option key={m.pro_num} value={m.pro_num ?? ""}>{shownName(m.project_name)}</option>)}
+                    {b.moved.pro_num !== null && !origins.some((m) => m.pro_num === b.moved.pro_num) && <option value={b.moved.pro_num}>{shownName(b.moved.project_name) || `#${b.moved.pro_num}`}</option>}
+                    {origins.map((m) => <option key={m.pro_num} value={m.pro_num ?? ""}>{shownName(m.project_name)}</option>)}
                   </select>
                 </label>
                 <label className="span2">메모<input name="bill_memo" maxLength={300} defaultValue={b.memo} /></label>
               </fieldset>
+              <SameBillAsk list={same} self={b.id} was={{ client_num: b.client_num, date: b.issue_date, pros: [b.moved.pro_num] }} />
               <div className="actions">
                 <button className="btn primary" type="submit">저장</button>
               </div>
             </ActionForm>
             <ActionForm data-drops={`bill:${b.id}`} ver={billDeleteVer(b, list)} action={removeBill} className="actions">
               <input type="hidden" name="id" value={id} />
-              <DelButton label message={`이 계산서와 PO별 리저브 ${list.length}건을 삭제하시겠습니까?`} what="리저브 계산서" off={list.some((r) => r.use_n > 0)} />
+              <DelButton label message={`이 계산서와 PO별 리저브 ${list.length}건을 삭제하시겠습니까?${lost ? "\n프로젝트의 계산서 항목은 자동으로 되돌아오지 않습니다. 프로젝트 계산서 금액이면 삭제한 뒤 그 프로젝트에 다시 입력해 주세요." : ""}`} what="리저브 계산서" off={list.some((r) => r.use_n > 0)} />
             </ActionForm>
           </div>
         </>

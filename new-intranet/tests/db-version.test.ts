@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { dbVersionProblem, expectedDbVersion } from "./guard";
+import { cutoverLeft, dbVersionProblem, expectedDbVersion } from "./guard";
 
 const ROOT = path.resolve(__dirname, "..");
 const read = (p: string) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -18,6 +18,14 @@ describe("시험 DB 판 = 운영 DB 판", () => {
     expect(dbVersionProblem("10.11.6-MariaDB-0+deb12u1", "8.0")).toMatch(/MariaDB/);
     expect(dbVersionProblem("8.4.3", "8.0")).toMatch(/다릅니다/);
     expect(dbVersionProblem("5.7.44", "8.0")).toMatch(/다릅니다/);
+  });
+
+  it("전환 상태가 남은 DB 에서는 시작하지 않는다. 표가 없거나 전환하지 않은 상태면 시작한다", async () => {
+    const conn = (table: boolean, status?: string) => ({ query: async (sql: string) => [/information_schema/.test(sql) ? (table ? [{}] : []) : status && !/canceled|failed/.test(status) ? [{ status }] : []] }) as never;
+    expect(await cutoverLeft(conn(false), "x")).toBeNull();
+    expect(await cutoverLeft(conn(true), "x")).toBeNull();
+    expect(await cutoverLeft(conn(true, "canceled"), "x")).toBeNull();
+    expect(await cutoverLeft(conn(true, "done"), "x")).toBe("done");
   });
 
   it("GitHub 시험 DB 그림이 config.env 의 판과 같다", () => {

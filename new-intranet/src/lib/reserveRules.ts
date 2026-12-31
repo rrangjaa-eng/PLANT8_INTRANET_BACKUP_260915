@@ -8,9 +8,15 @@
  * 12-24 사용자 결정
  *   - 모든 PO별 리저브는 「지정 대기」로 들어온다. 「어느 프로젝트에나 쓸 수 있음」은 없다. 관리팀이 프로젝트에 지정해야 쓴다.
  *   - PO별 리저브 한 건 = PO 하나. 섞인 계산서는 아직 모르는 몫만 PO별 리저브로 나눈다.
- *   - 1단계(전환 전)는 관리팀이 모두 적고 담당자·팀장·대표는 현황만 본다.
+ *   - 등록·지정·환불은 관리팀이 하고 담당자·팀장·대표는 조회한다(12-31 결정: 2단계에도 같다).
  *   - 메뉴는 관리팀이 시스템 설정에서 닫고 연다. 잔액이 0원이고 사용 예정이 없을 때만 닫힌다. 처음엔 닫힌 채로 배포한다.
- *   - 기존 수기 입력분(예전 리저브 계산서 줄)은 장부에 이관만 한다(프로젝트 계산서 칸은 전환 뒤 이관을 마치고 정리).
+ *   - 기존 수기 입력분(예전 리저브 계산서 줄)은 장부에 이관만 한다(전환 뒤 「이관」을 저장하면 그 항목이 프로젝트 계산서 칸에서 함께 빠진다).
+ *
+ * 2단계(12-31 사용자 결정, 전환이 끝나야 켜진다: cutover.cutoverDone · SQL 은 reserveUsedSql 의 app_cutover)
+ *   - 사용 내역은 그 프로젝트의 계산서 합계에 들어간다(invoices.billedTotalOf·billedTotalSql). 프로젝트 계산서 칸에 따로 적지 않는다.
+ *   - 예정·확정은 프로젝트의 대표 완료 승인 하나로 정한다: 승인하면 확정, 승인을 취소하면 예정(repo/reserve.settleUses). 사람이 바꾸는 단추는 없다.
+ *   - 확정된 사용 내역은 삭제하지 못하고 관리팀이 사유를 적어 금액만 정정한다(repo/reserve.fixUse).
+ *   - 전환 전에는 모두 1단계 그대로다(관리팀이 예정·확정을 직접 바꾸고, 매출은 프로젝트 계산서 칸만 센다).
  */
 export const USE_KINDS = ["사용", "환불", "조정"] as const;
 export type UseKind = (typeof USE_KINDS)[number];
@@ -35,6 +41,61 @@ export const plannedOf = (uses: readonly ReserveUse[]) => uses.filter((u) => u.k
  */
 export const reserveLeftSql = (r: string, db?: string) =>
   `(${r}.amount - COALESCE((SELECT SUM(u.amount) FROM ${db ? `\`${db}\`.` : ""}app_reserve_use u WHERE u.reserve_id = ${r}.id), 0))`;
+
+/**
+ * SQL: 프로젝트에 쓴 리저브(사용 내역의 합). 전환이 끝나기 전에는 늘 0이다. a: 프로젝트 별칭과 점(예: "p."). state: 그 상태만(없으면 예정·확정 모두)
+ */
+export const reserveUsedSql = (a: string, state?: UseState) =>
+  `(SELECT COALESCE(SUM(ru.amount), 0) FROM app_reserve_use ru JOIN app_cutover rc ON rc.id = 1 AND rc.status = 'done' WHERE ru.kind = '사용' AND ru.pro_num = ${a}pro_num${state ? ` AND ru.state = '${state}'` : ""})`;
+
+/**
+ * 같은 계산서를 두 번 등록하지 않게 하는 확인(전환 뒤). 계산서에는 고유 번호가 없어 시스템은 같은 계산서인지 알 수 없다.
+ * 예전엔 발행일·금액이 같은 것으로 짐작해 막아, 금액이 다른 같은 계산서는 지나가고 우연히 같은 다른 계산서는 막혔다(12-31 검토).
+ * 그래서 짐작하지 않고 관련된 계산서를 모두 보여 관리팀이 표시한다. 직접 등록·이관·전환·계산서 수정이 모두 이 규칙 하나를 화면(SameBills)과 저장(repo/reserve.askSame)에서 같이 쓴다.
+ */
+export type SameBill = {
+  id: number; client_num: number; client_code: string; client: string; date: string; total: number;
+  reserves: { po: string; amount: number }[];
+  /** 이 계산서가 나온 프로젝트(이관 원본·발생 프로젝트) */
+  pros: number[];
+  /** 어디서 등록했나(화면 글자) */
+  from: string;
+};
+/** 등록하려는 계산서. 클라이언트는 번호(리저브 화면)나 아이디(프로젝트 화면)로 온다. pros: 이관 원본·발생 프로젝트 */
+export type SameAt = { client_num?: number; client_code?: string; date: string; pros: (number | null)[] };
+const code = (x?: string) => (x ?? "").trim().toLowerCase();
+/** 관리팀이 확인할 계산서: 클라이언트와 발행일이 같거나, 같은 프로젝트에서 나온 것. was: 계산서를 고칠 때 고치기 전의 값(그때도 관련 있던 것은 다시 묻지 않는다), self: 그 계산서 */
+export function sameBills(list: readonly SameBill[], at: SameAt, was?: SameAt, self?: number): SameBill[] {
+  const hit = (b: SameBill, x: SameAt) =>
+    (!!x.date && b.date === x.date && (x.client_num ? b.client_num === x.client_num : !!code(x.client_code) && code(b.client_code) === code(x.client_code))) || b.pros.some((p) => x.pros.includes(p));
+  return list.filter((b) => b.id !== self && hit(b, at) && !(was && hit(b, was)));
+}
+const markOf = (b: SameBill) => `${b.id}:${b.client_num}:${b.date}:${b.total}:${b.reserves.map((r) => r.amount).join("+")}`;
+/** 표시한 칸이 보내는 값: 본 계산서들. 그 뒤 새로 생기거나 금액이 바뀐 것은 여기 없어 다시 묻는다 */
+export const sameMark = (hits: readonly SameBill[]) => hits.map(markOf).join("|");
+export const sameLeft = (hits: readonly SameBill[], ok: string) => hits.filter((b) => !ok.split("|").includes(markOf(b)));
+export const SAME_OK = "same_ok";
+/** 체크 칸의 이름. 전환은 같은 계산서의 다른 금액일 수도 있어 「다른 계산서」라고 묻지 않는다 */
+export const SAME_LABEL = { bill: "다른 계산서임", cut: "등록되지 않은 금액임" } as const;
+export const SAME_ASK = `이미 등록된 리저브 계산서가 있어 저장하지 않았습니다. 목록을 확인하고, 같은 금액이 아니면 「${SAME_LABEL.bill}」이나 「${SAME_LABEL.cut}」을 체크한 뒤 다시 저장해 주세요.`;
+export const CUT_MANUAL = "예전에 리저브를 입력하던 프로젝트의 계산서는 「리저브」의 「기존 수기 입력분」에서 이관해 주세요.";
+
+/** 확정된 사용 내역을 지우려 할 때 */
+export const USE_SETTLED = "대표가 완료 승인한 프로젝트의 사용 내역이라 삭제할 수 없습니다. 금액은 「금액 정정」으로 바꾸고, 프로젝트를 잘못 지정했으면 대표가 승인을 취소한 뒤 삭제해 주세요.";
+
+/**
+ * 이관 상태(「기존 수기 입력분」 탭): 예전 리저브 프로젝트의 계산서 줄이 장부로 옮겨졌는가. noted: 이관한 계산서 합계, count: 이관한 계산서 수, sum: 지금 프로젝트 계산서 칸의 합계
+ * 전환 뒤에는 「이관」이 항목을 프로젝트에서 함께 빼므로 남은 항목(left)이 있는지만 본다. fix: 이관하기 전에 계산서 항목부터 고쳐야 하는 것(repo/reserve.needsFix). 전환 전에는 프로젝트를 건드리지 않아 금액으로 견준다(1단계 그대로).
+ */
+export type MoveState = "이관할 항목 없음" | "계산서 수정 필요" | "일부 미이관" | "미이관" | "이관 완료" | "금액 다름";
+export const moveStateOf = (o: { noted: number; count: number; sum: number; left: boolean; fix: boolean; after: boolean }): MoveState =>
+  !o.after ? (o.count === 0 ? "미이관" : o.noted === o.sum ? "이관 완료" : "금액 다름") : o.fix ? "계산서 수정 필요" : o.left ? (o.count ? "일부 미이관" : "미이관") : o.count ? "이관 완료" : "이관할 항목 없음";
+
+/** 「이관」 화면의 주소: 프로젝트와 이관할 항목의 지문(repo/reserve.moveGroups). 전환 전에는 프로젝트만 */
+export const moveUrl = (pro: number | null, mark?: string) => `/reserve/new?moved=${pro ?? ""}${mark ? `&line=${mark}` : ""}`;
+export const MOVE_CHANGED = "이관할 계산서 항목이 그사이 바뀌었거나 이미 이관되었습니다. 저장하지 않았습니다. 「기존 수기 입력분」에서 다시 「이관」을 눌러 주세요.";
+export const MOVE_FIX = "취소 계산서가 있거나 계산서 항목을 읽을 수 없어 이관할 수 없습니다. 「계산서 수정」에서 계산서 항목을 먼저 정리해 주세요.";
+export const MOVE_ONLY = "이관 원본 프로젝트에 계산서 항목이 남아 있습니다. 「기존 수기 입력분」의 「이관」으로 등록하거나, 「계산서 수정」이 표시되면 계산서 항목을 먼저 정리해 주세요.";
 
 export type ReserveStatus = "지정 대기" | "잔액 지정 대기" | "소진";
 /** PO별 리저브 상태(화면 글자). 잔액이 있으면 늘 지정 대기다. left: 잔액, useCount: 사용 내역 수 */
@@ -93,13 +154,13 @@ export function checkAmountEdit(next: number, uses: readonly ReserveUse[]): stri
   return "";
 }
 
-/** 메뉴 닫기 막기(12-24 사용자 결정): 잔액이 있거나 사용 예정이 있으면 닫지 않는다. 닫을 수 있으면 "" */
-export function closeBlock(s: { left: number; leftCount: number; planned: number; plannedCount: number }): string {
+/** 메뉴 닫기 막기(12-24 사용자 결정): 잔액이 있거나 사용 예정이 있으면 닫지 않는다. 닫을 수 있으면 "". after: 전환이 끝났는가(그때부터 확정은 대표 완료 승인이 한다) */
+export function closeBlock(s: { left: number; leftCount: number; planned: number; plannedCount: number }, after: boolean): string {
   const parts: string[] = [];
   if (s.left > 0) parts.push(`잔액이 있는 PO별 리저브 ${s.leftCount}건(합계 ${s.left.toLocaleString("ko-KR")}원)`);
   if (s.plannedCount > 0) parts.push(`완료 전인 사용 예정 ${s.plannedCount}건(합계 ${s.planned.toLocaleString("ko-KR")}원)`);
   if (!parts.length) return "";
-  return `${parts.join("과 ")}이 남아 있어 닫을 수 없습니다. 「리저브」에서 환불·조정으로 정리하거나 사용을 확정한 뒤 닫아 주세요.`;
+  return `${parts.join("과 ")}이 남아 있어 닫을 수 없습니다. ${after ? "잔액은 「리저브」에서 환불·조정으로 정리하고, 사용 예정은 그 프로젝트가 완료 승인된 뒤에" : "「리저브」에서 환불·조정으로 정리하거나 사용을 확정한 뒤"} 닫아 주세요.`;
 }
 
 /** 메뉴가 닫혀 있을 때 쓰기를 막는 안내 (화면·서버가 같이 쓴다) */

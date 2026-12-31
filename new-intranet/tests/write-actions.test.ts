@@ -30,7 +30,7 @@ const ACTIONS: Record<string, Kind> = {
   "inbox/actions saveEvent": "make+edit", "inbox/actions removeEvent": "delete",
   "ledger/actions addLedger": "make", "ledger/actions saveLedgerAll": "edit", "ledger/actions removeLedger": "delete",
   "reserve/actions saveBill": "make", "reserve/actions editBill": "edit", "reserve/actions removeBill": "delete", "reserve/actions saveReserve": "make+edit",
-  "reserve/actions removeReserve": "delete", "reserve/actions saveUse": "make", "reserve/actions toggleUse": "toggle", "reserve/actions removeUse": "delete",
+  "reserve/actions removeReserve": "delete", "reserve/actions saveUse": "make", "reserve/actions toggleUse": "toggle", "reserve/actions removeUse": "delete", "reserve/actions correctUse": "edit",
   "members/actions saveMember": "make+edit", "members/actions removeMember": "delete", "members/actions unlockLoginAction": "edit",
   "profile/actions saveProfile": "edit",
   "settings/actions saveSettingsAction": "edit", "settings/actions reserveMenuAction": "toggle", "settings/actions leaveMenuAction": "toggle",

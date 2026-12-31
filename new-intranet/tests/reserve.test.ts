@@ -66,9 +66,11 @@ describe("리저브 규칙 (DB 없음)", () => {
     expect(checkUseRemoval(1_000_000, [{ kind: "사용", amount: 900_000, state: "확정" }])).toBe("");
   });
   it("메뉴 닫기: 잔액도 사용 예정도 없을 때만 닫힌다", () => {
-    expect(closeBlock({ left: 0, leftCount: 0, planned: 0, plannedCount: 0 })).toBe("");
-    expect(closeBlock({ left: 500, leftCount: 1, planned: 0, plannedCount: 0 })).toContain("잔액");
-    expect(closeBlock({ left: 0, leftCount: 0, planned: 300, plannedCount: 2 })).toContain("사용 예정 2건");
+    expect(closeBlock({ left: 0, leftCount: 0, planned: 0, plannedCount: 0 }, false)).toBe("");
+    expect(closeBlock({ left: 500, leftCount: 1, planned: 0, plannedCount: 0 }, false)).toContain("잔액");
+    expect(closeBlock({ left: 0, leftCount: 0, planned: 300, plannedCount: 2 }, false)).toContain("사용 예정 2건");
+    // 전환 뒤에는 사람이 누르는 확정이 없다: 할 수 없는 일을 하라고 하지 않는다
+    expect(closeBlock({ left: 0, leftCount: 0, planned: 300, plannedCount: 2 }, true)).toContain("완료 승인");
   });
 });
 
@@ -229,7 +231,7 @@ describe("리저브 장부 (로컬 DB)", () => {
     if (!up) return ctx.skip();
     const t = await ledgerTotals();
     expect(t.left).toBeGreaterThan(0);
-    expect(closeBlock(t)).toContain("닫을 수 없습니다");
+    expect(closeBlock(t, false)).toContain("닫을 수 없습니다");
   });
 
   it("사용 내역이 있는 PO별 리저브·계산서는 못 지우고, 배정액은 사용액보다 작게 못 줄인다", async (ctx) => {
@@ -316,6 +318,6 @@ describe("리저브 장부 (로컬 DB)", () => {
     expect((await clientSums()).find((c) => c.client_num === clientNum)).toBeUndefined();
     const now = await ledgerTotals();
     expect(now).toEqual(before);
-    if (now.left === 0 && now.plannedCount === 0) expect(closeBlock(now)).toBe("");
+    if (now.left === 0 && now.plannedCount === 0) expect(closeBlock(now, false)).toBe("");
   });
 });

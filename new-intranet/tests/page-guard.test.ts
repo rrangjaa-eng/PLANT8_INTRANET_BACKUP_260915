@@ -126,6 +126,7 @@ const ACTIONS: Record<string, Level> = {
   "reserve/actions saveUse": "AdminTeam",
   "reserve/actions toggleUse": "AdminTeam",
   "reserve/actions removeUse": "AdminTeam",
+  "reserve/actions correctUse": "AdminTeam",
   "settings/actions saveSettingsAction": "AdminTeam",
   "settings/actions reserveMenuAction": "AdminTeam",
   "settings/actions leaveMenuAction": "AdminTeam",

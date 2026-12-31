@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fs from "node:fs";
-import { poJoin, poList, poOf, samePo } from "@/lib/po";
+import { poJoin, poLabel, poList, poOf, samePo } from "@/lib/po";
 import { WIDENED } from "@/lib/schema";
 import { seesInvoices, type Member } from "@/lib/roles";
 
@@ -11,6 +11,13 @@ describe("PO 여부와 번호", () => {
   it("「있음」이면 번호가 아직 없어도 「있음」이고, 둘 다 없으면 「없음」", () => {
     expect(poOf("Y", "")).toEqual({ po_gbn: "Y", po_number: "" });
     expect(poOf("N", "  ")).toEqual({ po_gbn: "N", po_number: "" });
+  });
+});
+
+describe("화면의 PO 번호", () => {
+  it("번호가 PO로 시작하면 앞에 PO를 겹쳐 붙이지 않고, 화면은 이 함수만 쓴다", () => {
+    expect([poLabel("4500012"), poLabel("PO-2026-0101"), poLabel("po 77")]).toEqual(["PO 4500012", "PO-2026-0101", "po 77"]);
+    for (const f of ["page.tsx", "ProjectForm.tsx"]) expect(fs.readFileSync(`src/app/(app)/projects/${f}`, "utf8")).not.toMatch(/PO \$?\{/);
   });
 });
 
