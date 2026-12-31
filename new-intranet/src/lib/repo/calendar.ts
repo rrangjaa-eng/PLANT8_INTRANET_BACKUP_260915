@@ -26,9 +26,9 @@ import { planDaysIn } from "./leavePromo";
 /** 달력에 그리는 한 건. 다른 팀 것(dim)은 날짜 칸에 이름과 팀뿐이다: 시간·메모·관련 행사·참여 직원은 서버에서 보내지 않는다 */
 export type CalItem = {
   key: string; /** 재택은 근무하는 날이라 쉬는 날(연차·휴가)과 나눈다 */ kind: "행사" | "연차" | "재택" | CalKind; title: string; start: string; end: string; time: string;
-  /** 보여 줄 팀 이름. 우리 팀 것이면 "". 팀 색을 쓰는 관리팀·대표에게는 행사에 늘 적어 색과 이름이 함께 보인다 */
+  /** 보여 줄 팀 이름. 우리 팀 것이면 "". 팀 색을 쓰는 관리팀·대표에게는 행사와 추가 일정에 늘 적어 색과 이름이 함께 보인다 */
   team: string; dim: boolean;
-  /** 색을 고를 팀: 행사에만, 모든 팀을 보는 관리팀·대표에게만 */
+  /** 색을 고를 팀: 행사와 추가 일정에만, 모든 팀을 보는 관리팀·대표에게만 */
   hue?: string;
   /** 프로젝트 번호(행사), 신청 번호(연차) 또는 일정 번호. 열 수 없는 것이면 null */
   open: number | null;
@@ -100,7 +100,7 @@ export async function listCalendar(me: Member, from: string, to: string, c: Db =
   }
   for (const x of added) {
     const see = seesEvent(me, x, myEvents.has(Number(x.id))), p = see && x.kind === "일정" && x.pro_num ? linked.get(Number(x.pro_num)) : undefined;
-    items.push({ key: `e${x.id}`, kind: x.kind, title: numbered(p && nameSeen(me, p) ? listCode(p.project_name).code : "", x.title), start: x.start_date, end: x.end_date, time: see ? showTimes(x.start_time, x.end_time) : "", team: x.kind === "일정" ? shown(x.team) : "", dim: !see, open: see ? x.id : null });
+    items.push({ key: `e${x.id}`, kind: x.kind, title: numbered(p && nameSeen(me, p) ? listCode(p.project_name).code : "", x.title), start: x.start_date, end: x.end_date, time: see ? showTimes(x.start_time, x.end_time) : "", ...(x.kind !== "일정" ? { team: "" } : isMgmt(me) ? { team: real(x.team), hue: real(x.team) } : { team: shown(x.team) }), dim: !see, open: see ? x.id : null });
   }
   if ((await getSettings(c)).leaveOn) {
     for (const r of await leavesIn(from, to, c)) if (onCalendar(me, r)) items.push(leaveItem(me, r, shown(r.team)));

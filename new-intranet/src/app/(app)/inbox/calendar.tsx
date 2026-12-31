@@ -56,7 +56,7 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
   const offOf = (d: string) => ({ name: holidaysOf(yearOfDate(d) ?? 0).get(d) ?? "", own: off.filter((i) => i.start <= d && d <= i.end) });
   const red = (d: string, o = offOf(d)) => weekday(d) === 0 || !!o.name || o.own.length > 0;
   const href = (i: CalItem) => (i.paper ? `/leave/papers/${i.paper}` : i.open === null ? null : i.kind === "행사" ? `/projects/${i.open}/lines` : isLeave(i) ? `/leave/${i.open}` : `${base}&open=${i.open}`);
-  /** 막대의 색: 종류마다. 관리팀·대표에게는 행사에 팀 색을 더한다 */
+  /** 막대의 색: 종류마다. 관리팀·대표에게는 행사(바탕)와 추가 일정(선과 글자)에 팀 색을 더한다 */
   const tint = (e: CalItem) => (e.hue ? `${look(e)} cal-team cal-t${teamTone(teams, e.hue)}` : look(e));
   const onDay = (d: string) => list.filter((i) => i.start <= d && d <= i.end);
   // 휴대폰 목록: 월별은 내용이 있는 날만, 주별·일별은 모든 날

@@ -43,15 +43,25 @@ describe("화면", () => {
     expect(page).toContain("<i className={`cal-pro cal-team cal-t${teamTone(teams, t)}`} />{t}");
     expect(page).toContain('{(e.hue || look(e) === "cal-add") && <i className={`${tint(e)} dot`} />}');
     expect(page.match(/" ?추가 일정"/g)?.length).toBeGreaterThanOrEqual(3); // 막대·도움말·목록: 색을 못 보는 사람에게도 종류를 알린다
-    for (const rule of [".cal-pro.cal-team { background: var(--team); color: var(--team-on); }", ".cal-ev.cal-pro.cal-team { background: var(--team-edge); }", ".cal-list .dot.cal-pro { background: var(--team-edge); }", ".cal-ev.cal-add { background: var(--added-edge); }", ".cal-list .dot.cal-add { background: var(--added-edge); }"]) expect(css).toContain(rule);
+    for (const rule of [".cal-pro.cal-team { background: var(--team); color: var(--team-on); }", ".cal-ev.cal-pro.cal-team { background: var(--team-edge); }", ".cal-list .dot.cal-pro { background: var(--team-edge); }"]) expect(css).toContain(rule);
+  });
+  it("추가한 일정은 어디서나 흰 바탕에 선과 글자만 색이다: 관리팀·대표에게는 팀 색, 기획팀에게는 행사 색", () => {
+    expect(css).toContain(".cal-ev.cal-add, .cal-ev.at.cal-add, .cal-key .cal-add, .cal-list .dot.cal-add { background: var(--surface); border: 1px solid currentColor; }");
+    for (const rule of [".cal-add { color: var(--act); }", ".cal-add.cal-team { color: var(--team-line); }", ".cal-ev.cal-add .t { color: inherit; }"]) expect(css).toContain(rule);
+    expect(css.match(/^[^\n/]*\.cal-add[^\n]*\{[^}]*(background|border)[a-z-]*: /gm)).toHaveLength(1); // 바탕과 선을 정하는 곳은 한 줄뿐: 휴대폰만 다르게 채우거나 선을 없애지 않는다
+    expect(css).toContain(".cal-ev.cal-note { background: var(--note-bar); }"); // 휴대폰의 가는 막대: 공지는 채우고 추가 일정은 선만
   });
   it("위 줄은 색 안내만 줄어들고(「일정 추가」와 겹치지 않게), 좁은 창에서는 색 안내를 다음 줄로 내린다", () => {
     expect(css).toMatch(/@media screen \{ \.cal-bar > \* \{ flex: none; \} \.cal-bar h2 \{ white-space: nowrap; \} \.cal-bar > \.cal-key \{ flex: 0 1 auto; min-width: 0; \} \.cal-key \.teams \{ flex: 1 1 0; min-width: 0; [^}]*overflow: hidden; \} \}/);
     expect(css).toMatch(/max-width: 900px\) \{ \.cal-bar \{ flex-wrap: wrap; \} \.cal-bar > \.cal-key \{ order: 1; flex: 1 1 100%;/);
   });
-  it("글자가 바탕 위에서 4.5:1 이상으로 읽힌다(추가 일정의 보라도)", () => {
+  it("글자가 바탕 위에서 4.5:1 이상으로 읽힌다(흰 바탕의 추가 일정도)", () => {
     const y = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((s, c, i) => s + c * [0.2126, 0.7152, 0.0722][i], 0);
     const ratio = (a: string, b: string) => { const [hi, lo] = [y(a), y(b)].sort((p, q) => q - p); return (hi + 0.05) / (lo + 0.05); };
-    for (const n of [...TONES.map((t) => `--team-${t}`), "--added"]) expect(ratio(hex(`${n}-on`), hex(n)), n).toBeGreaterThan(4.5);
+    for (const n of TONES.map((t) => `--team-${t}`)) expect(ratio(hex(`${n}-on`), hex(n)), n).toBeGreaterThan(4.5);
+    const part = Number(/--team-line: color-mix\(in srgb, var\(--team-on\) (\d+)%, var\(--team\)\)/.exec(css)![1]) / 100;
+    const mix = (a: string, b: string) => `#${[1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * part + parseInt(b.slice(i, i + 2), 16) * (1 - part)).toString(16).padStart(2, "0")).join("")}`;
+    for (const n of TONES.map((t) => `--team-${t}`)) expect(ratio(mix(hex(`${n}-on`), hex(n)), hex("--surface")), n).toBeGreaterThan(4.5);
+    expect(ratio(hex("--act"), hex("--surface"))).toBeGreaterThan(4.5);
   });
 });
