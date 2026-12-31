@@ -88,7 +88,8 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   const lineNums = existing
     ? existing.line_nums
     : [...new Set((Array.isArray(raw.line) ? raw.line : [raw.line ?? ""]).map(idOf).filter((n) => n > 0))];
-  if (!lineNums.length) redirect(withMsg(linesPage, "페이먼트로 올릴 항목을 선택해 주세요. 항목 왼쪽의 선택 칸을 체크한 뒤 「그룹페이먼트」를 누르거나, 항목 오른쪽의 「페이먼트등록」을 누릅니다.", "error"));
+  // 이미 있는 페이먼트는 묶인 번호가 없어도 연다: 돌려보내면 결재자는 까닭을 볼 수 없고 등록자는 삭제할 수 없다
+  if (!existing && !lineNums.length) redirect(withMsg(linesPage, "페이먼트로 올릴 항목을 선택해 주세요. 항목 왼쪽의 선택 칸을 체크한 뒤 「그룹페이먼트」를 누르거나, 항목 오른쪽의 「페이먼트등록」을 누릅니다.", "error"));
   const lines = got?.lines ?? (await getLines(proNum, lineNums));
 
   if (!existing) {
@@ -194,7 +195,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
       + " 인쇄는 저장한 뒤에 할 수 있습니다.");
   // 묶인 항목이 지워진 페이먼트는 저장할 길이 없어 저장 단추를 끈다(까닭은 위 안내와 항목 표에 보인다).
   // 업체명이 달라진 것은 끄지 않는다: 다른 창에서 항목이나 업체 등록을 고치면 저장되는데, 이 창은 그것을 몰라 꺼진 채로 남는다
-  const saveOff = !!existing && lines.length !== lineNums.length;
+  const saveOff = !!existing && !!Number(existing.lines_gone);
   // 목록에서 뺀 옛 구분이 적힌 요청서는 그 값을 그대로 보여 준다
   // 새 요청서는 설정 목록의 첫 구분이 기본값이고, 설정에 없는 이름은 나오지 않는다(설정에서 「없음」을 지우면 여기서도 사라진다).
   // 옛 요청서에 세금 구분이 비어 있으면 예전처럼 「없음」으로 본다.
@@ -276,7 +277,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
           {lines.map((l) => (
             <tr key={l.num}><td className="m-hide keep">{l.num}</td><td className="m-title">{l.cate1_name} / {l.cate2_name}</td><td className="n" data-l="단가">{won(l.quo_price ?? 0)}</td><td className="n" data-l="수량">{won(l.quo_soo ?? 0)}</td><td className="n" data-l="일">{won(l.quo_day ?? 0)}</td><td className="n" data-l="견적가">{won(l.quo_expect ?? 0)}</td><td className="n" data-l="실행가">{won(l.quo_execute ?? 0)}</td></tr>
           ))}
-          {existing && lines.length !== lineNums.length && <tr><td colSpan={7} className="c error m-title">이 페이먼트에 묶인 항목 가운데 삭제된 항목이 있습니다. 페이먼트를 삭제하고 다시 만들어 주세요.</td></tr>}
+          {saveOff && <tr><td colSpan={7} className="c error m-title">{lineNums.length ? "이 페이먼트에 묶인 항목 가운데 삭제된 항목이 있습니다." : "이 페이먼트에 묶인 항목이 없습니다."} 페이먼트를 삭제하고 다시 만들어 주세요.</td></tr>}
         </tbody>
         <tfoot><tr className="total"><td colSpan={5} className="m-title">합계</td><td className="n" data-l="견적가">{won(sumExpect)}</td><td className="n" data-l="실행가">{won(sumExec)}</td></tr></tfoot>
       </table>

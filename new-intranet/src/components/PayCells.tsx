@@ -47,9 +47,10 @@ export function PayLeadCells({ p, waiting = false, signs }: { p: PaymentRow; wai
   );
 }
 
-/** 저장·승인요청하는 페이먼트 화면을 여는 단추 */
-export function PayOpen({ p, tone, children }: { p: Pick<PaymentRow, "num">; tone?: BtnTone; children: React.ReactNode }) {
-  return <PopLink kind="pay" className={`btn mini${tone ? ` ${tone}` : ""}`} href={`/payments/request?num=${p.num}`}>{children}</PopLink>;
+/** 저장·승인요청하는 페이먼트 화면을 여는 단추. 묶인 항목이 삭제된 건은 고치거나 올릴 수 없고 삭제만 되므로 「보기」다 */
+export function PayOpen({ p, tone, children }: { p: Pick<PaymentRow, "num" | "lines_gone">; tone?: BtnTone; children: React.ReactNode }) {
+  const gone = !!Number(p.lines_gone);
+  return <PopLink kind="pay" className={`btn mini${tone && !gone ? ` ${tone}` : ""}`} href={`/payments/request?num=${p.num}`}>{gone ? "보기" : children}<span className="sr"> P.NO {p.num}</span></PopLink>;
 }
 
 /** 금액 칸: 지급 금액(휴대폰 카드의 「원」은 늘 .amt 뒤에 붙는다: 표시가 붙든 말든 한 곳에서. 예전엔 표시가 붙으면 「원」이 빠졌다, 균형-07), 실행가와 다르면 그 차이, 입금 계좌가 등록 계좌와 다르면 그 표시. gap 은 payAmount.payGap 의 답 */

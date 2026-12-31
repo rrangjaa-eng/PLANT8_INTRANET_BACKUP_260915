@@ -139,4 +139,10 @@ describe("지금 할 일이 눈에 띈다(사용자 결정 12-31 09:17)", () => 
     const idOf = (name: string) => /<h2 id="([\w-]+)"/.exec(parts.slice(parts.indexOf(`function ${name}(`)))![1];
     expect([...s.matchAll(/\{ id: "([\w-]+)", label/g)].map((m) => m[1])).toEqual(view.map(idOf));
   });
+  it("휴대폰의 반려 칸은 반려한 단계 아래에 「수정」을 띄워 둔다", () => {
+    const css = read("app/globals.css");
+    expect(css).toMatch(/\.inbox \.m-cards td\.back-act \{ display: flex; flex-direction: column; \}/);
+    expect(css).toMatch(/\.inbox \.m-cards td\.back-act \.btn \{ order: 1; margin-top: 6px; \}/);
+    expect(read("app/(app)/inbox/parts.tsx").match(/m-first back-act"/g)).toHaveLength(2);
+  });
 });

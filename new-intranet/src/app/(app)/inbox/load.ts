@@ -18,8 +18,8 @@ const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** 한 단계에서 한 번에 보여 주는 건수. 넘으면 목록 화면으로 안내한다 */
 export const MAX = 100;
-/** 승인요청 전 내 페이먼트는 조금만 보인다: 결재할 것 위에 있어, 요청하지 않고 둔 옛 건이 많으면 결재할 것이 밀려난다 */
-const DRAFT_MAX = 5;
+/** 결재할 것 위에 두는 내 건은 조금만 보인다: 정리하지 않은 옛 건이 많으면 결재할 것이 밀려난다. 반려된 건은 결재할 것이 있을 때만 줄인다 */
+const TOP_MAX = 5;
 
 /** 결재 대기에 보일 프로젝트 단추: 승인과 그 단계의 반려 (승인요청·대표 승인 취소는 대기함에 두지 않는다) */
 const PRO_SHOW: readonly ProjectAction[] = ["leader", "leaderReject", "admin", "adminReject", "ceo", "ceoReject"];
@@ -79,7 +79,7 @@ async function gather(me: Member, sort?: Sort) {
     listPayments({ confirm: "R", writer: me.neo_id }, me, 0, MAX),
     listProjects({ confirm: "R", writer: me.neo_id, gyear: "all" }, me, 0, MAX),
     // 등록만 하고 승인요청하지 않은 내 페이먼트: 승인요청해야 결재가 시작된다. 새것부터
-    listPayments({ confirm: "N", writer: me.neo_id, gyear: "all" }, me, 0, DRAFT_MAX),
+    listPayments({ confirm: "N", writer: me.neo_id, gyear: "all" }, me, 0, TOP_MAX),
     // 내가 올려 결재 중인 페이먼트: 지금 누구 차례인지 보고, 필요하면 요청을 취소한다
     listPayments({ confirm: "O", writer: me.neo_id, gyear: "all" }, me, 0, MAX, undefined, QUEUE_ORDER),
     // 내가 올려 결재 중인 프로젝트. 목록의 「승인 구분」 두 가지(팀장·관리팀 대기, 대표 대기)는 겹치지 않고 합하면 결재 중 전부다
@@ -111,6 +111,7 @@ async function gather(me: Member, sort?: Sort) {
   const writerName = new Map([...people.values()].map((p) => [p.neo_id, p.name]));
   for (const id of wrote) writerName.set(id, people.get(nameKey(id))!.name);
   // 100건(MAX)이 넘으면 화면엔 100건까지만 그리고, 건수는 SQL 건수 그대로 보인다 (예전엔 넘칠 때 전부 다시 읽어 셌다)
+  const top = <T,>(list: T[]) => (leaves.length || pays.length || pros.length ? list.slice(0, TOP_MAX) : list);
   const payCount = payList.total;
   const proCount = proList.total;
   return {
@@ -121,8 +122,8 @@ async function gather(me: Member, sort?: Sort) {
     // 건수(total)는 SQL 건수 그대로: 100건이 넘어도 줄지 않는다
     stuck: { list: stuck, total: stuckList.total },
     stuckPays: { list: stuckPays, total: stuckPayList.total },
-    returned,
-    returnedPros: { list: returnedPros.list.filter(projectReturned), total: returnedPros.total },
+    returned: { ...returned, list: top(returned.list) },
+    returnedPros: { list: top(returnedPros.list.filter(projectReturned)), total: returnedPros.total },
     drafts,
     inFlight,
     // 두 묶음을 다시 오래 기다린 차례(PROJECT_QUEUE_ORDER)로. 요청한 때를 모르는 옛 건이 맨 앞

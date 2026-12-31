@@ -984,7 +984,7 @@ export function linkedExecSum(
  * paymentActions 에서 승인을 빼지 않는다: 결재 대기와 건수에 남아 있어야 결재자가 반려한다.
  */
 export const approveBlock = (a: PaymentAction, p: { lines_gone: number | string }) =>
-  a.endsWith("Approve") && Number(p.lines_gone) ? "묶인 실행가 항목이 삭제되어 승인할 수 없습니다. 반려하면 등록자가 항목을 다시 등록해 올립니다." : "";
+  a.endsWith("Approve") && Number(p.lines_gone) ? "묶인 실행가 항목이 삭제되어 승인할 수 없습니다. 반려하면 등록자가 페이먼트를 삭제하고 다시 등록합니다." : "";
 
 /* ───────── 법인카드 ───────── */
 

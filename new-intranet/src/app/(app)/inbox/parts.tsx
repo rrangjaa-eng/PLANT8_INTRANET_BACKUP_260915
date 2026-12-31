@@ -312,13 +312,13 @@ export function DraftSection({ me, box }: Pick<Ctx, "me" | "box">) {
       <div className="tbl-wrap m-cards">
         <table className="cols-draftpay">
           <ListCols of="draftpay" />
-          <thead><tr><th>P.NO</th><th className="l">행사명</th><th className="co">업체(페이먼트)</th><th>등록일</th><th>행사일</th><th className="n">금액</th><th><span className="sr">승인요청</span></th></tr></thead>
+          <thead><tr><th>P.NO</th><th className="l">행사명</th><th className="co">업체(페이먼트)</th><th>등록일</th><th>행사일</th><th className="n">금액</th><th className="print-drop"><span className="sr">승인요청</span></th></tr></thead>
           <tbody>
             {list.map((p) => (
               <tr key={p.num}>
                 <PayLeadCells p={p} signs={goneSign(p)} />
                 <PayMoneyCell p={p} />
-                <td className="c m-step m-first"><div className="row-actions tight"><PayOpen p={p} tone={PAY_REQUEST_TONE}>승인요청</PayOpen></div></td>
+                <td className="c m-step m-first print-drop"><div className="row-actions tight"><PayOpen p={p} tone={PAY_REQUEST_TONE}>승인요청</PayOpen></div></td>
               </tr>
             ))}
           </tbody>
@@ -346,7 +346,7 @@ export function ReturnedProSection({ me, box }: Pick<Ctx, "me" | "box">) {
                 <td className="nowrap code m-no" data-l="번호">{codeOf(p.project_name) || "-"}</td>
                 <td className="dates m-date">{dateLines(p.project_date)}</td>
                 <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link></td>
-                <td className="c m-step m-first back-act" data-l="반려"><span className="chip danger">{PROJECT_REJECT_LABEL[p.last_action as ProjectRejectAction]}</span> <Link className="btn mini" href={`/projects/${p.pro_num}/edit`}>수정<LinkWait /></Link><span className="sub">{p.last_actor}</span></td>
+                <td className="c m-step m-first back-act" data-l="반려"><span className="chip danger">{PROJECT_REJECT_LABEL[p.last_action as ProjectRejectAction]}</span> <Link className="btn mini" href={`/projects/${p.pro_num}/edit`}>수정<span className="sr"> {shownName(p.project_name)}</span><LinkWait /></Link><span className="sub">{p.last_actor}</span></td>
                 <td className="wrap m-full" data-l="사유">{p.last_reason}</td>
               </tr>
             ))}
