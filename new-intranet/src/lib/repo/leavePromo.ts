@@ -125,12 +125,13 @@ export async function promoBoard(c: Db = pool(), today = kstTodayIso(), only?: n
 /** 「사용촉진」 탭의 숫자: 지금 보낼 문서의 수. 1차는 부여 전이면 세지 않는다(부여할 것은 직원별 연차가 알린다). 2차는 발송 기한이 정해져 있어 부여가 남아 막힌 것도 센다. 메뉴가 열려 있는 화면에서만 부른다 */
 export const promoCount = async (c: Db = pool(), today = kstTodayIso()) => { const b = await promoBoard(c, today); return b.first.rows.filter((r) => !r.due).length + b.second.rows.length; };
 
-/** 직원이 할 일(다음 할 일 칸과 직원 화면이 같이 쓴다). reply: 회신 기한, late: 정하지 않은 채 그 기한이 지났는가 */
-export type SentPaper = FullPaper & { undecided: number; missed: number; planQ: number; next: "" | "종이로 전달" | "제출 대기" | "2차 발송" | "날짜 변경 대기" | "기한 지남"; reply: string | null; late: boolean };
+/** next: 다음 할 일 칸. 관리팀이 지금 할 일이 먼저다: 발송 기한이 있는 「2차 발송」, 직원이 낸(다시 낸) 계획서의 확인, 그다음이 직원을 기다리는 것. reply: 회신 기한, late: 정하지 않은 채 그 기한이 지났는가 */
+export type SentPaper = FullPaper & { undecided: number; missed: number; planQ: number; next: "" | "종이로 전달" | "사용계획서 확인" | "제출 대기" | "2차 발송" | "날짜 변경 대기" | "기한 지남"; reply: string | null; late: boolean };
 const reading = (p: FullPaper, b: LeaveBook, today: string): SentPaper => {
   const got = gotDate(p), reply = got && p.step === 1 ? replyBy(got) : null, und = p.step === 1 && !p.other ? undecided(leftOf(b, p, today), p.days) : 0, live = p.expires >= today;
   const missed = p.days.reduce((n, d) => n + (d.state === "미사용" ? d.q - d.used : 0), 0), planQ = p.days.reduce((n, d) => n + d.q, 0);
-  const next = !live ? "" : !got ? "종이로 전달" : und && today <= reply! ? "제출 대기" : und ? (today <= secondWindow(p.grp, p.expires, got).to ? "2차 발송" : "기한 지남") : missed && p.step === 1 ? "날짜 변경 대기" : "";
+  const waiting = !!reply && und > 0 && today <= reply, second = !!got && und > 0 && !waiting && today <= secondWindow(p.grp, p.expires, got).to;
+  const next = !live ? "" : !got ? "종이로 전달" : second ? "2차 발송" : p.step === 1 && p.plan_at && !p.check_at ? "사용계획서 확인" : waiting ? "제출 대기" : und ? "기한 지남" : missed && p.step === 1 ? "날짜 변경 대기" : "";
   return { ...p, undecided: und, missed, planQ, next, reply, late: und > 0 && !!reply && today > reply };
 };
 /** 보낸 문서: 나중에 보낸 것부터 */

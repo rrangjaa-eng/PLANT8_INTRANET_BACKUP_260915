@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ReserveState } from "@/components/ReserveState";
 import { FieldName } from "@/components/FieldName";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
@@ -10,7 +11,7 @@ import { idOf, sp, withMsg } from "@/lib/form";
 import { won } from "@/lib/money";
 import { showDate } from "@/lib/dates";
 import { shownName } from "@/lib/projectCode";
-import { BILL_GONE, statusOf } from "@/lib/reserveRules";
+import { BILL_GONE } from "@/lib/reserveRules";
 import { billDeleteVer, billTargetVer, billVer, clientChoices, getBill, listReserves, manualReserveLines, projectChoices, sameBillList } from "@/lib/repo/reserve";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
@@ -74,7 +75,7 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
                 <td><Link href={`/reserve/${r.id}`}>{r.po_no || "(PO 없음)"}</Link></td>
                 <td><ProjName p={r.from} me={me} /></td>
                 <td className="n">{won(r.amount)}</td><td className="n">{won(r.used)}</td><td className="n">{won(r.planned)}</td><td className="n"><b>{won(r.left)}</b></td>
-                <td>{statusOf(r.left, r.use_n)}</td>
+                <td><ReserveState left={r.left} uses={r.use_n} /></td>
               </tr>
             ))}
             {!list.length && <tr><td colSpan={7} className="c muted">PO별 리저브가 없습니다.</td></tr>}

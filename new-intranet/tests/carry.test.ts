@@ -12,6 +12,7 @@ import { leadingAmount } from "@/lib/money";
 import { signedAmount } from "@/lib/money";
 import { listCode } from "@/lib/projectCode";
 import { exec, one, pool } from "@/lib/db";
+import { setPaymentLines } from "@/lib/repo/paymentLines";
 import type { Member } from "@/lib/roles";
 import { deleteProject, insertProject, listProjects, projectYears } from "@/lib/repo/projects";
 import { getCarry, listCarry, projectYearOf, setCarry, setKept, withCarry } from "@/lib/repo/carry";
@@ -289,6 +290,7 @@ describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
     // 등록자는 다른 사람 (관리팀은 자기 건을 승인하지 못함)
     const r = await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, quo_num, com_name, pay_money, pay_wirteid, PAY_STATUS, REQ_MANAGER, REQ_ADMIN, REQ_CEO) VALUES (?, '0', ?, '1000', ?, 'N', 'N', 'N', 'N')", [pro, TAG, "__t_other"]);
     pay = Number((r as { insertId: number }).insertId);
+    await setPaymentLines(pay, [(await exec("INSERT INTO QUOTATION_LINE (pro_num) VALUES (?)", [pro])).insertId], pool());
     expect(await saveDueChecked(pay, await askDue("2099-12-01"), admin)).toBeNull();
     expect(await dueOf(pay)).toBe("");
     // 승인요청이 올라오면 관리팀 승인 전에도 저장·고치기·비우기

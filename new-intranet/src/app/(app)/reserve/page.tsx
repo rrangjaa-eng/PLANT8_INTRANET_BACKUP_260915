@@ -7,9 +7,10 @@ import { qs, sp, idOf } from "@/lib/form";
 import { won } from "@/lib/money";
 import { showDate } from "@/lib/dates";
 import { shownName } from "@/lib/projectCode";
-import { moveStateOf, moveUrl, statusOf } from "@/lib/reserveRules";
+import { moveStateOf, moveUrl } from "@/lib/reserveRules";
 import { cutoverDone } from "@/lib/cutover";
 import { clientSums, ledgerTotals, listReserves, manualReserveLines, orphanCounts, projectSums } from "@/lib/repo/reserve";
+import { ReserveState } from "@/components/ReserveState";
 import { SegTabs } from "@/components/SegTabs";
 import { LinkWait } from "@/components/LinkWait";
 import { Flash } from "@/components/Flash";
@@ -111,7 +112,7 @@ async function EachTab({ client, me }: { client: number; me: Awaited<ReturnType<
                 <td><Link href={`/reserve/${r.id}`}>{r.po_no || "(PO 없음)"}</Link></td>
                 <td><ProjName p={r.from} me={me} /></td>
                 <td className="n">{won(r.amount)}</td><td className="n">{won(r.used)}</td><td className="n">{won(r.planned)}</td><td className="n"><b>{won(r.left)}</b></td>
-                <td>{statusOf(r.left, r.use_n)}</td>
+                <td><ReserveState left={r.left} uses={r.use_n} /></td>
               </tr>
             ))}
             {!list.length && <tr><td colSpan={9} className="c muted">등록된 리저브가 없습니다.</td></tr>}

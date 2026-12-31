@@ -1023,6 +1023,7 @@ describe("저장한 뒤 안내를 만들다 DB 가 끊겼을 때", () => {
     const { PAYMENT_BODY } = await import("@/lib/repo/payments");
     const { ROUND_FIELD } = await import("@/lib/round");
     const n = (await exec("INSERT INTO QUOTATION_PAYMENT (pro_num, pay_money, pay_wirteid, PAY_STATUS, REQ_MANAGER) VALUES (?, '1,000', ?, 'Y', 'Y')", [proNum, staff.neo_id])).insertId;
+    await setPaymentLines(n, [await insertLine(proNum, { ...cat, price: 1000, qty: 1, days: 1, execute: 1000, company: CO }, staff.neo_id, pool())], pool());
     who.me = admin;
     const p = (await getPayment(n))!;
     const fd = new FormData();

@@ -3,7 +3,7 @@ import { dueKeep } from "@/lib/keepForm";
 import { PAY_APPROVE_TONE } from "./btnTone";
 import { showDate } from "@/lib/dates";
 import { won } from "@/lib/money";
-import { duePrefill, finishesPayment, isRejectAction, PAYMENT_ACTION_LABEL, paymentActions, type PaymentAction } from "@/lib/rules";
+import { approveBlock, duePrefill, finishesPayment, isRejectAction, PAYMENT_ACTION_LABEL, paymentActions, type PaymentAction } from "@/lib/rules";
 import type { Member } from "@/lib/roles";
 import { PAYMENT_BODY, PAYMENT_DELETE_VER, type Payment } from "@/lib/repo/payments";
 import { verOf } from "@/lib/action";
@@ -80,7 +80,7 @@ export function PaymentButtons({ me, p, back, only, compact, reasons, approveFor
             {a === "adminApprove" && dueSaved !== undefined ? (
               <PayDueField seen={dueSeenOf(p)} saved={dueSaved} wish={duePrefill(p)} approve title="지급예정일" save={{ action: savePayDue, className: size, text: "지급예정일 저장" }} />
             ) : null}
-            <ApproveButton message={`${what} ${LABEL[a]} 하시겠습니까?`} finishes={finishesPayment(a, p)} due={p.due_date} className={`${size} ${PAY_APPROVE_TONE}`} title={LABEL[a]}>{name(a)}</ApproveButton>
+            <ApproveButton off={!!approveBlock(a, p)} message={`${what} ${LABEL[a]} 하시겠습니까?`} finishes={finishesPayment(a, p)} due={p.due_date} className={`${size} ${PAY_APPROVE_TONE}`} title={LABEL[a]}>{name(a)}</ApproveButton>
           </ActionForm>
         ),
       )}

@@ -28,7 +28,7 @@ import { savesBlocked } from "../cutover";
 import { withOnceSlot } from "../once";
 import { enterSave } from "../saveGate";
 import { taxNameOf } from "../taxFormula";
-import { savedAmounts } from "../payAmount";
+import { savedAmounts, UNKNOWN } from "../payAmount";
 import { expiredSql, goneSql } from "../paymentTables";
 import { sameVer, verOf } from "../ver";
 import { putFile, removeFile } from "../fileStore";
@@ -55,7 +55,6 @@ const viewOf = (f: FileRow): FileView => ({
 const NO_PAY = "페이먼트를 찾을 수 없습니다. 그사이 삭제되었을 수 있습니다.";
 const NO_FILE = "첨부 파일을 찾을 수 없습니다. 그사이 제외되었을 수 있습니다.";
 const NO_LINES = "파일을 첨부할 항목을 찾을 수 없습니다. 실행가·페이먼트 등록 화면에서 다시 선택해 주세요.";
-const UNKNOWN = "확인할 수 없음";
 /** 저장하기 전 증빙의 변경 기록 제목 */
 const UNSAVED = "저장하지 않은 페이먼트";
 const NOT_YOURS = "등록자와 관리팀·대표만 파일을 첨부하거나 제외할 수 있습니다.";
