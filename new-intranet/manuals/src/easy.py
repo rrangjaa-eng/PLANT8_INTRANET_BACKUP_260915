@@ -15,7 +15,7 @@ CROP = {
     'request': ('request', (0, .35, 1, .825)), 'files': ('request-files', None), 'rejected': ('request-rejected', (0, 0, .584, .46)), 'request-ceo': ('request-ceo', (0, .78, 1, 1)), 'tax': ('request-tax-vat', None),
     'payments': ('payments-staff', (.276, .25, 1, 1)), 'card': ('card-new', None), 'projects': ('staff-projects', (0, .28, 1, 1)), 'projects-ceo': ('projects-ceo', (0, .28, 1, 1)), 'report': ('report', None), 'copy': ('project-copy', (0, 0, 1, .52)),
     'inbox-lead': ('inbox-lead2', None), 'viewer': ('file-viewer', (.177, 0, 1, .72)), 'reject': ('payments-lead-reject', (0, .25, 1, .82)), 'narrow': ('projects-narrow', (0, 0, 1, .87)), 'reopen': ('reopen-flash', None),
-    'calendar': ('calendar-plan', None), 'week': ('calendar-week-plan', None), 'week-ceo': ('calendar-week-ceo', None), 'add': ('calendar-add-plan', None), 'add-ceo': ('calendar-add-ceo', None),
+    'calendar': ('calendar-plan', None), 'week': ('calendar-week-plan', None), 'week-ceo': ('calendar-week-ceo', None), 'add': ('calendar-add-plan', None), 'event': ('calendar-event-plan', None), 'event-ceo': ('calendar-event-ceo', None), 'add-ceo': ('calendar-add-ceo', None),
     'ledger': ('ledger-ceo', None), 'basis': ('ledger-basis-ceo', None),
     'm2': ('m-lead1-home', None), 'm3': ('m-staff1-home', None), 'm4': ('m-staff1-menu', None), 'c1': ('m-ceo-projects', None), 'c2': ('m-ceo-home', None), 'c4': ('m-ceo-menu', None),
 }
@@ -187,7 +187,7 @@ def TOOLS(ceo):
     s += UL('모든 팀의 행사와 일정이 팀 이름과 함께 표시되고, 행사는 팀마다 색이 다릅니다.', '추가한 일정에 관련 행사를 선택하면 제목 앞에 프로젝트 번호가 자동으로 표시됩니다(예: [26001]).', '종류를 「공지」로 선택하면 모든 팀의 캘린더에 표시됩니다.') if ceo else UL('우리 팀 것은 진하게, 다른 팀 것은 이름과 팀만 흐리게 표시됩니다. 공통 프로젝트의 행사는 진하게 표시됩니다.', '내가 참여하는 다른 팀 일정도 진하게 표시됩니다.', '추가한 일정에 관련 행사를 선택하면 제목 앞에 프로젝트 번호가 자동으로 표시됩니다(예: [26001]).', '우리 팀 일정은 등록자가 아니어도 같은 팀이면 수정하고 삭제할 수 있습니다.')
     s += F('calendar-ceo' if ceo else 'calendar', '「캘린더」 탭. 노란색은 공지, 흰 바탕에 테두리가 있는 것은 추가한 일정입니다. ' + ('행사와 추가한 일정의 팀별 색은 위쪽 색 안내에서 확인합니다.' if ceo else '파란색은 우리 팀과 공통 프로젝트의 행사, 회색은 다른 팀의 행사입니다.'))
     s += F('week-ceo' if ceo else 'week', B('주별') + ' 보기. 시간이 있는 일정이 시간표에 표시됩니다.', 'half')
-    s += P('행사를 누르면 날짜와 담당 팀이 표시되는 창이 열립니다. 이 창에서 「참여 직원」을 추가하거나 제외하고 ' + B('저장') + '을 눌러 주세요. ' + B('프로젝트 보기') + '를 누르면 그 프로젝트로 이동합니다.' + ('' if ceo else ' 참여 직원은 그 프로젝트를 수정할 수 있는 사람이 변경할 수 있습니다.'))
+    s += P('행사를 누르면 날짜와 담당 팀이 표시되는 창이 열립니다. 이 창에서 「참여 직원」을 추가하거나 제외하고 ' + B('저장') + '을 눌러 주세요. ' + B('프로젝트 보기') + '를 누르면 그 프로젝트로 이동합니다.' + ('' if ceo else ' 참여 직원은 그 프로젝트를 수정할 수 있는 사람이 변경할 수 있습니다.')) + F('event-ceo' if ceo else 'event', '행사를 누르면 열리는 창.', 'slim')
     s += P(B('일정 추가') + '를 누르면 아래 창이 열립니다. 제목과 날짜만 입력하면 등록되고 시간, 관련 행사, 참여 직원, 메모는 선택입니다.') + F('add-ceo' if ceo else 'add', '「일정 추가」 창.', 'slim')
     s += '<h3>통합 검색</h3>' + P('화면 맨 위 검색 칸에 행사명, 업체, 번호, 금액 가운데 아는 것 하나를 두 글자 이상 입력하고 ' + B('검색', 'btn') + '을 누릅니다. 프로젝트, 페이먼트, 업체, 법인카드를 <b>모든 해</b>에서 한꺼번에 검색합니다. 금액은 똑같은 금액만 검색됩니다. 휴대폰에서는 아래쪽 메뉴 「전체」의 「통합 검색」을 누릅니다.') + F('search-ceo' if ceo else 'search', '통합 검색 결과. 종류마다 나누어 표시됩니다.', 'mid' if ceo else 'half')
     s += '<div class="keep"><h3>휴대폰</h3>' + P('같은 주소, 같은 아이디로 사용합니다. 표 대신 한 건씩 카드로 표시되고, 아래쪽 메뉴의 「결재·일정」에서 ' + ('바로 승인하거나 반려합니다.' if ceo else '반려된 내 페이먼트와 결재 중인 건을 봅니다. 팀장은 바로 결재할 수 있습니다.') + ' 나머지 메뉴는 「전체」에 있습니다.')

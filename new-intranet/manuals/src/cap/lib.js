@@ -49,12 +49,18 @@ async function newProject(page, v) {
   if (v.common) await page.selectOption('[name=common_project]', 'common');
   await page.fill('[name=projectname]', v.name); await page.fill('[name=start_date]', v.from); await page.fill('[name=end_date]', v.to || v.from);
   if (v.time) { await page.fill('[name=start_time]', v.time[0]); await page.fill('[name=end_time]', v.time[1]); }
-  for (const m of v.members || []) await page.selectOption('.mpick select', m);
   await page.fill('[name=place]', v.place); await page.fill('[name=targetsize]', v.target); await page.fill('[name=quotation]', String(v.pre));
   // PO 번호는 입력하거나 「없음」에 체크해야 저장된다
   if (v.po) await page.locator('[name=po_number]').first().fill(v.po); else await page.check('[name=po_gbn]');
   await sub(page, 'form.form-grid .actions button[type=submit]');
 }
+// 참여 직원은 캘린더의 행사 창에서만 넣는다(PR 146)
+async function members(page, pro, ids) {
+  await go(page, `/inbox?tab=cal&ym=2026-12&pro=${pro}`);
+  for (const m of ids) await page.selectOption('dialog[open] .mpick select', m);
+  await sub(page, 'dialog[open] button.primary');
+}
+Object.assign(module.exports, { members });
 // lines: [cate1, cate2, price, qty, days, remark, execute, company]
 async function quote(page, pro, lines) {
   await go(page, `/projects/${pro}/quotation`);

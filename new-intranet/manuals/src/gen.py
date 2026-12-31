@@ -155,6 +155,7 @@ def CAL():
               '<b>임시공휴일, 선거일, 회사 휴일은 종류를 「휴일」로 선택해 등록해 주세요.</b> 자동으로 계산되지 않는 날입니다. 모든 팀의 캘린더에 빨간색으로 표시되고, 휴일은 관리팀만 등록·수정·삭제합니다.']
     body = UL(*items) + F('calendar-admin', '「캘린더」 탭 (관리팀).')
     body += F('calendar-week-admin', '「주별」 보기.')
+    body += F('calendar-event-admin', '행사를 누르면 열리는 창. 「참여 직원」을 여기에서 추가하거나 제외합니다.', cls='half')
     body += F('calendar-add-admin', '「일정 추가」 창. 관리팀은 종류에서 「공지」와 「휴일」을 선택할 수 있습니다.', cls='half')
     return SEC('calendar', '캘린더', body)
 
