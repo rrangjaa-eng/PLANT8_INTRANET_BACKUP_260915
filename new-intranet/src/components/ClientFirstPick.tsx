@@ -28,7 +28,7 @@ export function ClientFirstPick({ name, options, empty, clients, start }: { name
   useLayoutEffect(() => {
     const el = pick();
     if (el && picked.current && el.value !== picked.current) el.value = picked.current;
-  });
+  }, [code, options, name]);
   return (
     <>
       <span ref={spot} hidden />

@@ -20,10 +20,12 @@ export function FollowMoney({ name, label, of, start }: { name: string; label: s
     const form = spot.current?.closest("form");
     if (!form) return;
     const again = () => setFrom(amountOf(form, of));
+    // 이 칸 자신의 입력에는 다시 그리지 않는다(이 이벤트는 onChange 보다 먼저 온다)
+    const typed = (e: Event) => { if ((e.target as HTMLInputElement | null)?.name === of) again(); };
     again();
-    form.addEventListener("input", again);
+    form.addEventListener("input", typed);
     window.addEventListener(REFILLED, again);
-    return () => { form.removeEventListener("input", again); window.removeEventListener(REFILLED, again); };
+    return () => { form.removeEventListener("input", typed); window.removeEventListener(REFILLED, again); };
   }, [of]);
   return (
     <label><FieldName req>{label}</FieldName>

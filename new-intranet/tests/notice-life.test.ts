@@ -18,6 +18,9 @@ import { mount } from "./runHooks";
 const src = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 
 describe("되돌리기가 붙은 안내", () => {
+  it("휴대폰에서 단추 글자가 세로로 꺾이지 않는다: 줄어드는 것은 글뿐이다", () => {
+    expect(src("src/app/globals.css")).toContain(".done-note > :not(span) { flex: none; }");
+  });
   it("누를 단추가 있으면 스스로 사라지지 않는다", () => {
     expect(src("src/components/DoneNote.tsx")).toContain('life === "on" && !act ? text : ""');
   });

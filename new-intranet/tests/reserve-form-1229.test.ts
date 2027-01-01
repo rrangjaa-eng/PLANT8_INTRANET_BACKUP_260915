@@ -43,9 +43,9 @@ it("46번: 칸 이름에 「(사용만)」을 쓰지 않고, 프로젝트와 예
 
 /** 계산서 금액 칸이 든 양식 흉내 */
 function billForm(total: string) {
-  const box = { value: total };
+  const box = { name: "total", value: total };
   const form = Object.assign(new EventTarget(), { elements: { namedItem: (n: string) => (n === "total" ? box : null) } });
-  return { type: (v: string) => { box.value = v; form.dispatchEvent(new Event("input")); }, dom: { closest: () => form } };
+  return { type: (v: string) => { box.value = v; form.dispatchEvent(Object.defineProperty(new Event("input"), "target", { value: box })); }, dom: { closest: () => form } };
 }
 it("45번: 배정액은 손대지 않은 동안 계산서 금액을 따라가고, 고친 뒤에는 그대로 둔다", () => {
   vi.stubGlobal("window", new EventTarget());
