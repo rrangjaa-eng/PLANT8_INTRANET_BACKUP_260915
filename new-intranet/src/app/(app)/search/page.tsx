@@ -74,7 +74,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
               </tr>
             ))}
           </Group>
-          <Group name="법인카드" {...found.cards} head={<><th>구분</th><th>사용일</th><th>업체</th><th>사용자</th><th className="l">행사명</th><th className="n">금액</th><th>사용 내용</th></>}>
+          <Group name="법인카드" {...found.cards} head={<><th>구분</th><th>사용일</th><th>업체</th><th>사용자</th><th className="l">행사명</th><th className="n">금액</th><th className="l">사용 내용</th></>}>
             {found.cards.list.map((c) => (
               <tr key={c.num}>
                 <td className="nowrap m-no">{kindOf(c.gubun) || "행사"}</td>

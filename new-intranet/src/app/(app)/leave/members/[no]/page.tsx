@@ -80,7 +80,7 @@ async function view(me: Member, no: number, on: boolean, q: Record<string, strin
       <div className="tbl-wrap m-cards">
         <table className="cols-leavelots">
           <ListCols of="leavelots" />
-          <thead><tr><th>부여일</th><th>구분</th><th className="n">일수</th><th>사용 기한</th><th>사유</th><th>등록</th><th>메모</th></tr></thead>
+          <thead><tr><th>부여일</th><th>구분</th><th className="n">일수</th><th>사용 기한</th><th className="l">사유</th><th>등록</th><th className="l">메모</th></tr></thead>
           <tbody>
             {waits.map((g) => (
               <tr key={g.key}>

@@ -340,7 +340,7 @@ export function ReturnedProSection({ me, box }: Pick<Ctx, "me" | "box">) {
       <div className="tbl-wrap m-cards">
         <table className="cols-backpro">
           <ListCols of="backpro" />
-          <thead><tr><th>번호</th><th>행사일</th><th className="l">행사명</th><th className="c">반려</th><th>사유</th></tr></thead>
+          <thead><tr><th>번호</th><th>행사일</th><th className="l">행사명</th><th className="c">반려</th><th className="l">사유</th></tr></thead>
           <tbody>
             {list.map((p) => (
               <tr key={p.pro_num}>

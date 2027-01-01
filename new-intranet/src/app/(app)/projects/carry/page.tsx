@@ -108,8 +108,8 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
           <ListCols of="carry" />
           <thead>
             <tr>
-              <SortTh k="code" ctx={sc} rowSpan={2}>번호</SortTh><SortTh k="name" ctx={sc} rowSpan={2} className="l">행사명</SortTh><SortTh k="date" ctx={sc} rowSpan={2}>행사일</SortTh><SortTh k="expect" ctx={sc} rowSpan={2} className="gold n">견적금액</SortTh>
-              <th colSpan={2} className="grp">계산서</th><SortTh k="reason" ctx={sc} rowSpan={2}>이월 사유</SortTh><SortTh k="advance" ctx={sc} rowSpan={2} className="gold n">이월하면 선수금</SortTh><th rowSpan={2} className="l">확인</th>
+              <SortTh k="code" ctx={sc} rowSpan={2}>번호</SortTh><SortTh k="name" ctx={sc} rowSpan={2} className="l">행사명</SortTh><SortTh k="date" ctx={sc} rowSpan={2}>행사일</SortTh><SortTh k="expect" ctx={sc} rowSpan={2} className="n">견적금액</SortTh>
+              <th colSpan={2} className="grp">계산서</th><SortTh k="reason" ctx={sc} rowSpan={2}>이월 사유</SortTh><SortTh k="advance" ctx={sc} rowSpan={2} className="n">이월하면 선수금</SortTh><th rowSpan={2} className="l">확인</th>
             </tr>
             <tr><SortTh k="issued" ctx={sc} className="n"><span className="sr grp-of">계산서 </span>발행</SortTh><SortTh k="left" ctx={sc} className="n">미발행 잔액</SortTh></tr>
           </thead>

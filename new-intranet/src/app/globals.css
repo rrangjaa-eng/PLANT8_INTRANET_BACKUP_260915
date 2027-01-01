@@ -1,102 +1,117 @@
-/* 색 조합: 사용자 결정 12-29 「처음 B안」(흰 메뉴·흰 위 띠·연한 회청 바탕·파랑 단추). 초록·빨강은 튀지 않게 회색을 섞고, 보조 단추·주의 글자·안내 띠는 12-29 23:00 결정으로 다듬었다.
+/* 색 조합: 사용자 결정 27-01-01 「먹색과 초록」(먹색 메뉴·공지 띠, 초록 표 머리·단추, 연민트 합계, 연한 회녹 바탕). 12-29 「처음 B안」 파랑을 대체했다.
+   한 색 이름을 여러 쓰임에 나눠 쓰지 않는다: 메뉴(--nav…)·표 머리(--th…)·누르는 자리(--act…)·줄 단추(--go…·--no…)·공지(--note…)는 저마다 제 이름이 있다.
    배치와 칸 크기는 옛 인트라넷(AdminLTE)에서 온 그대로다 */
 :root {
-  --bg: #e7ecf3;          /* 내용 바탕 */
+  --bg: #f0f3f2;          /* 내용 바탕 */
   --surface: #ffffff;
-  --fg: #1c2730;
-  --muted: #5a6772;
-  --line: #e4e8ec;
-  --approve: #456862;     /* 승인 단추: 흰 글씨 대비 6:1 */
+  --fg: #1f2322;
+  --muted: #626d69;
+  --line: #e6eae8;
   --top: #ffffff;         /* 위 띠 */
-  --top-logo: #ffffff;
-  --top-fg: #2a3640;      /* 위 띠 글자 */
-  --act: #2a5fb0;         /* 주 단추·고른 탭·지금 쪽. 흰 위 띠와 따로 둔다 */
-  --act-dark: #1f4a8d;    /* 주 단추에 올렸을 때 */
-  --act-soft: #e8effa;    /* 표 안 주 단추·걸린 조건·정렬한 머리의 연한 바탕 */
-  --act-text: #1f4a8d;    /* 흰 바탕 위 고른 메뉴·건 조건 수 글자 */
-  --nav: #ffffff;         /* 왼쪽 메뉴 */
-  --nav-fg: #4a5661;
-  --nav-on: #e8effa;
-  --nav-on-fg: #1f4a8d;   /* 지금 메뉴·이름 글자 */
-  --nav-line: transparent; /* 메뉴 옆선·위 띠 밑선. 선 대신 아주 옅은 그림자(--sh-top)로 가른다 */
-  --nav-over: #f0f3f7;    /* 마우스를 따라 미끄러지는 메뉴 표시 */
+  --top-fg: #313634;      /* 위 띠 글자 */
+  --act: #016f57;         /* 누르는 자리의 초록: 주 단추·체크 칸·지금 쪽·적고 있는 칸·오늘. 왼쪽 메뉴·표 머리·공지 띠는 아래 제 이름이 따로 있다 */
+  --act-dark: #383d3b;    /* 짙은 글자(금액·정렬한 머리·이름), 주 단추에 올렸을 때의 바탕 */
+  --act-soft: #ecf2ef;    /* 표 안 주 단추·걸린 조건·정렬한 머리의 연한 바탕 */
+  --act-text: #404543;    /* 흰 바탕 위 고른 메뉴·건 조건 수 글자 */
+  /* 표 안에서 일을 시키는 단추: 평소는 가라앉히고, 올리거나 초점이 오면 제 색(사용자 결정 01-01 17:08~17:15) */
+  --go: #cbe9dd;          /* 승인, 실행가·페이먼트 등록 */
+  --go-fg: #06382c;
+  --go-over: #9ee8cb;     /* 실행가·페이먼트 등록에 올렸을 때. 승인은 --act */
+  --no: #f6e3e4;          /* 반려 */
+  --no-fg: #963a3d;
+  --no-over: #a84042;
+  --nav: #1a1e1c;         /* 왼쪽 메뉴(먹색). 사용자 결정 01-01 16:52 「메뉴 먹색, 나머지 초록」 */
+  --nav-fg: #cad3d0;
+  --nav-on: #016f57;      /* 지금 메뉴 */
+  --nav-on-fg: #ffffff;   /* 지금 메뉴·이름 글자 */
+  --nav-line: rgba(255,255,255,.14); /* 메뉴 안에서 묶음을 가르는 선 */
+  --nav-over: rgba(255,255,255,.07); /* 마우스를 따라 미끄러지는 메뉴 표시 */
+  --nav-sub: #91aea3;     /* 메뉴 그림·묶음 이름 */
+  --nav-on-icon: #c3fae4; /* 지금 메뉴의 그림 */
+  --nav-tip: #363b39;     /* 접힌 메뉴에서 옆으로 나오는 이름표 */
+  --nav-me: #eef3f1;      /* 메뉴 위 이름 첫 글자의 바탕 */
+  --nav-me-fg: #222625;
+  --note: #1a1e1c;        /* 공지 띠: 메뉴와 같은 먹색 */
+  --note-tag: #9ee8cb;    /* 공지 이름표 */
+  --note-tag-fg: #1d211f;
   --count: #96505a;       /* 메뉴의 건수 바탕 */
-  --accent: #2a5fb0;
-  --link: #2a5fb0;        /* 링크 */
-  --th: #ffffff;          /* 기본 표 머리 */
-  --th-fg: #43505b;       /* 표 머리 글자 */
-  --th-line: #d9e0e8;     /* 표 머리 밑선 */
-  --th-cyan: #ffffff;     /* 페이먼트·법카 표 머리 */
-  --th-gold: #ffffff;     /* 금액 머리 */
-  --th-gold-fg: #43505b;
-  --total: #e8effa;       /* 합계 줄 */
-  --total-gold: #dce7f8;  /* 합계 줄 금액 칸 */
-  --done-row: #f6f7f8;    /* 끝난 줄 */
-  --ok-soft: #eef3f3;
-  --bad: #96505a;         /* 반려·승인리셋 */
-  --bad-soft: #f8eef0;
-  --bad-text: #96505a;    /* 오류·손해 글자 */
-  --warn: #14466f;        /* 주의 글자(저장 전·미저장·조정). 갈색을 쓰지 않는다 */
+  --accent: #016f57;
+  --link: #424745;        /* 링크 */
+  --th: #016f57;          /* 표 머리(초록 바탕에 흰 글자) */
+  --th-fg: #ffffff;       /* 표 머리 글자 */
+  --th-sub: #d7efe6;      /* 표 머리의 둘째 줄 글자 */
+  --th-on: #015846;       /* 정렬한 머리·머리에 올렸을 때 */
+  --th-side: #4d625a;     /* 줄 앞의 머리·달력 요일 글자 */
+  --th-soft: #e4f4ed;     /* 상자 안 작은 표(홈·결재란·연차 서류)의 머리 */
+  --th-soft-fg: #1a1e1c;
+  --th-line: #ced5d3;     /* 표 머리 밑선 */
+  --total: #e4f4ed;       /* 합계 줄 */
+  --total-fg: #262a28;    /* 합계 줄 글자 */
+  --done-row: #f7f8f8;    /* 끝난 줄 */
+  --ok-soft: #e4f4ed;
+  --bad: #ae4546;         /* 반려·승인리셋 */
+  --bad-soft: #faeff1;    /* 반려된 줄 바탕·오류 띠 */
+  --bad-text: #a84042;    /* 오류·손해 글자 */
+  --warn: #303533;        /* 주의 글자(저장 전·미저장·조정). 색이 아니라 굵기로 가른다 */
   --warn-soft: #fdf5e3;   /* 안내 띠(시험 기간·이월·막힌 까닭). 사용자 결정 12-29 23:15 「B안 색」 */
-  --tag: #dbe5ef;         /* 「조정」 표시 바탕 */
+  --tag: #e0e5e3;         /* 「조정」 표시 바탕 */
   --clash: #fdf5e3;       /* 두 사람이 다르게 고친 칸. 안내 글이 「노란색」이라 부르므로 주의 색과 따로 둔다 */
   --clash-line: #875300;
   --home: #ece8f6;        /* 캘린더의 재택: 근무하는 날이라 연차·휴가의 초록과 나눈다 */
-  --home-text: #56478a;
-  --note-bad: #5a6772;    /* 맨 아래 「가져오기가 멈췄습니다」 */
+  --home-text: #3d4240;
+  --note-bad: #616664;    /* 맨 아래 「가져오기가 멈췄습니다」 */
   /* 역할별 색: 화면 규칙은 색을 직접 적지 않고 여기 이름만 쓴다(tests/colors-1229.test.ts 가 검사). 색 조합을 바꿀 때는 이 묶음만 고친다 */
-  --ink: #1c2730;         /* 표·입력 칸 글자 */
+  --ink: #171b1a;         /* 표·입력 칸 글자 */
   --on-fill: #ffffff;     /* 진한 바탕 위 글자 */
-  --faint: #66727c;       /* 빈칸 표시·삭제 그림 */
-  --info: #1f4a8d;        /* 알려 주는 상태(이월·공통) */
-  --ok-text: #456862;     /* 승인·이익 글자 */
-  --done-link: #53606a;   /* 끝난 항목의 링크 */
-  --title: #0b131a;       /* 화면 제목 */
-  --soft: #f5f7fa;        /* 상자 안의 묶음 바탕 */
+  --faint: #6d7170;       /* 빈칸 표시·삭제 그림 */
+  --info: #373c3a;        /* 알려 주는 상태(이월·공통) */
+  --ok-text: #2c6a55;     /* 승인·이익 글자 */
+  --done-link: #5a5f5d;   /* 끝난 항목의 링크 */
+  --title: #131716;       /* 화면 제목 */
+  --soft: #f7f8f8;        /* 상자 안의 묶음 바탕 */
   --field: #ffffff;       /* 고칠 수 있는 칸: 흰 바탕에 가는 선(사용자 결정 12-30 「13 검색 칸」, 12-29 연한 면 대체) */
-  --field-edge: #bfcad6;  /* 고칠 수 있는 칸의 선 */
-  --field-set: #f3f7fd;   /* 조건을 넣은 검색 칸 */
-  --field-on: #2a5fb0;    /* 고칠 수 있는 칸에 올렸을 때 선 */
-  --cell-edge: #d3dbe4;   /* 실행가 표 안 칸의 선: 줄마다 되풀이되므로 양식의 칸보다 옅게 */
-  --cell-on: #9fb3cd;     /* 마우스를 올린 줄의 칸 선 */
-  --check-edge: #a9b6c2;  /* 비어 있는 체크 칸의 선 */
-  --field-line: #c9d1d8;  /* 작은 단추·창의 선 */
+  --field-edge: #d0d6d4;  /* 고칠 수 있는 칸의 선 */
+  --field-set: #ffffff;   /* 조건을 넣은 검색 칸 */
+  --field-on: #016f57;    /* 고칠 수 있는 칸에 올렸을 때 선 */
+  --cell-edge: #d7dbd9;   /* 실행가 표 안 칸의 선: 줄마다 되풀이되므로 양식의 칸보다 옅게 */
+  --cell-on: #a9b4b0;     /* 마우스를 올린 줄의 칸 선 */
+  --check-edge: #b0b6b3;  /* 비어 있는 체크 칸의 선 */
+  --field-line: #d2d8d6;  /* 작은 단추·창의 선 */
   --btn: #ffffff;         /* 보조 단추. 회색 면은 막힌 단추로 보여 흰 바탕에 선과 옅은 그림자(--sh-lift)를 두른다 */
-  --btn-line: #c3ccd4;    /* 단추처럼 누르는 표시·위 띠 찾기 단추의 선. 보통 단추의 선은 --sh-lift 에 들어 있다 */
-  --btn-line-in: #a6b2bc; /* 입력 칸 사이에 놓인 단추의 선(칸 선보다 진해야 단추로 보인다) */
+  --btn-line: #c8ccca;    /* 단추처럼 누르는 표시·위 띠 찾기 단추의 선. 보통 단추의 선은 --sh-lift 에 들어 있다 */
+  --btn-line-in: #a4aaa7; /* 입력 칸 사이에 놓인 단추의 선(칸 선보다 진해야 단추로 보인다) */
   --btn-m: #ffffff;       /* 휴대폰의 보조 단추 */
   --off-bg: #f3f5f6;      /* 고칠 수 없는 칸·막힌 단추 바탕 */
-  --off-fg: #66727c;      /* 막힌 단추 글자 */
-  --pick: #fdf5e3;        /* 지금 고치거나 고른 자리 */
-  --pick-soft: #e8effa;   /* 새 항목·끌고 있는 자리 */
-  --row-on: rgba(42,95,176,.07); /* 마우스를 올린 줄에 덧씌우는 색 */
-  --stage: #4a4f55;       /* 파일 보기 창 바탕 */
-  --check: #d8dce0;       /* 투명한 사진 뒤 바둑무늬 */
-  --rest: #dbe2e9;        /* 수익률 선의 남은 자리 */
-  --bone: #e6ebf1;        /* 불러오는 동안 글자 자리 */
-  --bone-on: #f4f7fa;
-  --login: #dfe7f1;       /* 로그인 화면 바탕 */
-  --group: #f5f8fc;       /* 양식 안 묶음(계산서 발행)의 바탕. 한 화면에 한 곳만 깐다 */
-  --use: #eef4fc;         /* 법인카드 등록의 사용 카드~「항목 추가」 칸(사용자 결정 12-30 23:56) */
-  --use-line: #d5e2f3;
-  --put: #f8fafd;         /* 증빙을 끌어다 놓는 칸 */
-  --put-line: #b4c6e0;
-  --put-mark: #e3ecf9;    /* 증빙 칸의 클립 그림 바탕 */
+  --off-fg: #666b69;      /* 막힌 단추 글자 */
+  --pick: #ecf2ef;        /* 지금 고치거나 고른 자리 */
+  --pick-soft: #ecf2ef;   /* 새 항목·끌고 있는 자리 */
+  --row-on: rgba(40,45,43,.04);      /* 마우스를 올린 줄 */
+  --stage: #4d4f4e;       /* 파일 보기 창 바탕 */
+  --check: #dadcdb;       /* 투명한 사진 뒤 바둑무늬 */
+  --bone: #e9ebea;        /* 불러오는 동안 글자 자리 */
+  --bone-on: #f6f7f6;
+  --login: linear-gradient(165deg, #f1f4f3, #d3dcd8); /* 로그인 화면 바탕(사용자 결정 01-01 17:10 밝은 회색) */
+  --group: #f7f8f8;       /* 양식 안 묶음(계산서 발행)의 바탕. 한 화면에 한 곳만 깐다 */
+  --use: #f7f8f8;         /* 법인카드 등록의 사용 카드~「항목 추가」 칸(사용자 결정 12-30 23:56) */
+  --use-line: #dce2e0;
+  --put: #f7f8f8;         /* 증빙을 끌어다 놓는 칸 */
+  --put-line: #bdc7c3;
+  --put-mark: #e7ecea;    /* 증빙 칸의 클립 그림 바탕 */
   --note-bar: #ecd9a0;    /* 휴대폰 달력의 가는 공지 막대: 공지 바탕(--warn-soft)이 가늘면 안 보여 진하게 */
-  /* 캘린더의 팀 색(바탕·글자). 관리팀·대표 화면에서 시스템 설정 「팀 목록」의 차례로 쓴다(calendarRules.teamTone). 6~8은 1~3을 진하게 한 것 */
-  --team-1: #c4d5fa; --team-1-on: #1f4482; /* 파랑 */
-  --team-2: #f7ced9; --team-2-on: #6d3344; /* 분홍 */
-  --team-3: #a9e0d8; --team-3-on: #17504c; /* 청록 */
-  --team-4: #dbe9a6; --team-4-on: #46531c; /* 연두 */
-  --team-5: #ade0f7; --team-5-on: #154d69; /* 하늘 */
-  --team-6: #93b3ea; --team-6-on: #142f5f;
-  --team-7: #e6a5b7; --team-7-on: #522333;
-  --team-8: #aecb72; --team-8-on: #33450f;
-  --team-m: #c9cfd6; --team-m-on: #363e47; /* 대표·관리팀 */
+  /* 캘린더의 팀 색(바탕·글자). 관리팀·대표 화면에서 시스템 설정 「팀 목록」의 차례로 쓴다(calendarRules.teamTone). 모두 같은 옅기라 팀이 늘어도 한 색만 튀지 않는다(사용자 결정 01-01 17:13) */
+  --team-1: #c9f1e1; --team-1-on: #02473a; /* 민트: 기획팀 캘린더의 행사 색과 같다 */
+  --team-2: #cfe5f7; --team-2-on: #17486b; /* 하늘 */
+  --team-3: #f5dbe3; --team-3-on: #76304a; /* 분홍 */
+  --team-4: #e3efc2; --team-4-on: #43541a; /* 연두 */
+  --team-5: #dbdff9; --team-5-on: #394187; /* 남보라 */
+  --team-6: #bfe6ea; --team-6-on: #0f4d56; /* 청록 */
+  --team-7: #e9dcf3; --team-7-on: #573670; /* 보라 */
+  --team-8: #bcd4ee; --team-8-on: #1d3f6b; /* 파랑 */
+  --team-m: #dde2e0; --team-m-on: #3d4441; /* 대표·관리팀 */
   --team-x: #f3f5f6; --team-x-on: #4d5963; /* 팀 없음, 목록에서 뺀 팀 */
-  --stamp: #b8433a;       /* 결재란 도장(화면·종이 같은 색) */
+  --stamp: #943838;       /* 결재란 도장(화면·종이 같은 색) */
   /* 표 줄 밑선(화면에는 세로선이 없다). 입력 표는 아래 .lines-tbl 묶음에서 한 단계 진하게. 종이는 @media print 에서 격자 색으로 되돌린다 */
-  --cell: #edf0f4; --cell-th: transparent; --cell-grp: #e6ebf0; --cell-total: transparent; --cell-done: #edf0f4;
+  --cell: #eff0ef; --cell-th: transparent; --cell-grp: #e8ebea; --cell-total: transparent; --cell-done: #eff0ef;
   --cell-in: #e4e8ec;
   /* 안쪽 여백: 단추 크기는 여기 네 가지뿐이다 */
   --pad-btn: 3px 12px;    /* 보통 단추 */
@@ -104,12 +119,12 @@
   --pad-btn-m: 0 6px;     /* 표 안 단추(.mini) */
   --pad-touch: 8px 14px;  /* 손가락으로 누르는 단추 */
   --pad-band: 8px 12px;   /* 안내 띠·테두리 상자 */
-  --r-s: 4px;             /* 표 안 작은 것 */
+  --r-s: 5px;             /* 표 안 작은 것 */
   --r-bar: 6px;           /* 캘린더 막대 */
-  --r: 8px;               /* 단추·입력 칸·안내 띠 */
-  --r-in: 11px;           /* 상자 안의 묶음·메뉴·합계 줄·탭 틀·로그인 칸 */
+  --r: 7px;               /* 단추·입력 칸·안내 띠 */
+  --r-in: 9px;            /* 상자 안의 묶음·메뉴·합계 줄·탭 틀·로그인 칸 */
   --r-pop: 13px;          /* 단추 옆에 뜨는 창·휴대폰 단추 */
-  --r2: 16px;             /* 상자·작은 창·휴대폰 카드 */
+  --r2: 14px;             /* 상자·작은 창·휴대폰 카드 */
   --r3: 20px;             /* 휴대폰에서 아래에서 올라오는 창 */
   --r-pill: 999px;        /* 건수·알약 단추 */
   --r-doc: 5pt;           /* 인쇄 문서의 세부사항 상자 */
@@ -131,20 +146,17 @@
   --l-tight: 1.25;        /* 두 줄이 될 수 있는 단추·제목 */
   --l-text: 1.6;          /* 여러 줄로 읽는 글 */
   /* 그림자 */
-  --tone: 28,58,104;                       /* 그림자 색(남빛). 검정 그림자는 흰 상자 둘레가 때 묻은 듯 보인다 */
-  --sh-box: 0 0 0 1px rgba(var(--tone),.05), 0 1px 2px rgba(var(--tone),.07), 0 4px 10px -3px rgba(var(--tone),.13); /* 내용 상자·휴대폰 카드. 넓게 번지면 떠다니는 듯 보여 옅은 가장자리 선과 짧은 그림자만(사용자 결정 12-30 23:50) */
-  --sh-field: inset 0 1px 2px rgba(var(--tone),.09), 0 1px 0 var(--surface); /* 고칠 수 있는 칸: 살짝 파인 느낌(사용자 결정 12-30 「도톰한 칸」) */
-  --sh-cell: inset 0 1px 2px rgba(var(--tone),.07); /* 실행가 표 안 칸 */
-  --sh-lift: 0 0 0 1px rgba(var(--tone),.11), 0 1px 2px rgba(var(--tone),.14), 0 3px 7px -1px rgba(var(--tone),.13); /* 누를 수 있는 보조 단추(선 포함) */
+  --tone: 40,45,43;       /* 그림자 색(먹빛) */
+  --sh-box: 0 0 0 1px rgba(var(--tone),.08), 0 2px 6px -2px rgba(var(--tone),.13); /* 내용 상자·휴대폰 카드. 넓게 번지면 떠다니는 듯 보여 옅은 가장자리 선과 짧은 그림자만(사용자 결정 12-30 23:50) */
+  --sh-field: inset 0 2px 4px rgba(var(--tone),.03); /* 고칠 수 있는 칸: 살짝 파인 느낌(사용자 결정 12-30 「도톰한 칸」) */
+  --sh-cell: none;        /* 실행가 표 안 칸 */
+  --sh-lift: 0 0 0 1px rgba(var(--tone),.23), 0 1px 2px rgba(var(--tone),.07); /* 누를 수 있는 보조 단추(선 포함) */
   --sh-over: 0 0 0 1px rgba(var(--tone),.15), 0 2px 3px rgba(var(--tone),.1), 0 7px 14px -4px rgba(var(--tone),.2); /* 단추에 올렸을 때 */
   --sh-press: 0 0 0 1px rgba(var(--tone),.2), inset 0 1px 3px rgba(var(--tone),.16); /* 누르는 동안 */
-  --sh-main: inset 0 1px 0 rgba(255,255,255,.18), 0 1px 2px rgba(var(--tone),.22), 0 2px 5px -2px rgba(var(--tone),.28); /* 주 단추. 제 색으로 번지는 그림자는 이것만 떠 보여 다른 단추와 같은 색의 짧은 그림자로(사용자 지적 12-31) */
-  --sh-ok: inset 0 1px 0 rgba(255,255,255,.16), 0 1px 2px rgba(var(--tone),.2), 0 2px 4px -2px rgba(var(--tone),.24); /* 승인 단추 */
-  --sh-danger: 0 0 0 1px color-mix(in srgb, var(--bad-text) 45%, transparent), 0 1px 2px rgba(var(--tone),.08); /* 위험 단추(붉은 선 포함) */
+  --sh-main: 0 1px 2px rgba(var(--tone),.3); /* 주 단추. 볼록해 보이지 않게 짧은 그림자 한 겹(사용자 결정 01-01 15:49) */
   --sh-focus: 0 0 0 4px color-mix(in srgb, var(--act) 16%, transparent); /* 적고 있는 칸 */
-  --sh-nav: 0 0 0 1px rgba(var(--tone),.06), 0 1px 2px rgba(var(--tone),.12); /* 고른 메뉴: 볼록해 보이지 않게 한 겹만(사용자 결정 12-30 20:31) */
   --sh-today: 0 1px 2px rgba(var(--tone),.3); /* 캘린더의 오늘 날짜 */
-  --sh-top: 0 1px 0 rgba(var(--tone),.09); /* 위 띠 밑 */
+  --sh-top: 0 1px 0 rgba(var(--tone),.12); /* 위 띠 밑 */
   --sh-tab: 0 -1px 0 rgba(var(--tone),.05), 0 -10px 26px -8px rgba(var(--tone),.2); /* 휴대폰 아래쪽 메뉴 */
   --sh-seg: inset 0 1px 3px rgba(var(--tone),.1); /* 탭 틀 */
   --sh-tap: 0 0 0 2px var(--act);          /* 누르고 있는 휴대폰 카드 */
@@ -157,13 +169,13 @@
   --ease: cubic-bezier(.2,.7,.2,1);        /* 움직임: 빠르게 나가 부드럽게 멈춘다. 움직임을 줄인 기기에서는 맨 아래 규칙이 모두 끈다 */
   /* 겹치는 순서: 뒤에 적은 것이 위에 보인다 */
   --z-cell: 1; --z-head: 5; --z-stick: 15; --z-pop: 20; --z-rail: 30; --z-top: 40; --z-bar: 50; --z-over: 60; --z-over2: 61; --z-why: 70; --z-win: 100;
-  --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%232a5fb0' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1 1 4 4 4-4'/%3E%3C/svg%3E");
-  --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='8' fill='none' stroke='%232a5fb0' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 4l2.8 3L9 1'/%3E%3C/svg%3E"); /* 펼침 목록에서 지금 선택된 항목 */
-  --day: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%232a5fb0' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='3' width='12' height='11' rx='2.5'/%3E%3Cpath d='M2 6.7h12M5.3 1.6v2.6M10.7 1.6v2.6'/%3E%3C/svg%3E"); /* 날짜 칸 */
-  --clock: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%232a5fb0' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M8 4.6V8l2.3 1.5'/%3E%3C/svg%3E"); /* 시간 칸 */
+  --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23016f57' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1 1 4 4 4-4'/%3E%3C/svg%3E");
+  --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='8' fill='none' stroke='%23016f57' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 4l2.8 3L9 1'/%3E%3C/svg%3E"); /* 펼침 목록에서 지금 선택된 항목 */
+  --day: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23016f57' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='3' width='12' height='11' rx='2.5'/%3E%3Cpath d='M2 6.7h12M5.3 1.6v2.6M10.7 1.6v2.6'/%3E%3C/svg%3E"); /* 날짜 칸 */
+  --clock: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23016f57' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M8 4.6V8l2.3 1.5'/%3E%3C/svg%3E"); /* 시간 칸 */
   --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.6 8.3 3 3 5.8-6.4'/%3E%3C/svg%3E"); /* 체크 칸 */
   --dash: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8h8' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"); /* 일부만 고른 「모두 선택」 */
-  --clip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%232a5fb0' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m13 7.4-5.3 5.3a3.2 3.2 0 0 1-4.5-4.5l5.5-5.5a2.1 2.1 0 0 1 3 3l-5.4 5.4a1 1 0 0 1-1.5-1.5L9.6 4.8'/%3E%3C/svg%3E"); /* 증빙 칸 */
+  --clip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23016f57' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m13 7.4-5.3 5.3a3.2 3.2 0 0 1-4.5-4.5l5.5-5.5a2.1 2.1 0 0 1 3 3l-5.4 5.4a1 1 0 0 1-1.5-1.5L9.6 4.8'/%3E%3C/svg%3E"); /* 증빙 칸 */
   --font: "Pretendard Variable", Pretendard, "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", sans-serif;
   --mono: ui-monospace, Consolas, monospace;
   /* 크기: 여러 규칙이 같이 맞춰야 하는 길이는 여기 한 곳(한 곳만 고치면 짝이 어긋나던 숫자) */
@@ -191,30 +203,32 @@ h2 { font-size: var(--f-m); margin: 0 0 8px; }
 .shell { --rail: var(--rail-wide); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: var(--top-h) 1fr; min-height: 100vh; }
 .shell[data-rail="mini"] { --rail: var(--rail-mini); }
 .topbar { grid-column: 1 / -1; display: grid; grid-template-columns: var(--rail) 1fr; height: var(--top-h); position: relative; z-index: var(--z-cell); box-shadow: var(--sh-top); }
-.topbar .logo { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--top-logo); color: var(--act-dark); box-shadow: inset -1px 0 var(--nav-line); font-size: var(--f-num); font-weight: 700; line-height: var(--top-h); text-align: center; letter-spacing: .5px; }
+.topbar .logo { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--nav); color: var(--nav-on-fg); font-size: var(--f-num); font-weight: 700; line-height: var(--top-h); text-align: center; letter-spacing: .5px; }
 .topbar .logo:hover { text-decoration: none; }
 /* 회사 로고(SiteLogo): 비율은 그대로 두고 자리마다 넘지 않을 폭·높이만 정한다 */
 .site-logo { width: auto; height: auto; max-width: 100%; vertical-align: middle; }
-.topbar .site-logo { max-width: 136px; max-height: calc(var(--top-h) - 18px); }
-.login .site-logo { max-width: 180px; max-height: 64px; min-width: 0; }
+.topbar .site-logo { max-width: 122px; max-height: calc(var(--top-h) - 18px); }
+.login .site-logo { max-width: 136px; max-height: 64px; min-width: 0; }
 .logo-view .site-logo { max-width: min(340px, 100%); max-height: 80px; }
 .shell[data-rail="mini"] .topbar .logo .site-logo, .shell[data-rail="mini"] .topbar .logo .site-name { opacity: 0; } /* 접힌 메뉴에는 아무것도 보이지 않는다. 첫 화면으로 가는 링크와 화면 읽기의 이름은 남긴다 */
-.topbar .bar { background: var(--top); color: var(--top-fg); box-shadow: inset 0 -1px var(--nav-line); display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 0 16px 0 0; font-size: var(--f-body); }
+.topbar .bar { background: var(--top); color: var(--top-fg); display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 0 16px 0 0; font-size: var(--f-body); }
 .topbar .bar .rail-toggle { margin-right: auto; height: var(--top-h); width: 46px; padding: 0; display: grid; place-items: center; }
-.topbar .bar .rail-toggle:hover { background: var(--nav-on); text-decoration: none; }
+.topbar .bar .rail-toggle:hover { background: var(--act-soft); text-decoration: none; }
 .topbar .bar button { background: none; border: 0; color: var(--top-fg); cursor: pointer; font: inherit; padding: 4px 6px; }
 .topbar .bar button:hover { text-decoration: underline; }
 .topbar .bar .who .short { display: none; }
 /* 상자의 넓은 그림자가 왼쪽 메뉴 위로 번지지 않게 메뉴를 위에 둔다. .main 을 자르면(overflow) 넓은 목록 표를 인쇄할 때 종이 폭에 맞춰 줄지 않고 오른쪽 칸이 잘린다 */
-.nav { position: relative; z-index: var(--z-rail); background: var(--nav); color: var(--nav-fg); box-shadow: inset -1px 0 var(--nav-line); }
+.nav { position: relative; z-index: var(--z-rail); background: var(--nav); color: var(--nav-fg); }
 .nav .user-panel { display: flex; align-items: center; gap: 12px; padding: 10px; color: var(--nav-on-fg); font-size: var(--f-lead); }
 .nav .menu { position: relative; list-style: none; margin: 0; padding: 0 8px; }
 .nav .menu a { display: flex; align-items: center; gap: 10px; color: var(--nav-fg); padding: 10px 6px 10px 10px; font-size: var(--f-body); border-radius: var(--r-in); }
 .nav .menu a:hover { color: var(--nav-on-fg); text-decoration: none; }
-/* 고른 메뉴는 평평한 연파랑 한 색: 색 번짐·광택을 주면 볼록해 보인다 */
-.nav .menu li.on a { color: var(--nav-on-fg); background: var(--nav-on); font-weight: 700; box-shadow: var(--sh-nav); }
+/* 고른 메뉴는 평평한 초록 한 색: 색 번짐·광택·그림자를 주면 볼록해 보인다 */
+.nav .menu li.on a { color: var(--nav-on-fg); background: var(--nav-on); font-weight: 700; }
 .nav .menu li { position: relative; margin: 2px 0; }
-.nav .menu li.on .icon { background: var(--act); color: var(--on-fill); box-sizing: content-box; padding: 5px; margin: -5px; border-radius: var(--r); }
+.nav :is(.menu, .manual-link) .icon { color: var(--nav-sub); }
+.nav .menu li.on .icon { color: var(--nav-on-icon); }
+.nav :is(a, button):focus-visible { outline-color: var(--nav-on-fg); } /* 초록 초점 테는 먹색 위에서 잘 보이지 않는다 */
 /* 마우스를 올린 메뉴로 미끄러지는 바탕(NavLinks). 자리(--y)와 높이(--h)는 NavLinks 가 잰다 */
 .nav .menu .glide { position: absolute; left: 8px; right: 8px; top: 0; height: var(--h, 38px); margin: 0; border-radius: var(--r-in); background: var(--nav-over); opacity: 0; transform: translateY(var(--y, 0)); pointer-events: none; transition: opacity .2s; }
 .nav .menu .glide.show { opacity: 1; }
@@ -227,13 +241,14 @@ h2 { font-size: var(--f-m); margin: 0 0 8px; }
 /* 접힌 메뉴의 이름은 눈에만 숨긴다(.sr 규칙과 한 묶음): 화면 읽기는 그림 단추의 이름을 읽어야 한다 */
 /* 접은 상태에서 아이콘에 올리면 옛 인트라넷처럼 이름이 옆으로 나온다 */
 .shell[data-rail="mini"] .nav .menu li:hover .label,
-.shell[data-rail="mini"] .nav .menu a:focus-visible .label { position: absolute; left: calc(var(--rail-mini) - 8px); top: 0; z-index: var(--z-rail); height: 100%; display: flex; align-items: center; padding: 0 14px; white-space: nowrap; background: var(--nav-on); color: var(--nav-on-fg); border-radius: 0 var(--r-s) var(--r-s) 0; box-shadow: var(--sh-pop); }
+.shell[data-rail="mini"] .nav .menu a:focus-visible .label { position: absolute; left: calc(var(--rail-mini) - 8px); top: 0; z-index: var(--z-rail); height: 100%; display: flex; align-items: center; padding: 0 14px; white-space: nowrap; background: var(--nav-tip); color: var(--nav-on-fg); border-radius: 0 var(--r-s) var(--r-s) 0; box-shadow: var(--sh-pop); }
 .shell[data-rail="mini"] .nav .menu .label::before { content: ""; position: absolute; right: 100%; top: 0; bottom: 0; width: 10px; } /* 메뉴와 이름표 사이 빈틈: 마우스가 지나는 동안 이름표가 사라지지 않게 */
 /* 메뉴 그림(components/Icon.tsx): 선 모양은 여기 한 곳, 자리마다 크기만 다르다 */
 .icon { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .rail-toggle .icon { width: 18px; height: 18px; }
 /* 이름 첫 글자: 사람 그림은 사진을 넣는 자리로 보였다(사용자 결정 12-30) */
 .avatar { display: grid; place-items: center; width: 45px; aspect-ratio: 1; border-radius: 50%; flex: none; background: var(--act-soft); color: var(--act-dark); font-size: var(--f-title); font-weight: 700; line-height: 1; }
+.nav .avatar { background: var(--nav-me); color: var(--nav-me-fg); }
 .topbar .avatar { width: 25px; font-size: var(--f-sub); }
 .main { padding: 15px; min-width: 0; }
 .main > .box { background: var(--surface); border-radius: var(--r2); box-shadow: var(--sh-box); padding: 15px 10px 30px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -244,7 +259,7 @@ h2 { font-size: var(--f-m); margin: 0 0 8px; }
 @media screen and (min-width: 761px) { .panel table { background: var(--surface); } } /* 회색 묶음 안의 표도 흰 바탕: 아니면 머리만 흰 띠로 뜬다 */
 .filters { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: flex-end; background: none; border-radius: 0; padding: 0; }
 .filters label { display: flex; flex-direction: column; gap: 1px; font-size: var(--f-body); color: var(--muted); }
-/* 걸린 검색 조건: 검색한 값이 들어 있는 칸만 연한 파랑. 서버가 적어 보낸 값(value·selected)을 보므로 적는 중에는 바뀌지 않는다.
+/* 걸린 검색 조건: 검색한 값이 들어 있는 칸만 연한 회녹색. 서버가 적어 보낸 값(value·selected)을 보므로 적는 중에는 바뀌지 않는다.
    연도·상태·기준처럼 늘 하나를 고르고 있는 칸은 뺀다 */
 form.filters :is(input:not([type=checkbox], [type=hidden])[value]:not([value=""]), select:not([name$=year], [name=state], [name=date_type], [name=kind]:has(option[value=all][selected])):has(option[selected]:not(:first-child))) { background-color: var(--field-set); border-color: var(--act); box-shadow: inset 0 0 0 .5px var(--act); color: var(--act-dark); font-weight: 600; }
 .filters label { transition: color .18s; }
@@ -267,6 +282,7 @@ input[type=checkbox], input[type=radio] { height: auto; }
   input[type=checkbox] { appearance: none; flex: none; width: 16px; height: 16px; min-height: 0; margin: 0 3px; padding: 0; border: 1.5px solid var(--check-edge); border-radius: var(--r-s); background: var(--field); vertical-align: -3px; }
   input[type=checkbox]:not(:disabled):hover { border-color: var(--act); }
   input[type=checkbox]:checked { background: var(--act) var(--mark) center / 100% no-repeat; border-color: var(--act); }
+  thead input[type=checkbox]:is(:checked, :indeterminate) { border-color: var(--on-fill); } /* 초록 머리 위에서도 칸이 보이게 */
   input[type=checkbox]:indeterminate { background: var(--act) var(--dash) center / 100% no-repeat; border-color: var(--act); }
   input[type=checkbox]:disabled { opacity: .55; }
   input[type=checkbox]:disabled:not(:checked, :indeterminate) { background: var(--off-bg); border-color: var(--check-edge); }
@@ -276,26 +292,30 @@ input[type=checkbox], input[type=radio] { height: auto; }
 .req { color: var(--act); font-weight: 800; }
 .opt { color: var(--faint); font-weight: 400; }
 input:is([type=checkbox], [type=radio]):focus, button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-/* 적고 있는 칸: 파란 선과 옅은 테. 색을 강제로 바꾸는 화면(고대비)에서는 그림자가 사라지므로 투명한 외곽선을 남긴다 */
+/* 적고 있는 칸: 초록 선과 옅은 테. 색을 강제로 바꾸는 화면(고대비)에서는 그림자가 사라지므로 투명한 외곽선을 남긴다 */
 :is(input:not([type=checkbox], [type=radio]), select, textarea):focus, select[aria-expanded=true] { outline: 2px solid transparent; border-color: var(--act); box-shadow: var(--sh-focus); }
 input.num { text-align: right; font-variant-numeric: tabular-nums; }
 
-/* 버튼은 네 가지다: 보조(흰 바탕), 주(파랑), 승인(초록), 위험(흰 바탕·붉은 선). 선과 떠 있는 느낌은 그림자 이름(--sh-*) 하나로 준다(사용자 결정 12-30 「B 떠 있는 층」). 표 안의 주 단추는 줄마다 되풀이되므로 연한 파랑이다(저장만 진하게).
+/* 버튼은 네 가지다: 보조(흰 바탕), 주(초록), 승인·바로가기(평소 민트, 올리면 초록), 위험(평소 연분홍, 올리면 붉은색). 선과 떠 있는 느낌은 그림자 이름(--sh-*) 하나로 준다(사용자 결정 12-30 「B 떠 있는 층」). 표 안의 주 단추는 줄마다 되풀이되므로 연한 파랑이다(저장만 진하게).
    예전엔 회색·검정·남색·청록·초록·분홍·빨강 테두리·로그인 청록까지 8색이라 같은 줄 버튼이 제각각이었다.
    색 이름 클래스(ok·teal·navy)는 없앴다. 화면 코드는 primary·danger 둘만 쓴다(tests/balance-ui.test.ts 가 검사).
    같은 줄 버튼이 들쭉날쭉하지 않게 최소 폭 56px(작은 버튼 44px)을 준다 */
 .btn { display: inline-block; font: inherit; font-size: var(--f-body); line-height: var(--l20); border: 1px solid transparent; background: var(--btn); box-shadow: var(--sh-lift); color: var(--ink); border-radius: var(--r); padding: var(--pad-btn); min-width: 56px; cursor: pointer; white-space: nowrap; text-align: center; transition: background-color .18s, color .18s, box-shadow .22s; }
 .btn:hover { box-shadow: var(--sh-over); text-decoration: none; }
-.btn.primary { background: linear-gradient(color-mix(in srgb, var(--act) 90%, var(--on-fill)), var(--act)) border-box; box-shadow: var(--sh-main); color: var(--on-fill); }
-.btn.primary:hover { filter: brightness(1.07); }
+.btn.primary { background: var(--act); box-shadow: var(--sh-main); color: var(--on-fill); }
+.btn.primary:hover { background: var(--act-dark); }
 td .btn.primary:not(:where(.row-save)) { background: var(--act-soft); box-shadow: none; color: var(--act-dark); font-weight: 600; }
-:where(td) .btn.primary:not(:where(.row-save)):hover { background: var(--act); color: var(--on-fill); filter: none; }
+:where(td) .btn.primary:not(:where(.row-save)):hover { background: var(--act); color: var(--on-fill); }
 /* 표에 새 줄을 더하는 단추: 글자 앞에 + 를 붙여 나란한 저장·묶기 단추와 구별한다 */
 .btn.add::before { content: "+"; margin-right: 5px; font-size: var(--f-input); font-weight: 700; line-height: 1; vertical-align: -1px; }
 /* 「승인」 단추만 진한 초록(사용자 결정 12-24 21:03 KST 「버튼은 C안」). 어느 단추가 승인인지는 components/btnTone.ts 한 곳에서 정한다 */
-.btn.approve { background: linear-gradient(color-mix(in srgb, var(--approve) 90%, var(--on-fill)), var(--approve)) border-box; box-shadow: var(--sh-ok); color: var(--on-fill); }
-.btn.approve:hover { filter: brightness(1.07); }
-.btn.danger { background: var(--surface); box-shadow: var(--sh-danger); color: var(--bad-text); }
+/* 목록에서 늘 누르는 단추 셋(실행가·페이먼트 등록, 승인, 반려)은 평소 가라앉힌 색, 올리거나 초점이 오면 또렷한 색(사용자 결정 01-01 17:08~17:15) */
+.btn:is(.go, .approve) { background: var(--go); box-shadow: none; color: var(--go-fg); font-weight: 700; }
+.btn.go:is(:hover, :focus-visible) { background: var(--go-over); }
+.btn.approve:is(:hover, :focus-visible) { background: var(--act); color: var(--on-fill); }
+.reject > summary.btn.danger { background: var(--no); box-shadow: none; color: var(--no-fg); font-weight: 700; }
+.reject > summary.btn.danger:is(:hover, :focus-visible), .reject[open] > summary.btn.danger { background: var(--no-over); color: var(--on-fill); } /* 열린 것은 어느 줄의 창인지도 알린다 */
+.btn.danger { background: var(--surface); color: var(--bad-text); }
 .btn.danger:hover { background: var(--bad-soft); }
 /* 마우스를 올리면 뜨고 누르면 눌려 보이는 것은 그림자로만 한다. 자리나 크기를 바꾸면 가장자리를 눌렀을 때 단추가 마우스 밖으로 빠져 눌리지 않는다.
    펼치는 단추(summary)는 뺀다: filter·transform 이 걸리면 휴대폰 반려 창의 어두운 막(position: fixed)이 단추 안에 갇힌다 */
@@ -320,10 +340,12 @@ th, td { padding: 4px 3px; border: 1px solid var(--cell); text-align: center; ve
   th, td { border-width: 0 0 1px; }
 }
 tbody tr:hover > td { background-image: linear-gradient(var(--row-on), var(--row-on)); }
-th { background: var(--th); color: var(--th-fg); padding: 7px 3px; border-color: var(--cell-th); }
-thead tr:last-child th, thead tr:first-child th[rowspan] { box-shadow: inset 0 -1px var(--th-line); }
-.tbl-cyan th, table.tbl-cyan th { background: var(--th-cyan); padding: 5px 3px; }
-th.gold { background: var(--th-gold); color: var(--th-gold-fg); }
+/* 머리: 목록 표는 초록 바탕에 흰 글자. 상자 안 작은 표(홈의 묶음·결재란·연차 서류)는 같은 이름의 값만 연민트로 바꾼다. 줄 앞의 머리(tbody th)는 바탕 없이 글자만 */
+th { color: var(--th-side); padding: 7px 3px; border-color: var(--cell-th); }
+thead th { background: var(--th); color: var(--th-fg); }
+thead th .sub { color: var(--th-sub); }
+@media screen { :is(.inbox, .sign, .lp-sheet) { --th: var(--th-soft); --th-fg: var(--th-soft-fg); --th-sub: var(--muted); --th-on: var(--total); } }
+.tbl-cyan th, table.tbl-cyan th { padding: 5px 3px; }
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; padding-right: 7px; } /* 균형-08: 숫자 끝이 세로선에 1~3px로 붙어 있었다 */
 td.c, th.c { text-align: center; }
 td.l, th.l, th.co { text-align: left; }
@@ -335,24 +357,22 @@ tr.done td { background: var(--done-row); color: var(--done-link); }
 /* 결재 끝난 줄의 글자 링크(행사명 등)만 빨강. 버튼 모양 링크(.btn)는 버튼 색을 그대로 쓴다: 예전엔 「견적」·「완료보고서」 글자까지 빨갛게 칠하고 페이먼트 줄 버튼 하나만 예외로 덮었다 */
 tr.done td a:not(.btn) { color: var(--done-link); }
 tr.done td .fv-open { color: var(--done-link); }
-tr.total td { background: var(--total); font-weight: 600; }
-tr.total td.g { background: var(--total-gold); }
-tfoot td { background: var(--total); font-weight: 600; }
-tfoot td.g { background: var(--total-gold); }
+:is(tr.total, tfoot) td { background: var(--total); color: var(--total-fg); font-weight: 600; }
+.cols-projects tr.total + tr.total td { background: var(--soft); color: var(--muted); } /* 둘째 합계(최종완료건)는 한 단계 조용히 */
+@media screen { tr:not(.total):has(> td .chip.danger) > td, .cols-backpay tbody td, .lines-tbl tr:has(.pay.bad) > td { background: var(--bad-soft); } } /* 반려된 건은 줄 전체를 연분홍으로(사용자 결정 01-01 15:19) */
 @media screen and (min-width: 761px) {
-  tr.total > td:is(td, .g) { border-bottom-width: 3px; background-clip: padding-box; } /* 합계 줄은 색으로 가르고(12-30 20:25) 아래를 조금 띄운다 */
+  tr.total > td { border-bottom-width: 3px; background-clip: padding-box; } /* 합계 줄은 색으로 가르고(12-30 20:25) 아래를 조금 띄운다 */
   :is(tr.total, tfoot tr) > td:first-child { border-radius: var(--r-in) 0 0 var(--r-in); }
   :is(tr.total, tfoot tr) > td:last-child { border-radius: 0 var(--r-in) var(--r-in) 0; }
   /* 색을 깐 둥근 줄이라 글자를 가장자리에서 띄운다. 표의 좁은 칸 여백(2~4px)을 그대로 쓰면 글자가 바탕 끝에 붙어 보였다 */
   :is(tr.total, tfoot tr) > td:first-child { padding-left: 12px; }
 }
-/* 마우스를 올린 줄: 왼쪽에 파란 띠, 이름은 파랑. 목록 표의 보조 단추는 평소 조용히 두었다가 그 줄에서만 떠오른다(승인·반려와 입력 칸 옆 「저장」은 늘 또렷하게).
+/* 마우스를 올린 줄: 왼쪽에 초록 띠, 이름은 초록. 목록 표의 보조 단추는 평소 조용히 두었다가 그 줄에서만 떠오른다(승인·반려와 입력 칸 옆 「저장」은 늘 또렷하게).
    :where 로 무게를 낮춰 저장 안 한 줄 표시를 덮지 않는다 */
 @media screen and (min-width: 761px) and (hover: hover) and (pointer: fine) {
   :where(table:not(.sign) > tbody > tr:not(.total):hover) > td:first-child { box-shadow: inset 3px 0 var(--act); }
   tbody tr:not(.total):hover > td:is(.name, .ev) a:not(.btn) { color: var(--act); }
-  .m-cards tbody tr:not(.total, :hover, :focus-within) td:not(:has(input:not([type=hidden]))) .btn:not(.approve, .danger, .row-save, .empty-acts *, :disabled, [aria-disabled="true"]) { background: transparent; box-shadow: none; }
-  .m-cards tbody tr:not(.total):hover .go-grid .btn.primary:not(:disabled) { background: var(--act); color: var(--on-fill); }
+  .m-cards tbody tr:not(.total, :hover, :focus-within) td:not(:has(input:not([type=hidden]))) .btn:not(.primary, .go, .approve, .danger, .row-save, .empty-acts *, :disabled, [aria-disabled="true"]) { background: transparent; box-shadow: none; }
 }
 
 /* 상태 글자: 옛 화면은 배지 없이 글자만 */
@@ -400,17 +420,16 @@ html[data-other]::before { content: "로그인한 직원이 바뀌어 화면을 
 .stat span { color: var(--muted); margin-right: 4px; }
 .stat b { font-variant-numeric: tabular-nums; }
 
-/* 로그인(균형-18): 상자를 화면 가운데에, 위에 회사 로고와 「인트라넷」, 버튼은 앱 주 버튼 색(--act).
-   예전엔 상자가 맨 위 53px에 붙고 아래 600px가 비었으며 버튼만 청록(#349e9f)이라 앱 안 색과 달랐다 */
+/* 로그인(균형-18): 상자를 화면 가운데에, 위에 회사 로고와 「인트라넷」, 버튼은 앱 주 버튼 색(--act). 바탕은 밝은 회색에 회사 로고를 한가운데 흐리게 깐다(사용자 결정 01-01 17:10·17:13) */
 .login { position: relative; overflow: hidden; min-height: 100vh; background: var(--login); display: flex; flex-direction: column; justify-content: center; padding: 24px 0; }
-/* 바탕에 크게 깔린 옅은 회사 로고. 바탕이 흰 로고를 올려도 네모가 보이지 않게 겹쳐 곱한다 */
-/* 배경 로고는 잘리지 않게 로그인 칸(높이 402px) 아래의 남는 자리에 전체가 들어간다(사용자 12-31) */
-.login-back { position: absolute; left: 4vw; right: 4vw; top: calc(50% + 218px); bottom: 24px; opacity: .055; mix-blend-mode: multiply; pointer-events: none; }
-.login-back .site-logo { display: block; width: 100%; height: 100%; max-width: none; max-height: none; object-fit: contain; object-position: bottom; }
+/* 바탕이 흰 로고를 올려도 네모가 보이지 않게 겹쳐 곱한다. 휴대폰은 양식이 폭을 다 차지해 아래쪽에 둔다 */
+.login-back { position: absolute; inset: 0 5vw; opacity: .08; mix-blend-mode: multiply; pointer-events: none; }
+.login-back .site-logo { display: block; width: 100%; height: 100%; max-width: none; max-height: none; object-fit: contain; }
+@media screen and (max-width: 760px) { .login-back { top: auto; height: 100px; } }
 .login-back .site-name { display: none; }
 .login form { position: relative; background: var(--surface); width: min(420px, 90vw); margin: 0 auto; padding: 44px 38px 34px; display: flex; flex-direction: column; border-radius: var(--r3); box-shadow: var(--sh-login); animation: rise .6s var(--ease) backwards; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
-.login .brand { display: flex; align-items: center; justify-content: center; margin: 0 0 32px; font-size: var(--f-brand); line-height: var(--l-tight); font-weight: 700; color: var(--act); }
+.login .brand { display: flex; align-items: center; justify-content: center; margin: 0 0 32px; font-size: var(--f-brand); line-height: var(--l-tight); font-weight: 700; color: var(--title); }
 .login label { font-size: var(--f-lead); color: var(--ink); margin: 0 0 4px; }
 .login input { height: 48px; font-size: var(--f-m); margin-bottom: 18px; padding: 0 12px; border-radius: var(--r-in); }
 .login button { height: 50px; border: 0; border-radius: var(--r-in); background: var(--act); color: var(--on-fill); font: inherit; font-size: var(--f-input); font-weight: 700; cursor: pointer; }
@@ -547,10 +566,11 @@ form[data-busy] button[type=submit], form[data-busy] button:not([type]) { opacit
 [data-wait] { position: relative; opacity: 1 !important; color: transparent !important; transition: none !important; }
 [data-wait]::after { content: ""; --size: 14px; }
 @supports (content: "" / attr(data-wait)) { [data-wait]::after { content: "" / attr(data-wait); } }
-.btn:is(.primary, .approve)[data-wait], .login button[data-wait], .fv-stage > [data-wait] { --wait-fg: var(--on-fill); }
+.btn.primary[data-wait], .login button[data-wait], .fv-stage > [data-wait] { --wait-fg: var(--on-fill); }
 td .btn.primary:not(.row-save)[data-wait] { --wait-fg: var(--act-dark); }
 [data-wait][data-wait]:is(:disabled, [aria-disabled="true"]) { --wait-fg: var(--act-dark); }
 td .btn.primary:not(.row-save)[data-wait] { background: var(--act-soft); } /* 표 안 주 단추는 연한 면이라 짙은 동그라미 */
+.btn:is(.go, .approve)[data-wait] { --wait-fg: var(--go-fg); }
 .btn.danger[data-wait] { --wait-fg: var(--bad-text); }
 small.error, small.muted { font-weight: 400; font-size: var(--f-body); }
 input:where(:not([type=checkbox], [type=radio])):is([disabled], [readonly]) { background: transparent; border-color: transparent; color: var(--ink); } /* 잠긴 양식 안의 칸은 아래 「잠긴 양식」 한 곳에서 */
@@ -625,7 +645,7 @@ th.grp { padding: 3px; border-bottom-color: var(--cell-grp); }
 .chip.no { color: var(--muted); white-space: nowrap; }
 /* 바로가기 버튼 묶음(균형-13): 같은 폭 세 칸 + 아래 줄 「실행가·페이먼트 등록」 전체. 예전엔 버튼마다 폭·색이 달라 계단처럼 3층으로 쌓였다 */
 /* 바로가기(균형-13): 위 줄 견적·완료보고서·복사는 글자 폭대로(가운데 칸이 글자만큼, 양옆이 남은 폭을 나눔 → 글자가 단추 밖으로 안 나감),
-   아래 줄은 자주 쓰는 「실행가·페이먼트 등록」 하나를 주 단추(파랑)로 칸 전체 폭에. 132px은 메뉴를 펼친 1500px 화면에서 표가 상자 안에 드는 폭(가로 밀림 없음) */
+   아래 줄은 자주 쓰는 「실행가·페이먼트 등록」 하나를 민트 단추(.go)로 칸 전체 폭에. 132px은 메뉴를 펼친 1500px 화면에서 표가 상자 안에 드는 폭(가로 밀림 없음) */
 td.row-actions.go { width: 132px; min-width: 132px; }
 td.row-actions.go > .go-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 3px; margin: 0; }
 td.row-actions.go .go-grid > * { margin: 0; min-width: 0; }
@@ -647,7 +667,7 @@ td.step { position: relative; white-space: nowrap; }
 }
 @media screen and (min-width: 761px) { .m-projects td:is(.m-step, .step-now) { white-space: normal; } }
 /* 결재 칸(균형-02): 상태 글자와 버튼을 늘 한 줄에 둔다. 예전엔 버튼 묶음이 블록이라 상태 글자가 있는 줄만 버튼이 아래로 내려가
-   줄 높이가 26px·48px로 들쭉날쭉했다. 상태는 글자(초록·회색), 버튼은 파랑·빨강 테두리라 모양으로 갈린다.
+   줄 높이가 26px·48px로 들쭉날쭉했다. 상태는 글자(초록·회색), 버튼은 민트·연분홍 바탕이라 모양으로 갈린다.
    휴대폰 카드(.m-cards)는 칸 안에서 위아래로 쌓으므로 PC 폭에서만 */
 @media screen and (min-width: 761px) {
   :is(td.step, .step-set) > :not(.printonly, .step-set) { display: inline-block; vertical-align: middle; }
@@ -660,7 +680,6 @@ td.step { position: relative; white-space: nowrap; }
    칸 이름(step·m-step·step-now)으로 고르지 않는다: 새 칸에 단추를 두면 창이 칸 안에 펼쳐져 표가 옆으로 밀렸다 */
 td details.reject[open] { display: inline-block; }
 td details.reject[open] > form { position: fixed; top: var(--pop-top, 0); left: var(--pop-left, 0); z-index: var(--z-pop); width: 260px; margin: 0; padding: 14px; gap: 10px; background: var(--surface); border-radius: var(--r-pop); box-shadow: var(--sh-pop); flex-direction: column; text-align: left; white-space: normal; animation: pop .2s var(--ease); }
-details.reject[open] > summary.btn { background: var(--bad-text); color: var(--on-fill); } /* 어느 줄의 창인지 */
 /* 크기는 바꾸지 않는다: FloatDetails 가 창 폭으로 확대율을 잰다 */
 @keyframes pop { from { opacity: 0; transform: translateY(-6px); } }
 @keyframes sheet { from { transform: translateY(100%); } }
@@ -783,7 +802,7 @@ td.row-actions:not(.go) { width: 1%; white-space: nowrap; text-align: left; } /*
 body { letter-spacing: -0.005em; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 th, h1, h2, td.code, td b.cl, .chip.yes { font-weight: 600; }
 /* 화면에서만: 제목은 크기를 그대로 두고 굵기로 세우고(사용자 결정 12-30 20:18) 번호는 흐리게 한 발 물린다. 종이는 위 굵기 그대로 */
-@media screen { h1 { font-weight: 750; color: var(--title); letter-spacing: -.02em; } td.code { color: var(--muted); font-weight: 500; } tr.total td, tfoot td, .inbox h2 { font-weight: 700; } }
+@media screen { thead th { font-weight: 700; } h1 { font-weight: 750; color: var(--title); letter-spacing: -.02em; } td.code { color: var(--muted); font-weight: 500; } tr.total td, tfoot td, .inbox h2 { font-weight: 700; } }
 td, th { font-variant-numeric: tabular-nums; }
 
 /* 팝업 창(완료보고서·지급요청서): 예전처럼 메뉴 없이 문서만 보인다 */
@@ -813,7 +832,8 @@ html[data-pop] .main { padding: 10px; }
   /* 가로선만. 선은 흑백 프린터로도 보이게 #777 .75pt 보다 옅게 하지 않는다. table 을 붙여 위 「.report table th」의 격자를 이긴다 */
   .print-doc table :is(th, td) { border: solid #777; border-width: 0 0 .75pt; }
   .print-doc th, .print-doc td { padding: 5pt 7pt; text-align: left; vertical-align: middle; word-break: keep-all; overflow-wrap: anywhere; background: none; }
-  .print-doc th { background: #eee; font-weight: 600; text-align: center; }
+  .print-doc th { background: #eee; font-weight: 600; }
+  .print-doc :is(.pd-sign th, thead th:not(.l, .n, .co)) { text-align: center; } /* 머리는 아래 내용과 같은 쪽(사용자 결정 01-01 17:00) */
   /* 소제목 위를 표의 한 줄보다 넓게 띄운다: 위아래가 비슷하면 가로선 사이에 끼어 소제목이 표의 한 줄로 읽혔다 */
   .print-doc h2 { font-size: 11pt; font-weight: 700; margin: 18pt 0 6pt; line-height: 1.2; }
   .print-doc.lp-print h2 { margin: 9pt 0 3pt; } /* 연차 촉구·통보 문서는 날짜가 많아도 서명까지 한 쪽에 두려고 좁게 둔다 */
@@ -925,12 +945,11 @@ html[data-pop] .main { padding: 10px; }
 th.sortable { position: relative; cursor: pointer; }
 th.sortable > a { color: inherit; text-decoration: none; }
 th.sortable > a::after { content: ""; position: absolute; inset: 0; }
-th.sortable:hover { color: var(--act); }
-th.sortable:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
+th.sortable:is(:hover, .sorted) { background: var(--th-on); }
+th.sortable:focus-within { outline: 2px solid currentColor; outline-offset: -2px; }
 th.sortable > a:focus { outline: none; }
 /* ▲▼는 칸 오른쪽 위 구석에 띄운다: 글자 옆에 두면 좁은 칸이 넓어져 1366px 화면에서 표가 밀린다 */
 th.sortable .arr { display: none; position: absolute; right: 2px; top: 2px; font-size: var(--f-mark); line-height: 1; pointer-events: none; }
-th.sortable.sorted { background: var(--act-soft); color: var(--act-dark); }
 th.sortable.sorted .arr { display: block; }
 th.sortable:not(.sorted):hover .arr { display: block; opacity: .4; }
 @media print { th.sortable .arr { display: none !important; } }
@@ -1018,10 +1037,10 @@ td.n.plus { color: var(--ok-text); }
    세로 쪽에서도 10칸이 들어가게 아래 「세로로 찍힐 때」 규칙이 글자·칸 너비를 줄인다. */
 @media print {
   .ledger-print { font-size: 9pt; }
-  .ledger-print th, .ledger-print td { padding: 4pt 5pt; text-align: center; }
+  .ledger-print th, .ledger-print td { padding: 4pt 5pt; }
+  .ledger-print :is(th, td):not(.l, .n) { text-align: center; }
   .print-doc.ledger-print table { font-size: 9pt; table-layout: auto; }
   .ledger-print td:last-child { min-width: 8.5em; } /* 차이 이유에 적힌 금액도 한 줄에 */
-  .ledger-print th.gold { background: #eee; color: #000; }
   .ledger-print thead { display: table-header-group; }
   .ledger-print tfoot { display: table-row-group; } /* 합계 줄은 마지막 쪽에 한 번만 */
   .ledger-print tfoot td { font-weight: 700; background: #eee; }
@@ -1089,7 +1108,7 @@ td.n.plus { color: var(--ok-text); }
   html { scroll-padding-top: var(--top-h); } /* 바로가기·저장 뒤 옮겨 간 자리·키보드로 간 칸이 붙어 있는 위 띠 뒤에 숨지 않게 */
   .inbox h2 { scroll-margin-top: 12px; }
   /* 긴 화면 이름은 한 줄로 두고 넘치면 「…」: 줄이 바뀌면 띠 아래로 흘러 본문을 가리고, 로그아웃 단추도 눌렸다(5차 검토 90) */
-  .topbar .logo { box-shadow: inset 0 -1px var(--nav-line); padding: 0 14px; font-size: var(--f-input); line-height: var(--top-h); }
+  .topbar .logo { background: none; color: var(--title); padding: 0 14px; font-size: var(--f-input); line-height: var(--top-h); }
   .topbar .bar { flex: 1 0 auto; gap: 4px; padding-right: 6px; }
   .topbar .bar button { min-height: var(--touch); padding: 0 10px; font-size: var(--f-m); line-height: var(--l-tight); word-break: keep-all; } /* 좁은 휴대폰에선 띄어쓰기에서만 줄을 바꾼다 */
   .nav { display: none; }
@@ -1202,7 +1221,7 @@ td.n.plus { color: var(--ok-text); }
   .m-cards thead:has(input[type=checkbox])::before { content: none; }
   .m-cards thead tr { display: contents; } /* 머리글이 두 줄인 표(이월 후보·대조표)도 정렬 단추는 한 줄로 */
   .m-cards thead th { display: none; }
-  .m-cards thead th:has(input[type=checkbox]) { display: block; padding: 0; background: none; border: 0; box-shadow: none; }
+  .m-cards thead th:has(input[type=checkbox]) { display: block; padding: 0; background: none; color: var(--fg); border: 0; box-shadow: none; }
   .m-cards thead th > .pick-all { display: flex; align-items: center; gap: 6px; min-height: var(--touch); font-size: var(--f-m); }
   /* 두 줄 머리글의 위 줄 이름(「매출」·「비용」): 카드에서는 위 줄이 없으므로 정렬 단추에 함께 적는다 */
   .m-cards thead .grp-of { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; clip: auto; }
@@ -1219,7 +1238,6 @@ td.n.plus { color: var(--ok-text); }
   :is(.m-cards, .m-lines) tr.total { background: var(--total); }
   :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td { display: block; grid-column: span 6; width: auto; min-width: 0; padding: 0; border: 0; background: none; text-align: left; white-space: normal; overflow-wrap: anywhere; }
   :is(.m-cards, .m-lines) tbody tr:hover > td { background-image: none; }
-  :is(.m-cards, .m-lines) tr.total > td.g { background: none; }
   :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td:empty, :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td.m-hide { display: none; }
   /* 0건일 때의 한 칸짜리 줄: 안내 글과 그 아래 단추가 함께 가운데 온다 */
   :is(.m-cards, .m-lines) tbody tr > td.c.muted[colspan] { grid-column: 1 / -1; text-align: center; }
@@ -1337,7 +1355,7 @@ td.n.plus { color: var(--ok-text); }
 .lines-tbl, .entry-tbl, table.entry, .taxrules, table.ledger-tbl, table.ledger-find { --cell: var(--cell-in); --btn-line: var(--btn-line-in); }
 :where(tr.total, tfoot) td { border-color: var(--cell-total); } /* :where 로 무게를 낮춰 인쇄 문서의 선 규칙을 덮지 않게 */
 :where(tr.done) td { border-color: var(--cell-done); }
-@media print { :root { --fg: #333333; --ink: #333333; --muted: #5c5c5c; --th-fg: #222222; --th-gold-fg: #222222; --cell: #d0d0d0; --cell-th: #d0d0d0; --cell-grp: #b5b5b5; --cell-total: #d0d0d0; --cell-done: #d0d0d0; --cell-in: #d0d0d0; --sh-box: none; --sh-field: none; --sh-cell: none; --sh-lift: none; --sh-main: none; --sh-ok: none; --sh-danger: none; } } /* 종이는 늘 흑백 한 벌: 화면 글자색(남빛 회색)이 표 머리에만 비쳐 칸마다 검기가 달랐다 */
+@media print { :root { --fg: #333333; --ink: #333333; --muted: #5c5c5c; --th: #ffffff; --th-fg: #222222; --th-sub: #5c5c5c; --th-side: #222222; --cell: #d0d0d0; --cell-th: #d0d0d0; --cell-grp: #b5b5b5; --cell-total: #d0d0d0; --cell-done: #d0d0d0; --cell-in: #d0d0d0; --sh-box: none; --sh-field: none; --sh-cell: none; --sh-lift: none; --sh-main: none; } } /* 종이는 늘 흑백 한 벌: 화면 글자색(남빛 회색)이 표 머리에만 비쳐 칸마다 검기가 달랐다 */
 
 /* ───── 페이먼트 표: 줄마다 바로 저장하는 단추 ───── */
 .lines-tbl td.row-actions { white-space: nowrap; }
@@ -1422,7 +1440,7 @@ html { scroll-padding-bottom: calc((var(--dock-h, 0px) + var(--toast-h, 0px)) * 
 
 /* ───── 페이먼트 표 안의 새 줄 (「줄 추가」) ───── */
 .lines-tbl tr.new-row td { background: var(--pick-soft); }
-/* 저장하지 않은 항목: 줄 왼쪽 파란 선. 노랑은 두 사람이 다르게 고친 칸([data-clash])의 뜻이라 쓰지 않는다 */
+/* 저장하지 않은 항목: 줄 왼쪽 초록 선. 노랑은 두 사람이 다르게 고친 칸([data-clash])의 뜻이라 쓰지 않는다 */
 @media screen { .lines-tbl tr:has(> .row-actions > [data-unsaved]) > td:first-child { box-shadow: inset 3px 0 var(--accent); } }
 /* 휴대폰은 표를 옆으로 밀어 왼쪽 선이 가려지므로 줄 밑에 긋는다 */
 @media screen and (max-width: 760px) { .lines-tbl tr:has(> .row-actions > [data-unsaved]) > td { box-shadow: inset 0 -2px var(--accent); } }
@@ -1772,7 +1790,7 @@ dialog:not([open]) { display: none; }
 .cal-dot.cal-wait { background: var(--surface); border: 1px dashed currentColor; }
 .cal-dot.cal-plan { background: var(--surface); border: 1px solid currentColor; }
 .cal-mon { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.cal-dow { padding: 6px; text-align: center; font-weight: 600; color: var(--th-fg); border-right: 1px solid var(--line); border-top: 1px solid var(--line); }
+.cal-dow { padding: 6px; text-align: center; font-weight: 600; color: var(--th-side); border-right: 1px solid var(--line); border-top: 1px solid var(--line); }
 .cal-mon .red, .cal-mon .red a, .cal-list .red, .cal-list .red a { color: var(--bad-text); }
 .cal-week { --day-h: 28px; --ev-h: 25px; display: grid; grid-column: 1 / -1; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: var(--day-h) repeat(var(--lanes), var(--ev-h)) 1fr; min-height: 112px; }
 .cal-day { position: relative; grid-row: 1 / -1; min-width: 0; padding: 5px 6px; border-right: 1px solid var(--line); border-top: 1px solid var(--line); height: 100%; box-sizing: border-box; }
@@ -2052,12 +2070,12 @@ tr.arrived > td { background: var(--pick); }
 
 /* 메뉴 아래 사용설명서(불편-57) */
 .nav .manual-link { position: relative; display: flex; align-items: center; gap: 10px; margin: 13px 8px 0; padding: 10px 6px 10px 10px; border-radius: var(--r-in); color: var(--nav-fg); font-size: var(--f-body); }
-.nav .menu + .manual-link::before, .nav .manual-group::before { content: ""; position: absolute; left: 0; right: 0; top: -7px; height: 1px; background: var(--line); } /* 메뉴와 설명서, 설명서와 「신규기능」을 가르는 선 */
+.nav .menu + .manual-link::before, .nav .manual-group::before { content: ""; position: absolute; left: 0; right: 0; top: -7px; height: 1px; background: var(--nav-line); } /* 메뉴와 설명서, 설명서와 「신규기능」을 가르는 선 */
 .nav .manual-link + .manual-link, .nav .manual-link.sub { margin-top: 0; }
 /* 「신규기능」 묶음: 이름 아래 문서를 들여 놓는다. 접힌 메뉴에는 이름 대신 나누는 선만 남는다 */
-.nav .manual-group { position: relative; margin: 13px 8px 0; padding: 10px 6px 4px 10px; color: var(--nav-fg); font-size: var(--f-body); font-weight: 700; }
+.nav .manual-group { position: relative; margin: 13px 8px 0; padding: 10px 6px 4px 10px; color: var(--nav-sub); font-size: var(--f-body); font-weight: 700; }
 .nav .manual-link.sub { padding-left: 20px; }
-.shell[data-rail="mini"] .nav .manual-group { height: 1px; margin: 6px 8px; padding: 0; overflow: hidden; background: var(--line); }
+.shell[data-rail="mini"] .nav .manual-group { height: 1px; margin: 6px 8px; padding: 0; overflow: hidden; background: var(--nav-line); }
 .nav .manual-link:hover { color: var(--nav-on-fg); background: var(--nav-over); text-decoration: none; }
 .shell[data-rail="mini"] .nav .manual-link { justify-content: center; padding: 13px 0; }
 .tab-sheet li.group { padding: 12px 18px 4px; font-size: var(--f-m); font-weight: 700; border-top: 1px solid var(--line); }
@@ -2093,12 +2111,6 @@ tr.arrived > td { background: var(--pick); }
 @keyframes bone-hide { from, to { visibility: hidden; } }
 @keyframes bone-show { from, to { opacity: 1; } }
 @keyframes bone-run { from { background-position: 100% 0; } to { background-position: 0 0; } }
-/* 수익률 아래 가는 선(ProjectFigures 가 --v 를 준다) */
-@media screen {
-  .rate { position: relative; display: inline-block; min-width: 38px; }
-  .rate::after { content: ""; position: absolute; right: 0; bottom: -4px; width: 38px; height: 2px; border-radius: var(--r-pill); background: linear-gradient(90deg, var(--act) var(--v), var(--rest) var(--v)); }
-}
-@media screen and (max-width: 760px) { .rate::after { right: auto; left: 0; } }
 .menu-n.tick { animation: tick .4s var(--ease); }
 @keyframes tick { 40% { transform: scale(1.35); } }
 /* 움직임 줄이기를 켠 기기: 움직임은 모두 끄고, 알려야 할 표시(불러오는 중·처리 중)는 움직임 없이 보인다 */
@@ -2107,9 +2119,9 @@ tr.arrived > td { background: var(--pick); }
 }
 
 /* 모든 화면의 안내(SiteNotes): 시험 기간·공지는 위, 예전 인트라넷 자료 시각은 맨 아래 */
-/* 공지·시험 기간은 한 모양: 예전 연한 바탕은 눈에 띄지 않아 진한 파랑으로 하고 글자가 흐르게 한다(사용자 요청 12-30 23:16·23:23) */
-.flash.site-note { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; border-radius: var(--r-in); background: var(--act); color: var(--on-fill); overflow-wrap: break-word; } /* 공지에 긴 주소를 적어도 화면 밖으로 나가지 않게 */
-.site-note > b { flex: none; padding: 1px 9px; border-radius: var(--r-pill); background: var(--on-fill); color: var(--act-text); }
+/* 공지·시험 기간은 한 모양: 예전 연한 바탕은 눈에 띄지 않아 메뉴와 같은 먹색으로 하고 글자가 흐르게 한다(사용자 요청 12-30 23:16·23:23, 01-01 15:51) */
+.flash.site-note { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; padding-block: 4px; border-radius: var(--r); background: var(--note); color: var(--on-fill); overflow-wrap: break-word; } /* 공지에 긴 주소를 적어도 화면 밖으로 나가지 않게 */
+.site-note > b { flex: none; padding: 1px 9px; border-radius: var(--r-pill); background: var(--note-tag); color: var(--note-tag-fg); }
 .note-flow { flex: 1; min-width: 0; overflow: hidden; }
 .note-run { display: flex; width: max-content; min-width: 200%; animation: note-run 0s 1.5s linear infinite; }
 .note-run > span { flex: 1 0 auto; min-width: 50%; padding-right: 80px; white-space: nowrap; }
@@ -2119,7 +2131,7 @@ tr.arrived > td { background: var(--pick); }
 @keyframes note-run { to { transform: translateX(-50%); } }
 .note-more { flex: none; width: 28px; height: 28px; margin: -5px -6px -5px 0; padding: 0; border: 0; border-radius: var(--r-in); background: none; box-shadow: none; color: inherit; cursor: pointer; }
 .note-more::before { content: ""; display: block; width: 7px; height: 7px; margin: -3px auto 0; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
-.note-more:focus-visible { outline-color: currentColor; } /* 초점 테두리의 파랑은 파란 띠 위에서 보이지 않는다 */
+.note-more:focus-visible { outline-color: currentColor; } /* 초록 초점 테는 먹색 띠 위에서 보이지 않는다 */
 .site-note[data-open] .note-more::before { margin-top: 4px; transform: rotate(225deg); }
 .site-note[data-open] .note-run { display: block; width: auto; min-width: 0; animation: none; }
 .site-note[data-open] .note-run > span { white-space: pre-line; padding: 0; }

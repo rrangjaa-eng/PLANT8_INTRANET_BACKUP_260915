@@ -139,11 +139,11 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
     <thead>
       <tr>
         {th("code", "번호", { rowSpan: 2 }, print)}{th("name", "행사명", { rowSpan: 2, className: "l" }, print)}{th("date", "행사일", { rowSpan: 2 }, print)}
-        <th colSpan={3} className="grp">매출</th><th colSpan={3} className="grp gold">비용</th><th rowSpan={2} className="l">차이가 나는 이유</th>
+        <th colSpan={3} className="grp">매출</th><th colSpan={3} className="grp">비용</th><th rowSpan={2} className="l">차이가 나는 이유</th>
       </tr>
       <tr>
         {th("sysSales", of("매출", "인트라넷"), { className: "n" }, print)}{th("sales", of("매출", "회계 원장"), { className: "n" }, print)}{th("salesDiff", of("매출", "차이"), { className: "n" }, print)}
-        {th("sysCost", of("비용", "인트라넷"), { className: "gold n" }, print)}{th("cost", of("비용", "회계 원장"), { className: "gold n" }, print)}{th("costDiff", of("비용", "차이"), { className: "gold n" }, print)}
+        {th("sysCost", of("비용", "인트라넷"), { className: "n" }, print)}{th("cost", of("비용", "회계 원장"), { className: "n" }, print)}{th("costDiff", of("비용", "차이"), { className: "n" }, print)}
       </tr>
     </thead>
   );

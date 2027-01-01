@@ -118,26 +118,47 @@ describe("바탕과 글자가 같은 색이 되지 않는다", () => {
   });
 });
 
-describe("파랑 B안 다듬기(사용자 결정 12-29 23:00)", () => {
+describe("색 조합: 먹색과 초록(사용자 결정 27-01-01, 12-29 파랑 B안 대체)", () => {
   const top = css.slice(css.indexOf(":root"));
   const now = new Map([...top.slice(0, top.indexOf("\n}")).matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
   const rgb = (n: string) => [1, 3, 5].map((i) => parseInt(now.get(n)!.slice(i, i + 2), 16));
   const light = (n: string) => { const [r, g, b] = rgb(n).map((c) => { const v = c / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
   const ratio = (a: string, b: string) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
   it("바탕과 글자의 짝은 모두 읽힌다(4.5 이상)", () => {
-    const pairs = [["--ink", "--btn"], ["--act", "--field-set"], ["--act-dark", "--field-set"], ["--act-dark", "--nav-on"], ["--title", "--surface"], ["--stamp", "--surface"], ["--muted", "--bg"], ["--off-fg", "--off-bg"], ["--on-fill", "--act"], ["--on-fill", "--approve"], ["--on-fill", "--count"], ["--act-dark", "--act-soft"],
+    const pairs = [["--ink", "--btn"], ["--act", "--field-set"], ["--act-dark", "--field-set"], ["--nav-fg", "--nav"], ["--nav-sub", "--nav"], ["--nav-on-fg", "--nav-on"], ["--nav-on-icon", "--nav-on"], ["--nav-on-fg", "--nav-tip"], ["--nav-me-fg", "--nav-me"],
+      ["--th-fg", "--th"], ["--th-sub", "--th"], ["--th-fg", "--th-on"], ["--th-sub", "--th-on"], ["--th-soft-fg", "--th-soft"], ["--muted", "--th-soft"], ["--th-side", "--surface"], ["--th-side", "--soft"],
+      ["--go-fg", "--go"], ["--go-fg", "--go-over"], ["--no-fg", "--no"], ["--on-fill", "--no-over"], ["--on-fill", "--note"], ["--note-tag-fg", "--note-tag"], ["--total-fg", "--total"], ["--act", "--surface"], ["--muted", "--soft"],
+      ["--title", "--surface"], ["--stamp", "--surface"], ["--muted", "--bg"], ["--off-fg", "--off-bg"], ["--on-fill", "--act"], ["--on-fill", "--count"], ["--act-dark", "--act-soft"],
       ["--warn", "--surface"], ["--warn", "--tag"], ["--warn", "--done-row"], ["--fg", "--warn-soft"], ["--clash-line", "--surface"], ["--ink", "--clash"], ["--note-bad", "--bg"],
       ["--ok-text", "--done-row"], ["--ok-text", "--ok-soft"], ["--bad-text", "--done-row"], ["--bad-text", "--bad-soft"], ["--bad-text", "--total"], ["--ok-text", "--total"], ["--bad-text", "--bg"], ["--muted", "--done-row"],
-      ["--on-fill", "--act-dark"], ["--clash-line", "--pick-soft"], ["--warn", "--pick"], ["--ok-text", "--pick"], ["--bad-text", "--pick"], ["--muted", "--pick"], ["--ok-text", "--total-gold"], ["--bad-text", "--total-gold"]];
+      ["--on-fill", "--act-dark"], ["--clash-line", "--pick-soft"], ["--warn", "--pick"], ["--ok-text", "--pick"], ["--bad-text", "--pick"], ["--muted", "--pick"], ["--fg", "--bad-soft"], ["--muted", "--bad-soft"], ["--ok-text", "--bad-soft"]];
     expect(pairs.filter(([f, b]) => ratio(f, b) < 4.5)).toEqual([]);
   });
   const gap = (a: string, b: string) => Math.max(...rgb(a).map((v, i) => Math.abs(v - rgb(b)[i])));
   it("사용자가 정한 색은 그대로다", () => {
-    const fixed = { "--approve": "#456862", "--ok-text": "#456862", "--bad": "#96505a", "--bad-text": "#96505a", "--count": "#96505a", "--btn": "#ffffff", "--btn-m": "#ffffff", "--warn-soft": "#fdf5e3", "--th": "#ffffff", "--th-cyan": "#ffffff", "--th-gold": "#ffffff" };
+    const fixed = { "--nav": "#1a1e1c", "--note": "#1a1e1c", "--nav-on": "#016f57", "--th": "#016f57", "--act": "#016f57", "--total": "#e4f4ed", "--note-tag": "#9ee8cb", "--go": "#cbe9dd", "--go-over": "#9ee8cb", "--no": "#f6e3e4", "--no-over": "#a84042", "--bad-soft": "#faeff1", "--count": "#96505a", "--btn": "#ffffff", "--btn-m": "#ffffff", "--warn-soft": "#fdf5e3" };
     expect(Object.fromEntries(Object.keys(fixed).map((n) => [n, now.get(n)]))).toEqual(fixed);
   });
-  it("주의 글자는 갈색이 아니다(파랑이 빨강보다 많다)", () => {
-    for (const n of ["--warn", "--tag", "--note-bad", "--muted"]) { const [r, , b] = rgb(n); expect(b, n).toBeGreaterThan(r); }
+  it("한 색 이름을 메뉴·표 머리·공지 띠에 나눠 쓰지 않는다: 하나를 바꾸면 다른 자리가 따라 바뀌던 것", () => {
+    const rule = (sel: string) => new RegExp(`\\n${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+    expect(rule(".nav")).toContain("background: var(--nav)");
+    expect(rule(".nav .menu li.on a")).toContain("background: var(--nav-on)");
+    expect(rule("thead th")).toContain("background: var(--th)");
+    expect(rule(".flash.site-note")).toContain("background: var(--note)");
+    expect(rule(".btn.primary")).toContain("background: var(--act)");
+  });
+  it("줄의 세 단추는 평소 가라앉히고 올리거나 초점이 오면 또렷해진다. 목록이 단추 바탕을 지우는 규칙에 걸리지 않는다", () => {
+    expect(css).toMatch(/\n\.btn:is\(\.go, \.approve\) \{ background: var\(--go\)/);
+    expect(css).toMatch(/\n\.btn\.go:is\(:hover, :focus-visible\) \{ background: var\(--go-over\)/);
+    expect(css).toMatch(/\n\.reject > summary\.btn\.danger \{ background: var\(--no\)/);
+    const quiet = css.match(/\.m-cards tbody tr:not\(\.total, :hover[^{]*\.btn:not\(([^)]*)/)![1];
+    for (const c of [".primary", ".go", ".approve", ".danger"]) expect(quiet).toContain(c);
+  });
+  it("단추는 단색이다(볼록해 보이는 색 번짐·광택 없음)", () => {
+    expect([...css.matchAll(/\.btn[^{},]*\{[^}]*linear-gradient/g)].map((m) => m[0].slice(0, 60))).toEqual([]);
+  });
+  it("주의 글자는 갈색이 아니다(파랑이 빨강보다 적지 않다)", () => {
+    for (const n of ["--warn", "--tag", "--note-bad", "--muted"]) { const [r, , b] = rgb(n); expect(b, n).toBeGreaterThanOrEqual(r); }
   });
   it("정한 색이 실제 자리에 이어져 있다", () => {
     expect(css).toMatch(/\.source-note\.bad \{ color: var\(--note-bad\)/);
@@ -187,6 +208,6 @@ describe("종이에는 화면 색이 비치지 않는다", () => {
   });
   it("글자색 이름을 종이에서 검정 계열로 되돌린다", () => {
     const paper = css.match(/@media print \{ :root \{([^}]*)\}/)?.[1] ?? "";
-    for (const n of ["--fg", "--ink", "--muted", "--th-fg", "--th-gold-fg"]) expect(paper).toMatch(new RegExp(`${n}: #(\\w\\w)\\1\\1;`));
+    for (const n of ["--fg", "--ink", "--muted", "--th-fg", "--th-side"]) expect(paper).toMatch(new RegExp(`${n}: #(\\w\\w)\\1\\1;`));
   });
 });

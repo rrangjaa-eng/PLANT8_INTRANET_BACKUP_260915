@@ -92,7 +92,7 @@ export function PaymentPrint(props: PrintStamp & {
 
       <h2>지급 항목</h2>
       <table className="pd-lines">
-        <thead><tr><th>번호</th><th>항목</th><th>단가</th><th>수량</th><th>일</th><th>견적가</th><th>실행가</th></tr></thead>
+        <thead><tr><th>번호</th><th className="l">항목</th><th className="n">단가</th><th className="n">수량</th><th className="n">일</th><th className="n">견적가</th><th className="n">실행가</th></tr></thead>
         <tbody>
           {p.lines.map((l) => (
             <tr key={l.num}><td className="keep">{l.num}</td><td className="l">{l.name}</td><td className="n">{l.price}</td><td className="n">{l.qty}</td><td className="n">{l.day}</td><td className="n">{l.expect}</td><td className="n">{l.execute}</td></tr>

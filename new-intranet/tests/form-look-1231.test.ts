@@ -74,12 +74,12 @@ describe("모양", () => {
   it("로그인 화면의 배경 로고는 화면 안에 전체가 들어간다", () => {
     for (const p of ["width", "height"]) expect(all(".login-back .site-logo", p), p).toEqual(["100%"]);
     expect(all(".login-back .site-logo", "object-fit")).toEqual(["contain"]);
-    expect(rules.filter((r) => r.sel.includes(".login-back")).map((r) => r.ctx)).toHaveLength(1);
-    for (const p of ["left", "right", "bottom"]) expect(all(".login-back", p)[0], p).not.toMatch(/^-/);
+    expect(rules.filter((r) => r.sel.includes(".login-back")).map((r) => r.ctx)).toEqual(["", "@media screen and (max-width: 760px)"]); // 휴대폰만 양식을 피해 아래에 둔다
+    for (const v of all(".login-back", "inset")) expect(v).not.toMatch(/-\d/); // 화면 밖으로 나가지 않는다
   });
   it("진한 단추의 그림자는 제 색으로 번지지 않는다", () => {
-    for (const n of ["--sh-main", "--sh-ok", "--sh-today"]) expect(all(":root", n)[0], n).toMatch(/rgba\(var\(--tone\)/);
-    for (const n of ["--sh-main", "--sh-ok", "--sh-today"]) expect(all(":root", n)[0], n).not.toContain("color-mix");
+    for (const n of ["--sh-main", "--sh-today"]) expect(all(":root", n)[0], n).toMatch(/rgba\(var\(--tone\)/);
+    for (const n of ["--sh-main", "--sh-today"]) expect(all(":root", n)[0], n).not.toContain("color-mix");
   });
   it("캘린더의 오늘 칸은 물들이지 않는다(일정 막대와 겹쳐 보인다)", () => {
     const now = rules.filter((r) => r.sel.some((s) => /\.now$/.test(s) && /cal-/.test(s)));

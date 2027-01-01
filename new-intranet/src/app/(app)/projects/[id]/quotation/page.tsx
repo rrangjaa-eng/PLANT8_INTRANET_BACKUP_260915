@@ -90,7 +90,7 @@ async function quotationView(me: Member, id: number, q: Record<string, string>, 
         <table className="quote-tbl">
           <QuoteCols />
           <thead>
-            <tr><SortTh k="cate1" ctx={sc}>대분류</SortTh><SortTh k="cate2" ctx={sc}>소분류</SortTh><SortTh k="price" ctx={sc} className="n">단가</SortTh><SortTh k="qty" ctx={sc} className="n">수량</SortTh><SortTh k="day" ctx={sc} className="n">일</SortTh><SortTh k="expect" ctx={sc} className="n">견적가</SortTh><th>비고</th><SortTh k="status" ctx={sc}>상태</SortTh></tr>
+            <tr><SortTh k="cate1" ctx={sc}>대분류</SortTh><SortTh k="cate2" ctx={sc}>소분류</SortTh><SortTh k="price" ctx={sc} className="n">단가</SortTh><SortTh k="qty" ctx={sc} className="n">수량</SortTh><SortTh k="day" ctx={sc} className="n">일</SortTh><SortTh k="expect" ctx={sc} className="n">견적가</SortTh><th className="l">비고</th><SortTh k="status" ctx={sc}>상태</SortTh></tr>
           </thead>
           <tbody>
             {lines.map((l) => {

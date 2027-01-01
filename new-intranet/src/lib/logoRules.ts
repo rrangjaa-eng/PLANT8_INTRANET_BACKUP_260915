@@ -3,7 +3,7 @@ import { manyFrames, showBytes, sniffMime, type FileMime } from "./fileKinds";
 
 /** 저장 동작이 한 번에 받는 크기(1MB, Next 기본값)보다 작아야 한다 */
 export const LOGO_MAX_BYTES = 500 * 1024;
-/** 여백을 뺀 가로 픽셀. 가장 크게 쓰는 자리에서 흐리지 않은 크기로 정한다: 인쇄 100pt 를 300dpi 로 찍으면 약 417, 로그인 화면 180px 을 두 배 화면에서 보면 360(로그인 바탕의 큰 로고는 아주 옅은 무늬라 세지 않는다) */
+/** 여백을 뺀 가로 픽셀. 가장 크게 쓰는 자리에서 흐리지 않은 크기로 정한다: 인쇄 100pt 를 300dpi 로 찍으면 약 417, 로그인 화면 136px 을 세 배 화면에서 보면 408(로그인 바탕의 큰 로고는 아주 옅은 무늬라 세지 않는다) */
 export const LOGO_MIN_WIDTH = 400;
 /** 여백을 자르려고 그림을 풀 때(repo/logoTrim.ts) 서버 메모리 512MB 를 지키는 한도. 한 변만 보면 5000×5000 이 800MB 를 넘게 쓴다 */
 export const LOGO_MAX_PIXELS = 2_000_000;

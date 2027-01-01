@@ -44,7 +44,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
       </div>
       <div className="tbl-wrap">
         <table>
-          <thead><tr><th>번호</th><th>대분류</th><th>소분류</th><th>사용 항목</th><th>상태</th><th>관리</th></tr></thead>
+          <thead><tr><th>번호</th><th>대분류</th><th>소분류</th><th>사용 항목</th><th>상태</th><th className="l">관리</th></tr></thead>
           <tbody>
             {c1s.map((c) => (
               <tr key={c.cate_num} className={sel?.cate_num === c.cate_num ? "picked" : undefined}>
@@ -108,7 +108,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
           )}
           <div className="tbl-wrap mt8">
             <table>
-              <thead><tr><th>번호</th><th><FieldName req={!fixed}>소분류 이름</FieldName></th><th>순서</th><th>사용 항목</th><th>상태</th><th>관리</th></tr></thead>
+              <thead><tr><th>번호</th><th><FieldName req={!fixed}>소분류 이름</FieldName></th><th>순서</th><th>사용 항목</th><th>상태</th><th className="l">관리</th></tr></thead>
               <tbody>
                 {subs.map((x) => {
                   const lock = fixed || isFixedCate2(x.NUM);

@@ -84,7 +84,7 @@ describe("목록 칸 폭", () => {
     const made = rules.filter((r) => r.decls.some((d) => /^container/.test(d.p) && /\blist\b/.test(d.v)));
     expect(made.map((r) => r.ctx)).toEqual([`@media screen and (min-width: ${BREAKPOINTS.phoneMax + 1}px)`]);
     expect(made[0].sel).toEqual([".tbl-wrap:has(> table > .list-cols)"]);
-    const out = rules.filter((r) => r.sel.some((s) => /\.cols-|\.list-cols/.test(s)) && r !== made[0] && !/^@container list /.test(r.ctx));
+    const out = rules.filter((r) => r.sel.some((s) => /\.cols-|\.list-cols/.test(s)) && r !== made[0] && !/^@container list /.test(r.ctx) && !r.decls.every((d) => /^(background(-.*)?|color|font-weight)$/.test(d.p)));
     expect(out.map((r) => r.sel.join(", "))).toEqual([]);
   });
   it.each(NAMES)("%s: 모든 칸의 폭이 정해져 있고, 긴 글 칸만 남는 폭을 받는다", (t) => {

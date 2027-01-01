@@ -17,7 +17,7 @@ export function QuotePrint(props: PrintStamp & { code: string; info: ReportItem[
       <h2>견적 내역</h2>
       <table className="rp-lines">
         <thead>
-          <tr><th>대분류</th><th>소분류</th><th>단가</th><th>수량</th><th>일</th><th>견적가</th><th>비고</th></tr>
+          <tr><th className="l">대분류</th><th className="l">소분류</th><th className="n">단가</th><th className="n">수량</th><th className="n">일</th><th className="n">견적가</th><th className="l">비고</th></tr>
         </thead>
         <tbody>
           {p.lines.map((l) => (

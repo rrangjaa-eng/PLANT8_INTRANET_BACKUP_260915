@@ -59,7 +59,7 @@ async function previewView(me: Member, id: number, st: Settings) {
       </dl>
       <table className="m-lines">
         <thead>
-          <tr><th>대분류</th><th>소분류</th><th className="n">단가</th><th className="n">수량</th><th className="n">일</th><th className="n">견적가</th><th className="n">실행가</th><th className="n">매출이익</th><th className="co">업체명</th><th>비고</th>{dated && <th>등록일</th>}</tr>
+          <tr><th>대분류</th><th>소분류</th><th className="n">단가</th><th className="n">수량</th><th className="n">일</th><th className="n">견적가</th><th className="n">실행가</th><th className="n">매출이익</th><th className="co">업체명</th><th className="l">비고</th>{dated && <th>등록일</th>}</tr>
         </thead>
         <tbody>
           {lines.map((l) => (

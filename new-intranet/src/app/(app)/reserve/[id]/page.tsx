@@ -77,7 +77,7 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
 
       <div className="tbl-wrap m-cards">
         <table>
-          <thead><tr><th>등록일시</th><th>종류</th><th>프로젝트</th><th className="n">금액</th><th>예정·확정</th><th>근거</th><th>등록자</th>{admin && <th>관리</th>}</tr></thead>
+          <thead><tr><th>등록일시</th><th>종류</th><th>프로젝트</th><th className="n">금액</th><th>예정·확정</th><th className="l">근거</th><th>등록자</th>{admin && <th>관리</th>}</tr></thead>
           <tbody>
             {uses.map((u) => (
               <tr key={u.id}>

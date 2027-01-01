@@ -53,7 +53,7 @@ function TotalRow({ label, t }: { label: string; t: Totals }) {
   return (
     <tr className="total">
       <td colSpan={6} className="l m-title">{label}</td>
-      <ProjectFigureCells f={t} gold />
+      <ProjectFigureCells f={t} />
       <td colSpan={4} className="step-all" />
       <td className="step-now" />
       {/* 바로가기·삭제 칸 자리: 인쇄 때는 버튼 칸이 빠지므로 같이 뺀다(print-drop) */}
@@ -172,7 +172,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
           <thead>
             <tr>
               <SortTh k="code" ctx={sc} rowSpan={2} title="프로젝트 번호">번호</SortTh><SortTh k="client" ctx={sc} rowSpan={2}>클라이언트<br /><span className="sub">담당자</span></SortTh><SortTh k="date" ctx={sc} rowSpan={2}>행사일</SortTh><SortTh k="name" ctx={sc} rowSpan={2} className="l">행사명</SortTh><SortTh k="team" ctx={sc} rowSpan={2}>국 · 팀</SortTh><SortTh k="writer" ctx={sc} rowSpan={2}>등록자</SortTh>
-              <SortTh k="invoice" ctx={sc} rowSpan={2} className="n">계산서</SortTh><SortTh k="quotation" ctx={sc} rowSpan={2} className="gold n">사전견적</SortTh><SortTh k="expect" ctx={sc} rowSpan={2} className="gold n">견적금액</SortTh><SortTh k="execute" ctx={sc} rowSpan={2} className="gold n">실행금액</SortTh><SortTh k="rate" ctx={sc} rowSpan={2} className="gold n">수익률</SortTh>
+              <SortTh k="invoice" ctx={sc} rowSpan={2} className="n">계산서</SortTh><SortTh k="quotation" ctx={sc} rowSpan={2} className="n">사전견적</SortTh><SortTh k="expect" ctx={sc} rowSpan={2} className="n">견적금액</SortTh><SortTh k="execute" ctx={sc} rowSpan={2} className="n">실행금액</SortTh><SortTh k="rate" ctx={sc} rowSpan={2} className="n">수익률</SortTh>
               <th colSpan={4} className="grp step-all">승인</th><th rowSpan={2} className="step-now">결재 차례</th><th rowSpan={2} className="print-drop">바로가기</th><th rowSpan={2} className="print-drop">삭제</th>
             </tr>
             <tr>
@@ -233,7 +233,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                     {/* 바로가기(균형-13): 위 줄 흰 단추 셋, 아래 줄은 가장 자주 쓰는 「실행가·페이먼트 등록」을 주 단추(파랑)로 칸 전체 폭에 */}
                     <div className="go-grid">
                       <Link className="btn mini" href={`/projects/${p.pro_num}/quotation`} title={projectLocked(p) ? "견적서 보기·인쇄" : "견적등록"}>견적</Link>
-                      {linesGo ? <Link className="btn mini wide primary" href={`/projects/${p.pro_num}/lines`}>실행가·페이먼트 등록</Link> : <button type="button" className="btn mini wide primary" disabled>실행가·페이먼트 등록</button>}
+                      {linesGo ? <Link className="btn mini wide go" href={`/projects/${p.pro_num}/lines`}>실행가·페이먼트 등록</Link> : <button type="button" className="btn mini wide primary" disabled>실행가·페이먼트 등록</button>}
                       <PopLink kind="report" className="btn mini" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
                       <CopyProject pro={p.pro_num} name={shownName(p.project_name)} />
                     </div>

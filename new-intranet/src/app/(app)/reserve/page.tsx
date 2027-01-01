@@ -165,7 +165,7 @@ async function ManualTab() {
       <p className="muted">행사명에 Reserve·리저브가 포함된 2026년 이후 프로젝트입니다. {after ? "「이관」으로 등록한 계산서 항목은 프로젝트에서 제외됩니다. 취소 계산서(0원 이하)가 있으면 「계산서 수정」에서 금액을 먼저 정리합니다." : "계산서를 등록할 때 「이관 원본 프로젝트」로 선택하면 이관 완료로 봅니다."}{after && list.some((p) => p.fix && p.moved_n > 0) && " 이미 이관한 계산서가 취소되었으면 리저브의 배정액과 계산서 금액을 줄인 뒤 프로젝트의 취소 항목을 삭제합니다."}</p>
       <div className="tbl-wrap m-cards">
         <table>
-          <thead><tr><th>프로젝트</th><th>클라이언트</th><th>계산서 내역</th><th className="n">계산서 합계</th><th className="n">이관액</th><th>이관 여부</th><th><span className="sr">처리</span></th></tr></thead>
+          <thead><tr><th>프로젝트</th><th>클라이언트</th><th className="l">계산서 내역</th><th className="n">계산서 합계</th><th className="n">이관액</th><th>이관 여부</th><th><span className="sr">처리</span></th></tr></thead>
           <tbody>
             {list.map((p) => {
               const sum = p.items.reduce((s, i) => s + i.amount, 0);

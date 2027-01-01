@@ -65,7 +65,7 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
       <div className="tbl-wrap m-cards">
         <table className="cols-myleave">
           <ListCols of="myleave" />
-          <thead><tr><th>기간</th><th>구분</th><th className="n">사용 연차</th><th className="n">사용 휴가</th><th>사유</th><th>상태</th><th>결재</th><th><span className="sr">취소·신청서</span></th></tr></thead>
+          <thead><tr><th>기간</th><th>구분</th><th className="n">사용 연차</th><th className="n">사용 휴가</th><th className="l">사유</th><th>상태</th><th>결재</th><th><span className="sr">취소·신청서</span></th></tr></thead>
           <tbody>
             {list.map((r) => <Row key={r.id} r={r} me={me} shut={shut} back={back} lead={lead} />)}
             {!list.length && <tr><td colSpan={8} className="c muted">신청 내역이 없습니다.</td></tr>}
@@ -77,7 +77,7 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
       <div className="tbl-wrap m-cards">
         <table className="cols-lots">
           <ListCols of="lots" />
-          <thead><tr><th>부여일</th><th>구분</th><th className="n">일수</th><th>사용 기한</th></tr></thead>
+          <thead><tr><th>부여일</th><th className="l">구분</th><th className="n">일수</th><th>사용 기한</th></tr></thead>
           <tbody>
             {waits.map((g) => (
               <tr key={g.key}>
@@ -148,8 +148,8 @@ function Row({ r, me, shut, back, lead }: { r: LeaveListed; me: Member; shut: bo
       <td className="n" data-l="사용 연차">{used.leave}</td>
       <td className="n" data-l="사용 휴가">{used.rest}</td>
       <td className="wrap" data-l="사유">{r.reason}</td>
-      <td className="wrap" data-l="상태"><StatusChip r={r} />{r.end_reason && <span className="sub">{r.end_reason}</span>}</td>
-      <td className="wrap" data-l="결재"><SignText r={r} lead={lead} /></td>
+      <td data-l="상태"><StatusChip r={r} />{r.end_reason && <span className="sub">{r.end_reason}</span>}</td>
+      <td data-l="결재"><SignText r={r} lead={lead} /></td>
       <td className="c m-step m-first">
         {(out || canCancel(me, r, shut)) && (
           <div className="row-actions tight">

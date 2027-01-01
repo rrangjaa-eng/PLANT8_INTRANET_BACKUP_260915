@@ -4,10 +4,12 @@ import path from "node:path";
 import sharp, { type Sharp } from "sharp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("@/assets/logo.png", () => ({ default: { src: "/basic.png", width: 1701, height: 298 } }));
+vi.mock("@/assets/logo-light.png", () => ({ default: { src: "/basic-light.png", width: 488, height: 85 } }));
 import { exec, one } from "@/lib/db";
 import { STALE_LOGO } from "@/lib/ver";
 import { dbUp } from "./dbUp";
 import { checkLogo, imageSize, LOGO_ACCEPT, LOGO_BIG, LOGO_BROKEN, LOGO_MAX_BYTES, LOGO_MIN_WIDTH, LOGO_TYPE, logoShape, logoText, readLogoKey } from "@/lib/logoRules";
+import { lightLogo, lightOf } from "@/lib/repo/logoLight";
 import { logoFrom, readLogo, storeLogo } from "@/lib/repo/logo";
 import { saveSettings, forgetSettings, getSettings, settingsVer } from "@/lib/settings";
 import { SECTION_KEYS } from "@/lib/settingsRules";
@@ -70,7 +72,7 @@ describe("받는 파일", () => {
     expect(LOGO_MAX_BYTES).toBeLessThan(1024 * 1024); // 저장 동작이 받는 크기(Next 기본 1MB)를 넘으면 안내 없이 끊긴다
   });
   it("모양이 다른 설정 값은 기본 로고로 본다", () => {
-    for (const v of ["", "x", "0123456789abcdef:0x10", "../../etc:1x1"]) expect(logoOf({ logo: v, siteName: "가" })).toEqual({ src: "/basic.png", width: 1701, height: 298, name: "가" });
+    for (const v of ["", "x", "0123456789abcdef:0x10", "../../etc:1x1"]) expect(logoOf({ logo: v, siteName: "가" })).toEqual({ src: "/basic.png", light: "/basic-light.png", width: 1701, height: 298, name: "가" });
     expect(readLogoKey("0123456789abcdef:600x90")).toEqual({ hash: "0123456789abcdef", w: 600, h: 90 });
     expect(logoText("0123456789abcdef:600x90")).not.toBe(logoText("1123456789abcdef:600x90"));
   });
@@ -203,6 +205,35 @@ describe("업로드한 로고의 빈 여백", () => {
   });
 });
 
+describe("진한 메뉴 위의 밝은 로고", () => {
+  const light = async (img: Buffer) => { const x = { hash: String(img.length) + Math.random(), mime: "image/png", img }; return { x, out: await lightLogo(x) }; };
+  const lum = (c: number[]) => c.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+  it("어떤 색이든 먹색 메뉴에서 읽히고(명암비 3 이상), 이미 밝은 색은 그대로 둔다", () => {
+    const nav = /--nav: #([0-9a-f]{6});/.exec(fs.readFileSync(path.join(ROOT, "src/app/globals.css"), "utf8"))![1];
+    const back = lum([0, 2, 4].map((i) => parseInt(nav.slice(i, i + 2), 16))) + 0.05;
+    for (let r = 0; r < 256; r += 15) for (let g = 0; g < 256; g += 15) for (let b = 0; b < 256; b += 15) expect((lum(lightOf(r, g, b)) + 0.05) / back, `${r},${g},${b}`).toBeGreaterThanOrEqual(2.99);
+    expect(lightOf(255, 210, 0)).toEqual([255, 210, 0]);
+    const [r, g, b] = lightOf(0, 0x54, 0x46);
+    expect(g).toBeGreaterThan(b); expect(b).toBeGreaterThan(r); // 초록은 초록으로 남는다
+  });
+  it("투명한 바탕의 로고는 밝게 만들고, 바탕이 칠해진 로고는 받은 그림 그대로 쓴다", async () => {
+    const a = await light(await art(600, 100, CLEAR, 10, 10, 200, 50, "#000000").png().toBuffer());
+    const { data, info } = await sharp(a.out.img).raw().toBuffer({ resolveWithObject: true });
+    const at = (x: number, y: number) => [...data.subarray((y * info.width + x) * 4, (y * info.width + x) * 4 + 4)];
+    expect([info.width, at(60, 30), at(400, 30)[3]]).toEqual([488, [244, 247, 245, 255], 0]);
+    const w = await light(await art(600, 100, "#ffffff", 10, 10, 200, 50).png().toBuffer());
+    expect(w.out).toBe(w.x);
+  });
+  it("저장소의 기본 밝은 로고는 기본 로고에서 만든 것과 같다", async () => {
+    const px = (b: Buffer) => sharp(b).ensureAlpha().raw().toBuffer();
+    expect((await px((await light(basic)).out.img)).equals(await px(fs.readFileSync(path.join(ROOT, "src/assets/logo-light.png"))))).toBe(true);
+  });
+  it("밝은 로고는 먹색 자리에서만 쓴다: 휴대폰 위 띠·로그인·인쇄물은 원래 로고", () => {
+    const src = fs.readFileSync(path.join(ROOT, "src/components/SiteLogo.tsx"), "utf8");
+    expect(src).toContain("<source media={PHONE_QUERY} srcSet={logo.src}");
+  });
+});
+
 describe("회사 이름은 로고 부품과 설정 값으로만 보인다", () => {
   it("화면 파일에 회사 이름을 글자로 박지 않는다", () => {
     const files = ["src/components", "src/app"].flatMap((d) => fs.readdirSync(path.join(ROOT, d), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx")).map((f) => path.join(d, f)));
@@ -219,7 +250,7 @@ describe("글자 이름이 자리를 넘지 않는다", () => {
     expect(/<h1 className="brand">(.*?)<\/h1>/s.exec(src)?.[1]).toBe("<SiteLogo logo={logoOf(st)} />");
   });
   it("접힌 메뉴의 왼쪽 위에는 아무 글자도 없다(12-31 사용자 결정). 휴대폰은 메뉴를 접어 두었어도 로고가 보인다", () => {
-    expect(fs.readFileSync(path.join(ROOT, "src/app/(app)/layout.tsx"), "utf8")).toContain('<Link className="logo" href={HOME}><SiteLogo logo={logoOf(st)} /></Link>');
+    expect(fs.readFileSync(path.join(ROOT, "src/app/(app)/layout.tsx"), "utf8")).toContain('<Link className="logo" href={HOME}><SiteLogo logo={logoOf(st)} light /></Link>');
     expect(css).toContain('.shell[data-rail="mini"] .topbar .logo .site-logo, .shell[data-rail="mini"] .topbar .logo .site-name { opacity: 0; }');
     expect(css).toContain('.shell[data-rail="mini"] .topbar .logo :is(.site-logo, .site-name) { opacity: 1; }');
   });
@@ -261,17 +292,20 @@ describe("저장", () => {
     const x = await logoFrom(new File([new Uint8Array(b)], "로고.png"));
     return saveSettings({ logo: x.key }, actor, (c) => storeLogo(c, x).then(() => {}), seen === null ? null : { keys: SECTION_KEYS.logo, ver: seen });
   };
-  const get = (v = "") => GET(new Request(`http://x/logo${v && `?v=${v}`}`));
+  const get = (v = "", on = "") => GET(new Request(`http://x/logo?v=${v}${on && `&on=${on}`}`));
 
   it("업로드하면 그 이미지가 나오고, 되돌리면 이미지도 지워져 기본 로고로 간다. 기록에 전후가 남는다", async (ctx) => {
     if (!up) return ctx.skip();
     expect((await get()).headers.get("location")).toBe("/basic.png");
+    expect((await get("", "dark")).headers.get("location")).toBe("/basic-light.png");
     expect(await upload(basic)).toEqual(["logo"]);
     const st = await getSettings(), x = readLogoKey(st.logo)!;
     expect(logoOf(st)).toMatchObject({ src: `/logo?v=${x.hash}`, width: 1701, height: 298 });
     const r = await get(x.hash);
     expect(Buffer.from(await r.arrayBuffer()).equals(basic)).toBe(true);
     expect([r.headers.get("content-type"), r.headers.get("cache-control")]).toEqual(["image/png", "public, max-age=31536000, immutable"]);
+    const d = await get(x.hash, "dark");
+    expect([d.headers.get("content-type"), imageSize(new Uint8Array(await d.arrayBuffer()))]).toEqual(["image/png", { w: 488, h: 85 }]);
     expect((await get("0000000000000000")).headers.get("cache-control")).toBe("no-store"); // 예전 화면: 지금 로고를 받되 보관하지 않는다
     await saveSettings({ logo: "" }, actor, (c) => storeLogo(c, null).then(() => {}), null);
     expect(await readLogo()).toBeUndefined();

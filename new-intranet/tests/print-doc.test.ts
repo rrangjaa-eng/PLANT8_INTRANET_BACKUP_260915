@@ -23,7 +23,7 @@ const ROOT = path.resolve(__dirname, "..");
 const css = fs.readFileSync(path.join(ROOT, "src/app/globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const ledger = fs.readFileSync(path.join(ROOT, "src/app/(app)/ledger/page.tsx"), "utf8");
 
-const logo = { src: "/logo.png", width: 1701, height: 298, name: "PLANT8" };
+const logo = { src: "/logo.png", light: "/logo-light.png", width: 1701, height: 298, name: "PLANT8" };
 const base = {
   no: 1, registered: "2026.12.01", client: "가", project: "나", eventDate: "", place: "", company: "다", writer: "라",
   supply: "1,000", tax: "부가세", taxAmount: "100", pay: "1,100", payDate: "2026.12.20", bank: "", account: "", holder: "", contact: "", phone: "",
