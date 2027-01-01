@@ -241,6 +241,12 @@ export const SECTION_KEYS = {
   screen: ["siteName", "perProjects", "perPayments", "perCards", "perPartners", "perAudit"],
 } as const satisfies Record<string, readonly (keyof Settings)[]>;
 export type SettingsSection = keyof typeof SECTION_KEYS;
+/** 묶음 이름. 화면 제목·저장 단추·저장 안내가 함께 쓴다 */
+export const SECTION_NAME: Record<SettingsSection, string> = {
+  notice: "공지", years: "목록 연도", teams: "팀 목록", payment: "페이먼트", mail: "메일", login: "로그인·비밀번호", logo: "회사 로고", screen: "화면",
+};
+/** 묶음마다의 저장 단추 이름: 「공지 저장」 */
+export const sectionSave = (sec: SettingsSection) => `${SECTION_NAME[sec]} 저장`;
 
 /** 지문에 넣을 묶음 값: 글자로 바꾼 값(비밀번호는 있는지만. 값이 화면으로 나가지 않게) */
 export function sectionSnap(st: Settings, keys: readonly (keyof Settings)[]): Record<string, string> {

@@ -6,7 +6,7 @@ import { requireAdminTeam } from "@/lib/session";
 import { FormError, intOf, str, text, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
 import { getSettings, holdMenuSwitch, lockTaxRules, saveSettings } from "@/lib/settings";
-import { allSubteamsOf, checkTeams, isMailPort, linesOf, MAIL_PORTS, SECTION_KEYS, TEAM_RENAME_WAIT, type Settings, type SettingsPatch, type SettingsSection } from "@/lib/settingsRules";
+import { allSubteamsOf, checkTeams, isMailPort, linesOf, MAIL_PORTS, SECTION_KEYS, SECTION_NAME, TEAM_RENAME_WAIT, type Settings, type SettingsPatch, type SettingsSection } from "@/lib/settingsRules";
 import { checkTaxRules, mergeTaxRules, taxCalcChanged, taxInputsOf } from "@/lib/taxFormula";
 import { checkReasons } from "@/lib/reasons";
 import { memberCountBySubteam, renameSubteam } from "@/lib/repo/members";
@@ -155,17 +155,6 @@ async function readSection(sec: Section, fd: FormData, cur: Settings, logo: { ke
 /** 저장한 값이 언제부터 쓰이는지. 로그인 유지 시간은 로그인할 때 정해지고(session.startSession), 최소 글자 수는 비밀번호를 정할 때 본다 */
 const WHEN: Partial<Record<Section, string>> = { login: "로그인 유지 시간은 다음 로그인부터, 비밀번호 최소 글자 수는 다음에 비밀번호를 정할 때부터 적용됩니다." };
 
-const NAME: Record<Section, string> = {
-  notice: "공지",
-  years: "목록 연도",
-  teams: "팀 목록",
-  payment: "페이먼트",
-  mail: "메일",
-  login: "로그인·비밀번호",
-  logo: "회사 로고",
-  screen: "화면",
-};
-
 export async function saveSettingsAction(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
@@ -187,7 +176,7 @@ export async function saveSettingsAction(fd: FormData) {
         await holdActing(c); // 페이먼트를 잠그기 전에 누른 사람부터(차례는 db.ts 의 tx 주석)
         if (taxCalcChanged(cur.taxRules, patch.taxRules, await paymentTaxNames(c))) await freezePayCalcs(cur.taxRules, c);
       }, { keys: SECTION_KEYS[sec], ver: str(fd, "_ver", 40), stale: sec === "logo" ? STALE_LOGO : undefined });
-      redirect(to(sec, changed.length ? `「${NAME[sec]}」 설정을 저장했습니다. ${WHEN[sec] ?? "지금부터 적용됩니다."}` : "바뀐 내용이 없습니다."));
+      redirect(to(sec, changed.length ? `「${SECTION_NAME[sec]}」 설정을 저장했습니다. ${WHEN[sec] ?? "지금부터 적용됩니다."}` : "바뀐 내용이 없습니다."));
     });
   }, "/settings");
 }

@@ -144,7 +144,7 @@ describe("설정: 적은 것을 말없이 자르지 않는다", () => {
   });
   it("묶음을 읽는 코드에 자르는 str(fd, 칸, 길이)가 없다", () => {
     const s = read("src/app/(app)/settings/actions.ts");
-    expect(s.slice(s.indexOf("async function readSection"), s.indexOf("const NAME"))).not.toMatch(/str\(fd, \w+|str\(fd, "\w+", \d/);
+    expect(s.slice(s.indexOf("async function readSection"), s.indexOf("const WHEN"))).not.toMatch(/str\(fd, \w+|str\(fd, "\w+", \d/);
   });
 });
 

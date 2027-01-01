@@ -24,7 +24,7 @@ function read(fd: FormData, st: Settings, cur?: { neo_subteam: string | null }) 
   const neo_subteam = choiceOf(teamChoices(allSubteamsOf(st), [...allSubteamsOf(st), ...keep]), str(fd, "neo_subteam", 45));
   // 골랐는데 목록에 없으면 그사이 없어진 팀이다: 고르지 않은 것과 다른 글로 알린다
   if (!neo_subteam) throw new FormError(str(fd, "neo_subteam", 45) ? TEAM_GONE : "팀을 선택해 주세요.");
-  // 팀장 여부는 「팀장」(Y)·「팀장아님」 둘뿐이고, 결재 역할 값은 팀에서 정한다(roles.ts: 자기 팀의 팀장 값만 팀장으로 본다)
+  // 팀장 여부는 「팀장」(Y)·「팀장 아님」 둘뿐이고, 결재 역할 값은 팀에서 정한다(roles.ts: 자기 팀의 팀장 값만 팀장으로 본다)
   const neo_manager = str(fd, "neo_leader") === "Y" ? leaderKeyForSubteam(neo_subteam) : "";
   const v = {
     neo_name: text(fd, "neo_name", 45, "이름"),
@@ -47,14 +47,14 @@ function checkPass(pass: string, min: number) {
 }
 
 /**
- * 한 팀에 팀장은 한 명: 저장과 같은 트랜잭션에서 「팀장아님」으로 바뀐 앞 팀장(demoted)을 변경 기록에 남기고 안내 문구를 돌려준다.
+ * 한 팀에 팀장은 한 명: 저장과 같은 트랜잭션에서 「팀장 아님」으로 바뀐 앞 팀장(demoted)을 변경 기록에 남기고 안내 문구를 돌려준다.
  */
 async function auditDemoted(me: Member, demoted: Demoted[], c: Db) {
   for (const o of demoted)
-    await audit(me, { kind: "member", action: "수정", num: o.neo_no, title: `${o.neo_name} (${o.neo_id})`, before: { neo_manager: o.key }, after: { neo_manager: "" }, note: `${o.key} 팀장을 ${o.to} 님으로 바꾸면서 팀장아님으로 바꿈` }, c);
+    await audit(me, { kind: "member", action: "수정", num: o.neo_no, title: `${o.neo_name} (${o.neo_id})`, before: { neo_manager: o.key }, after: { neo_manager: "" }, note: `${o.key} 팀장을 ${o.to} 님으로 바꾸면서 팀장 해제` }, c);
 }
 const noteDemoted = (demoted: Demoted[]): string =>
-  demoted.map((o) => ` ${o.key} 팀장이 ${o.to} 님으로 바뀌어, ${o.neo_name} 님은 「팀장아님」이 됐습니다.`).join("");
+  demoted.map((o) => ` ${o.key} 팀장이 ${o.to} 님으로 바뀌어, ${o.neo_name} 님은 「팀장 아님」이 됐습니다.`).join("");
 
 /** 화면이 확인 창에 보인 팀장(LeaderSave 의 숨은 칸). 못 읽으면 「보인 팀장 없음」: 바뀔 팀장이 있으면 다시 확인하게 한다 */
 function shownLeaders(fd: FormData): ShownLeaders {
@@ -115,7 +115,7 @@ export async function saveMember(fd: FormData) {
     if (!/^[A-Za-z0-9._-]+$/.test(v.neo_id)) throw new FormError("아이디는 영문·숫자와 . _ - 만 사용할 수 있습니다.");
     let msg = "";
     await insertMember(v, pass, async (c, r) => {
-      await audit(me, { kind: "member", action: "추가", num: r.no, title: `${v.neo_name} (${v.neo_id})`, after: await getMemberByNo(r.no, c) }, c); // 저장된 모양으로(차단이면 「팀장」을 골랐어도 「팀장아님」으로 저장된다)
+      await audit(me, { kind: "member", action: "추가", num: r.no, title: `${v.neo_name} (${v.neo_id})`, after: await getMemberByNo(r.no, c) }, c); // 저장된 모양으로(차단이면 「팀장」을 골랐어도 「팀장 아님」으로 저장된다)
       await auditDemoted(me, r.demoted, c);
       // 바뀐 팀장은 다시 보낸 사람도 알아야 한다: 결과를 저장과 함께 적는다
       msg = keepResult(`${v.neo_name} 직원을 등록했습니다.${noteDemoted(r.demoted)}`, back);
