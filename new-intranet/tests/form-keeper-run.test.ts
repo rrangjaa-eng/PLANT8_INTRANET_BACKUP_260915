@@ -25,6 +25,7 @@ class Node_ extends EventTarget {
   hasAttribute(k: string) { return k in this.attr; }
   closest(_: string): unknown { return null; }
   getClientRects() { return [1]; }
+  getBoundingClientRect() { return { top: 0 }; }
   setAttribute(k: string, v: string) { this.attr[k] = v; }
   removeAttribute(k: string) { delete this.attr[k]; }
   /** 칸 아래에 붙은 말(겹침 표시) */
@@ -77,7 +78,11 @@ beforeEach(() => {
   [forms, box, frames, watch, stands] = [[], {}, new Map(), new Set(), true];
   let n = 0;
   vi.stubGlobal("window", Object.assign(new Target(), { name: "" }));
-  vi.stubGlobal("location", { get pathname() { return at.path; }, get search() { return at.query && `?${at.query}`; } });
+  vi.stubGlobal("CSS", { escape: (s: string) => s });
+  vi.stubGlobal("scrollY", 0);
+  vi.stubGlobal("innerHeight", 800);
+  vi.stubGlobal("scrollTo", () => {});
+  vi.stubGlobal("location", { hash: "", get pathname() { return at.path; }, get search() { return at.query && `?${at.query}`; } });
   doc = Object.assign(new Target(), {
     title: "시험 화면", body: {}, documentElement: { hasAttribute: () => false, toggleAttribute: () => {} }, getElementById: () => null, createElement: () => new Note(),
     querySelector: (s: string) => (s.includes("data-oops") ? null : s.includes("#main") ? (stands ? {} : null) : { dataset: { who: "10" } }),

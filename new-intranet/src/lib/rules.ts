@@ -1038,6 +1038,8 @@ export function cardUseBlock(m: Member, c: CardOwner, p: CardProject | null, ver
 
 /** 저장이 팀장 승인을 풀었을 때 결과 글 뒤에 붙이는 말. 화면은 이 말만 떼어 닫을 때까지 남긴다(Flash·RowToasts) */
 export const REOPEN_NOTE = " 팀장 승인 뒤 내용이 바뀌어 팀장 승인을 해제했습니다.";
+/** 승인요청 중인 프로젝트를 고쳐 승인요청이 취소됐다는 말(repo/projects). REOPEN_NOTE 와 같이 닫을 때까지 남긴다 */
+export const REQUEST_OFF_NOTE = " 행사일이 아직 지나지 않아 승인요청을 취소했습니다. 행사가 끝난 뒤 다시 승인요청해 주세요.";
 
 /** 업체명이 업체등록에 있는지 한 번에 물을 수 있는 수(partners/names). 화면은 이만큼씩 나누어 묻는다 */
 export const NAMES_MAX = 1000;

@@ -23,9 +23,9 @@ const notes = (r: { moved: number; named: number; locked: number }) => [
 
 /** was: 저장된 코드. 새로 적거나 바꾼 코드만 글자를 본다 */
 function needClient(name: string, code: string, was?: string | null) {
-  if (!code || !name) throw new FormError("클라이언트명과 코드를 입력해 주세요.");
+  if (!code || !name) throw new FormError("클라이언트명과 코드를 입력해 주세요.", [...(name ? [] : [{ name: "partner_name" }]), ...(code ? [] : [{ name: "partner_id" }])]);
   const bad = clientCodeProblem(code, was ?? "");
-  if (bad) throw new FormError(bad);
+  if (bad) throw new FormError(bad, { name: "partner_id", why: bad });
 }
 /**
  * 겹치는 코드·이름과 비슷한 이름. 등록 화면과 프로젝트 화면의 「새로 등록」이 같이 쓴다.
@@ -35,13 +35,13 @@ function needClient(name: string, code: string, was?: string | null) {
 const takenCheck = (name: string, code: string, ok: string, cur?: { num: number; partner_name: string | null }, similar = (names: string[]) => similarNote(names, "클라이언트")) => async (c: Db) => {
   const id = cur?.num ?? 0;
   const dup = await clientByCode(code, id, c);
-  if (dup) throw new FormError(`코드 「${code}」${josa(code, "은는")} 이미 「${dup.partner_name ?? ""}」${josa(String(dup.partner_name ?? ""), "이가")} 사용하고 있습니다. 다른 코드를 입력해 주세요.`);
+  if (dup) throw new FormError(`코드 「${code}」${josa(code, "은는")} 이미 「${dup.partner_name ?? ""}」${josa(String(dup.partner_name ?? ""), "이가")} 사용하고 있습니다. 다른 코드를 입력해 주세요.`, { name: "partner_id" });
   // 이름은 새로 적었거나 바꿨을 때만 본다 (예전부터 이름이 겹치던 클라이언트도 코드는 고칠 수 있게)
   if (name === (cur?.partner_name ?? "").trim()) return;
   const sameName = await clientByName(name, id, c);
-  if (sameName) throw new FormError(`「${name}」${josa(name, "은는")} 이미 등록된 클라이언트입니다 (코드 ${sameName.partner_id ?? "없음"}). 새로 등록하지 말고 목록에 있는 클라이언트를 사용해 주세요.`);
+  if (sameName) throw new FormError(`「${name}」${josa(name, "은는")} 이미 등록된 클라이언트입니다 (코드 ${sameName.partner_id ?? "없음"}). 새로 등록하지 말고 목록에 있는 클라이언트를 사용해 주세요.`, { name: "partner_name" });
   const left = similarLeft(await similarClients(name, id, c), ok);
-  if (left.length) throw new FormError(similar(left.map((x) => x.name)));
+  if (left.length) throw new FormError(similar(left.map((x) => x.name)), { name: "partner_name" });
 };
 /** done: 같은 트랜잭션의 끝에서 할 일(첫 결과 남기기) */
 const addClient = (me: Member, name: string, code: string, check: (c: Db) => Promise<unknown>, done: () => unknown) =>

@@ -22,7 +22,7 @@ const KEPT = "이미 입력한 견적 항목·법인카드 내역은 그대로 �
 function nameOf(fd: FormData, label: string): string {
   // 저장 칸이 45자다 (REPORT_CATEGORY1.cate_title, REPORT_CATEGORY2.SUBCATE_TIT, QUOTATION_LINE.cate1_name)
   const v = text(fd, "title", 45, label);
-  if (!v) throw new FormError(`${label}을 입력해 주세요.`);
+  if (!v) throw new FormError(`${label}을 입력해 주세요.`, { name: "title" });
   return v;
 }
 
