@@ -1616,11 +1616,19 @@ td .sub.pay-memo { overflow: hidden; text-overflow: ellipsis; white-space: nowra
   .sum-band .fact b { margin-left: 8px; color: var(--ink); font-weight: 700; }
   .sum-band .btn { flex: none; margin-left: auto; }
 }
-@media screen and (max-width: 760px) { .sum-band :is(.fact, .btn) { display: none; } }
+@media screen and (max-width: 760px) {
+  .sum-band:not(.all) :is(.fact, .btn) { display: none; }
+  /* 완료보고서: 네 숫자를 모두 보인다. 한 줄에 이름과 숫자 하나씩 */
+  .sum-band.all { flex-wrap: wrap; gap: 6px 12px; }
+  .sum-band.all .fact { flex: 1 1 100%; display: flex; justify-content: space-between; }
+  .sum-band.all .fact b { color: var(--ink); }
+}
+.sum-band.all .fact b.loss { color: var(--bad-text); }
 .pay-gap { margin: 0; padding: 6px 10px; background: var(--bad-soft); color: var(--fg); }
 @media screen and (max-width: 760px) {
   /* 「원」은 금액 글자(.amt) 뒤 한 곳에서만 붙인다. 예전엔 칸 끝에 붙이고 표시가 있으면 빼서, 「등록 계좌와 다름」이 붙은 카드만 「원」이 없었다(균형-07) */
   :is(.m-cards, .m-lines) td.m-money .amt::after { content: "원"; margin-left: 1px; font-size: var(--f-lead); font-weight: 400; }
+  :is(.m-cards, .m-lines) td.m-money .pay-tax { display: block; }
   :is(.m-cards, .m-lines) td.m-money .gap { display: block; font-size: var(--f-body); line-height: var(--l16); font-weight: 600; white-space: normal; }
 }
 /* 계산서 합계가 어긋난 프로젝트 표 */
