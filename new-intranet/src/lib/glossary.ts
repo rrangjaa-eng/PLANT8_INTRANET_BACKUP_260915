@@ -122,7 +122,7 @@ export const GLOSSARY: Term[] = [
     why: "띄어 쓰지 않아 낱말 하나처럼 읽혔다. 저장된 값이 아니라 팀장 표시가 없을 때 보이는 말이라 바꿔도 자료는 그대로다.",
   },
   { use: "팀 미선택 (팀이 아직 없을 때)", avoid: /현재없음/, avoidText: "현재없음", allow: ["src/lib/roles.ts"], why: "예전 인트라넷의 팀 이름. 쓰는 직원이 없고 뜻을 알기 어려워 팀 목록에서 뺐다. 이 값이 남은 자료만 그대로 읽는다." },
-  { use: "○○ 저장 (시스템 설정의 저장 단추. 묶음 이름을 붙인다)", avoid: /묶음 저장/, avoidText: "이 묶음 저장", allow: ["src/app/(app)/settings/page.tsx"], why: "한 화면에 같은 이름의 단추가 열 개라 무엇을 저장하는지 알기 어려웠다. 이름은 settingsRules.sectionSave." },
+  { use: "○○ 저장 (시스템 설정의 저장 단추. 묶음 이름을 붙인다)", avoid: /묶음 저장/, avoidText: "이 묶음 저장", why: "한 화면에 같은 이름의 단추가 열 개라 무엇을 저장하는지 알기 어려웠다. 이름은 settingsRules.sectionSave." },
   { use: "「…페이먼트의 승인요청을 취소」", avoid: /를 승인요청을|을 승인요청을/, avoidText: "페이먼트를 승인요청을 취소", why: "승인·삭제와 같은 앞말에 뒷말만 붙여 말이 되지 않았다. 묻는 글은 payAsk 한 곳에서 만든다." },
   { use: "서버", avoid: /데이터베이스|기본 키/, avoidText: "데이터베이스·기본 키", why: "직원에게는 「서버」가 익숙하고 「기본 키」는 DB 용어." },
   ...STYLE_TERMS,

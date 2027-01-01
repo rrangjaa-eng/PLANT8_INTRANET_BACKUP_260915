@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { all, backOf, checkLen, FormError, intOf, num, qs, str, text, withMsg } from "@/lib/form";
+import { all, backOf, backTo, checkLen, FormError, formErrors, intOf, num, qs, str, text, withMsg } from "@/lib/form";
 import { bodySig, claimRow, firstTime, reply, run, usedRow, type Reply } from "@/lib/action";
 import { keepResult } from "@/lib/once";
 import { cmpYmd, dotOf, isoOf, kstYear, parseYmd, splitProjectDate, yearOfDate } from "@/lib/dates";
@@ -38,25 +38,29 @@ import { yes } from "@/lib/flags";
 import { PO_REASON_AT, readReason } from "@/lib/readReason";
 import { PO_MISSING, PO_NUMBER_LEN, PO_ONE_MAX, PO_REASON, poJoin, poList, poOf, type Po } from "@/lib/po";
 
+/** 저장 하나의 잘못을 모두 모은다. 아래 read… 들은 틀린 칸을 담기만 하고, 부른 곳이 끝에 한 번 던진다(end). 화면이 옛것이라 고쳐 적어도 안 되는 것만 바로 던진다 */
+type Bad = ReturnType<typeof formErrors>;
+
 /** 행사 시작일·종료일: 달력에서 고른 날짜만. 등록·수정·복사가 같은 검사를 쓴다. mayEmpty: 시작일을 비워 둘 수 있는가 */
-function readDates(fd: FormData, mayEmpty = false): { start_date: string; end_date: string } {
+function readDates(fd: FormData, bad: Bad, mayEmpty = false): { start_date: string; end_date: string } {
   const startRaw = str(fd, "start_date", 20);
   const endRaw = str(fd, "end_date", 20);
   const start = parseYmd(startRaw);
   const end = parseYmd(endRaw);
-  if (startRaw && !start) throw new FormError("행사 시작일이 달력에 없는 날짜입니다. 다시 선택해 주세요.");
-  if (endRaw && !end) throw new FormError("행사 종료일이 달력에 없는 날짜입니다. 다시 선택해 주세요.");
-  if (!start && !mayEmpty) throw new FormError("행사 시작일을 선택해 주세요.");
-  if (!start && end) throw new FormError("행사 종료일만 있습니다. 시작일도 선택해 주세요.");
-  if (start && end && cmpYmd(end, start) < 0) throw new FormError("행사 종료일이 시작일보다 앞섭니다. 날짜를 확인해 주세요.");
+  if (startRaw && !start) bad.add("행사 시작일이 달력에 없는 날짜입니다. 다시 선택해 주세요.", { name: "start_date" });
+  else if (!start && end) bad.add("행사 종료일만 있습니다. 시작일도 선택해 주세요.", { name: "start_date" });
+  else if (!start && !mayEmpty) bad.add("행사 시작일을 선택해 주세요.", { name: "start_date" });
+  if (endRaw && !end) bad.add("행사 종료일이 달력에 없는 날짜입니다. 다시 선택해 주세요.", { name: "end_date" });
+  if (start && end && cmpYmd(end, start) < 0) bad.add("행사 종료일이 시작일보다 앞섭니다. 날짜를 확인해 주세요.", { name: "end_date" });
   return { start_date: start ? dotOf(start) : "", end_date: end ? dotOf(end) : "" };
 }
 
-async function readProject(fd: FormData, me: Member, cur: Project | undefined): Promise<ProjectInput> {
-  const clientCode = text(fd, "client", 45, "클라이언트");
-  if (!clientCode) throw new FormError("클라이언트를 선택해 주세요.");
-  const client = await clientByCode(clientCode);
-  if (!client) throw new FormError("등록된 클라이언트를 선택해 주세요. 목록에 없으면 「클라이언트 등록」에서 먼저 등록합니다.");
+async function readProject(fd: FormData, me: Member, cur: Project | undefined, bad: Bad): Promise<ProjectInput> {
+  /** 글자 칸 하나: 길이를 넘으면 그 칸의 잘못으로 담는다 */
+  const words = (name: string, max: number, label: string) => bad.take({ name }, () => text(fd, name, max, label), "");
+  const clientCode = words("client", 45, "클라이언트");
+  const client = clientCode ? await clientByCode(clientCode) : undefined;
+  if (!client) bad.add(clientCode ? "등록된 클라이언트를 선택해 주세요. 목록에 없으면 「클라이언트 등록」에서 먼저 등록합니다." : "클라이언트를 선택해 주세요.", { name: "client" });
 
   // 팀: 경영관리만 고를 수 있다. 다른 사람은 자기 팀으로 고정(잘못 골라 내 목록에서 사라지는 일을 막는다).
   let subteam: string;
@@ -64,8 +68,8 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
     subteam = teamName(str(fd, "subteam", 45));
     // 고를 수 있는 팀은 고르는 칸(ProjectForm teamChoices)과 같은 규칙: 같은 팀(sameName)이면 글자 모양이 달라도 받는다
     const allowed = [...(await activeSubteams()), ...allSubteamsOf(await getSettings()), cur?.subteam];
-    if (!subteam) throw new FormError("담당 팀을 선택해 주세요.");
-    if (!allowed.some((t) => sameName(t, subteam))) throw new FormError(TEAM_GONE); // 골랐는데 목록에 없으면 그사이 없어진 팀이다
+    if (!subteam) bad.add("담당 팀을 선택해 주세요.", { name: "subteam" });
+    else if (!allowed.some((t) => sameName(t, subteam))) throw new FormError(TEAM_GONE); // 골랐는데 목록에 없으면 그사이 없어진 팀이다
   } else if (cur) {
     subteam = teamName(cur.subteam);
   } else {
@@ -78,38 +82,37 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
   // 행사명 칸에 [26001]을 같이 적었으면 번호와 이름을 나눠 받는다
   // 고칠 때는 옛 3자리 번호([131])도 번호로 본다
   const typed = (cur ? listCode : splitCode)(String(fd.get("projectname") ?? "").trim());
-  const name = checkLen(typed.rest.trim(), 480, "행사명");
-  if (!name) throw new FormError("행사명을 입력해 주세요.");
+  const name = bad.take({ name: "projectname" }, () => checkLen(typed.rest.trim(), 480, "행사명"), typed.rest);
+  if (!name.trim()) bad.add("행사명을 입력해 주세요.", { name: "projectname" });
   const curCode = listCode(cur?.project_name).code;
   // 번호는 시스템만 정한다: 등록 때는 자동으로 매기고, 한 번 정해지면 누구도 바꿀 수 없다
   const sent = str(fd, "code", 30).replace(/[\[\]\s]/g, "") || typed.code;
-  if (cur && sent && sent !== curCode) throw new FormError("프로젝트 번호는 한 번 정해지면 바꿀 수 없습니다. 행사명만 수정해 주세요.");
-  if (!cur && sent) throw new FormError("프로젝트 번호는 저장할 때 자동으로 부여됩니다. 행사명 앞의 [번호]는 제외하고 입력해 주세요.");
+  if (cur && sent && sent !== curCode) bad.add("프로젝트 번호는 한 번 정해지면 바꿀 수 없습니다. 행사명만 수정해 주세요.", { name: "projectname" });
+  if (!cur && sent) bad.add("프로젝트 번호는 저장할 때 자동으로 부여됩니다. 행사명 앞의 [번호]는 제외하고 입력해 주세요.", { name: "projectname" });
   const code = "";
 
-  // 옛 자료 중 행사일이 비어 있던 건을 고칠 때만 비워 둘 수 있다.
-  const dates = readDates(fd, !!cur && !parseYmd(splitProjectDate(cur.project_date ?? null).start));
+  // 옛 자료 중 행사일이 비어 있던 건을 고칠 때만 비워 둘 수 있다(시간을 적었으면 그 시간의 날짜가 있어야 한다).
+  const dates = readDates(fd, bad, !!cur && !parseYmd(splitProjectDate(cur.project_date ?? null).start) && !str(fd, "start_time", 8));
   // 종료일을 비운 채 밤을 넘기면 다음 날까지로 저장한다(화면도 그렇게 채워 보인다: EventDates)
   if (!dates.end_date && dates.start_date) {
     const night = parseYmd(overnightEnd(isoOf(parseYmd(dates.start_date)!), str(fd, "start_time", 8), str(fd, "end_time", 8)));
     if (night) dates.end_date = dotOf(night);
   }
-  const times = readTimes(fd, !dates.end_date || dates.end_date === dates.start_date, "행사 ");
-  if (times.start_time && !dates.start_date) throw new FormError("행사 시작일을 선택해 주세요.");
+  const times = bad.take({ name: str(fd, "start_time", 8) ? "end_time" : "start_time" }, () => readTimes(fd, !dates.end_date || dates.end_date === dates.start_date, "행사 "), { start_time: "", end_time: "" });
 
   return {
     client: clientCode,
-    client_kor: client.partner_name ?? "",
-    client_name: text(fd, "client_name", 45, "클라이언트 담당자"),
+    client_kor: client?.partner_name ?? "",
+    client_name: words("client_name", 45, "클라이언트 담당자"),
     team,
     subteam,
-    project_quotation: intOf(fd.get("quotation"), "사전견적", { max: MAX_QUOTATION }),
+    project_quotation: bad.take({ name: "quotation" }, () => intOf(fd.get("quotation"), "사전견적", { max: MAX_QUOTATION }), 0),
     ...dates,
-    project_place: text(fd, "place", 500, "장소"),
-    project_target: text(fd, "targetsize", 500, "규모"),
+    project_place: words("place", 500, "장소"),
+    project_target: words("targetsize", 500, "규모"),
     project_name: name,
-    ...readPo(fd),
-    description: text(fd, "description", 5000, "설명"),
+    ...readPo(fd, bad),
+    description: words("description", 5000, "설명"),
     common_project: commonValue(str(fd, "common_project")),
     event: times,
     code,
@@ -117,12 +120,12 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
 }
 
 /** PO 번호(여러 칸)와 「없음」. 둘 다 없으면 받지 않는다(사용자 결정 2026-12-31) */
-function readPo(fd: FormData): Po {
-  const nos = poList(all(fd, "po_number").join(","));
-  for (const n of nos) checkLen(n, PO_ONE_MAX, "PO 번호");
+function readPo(fd: FormData, bad: Bad): Po {
+  const typed = all(fd, "po_number"), nos = poList(typed.join(","));
+  typed.forEach((v, i) => poList(v).forEach((n) => bad.take({ name: "po_number", i }, () => checkLen(n, PO_ONE_MAX, "PO 번호"), "")));
   const po = poOf(str(fd, "po_gbn", 1) || "Y", poJoin(nos));
-  if (yes(po.po_gbn) && !po.po_number) throw new FormError(PO_MISSING);
-  if (po.po_number.length > PO_NUMBER_LEN) throw new FormError(`PO 번호가 너무 많습니다(${nos.length}개). 모두 합해 ${PO_NUMBER_LEN}자까지 입력할 수 있습니다.`);
+  if (yes(po.po_gbn) && !po.po_number) bad.add(PO_MISSING, { name: "po_number", i: 0 });
+  if (po.po_number.length > PO_NUMBER_LEN) bad.add(`PO 번호가 너무 많습니다(${nos.length}개). 모두 합해 ${PO_NUMBER_LEN}자까지 입력할 수 있습니다.`, { name: "po_number", i: 0 });
   return po;
 }
 
@@ -139,7 +142,7 @@ const cutTokens = (fd: FormData) => all(fd, "invoice_once").filter((_, i) => (al
  * amountOnly(전환이 끝난 뒤): 금액 칸은 숫자만 받는다. 이미 메모가 적힌 채 저장된 금액은 그대로 다시 저장할 수 있다(저장된 개수만큼. 사용자 결정 2026-12-30).
  * 발행처·메모 칸은 늘 함께 온다: 그 칸이 없던 옛 화면에서 저장하면 적어 둔 발행처·메모가 말없이 지워지므로 받지 않는다.
  */
-function readInvoices(fd: FormData, cur: Project | undefined, amountOnly: boolean, canCut: boolean): { items: InvoiceItem[]; cuts: Cut[] } {
+function readInvoices(fd: FormData, cur: Project | undefined, amountOnly: boolean, canCut: boolean, bad: Bad): { items: InvoiceItem[]; cuts: Cut[] } {
   const money = all(fd, "invoice_money");
   const dates = all(fd, "invoice_date");
   const raws = all(fd, "invoice_raw");
@@ -163,16 +166,17 @@ function readInvoices(fd: FormData, cur: Project | undefined, amountOnly: boolea
     const d = dates[i] ?? "";
     const raw = d ? "" : raws[i] ?? "";
     const label = `계산서 ${i + 1}번째 항목`;
-    const issuer = checkLen((issuers[i] ?? "").trim(), ISSUER_MAX, `${label} 발행처`);
-    let memo = checkLen((memos[i] ?? "").trim(), INVOICE_MEMO_MAX, `${label} 메모`);
-    const cutText = (cutTexts[i] ?? "").trim(), po = checkLen((cutPos[i] ?? "").trim(), 60, `${label} 리저브 PO 번호`);
-    if (po && !cutText) throw new FormError(`${label}: 리저브로 전환할 금액을 입력해 주세요.`);
+    const words = (name: string, v: string | undefined, max: number, what: string) => bad.take({ name, i }, () => checkLen((v ?? "").trim(), max, `${label} ${what}`), "");
+    const issuer = words("invoice_issuer", issuers[i], ISSUER_MAX, "발행처");
+    let memo = words("invoice_memo", memos[i], INVOICE_MEMO_MAX, "메모");
+    const cutText = (cutTexts[i] ?? "").trim(), po = words("invoice_po", cutPos[i], 60, "리저브 PO 번호");
+    if (po && !cutText) bad.add(`${label}: 리저브로 전환할 금액을 입력해 주세요.`, { name: "invoice_cut", i });
     if (!m && !d && !raw) {
-      if (issuer || memo || cutText) throw new FormError(`${label}: 금액을 입력해 주세요. 항목을 삭제하려면 발행처와 메모도 비워 주세요.`);
+      if (issuer || memo || cutText) bad.add(`${label}: 금액을 입력해 주세요. 항목을 삭제하려면 발행처와 메모도 비워 주세요.`, { name: "invoice_money", i });
       return;
     }
     let amount = "", whole = 0, tail = "";
-    if (m) {
+    if (m) bad.take({ name: "invoice_money", i }, () => {
       const hit = splitInvoiceAmount(m);
       if (!hit)
         throw new FormError(`${label}: 금액은 숫자로만 입력해 주세요. 소수점이나 「만원」 같은 글자는 사용할 수 없고, ${amountOnly ? "메모는 「메모」 칸에" : "메모는 22,629,017(카결 28,999,000)처럼 숫자 뒤 괄호 안에"} 입력합니다. (입력한 값: ${m.slice(0, 30)})`);
@@ -186,28 +190,29 @@ function readInvoices(fd: FormData, cur: Project | undefined, amountOnly: boolea
       whole = n;
       tail = hit.memo;
       amount = n.toLocaleString("ko-KR") + tail;
-    }
+    }, undefined);
     const p = parseYmd(d);
-    if (d && !p) throw new FormError(`${label}: 발행일이 달력에 없는 날짜입니다.`);
     if (raw && !odd.has(raw)) throw new FormError(`${label}: 저장된 발행일이 바뀌었습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.`);
-    if (noDate.has(i)) throw new FormError(`${label}: ${INVOICE_DATE_NEEDED}`);
+    if (d && !p) bad.add(`${label}: 발행일이 달력에 없는 날짜입니다.`, { name: "invoice_date", i });
+    else if (cutText && !p) bad.add(`${label}: 리저브로 전환하려면 발행일이 필요합니다. 발행일을 선택해 주세요.`, { name: "invoice_date", i });
+    else if (noDate.has(i)) bad.add(`${label}: ${INVOICE_DATE_NEEDED}`, { name: "invoice_date", i });
     if (cutText) {
-      const cut = intOf(cutText, `${label} 리저브로 전환할 금액`, { min: 1, max: RESERVE_MAX });
-      if (!p) throw new FormError(`${label}: 리저브로 전환하려면 발행일이 필요합니다. 발행일을 선택해 주세요.`);
+      const cut = bad.take({ name: "invoice_cut", i }, () => intOf(cutText, `${label} 리저브로 전환할 금액`, { min: 1, max: RESERVE_MAX }), 0);
+      if (!p || !cut || (m && !amount)) return; // 위에서 담은 잘못이 있다
       const over = cutSplit(whole, cut).problem;
-      if (over) throw new FormError(`${label}: ${over}`);
+      if (over) return bad.add(`${label}: ${over}`, { name: "invoice_cut", i });
       const split = `계산서 ${whole.toLocaleString("ko-KR")}원 중 ${cut.toLocaleString("ko-KR")}원 리저브 전환`;
       cuts.push({ issue_date: isoOf(p), amount: cut, po_no: po, once: onces[i], ok: oks[i], from: [split, issuer && `발행처 ${issuer}`, memo].filter(Boolean).join(" · ") });
       total -= cut;
       if (cut === whole) return; // 전액이면 프로젝트에 남는 줄이 없다
       amount = (whole - cut).toLocaleString("ko-KR") + tail;
-      memo = checkLen([memo, split].filter(Boolean).join(" · "), INVOICE_MEMO_MAX, `${label} 메모(「${split}」 포함)`);
+      memo = words("invoice_memo", [memo, split].filter(Boolean).join(" · "), INVOICE_MEMO_MAX, `메모(「${split}」 포함)`);
     }
     out.push({ money: amount, date: p ? dotOf(p) : raw, ...(issuer && { issuer }), ...(memo && { memo }) });
   });
-  if (Math.abs(total) > MAX_INVOICE) throw new FormError(`계산서 합계가 너무 큽니다. ${MAX_INVOICE.toLocaleString("ko-KR")}원까지 입력할 수 있습니다.`);
+  if (Math.abs(total) > MAX_INVOICE) bad.add(`계산서 합계가 너무 큽니다. ${MAX_INVOICE.toLocaleString("ko-KR")}원까지 입력할 수 있습니다.`, { name: "invoice_money", i: 0 });
   if (JSON.stringify(out.map((x) => x.money)).length > 500 || JSON.stringify(out.map((x) => x.date)).length > 1000)
-    throw new FormError("계산서 항목이 너무 많거나 메모가 깁니다. 메모를 줄여 주세요.");
+    bad.add("계산서 항목이 너무 많거나 메모가 깁니다. 메모를 줄여 주세요.", { name: "invoice_money", i: 0 });
   return { items: out, cuts };
 }
 
@@ -244,14 +249,16 @@ export async function saveProject(fd: FormData) {
     // 응답이 끊긴 뒤 다시 보낸 저장이면 「다른 사람이 고침」이 아니라 이미 등록되었다고 알린다
     if (cur) for (const t of cutTokens(fd)) if (await usedRow(t, "")) throw new FormError(CUT_AGAIN);
     if (cur) checkSeen(str(fd, "_ver", 40), cur, PROJECT_VER);
-    const v = await readProject(fd, me, cur);
+    const bad = formErrors();
+    const v = await readProject(fd, me, cur, bad);
     const old = splitProjectDate(cur?.project_date ?? null);
-    askOdd(fd, askEventYear(v.start_date, v.end_date, kstYear(), old));
     const after = await cutoverDone();
-    const read = isMgmt(me) && fd.has("invoice_money") ? readInvoices(fd, cur, after, !!cur && after && isAdminTeam(me)) : null;
+    const read = isMgmt(me) && fd.has("invoice_money") ? readInvoices(fd, cur, after, !!cur && after && isAdminTeam(me), bad) : null;
+    bad.end();
+    askOdd(fd, askEventYear(v.start_date, v.end_date, kstYear(), old));
     const invoices = read?.items ?? null, cuts = read?.cuts ?? [];
     const year = String(yearOfDate(v.start_date) ?? "all");
-    // 등록·수정한 프로젝트가 바로 보이도록 그 행사 연도의 목록으로 돌아간다
+    // 행사의 해가 바뀌면 그 프로젝트가 보이도록 그 행사 연도의 목록으로 간다. 아니면 보던 목록 그대로다
     const list = "/projects" + qs({ gyear: year });
     if (cur) {
       // 이월은 관리팀이 정한 것이라, 이월이 풀리는 행사일 변경도 관리팀만 한다
@@ -280,21 +287,23 @@ export async function saveProject(fd: FormData) {
       if (carry?.to_year && uncarry) {
         redirect(withMsg(list, `프로젝트를 수정했습니다. 행사일이 ${eventYear}년으로 바뀌어 이월 표시는 해제했습니다. (${title})${note}`));
       }
-      const shown = carry?.to_year ? "/projects" + qs({ gyear: String(carry.to_year) }) : list;
       // 행사일을 다른 해로 옮겼으면 번호는 그대로이고 목록의 해만 바뀐다는 것을 알려 준다 (번호는 한 번 받으면 못 바꾼다)
       const beforeYear = baseYearOf(cur.project_edate, cur.project_name);
       const moved = !carry?.to_year && eventYear && beforeYear && eventYear !== beforeYear;
+      const shown = moved ? list : fd.get("back") ? backTo(fd, "/projects") : carry?.to_year ? "/projects" + qs({ gyear: String(carry.to_year) }) : list;
       const { code } = splitCode(cur.project_name);
       redirect(withMsg(shown, moved
         ? `프로젝트를 수정했습니다. 행사일이 ${eventYear}년으로 바뀌어 ${eventYear}년 목록에 표시됩니다.${code ? ` 프로젝트 번호 [${code}]는 그대로입니다.` : ""} (${title})${note}`
         : `프로젝트를 수정했습니다. (${title})${note}`));
     }
+    // 등록한 다음 할 일은 견적 등록이라 그 프로젝트의 견적서를 연다
+    const quote = (id: number) => `/projects/${id}/quotation`;
     const done = (code: string) => `프로젝트를 등록했습니다. 번호 [${code}]`;
     const made = await insertProject(v, me.neo_id, invoices, undefined, async (c, neo) => {
       await audit(me, { kind: "project", action: "추가", num: neo?.pro_num ?? 0, pro: neo?.pro_num, title: neo?.project_name ?? v.project_name, after: { ...neo, ...eventTimesOf(neo) } }, c);
-      keepResult(done(splitCode(neo?.project_name).code), list);
+      keepResult(done(splitCode(neo?.project_name).code), neo ? quote(neo.pro_num) : list);
     });
-    redirect(withMsg(list, done(made.code)));
+    redirect(withMsg(quote(made.id), done(made.code)));
   }, "/projects");
 }
 
@@ -397,7 +406,8 @@ export async function copyProjectAction(fd: FormData): Promise<Reply> {
     if (!(await firstTime(fd))) return { ok: true, msg: "이미 복사했습니다." };
     const p = await projectFor(me, num(fd, "pro_num"));
     let msg = "";
-    const dates = readDates(fd);
+    const bad = formErrors(), dates = readDates(fd, bad);
+    bad.end();
     askOdd(fd, askEventYear(dates.start_date, dates.end_date, kstYear()));
     const made = await copyProject(p.pro_num, me, dates, undefined, async (c, r) => {
       const left = r.noReason.length;

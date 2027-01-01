@@ -17,7 +17,7 @@
 | 처음 이관 검사 | scripts/verify-totals.ts, scripts/guard-dump.ts | 처음 옮길 때 한 번 쓴 검사 |
 | 구버전 자료 넣기 | scripts/cafe24.ts, deploy/upload-cafe24.sh | 구버전(cafe24) 자료 넣기와 확인 |
 | 예전 서버 쪽 | deploy/ec2-dump-lib.sh, deploy/ec2-dump-upload.sh, deploy/ec2-sync-install.sh, deploy/ec2-sync.sh, deploy/dump-from-ec2.sh, deploy/remote-dump.sh, deploy/prepare-ec2-upload.sh, deploy/show-ec2-command.sh, deploy/setup-sync.sh, deploy/cutover.sh, deploy/stop-sync.sh, deploy/fingerprint.sql, deploy/alerts/sync-failed.json, deploy/alerts/sync-stalled.json, deploy/alerts/sync-warning.json | 예전 서버에서 덤프를 떠 보내기, 가져오기 작업 설치·정리와 그 경보 |
-| 전환 화면 | src/app/(app)/settings/sync/, src/lib/afterCutover.ts, src/lib/syncDump.ts, src/lib/cutoverWatch.ts, src/lib/cutoverTodo.ts, src/lib/wipeExport.ts | 자료 가져오기·전환 화면, 전환 뒤 바뀐 것·엑셀, 할 일 목록, 지워질 입력 받기 |
+| 전환 화면 | src/app/(app)/settings/sync/, src/components/CutoverWatch.tsx, src/lib/afterCutover.ts, src/lib/syncDump.ts, src/lib/cutoverWatch.ts, src/lib/cutoverTodo.ts, src/lib/wipeExport.ts | 자료 가져오기·전환 화면, 전환 뒤 바뀐 것·엑셀, 할 일 목록, 지워질 입력 받기 |
 | 가져오며 버린 수정 알림 | src/lib/syncDrop.ts, src/components/SyncDropNote.tsx | 양쪽에서 고친 건을 그 화면에 알리는 띠 |
 | 배포 뒤처짐 점검 | src/lib/deployLag.ts, src/lib/deployWindow.ts | 가져오기 작업이 한 시간에 한 번 본다. 그 작업이 없어지면 돌릴 곳도 없다. 계속 보려면 걷어내기 전에 GitHub Actions 의 정해진 시각 실행으로 옮긴다. 근무 시간 배포 규칙은 `deploy/common.sh` 와 워크플로에 남는다 |
 | 옛 값 정리 | src/lib/legacyNormalize.ts, src/lib/legacyTables.ts | 가져온 옛 값 모양 맞추기, 옛 표 이름표 |
