@@ -119,8 +119,6 @@ export const GLOSSARY: Term[] = [
     use: "팀장 아님",
     avoid: /팀장아님/,
     avoidText: "팀장아님",
-    // 아래 화면은 화면 작업 때 함께 바꾸고 이 목록에서 뺀다
-    allow: ["src/components/TeamFields.tsx", "src/components/LeaderSave.tsx", "src/app/(app)/profile/page.tsx", "src/app/(app)/members/page.tsx"],
     why: "띄어 쓰지 않아 낱말 하나처럼 읽혔다. 저장된 값이 아니라 팀장 표시가 없을 때 보이는 말이라 바꿔도 자료는 그대로다.",
   },
   { use: "팀 미선택 (팀이 아직 없을 때)", avoid: /현재없음/, avoidText: "현재없음", allow: ["src/lib/roles.ts"], why: "예전 인트라넷의 팀 이름. 쓰는 직원이 없고 뜻을 알기 어려워 팀 목록에서 뺐다. 이 값이 남은 자료만 그대로 읽는다." },

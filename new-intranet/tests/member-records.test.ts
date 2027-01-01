@@ -221,12 +221,12 @@ describe.skipIf(!up)("동시 저장·화면이 본 값·대표 자리 (DB)", () 
     expect(await passwordMatches(list[0].neo_id, r[0].status === "fulfilled" ? "first-pass-1" : "second-pass-2")).toBe(true);
   });
 
-  it("화면에 보인 팀장이 아니면 「팀장아님」으로 바꾸지 않는다: 옮겨 가는 팀·다음 팀장을 정하는 팀·새 직원 모두", async () => {
+  it("화면에 보인 팀장이 아니면 「팀장 아님」으로 바꾸지 않는다: 옮겨 가는 팀·다음 팀장을 정하는 팀·새 직원 모두", async () => {
     const T2 = "__mr시험2팀";
     await insertMember(v("lead", { neo_manager: TEAM }), "Passw0rd!");
     await insertMember(v("a"), "Passw0rd!");
     await insertMember(v("lead2", { neo_subteam: T2, neo_manager: T2 }), "Passw0rd!");
-    // 팀장 값만 남고 로그인이 막힌 옛 자료: 자리는 lead 하나지만, 다음 팀장을 정하면 이 사람도 「팀장아님」이 된다
+    // 팀장 값만 남고 로그인이 막힌 옛 자료: 자리는 lead 하나지만, 다음 팀장을 정하면 이 사람도 「팀장 아님」이 된다
     await insertMember(v("old"), "Passw0rd!");
     await exec("UPDATE fone_member SET neo_manager = ?, neo_auth = 0 WHERE neo_id = ?", [TEAM, `${P}old`]);
     const no = Object.fromEntries(await Promise.all(["lead", "a", "lead2", "old"].map(async (x) => [x, Number((await get(x)).neo_no)])));
@@ -251,7 +251,7 @@ describe.skipIf(!up)("동시 저장·화면이 본 값·대표 자리 (DB)", () 
     expect(JSON.parse(sent)).toEqual({ 가팀: [7, 9] });
   });
 
-  it("대표는 「팀장아님」으로 바꿔도 자리가 비지 않고, 마지막 대표가 떠날 때만 자리가 빈다", async () => {
+  it("대표는 「팀장 아님」으로 바꿔도 자리가 비지 않고, 마지막 대표가 떠날 때만 자리가 빈다", async () => {
     expect(keepsSeat(ROLE_CEO, { subteam: CEO_SUBTEAM, leader: false, allowed: true })).toBe(true);
     expect(keepsSeat(ROLE_CEO, { subteam: CEO_SUBTEAM, leader: true, allowed: false })).toBe(false);
     expect(keepsSeat(TEAM, { subteam: TEAM, leader: false, allowed: true })).toBe(false);
@@ -261,7 +261,7 @@ describe.skipIf(!up)("동시 저장·화면이 본 값·대표 자리 (DB)", () 
         const m = await get("ceo");
         return updateMember(m.neo_no, verOf(m as never, MEMBER_VER), { ...v("ceo"), neo_subteam: CEO_SUBTEAM, ...o }, { gapSeen });
       };
-      // 「팀장아님」: 자리가 비지 않으므로 안내를 보지 않은 저장도 된다. 그래도 대표 자리는 이 사람 하나다
+      // 「팀장 아님」: 자리가 비지 않으므로 안내를 보지 않은 저장도 된다. 그래도 대표 자리는 이 사람 하나다
       await ceo({ neo_manager: "" }, false);
       expect(await leaderSeat(await get("ceo"))).toMatchObject({ key: ROLE_CEO, next: [] });
       await expect(del("ceo")).rejects.toThrow(ONLY_CEO);
@@ -333,9 +333,29 @@ describe.skipIf(!up)("동시 저장·화면이 본 값·대표 자리 (DB)", () 
       expect(["lead", "a", "ceo", "adm"].map((x) => [x, listRow(html, x) !== "", hasDel(x)])).toEqual([["lead", true, false], ["a", true, true], ["ceo", true, false], ["adm", true, false]]);
       expect(listRow(html, "lead")).toContain("다른 팀장을 정한 뒤 삭제");
       expect(listRow(html, "ceo")).toContain("다른 대표를 정한 뒤 삭제");
-      expect(listRow(html, "ceo")).toContain("대표 (팀장아님)");
+      expect(listRow(html, "ceo")).toContain("대표 (팀장 아님)");
     });
     await expect(del("lead")).rejects.toThrow(ONLY_LEADER); // 서버 검사는 그대로
+  });
+
+  it("직원 현황: 「로그인 차단」은 차단이 선택된 수정 화면을 열고, 차단한 직원은 맨 아래에 흐리게 보인다. 내 계정에는 없다", async () => {
+    await insertMember(v("lead", { neo_manager: TEAM }), "Passw0rd!");
+    await insertMember(v("a", { neo_auth: 0 }), "Passw0rd!");
+    await insertMember(v("adm", { neo_subteam: ADMIN_SUBTEAM }), "Passw0rd!");
+    user.now = await get("adm");
+    const draw = async (q: Record<string, string>) => renderToStaticMarkup(await MembersPage({ searchParams: Promise.resolve(q) }));
+    const html = await draw({}), no = (await get("lead")).neo_no, at = (id: string) => html.indexOf(`data-l="아이디">${P}${id}</td>`);
+    expect(listRow(html, "lead")).toContain(`href="/members?edit=${no}&amp;block=1" aria-label="이름lead 로그인 차단"`);
+    expect(listRow(html, "adm")).not.toContain("로그인 차단");
+    expect(at("a")).toBeGreaterThan(Math.max(at("lead"), at("adm")));
+    expect(html.slice(html.lastIndexOf("<tr", at("a")), at("a"))).toContain('class="done"');
+    const auth = (h: string) => h.slice(h.indexOf('id="mb-auth"'), h.indexOf("</select>", h.indexOf('id="mb-auth"')));
+    expect(auth(await draw({ edit: String(no), block: "1" }))).toMatch(/<option value="0" selected="">차단 \(팀장 해제\)</);
+    expect(auth(await draw({ edit: String(no) }))).toMatch(/<option value="1" selected="">/);
+    // 팀장이 아니면 해제할 것이 없다. 내 계정은 주소로 열어도 차단이 선택되지 않는다
+    const mine = auth(await draw({ edit: String((await get("adm")).neo_no), block: "1" }));
+    expect(mine).toMatch(/<option value="1" selected="">/);
+    expect(mine).toMatch(/<option value="0" disabled="">차단</);
   });
 
   it("팀장이 둘인 옛 자료: 「내 정보」의 팀장은 결재가 실제로 가는 한 명이고, 그 사람에게만 「본인」이다", async () => {

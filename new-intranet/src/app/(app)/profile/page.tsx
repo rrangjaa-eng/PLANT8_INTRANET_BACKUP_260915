@@ -25,7 +25,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
       <div className="panel solo">
         <ActionForm ver={verOf(me, PROFILE_VER)} action={saveProfile} className="form">
           <span className="label">아이디</span><span>{me.neo_id}</span>
-          <span className="label">소속</span><span>{teamOfSubteam(me.neo_subteam)} · {me.neo_subteam} · {roleOf(me).leader ? managerLabel(me.neo_manager) : "팀장아님"}</span>
+          <span className="label">소속</span><span>{teamOfSubteam(me.neo_subteam)} · {me.neo_subteam} · {roleOf(me).leader ? managerLabel(me.neo_manager) : "팀장 아님"}</span>
           <span className="label">메일</span><span>{me.neo_mail || <span className="muted">없음 (<a href="/members">직원 현황</a>에서 내 계정을 수정해 주세요)</span>}</span>
           <label className="label" htmlFor="pf-name"><FieldName req>이름</FieldName></label><input id="pf-name" name="neo_name" defaultValue={me.neo_name} required maxLength={45} />
           <label className="label" htmlFor="pf-cur">현재 비밀번호</label><input id="pf-cur" name="current" type="password" autoComplete="current-password" placeholder="비밀번호를 바꿀 때만" />
