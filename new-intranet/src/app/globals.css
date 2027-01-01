@@ -351,7 +351,7 @@ tfoot td.g { background: var(--total-gold); }
 @media screen and (min-width: 761px) and (hover: hover) and (pointer: fine) {
   :where(table:not(.sign) > tbody > tr:not(.total):hover) > td:first-child { box-shadow: inset 3px 0 var(--act); }
   tbody tr:not(.total):hover > td:is(.name, .ev) a:not(.btn) { color: var(--act); }
-  .m-cards tbody tr:not(.total, :hover, :focus-within) td:not(:has(input:not([type=hidden]))) .btn:not(.approve, .danger, .row-save, :disabled, [aria-disabled="true"]) { background: transparent; box-shadow: none; }
+  .m-cards tbody tr:not(.total, :hover, :focus-within) td:not(:has(input:not([type=hidden]))) .btn:not(.approve, .danger, .row-save, .empty-acts *, :disabled, [aria-disabled="true"]) { background: transparent; box-shadow: none; }
   .m-cards tbody tr:not(.total):hover .go-grid .btn.primary:not(:disabled) { background: var(--act); color: var(--on-fill); }
 }
 
@@ -373,6 +373,8 @@ html[data-other]::before { content: "로그인한 직원이 바뀌어 화면을 
 .done-note > span { min-width: 0; }
 .done-note > :not(span) { flex: none; } /* 줄어드는 것은 글뿐: 휴대폰에서 「되돌리기」 글자가 한 자씩 세로로 꺾였다 */
 .done-note.past { opacity: 0; visibility: hidden; }
+/* 긴 목록에서 한 건씩 처리하는 화면(이월 후보): 내려가 있어도 결과와 「되돌리기」가 보인다 */
+.flash-stick { position: sticky; top: 0; z-index: var(--z-stick); }
 
 /* 직원·내정보·설정 양식: 입력 칸이 화면 끝까지 늘어나지 않게 */
 /* 둘째 칸은 상자 끝까지(균형-19): 예전엔 둘째 칸이 340px에서 끝나 「전체 폭」 줄(세금 구분 표)도 448px 안에 갇혀,
@@ -1221,6 +1223,9 @@ td.n.plus { color: var(--ok-text); }
   :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td:empty, :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td.m-hide { display: none; }
   /* 0건일 때의 한 칸짜리 줄: 안내 글과 그 아래 단추가 함께 가운데 온다 */
   :is(.m-cards, .m-lines) tbody tr > td.c.muted[colspan] { grid-column: 1 / -1; text-align: center; }
+  .flash-stick { top: var(--top-h); }
+  /* 입력할 수 없는 칸(연차 시작 입력의 「첫해 매월분」)은 이름만 남지 않게 감춘다. 입사일을 입력해 켜지면 나온다 */
+  .m-cards tbody tr > td.off-hide:has(> input:disabled) { display: none; }
   /* 반 칸짜리 이름표 칸은 값이 없어도 자리를 지킨다: 빠지면 뒤 칸이 앞으로 당겨져 「등록자」가 카드마다 왼쪽·오른쪽을 오갔다(균형-07) */
   :is(.m-cards, .m-lines) tbody tr > td[data-l]:empty:not(.m-full, .m-note, .m-hide) { display: block; }
   :is(.m-cards, .m-lines) tbody tr > td[data-l]:empty:not(.m-full, .m-note, .m-hide)::after { content: "—"; color: var(--muted); }

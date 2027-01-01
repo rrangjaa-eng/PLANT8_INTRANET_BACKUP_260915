@@ -9,9 +9,12 @@ import { closeDialog, openDialog } from "@/lib/browser";
 export function CalDialog({ title, children }: { title: string; children: ReactNode }) {
   const dlg = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
-    const d = dlg.current;
+    const d = dlg.current, from = document.activeElement as HTMLElement | null;
     openDialog(d);
-    return () => closeDialog(d);
+    return () => {
+      closeDialog(d);
+      if (from?.isConnected) from.focus(); // 닫으면 누르던 자리로: 창이 화면에서 통째로 빠져 브라우저가 되돌리지 못한다
+    };
   }, []);
   const shut = () => {
     const d = dlg.current;

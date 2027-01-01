@@ -4,7 +4,7 @@ import { registerClient, type ClientItem as Item } from "@/app/(app)/clients/act
 import { yes } from "@/lib/flags";
 import { PO_ASK, PO_ONE_MAX, poJoin, poList, poOf, samePo, type Po } from "@/lib/po";
 import { DATE_RANGE, showDate } from "@/lib/dates";
-import { overnightEnd } from "@/lib/eventTime";
+import { followEnd, overnightEnd } from "@/lib/eventTime";
 import { sameClient, sameDates, type ClientPick, type DatePair } from "@/lib/sameSaved";
 import { CLIENT_SET } from "./ActionForm";
 import { AskDialog } from "./AskDialog";
@@ -84,12 +84,9 @@ const sayDates = (v: DatePair) => [[v.start && showDate(v.start), v.startTime], 
 /** 행사 시작·종료일과 시간 네 칸. odd: 날짜로 읽을 수 없는 옛 행사일(비워 두면 그 값을 그대로 둔다) */
 export function EventDates({ start, end, startTime = "", endTime = "", odd }: DatePair & { odd?: string }) {
   const { box, val, setVal, clash, take } = useKeptValue<DatePair>({ key: "dates", now: { start, end, startTime, endTime }, same: sameDates, tell: (v) => `행사일: ${sayDates(v)}` });
-  /** 밤을 넘기면 종료일을 다음 날로 채워 보인다(캘린더 일정 창 EndNextDay 와 같은 규칙). 여기서 채운 날짜만 다시 바꾸거나 비우고, 직접 입력한 종료일은 그대로 둔다 */
-  const mine = useRef("");
-  const put = (v: DatePair) => {
-    if (!v.end || v.end === mine.current) v = { ...v, end: (mine.current = overnightEnd(v.start, v.startTime ?? "", v.endTime ?? "")) };
-    setVal(v);
-  };
+  /** 밤을 넘기면 종료일을 다음 날로 채워 보인다(캘린더 일정 창 EndNextDay 와 같은 규칙). 밤을 넘겨 채운 날짜만 다시 바꾸거나 비우고, 직접 입력한 종료일은 그대로 둔다 */
+  const auto = (v: DatePair) => overnightEnd(v.start, v.startTime ?? "", v.endTime ?? "");
+  const put = (v: DatePair) => setVal({ ...v, end: followEnd(v.end, auto(val), auto(v)) });
   return (
     <>
       <input type="hidden" ref={box as React.Ref<HTMLInputElement>} />

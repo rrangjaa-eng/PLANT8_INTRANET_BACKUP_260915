@@ -331,10 +331,10 @@ export function recount(list: readonly Counted[], was: ReadonlySet<string>, now:
 }
 /**
  * 신청한 때 저장한 「신청 뒤 남은 연차」도 바뀐 일수만큼 옮긴다: 그대로 두면 신청서에서 부여 = 신청 전 사용 + 이번 신청 + 남은 연차가 어긋난다.
- * 내년 연차에서 나간 칸은 내년 것에서 옮긴다
+ * 내년 연차에서 나간 칸은 내년 것에서 옮긴다. toNext: 내년 것으로 돌아가는 칸(음수면 더 나간 칸). 장부로 센 값을 넘기면(leaveRecount) 휴일을 추가했다 삭제해도 처음과 같은 글이 된다
  */
-export function movedLeft<T extends { created_at: string; left_q: number | null; next_q?: number | null; next_use_q?: number | null }>(r: T, was: readonly Use[], now: readonly Use[]): { left_q: number | null; next_q: number | null; next_use_q: number | null } {
+export function movedLeft<T extends { created_at: string; left_q: number | null; next_q?: number | null; next_use_q?: number | null }>(r: T, was: readonly Use[], now: readonly Use[], toNext?: number): { left_q: number | null; next_q: number | null; next_use_q: number | null } {
   const y = yearOfDate(r.created_at.slice(0, 10))!, sum = (u: readonly Use[], later: boolean) => u.reduce((n, d) => n + (yearOfDate(d.date)! > y === later ? d.q : 0), 0);
-  const use = r.next_use_q ?? null, back = sum(was, true) - sum(now, true), next = r.next_q == null || use === null ? 0 : Math.min(back, use);
+  const use = r.next_use_q ?? null, back = sum(was, true) - sum(now, true), next = r.next_q == null || use === null ? 0 : Math.min(toNext ?? back, use);
   return { left_q: r.left_q === null ? null : r.left_q + sum(was, false) - sum(now, false) + back - next, next_q: r.next_q == null ? null : r.next_q + next, next_use_q: use === null ? null : use - next };
 }

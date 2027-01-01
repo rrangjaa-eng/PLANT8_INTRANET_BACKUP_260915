@@ -46,7 +46,7 @@ async function saveOne(me: Member, year: number, proNum: number, v: LedgerValue,
   if (v.sales === null && v.cost === null)
     throw new FormError(needAmount(label));
   // 프로젝트가 있는지와 행사명은 잠근 뒤의 것만 쓴다
-  const { before, title } = await lockLedger(year, proNum, was, label, db, stale);
+  const { before, title } = await lockLedger(year, proNum, was, label, db, stale, v);
   if (ledgerSig(before) === ledgerSig(v)) return false;
   await saveLedger(year, proNum, v, me, db);
   await audit(me, {

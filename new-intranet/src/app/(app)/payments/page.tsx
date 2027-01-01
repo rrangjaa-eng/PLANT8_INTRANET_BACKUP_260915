@@ -8,17 +8,16 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { canSeeProject, isAdminTeam, isMgmt, sameId, type Member } from "@/lib/roles";
-import { noLeaderText, rejectLabel, paymentActions, paymentDueEditable, paymentStage, paymentStepShow, type PaymentAction, type PayStep } from "@/lib/rules";
+import { noLeaderText, rejectLabel, paymentActions, paymentDueEditable, paymentStepShow, type PaymentAction, type PayStep } from "@/lib/rules";
 import { snapshot } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
 import { paymentQuery } from "@/lib/listQuery";
 import { firstYear, firstYearText, type Settings } from "@/lib/settingsRules";
 import { payGap } from "@/lib/payAmount";
 import { dateReasons } from "@/lib/repo/paymentNotes";
-import { accountMismatch } from "@/lib/repo/accounts";
-import { listPayments, PAYMENT_SORT, paymentFilterOptions, paymentUnfinished, type PaymentRow } from "@/lib/repo/payments";
+import { listPayments, PAYMENT_SORT, paymentFilterOptions, type PaymentRow } from "@/lib/repo/payments";
 import { getProject, projectYears } from "@/lib/repo/projects";
-import { dueChanges, listSigns, SIGN } from "@/lib/repo/paymentSigns";
+import { dueChanges, payMarks } from "@/lib/repo/paymentSigns";
 import { personNames } from "@/lib/repo/members";
 import { weekOf } from "@/lib/calendarRules";
 import { Download } from "@/components/Download";
@@ -79,18 +78,7 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
   // 목록과 그 건들의 사유·계좌·예정일 표시는 한 시점의 값으로 읽는다
   const { list, total, sum, why, accDiff, moved, signs } = await snapshot(async () => {
     const { list, total, sum } = await listPayments(f, me, (page - 1) * PER, PER, sort);
-    // 등록 계좌와 다름, 요청서의 표시(listSigns): 이 목록에서 바로 결재할 수 있는 건과, 돈을 보내는 관리팀·대표에게는 승인이 끝나고 아직 보낼 건.
-    // 승인 뒤에 업체 계좌가 바뀌면 이체할 때 알아야 한다. 이미 보낸 옛 건까지 표시하면 경고가 묻힌다
-    const approvable = list.filter((p) => paymentActions(me, p).some((a) => a.endsWith("Approve")));
-    const toSend = mgmt ? list.filter((p) => paymentStage(p) === "done" && paymentUnfinished(p)) : [];
-    const sending = new Set(toSend.map((p) => p.num));
-    const [why, accDiff, moved, signs] = await Promise.all([
-      dateReasons(list.map((p) => p.num)),
-      accountMismatch([...approvable, ...toSend]),
-      dueChanges(list),
-      // 승인이 끝난 건에는 이체에 쓰는 「계좌 바뀜」만 (결재할 때 볼 표시는 끝났다)
-      listSigns([...approvable, ...toSend]).then((m) => new Map([...m].flatMap(([n, s]) => { const show = sending.has(n) ? s.filter((x) => x === SIGN.account) : s; return show.length ? [[n, show] as const] : []; }))),
-    ]);
+    const [why, { accDiff, signs }, moved] = await Promise.all([dateReasons(list.map((p) => p.num)), payMarks(me, list), dueChanges(list)]);
     return { list, total, sum, why, accDiff, moved, signs };
   });
   const [opt, years, onlyRaw, members] = await Promise.all([

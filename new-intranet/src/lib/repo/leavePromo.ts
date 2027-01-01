@@ -105,7 +105,7 @@ export async function promoBoard(c: Db = pool(), today = kstTodayIso(), only?: n
     for (const s of sets) {
       if (s.expires < today || (s.left <= 0 && !dues.some(hit(s)))) continue;
       const k = `${nameKey(m.neo_id)}|${s.grp}|${s.expires}|`, first = at.get(`${k}1`), draft = at.get(`${k}2`);
-      const base = { ...s, neo_no: m.neo_no, neo_id: m.neo_id, name: m.neo_name ?? "", team: roleOf(m as Member).team, hire_date: b.hire_date!, due, blank: needsStart(b) };
+      const base = { ...s, neo_no: m.neo_no, neo_id: m.neo_id, name: m.neo_name ?? "", team: roleOf(m as Member).team, hire_date: b.hire_date!, due, blank: needsStart(b, today) };
       if (!first) { put(one, { ...base, window: firstWindow(s.grp, s.expires, off), q: s.left, seen: verJoin([String(s.left)]), picked: [], ready: !due }); continue; }
       if (draft?.sent_at) continue;
       const q = undecided(s.left, first.days), got = gotDate(first), w = secondWindow(s.grp, s.expires, got ?? first.sent_at!.slice(0, 10), off);

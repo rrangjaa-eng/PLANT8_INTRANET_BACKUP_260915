@@ -84,7 +84,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
   return (
     <div className="m-page">
       <div className="head"><h1>이월 후보 <small className="muted">관리팀에만 표시</small></h1></div>
-      <Flash q={q} act={just?.state === "carried" ? undo(just, "되돌리기") : just?.state === "kept" ? unkeep(just, "되돌리기") : undefined} />
+      <Flash stick q={q} act={just?.state === "carried" ? undo(just, "되돌리기") : just?.state === "kept" ? unkeep(just, "되돌리기") : undefined} />
       <FilterFold on={!!search || view !== "wait"}>
       <form className="panel filters one" method="get">
         <label>연도

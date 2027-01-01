@@ -2,9 +2,9 @@ import { exec, nowKst, one, pool, rows, type Db } from "../db";
 import type { Member } from "../roles";
 import { yearSql } from "./extraTables";
 import { looseOf, looseSql, type SortValue } from "../sort";
-import type { BasisGap, BasisSummary, ReserveUsed } from "../carryRules";
+import { baseYearOf, salesByBasis, type BasisGap, type BasisSummary, type ReserveUsed } from "../carryRules";
 import { listCode } from "../projectCode";
-import { hasInvoiceSql } from "../invoices";
+import { hasInvoiceSql, invoiceItems } from "../invoices";
 import { STALE_SAVE, verOf } from "../ver";
 import { FormError, StaleForm } from "../form";
 import { lineSumSql } from "../rules";
@@ -65,6 +65,23 @@ export async function listBasis(): Promise<BasisRow[]> {
      FROM fone_project p
      WHERE ${hasInvoiceSql("p.")} OR ${reserveUsedSql("p.", "확정")} > 0`,
   ));
+}
+
+/** 그 해의 두 기준 매출 합계 */
+export const basisOf = async (year: number): Promise<BasisSummary> => salesByBasis(year, (await listBasis()).map((r) => ({
+  pro_num: r.pro_num,
+  name: r.project_name,
+  projYear: r.proj_year === null ? null : Number(r.proj_year),
+  eventYear: baseYearOf(r.project_edate, r.project_name),
+  invoices: invoiceItems(r),
+  // 예전 인트라넷이 적은 합계 칸 (매출엔 쓰지 않고 줄과 다른지만 본다)
+  storedTotal: Number(r.invoice_price ?? 0),
+  reserve: r.reserve,
+})));
+/** 그 해에 계산서를 발행했지만 대조표에 추가하지 않은 다른 해 프로젝트 수. 대조표에는 그 해 프로젝트만 저절로 나오므로, 이 매출은 회계 원장에만 있다 */
+export async function issuedOutside(year: number): Promise<number> {
+  const [basis, have] = await Promise.all([basisOf(year), rows<{ pro_num: number }>("SELECT pro_num FROM app_ledger WHERE year = ?", [year])]), on = new Set(have.map((x) => Number(x.pro_num)));
+  return basis.gaps.filter((g) => g.projYear !== year && !on.has(Number(g.pro_num))).length;
 }
 
 const codeOf = (name: string | null) => { const { code } = listCode(name); return code ? Number(code) : null; };
@@ -134,13 +151,14 @@ export class LedgerClash extends StaleForm {
  * 여러 줄을 한 번에 저장할 때는 프로젝트 번호 순으로 부른다(ledger/actions.ts).
  * own: 그 해 프로젝트인가. 금액을 지워도 빈 줄로 남으므로 「없어짐」이 아니라 「바뀜」이다.
  * stale: 값이 바뀌었을 때의 글(넣기·빼기는 저장과 달리 되채우는 칸이 없으므로 따로 준다)
+ * want: 저장하려는 값. 지금 값이 이미 그것이면 멈추지 않는다: 응답만 끊겨 다시 누른 저장이 제가 저장한 값에 막혔다
  */
-export async function lockLedger(year: number, proNum: number, was: string, label: string, db: Db, stale: string = STALE_SAVE): Promise<{ before: LedgerValue | undefined; title: string; own: boolean }> {
+export async function lockLedger(year: number, proNum: number, was: string, label: string, db: Db, stale: string = STALE_SAVE, want?: LedgerValue): Promise<{ before: LedgerValue | undefined; title: string; own: boolean }> {
   const p = await one<{ project_name: string | null; y: number | null }>(`SELECT p.project_name, ${yearSql("p.")} AS y FROM fone_project p WHERE p.pro_num = ? FOR UPDATE OF p`, [proNum], db);
   if (!p) throw new LedgerClash("gone", label, `${label}: 프로젝트를 찾을 수 없습니다. 이미 삭제되었을 수 있습니다.`);
   const now = await one<LedgerValue>("SELECT sales, cost, memo FROM app_ledger WHERE year = ? AND pro_num = ? FOR UPDATE", [year, proNum], db);
   const title = p.project_name ?? "", own = Number(p.y) === year;
-  if (ledgerSig(now) !== was) {
+  if (ledgerSig(now) !== was && !(want && now && ledgerSig(now) === ledgerSig(want))) {
     if (!now && !own) throw new LedgerClash("gone", title, `「${title}」: 그사이 대조표에서 제외되었습니다.`);
     throw new LedgerClash("stale", title, `「${title}」: ${stale}`);
   }

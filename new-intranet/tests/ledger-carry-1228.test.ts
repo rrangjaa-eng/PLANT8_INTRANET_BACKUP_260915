@@ -208,6 +208,8 @@ describe("회계 원장 대조표 (로컬 DB)", () => {
     const late = await call(first, saveLedgerAll, { year: 2026, pro: [String(b)], ...form(b, "9", LEDGER_NEW) });
     expect(late.error).toContain("나행사");
     expect(Number((await getLedger(2026, b))?.sales)).toBe(7);
+    // 저장은 됐는데 응답만 끊겨 같은 값을 다시 보낸 것은 막지 않는다
+    expect((await call(first, saveLedgerAll, { year: 2026, pro: [String(b)], ...form(b, "7", LEDGER_NEW) })).error ?? "").toBe("");
   });
 
   it("금액을 삭제하면 그 해 프로젝트는 금액만, 다른 해 프로젝트는 대조표에서 빠졌다고 알린다", async (ctx) => {
@@ -285,7 +287,7 @@ describe("이월 (로컬 DB)", () => {
     expect(withoutFlash(`year=2026&msg=x&undo=${a}`)).toBe("year=2026");
     const page = read("src/app/(app)/projects/carry/page.tsx");
     expect(page).not.toContain("ConfirmButton");
-    expect(page).toMatch(/<Flash q=\{q\} act=\{/);
+    expect(page).toMatch(/<Flash stick q=\{q\} act=\{/);
     expect(page).toContain("<SteadyBody ");
   });
 

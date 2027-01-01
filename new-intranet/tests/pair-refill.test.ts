@@ -216,6 +216,11 @@ describe("행사 시간이 밤을 넘기면 (1-1 점검 37번과 같은 규칙)"
     b.field("end_date").props.onBlur();
     expect(datesNow(b)).toEqual(["2027-01-20", "2027-01-21"]);
   });
+  it("저장해 둔 밤샘 행사는 시작일을 옮기면 종료일이 따라온다", () => {
+    const a = open(EventDates, { start: "2027-01-20", end: "2027-01-21", startTime: "22:00", endTime: "02:00" });
+    a.type("start_date", "2027-01-25");
+    expect(datesNow(a)).toEqual(["2027-01-25", "2027-01-26"]);
+  });
 });
 
 describe("화면이 미리 넣은 금액 (삼-03)", () => {

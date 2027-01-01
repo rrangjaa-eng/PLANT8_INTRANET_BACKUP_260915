@@ -10,7 +10,7 @@ import { snapshot } from "@/lib/db";
 import { sp } from "@/lib/form";
 import { balanceNext, balanceNow, daysText, isLeaveKind, kindLabel, LEAVE_KINDS, leaveSpan, settle, usesOf, type LeaveFacts, type LeaveKind } from "@/lib/leaveRules";
 import { dotDate, periodText } from "@/lib/leaveText";
-import { leaveBook, leaveFacts, leaveYears, listLeaves, ownShut, type LeaveListed, type LotRow } from "@/lib/repo/leave";
+import { leaveBook, leaveFacts, leaveYears, listLeaves, NOT_GIVEN, notGiven, ownShut, type LeaveListed, type LotRow } from "@/lib/repo/leave";
 import { isCeo, type Member } from "@/lib/roles";
 import { requireUser } from "@/lib/session";
 import { getSettings } from "@/lib/settings";
@@ -39,6 +39,7 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
   const back = `/leave${pick ? `?year=${pick}` : ""}`, ask = `/leave?${pick ? `year=${pick}&` : ""}new=1`;
   const rested = (k: LeaveKind) => facts.taken.filter((t) => t.kind === k && t.status === "승인" && t.day.startsWith(`${thisYear}-`)).reduce((n, t) => n + t.q, 0);
   const lots = book.lots.filter((l) => l.from_date <= `${year}-12-31` && l.to_date >= `${year}-01-01`).sort((a, b) => b.from_date.localeCompare(a.from_date) || b.id - a.id);
+  const waits = notGiven(book, today).filter((g) => g.from <= `${year}-12-31` && g.to >= `${year}-01-01`);
   return (
     <div className="m-page">
       <div className="head">
@@ -78,6 +79,14 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
           <ListCols of="lots" />
           <thead><tr><th>부여일</th><th>구분</th><th className="n">일수</th><th>사용 기한</th></tr></thead>
           <tbody>
+            {waits.map((g) => (
+              <tr key={g.key}>
+                <td data-l="부여일">{dotDate(g.from)}</td>
+                <td className="m-title wrap">{g.name}<span className="sub">{NOT_GIVEN}</span></td>
+                <td className="n" data-l="일수">{daysText(g.q)}</td>
+                <td data-l="사용 기한">{dotDate(g.to)}</td>
+              </tr>
+            ))}
             {lots.map((l) => (
               <tr key={l.id}>
                 <td data-l="부여일">{dotDate(l.from_date)}</td>
@@ -86,7 +95,7 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
                 <td data-l="사용 기한">{l.kind === "공제" ? "-" : dotDate(l.to_date)}</td>
               </tr>
             ))}
-            {!lots.length && <tr><td colSpan={4} className="c muted">부여 내역이 없습니다.</td></tr>}
+            {!lots.length && !waits.length && <tr><td colSpan={4} className="c muted">부여 내역이 없습니다.</td></tr>}
           </tbody>
         </table>
       </div>

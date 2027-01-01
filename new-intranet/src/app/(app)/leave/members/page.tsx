@@ -50,7 +50,7 @@ function StartTable({ list, today }: { list: Person[]; today: string }) {
                   <td className="l" data-l="팀">{roleOf(m).team}</td>
                   <td className="l" data-l="입사일">{hire ? <>{dotDate(hire)}<input type="hidden" name={`hire_${no}`} value={hire} /></> : <DateInput name={`hire_${no}`} aria-label={`${name} 입사일`} min="1950-01-01" max="2099-12-31" />}</td>
                   <td className="l" data-l="남은 연차(일)"><input name={`left_${no}`} aria-label={`${name} 남은 연차(일)`} inputMode="decimal" maxLength={7} /></td>
-                  <td className="l" data-l="첫해 매월분(일)"><FirstLeft no={no} name={name} hire={hire} today={today} /></td>
+                  <td className="l off-hide" data-l="첫해 매월분(일)"><FirstLeft no={no} name={name} hire={hire} today={today} /></td>
                 </tr>
               );
             })}
@@ -108,8 +108,8 @@ async function view(me: Member, order: readonly string[], on: boolean, q: Record
   const teams = teamChoices(order, [...people.map((m) => m.neo_subteam), q.team]), teamAt = (m: Member) => teams.findIndex((t) => sameName(t, roleOf(m).team));
   people.sort((a, b) => teamAt(a) - teamAt(b) || (a.neo_name ?? "").localeCompare(b.neo_name ?? "", "ko") || a.neo_no - b.neo_no);
   const team = choiceOf(teams, q.team), shown = team ? people.filter((m) => sameName(team, roleOf(m).team)) : people, tabs = await LeaveTabs({ me, at: "/leave/members" });
-  const home = "/leave/members" + qs({ team }), due = admin ? shown.map((m) => ({ m, b: bookOf(m.neo_id) })).filter((x) => !needsStart(x.b)).map((x) => ({ ...x, due: dueOf(x.b, today) })).filter((x) => x.due.length) : [];
-  const shut = admin && (await ownShut(me, me.neo_id)), starts = admin ? shown.map((m) => ({ m, b: bookOf(m.neo_id) })).filter(({ m, b }) => canLogin(m) && (!b.hire_date || needsStart(b)) && !(shut && sameId(m.neo_id, me.neo_id))) : [];
+  const home = "/leave/members" + qs({ team }), due = admin ? shown.map((m) => ({ m, b: bookOf(m.neo_id) })).filter((x) => !needsStart(x.b, today)).map((x) => ({ ...x, due: dueOf(x.b, today) })).filter((x) => x.due.length) : [];
+  const shut = admin && (await ownShut(me, me.neo_id)), starts = admin ? shown.map((m) => ({ m, b: bookOf(m.neo_id) })).filter(({ m, b }) => canLogin(m) && (!b.hire_date || needsStart(b, today)) && !(shut && sameId(m.neo_id, me.neo_id))) : [];
   const start = !!q.start && starts.length > 0, give = !!q.give && !start && due.length > 0;
   return (
     <div className="m-page">
@@ -143,7 +143,7 @@ async function view(me: Member, order: readonly string[], on: boolean, q: Record
           </thead>
           <tbody>
             {shown.map((m) => {
-              const b = bookOf(m.neo_id), has = !!b.hire_date, blank = needsStart(b), known = has && !blank, page = `/leave/members/${m.neo_no}`, s = balance(b, today), ends = leftByEnd(b, today);
+              const b = bookOf(m.neo_id), has = !!b.hire_date, blank = needsStart(b, today), known = has && !blank, page = `/leave/members/${m.neo_no}`, s = balance(b, today), ends = leftByEnd(b, today);
               const mine = due.find((x) => x.m === m)?.due ?? [];
               return (
                 <tr key={m.neo_no}>

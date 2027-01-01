@@ -228,10 +228,10 @@ describe("14번: 페이먼트를 엑셀로", () => {
     expect(bom).toBe(true);
     const day = due.replaceAll("-", "."), ev = `"[${String(Y).slice(2)}999] =1+1, 행사"`;
     expect(lines).toEqual([
-      "P.NO,업체,은행,계좌번호,예금주,지급 금액,지급예정일,행사명",
-      `${a},__nl 업체,국민은행,="0123-45-678901",김예금,"1,100,000",${day},${ev}`,
-      `${b},'=cmd(),신한은행,="110123456789",'+홍길동,"5,000",${day},${ev}`,
-      `${old},__nl 업체,,계좌는 따로 연락,,700,${day},${ev}`,
+      "P.NO,업체,은행,계좌번호,예금주,지급 금액,지급예정일,행사명,결재 상태,계좌 확인",
+      `${a},__nl 업체,국민은행,="0123-45-678901",김예금,"1,100,000",${day},${ev},승인 완료,등록 계좌와 다름`,
+      `${b},'=cmd(),신한은행,="110123456789",'+홍길동,"5,000",${day},${ev},승인 완료,등록 계좌와 다름`,
+      `${old},__nl 업체,,계좌는 따로 연락,,700,${day},${ev},승인 완료,`,
     ]);
     await csvOf(paymentsCsv, links["엑셀로 받기"]);
     const log = await rows<{ actor_id: string; detail: unknown; title: string }>("SELECT actor_id, title, CAST(detail AS CHAR) AS detail FROM app_audit_log WHERE actor_id = '__t_admin' AND kind = 'payment' AND action = '열람'");

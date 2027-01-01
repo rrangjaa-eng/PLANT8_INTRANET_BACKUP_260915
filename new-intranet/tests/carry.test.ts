@@ -16,7 +16,7 @@ import { setPaymentLines } from "@/lib/repo/paymentLines";
 import type { Member } from "@/lib/roles";
 import { deleteProject, insertProject, listProjects, projectYears } from "@/lib/repo/projects";
 import { getCarry, listCarry, projectYearOf, setCarry, setKept, withCarry } from "@/lib/repo/carry";
-import { deleteLedger, findForLedger, GAP_SORT, getLedger, listBasis, listLedger, MISMATCH_SORT, saveLedger } from "@/lib/repo/ledger";
+import { issuedOutside, deleteLedger, findForLedger, GAP_SORT, getLedger, listBasis, listLedger, MISMATCH_SORT, saveLedger } from "@/lib/repo/ledger";
 import { sortList } from "@/lib/sort";
 import { dueOf, saveDue } from "@/lib/repo/paymentDue";
 import { applyPaymentAction, getPayment as getPay, PAYMENT_BODY, deletePayment, PAYMENT_DELETE_VER, listPayments, saveDueChecked } from "@/lib/repo/payments";
@@ -451,7 +451,12 @@ describe("두 기준 매출 합계", () => {
       expect(got).toContain(b);
       expect(got).not.toContain(c);
       expect(got).toContain(d);
+      // 그해에 발행했지만 대조표에 없는 다른 연도 프로젝트를 세고, 추가하면 빠진다
+      const n = await issuedOutside(2031);
+      await saveLedger(2031, b, { sales: 8, cost: null, memo: "" }, admin);
+      expect([n, await issuedOutside(2031)]).toEqual([1, 0]);
     } finally {
+      await deleteLedger(2031, b);
       await exec("DELETE FROM fone_project WHERE pro_num IN (?,?,?,?)", [a, b, c, d]);
     }
   });

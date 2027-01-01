@@ -42,7 +42,8 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const [clients, active, amountOnly, uses, st] = await Promise.all([clientChoices(), mgmt ? activeSubteams() : Promise.resolve([] as string[]), mgmt && cutoverDone(), p && seesInvoices(me, p) ? projectUses(p.pro_num) : Promise.resolve([] as ProjectUse[]), getSettings()]);
   const d = splitProjectDate(p?.project_date ?? null);
   const start = toIso(d.start);
-  const end = toIso(d.end);
+  // 하루짜리는 종료일 칸을 비워 둔다(캘린더 일정 창과 같다): 시작일이 적혀 있으면 직접 입력한 종료일로 보여 밤을 넘겨도 다음 날이 채워지지 않았다
+  const end = toIso(d.end) === start ? "" : toIso(d.end);
   // 옛 자료 중 행사일이 비었거나 날짜로 읽을 수 없는 건: 날짜를 고르지 않으면 원래 값을 그대로 둔다
   const oddDate = !!p && !start;
   const inv = p ? readInvoices(p) : null;

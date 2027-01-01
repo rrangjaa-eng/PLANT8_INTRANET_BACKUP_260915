@@ -71,6 +71,11 @@ describe("규칙", () => {
   it("신청서의 「신청 뒤 남은 연차」도 같은 만큼 옮기고, 내년 연차로 쓴 날은 내년 것에서 옮긴다", () => {
     const u = (...d: string[]) => d.map((date) => ({ date, q: 4 }));
     expect(movedLeft({ created_at: "2027-06-01 10:00", left_q: 20 }, u(...D), u(...D.slice(1)))).toEqual({ left_q: 24, next_q: null, next_use_q: null });
+    // 등록했다가 지우면 처음 값으로 돌아온다: 내년에서 돌아간 칸은 장부로 센 것(toNext)을 쓴다
+    const one = { created_at: "2027-12-01 10:00", left_q: 4, next_q: 52, next_use_q: 4 }, full = u("2027-12-30", "2028-01-04", "2028-01-05"), cut = u("2027-12-30", "2028-01-05");
+    const off = movedLeft(one, full, cut, 4);
+    expect(off).toEqual({ left_q: 4, next_q: 56, next_use_q: 0 });
+    expect(movedLeft({ ...one, ...off }, cut, full, -4)).toEqual({ left_q: 4, next_q: 52, next_use_q: 4 });
     expect(movedLeft({ created_at: "2027-12-01 10:00", left_q: 0, next_q: 52, next_use_q: 8 }, u("2027-12-31", "2028-01-04", "2028-01-05"), u("2027-12-31", "2028-01-05"))).toEqual({ left_q: 0, next_q: 56, next_use_q: 4 });
   });
   it("아무 휴일도 바뀌지 않으면 바뀌는 신청이 없다", () => { expect(recount([r(1, "연차", D)], none, none, { lots: [lot(15)], cuts: [] })).toEqual([]); });

@@ -245,6 +245,12 @@ describe("어느 안내에 쓰는가", () => {
     p.update({ text: "" });
     expect(p.all()).toEqual([]);
   });
+  it("누를 단추가 붙은 안내는 다음 입력이 치우지 않고, 붙여 달라고 한 화면에서는 위에 붙는다", () => {
+    const Line = mount(DoneNote, { text: "저장했습니다." }).all()[0].type as (x: { text: string; act?: unknown; stick?: boolean }) => unknown;
+    const line = mount(Line, { text: "저장했습니다.", act: "되돌리기", stick: true }).all()[0].props;
+    expect([line["data-flash"], String(line.className).includes("flash-stick")]).toEqual([undefined, true]);
+    expect(src("src/app/globals.css")).toMatch(/\.flash-stick \{ position: sticky;/);
+  });
   it("사라진 뒤에도 자리는 남아 아래 단추가 밀리지 않는다", () => {
     expect(src("src/app/globals.css")).toMatch(/\.done-note\.past \{ opacity: 0; visibility: hidden; \}/);
   });

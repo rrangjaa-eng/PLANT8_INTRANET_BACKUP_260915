@@ -10,9 +10,9 @@ import { eventDateOf, kstYear, projectDateLines, showDates, yearInRange } from "
 import { isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { PrintFoot, PrintHead } from "@/components/PrintHead";
-import { baseYearOf, ledgerCalc, ledgerStartYear, REASON_ADVANCE_MISSING, REASON_RESERVE_MISSING, REASON_UNEXPLAINED, ledgerTotals, salesByBasis, type LedgerCalc, type LedgerTotals } from "@/lib/carryRules";
+import { baseYearOf, ledgerCalc, ledgerStartYear, REASON_ADVANCE_MISSING, REASON_RESERVE_MISSING, REASON_UNEXPLAINED, ledgerTotals, type LedgerCalc, type LedgerTotals } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
-import { findForLedger, GAP_SORT, LEDGER_FIND_MAX, MISMATCH_SORT, ledgerSig, listBasis, listLedger, type LedgerRow } from "@/lib/repo/ledger";
+import { basisOf, findForLedger, GAP_SORT, LEDGER_FIND_MAX, MISMATCH_SORT, issuedOutside, ledgerSig, listLedger, type LedgerRow } from "@/lib/repo/ledger";
 import { projectYears } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { MoneyInput } from "@/components/AmountInput";
@@ -115,7 +115,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
     </SegTabs>
   );
   if (tab === "basis") return <BasisTab year={year} years={years} tabs={tabs} q={q} />;
-  const [rows, found] = await Promise.all([listLedger(year, search), find ? findForLedger(year, find) : Promise.resolve([] as LedgerRow[])]);
+  const [rows, found, outside] = await Promise.all([listLedger(year, search), find ? findForLedger(year, find) : Promise.resolve([] as LedgerRow[]), issuedOutside(year)]);
   const sort = parseSort(q, LEDGER_SORT);
   const all: Line[] = sortList(rows.map((r) => ({ r, c: calcOf(r, year), ...listCode(r.project_name) })), sort, LEDGER_SORT);
   /** 미입력: 그 해 프로젝트 가운데 회계 원장 매출이나 비용이 빈 줄 (다른 해 프로젝트는 한쪽만 있는 것이 보통이다) */
@@ -252,7 +252,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
           <input type="hidden" name="back" value={back} />
         </ActionForm>
       )}
-      <p className="muted">{cases(all.length)} · 미입력 {cases(all.filter(todo).length)} · 차이 = 회계 원장 − 인트라넷.</p>
+      <p className="muted">{cases(all.length)} · 미입력 {cases(all.filter(todo).length)} · 차이 = 회계 원장 − 인트라넷.{outside > 0 && <> {year}년에 계산서를 발행한 다른 연도 프로젝트 <Link href={"/ledger" + qs({ tab: "basis", year })}>{cases(outside)}</Link>은 이 표에 없습니다.</>}</p>
       <div className="tbl-wrap m-cards">
         <table className="ledger-tbl cols-ledger">
           <ListCols of="ledger" />
@@ -303,17 +303,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
 
 /** 두 기준 매출 탭: 그 해 매출을 행사일 기준과 계산서 발행일 기준으로 나란히 보여 준다. 읽기만 한다 */
 async function BasisTab({ year, years, tabs, q }: { year: number; years: string[]; tabs: React.ReactNode; q: Record<string, string> }) {
-  const basisRows = await listBasis();
-  const basis = salesByBasis(year, basisRows.map((r) => ({
-    pro_num: r.pro_num,
-    name: r.project_name,
-    projYear: r.proj_year === null ? null : Number(r.proj_year),
-    eventYear: baseYearOf(r.project_edate, r.project_name),
-    invoices: invoiceItems(r),
-    // 예전 인트라넷이 적은 합계 칸 (매출엔 쓰지 않고 줄과 다른지만 본다)
-    storedTotal: Number(r.invoice_price ?? 0),
-    reserve: r.reserve,
-  })));
+  const basis = await basisOf(year);
   const basisDiff = basis.issue - basis.event;
   const sort = parseSort(q, { ...GAP_SORT, ...MISMATCH_SORT });
   const gaps = sortList(basis.gaps, sort, GAP_SORT);

@@ -9,7 +9,7 @@ import { daysText, firstYear } from "@/lib/leaveRules";
 import { dotDate } from "@/lib/leaveText";
 import { isAdminTeam, isCeo, roleOf, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { balance, bookVer, dueOf, LEAVE_CLOSED, leaveBook, leftByEnd, listLeaves, needsStart, ownShut, type LeaveBook } from "@/lib/repo/leave";
+import { balance, bookVer, dueOf, LEAVE_CLOSED, leaveBook, leftByEnd, listLeaves, needsStart, NOT_GIVEN, notGiven, ownShut, type LeaveBook } from "@/lib/repo/leave";
 import { getMemberByNo } from "@/lib/repo/members";
 import { ActionForm } from "@/components/ActionForm";
 import { CalDialog } from "@/components/CalDialog";
@@ -41,7 +41,7 @@ async function view(me: Member, no: number, on: boolean, q: Record<string, strin
   if (!m || isCeo(m)) notFound();
   const [b, list, lead, shut] = await Promise.all([leaveBook(m.neo_id), listLeaves({ neo_id: m.neo_id }), leadNames(), ownShut(me, m.neo_id)]);
   const admin = isAdminTeam(me), today = kstTodayIso(), base = `/leave/members/${no}`, at = (memo?: string) => base + qs({ memo });
-  const s = balance(b, today), ends = leftByEnd(b, today), due = dueOf(b, today), blank = needsStart(b), days = (n: number) => (blank ? "-" : daysText(n));
+  const s = balance(b, today), ends = leftByEnd(b, today), due = dueOf(b, today), waits = notGiven(b, today), blank = needsStart(b, today), days = (n: number) => (blank ? "-" : daysText(n));
   const lot = admin ? b.lots.find((l) => memoKey("lot", l.id) === q.memo) : undefined;
   const adjust = admin && !shut && b.hire_date && (q.adjust === "추가" || q.adjust === "공제") ? q.adjust : null, win = !!lot || !!adjust || (admin && list.some((r) => memoKey("request", r.id) === q.memo));
   return (
@@ -81,6 +81,17 @@ async function view(me: Member, no: number, on: boolean, q: Record<string, strin
           <ListCols of="leavelots" />
           <thead><tr><th>부여일</th><th>구분</th><th className="n">일수</th><th>사용 기한</th><th>사유</th><th>등록</th><th>메모</th></tr></thead>
           <tbody>
+            {waits.map((g) => (
+              <tr key={g.key}>
+                <td className="nowrap m-title">{dotDate(g.from)}</td>
+                <td data-l="구분">{g.name}</td>
+                <td className="n" data-l="일수">{daysText(g.q)}</td>
+                <td data-l="사용 기한">{dotDate(g.to)}</td>
+                <td className="wrap m-full" data-l="사유"></td>
+                <td className="m-full" data-l="등록">{NOT_GIVEN}</td>
+                <td className="wrap m-full" data-l="메모"></td>
+              </tr>
+            ))}
             {[...b.lots].reverse().map((l) => (
               <tr key={l.id}>
                 <td className="nowrap m-title">{dotDate(l.from_date)}</td>
@@ -92,7 +103,7 @@ async function view(me: Member, no: number, on: boolean, q: Record<string, strin
                 <td className="wrap m-full" data-l="메모"><MemoCell memo={l.memo} href={admin ? at(memoKey("lot", l.id)) : undefined} of={`${dotDate(l.from_date)} ${l.kind} ${daysText(l.q)}`} /></td>
               </tr>
             ))}
-            {!b.lots.length && <tr><td colSpan={7} className="c muted">부여 내역이 없습니다.</td></tr>}
+            {!b.lots.length && !waits.length && <tr><td colSpan={7} className="c muted">부여 내역이 없습니다.</td></tr>}
           </tbody>
         </table>
       </div>

@@ -603,6 +603,14 @@ export function paymentStageSql(a = "A."): Record<PaymentStage, string> {
   };
 }
 
+/** 결재가 어디까지 왔는지 한 마디로(엑셀의 「결재 상태」 칸). 화면은 세 칸으로 나눠 보인다(paymentStepShow) */
+export function paymentStageText(p: PayStepFlags & Pick<PaymentFlags, "leader_now">): string {
+  const stage = paymentStage(p), now = paymentStepNow(p);
+  if (stage === "done") return "승인 완료";
+  if (stage === "rejected") return "반려";
+  return !now ? "요청 전" : paymentStuckNoLeader(p) ? "팀장 없음" : `${PAY_STEP_NAME[now]} 승인 대기`;
+}
+
 /**
  * 누른 결재를 지금 할 수 없는 까닭: 페이먼트의 지금 상태를 말로. 화면을 연 사이 거둬들이거나 반려되거나 앞 단계가 풀린 때의 안내는
  * 모두 이것을 쓴다(프로젝트는 projectStateReason).

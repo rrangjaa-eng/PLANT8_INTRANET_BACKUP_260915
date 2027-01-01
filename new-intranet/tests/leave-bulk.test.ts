@@ -26,7 +26,7 @@ import LeaveMembersPage from "@/app/(app)/leave/members/page";
 import { kstTodayIso } from "@/lib/dates";
 import { exec, pool, rows } from "@/lib/db";
 import { DAY, daysText, firstEnd, firstYear, yearGrant } from "@/lib/leaveRules";
-import { balance, bookVer, dueOf, leaveBook, needsStart, startLeave } from "@/lib/repo/leave";
+import { balance, bookVer, dueOf, leaveBook, needsStart, notGiven, startLeave } from "@/lib/repo/leave";
 import type { Member } from "@/lib/roles";
 import { applySchema } from "@/lib/schema";
 import { dbUp } from "./dbUp";
@@ -110,6 +110,15 @@ describe("시작 입력(31번)", () => {
     const html = await show(adm, { start: "1" }), off = (s: string) => /<input[^>]*name="first_\d+"[^>]*>/.exec(s)![0].includes("disabled"), line = (m: Member) => html.split("<tr").find((x) => x.includes(m.neo_name!)) ?? "";
     expect([line(a), line(b).includes(`name="hire_${b.neo_no}"`), off(line(b)), off(line(n))]).toEqual(["", true, true, false]);
     expect(await show(ceo, { start: "1" })).not.toContain("첫해 매월분");
+  });
+  it("12월에 입사일만 입력한 직원은 해가 바뀌어도 「입력 전」으로 돌아가지 않고, 새로 생긴 연차를 세며, 부여 내역에 부여 전으로 보인다", async () => {
+    await startLeave(adm, b.neo_id, { hire_date: hire, start_date: null, lefts: [] }, bookVer(await book(b)), none);
+    const since = async (d: string) => { await exec("UPDATE app_leave_member SET first_on = ? WHERE neo_id = ?", [d, b.neo_id]); return book(b); }, jan = `${y}-01-01`;
+    const dec = await since(`${y - 1}-12-10`);
+    expect([needsStart(dec, `${y - 1}-12-31`), needsStart(dec, jan), balance(dec, jan).left, notGiven(dec, jan).map((g) => [g.from, g.q])]).toEqual([true, false, each, [[jan, each]]]);
+    // 올해 세기 시작했으면 그 전에 쓴 일수를 모른다
+    const late = await since(`${y}-01-05`);
+    expect([needsStart(late), balance(late).left, notGiven(late)]).toEqual([true, 0, []]);
   });
   it("저장 한 번으로 입력한 직원만 저장하고, 0일도 입력한 것으로 센다", async () => {
     expect(await press(saveStarts, { ...(await cells()), [`hire_${a.neo_no}`]: hire, [`left_${a.neo_no}`]: "7.25", [`hire_${n.neo_no}`]: fresh, [`left_${n.neo_no}`]: "0", [`first_${n.neo_no}`]: "3" })).toBe("2명의 연차를 저장했습니다.");

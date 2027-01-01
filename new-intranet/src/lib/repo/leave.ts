@@ -72,8 +72,17 @@ export async function leaveBooks(ids?: readonly string[], c: Db = pool()): Promi
 }
 /** 한 직원의 장부 */
 export const leaveBook = async (neoId: string, c: Db = pool()): Promise<LeaveBook> => (await leaveBooks([neoId], c))(neoId);
-/** 입사일만 입력하고 남은 연차는 아직인 직원(남은 일수 입력도 부여도 없음): 이미 쓴 일수를 몰라 0일이 아니라 「입력 전」이다. 관리팀이 입력할 직원을 셀 때도 이것으로 센다 */
-export const needsStart = (b: LeaveBook): boolean => !!b.hire_date && !b.start_date && !b.lots.some((l) => l.kind === "부여");
+/** 입사일만 입력하고 남은 연차는 아직인 직원(남은 일수 입력도 부여도 없음): 이미 쓴 일수를 몰라 0일이 아니라 「입력 전」이다. 관리팀이 입력할 직원을 셀 때도 이것으로 센다.
+ * 세기 시작한 뒤에 생긴 부여(afterStart)는 쓴 일수를 모두 안다: 오늘 쓸 수 있는 것이 그것뿐이면 입력할 것이 없다(12월에 입사일을 입력한 직원의 이듬해 1월 1일) */
+export const needsStart = (b: LeaveBook, today = kstTodayIso()): boolean => {
+  if (!noBase(b)) return false;
+  const live = pendingOf(b, today).filter((g) => today <= g.to);
+  return !live.length || live.some((g) => !afterStart(b, g));
+};
+/** 남은 일수 입력도 부여도 없다 */
+const noBase = (b: LeaveBook) => !!b.hire_date && !b.start_date && !b.lots.some((l) => l.kind === "부여");
+/** 입사일을 처음 입력한 날 뒤에 생긴 부여. 그날부터 신청을 여기서 받았으므로 쓴 일수를 모두 안다 */
+const afterStart = (b: LeaveBook, g: Grant) => !!b.first_on && g.from > b.first_on;
 const keysOf = (b: LeaveBook) => new Set(b.lots.map((l) => l.grant_key ?? ""));
 /**
  * 때가 됐는데 아직 부여하지 않은 연차. 이 메뉴에서 세기 시작한 날(기준일, 없으면 입사일을 처음 입력한 날)에 쓸 수 있던 것은 사용 기한이 지나도 센다:
@@ -86,11 +95,13 @@ const pendingOf = (b: LeaveBook, today: string): (Grant & { key: string })[] => 
 };
 /**
  * 쓸 수 있는 연차: 장부의 줄, 때가 됐는데 관리팀이 아직 부여를 누르지 않은 것(pendingOf), 내년 1월 1일에 부여할 것(leaveRules.nextGrant). 남은 연차·신청·승인·공제·신청서·사용촉진이 모두 이것으로 센다.
- * 부여하지 않은 것을 빼면 생긴 연차가 있어도 관리팀이 누를 때까지 신청이 막히고, 병가는 그만큼 무급이 된다. 입사일만 입력한 직원(남은 일수 입력도 부여도 없음)은 이미 쓴 일수를 모르므로 내년 것만 센다
+ * 부여하지 않은 것을 빼면 생긴 연차가 있어도 관리팀이 누를 때까지 신청이 막히고, 병가는 그만큼 무급이 된다. 입사일만 입력한 직원(남은 일수 입력도 부여도 없음)은 입력하기 전에 생긴 것은 이미 쓴 일수를 모르므로 세지 않고, 그 뒤에 생긴 것과 내년 것만 센다:
+ * 그 뒤의 것까지 빼면 12월에 내년 연차로 받은 신청이 1월 1일이 되는 순간 모자란 것이 됐다(1차 검토)
  */
+const countedOf = (b: LeaveBook, today: string) => pendingOf(b, today).filter((g) => !noBase(b) || afterStart(b, g));
 export const lotsOf = (b: LeaveBook, today: string): (Lot & { key: string | null })[] => {
   const next = b.hire_date && nextGrant(b.hire_date, b.start_date, today, keysOf(b));
-  const coming = [...(!needsStart(b) ? pendingOf(b, today).map((g) => ({ ...dueLot(g), key: g.key })) : []), ...(next ? [{ ...next, key: null }] : [])];
+  const coming = [...countedOf(b, today).map((g) => ({ ...dueLot(g), key: g.key })), ...(next ? [{ ...next, key: null }] : [])];
   return [...b.lots.filter((l) => l.kind !== "공제").map((l) => ({ id: l.id, key: l.grant_key, from: l.kind === "시작" && b.hire_date ? startFrom(b.hire_date, l.from_date) : l.from_date, to: l.to_date, q: l.q, legal: l.kind !== "추가" })), ...coming];
 };
 /** 관리팀이 공제한 것. 사용촉진 문서도 같은 것을 쓴다(회사 추가분부터 빠진다: leaveRules.settle) */
@@ -110,7 +121,7 @@ export function leftByEnd(b: LeaveBook, today = kstTodayIso()): { to: string; q:
 /** 신청 계산에 쓰는 사실(leaveRules.planOf). 본인의 신청 창에도 이것만 보낸다: 장부의 메모·사유는 담지 않는다 */
 export async function leaveFacts(neoId: string, c: Db = pool(), today = kstTodayIso()): Promise<LeaveFacts> {
   const b = await leaveBook(neoId, c), { min, max } = leaveSpan(today);
-  return { ...partsOf(b, today), hired: !!b.hire_date, ready: !needsStart(b), off: [...(await offDays(min, max, c))] };
+  return { ...partsOf(b, today), hired: !!b.hire_date, ready: !needsStart(b, today), off: [...(await offDays(min, max, c))] };
 }
 
 export const getLeave = (id: number, c: Db = pool()) => one<LeaveRequest>(`SELECT ${REQ_COLS} FROM app_leave_request WHERE id = ?`, [id], c);
@@ -383,6 +394,9 @@ export const dueOf = (b: LeaveBook, today = kstTodayIso()): (Grant & { key: stri
   const { left } = settle(lotsOf(b, today), [...cutsOf(b), ...usesOf(b.taken)]);
   return pendingOf(b, today).filter((g) => today <= g.to || (left.get(dueLot(g).id) ?? g.q) < g.q);
 };
+/** 남은 연차에 이미 세고 있지만 관리팀이 아직 부여를 누르지 않은 것. 부여 내역에 함께 보인다: 빼면 남은 연차와 내역의 합이 다르다 */
+export const notGiven = (b: LeaveBook, today = kstTodayIso()) => { const on = new Set(countedOf(b, today).map((g) => g.key)); return dueOf(b, today).filter((g) => on.has(g.key)).sort((x, y) => y.from.localeCompare(x.from)); };
+export const NOT_GIVEN = "관리팀 부여 전";
 export const GRANT_STALE = "이 화면을 연 뒤에 부여할 연차가 바뀌었습니다. 새로 불러온 화면을 확인해 주세요.";
 /**
  * 때가 된 연차를 관리팀이 확인하고 부여한다. keys: 화면에서 확인한 것(그 뒤 새로 생긴 것은 넣지 않는다). 돌려주는 값: 부여한 것.
