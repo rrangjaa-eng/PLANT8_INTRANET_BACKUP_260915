@@ -19,7 +19,7 @@ import { qs, sp } from "@/lib/form";
 import { billedTotalOf } from "@/lib/invoices";
 import { deptLabel, isCommon, isMgmt, nameKey, sameId, sameName, teamName, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { noLeaderText, projectDeleteBlock, projectActions, projectGo, projectStepNow, PROJECT_REJECT_LABEL, PROJECT_STEP_LABEL, projectReturned, stuckNoLeader, type ProjectAction, type ProjectRejectAction, type ProjectStep } from "@/lib/rules";
+import { noLeaderText, projectDeleteBlock, projectActions, projectLinesGo, projectLocked, projectStepNow, PROJECT_REJECT_LABEL, PROJECT_STEP_LABEL, projectReturned, stuckNoLeader, type ProjectAction, type ProjectRejectAction, type ProjectStep } from "@/lib/rules";
 import { leaderMap, leaderOf, personNames } from "@/lib/repo/members";
 import { childrenOf, listProjects, PROJECT_SORT, projectDeleteMessage, projectDeleteSeen, projectSeen, projectFilterOptions, projectTotals, projectYears, withCompanyMatch, type Totals } from "@/lib/repo/projects";
 import { clientChoices } from "@/lib/repo/masters";
@@ -203,7 +203,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                 ceo: btn("ceo", "ceoReject", "ceoCancel"),
               };
               const now = projectStepNow(p);
-              const go = projectGo(me, p, Number(p.payable) === 1);
+              const linesGo = projectLinesGo(me, p, Number(p.payable) === 1);
               return (
                 <tr key={p.pro_num} className={yes(p.confirm_ceo) ? "done" : ""}>
                   <td className="nowrap code m-no" data-l="번호">{code || "-"}</td>
@@ -228,8 +228,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   <td className="row-actions go m-full print-drop">
                     {/* 바로가기(균형-13): 위 줄 흰 단추 셋, 아래 줄은 가장 자주 쓰는 「실행가·페이먼트 등록」을 주 단추(파랑)로 칸 전체 폭에 */}
                     <div className="go-grid">
-                      {go.quote ? <Link className="btn mini" href={`/projects/${p.pro_num}/quotation`} title="견적등록">견적</Link> : <button type="button" className="btn mini" disabled>견적</button>}
-                      {go.lines ? <Link className="btn mini wide primary" href={`/projects/${p.pro_num}/lines`}>실행가·페이먼트 등록</Link> : <button type="button" className="btn mini wide primary" disabled>실행가·페이먼트 등록</button>}
+                      <Link className="btn mini" href={`/projects/${p.pro_num}/quotation`} title={projectLocked(p) ? "견적서 보기·인쇄" : "견적등록"}>견적</Link>
+                      {linesGo ? <Link className="btn mini wide primary" href={`/projects/${p.pro_num}/lines`}>실행가·페이먼트 등록</Link> : <button type="button" className="btn mini wide primary" disabled>실행가·페이먼트 등록</button>}
                       <PopLink kind="report" className="btn mini" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
                       <CopyProject pro={p.pro_num} name={shownName(p.project_name)} />
                     </div>

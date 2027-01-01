@@ -4,9 +4,29 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
+import { Writable } from "node:stream";
+import type { ReactNode } from "react";
+import { renderToPipeableStream } from "react-dom/server";
+
+class Moved extends Error {
+  constructor(public url: string) { super(`redirect ${url}`); }
+}
+const me = vi.hoisted(() => ({ now: null as unknown }));
+vi.mock("server-only", () => ({}));
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-p8-path": "/here" }), cookies: async () => ({ get: () => undefined }) }));
+vi.mock("next/navigation", () => ({
+  redirect: (u: string) => { throw new Moved(u); },
+  unstable_rethrow: (e: unknown) => { if (e instanceof Moved) throw e; },
+  useRouter: () => ({ refresh: () => undefined, push: () => undefined, replace: () => undefined }), usePathname: () => "/projects", useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
+vi.mock("@/lib/session", () => ({ requireUser: async () => me.now, currentUser: async () => me.now, requireMgmt: async () => { const m = me.now as Member; if (!isMgmt(m)) throw new Moved("/denied?to=mgmt"); return m; } }));
+
 import { dbUp } from "./dbUp";
 import { exec } from "@/lib/db";
-import type { Member } from "@/lib/roles";
+import { isMgmt, type Member } from "@/lib/roles";
+import ProjectsPage from "@/app/(app)/projects/page";
+import QuotationPage from "@/app/(app)/projects/[id]/quotation/page";
 import { paymentQuery, projectQuery } from "@/lib/listQuery";
 import { firstYear, firstYearText, readYear } from "@/lib/settingsRules";
 import { kstYear } from "@/lib/dates";
@@ -34,6 +54,15 @@ const project = (year: number, ceo: string | null, over: Record<string, unknown>
   project_name: `[${String(year).slice(2)}999] __nl 행사`, writeid: staff.neo_id, team: "기획실", subteam: "기획1팀", client_kor: "__nl", client: "__nl",
   project_date: `${year}.03.01-${year}.03.02`, project_edate: `${year}-03-01`, confirm_ceo: ceo, project_appdate: `${year}-01-05 09:00:00`, ...over,
 });
+
+/** 스스로 DB 를 읽는 부품까지 다 그린 뒤의 글자 */
+const htmlOf = (el: ReactNode) => new Promise<string>((done, fail) => {
+  const parts: Buffer[] = [];
+  const out = new Writable({ write(b, _e, next) { parts.push(Buffer.from(b)); next(); }, final(next) { done(Buffer.concat(parts).toString("utf8").replaceAll("<!-- -->", "")); next(); } });
+  const s = renderToPipeableStream(el, { onAllReady: () => s.pipe(out), onError: fail, onShellError: fail });
+});
+type Page = (p: { searchParams: Promise<Record<string, string>> }) => Promise<ReactNode>;
+const show = async (page: Page, m: Member, q: Record<string, string>) => { me.now = m; return htmlOf(await page({ searchParams: Promise.resolve(q) })); };
 
 describe("5번: 처음 보일 해", () => {
   it("규칙은 한 곳이고, 프로젝트와 페이먼트가 같은 값으로 연다", () => {
@@ -67,5 +96,22 @@ describe("5번: 처음 보일 해", () => {
       expect((await projectTotals(f, me, false)).expect).toBe(1000);
       expect((await listProjects({ ...f, gyear: String(Y) }, me, 0, 100)).list.map((p) => p.pro_num)).toEqual([now]);
     }
+  });
+});
+
+describe("10번: 승인이 끝난 프로젝트의 견적서", () => {
+  it("목록의 「견적」은 잠겨도 눌리고(「실행가·페이먼트 등록」은 그대로 꺼짐), 견적서는 보기·인쇄만 되며 추가할 수 없다는 안내는 한 번만 나온다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pro = await project(Y, "Y", { confirm_manager: "Y", confirm_kuckjang: "Y", confirm_admin: "Y" });
+    await insert("QUOTATION_LINE", { pro_num: pro, cate1_name: "장비", cate2_name: "음향", quo_price: 1000, quo_soo: 1, quo_day: 1, quo_expect: 1000, quo_execute: 1000, pay_status: "페이먼트등록" });
+    const list = await show(ProjectsPage, staff, { client: "__nl" });
+    expect(list).toMatch(new RegExp(`<a[^>]*href="/projects/${pro}/quotation"[^>]*>견적</a>`));
+    expect(list).toMatch(/<button[^>]*disabled=""[^>]*>실행가·페이먼트 등록<\/button>/);
+    me.now = staff;
+    const doc = await htmlOf(await QuotationPage({ params: Promise.resolve({ id: String(pro) }), searchParams: Promise.resolve({}) }));
+    expect(doc.match(/추가할 수 없습니다/g)).toHaveLength(1);
+    expect(doc).not.toContain("quote-entry");
+    expect(doc).not.toMatch(/>수정</);
+    expect(doc).toMatch(/<button(?![^>]*disabled)[^>]*>[^<]*인쇄/);
   });
 });
