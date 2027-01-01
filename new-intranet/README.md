@@ -83,6 +83,8 @@ npm test                     # 업무 규칙 + 로컬 DB 흐름(시험 전용 �
                              # 시험 DB 판이 운영(deploy/config.env DB_VERSION)과 다르면(MariaDB 등) 시험을 시작하지 않는다(tests/guard.ts). 위 docker 명령의 mysql:8.0 을 쓴다
                              # 화면을 보려고 「전환 완료」로 바꾼 DB 에서도 시작하지 않는다(시험 DB 를 새로 만든다)
                              # 한 DB 에는 시험을 한 벌만 돌린다(둘째는 시작하지 않는다). 나눠 돌릴 때(--shard)는 포트가 다른 DB 를 하나씩 쓴다
+DB_NAME=PRESS npm run test:press  # 브라우저로 실제로 눌러 보는 시험(켜진 앱 기준 약 1분, PC·휴대폰 폭): 등록부터 대표 승인까지, 반려와 재요청, 두 번 누름, 역할별 메뉴, 해가 바뀐 첫 화면(press/press.js)
+                             # DB_NAME 의 업무 자료를 모두 지우고 가짜 자료로 채운다. 시험 DB 의 구조를 복사한 DB 를 따로 만들어 쓴다(manuals/src/README.md 「차례」 1번). Playwright 1.63.0 이 전역으로 깔려 있어야 한다. 실패하면 press/out/ 에 사진이 남는다
 npm run db:verify            # (1회 이관 검증용) 분석산출물/프로젝트_손익_요약.csv와 프로젝트별 금액·결재 대조
 ```
 
