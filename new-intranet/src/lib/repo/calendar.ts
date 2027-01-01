@@ -56,6 +56,8 @@ const COLS = `id, kind, title, DATE_FORMAT(start_date, '%Y-%m-%d') start_date, D
 export const CAL_VER = ["kind", "title", "start_date", "end_date", "start_time", "end_time", "pro_num", "memo", "members"] as const;
 export const calVer = (e: CalEvent) => verOf(e, [...CAL_VER]);
 export const CAL_GONE = "이미 삭제된 일정입니다.";
+/** 있지만 볼 수 없는 일정. 다른 팀 일정은 달력에 이름과 팀이 보이므로 있다는 것은 숨기지 않는다 */
+const CAL_HIDDEN = "이 일정을 볼 권한이 없습니다.";
 /** 행사 창을 열 수 없을 때: 삭제됐거나, 참여 직원에서 빠져 더는 볼 수 없다. 어느 쪽인지는 알리지 않는다 */
 export const PRO_GONE = "삭제되었거나 볼 수 없는 행사입니다.";
 export const CAL_PATH = "/inbox?tab=cal";
@@ -125,6 +127,8 @@ export async function getEvent(id: number, me: Member, c: Db = pool()): Promise<
   const members = await calMembers(id, c);
   return seesEvent(me, x, joined(me, members)) ? { ...x, members } : null;
 }
+/** getEvent 가 없다고 한 일정을 왜 열 수 없는지 */
+export const noEvent = async (id: number, c: Db = pool()) => ((await one("SELECT id FROM app_calendar WHERE id = ?", [id], c)) ? CAL_HIDDEN : CAL_GONE);
 /**
  * 캘린더에서 누른 행사 한 건(12-31 사용자 요청): 날짜·시간·참여 직원. 또렷하게 보이는 사람(볼 수 있는 프로젝트이거나 참여 직원)만 읽고, 아니면 없는 것과 같다.
  * see: 프로젝트를 열 수 있는가(참여 직원이라고 열리지 않는다). edit: 참여 직원을 넣고 뺄 수 있는가 = 그 프로젝트를 수정할 수 있는가

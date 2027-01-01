@@ -8,7 +8,7 @@ import { DATE_RANGE, kstTodayIso, showDate, yearOfDate } from "@/lib/dates";
 import { idOf } from "@/lib/form";
 import { holidaysOf, weekday } from "@/lib/holidays";
 import { CAL_LANES, CAL_VIEWS, calKinds, calMove, calQuery, calShow, clockHours, editsEvent, hiddenOn, onClock, placeDay, placeWeek, teamsShown, teamTone, timeOnDay, WEEK_LANES, weekOf, weeksOf, withNeed, ymOf, type CalView } from "@/lib/calendarRules";
-import { CAL_GONE, CAL_PATH, calVer, eventProjects, getCalProject, getEvent, linkedProject, listCalendar, memberVer, PRO_GONE, type CalEvent, type CalItem, type CalProject } from "@/lib/repo/calendar";
+import { CAL_PATH, calVer, eventProjects, getCalProject, getEvent, linkedProject, listCalendar, memberVer, noEvent, PRO_GONE, type CalEvent, type CalItem, type CalProject } from "@/lib/repo/calendar";
 import { memberNames, memberPicks } from "@/lib/repo/eventExtra";
 import { ActionForm } from "@/components/ActionForm";
 import { ConfirmButton } from "@/components/Confirm";
@@ -38,7 +38,7 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
   const weeks = view === "month" ? weeksOf(ym) : [view === "week" ? weekOf(show.day) : [show.day]], shown = weeks.flat();
   const to = (v: CalView, d: string) => CAL_PATH + calQuery(v, d);
   const base = to(view, show.day), id = idOf(q.open), pro = id ? 0 : idOf(q.pro), add = !id && !pro && q.add === "1";
-  const { items, win, proWin } = await snapshot(async (c) => {
+  const { items, win, proWin, shut } = await snapshot(async (c) => {
     const items = await listCalendar(me, shown[0], shown[shown.length - 1], c);
     const ev = id ? await getEvent(id, me, c) : null;
     let win: Win = null;
@@ -52,9 +52,9 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
     }
     const p = pro ? await getCalProject(pro, me, c) : null;
     const proWin: ProWinData = p && { p, picks: p.edit ? await memberPicks(p.members, c) : { options: [], gone: [] }, names: p.edit ? "" : await memberNames(p.members, c) };
-    return { items, win, proWin };
+    return { items, win, proWin, shut: id && !ev ? await noEvent(id, c) : pro && !p ? PRO_GONE : "" };
   });
-  const flash = <Flash q={(id || pro) && !win && !proWin && !q.error ? { ...q, error: pro ? PRO_GONE : CAL_GONE } : q} />;
+  const flash = <Flash q={shut && !q.error ? { ...q, error: shut } : q} />;
   const off = items.filter((i) => i.kind === "휴일"), list = items.filter((i) => i.kind !== "휴일");
   /** 그날의 휴일: 공휴일 이름과 관리팀이 추가한 휴일 */
   const offOf = (d: string) => ({ name: holidaysOf(yearOfDate(d) ?? 0).get(d) ?? "", own: off.filter((i) => i.start <= d && d <= i.end) });

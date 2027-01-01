@@ -107,6 +107,11 @@ describe("누가 무엇을 하는가", () => {
     expect([a1, adm, ceo].map((m) => editsEvent(m, e("공지", "관리팀")))).toEqual([false, true, true]);
     expect([a1, adm, ceo].map((m) => editsEvent(m, e("휴일", "관리팀")))).toEqual([false, true, false]);
   });
+  it("일정을 등록한 사람은 팀을 옮겨도 보고 고친다. 옮긴 팀의 다른 사람은 아니다(1-1 점검 35번)", () => {
+    const moved = { ...a1, neo_subteam: T2 };
+    expect([moved, b1].map((m) => [seesEvent(m, e("일정")), editsEvent(m, e("일정"))])).toEqual([[true, true], [false, false]]);
+    expect(editsEvent({ ...moved, neo_id: " __T_CAL_A1" }, e("공지"))).toBe(false);
+  });
   it("팀이 없는 사람끼리는 같은 팀이 아니다", () => {
     const x = who("x", ""), y = who("y", "");
     expect([x, y].map((m) => seesEvent(m, { kind: "일정", team: "", by_id: "X " }))).toEqual([true, false]);
