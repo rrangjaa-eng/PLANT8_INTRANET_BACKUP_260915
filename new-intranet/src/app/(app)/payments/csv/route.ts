@@ -1,10 +1,11 @@
 /** 페이먼트 목록 「엑셀로 받기」: 화면과 같은 검색 조건·차례로, 이체에 쓰는 칸만. 계좌번호가 모두 들어 있어 관리팀·대표만 받고, 받을 때마다 「열람」으로 남긴다 */
 import { requireMgmt } from "@/lib/session";
-import { audit, VIEW_ACTION } from "@/lib/audit";
+import { auditView } from "@/lib/audit";
 import { shownAccount } from "@/lib/bankAccount";
 import { snapshot } from "@/lib/db";
 import { accountCell, CSV_ALL, csvReply, moneyCell, queryOf, textCell } from "@/lib/listCsv";
 import { paymentQuery } from "@/lib/listQuery";
+import { cases } from "@/lib/money";
 import { shownName } from "@/lib/projectCode";
 import { paymentAccount } from "@/lib/repo/accounts";
 import { getPayments, listPayments, PAYMENT_SORT, type Payment } from "@/lib/repo/payments";
@@ -28,7 +29,7 @@ export async function GET(req: Request) {
       return [String(p.num), textCell(p.com_name), textCell(a.bank), accountCell(a.account), textCell(a.holder), moneyCell(p.pay_money), textCell(p.due_date), textCell(shownName(p.project_name))];
     });
   });
-  // auditView 는 10분 안의 같은 열람을 한 번만 적는다. 계좌번호를 파일로 가져간 것은 받을 때마다 적고, 적지 못했으면 내주지 않는다
+  // 계좌번호를 파일로 가져간 것은 받을 때마다 적고, 적지 못했으면 내주지 않는다
   return csvReply(req, "페이먼트", HEAD, lines, async () =>
-    (await audit(me, { kind: "payment", action: VIEW_ACTION, title: "페이먼트 목록", note: `엑셀로 받기 ${lines.length}건` })) ? null : "받은 기록을 남기지 못해 내려받지 않았습니다. 잠시 뒤 다시 눌러 주세요.");
+    (await auditView(me, { kind: "payment", title: "페이먼트 목록", note: `엑셀로 받기 ${cases(lines.length)}`, each: true })) ? null : "받은 기록을 남기지 못해 내려받지 않았습니다. 잠시 뒤 다시 눌러 주세요.");
 }

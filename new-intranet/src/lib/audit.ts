@@ -261,13 +261,13 @@ const VIEW_SAME_MIN = 10;
  * 계좌가 보이는 화면을 열거나 인쇄한 기록(「열람」). 1년 보관.
  * 남기지 못해도 화면은 그대로 보인다(audit 와 같음). 같은 사람·종류·번호·프로젝트·메모가 10분 안에 또 오면 남기지 않는다.
  */
-export async function auditView(actor: Actor, e: { kind: AuditKind; num?: number | null; pro?: number | null; title: string; note?: string }, db: Db = pool()): Promise<boolean> {
+export async function auditView(actor: Actor, e: { kind: AuditKind; num?: number | null; pro?: number | null; title: string; note?: string; /** 계좌번호를 파일로 가져간 것처럼 할 때마다 적을 일: 같은 열람이 방금 있었어도 또 적는다 */ each?: boolean }, db: Db = pool()): Promise<boolean> {
   const note = maskNumbersIn((e.note ?? "").slice(0, 1000));
   const entry: AuditEntry = { kind: e.kind, action: VIEW_ACTION, num: e.num, pro: e.pro, title: e.title, note: note || undefined };
   // DB 를 되살리는 동안 DB 에 적은 것은 곧 사라진다: 서버 기록에만 남긴다
   if (await noteWhileRestoring(actor, entry, db)) return false;
   // 앞서 남겼는지 확인하지 못해도(되살리는 동안 DB 가 잠깐 없음 등) 기록은 해 본다: 겹쳐 남는 것이 빠지는 것보다 낫다
-  const dup = await one(
+  const dup = !e.each && await one(
     `SELECT 1 FROM app_audit_log WHERE actor_id = ? AND action = ? AND kind = ? AND target_num <=> ? AND pro_num <=> ? AND created_at >= DATE_SUB(?, INTERVAL ${VIEW_SAME_MIN} MINUTE)
        AND detail <=> ? LIMIT 1`,
     [actor.neo_id || "-", VIEW_ACTION, e.kind, e.num || null, e.pro || null, nowKst(), note ? JSON.stringify({ note }) : null],
