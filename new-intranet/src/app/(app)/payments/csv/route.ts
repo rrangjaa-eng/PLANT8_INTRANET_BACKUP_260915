@@ -3,7 +3,7 @@ import { requireMgmt } from "@/lib/session";
 import { auditView } from "@/lib/audit";
 import { shownAccount } from "@/lib/bankAccount";
 import { snapshot } from "@/lib/db";
-import { accountCell, CSV_ALL, csvReply, moneyCell, queryOf, textCell } from "@/lib/listCsv";
+import { accountCell, CSV_ALL, csvReply, moneyCell, NOT_LOGGED, queryOf, textCell } from "@/lib/listCsv";
 import { paymentQuery } from "@/lib/listQuery";
 import { cases } from "@/lib/money";
 import { shownName } from "@/lib/projectCode";
@@ -39,5 +39,5 @@ export async function GET(req: Request) {
   });
   // 계좌번호를 파일로 가져간 것은 받을 때마다 적고, 적지 못했으면 내주지 않는다
   return csvReply(req, "페이먼트", HEAD, lines, async () =>
-    (await auditView(me, { kind: "payment", title: "페이먼트 목록", note: `엑셀로 받기 ${cases(lines.length)}`, each: true })) ? null : "받은 기록을 남기지 못해 내려받지 않았습니다. 잠시 뒤 다시 눌러 주세요.");
+    (await auditView(me, { kind: "payment", title: "페이먼트 목록", note: `엑셀로 받기 ${cases(lines.length)}`, each: true })) ? null : NOT_LOGGED);
 }
