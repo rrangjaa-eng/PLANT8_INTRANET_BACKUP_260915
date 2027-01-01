@@ -1325,7 +1325,7 @@ td.n.plus { color: var(--ok-text); }
   details.reject[open] > summary::before { content: ""; position: fixed; inset: 0; z-index: var(--z-over); background: var(--veil); cursor: default; animation: veil .25s; }
   details.reject[open] > form { position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: var(--z-over2); width: auto; margin: 0; padding: 20px 18px calc(24px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; animation: sheet .32s var(--ease); background: var(--surface); border: 0; border-radius: var(--r3) var(--r3) 0 0; box-shadow: var(--sh-sheet); text-align: left; white-space: normal; }
   details.reject[open] > form label { display: flex; flex-direction: column; gap: 4px; font-size: var(--f-lead); }
-  details.reject > form select, details.reject > form input { width: 100%; }
+  details.reject > form select, details.reject > form input:not([type="checkbox"], [type="radio"]) { width: 100%; }
 
   /* ── 표를 카드 목록으로: .tbl-wrap.m-cards(목록)와 table.m-lines(문서 안의 줄 표) ── */
   .m-cards { overflow: visible; background: none; }

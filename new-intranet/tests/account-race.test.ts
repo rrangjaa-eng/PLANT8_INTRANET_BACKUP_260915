@@ -67,7 +67,7 @@ describe("화면 규칙 (DB 없음)", () => {
   });
   it("팀을 적는 저장과 팀 목록을 바꾸는 저장은 모두 팀 문을 지난다 (38)", () => {
     // 저장 함수가 스스로 지난다: 화면이 넘겨주기를 기다리면 새 화면이 빠뜨린다
-    const body = (f: string, name: string) => src(`lib/repo/${f}.ts`).split(/\nexport /).find((b) => b.startsWith(`async function ${name}(`)) ?? "";
+    const body = (f: string, name: string) => src(`lib/repo/${f}.ts`).split(/\nexport /).find((b) => new RegExp(`^async function ${name}[(<]`).test(b)) ?? "";
     for (const [f, ...names] of [["members", "insertMember", "updateMember"], ["projects", "insertProject", "updateProject"], ["cards", "insertCardUses", "updateCardUse"]])
       for (const n of names) expect(body(f, n), n).toMatch(/await teamGate\((c|conn)\)/);
     expect(body("members", "renameSubteam")).toMatch(/await holdTeams\(c\)/);
