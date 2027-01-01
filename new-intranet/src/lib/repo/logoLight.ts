@@ -18,10 +18,46 @@ export function lightOf(r: number, g: number, b: number): [number, number, numbe
   return [r, g, b].map((v) => Math.round(150 + 85 * (1 - (top - v) / tint))) as [number, number, number];
 }
 
-/** 투명한 바탕의 로고를 먹색 메뉴에서 보이게 한다. 바탕이 칠해진 로고(네모 판)와 바깥 가장자리가 이미 밝은 로고(흰 글자, 둥근 흰 판)는 받은 그림 그대로다(null).
- *  흰 부분이 없는 어두운 로고는 글자색을 밝게 바꾼다. 어두운 가장자리와 흰 부분이 함께 있으면(흰 구멍이 남은 글자, 색 판 속 흰 글자 옆의 검은 회사명)
- *  색을 바꾸면 글자가 뭉개지므로 색은 두고 흰 판을 깐다.
+/** 메뉴에서 보일 세 모습: 받은 그림 그대로, 어두운 색만 밝게, 색은 그대로 두고 흰 판 위에.
+ *  gain: 앞의 모습보다 이만큼 더 보여야 고른다. 흰 판은 메뉴에서 가장 튀므로 뚜렷이 나을 때만 쓴다 */
+type Look = { color: (r: number, g: number, b: number) => [number, number, number]; ground: [number, number, number]; gain: number };
+const asIs = (r: number, g: number, b: number): [number, number, number] => [r, g, b];
+const LOOKS: Look[] = [{ color: asIs, ground: [0x1a, 0x1e, 0x1c], gain: 0 }, { color: lightOf, ground: [0x1a, 0x1e, 0x1c], gain: 0.005 }, { color: asIs, ground: [255, 255, 255], gain: 0.05 }];
+const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+
+/** 진한 메뉴에서 가장 잘 보이는 모습을 고른다. 로고의 종류를 짐작하지 않고, 받은 그림에 있는 경계(모양과 투명한 곳, 색과 색)가
+ *  모습마다 얼마나 보이는지(명암비, 3이면 다 보임)를 재어 평균이 높은 것을 쓴다. 차이가 작으면 앞의 것(덜 바꾼 것)이다.
  *  바꾸는 법을 고치면 lib/siteLogo.ts 의 LIGHT_VER 를 올린다: 주소가 그대로면 이미 받은 사람에게 1년 동안 옛 그림이 보인다 */
+function bestLook(d: Buffer, W: number, H: number): number {
+  let most = 1;
+  for (let i = 3; i < d.length; i += 4) if (d[i] > most) most = d[i];
+  const seen = LOOKS.map(({ color, ground }) => {
+    const l = new Float32Array(W * H);
+    for (let p = 0, i = 0; p < l.length; p++, i += 4) {
+      const a = d[i + 3] / 255, c = color(d[i], d[i + 1], d[i + 2]);
+      l[p] = lum(c[0] * a + ground[0] * (1 - a), c[1] * a + ground[1] * (1 - a), c[2] * a + ground[2] * (1 - a));
+    }
+    return l;
+  });
+  const own = new Float32Array(W * H);
+  for (let p = 0, i = 0; p < own.length; p++, i += 4) own[p] = lum(d[i], d[i + 1], d[i + 2]);
+  const sum = LOOKS.map(() => 0);
+  let n = 0;
+  const pair = (p: number, q: number) => {
+    const shape = Math.abs(d[p * 4 + 3] - d[q * 4 + 3]) >= most / 2;
+    if (!shape && Math.min(d[p * 4 + 3], d[q * 4 + 3]) < most / 2) return;
+    const need = shape ? 3 : Math.min(3, contrast(own[p], own[q]));
+    if (need < 1.5) return;
+    n++;
+    seen.forEach((l, k) => { sum[k] += Math.min(1, contrast(l[p], l[q]) / need); });
+  };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { // 두 점 떨어진 곳과 견준다: 바로 옆은 글자 가장자리의 번진 점이다
+    if (x + 2 < W) pair(y * W + x, y * W + x + 2);
+    if (y + 2 < H) pair(y * W + x, (y + 2) * W + x);
+  }
+  return sum.reduce((best, v, k) => (v > sum[best] + n * LOOKS[k].gain ? k : best), 0);
+}
+
 async function lighten(img: Buffer): Promise<Buffer | null> {
   const sharp = (await import("sharp")).default;
   sharp.cache(false);
@@ -29,20 +65,9 @@ async function lighten(img: Buffer): Promise<Buffer | null> {
   const { data: d, info: { width: W, height: H } } = await sharp(img, { limitInputPixels: LOGO_MAX_PIXELS }).resize({ width: WIDTH, withoutEnlargement: true })
     .toColourspace("srgb").ensureAlpha().raw({ depth: "uchar" }).toBuffer({ resolveWithObject: true });
   const raw = { raw: { width: W, height: H, channels: 4 as const } };
-  const on = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && d[(y * W + x) * 4 + 3] > 64;
-  let solid = 0, body = 0, white = 0, edge = 0, dark = 0;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const i = (y * W + x) * 4;
-    if (d[i + 3] > 245) solid++;
-    if (!on(x, y)) continue;
-    body++;
-    if (Math.min(d[i], d[i + 1], d[i + 2]) >= 225) white++;
-    if (on(x - 1, y) && on(x + 1, y) && on(x, y - 1) && on(x, y + 1)) continue;
-    edge++;
-    if (lum(d[i], d[i + 1], d[i + 2]) < SEEN) dark++;
-  }
-  if (solid >= W * H * 0.9 || dark <= edge * 0.1) return null;
-  if (white <= body * 0.01) {
+  const look = bestLook(d, W, H);
+  if (look === 0) return null;
+  if (look === 1) {
     for (let i = 0; i < d.length; i += 4) if (d[i + 3]) [d[i], d[i + 1], d[i + 2]] = lightOf(d[i], d[i + 1], d[i + 2]);
     return sharp(d, raw).png({ compressionLevel: 9 }).toBuffer();
   }

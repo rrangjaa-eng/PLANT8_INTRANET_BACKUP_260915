@@ -62,6 +62,27 @@ describe("둥근 흰 판 로고", () => {
     expect(await at(`<circle cx="80" cy="100" r="70" fill="#005446"/><rect x="50" y="80" width="60" height="40" fill="#fff"/><rect x="200" y="70" width="180" height="60" fill="#000"/>`, [[88, 100], [300, 100], [180, 40]])).toEqual([PAPER, INK, PAPER]);
     expect(await at(`<rect x="40" y="60" width="80" height="80" fill="#000"/><rect x="160" y="60" width="80" height="80" fill="#000"/><rect x="180" y="80" width="40" height="40" fill="#fff"/>`, [[84, 100], [200, 100], [140, 100], [170, 100]])).toEqual([INK, PAPER, PAPER, INK]);
   });
+  // 로고의 꼴마다 메뉴에서 쓸 모습. 새 꼴에서 문제가 나오면 여기에 한 줄을 더한다
+  const word = (x: number, fill: string, w = 60, h = 60) => `<path d="M${x} ${100 - h / 2}h${w}v${h}h-${w}zM${x + w / 4} ${100 - h / 4}v${h / 2}h${w / 2}v-${h / 2}z" fill-rule="evenodd" fill="${fill}"/>`;
+  it.each([
+    ["검은 글자와 초록 도형", word(40, "#000") + word(140, "#005446"), "밝게"],
+    ["검은 글자와 명암비가 3에 가까운 초록 동그라미", `<circle cx="60" cy="100" r="50" fill="#0a7a4a"/>` + word(140, "#000") + word(240, "#000"), "밝게"],
+    ["구멍이 모두 희게 남은 검은 글자", [40, 130, 220].map((x) => word(x, "#000") + `<rect x="${x + 15}" y="85" width="30" height="30" fill="#fff"/>`).join(""), "흰 판"],
+    ["흰 글자와 검은 글자", word(40, "#fff") + word(140, "#000"), "밝게"],
+    ["흰 회사명과 진초록 동그라미", word(140, "#fff") + word(240, "#fff") + `<circle cx="70" cy="100" r="40" fill="#005446"/>`, "밝게"],
+    ["흰 큰 글자와 작은 검은 글자", word(40, "#fff", 120, 120) + word(200, "#222", 14, 14) + word(220, "#222", 14, 14), "밝게"],
+    ["주황 막대 여럿과 작은 검은 글자", Array.from({ length: 20 }, (_, i) => `<rect x="${i * 18 + 10}" y="20" width="9" height="90" fill="#f90"/>`).join("") + word(40, "#000", 20, 20).replaceAll("100", "150"), "밝게"],
+    ["아주 옅게 비치는 검은 글자", word(40, "#000").replace("<path", `<path fill-opacity=".2"`), "그대로 아님"],
+    ["회색 글자", word(40, "#555") + word(140, "#555"), "밝게"],
+    ["남색 판 속 하늘색 글자와 검은 글자", `<circle cx="80" cy="100" r="70" fill="#0a1f5c"/>` + word(50, "#9cf") + word(200, "#000"), "흰 판"],
+    ["초록 판 속 흰 글자와 검은 글자", `<circle cx="80" cy="100" r="70" fill="#005446"/>` + word(50, "#fff") + word(200, "#000"), "흰 판"],
+    ["둥근 흰 판", `<rect x="20" y="20" width="360" height="160" rx="30" fill="#fff"/>` + word(100, "#005446"), "그대로"],
+    ["칠한 네모 바탕", `<rect width="400" height="200" fill="#fff"/>` + word(100, "#000"), "그대로"],
+    ["주황 글자", word(40, "#f90") + word(140, "#f90"), "그대로"],
+  ])("메뉴의 로고: %s", async (_, s, want) => {
+    const got = (await same(s)) ? "그대로" : (await at(s, [[200, 4]]))[0].join() === "255,255,255,255" ? "흰 판" : "밝게";
+    if (want === "그대로 아님") expect(got).not.toBe("그대로"); else expect(got).toBe(want);
+  });
   it("조금 비치는 검은 로고도 밝게 바꾸고, 흰 글자만 있는 로고는 그대로 둔다", async () => {
     expect((await at(`<rect x="60" y="60" width="280" height="80" fill="#000" fill-opacity=".9"/>`, [[200, 100]]))[0].slice(0, 3)).toEqual([244, 247, 245]);
     expect(await same(`<rect x="60" y="60" width="280" height="80" fill="#fff"/>`)).toBe(true);
@@ -91,6 +112,7 @@ it("휴대폰 실행가 카드: 세 금액이 한 줄에 안 들어가는 줄만
 });
 
 describe("globals.css", () => {
+  it("인쇄에서 비고와 「조정」 사유는 칸 폭을 다 쓴다(가로 배치는 화면에서만)", () => { expect(css).toMatch(/@media screen \{ \.lines-tbl \.adjust-remark \{[^}]*display: flex/); });
   it("「조정」 사유 칸은 창이나 표가 아니라 그 칸의 폭으로 좁은지 가린다", () => { expect(css).toContain("container: adjust / inline-size"); expect(css).toContain("@container adjust (width < 150px)"); });
   const value = (n: string) => new RegExp(`^  --${n}:\\s*(#[0-9a-f]{6})`, "m").exec(css)![1];
   const lum = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
