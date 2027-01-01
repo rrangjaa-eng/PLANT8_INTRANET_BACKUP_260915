@@ -1,5 +1,5 @@
 /** 새 디자인(먹색·초록, 27-01-01) 적용 뒤 여섯 영역 검토에서 나온 것이 다시 생기지 않게 막는다 */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import sharp from "sharp";
 import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/assets/logo.png", () => ({ default: { src: "/basic.png", width: 1701, height: 298 } }));
@@ -69,6 +69,11 @@ it("하루 행사의 날짜는 한 번만 적는다", () => {
   expect(projectDateText("2027.01.06-2027.01.06")).toBe("2027.01.06");
   expect(projectDateText("2027.01.06")).toBe("2027.01.06");
   expect(projectDateText("2027.01.06-2027.01.07")).toBe("2027.01.06-2027.01.07");
+});
+
+it("화면은 저장된 행사일 글자를 그대로 찍지 않는다(하루 행사가 두 번 나온다)", () => {
+  const files = ["src/app", "src/components"].flatMap((d) => readdirSync(new URL(`../${d}`, import.meta.url), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx")).map((f) => `${d}/${f}`));
+  expect(files.filter((f) => /[>}]\s*\{[\w.]*project_date( \|\| [^}]*)?\}/.test(read(f)))).toEqual([]);
 });
 
 it("휴대폰 실행가 카드: 세 금액이 한 줄에 안 들어가는 줄만 가린다", () => {
