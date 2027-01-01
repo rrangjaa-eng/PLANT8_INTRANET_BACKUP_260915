@@ -19,7 +19,7 @@ const MIN_AIR = 0.2;
 const TWO_PAGES = 28, SPLIT = 80;
 
 type Info = Record<"project" | "client" | "eventDate" | "place" | "writer" | "company" | "tax" | "taxAmount" | "payDate" | "bank" | "account" | "holder" | "contact" | "phone", string>;
-type Pay = Info & { payDateReason?: string; lines: Line[]; sumExpect: string; sumExecute: string; remark: string; notes?: { label: string; text: string }[] };
+type Pay = Info & { payDateReason?: string; accountNote?: string; lines: Line[]; sumExpect: string; sumExecute: string; remark: string; notes?: { label: string; text: string }[] };
 
 /** 보통 글자로 여백을 가장 좁혔을 때 문서의 높이(pt)와 가장 긴 항목 이름이 더 차지하는 높이(pt)를 어림한다 */
 function height(p: Pay): { h: number; longest: number } {
@@ -32,7 +32,7 @@ function height(p: Pay): { h: number; longest: number } {
   const half = (...two: string[]) => Math.max(...two.map((s) => rows(s, 30))) - 1;
   const info = [p.project, p.company, p.holder].reduce((a, s) => a + rows(s, 78) - 1, 0)
     + half(p.client, p.eventDate) + half(p.place, p.writer) + half(p.taxAmount ? `${p.tax} · 세액 ${p.taxAmount}` : p.tax) + half(p.payDateReason ? `${p.payDate} (${p.payDateReason})` : p.payDate)
-    + half(p.bank, p.account) + half(p.contact, p.phone);
+    + half(p.bank, p.accountNote ? `${p.account} (${p.accountNote})` : p.account) + half(p.contact, p.phone);
   const notes = p.notes?.length ? p.notes.reduce((a, x) => a + 15.8 + 13.8 * (rows(`${x.label}  ${x.text}`, 90) - 1), 19) : 0;
   const memo = p.remark.trim().split("\n").reduce((a, t) => a + rows(t, 90), 0) * TEXT;
   const names = p.lines.map((l) => (rows(l.name, nameCells) - 1) * NAME);

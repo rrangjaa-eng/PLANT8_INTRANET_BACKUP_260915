@@ -29,6 +29,8 @@ export function PaymentPrint(props: PrintStamp & {
   dueDate: string;
   bank: string;
   account: string;
+  /** 입금 계좌가 업체 등록 계좌와 다르면 그 이름(ACCOUNT_DIFF). 인쇄본을 보고 이체할 때도 알게 계좌번호 옆에 찍는다 */
+  accountNote?: string;
   holder: string;
   contact: string;
   phone: string;
@@ -82,7 +84,7 @@ export function PaymentPrint(props: PrintStamp & {
       <table className="pd-info">
         <colgroup><col className="k" /><col /><col className="k" /><col /></colgroup>
         <tbody>
-          <tr><th>은행</th><td>{dash(p.bank)}</td><th>계좌번호</th><td className="strong">{dash(p.account)}</td></tr>
+          <tr><th>은행</th><td>{dash(p.bank)}</td><th>계좌번호</th><td className="strong">{dash(p.account)}{p.accountNote ? <small> ({p.accountNote})</small> : null}</td></tr>
           <tr><th>예금주</th><td colSpan={3}>{dash(p.holder)}</td></tr>
           <tr><th>업체 담당자</th><td>{dash(p.contact)}</td><th>연락처</th><td>{dash(p.phone)}</td></tr>
         </tbody>

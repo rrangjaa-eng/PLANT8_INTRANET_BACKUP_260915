@@ -176,6 +176,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   // 입금 계좌가 업체 등록 계좌와 다르면 결재자가 알 수 있게 크게 보여 준다 (표시만 하고 승인은 막지 않는다)
   // 승인·이체는 저장된 요청서로 하므로 저장된 업체와 저장된 계좌를 짝지어 견준다(업체가 바뀐 화면에서도 새 업체와 옛 계좌를 섞지 않는다)
   const regCheck = savedAcc && accountComplete(savedAcc) ? await registeredAccountCheck(company, savedAcc) : undefined;
+  const regDiff = regCheck?.match === "differs" || regCheck?.match === "holder" ? regCheck.match : undefined;
   // 결재자에게 보이는 표시: 업체 계좌가 최근 바뀜, 반려 뒤 바뀐 것. 보이기만 하고 승인을 막지 않는다
   // 업체가 바뀐 화면은 새로 채운 업체(payeeOf)의 계좌가 바뀐 것도 따로 보인다
   const payCompanies = [...new Set([company, payeeOf].map((x) => x.trim()))];
@@ -211,7 +212,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
           no={existing.num} registered={showDate(existing.app_date)} client={p.client_kor ?? ""} project={p.project_name ?? ""} eventDate={showDates(p.project_date)} place={p.project_place ?? ""}
           company={company} writer={writerName}
           supply={known.supply ? won(supply) : UNKNOWN} tax={taxNameOf(existing.tax)} taxAmount={known.tax ? printTax : UNKNOWN} pay={won(printPay)} payDate={showDate(existing.pay_date)} payDateReason={dateReason} dueDate={showDate(due)}
-          bank={showAcc.bank} account={showAcc.account} holder={showAcc.holder} contact={existing.pay_name ?? ""} phone={existing.pay_phone ?? ""}
+          bank={showAcc.bank} account={showAcc.account} accountNote={regDiff && ACCOUNT_DIFF[regDiff].label} holder={showAcc.holder} contact={existing.pay_name ?? ""} phone={existing.pay_phone ?? ""}
           lines={lines.map((l) => ({ num: l.num, name: `${l.cate1_name ?? ""} / ${l.cate2_name ?? ""}`, price: won(l.quo_price ?? 0), qty: won(l.quo_soo ?? 0), day: won(l.quo_day ?? 0), expect: won(l.quo_expect ?? 0), execute: won(l.quo_execute ?? 0) }))}
           sumExpect={won(sumExpect)} sumExecute={won(sumExec)} remark={existing.remark ?? ""}
           signs={signs} notes={saveOff ? [{ label: SIGN.gone, text: goneText }, ...notes] : notes} site={st.siteName} logo={logoOf(st)} printed={{ at: Date.now(), by: personName(me.neo_name, me.neo_id) }}
@@ -283,9 +284,9 @@ async function requestView(me: Member, raw: Query, st: Settings) {
         <tfoot><tr className="total"><td colSpan={5} className="m-title">합계</td><td className="n" data-l="견적가">{won(sumExpect)}</td><td className="n" data-l="실행가">{won(sumExec)}</td></tr></tfoot>
       </table>
 
-      {regCheck && (regCheck.match === "differs" || regCheck.match === "holder") && (
+      {regCheck && regDiff && (
         <p className="pay-gap noprint" role="alert">
-          <span className="chip danger">{ACCOUNT_DIFF[regCheck.match].label}</span> 입금 계좌 {showAcc?.bank} {showAcc?.account} {showAcc?.holder}
+          <span className="chip danger">{ACCOUNT_DIFF[regDiff].label}</span> 입금 계좌 {showAcc?.bank} {showAcc?.account} {showAcc?.holder}
           {regCheck.registered.length
             ? <> · 업체 등록 계좌: {regCheck.registered.map((a) => `${a.bank} ${a.account} ${a.holder}`.trim()).join(" / ")}</>
             : <> · 「{company}」{josa(company, "은는")} 업체 등록에 확인된 계좌가 없습니다</>}

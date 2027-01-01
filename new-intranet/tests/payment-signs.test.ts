@@ -372,6 +372,42 @@ describe("묶인 실행가 항목이 삭제된 페이먼트", () => {
   });
 });
 
+describe("승인이 끝났지만 아직 보낼 건의 계좌 표시 (보고서 6번)", () => {
+  it("관리팀 목록에는 지급예정일이 지나지 않은 승인 완료 건에도 「등록 계좌와 다름」「계좌 바뀜」이 남고, 지난 건과 직원 목록에는 없다. 인쇄본에는 계좌번호 옆에 찍힌다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const c = co("보낼계좌"), id = await partner(c);
+    const same = { bank: "KB국민은행", account: "111-22-3333", holder: "예금주가" };
+    const n = await pay(c);
+    await savePaymentAccount(n, same);
+    await exec("UPDATE QUOTATION_PAYMENT SET REQ_MANAGER = 'Y', REQ_ADMIN = 'Y', REQ_CEO = 'Y' WHERE num = ?", [n]);
+    await log(n, "ceoApprove", `${today} 10:00:00`);
+    const list = async (me: Member) => { who.me = me; return htmlOf(await PaymentsPage({ searchParams: Promise.resolve({ company: c }) })); };
+    const due = async (d: string) => { await exec("DELETE FROM app_payment_due WHERE pay_num = ?", [n]); await exec("INSERT INTO app_payment_due (pay_num, due_date, updated_by, updated_at) VALUES (?, ?, 'x', ?)", [n, d, `${today} 10:00:00`]); };
+    const print = (doc: string) => doc.slice(doc.indexOf('<h2>입금 계좌</h2>'), doc.indexOf('<h2>지급 항목</h2>'));
+    try {
+      await due(today);
+      expect(await list(admin)).not.toContain("등록 계좌와 다름");
+      expect(print(await page(n, admin))).not.toContain("등록 계좌와 다름");
+      // 승인이 끝난 뒤 업체 계좌가 바뀌었다
+      await savePartnerAccount(id, { ...same, account: "999-88-7777" });
+      await edited(id, c, `${today} 11:00:00`, { action: "수정", before: { account_number: "111-22-3333" }, after: { account_number: "999-88-7777" } });
+      const html = await list(admin);
+      expect(html).toContain("등록 계좌와 다름");
+      expect(html).toContain("계좌 바뀜");
+      expect(print(await page(n, admin))).toMatch(/111-22-3333<small> \(등록 계좌와 다름\)<\/small>/);
+      // 돈을 보내지 않는 사람의 목록은 그대로다
+      const own = await list(base);
+      expect(own).toContain(`>${c}<`);
+      expect(own).not.toContain("등록 계좌와 다름");
+      // 이미 보낸(지급예정일이 지난) 건에는 붙이지 않는다: 끝난 건까지 표시하면 묻힌다
+      await due(addDaysIso(today, -1));
+      expect(await list(admin)).not.toMatch(/등록 계좌와 다름|계좌 바뀜/);
+    } finally {
+      await exec("DELETE FROM app_payment_due WHERE pay_num = ?", [n]);
+    }
+  });
+});
+
 describe("결재 대기의 내 페이먼트", () => {
   it("승인요청 전 건에는 「승인요청」, 반려된 건에는 「수정」이 요청서로 이어지고, 항목이 삭제된 건은 표시한다", async (ctx) => {
     if (!up) return ctx.skip();
