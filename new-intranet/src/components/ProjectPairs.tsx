@@ -4,6 +4,7 @@ import { registerClient, type ClientItem as Item } from "@/app/(app)/clients/act
 import { yes } from "@/lib/flags";
 import { PO_ASK, PO_ONE_MAX, poJoin, poList, poOf, samePo, type Po } from "@/lib/po";
 import { DATE_RANGE, showDate } from "@/lib/dates";
+import { overnightEnd } from "@/lib/eventTime";
 import { sameClient, sameDates, type ClientPick, type DatePair } from "@/lib/sameSaved";
 import { CLIENT_SET } from "./ActionForm";
 import { AskDialog } from "./AskDialog";
@@ -83,16 +84,22 @@ const sayDates = (v: DatePair) => [[v.start && showDate(v.start), v.startTime], 
 /** 행사 시작·종료일과 시간 네 칸. odd: 날짜로 읽을 수 없는 옛 행사일(비워 두면 그 값을 그대로 둔다) */
 export function EventDates({ start, end, startTime = "", endTime = "", odd }: DatePair & { odd?: string }) {
   const { box, val, setVal, clash, take } = useKeptValue<DatePair>({ key: "dates", now: { start, end, startTime, endTime }, same: sameDates, tell: (v) => `행사일: ${sayDates(v)}` });
+  /** 밤을 넘기면 종료일을 다음 날로 채워 보인다(캘린더 일정 창 EndNextDay 와 같은 규칙). 여기서 채운 날짜만 다시 바꾸거나 비우고, 직접 입력한 종료일은 그대로 둔다 */
+  const mine = useRef("");
+  const put = (v: DatePair) => {
+    if (!v.end || v.end === mine.current) v = { ...v, end: (mine.current = overnightEnd(v.start, v.startTime ?? "", v.endTime ?? "")) };
+    setVal(v);
+  };
   return (
     <>
       <input type="hidden" ref={box as React.Ref<HTMLInputElement>} />
       <label {...own(clash)}><FieldName req={odd === undefined}>행사 시작일</FieldName>
-        <DateInput name="start_date" value={val.start} onChange={(e) => setVal({ ...val, start: e.target.value })} required={odd === undefined} {...DATE_RANGE} />
+        <DateInput name="start_date" value={val.start} onChange={(e) => put({ ...val, start: e.target.value })} required={odd === undefined} {...DATE_RANGE} />
         {odd !== undefined && <small className="muted">저장된 행사일: {odd ? `「${odd}」` : "없음"}. 날짜를 선택하면 바뀌고, 비워 두면 그대로 둡니다.</small>}
       </label>
-      <label {...own(clash)}><FieldName opt>시작 시간</FieldName><input type="time" name="start_time" value={val.startTime ?? ""} onChange={(e) => setVal({ ...val, startTime: e.target.value })} /></label>
-      <label {...own(clash)}>행사 종료일<DateInput name="end_date" value={val.end} onChange={(e) => setVal({ ...val, end: e.target.value })} {...DATE_RANGE} /></label>
-      <label {...own(clash)}><FieldName opt>종료 시간</FieldName><input type="time" name="end_time" value={val.endTime ?? ""} onChange={(e) => setVal({ ...val, endTime: e.target.value })} /></label>
+      <label {...own(clash)}><FieldName opt>시작 시간</FieldName><input type="time" name="start_time" value={val.startTime ?? ""} onChange={(e) => put({ ...val, startTime: e.target.value })} /></label>
+      <label {...own(clash)}>행사 종료일<DateInput name="end_date" value={val.end} onChange={(e) => setVal({ ...val, end: e.target.value })} onBlur={() => { if (!val.end) put(val); }} {...DATE_RANGE} /></label>
+      <label {...own(clash)}><FieldName opt>종료 시간</FieldName><input type="time" name="end_time" value={val.endTime ?? ""} onChange={(e) => put({ ...val, endTime: e.target.value })} /></label>
       {clash && <div className="wide"><ClashNote box={box} label="행사일" other={sayDates(clash)} onTake={take} /></div>}
     </>
   );

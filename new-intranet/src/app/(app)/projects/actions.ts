@@ -26,7 +26,7 @@ import {
   type InvoiceItem, type Project, type ProjectInput,
 } from "@/lib/repo/projects";
 import { memberNames } from "@/lib/repo/eventExtra";
-import { readTimes } from "@/lib/eventTime";
+import { overnightEnd, readTimes } from "@/lib/eventTime";
 import { clientByCode } from "@/lib/repo/masters";
 import { copyStopNote, lineTitle } from "@/lib/repo/lines";
 import { listCode, splitCode } from "@/lib/projectCode";
@@ -88,6 +88,11 @@ async function readProject(fd: FormData, me: Member, cur: Project | undefined): 
 
   // 옛 자료 중 행사일이 비어 있던 건을 고칠 때만 비워 둘 수 있다.
   const dates = readDates(fd, !!cur && !parseYmd(splitProjectDate(cur.project_date ?? null).start));
+  // 종료일을 비운 채 밤을 넘기면 다음 날까지로 저장한다(화면도 그렇게 채워 보인다: EventDates)
+  if (!dates.end_date && dates.start_date) {
+    const night = parseYmd(overnightEnd(isoOf(parseYmd(dates.start_date)!), str(fd, "start_time", 8), str(fd, "end_time", 8)));
+    if (night) dates.end_date = dotOf(night);
+  }
   const times = readTimes(fd, !dates.end_date || dates.end_date === dates.start_date, "행사 ");
   if (times.start_time && !dates.start_date) throw new FormError("행사 시작일을 선택해 주세요.");
 

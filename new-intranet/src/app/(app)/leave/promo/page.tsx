@@ -145,7 +145,7 @@ export default async function LeavePromo({ searchParams }: { searchParams: Promi
                 <td><Link className="btn small" href={to({ year: String(year), view: String(p.id), ...(p.next === CHECK ? { doc: "plan" } : {}) })} scroll={false}>보기<LinkWait /></Link></td>
               </tr>
             ))}
-            {!sent.length && <tr><td colSpan={8} className="muted">보낸 문서가 없습니다.</td></tr>}
+            {!sent.length && <tr><td colSpan={8} className="c muted">보낸 문서가 없습니다.</td></tr>}
           </tbody>
         </table>
       </div>

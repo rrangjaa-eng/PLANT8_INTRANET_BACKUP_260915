@@ -155,9 +155,14 @@ describe("저장", () => {
   });
 
   it("행사 시간이 어긋나면 저장하지 않는다", async () => {
-    expect((await save(a1, { start_time: "18:00", end_time: "09:00" })).error).toContain("행사 종료 시간");
+    expect((await save(a1, { end_date: "2031-05-10", start_time: "18:00", end_time: "09:00" })).error).toContain("행사 종료 시간");
     expect((await save(a1, { end_time: "09:00" })).error).toContain("행사 시작 시간");
     expect((await save(a1, { end_date: "2031-05-11", start_time: "18:00", end_time: "02:00" })).error).toBe("");
+  });
+
+  it("종료일을 비운 채 밤을 넘기면 다음 날까지로 저장한다", async () => {
+    expect((await save(a1, { start_time: "22:00", end_time: "02:00" })).error).toBe("");
+    expect(await bar(a1)).toMatchObject({ start: "2031-05-10", end: "2031-05-11", time: "22:00-02:00" });
   });
 
   it("등록할 때도 함께 저장되고, 새 프로젝트를 지우면 함께 사라지며 기록에 남는다", async () => {
