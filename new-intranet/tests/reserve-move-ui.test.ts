@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({ after: true, list: [] as unknown[], clients: [] as
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ redirect: () => undefined, unstable_rethrow: () => undefined, useRouter: () => ({}), usePathname: () => "", useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
+vi.mock("@/lib/db", async (orig) => ({ ...(await orig<typeof import("@/lib/db")>()), snapshot: (f: () => unknown) => f() })); // 자료는 모두 아래에서 정한다: DB 가 없어도 돈다
 vi.mock("@/lib/session", () => ({ requireAdminTeam: async () => ({ neo_id: "a" }), requireUser: async () => ({ neo_id: "a", neo_manager: "admin", neo_subteam: "관리팀" }) }));
 vi.mock("@/lib/settings", async (orig) => ({ ...(await orig<typeof import("@/lib/settings")>()), getSettings: async () => ({ ...(await import("@/lib/settingsRules")).DEFAULTS, reserveOn: true }) }));
 vi.mock("@/lib/cutover", async (orig) => ({ ...(await orig<typeof import("@/lib/cutover")>()), cutoverDone: async () => h.after }));

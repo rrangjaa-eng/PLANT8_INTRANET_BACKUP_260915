@@ -8,6 +8,7 @@
     "start": "next start -p ${PORT:-8080}",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:fast": "TEST_FAST=1 vitest run",
     "db:migrate": "tsx --env-file-if-exists=.env.local scripts/migrate.ts",
     "db:verify": "tsx --env-file-if-exists=.env.local scripts/verify-totals.ts"
   },

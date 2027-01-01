@@ -123,7 +123,7 @@ describe("44번: 다른 클라이언트의 프로젝트", () => {
     let stopped = false;
     const at: { said: string | null } = { said: null };
     vi.stubGlobal("window", { confirm: (m: string) => { at.said = m; return yes; } });
-    (ConfirmButton(part.props as never) as { props: Record<string, any> }).props.onClick({ currentTarget: { form }, preventDefault: () => { stopped = true; } });
+    mount(ConfirmButton, part.props as never).part("button")!.props.onClick({ currentTarget: { form }, preventDefault: () => { stopped = true; } });
     return { said: at.said, sent: !stopped };
   };
   class Box { type = "select-one"; off = false; constructor(public value: string, public defaultValue = "") {} matches() { return this.off; } }

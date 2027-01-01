@@ -75,6 +75,7 @@ npm run dev                  # http://localhost:3000
 
 ```bash
 npm run typecheck
+npm run test:fast            # 빠른 시험(약 30초): DB 를 쓰는 것과 배포 스크립트를 부르는 것을 뺀 나머지. 고치는 동안 돌린다. 무엇을 뺄지는 vitest.config.ts 가 파일 내용으로 가린다
 npm test                     # 업무 규칙 + 로컬 DB 흐름(시험 전용 자료만 만들고 지움. Cloud SQL에 연결돼 있으면 시작하지 않음)
                              # 로컬 DB는 저장소의 db_backup_260915.sql(LFS)을 올린 MySQL 8.0. DB가 없으면 DB 시험은 「건너뜀」으로 나온다
                              # 시험 DB 판이 운영(deploy/config.env DB_VERSION)과 다르면(MariaDB 등) 시험을 시작하지 않는다(tests/guard.ts). 위 docker 명령의 mysql:8.0 을 쓴다
