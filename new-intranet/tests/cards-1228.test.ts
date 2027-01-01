@@ -33,6 +33,7 @@ import { CARD_VER, cardDeleteSeen, countReturned, deleteCardUse, getCardUse, ins
 import { getLine, LINE_DELETE_VER, LINE_VER, listLines, type LineRow } from "@/lib/repo/lines";
 import { pickableCates } from "@/lib/repo/masters";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
+import { cardDeleteAsk } from "@/lib/cardKinds";
 import { isFreeCate2 } from "@/lib/cateRules";
 import { lockLinesForEdit } from "@/lib/repo/lineLock";
 import CardsPage from "@/app/(app)/cards/page";
@@ -166,6 +167,18 @@ describe("등록한 내역이 목록에 보인다 (보고서 7번)", () => {
     expect(await cardsHtml(staff, { year: String(Y), showline: String(n) })).not.toContain("올해것");
     await exec("DELETE FROM QUOTATION_LINE WHERE card_num = ?", [n]);
     await exec("DELETE FROM CARD_USED WHERE num = ?", [n]);
+  });
+});
+
+describe("삭제를 물을 때 (보고서 16번)", () => {
+  it("어느 내역인지 업체·금액·사용일을 말한다. 빈 업체와 환불도", async (ctx) => {
+    expect(cardDeleteAsk({ used_reason: "식당", used_money: 1000, used_date: "2026.12.20" })).toBe("식당 1,000원(2026.12.20) 내역을 삭제하시겠습니까?");
+    expect(cardDeleteAsk({ used_reason: " ", used_money: -50000, used_date: "2026-12-20" })).toBe("(업체 없음) -50,000원(2026.12.20) 내역을 삭제하시겠습니까?");
+    for (const p of ["cards/page.tsx", "projects/[id]/lines/page.tsx"]) expect(fs.readFileSync(`src/app/(app)/${p}`, "utf8"), p).toContain("cardDeleteAsk(");
+    if (!up) return ctx.skip();
+    await insertCardUses(v, [{ ...item, reason: "식당", money: 1000 }], staff);
+    const html = await cardsHtml(staff, { view: "mine" });
+    expect(html).toContain("식당 사용 내역");
   });
 });
 

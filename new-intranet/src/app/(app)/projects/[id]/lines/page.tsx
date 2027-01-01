@@ -22,6 +22,7 @@ import { CarryNote } from "@/components/CarryNote";
 import { AddRowButton, NewLineRows } from "@/components/NewLineRows";
 import { CompanyFix, LineBody, LineCates, LineCells, LineRow, WhenShown } from "@/components/LineCells";
 import { fixCompany, removeLine, saveLinesBulk } from "../../lineActions";
+import { cardDeleteAsk } from "@/lib/cardKinds";
 import { DelButton } from "@/components/DelButton";
 import { isMgmt, type Member } from "@/lib/roles";
 import { cardDeleteSeen, cardUsesForProject } from "@/lib/repo/cards";
@@ -199,7 +200,7 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
                 const rowBtns = (
                   <>
                     {!card && !locked && <LineCopy pro={p.pro_num} num={l.num} label={label} sorted={!!sort} />}
-                    {card && cardDel && <DelButton message={cardUses.has(Number(l.card_num)) ? "이 법인카드 사용 항목을 삭제하시겠습니까? 법인카드 사용 내역에서도 함께 삭제됩니다." : "법인카드 사용 내역과 연결되지 않은 예전 항목이라 이 견적에서만 삭제됩니다. 삭제하시겠습니까?"} form={`delc-${l.num}`} what={`${label} 항목`} />}
+                    {card && cardDel && <DelButton message={cardUses.has(Number(l.card_num)) ? `${cardDeleteAsk(cardUses.get(Number(l.card_num))!)} 법인카드 사용 내역에서도 함께 삭제됩니다.` : "법인카드 사용 내역과 연결되지 않은 예전 항목이라 이 견적에서만 삭제됩니다. 삭제하시겠습니까?"} form={`delc-${l.num}`} what={`${label} 항목`} />}
                     {editable && (
                       <>
                         {/* 지급요청서에 묶인 줄은 지급요청서를 먼저 지워야 하므로 삭제 버튼을 보이지 않는다 */}
