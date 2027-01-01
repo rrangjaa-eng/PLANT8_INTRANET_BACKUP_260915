@@ -1,5 +1,6 @@
 "use server";
-import { newRequestStop } from "./newRequest";
+import { newRequestStop, nextToRequest } from "./newRequest";
+import { afterSave } from "@/lib/afterSave";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor, projectOfPayment } from "@/lib/guards";
@@ -15,7 +16,7 @@ import {
 } from "@/lib/rules";
 import { holdMemberById, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  applyPaymentAction, CANNOT_WRITE, canSeePayment, canWritePayment, deletePayment, dropFrozenCalc, DUE_ADMIN_ONLY, execSum, getPayment, LINES_CHANGED, PAYMENT_VER, paymentForLine, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
+  applyPaymentAction, CANNOT_WRITE, canSeePayment, canWritePayment, deletePayment, dropFrozenCalc, DUE_ADMIN_ONLY, execSum, getPayment, nextAwaiting, LINES_CHANGED, PAYMENT_VER, paymentForLine, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
 } from "@/lib/repo/payments";
 import { sendRejectMail, type MailResult } from "@/lib/mail";
 import { getSettings } from "@/lib/settings";
@@ -196,7 +197,9 @@ export async function savePaymentAction(fd: FormData) {
       if (e instanceof FormError) await stopNew();
       throw e;
     });
-    redirect(withMsg(`/payments/request?num=${id}`, said));
+    // 같은 프로젝트에 더 올릴 항목이 있으면 안내 옆에 「다음 항목 올리기」. 저장은 끝났으므로 찾지 못해도 저장 안내는 그대로 보낸다
+    const more = canSeeProject(me, p) ? await nextToRequest(me, p, proNum, lineNums).catch((e) => void logError("payment", "다음에 올릴 항목을 찾지 못함", e)) : undefined;
+    redirect(afterSave(`/payments/request?num=${id}`, said, more ? { kind: "more", id: more } : undefined));
   }, "/payments");
 }
 
@@ -279,7 +282,8 @@ export async function decidePayment(fd: FormData) {
       if (done && needsReason && !(await rejectedByMe("payment", now.num, me, reason))) throw new FormError(OTHER_REJECTED);
       return redirect(withMsg(await landing(me, back, now.num), refusal(me, now, action), done ? undefined : "error"));
     };
-    if (!paymentActions(me, p).includes(action)) return refuse(p);
+    const mine = paymentActions(me, p);
+    if (!mine.includes(action)) return refuse(p);
     askOdd(fd, askNoDue(action, due ? due.iso : p.due_date));
     // 결재자가 본 내용의 지문. 비어 있으면 승인을 받지 않는다(applyPaymentAction 이 잠근 뒤 지금 내용과 견준다)
     const done = await applyPaymentAction(p.num, action, me, reason, str(fd, "_seen", 40), due, str(fd, ROUND_FIELD, 20));
@@ -304,7 +308,10 @@ export async function decidePayment(fd: FormData) {
         mail = MAIL.failed;
       }
     }
-    redirect(withMsg(await landing(me, back, done.num), DONE[action] + (done.ceoPassed ? " 대표가 올린 페이먼트라 결재가 모두 끝났습니다." : "") + dueMsg + mail + nameOf(done)));
+    // 요청서에서 내 차례의 결재를 마쳤으면 다음 결재 건을 바로 연다(결재 대기와 같은 차례). 목록에서 눌렀거나 다음 건이 없으면 있던 화면 그대로
+    const next = back.startsWith("/payments/request") && mine.some((a) => a.endsWith("Approve")) ? await nextAwaiting(done.num, me) : null;
+    const to = next ? `/payments/request?num=${next.num}` : await landing(me, back, done.num);
+    redirect(withMsg(to, DONE[action] + (done.ceoPassed ? " 대표가 올린 페이먼트라 결재가 모두 끝났습니다." : "") + dueMsg + mail + nameOf(done) + (next ? " 다음 결재 건을 열었습니다." : "")));
   }, "/payments");
 }
 

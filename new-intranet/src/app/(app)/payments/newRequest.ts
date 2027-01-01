@@ -3,7 +3,9 @@ import { withMsg } from "@/lib/form";
 import { sameId, type Member } from "@/lib/roles";
 import { groupPickProblem, isOpenLine, lineStatusOf, lockedProject, projectLocked } from "@/lib/rules";
 import { QUO_NUM_LEN } from "@/lib/schema";
-import type { getLines } from "@/lib/repo/lines";
+import { payTodoSql } from "@/lib/canDo";
+import { rows } from "@/lib/db";
+import { type getLines, listLines } from "@/lib/repo/lines";
 import { payeesOf } from "@/lib/repo/accounts";
 import { canSeePayment, madeBy, paymentForLine } from "@/lib/repo/payments";
 
@@ -41,4 +43,16 @@ export async function newRequestStop(o: {
   if (lineNums.join(",").length > QUO_NUM_LEN) return toLines(`한 페이먼트에 묶은 항목이 너무 많습니다(${lineNums.length}건). 항목을 나눠 두 장으로 요청해 주세요.`);
   const { problem } = await payeesOf(lines[lines.length - 1]?.quo_company ?? "");
   return problem ? toLines(problem) : null;
+}
+
+/**
+ * 방금 저장한 항목(done) 다음으로 페이먼트를 올릴 같은 프로젝트의 항목 번호. 없으면 undefined.
+ * 「페이먼트 미등록」과 같은 항목(canDo.payTodo) 가운데 눌렀을 때 정말 열리는 것만(업체명이 비었거나 등록되지 않은 항목은 건너뛴다). 견적 차례로 다음 것부터, 끝이면 처음부터
+ */
+export async function nextToRequest(me: Member, project: Parameters<typeof projectLocked>[0], proNum: number, done: number[]): Promise<number | undefined> {
+  const todo = new Set((await rows<{ num: number }>(`SELECT l.num FROM QUOTATION_LINE l WHERE l.pro_num = ? AND ${payTodoSql("l.")}`, [proNum])).map((l) => Number(l.num)));
+  const all = await listLines(proNum);
+  const at = Math.max(-1, ...done.map((n) => all.findIndex((l) => l.num === n))) + 1;
+  for (const l of [...all.slice(at), ...all.slice(0, at)])
+    if (todo.has(l.num) && !(await newRequestStop({ me, project, proNum, lineNums: [l.num], lines: [l], typed: false }))) return l.num;
 }

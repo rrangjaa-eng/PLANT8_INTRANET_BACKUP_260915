@@ -9,6 +9,8 @@ const NEXT = {
   quote: { label: "견적서 입력", href: (id: number) => `/projects/${id}/quotation` },
   lines: { label: "실행가 입력", href: (id: number) => `/projects/${id}/lines` },
   account: { label: "계좌 입력", href: (id: number) => `/partners?edit=${id}` },
+  /** id: 견적 항목 번호(payments/newRequest.nextToRequest 가 고른다) */
+  more: { label: "다음 항목 올리기", href: (id: number) => `/payments/request?line=${id}` },
 } as const;
 export type NextKind = keyof typeof NEXT;
 
