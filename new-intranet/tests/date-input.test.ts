@@ -55,6 +55,7 @@ describe("값을 바깥에서 쥔 칸은 onChange 보다 먼저 다시 그리지
     const direct = files.filter((f) => /\.addEventListener\("(input|change)"/.test(readFileSync(join(src, f), "utf8"))).map((f) => f.replaceAll("\\", "/")).sort();
     // 새로 달 때: 듣는 부품이 value 를 쥔 칸을 그리면 안 된다. 그런 칸이면 onChange 를 쓴다
     expect(direct).toEqual([
+      "app/(app)/inbox/EndNextDay.tsx", // 날짜 칸은 처음 값만 준다
       "app/(app)/leave/LeaveForm.tsx", // 날짜 칸은 값을 쥐지 않고 읽기만 한다
       "app/(app)/leave/PlanRows.tsx", // 날짜 칸은 처음 값만 준다
       "app/(app)/leave/members/FirstLeft.tsx", // 날짜 칸은 값을 쥐지 않고 읽기만 한다

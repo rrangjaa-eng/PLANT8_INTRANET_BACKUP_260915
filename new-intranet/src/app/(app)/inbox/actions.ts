@@ -10,7 +10,7 @@ import { firstTime, reply, run } from "@/lib/action";
 import { keepResult } from "@/lib/once";
 import { audit } from "@/lib/audit";
 import { eventEndIso, isoOf, parseYmd, splitProjectDate } from "@/lib/dates";
-import { readTimes } from "@/lib/eventTime";
+import { overnightEnd, readTimes } from "@/lib/eventTime";
 import { memberNames, readMembers } from "@/lib/repo/eventExtra";
 import { CAL_KINDS, calBack, calQuery, calSeen, type CalKind } from "@/lib/calendarRules";
 import { CAL_GONE, CAL_PATH, calLog, deleteEvent, insertEvent, previewOff, updateEvent, updateProjectMembers, type CalInput, type OffSeen } from "@/lib/repo/calendar";
@@ -22,9 +22,10 @@ function inputOf(fd: FormData): CalInput {
   if (!CAL_KINDS.includes(kind)) throw new FormError("종류를 다시 선택해 주세요.");
   const title = text(fd, "title", 100, "제목");
   if (!title) throw new FormError("제목을 입력해 주세요.");
-  const a = parseYmd(str(fd, "start_date", 20)), b = parseYmd(str(fd, "end_date", 20)) ?? a;
-  if (!a || !b) throw new FormError("시작일을 입력해 주세요.");
-  const start_date = isoOf(a), end_date = isoOf(b);
+  const a = parseYmd(str(fd, "start_date", 20));
+  if (!a) throw new FormError("시작일을 입력해 주세요.");
+  const start_date = isoOf(a), b = parseYmd(str(fd, "end_date", 20)), night = kind === "휴일" ? "" : overnightEnd(start_date, str(fd, "start_time", 8), str(fd, "end_time", 8));
+  const end_date = b ? isoOf(b) : night || start_date;
   if (end_date < start_date) throw new FormError("종료일이 시작일보다 빠릅니다.");
   // 휴일은 하루 단위라 시간·관련 행사 칸이 화면에 없다
   if (kind === "휴일") return { kind, title, start_date, end_date, start_time: "", end_time: "", pro_num: null, memo: text(fd, "memo", 500, "메모"), members: [] };

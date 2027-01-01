@@ -21,6 +21,7 @@ import { Once } from "@/components/Once";
 import { MemberPick } from "@/components/MemberPick";
 import { ProjectPick } from "@/components/ProjectPick";
 import { FieldName } from "@/components/FieldName";
+import { EndNextDay } from "./EndNextDay";
 import { askOff, removeEvent, saveEvent, saveProjectMembers } from "./actions";
 
 const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
@@ -270,6 +271,7 @@ function EventWin({ me, win: { ev, projects, linked, picks, names }, back, show,
           <label><FieldName opt>종료일</FieldName><DateInput name="end_date" data-together="days" {...DATE_RANGE} defaultValue={ev && ev.end_date !== ev.start_date ? ev.end_date : ""} /></label>
           <label className="no-off"><FieldName opt>시작 시간</FieldName><input type="time" name="start_time" data-together="times" defaultValue={ev?.start_time} /></label>
           <label className="no-off"><FieldName opt>종료 시간</FieldName><input type="time" name="end_time" data-together="times" defaultValue={ev?.end_time} /></label>
+          <EndNextDay />
           <label className="w no-off"><FieldName opt>관련 행사</FieldName><ProjectPick name="pro_num" options={options} defaultValue={ev?.pro_num ? String(ev.pro_num) : ""} empty="없음" /></label>
           {kinds.includes("일정") && <MemberPick className="w ev-only" saved={ev?.members ?? []} {...picks} />}
           <label className="w"><FieldName opt>메모</FieldName><textarea name="memo" rows={2} maxLength={500} defaultValue={ev?.memo} /></label>

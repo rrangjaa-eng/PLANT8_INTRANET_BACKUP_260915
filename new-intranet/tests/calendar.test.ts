@@ -345,13 +345,20 @@ describe("저장", () => {
   });
 
   it("입력값: 날짜가 거꾸로거나 시간이 어긋나면 저장하지 않는다. 종료일을 비우면 하루", async () => {
-    for (const o of [{ title: " " }, { start_date: "2031-02-30" }, { end_date: "2031-03-09" }, { end_time: "10:00" }, { start_time: "12:00", end_time: "10:00" }, { start_time: "25:00" }, { kind: "없음" }, { pro_num: 999999999 }] as Record<string, string | number>[])
+    for (const o of [{ title: " " }, { start_date: "2031-02-30" }, { end_date: "2031-03-09" }, { end_time: "10:00" }, { end_date: "2031-03-10", start_time: "12:00", end_time: "10:00" }, { start_time: "25:00" }, { kind: "없음" }, { pro_num: 999999999 }] as Record<string, string | number>[])
       expect((await add(a1, o)).error, JSON.stringify(o)).toBeTruthy();
     expect((await mine()).length).toBe(0);
     // 여러 날이면 다음 날 새벽에 끝날 수 있다
     expect((await add(a1, { end_date: "2031-03-11", start_time: "22:00", end_time: "02:00" })).msg).toBe("등록했습니다.");
   });
 
+  it("종료일을 비우고 밤을 넘기면 다음 날까지로 저장한다. 종료일을 시작일과 같게 입력했으면 막고, 휴일은 시간을 보지 않는다(1-1 점검 37번)", async () => {
+    expect((await add(a1, { start_time: "22:00", end_time: "02:00" })).msg).toBe("등록했습니다.");
+    expect(await get(await last())).toMatchObject({ start_date: "2031-03-10", end_date: "2031-03-11", start_time: "22:00", end_time: "02:00" });
+    expect((await add(a1, { end_date: "2031-03-10", start_time: "22:00", end_time: "02:00" })).error).toContain("빠릅니다");
+    expect((await add(adm, { kind: "휴일", start_time: "22:00", end_time: "02:00" })).msg).toBe("등록했습니다.");
+    expect(await get(await last())).toMatchObject({ start_date: "2031-03-10", end_date: "2031-03-10", start_time: "" });
+  });
   it("관련 행사: 볼 수 있는 것만 고르고, 연결된 뒤 볼 수 없게 돼도 다른 칸은 저장된다", async () => {
     const names = async (m: Member) => (await eventProjects(m)).filter((p) => p.label.startsWith("__t")).map((p) => Number(p.value)).sort((x, y) => x - y);
     expect(await names(a1)).toEqual([p1, pc]);

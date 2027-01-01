@@ -1,0 +1,44 @@
+/** 일정 창의 종료일 채우기(1-1 점검 37번): 밤을 넘기면 다음 날로 채워 보이고, 직접 입력한 종료일은 건드리지 않는다 (브라우저 없이) */
+import { expect, it, vi } from "vitest";
+vi.mock("react", async (real) => ({ ...(await real<typeof import("react")>()), ...(await import("./runHooks")).hooks }));
+import { EndNextDay } from "@/app/(app)/inbox/EndNextDay";
+import { mount } from "./runHooks";
+
+function page(v: Partial<Record<string, string>> = {}) {
+  const form = new EventTarget() as any, heard: string[] = [], cells: Record<string, any> = {};
+  const send = (k: string, type: string) => { const e = new Event(type); Object.defineProperty(e, "target", { value: cells[k] }); form.dispatchEvent(e); };
+  for (const k of ["kind", "start_date", "end_date", "start_time", "end_time"]) cells[k] = { value: v[k] ?? "", dispatchEvent: () => { heard.push(cells[k].value); send(k, "input"); } };
+  form.elements = { namedItem: (k: string) => cells[k] };
+  mount(EndNextDay, {}, { closest: () => form });
+  return { heard, end: () => cells.end_date.value, type: (k: string, x: string) => { cells[k].value = x; send(k, "input"); }, leave: (k: string) => send(k, "focusout") };
+}
+const night = { kind: "일정", start_date: "2027-01-20", start_time: "22:00" };
+
+it("종료 시간이 더 이르면 다음 날로 채우고, 채운 것은 시작일과 시간을 따라 바뀌거나 비워진다", () => {
+  const p = page(night);
+  p.type("end_time", "02:00");
+  expect([p.end(), p.heard]).toEqual(["2027-01-21", ["2027-01-21"]]);
+  p.type("start_date", "2027-01-31");
+  expect(p.end()).toBe("2027-02-01");
+  p.type("end_time", "23:00");
+  expect(p.end()).toBe("");
+});
+it("직접 입력한 종료일은 그대로 두고, 지우는 동안에는 채우지 않다가 칸을 떠날 때 채운다", () => {
+  const p = page({ ...night, end_date: "2027-01-20" });
+  p.type("end_time", "02:00");
+  expect(p.end()).toBe("2027-01-20");
+  p.type("end_date", "");
+  expect(p.end()).toBe("");
+  p.leave("end_date");
+  expect(p.end()).toBe("2027-01-21");
+  p.type("end_date", "2027-01-25");
+  p.type("end_time", "23:00");
+  expect(p.end()).toBe("2027-01-25");
+});
+it("휴일은 시간을 쓰지 않아 채우지 않고, 휴일로 바꾸면 채운 것을 비운다", () => {
+  const p = page({ ...night, end_time: "02:00" });
+  p.type("start_time", "22:30");
+  expect(p.end()).toBe("2027-01-21");
+  p.type("kind", "휴일");
+  expect(p.end()).toBe("");
+});
