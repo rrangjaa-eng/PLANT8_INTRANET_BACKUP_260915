@@ -1,3 +1,4 @@
+import { EventName } from "@/components/EventName";
 import { Why } from "@/components/Why";
 import { PayDueField } from "./PayDueField";
 import { dueKeep } from "@/lib/keepForm";
@@ -7,7 +8,6 @@ import { projectDateLines, showDate, showDates, showTime } from "@/lib/dates";
 import type { AccountMatch } from "@/lib/bankAccount";
 import { duePrefill, rejectLabel, rejectedStepOf } from "@/lib/rules";
 import { dueSeenOf } from "@/lib/round";
-import { shownName } from "@/lib/projectCode";
 import { personName } from "@/lib/personName";
 import { PAYMENT_BODY, requestedAt, type PaymentRow } from "@/lib/repo/payments";
 import { verOf } from "@/lib/ver";
@@ -35,7 +35,7 @@ export function PayLeadCells({ p, waiting = false, signs }: { p: PaymentRow; wai
   return (
     <>
       <td className="nowrap code m-no" data-l="P.NO">{p.num}</td>
-      <td className="wrap ev m-sub">{p.project_open ? <Link href={`/projects/${p.pro_num}/lines`}>{shownName(p.project_name)}</Link> : shownName(p.project_name)}</td>
+      <td className="wrap ev m-sub">{p.project_open ? <Link href={`/projects/${p.pro_num}/lines`}><EventName name={p.project_name} /></Link> : <EventName name={p.project_name} />}</td>
       <td className="wrap co m-title" title={(p.com_name ?? "").trim() || undefined}><PopLink kind="pay" href={`/payments/request?num=${p.num}`}>{payCompany(p)}</PopLink><FilesButton num={p.num} n={Number(p.file_n)} ver={verOf(p, PAYMENT_BODY)} />
         {signs?.length ? <span className="sub signs"><PopLink kind="pay" href={`/payments/request?num=${p.num}`} title="페이먼트를 열어 확인해 주세요">{signs.join(" · ")}</PopLink></span> : null}</td>
       {waiting

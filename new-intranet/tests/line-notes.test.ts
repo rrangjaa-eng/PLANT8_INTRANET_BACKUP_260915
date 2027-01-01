@@ -14,17 +14,17 @@ describe("결과 안내 합치기", () => {
   it("팀장 승인을 푼 안내는 다음 성공·실패에 덮이지 않고, 같은 말은 한 번만 남는다", () => {
     const a = nextToast(NO_TOAST, { ok: true, msg: "등록했습니다." + FREE }, FREE);
     expect(a).toMatchObject({ msg: "등록했습니다.", notes: [FREE.trim()] });
-    const b = nextToast(a, { ok: true, msg: "바로 아래에 복사했습니다." + FREE }, FREE);
-    expect(b).toMatchObject({ msg: "바로 아래에 복사했습니다.", notes: [FREE.trim()] });
-    expect(nextToast(b, { ok: false, msg: "복사할 수 없습니다. 다시 확인해 주세요." }, FREE)).toMatchObject({ ok: false, msg: "복사할 수 없습니다. 다시 확인해 주세요.", notes: [FREE.trim()] });
+    const b = nextToast(a, { ok: true, msg: "저장했습니다." + FREE }, FREE);
+    expect(b).toMatchObject({ msg: "저장했습니다.", notes: [FREE.trim()] });
+    expect(nextToast(b, { ok: false, msg: "저장할 수 없습니다. 다시 확인해 주세요." }, FREE)).toMatchObject({ ok: false, msg: "저장할 수 없습니다. 다시 확인해 주세요.", notes: [FREE.trim()] });
   });
   it("항목 수정은 묶인 페이먼트 안내도 남긴다", () => {
     const a = nextToast(NO_TOAST, { ok: true, msg: `저장했습니다.${FREE} ${BOUND}` }, FREE, true);
     expect(a).toMatchObject({ msg: "저장했습니다.", notes: [FREE.trim(), BOUND] });
     expect(nextToast(a, { ok: true, msg: "저장했습니다." }, FREE, true).notes).toEqual([FREE.trim(), BOUND]);
   });
-  it("정렬 중 복사 안내처럼 남길 것이 아닌 뒷말은 결과와 함께 있다가 바뀐다", () => {
-    expect(nextToast(NO_TOAST, { ok: true, msg: "복사했습니다. 기본 순서에서는 원본 바로 아래에 있습니다." }, FREE)).toMatchObject({ msg: "복사했습니다. 기본 순서에서는 원본 바로 아래에 있습니다.", notes: [] });
+  it("두 번 전송된 등록의 안내처럼 남길 것이 아닌 뒷말은 결과와 함께 있다가 바뀐다", () => {
+    expect(nextToast(NO_TOAST, { ok: true, msg: "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다." }, FREE)).toMatchObject({ msg: "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다.", notes: [] });
   });
 });
 

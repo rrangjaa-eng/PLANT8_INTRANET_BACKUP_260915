@@ -1,3 +1,4 @@
+import { EventName } from "@/components/EventName";
 import { Why } from "@/components/Why";
 import type { ReactNode } from "react";
 import Link from "next/link";
@@ -20,7 +21,7 @@ import { leaderOf } from "@/lib/repo/members";
 import type { ProjectRow } from "@/lib/repo/projects";
 import { PoNone } from "@/components/PoNone";
 import { ProjectApprove } from "@/components/ProjectApprove";
-import { SortTh, type SortCtx } from "@/components/SortTh";
+import { SortHead, SortTh, type SortCtx } from "@/components/SortTh";
 import { daysText, projectTurnText, turnText } from "@/components/Turn";
 import { LeaveApprove } from "@/components/LeaveApprove";
 import { PaymentButtons } from "@/components/PaymentButtons";
@@ -109,9 +110,9 @@ export function PaySection(c: Sorted) {
       <div className="tbl-wrap m-cards">
         <table className="cols-inpay">
           <ListCols of="inpay" />
-          <thead>
+          <SortHead ctx={c.sc}>
             <tr><SortTh k="num" ctx={c.sc}>P.NO</SortTh><SortTh k="project" ctx={c.sc} className="l">행사명</SortTh><SortTh k="company" ctx={c.sc} className="co">업체(페이먼트)</SortTh><SortTh k="req" ctx={c.sc}>승인요청</SortTh><SortTh k="pdate" ctx={c.sc}>행사일</SortTh><SortTh k="money" ctx={c.sc} className="n">금액</SortTh><SortTh k="paydate" ctx={c.sc}>지급희망일</SortTh><SortTh k="due" ctx={c.sc}>지급예정일</SortTh><SortTh k="writer" ctx={c.sc}>등록자</SortTh><th className="c">결재</th></tr>
-          </thead>
+          </SortHead>
           <tbody>{pays.map((item) => <PayRow key={item.p.num} {...c} item={item} mixed={mixed} />)}</tbody>
         </table>
       </div>
@@ -166,7 +167,6 @@ export function LeaveSection({ st, box, sc }: Omit<Sorted, "me">) {
 const RequestedCell = ({ p }: { p: ProjectRow }) => <td className="nowrap" data-l="승인요청">{orDash(showDate(p.requested_at))}{p.requested_at ? <span className="sub">{daysText(p.requested_at)}</span> : null}</td>;
 
 /** 프로젝트 표 머리글 */
-const ProTh = ({ k, ...p }: Parameters<typeof SortTh>[0]) => <SortTh k={PRO_KEY + k} {...p} />;
 
 export function ProSection({ st, box, sc }: Sorted) {
   const { pros, proCount } = box;
@@ -178,9 +178,9 @@ export function ProSection({ st, box, sc }: Sorted) {
       <div className="tbl-wrap m-cards">
         <table className="cols-inpro">
           <ListCols of="inpro" />
-          <thead>
-            <tr><ProTh k="code" ctx={sc}>번호</ProTh><ProTh k="client" ctx={sc}>클라이언트<span className="sub">담당자</span></ProTh><ProTh k="date" ctx={sc}>행사일</ProTh><ProTh k="name" ctx={sc} className="l">행사명</ProTh><ProTh k="req" ctx={sc}>승인요청</ProTh><ProTh k="team" ctx={sc}>국 · 팀</ProTh><ProTh k="writer" ctx={sc}>등록자</ProTh><ProTh k="invoice" ctx={sc} className="n">계산서</ProTh><ProTh k="expect" ctx={sc} className="n">견적금액</ProTh><ProTh k="execute" ctx={sc} className="n">실행금액</ProTh><ProTh k="rate" ctx={sc} className="n">수익률</ProTh><th className="c print-drop">완료보고서</th><th className="c">승인</th></tr>
-          </thead>
+          <SortHead ctx={sc}>
+            <tr><SortTh k={PRO_KEY + "code"} ctx={sc}>번호</SortTh><SortTh k={PRO_KEY + "client"} ctx={sc}>클라이언트<span className="sub">담당자</span></SortTh><SortTh k={PRO_KEY + "date"} ctx={sc}>행사일</SortTh><SortTh k={PRO_KEY + "name"} ctx={sc} className="l">행사명</SortTh><SortTh k={PRO_KEY + "req"} ctx={sc}>승인요청</SortTh><SortTh k={PRO_KEY + "team"} ctx={sc}>국 · 팀</SortTh><SortTh k={PRO_KEY + "writer"} ctx={sc}>등록자</SortTh><SortTh k={PRO_KEY + "invoice"} ctx={sc} className="n">계산서</SortTh><SortTh k={PRO_KEY + "expect"} ctx={sc} className="n">견적금액</SortTh><SortTh k={PRO_KEY + "execute"} ctx={sc} className="n">실행금액</SortTh><SortTh k={PRO_KEY + "rate"} ctx={sc} className="n">수익률</SortTh><th className="c print-drop">완료보고서</th><th className="c">승인</th></tr>
+          </SortHead>
           <tbody>
             {pros.map(({ p, acts, seen }: ProItem) => {
               return (
@@ -188,7 +188,7 @@ export function ProSection({ st, box, sc }: Sorted) {
                   <td className="nowrap code m-no" data-l="번호">{codeOf(p.project_name) || "-"}</td>
                   <td className="m-client"><b className="cl">{p.client_kor}</b>{p.client_name ? <span className="sub">{p.client_name}</span> : null}</td>
                   <td className="dates m-date">{dateLines(p.project_date)}</td>
-                  <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link><PoNone p={p} /></td>
+                  <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}><EventName name={p.project_name} /></Link><PoNone p={p} /></td>
                   <RequestedCell p={p} />
                   <td className="nowrap name-cell" data-l="국 · 팀">{teamName(p.subteam)}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
                   <td className="nowrap name-cell" data-l="등록자">{writerOf(box, p)}</td>
@@ -226,7 +226,7 @@ export function StuckSection({ box }: { box: Inbox }) {
               <tr key={p.pro_num}>
                 <td className="nowrap code m-no" data-l="번호">{codeOf(p.project_name) || "-"}</td>
                 <td className="dates m-date">{dateLines(p.project_date)}</td>
-                <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link></td>
+                <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}><EventName name={p.project_name} /></Link></td>
                 <td className="nowrap name-cell" data-l="국 · 팀">{teamName(p.subteam) || "팀 없음"}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
                 <td className="nowrap name-cell" data-l="등록자">{writerOf(box, p)}</td>
                 <td className="c" data-l="팀장"><Why className="chip danger" text={noLeaderText(p.subteam, "stuck")}>팀장 없음</Why></td>
@@ -340,13 +340,13 @@ export function ReturnedProSection({ me, box }: Pick<Ctx, "me" | "box">) {
       <div className="tbl-wrap m-cards">
         <table className="cols-backpro">
           <ListCols of="backpro" />
-          <thead><tr><th>번호</th><th>행사일</th><th className="l">행사명</th><th className="c">반려</th><th>사유</th></tr></thead>
+          <thead><tr><th>번호</th><th>행사일</th><th className="l">행사명</th><th className="c">반려</th><th className="l">사유</th></tr></thead>
           <tbody>
             {list.map((p) => (
               <tr key={p.pro_num}>
                 <td className="nowrap code m-no" data-l="번호">{codeOf(p.project_name) || "-"}</td>
                 <td className="dates m-date">{dateLines(p.project_date)}</td>
-                <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link></td>
+                <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}><EventName name={p.project_name} /></Link></td>
                 <td className="c m-step m-first back-act" data-l="반려"><span className="chip danger">{PROJECT_REJECT_LABEL[p.last_action as ProjectRejectAction]}</span> <Link className="btn mini" href={`/projects/${p.pro_num}/edit`}>수정<span className="sr"> {shownName(p.project_name)}</span><LinkWait /></Link><span className="sub">{p.last_actor}</span></td>
                 <td className="wrap m-full" data-l="사유">{p.last_reason}</td>
               </tr>
@@ -408,7 +408,7 @@ export function InFlightProSection({ me, box }: Pick<Ctx, "me" | "box">) {
               <tr key={p.pro_num}>
                 <td className="nowrap code m-no" data-l="번호">{codeOf(p.project_name) || "-"}</td>
                 <td className="dates m-date">{dateLines(p.project_date)}</td>
-                <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link></td>
+                <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}><EventName name={p.project_name} /></Link></td>
                 <RequestedCell p={p} />
                 <td className="c" data-l="결재 차례">{projectTurnText(p, leaderOf(box.leaders, p.subteam), box.writerName)}</td>
               </tr>

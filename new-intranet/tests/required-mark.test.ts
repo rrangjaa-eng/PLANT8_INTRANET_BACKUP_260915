@@ -79,7 +79,7 @@ describe("필수 표시", () => {
     has("components/TaxMoney.tsx", "<FieldName req>공급가</FieldName>");
     has("components/TaxRulesEditor.tsx", "<FieldName req>구분 이름</FieldName></th>");
     has("app/(app)/settings/categories/page.tsx", '<FieldName req={!fixed}>소분류 이름</FieldName></th>');
-    has("components/QuoteRows.tsx", "<th><FieldName req>대분류</FieldName></th><th>소분류</th><th><FieldName req>단가</FieldName></th>");
+    has("components/QuoteRows.tsx", '<th className="l"><FieldName req>대분류</FieldName></th><th className="l">소분류</th><th className="n"><FieldName req>단가</FieldName></th>');
     // 휴대폰에서는 표 머리글 대신 칸의 data-l 이 이름이다
     for (const n of ["사용일", "사용자", "업체", "금액"]) {
       has("app/(app)/cards/CardItems.tsx", `<FieldName req>${n}</FieldName></th>`);

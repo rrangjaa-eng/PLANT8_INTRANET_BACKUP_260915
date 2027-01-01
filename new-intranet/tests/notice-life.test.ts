@@ -59,7 +59,6 @@ describe("얼마나 보일까", () => {
       "저장했습니다. (바뀐 프로젝트 3건)",
       "「행사」에 3건 등록했습니다. 프로젝트 실행가에도 반영됐습니다.",
       "「화면」 설정을 저장했습니다. 지금부터 적용됩니다.",
-      "바로 아래에 복사했습니다.",
       "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다.",
       "이미 삭제된 카드입니다.",
       "김하나 직원의 로그인 잠금을 해제했습니다. 현재 비밀번호로 다시 로그인할 수 있습니다.",
@@ -88,7 +87,7 @@ describe("얼마나 보일까", () => {
       "저장했습니다. 다만 저장한 뒤 처리에서 오류가 났습니다.",
       "이 항목은 이미 페이먼트가 있어 그 페이먼트를 열었습니다.",
       "관리팀 승인했습니다. 대표가 올린 페이먼트라 결재가 모두 끝났습니다. 지급예정일 2026.12.30. (P.NO 12)",
-      "저장했습니다. 복사한 항목은 그 뒤 삭제되었습니다.",
+      "처음 보낸 내용으로 등록한 항목은 그 뒤 삭제되었습니다.",
       "처음 보는 안내 문장입니다.",
       REOPEN_NOTE,
     ]) expect(noticeMs(m), m).toBeNull();
@@ -108,8 +107,8 @@ describe("언제 사라질까", () => {
   }) as unknown as HTMLElement;
   let el = make();
   const gone = vi.fn();
-  type P = { el: HTMLElement | null; text: string; on: unknown; hold?: () => boolean };
-  const Part = (p: P) => { useNoticeLife(p.el, p.text, p.on, gone, p.hold); return null; };
+  type P = { el: HTMLElement | null; text: string; on: unknown };
+  const Part = (p: P) => { useNoticeLife(p.el, p.text, p.on, gone); return null; };
   const OK = "저장했습니다.";
 
   beforeEach(() => {
@@ -178,16 +177,6 @@ describe("언제 사라질까", () => {
     state.hover = true;
     vi.advanceTimersByTime(60000);
     expect(gone).not.toHaveBeenCalled();
-  });
-  it("복사한 줄이 늦게 나타나면 나타난 때부터 온전히 보인다", () => {
-    let late = true;
-    mount(Part, { el, text: OK, on: 1, hold: () => late });
-    vi.advanceTimersByTime(5750);
-    late = false;
-    vi.advanceTimersByTime(5999);
-    expect(gone).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
-    expect(gone).toHaveBeenCalledTimes(1);
   });
   it("같은 글이라도 새 안내면 처음부터 다시 잰다", () => {
     const p = mount(Part, { el, text: OK, on: 1 });

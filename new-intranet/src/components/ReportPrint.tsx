@@ -1,5 +1,5 @@
 import { REPORT_TOTAL, type ReportItem } from "@/lib/reportInfo";
-import { textCell } from "@/lib/payPrint";
+import { ROOM, roomy, textCell } from "@/lib/payPrint";
 import { CateText } from "./CateText";
 import { PrintFoot, PrintHead, type PrintStamp } from "./PrintHead";
 import { PrintInfo } from "./PrintInfo";
@@ -37,7 +37,7 @@ export function ReportPrint(props: PrintStamp & {
 }) {
   const p = props;
   return (
-    <section className="print-doc report-print" aria-hidden="true">
+    <section className={`print-doc report-print${roomy(p.lines.map((l) => [[l.cate1, 10], [l.cate2, 10], [l.remark, 10]]), ROOM.tall) ? " roomy" : ""}`} aria-hidden="true">
       <PrintHead title="완료보고서" sub={`${p.code ? `${p.code} · ` : ""}견적 ${p.lines.length}건`} site={p.site} logo={p.logo} printed={p.printed} unit="원" />
 
       <PrintInfo info={p.info} />
@@ -45,7 +45,7 @@ export function ReportPrint(props: PrintStamp & {
       <h2>견적·실행 내역</h2>
       <table className="rp-lines">
         <thead>
-          <tr><th>대분류</th><th>소분류</th><th>단가</th><th>수량</th><th>일</th><th>견적가</th><th>실행가</th><th>매출이익</th><th className="co">업체명</th><th>비고</th></tr>
+          <tr><th className="l">대분류</th><th className="l">소분류</th><th className="n">단가</th><th className="n">수량</th><th className="n">일</th><th className="n">견적가</th><th className="n">실행가</th><th className="n">매출이익</th><th className="co">업체명</th><th className="l">비고</th></tr>
         </thead>
         <tbody>
           {p.lines.map((l) => (

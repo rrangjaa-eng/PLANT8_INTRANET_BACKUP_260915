@@ -85,7 +85,7 @@ it("47번: 리저브 표는 모두 휴대폰에서 카드가 되고, PO가 제�
   }
   for (const f of ["page.tsx", "bill/[id]/page.tsx"]) {
     const s = files.find(([n]) => n === f)![1];
-    expect(s, f).toMatch(/<td className="m-title"><Link href=\{`\/reserve\/\$\{r\.id\}`\}>\{r\.po_no/);
+    expect(s, f).toMatch(/<td className="l m-title"><Link href=\{`\/reserve\/\$\{r\.id\}`\}>\{r\.po_no/);
     expect(s, f).toMatch(/<td className="n m-money" data-l="잔액"><b className="amt">\{won\(r\.left\)\}<\/b><\/td>/);
     expect(s, f).toMatch(/<td className="m-no"><ReserveState/);
   }

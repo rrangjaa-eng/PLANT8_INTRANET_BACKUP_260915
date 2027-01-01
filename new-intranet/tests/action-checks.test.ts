@@ -535,33 +535,18 @@ describe("같은 전송이 다시 왔을 때", () => {
       else await exec("DELETE FROM app_project_code_seq WHERE prefix = '32'");
     }
   });
-  it("견적 항목 등록·복사: 첫 저장 뒤 프로젝트가 잠겨도 「이미 등록」으로 답한다. 사유 없는 조정 항목은 복사하지 않고 사유를 적으라고 알린다", async (ctx) => {
+  it("견적 항목 등록: 첫 저장 뒤 프로젝트가 잠겨도 「이미 등록」으로 답한다", async (ctx) => {
     if (!up) return ctx.skip();
-    const { addLineRow, copyLine } = await import("@/app/(app)/projects/lineActions");
+    const { addLineRow } = await import("@/app/(app)/projects/lineActions");
     const row = { ...rowIn({ execute: "100", remark: "__다시옴" }), once: crypto.randomUUID() };
     expect(await addLineRow(row)).toMatchObject({ ok: true });
-    const l = (await one<{ num: number }>("SELECT num FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = '__다시옴'", [proNum]))!.num;
-    const cp = { pro_num: proNum, num: l, once: crypto.randomUUID() };
-    const made = await copyLine(cp);
-    expect(made).toMatchObject({ ok: true, num: expect.any(Number), settled: true });
     await exec("UPDATE fone_project SET confirm_admin = 'Y' WHERE pro_num = ?", [proNum]);
     try {
       expect(await addLineRow(row)).toMatchObject({ ok: true, msg: expect.stringMatching(/이미 등록되었습니다/) });
-      // 다시 온 전송에도 복사한 항목의 번호를 돌려준다(「복사한 항목 보기」)
-      expect(await copyLine(cp)).toMatchObject({ ok: true, num: made.num, settled: true, msg: expect.stringMatching(/이미 저장되었습니다.*복사했습니다/) });
     } finally {
       await exec("UPDATE fone_project SET confirm_admin = 'N' WHERE pro_num = ?", [proNum]);
     }
-    expect(await one("SELECT COUNT(*) n FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = '__다시옴'", [proNum])).toEqual({ n: 2 });
-    await exec("UPDATE QUOTATION_LINE SET quo_execute = -100, quo_remark = '' WHERE num = ?", [l]);
-    const refused = await copyLine({ ...cp, once: crypto.randomUUID() });
-    expect(refused).toMatchObject({ ok: false, msg: expect.stringMatching(/사유를 입력해/) });
-    expect(refused.settled).toBeUndefined();
-    // 복사한 항목이 그 뒤 지워졌으면 없는 줄로 가는 링크를 주지 않는다
-    await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [made.num]);
-    const gone = await copyLine(cp);
-    expect(gone).toMatchObject({ ok: true, msg: expect.stringMatching(/그 뒤 삭제되었습니다/) });
-    expect(gone.num).toBeUndefined();
+    expect(await one("SELECT COUNT(*) n FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = '__다시옴'", [proNum])).toEqual({ n: 1 });
   });
 });
 
@@ -1057,13 +1042,6 @@ describe("저장한 뒤 안내를 만들다 DB 가 끊겼을 때", () => {
     const r = await cutAfterSave(() => moved(savePartner(fd)));
     await savePartnerAccount(id, { bank: "KB국민은행", account: "111-22-444", holder: "검사업체" });
     expect(r.msg).toMatch(/^저장했습니다\. 예금주가 비어 있어/);
-  });
-  it("항목을 복사한 뒤 복사본이 남아 있는지 보다 끊겨도 복사 결과를 그대로 답한다(copyLine)", async (ctx) => {
-    if (!up) return ctx.skip();
-    const { copyLine } = await import("@/app/(app)/projects/lineActions");
-    const l = await insertLine(proNum, { ...cat, price: 1000, qty: 1, days: 1, execute: 1000, company: CO, remark: "__복사끊김" }, staff.neo_id, pool());
-    const r = await cutAfterSave(() => copyLine({ pro_num: proNum, num: l, once: crypto.randomUUID() }));
-    expect(r).toMatchObject({ ok: true, settled: true, num: expect.any(Number), msg: expect.stringMatching(/^바로 아래에 복사했습니다/) });
   });
 });
 

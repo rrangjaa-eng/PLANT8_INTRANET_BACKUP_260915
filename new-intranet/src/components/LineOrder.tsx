@@ -1,14 +1,11 @@
 "use client";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { copyLine, moveLine } from "@/app/(app)/projects/lineActions";
-import { lineAnchor } from "@/lib/lineAnchor";
+import { moveLine } from "@/app/(app)/projects/lineActions";
 import { dropAt, edgeScroll, scrollEnds, type Drop } from "@/lib/lineDrag";
 import { moveNote } from "@/lib/lineNotes";
 import { pageZoom } from "@/lib/pageZoom";
-import { LineBoard } from "./LineCells";
 import { useRowAct } from "./RowToasts";
-import { sendDone, sendToken } from "./sendOnce";
 
 /** 끄는 동안 보이는 것: 놓일 자리의 선과 「몇 번째로」. 표 상자(@container)와 「크게 보기」(zoom) 안에서는 화면 좌표가 어긋나므로 body 바로 아래에 그린다 */
 type Drag = { drop: Drop | null; x: number; y: number; line?: { top: number; left: number; width: number } };
@@ -163,28 +160,5 @@ export function LineMove({ pro, num, label, pos, above, below }: { pro: number; 
           <span className="line-drag" style={tipAt(drag.x, drag.y)}>{drag.drop ? `${drag.drop.to}번째로` : "제자리"} · {label}</span>
         </>, document.body)}
     </span>
-  );
-}
-
-/** 저장된 내용을 바로 아래에 복사. sorted: 표를 정렬해 보는 중(복사본이 바로 아래에 보이지 않을 수 있다) */
-export function LineCopy({ pro, num, label, sorted }: { pro: number; num: number; label: string; sorted: boolean }) {
-  const { busy, run } = useRowAct();
-  // 검색해 보는 중이면 복사본이 조건에 맞지 않을 수 있다: 방금 등록한 새 항목처럼 보이게 둔다
-  const { show } = useContext(LineBoard);
-  // 저장이 확인될 때까지 같은 표로 보낸다: 저장됐는데 응답만 끊긴 뒤 다시 누르거나, 화면을 떠났다 와서 눌러도 두 번 복사되지 않는다
-  const kind = `line-copy:${pro}:${num}`;
-  return (
-    <button type="button" className="btn small" disabled={busy} data-wait={busy ? "복사 중" : undefined} aria-label={`${label} 항목 복사`}
-      title={(sorted ? "저장된 내용을 복사합니다. 기본 순서에서는 원본 바로 아래에 놓입니다." : "저장된 내용을 바로 아래에 복사합니다.") + " 사용 중지한 업체는 업체명을 비웁니다"}
-      onClick={() => {
-        const once = sendToken(kind);
-        run(() => copyLine({ pro_num: pro, num, once, sorted }), {
-          job: kind,
-          done: (r) => { sendDone(once, r); if (r.num) show(r.num); },
-          say: (r) => (r.ok && r.num ? { ...r, href: `#${lineAnchor(r.num)}` } : { ok: r.ok, msg: r.msg }),
-        });
-      }}>
-      복사
-    </button>
   );
 }

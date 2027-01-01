@@ -115,6 +115,7 @@ async function view(me: Member, order: readonly string[], on: boolean, q: Record
     <div className="m-page">
       <div className="head">
         <h1>연차</h1>
+        {tabs}
         {((on && !isCeo(me)) || ((starts.length > 0 || due.length > 0) && !start)) && (
           <div className="row-actions">
             {!start && starts.length > 0 && <Link className="btn" href={"/leave/members" + qs({ team, start: 1 })}>시작 입력</Link>}
@@ -123,7 +124,6 @@ async function view(me: Member, order: readonly string[], on: boolean, q: Record
           </div>
         )}
       </div>
-      {tabs}
       {!on && <p className="muted">{LEAVE_CLOSED}</p>}
       {!give && <Flash q={q} />}
       {start ? <StartTable list={starts} today={today} /> : <>
@@ -151,7 +151,7 @@ async function view(me: Member, order: readonly string[], on: boolean, q: Record
                   <td data-l="팀">{roleOf(m).team}</td>
                   <td className="nowrap" data-l="입사일">{b.hire_date ? <>{dotDate(b.hire_date)}{blank && admin && <><br /><Link className="btn mini" href={page} aria-label={`${m.neo_name ?? ""} 남은 연차 입력`}>남은 연차 입력</Link></>}</> : admin && <Link className="btn mini" href={page} aria-label={`${m.neo_name ?? ""} 입사일 입력`}>입사일 입력</Link>}</td>
                   {([["부여", s.granted], ["사용", s.used], ["신청 중", s.waiting]] as const).map(([k, v]) => <td key={k} className="n" data-l={k}>{known && daysText(v)}{known && k === "신청 중" && next.waiting > 0 && <span className="sub">내년 {daysText(next.waiting)}</span>}</td>)}
-                  <td className="n" data-l="남은 연차">{has && <b>{blank ? "입력 전" : daysText(s.left)}</b>}{known && next.used + next.waiting > 0 && <span className="sub">내년 {daysText(next.left)}</span>}</td>
+                  <td className="n rest" data-l="남은 연차">{has && <b>{blank ? "입력 전" : daysText(s.left)}</b>}{known && next.used + next.waiting > 0 && <span className="sub">내년 {daysText(next.left)}</span>}</td>
                   <td className="nowrap" data-l="사용 기한">{ends.map((e, i) => <Fragment key={e.to}>{i > 0 && <br />}{dotDate(e.to)}{ends.length > 1 && `까지 ${daysText(e.q)}`}</Fragment>)}</td>
                   {REST.map((k) => <td key={k} className="n" data-l={k === "병가" ? "병가(무급)" : k}>{daysText(restDays(b, k, year))}</td>)}
                   {admin && (

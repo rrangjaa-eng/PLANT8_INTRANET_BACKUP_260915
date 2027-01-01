@@ -1,5 +1,6 @@
 import { logoOf } from "@/lib/siteLogo";
 import Link from "next/link";
+import { JumpDown } from "@/components/JumpDown";
 import { QuoteCols } from "@/components/QuoteCols";
 import { PopLink } from "@/components/Pop";
 import { requireUser } from "@/lib/session";
@@ -11,7 +12,7 @@ import { won } from "@/lib/money";
 import { lineEditable, lineStateOf, lineTotals, lockedProject, projectLocked } from "@/lib/rules";
 import { linePayments } from "@/lib/repo/payments";
 import { LINE_SORT, listLines } from "@/lib/repo/lines";
-import { SortTh, type SortCtx } from "@/components/SortTh";
+import { SortHead, SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort } from "@/lib/sort";
 
 import { pickableCates } from "@/lib/repo/masters";
@@ -66,6 +67,7 @@ async function quotationView(me: Member, id: number, q: Record<string, string>, 
       />
       <div className="head">
         <h1>견적서 <small className="muted">{p.project_name}</small></h1>
+        {!locked && lines.length > 0 && <JumpDown to="quote-list" text="견적 내역" />}
         <div className="row-actions">
           <PrintButton off={printed.length ? undefined : "인쇄할 견적 항목이 없습니다"} />
           <Link className="btn" href={`/projects/${p.pro_num}/lines`}>실행가·페이먼트 등록</Link>
@@ -86,30 +88,30 @@ async function quotationView(me: Member, id: number, q: Record<string, string>, 
           <QuoteRows cate1={c1} cate2={c2} />
         </ActionForm>
       )}
-      <div className="tbl-wrap tbl-cyan">
+      <div className="tbl-wrap tbl-cyan m-cards" id="quote-list">
         <table className="quote-tbl">
           <QuoteCols />
-          <thead>
-            <tr><SortTh k="cate1" ctx={sc}>대분류</SortTh><SortTh k="cate2" ctx={sc}>소분류</SortTh><SortTh k="price" ctx={sc} className="n">단가</SortTh><SortTh k="qty" ctx={sc} className="n">수량</SortTh><SortTh k="day" ctx={sc} className="n">일</SortTh><SortTh k="expect" ctx={sc} className="n">견적가</SortTh><th>비고</th><SortTh k="status" ctx={sc}>상태</SortTh></tr>
-          </thead>
+          <SortHead ctx={sc}>
+            <tr><SortTh k="cate1" ctx={sc} className="l">대분류</SortTh><SortTh k="cate2" ctx={sc} className="l">소분류</SortTh><SortTh k="price" ctx={sc} className="n">단가</SortTh><SortTh k="qty" ctx={sc} className="n">수량</SortTh><SortTh k="day" ctx={sc} className="n">일</SortTh><SortTh k="expect" ctx={sc} className="n">견적가</SortTh><th className="l">비고</th><SortTh k="status" ctx={sc}>상태</SortTh></tr>
+          </SortHead>
           <tbody>
             {lines.map((l) => {
               const pay = payOf.get(l.num) ?? null;
               return (
               <tr key={l.num}>
-                <td>{l.cate1_name}</td><td>{l.cate2_name}</td>
-                <td className="n">{won(l.quo_price)}</td><td className="n">{won(l.quo_soo)}</td><td className="n">{won(l.quo_day)}</td>
-                <td className="n">{won(l.quo_expect)}</td><td className="wrap">{l.remark_text}</td><td>
+                <td className="l" data-l="대분류">{l.cate1_name}</td><td className="l" data-l="소분류">{l.cate2_name}</td>
+                <td className="n" data-l="단가">{won(l.quo_price)}</td><td className="n few" data-l="수량">{won(l.quo_soo)}</td><td className="n few day" data-l="일">{won(l.quo_day)}</td>
+                <td className="n" data-l="견적가">{won(l.quo_expect)}</td><td className="wrap" data-l="비고">{l.remark_text}</td><td className="m-full" data-l="상태">
                   {lineStateOf(l, pay)}
                   {/* 고치는 화면은 실행가·페이먼트 등록 하나다. 고칠 수 있는 항목만 그 화면의 그 항목으로 바로 간다 */}
-                  {lineEditable(l, p, pay) && <> <a className="btn mini" href={lineHref(p.pro_num, l.num)} aria-label={`${l.cate2_name ?? "항목"} 수정하러 가기`}>수정</a></>}
+                  {lineEditable(l, p, pay) && <> <a className="btn mini keep" href={lineHref(p.pro_num, l.num)} aria-label={`${l.cate2_name ?? "항목"} 수정하러 가기`}>수정</a></>}
                 </td>
               </tr>
               );
             })}
             {!lines.length && <tr><td colSpan={8} className="c muted">등록된 견적 항목이 없습니다.</td></tr>}
           </tbody>
-          <tfoot><tr className="total"><td colSpan={5}>합계</td><td className="n">{won(sum)}</td><td /><td /></tr></tfoot>
+          <tfoot><tr className="total"><td colSpan={5}>합계</td><td className="n" data-l="견적가">{won(sum)}</td><td /><td /></tr></tfoot>
         </table>
       </div>
     </div>

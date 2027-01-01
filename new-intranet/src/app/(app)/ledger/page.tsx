@@ -1,3 +1,4 @@
+import { EventName } from "@/components/EventName";
 import { logoOf } from "@/lib/siteLogo";
 import { ListCols } from "@/components/ListCols";
 import { invoiceItems } from "@/lib/invoices";
@@ -11,6 +12,7 @@ import { isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { PrintFoot, PrintHead } from "@/components/PrintHead";
 import { baseYearOf, ledgerCalc, ledgerStartYear, REASON_ADVANCE_MISSING, REASON_RESERVE_MISSING, REASON_UNEXPLAINED, ledgerTotals, type LedgerCalc, type LedgerTotals } from "@/lib/carryRules";
+import { ROOM, roomy } from "@/lib/payPrint";
 import { listCode, shownName } from "@/lib/projectCode";
 import { basisOf, findForLedger, GAP_SORT, LEDGER_FIND_MAX, MISMATCH_SORT, issuedOutside, ledgerSig, listLedger, type LedgerRow } from "@/lib/repo/ledger";
 import { projectYears } from "@/lib/repo/projects";
@@ -24,7 +26,7 @@ import { addLedger, removeLedger, saveLedgerAll } from "./actions";
 import { josa } from "@/lib/josa";
 import { personName } from "@/lib/personName";
 import { ActionForm } from "@/components/ActionForm";
-import { SortTh, type SortCtx } from "@/components/SortTh";
+import { SortHead, SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortList, sortParams, type SortValue } from "@/lib/sort";
 import { FilterFold } from "@/components/FilterFold";
 
@@ -135,25 +137,29 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
     print ? <th {...p}>{label}</th> : <SortTh k={k} ctx={sc} {...p}>{label}</SortTh>;
   /** 아래 줄 머리글: 위 줄 이름은 화면 읽기 프로그램과 휴대폰 정렬 단추에서만 함께 읽힌다 */
   const of = (grp: string, label: string) => <><span className="sr grp-of">{grp} </span>{label}</>;
-  const head = (print: boolean) => (
-    <thead>
+  const head = (print: boolean) => {
+    const rows = <>
       <tr>
         {th("code", "번호", { rowSpan: 2 }, print)}{th("name", "행사명", { rowSpan: 2, className: "l" }, print)}{th("date", "행사일", { rowSpan: 2 }, print)}
-        <th colSpan={3} className="grp">매출</th><th colSpan={3} className="grp gold">비용</th><th rowSpan={2} className="l">차이가 나는 이유</th>
+        <th colSpan={3} className="grp">매출</th><th colSpan={3} className="grp">비용</th><th rowSpan={2} className="l">차이가 나는 이유</th>
       </tr>
       <tr>
         {th("sysSales", of("매출", "인트라넷"), { className: "n" }, print)}{th("sales", of("매출", "회계 원장"), { className: "n" }, print)}{th("salesDiff", of("매출", "차이"), { className: "n" }, print)}
-        {th("sysCost", of("비용", "인트라넷"), { className: "gold n" }, print)}{th("cost", of("비용", "회계 원장"), { className: "gold n" }, print)}{th("costDiff", of("비용", "차이"), { className: "gold n" }, print)}
+        {th("sysCost", of("비용", "인트라넷"), { className: "n" }, print)}{th("cost", of("비용", "회계 원장"), { className: "n" }, print)}{th("costDiff", of("비용", "차이"), { className: "n" }, print)}
       </tr>
-    </thead>
-  );
+    </>;
+    return print ? <thead>{rows}</thead> : <SortHead ctx={sc}>{rows}</SortHead>;
+  };
+
+  /** 인쇄본의 「차이가 나는 이유」 */
+  const why = (l: (typeof printLines)[number]) => [...l.c.reasons.map((x) => `${x.label} (${x.detail})`), l.r.memo ? `비용: ${l.r.memo}` : ""].filter(Boolean).join(" / ");
 
   return (
     <div className="report has-print ledger m-page">
       {/* 이 화면을 인쇄할 때만 쪽을 A4 가로로. 다른 화면(페이먼트 인쇄 등)은 globals.css 의 A4 세로 그대로 */}
       <style>{LEDGER_PAGE}</style>
       {/* 출력 양식 (A4 가로): 화면에서는 보이지 않고 인쇄할 때만 나온다 */}
-      <section className="print-doc ledger-print" aria-hidden="true">
+      <section className={`print-doc ledger-print${roomy(printLines.map((l) => [[shownName(l.r.project_name), 20], [projectDateLines(l.r.project_date).join(" "), 12], [why(l), 20]]), ROOM.wide) ? " roomy" : ""}`} aria-hidden="true">
         <PrintHead title="회계 원장 대조표" sub={`${year}년 · ${printLines.length}건${search ? ` · 행사명 「${search}」` : ""}`} site={st.siteName} logo={logoOf(st)} printed={printed} unit="원" />
         <table>
           <colgroup><col className="c-code" /><col className="c-name" /><col className="c-date" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col /></colgroup>
@@ -161,10 +167,10 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
           <tbody>
             {printLines.map((l) => (
               <tr key={l.r.pro_num}>
-                <td className="keep">{l.code || "-"}</td><td className="l">{shownName(l.r.project_name)}</td><td className="d">{showDates(l.r.project_date)}</td>
+                <td className="keep">{l.code || "-"}</td><td className="l">{shownName(l.r.project_name)}</td><td className="d">{projectDateLines(l.r.project_date).join(" ")}</td>
                 <td className="n">{won(l.c.sysSales)}</td><td className="n">{amt(l.r.sales)}</td><td className="n">{l.c.salesDiff === null ? "" : signedAmount(l.c.salesDiff)}</td>
                 <td className="n">{won(l.c.sysCost)}</td><td className="n">{amt(l.r.cost)}</td><td className="n">{l.c.costDiff === null ? "" : signedAmount(l.c.costDiff)}</td>
-                <td className="l">{[...l.c.reasons.map((x) => `${x.label} (${x.detail})`), l.r.memo ? `비용: ${l.r.memo}` : ""].filter(Boolean).join(" / ")}</td>
+                <td className="l">{why(l)}</td>
               </tr>
             ))}
             {!printLines.length && <tr><td colSpan={10}>회계 원장 금액을 입력한 프로젝트가 없습니다.</td></tr>}
@@ -177,9 +183,9 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
 
       <div className="head">
         <h1>회계 원장 대조표</h1>
+        {tabs}
         <div className="row-actions"><PrintButton label="출력" off={printLines.length ? undefined : "회계 원장 금액을 입력한 프로젝트가 없어 출력할 것이 없습니다"} /></div>
       </div>
-      {tabs}
       <Flash q={q} />
       <FilterFold on={!!search || !!blank || year !== start}>
       <form className="panel filters" method="get">
@@ -219,8 +225,8 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                     return (
                       <tr key={r.pro_num}>
                         <td className="nowrap code m-no">{code || "-"}</td>
-                        <td className="wrap name m-title">{shownName(r.project_name)}{!c.own && r.proj_year ? <span className="sub">{r.proj_year}년 프로젝트</span> : null}</td>
-                        <td className="nowrap m-date">{showDates(r.project_date)}</td>
+                        <td className="wrap name m-title"><EventName name={r.project_name} />{!c.own && r.proj_year ? <span className="sub">{r.proj_year}년 프로젝트</span> : null}</td>
+                        <td className="nowrap m-date">{projectDateLines(r.project_date).join(" ")}</td>
                         <td className="n" data-l="인트라넷 매출">{won(c.sysSales)}</td><td className="n" data-l="인트라넷 비용">{won(c.sysCost)}</td>
                         <td data-l="회계 원장 매출"><MoneyInput name="sales" form={id} allowNegative size={13} aria-label={`${name} 회계 원장 매출`} /></td>
                         <td data-l="회계 원장 비용"><MoneyInput name="cost" form={id} allowNegative size={13} aria-label={`${name} 회계 원장 비용`} /></td>
@@ -262,7 +268,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
               // key 에 지문: 다른 관리팀이 고친 줄은 칸도 새 값으로 바꾼다. 지문만 새것이 되면 옛 금액이 「내가 고친 것」으로 저장된다
               <tr key={`${l.r.pro_num}-${sigOf(l.r)}`} data-item={`ledger:${l.r.pro_num}`}>
                 <td className="nowrap code m-no">{l.code || "-"}</td>
-                <td className="wrap name m-title"><Link href={`/projects/${l.r.pro_num}/edit`}>{shownName(l.r.project_name)}</Link></td>
+                <td className="wrap name m-title"><Link href={`/projects/${l.r.pro_num}/edit`}><EventName name={l.r.project_name} /></Link></td>
                 <td className="dates m-date">{projectDateLines(l.r.project_date).map((d, i) => <span key={i}>{d}</span>)}</td>
                 <td className="n" data-l="인트라넷 매출"><Sys v={l.c.sysSales} l={l} /></td>
                 <td className="n" data-l="회계 원장 매출">{canEdit ? <><input type="hidden" name="pro" value={l.r.pro_num} form="ledger-all" /><input type="hidden" name={`was_${l.r.pro_num}`} value={sigOf(l.r)} form="ledger-all" /><MoneyInput name={`sales_${l.r.pro_num}`} form="ledger-all" defaultValue={l.r.sales} allowNegative size={13} aria-label={`${shownName(l.r.project_name)} 회계 원장 매출`} /></> : amt(l.r.sales)}</td>
@@ -311,8 +317,7 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
   const sc: SortCtx = { base: "/ledger", params: { tab: "basis", year }, sort };
   return (
     <div className="report ledger m-page">
-      <div className="head"><h1>회계 원장 대조표</h1></div>
-      {tabs}
+      <div className="head"><h1>회계 원장 대조표</h1>{tabs}</div>
       <Flash q={q} />
       <form className="panel filters" method="get">
         <input type="hidden" name="tab" value="basis" />
@@ -340,12 +345,12 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
             <div className="tbl-wrap m-cards">
               <table className="cols-mismatch">
                 <ListCols of="mismatch" />
-                <thead><tr><SortTh k="m_code" ctx={sc}>번호</SortTh><SortTh k="m_name" ctx={sc} className="l">행사명</SortTh><SortTh k="m_lines" ctx={sc} className="n">계산서 항목 금액의 합</SortTh><SortTh k="m_total" ctx={sc} className="n">예전 인트라넷 합계 칸</SortTh><SortTh k="m_diff" ctx={sc} className="n">차이</SortTh></tr></thead>
+                <SortHead ctx={sc}><tr><SortTh k="m_code" ctx={sc}>번호</SortTh><SortTh k="m_name" ctx={sc} className="l">행사명</SortTh><SortTh k="m_lines" ctx={sc} className="n">계산서 항목 금액의 합</SortTh><SortTh k="m_total" ctx={sc} className="n">예전 인트라넷 합계 칸</SortTh><SortTh k="m_diff" ctx={sc} className="n">차이</SortTh></tr></SortHead>
                 <tbody>
                   {mismatches.map((m) => (
                     <tr key={m.pro_num}>
                       <td className="nowrap code m-no">{listCode(m.name).code || "-"}</td>
-                      <td className="wrap name m-title"><Link href={`/projects/${m.pro_num}/edit`}>{shownName(m.name)}</Link></td>
+                      <td className="wrap name m-title"><Link href={`/projects/${m.pro_num}/edit`}><EventName name={m.name} /></Link></td>
                       <td className="n" data-l="계산서 항목 금액의 합">{won(m.lines)}</td><td className="n" data-l="예전 인트라넷 합계 칸">{won(m.total)}</td>
                       <td className={m.diff < 0 ? "n minus" : "n plus"} data-l="차이">{signedAmount(m.diff)}</td>
                     </tr>
@@ -361,12 +366,12 @@ async function BasisTab({ year, years, tabs, q }: { year: number; years: string[
       <div className="tbl-wrap m-cards">
         <table className="basis-gaps cols-gaps">
           <ListCols of="gaps" />
-          <thead><tr><SortTh k="code" ctx={sc}>번호</SortTh><SortTh k="name" ctx={sc} className="l">행사명</SortTh><SortTh k="year" ctx={sc}>프로젝트 해</SortTh><SortTh k="kind" ctx={sc}>구분</SortTh><SortTh k="issued" ctx={sc} className="l">계산서 (발행일 금액)</SortTh><SortTh k="effect" ctx={sc} className="n">차이에 미치는 금액</SortTh></tr></thead>
+          <SortHead ctx={sc}><tr><SortTh k="code" ctx={sc}>번호</SortTh><SortTh k="name" ctx={sc} className="l">행사명</SortTh><SortTh k="year" ctx={sc}>프로젝트 해</SortTh><SortTh k="kind" ctx={sc}>구분</SortTh><SortTh k="issued" ctx={sc} className="l">계산서 (발행일 금액)</SortTh><SortTh k="effect" ctx={sc} className="n">차이에 미치는 금액</SortTh></tr></SortHead>
           <tbody>
             {gaps.map((g) => (
               <tr key={`${g.pro_num}-${g.label}`}>
                 <td className="nowrap code m-no">{listCode(g.name).code || "-"}</td>
-                <td className="wrap name m-title"><Link href={`/projects/${g.pro_num}/edit`}>{shownName(g.name)}</Link></td>
+                <td className="wrap name m-title"><Link href={`/projects/${g.pro_num}/edit`}><EventName name={g.name} /></Link></td>
                 <td className="nowrap" data-l="프로젝트 해">{g.projYear ?? "-"}</td>
                 <td className="nowrap" data-l="구분"><span className="chip info">{g.label}</span></td>
                 <td className="wrap l m-full" data-l="계산서 (발행일 금액)">{g.detail}</td>

@@ -5,13 +5,12 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
-import { exec, one, pool, rows, tx } from "@/lib/db";
+import { exec, one, pool, rows } from "@/lib/db";
 import { cardLineSql, countInput, lineAmounts, lineExpectSql, lineSumSql, lineTotals, previewAmounts } from "@/lib/rules";
 import { baseYearOf } from "@/lib/carryRules";
 import { baseYearSql } from "@/lib/repo/extraTables";
 import { yearOfDate, yearOfDateSql } from "@/lib/dates";
 import { copyProject } from "@/lib/repo/projects";
-import { copyLines } from "@/lib/repo/lines";
 import { setCateOff, setPartnerOff } from "@/lib/repo/masters";
 import { intOf } from "@/lib/form";
 
@@ -104,11 +103,6 @@ describe("JS·SQL 짝 (로컬 DB)", () => {
       const cos = async (n: number) => (await rows<{ c: string }>("SELECT quo_company c FROM QUOTATION_LINE WHERE pro_num = ? ORDER BY num", [n])).map((x) => x.c);
       expect(await cos(r.id)).toEqual(["", "__t사용업체", "__t없는업체"]);
       expect((await cos(src))[0].trim()).toBe("__t중지업체");
-      // 항목 하나만 복사할 때도 같다
-      const [first] = await rows<{ num: number }>("SELECT num FROM QUOTATION_LINE WHERE pro_num = ? ORDER BY num", [src]);
-      const single = await tx((c) => copyLines({ pro: src, num: first.num }, src, "__tester", "2026-12-01 00:00:00", c));
-      expect([single.count, single.stoppedPartners, single.stoppedCates]).toEqual([1, ["__t중지업체"], []]);
-      expect((await cos(src)).map((x) => x.trim())).toEqual(["__t중지업체", "__t사용업체", "__t없는업체", ""]);
     } finally {
       await exec("DELETE FROM app_partner_info WHERE partner_num IN (?, ?)", [off, on]);
       await exec("DELETE FROM fone_partners WHERE num IN (?, ?)", [off, on]);

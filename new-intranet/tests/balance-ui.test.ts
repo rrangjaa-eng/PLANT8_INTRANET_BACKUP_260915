@@ -119,7 +119,7 @@ describe("좁은 PC 결재 차례 한 칸", () => {
     const page = read("src/app/(app)/projects/page.tsx");
     expect(page.match(/className="c m-step[^"]*step-all"/g)?.length).toBe(4);
     expect(page).toMatch(/className="c step-now"/);
-    expect(read("src/app/globals.css")).toContain(`@container list (width < ${BREAKPOINTS.stepOneRoom}px) {\n  .m-projects .step-all { display: none; }`);
+    expect(read("src/app/globals.css")).toContain(`@container list (width > 0px) {\n  .m-projects .step-all { display: none; }`);
   });
 });
 

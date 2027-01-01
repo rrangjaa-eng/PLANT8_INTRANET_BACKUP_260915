@@ -5,7 +5,7 @@
  * 표에 칸을 더하거나 빼면 여기와 CSS 폭을 같이 고친다(tests/list-cols-1229.test.ts 가 본다).
  */
 export const LIST_COLS = {
-  projects: ["no", "client", "date", "name", "team", "writer", "amt", "amt", "amt", "amt", "rate", "step", "step", "step", "step", "now", "go", "del"],
+  projects: ["no", "client", "date", "name", "team", "amt", "amt", "amt", "amt", "rate", "step", "step", "step", "step", "now", "go", "del"],
   payments: ["no", "name", "co", "date", "date", "amt", "date", "due", "writer", "step", "step", "step", "del"],
   cards: ["no", "kind", "cate", "cate2", "used", "co", "card", "writer", "writer", "date", "name", "amt", "memo", "del"],
   carry: ["no", "name", "date", "amt", "amt", "amt", "why", "amt", "acts"],
@@ -35,20 +35,24 @@ export const LIST_COLS = {
   leavelots: ["date", "kind", "days", "date", "why", "by", "why"],
   // 사용촉진의 보낸 문서
   leavedocs: ["who", "team", "name", "sent", "got", "plan", "next", "act"],
+  // 실행가·페이먼트 등록
+  lines: ["pick", "cate", "cate2", "price", "few", "day", "sum", "exe", "gain", "co", "memo", "acts", "pay"],
 } as const;
 export type ListName = keyof typeof LIST_COLS;
 
 /** 인쇄 때 칸째 빠지는 것(.print-drop)은 폭 정의도 함께 뺀다 */
 const DROP: Partial<Record<ListName, readonly string[]>> = { projects: ["go", "del"], payments: ["del"], cards: ["del"], inpro: ["go"], draftpay: ["act"] };
-/** 프로젝트 승인 4칸과 「결재 차례」 한 칸은 표가 놓인 자리의 폭에 따라 한쪽만 보인다. 폭 정의도 같이 숨긴다 */
+/** 프로젝트 승인은 PC 화면에서 「결재 차례」 한 칸, 휴대폰과 인쇄에서 4칸이다. 폭 정의도 같이 숨긴다 */
 const SWAP: Record<string, string> = { step: "step-all", now: "step-now" };
 
-/** 표 바로 안 첫머리에 넣는다: <table className="cols-projects"><ListCols of="projects" />. skip: 그 화면에서 그리지 않는 칸 */
-export function ListCols({ of, skip = [] }: { of: ListName; skip?: readonly string[] }) {
+/** 표 바로 안 첫머리에 넣는다: <table className="cols-projects"><ListCols of="projects" />. skip: 그 화면에서 그리지 않는 칸.
+ *  own: 결재 칸(step) 셋 가운데 보는 사람이 결재하는 칸. 승인·반려가 나란히 들게 조금 넓다(.c-own). 그 쪽에 단추가 있는지가 아니라 사람으로 정해, 쪽을 넘겨도 폭이 같다 */
+export function ListCols({ of, skip = [], own = [] }: { of: ListName; skip?: readonly string[]; own?: readonly boolean[] }) {
+  const firstStep = (LIST_COLS[of] as readonly string[]).indexOf("step");
   return (
     <colgroup className="list-cols">
       {LIST_COLS[of].filter((k) => !skip.includes(k)).map((k, i) => (
-        <col key={i} className={[`c-${k}`, of === "projects" ? SWAP[k] : "", DROP[of]?.includes(k) ? "print-drop" : ""].filter(Boolean).join(" ")} />
+        <col key={i} className={[`c-${k}`, k === "step" && own[i - firstStep] ? "c-own" : "", of === "projects" ? SWAP[k] : "", DROP[of]?.includes(k) ? "print-drop" : ""].filter(Boolean).join(" ")} />
       ))}
     </colgroup>
   );

@@ -291,8 +291,6 @@ export type Reply = {
   settled?: boolean;
   /** 처음 것은 저장됐고 이번 내용은 그것과 달라 저장하지 않았다. 화면이 하나 더 등록할지 묻는다(useAsk) */
   changed?: boolean;
-  /** 만든 자료의 번호(복사한 항목으로 가는 링크). 다시 온 전송에도 첫 저장의 것을 돌려준다 */
-  num?: number;
   /** 항목의 순서를 옮긴 저장: 옮기기 전·후 몇 번째인가(1부터). 같으면 이미 그쪽에 있어 옮기지 않았다 */
   moved?: Moved;
 };
@@ -306,7 +304,7 @@ export async function reply<T extends Reply = Reply>(values: unknown[], fn: () =
       const out = await fn();
       done(out.ok ? "됨" : "거절");
       onceLeftover();
-      if (out.ok) await noteMade(out.href, out.msg, out.num);
+      if (out.ok) await noteMade(out.href, out.msg);
       return settle(out);
     } catch (e) {
       unstable_rethrow(e);
@@ -315,7 +313,7 @@ export async function reply<T extends Reply = Reply>(values: unknown[], fn: () =
       if (saved) {
         logError("action", "항목을 저장한 뒤 처리 실패", e, { path: await comingFrom("") });
         const made = keptResult();
-        return settle({ ...saved, href: made?.url, num: made?.num });
+        return settle({ ...saved, href: made?.url });
       }
       if (e instanceof DuplicateSubmit || e instanceof FormError) done("거절");
       if (e instanceof DuplicateSubmit)
@@ -375,17 +373,17 @@ function onceLeftover() {
 }
 
 /** 이번 요청에서 적힌 표에 첫 저장의 결과를 적는다(저장과 함께 적어야 하는 것은 once.keepResult): 만든 자료로 가는 주소와 안내 글(번호·빠진 것 등은 다시 보낸 사람에게도 알려야 한다) */
-async function noteMade(url: string | undefined, msg: string, num?: number) {
+async function noteMade(url: string | undefined, msg: string) {
   const t = writtenToken();
   if (!t || (url && !url.startsWith("/"))) return;
   try {
-    await exec(MADE_SQL, [...madeParams({ msg, url, num }), t]);
+    await exec(MADE_SQL, [...madeParams({ msg, url }), t]);
   } catch (e) {
     logError("once", "첫 저장의 결과를 기록하지 못함", e);
   }
 }
-type Made = { made_url: string | null; made_msg: string | null; body_sig: string | null; made_ref: string | null };
-const madeOf = (token: string) => one<Made>("SELECT made_url, made_msg, body_sig, made_ref FROM app_submit_token WHERE token = ?", [token]);
+type Made = { made_url: string | null; made_msg: string | null; body_sig: string | null };
+const madeOf = (token: string) => one<Made>("SELECT made_url, made_msg, body_sig FROM app_submit_token WHERE token = ?", [token]);
 /** 첫 전송과 보낸 내용이 다른가. 예전 줄(지문 없음)은 모르므로 같다고 본다: 그때의 안내(AGAIN)가 「고친 내용이 있으면 다시 고쳐 달라」고 함께 적는다 */
 const isChanged = (m: Made | undefined) => !!m?.body_sig && !!heldSig() && m.body_sig !== heldSig();
 /** 같은 표가 다시 왔을 때의 안내. 첫 저장의 안내 글을 알면 이어 붙인다 */
@@ -408,7 +406,7 @@ async function againTo(token: string, back: string, single: boolean) {
 /** againTo 의 그 자리 저장(reply) 판 */
 async function againReply(token: string): Promise<Reply> {
   const m = await madeOf(token), msg = againMsg(m), changed = isChanged(m);
-  return { ok: !changed, msg, settled: true, ...(changed ? { changed } : {}), href: m?.made_url ? withMsg(m.made_url, msg, changed ? "error" : "msg") : undefined, num: Number(m?.made_ref) || undefined };
+  return { ok: !changed, msg, settled: true, ...(changed ? { changed } : {}), href: m?.made_url ? withMsg(m.made_url, msg, changed ? "error" : "msg") : undefined };
 }
 
 /**

@@ -56,13 +56,3 @@ export async function moveBeside(proNum: number, num: number, by: -1 | 1, beside
   await writeOrder(proNum, nums, c);
   return { from: i + 1, to: at + 1 };
 }
-
-/** 새 항목(made)을 다른 항목(num) 바로 아래에 놓는다. 돌려주는 값: 놓은 자리(1부터) */
-export async function placeAfter(proNum: number, num: number, made: number, c: Db): Promise<number> {
-  const nums = (await orderedNums(proNum, c)).filter((n) => n !== made);
-  const i = nums.indexOf(num);
-  const at = i < 0 ? nums.length : i + 1;
-  nums.splice(at, 0, made);
-  await writeOrder(proNum, nums, c);
-  return at + 1;
-}

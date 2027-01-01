@@ -1,13 +1,13 @@
 /** 실행가 화면의 결과 안내를 합치는 규칙. 화면(components/RowToasts)과 떼어 두어 시험이 바로 부른다 */
 /** notes: 꼭 볼 안내(팀장 승인을 풂 등). 사람이 닫을 때까지 남는다. quiet: 눈에는 안 보이고 화면 읽기에만 알리는 결과(순서 옮김) */
-export type Toast = { ok: boolean; msg: string; notes: string[]; href?: string; quiet?: boolean };
+export type Toast = { ok: boolean; msg: string; notes: string[]; quiet?: boolean };
 export const NO_TOAST: Toast = { ok: true, msg: "", notes: [] };
 
 /**
  * 새 결과를 앞 안내에 합친다: 결과 한 줄은 새것으로 바꾸고, 꼭 볼 안내는 쌓는다(같은 말은 한 번만).
  * must: 꼭 볼 안내 문장(팀장 승인을 풂). rest: 첫 문장 뒤가 모두 꼭 볼 안내인 저장(항목 수정: 묶인 페이먼트를 다시 저장하라는 안내)
  */
-export function nextToast(prev: Toast, r: { ok: boolean; msg: string; href?: string; quiet?: boolean }, must = "", rest = false): Toast {
+export function nextToast(prev: Toast, r: { ok: boolean; msg: string; quiet?: boolean }, must = "", rest = false): Toast {
   const notes = [...prev.notes];
   const keep = (s: string) => { if (s && !notes.includes(s)) notes.push(s); };
   let msg = r.msg.trim();
@@ -23,7 +23,7 @@ export function nextToast(prev: Toast, r: { ok: boolean; msg: string; href?: str
       msg = msg.slice(0, cut + 1);
     }
   }
-  return { ok: r.ok, msg, notes, href: r.href, quiet: r.quiet };
+  return { ok: r.ok, msg, notes, quiet: r.quiet };
 }
 
 /** 항목을 옮긴 결과. from·to: 옮기기 전·후 몇 번째인가(1부터). 같으면 이미 그쪽에 있어 옮기지 않았다 */

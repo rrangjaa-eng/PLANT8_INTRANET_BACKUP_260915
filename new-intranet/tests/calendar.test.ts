@@ -391,8 +391,9 @@ describe("저장", () => {
   });
 });
 
-it("휴대폰의 가는 막대도 종류마다 진한 색을 따로 정한다(PC의 옅은 바탕을 그대로 쓰면 거의 안 보인다)", () => {
-  const css = readFileSync("src/app/globals.css", "utf8"), kinds = [...new Set([...css.matchAll(/^\.(cal-(?:pro|add|note|dim|leave|home|plan))\b[^{]*\{[^}]*background/gm)].map((m) => m[1]))];
-  expect(kinds).toContain("cal-home");
-  for (const k of kinds) expect(css, k).toMatch(new RegExp(`^  \\.cal-ev\\.${k} \\{`, "m"));
+it("작거나 가는 표시(휴대폰의 막대·글 앞의 네모)에 쓰는 진한 색을 종류마다 정한다(PC의 옅은 바탕을 그대로 쓰면 거의 안 보인다)", () => {
+  const css = readFileSync("src/app/globals.css", "utf8"), mark = (k: string) => new RegExp(`^(?:\\.cal-pro, )?\\.${k}[ ,][^{]*\\{[^}]*--mark: `, "m");
+  for (const k of ["cal-pro", "cal-add", "cal-note", "cal-dim", "cal-leave", "cal-home"]) expect(css, k).toMatch(mark(k));
+  expect(css).toMatch(/^  \.cal-ev \{ height: 5px;[^}]*background: var\(--mark\); \}/m);
+  expect(css).toContain("--leave-bar: #a9c9bd;"); // 행사와 밝기로 갈린다(01-01 사용자 결정)
 });

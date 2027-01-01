@@ -42,6 +42,7 @@ export default async function LeavePaperPage({ params, searchParams }: { params:
   return (
     <div className={`report m-page${doc ? " has-print" : ""}`}>
       <div className="head"><h1>{plan ? PLAN_TITLE : PAPER_TITLE[p.step]}</h1>
+        {p.step === 1 && p.plan_at && <SegTabs><Link href={at} aria-current={plan ? undefined : "page"}>촉구서<LinkWait /></Link><Link href={`${at}?doc=plan`} aria-current={plan ? "page" : undefined}>사용계획서<LinkWait /></Link></SegTabs>}
         <span className="row-actions">
           <Link className="btn" href={mine ? "/leave" : `/leave/promo?view=${p.id}`}>목록<LinkWait /></Link>
           {doc && <PrintButton label="출력" />}
@@ -49,7 +50,6 @@ export default async function LeavePaperPage({ params, searchParams }: { params:
           {!plan && write && gotDate(p) && <Link className="btn primary" href={`${at}?doc=plan`}>{p.plan_at ? "날짜 변경" : `${PLAN_TITLE} 작성`}<LinkWait /></Link>}
         </span>
       </div>
-      {p.step === 1 && p.plan_at && <SegTabs><Link href={at} aria-current={plan ? undefined : "page"}>촉구서<LinkWait /></Link><Link href={`${at}?doc=plan`} aria-current={plan ? "page" : undefined}>사용계획서<LinkWait /></Link></SegTabs>}
       <Flash q={q} />
       {mine && asks.length > 0 && <div className="panel"><AskDays asks={asks} /></div>}
       {plan && write && (

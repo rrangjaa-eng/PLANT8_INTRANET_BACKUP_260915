@@ -11,6 +11,7 @@ const ROOT = path.resolve(__dirname, "../src");
 const ALLOW: [RegExp, string][] = [
   [/title=\{l\.company(_text)? \|\| undefined\}/, "말줄임된 업체명 전체"],
   [/title=\{\(p\.com_name \?\? ""\)\.trim\(\) \|\| undefined\}/, "말줄임된 업체명 전체"],
+  [/className="co" title=\{v\.company \|\| undefined\}/, "적는 칸에서 잘린 업체명 전체"],
   [/title=\{p\.writeid \?\? undefined\}/, "등록자 아이디(이름이 보인다)"],
   [/title=\{rule\.formula\}/, "세액 계산식(금액이 보인다)"],
   [/className="who" title=\{who\}/, "로그인한 사람(PC 는 글자 그대로 보이고, 휴대폰은 「전체」 메뉴 맨 위에 보인다)"],

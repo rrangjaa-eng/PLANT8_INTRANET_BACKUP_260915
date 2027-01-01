@@ -1,8 +1,8 @@
 /**
- * 주소 끝의 #자리로 가리킨 항목 줄로 옮겨 가기(HashRow). 줄이 아직 없거나 숨어 있으면(복사 직후 새 내용을 받는 중, 검색 조건에 맞지 않는 줄) 기억해 두었다가 줄이 생기면 옮긴다.
+ * 주소 끝의 #자리로 가리킨 항목 줄로 옮겨 가기(HashRow). 줄이 아직 없거나 숨어 있으면(새 내용을 받는 중, 검색 조건에 맞지 않는 줄) 기억해 두었다가 줄이 생기면 옮긴다.
  * 주소를 다시 읽지 않고 기억한다: 화면을 새로 받으면 Next 가 주소를 #자리 없는 것으로 되돌린다.
  */
-export function rowAt(hash: string): HTMLElement | null {
+function rowAt(hash: string): HTMLElement | null {
   const row = document.getElementById(decodeURIComponent(hash.slice(1)));
   return row?.tagName === "TR" && !row.hidden ? row : null;
 }
