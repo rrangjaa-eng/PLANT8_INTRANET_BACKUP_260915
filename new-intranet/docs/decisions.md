@@ -657,12 +657,12 @@
 | 2026-12-28 | 불편-29 | 직원 여러 명을 잡는 저장은 누른 사람까지 모아 직원 번호 순으로 잡는다. 예전 인트라넷에서 다시 결재한 건은 적어 둔 결재 팀을 지운다 | src/lib/repo/members.ts, scripts/syncMerge.ts |
 | 2026-12-28 | 결정 | 대표는 지급예정일 당일부터 페이먼트를 반려할 수 없다(rules.payoutPassed). 지급예정일을 지급한 날로 보고 「지급 완료」 칸은 만들지 않는다. 아직 보내지 않았으면 관리팀이 지급예정일을 뒤로 고친 뒤 반려한다. 예정일 전 반려는 날짜가 지워진다고 확인 창에서 알린다 | src/lib/rules.ts, (app)/payments/actions.ts, src/components/PaymentButtons.tsx |
 | 2026-12-28 | 결정 | 대표가 올린 페이먼트도 관리팀이 확인한다. 관리팀이 승인하면 대표 단계까지 끝난다. 대표가 직접 쓰고 직접 승인요청한 것만 그렇다(rules.ownPaymentRule.ceoAfterAdmin). 자동으로 끝난 단계는 결재 기록에 자동 통과로 남긴다 | src/lib/rules.ts, src/lib/repo/payments.ts |
-| 2026-12-28 | 결정 | 결재할 것이 생긴 것은 인트라넷 메뉴 「결재 대기」 건수로만 알린다(메일·카카오톡 없음). 건수는 결재 대기 화면과 같은 조회(repo/awaiting.ts)로 센다 | src/lib/repo/awaiting.ts, (app)/inbox/count/route.ts, src/components/Awaiting.tsx |
+| 2026-12-28 | 결정 | 결재할 것이 생긴 것은 인트라넷 메뉴 「결재 대기」 건수로만 알린다(메일·카카오톡 없음). 건수는 결재 대기 화면과 같은 조회(repo/todo.ts)로 센다 | src/lib/repo/todo.ts, (app)/inbox/count/route.ts, src/components/Awaiting.tsx |
 | 2026-12-28 | 여러 명 8번, 요청 | 프로젝트도 승인할 차례인 팀장·관리팀·대표가 사유를 골라 반려한다. 승인 칸 넷을 모두 풀고 결재 기록에 사유를 남긴다. 목록·수정 화면에 「반려」와 사유가 보인다(마지막 결재 기록으로 판단해 새 칸을 두지 않음). 반려 메일은 지금처럼 페이먼트만 | src/lib/rules.ts, src/lib/repo/projects.ts, src/components/ProjectApprove.tsx |
 | 2026-12-28 | 여러 명 74번, 요청 | 등록자는 다른 사람이 승인하기 전까지 「요청 취소」로 임시저장 상태로 되돌린다. 자기 단계의 자동 통과는 다른 사람의 승인으로 보지 않는다 | src/lib/rules.ts canCancelRequest |
 | 2026-12-28 | 여러 명 11번, 요청 | 반려할 때의 페이먼트 내용을 app_payment_reject 에 남겨, 다시 올라오면 결재 화면이 「반려 뒤 바뀐 것」을 전·후로 보인다. 결재가 끝나면 지운다. 전환 때 비운다 | sql/082_payment_reject.sql, src/lib/repo/paymentReject.ts |
 | 2026-12-28 | 여러 명 6·14번, 요청 | 결재 화면이 업체 계좌가 최근 30일 안에 바뀐 것(바꾼 사람·날, 계좌번호는 끝 4자리)을 알린다. ~~같은 업체·금액의 다른 페이먼트도 알리고 볼 수 없는 건은 건수만 보인다~~(2026-12-29 없앰). 승인을 막지는 않는다 | src/lib/repo/paymentSigns.ts |
-| 2026-12-28 | 여러 명 9·10·18번, 요청 | 결재 대기는 오래 기다린 것부터(한도 100건 그대로), 승인요청한 날과 며칠째인지 보인다. 관리팀에게는 팀장 승인이 완료된 것을 위로. 목록의 「대기」를 누르면 지금 누구 차례이고 며칠째인지 보인다 | src/lib/repo/awaiting.ts, src/components/Turn.tsx |
+| 2026-12-28 | 여러 명 9·10·18번, 요청 | 결재 대기는 오래 기다린 것부터(한도 100건 그대로), 승인요청한 날과 며칠째인지 보인다. 관리팀에게는 팀장 승인이 완료된 것을 위로. 목록의 「대기」를 누르면 지금 누구 차례이고 며칠째인지 보인다 | src/lib/repo/todo.ts, src/components/Turn.tsx |
 | 2026-12-28 | 여러 명 23·24·25번, 요청 | 페이먼트 목록의 처음 조건은 「올해 + 미완료 건」(결재나 지급이 끝나지 않은 것은 해와 상관없이). 지급예정일 기간 검색과 합계, ~~여러 건 지급예정일 한 번에 저장~~(2026-12-29 없앰), 바뀐 날짜 표시를 둔다 | (app)/payments/page.tsx, src/lib/repo/payments.ts |
 | 2026-12-28 | 여러 명 77·78번, 요청 | ~~PC에서도 결재할 것이 있으면 로그인 뒤 결재 대기를 먼저 연다.~~(2026-12-30 결정이 대신함) 직원의 결재 대기에는 돌아온 건과 결재 중인 내 건을 보인다 | (app)/inbox/page.tsx |
 | 2026-12-28 | 여러 명 65번, 요청 | 목록은 화면이 쓰는 칸만 읽는다 | src/lib/repo/payments.ts, src/lib/repo/projects.ts |
@@ -1109,3 +1109,40 @@
 | 2027-01-01 | 새 디자인, 결정 | 같은 화면 안의 자리(#)로 가는 링크는 방문 기록에 남기지 않는다. 브라우저가 남긴 기록에는 Next의 표시가 없어, 다른 화면에서 뒤로 오면 주소만 바뀌었다 | src/components/rowArrival.ts, src/components/InputGuard.tsx |
 | 2027-01-01 | 새 디자인, 결정 | 진한 메뉴의 로고는 어두운 색을 밝게 바꿔도 그림 속이 달라지지 않을 때만 밝게 바꾼다. 달라지면 색은 두고 흰 판에 올린다(로그인·인쇄물에서 보이는 모습과 같다). 근원: 로고의 종류를 짐작하거나 점수로 견주어, 꼴이 달라질 때마다 글자가 묻혔다. 밝은 로고를 만드는 법을 바꾸면 주소의 차례 번호(LIGHT_VER)를 올린다 | src/lib/repo/logoLight.ts, src/lib/siteLogo.ts, tests/ink-green.test.ts |
 | 2027-01-01 | 새 디자인, 결정 | 사용설명서는 글 원본만 새 화면에 맞추고, 나눠 주는 PDF는 제안서 2~5차까지 끝난 뒤 그림과 함께 한 번에 다시 만든다(사용자가 승인한 순서) | manuals/src/easy.py, manuals/src/gen.py |
+| 2027-01-01 | 제안서 2~5차, 사용자 카드 답 | 메뉴 숫자는 「둘 다 보이기」: 결재하지 않는 직원의 「결재·일정」에는 반려된 내 건, 「연차」에는 관리팀이 부여·발송·확인할 수와 직원이 받고 확인하지 않은 문서 수를 센다. 결재하는 사람의 숫자는 그대로다(2026-12-31 「결재할 것만 센다」를 바꿈). 「내가 할 일」은 todo.ts 한 곳에서 고른다. 근원은 화면마다 따로 고른 것 | src/lib/repo/todo.ts, src/components/Awaiting.tsx, tests/todo.test.ts |
+| 2027-01-01 | 제안서 2~5차, 결정 | 등록자가 처리할 수 없게 된 반려·승인요청 전 건은 관리팀에게 모두, 팀장에게 자기 팀 것이 보인다. 5건까지 보이고 「모두 보기」로 연다. 대신할 수 있는 사람의 범위는 그대로다 | src/lib/repo/todo.ts, src/app/(app)/inbox/load.ts |
+| 2027-01-01 | 제안서 2~5차, 수정 | 법인카드 내역은 등록할 수 있는 동안 등록한 사람이 수정·삭제도 한다. 팀장 승인 뒤면 승인이 해제된다(2026-12-28 「등록하면 승인 해제」를 수정·삭제까지) | src/lib/canDo.ts, src/lib/repo/cards.ts, tests/can-do.test.ts |
+| 2027-01-01 | 제안서 2~5차, 결정 | 프로젝트 승인요청은 아무도 승인하기 전까지 요청한 사람이 「요청 취소」로 거둔다(페이먼트와 같게). 행사일을 끝나지 않은 날로 바꾸면 요청도 취소된다 | src/lib/repo/projects.ts, tests/can-do.test.ts |
+| 2027-01-01 | 제안서 2~5차, 결정 | 왼쪽 메뉴는 고른 적이 없으면 1200px 미만에서만 접는다(1500에서 낮춤) | src/lib/breakpoints.ts |
+| 2027-01-01 | 제안서 2~5차, 결정 | 실행가를 하나도 입력하지 않은 수익률은 모든 화면과 엑셀에서 「—」로 보인다. 100%로 보이면 다 남는 행사로 읽혔다 | src/lib/rules.ts |
+| 2027-01-01 | G-01(근원 8) | 페이먼트마다 업체 등록 번호를 따로 적는다(app_payment_partner, sql/127). 적힌 업체명은 바꾸지 않는다. 계좌 견주기와 업체 삭제 확인은 번호로 찾은 지금 업체로 한다. 예전 자료는 이름이 정확히 한 업체와 맞는 것만 잇고, 가져오기 회차 끝마다 다시 맞춘다 | src/lib/repo/paymentPartner.ts, scripts/sync-job.ts, scripts/migrate.ts |
+| 2027-01-01 | F-04(근원 9), 사용자 결정 | 2026-12-17 「잠긴 프로젝트의 조정은 관리팀만 넣는다」의 예외: 완료 승인된 프로젝트의 페이먼트가 실행가와 다른 금액으로 대표 승인까지 끝나면 차이를 조정 항목으로 자동으로 넣는다(사유 「P.NO 15 금액 정정」). 공급가와 견주고, 그 P.NO의 조정이 이미 있으면 남는 차이만 넣는다. 수익률 변화는 표시하지 않는다 | src/lib/repo/paymentAdjust.ts, src/lib/repo/projects.ts |
+| 2027-01-01 | 근원 10 | 빠뜨린 값과 이상한 값의 기준은 oddValues.ts 한 곳에 둔다. 막는 것: 세금 구분 미선택, 발행일 없는 계산서 금액(이미 저장된 것은 그대로), 클라이언트 코드의 영문·숫자·_·- 밖 글자(예전 코드는 그대로). 한 번 묻는 것: 지급액이 공급가의 절반보다 작거나 1.5배보다 큰 세금 계산식, 올해와 2년 넘게 차이 나는 행사일 | src/lib/oddValues.ts |
+| 2027-01-01 | B-05 | 지급예정일 없는 관리팀 승인은 막지 않고 한 번 묻는다(「날짜 저장하고 승인」「나중에 정하기」) | src/lib/oddValues.ts, src/app/(app)/payments/actions.ts |
+| 2027-01-01 | B-16 | 세금 계산식을 바꿔도 이미 올린 페이먼트의 금액은 바꾸지 않는다. 결재가 끝나지 않은 건에만 지금 계산식의 금액을 알린다 | src/lib/oddValues.ts |
+| 2027-01-01 | A-02 | 견적 항목이 없는 프로젝트는 승인요청할 수 없다. 실행가 미입력과 페이먼트 미등록은 막지 않고 건수만 보인다 | src/lib/repo/projects.ts |
+| 2027-01-01 | E-04 | 저장 결과 안내(msg·error)는 서버가 서명(sig)한 글만 보인다. 서명은 withMsg·qs 가 붙이고 sp 가 본다. 화면은 주소를 sp 로만 읽는다 | src/lib/flashSign.ts, src/lib/form.ts, tests/flash-sign.test.ts |
+| 2027-01-01 | E-05 | 브라우저에서 깨진 화면은 오류 이름·번호·주소(「?」 앞)만 INFO 로 적는다. 로그인한 직원만, 10분에 5건. 누구인지와 메시지는 적지 않고 경보도 보내지 않는다 | src/lib/browserError.ts, tests/browser-error.test.ts |
+| 2027-01-01 | D-01 | 통합 검색의 프로젝트는 낱말마다 행사명·클라이언트·담당자·PO 번호·장소 가운데 하나에 있으면 찾는다 | src/lib/repo/projects.ts, tests/search-all.test.ts |
+| 2027-01-01 | A-24 | 클라이언트의 지난 담당자·장소는 추천만 하고 칸을 채우지 않는다. 볼 수 있는 프로젝트의 것만 | src/lib/repo/projects.ts clientPast, tests/client-past.test.ts |
+| 2027-01-01 | D-05 | 비슷한 업체는 10곳까지 먼저 보이고 각각 여는 주소를 준다. 확인 표시는 전체를 담는다 | src/lib/partnerRules.ts similarView, tests/partner-rules.test.ts |
+| 2027-01-01 | D-10 | 변경 기록의 값도 화면에서 고르던 말로 보인다. 저장된 기록은 바꾸지 않고 읽을 때 바꾼다 | src/lib/auditLabels.ts, src/lib/audit.ts |
+| 2027-01-01 | D-22·D-21·B-19 | 「미입력」「팀장 아님」으로 적고 「현재없음」은 고르는 칸에서 뺀다. 설정의 저장 단추는 묶음 이름을 쓴다 | src/lib/glossary.ts, docs/glossary.md, src/lib/settingsRules.ts, src/lib/payAsk.ts |
+| 2027-01-01 | A-21·B-12·A-15 | 사유 목록은 페이먼트 반려·프로젝트 반려·PO 없음이 따로다. 어떤 사유든 「덧붙일 말」을 이어 적을 수 있다(안 적어도 됨). 목록에서 고르는 11-25 결정과 PO 사유가 필수인 12-31 결정은 그대로 | src/lib/reasons.ts, src/lib/readReason.ts |
+| 2027-01-01 | 페이먼트, 사용자 결정 | 새 요청서의 세금은 「선택」으로 비워 두고 직접 고른다. 고르기 전에는 세액과 지급 금액이 비어 있다 | src/components/TaxMoney.tsx |
+| 2027-01-01 | 페이먼트, 결정 | 지급예정일이 빈 관리팀 승인은 날짜를 고르거나 「나중에 정하기」로 답한다. 막지 않는다. 빈 채 끝난 건은 「승인 완료 · 지급예정일 없음」으로 찾는다 | src/app/(app)/payments/ApproveButton.tsx, src/lib/oddValues.ts |
+| 2027-01-01 | 페이먼트, 결정 | 세금 계산식이 바뀐 뒤의 결재 중 금액은 바꾸지 않고 「지금 계산식이면 …원」만 보인다 | src/lib/oddValues.ts |
+| 2027-01-01 | 페이먼트, 결정 | 요청서에서 내 차례를 승인·반려하면 다음 결재 건을 연다. 없으면 그 요청서에 남는다 | src/app/(app)/payments/actions.ts |
+| 2027-01-01 | 페이먼트, 결정 | 저장·승인요청 뒤 같은 프로젝트에 올릴 항목이 있으면 「다음 항목 올리기」를 보인다 | src/app/(app)/payments/newRequest.ts |
+| 2027-01-01 | 완료보고서, 결정 | 화면 위에 숫자와 내 차례의 승인·반려를 둔다. 인쇄본은 그대로다 | src/app/(app)/projects/[id]/preview/page.tsx |
+| 2027-01-01 | 결재, 결정 | 반려·PO 없음 사유는 고르고 「덧붙일 말」을 더할 수 있다. 프로젝트 승인요청은 아무도 승인하기 전까지 「요청 취소」로 거둔다 | src/components/ReasonPick.tsx, src/components/ProjectApprove.tsx |
+| 2027-01-01 | 근원 4 | 견적 항목 한 줄의 칸은 `EntryCells` 하나만 그린다(견적서·실행가의 저장된 항목·새 항목). 금액은 서버와 같은 `rules.ts` 로 센다 | src/components/EntryCells.tsx |
+| 2027-01-01 | A-38 | 여러 칸 붙여넣기는 화면의 칸 차례 그대로 채운다. 견적가·매출이익은 입력하지 않고 셈과 다르면 알린다. 대분류는 이름이 같을 때만 맞추고, 못 맞추면 글을 남겨 고르게 한다 | src/components/entryGrid.ts |
+| 2027-01-01 | A-10 | 견적 입력 표의 ↑·↓ 는 같은 칸의 위·아래 항목, Alt+↑·↓ 는 항목 순서. ▲▼ 는 Tab 차례에서 뺀다(2026-12-29 「Tab 으로 ▲▼」를 바꿈) | src/components/gridKeys.ts |
+| 2027-01-01 | A-22 | 실행가·견적 화면 아래에서도 승인요청한다. 저장하지 않은 항목이 있으면 누를 수 없다 | src/components/RequestBar.tsx |
+| 2027-01-01 | 제안서 2~5차, 결정 | 예전 인트라넷 멈춤 경고는 공휴일·대체공휴일을 빼고 센다. 임시공휴일·선거일은 평일로 센다(2026-12-17 「공휴일 헛경고는 감수」를 바꿈) | src/lib/syncDump.ts |
+| 2027-01-01 | 제안서 2~5차, 결정 | 전환 전후에 사람이 할 일은 cutoverTodo.ts 한 곳에 두고 docs/cutover-day.md 맨 앞 표와 같게 한다. 전환 때 지워질 입력은 전환 전에 관리팀이 엑셀로 받는다(지우는 범위는 그대로). 전환 화면은 30초마다 스스로 다시 묻는다 | src/lib/cutoverTodo.ts, src/lib/wipeExport.ts, docs/cutover-day.md |
+| 2027-01-01 | 제안서 2~5차, 결정 | 전환 뒤 걷어낼 코드 목록은 부르는 관계로 시험이 지킨다 | docs/after-cutover-cleanup.md, tests/after-cutover-cleanup.test.ts |
+| 2027-01-01 | 제안서 2~5차, 결정 | 프로젝트를 등록하면 그 프로젝트의 견적서가 열린다. 수정하면 보던 목록(검색 조건·쪽)으로 돌아간다. 목록은 다음에 할 일 단추 하나를 강조한다 | src/lib/afterSave.ts, src/app/(app)/projects/actions.ts |
+| 2027-01-01 | 제안서 2~5차, 결정 | 신규기능의 문서는 이름을 그대로 두고 「PDF」를 붙여 진짜 메뉴와 구분한다 | src/app/globals.css |
+| 2027-01-01 | 제안서 2~5차, 수정 | 답이 끊긴 저장은 폼의 저장이든 단추가 따로 가진 저장이든 한 곳(useSend)을 지난다. 줄 하나를 저장하다 거절돼도 그 줄의 틀린 칸에 표시한다 | src/components/ActionForm.tsx, src/components/RowToasts.tsx, tests/form-wiring.test.ts, tests/row-bad.test.ts |

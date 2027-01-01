@@ -42,7 +42,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   if (up) {
-    for (const t of ["app_invoice_extra", "app_carry"]) await exec(`DELETE x FROM ${t} x JOIN fone_project p ON p.pro_num = x.pro_num WHERE p.writeid = ?`, [ID]).catch(() => undefined);
+    for (const t of ["app_invoice_extra", "app_project_carry"]) await exec(`DELETE x FROM ${t} x JOIN fone_project p ON p.pro_num = x.pro_num WHERE p.writeid = ?`, [ID]);
     await exec("DELETE FROM fone_project WHERE writeid = ?", [ID]);
     await dropClient(ID);
     await exec("DELETE FROM fone_member WHERE neo_id IN (?, ?)", [ID, `${ID}s`]);

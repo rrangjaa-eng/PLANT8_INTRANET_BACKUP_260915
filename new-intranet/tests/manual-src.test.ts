@@ -8,6 +8,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { GLOSSARY } from "@/lib/glossary";
 import { PAYMENT_ACTION_LABEL } from "@/lib/rules";
+import { SECTION_NAME, sectionSave } from "@/lib/settingsRules";
 import { TRIAL_NOTE, TRIAL_STOP } from "@/lib/siteNotesText";
 import { STALE_SAVE } from "@/lib/ver";
 
@@ -53,7 +54,9 @@ const MADE: RegExp[] = [
   /^15일 부여$/, // 일수에 「부여」를 붙여 만드는 단추(GiveButton)
 ];
 
-const made = (x: string) => MADE.some((r) => r.test(x));
+/** 시스템 설정의 묶음마다 이름을 붙여 만드는 저장 단추: 「공지 저장」 */
+const SAVES = (Object.keys(SECTION_NAME) as (keyof typeof SECTION_NAME)[]).map(sectionSave);
+const made = (x: string) => SAVES.includes(x) || MADE.some((r) => r.test(x));
 const shown = (x: string) => new RegExp(loose(x)).test(CODE) || made(x);
 const sectionTitles = [...SRC.matchAll(/SEC\('[^']+', '([^']+)'|<h3>([^<']+)<\/h3>|^\s+\('([^']+)', '(?:메뉴|결재|프로젝트|실행가|리저브|PO)|\('[a-z]+', '([^']+)', '[^']*', [A-Z_a-z]+/gm)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4]);
 
@@ -93,12 +96,12 @@ describe("사용설명서 원본과 화면", () => {
   });
   it("직원·대표용에 관리팀만 쓰는 화면을 알리지 않는다", () => {
     const common = EASY.split("\n");
-    const only = /이 묶음 저장|자료 가져오기·전환|변경 기록|이월 후보|지급예정일 저장|팀 이름 바꾸기|비용 분류 관리/;
+    const only = /공지 저장|페이먼트 저장|자료 가져오기·전환|변경 기록|이월 후보|지급예정일 저장|팀 이름 바꾸기|비용 분류 관리/;
     expect(common.filter((l) => only.test(l)).map((l) => l.trim().slice(0, 80))).toEqual([]);
   });
   it("용어집에서 쓰지 않기로 한 말이 없다", () => {
     // 설명서는 지금 화면의 말을 적는다: 아래 화면이 아직 옛말이면 설명서도 그대로 두고, 화면에서 바꾸면 그때부터 설명서에서도 막는다
-    const later = [["팀장아님", "components/TeamFields.tsx"], ["이 묶음 저장", "app/(app)/settings/page.tsx"], ["비어 있음", "app/(app)/partners/page.tsx"]]
+    const later = [["팀장아님", "components/TeamFields.tsx"], ["비어 있음", "app/(app)/partners/page.tsx"]]
       .filter(([w, f]) => fs.readFileSync(path.join(__dirname, "../src", f), "utf8").includes(w)).map(([w]) => w);
     const text = SRC.split("\n").map((l) => later.reduce((a, w) => a.replaceAll(w, ""), l));
     expect(GLOSSARY.flatMap((t) => text.filter((l) => t.avoid.test(l)).map((l) => `${t.avoidText}: ${l.trim().slice(0, 60)}`))).toEqual([]);

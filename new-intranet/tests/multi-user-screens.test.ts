@@ -36,7 +36,7 @@ const pro = { pro_num: 3, project_name: "[26001]행사", project_date: "2026.12.
 const leave = { id: 9, neo_id: "ceo1", name: "나", kind: "연차", start_date: "2026-12-30", end_date: "2026-12-31", start_time: null, reason: "쉼", q: 8, status: "반려", turn: null, end_name: "팀장", end_reason: "행사와 겹침", lead_id: null, ceo_id: null };
 const gonePay = { num: 8, pro_num: 3, project_name: "[26001]행사", com_name: "업체", pay_money: "1000", pay_wirteid: "x", writer_name: "퇴사자", returned: true, reason: "금액 확인", can: true };
 const box = {
-  payReason: new Map([[7, "증빙 없음"]]), returnedLeaves: [leave], proDrafts: { list: [pro], total: 130 }, seen: new Map([[3, "지문"]]), inFlightLeaves: [{ ...leave, status: "대기", turn: "팀장" }], approved: { n: 2, href: "/payments?confirm=D" },
+  payReason: new Map([[7, "증빙 없음"]]), returnedLeaves: [leave], proDrafts: { list: [pro], total: 130 }, seen: new Map([[3, "지문"]]), sums: new Map(), inFlightLeaves: [{ ...leave, status: "대기", turn: "팀장" }], approved: { n: 2, href: "/payments?confirm=D" },
   gone: { pays: { list: [gonePay], total: 130 }, pros: { list: [{ p: pro, can: true }], total: 130 } },
   pays: [{ p: pay, show: ["ceoApprove"] }], payCount: 130, paySum: 1000, accDiff: new Map(), why: new Map(), writerName: new Map(), signs: new Map(), dueMoved: new Map(),
   pros: [{ p: pro, acts: ["ceo", "ceoReject"], seen: "" }], proCount: 130, inFlight: { list: [pay], total: 130 },
@@ -213,7 +213,7 @@ describe("결재 중인 내 프로젝트", () => {
     expect(projectTurnText(at("N", "N"), null, names)).toBe("결재할 팀장 없음");
     expect(projectTurnText(at("Y", "N"), "l1", names)).toBe("관리팀 차례");
     expect(projectTurnText(at("Y", "Y"), "l1", names)).toBe("대표 차례");
-    expect(html(parts.InFlightProSection as never)).toContain('data-l="결재 차례">대표 차례</td>');
+    expect(html(parts.InFlightProSection as never)).toMatch(/data-l="결재 차례"><div class="step-set"><span>대표 차례<\/span>/);
   });
 });
 

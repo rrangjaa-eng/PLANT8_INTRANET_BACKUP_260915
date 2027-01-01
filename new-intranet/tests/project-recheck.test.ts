@@ -33,7 +33,7 @@ import { dbUp } from "./dbUp";
 import { dropClient, makeClient } from "./clientFixture";
 import { exec, one, pool, tx } from "@/lib/db";
 import type { Member } from "@/lib/roles";
-import { DEFAULT_PO_REASONS, DEFAULT_PROJECT_REJECT_REASONS, DEFAULT_REJECT_REASONS, REASON_ETC } from "@/lib/reasons";
+import { DEFAULT_PO_REASONS, DEFAULT_PROJECT_REJECT_REASONS, REASON_ETC } from "@/lib/reasons";
 import { OLD_INTRANET_ACTION, projectActions, projectLinesGo, REQUEST_AGAIN, type ProjectAction } from "@/lib/rules";
 import { ROUND_FIELD, roundSql } from "@/lib/round";
 import { approvalLog, approvalStepLabel, deleteProject, getProject, insertProject, listProjects, logApproval, projectDeleteSeen, projectSeen, setProjectFlag, updateProject } from "@/lib/repo/projects";
@@ -120,7 +120,7 @@ async function call(action: (fd: FormData) => Promise<unknown>, me: Member, v: R
 }
 const approve = async (me: Member, action: ProjectAction, v: Record<string, string> = {}) =>
   call(projectApprove, me, { pro_num: String(pro), action, back: "/projects", _seen: await seenOf(pro), [ROUND_FIELD]: await roundOf(pro), ...(action === "manager" ? { po_reason: "구두 발주" } : {}), ...v }); // 시험 프로젝트는 PO 가 없다
-const why = { reason_pick: DEFAULT_REJECT_REASONS[0] };
+const why = { reason_pick: DEFAULT_PROJECT_REJECT_REASONS[0] };
 
 describe("프로젝트 목록의 바로가기: 승인으로 잠겨 할 일이 없으면 「실행가·페이먼트 등록」을 끄고(12-31 사용자 결정), 「견적」은 늘 켠다(2027-01-01 사용자 결정)", () => {
   const go = async (m: Member) => {
@@ -312,7 +312,7 @@ describe("처리하지 못한 프로젝트 결재의 안내", () => {
     expect((await approve(admin, "adminReject", why)).error).toBeUndefined(); // 두 번 보낸 같은 반려
     const before = (await approvalLog("project", pro)).length;
     expect(await approve({ ...admin, neo_id: ceo.neo_id }, "adminReject", why)).toEqual(other);
-    expect(await approve(admin, "adminReject", { reason_pick: DEFAULT_REJECT_REASONS[1] })).toEqual(other);
+    expect(await approve(admin, "adminReject", { reason_pick: DEFAULT_PROJECT_REJECT_REASONS[1] })).toEqual(other);
     expect((await approvalLog("project", pro)).length).toBe(before);
   });
 });

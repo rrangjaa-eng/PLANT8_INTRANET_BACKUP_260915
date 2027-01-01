@@ -301,7 +301,7 @@ describe("목록 칸 폭", () => {
       if (m[2].includes('className="step-set"')) sets.add(t || "inpay");
       else expect(m[2].trim(), t).toMatch(/^<div className="row-actions tight">/);
     }
-    expect([...sets].sort()).toEqual(["inpay", "minepay"]);
+    expect([...sets].sort()).toEqual(["inpay", "minepay", "minepro"]);
     const sel = `:is(${[...sets].sort().map((x) => `.cols-${x}`).join(", ")}) .step-set`;
     const of = (x: string) => rules.filter((r) => r.sel.includes(x) && r.ctx === "@container list (width > 0px)").flatMap((r) => r.decls);
     expect(of(sel)).toEqual(expect.arrayContaining([{ p: "display", v: "flex" }, { p: "flex-wrap", v: "wrap" }, { p: "--step-gap", v: "0px" }]));
