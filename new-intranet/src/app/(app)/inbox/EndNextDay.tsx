@@ -5,7 +5,7 @@ import { followEnd, overnightEnd } from "@/lib/eventTime";
 
 /**
  * 일정 창: 종료일을 비운 채 종료 시간이 시작 시간보다 이르면 종료일을 다음 날로 채워 보인다(1-1 점검 37번). 저장 전에 눈으로 확인한다.
- * 밤을 넘겨 채운 날짜(저장해 둔 것도)만 다시 바꾸거나 비운다: 직접 입력한 종료일은 그대로 둔다(eventTime.followEnd). 종료일을 입력하는 중에는 채우지 않고, 칸을 떠날 때 본다.
+ * 다시 바꾸거나 비우는 규칙은 eventTime.followEnd 한 곳이다. 종료일을 입력하는 중에는 채우지 않고, 칸을 떠날 때 본다.
  */
 export function EndNextDay() {
   const at = useRef<HTMLSpanElement>(null);
@@ -15,10 +15,11 @@ export function EndNextDay() {
     // 종류는 고르는 동그라미 여럿이거나 숨은 칸 하나다: 둘 다 value 로 읽힌다
     const cell = (k: string) => form.elements.namedItem(k) as HTMLInputElement, end = cell("end_date");
     const auto = () => (cell("kind").value === "휴일" ? "" : overnightEnd(cell("start_date").value, cell("start_time").value, cell("end_time").value));
-    let was = auto();
+    let was = auto(), filled = "";
     const look = () => {
-      const now = auto(), want = followEnd(end.value, was, now);
+      const now = auto(), next = followEnd({ end: end.value, filled }, was, now), want = next.end;
       was = now;
+      filled = next.filled;
       if (end.value === want) return;
       end.value = want;
       end.dispatchEvent(new Event("input", { bubbles: true })); // 날짜 칸의 글자와 입력 보관이 따라온다

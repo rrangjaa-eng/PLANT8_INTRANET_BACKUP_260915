@@ -228,6 +228,8 @@ export const balanceNext = (f: Pick<LeaveFacts, "lots" | "cuts" | "taken">, toda
   const y = yearOfDate(today)! + 1;
   return balanceOf(f.lots, { cut: f.cuts, ok: usesOf(f.taken, "승인"), wait: usesOf(f.taken, "대기") }, today, (l) => yearOfDate(l.from) === y);
 };
+/** more 가 내년 연차에서 쓰는 칸: 있을 때와 없을 때의 차이. 신청할 때(planOf)와 휴일이 바뀌어 다시 셀 때(repo/leaveRecount)가 함께 쓴다. f.taken 은 그 신청보다 먼저 낸 것만이다 */
+export const nextUseOf = (f: Pick<LeaveFacts, "lots" | "cuts" | "taken">, more: LeaveFacts["taken"], today: string) => balanceNext(f, today).left - balanceNext({ ...f, taken: [...f.taken, ...more] }, today).left;
 /** more 를 더 쓰면 새로 모자라는 칸 수 */
 export const lackOf = (f: Pick<LeaveFacts, "lots" | "cuts" | "taken">, more: readonly Use[]): number => {
   const short = (u: readonly Use[]) => settle(f.lots, [...f.cuts, ...usesOf(f.taken), ...u]).short.reduce((n, x) => n + x.q, 0);
@@ -237,7 +239,7 @@ export const lackOf = (f: Pick<LeaveFacts, "lots" | "cuts" | "taken">, more: rea
 /** 신청 한 번이 만드는 한 건. 병가는 연차와 병가(무급) 두 건이 될 수 있다 */
 export type LeavePart = { kind: LeaveKind; start_date: string; end_date: string; q: number; days: Taken[] };
 /**
- * left: 신청 뒤 올해 남은 연차(오늘 쓸 수 있는 것), next: 신청 뒤 내년 남은 연차. 연차를 세지 않는 구분은 둘 다 null 이고, next 는 내년 날짜가 없는 신청도 null.
+ * left: 신청 뒤 올해 남은 연차(오늘 쓸 수 있는 것), next: 신청 뒤 내년 남은 연차. 연차를 세지 않는 구분은 둘 다 null 이고(남은 연차를 입력하기 전이면 left·given 만 null), next 는 내년 날짜가 없는 신청도 null.
  * given·nextGiven: left·next 를 셀 때의 부여 합계. 신청서가 뺄셈에 쓰므로 함께 저장한다.
  * now: 올해 연차에서 나가는 칸이 있는가. 내년 연차만 쓰는 신청이면 false(화면은 next 만 보인다), nextUse: 내년 연차에서 나가는 칸
  */
@@ -272,9 +274,10 @@ export function planOf(f: LeaveFacts, v: Omit<LeaveInput, "reason">, today: stri
   const plan = (parts: LeavePart[], count: boolean): LeavePlan => {
     const base = { parts, late: v.start_date < today };
     if (!count) return { ...base, given: null, nextGiven: null, left: null, next: null, nextUse: 0, now: false };
-    const after = { ...f, taken: [...f.taken, ...parts.flatMap((x) => x.days.map((d) => ({ ...d, status: "대기" })))] }, now = balanceNow(after, today), next = balanceNext(after, today);
-    const nextUse = balanceNext(f, today).left - next.left, q = parts.reduce((n, x) => n + (LEAVE_KINDS[x.kind].group === "연차" ? x.q : 0), 0);
-    return { ...base, given: now.granted, left: now.left, nextGiven: ahead ? next.granted : null, next: ahead ? next.left : null, nextUse, now: !ahead || q > nextUse };
+    const more = parts.flatMap((x) => x.days.map((d) => ({ ...d, status: "대기" }))), after = { ...f, taken: [...f.taken, ...more] }, now = balanceNow(after, today), next = balanceNext(after, today);
+    const nextUse = nextUseOf(f, more, today), q = parts.reduce((n, x) => n + (LEAVE_KINDS[x.kind].group === "연차" ? x.q : 0), 0);
+    // 올해 남은 연차를 모르는 직원(입력 전)은 적지 않는다: 아는 것만 센 일수가 신청서에 부여로 남는다
+    return { ...base, given: f.ready ? now.granted : null, left: f.ready ? now.left : null, nextGiven: ahead ? next.granted : null, next: ahead ? next.left : null, nextUse, now: !ahead || q > nextUse };
   };
   if (k.group !== "연차" && v.kind !== "병가") return plan([whole], false);
   if (!f.hired) return NO_HIRE;

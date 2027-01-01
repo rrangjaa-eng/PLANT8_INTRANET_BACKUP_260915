@@ -212,6 +212,16 @@ describe("저장", () => {
     const now = (await getLeave(id))!;
     expect([now.q, now.left_q, now.next_q! - was.next_q!, was.next_use_q! - now.next_use_q!, await next() - n0]).toEqual([DAY, was.left_q, DAY, DAY, DAY]);
   });
+  it("내년 날짜 신청이 여러 건이어도 휴일을 등록했다 삭제하면 모든 신청서가 처음 값으로 돌아온다", async () => {
+    await start(a, 1);
+    const ids: number[] = [];
+    for (const v of [input("연차", N[0]), input("연차", N[1], N[2]), input("연차", N[3])]) ids.push(...(await ask(a, v)));
+    const seen = async () => Promise.all(ids.map(async (id) => { const r = (await getLeave(id))!; return [r.q, r.left_q, r.next_q, r.next_use_q]; })), was = await seen();
+    await save(off(N[0], N[2])); const n = await lastOff();
+    expect(await seen()).not.toEqual(was);
+    await press(removeEvent, { ...(await withVer(n)), _effect: (await look({ id: n })).key! });
+    expect(await seen()).toEqual(was);
+  });
   it("결재 화면을 연 뒤 일수가 바뀌었으면 다시 확인하고 승인한다", async () => {
     await start(a, 15);
     const [id] = await ask(a, input("연차", W[0], W[1])), seen = leaveVer((await getLeave(id))!);

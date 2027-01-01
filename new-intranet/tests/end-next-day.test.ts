@@ -60,3 +60,15 @@ it("저장이 거절돼 되채운 뒤에도 채웠던 종료일은 따라온다"
   p.type("start_date", "2027-01-10");
   expect(p.end()).toBe("2027-01-11");
 });
+it("1박 2일의 종료일은 시간만 고쳐 밤을 넘기지 않게 되어도 지우지 않는다(저장해 둔 것, 직접 입력한 것 모두)", () => {
+  const trip = { kind: "일정", start_date: "2027-01-20", end_date: "2027-01-21", start_time: "14:00", end_time: "12:00" }, p = page(trip);
+  p.type("end_time", "15:00");
+  expect(p.end()).toBe("2027-01-21");
+  const q = page({ ...trip, end_date: "", end_time: "" });
+  q.type("end_date", "2027-01-21"); q.type("end_time", "12:00"); q.type("end_time", "15:00");
+  expect(q.end()).toBe("2027-01-21");
+  // 저장된 것을 시작일을 따라 옮긴 뒤에도 마찬가지다
+  const r = page(trip);
+  r.type("start_date", "2027-01-25"); r.type("end_time", "15:00");
+  expect(r.end()).toBe("2027-01-26");
+});

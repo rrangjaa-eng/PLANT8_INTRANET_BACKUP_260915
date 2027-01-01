@@ -20,7 +20,7 @@ import type { Db } from "@/lib/db";
 import { sendTestMail, smtpConfig } from "@/lib/mail";
 import { closeBlock } from "@/lib/reserveRules";
 import { ledgerTotals } from "@/lib/repo/reserve";
-import { leaveCloseBlock } from "@/lib/repo/leave";
+import { leaveCloseBlock, startCounting } from "@/lib/repo/leave";
 import { logoFrom, storeLogo } from "@/lib/repo/logo";
 import { STALE_LOGO } from "@/lib/ver";
 
@@ -270,8 +270,9 @@ export async function leaveMenuAction(fd: FormData) {
     const me = await requireAdminTeam();
     await inSection("leave", async () => {
       const on = fd.get("on") === "Y";
-      const changed = await saveSettings({ leaveOn: on }, me, on ? undefined : async (c) => {
+      const changed = await saveSettings({ leaveOn: on }, me, async (c) => {
         await holdMenuSwitch("leave", c);
+        if (on) return void (await startCounting(c));
         const why = await leaveCloseBlock(c);
         if (why) throw new FormError(why);
       }, null);

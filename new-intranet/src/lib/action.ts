@@ -17,6 +17,8 @@ import { logError, logSlow } from "./log";
 import { isOnceToken, newOnceToken } from "./onceToken";
 import { SLOW, secText } from "./slow";
 import { SCREEN_OKS } from "./formMatch";
+import { SIMILAR_OK } from "./partnerRules";
+import { SAME_OK } from "./reserveRules";
 import { anyFieldLabel } from "./auditLabels";
 import type { Moved } from "./lineNotes";
 
@@ -439,10 +441,12 @@ export async function firstTime(fd: FormData, opts: { rows?: boolean; single?: b
 /**
  * 등록 폼에서 사람이 적고 고른 것. 첫 전송과 같은지는 이것으로 견준다: 사람이 고치지 않았는데 화면이 바꾼 값까지 견주면 「하나 더 등록할까요?」를 물어 두 번 등록하게 된다.
  * 참여 직원은 고른 차례에 뜻이 없어 늘 같은 차례로 놓는다(sameSaved.sameMembers 와 같은 규칙).
- * 빼는 것: 숨은 확인값(_·$ 로 시작), 돌아갈 주소(back), 확인 창이 채우는 칸(formMatch.SCREEN_OKS: 첫 전송 뒤 그 프로젝트가 승인되면 다시 누를 때 새로 묻고 채운다). 화면이 미리 넣은 값(오늘 날짜·다음 순서)은 되채우기(FormKeeper)가 보낸 값 그대로 돌려 놓으므로 따로 가리지 않는다.
+ * 빼는 것: 숨은 확인값(_·$ 로 시작), 돌아갈 주소(back), 확인하라고 물을 때만 나오는 칸(ASK_OKS: 첫 전송 뒤 그 프로젝트가 승인되면 다시 누를 때 새로 묻고 채운다). 화면이 미리 넣은 값(오늘 날짜·다음 순서)은 되채우기(FormKeeper)가 보낸 값 그대로 돌려 놓으므로 따로 가리지 않는다.
  */
+/** 물을 때만 나오는 확인 칸: 확인 창이 채우는 것과, 겹치는 자료가 있을 때 나오는 체크(「다른 계산서임」·비슷한 이름). 첫 전송이 저장된 뒤 다시 누르면 방금 저장한 그 자료 때문에 새로 나온다 */
+const ASK_OKS: readonly string[] = [...SCREEN_OKS, SAME_OK, SIMILAR_OK];
 const typedOf = (fd: FormData) => {
-  const all = [...fd.entries()].filter(([k]) => !/^[_$]/.test(k) && k !== "back" && !(SCREEN_OKS as readonly string[]).includes(k)).map(([k, v]) => [k, typeof v !== "string" ? v.name : v]);
+  const all = [...fd.entries()].filter(([k]) => !/^[_$]/.test(k) && k !== "back" && !ASK_OKS.includes(k)).map(([k, v]) => [k, typeof v !== "string" ? v.name : v]);
   return [...all.filter(([k]) => k !== "member"), ...all.filter(([k]) => k === "member").sort(([, a], [, b]) => (a < b ? -1 : a > b ? 1 : 0))];
 };
 

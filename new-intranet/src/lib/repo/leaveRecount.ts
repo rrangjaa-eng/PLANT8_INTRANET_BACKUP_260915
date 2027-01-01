@@ -4,10 +4,10 @@
  * 저장은 연차 잠금(settings.menuLock)을 잡은 트랜잭션 안에서 부른다: 세는 사이 새 신청이 예전 휴일로 저장되지 않는다.
  */
 import { exec, nowKst, rows, type Db } from "../db";
-import { addDaysIso, kstTodayIso, yearOfDate } from "../dates";
+import { addDaysIso, kstTodayIso } from "../dates";
 import { FormError } from "../form";
 import { PAPER_TITLE, type PromoStep } from "../leavePromo";
-import { daysText, isWorkDay, kindLabel, LEAVE_KINDS, movedLeft, recount, settle, type Counted } from "../leaveRules";
+import { daysText, isWorkDay, kindLabel, movedLeft, nextUseOf, recount, type Counted } from "../leaveRules";
 import { periodText } from "../leaveText";
 import { nameKey, sameId } from "../roles";
 import { verJoin } from "../ver";
@@ -45,17 +45,15 @@ export async function holidayEffect(was: Range, now: Range, id: number, c: Db, t
       const counted = mine.map((r): Counted => ({ id: r.id, pair: r.pair, sick: !!r.sick, kind: r.kind, start_date: r.start_date, end_date: r.end_date, start_time: r.start_time, days: on.get(r.id)! }));
       const next = recount(counted, before, after, { lots: lotsOf(book, today), cuts: cutsOf(book) });
       if (!next.length) continue;
-      const lots = lotsOf(book, today), cuts = cutsOf(book), later = counted.map((x) => next.find((n) => n.id === x.id) ?? x);
-      /** 그 신청이 y 해 뒤의 연차에서 쓰는 칸: 있을 때와 없을 때의 차이(신청할 때 세는 법과 같다: planOf 의 nextUse) */
-      const usesNext = (list: readonly Counted[], id: number, y: number) => {
-        const left = (l: readonly Counted[]) => { const s = settle(lots, [...cuts, ...l.filter((x) => LEAVE_KINDS[x.kind].group === "연차").flatMap((x) => x.days)]).left; return lots.reduce((n, x) => n + (yearOfDate(x.from)! > y ? s.get(x.id)! : 0), 0); };
-        return left(list.filter((x) => x.id !== id)) - left(list);
-      };
+      const f = { lots: lotsOf(book, today), cuts: cutsOf(book) }, later = counted.map((x) => next.find((n) => n.id === x.id) ?? x);
+      const takenOf = (l: readonly Counted[]) => l.flatMap((x) => x.days.map((d) => ({ day: d.date, kind: x.kind, q: d.q, start_time: x.start_time, status: "대기" })));
+      /** 그 신청이 신청한 해의 다음 해 연차에서 쓰는 칸. 신청할 때처럼 먼저 낸 신청과만 견준다: 뒤에 낸 것까지 넣으면 휴일을 추가했다 삭제해도 처음 값으로 돌아오지 않는다 */
+      const usesNext = (l: readonly Counted[], id: number, day: string) => nextUseOf({ ...f, taken: takenOf(l.filter((x) => x.id < id)) }, takenOf(l.filter((x) => x.id === id)), day);
       const mineHits = next.map((n): Hit => {
-        const r = mine.find((x) => x.id === n.id)!, y = yearOfDate(r.created_at.slice(0, 10))!;
-        return { r, was: counted.find((x) => x.id === n.id)!, now: n, toNext: usesNext(counted, n.id, y) - usesNext(later, n.id, y) };
+        const r = mine.find((x) => x.id === n.id)!, day = r.created_at.slice(0, 10);
+        return { r, was: counted.find((x) => x.id === n.id)!, now: n, toNext: usesNext(counted, n.id, day) - usesNext(later, n.id, day) };
       });
-      const taken = later.flatMap((x) => x.days.map((d) => ({ day: d.date, kind: x.kind, q: d.q, start_time: x.start_time, status: "대기" })));
+      const taken = takenOf(later);
       if (shortOf({ ...book, taken }, today) > shortOf(book, today)) lacks.push(...mineHits.map((h) => lineOf(h)));
       hits.push(...mineHits);
     }

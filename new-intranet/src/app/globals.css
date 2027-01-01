@@ -2147,8 +2147,11 @@ html[data-pop] :is(.site-note, .source-note) { display: none; }
   .tbl-wrap[data-head="page"] { overflow: visible; }
   .tbl-wrap[data-head="inner"] { overflow: auto; max-height: calc((100vh - 24px) / var(--big, 1)); }
   .tbl-wrap[data-head] > table > thead { position: sticky; top: 0; z-index: var(--z-head); }
+  /* 위에 붙은 안내(.flash-stick)가 있으면 그 아래에 붙는다. 안내의 높이(--stick-h)도 ScrollCue 가 잰다 */
+  body:has(.flash-stick:not(.past)) .tbl-wrap[data-head="page"] { --stick: var(--stick-h, 0px); }
+  .tbl-wrap[data-head="page"] > table > thead { top: var(--stick, 0px); }
   /* 키보드(Shift+Tab)로 위쪽 줄에 가면 붙은 머리글 뒤에 가리지 않는 데까지 굴린다. 머리글 높이(--head-h)는 ScrollCue 가 잰다 */
-  .tbl-wrap[data-head] > table > tbody :is(a, button, input, select, textarea, summary) { scroll-margin-top: calc(var(--head-h, 0px) + 6px); }
+  .tbl-wrap[data-head] > table > tbody :is(a, button, input, select, textarea, summary) { scroll-margin-top: calc(var(--head-h, 0px) + var(--stick, 0px) + 6px); }
 }
 
 /* ── 여러 명이 함께 쓸 때 보이는 것 (12-28) ── */

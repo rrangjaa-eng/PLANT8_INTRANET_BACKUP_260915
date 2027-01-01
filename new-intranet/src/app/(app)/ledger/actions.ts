@@ -130,7 +130,7 @@ export async function saveLedgerAll(fd: FormData) {
       if (clash.length) throw new FormError(clashMsg(clash));
       return n;
     });
-    redirect(withMsg(back, changed ? `저장했습니다. (바뀐 프로젝트 ${changed}건)` : "바뀐 내용이 없습니다."));
+    redirect(withMsg(back, changed ? `저장했습니다. (바뀐 프로젝트 ${changed}건)` : "이미 저장되어 있습니다."));
   }, "/ledger");
 }
 

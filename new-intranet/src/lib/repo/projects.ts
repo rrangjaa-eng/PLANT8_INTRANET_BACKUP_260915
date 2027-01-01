@@ -8,7 +8,7 @@ import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix }
 import { getSettings } from "../settings";
 import { audit, holdActorRole } from "../audit";
 import { readYear, yearList } from "../settingsRules";
-import { cmpYmd, kstTodayIso, parseYmd, dotOf, isoOf } from "../dates";
+import { cmpYmd, kstTodayIso, parseYmd, dotOf, isoOf, sameEventDays } from "../dates";
 import { cardEventOf } from "../cardKinds";
 import { FormError, StaleForm } from "../form";
 import { notYesSql, yes, yesSql } from "../flags";
@@ -432,11 +432,12 @@ export const codePrefixFor = (startDate: string | null | undefined, at: string) 
  * 옛 write_ok: project_date = "시작-종료"(점 형식 2026.04.06-2026.04.07), project_edate = 시작일.
  * 시작일이 없으면 null (옛 자료 중 행사일이 빈 건을 고칠 때 날짜는 그대로 둔다).
  */
+/** 종료일이 시작일과 같으면 하루라 시작일만 적는다: 같은 하루를 두 가지 글자로 적으면 저장만 해도 행사일이 바뀐 것이 된다 */
 export function projectDates(start: string, end: string): { project_date: string; project_edate: string } | null {
   const s = parseYmd(start);
   if (!s) return null;
   const e = parseYmd(end);
-  return { project_date: e ? `${dotOf(s)}-${dotOf(e)}` : dotOf(s), project_edate: isoOf(s) };
+  return { project_date: e && isoOf(e) !== isoOf(s) ? `${dotOf(s)}-${dotOf(e)}` : dotOf(s), project_edate: isoOf(s) };
 }
 
 const INSERT_SQL = `INSERT INTO fone_project (writeid, client, client_kor, client_name, team, subteam, project_quotation, project_date,
@@ -530,6 +531,8 @@ export async function updateProject(
       description: v.description, common_project: v.common_project,
     };
     await exec(`UPDATE fone_project SET ${UPDATE_COLS.map((k) => `${k}=?`).join(", ")} WHERE pro_num = ?`, [...UPDATE_COLS.map((k) => set[k]), proNum], c);
+    // 뜻이 같은 옛 글자(「같은 날-같은 날」)는 그대로 둔다: 고친 것 없이 저장해도 팀장 승인이 풀렸다(1차 재검토)
+    if (d && sameEventDays(cur.project_date, d.project_date)) d.project_date = cur.project_date!;
     if (d) await exec(`UPDATE fone_project SET ${DATE_COLS.map((k) => `${k} = ?`).join(", ")} WHERE pro_num = ?`, [...DATE_COLS.map((k) => d[k]), proNum], c);
     // 계산서까지 다 적은 뒤에 저장 후 모습을 읽는다: 예전엔 계산서를 나중에 적어 변경 기록에 새 발행일·금액이 빠졌다(1차 검토 12)
     if (invoices) await updateInvoices(proNum, invoices, c);

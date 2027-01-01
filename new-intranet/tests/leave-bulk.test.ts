@@ -17,7 +17,7 @@ vi.mock("@/lib/session", async () => {
 });
 vi.mock("@/lib/settings", async (orig) => {
   const { DEFAULTS } = await import("@/lib/settingsRules"), real = await orig<typeof import("@/lib/settings")>(), st = async () => ({ ...DEFAULTS, teams: [...DEFAULTS.teams, "__t내팀"], leaveOn: acting.on });
-  const inMenuLock: typeof real.inMenuLock = (menu, fn, first) => real.inMenuLock(menu, (c) => fn(c, true), first);
+  const inMenuLock: typeof real.inMenuLock = (menu, fn, first) => real.inMenuLock(menu, (c) => fn(c, acting.on), first);
   return { ...real, inMenuLock, getSettings: st, readSettingsNow: st };
 });
 
@@ -26,7 +26,7 @@ import LeaveMembersPage from "@/app/(app)/leave/members/page";
 import { kstTodayIso } from "@/lib/dates";
 import { exec, pool, rows } from "@/lib/db";
 import { DAY, daysText, firstEnd, firstYear, yearGrant } from "@/lib/leaveRules";
-import { balance, bookVer, dueOf, leaveBook, needsStart, notGiven, startLeave } from "@/lib/repo/leave";
+import { balance, bookVer, dueOf, leaveBook, needsStart, notGiven, startCounting, startLeave, type LeaveBook, type LotRow } from "@/lib/repo/leave";
 import type { Member } from "@/lib/roles";
 import { applySchema } from "@/lib/schema";
 import { dbUp } from "./dbUp";
@@ -119,6 +119,30 @@ describe("시작 입력(31번)", () => {
     // 올해 세기 시작했으면 그 전에 쓴 일수를 모른다
     const late = await since(`${y}-01-05`);
     expect([needsStart(late), balance(late).left, notGiven(late)]).toEqual([true, 0, []]);
+  });
+  it("메뉴를 열기 전에 입력한 입사일은 메뉴를 연 날부터 센다: 그사이 해가 바뀌어도 「입력 전」이다", async () => {
+    acting.on = false;
+    try { await startLeave(adm, b.neo_id, { hire_date: hire, start_date: null, lefts: [] }, bookVer(await book(b)), none); } finally { acting.on = true; }
+    expect([(await book(b)).first_on, needsStart(await book(b), `${y + 1}-01-02`)]).toEqual([null, true]);
+    await startCounting(pool());
+    expect([(await book(b)).first_on, needsStart(await book(b))]).toEqual([today, true]);
+    await exec("UPDATE app_leave_member SET first_on = '2001-02-03' WHERE neo_id = ?", [b.neo_id]);
+    await startCounting(pool());
+    expect((await book(b)).first_on).toBe("2001-02-03");
+  });
+  it("부여를 눌러도 남은 연차는 그대로이고 부여할 것이 새로 나오지 않는다(입사일·처음 입력한 날·누르는 날·추가분을 바꿔 가며)", () => {
+    const lot = (kind: LotRow["kind"], from: string, to: string, q: number, grant_key: string | null, id: number) => ({ id, neo_id: "", kind, grant_key, from_date: from, to_date: to, q, reason: "", memo: "" }) as unknown as LotRow;
+    let n = 0;
+    for (const hired of ["2023-03-02", "2026-11-20", "2027-01-20", "2027-06-01"]) for (const first of ["2027-06-05", "2027-12-10", "2028-01-05", null])
+      for (const use of [[], ["2028-01-04", "2028-01-05", "2028-01-06"]]) for (const extra of [false, true]) for (const day of ["2027-12-31", "2028-01-01", "2028-01-19", "2028-01-20", "2028-01-21", "2028-06-02", "2028-11-21"]) {
+        if (first && first > day) continue;
+        const before: LeaveBook = { hire_date: hired, start_date: null, first_on: first, lots: extra ? [lot("추가", "2027-12-10", "2028-12-31", 8, null, 1)] : [], taken: use.filter((d) => d <= day).map((d) => ({ day: d, kind: "연차", q: 4, start_time: null, status: "승인" })) };
+        if (needsStart(before, day)) continue;
+        const after: LeaveBook = { ...before, lots: [...before.lots, ...dueOf(before, day).map((g, i) => lot("부여", g.from, g.to, g.q, g.key, 100 + i))] };
+        expect([balance(after, day).left, needsStart(after, day), dueOf(after, day)], [hired, first, use.length, extra, day].join()).toEqual([balance(before, day).left, false, []]);
+        n++;
+      }
+    expect(n).toBeGreaterThan(40);
   });
   it("저장 한 번으로 입력한 직원만 저장하고, 0일도 입력한 것으로 센다", async () => {
     expect(await press(saveStarts, { ...(await cells()), [`hire_${a.neo_no}`]: hire, [`left_${a.neo_no}`]: "7.25", [`hire_${n.neo_no}`]: fresh, [`left_${n.neo_no}`]: "0", [`first_${n.neo_no}`]: "3" })).toBe("2명의 연차를 저장했습니다.");
