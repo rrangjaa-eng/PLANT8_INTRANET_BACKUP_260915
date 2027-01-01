@@ -69,7 +69,7 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
   },
   setting: {
     yearFrom: "연도 칸 첫 해", yearTo: "연도 칸 마지막 해",
-    teams: "기획실 팀 목록", signAdmin: "결재란 이름(관리팀)", signCeo: "결재란 이름(대표)", taxOptions: "세금 구분", taxRules: "세금 구분·계산식", payDateReasons: "지급희망일 사유 목록", rejectReasons: "반려 사유 목록",
+    teams: "기획실 팀 목록", signAdmin: "결재란 이름(관리팀)", signCeo: "결재란 이름(대표)", taxOptions: "세금 구분", taxRules: "세금 구분·계산식", payDateReasons: "지급희망일 사유 목록", rejectReasons: "페이먼트 반려 사유 목록", projectRejectReasons: "프로젝트 반려 사유 목록", poReasons: "PO 없음 사유 목록",
     mailOn: "메일 발송", mailPrefix: "메일 제목 머리말", smtpHost: "메일 서버 주소", smtpPort: "메일 포트", smtpUser: "메일 계정",
     smtpPass: "메일 비밀번호", mailFrom: "발신 주소", siteUrl: "인트라넷 주소", sessionHours: "로그인 유지 시간",
     passMin: "비밀번호 최소 글자 수", perProjects: "프로젝트 목록 페이지당 건수", perPayments: "페이먼트 목록 페이지당 건수", perCards: "법인카드 목록 페이지당 건수",

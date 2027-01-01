@@ -102,10 +102,14 @@ async function readSection(sec: Section, fd: FormData, cur: Settings, logo: { ke
       const bad = checkTaxRules(taxRules);
       if (bad) throw new FormError(bad);
       const payDateReasons = listOf(fd, "payDateReasons", "지급희망일 사유");
-      const rejectReasons = listOf(fd, "rejectReasons", "반려 사유");
-      const badReason = checkReasons(payDateReasons, "지급희망일 사유") || checkReasons(rejectReasons, "반려 사유");
+      const rejectReasons = listOf(fd, "rejectReasons", "페이먼트 반려 사유");
+      // 칸이 없는 화면(배포 전에 열어 둔 것)에서 저장하면 그 목록은 그대로 둔다: 빈 목록으로 읽으면 사유가 모두 지워진다
+      const projectRejectReasons = fd.has("projectRejectReasons") ? listOf(fd, "projectRejectReasons", "프로젝트 반려 사유") : cur.projectRejectReasons;
+      const poReasons = fd.has("poReasons") ? listOf(fd, "poReasons", "PO 없음 사유") : cur.poReasons;
+      const badReason = checkReasons(payDateReasons, "지급희망일 사유") || checkReasons(rejectReasons, "페이먼트 반려 사유")
+        || checkReasons(projectRejectReasons, "프로젝트 반려 사유") || checkReasons(poReasons, "PO 없음 사유");
       if (badReason) throw new FormError(badReason);
-      return { taxRules, payDateReasons, rejectReasons };
+      return { taxRules, payDateReasons, rejectReasons, projectRejectReasons, poReasons };
     }
     case "mail": {
       const smtpHost = text(fd, "smtpHost", 200, "메일 서버 주소");

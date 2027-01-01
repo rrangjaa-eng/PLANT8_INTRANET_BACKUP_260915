@@ -33,7 +33,7 @@ import { dbUp } from "./dbUp";
 import { dropClient, makeClient } from "./clientFixture";
 import { exec, one, pool, tx } from "@/lib/db";
 import type { Member } from "@/lib/roles";
-import { DEFAULT_REJECT_REASONS, REASON_ETC } from "@/lib/reasons";
+import { DEFAULT_PO_REASONS, DEFAULT_PROJECT_REJECT_REASONS, DEFAULT_REJECT_REASONS, REASON_ETC } from "@/lib/reasons";
 import { OLD_INTRANET_ACTION, projectActions, projectLinesGo, REQUEST_AGAIN, type ProjectAction } from "@/lib/rules";
 import { ROUND_FIELD, roundSql } from "@/lib/round";
 import { approvalLog, approvalStepLabel, deleteProject, getProject, insertProject, listProjects, logApproval, projectDeleteSeen, projectSeen, setProjectFlag, updateProject } from "@/lib/repo/projects";
@@ -401,6 +401,22 @@ describe("프로젝트 결재 안내", () => {
   it("단추가 있는 승인 칸은 인쇄할 글자를 함께 낸다", () => {
     const btn = fs.readFileSync("src/app/(app)/projects/page.tsx", "utf8").split("const btn =")[1].split("const returned")[0];
     expect(btn).toMatch(/<span className="printonly">\{show\.includes\("manager"\) \? "요청 전" : show\.includes\("ceoCancel"\) \? "승인" : "대기"\}/);
+  });
+  it("프로젝트 반려 사유 목록에서 고르고, 덧붙일 말은 사유 뒤에 이어 남는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await flags(pro, "YNNN");
+    await approve(lead, "leaderReject", { reason_pick: DEFAULT_PROJECT_REJECT_REASONS[0], reason_more: " 무대 실행가 빠짐 " });
+    expect(await flagsOf(pro)).toBe("NNNN");
+    expect((await approvalLog("project", pro)).at(-1)).toMatchObject({ action: "leaderReject", reason: `${DEFAULT_PROJECT_REJECT_REASONS[0]} · 무대 실행가 빠짐` });
+  });
+  it("PO 없음 사유도 목록에서 고를 수 있고, 목록에 없는 값은 받지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await flags(pro, "NNNN");
+    expect((await approve(staff, "manager", { po_reason_pick: "", po_reason: "" })).error).toContain("PO 없음 사유를 선택해 주세요");
+    expect((await approve(staff, "manager", { po_reason_pick: "없는 사유", po_reason: "" })).error).toContain("「없는 사유」");
+    expect(await flagsOf(pro)).toBe("NNNN");
+    await approve(staff, "manager", { po_reason_pick: DEFAULT_PO_REASONS[0], po_reason: "", po_reason_more: "1월 말 예정" });
+    expect((await approvalLog("project", pro)).at(-1)).toMatchObject({ action: "manager", reason: `${DEFAULT_PO_REASONS[0]} · 1월 말 예정` });
   });
   it("승인 취소는 「취소 사유」, 반려는 「반려 사유」로 묻는다", async (ctx) => {
     if (!up) return ctx.skip();

@@ -23,6 +23,7 @@ import { taxSaveBlock } from "@/lib/settingsRules";
 import { QUO_NUM_LEN } from "@/lib/schema";
 import { auditView } from "@/lib/audit";
 import { josa } from "@/lib/josa";
+import { readReason } from "@/lib/readReason";
 import { reasonMissing, resolveReason } from "@/lib/reasons";
 import { dateReasonOf, saveDateReason } from "@/lib/repo/paymentNotes";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
@@ -259,9 +260,7 @@ export async function decidePayment(fd: FormData) {
     if (action === "delete" || !(action in DONE)) throw new FormError("알 수 없는 결재입니다.");
     const needsReason = isRejectAction(action);
     // 반려 사유는 시스템 설정에 등록된 목록에서 고른다. 「기타(직접 입력)」일 때만 적은 글을 쓴다
-    const reasonPick = str(fd, "reason_pick", 80);
-    const reason = needsReason ? resolveReason(reasonPick, text(fd, "reason", 1000, "반려 사유"), (await getSettings()).rejectReasons) : "";
-    if (needsReason && !reason) throw new FormError(reasonMissing(reasonPick, "반려 사유"));
+    const reason = needsReason ? readReason(fd, "반려 사유", (await getSettings()).rejectReasons) : "";
     // 관리팀 승인 때 함께 보내는 지급예정일. 칸이 있는 화면에서 승인하면 칸의 값이 그대로 지급예정일이 된다
     // (비워서 승인하면 미리 저장해 둔 날짜도 지운다). 칸이 없는 승인은 저장해 둔 날짜를 건드리지 않는다.
     const due = action === "adminApprove" && fd.has("due_date") ? readDue(fd) : undefined;
