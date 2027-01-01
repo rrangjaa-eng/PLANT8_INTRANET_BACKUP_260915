@@ -21,6 +21,7 @@ import { getProject, projectYears } from "@/lib/repo/projects";
 import { dueChanges, listSigns, SIGN } from "@/lib/repo/paymentSigns";
 import { personNames } from "@/lib/repo/members";
 import { weekOf } from "@/lib/calendarRules";
+import { Download } from "@/components/Download";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { PaymentButtons } from "@/components/PaymentButtons";
@@ -121,10 +122,11 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
     <div className="m-page">
       <div className="head">
         <h1>페이먼트</h1>
-        {/* 돈을 보내는 관리팀·대표: 날마다 거는 조건을 한 번에 */}
+        {/* 돈을 보내는 관리팀·대표: 날마다 거는 조건을 한 번에, 그리고 검색한 그대로 이체할 계좌까지 엑셀로 */}
         {mgmt && (
           <div className="row-actions">
             {toPay.map(([name, from, to]) => <Link key={name} className="btn" href={"/payments" + qs({ confirm: "D", due_from: from, due_to: to })} aria-current={f.confirm === "D" && f.due_from === from && f.due_to === to ? "page" : undefined}>{name}</Link>)}
+            {total > 0 && <Download className="btn" href={"/payments/csv" + qs(params)}>엑셀로 받기</Download>}
           </div>
         )}
       </div>
