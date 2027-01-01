@@ -214,6 +214,9 @@ describe("법인카드 내역: 등록할 수 있는 동안에는 등록한 사�
 });
 
 describe("프로젝트 승인요청 취소", () => {
+  beforeEach(async () => { // 견적 항목이 있어야 승인요청할 수 있다
+    if (up) await exec("INSERT INTO QUOTATION_LINE (writeID, pro_num, cate1_num, cate2_num, quo_price, quo_soo, quo_day, quo_expect, quo_execute, quo_benefit, quo_company) VALUES (?, ?, 1, 1, 100000, 1, 1, 100000, 0, 0, '')", [staff.neo_id, pro]);
+  });
   const request = (me = staff) => setProjectFlag(pro, "manager", me, "", undefined, undefined, "구두 발주");
   const row = async (me: Member) => (await listProjects({ gyear: "all", client_id: "__d" }, me, 0, 50)).list.find((x) => x.pro_num === pro);
   const leaderId = async () => (await one<{ a: number }>("SELECT neo_auth a FROM fone_member WHERE neo_id = ?", [lead.neo_id]))?.a ? lead.neo_id : null;

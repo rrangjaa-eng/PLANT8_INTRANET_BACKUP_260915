@@ -36,6 +36,7 @@
 | src/app/(app)/payments/request/page.tsx, src/app/(app)/projects/[id]/edit/page.tsx, src/app/(app)/projects/[id]/lines/page.tsx | 버린 수정 알림 띠를 뺀다 |
 | src/app/(app)/projects/ProjectForm.tsx, src/app/(app)/projects/actions.ts, src/app/(app)/settings/actions.ts, src/app/(app)/settings/page.tsx, src/app/(app)/reserve/actions.ts, src/app/(app)/reserve/page.tsx, src/app/(app)/reserve/new/page.tsx, src/app/(app)/reserve/[id]/page.tsx, src/app/(app)/reserve/bill/[id]/page.tsx, src/lib/repo/reserve.ts | `cutoverDone` 을 「끝남」으로 굳히고 전환 전 갈래를 걷어낸다. 설정 화면의 링크도 뺀다 |
 | src/app/(app)/settings/audit/page.tsx | 전환 상태를 읽는 곳을 뺀다 |
+| src/lib/repo/todo.ts | 전환 뒤 확인할 것 한 줄(`cutoverTodo`)을 걷어낸다 |
 | scripts/migrate.ts | 가져온 뒤 정리를 부르는 곳을 뺀다 |
 | scripts/afterRestore.ts | 예전 자료 사본과 전환 상태를 고치는 곳을 뺀다 |
 | Dockerfile, deploy/setup-gcp.sh | 가져오기 작업 묶기와 fingerprint.sql 을 뺀다 |

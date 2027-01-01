@@ -31,6 +31,7 @@ export const NOT_EXPORTED: Record<string, string> = {
   app_payment_calc: "새 인트라넷에서 만든 페이먼트 것이라 페이먼트와 함께 없어진다",
   app_payment_team: "승인할 때 자동으로 남는다",
   app_payment_reject: "반려할 때 자동으로 남는다",
+  app_payment_partner: "페이먼트에 적힌 업체명으로 다시 잇는다",
   app_payment_line: "옛 칸에서 다시 만든다",
   app_payment_file: "파일이라 프로젝트의 「증빙 모두 받기」로 받는다",
   app_file: "저장하지 않은 증빙이라 전환 전에 페이먼트를 저장하게 한다",
