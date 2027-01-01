@@ -52,21 +52,28 @@ describe("값을 바깥에서 쥔 칸은 onChange 보다 먼저 다시 그리지
     expect(effect).toMatch(/\}, \[controlled\]\);/);
   });
   it("칸이나 폼에 input·change 를 직접 다는 곳은 확인한 부품뿐이다", () => {
-    const direct = files.filter((f) => /\.addEventListener\("(input|change)"/.test(readFileSync(join(src, f), "utf8"))).map((f) => f.replaceAll("\\", "/")).sort();
+    const direct = files.filter((f) => /\.addEventListener\("(input|change)"|\[[^\[\]]+, "(input|change)", /.test(readFileSync(join(src, f), "utf8"))).map((f) => f.replaceAll("\\", "/")).sort();
     // 새로 달 때: 듣는 부품이 value 를 쥔 칸을 그리면 안 된다. 그런 칸이면 onChange 를 쓴다
     expect(direct).toEqual([
       "app/(app)/leave/LeaveForm.tsx", // 날짜 칸은 값을 쥐지 않고 읽기만 한다
       "app/(app)/leave/PlanRows.tsx", // 날짜 칸은 처음 값만 준다
-      "app/(app)/leave/promo/SendBar.tsx", // 단추만 그린다
+      "app/(app)/leave/members/FirstLeft.tsx", // 날짜 칸은 값을 쥐지 않고 읽기만 한다
       "app/(app)/members/LeaveGap.tsx", // 안내 글만 그린다
+      "components/ClientFirstPick.tsx", // 선택지 차례만 바꾸고 칸은 defaultValue 다
       "components/DateInput.tsx",
+      "components/DropList.tsx", // 부품이 아닌 펼침 목록만 그린다
+      "components/FollowMoney.tsx", // 따라갈 다른 칸의 입력에만 다시 그린다
       "components/FormKeeper.tsx", // 부품이 아닌 안내 글만 다룬다
+      "components/InputGuard.tsx", // 아무것도 그리지 않는다
       "components/LeaderSave.tsx", // 안내 글만 그린다
       "components/PartnerNames.tsx", // 추천 목록만 그린다
       "components/PickSum.tsx", // 합계 줄만 그린다
+      "components/Picks.tsx", // 단추와 모두 선택만 그린다
+      "components/ProjectPairs.tsx", // 날짜 칸은 onChange 로 쥐고, 밖에 있는 「종류」 칸(kind)만 듣는다
       "components/RailToggle.tsx", // 창 폭(matchMedia)
       "components/SimilarNameInput.tsx", // 칸은 defaultValue 다
       "components/TabBar.tsx", // 창 폭(matchMedia)
+      "components/keepGroup.ts", // 고침이 끝난 뒤(change·focusout)에만 겹침을 지운다. 적는 도중에는 그리지 않는다
     ]);
   });
 });

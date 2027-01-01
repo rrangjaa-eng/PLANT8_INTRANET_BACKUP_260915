@@ -8,6 +8,8 @@ import { PoNone } from "@/components/PoNone";
 import { ProjectApprove } from "@/components/ProjectApprove";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { projectQuery } from "@/lib/listQuery";
+import { firstYear, firstYearText } from "@/lib/settingsRules";
 import { listCode, shownName } from "@/lib/projectCode";
 import { PopLink } from "@/components/Pop";
 import { kstYear, projectDateLines } from "@/lib/dates";
@@ -15,12 +17,13 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { billedTotalOf } from "@/lib/invoices";
-import { deptLabel, isAdminTeam, isCeo, isCommon, isMgmt, nameKey, roleOf, sameId, sameName, teamName, teamOfSubteam } from "@/lib/roles";
+import { deptLabel, isCommon, isMgmt, nameKey, sameId, sameName, teamName, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { noLeaderText, projectDeleteBlock, projectActions, projectGo, projectStepNow, PROJECT_REJECT_LABEL, PROJECT_STEP_LABEL, projectReturned, stuckNoLeader, type ProjectAction, type ProjectRejectAction, type ProjectStep } from "@/lib/rules";
+import { noLeaderText, projectDeleteBlock, projectActions, projectLinesGo, projectLocked, projectStepNow, PROJECT_REJECT_LABEL, PROJECT_STEP_LABEL, projectReturned, stuckNoLeader, type ProjectAction, type ProjectRejectAction, type ProjectStep } from "@/lib/rules";
 import { leaderMap, leaderOf, personNames } from "@/lib/repo/members";
-import { childrenOf, listProjects, PROJECT_SORT, projectDeleteMessage, projectDeleteSeen, projectSeen, projectFilterOptions, projectTotals, projectYears, withCompanyMatch, type ProjectFilter, type Totals } from "@/lib/repo/projects";
+import { childrenOf, listProjects, PROJECT_SORT, projectDeleteMessage, projectDeleteSeen, projectSeen, projectFilterOptions, projectTotals, projectYears, withCompanyMatch, type Totals } from "@/lib/repo/projects";
 import { clientChoices } from "@/lib/repo/masters";
+import { Download } from "@/components/Download";
 import { Flash } from "@/components/Flash";
 import { RenumberNote } from "@/components/RenumberNote";
 import { Pager } from "@/components/Pager";
@@ -32,6 +35,7 @@ import { parseSort, sortParams } from "@/lib/sort";
 import { ListTabs } from "@/components/ListTabs";
 import { FilterFold } from "@/components/FilterFold";
 import { CopyProject } from "@/components/CopyProject";
+import { EmptyList } from "@/components/EmptyList";
 import { AnyNote } from "@/components/AnyNote";
 import { ActionForm } from "@/components/ActionForm";
 import { snapshot } from "@/lib/db";
@@ -63,27 +67,9 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const q = sp(await searchParams);
   const st = await getSettings();
   const PER = st.perProjects;
-  const thisYear = String(kstYear());
-  // 「결재 대기」 탭: 결재 대기 화면의 프로젝트와 같은 건을 목록 표로 본다. 승인하는 사람(팀장·관리팀·대표)에게만 있다
-  const approver = isAdminTeam(me) || isCeo(me) || roleOf(me).level === "leader";
-  const turn = approver && q.view === "turn";
-  const f: ProjectFilter = {
-    // 주소에 연도가 없으면 올해, "전체"는 all.
-    // 행사일 기간을 넣었으면 연도 칸과 상관없이 모든 해에서 찾는다. 연도 칸도 「전체」로 보여 준다
-    gyear: q.start_date || q.end_date ? "all" : q.gyear === undefined ? (turn || q.client_id ? "all" : thisYear) : q.gyear === "" ? "all" : q.gyear,
-    subteam: q.subteam,
-    client: q.client,
-    client_id: q.client_id,
-    writer: q.writer,
-    search: q.search,
-    po_number: q.po_number,
-    invoice: q.invoice,
-    confirm: q.confirm,
-    start_date: q.start_date,
-    end_date: q.end_date,
-    awaitsMe: turn || undefined,
-    any: q.any,
-  };
+  const thisYear = kstYear();
+  const first = firstYear(thisYear);
+  const { f, turn, approver } = projectQuery(me, q);
   const sort = parseSort(q, PROJECT_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
   const found = await withCompanyMatch(f);
@@ -92,7 +78,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     snapshot(async (c) => [await listProjects(found, me, (page - 1) * PER, PER, sort, undefined, c), await projectTotals(found, me, false, c), await projectTotals(found, me, true, c)] as const),
     clientChoices(),
     leaderMap(),
-    projectYears(Number(thisYear), f.gyear),
+    projectYears(thisYear, f.gyear),
     projectFilterOptions(me),
   ]);
   // 승인 단추가 보낼 「본 내용」 지문 (프로젝트 + 견적 줄). 승인할 때 지금 내용과 같아야 받는다
@@ -111,25 +97,28 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   if (page > lastPage) redirect("/projects" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error }));
   const back = "/projects" + qs({ ...params, page });
   const mgmt = isMgmt(me);
-  const filtered = Object.entries(f).some(([k, v]) => v && !(k === "gyear" && v === "all"));
   const clientNames = [...new Set(clients.map((c) => c.partner_name ?? "").filter(Boolean))];
 
-  const none = turn && f.gyear === "all" && Object.entries(f).every(([k, v]) => !v || k === "gyear" || k === "awaitsMe") ? "현재 내 결재 차례인 프로젝트가 없습니다." : filtered ? f.gyear === "all" ? "검색 조건에 맞는 프로젝트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "검색 조건에 맞는 프로젝트가 없습니다. 연도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 프로젝트가 없습니다. 「프로젝트 등록」으로 시작하세요.";
+  const none = <EmptyList what="프로젝트" base="/projects" params={params} yearKey="gyear" first={first} turn={turn} />;
 
   return (
     <div className="m-page">
       <div className="head">
         <h1>프로젝트</h1>
-        <Link className="btn primary" href="/projects/new">프로젝트 등록</Link>
+        <div className="row-actions">
+          {total > 0 && <Download className="btn" href={"/projects/csv" + qs(params)}>엑셀로 받기</Download>}
+          <Link className="btn primary" href="/projects/new">프로젝트 등록</Link>
+        </div>
       </div>
       <Flash q={q} />
       <RenumberNote me={me} />
-      <ListTabs base="/projects" view={turn ? "turn" : sameId(f.writer, me.neo_id) ? "mine" : "all"} year={{ gyear: f.gyear !== thisYear ? f.gyear : undefined }} mine={{ writer: me.neo_id }} turn={approver} />
-      <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== (turn ? "all" : thisYear) : k !== "awaitsMe" && k !== "client_id" && !!v))}>
+      <ListTabs base="/projects" view={turn ? "turn" : sameId(f.writer, me.neo_id) ? "mine" : "all"} year={{ gyear: f.gyear !== first ? f.gyear : undefined }} mine={{ writer: me.neo_id }} turn={approver} />
+      <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== (turn ? "all" : first) : k !== "awaitsMe" && k !== "client_id" && !!v))}>
       <form className="panel filters one" method="get">
         <label>연도
           <select name="gyear" defaultValue={f.gyear}>
             <option value="all">전체</option>
+            <option value={first}>{firstYearText(thisYear)}</option>
             {years.map((y) => <option key={y}>{y}</option>)}
           </select>
         </label>
@@ -218,7 +207,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                 ceo: btn("ceo", "ceoReject", "ceoCancel"),
               };
               const now = projectStepNow(p);
-              const go = projectGo(me, p, Number(p.payable) === 1);
+              const linesGo = projectLinesGo(me, p, Number(p.payable) === 1);
               return (
                 <tr key={p.pro_num} className={yes(p.confirm_ceo) ? "done" : ""}>
                   <td className="nowrap code m-no" data-l="번호">{code || "-"}</td>
@@ -243,8 +232,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   <td className="row-actions go m-full print-drop">
                     {/* 바로가기(균형-13): 위 줄 흰 단추 셋, 아래 줄은 가장 자주 쓰는 「실행가·페이먼트 등록」을 주 단추(파랑)로 칸 전체 폭에 */}
                     <div className="go-grid">
-                      {go.quote ? <Link className="btn mini" href={`/projects/${p.pro_num}/quotation`} title="견적등록">견적</Link> : <button type="button" className="btn mini" disabled>견적</button>}
-                      {go.lines ? <Link className="btn mini wide primary" href={`/projects/${p.pro_num}/lines`}>실행가·페이먼트 등록</Link> : <button type="button" className="btn mini wide primary" disabled>실행가·페이먼트 등록</button>}
+                      <Link className="btn mini" href={`/projects/${p.pro_num}/quotation`} title={projectLocked(p) ? "견적서 보기·인쇄" : "견적등록"}>견적</Link>
+                      {linesGo ? <Link className="btn mini wide primary" href={`/projects/${p.pro_num}/lines`}>실행가·페이먼트 등록</Link> : <button type="button" className="btn mini wide primary" disabled>실행가·페이먼트 등록</button>}
                       <PopLink kind="report" className="btn mini" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
                       <CopyProject pro={p.pro_num} name={shownName(p.project_name)} />
                     </div>

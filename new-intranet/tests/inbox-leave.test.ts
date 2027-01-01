@@ -11,6 +11,10 @@ vi.mock("@/lib/settings", async (orig) => {
   return { ...real, inMenuLock, getSettings: async () => ({ ...DEFAULTS, leaveOn: h.on }) };
 });
 
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { LeaveSection } from "@/app/(app)/inbox/parts";
+import { DEFAULTS } from "@/lib/settingsRules";
 import { loadInbox } from "@/app/(app)/inbox/load";
 import { addDaysIso, kstTodayIso } from "@/lib/dates";
 import { exec, pool } from "@/lib/db";
@@ -50,7 +54,7 @@ beforeAll(async () => {
   await applySchema(pool());
   await clean();
   for (const m of all) await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?,?,'',?,?,1)", [m.neo_id, m.neo_name, m.neo_subteam, m.neo_manager]);
-  await exec("INSERT INTO app_leave_member (neo_id, hire_date, start_date, by_id, by_name, updated_at) VALUES (?, '2020-01-02', NULL, 'x', 'x', NOW())", [staff.neo_id]);
+  await exec("INSERT INTO app_leave_member (neo_id, hire_date, start_date, by_id, by_name, updated_at) VALUES (?, '2020-01-02', ?, 'x', 'x', NOW())", [staff.neo_id, `${y}-01-01`]);
   await exec("INSERT INTO app_leave_lot (neo_id, kind, from_date, to_date, q, reason, by_id, by_name, created_at) VALUES (?, '추가', ?, ?, ?, 'x', 'x', 'x', NOW())", [staff.neo_id, `${y}-01-01`, `${Number(y) + 1}-12-31`, 5 * DAY]);
   ids = { year: await leave(staff, "연차", DAY), home: await leave(mate, "재택", DAY), ceo: await leave(other, "연차", DAY, "대기", true) };
   await plan(T, "우리"); await plan(T2, "남의"); await plan(T, "쉼", "휴일");
@@ -65,6 +69,12 @@ describe("결재 대기의 연차·휴가", () => {
     expect(leaves.map((x) => [x.r.id, x.r.turn, x.left])).toEqual([[ids.year, "팀장", 4 * DAY], [ids.home, "팀장", null]]);
     expect(titles(leaves[0])).toEqual(["__t_il_우리"]);
     expect(await awaitingCount(lead)).toBe(2);
+  });
+  it("같은 날 일정은 캘린더와 같은 색·모양이고, 아직 승인되지 않은 연차에는 「승인 전」을 적는다", async (t) => {
+    if (!up) return t.skip();
+    const box = await loadInbox(lead), html = renderToStaticMarkup(createElement(LeaveSection, { st: DEFAULTS, box, sc: { sort: null } } as never));
+    expect(html).toMatch(/<i class="cal-home cal-wait[^"]*cal-dot"><\/i>b 재택 [\d.]+ 승인 전</);
+    expect(html).toMatch(/<i class="cal-add[^"]*cal-dot"><\/i>__t_il_우리 [\d.]+</);
   });
   it("대표에게는 팀장이 승인한 것이, 신청자 팀의 일정만과 함께 보인다", async (t) => {
     if (!up) return t.skip();

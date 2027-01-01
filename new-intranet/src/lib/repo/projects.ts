@@ -7,8 +7,8 @@ import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectS
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
 import { audit, holdActorRole } from "../audit";
-import { yearList } from "../settingsRules";
-import { cmpYmd, kstTodayIso, parseYmd, dotOf, isoOf } from "../dates";
+import { readYear, yearList } from "../settingsRules";
+import { cmpYmd, kstTodayIso, parseYmd, dotOf, isoOf, sameEventDays } from "../dates";
 import { cardEventOf } from "../cardKinds";
 import { FormError, StaleForm } from "../form";
 import { notYesSql, yes, yesSql } from "../flags";
@@ -66,6 +66,7 @@ export type Project = {
 };
 
 export type ProjectFilter = {
+  /** "2026" · "all" · "2026+"(그해 것과, 해와 상관없이 대표 승인이 안 끝난 것) */
   gyear?: string;
   team?: string;
   subteam?: string;
@@ -117,7 +118,9 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   const p: unknown[] = [];
   // 연도 "전체"는 all (주소에 연도가 없으면 올해로 보므로 빈 값과 구분한다)
   // 이월된 프로젝트는 이월된 해의 목록·합계에 나온다
-  if (f.gyear && /^\d{4}$/.test(f.gyear)) (w.push(`${yearSql(a)} = ?`), p.push(f.gyear));
+  // 「2027+」는 해가 바뀌어도 아직 대표 승인이 안 끝난 지난 해 건을 함께 보인다(settingsRules.firstYear)
+  const year = readYear(f.gyear);
+  if (year) (w.push(year.open ? `(${yearSql(a)} = ? OR ${notYesSql(`${a}confirm_ceo`)})` : `${yearSql(a)} = ?`), p.push(year.year));
   // 국·팀: 권한과 같은 식으로 견준다(국은 팀에서 계산, 옛 「경영관리」·앞 빈칸 붙은 팀도 같은 팀)
   for (const x of [f.team ? deptIsSql(`${a}subteam`, f.team) : null, f.subteam ? subteamIsSql(`${a}subteam`, f.subteam) : null])
     if (x) (w.push(x.sql), p.push(...x.params));
@@ -429,11 +432,12 @@ export const codePrefixFor = (startDate: string | null | undefined, at: string) 
  * 옛 write_ok: project_date = "시작-종료"(점 형식 2026.04.06-2026.04.07), project_edate = 시작일.
  * 시작일이 없으면 null (옛 자료 중 행사일이 빈 건을 고칠 때 날짜는 그대로 둔다).
  */
+/** 종료일이 시작일과 같으면 하루라 시작일만 적는다: 같은 하루를 두 가지 글자로 적으면 저장만 해도 행사일이 바뀐 것이 된다 */
 export function projectDates(start: string, end: string): { project_date: string; project_edate: string } | null {
   const s = parseYmd(start);
   if (!s) return null;
   const e = parseYmd(end);
-  return { project_date: e ? `${dotOf(s)}-${dotOf(e)}` : dotOf(s), project_edate: isoOf(s) };
+  return { project_date: e && isoOf(e) !== isoOf(s) ? `${dotOf(s)}-${dotOf(e)}` : dotOf(s), project_edate: isoOf(s) };
 }
 
 const INSERT_SQL = `INSERT INTO fone_project (writeid, client, client_kor, client_name, team, subteam, project_quotation, project_date,
@@ -527,6 +531,8 @@ export async function updateProject(
       description: v.description, common_project: v.common_project,
     };
     await exec(`UPDATE fone_project SET ${UPDATE_COLS.map((k) => `${k}=?`).join(", ")} WHERE pro_num = ?`, [...UPDATE_COLS.map((k) => set[k]), proNum], c);
+    // 뜻이 같은 옛 글자(「같은 날-같은 날」)는 그대로 둔다: 고친 것 없이 저장해도 팀장 승인이 풀렸다(1차 재검토)
+    if (d && sameEventDays(cur.project_date, d.project_date)) d.project_date = cur.project_date!;
     if (d) await exec(`UPDATE fone_project SET ${DATE_COLS.map((k) => `${k} = ?`).join(", ")} WHERE pro_num = ?`, [...DATE_COLS.map((k) => d[k]), proNum], c);
     // 계산서까지 다 적은 뒤에 저장 후 모습을 읽는다: 예전엔 계산서를 나중에 적어 변경 기록에 새 발행일·금액이 빠졌다(1차 검토 12)
     if (invoices) await updateInvoices(proNum, invoices, c);
@@ -889,7 +895,7 @@ export async function rejectProject(proNum: number, action: ProjectRejectAction,
 export async function projectYears(thisYear: number, picked?: string | number | null): Promise<string[]> {
   const s = await getSettings();
   const data = await rows<{ y: number | null }>(`SELECT DISTINCT ${yearSql("p.")} y FROM fone_project p`);
-  return yearList(s, thisYear, data.map((r) => Number(r.y)).filter(Boolean), picked);
+  return yearList(s, thisYear, data.map((r) => Number(r.y)).filter(Boolean), readYear(String(picked ?? ""))?.year);
 }
 
 export async function logApproval(

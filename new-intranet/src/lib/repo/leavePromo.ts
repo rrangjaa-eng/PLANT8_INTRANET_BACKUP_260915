@@ -12,14 +12,14 @@ import { verJoin, verOf } from "../ver";
 import { addDaysIso, kstTodayIso, yearOfDate } from "../dates";
 import { activeSql, ceoTeamSql } from "../roleSql";
 import { isAdminTeam, isCeo, nameKey, roleOf, sameId, type Member } from "../roles";
-import { daysText, usesOf, type PromoGroup, type Use } from "../leaveRules";
+import { daysText, leaveSpan, usesOf, type PromoGroup, type Use } from "../leaveRules";
 import {
-  busyDays, dayStates, docNo, docPrefix, dueSet, firstWindow, heldDays, inWindow, MAIL_WAIT_MS, mergePlan, openOf, PAPER_TITLE, pickDays, PLAN_TITLE, promoSets, replyBy, secondWindow, spansOf, undecided,
-  type DayState, type PickRule, type PromoSet, type PromoStep, type PromoWindow, type Span,
+  askSpans, busyDays, dayStates, docNo, docPrefix, dueSet, firstWindow, heldDays, inWindow, MAIL_WAIT_MS, mergePlan, openOf, PAPER_TITLE, pickDays, PLAN_TITLE, promoSets, replyBy, secondWindow, spansOf, undecided,
+  type AskSpan, type DayState, type PickRule, type PromoSet, type PromoStep, type PromoWindow, type Span,
 } from "../leavePromo";
 import { periodText } from "../leaveText";
 import type { MailResult } from "../mail";
-import { cutsOf, dueOf, LEAVE_CLOSED, leaveBook, leaveBooks, lotsOf, offDays, type LeaveBook } from "./leave";
+import { cutsOf, dueOf, LEAVE_CLOSED, leaveBook, leaveBooks, lotsOf, needsStart, offDays, type LeaveBook } from "./leave";
 
 export const PAPER_GONE = "문서가 없습니다. 화면을 새로 불러와 주세요.";
 export const PROMO_CHANGED = "그사이 보낼 직원이나 남은 연차가 바뀌었습니다. 다시 확인한 뒤 보내 주세요.";
@@ -49,8 +49,9 @@ async function withDays(list: Paper[], c: Db, today: string, books?: (id: string
   const book = books ?? (await leaveBooks([...new Set(list.map((p) => p.neo_id))], c)), days = new Map<number, Use[]>();
   for (const d of await rows<Use & { paper_id: number }>(`SELECT paper_id, DATE_FORMAT(day, '%Y-%m-%d') date, q FROM app_leave_paper_day WHERE paper_id IN (?) ORDER BY day`, [list.map((p) => p.id)], c))
     days.set(d.paper_id, [...(days.get(d.paper_id) ?? []), { date: d.date, q: d.q }]);
+  const set = [...days.values()].flat().map((d) => d.date).sort(), off = set.length ? await offDays(set[0], set[set.length - 1], c) : new Set<string>();
   const key = (p: Paper, step: number) => `${nameKey(p.neo_id)}|${p.grp}|${p.expires}|${step}`;
-  const all = new Map(list.map((p) => [key(p, p.step), { ...p, days: dayStates(days.get(p.id) ?? [], book(p.neo_id).taken, today) }]));
+  const all = new Map(list.map((p) => [key(p, p.step), { ...p, days: dayStates(days.get(p.id) ?? [], book(p.neo_id).taken, today, off) }]));
   return [...all.values()].map((p) => { const o = all.get(key(p, 3 - p.step)); return { ...p, other: o?.sent_at ? o : null }; });
 }
 /** 한 묶음의 문서(1차·2차)를 함께 읽는다 */
@@ -75,7 +76,7 @@ export type PromoRow = PromoSet & {
   neo_no: number; neo_id: string; name: string; team: string; hire_date: string; window: PromoWindow;
   /** 1차: 사용하지 않은 연차, 2차: 정하지 않은 연차 */ q: number;
   /** 화면에서 본 것. 보낼 때 다르면 멈춘다 */ seen: string;
-  /** 아직 부여하지 않은 연차가 있다: 부여한 뒤에 보낸다 */ due: boolean;
+  /** 아직 부여하지 않은 연차가 있다: 부여한 뒤에 보낸다 */ due: boolean; /** 그 까닭이 시작할 때 남은 연차를 입력하지 않은 것이다 */ blank: boolean;
   /** 2차만 */ first?: FullPaper; draft?: Paper; picked: DayState[]; ready: boolean;
 };
 export const rowKey = (r: Pick<PromoRow, "neo_no" | "grp" | "expires">) => `${r.neo_no}|${r.grp}|${r.expires}`;
@@ -104,7 +105,7 @@ export async function promoBoard(c: Db = pool(), today = kstTodayIso(), only?: n
     for (const s of sets) {
       if (s.expires < today || (s.left <= 0 && !dues.some(hit(s)))) continue;
       const k = `${nameKey(m.neo_id)}|${s.grp}|${s.expires}|`, first = at.get(`${k}1`), draft = at.get(`${k}2`);
-      const base = { ...s, neo_no: m.neo_no, neo_id: m.neo_id, name: m.neo_name ?? "", team: roleOf(m as Member).team, hire_date: b.hire_date!, due };
+      const base = { ...s, neo_no: m.neo_no, neo_id: m.neo_id, name: m.neo_name ?? "", team: roleOf(m as Member).team, hire_date: b.hire_date!, due, blank: needsStart(b, today) };
       if (!first) { put(one, { ...base, window: firstWindow(s.grp, s.expires, off), q: s.left, seen: verJoin([String(s.left)]), picked: [], ready: !due }); continue; }
       if (draft?.sent_at) continue;
       const q = undecided(s.left, first.days), got = gotDate(first), w = secondWindow(s.grp, s.expires, got ?? first.sent_at!.slice(0, 10), off);
@@ -143,13 +144,16 @@ export async function sentPapers(year: number, c: Db = pool(), today = kstTodayI
 }
 export const paperYears = async (c: Db = pool()) => (await rows<{ y: number }>("SELECT DISTINCT doc_year y FROM app_leave_paper WHERE doc_year IS NOT NULL ORDER BY y DESC", [], c)).map((r) => Number(r.y));
 
-/** 문서 한 장의 화면에 필요한 것. rule: 계획서를 쓸 수 있으면 고를 수 있는 날(못 쓰면 null) */
-export type PaperPage = { paper: SentPaper; rule: PickRule | null; off: Set<string> };
+/** 받은 문서에 정한 날 가운데 아직 신청하지 않은 것. 받음을 확인하기 전에는 확인이 먼저다 */
+const asksOf = (p: FullPaper, b: LeaveBook, off: ReadonlySet<string>, today: string): AskSpan[] =>
+  gotDate(p) ? askSpans(p.days, new Set(b.taken.map((t) => t.day)), off).filter((s) => s.from >= leaveSpan(today).min) : [];
+/** 문서 한 장의 화면에 필요한 것. rule: 계획서를 쓸 수 있으면 고를 수 있는 날(못 쓰면 null). asks: 그 날짜로 신청할 수 있는 것 */
+export type PaperPage = { paper: SentPaper; rule: PickRule | null; off: Set<string>; asks: AskSpan[] };
 export async function paperPage(id: number, c: Db = pool(), today = kstTodayIso()): Promise<PaperPage | null> {
   const p = await getPaper(id, c, today);
   if (!p?.sent_at) return null;
   const b = await leaveBook(p.neo_id, c), off = await offAround(p.sent_at, c);
-  return { paper: reading(p, b, today), rule: await planRule(p, b, off, today, c), off };
+  return { paper: reading(p, b, today), rule: await planRule(p, b, off, today, c), off, asks: asksOf(p, b, off, today) };
 }
 async function planRule(p: FullPaper, b: LeaveBook, off: ReadonlySet<string>, today: string, c: Db): Promise<PickRule | null> {
   const waiting = heldDays(p.days, new Set(busyDays(b.taken))).filter((h) => !p.days.some((d) => d.date === h.date && d.used)).reduce((n, d) => n + d.q, 0);
@@ -157,12 +161,12 @@ async function planRule(p: FullPaper, b: LeaveBook, off: ReadonlySet<string>, to
   if (limit <= 0) return null;
   return { min: today, max: p.expires, off: [...off], busy: [...busyDays(b.taken), ...setDays(await papersOf(p.neo_id, c, today), (x) => x.id === p.id || !x.sent_at)], limit, all: false };
 }
-/** 본인이 할 일이 있는 문서: 확인하지 않은 것, 날짜를 정하지 않은 것, 못 쉰 날이 있는 것 */
-export async function myPapers(me: Pick<Member, "neo_id">, c: Db = pool(), today = kstTodayIso()): Promise<SentPaper[]> {
+/** 본인이 할 일이 있는 문서: 확인하지 않은 것, 날짜를 정하지 않은 것, 못 쉰 날이 있는 것, 정한 날로 신청할 것 */
+export async function myPapers(me: Pick<Member, "neo_id">, c: Db = pool(), today = kstTodayIso()): Promise<(SentPaper & { asks: AskSpan[] })[]> {
   const list = (await papersOf(me.neo_id, c, today)).filter((p) => p.sent_at && p.expires >= today);
   if (!list.length) return [];
-  const b = await leaveBook(me.neo_id, c);
-  return list.map((p) => reading(p, b, today));
+  const b = await leaveBook(me.neo_id, c), off = await offAround(today, c);
+  return list.map((p) => ({ ...reading(p, b, today), asks: asksOf(p, b, off, today) }));
 }
 
 export type PlanDay = { paper_id: number; from: string; to: string; q: number; /** 이름은 leavePromo.PLAN_DAY_NAME */ step: PromoStep; state: DayState["state"] };

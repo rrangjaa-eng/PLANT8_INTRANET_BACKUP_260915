@@ -21,7 +21,7 @@ vi.mock("@/lib/settings", async (orig) => {
 });
 
 import { loadInbox } from "@/app/(app)/inbox/load";
-import { addAdjust, approveLeaveAction, askLeave, cancelLeaveAction, giveLeave, rejectLeaveAction, saveMemo, saveStart } from "@/app/(app)/leave/actions";
+import { addAdjust, approveLeaveAction, askHire, askLeave, cancelLeaveAction, giveLeave, rejectLeaveAction, saveMemo, saveStart } from "@/app/(app)/leave/actions";
 import { saveMember } from "@/app/(app)/members/actions";
 import { verOf } from "@/lib/action";
 import { addDaysIso, kstTodayIso } from "@/lib/dates";
@@ -31,7 +31,7 @@ import { leaveSigns } from "@/lib/leaveSheet";
 import { newOnceToken } from "@/lib/onceToken";
 import { listCalendar } from "@/lib/repo/calendar";
 import {
-  adjustLeave, approveLeave, balance, balanceNextYear, bookVer, cancelLeave, dueOf, futureLeaves, getLeave, GRANT_STALE, grantLeave, LEAVE_GONE, leaveBook, leaveVer, listLeaves, listsLeave, myTurn, OWN_LEAVE, planLeave,
+  adjustLeave, approveLeave, balance, balanceNextYear, bookVer, cancelLeave, dueOf, futureLeaves, getLeave, GRANT_STALE, grantLeave, HIRE_STALE, hireEffect, LEAVE_GONE, leaveBook, leaveVer, listLeaves, listsLeave, myTurn, needsStart, OWN_LEAVE, planLeave,
   rejectLeave, requestLeave, seesLeave, startLeave,
   lotsOf,
 } from "@/lib/repo/leave";
@@ -83,6 +83,68 @@ beforeEach(async (ctx) => {
 });
 afterAll(async () => { if (up) await clean(); await pool().end(); });
 
+describe("시작 입력과 쓴 일수를 모르는 연차(1차 재검토)", () => {
+  const at = (d: string) => vi.setSystemTime(new Date(`${d}T10:00:00+09:00`)), book = () => leaveBook(staff.neo_id);
+  it("남은 연차를 0일로 입력해도 기준일 전에 낸 신청만큼 더해 적고, 사유에 남긴다", async () => {
+    const f = { neo_no: staff.neo_no, hire_date: `${y}-01-10` };
+    await as(adm, saveStart, { ...f, _ver: bookVer(await book()) });
+    // 첫해 직원이 입력 전에 내년 연차로 낸 신청은 그대로이고, 기준일 전 공제는 입력한 0일에 더해진다
+    await exec("INSERT INTO app_leave_lot (neo_id, kind, from_date, to_date, q, reason, by_id, by_name, created_at) VALUES (?, '공제', ?, ?, 2, '시험', '', '', NOW())", [staff.neo_id, `${y}-06-01`, `${y}-06-01`]);
+    expect(await as(adm, saveStart, { ...f, start_date: today, left_days: "0", left_to: `${y}-12-31`, _ver: bookVer(await book()) })).toBe("저장했습니다.");
+    expect((await book()).lots.filter((l) => l.kind === "시작").map((l) => [l.to_date, l.q, l.reason])).toEqual([[`${y}-12-31`, 2, "기준일 전에 신청하거나 공제한 0.5일 포함"]]);
+    expect([balance(await book()).left, needsStart(await book())]).toEqual([0, false]);
+  });
+  it("기준일은 올해 날짜만 받는다: 지난해면 올해 1월 1일의 부여가 입력한 일수에 또 더해진다", async () => {
+    await as(adm, saveStart, { neo_no: staff.neo_no, hire_date: hire, _ver: bookVer(await book()) });
+    expect(await as(adm, saveStart, { neo_no: staff.neo_no, hire_date: hire, start_date: `${y - 1}-12-31`, left_days: "3", left_to: `${y}-12-31`, _ver: bookVer(await book()) })).toContain("올해 날짜");
+  });
+  it("12월에 입사일만 입력한 직원이 1월에 지난해 날짜로 신청하면 「부족」이 아니라 입력되지 않았다고 알리고, 병가는 무급인 까닭을 보인다", async () => {
+    at(`${y - 1}-12-15`);
+    await startLeave(adm, staff.neo_id, { hire_date: hire, start_date: null, lefts: [] }, bookVer(await book()), none);
+    at(`${y}-01-10`);
+    const d = workDays(`${y - 1}-12-20`, `${y - 1}-12-30`)[0];
+    await expect(planLeave(staff, input("연차", d))).rejects.toThrow("남은 연차가 입력되지 않았습니다");
+    expect(await planLeave(staff, input("병가", d))).toMatchObject({ blind: true, parts: [{ kind: "병가" }] });
+    // 관리팀이 그 기간의 연차를 추가하면 연차로 신청할 수 있다. 새해 연차는 모르는 것이 없다
+    await adjustLeave(adm, staff.neo_id, { kind: "추가", from: `${y - 1}-12-01`, to: `${y - 1}-12-31`, q: DAY, reason: "지난해 남은 연차" }, none);
+    expect((await planLeave(staff, input("병가", d))).parts.map((x) => x.kind)).toEqual(["연차"]);
+    // 이미 세고 있는 연차는 시작 입력으로 바꿀 수 없다(부여를 누르기 전이어도)
+    await expect(startLeave(adm, staff.neo_id, { hire_date: hire, start_date: `${y}-01-10`, lefts: [] }, bookVer(await book()), none)).rejects.toThrow("추가나 공제로");
+  });
+  const save = async (o: Record<string, string>) => as(adm, saveStart, { neo_no: staff.neo_no, hire_date: hire, left_to: `${y}-12-31`, ...o, _ver: bookVer(await book()) });
+  it("새 입사자는 「입력 전」이 아니라 0일이고, 입사일과 기준일을 함께 입력할 수 있다", async () => {
+    await startLeave(adm, staff.neo_id, { hire_date: addDaysIso(today, -10), start_date: null, lefts: [] }, bookVer(await book()), none);
+    expect([needsStart(await book()), balance(await book()).left]).toEqual([false, 0]);
+    await expect(planLeave(staff, input("연차", days[0]))).rejects.toThrow("부족합니다");
+    await startLeave(adm, mate.neo_id, { hire_date: addDaysIso(today, -10), start_date: today, lefts: [] }, bookVer(await leaveBook(mate.neo_id)), none);
+    expect(needsStart(await leaveBook(mate.neo_id))).toBe(false);
+  });
+  it("남은 일수를 입력한 직원도 지난해 연차는 모르는 것이라, 지난해 날짜는 「부족」이 아니고 공제도 그 기간의 연차를 먼저 추가하라고 알린다", async () => {
+    at(`${y}-01-10`);
+    expect(await save({ start_date: `${y}-01-04`, left_days: "10" })).toBe("저장했습니다.");
+    const d = workDays(`${y - 1}-12-20`, `${y - 1}-12-30`)[0];
+    await expect(planLeave(staff, input("연차", d))).rejects.toThrow("남은 연차가 입력되지 않았습니다");
+    await expect(adjustLeave(adm, staff.neo_id, { kind: "공제", from: d, to: d, q: DAY, reason: "시험" }, none)).rejects.toThrow("그 기간의 연차를 먼저 추가해 주세요");
+    // 지난해 연차에서 나간 신청: 올해 표는 없고 사용 기한은 지난해 끝이다
+    await adjustLeave(adm, staff.neo_id, { kind: "추가", from: `${y - 1}-12-01`, to: `${y - 1}-12-31`, q: DAY, reason: "지난해 남은 연차" }, none);
+    const [id] = await ask(staff, input("연차", d));
+    expect(await leaveSheet(await req(id), staff)).toMatchObject({ until: [`${y - 1}-12-31`], left: null });
+    expect(balance(await book()).left).toBe(10 * DAY);
+  });
+  it("먼저 추가한 연차도 입력한 남은 일수에 들어 있다: 두 번 세지 않고, 그보다 적은 일수는 받지 않는다", async () => {
+    await startLeave(adm, staff.neo_id, { hire_date: hire, start_date: null, lefts: [] }, bookVer(await book()), none);
+    await adjustLeave(adm, staff.neo_id, { kind: "추가", from: `${y}-01-01`, to: `${y}-12-31`, q: 2 * DAY, reason: "포상" }, none);
+    expect(await save({ start_date: today, left_days: "1" })).toContain("추가한 연차가 2일 남아 있습니다");
+    expect(await save({ start_date: today, left_days: "7" })).toBe("저장했습니다.");
+    expect([balance(await book()).left, (await book()).lots.find((l) => l.kind === "시작")]).toMatchObject([7 * DAY, { q: 5 * DAY, reason: "추가한 연차 2일 제외" }]);
+  });
+  it("기준일에 아직 입사 전이면 남은 일수는 0일만 받는다", async () => {
+    const o = { hire_date: today, start_date: addDaysIso(today, -5) };
+    expect(await save({ ...o, left_days: "3" })).toContain("입사 전인 직원");
+    expect(await save({ ...o, left_days: "0" })).toBe("저장했습니다.");
+  });
+});
+
 describe("부여를 누르는 때와 상관없이 같은 일수", () => {
   const at = (d: string) => vi.setSystemTime(new Date(`${d}T10:00:00+09:00`)), book = () => leaveBook(staff.neo_id);
   const give = async (...keys: string[]) => grantLeave(adm, staff.neo_id, keys, none);
@@ -107,7 +169,7 @@ describe("부여를 누르는 때와 상관없이 같은 일수", () => {
     at(`${y}-08-20`);
     await startLeave(adm, staff.neo_id, { hire_date: `${y - 3}-08-01`, start_date: null, lefts: [] }, bookVer(await book()), none);
     await give(`Y${y}`);
-    await expect(ask(staff, input("연차", workDays(`${y - 1}-11-01`, `${y - 1}-11-30`)[0]))).rejects.toThrow("부족합니다");
+    await expect(ask(staff, input("연차", workDays(`${y - 1}-11-01`, `${y - 1}-11-30`)[0]))).rejects.toThrow("남은 연차가 입력되지 않았습니다");
     expect(dueOf(await book())).toEqual([]);
   });
   it("입사일만 입력한 직원이 미리 신청해 쓴 뒤 처음 부여해도, 부여한 날이 매월분 기한 앞이든 뒤든 같다", async () => {
@@ -298,12 +360,119 @@ describe("부여와 시작 입력", () => {
     const f = { neo_no: staff.neo_no, key: keys[0] };
     expect([await as(adm, giveLeave, f), await as(adm, giveLeave, f)]).toEqual(["부여했습니다.", "이미 부여했습니다."]);
   });
-  it("기준일은 오늘까지만 받고, 첫해 매월분을 입력한 뒤에는 입사일을 바꿀 수 없다", async () => {
+  it("기준일은 오늘까지만 받고, 첫해 매월분을 입력한 뒤 입사일을 바꾸면 그 기한도 함께 옮긴다(28번)", async () => {
     const f = { neo_no: staff.neo_no, hire_date: hire, left_days: "3", left_to: `${y}-12-31` };
     expect(await as(adm, saveStart, { ...f, start_date: addDaysIso(today, 1), _ver: bookVer(await leaveBook(staff.neo_id)) })).toContain("기준일은 오늘까지");
     const hired = `${y}-02-01`;
     await startLeave(adm, mate.neo_id, { hire_date: hired, start_date: today, lefts: [{ to: `${y + 1}-01-31`, q: DAY }] }, bookVer(await leaveBook(mate.neo_id)), none);
-    await expect(startLeave(adm, mate.neo_id, { hire_date: `${y}-03-01`, start_date: null, lefts: [] }, bookVer(await leaveBook(mate.neo_id)), none)).rejects.toThrow("첫해 매월분");
+    const to = async (h: string) => startLeave(adm, mate.neo_id, { hire_date: h, start_date: null, lefts: [] }, bookVer(await leaveBook(mate.neo_id)), none, (await hireEffect(mate.neo_id, await leaveBook(mate.neo_id), h)).key);
+    await to(`${y}-03-01`);
+    expect((await leaveBook(mate.neo_id)).lots.map((l) => [l.kind, l.to_date, l.q])).toEqual([["시작", addDaysIso(`${y + 1}-03-01`, -1), DAY]]);
+    // 새 입사일로는 첫해가 기준일 전에 끝났으면 옮길 수 없다
+    await expect(to(`${y - 3}-03-01`)).rejects.toThrow("첫해 매월분을 새 입사일로 옮길 수 없습니다");
+  });
+
+  describe("부여한 뒤 입사일을 고치면(1-1 점검 28번)", () => {
+    const book = () => leaveBook(staff.neo_id);
+    const set = async (h: string, effect = "") => startLeave(adm, staff.neo_id, { hire_date: h, start_date: null, lefts: [] }, bookVer(await book()), none, effect);
+    const look = async (h: string) => hireEffect(staff.neo_id, await book(), h);
+    const given = async () => (await book()).lots.filter((l) => l.kind === "부여").map((l) => [l.grant_key, l.q / DAY, l.from_date, l.to_date]);
+    const open = async (h = hire) => { await set(h); await grantLeave(adm, staff.neo_id, dueOf(await book()).map((g) => g.key), none); };
+    it("확인하지 않은 저장은 막고, 확인하면 부여한 줄의 일수를 다시 세고 변경 기록에 앞뒤를 남긴다", async () => {
+      await open();
+      const h = `${y - 9}-03-02`, q0 = yearGrant(hire, y)!.q / DAY, q1 = yearGrant(h, y)!.q / DAY, [lot] = (await book()).lots;
+      expect(q1).toBeGreaterThan(q0);
+      await expect(set(h)).rejects.toThrow(HIRE_STALE);
+      const e = await look(h);
+      expect(e.text).toContain(`: ${q0}일 → ${q1}일`);
+      expect(e.text).toContain(`남은 연차: ${q0}일 → ${q1}일`);
+      expect(await as(adm, saveStart, { neo_no: staff.neo_no, hire_date: h, _ver: bookVer(await book()), _effect: e.key })).toBe("저장했습니다.");
+      expect(await given()).toEqual([[`Y${y}`, q1, `${y}-01-01`, `${y}-12-31`]]);
+      expect((await book()).lots[0].id).toBe(lot.id);
+      expect((await logs()).at(-1)!.detail).toMatch(new RegExp(`"grants":\\["정기 부여 ${q0}일[^"]*","정기 부여 ${q1}일`));
+      expect(dueOf(await book())).toEqual([]);
+    });
+    it("세기 시작하기 전부터 다니던 직원으로 바뀌면 「입력 전」이 되고, 남은 일수를 입력하면 이미 쓴 날이 두 번 빠지지 않는다", async () => {
+      await set(`${y}-02-01`);
+      await exec("UPDATE app_leave_member SET first_on = ? WHERE neo_id = ?", [`${y}-02-05`, staff.neo_id]);
+      await grantLeave(adm, staff.neo_id, dueOf(await book()).map((g) => g.key), none);
+      expect(await given()).toHaveLength(4);
+      const past = workDays(addDaysIso(today, -10), addDaysIso(today, -1))[0];
+      await ask(staff, input("연차", past)); await ask(staff, input("연차", days[0]));
+      const e = await look(hire);
+      expect(e.text).toContain("남은 연차: 2일 → 입력 전");
+      await set(hire, e.key);
+      expect([needsStart(await book()), await given()]).toEqual([true, []]);
+      const fill = async (left: number) => startLeave(adm, staff.neo_id, { hire_date: hire, start_date: today, lefts: [{ to: `${y}-12-31`, q: left }] }, bookVer(await book()), none);
+      await expect(fill(DAY / 2)).rejects.toThrow("입력한 남은 일수보다 많습니다");
+      await fill(7 * DAY);
+      // 기준일 전에 쓴 하루는 입력한 7일에서 이미 빠져 있고, 기준일 뒤에 쉴 하루만 빠진다
+      const s = balance(await book());
+      expect([needsStart(await book()), s.granted / DAY, s.waiting / DAY, s.left / DAY]).toEqual([false, 8, 2, 6]);
+    });
+    it("첫해 매월분을 일부 부여한 「입력 전」 직원도 남은 일수를 입력한다: 기준일까지의 부여는 입력한 일수가 대신한다", async () => {
+      await set(`${y}-01-04`);
+      await exec("UPDATE app_leave_member SET first_on = ? WHERE neo_id = ?", [`${y}-04-20`, staff.neo_id]);
+      await grantLeave(adm, staff.neo_id, dueOf(await book()).map((g) => g.key).filter((k) => k === "M4"), none);
+      expect(needsStart(await book())).toBe(true);
+      await startLeave(adm, staff.neo_id, { hire_date: `${y}-01-04`, start_date: today, lefts: [{ to: `${y + 1}-01-03`, q: 3 * DAY }] }, bookVer(await book()), none);
+      expect([await given(), balance(await book()).left / DAY, dueOf(await book())]).toEqual([[], 3, []]);
+    });
+    it("확인하는 사이 부여나 신청이 바뀌었으면 저장하지 않는다", async () => {
+      await open();
+      const h = `${y - 9}-03-02`, { key } = await look(h);
+      await ask(staff, input("연차", days[0]));
+      await expect(set(h, key)).rejects.toThrow(HIRE_STALE);
+      const now = await look(h);
+      expect(now.text).toContain("이미 사용 0일, 신청 중 1일");
+      await set(h, now.key);
+      expect((await book()).hire_date).toBe(h);
+    });
+    it("첫해 직원: 생기지 않는 부여는 취소하고, 남는 매월분은 새 날짜로 옮기고, 새로 생긴 것은 부여할 연차로 센다", async () => {
+      await open(`${y}-01-10`);
+      expect((await given()).map((g) => g[0])).toEqual(["M1", "M2", "M3", "M4", "M5"]);
+      const e = await look(`${y}-03-05`);
+      expect(e.text).toContain("부여 취소");
+      await set(`${y}-03-05`, e.key);
+      expect(await given()).toEqual([1, 2, 3].map((n) => [`M${n}`, 1, `${y}-0${3 + n}-05`, `${y + 1}-03-04`]));
+      // 지난해 입사로 고치면 매월분 기한이 다시 바뀌고, 정기 부여(첫해 비례)가 부여할 것으로 나온다
+      const back = await look(`${y - 1}-12-10`);
+      expect(back.text).toContain("새로 부여할 연차\n");
+      await set(`${y - 1}-12-10`, back.key);
+      expect(dueOf(await book()).map((g) => g.key).sort()).toEqual(["M4", "M5", "M6", `Y${y}`].sort());
+    });
+    it("신청한 연차가 모자라지면 저장하지 않고, 이미 보낸 사용촉진 문서를 알려 준다", async () => {
+      await open();
+      await exec("INSERT INTO app_leave_paper (neo_id, step, grp, hire_date, expires, doc_year, doc_no, q, sent_at) VALUES (?, 1, '정기', ?, ?, ?, 99002, 4, ?)", [staff.neo_id, hire, `${y}-12-31`, y, `${y}-06-10 10:00:00`]);
+      expect((await look(`${y - 9}-03-02`)).text).toContain(`이미 보낸 사용촉진 문서 1건\n1차 정기 ${y}.06.10`);
+      const [id] = await ask(staff, input("연차", days[0], days[6]));
+      await yes(id);
+      await expect(look(`${y}-06-01`)).rejects.toThrow("신청을 먼저 취소해 주세요");
+    });
+    it("확인 창의 글은 저장하지 않는 서버 동작이 알려 준다", async () => {
+      await open();
+      acting.m = adm;
+      const f = new FormData(); f.set("neo_no", String(staff.neo_no)); f.set("hire_date", `${y - 9}-03-02`);
+      expect(await askHire(f)).toMatchObject({ ok: true, text: expect.stringContaining("저장하시겠습니까?") });
+    });
+  });
+});
+
+describe("시작할 때 남은 연차보다 앞 날짜(32번)", () => {
+  const put = async (hire_date: string, d: number, to = `${y}-12-31`) => startLeave(adm, staff.neo_id, { hire_date, start_date: today, lefts: [{ to, q: d * DAY }] }, bookVer(await leaveBook(staff.neo_id)), none);
+  const back = workDays(`${y}-05-06`, addDaysIso(today, -1)).slice(0, 4);
+  it("기준일 앞 날짜의 병가도 남은 연차부터 채우고, 연차 사후 신청도 받는다", async () => {
+    await put(hire, 2);
+    const p = await planLeave(staff, input("병가", back[0], back[3]));
+    expect([p.parts.map((x) => [x.kind, x.q / DAY]), p.left]).toEqual([[["연차", 2], ["병가", 2]], 0]);
+    await ask(staff, input("연차", back[1]));
+    expect(balance(await leaveBook(staff.neo_id)).left).toBe(DAY);
+  });
+  it("작년 날짜와 그해 입사자의 입사 전 날짜에는 쓰지 못한다", async () => {
+    await put(back[1], 3, addDaysIso(`${y + 1}-${back[1].slice(5)}`, -1));
+    await expect(ask(staff, input("연차", back[0]))).rejects.toThrow("부족");
+    await expect(ask(staff, input("연차", workDays(`${y - 1}-12-20`, `${y - 1}-12-31`)[0]))).rejects.toThrow("부족");
+    await ask(staff, input("연차", back[1]));
   });
 });
 

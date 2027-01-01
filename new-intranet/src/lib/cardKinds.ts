@@ -4,7 +4,8 @@
  * DB를 읽지 않는 파일이라 브라우저에서도 쓴다.
  */
 import { teamName } from "./roles";
-import { eventDateOf } from "./dates";
+import { eventDateOf, showDates } from "./dates";
+import { won } from "./money";
 
 /**
  * 카드 사용 내역에 함께 적는 행사명·행사일(CARD_USED.event_tit·event_date: 옛 표의 복사본, 전환 전엔 칸을 없앨 수 없다).
@@ -40,6 +41,9 @@ export const kindOf = (gubun: string | null | undefined) => {
 
 /** 법인카드 사용자 칸: 직원 목록에서 고르고, 외부 사람만 이 항목을 골라 이름을 적는다 */
 export const CARD_USER_ETC = "외부 사람(직접 입력)";
+/** 삭제를 물을 때 어느 내역인지: 「식당 1,000원(2026.12.20) 내역을 삭제하시겠습니까?」. 법인카드 목록과 실행가 화면이 같은 글을 쓴다 */
+export const cardDeleteAsk = (c: { used_reason: string | null; used_money: number | null; used_date: string | null }) =>
+  `${(c.used_reason ?? "").trim() || "(업체 없음)"} ${won(c.used_money ?? 0)}원(${showDates(c.used_date)}) 내역을 삭제하시겠습니까?`;
 /** 한 번에 등록할 수 있는 사용 내역 수 */
 export const CARD_ITEM_MAX = 30;
 const nameOf = (v: string | null | undefined) => (v ?? "").replace(/\s+/g, "");

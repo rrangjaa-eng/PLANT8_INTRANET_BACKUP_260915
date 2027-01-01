@@ -16,7 +16,10 @@ import { removeClient, saveClient } from "./actions";
 import { DelButton } from "@/components/DelButton";
 import { SimilarNameInput } from "@/components/SimilarNameInput";
 import { projectScope } from "@/lib/repo/projects";
+import { canName, EmptyActs } from "@/components/EmptyList";
 import { ActionForm } from "@/components/ActionForm";
+
+const CLIENT_NAME_MAX = 45;
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "클라이언트 등록" };
@@ -32,7 +35,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
   const back = "/clients" + qs(keep);
   const sc: SortCtx = { base: "/clients", params: { q: q.q }, sort };
   const edit = idOf(q.edit) ? await getClient(idOf(q.edit)) : undefined;
-  const showForm = !!edit || q.new === "1";
+  const showForm = !!edit || !!q.new; // 0건일 때의 「등록」은 new 에 찾던 이름을 담아 연다(업체 등록과 같다)
   const backOf = rowBack("/clients", keep, edit?.num, showForm);
   const [names, rename] = await Promise.all([showForm ? clientNames() : [], edit ? clientRenamePreview(edit) : undefined]);
   return (
@@ -44,12 +47,12 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
       <Flash q={q} />
       {showForm && <div className="panel">
         <h2>{edit ? "클라이언트 수정" : "새 클라이언트"}</h2>
-        <ActionForm data-item={edit ? `client:${edit.num}` : undefined} ver={edit ? verOf(edit, CLIENT_VER) : undefined} action={saveClient} className="form-grid">
+        <ActionForm data-keep={edit ? undefined : `client-new:${q.new ?? ""}`} data-item={edit ? `client:${edit.num}` : undefined} ver={edit ? verOf(edit, CLIENT_VER) : undefined} action={saveClient} className="form-grid">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
           <input type="hidden" name="back" value={back} />
           {!edit && <Once />}
           <fieldset className="fields">
-            <SimilarNameInput label="클라이언트명" name="partner_name" defaultValue={edit?.partner_name ?? ""} maxLength={45} what="클라이언트" unique
+            <SimilarNameInput label="클라이언트명" name="partner_name" defaultValue={edit?.partner_name ?? ""} prefill={!edit && q.new !== "1" && (q.new ?? "").length <= CLIENT_NAME_MAX ? q.new : undefined} maxLength={CLIENT_NAME_MAX} what="클라이언트" unique
               others={names.filter((n) => n.num !== edit?.num).map((n) => ({ num: n.num, name: n.name, note: n.code ? `코드 ${n.code}` : "코드 없음" }))} />
             <label><FieldName req>코드</FieldName><input name="partner_id" defaultValue={edit?.partner_id ?? ""} required maxLength={45} />
               <small className="muted">영문 약칭으로, 다른 클라이언트와 겹치지 않게 입력합니다. 예: ABC_KOREA</small></label>
@@ -94,7 +97,9 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
                 </td>
               </tr>
             ))}
-            {!list.length && <tr><td colSpan={5} className="c muted m-full">{q.q ? `「${q.q}」에 맞는 클라이언트가 없습니다.` : "등록된 클라이언트가 없습니다."}</td></tr>}
+            {!list.length && <tr><td colSpan={5} className="c muted m-full">{q.q
+              ? <EmptyActs text={`「${q.q}」에 맞는 클라이언트가 없습니다.`} acts={[canName(q.q, CLIENT_NAME_MAX) && !showForm && [`「${q.q}」 등록`, "/clients" + qs({ ...keep, new: q.q })]]} />
+              : "등록된 클라이언트가 없습니다."}</td></tr>}
           </tbody>
         </table>
       </div>

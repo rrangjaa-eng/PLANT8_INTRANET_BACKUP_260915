@@ -28,6 +28,7 @@ import { PAY_COMPANY_MAX, PAY_CONTACT_MAX } from "@/lib/rules";
 import { rawAccountNote } from "@/lib/bankAccount";
 import { ActionForm } from "@/components/ActionForm";
 import { PartnerAccount } from "@/components/AccountFields";
+import { canName, EmptyActs } from "@/components/EmptyList";
 import { auditView } from "@/lib/audit";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
@@ -57,6 +58,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
   const lastPage = Math.max(1, Math.ceil(total / PER));
   if (page > lastPage) redirect("/partners" + qs({ q: q.q, any: q.any, noacc, ...sp2, page: lastPage, new: q.new, edit: q.edit, msg: q.msg, error: q.error }));
   const edit = idOf(q.edit) ? await partnerWithAcc(idOf(q.edit)) : undefined;
+  const word = q.q || q.any || "";
   const showForm = !!edit || !!q.new; // 실행가 화면의 「업체 등록」은 new 에 업체명을 담아 연다
   const [names, rename, pays, used] = await Promise.all([
     showForm ? partnerList() : [],
@@ -160,7 +162,9 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                 </td>
               </tr>
             ))}
-            {!list.length && <tr><td colSpan={11} className="c muted m-full">{q.q ? `「${q.q}」에 맞는 업체가 없습니다.` : noacc ? "입금 계좌가 없는 업체가 없습니다." : "등록된 업체가 없습니다."}</td></tr>}
+            {!list.length && <tr><td colSpan={11} className="c muted m-full">{word
+              ? <EmptyActs text={`「${word}」에 맞는 업체가 없습니다.`} acts={[canName(word, PAY_COMPANY_MAX) && !noacc && !showForm && [`「${word}」 등록`, "/partners" + qs({ ...keep, new: word })]]} />
+              : noacc ? "입금 계좌가 없는 업체가 없습니다." : "등록된 업체가 없습니다."}</td></tr>}
           </tbody>
         </table>
       </div>

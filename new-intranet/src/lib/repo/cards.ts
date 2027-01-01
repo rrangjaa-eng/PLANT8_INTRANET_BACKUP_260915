@@ -16,6 +16,7 @@ import { paymentForLine } from "./payments";
 import { NOT_SEEN, reopenLeaderReview } from "./projects";
 import { teamGate } from "./teamGate";
 import { amountIs } from "../money";
+import { readYear } from "../settingsRules";
 import { cmpYmd, isoOf, parseYmd, yearInRange, yearOfDateSql } from "../dates";
 import { anyOf, looseIs, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
 
@@ -50,8 +51,10 @@ export const kindSql = (col: string) =>
   `(CASE ${teamNameSql(col)} ${[...Object.entries(KIND_ALIAS), ...CARD_GENERAL.map((k) => [k, k])].map(([k, v]) => `WHEN ${lit(k)} THEN ${lit(v)}`).join(" ")} ELSE '' END)`;
 
 export type CardFilter = {
+  /** 이 번호들만 (방금 등록·수정한 내역. 열람 범위는 그대로 건다) */
+  nums?: number[];
   kind?: string; // event | 일반관리비 | 접대비
-  /** 사용일의 해 (2026). 없거나 all 이면 모든 해 */
+  /** 사용일의 해 "2026", 또는 "2026+"(사용일이나 등록일이 그해인 것, 처음 화면). 없거나 all 이면 모든 해 */
   year?: string;
   event_num?: string;
   team?: string;
@@ -117,8 +120,12 @@ function where(f: CardFilter, me: Member) {
     if (from) (w.push(`${col} >= ?`), p.push(isoOf(from)));
     if (to) (w.push(`${col} <= ?`), p.push(isoOf(to)));
   }
-  // 연도 칸: 사용일의 해. 날짜 기준을 「등록일」로 두어도 연도는 사용일로 본다
-  if (f.year && /^\d{4}$/.test(f.year)) (w.push(`${yearOfDateSql("A.used_date")} = ?`), p.push(Number(f.year)));
+  // 연도 칸: 사용일의 해. 날짜 기준을 「등록일」로 두어도 연도는 사용일로 본다. 처음 화면(「2027+」)만 등록일이 그해인 것도 함께 본다:
+  // 쓰고 나서 며칠 뒤에 등록하므로, 새해에 등록한 지난해 사용분과 12월에 등록한 다음 해 사용분이 등록하자마자 보이지 않았다
+  const year = readYear(f.year);
+  if (year?.open) (w.push(`(${yearOfDateSql("A.used_date")} = ? OR (A.app_date >= ? AND A.app_date < ?))`), p.push(Number(year.year), `${year.year}-01-01`, `${Number(year.year) + 1}-01-01`));
+  else if (year) (w.push(`${yearOfDateSql("A.used_date")} = ?`), p.push(Number(year.year)));
+  if (f.nums) (w.push("A.num IN (?)"), p.push(f.nums));
   // 팀은 권한과 같은 식으로 견준다(「 기획1팀」·옛 「경영관리」로 적힌 내역도 고른 팀으로 나온다). 고르는 목록도 같은 식
   if (f.team) {
     const t = subteamIsSql("A.neo_subteam", f.team);

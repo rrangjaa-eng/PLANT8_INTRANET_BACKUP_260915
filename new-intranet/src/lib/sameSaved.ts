@@ -51,9 +51,9 @@ export type PayAsk = { date: string; raw?: string } & Reason;
 /** 날짜가 없으면 사유는 저장되지 않는다. 직접 적은 글은 「기타」를 골랐을 때만 저장된다 */
 export const samePayAsk = (a: PayAsk, b: PayAsk) => a.date === b.date && (a.raw ?? "") === (b.raw ?? "") && (!a.date || sameText(reasonShown(a), reasonShown(b)));
 
-/** 행사 시작·종료일과 시간. 시간은 선택 입력이라 없을 수 있다 */
+/** 행사 시작·종료일과 시간. 시간은 선택 입력이라 없을 수 있다. 하루짜리는 종료일을 비워도 시작일과 같게 적어도 같은 기간이다(dates.sameEventDays) */
 export type DatePair = { start: string; end: string; startTime?: string; endTime?: string };
-export const sameDates = (a: DatePair, b: DatePair) => a.start === b.start && a.end === b.end && (a.startTime ?? "") === (b.startTime ?? "") && (a.endTime ?? "") === (b.endTime ?? "");
+export const sameDates = (a: DatePair, b: DatePair) => a.start === b.start && (a.end || a.start) === (b.end || b.start) && (a.startTime ?? "") === (b.startTime ?? "") && (a.endTime ?? "") === (b.endTime ?? "");
 
 /** 참여 직원 아이디들. 고른 차례는 저장되지 않는다 */
 export const sameMembers = (a: string[], b: string[]) => a.map(nameKey).sort().join("\n") === b.map(nameKey).sort().join("\n");

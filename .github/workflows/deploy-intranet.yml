@@ -168,6 +168,21 @@ jobs:
           SKIPPED="$(jq '[.testResults[].assertionResults[] | select(.status == "skipped" or .status == "pending")] | length' /tmp/vitest.json)"
           echo "건너뛴 시험: $SKIPPED"
           [ "$SKIPPED" = 0 ] || { echo "DB가 있는데 건너뛴 시험이 있습니다."; exit 1; }
+      # 합치기 전에 브라우저로 실제로 눌러 본다(new-intranet/press). 자동 시험이 끝난 한 작업의 DB 를 비우고 가짜 자료로 채워 쓴다
+      - name: 브라우저로 눌러 보기
+        id: press
+        if: github.event_name == 'pull_request' && matrix.shard == 1
+        run: |
+          npm i -g playwright@1.63.0 && playwright install --with-deps chromium
+          npm run test:press
+      # 사진에는 가짜 자료만 찍힌다: 업무 표를 모두 비운 뒤에야(manuals/src/seed-fake.ts) 앱을 켠다
+      - name: 눌러 보기가 실패한 화면 사진 남기기
+        if: failure() && steps.press.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: press
+          path: new-intranet/press/out
+          retention-days: 7
       # 배포 때와 똑같이 이미지로 빌드해 본다(올리지는 않는다). 합쳐진 뒤에는 아래 배포 작업이 같은 빌드를 하므로 PR에서만 돌린다
       - name: 빌드
         if: github.event_name == 'pull_request' && matrix.shard == 3

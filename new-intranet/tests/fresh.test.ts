@@ -20,7 +20,7 @@ import { BILL_VER, RESERVE_VER } from "@/lib/repo/reserve";
 import { deleteMember, getMemberByNo, insertMember, MEMBER_VER, PROFILE_VER, updateMember } from "@/lib/repo/members";
 import { getSettings, readSettingsNow, saveSettings, settingsVer } from "@/lib/settings";
 import { SECTION_KEYS } from "@/lib/settingsRules";
-import { deleteLedger, getLedger, ledgerSig, lockLedger, saveLedger } from "@/lib/repo/ledger";
+import { deleteLedger, getLedger, LEDGER_NEW, ledgerSig, lockLedger, saveLedger } from "@/lib/repo/ledger";
 import { tx } from "@/lib/db";
 import { likeStart } from "./likeStart";
 
@@ -298,22 +298,26 @@ describe("잠그고 다시 확인 — 화면을 연 뒤 남이 고치면 저장�
     await expect(saveSettings({ perAudit: 43 }, actor, undefined, { keys: SECTION_KEYS.login, ver: otherSeen })).rejects.toThrow("묶음 밖");
   });
 
-  it("대조표: 화면이 본 값과 지금 값이 다르면 멈추고, 없던 줄은 빈 지문으로 본다", async (ctx) => {
+  it("대조표: 화면이 본 값과 지금 값이 다르면 멈추고, 아직 입력하지 않은 줄은 그 표시(LEDGER_NEW)로 본다", async (ctx) => {
     if (!up) return ctx.skip();
     // 없는 프로젝트의 대조표 줄은 잠글 수도 넣을 수도 없다
-    await expect(tx((c) => lockLedger(2098, 987654321, "", "[시험]", c))).rejects.toThrow("이미 삭제되었을 수 있습니다");
+    await expect(tx((c) => lockLedger(2098, 987654321, LEDGER_NEW, "[시험]", c))).rejects.toThrow("이미 삭제되었을 수 있습니다");
     const pro = Number((await exec("INSERT INTO fone_project (project_name) VALUES (?)", [`${T}대조표`])).insertId);
     ctx.onTestFinished(async () => {
       await deleteLedger(2098, pro);
       await exec("DELETE FROM fone_project WHERE pro_num = ?", [pro]);
     });
-    await expect(tx((c) => lockLedger(2098, pro, "", "[시험]", c))).resolves.toEqual({ before: undefined, title: `${T}대조표` });
+    expect(ledgerSig(undefined)).toBe(LEDGER_NEW);
+    await expect(tx((c) => lockLedger(2098, pro, LEDGER_NEW, "[시험]", c))).resolves.toEqual({ before: undefined, title: `${T}대조표`, own: false });
+    // 지문이 빠진 요청은 「아직 입력 전」이 아니다
+    await expect(tx((c) => lockLedger(2098, pro, "", "[시험]", c))).rejects.toThrow();
     await saveLedger(2098, pro, { sales: 100, cost: 50, memo: "a|b" }, { ...mem, neo_no: 0, neo_id: T, neo_mail: null });
     const was = ledgerSig(await getLedger(2098, pro));
     // 메모에 | 가 있어도 다른 값과 지문이 겹치지 않는다
     expect(ledgerSig({ sales: 100, cost: 50, memo: "a|b" })).not.toBe(ledgerSig({ sales: 100, cost: null, memo: "50|a|b" }));
     await exec("UPDATE app_ledger SET memo = '남이 고침' WHERE year = 2098 AND pro_num = ?", [pro]);
     await expect(tx((c) => lockLedger(2098, pro, was, "[시험]", c))).rejects.toThrow(STALE_SAVE);
+    await expect(tx((c) => lockLedger(2098, pro, LEDGER_NEW, "[시험]", c))).rejects.toThrow(STALE_SAVE);
   });
 });
 

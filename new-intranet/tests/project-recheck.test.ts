@@ -34,7 +34,7 @@ import { dropClient, makeClient } from "./clientFixture";
 import { exec, one, pool, tx } from "@/lib/db";
 import type { Member } from "@/lib/roles";
 import { DEFAULT_REJECT_REASONS, REASON_ETC } from "@/lib/reasons";
-import { OLD_INTRANET_ACTION, projectActions, projectGo, REQUEST_AGAIN, type ProjectAction } from "@/lib/rules";
+import { OLD_INTRANET_ACTION, projectActions, projectLinesGo, REQUEST_AGAIN, type ProjectAction } from "@/lib/rules";
 import { ROUND_FIELD, roundSql } from "@/lib/round";
 import { approvalLog, approvalStepLabel, deleteProject, getProject, insertProject, listProjects, logApproval, projectDeleteSeen, projectSeen, setProjectFlag, updateProject } from "@/lib/repo/projects";
 import { insertLine } from "@/lib/repo/lines";
@@ -119,21 +119,21 @@ const approve = async (me: Member, action: ProjectAction, v: Record<string, stri
   call(projectApprove, me, { pro_num: String(pro), action, back: "/projects", _seen: await seenOf(pro), [ROUND_FIELD]: await roundOf(pro), ...(action === "manager" ? { po_reason: "구두 발주" } : {}), ...v }); // 시험 프로젝트는 PO 가 없다
 const why = { reason_pick: DEFAULT_REJECT_REASONS[0] };
 
-describe("프로젝트 목록의 바로가기: 승인으로 잠겨 할 일이 없으면 끈다(12-31 사용자 결정)", () => {
+describe("프로젝트 목록의 바로가기: 승인으로 잠겨 할 일이 없으면 「실행가·페이먼트 등록」을 끄고(12-31 사용자 결정), 「견적」은 늘 켠다(2027-01-01 사용자 결정)", () => {
   const go = async (m: Member) => {
     const p = (await listProjects({ gyear: "all", client_id: "__r" }, m, 0, 50)).list.find((x) => x.pro_num === pro)!;
-    return projectGo(m, p, Number(p.payable) === 1);
+    return projectLinesGo(m, p, Number(p.payable) === 1);
   };
   it("기획팀은 관리팀·대표 승인 뒤 꺼지고, 승인이 취소되면 다시 켜진다. 관리팀·대표는 그대로다", async (ctx) => {
     if (!up) return ctx.skip();
     for (const s of ["YYYN", "YYYY"]) {
       await flags(pro, s);
-      for (const m of [staff, lead]) expect(await go(m)).toEqual({ quote: false, lines: false });
-      for (const m of [admin, ceo]) expect(await go(m)).toEqual({ quote: true, lines: true });
+      for (const m of [staff, lead]) expect(await go(m)).toEqual(false);
+      for (const m of [admin, ceo]) expect(await go(m)).toEqual(true);
     }
     for (const s of ["YYNN", "NNNN"]) {
       await flags(pro, s);
-      expect(await go(staff)).toEqual({ quote: true, lines: true });
+      expect(await go(staff)).toEqual(true);
     }
   });
   it("올릴 페이먼트가 남았으면 「실행가·페이먼트 등록」은 켜 둔다. 업체명이 비었거나 조정 항목이면 올릴 수 없으니 끈다", async (ctx) => {
@@ -141,13 +141,13 @@ describe("프로젝트 목록의 바로가기: 승인으로 잠겨 할 일이 �
     await flags(pro, "YYYN");
     const num = await insertLine(pro, { ...cat, price: 1000, qty: 1, days: 1, execute: 1000, company: "__r업체" } as never, staff.neo_id, pool());
     try {
-      expect(await go(staff)).toEqual({ quote: false, lines: true });
+      expect(await go(staff)).toEqual(true);
       await exec("UPDATE QUOTATION_LINE SET quo_company = ' ' WHERE pro_num = ?", [pro]);
-      expect((await go(staff)).lines).toBe(false);
+      expect(await go(staff)).toBe(false);
       await exec("UPDATE QUOTATION_LINE SET quo_company = '__r업체', pay_status = '조정' WHERE pro_num = ?", [pro]);
-      expect((await go(staff)).lines).toBe(false);
+      expect(await go(staff)).toBe(false);
       await exec("UPDATE QUOTATION_LINE SET pay_status = '대표승인' WHERE pro_num = ?", [pro]);
-      expect((await go(staff)).lines).toBe(false);
+      expect(await go(staff)).toBe(false);
     } finally {
       expect(num).toBeTruthy();
       await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [pro]);

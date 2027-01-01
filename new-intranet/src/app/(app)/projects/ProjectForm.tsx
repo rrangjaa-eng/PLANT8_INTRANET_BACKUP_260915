@@ -23,9 +23,10 @@ import { moveUrl } from "@/lib/reserveRules";
 import { won } from "@/lib/money";
 import { ConfirmButton } from "@/components/Confirm";
 import { billedTotalOf, readInvoices } from "@/lib/invoices";
-import { isManualReserve, manualReserveLines, projectUses, sameBillList, type ProjectUse } from "@/lib/repo/reserve";
+import { billClientsOf, isManualReserve, manualReserveLines, projectUses, sameBillList, type ProjectUse } from "@/lib/repo/reserve";
 import { showDate } from "@/lib/dates";
 import { invoiceView } from "@/lib/invoiceView";
+import { ProjectSubmit } from "@/components/ReserveSubmit";
 import { ListLink } from "@/components/ListLink";
 import { ActionForm } from "@/components/ActionForm";
 import { FieldName } from "@/components/FieldName";
@@ -42,7 +43,8 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const [clients, active, amountOnly, uses, st] = await Promise.all([clientChoices(), mgmt ? activeSubteams() : Promise.resolve([] as string[]), mgmt && cutoverDone(), p && seesInvoices(me, p) ? projectUses(p.pro_num) : Promise.resolve([] as ProjectUse[]), getSettings()]);
   const d = splitProjectDate(p?.project_date ?? null);
   const start = toIso(d.start);
-  const end = toIso(d.end);
+  // 하루짜리는 종료일 칸을 비워 둔다(캘린더 일정 창과 같다): 시작일이 적혀 있으면 직접 입력한 종료일로 보여 밤을 넘겨도 다음 날이 채워지지 않았다
+  const end = toIso(d.end) === start ? "" : toIso(d.end);
   // 옛 자료 중 행사일이 비었거나 날짜로 읽을 수 없는 건: 날짜를 고르지 않으면 원래 값을 그대로 둔다
   const oddDate = !!p && !start;
   const inv = p ? readInvoices(p) : null;
@@ -77,6 +79,8 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const toReserve = !reserving ? {}
     : !(await isManualReserve(p.pro_num)) ? { cut: { pro: p.pro_num, list: await sameBillList() } }
     : (await manualReserveLines()).filter((m) => m.pro_num === p.pro_num && m.groups.length).map((m) => ({ moveHref: moveUrl(p.pro_num, m.groups[0].mark) }))[0] ?? {};
+  // 이 프로젝트에 이어진 리저브 계산서의 클라이언트: 프로젝트의 클라이언트를 바꿀 때 견준다
+  const bills = p && can ? await billClientsOf(p.pro_num) : [];
   return (
     <>
     {/* 이월 단추는 따로 둔 폼으로 보낸다: 수정 폼 안의 제출 단추가 되면 Enter 키가 「저장」 대신 이월을 누르게 된다 */}
@@ -173,7 +177,8 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         )}
       </fieldset>
       <div className="wide actions">
-        {can && <button className="btn primary" type="submit">{p ? "저장" : "등록"}</button>}
+        {can && (bills.length ? <ProjectSubmit now={client?.partner_id ?? p?.client ?? ""} bills={bills}>저장</ProjectSubmit>
+          : <button className="btn primary" type="submit">{p ? "저장" : "등록"}</button>)}
         <ListLink className="btn" base="/projects">목록</ListLink>
       </div>
     </ActionForm>

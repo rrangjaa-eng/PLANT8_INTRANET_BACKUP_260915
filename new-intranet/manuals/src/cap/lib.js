@@ -17,14 +17,15 @@ async function dump(page) {
   });
 }
 module.exports = { open, dump, B };
-async function request(page, pro, line, { tax, date, reason, remark, intent = '저장하고 승인요청', files }) {
+// hold: 칸만 채우고 누르지 않는다(press/press.js 가 두 번 누르기를 시험한다). newProject 의 hold 도 같다
+async function request(page, pro, line, { tax, date, reason, remark, intent = '저장하고 승인요청', files, hold }) {
   await page.goto(B + `/payments/request?pro_num=${pro}&line=${line}`); await page.waitForLoadState('networkidle');
   if (!(await page.locator('[name=tax]').count())) console.log('REQ-BLOCKED', page.url(), (await page.evaluate(() => document.querySelector('main, .main')?.innerText || '')).slice(0, 400));
   if (tax) await page.selectOption('[name=tax]', tax);
   if (date) { await page.fill('[name=pay_date]', date); await page.waitForTimeout(200); await page.selectOption('[name=date_reason_pick]', reason || '업체 요청'); }
   await page.fill('[name=pay_remark]', remark);
   if (files) await attach(page, files);
-  await sub(page, `button:has-text("${intent}")`);
+  if (!hold) await sub(page, `button:has-text("${intent}")`);
 }
 module.exports.request = request;
 // 증빙으로 붙일 가짜 파일. 상호·번호·금액은 지어낸 것이다. .png 는 스캔한 모습의 그림, .pdf 는 PDF
@@ -52,7 +53,7 @@ async function newProject(page, v) {
   await page.fill('[name=place]', v.place); await page.fill('[name=targetsize]', v.target); await page.fill('[name=quotation]', String(v.pre));
   // PO 번호는 입력하거나 「없음」에 체크해야 저장된다
   if (v.po) await page.locator('[name=po_number]').first().fill(v.po); else await page.check('[name=po_gbn]');
-  await sub(page, 'form.form-grid .actions button[type=submit]');
+  if (!v.hold) await sub(page, 'form.form-grid .actions button[type=submit]');
 }
 // 참여 직원은 캘린더의 행사 창에서만 넣는다(PR 146)
 async function members(page, pro, ids) {

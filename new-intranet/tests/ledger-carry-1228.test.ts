@@ -25,15 +25,16 @@ import { dbUp } from "./dbUp";
 import { auditView, maskStoredViewNotes, VIEW_ACTION } from "@/lib/audit";
 import { ACTIONS, fieldLabel, parseDetail } from "@/lib/auditLabels";
 import { maskNumbersIn } from "@/lib/bankAccount";
-import { carryBasis, carrySeen } from "@/lib/carryRules";
+import { withoutFlash } from "@/lib/flashParams";
+import { carryBasis, carrySeen, ledgerStartYear } from "@/lib/carryRules";
 import { exec, nowKst, one, pool, rows } from "@/lib/db";
 import { invoiceItems } from "@/lib/invoices";
 import { canonicalProjectDate } from "@/lib/legacyNormalize";
 import { editAmount, readAmount, tidyAmount } from "@/lib/money";
 import { newOnceToken } from "@/lib/onceToken";
 import { RESTORE_LOST_MARK } from "@/lib/restoreHold";
-import { carriedBy, getCarry, listCarry } from "@/lib/repo/carry";
-import { getLedger, ledgerSig, saveLedger } from "@/lib/repo/ledger";
+import { carriedBy, carryStartYear, getCarry, listCarry } from "@/lib/repo/carry";
+import { getLedger, LEDGER_NEW, ledgerSig, saveLedger } from "@/lib/repo/ledger";
 import type { Member } from "@/lib/roles";
 import { readSettingsNow, settingsVer } from "@/lib/settings";
 import { SECTION_KEYS } from "@/lib/settingsRules";
@@ -78,7 +79,7 @@ async function call(me: Member, action: (fd: FormData) => Promise<unknown>, f: R
   const e = await action(fd).then(() => null, (x: unknown) => x);
   if (!(e instanceof Moved)) throw e ?? new Error("화면 이동이 없다");
   const u = new URL(e.url, "http://x");
-  return { msg: u.searchParams.get("msg") ?? "", error: u.searchParams.get("error") ?? "", find: u.searchParams.get("find") };
+  return { undo: u.searchParams.get("undo"), msg: u.searchParams.get("msg") ?? "", error: u.searchParams.get("error") ?? "", find: u.searchParams.get("find") };
 }
 
 describe("금액 칸: 붙여넣은 숫자를 자르지 않는다", () => {
@@ -167,12 +168,66 @@ describe("회계 원장 대조표 (로컬 DB)", () => {
     expect(Number((await getLedger(2026, c))?.sales)).toBe(100);
     await saveLedger(2026, b, v(100), second);
     await saveLedger(2026, a, v(100), second);
+    // 다른 해 프로젝트는 금액을 삭제하면 줄이 없어지므로 되채울 칸이 없다
+    await exec("UPDATE fone_project SET project_edate = '2025-05-01' WHERE pro_num = ?", [b]);
     await exec("DELETE FROM app_ledger WHERE pro_num = ?", [b]);
     const gone = await call(first, saveLedgerAll, send);
     expect(gone.error).toContain("나행사");
     expect(gone.error).toContain("저장되지 않습니다");
     expect(gone.error).not.toContain("가행사");
     expect(Number((await getLedger(2026, a))?.sales)).toBe(100);
+    // 그 해 프로젝트는 금액을 삭제해도 빈 줄로 남으므로 입력한 것을 되채우고 다시 확인하게 한다
+    await exec("UPDATE fone_project SET project_edate = '2026-05-01' WHERE pro_num = ?", [b]);
+    const blank = await call(first, saveLedgerAll, send);
+    expect(blank.error).toContain("나행사");
+    expect(blank.error).not.toContain("저장되지 않습니다");
+    expect(await getLedger(2026, b)).toBeUndefined();
+  });
+
+  it("그 해 프로젝트의 빈 줄을 한 번에 저장하고, 그대로 둔 빈 줄은 건너뛴다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const c = await project("다행사");
+    const blank = (n: number) => form(n, "", LEDGER_NEW);
+    const send = { year: 2026, pro: [a, b, c].map(String), ...form(a, "100", LEDGER_NEW), ...blank(b), ...form(c, "", LEDGER_NEW), [`cost_${c}`]: "70" };
+    expect((await call(first, saveLedgerAll, send)).msg).toBe("저장했습니다. (바뀐 프로젝트 2건)");
+    expect(await getLedger(2026, a)).toMatchObject({ sales: 100, cost: null });
+    expect(await getLedger(2026, b)).toBeUndefined();
+    expect(await getLedger(2026, c)).toMatchObject({ sales: null, cost: 70 });
+    // 빈 줄뿐이면 바뀐 것이 없다
+    expect((await call(first, saveLedgerAll, { year: 2026, pro: [String(b)], ...blank(b) })).msg).toBe("바뀐 내용이 없습니다.");
+    // 메모만 있거나 지문이 빠졌거나, 입력했던 줄을 비운 것은 행사명으로 알리고 멈춘다
+    const memo = await call(first, saveLedgerAll, { year: 2026, pro: [String(b)], ...blank(b), [`memo_${b}`]: "메모" });
+    expect(memo.error).toContain("나행사");
+    expect(memo.error).toContain("매출이나 비용을 입력해 주세요");
+    expect((await call(first, saveLedgerAll, { year: 2026, pro: [String(b)], ...form(b, "5", "") })).error).toContain("화면 정보가 누락");
+    expect((await call(first, saveLedgerAll, { year: 2026, pro: [String(a)], ...form(a, "", ledgerSig(v(100))) })).error).toContain("매출이나 비용을 입력해 주세요");
+    expect((await call(first, saveLedgerAll, { year: 2026, pro: [String(b)], ...form(b, "글자", LEDGER_NEW) })).error).toContain("나행사」 회계 원장 매출");
+    expect(await getLedger(2026, b)).toBeUndefined();
+    // 그사이 다른 사람이 먼저 입력한 줄은 덮지 않는다
+    await saveLedger(2026, b, v(7), second);
+    const late = await call(first, saveLedgerAll, { year: 2026, pro: [String(b)], ...form(b, "9", LEDGER_NEW) });
+    expect(late.error).toContain("나행사");
+    expect(Number((await getLedger(2026, b))?.sales)).toBe(7);
+    // 저장은 됐는데 응답만 끊겨 같은 값을 다시 보낸 것은 막지 않는다
+    expect((await call(first, saveLedgerAll, { year: 2026, pro: [String(b)], ...form(b, "7", LEDGER_NEW) })).error ?? "").toBe("");
+  });
+
+  it("금액을 삭제하면 그 해 프로젝트는 금액만, 다른 해 프로젝트는 대조표에서 빠졌다고 알린다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await saveLedger(2026, a, v(100), first);
+    await saveLedger(2027, a, v(100), first);
+    const was = ledgerSig(v(100));
+    expect((await call(first, removeLedger, { year: 2026, pro_num: a, was })).msg).toBe("회계 원장 금액을 삭제했습니다. 프로젝트 기록은 그대로입니다.");
+    expect((await call(first, removeLedger, { year: 2027, pro_num: a, was })).msg).toBe("대조표에서 제외했습니다. 프로젝트 기록은 그대로입니다.");
+    expect([await getLedger(2026, a), await getLedger(2027, a)]).toEqual([undefined, undefined]);
+  });
+
+  it("「미입력만」 보기: 그 해 프로젝트 가운데 매출이나 비용이 빈 줄", () => {
+    const s = read("src/app/(app)/ledger/page.tsx");
+    expect(s).toContain("const todo = (l: Line) => l.c.own && (l.r.sales === null || l.r.cost === null);");
+    expect(s).toMatch(/type="checkbox" name="blank" value="1" defaultChecked=\{!!blank\}/);
+    expect(s).toContain("const view = { year, search, blank, ...sortParams(sort) };");
+    expect(s).not.toContain("입력한 프로젝트만 표시됩니다");
   });
 
   it("추가한 뒤 찾기를 연 채 돌아오고, 늦은 추가·제외는 제 사정에 맞게 알린다", async (ctx) => {
@@ -215,6 +270,25 @@ describe("이월 (로컬 DB)", () => {
     expect((await press(first, "carry", 2026, "")).error).not.toBe("");
     expect(await getCarry(a)).toBeUndefined();
     expect((await press(first, "carry", 2026, await basisOf(2026))).msg).toContain("2027년으로 이월했습니다");
+  });
+
+  it("이월 확정·이월 안 함은 묻지 않고 처리하고, 안내 줄에 되돌리기를 낼 프로젝트를 주소에 싣는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    for (const [act, back, from] of [["carry", "undo", 2027], ["keep", "unkeep", 2026]] as const) {
+      expect((await press(first, act, 2026)).undo).toBe(String(a));
+      // 이미 정한 것을 다시 누른 답에는 없다: 방금 한 일이 아니다
+      expect((await press(first, act, 2026)).undo).toBeNull();
+      expect((await press(first, back, from)).undo).toBeNull();
+    }
+    // 프로젝트 수정 화면에서 이월한 것에는 싣지 않는다(그 화면에 되돌리기 단추가 있다)
+    const r = await call(first, carryDecide, { pro_num: a, carry_act: "carry", from_year: 2026, back: `/projects/${a}/edit`, _carry_seen: carrySeen(await getCarry(a)) });
+    expect([r.undo, r.msg.includes("이월했습니다")]).toEqual([null, true]);
+    // 되돌리기는 저장 결과 안내의 일부라 안내와 함께 주소에서 떼어진다
+    expect(withoutFlash(`year=2026&msg=x&undo=${a}`)).toBe("year=2026");
+    const page = read("src/app/(app)/projects/carry/page.tsx");
+    expect(page).not.toContain("ConfirmButton");
+    expect(page).toMatch(/<Flash stick q=\{q\} act=\{/);
+    expect(page).toContain("<SteadyBody ");
   });
 
   it("네 가지 결정 모두 앞뒤 값이 남고, 이월을 되돌리며 함께 지워진 「이월 안 함」도 남는다", async (ctx) => {
@@ -265,6 +339,32 @@ describe("이월 (로컬 DB)", () => {
     await exec("UPDATE fone_project SET project_edate = '2100-05-01', project_date = '2100.05.01' WHERE pro_num = ?", [a]);
     expect((await press(first, "carry", 2100)).error).toContain("2100년 뒤로는 이월할 수 없습니다");
     expect(read("src/app/(app)/projects/carry/page.tsx")).toMatch(/canCarry && act\(x, "carry"/);
+  });
+});
+
+describe("연초에 처음 여는 해", () => {
+  it("대조표는 1~3월에 지난해로 연다", () => {
+    expect(["2027-01-01", "2027-03-31", "2027-04-01", "2027-12-31"].map(ledgerStartYear)).toEqual([2026, 2026, 2027, 2027]);
+    const s = read("src/app/(app)/ledger/page.tsx");
+    expect(s).toContain("const start = ledgerStartYear();");
+    expect(s).toContain("years.includes(q.year) ? Number(q.year) : start");
+  });
+
+  it("이월 후보는 아직 정하지 않은 후보가 남은 가장 최근의 지난해, 다 정했으면 올해", async (ctx) => {
+    if (!up) return ctx.skip();
+    await exec("UPDATE fone_project SET project_edate = '2090-05-01', project_date = '2090.05.01' WHERE pro_num = ?", [a]);
+    await exec("UPDATE fone_project SET project_edate = '2092-05-01', project_date = '2092.05.01' WHERE pro_num = ?", [b]);
+    // 올해(2092) 후보는 아직 이르므로 세지 않는다
+    expect(await carryStartYear(2092)).toBe(2090);
+    await call(first, carryDecide, { pro_num: a, carry_act: "carry", from_year: 2090, back: "/projects/carry", _carry_seen: carrySeen(await getCarry(a)) });
+    // 넘어간 해에도 미발행이 남아 있으면 그 해의 후보다
+    expect(await carryStartYear(2092)).toBe(2091);
+    await call(first, carryDecide, { pro_num: a, carry_act: "keep", from_year: 2091, back: "/projects/carry", _carry_seen: carrySeen(await getCarry(a)) });
+    expect([2090, 2091]).not.toContain(await carryStartYear(2092));
+    // 남은 것이 없으면 올해 (이월을 쓰기 시작한 해보다 앞은 보지 않는다)
+    expect(await carryStartYear(2026)).toBe(2026);
+    expect(await carryStartYear(2020)).toBe(2026);
+    expect(read("src/app/(app)/projects/carry/page.tsx")).toContain("await carryStartYear(thisYear)");
   });
 });
 

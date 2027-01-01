@@ -74,18 +74,18 @@ async function listView(me: Member, admin: boolean, q: Record<string, string>) {
 async function ClientTab() {
   const list = await clientSums();
   return (
-    <div className="tbl-wrap">
+    <div className="tbl-wrap m-cards">
       <table>
         <thead><tr><th>클라이언트</th><th className="c">건수</th><th className="n">배정액</th><th className="n">사용액(예정 포함)</th><th className="n">사용 예정</th><th className="n">잔액</th></tr></thead>
         <tbody>
           {list.map((c) => (
             <tr key={c.client_num}>
-              <td><Link href={"/reserve" + qs({ tab: "each", client: c.client_num })}>{c.client_name ?? <span className="error">삭제된 클라이언트(#{c.client_num})</span>}</Link></td>
-              <td className="c">{c.n}</td>
-              <td className="n">{won(c.amount)}</td><td className="n">{won(c.used)}</td><td className="n">{won(c.planned)}</td><td className="n"><b>{won(c.left)}</b></td>
+              <td className="m-title"><Link href={"/reserve" + qs({ tab: "each", client: c.client_num })}>{c.client_name ?? <span className="error">삭제된 클라이언트(#{c.client_num})</span>}</Link></td>
+              <td className="c m-no" data-l="건수">{c.n}</td>
+              <td className="n m-fig3" data-l="배정액">{won(c.amount)}</td><td className="n m-fig3" data-l="사용액(예정 포함)">{won(c.used)}</td><td className="n m-fig3" data-l="사용 예정">{won(c.planned)}</td><td className="n m-money" data-l="잔액"><b className="amt">{won(c.left)}</b></td>
             </tr>
           ))}
-          {!list.length && <tr><td colSpan={6} className="c muted">등록된 리저브가 없습니다.</td></tr>}
+          {!list.length && <tr><td colSpan={6} className="c muted m-full">등록된 리저브가 없습니다.</td></tr>}
         </tbody>
       </table>
     </div>
@@ -101,21 +101,21 @@ async function EachTab({ client, me }: { client: number; me: Awaited<ReturnType<
           {list[0]?.client_name ?? "선택한 클라이언트"}만 표시 중 · <Link href="/reserve?tab=each">전체 보기</Link>
         </p>
       )}
-      <div className="tbl-wrap">
+      <div className="tbl-wrap m-cards">
         <table>
           <thead><tr><th>발행일</th><th>클라이언트</th><th>PO</th><th>발생 프로젝트</th><th className="n">배정액</th><th className="n">사용액(예정 포함)</th><th className="n">사용 예정</th><th className="n">잔액</th><th>상태</th></tr></thead>
           <tbody>
             {list.map((r) => (
               <tr key={r.id}>
-                <td><Link href={`/reserve/bill/${r.bill_id}`}>{showDate(r.issue_date)}</Link></td>
-                <td>{r.client_name ?? <span className="error">삭제된 클라이언트(#{r.client_num})</span>}</td>
-                <td><Link href={`/reserve/${r.id}`}>{r.po_no || "(PO 없음)"}</Link></td>
-                <td><ProjName p={r.from} me={me} /></td>
-                <td className="n">{won(r.amount)}</td><td className="n">{won(r.used)}</td><td className="n">{won(r.planned)}</td><td className="n"><b>{won(r.left)}</b></td>
-                <td><ReserveState left={r.left} uses={r.use_n} /></td>
+                <td data-l="발행일"><Link href={`/reserve/bill/${r.bill_id}`}>{showDate(r.issue_date)}</Link></td>
+                <td data-l="클라이언트">{r.client_name ?? <span className="error">삭제된 클라이언트(#{r.client_num})</span>}</td>
+                <td className="m-title"><Link href={`/reserve/${r.id}`}>{r.po_no || "(PO 없음)"}</Link></td>
+                <td className="m-full" data-l="발생 프로젝트"><ProjName p={r.from} me={me} /></td>
+                <td className="n m-fig3" data-l="배정액">{won(r.amount)}</td><td className="n m-fig3" data-l="사용액(예정 포함)">{won(r.used)}</td><td className="n m-fig3" data-l="사용 예정">{won(r.planned)}</td><td className="n m-money" data-l="잔액"><b className="amt">{won(r.left)}</b></td>
+                <td className="m-no"><ReserveState left={r.left} uses={r.use_n} /></td>
               </tr>
             ))}
-            {!list.length && <tr><td colSpan={9} className="c muted">등록된 리저브가 없습니다.</td></tr>}
+            {!list.length && <tr><td colSpan={9} className="c muted m-full">등록된 리저브가 없습니다.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -130,27 +130,27 @@ async function ProjectTab({ me }: { me: Awaited<ReturnType<typeof requireUser>> 
   const hidden = all.filter((p) => !p.gone && !canSeeProject(me, p));
   const sum = (k: "from_amount" | "from_n" | "used_planned" | "used_done") => hidden.reduce((s, p) => s + p[k], 0);
   return (
-    <div className="tbl-wrap">
+    <div className="tbl-wrap m-cards">
       <table>
         <thead><tr><th>프로젝트</th><th className="n">리저브 전환액</th><th className="n">사용 예정액</th><th className="n">사용 확정액</th></tr></thead>
         <tbody>
           {list.map((p) => (
             <tr key={p.pro_num ?? 0}>
-              <td><ProjName p={p} me={me} /></td>
-              <td className="n">{p.from_amount ? `${won(p.from_amount)} (${p.from_n}건)` : "-"}</td>
-              <td className="n">{p.used_planned ? won(p.used_planned) : "-"}</td>
-              <td className="n">{p.used_done ? won(p.used_done) : "-"}</td>
+              <td className="m-title"><ProjName p={p} me={me} /></td>
+              <td className="n m-fig3" data-l="리저브 전환액">{p.from_amount ? `${won(p.from_amount)} (${p.from_n}건)` : "-"}</td>
+              <td className="n m-fig3" data-l="사용 예정액">{p.used_planned ? won(p.used_planned) : "-"}</td>
+              <td className="n m-fig3" data-l="사용 확정액">{p.used_done ? won(p.used_done) : "-"}</td>
             </tr>
           ))}
           {hidden.length > 0 && (
             <tr>
-              <td className="muted">다른 팀 프로젝트 {hidden.length}건</td>
-              <td className="n">{sum("from_amount") ? `${won(sum("from_amount"))} (${sum("from_n")}건)` : "-"}</td>
-              <td className="n">{sum("used_planned") ? won(sum("used_planned")) : "-"}</td>
-              <td className="n">{sum("used_done") ? won(sum("used_done")) : "-"}</td>
+              <td className="muted m-title">다른 팀 프로젝트 {hidden.length}건</td>
+              <td className="n m-fig3" data-l="리저브 전환액">{sum("from_amount") ? `${won(sum("from_amount"))} (${sum("from_n")}건)` : "-"}</td>
+              <td className="n m-fig3" data-l="사용 예정액">{sum("used_planned") ? won(sum("used_planned")) : "-"}</td>
+              <td className="n m-fig3" data-l="사용 확정액">{sum("used_done") ? won(sum("used_done")) : "-"}</td>
             </tr>
           )}
-          {!all.length && <tr><td colSpan={4} className="c muted">리저브와 연결된 프로젝트가 없습니다.</td></tr>}
+          {!all.length && <tr><td colSpan={4} className="c muted m-full">리저브와 연결된 프로젝트가 없습니다.</td></tr>}
         </tbody>
       </table>
     </div>
@@ -163,7 +163,7 @@ async function ManualTab() {
   return (
     <>
       <p className="muted">행사명에 Reserve·리저브가 포함된 2026년 이후 프로젝트입니다. {after ? "「이관」으로 등록한 계산서 항목은 프로젝트에서 제외됩니다. 취소 계산서(0원 이하)가 있으면 「계산서 수정」에서 금액을 먼저 정리합니다." : "계산서를 등록할 때 「이관 원본 프로젝트」로 선택하면 이관 완료로 봅니다."}{after && list.some((p) => p.fix && p.moved_n > 0) && " 이미 이관한 계산서가 취소되었으면 리저브의 배정액과 계산서 금액을 줄인 뒤 프로젝트의 취소 항목을 삭제합니다."}</p>
-      <div className="tbl-wrap">
+      <div className="tbl-wrap m-cards">
         <table>
           <thead><tr><th>프로젝트</th><th>클라이언트</th><th>계산서 내역</th><th className="n">계산서 합계</th><th className="n">이관액</th><th>이관 여부</th><th><span className="sr">처리</span></th></tr></thead>
           <tbody>
@@ -173,17 +173,17 @@ async function ManualTab() {
               const state = moveStateOf({ noted, count: p.moved_n, sum, after, left: p.left, fix: p.fix });
               return (
                 <tr key={p.pro_num ?? 0}>
-                  <td><Link href={`/projects/${p.pro_num}/lines`}>{shownName(p.project_name)}</Link></td>
-                  <td>{p.client ?? ""}</td>
-                  <td className="wrap">{p.items.length ? p.items.map((i, k) => <div key={k}>{showDate(i.date) || "날짜 없음"} · {i.money}{[i.issuer, i.memo].filter(Boolean).map((t, n) => <span key={n} className="muted"> · {t}</span>)}</div>) : <span className="muted">없음</span>}</td>
-                  <td className="n">{won(sum)}</td>
-                  <td className="n">{noted ? won(noted) : "-"}</td>
-                  <td>{state === "이관 완료" || state === "이관할 항목 없음" ? state : <span className="error">{state}</span>}</td>
-                  <td>{(after ? p.groups.length > 0 : p.moved_n === 0) && <Link className="btn mini" href={moveUrl(p.pro_num, after ? p.groups[0].mark : undefined)}>이관</Link>}{state === "계산서 수정 필요" && <Link className="btn mini" href={`/projects/${p.pro_num}/edit`}>계산서 수정</Link>}</td>
+                  <td className="m-title"><Link href={`/projects/${p.pro_num}/lines`}>{shownName(p.project_name)}</Link></td>
+                  <td data-l="클라이언트">{p.client ?? ""}</td>
+                  <td className="wrap m-full" data-l="계산서 내역">{p.items.length ? p.items.map((i, k) => <div key={k}>{showDate(i.date) || "날짜 없음"} · {i.money}{[i.issuer, i.memo].filter(Boolean).map((t, n) => <span key={n} className="muted"> · {t}</span>)}</div>) : <span className="muted">없음</span>}</td>
+                  <td className="n m-money" data-l="계산서 합계"><span className="amt">{won(sum)}</span></td>
+                  <td className="n" data-l="이관액">{noted ? won(noted) : "-"}</td>
+                  <td className="m-no">{state === "이관 완료" || state === "이관할 항목 없음" ? state : <span className="error">{state}</span>}</td>
+                  <td className="m-acts">{(after ? p.groups.length > 0 : p.moved_n === 0) && <Link className="btn mini" href={moveUrl(p.pro_num, after ? p.groups[0].mark : undefined)}>이관</Link>}{state === "계산서 수정 필요" && <Link className="btn mini" href={`/projects/${p.pro_num}/edit`}>계산서 수정</Link>}</td>
                 </tr>
               );
             })}
-            {!list.length && <tr><td colSpan={7} className="c muted">기존 수기 입력분이 없습니다.</td></tr>}
+            {!list.length && <tr><td colSpan={7} className="c muted m-full">기존 수기 입력분이 없습니다.</td></tr>}
           </tbody>
         </table>
       </div>

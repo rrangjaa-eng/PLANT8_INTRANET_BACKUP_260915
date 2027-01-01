@@ -201,6 +201,44 @@ describe("행사 시작·종료일 다시 채우기", () => {
   });
 });
 
+describe("행사 시간이 밤을 넘기면 (1-1 점검 37번과 같은 규칙)", () => {
+  it("종료일을 비워 두었으면 다음 날로 채우고 시간을 따라 비운다. 직접 입력한 종료일은 그대로 둔다", () => {
+    const was = { start: "2027-01-20", end: "", startTime: "22:00", endTime: "" };
+    const a = open(EventDates, was);
+    a.type("end_time", "02:00");
+    expect(datesNow(a)).toEqual(["2027-01-20", "2027-01-21"]);
+    a.type("end_time", "23:00");
+    expect(datesNow(a)).toEqual(["2027-01-20", ""]);
+    const b = open(EventDates, { ...was, end: "2027-01-25" });
+    b.type("end_time", "02:00");
+    expect(datesNow(b)).toEqual(["2027-01-20", "2027-01-25"]);
+    b.type("end_date", "");
+    b.field("end_date").props.onBlur();
+    expect(datesNow(b)).toEqual(["2027-01-20", "2027-01-21"]);
+  });
+  it("저장해 둔 밤샘 행사는 시작일을 옮기면 종료일이 따라온다", () => {
+    const a = open(EventDates, { start: "2027-01-20", end: "2027-01-21", startTime: "22:00", endTime: "02:00" });
+    a.type("start_date", "2027-01-25");
+    expect(datesNow(a)).toEqual(["2027-01-25", "2027-01-26"]);
+    a.type("start_date", "");
+    a.type("start_date", "2027-01-10");
+    expect(datesNow(a)).toEqual(["2027-01-10", "2027-01-11"]);
+  });
+  it("이 화면이 채운 종료일은 되채운 뒤에도 시간을 따라 비워지고, 「그 값으로」 받은 종료일은 비우지 않는다", () => {
+    const was = { start: "2027-01-20", end: "", startTime: "22:00", endTime: "" }, a = open(EventDates, was);
+    a.type("end_time", "02:00");
+    const b = open(EventDates, was);
+    b.refill(a.kept());
+    b.type("end_time", "23:00");
+    expect(datesNow(b)).toEqual(["2027-01-20", ""]);
+    const c = open(EventDates, { start: "2027-01-20", end: "2027-01-21", startTime: "14:00", endTime: "12:00" });
+    c.refill(a.kept());
+    c.clash()!.onTake();
+    c.type("end_time", "15:00");
+    expect(datesNow(c)).toEqual(["2027-01-20", "2027-01-21"]);
+  });
+});
+
 describe("화면이 미리 넣은 금액 (삼-03)", () => {
   const at = (start: number) => ({ name: "price", label: "금액", start });
   const now = (x: { all: () => { type: unknown; props: Record<string, any> }[] }) => x.all().find((e) => e.type === AmountInput)!.props.value;

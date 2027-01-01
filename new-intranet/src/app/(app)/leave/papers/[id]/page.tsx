@@ -19,6 +19,7 @@ import { sameId } from "@/lib/roles";
 import { requireUser } from "@/lib/session";
 import { getSettings } from "@/lib/settings";
 import { logoOf } from "@/lib/siteLogo";
+import { AskDays } from "../../AskDays";
 import { LeaveClosed } from "../../parts";
 import { PlanRows } from "../../PlanRows";
 import { readPaperAction, submitPlanAction } from "../../promo/actions";
@@ -31,7 +32,7 @@ export default async function LeavePaperPage({ params, searchParams }: { params:
   const q = sp(await searchParams), id = idOf((await params).id), today = kstTodayIso(), x = await snapshot((c) => paperPage(id, c, today));
   // 볼 수 없는 문서도 없는 문서와 같은 답. 전환·되살리기로 사라진 문서의 링크가 메일에 남아 있다
   if (!x || !seesPaper(me, x.paper)) redirect(withMsg(leaveHome(me), "문서가 없습니다.", "error"));
-  const { paper: p, rule, off } = x, mine = sameId(me.neo_id, p.neo_id), write = !!rule && canPlan(me, p);
+  const { paper: p, rule, off, asks } = x, mine = sameId(me.neo_id, p.neo_id), write = !!rule && canPlan(me, p);
   const plan = q.doc === "plan" && p.step === 1 && (!!p.plan_at || write), at = `/leave/papers/${p.id}`;
   const stamp = { site: st.siteName, logo: logoOf(st), printed: { at: Date.now(), by: personName(me.neo_name, me.neo_id) } };
   /** 인쇄할 문서가 있는가: 아직 내지 않은 계획서면 없다(없는데 has-print 를 붙이면 백지가 나온다) */
@@ -50,6 +51,7 @@ export default async function LeavePaperPage({ params, searchParams }: { params:
       </div>
       {p.step === 1 && p.plan_at && <SegTabs><Link href={at} aria-current={plan ? undefined : "page"}>촉구서<LinkWait /></Link><Link href={`${at}?doc=plan`} aria-current={plan ? "page" : undefined}>사용계획서<LinkWait /></Link></SegTabs>}
       <Flash q={q} />
+      {mine && asks.length > 0 && <div className="panel"><AskDays asks={asks} /></div>}
       {plan && write && (
         <div className="panel">
           <h2>사용할 날짜</h2>

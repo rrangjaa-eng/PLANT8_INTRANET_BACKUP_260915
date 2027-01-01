@@ -1,10 +1,10 @@
 /** 신청 상세 화면과 신청서가 읽는 것. 글자 규칙은 lib/leaveSheet.ts */
-import { addDaysIso, yearOfDate } from "../dates";
+import { addDaysIso } from "../dates";
 import { pool, rows, type Db } from "../db";
-import { LEAVE_KINDS } from "../leaveRules";
+import { LEAVE_KINDS, leftWith } from "../leaveRules";
 import { leftRow, skippedText, type LeftRow } from "../leaveSheet";
 import { isMgmt, sameId, type Member } from "../roles";
-import { leaveBook, lotsOf, withTurn, type LeaveListed, type LeaveRequest } from "./leave";
+import { basisFor, leaveBook, withTurn, type LeaveListed, type LeaveRequest } from "./leave";
 
 export type LeaveSheet = {
   r: LeaveListed;
@@ -15,11 +15,11 @@ export type LeaveSheet = {
   until: string[];
   /** 기간에서 세지 않은 날 「주말 2일, 삼일절」 */
   skipped: string;
-  /** 올해 남은 연차 표. 연차 구분만. 내년 연차만 쓰는 신청은 null */
+  /** 올해 남은 연차 표. 연차 구분만. 올해 연차에서 나가지 않는 신청(내년이나 지난해 연차만 쓰는 것)은 null */
   left: LeftRow | null;
   /** 내년 남은 연차 표. 내년 연차를 쓰는 신청만 */
   next: LeftRow | null;
-  /** 신청 뒤 올해·내년 남은 연차(칸). 표가 없으면 null */
+  /** 신청 뒤 올해·내년 남은 연차(칸). 내년 연차만 쓰면 올해 것은 null */
   leftAfter: number | null;
   nextAfter: number | null;
 };
@@ -32,17 +32,16 @@ export async function leaveSheet(req: LeaveRequest, me?: Member, c: Db = pool())
   const names = new Map<string, string>();
   for (const o of off) for (let d = o.a < req.start_date ? req.start_date : o.a; d <= o.b && d <= req.end_date; d = addDaysIso(d, 1)) names.set(d, o.title);
   const [r] = await withTurn([{ ...req, q: days.reduce((n, d) => n + d.q, 0) }], c);
-  const book = await leaveBook(req.neo_id, c), day = req.created_at.slice(0, 10), counts = LEAVE_KINDS[req.kind].group === "연차";
-  const lots = book.lots.filter((l) => l.created_at <= req.created_at);
-  const nextUse = req.next_use_q ?? 0, asked = { ...book, lots, taken: [] }, y = yearOfDate(day)!;
-  const now = r.q > nextUse, live = lotsOf(asked, day).filter((l) => l.from <= day && day <= l.to).map((l) => l.to);
-  const left = counts && now && req.given_q != null && req.left_q !== null ? leftRow(req.given_q, r.q - nextUse, req.left_q) : null;
-  const next = counts && nextUse && req.next_given_q != null && req.next_q != null ? leftRow(req.next_given_q, nextUse, req.next_q) : null;
+  const book = await leaveBook(req.neo_id, c), counts = LEAVE_KINDS[req.kind].group === "연차";
+  // 어느 연차에서 나갔는지는 신청한 때의 바탕으로 센다. 지금 장부로 다시 세면 그 뒤의 입력·부여에 따라 사용 기한과 이번 신청의 일수가 달라진다
+  const drawn = counts ? leftWith(await basisFor(req, c), days.map((d) => ({ date: d.day, q: d.q })), req.created_at.slice(0, 10)) : null, nextUse = req.next_use_q ?? 0;
+  const left = drawn?.used && req.given_q != null && req.left_q !== null ? leftRow(req.given_q, drawn.used, req.left_q) : null;
+  const next = drawn && nextUse && req.next_given_q != null && req.next_q != null ? leftRow(req.next_given_q, nextUse, req.next_q) : null;
   const full = !!me && (sameId(me.neo_id, req.neo_id) || isMgmt(me));
   const sheet: LeaveSheet = {
-    r, full, hire: book.hire_date, until: counts ? [...new Set([...(now ? live : []), ...(nextUse ? [`${y + 1}-12-31`] : [])])].sort() : [],
+    r, full, hire: book.hire_date, until: drawn?.ends ?? [],
     skipped: skippedText(req.start_date, req.end_date, days.map((d) => d.day), names),
-    left, next, leftAfter: left?.left ?? null, nextAfter: next?.left ?? null,
+    left, next, leftAfter: drawn && r.q > nextUse ? req.left_q : null, nextAfter: next?.left ?? null,
   };
   return full ? sheet : { ...sheet, r: { ...r, memo: "", given_q: null, left_q: null, next_given_q: null, next_q: null, next_use_q: null }, hire: null, until: [], left: null, next: null };
 }

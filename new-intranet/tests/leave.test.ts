@@ -152,7 +152,9 @@ describe("연차 저장", () => {
   });
 
   it("관리팀: 시작 일수는 한 번만, 부여는 두 번 눌러도 한 번, 추가·공제는 사유 필수, 메모는 따로", async () => {
+    vi.setSystemTime(new Date(`${y - 1}-12-31T10:00:00+09:00`)); // 기준일은 입력하는 해의 날짜다
     await start(staff, 2, `${y - 1}-01-01`);
+    midYear();
     await expect(start(staff, 2)).rejects.toThrow("이미 입력");
     await expect(start(ceo, 0).then(() => startLeave(staff, solo.neo_id, { hire_date: today, start_date: null, lefts: [] }, "", none))).rejects.toThrow("관리팀만");
     const keys = dueOf(await leaveBook(staff.neo_id)).map((g) => g.key);

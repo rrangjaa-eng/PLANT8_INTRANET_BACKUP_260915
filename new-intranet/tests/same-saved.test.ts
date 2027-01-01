@@ -121,6 +121,7 @@ describe("행사 시작·종료일은 한 묶음", () => {
     const d = { start: "2026-12-10", end: "" };
     expect(sameDates(d, { ...d, startTime: "", endTime: "" })).toBe(true);
     expect(sameDates(d, { ...d, startTime: "09:00" })).toBe(false);
+    expect([sameDates(d, { ...d, end: d.start }), sameDates(d, { ...d, end: "2026-12-11" })]).toEqual([true, false]);
     expect(sameMembers(["kim", "Lee "], ["lee", "kim"])).toBe(true);
     expect(sameMembers(["kim"], [])).toBe(false);
   });

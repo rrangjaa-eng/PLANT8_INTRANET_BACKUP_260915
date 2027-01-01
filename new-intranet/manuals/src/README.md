@@ -10,6 +10,7 @@
 | `common.py` | 세 권이 함께 쓰는 것: 그림 자르기, 「지금 어디에 입력하나」 문장(`WHERE`) |
 | `ui.py` | 설명서의 단추(`B`)·상태 표시(`mark`)·표(`table`)를 화면과 같은 클래스로 그리고, 모양은 만들 때마다 `src/app/globals.css`에서 읽는다. 화면 디자인이 바뀌면 다시 만들기만 하면 된다 |
 | `seed-fake.ts` | 빈 로컬 DB에 가짜 직원·업체·프로젝트를 넣는다 |
+| `cap/lib.js` | 로그인하고 화면을 누르는 함수. 눌러 보는 시험(`../../press/press.js`)도 함께 쓴다 |
 | `cap/run.sh` | 가짜 자료로 처음부터 화면을 다시 찍는다(`build1~3.js` 자료 만들기 → `shots.js` 찍기). 그림은 `cap/shots/`에 생기고 저장소에는 두지 않는다 |
 | `reserve/`, `leave/` | 메뉴 「신규기능」 아래 「리저브」(`../new-reserve.pdf`)·「연차」(`../new-leave.pdf`)의 글·그림. 리저브 그림은 `cap.js`가 찍는다(아래 「리저브 그림」). 연차 그림은 `leave/cap.js`가 찍는다(아래 「연차 그림」). 맨 위 「준비 중입니다」 안내는 연차 메뉴를 열 때 지운다 |
 | `guide.css`, `guide-pdf.js` | 두 안내가 함께 쓰는 모양과 PDF 만들기. 글을 고친 뒤 `NODE_PATH=$(npm root -g) node manuals/src/guide-pdf.js reserve`(또는 `leave`). 한글 글꼴 Noto Sans CJK KR(`fonts-noto-cjk`)이 없으면 멈춘다(없는 채로 만들면 다른 글꼴로 그려진다) |

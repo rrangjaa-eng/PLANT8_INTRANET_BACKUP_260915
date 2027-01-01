@@ -12,6 +12,13 @@ type Slot = { v?: unknown; set?: unknown; deps?: readonly unknown[]; off?: (() =
 type Effect = { slot: Slot; run: () => (() => void) | void; deps?: readonly unknown[] };
 type Inst = { slots: Slot[]; at: number; again: boolean; layout: Effect[]; passive: Effect[]; draw: () => void; busy: boolean; gone: boolean };
 let now: Inst | null = null;
+let together: Set<Inst> | null = null;
+/** 한 번에 일어난 일들(되채우기: 묶음·종류 칸·알림)을 브라우저처럼 모아 한 번만 다시 그린다. 저마다 바로 그리면 옛 값을 보고 덮는 것을 못 잡는다 */
+export function atOnce(fn: () => void) {
+  const all = (together = new Set<Inst>());
+  try { fn(); } finally { together = null; }
+  for (const me of all) if (!me.gone) me.draw();
+}
 
 function slot(make: () => Slot): Slot {
   if (!now) throw new Error("부품 밖에서 훅을 불렀다");
@@ -28,7 +35,8 @@ function useState<T>(first: T | (() => T)) {
       if (Object.is(v, it.v) || me.gone) return;
       it.v = v;
       me.again = true;
-      if (!me.busy) me.draw();
+      if (together) together.add(me);
+      else if (!me.busy) me.draw();
     };
     return it;
   });

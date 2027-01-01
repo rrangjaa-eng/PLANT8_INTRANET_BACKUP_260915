@@ -67,6 +67,8 @@ const ROUTES: Record<string, Level> = {
   "files/[id] PATCH": "User",
   "files/[id] DELETE": "User",
   "projects/[id]/files GET": "User",
+  "projects/csv GET": "User", // 프로젝트 목록을 엑셀로: 볼 수 있는 자료만(목록 함수의 열람 범위)
+  "payments/csv GET": "Mgmt", // 이체할 계좌번호가 모두 들어 있다
   "partners/names GET": "User", // 업체명 칸의 고르기 목록(이름만)
   "partners/names POST": "User", // 보낸 이름 가운데 업체 등록에 없는 것
   "site-notes GET": "User(401)",
@@ -118,6 +120,7 @@ const ACTIONS: Record<string, Level> = {
   "projects/lineActions removeLine": "User",
   "inbox/actions saveEvent": "User", // 종류·팀 권한은 lib/calendarRules.ts 를 repo/calendar 가 잠근 뒤 본다(tests/calendar.test.ts)
   "inbox/actions removeEvent": "User",
+  "inbox/actions askOff": "User", // 휴일을 다루는 관리팀에게만 바뀌는 신청을 알려 준다(repo/calendar.previewOff)
   "inbox/actions saveProjectMembers": "User", // 그 프로젝트를 수정할 수 있는 사람인지는 repo/calendar 가 잠근 뒤 본다(tests/event-extra.test.ts)
   "reserve/actions saveBill": "AdminTeam",
   "reserve/actions editBill": "AdminTeam",
@@ -136,6 +139,9 @@ const ACTIONS: Record<string, Level> = {
   "leave/actions rejectLeaveAction": "User",
   "leave/actions cancelLeaveAction": "User",
   "leave/actions saveStart": "AdminTeam",
+  "leave/actions askHire": "AdminTeam",
+  "leave/actions saveStarts": "AdminTeam",
+  "leave/actions giveMany": "AdminTeam",
   "leave/actions giveLeave": "AdminTeam",
   "leave/actions addAdjust": "AdminTeam",
   "leave/actions saveMemo": "AdminTeam",

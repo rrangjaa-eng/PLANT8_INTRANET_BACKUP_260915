@@ -14,7 +14,7 @@ cd ~/intranet && git pull -q && cd new-intranet && . deploy/common.sh
 bash deploy/setup-safety.sh "$PROJECT_ID" 경보받을메일@예시.com
 ```
 
-메일은 여러 개 적어도 된다(빈칸으로 띄움). 저장소가 공개라 메일 주소는 저장소에 적지 않고 여기서만 넣는다. 이 명령이 하는 일:
+메일은 여러 개 적어도 된다(빈칸으로 띄움). 메일 주소는 저장소에 적지 않고(저장소 맨 위 `README.md`의 「민감정보」) 여기서만 넣는다. 이 명령이 하는 일:
 
 - 운영 DB 삭제 보호, 지워도 백업 남김, 자동 백업 30개(하루 한 번 → 30일, 사용자 결정 2026-12-17), 최근 `PITR_DAYS`(지금 7)일 안 아무 시각으로 되살리기.
   날수는 `deploy/config.env`의 `BACKUP_DAYS`·`PITR_DAYS` 한 곳. 자동 배포는 새 버전을 올리기 전에 이 설정(되살리기 날수 포함)이 켜져 있는지 보고, 모자라면 배포하지 않는다(`check_db_protection`).

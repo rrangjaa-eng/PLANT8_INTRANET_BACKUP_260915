@@ -10,3 +10,4 @@ deploy/cafe24
 *.fingerprint.txt
 .files
 /manuals/src
+/press

@@ -66,9 +66,13 @@ describe("사용촉진 화면", () => {
     // 대표의 /leave 는 안내를 버리고 직원별 연차로 넘기므로 바로 그 화면으로 보낸다
     await expect(show("paper", who("대표", "대표"), {}, { id: "999999999" })).rejects.toThrow(`redirect ${withMsg("/leave/members", "문서가 없습니다.", "error")}`);
   });
-  it("부여 전인 직원은 고를 수 없고 부여 화면으로 잇는다. 회신 기한이 지난 직원은 지났다고 보인다", async (t) => {
+  it("부여 전이거나 남은 연차를 입력하기 전인 직원은 고를 수 없고 그 직원 화면으로 잇는다. 회신 기한이 지난 직원은 지났다고 보인다", async (t) => {
     if (!up) return t.skip();
+    const blank = rows(await show("promo", adm), due.neo_name!)[0];
+    expect(blank).toMatch(new RegExp(`입력 전.*href="/leave/members/${due.neo_no}".*남은 연차 입력`));
+    await exec("UPDATE app_leave_member SET start_date = '2026-10-20' WHERE neo_id = ?", [due.neo_id]);
     const s = await show("promo", adm), d = rows(s, due.neo_name!)[0];
+    await exec("UPDATE app_leave_member SET start_date = NULL WHERE neo_id = ?", [due.neo_id]);
     expect(d).toMatch(/<input[^>]*name="pick"[^>]*>/);
     expect(d.match(/<input[^>]*name="pick"[^>]*>/)![0]).toMatch(/disabled/);
     expect(d).toMatch(new RegExp(`부여 전.*href="/leave/members/${due.neo_no}"`));

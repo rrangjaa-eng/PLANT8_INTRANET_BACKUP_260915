@@ -41,7 +41,10 @@ function mark(w: HTMLElement) {
  */
 export function ScrollCue() {
   useEffect(() => {
+    /** 위에 붙는 안내의 높이: 표 머리글이 그 아래에 붙는다(globals.css --stick-h) */
+    const stick = () => document.documentElement.style.setProperty("--stick-h", `${Math.max(0, ...[...document.querySelectorAll<HTMLElement>(".flash-stick:not(.past)")].map((x) => x.offsetHeight))}px`);
     const ro = new ResizeObserver((entries) => {
+      stick();
       const wraps = new Set<HTMLElement>();
       for (const e of entries) {
         const w = (e.target as HTMLElement).closest<HTMLElement>(WRAPS);
@@ -58,6 +61,8 @@ export function ScrollCue() {
           watched.delete(el);
         }
       }
+      stick();
+      document.querySelectorAll(".flash-stick").forEach((el) => { if (!watched.has(el)) { watched.add(el); ro.observe(el); } });
       document.querySelectorAll<HTMLElement>(WRAPS).forEach((w) => {
         const tbl = w.querySelector("table");
         for (const el of [w, tbl]) {

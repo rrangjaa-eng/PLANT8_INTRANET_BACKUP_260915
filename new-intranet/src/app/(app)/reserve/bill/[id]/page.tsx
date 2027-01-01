@@ -11,8 +11,8 @@ import { idOf, sp, withMsg } from "@/lib/form";
 import { won } from "@/lib/money";
 import { showDate } from "@/lib/dates";
 import { shownName } from "@/lib/projectCode";
-import { BILL_GONE } from "@/lib/reserveRules";
-import { billDeleteVer, billTargetVer, billVer, clientChoices, getBill, listReserves, manualReserveLines, projectChoices, sameBillList } from "@/lib/repo/reserve";
+import { BILL_GONE, clientFirst } from "@/lib/reserveRules";
+import { billDeleteVer, billTargetVer, billVer, clientChoices, getBill, linkedPros, listReserves, manualReserveLines, projectChoices, sameBillList, settledUses } from "@/lib/repo/reserve";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
 import { ActionForm } from "@/components/ActionForm";
@@ -21,6 +21,7 @@ import { StartMoney } from "@/components/StartMoney";
 import { DateInput } from "@/components/DateInput";
 import { SameBillAsk } from "@/components/SameBills";
 import { ProjectPick } from "@/components/ProjectPick";
+import { OriginSubmit } from "@/components/ReserveSubmit";
 import { DelButton } from "@/components/DelButton";
 import { editBill, removeBill, saveReserve } from "../../actions";
 import { ProjName, ReserveClosed } from "../../parts";
@@ -43,12 +44,13 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
   const b = id ? await getBill(id) : undefined;
   if (!b) redirect(withMsg("/reserve?tab=each", BILL_GONE, "error")); // PO별 리저브 화면과 같다
   const list = await listReserves({ bill: id });
-  const [clients, projects, manual, same] = admin ? await Promise.all([clientChoices(), projectChoices(), manualReserveLines(), sameBillList()]) : [[], [], [], []];
+  const [clients, projects, manual, same, settled, linked] = admin ? await Promise.all([clientChoices(), projectChoices(), manualReserveLines(), sameBillList(), settledUses(id), linkedPros(id)]) : [[], [], [], [], [], []];
   // 전환 뒤에는 계산서 항목이 남은 프로젝트를 이관 원본으로 고를 수 없다(「이관」으로만 옮긴다)
   const done = admin && (await cutoverDone());
   const origins = done ? manual.filter((m) => !m.left) : manual;
   // 전환 뒤에는 이관·전환한 금액이 프로젝트 계산서 항목에서 빠져 있다. 리저브만 지우면 그 금액이 어디에도 남지 않는다
   const lost = admin && (b.moved.pro_num !== null || list.some((r) => r.from_pro_num !== null)) && done;
+  const parties = Object.fromEntries(projects.map((p) => [p.value, p.client]));
   const back = `/reserve/bill/${id}`;
   const rest = b.total - b.reserved;
   return (
@@ -66,19 +68,19 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
       </div>
       {b.memo && <p className="muted">메모: {b.memo}</p>}
 
-      <div className="tbl-wrap">
+      <div className="tbl-wrap m-cards">
         <table>
           <thead><tr><th>PO</th><th>발생 프로젝트</th><th className="n">배정액</th><th className="n">사용액(예정 포함)</th><th className="n">사용 예정</th><th className="n">잔액</th><th>상태</th></tr></thead>
           <tbody>
             {list.map((r) => (
               <tr key={r.id}>
-                <td><Link href={`/reserve/${r.id}`}>{r.po_no || "(PO 없음)"}</Link></td>
-                <td><ProjName p={r.from} me={me} /></td>
-                <td className="n">{won(r.amount)}</td><td className="n">{won(r.used)}</td><td className="n">{won(r.planned)}</td><td className="n"><b>{won(r.left)}</b></td>
-                <td><ReserveState left={r.left} uses={r.use_n} /></td>
+                <td className="m-title"><Link href={`/reserve/${r.id}`}>{r.po_no || "(PO 없음)"}</Link></td>
+                <td className="m-full" data-l="발생 프로젝트"><ProjName p={r.from} me={me} /></td>
+                <td className="n m-fig3" data-l="배정액">{won(r.amount)}</td><td className="n m-fig3" data-l="사용액(예정 포함)">{won(r.used)}</td><td className="n m-fig3" data-l="사용 예정">{won(r.planned)}</td><td className="n m-money" data-l="잔액"><b className="amt">{won(r.left)}</b></td>
+                <td className="m-no"><ReserveState left={r.left} uses={r.use_n} /></td>
               </tr>
             ))}
-            {!list.length && <tr><td colSpan={7} className="c muted">PO별 리저브가 없습니다.</td></tr>}
+            {!list.length && <tr><td colSpan={7} className="c muted m-full">PO별 리저브가 없습니다.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -96,11 +98,11 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
                   <label>PO 번호<input name="po_no" maxLength={60} /></label>
                   <StartMoney name="amount" label="배정액" start={rest} />
                   <label className="span2">발생 프로젝트(잔액 전환분이면)
-                    <ProjectPick name="from_pro_num" options={projects} defaultValue="" empty="없음(선결제분)" />
+                    <ProjectPick name="from_pro_num" options={clientFirst(projects, b.client_code)} defaultValue="" empty="없음(선결제분)" />
                   </label>
                   <label className="span2">메모<input name="memo" maxLength={300} /></label>
                 </fieldset>
-                <div className="actions"><button className="btn primary" type="submit">PO별 리저브 등록</button></div>
+                <div className="actions"><OriginSubmit pros={["from_pro_num"]} client={{ code: b.client_code, name: b.client_name ?? "" }} parties={parties} ask="등록하시겠습니까?">PO별 리저브 등록</OriginSubmit></div>
               </ActionForm>
             </div>
           )}
@@ -109,6 +111,7 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
             <ActionForm data-item={`bill:${b.id}`} ver={billVer(b)} action={editBill} className="form-grid">
               <input type="hidden" name="id" value={id} />
               <input type="hidden" name="back" value={back} />
+              <input type="hidden" name="year_ok" />
               <fieldset className="fields">
                 <label className="span2"><FieldName req>클라이언트</FieldName>
                   <select name="client_num" required defaultValue={String(b.client_num)}>
@@ -129,7 +132,7 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
               </fieldset>
               <SameBillAsk list={same} self={b.id} was={{ client_num: b.client_num, date: b.issue_date, pros: [b.moved.pro_num] }} />
               <div className="actions">
-                <button className="btn primary" type="submit">저장</button>
+                <OriginSubmit pros={["moved_from"]} linked={linked} clients={Object.fromEntries(clients.map((c) => [c.num, c.client]))} parties={parties} year={{ from: b.issue_date, uses: settled }} ask="저장하시겠습니까?">저장</OriginSubmit>
               </div>
             </ActionForm>
             <ActionForm data-drops={`bill:${b.id}`} ver={billDeleteVer(b, list)} action={removeBill} className="actions">

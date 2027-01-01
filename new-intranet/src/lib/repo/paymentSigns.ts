@@ -2,12 +2,13 @@ import { pool, rows, type Db } from "../db";
 import { addDaysIso, kstTodayIso, showDate } from "../dates";
 import { isAccountKey, LIVE_SAVES } from "../audit";
 import { parseDetail } from "../auditLabels";
-import { nameKey, sameName, teamName, type Member } from "../roles";
+import { isMgmt, nameKey, sameName, teamName, type Member } from "../roles";
 import { teamNameSql } from "../roleSql";
-import { paymentStage } from "../rules";
+import { paymentActions, paymentStage } from "../rules";
+import { accountMismatch } from "./accounts";
 import { dueByApproval } from "./paymentAudit";
 import { changedSinceRejects } from "./paymentReject";
-import { getPayments, type Payment } from "./payments";
+import { getPayments, paymentUnfinished, type Payment, type PaymentRow } from "./payments";
 
 /**
  * 결재 화면이 결재자·등록자에게 알려 주는 것들(여러 명이 쓸 때 보고서 6·14·25번. 11번 「반려 뒤 바뀐 것」은 paymentReject.ts). 모두 보이기만 하고 승인을 막지 않는다.
@@ -124,4 +125,16 @@ export async function listSigns(pays: (Pick<Payment, "num" | "com_name" | "lines
     if (signs.length) out.set(n, signs);
   }
   return out;
+}
+/**
+ * 페이먼트 목록과 엑셀에 붙일 계좌 확인 표시: 등록 계좌와 다름(accDiff), 요청서의 표시(signs). 지금 결재할 수 있는 건과, 돈을 보내는 관리팀·대표에게는 승인이 끝나고 아직 보낼 건.
+ * 승인 뒤에 업체 계좌가 바뀌면 이체할 때 알아야 한다. 이미 보낸 옛 건까지 표시하면 경고가 묻힌다
+ */
+export async function payMarks(me: Member, list: PaymentRow[]): Promise<{ accDiff: Awaited<ReturnType<typeof accountMismatch>>; signs: Map<number, string[]> }> {
+  const approvable = list.filter((p) => paymentActions(me, p).some((a) => a.endsWith("Approve")));
+  const toSend = isMgmt(me) ? list.filter((p) => paymentStage(p) === "done" && paymentUnfinished(p)) : [];
+  const sending = new Set(toSend.map((p) => p.num)), all = [...approvable, ...toSend];
+  const [accDiff, signs] = await Promise.all([accountMismatch(all), listSigns(all)]);
+  // 승인이 끝난 건에는 이체에 쓰는 「계좌 바뀜」만 (결재할 때 볼 표시는 끝났다)
+  return { accDiff, signs: new Map([...signs].flatMap(([n, s]) => { const show = sending.has(n) ? s.filter((x) => x === SIGN.account) : s; return show.length ? [[n, show] as const] : []; })) };
 }

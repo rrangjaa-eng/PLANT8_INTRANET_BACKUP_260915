@@ -229,13 +229,11 @@ export function canEditProject(m: Member, p: Pick<ProjectFlags, "confirm_admin" 
 }
 
 /**
- * 프로젝트 목록의 바로가기를 누를 수 있는가. 승인으로 잠겨 고칠 것이 없는 사람에게는 끈다(사용자 12-31).
+ * 프로젝트 목록의 「실행가·페이먼트 등록」을 누를 수 있는가. 승인으로 잠겨 고칠 것이 없는 사람에게는 끈다(사용자 12-31).
  * payable: 잠긴 뒤에도 올릴 페이먼트가 남았는가(linePayableSql). 남았으면 그 화면에서만 올릴 수 있어 켜 둔다.
+ * 「견적」은 늘 켠다(사용자 2027-01-01): 견적서는 보고 인쇄하는 화면이기도 하고, 잠긴 프로젝트에서는 그 화면이 추가를 막는다.
  */
-export const projectGo = (m: Member, p: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">, payable: boolean) => {
-  const edit = canEditProject(m, p);
-  return { quote: edit, lines: edit || payable };
-};
+export const projectLinesGo = (m: Member, p: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">, payable: boolean) => canEditProject(m, p) || payable;
 
 export function canDeleteProject(m: Member, p: ProjectFlags): boolean {
   if (isMgmt(m)) return true;
@@ -603,6 +601,14 @@ export function paymentStageSql(a = "A."): Record<PaymentStage, string> {
     rejected: `(NOT ${req} AND ${isR})`,
     notRequested: `(NOT ${req} AND NOT ${isR})`,
   };
+}
+
+/** 결재가 어디까지 왔는지 한 마디로(엑셀의 「결재 상태」 칸). 화면은 세 칸으로 나눠 보인다(paymentStepShow) */
+export function paymentStageText(p: PayStepFlags & Pick<PaymentFlags, "leader_now">): string {
+  const stage = paymentStage(p), now = paymentStepNow(p);
+  if (stage === "done") return "승인 완료";
+  if (stage === "rejected") return "반려";
+  return !now ? "요청 전" : paymentStuckNoLeader(p) ? "팀장 없음" : `${PAY_STEP_NAME[now]} 승인 대기`;
 }
 
 /**

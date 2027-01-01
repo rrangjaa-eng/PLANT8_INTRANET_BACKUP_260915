@@ -2,15 +2,16 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ after: true, list: [] as unknown[] }));
+const h = vi.hoisted(() => ({ after: true, list: [] as unknown[], clients: [] as unknown[], projects: [] as unknown[] }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ redirect: () => undefined, unstable_rethrow: () => undefined, useRouter: () => ({}), usePathname: () => "", useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
+vi.mock("@/lib/db", async (orig) => ({ ...(await orig<typeof import("@/lib/db")>()), snapshot: (f: () => unknown) => f() })); // 자료는 모두 아래에서 정한다: DB 가 없어도 돈다
 vi.mock("@/lib/session", () => ({ requireAdminTeam: async () => ({ neo_id: "a" }), requireUser: async () => ({ neo_id: "a", neo_manager: "admin", neo_subteam: "관리팀" }) }));
 vi.mock("@/lib/settings", async (orig) => ({ ...(await orig<typeof import("@/lib/settings")>()), getSettings: async () => ({ ...(await import("@/lib/settingsRules")).DEFAULTS, reserveOn: true }) }));
 vi.mock("@/lib/cutover", async (orig) => ({ ...(await orig<typeof import("@/lib/cutover")>()), cutoverDone: async () => h.after }));
 vi.mock("@/lib/repo/reserve", async (orig) => ({
-  ...(await orig<typeof import("@/lib/repo/reserve")>()), clientChoices: async () => [], projectChoices: async () => [], sameBillList: async () => [], manualReserveLines: async () => h.list,
+  ...(await orig<typeof import("@/lib/repo/reserve")>()), clientChoices: async () => h.clients, projectChoices: async () => h.projects, sameBillList: async () => [], manualReserveLines: async () => h.list,
   orphanCounts: async () => ({ bills: 0, fromGone: 0, usesGone: 0 }), ledgerTotals: async () => ({ left: 0, leftCount: 0, planned: 0, plannedCount: 0 }),
 }));
 
@@ -29,7 +30,7 @@ const draw = async (page: "new" | "list", q: Record<string, string>) => {
 const html = async (q: Record<string, string>) => renderToStaticMarkup(await draw("new", q));
 const value = (s: string, name: string) => /value="([^"]*)"/.exec(new RegExp(`<input[^>]*name="${name}"[^>]*>`).exec(s)?.[0] ?? "")?.[1];
 const three = project(3, [["1,000", "2026.11.20"], ["2,000", "2026.11.20"], ["5,000", "2026.12.01"], ["7,000", ""]]);
-beforeEach(() => { h.after = true; h.list = [three, project(4, [])]; });
+beforeEach(() => { h.after = true; h.list = [three, project(4, [])]; h.clients = []; h.projects = []; });
 
 it("전환 뒤: 주소가 가리킨 항목의 발행일·합계가 채워지고, 저장에는 그 항목의 지문과 원본 프로젝트가 실린다. 원본은 바꿀 수 없다", async () => {
   const g = three.groups;
@@ -95,4 +96,13 @@ it("「기존 수기 입력분」 표: 남은 항목이 있으면 첫 항목의 
   h.list = [...h.list, project(7, [], 1)];
   h.after = false;
   expect((await rows()).map((r) => /<a class="btn mini" href="([^"]*)"/.exec(r)?.[1])).toEqual(["/reserve/new?moved=3", "/reserve/new?moved=4", undefined, undefined, undefined]);
+});
+it("「이관」은 그 프로젝트의 클라이언트를 미리 선택해 연다. 모르는 클라이언트면 비워 둔다 (44번)", async () => {
+  const A = { code: "EXE", name: "예시전자" }, B = { code: "SMP", name: "샘플제약" };
+  h.clients = [{ num: 10, name: "예시전자", client: A }, { num: 20, name: "샘플제약", client: B }];
+  const open = async () => /<option value="(\d*)"[^>]* selected/.exec(/<select name="client_num".*?<\/select>/.exec(await html({ moved: "3", line: three.groups[0].mark }))![0])?.[1];
+  h.projects = [{ value: "4", label: "4", client: A }, { value: "3", label: "3", client: { code: "smp", name: "샘플제약(주)" } }];
+  expect(await open()).toBe("20");
+  h.projects = [{ value: "3", label: "3", client: { code: "XX", name: "없는곳" } }];
+  expect(await open()).toBe("");
 });

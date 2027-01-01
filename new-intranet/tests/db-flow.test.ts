@@ -370,6 +370,16 @@ describe("업무 흐름 (로컬 DB)", () => {
     expect((await updateProject(proNum, await pver(proNum), { ...input, po_gbn: "Y", po_number: "KA-2" }, null, staff)).reopened).toBe(true);
     expect((await getProject(proNum))?.confirm_kuckjang).toBe("N");
     await exec("UPDATE fone_project SET po_gbn = 'N', po_number = '', confirm_kuckjang = 'Y' WHERE pro_num = ?", [proNum]);
+    // 종료일을 시작일과 같게 적어 둔 하루짜리는 그대로 저장해도 팀장 승인이 그대로다. 다른 날로 바꾸면 풀린다
+    const oneDay = { ...input, start_date: "2026-11-20", end_date: "" };
+    await exec("UPDATE fone_project SET project_date = '2026.11.20-2026.11.20' WHERE pro_num = ?", [proNum]);
+    for (const end_date of ["", "2026-11-20"]) expect((await updateProject(proNum, await pver(proNum), { ...oneDay, end_date }, null, staff)).reopened).toBe(false);
+    expect((await getProject(proNum))?.project_date).toBe("2026.11.20-2026.11.20");
+    expect((await updateProject(proNum, await pver(proNum), input, null, staff)).reopened).toBe(true);
+    expect((await updateProject(proNum, await pver(proNum), { ...oneDay, end_date: "2026-11-20" }, null, staff)).reopened).toBe(false);
+    expect((await getProject(proNum))?.project_date).toBe("2026.11.20");
+    await updateProject(proNum, await pver(proNum), input, null, staff);
+    await exec("UPDATE fone_project SET confirm_kuckjang = 'Y' WHERE pro_num = ?", [proNum]);
     expect((await updateProject(proNum, await pver(proNum), { ...input, project_place: "코엑스" }, null, staff, async (_c, r) => {
       // 저절로 풀린 팀장 승인도 변경 기록에 남는다 (3차 검토 10)
       expect([r.before.confirm_kuckjang, r.after?.confirm_kuckjang]).toEqual(["Y", "N"]);

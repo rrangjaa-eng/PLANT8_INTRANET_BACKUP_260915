@@ -18,6 +18,8 @@
  *   - 확정된 사용 내역은 삭제하지 못하고 관리팀이 사유를 적어 금액만 정정한다(repo/reserve.fixUse).
  *   - 전환 전에는 모두 1단계 그대로다(관리팀이 예정·확정을 직접 바꾸고, 매출은 프로젝트 계산서 칸만 센다).
  */
+import { won } from "./money";
+
 export const USE_KINDS = ["사용", "환불", "조정"] as const;
 export type UseKind = (typeof USE_KINDS)[number];
 export const USE_STATES = ["예정", "확정"] as const;
@@ -182,3 +184,29 @@ export const RESERVE_PROJECT_REFS = [
 /** 기존 수기 입력분을 찾는 말(행사명에 이 말이 든 프로젝트). 대소문자는 가리지 않는다 */
 export const RESERVE_WORDS = ["reserve", "리저브"] as const;
 export const reserveWordSql = (col: string) => `(${RESERVE_WORDS.map((w) => `LOWER(COALESCE(${col}, '')) LIKE '%${w}%'`).join(" OR ")})`;
+
+/* ───── 저장 전에 한 번 확인할 것 ───── */
+
+/** 클라이언트. code: 아이디(fone_client.partner_id, 프로젝트의 client 칸). 지워졌거나 모르면 "" */
+export type Party = { code: string; name: string };
+/** 아이디를 둘 다 알고 서로 다를 때만 다른 클라이언트로 본다: 이름은 표기가 갈려 같은 곳도 다르게 적혀 있다 */
+export const otherClient = (a: Party | undefined, b: Party | undefined): boolean => !!code(a?.code) && !!code(b?.code) && code(a?.code) !== code(b?.code);
+/** 다른 클라이언트의 프로젝트를 이을 때 묻는 말(막지는 않는다: 대행사를 거치는 경우가 있다). 물을 것이 없으면 "" */
+export function clientAsk(from: Party | undefined, to: Party | undefined): string {
+  if (!from || !to || !otherClient(from, to)) return "";
+  const say = (p: Party) => (!p.name || from.name === to.name ? `${p.name}(${p.code})` : p.name);
+  return `클라이언트가 다릅니다: ${say(from)} → ${say(to)}`;
+}
+/** 대표가 이미 완료 승인한 프로젝트(전환 뒤). head: 프로젝트 이름과 매출 연도, billed: 지금 계산서 합계 */
+export type DoneProject = { head: string; billed: number };
+/** 완료 승인된 프로젝트에 사용을 등록하면 바로 확정되어 매출이 바뀌고 삭제할 수 없다: 「금액 정정」처럼 바뀌는 금액을 보이고 묻는다 */
+export const doneAsk = (p: DoneProject | undefined, amount: number): string =>
+  p ? `${p.head}\n계산서 합계 ${won(p.billed)}원 → ${won(p.billed + amount)}원 (+${won(amount)}원)\n대표가 완료 승인한 프로젝트라 바로 확정되고, 등록하면 삭제할 수 없습니다.` : "";
+/** 화면을 연 뒤에 승인되어 위 확인을 거치지 않은 등록 */
+export const DONE_ASK = "이 화면을 연 뒤에 대표가 이 프로젝트를 완료 승인했습니다. 등록하면 바로 확정되고 삭제할 수 없어 아직 등록하지 않았습니다. 내용을 확인하고, 맞으면 한 번 더 등록해 주세요.";
+/** 같은 클라이언트인가(아이디를 모르면 아니다) */
+export const sameClient = (a: Party | undefined, clientCode: string): boolean => !!code(clientCode) && code(a?.code) === code(clientCode);
+/** 고르는 프로젝트 목록: 이 클라이언트의 것을 맨 위에 둔다(그 안의 차례는 그대로) */
+export function clientFirst<T extends { client: Party }>(list: readonly T[], clientCode: string): T[] {
+  return [...list.filter((p) => sameClient(p.client, clientCode)), ...list.filter((p) => !sameClient(p.client, clientCode))];
+}

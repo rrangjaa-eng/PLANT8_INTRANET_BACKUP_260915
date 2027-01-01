@@ -17,6 +17,30 @@ import { mount } from "./runHooks";
 
 const src = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 
+describe("되돌리기가 붙은 안내", () => {
+  it("휴대폰에서 단추 글자가 세로로 꺾이지 않는다: 줄어드는 것은 글뿐이다", () => {
+    expect(src("src/app/globals.css")).toContain(".done-note > :not(span) { flex: none; }");
+  });
+  it("누를 단추가 있으면 스스로 사라지지 않는다", () => {
+    expect(src("src/components/DoneNote.tsx")).toContain('life === "on" && !act ? text : ""');
+  });
+});
+
+describe("줄이 바뀐 직후의 누름", () => {
+  it("잠깐 받지 않는다: 빠른 두 번째 누름이 올라온 다음 줄을 정하지 않게", async () => {
+    vi.useFakeTimers();
+    const { SteadyBody, HOLD_MS } = await import("@/components/SteadyBody");
+    const m = mount(SteadyBody, { sig: "1,2", children: null } as never);
+    const press = () => { const e = { preventDefault: vi.fn(), stopPropagation: vi.fn() }; (m.part("tbody")!.props.onClickCapture as (e: unknown) => void)(e); return e.preventDefault.mock.calls.length > 0; };
+    expect(press()).toBe(false); // 처음 연 화면은 바로 누를 수 있다
+    m.update({ sig: "2", children: null } as never);
+    expect(press()).toBe(true);
+    vi.advanceTimersByTime(HOLD_MS + 1);
+    expect(press()).toBe(false);
+    vi.useRealTimers();
+  });
+});
+
 describe("얼마나 보일까", () => {
   it("짧은 안내는 6초, 긴 안내는 더 오래 보인다", () => {
     expect(noticeMs("저장했습니다.")).toBe(6000);
@@ -220,6 +244,12 @@ describe("어느 안내에 쓰는가", () => {
     expect(p.all()[0].props.text).toBe("저장했습니다.");
     p.update({ text: "" });
     expect(p.all()).toEqual([]);
+  });
+  it("누를 단추가 붙은 안내는 다음 입력이 치우지 않고, 붙여 달라고 한 화면에서는 위에 붙는다", () => {
+    const Line = mount(DoneNote, { text: "저장했습니다." }).all()[0].type as (x: { text: string; act?: unknown; stick?: boolean }) => unknown;
+    const line = mount(Line, { text: "저장했습니다.", act: "되돌리기", stick: true }).all()[0].props;
+    expect([line["data-flash"], String(line.className).includes("flash-stick")]).toEqual([undefined, true]);
+    expect(src("src/app/globals.css")).toMatch(/\.flash-stick \{ position: sticky;/);
   });
   it("사라진 뒤에도 자리는 남아 아래 단추가 밀리지 않는다", () => {
     expect(src("src/app/globals.css")).toMatch(/\.done-note\.past \{ opacity: 0; visibility: hidden; \}/);

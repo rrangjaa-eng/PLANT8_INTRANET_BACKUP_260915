@@ -4,7 +4,7 @@
  *   - 보이기: 공지·휴일은 모든 팀에 그대로. 행사와 일정은 관리팀·대표와 그 팀에는 그대로, 다른 팀에는 이름과 팀만 흐리게.
  *     참여 직원은 행사든 추가한 일정이든 캘린더의 창에서만 넣고 뺀다(12-31). 행사는 그 프로젝트를 수정할 수 있는 사람이 한다(repo/calendar updateProjectMembers).
  *     참여 직원으로 고른 사람에게는 다른 팀 것도 시간·참여 직원·메모까지 그대로 보인다. 프로젝트를 여는 권한과 수정·삭제는 그대로다.
- *   - 수정·삭제: 일정은 같은 팀 모두와 관리팀, 공지는 관리팀·대표, 휴일은 관리팀.
+ *   - 수정·삭제: 일정은 등록한 사람(팀을 옮겨도)과 같은 팀 모두와 관리팀, 공지는 관리팀·대표, 휴일은 관리팀.
  */
 import { isAdminTeam, isCeo, isMgmt, MGMT_SUBTEAMS, NO_SUBTEAM, roleOf, sameId, sameName, type Member } from "./roles";
 import { addDaysIso, isoOf, parseYmd, yearInRange, YEAR_MAX, YEAR_MIN } from "./dates";
@@ -17,8 +17,8 @@ export type CalOwner = { kind: CalKind; team: string; by_id: string };
 /** 이 사람이 추가할 수 있는 종류 */
 export const calKinds = (m: Member): CalKind[] => (isAdminTeam(m) ? [...CAL_KINDS] : isCeo(m) ? ["일정", "공지"] : ["일정"]);
 
-/** 우리 팀 것인가. 팀이 없는 사람이 추가한 일정은 그 사람 것이다 */
-const mineOf = (m: Member, e: { team: string; by_id: string }) => (e.team ? sameName(e.team, roleOf(m).team) : sameId(e.by_id, m.neo_id));
+/** 우리 팀 것이거나 내가 등록한 것인가. 등록한 사람은 팀을 옮겨도 그 일정의 주인이다(1-1 점검 35번) */
+const mineOf = (m: Member, e: { team: string; by_id: string }) => (!!e.team && sameName(e.team, roleOf(m).team)) || sameId(e.by_id, m.neo_id);
 
 /** 흐리지 않게, 메모·관련 행사까지 보이는가. joined: 참여 직원인가 */
 export const seesEvent = (m: Member, e: CalOwner, joined = false) => e.kind !== "일정" || isMgmt(m) || mineOf(m, e) || joined;

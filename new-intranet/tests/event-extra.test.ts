@@ -25,7 +25,7 @@ import { removeEvent, saveEvent, saveProjectMembers } from "@/app/(app)/inbox/ac
 import { removeProject, saveProject } from "@/app/(app)/projects/actions";
 import { applySchema } from "@/lib/schema";
 import { exec, one, pool, rows, tx } from "@/lib/db";
-import { readTimes } from "@/lib/eventTime";
+import { overnightEnd, readTimes } from "@/lib/eventTime";
 import { newOnceToken } from "@/lib/onceToken";
 import { calVer, getCalProject, getEvent, listCalendar, memberVer } from "@/lib/repo/calendar";
 import { memberPicks, membersOf, PROJECT_MEMBER, projectTimes, saveMembers, CAL_MEMBER } from "@/lib/repo/eventExtra";
@@ -53,6 +53,11 @@ describe("시간 칸", () => {
     expect(read("", "18:00")).toContain("시작 시간을 입력");
     expect(read("24:10", "")).toContain("다시 입력");
   });
+});
+
+it("종료 시간이 더 이르면 끝나는 날은 다음 날이다: 달과 해를 넘는다. 시간이 다 차지 않았거나 이르지 않으면 정하지 않는다(1-1 점검 37번)", () => {
+  expect([overnightEnd("2027-01-20", "22:00", "02:00"), overnightEnd("2027-12-31", "22:00", "00:00")]).toEqual(["2027-01-21", "2028-01-01"]);
+  expect([["2027-01-20", "09:00", "18:00"], ["2027-01-20", "09:00", "09:00"], ["2027-01-20", "", "02:00"], ["2027-01-20", "22:00", ""], ["", "22:00", "02:00"]].map(([d, a, b]) => overnightEnd(d, a, b))).toEqual(["", "", "", "", ""]);
 });
 
 describe("저장", () => {
@@ -150,9 +155,14 @@ describe("저장", () => {
   });
 
   it("행사 시간이 어긋나면 저장하지 않는다", async () => {
-    expect((await save(a1, { start_time: "18:00", end_time: "09:00" })).error).toContain("행사 종료 시간");
+    expect((await save(a1, { end_date: "2031-05-10", start_time: "18:00", end_time: "09:00" })).error).toContain("행사 종료 시간");
     expect((await save(a1, { end_time: "09:00" })).error).toContain("행사 시작 시간");
     expect((await save(a1, { end_date: "2031-05-11", start_time: "18:00", end_time: "02:00" })).error).toBe("");
+  });
+
+  it("종료일을 비운 채 밤을 넘기면 다음 날까지로 저장한다", async () => {
+    expect((await save(a1, { start_time: "22:00", end_time: "02:00" })).error).toBe("");
+    expect(await bar(a1)).toMatchObject({ start: "2031-05-10", end: "2031-05-11", time: "22:00-02:00" });
   });
 
   it("등록할 때도 함께 저장되고, 새 프로젝트를 지우면 함께 사라지며 기록에 남는다", async () => {

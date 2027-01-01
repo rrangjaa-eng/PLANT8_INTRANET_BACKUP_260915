@@ -6,6 +6,7 @@ import { ConfirmButton } from "@/components/Confirm";
 import { DateInput } from "@/components/DateInput";
 import { Flash } from "@/components/Flash";
 import { ListCols } from "@/components/ListCols";
+import { PickAll } from "@/components/Picks";
 import { PaperPrint, PaperSheet, type PaperData } from "@/components/LeavePaper";
 import { LinkWait } from "@/components/LinkWait";
 import { PrintButton, PrintUnsaved } from "@/components/PrintButton";
@@ -26,7 +27,7 @@ import { LeaveClosed, LeaveTabs } from "../parts";
 import { PlanRows } from "../PlanRows";
 import { paperData } from "../papers/paperData";
 import { checkPlanAction, givePaperAction, remailPaper, saveCompanyDaysAction, sendPaperAction } from "./actions";
-import { PickAll, SendButton } from "./SendBar";
+import { SendButton } from "./SendBar";
 
 const AT = "/leave/promo";
 const md = (iso: string) => dotDate(iso).slice(5), to = (q: Record<string, string>) => `${AT}?${new URLSearchParams(q)}`;
@@ -62,9 +63,9 @@ function Side({ step, side, today }: { step: PromoStep; side: PromoSide; today: 
                       <td className="l m-title">{r.name}</td><td className="l" data-l="팀">{r.team}</td>
                       {step === 1 ? <td className="l" data-l="대상 연차">{setName(r.grp)}{r.window.to !== w.to && <span className="muted"> ~{md(r.window.by)}</span>}</td>
                         : <td className="l" data-l="사용계획서"><span className={n ? undefined : "chip danger"}>{planText(n, r.q)}</span>{r.window.to !== w.to && <span className="muted"> ~{md(r.window.by)}</span>}</td>}
-                      <td className="num" data-l={step === 1 ? "사용하지 않은 연차" : "정하지 않은 연차"}>{r.due ? "부여 전" : daysText(r.q)}</td>
+                      <td className="num" data-l={step === 1 ? "사용하지 않은 연차" : "정하지 않은 연차"}>{r.blank ? "입력 전" : r.due ? "부여 전" : daysText(r.q)}</td>
                       {step === 2 && <td className="l" data-l={COMPANY_DAY}>{r.ready ? <Link href={to({ days: k })} scroll={false}>{spansOf(r.picked).map((s) => periodText(s.from, s.to)).join(", ")}</Link> : r.due ? <button type="button" className="btn small" disabled>날짜 선택</button> : <Link className="btn small" href={to({ days: k })} scroll={false}>날짜 선택<LinkWait /></Link>}</td>}
-                      <td>{r.due ? <Link className="btn small" href={`/leave/members/${r.neo_no}`}>연차 부여<LinkWait /></Link> : r.ready ? <Link className="btn small" href={to({ look: `${step}|${k}` })} scroll={false}>미리 보기<LinkWait /></Link> : <button type="button" className="btn small" disabled>미리 보기</button>}</td>
+                      <td>{r.due ? <Link className="btn small" href={`/leave/members/${r.neo_no}`}>{r.blank ? "남은 연차 입력" : "연차 부여"}<LinkWait /></Link> : r.ready ? <Link className="btn small" href={to({ look: `${step}|${k}` })} scroll={false}>미리 보기<LinkWait /></Link> : <button type="button" className="btn small" disabled>미리 보기</button>}</td>
                     </tr>
                   );
                 })}
@@ -144,7 +145,7 @@ export default async function LeavePromo({ searchParams }: { searchParams: Promi
                 <td><Link className="btn small" href={to({ year: String(year), view: String(p.id), ...(p.next === CHECK ? { doc: "plan" } : {}) })} scroll={false}>보기<LinkWait /></Link></td>
               </tr>
             ))}
-            {!sent.length && <tr><td colSpan={8} className="muted">보낸 문서가 없습니다.</td></tr>}
+            {!sent.length && <tr><td colSpan={8} className="c muted">보낸 문서가 없습니다.</td></tr>}
           </tbody>
         </table>
       </div>

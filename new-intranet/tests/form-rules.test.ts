@@ -65,7 +65,7 @@ const SELECT_EXCEPT: Record<string, string> = {
   "leave/all/page.tsx kind": "코드에 적힌 정해진 목록이라 빠지지 않는다",
   "leave/all/page.tsx status": "코드에 적힌 정해진 목록이라 빠지지 않는다",
   "projects/carry/page.tsx state": "코드에 적힌 정해진 목록이라 빠지지 않는다",
-  "reserve/[id]/page.tsx kind": "코드에 적힌 정해진 목록이라 빠지지 않는다",
+  "UseKind.tsx kind": "코드에 적힌 정해진 목록이라 빠지지 않는다",
   "settings/audit/page.tsx action": "코드에 적힌 정해진 목록이라 빠지지 않는다",
   "settings/audit/page.tsx kind": "코드에 적힌 정해진 목록이라 빠지지 않는다",
   "settings/page.tsx smtpPort": "코드에 적힌 정해진 목록이라 빠지지 않는다. 저장된 포트가 목록에 없으면 옆에 알린다",
@@ -132,13 +132,13 @@ describe("함께 정하는 칸", () => {
     const set = (f: string, n: string) => tags("(?:input|select)").concat(tags("DateInput")).find((t) => t.file.endsWith(f) && attr(t, "name") === n)?.open.match(/data-together="(\w+)"/)?.[1];
     // 행사 시작·종료일은 두 칸을 한 값으로 쥔다(ProjectPairs.EventDates: 겹치면 묶음째 알린다)
     const pairs = src("src/components/ProjectPairs.tsx"), ev = pairs.slice(pairs.indexOf("function EventDates("), pairs.indexOf("function ClientFields("));
-    expect(ev).toMatch(/useKeptValue<DatePair>\(\{ key: "dates"/);
+    expect(ev).toMatch(/useKeptValue<Dates>\(\{ key: "dates"/);
     for (const k of ["start", "end"]) expect(ev, k).toMatch(new RegExp(`name="${k}_date" value=\\{val\\.${k}\\}`));
     expect(src("src/app/(app)/projects/ProjectForm.tsx")).toContain("<EventDates ");
     for (const n of ["yearFrom", "yearTo"]) expect(set("settings/page.tsx", n), n).toBe("years");
     for (const n of ["smtpHost", "smtpPort", "smtpUser"]) expect(set("settings/page.tsx", n), n).toBe("smtp");
-    for (const n of ["start_date", "end_date"]) expect(set("inbox/calendar.tsx", n), n).toBe("days");
-    for (const n of ["start_time", "end_time"]) expect(set("inbox/calendar.tsx", n), n).toBe("times");
+    expect(src("src/app/(app)/inbox/calendar.tsx")).toContain("<EventDates cal ");
+    for (const n of ["start_date", "end_date"]) expect(set("leave/LeaveForm.tsx", n), n).toBe("days");
     expect(src("src/components/FormKeeper.tsx")).toMatch(/togetherClash\(form, /);
   });
 });
@@ -212,7 +212,7 @@ describe("답을 못 받은 등록을 되채우는 폼 (삼-03)", () => {
     // 그 자리 저장(reply)으로 등록하는 것은 보낸 표를 넘긴다: 빠지면 확인하지 못한 때에도 저장되지 않았다고 한다
     const replies = (readdirSync("src/app", { recursive: true }) as string[]).filter((f) => f.endsWith(".ts")).flatMap((f) => src(`src/app/${f}`).split(/(?=\breply\(\[|\breply\(Object)/).slice(1).map((x) => x.slice(0, x.search(/\n  \}.*\);/) + 40)));
     const makes = replies.filter((x) => /\b(?:firstTime|usedRow)\(/.test(x));
-    expect([replies.length, makes.length]).toEqual([6, 4]);
+    expect([replies.length, makes.length], "등록하지 않는 둘과, 저장하기 전에 바뀌는 것을 알려 주는 것 둘(askOff, askHire)").toEqual([8, 4]);
     expect(makes.filter((x) => !/\n  \}, (?:input\?\.once|fd\.get\("_once"\))\);/.test(x))).toEqual([]);
   });
   it("값을 쥔 부품은 useKeptValue 를 쓴다(보낸 값 그대로 담고 되돌리는 일을 맡는다). 직접 맡는 곳은 화면이 바꿔 넣는 기본값이 없거나 늘 되돌리는 곳뿐이다", () => {

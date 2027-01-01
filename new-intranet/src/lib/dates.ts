@@ -116,6 +116,11 @@ export function eventEndIso(v: string | null | undefined): string | null {
   const d = parseYmd(end) ?? parseYmd(start);
   return d ? isoOf(d) : null;
 }
+/** 행사일 글자 둘이 같은 날들인가. 하루는 시작일만 적은 것과 시작일·종료일을 같게 적은 것이 같은 뜻이다. 읽을 수 없으면 false */
+export function sameEventDays(a: string | null | undefined, b: string | null | undefined): boolean {
+  const key = (v: string | null | undefined) => { const { start, end } = splitProjectDate(v), s = parseYmd(start), e = end ? parseYmd(end) : s; return s && e ? `${isoOf(s)}~${isoOf(e)}` : null; };
+  return key(a) !== null && key(a) === key(b);
+}
 /** "YYYY-MM-DD" 에서 며칠 뒤(음수면 앞) 날짜 (달·해 넘김 포함) */
 export function addDaysIso(iso: string, days: number): string {
   const [y, m, d] = iso.split("-").map(Number);

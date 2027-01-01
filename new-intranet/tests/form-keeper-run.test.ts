@@ -19,6 +19,7 @@ class Node_ extends EventTarget {
   dataset: Record<string, string> = {};
   attr: Record<string, string> = {};
   isConnected = true;
+  focus() {}
   childNodes = [];
   getAttribute(k: string) { return this.attr[k] ?? null; }
   hasAttribute(k: string) { return k in this.attr; }
@@ -36,7 +37,8 @@ class Note extends Node_ {
   className = "";
   id = "";
   textContent = "";
-  append(...x: (string | Note)[]) { for (const t of x) if (typeof t === "string") this.textContent += t; }
+  kids: Note[] = [];
+  append(...x: (string | Note)[]) { for (const t of x) if (typeof t === "string") this.textContent += t; else this.kids.push(t); }
   remove() { if (this.at) this.at.under = this.at.under.filter((n) => n !== this); }
 }
 class Input extends Node_ {
@@ -224,6 +226,15 @@ describe("답을 못 받은 등록 (삼-03)", () => {
       vi.resetModules();
       box = {};
     }
+  });
+  it("「그 값으로」를 누르면 그 값이 들어가고, 칸을 보는 부품에 되채웠을 때와 같은 알림이 간다", async () => {
+    const { REFILLED } = await import("@/components/ActionForm");
+    const { a, next } = await retry(""), told: unknown[] = [];
+    window.addEventListener(REFILLED, (e) => told.push((e as CustomEvent).detail));
+    const date = next.elements.namedItem("issue_date")!;
+    date.under[0].kids.at(-1)!.dispatchEvent(new Event("click"));
+    expect([next.get("issue_date"), next.clash("issue_date"), told.length, told[0] === next]).toEqual(["2026-12-29", "", 1, true]);
+    a.leave();
   });
   it("저장된 것이 없다고 확인되면(free) 손대지 않은 칸은 새 기본값을 받는다", async () => {
     const { a, next } = await retry("error=거절&free=1");

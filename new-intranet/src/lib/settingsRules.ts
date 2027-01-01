@@ -301,4 +301,26 @@ export function yearList(s: Pick<Settings, "yearFrom" | "yearTo">, thisYear: num
   return [...set].sort((a, b) => a - b).map(String);
 }
 
+/**
+ * 목록이 처음 보일 해(프로젝트·페이먼트가 함께 쓴다). 연도 칸의 값 「2027+」 = 그해 것과, 해와 상관없이 아직 안 끝난 것.
+ * 1월에 열어도 지난 해의 안 끝난 일이 보인다. 안 끝났다는 뜻은 목록마다 정한다(프로젝트 repo/projects.ts, 페이먼트 repo/payments.ts 의 where).
+ */
+export const firstYear = (thisYear: number | string) => `${thisYear}+`;
+export const firstYearText = (thisYear: number | string) => `${thisYear} + 미완료 건`;
+/** 연도 칸의 값을 읽는다. open: 「2027+」처럼 그해가 아닌 안 끝난 것도 함께. 모든 해(all·빈 값)와 읽을 수 없는 값은 null */
+export function readYear(v: string | undefined): { year: string; open: boolean } | null {
+  const m = /^(\d{4})(\+?)$/.exec(v ?? "");
+  return m && { year: m[1], open: !!m[2] };
+}
+
+/**
+ * 주소의 연도를 목록의 연도 조건으로. start: 주소에 연도가 없을 때의 값. 빈 값과 읽을 수 없는 값은 모든 해(all)다.
+ * 「2026+」는 한 해의 이름이 아니라 처음 화면(올해와 끝나지 않은 것)이다: 지난해에 저장해 둔 주소로 열면 지난해 것에 머물러, 올해 등록한 것이 빠진 채 처음 화면처럼 보였다. 그래서 지금 해로 읽는다
+ */
+export const yearAsked = (v: string | undefined, start: string, thisYear: number | string): string => {
+  if (v === undefined) return start;
+  const y = readYear(v);
+  return !y ? "all" : y.open ? firstYear(thisYear) : y.year;
+};
+
 export const allSubteamsOf = (s: Pick<Settings, "teams">): string[] => [...MGMT_SUBTEAMS, ...s.teams];

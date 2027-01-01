@@ -475,6 +475,8 @@ describe("두 번 눌림 방지 표", () => {
     await urlOf(save(t, { title: "가", back: "/cards?year=2026", align: "5" }));
     // 되채우기가 보낸 순서(5)를 돌려 놓는다(tests/form-keeper-run). 새 화면의 다음 순서를 따로 보내지 않는다(사-02)
     expect(decodeURIComponent(await urlOf(save(t, { title: "가", back: "/cards", align: "5" })))).toContain("/things/8?msg=이미 저장되었습니다");
+    // 첫 저장 뒤 그 프로젝트가 승인돼 확인 창이 채운 칸도 사람이 고친 것이 아니다
+    expect(decodeURIComponent(await urlOf(save(t, { title: "가", align: "5", done_ok: "1", invoice_ok: "x", same_ok: "3", similar_ok: "가" })))).toContain("/things/8?msg=이미 저장되었습니다");
     for (const v of [{ align: "9" }, { align: "" }, { title: "나" }]) expect(await urlOf(save(t, { title: "가", align: "5", ...v })), JSON.stringify(v)).toContain("again=1");
     expect(await hits(t)).toBe(1);
   });
