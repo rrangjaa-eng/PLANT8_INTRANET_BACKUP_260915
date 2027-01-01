@@ -108,12 +108,11 @@ describe("저장", () => {
 
   let up = false;
   const clean = async () => {
-    const L = [likeStart(P)];
-    await exec("DELETE D FROM app_leave_day D JOIN app_leave_request R ON R.id = D.request_id WHERE R.neo_id LIKE ?", L);
-    await exec("DELETE D FROM app_leave_paper_day D JOIN app_leave_paper R ON R.id = D.paper_id WHERE R.neo_id LIKE ?", L);
-    for (const t of ["app_leave_paper", "app_leave_request", "app_leave_lot", "app_leave_member", "fone_member"]) await exec(`DELETE FROM ${t} WHERE neo_id LIKE ?`, L);
-    await exec("DELETE FROM app_calendar WHERE by_id LIKE ?", L);
-    await exec("DELETE FROM app_audit_log WHERE actor_id LIKE ?", L);
+    await exec("DELETE D FROM app_leave_day D JOIN app_leave_request R ON R.id = D.request_id WHERE R.neo_id LIKE ?", [likeStart(P)]);
+    await exec("DELETE D FROM app_leave_paper_day D JOIN app_leave_paper R ON R.id = D.paper_id WHERE R.neo_id LIKE ?", [likeStart(P)]);
+    for (const t of ["app_leave_paper", "app_leave_request", "app_leave_lot", "app_leave_member", "fone_member"]) await exec(`DELETE FROM ${t} WHERE neo_id LIKE ?`, [likeStart(P)]);
+    await exec("DELETE FROM app_calendar WHERE by_id LIKE ?", [likeStart(P)]);
+    await exec("DELETE FROM app_audit_log WHERE actor_id LIKE ?", [likeStart(P)]);
   };
   beforeAll(async () => { up = await dbUp(); if (up) await applySchema(pool()); }, 60_000);
   beforeEach(async (ctx) => {

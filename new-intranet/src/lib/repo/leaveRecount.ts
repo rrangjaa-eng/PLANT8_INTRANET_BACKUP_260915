@@ -9,7 +9,7 @@ import { FormError } from "../form";
 import { PAPER_TITLE, type PromoStep } from "../leavePromo";
 import { daysText, isWorkDay, kindLabel, movedLeft, recount, type Counted } from "../leaveRules";
 import { periodText } from "../leaveText";
-import { nameKey } from "../roles";
+import { nameKey, sameId } from "../roles";
 import { verJoin } from "../ver";
 import { cutsOf, getLeave, leaveBooks, lotsOf, offDays, REQ_COLS, shortOf, type LeaveRequest } from "./leave";
 
@@ -40,7 +40,7 @@ export async function holidayEffect(was: Range, now: Range, id: number, c: Db, t
     if (list.length) for (const d of await rows<{ id: number; date: string; q: number }>("SELECT request_id id, DATE_FORMAT(day, '%Y-%m-%d') date, q FROM app_leave_day WHERE request_id IN (?) ORDER BY day", [list.map((r) => r.id)], c)) on.get(d.id)!.push({ date: d.date, q: d.q });
     const books = await leaveBooks(ids, c);
     for (const neoId of new Map(ids.map((x) => [nameKey(x), x])).values()) {
-      const mine = list.filter((r) => nameKey(r.neo_id) === nameKey(neoId)), book = books(neoId);
+      const mine = list.filter((r) => sameId(r.neo_id, neoId)), book = books(neoId);
       const counted = mine.map((r): Counted => ({ id: r.id, pair: r.pair, sick: !!r.sick, kind: r.kind, start_date: r.start_date, end_date: r.end_date, start_time: r.start_time, days: on.get(r.id)! }));
       const next = recount(counted, before, after, { lots: lotsOf(book, today), cuts: cutsOf(book) });
       if (!next.length) continue;

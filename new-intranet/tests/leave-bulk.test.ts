@@ -56,9 +56,8 @@ const logs = () => rows<{ title: string; detail: string }>("SELECT title, detail
 
 let up = false;
 async function clean() {
-  const L = [likeStart(P)];
-  for (const t of ["app_leave_lot", "app_leave_member", "fone_member"]) await exec(`DELETE FROM ${t} WHERE neo_id LIKE ?`, L);
-  await exec("DELETE FROM app_audit_log WHERE actor_id LIKE ?", L);
+  for (const t of ["app_leave_lot", "app_leave_member", "fone_member"]) await exec(`DELETE FROM ${t} WHERE neo_id LIKE ?`, [likeStart(P)]);
+  await exec("DELETE FROM app_audit_log WHERE actor_id LIKE ?", [likeStart(P)]);
 }
 beforeAll(async () => { up = await dbUp(); if (up) await applySchema(pool()); }, 60_000);
 beforeEach(async (ctx) => {
