@@ -30,6 +30,8 @@ export const PAYMENT_TABLES: PaymentTable[] = [
   { table: "app_payment_reject", label: "반려할 때의 내용" },
   // 묶은 견적 줄. 만든 뒤에는 바뀌지 않아 결재 내용(body)에 넣지 않는다. 전환 때 비워도 옛 칸(quo_num)에서 다시 만든다(paymentLines.rebuildPaymentLines)
   { table: "app_payment_line", label: "페이먼트에 묶은 견적 항목" },
+  // 어느 업체 등록의 페이먼트인가. 등록자가 적는 내용(업체명·입금 계좌)은 따로 지문에 있고 이것은 업체명이 바뀌어도 잇는 번호라 body 를 두지 않는다. 전환 때 비워도 회차 끝에서 다시 만든다(paymentPartner.linkPaymentPartners)
+  { table: "app_payment_partner", label: "페이먼트의 업체 번호" },
   // 증빙 파일. 결재자가 본 뒤 파일이 더해지거나 빠지거나 종류가 바뀌거나 보관 기간이 지나 내용이 지워지면 승인을 받지 않는다. 파일 자체(app_file)는 연결이 없어지면 며칠 뒤 정리된다(repo/paymentFiles.pruneFiles)
   {
     table: "app_payment_file", label: "증빙 파일",

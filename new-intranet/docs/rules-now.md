@@ -33,7 +33,7 @@
 | 견적서를 인쇄하면 견적가 0원 항목은 나오고, 견적가 0원인 법인카드 항목은 나오지 않는다. | `src/lib/quotePrint.ts` `quotePrintLines` |
 | 조정 항목은 비고에 사유를 입력해야 저장된다. | `src/lib/rules.ts` `adjustReasonProblem` |
 | 그룹페이먼트는 업체명이 같은 항목끼리만 묶을 수 있다. | `src/lib/rules.ts` `groupPickProblem` |
-| 입금 계좌는 업체 등록에서 은행·계좌번호·예금주가 모두 확인된 계좌만 쓴다. | `src/lib/repo/accounts.ts` `usableAccount` |
+| 입금 계좌는 업체 등록에서 은행·계좌번호·예금주가 모두 확인된 계좌만 쓰고, 업체명을 바꿔도 페이먼트에 이어 둔 업체 번호로 견준다. | `src/lib/repo/accounts.ts` `usableAccount` |
 | 프로젝트의 계산서 합계에는 리저브 사용액도 들어간다(새 인트라넷으로 전환한 뒤). | `src/lib/invoices.ts` `billedTotalOf` |
 | 회계 원장 대조표에는 그해 프로젝트가 모두 나오고, 회계 원장 금액이 빈 줄은 합계의 두 쪽에서 모두 뺀다. | `src/lib/carryRules.ts` `ledgerTotals` |
 

@@ -84,6 +84,7 @@ const PAY_SIDE: Record<string, string[] | string> = {
   app_payment_line: ["line_nums", "body_lines"],
   app_payment_calc: "세금 식을 바꾸기 전 금액: 계산에만 쓰고 화면에서 고치지 않는다",
   app_payment_team: "팀장 결재를 한 팀: 결재할 때만 적히고 그때 결재 상태(REQ_MANAGER)가 함께 바뀌어 지문이 달라진다",
+  app_payment_partner: "업체 번호: 적힌 업체명을 어느 등록으로 읽을지만 정한다. 업체명·입금 계좌는 따로 지문에 있다",
   app_payment_reject: "반려할 때 내용의 사본: 반려할 때만 적히고 그때 결재 상태가 함께 바뀌어 지문이 달라진다",
 };
 const repo = (f: string) => files.find((x) => x.f === path.join("lib", "repo", `${f}.ts`))!.s;

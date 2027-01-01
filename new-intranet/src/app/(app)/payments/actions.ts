@@ -25,8 +25,9 @@ import { auditView } from "@/lib/audit";
 import { josa } from "@/lib/josa";
 import { reasonMissing, resolveReason } from "@/lib/reasons";
 import { dateReasonOf, saveDateReason } from "@/lib/repo/paymentNotes";
-import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
-import { accountComplete, savePaymentAccount } from "@/lib/repo/accounts";
+import { accountDigits, joinAccount, matchAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
+import { accountComplete, partnersByCompany, savePaymentAccount } from "@/lib/repo/accounts";
+import { savePaymentPartner } from "@/lib/repo/paymentPartner";
 import { getLines } from "@/lib/repo/lines";
 import type { Project } from "@/lib/repo/projects";
 import { MAX_BIG, toInt, won } from "@/lib/money";
@@ -172,6 +173,7 @@ export async function savePaymentAction(fd: FormData) {
       // 계좌·확정 금액·사유는 페이먼트 저장·승인요청과 한 번에 저장한다(하나라도 실패하면 모두 저장하지 않음)
       alsoSave: async (id, c) => {
         await savePaymentAccount(id, acc, c);
+        await savePaymentPartner(id, async (co) => (await partnersByCompany([co], c)).get(co) ?? [], (x) => ["same", "holder"].includes(matchAccount(acc, [x.acc]) ?? ""), c);
         await savePaymentAmount(id, supply, taxAmount, lineSum, c);
         // 다시 저장한 페이먼트는 지금 세금 식으로 본다 (식을 바꾸기 전에 적어 둔 금액은 버린다)
         await dropFrozenCalc(id, c);

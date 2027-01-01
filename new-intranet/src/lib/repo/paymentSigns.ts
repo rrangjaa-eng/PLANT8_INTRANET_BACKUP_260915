@@ -6,6 +6,7 @@ import { isMgmt, nameKey, sameName, teamName, type Member } from "../roles";
 import { teamNameSql } from "../roleSql";
 import { paymentActions, paymentStage } from "../rules";
 import { accountMismatch } from "./accounts";
+import { companyNow } from "./paymentPartner";
 import { dueByApproval } from "./paymentAudit";
 import { changedSinceRejects } from "./paymentReject";
 import { getPayments, paymentUnfinished, type Payment, type PaymentRow } from "./payments";
@@ -112,8 +113,9 @@ export const SIGN = { gone: "항목 삭제됨", account: "계좌 바뀜", change
  */
 export async function listSigns(pays: (Pick<Payment, "num" | "com_name" | "lines_gone"> & Parameters<typeof paymentStage>[0])[], today = kstTodayIso(), db: Db = pool()): Promise<Map<number, string[]>> {
   if (!pays.length) return new Map();
+  const co = await companyNow(pays, db); // 업체명을 바꾼 업체도 지금 이름으로 본다
   const [edits, changed] = await Promise.all([
-    accountEdits(pays.map((p) => p.com_name), today, db),
+    accountEdits([...co.values()], today, db),
     rows<{ n: number }>(`SELECT pay_num n FROM app_payment_reject WHERE pay_num IN (${marks(pays.length)})`, pays.map((p) => p.num), db)
       // 목록 줄에는 따로 둔 내용(body_*)이 없을 수 있어 다시 읽는다
       .then(async (x) => (x.length ? changedSinceRejects((await getPayments(x.map((r) => r.n), db)).filter((p) => paymentStage(p) === "open"), db) : new Map<number, unknown[]>())),
@@ -121,7 +123,7 @@ export async function listSigns(pays: (Pick<Payment, "num" | "com_name" | "lines
   const out = new Map<number, string[]>();
   for (const p of pays) {
     const n = Number(p.num);
-    const signs = [!!Number(p.lines_gone) && SIGN.gone, edits.has(nameKey(p.com_name)) && SIGN.account, !!changed.get(n)?.length && SIGN.changed].filter((x) => x !== false);
+    const signs = [!!Number(p.lines_gone) && SIGN.gone, edits.has(nameKey(co.get(n))) && SIGN.account, !!changed.get(n)?.length && SIGN.changed].filter((x) => x !== false);
     if (signs.length) out.set(n, signs);
   }
   return out;
