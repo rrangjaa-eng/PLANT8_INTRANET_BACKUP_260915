@@ -12,7 +12,7 @@ import { cmpYmd, kstTodayIso, parseYmd, dotOf, isoOf, sameEventDays } from "../d
 import { cardEventOf } from "../cardKinds";
 import { FormError, StaleForm } from "../form";
 import { notYesSql, yes, yesSql } from "../flags";
-import { anyOf, eventEndSql, likeOf, looseIs, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
+import { anyOf, eventEndSql, likeOf, looseIs, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, tightSql, type Sort } from "../sort";
 import { invoiceExtra, invoiceExtraSql, invoiceRecord, billedTotalSql, invoiceTotalOf, readInvoices, type InvoiceItem } from "../invoices";
 import { yearSql } from "./extraTables";
 import { originOf } from "../origin";
@@ -1016,6 +1016,23 @@ export async function projectCompanies(m: Member, q: string): Promise<string[]> 
   return (await rows<{ name: string }>(
     `SELECT DISTINCT ${teamNameSql(lineCompanySql("fl."))} name FROM QUOTATION_LINE fl JOIN fone_project p ON p.pro_num = fl.pro_num
      WHERE (${w.sql}) AND ${looseSql(lineCompanySql("fl."))} ORDER BY CHAR_LENGTH(name), name LIMIT ?`, [...w.params, looseOf(q), NAMES_SHOWN])).map((r) => r.name);
+}
+
+/** 지난 담당자·장소를 이만큼까지만 추천한다 */
+const PAST_MAX = 12;
+/**
+ * 프로젝트 양식에서 고른 클라이언트의 지난 담당자와 장소(최근 행사부터, 내가 볼 수 있는 프로젝트에서만).
+ * 추천만 한다: 담당자가 바뀌었을 수 있어 칸을 저절로 채우지 않는다. 띄어쓰기·대소문자만 다른 것은 최근에 적은 모양 하나로 보인다.
+ */
+export async function clientPast(m: Member, client: string): Promise<{ staff: string[]; places: string[] }> {
+  if (!client.trim()) return { staff: [], places: [] };
+  const w = where({ gyear: "all", client_id: client }, m, "p");
+  const past = async (col: "client_name" | "project_place") => (await rows<{ v: string }>(
+    `SELECT v FROM (SELECT TRIM(p.${col}) v, p.project_edate at, p.pro_num num, ROW_NUMBER() OVER (PARTITION BY LOWER(${tightSql(`p.${col}`)}) ORDER BY p.project_edate DESC, p.pro_num DESC) rn
+       FROM fone_project p WHERE ${w.sql} AND ${tightSql(`COALESCE(p.${col}, '')`)} <> '') t
+     WHERE rn = 1 ORDER BY at DESC, num DESC LIMIT ?`, [...w.params, PAST_MAX])).map((r) => r.v);
+  const [staff, places] = await Promise.all([past("client_name"), past("project_place")]);
+  return { staff, places };
 }
 
 /**
