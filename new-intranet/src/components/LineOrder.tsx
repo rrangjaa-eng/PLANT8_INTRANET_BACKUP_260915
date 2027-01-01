@@ -148,10 +148,11 @@ export function LineMove({ pro, num, label, pos, above, below }: { pro: number; 
   const { drag, down: hold } = useDrag(num, busy, send);
   return (
     <span className="line-move">
-      <button ref={up} type="button" onClick={() => go(-1)} disabled={above === undefined || busy} aria-label={`${label} 항목 위로`} title="위로">▲</button>
-      <button ref={down} type="button" onClick={() => go(1)} disabled={below === undefined || busy} aria-label={`${label} 항목 아래로`} title="아래로">▼</button>
-      {/* 초점을 받지 않는다: 끈 뒤 화면을 내리려고 누른 ↑·↓ 가 항목을 옮기지 않게. 키보드·화면 읽기 프로그램은 위의 ▲▼ 를 쓴다 */}
-      <span className="line-grip" data-num={num} data-on={drag || busy ? "" : undefined} onPointerDown={hold} aria-hidden="true" title="끌어서 순서를 바꿉니다">
+      <button ref={up} type="button" tabIndex={-1} onClick={() => go(-1)} disabled={above === undefined || busy} aria-label={`${label} 항목 위로`} title="위로">▲</button>
+      <button ref={down} type="button" tabIndex={-1} onClick={() => go(1)} disabled={below === undefined || busy} aria-label={`${label} 항목 아래로`} title="아래로">▼</button>
+      {/* 초점을 받지 않는다: 끈 뒤 화면을 내리려고 누른 ↑·↓ 가 항목을 옮기지 않게. 키보드는 칸에서 Alt+↑·↓(gridKeys), 화면 읽기 프로그램은 위의 ▲▼ 를 쓴다.
+          ▲▼ 는 Tab 차례에서 뺀다: 줄마다 두 번씩 더 눌러야 다음 줄의 칸으로 갔다 */}
+      <span className="line-grip" data-num={num} data-on={drag || busy ? "" : undefined} onPointerDown={hold} aria-hidden="true" title="끌어서 순서를 바꿉니다 (키보드는 Alt+↑·↓)">
         <svg viewBox="0 0 10 16" width="10" height="16" aria-hidden="true"><path d="M2 2h2v2H2zM6 2h2v2H6zM2 7h2v2H2zM6 7h2v2H6zM2 12h2v2H2zM6 12h2v2H6z" fill="currentColor" /></svg>
       </span>
       {drag && createPortal(

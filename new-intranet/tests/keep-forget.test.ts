@@ -164,11 +164,11 @@ describe("페이먼트 표의 새 항목", () => {
     expect(form).toContain("<Once />");
   });
   it("승인으로 잠기기 전에 적은 보통 항목은 잠긴 뒤에도 조정 항목으로 저절로 바뀌지 않는다(5차 검토 21)", () => {
-    expect(src("components/NewLineRows.tsx")).toMatch(/fixed=\{adjustOnly && !!kept\.fixed\}/);
+    expect(src("components/NewLineRows.tsx")).toContain("adjust={{ fixed: adjustOnly && !!kept.fixed }}");
     expect(src("components/NewLineRows.tsx")).toMatch(/init \?\? \{ v: \{ \.\.\.BLANK, adj: adjustOnly \}, once: uuid\(\), fixed: adjustOnly \}/);
   });
   it("수량·일수만 적은 줄을 사전견적도 말없이 빼지 않는다: 페이먼트 표와 같은 규칙(lineMerge.newLineTouched)", () => {
     const a = src("app/(app)/projects/lineActions.ts");
-    expect(a.slice(a.indexOf("export async function addQuoteLines"), a.indexOf("async function boundNote"))).toMatch(/const touched = newLineTouched\(/);
+    expect(a.slice(a.indexOf("export async function addQuoteLines"), a.indexOf("async function boundNote"))).toMatch(/if \(!newTouched\(raw\)\) continue;/);
   });
 });

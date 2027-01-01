@@ -12,6 +12,9 @@ import { won } from "@/lib/money";
 import { lineEditable, lineStateOf, lineTotals, lockedProject, projectLocked } from "@/lib/rules";
 import { linePayments } from "@/lib/repo/payments";
 import { LINE_SORT, listLines } from "@/lib/repo/lines";
+import { requestInfo } from "@/lib/repo/returned";
+import { RequestBar, ReturnedNote } from "@/components/RequestBar";
+import { saveReopens } from "@/lib/canDo";
 import { SortHead, SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort } from "@/lib/sort";
 
@@ -50,6 +53,7 @@ export default async function QuotationPage(props: {
 
 async function quotationView(me: Member, id: number, q: Record<string, string>, st: Settings) {
   const p = await projectFor(me, id);
+  const request = await requestInfo(me, p);
   const sort = parseSort(q, LINE_SORT);
   const sc: SortCtx = { base: `/projects/${p.pro_num}/quotation`, params: {}, sort };
   // 사용 중지한 분류는 새 줄에 고를 수 없다
@@ -77,6 +81,7 @@ async function quotationView(me: Member, id: number, q: Record<string, string>, 
         </div>
       </div>
       <Flash q={q} />
+      <ReturnedNote r={request} />
       {/* 스스로 DB 를 읽는 부품도 여기서 불러 같은 시점으로 읽는다(부품으로 두면 화면을 돌려준 뒤에 따로 읽는다, 삼-04) */}
       {await CarryNote({ p })}
       {locked ? (
@@ -85,7 +90,7 @@ async function quotationView(me: Member, id: number, q: Record<string, string>, 
         <ActionForm action={addQuoteLines} className="panel quote-entry">
           <input type="hidden" name="pro_num" value={p.pro_num} />
           <Once />
-          <QuoteRows cate1={c1} cate2={c2} />
+          <QuoteRows cate1={c1} cate2={c2} some={lines.length > 0} reopens={saveReopens(p)} />
         </ActionForm>
       )}
       <div className="tbl-wrap tbl-cyan m-cards" id="quote-list">
@@ -114,6 +119,7 @@ async function quotationView(me: Member, id: number, q: Record<string, string>, 
           <tfoot><tr className="total"><td colSpan={5}>합계</td><td className="n" data-l="견적가">{won(sum)}</td><td /><td /></tr></tfoot>
         </table>
       </div>
+      <RequestBar r={request} p={p} back={`/projects/${p.pro_num}/quotation`} reasons={st.rejectReasons} />
     </div>
   );
 }

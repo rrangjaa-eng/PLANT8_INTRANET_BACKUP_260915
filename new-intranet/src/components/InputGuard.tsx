@@ -7,6 +7,7 @@ import { popsOut } from "./Pop";
 import { guarded, isDirty, leaveOk, markDirty, syncDirty, unmarkDirty } from "./dirtyForms";
 import { keptForReload } from "./FormKeeper";
 import { byHand, dropTakes } from "./dropState";
+import { gridKey } from "./gridKeys";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
 import { leaveHeld, UNSAVED_RECHECK } from "@/lib/unsaved";
 
@@ -14,6 +15,7 @@ import { leaveHeld, UNSAVED_RECHECK } from "@/lib/unsaved";
  * 입력 화면 보호.
  *  1) 저장하는 입력 칸에서 엔터는 저장이 아니라 다음 칸으로 옮긴다. 저장은 단추로만 한다.
  *  2) 적고 저장하지 않은 채 다른 화면으로 가거나 창을 닫으면 한 번 묻는다.
+ *  9) 견적 항목을 입력하는 표에서는 ↑·↓ 로 같은 칸의 위·아래 항목으로 옮긴다(gridKeys).
  *  8) 로그아웃(LogoutButton)도 2)와 같이 묻는다(dirtyForms.leaveOk).
  * 검색 상자(GET)와 로그인 화면은 그대로 엔터로 보낸다.
  *  3) 브라우저 뒤로·앞으로 가기도 2)와 같이 묻는다. 「취소」하면 있던 화면에 그대로 둔다.
@@ -46,6 +48,9 @@ function resetFilters() {
 type NavEvent = Event & { navigationType: string; destination: { sameDocument: boolean } };
 
 let first = true;
+
+// 입력 표의 ↑·↓ 는 펼침 목록(DropList)보다 먼저 받아야 한다: 부품이 서기 전, 이 파일을 읽을 때 단다
+if (typeof window !== "undefined") window.addEventListener("keydown", gridKey, true);
 
 export function InputGuard() {
   const pathname = usePathname();

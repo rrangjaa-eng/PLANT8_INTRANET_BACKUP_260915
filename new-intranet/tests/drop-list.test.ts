@@ -48,8 +48,8 @@ describe("모든 드롭다운에 같은 규칙(사용자 지시 12-30)", () => {
     expect(drop).toContain('"touchend"');
   });
   it("실행가를 입력하는 업체명 칸은 모두 등록된 업체에서 찾아 추천한다", () => {
-    for (const f of ["components/LineCells.tsx", "components/NewLineRows.tsx"]) {
-      const boxes = [...read(f).matchAll(/<input\b[^]*?name="(?:l_company|n_company|company)"[^]*?\/>/g)].map((m) => m[0]);
+    for (const f of ["components/EntryCells.tsx", "components/LineCells.tsx"]) {
+      const boxes = [...read(f).matchAll(/<input\b[^]*?name=(?:"company"|\{`\$\{pre\}company`\})[^]*?\/>/g)].map((m) => m[0]);
       expect(boxes.length, f).toBeGreaterThan(0);
       for (const b of boxes) expect(b, f).toContain("data-list={PARTNER_LIST}");
     }

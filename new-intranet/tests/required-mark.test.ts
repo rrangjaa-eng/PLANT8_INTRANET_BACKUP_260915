@@ -56,6 +56,8 @@ const NO_LABEL = [
   // 표 머리글에 * (QuoteRows 의 수량·일은 비우면 1 이라 붙이지 않는다)
   ...["used_date", "used_money", "used_name", "used_name_text", "used_reason"].map((n) => `cards/CardItems.tsx (표) "${n}"`),
   ...["price", "qty", "days"].map((n) => `components/AmountFields.tsx (표) "${n}"`),
+  "components/EntryCells.tsx (표) {`${pre}cate1`}",
+  // 이름표는 아래 「분류 칸은 필수일 때만」 시험이 본다
   ...["cate1", "cate1_text"].map((n) => `components/CategoryPicker.tsx (표) "${n}"`),
   "components/TaxRulesEditor.tsx (표) input", 'settings/categories/page.tsx (표) "title"',
   // 이름표를 다른 파일이나 앞 칸의 이름표가 맡는다

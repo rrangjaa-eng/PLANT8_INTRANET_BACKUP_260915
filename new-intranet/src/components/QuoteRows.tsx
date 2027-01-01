@@ -1,71 +1,88 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { FieldName } from "@/components/FieldName";
-import { FORM_SAVED, useKeepGroup } from "./keepGroup";
-import { CategoryPicker } from "./CategoryPicker";
-import { AmountFields } from "./AmountFields";
-import { NEW_LINE_MAX } from "@/lib/rules";
-import { rowLabel, rowName } from "@/lib/form";
+import { EntryCells, LineCates } from "./EntryCells";
+import { gridPaste } from "./entryGrid";
+import { listen } from "./formDom";
+import { FORM_SAVED, tellEdited, useKeepGroup } from "./keepGroup";
+import { useUnsavedRow } from "./unsavedRows";
+import { saveLabel } from "@/lib/canDo";
+import { rowName } from "@/lib/form";
+import { BLANK, newLineTouched, tellRow, type Vals } from "@/lib/lineMerge";
+import { fmtAmount } from "@/lib/money";
+import type { C1, C2 } from "@/lib/pasteCells";
+import { lineTotals, NEW_LINE_MAX, previewAmounts } from "@/lib/rules";
 import { QuoteCols } from "./QuoteCols";
 
-type C1 = { cate_num: number; cate_title: string };
-type C2 = { NUM: number; CATE_NUM: string; SUBCATE_TIT: string };
-
-/** 처음 보이는 줄 수 */
+/** 견적 항목이 아직 없을 때 처음 보이는 줄 수. 등록한 항목이 있으면 빈 줄 하나로 시작한다: 방금 등록한 항목이 빈 다섯 줄 아래로 밀렸다 */
 const FIRST = 5;
+type Row = { id: number; v: Vals };
 
 /** 견적 줄을 표로 여러 줄 한 번에 적는다 (옛 화면의 엑셀식 입력). 비워 둔 줄은 저장하지 않는다. */
-export function QuoteRows({ cate1, cate2 }: { cate1: C1[]; cate2: C2[] }) {
-  const [n, setN] = useState(FIRST);
-  const [gen, setGen] = useState(0);
+export function QuoteRows({ cate1, cate2, some = false, reopens = false }: { cate1: C1[]; cate2: C2[]; /** 이미 등록한 항목이 있다 */ some?: boolean; /** 등록하면 팀장 승인이 풀린다(canDo.saveReopens) */ reopens?: boolean }) {
+  const next = useRef(0);
+  const blanks = (n: number): Row[] => Array.from({ length: n }, () => ({ id: next.current++, v: BLANK }));
+  const start = some ? 1 : FIRST;
+  const [rows, setRows] = useState<Row[]>(() => Array.from({ length: start }, (_, i) => ({ id: i - start, v: BLANK })));
+  const [note, setNote] = useState("");
   const box = useRef<HTMLDivElement>(null);
-  // 등록이 끝나면 줄을 새로 그린다: 폼은 그대로라 분류·금액처럼 부품이 값을 쥔 칸에 등록한 값이 남아, 한 번 더 누르면 같은 항목이 또 등록됐다
-  useEffect(() => {
-    const done = (e: Event) => {
-      if ((e as CustomEvent<HTMLFormElement>).detail !== box.current?.closest("form")) return;
-      setGen((g) => g + 1);
-      setN(FIRST);
-    };
-    window.addEventListener(FORM_SAVED, done);
-    return () => window.removeEventListener(FORM_SAVED, done);
-  }, []);
-  // 줄 수도 되돌려 받는다: 저장이 거절되거나 로그인이 풀렸다 돌아오면 줄이 다시 5개라 6번째부터 적던 것이 들어갈 칸이 없었다(2차 검토 14).
-  // 줄이 생기면 칸 값은 FormKeeper 가 이어서 채운다
+  const form = () => box.current?.closest("form") ?? null;
+  // 등록이 끝나면 빈 줄로 새로 시작한다: 등록한 값이 남아 있으면 한 번 더 눌렀을 때 같은 항목이 또 등록됐다
+  useEffect(() => listen([[window, FORM_SAVED, (e: CustomEvent<HTMLFormElement>) => {
+    if (e.detail !== form()) return;
+    setRows(blanks(1));
+    setNote("");
+  }]]), []);
+  const touched = rows.filter((r) => newLineTouched(r.v));
+  useUnsavedRow(touched.length > 0);
+  const nameOf = (n: number) => cate1.find((c) => c.cate_num === n)?.cate_title;
+  // 저장이 거절되거나 로그인이 풀렸다 돌아오면 적던 줄을 통째로 되돌려 받는다: 칸마다 따로 채우면 줄이 모자라거나 분류와 금액이 다른 줄에 섞인다(2차 검토 14)
   useKeepGroup({
     key: "quote-rows",
-    form: () => box.current?.closest("form") ?? null,
-    get: () => (n > FIRST ? { orig: FIRST, mine: n } : null),
+    form,
+    get: () => (touched.length ? { orig: [], mine: rows.map((r) => r.v) } : null),
     put: (_orig, mine) => {
-      setN((x) => Math.min(NEW_LINE_MAX, Math.max(x, Number(mine) || 0)));
-      return false;
+      // 맡긴 뒤에 더해 적은 줄도 버리지 않고 뒤에 둔다. 같은 내용의 줄은 맡긴 것이다
+      const back = mine as Vals[], more = touched.filter((r) => !back.some((v) => JSON.stringify(v) === JSON.stringify(r.v)));
+      setRows([...back.map((v) => ({ id: next.current++, v })), ...more]);
+      return back.some(newLineTouched);
     },
-    // 줄 수만 맡는다. 줄에 적은 것은 칸마다 따로 남긴다
-    tell: () => "",
+    tell: () => rows.flatMap((r, i) => (newLineTouched(r.v) ? [tellRow(rowName(i), BLANK, r.v, nameOf)] : [])).join(" / "),
   });
+  /** 마지막 줄에 적으면 빈 줄 하나가 저절로 생긴다 */
+  const roomy = (list: Row[]) => (list.length < NEW_LINE_MAX && newLineTouched(list[list.length - 1].v) ? [...list, ...blanks(1)] : list);
+  const set = (id: number) => (fn: (o: Vals) => Vals) => setRows((list) => roomy(list.map((r) => (r.id === id ? { ...r, v: fn(r.v) } : r))));
+  const paste = (e: React.ClipboardEvent) => {
+    const said = gridPaste(e, cate1, cate2, BLANK, (list) => {
+      const add = list.slice(0, NEW_LINE_MAX - rows.length);
+      // 마지막 줄이 채워지며 저절로 생긴 빈 줄은 빼고 그 자리부터 잇는다
+      setRows((r) => roomy([...r.slice(0, rows.length), ...add.map((v) => ({ id: next.current++, v }))]));
+      return add.length;
+    });
+    if (said === null) return;
+    setNote(said);
+    tellEdited(form());
+  };
+  const sum = lineTotals(touched.map(({ v }) => ({ quo_expect: previewAmounts({ price: v.price, qty: v.qty, days: v.days }).expect }))).expect;
   return (
-    <>
+    <LineCates cate1={cate1} cate2={cate2}>
       <div className="tbl-wrap tbl-cyan m-cards entry-tbl" ref={box}>
         <table className="quote-tbl">
           <QuoteCols entry />
           <thead>
             <tr><th className="l"><FieldName req>대분류</FieldName></th><th className="l">소분류</th><th className="n"><FieldName req>단가</FieldName></th><th className="n">수량</th><th className="n">일</th><th className="n">견적가</th><th className="l">비고</th></tr>
           </thead>
-          <tbody>
-            {Array.from({ length: n }, (_, i) => (
-              <tr key={`${gen}-${i}`}>
-                <CategoryPicker cate1={cate1} cate2={cate2} idPrefix={`q${i}`} row={rowName(i)} optional />
-                <AmountFields withExecute={false} row={rowName(i)} optional />
-                <td className="l" data-l="비고"><input name="remark" maxLength={500} aria-label={rowLabel(rowName(i), "비고")} /></td>
-              </tr>
-            ))}
+          <tbody data-grid="" data-keep-own="" onPaste={paste}>
+            {rows.map(({ id, v }, i) => <tr key={id}><EntryCells v={v} set={set(id)} pre="" row={rowName(i)} id={`q${i}`} /></tr>)}
           </tbody>
+          <tfoot><tr className="total"><td colSpan={5}>입력한 항목 합계</td><td className="n" data-l="견적가">{fmtAmount(sum)}</td><td /></tr></tfoot>
         </table>
       </div>
+      {note && <p className="flash warn" role="status">{note}</p>}
       <div className="inline">
-        <button className="btn primary" type="submit">입력한 항목 모두 등록</button>
-        <button type="button" className="btn" onClick={() => setN((x) => Math.min(NEW_LINE_MAX, x + 5))}>항목 5개 추가</button>
-        <small className="muted">수량·일수를 비우면 1로 봅니다.</small>
+        <button className="btn primary" type="submit">{saveLabel(reopens, "입력한 항목 모두 등록")}</button>
+        <button type="button" className="btn" disabled={rows.length >= NEW_LINE_MAX} onClick={() => setRows((r) => [...r, ...blanks(Math.min(5, NEW_LINE_MAX - r.length))])}>항목 5개 추가</button>
       </div>
-    </>
+    </LineCates>
   );
 }

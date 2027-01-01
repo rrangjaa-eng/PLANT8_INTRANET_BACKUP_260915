@@ -1,23 +1,19 @@
 "use client";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { fmtAmount } from "@/lib/money";
 import { FORM_SAVED, useKeepGroup } from "./keepGroup";
 import { listen } from "./formDom";
 import { addLineRow } from "@/app/(app)/projects/lineActions";
-import { previewAmounts } from "./AmountFields";
-import { AmountInput } from "./AmountInput";
-import { GoneOption } from "./GoneOption";
-import { PARTNER_LIST } from "./PartnerNames";
+import { Cates, EntryCells } from "./EntryCells";
+import { useLineDiff } from "./LineTotal";
 import { hush, renameToast, tell, useRowAct } from "./RowToasts";
 import { useUnsavedRow } from "./unsavedRows";
-import { AdjustRemark, Cates, LineBoard, PickBox, useFormBusy } from "./LineCells";
-import { BLANK, cate1Of, isAdjust, newLineTouched, tellRow, type Vals } from "@/lib/lineMerge";
-import { gainCls, NEW_LINE_MAX as MAX } from "@/lib/rules";
-import { CATE1_ETC as ETC1 } from "@/lib/cateRules";
+import { ADD_ROW as ADD, LineBoard, useFormBusy, type AddRows } from "./LineCells";
+import { BLANK, isAdjust, newLineTouched, tellRow, type Vals } from "@/lib/lineMerge";
+import { saveLabel } from "@/lib/canDo";
+import { NEW_LINE_MAX as MAX, previewAmounts } from "@/lib/rules";
 import { rowLabel, rowName } from "@/lib/form";
 import { newOnceToken as uuid } from "@/lib/onceToken";
 
-const ADD = "p8:addrow";
 const FULL = `새 항목은 한 번에 ${MAX}개까지 추가할 수 있습니다. 「일괄 저장」으로 등록한 뒤 다시 추가해 주세요.`;
 
 /**
@@ -51,7 +47,7 @@ const ROW_DONE = "p8:rowdone";
  * 아무것도 적지 않은 새 줄은 등록하지 않는다.
  */
 /** adjustOnly: 관리팀·대표 승인으로 잠긴 프로젝트에 관리팀이 더하는 줄. 조정 줄만 더할 수 있어 「조정」이 켜진 채 고정된다 */
-export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; pro: number; adjustOnly?: boolean }) {
+export function NewLineRows({ form, pro, adjustOnly = false, reopens }: { form: string; pro: number; adjustOnly?: boolean; reopens?: boolean }) {
   // init: 되돌려 받은 줄의 처음 값(없으면 빈 줄)
   const [rows, setRows] = useState<{ id: number; init?: Kept }[]>([]);
   /** 줄마다 지금 적힌 값과 표 (NewRow 가 적는다) */
@@ -65,7 +61,15 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
   const last = useRef<HTMLTableRowElement>(null);
 
   useEffect(() => {
-    const add = () => {
+    const add = (e: Event) => {
+      // 여러 칸 붙여 넣기(LineBody)가 모자라는 항목을 더한다: 한도까지만 받고 받은 수를 알려 준다
+      const paste = (e as CustomEvent<AddRows | null>).detail;
+      if (paste) {
+        const list = paste.rows.slice(0, Math.max(0, MAX - count.current)), base = next.current;
+        paste.took = list.length;
+        next.current += list.length;
+        return setRows((r) => [...r, ...list.map((v, k) => ({ id: base + k, init: { v: { ...v, adj: adjustOnly }, once: uuid(), fixed: adjustOnly } }))]);
+      }
       if (count.current >= MAX) return tell({ ok: false, msg: FULL });
       focus.current = true;
       const id = next.current++;
@@ -73,7 +77,7 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
     };
     window.addEventListener(ADD, add);
     return () => window.removeEventListener(ADD, add);
-  }, []);
+  }, [adjustOnly]);
 
   // 「일괄 저장」이 끝나면 그때 보낸 새 줄만 뺀다(보낸 뒤 더한 줄은 저장되지 않았다). 다른 단추(줄 삭제 등)의 완료 안내에는 빼지 않는다
   useEffect(() => {
@@ -133,13 +137,12 @@ export function NewLineRows({ form, pro, adjustOnly = false }: { form: string; p
   }, [rows, form]);
 
   return rows.map(({ id, init }, i) => (
-    <NewRow key={id} init={init} onVals={(x) => typed.current.set(id, x)} row={rowName(i, "새 ")} form={form} pro={pro} adjustOnly={adjustOnly}
+    <NewRow key={id} init={init} onVals={(x) => typed.current.set(id, x)} row={rowName(i, "새 ")} form={form} pro={pro} adjustOnly={adjustOnly} reopens={reopens}
       trRef={i === rows.length - 1 ? last : undefined} onGone={() => { typed.current.delete(id); setRows((r) => r.filter((x) => x.id !== id)); }} />
   ));
 }
 
-function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone }: { row: string; init?: Kept; onVals: (v: Kept) => void; form: string; pro: number; adjustOnly: boolean; trRef?: React.Ref<HTMLTableRowElement>; onGone: () => void }) {
-  const cates = useContext(Cates);
+function NewRow({ row, init, onVals, form: f, pro, adjustOnly, reopens, trRef, onGone }: { row: string; init?: Kept; onVals: (v: Kept) => void; form: string; pro: number; adjustOnly: boolean; reopens?: boolean; trRef?: React.Ref<HTMLTableRowElement>; onGone: () => void }) {
   const [kept, setKept] = useState<Kept>(() => init ?? { v: { ...BLANK, adj: adjustOnly }, once: uuid(), fixed: adjustOnly });
   const { v } = kept;
   const setV = (fn: (o: Vals) => Vals) => setKept((k) => ({ ...k, v: fn(k.v) }));
@@ -162,9 +165,6 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone }: 
   }, [busy]);
   const touched = newLineTouched(v);
   useUnsavedRow(touched);
-
-  const set = (k: Exclude<keyof Vals, "c1" | "n1" | "adj">) => (s: string) => setV((o) => ({ ...o, [k]: s }));
-  const text = (k: "t1" | "t2" | "company" | "remark") => (e: React.ChangeEvent<HTMLInputElement>) => set(k)(e.target.value);
 
   /**
    * 이 줄만 바로 등록한다. 가 있는 동안은 이 줄의 칸을 만지지 못하게 한다(tr 의 inert. 「일괄 저장」 때 LineBody 와 같은 까닭):
@@ -190,40 +190,15 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone }: 
     });
   };
 
-  const { expect, benefit } = previewAmounts({ price: v.price, qty: v.qty, days: v.days, execute: v.exe });
-  const etc1 = v.c1 === ETC1;
+  const now = previewAmounts({ price: v.price, qty: v.qty, days: v.days, execute: v.exe });
+  useLineDiff(touched ? { expect: now.expect, execute: now.expect - now.benefit } : null);
   return (
     <tr ref={trRef} className="new-row" data-keep-own="" aria-busy={busy || undefined} inert={busy}>
       <td className="m-hide"><input type="hidden" form={f} name="n_once" value={kept.once} /></td>
-      <td className="pick" data-l="대분류">
-        <PickBox name={cates.c1.find((c) => c.cate_num === v.c1)?.cate_title ?? cate1Of(v)}><select className="cell in" form={f} name="n_cate1" value={v.c1} aria-label={rowLabel(row, "대분류")} onChange={(e) => setV((o) => ({ ...o, c1: Number(e.target.value), n1: e.target.selectedOptions[0]?.text, t1: "", t2: "" }))}>
-          <option value={0}>대분류 선택</option>
-          {v.c1 > 0 && <GoneOption value={v.c1} list={cates.c1.map((c) => c.cate_num)} name={cate1Of(v)} />}
-          {cates.c1.map((c) => <option key={c.cate_num} value={c.cate_num}>{c.cate_title}</option>)}
-        </select></PickBox>
-        {etc1 ? (
-          <input key="t" className="cell in" form={f} name="n_cate1_text" value={v.t1} onChange={text("t1")} maxLength={45} placeholder="대분류 이름" aria-label={rowLabel(row, "대분류 이름")} />
-        ) : (
-          <input key="h" type="hidden" form={f} name="n_cate1_text" value="" />
-        )}
-      </td>
-      <td className="pick" data-l="소분류">
-        <PickBox name={v.t2}><input className="cell in" form={f} name="n_cate2_text" value={v.t2} onChange={text("t2")} data-list={etc1 || !v.c1 ? undefined : `sub-${v.c1}`} maxLength={200} placeholder="소분류" title={v.t2 || "목록에서 선택하거나 이름을 직접 입력합니다"} aria-label={rowLabel(row, "소분류")} /></PickBox>
-      </td>
-      <td data-l="단가"><AmountInput className="cell n in" form={f} name="n_price" value={v.price} onValue={set("price")} neg aria-label={rowLabel(row, "단가")} /></td>
-      <td className="few" data-l="수량"><AmountInput className="cell n in" form={f} name="n_qty" value={v.qty} onValue={set("qty")} aria-label={rowLabel(row, "수량")} /></td>
-      <td className="few day" data-l="일"><AmountInput className="cell n in" form={f} name="n_days" value={v.days} onValue={set("days")} aria-label={rowLabel(row, "일수")} /></td>
-      <td data-l="견적가"><span className="cell n calc">{fmtAmount(expect)}</span></td>
-      <td className="exe" data-l="실행가"><AmountInput className="cell n in" form={f} name="n_execute" value={v.exe} onValue={set("exe")} neg aria-label={rowLabel(row, "실행가")} /></td>
-      <td className={gainCls(expect, expect - benefit)} data-l="매출이익"><span className="cell n calc">{fmtAmount(benefit)}</span></td>
-      <td className="co" title={v.company || undefined} data-l="업체명"><input className="cell in" form={f} name="n_company" value={v.company} onChange={text("company")} data-list={PARTNER_LIST} maxLength={500} aria-label={rowLabel(row, "업체명")} /></td>
-      <td className="memo" data-l="비고">
-        <AdjustRemark form={f} prefix="n" label={row} remark={v.remark} onRemark={set("remark")} adj={v.adj} onAdj={(b) => setV((o) => ({ ...o, adj: b }))}
-          negative={isAdjust({ ...v, adj: false })} fixed={adjustOnly && !!kept.fixed} />
-      </td>
+      <EntryCells v={v} set={setV} pre="n_" row={row} form={f} full adjust={{ fixed: adjustOnly && !!kept.fixed }} />
       <td className="row-actions">
-        <button ref={btn} type="button" className={`btn small row-save${touched ? " primary" : ""}`} onClick={save} disabled={busy} data-wait={busy ? "등록 중" : undefined} data-unsaved={touched ? f : undefined} title="이 항목만 바로 등록합니다" aria-label={rowLabel(row, "등록")}>
-          등록
+        <button ref={btn} type="button" className={`btn small row-save${touched ? " primary" : ""}`} onClick={save} disabled={busy} data-wait={busy ? "등록 중" : undefined} data-unsaved={touched ? f : undefined} title={saveLabel(!!reopens, "이 항목만 바로 등록합니다")} aria-label={rowLabel(row, saveLabel(!!reopens, "등록"))}>
+          등록{reopens && <span className="m-only">(팀장 승인 해제)</span>}
         </button>
         <button type="button" className="btn small" onClick={() => { renameToast(who, null); onGone(); }} disabled={busy} aria-label={rowLabel(row, "제외")}>제외</button>
       </td>

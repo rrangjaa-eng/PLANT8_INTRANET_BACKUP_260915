@@ -3,7 +3,6 @@ import { ClashNote } from "./ClashNote";
 import { FieldName } from "@/components/FieldName";
 import { GoneOption } from "./GoneOption";
 import { inLocked, useKeptValue } from "./keepGroup";
-import { rowLabel } from "@/lib/form";
 import { CATE1_ETC as ETC1, CATE2_NONE as NONE2, isFreeCate2 } from "@/lib/cateRules";
 
 type C1 = { cate_num: number; cate_title: string };
@@ -16,8 +15,8 @@ const same = (a: Val, b: Val) =>
 
 /**
  * 대·소분류 선택. 대분류 '기타'(43)나 소분류 '기타'(107)·미선택이면 이름을 직접 적는다 (옛 화면 규칙).
- * 한 번 고를 때마다 cate1·cate1_text·cate2·cate2_text 를 정확히 하나씩 보낸다(여러 줄 입력에서 줄이 어긋나지 않게).
- * row: 표 안 여러 줄 입력용(라벨 없이 두 칸). 칸 이름은 「3번째 줄 대분류」처럼 줄을 밝힌다(LineCells 와 같은 꼴).
+ * 한 번 고를 때마다 cate1·cate1_text·cate2·cate2_text 를 정확히 하나씩 보낸다.
+ * 법인카드 사용 양식의 칸이다. 견적·실행가 표의 분류 칸은 EntryCells 하나가 그린다.
  * optional: 고르지 않은 줄 허용
  */
 export function CategoryPicker(props: {
@@ -25,8 +24,6 @@ export function CategoryPicker(props: {
   cate2: C2[];
   value?: { cate1: number | null; cate2: number | null; cate1_name: string | null; cate2_name: string | null };
   idPrefix?: string;
-  /** 표 안 한 줄로 그릴 때 그 줄의 이름(예: "3번째"). 없으면 라벨 달린 양식 칸 */
-  row?: string;
   optional?: boolean;
   /** 소분류 이름 최대 글자 수 (견적 줄 200, 법인카드 100) */
   max2?: number;
@@ -40,21 +37,18 @@ export function CategoryPicker(props: {
   const { box, val, setVal, clash, take } = useKeptValue<Val>({
     key: `cate:${props.idPrefix ?? "cat"}`, now, same,
     // 구분을 일반관리비·접대비로 바꾸면 분류 칸이 묶음째 꺼진다(CardKind). 내가 숨긴 칸이라 「다시 넣지 못했다」고 알리지 않는다
-    tell: (x): string => inLocked(box.current) ? "" : `${props.row !== undefined ? rowLabel(props.row, "대분류·소분류") : "대분류·소분류"}: ${say(x) || "(미입력)"}`,
+    tell: (x): string => inLocked(box.current) ? "" : `대분류·소분류: ${say(x) || "(미입력)"}`,
   });
   const { c1, t1, c2, t2 } = val;
   const subs = props.cate2.filter((x) => Number(x.CATE_NUM) === c1);
   const etc1 = c1 === ETC1;
   const free2 = etc1 || isFreeCate2(c2);
   const p = props.idPrefix ?? "cat";
-  const bare = props.row !== undefined;
-  const named = (what: string) => (bare ? rowLabel(props.row!, what) : undefined);
   const sel1 = (
     <select
       id={`${p}-1`}
       name="cate1"
       value={c1 === 0 ? (props.optional ? 0 : "") : c1}
-      aria-label={named("대분류")}
       onChange={(e) => {
         const n = Number(e.target.value);
         setVal((o) => ({ ...o, c1: n, c2: NONE2 }));
@@ -69,14 +63,14 @@ export function CategoryPicker(props: {
     </select>
   );
   const text1 = etc1 ? (
-    <input key="t1" id={`${p}-1t`} name="cate1_text" value={t1} onChange={(e) => { const s = e.target.value; setVal((o) => ({ ...o, t1: s })); }} maxLength={45} required placeholder="대분류 이름" aria-label={named("대분류 이름")} />
+    <input key="t1" id={`${p}-1t`} name="cate1_text" value={t1} onChange={(e) => { const s = e.target.value; setVal((o) => ({ ...o, t1: s })); }} maxLength={45} required placeholder="대분류 이름" />
   ) : (
     <input key="t1h" type="hidden" name="cate1_text" value="" />
   );
   const sel2 = etc1 ? (
     <input key="c2h" type="hidden" name="cate2" value={NONE2} />
   ) : (
-    <select id={`${p}-2`} name="cate2" value={c2} onChange={(e) => { const n = Number(e.target.value); setVal((o) => ({ ...o, c2: n })); }} aria-label={named("소분류")}>
+    <select id={`${p}-2`} name="cate2" value={c2} onChange={(e) => { const n = Number(e.target.value); setVal((o) => ({ ...o, c2: n })); }}>
       <option value={NONE2}>소분류 선택(직접 입력)</option>
       {!isFreeCate2(c2) && <GoneOption value={c2} list={subs.map((c) => c.NUM)} name={(c2 === v?.cate2 && v.cate2_name) || "선택한 소분류"} saved={c1 === v?.cate1 && c2 === v?.cate2} />}
       {subs.map((c) => (
@@ -85,17 +79,10 @@ export function CategoryPicker(props: {
     </select>
   );
   const text2 = free2 ? (
-    <input key="t2" id={`${p}-2t`} name="cate2_text" value={t2} onChange={(e) => { const s = e.target.value; setVal((o) => ({ ...o, t2: s })); }} maxLength={props.max2 ?? 200} placeholder={bare ? "소분류 이름" : undefined} aria-label={named("소분류 이름")} />
+    <input key="t2" id={`${p}-2t`} name="cate2_text" value={t2} onChange={(e) => { const s = e.target.value; setVal((o) => ({ ...o, t2: s })); }} maxLength={props.max2 ?? 200} />
   ) : (
     <input key="t2h" type="hidden" name="cate2_text" value="" />
   );
-  if (bare)
-    return (
-      <>
-        <td className="pick m-full" data-l="대분류" data-keep-own="" ref={box as React.Ref<HTMLTableCellElement>}>{sel1}{text1}</td>
-        <td className="pick m-full" data-l="소분류" data-keep-own="">{sel2}{text2}</td>
-      </>
-    );
   return (
     <div className="keep-own" data-keep-own="" data-clash={clash ? "1" : undefined} ref={box as React.Ref<HTMLDivElement>}>
       <label><FieldName req={!props.optional}>대분류</FieldName>{sel1}</label>
