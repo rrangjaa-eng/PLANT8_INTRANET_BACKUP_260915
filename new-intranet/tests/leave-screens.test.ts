@@ -155,6 +155,15 @@ describe("입력 창", () => {
     // 메모할 내역이 없어져 창이 열리지 않으면 화면에 보인다
     expect(await show("member", adm, { memo: "lot999999999", error }, p)).toContain(error);
   });
+  it("「이 날짜로 신청」으로 열면 시작일·종료일·구분이 채워져 있고, 받을 수 없는 날짜면 빈 창이다(1-1 점검 33번)", async (t) => {
+    if (!up) return t.skip();
+    const to = addDaysIso(day, 2), val = (s: string, k: string) => /value="([^"]*)"/.exec([...s.matchAll(/<input[^>]*>/g)].map((x) => x[0]).find((x) => x.includes(`name="${k}"`))!)?.[1] ?? "";
+    const a = split(await show("mine", staff, { new: "1", start: day, end: to, kind: "연차" })).win;
+    expect([val(a, "start_date"), val(a, "end_date")]).toEqual([day, to]);
+    const b = split(await show("mine", staff, { new: "1", start: day, end: day, kind: "오전 반차" })).win;
+    expect([val(b, "start_date"), val(b, "end_date"), /<option[^>]*selected=""[^>]*>오전 반차/.test(b)]).toEqual([day, "", true]);
+    for (const bad of ["2000-01-03", "가나다"]) expect(val(split(await show("mine", staff, { new: "1", start: bad, end: bad })).win, "start_date")).toBe("");
+  });
   it("폼 이름표는 직원과 내역마다 다르다: 다른 직원의 창에 적던 값을 채우지 않는다", async (t) => {
     if (!up) return t.skip();
     const p = { no: String(no) }, keep = async (q: Record<string, string>) => /data-keep="([^"]+)"/.exec(split(await show("member", adm, q, p)).win)?.[1];

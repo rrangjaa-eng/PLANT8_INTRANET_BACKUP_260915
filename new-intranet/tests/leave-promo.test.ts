@@ -189,6 +189,18 @@ describe("사용촉진 문서", () => {
     expect(await show(b)).toBe("");
   });
 
+  it("정한 날짜 옆에 「이 날짜로 신청」이 있고, 신청한 날은 없어진다. 받음을 확인하기 전에는 없다(1-1 점검 33번)", async () => {
+    await start(a, 5);
+    const { id } = await send1();
+    expect((await myPapers(a, pool(), OPEN))[0].asks).toEqual([]);
+    await readPaper(a, id, none, OPEN);
+    await plan(id, [["2027-08-02", "2027-08-04"]], OPEN);
+    expect((await myPapers(a, pool(), OPEN))[0].asks).toEqual([{ from: "2027-08-02", to: "2027-08-04", q: 3 * DAY, kind: "연차" }]);
+    await leave(a, "2027-08-03", "대기");
+    expect((await paperPage(id, pool(), OPEN))!.asks.map((s) => s.from)).toEqual(["2027-08-02", "2027-08-04"]);
+    // 정한 날이 지나도 신청할 수 있다
+    expect((await paperPage(id, pool(), "2027-08-05"))!.asks.map((s) => s.from)).toEqual(["2027-08-02", "2027-08-04"]);
+  });
   it("메일이 실패해도 문서는 남고, 결과를 적어 다시 보낼 수 있다", async () => {
     await start(a, 2);
     const p = await send1(), go = () => sendLeavePaperMail(p, "연차 사용 촉구서", ["본문"], `/leave/papers/${p.id}`);

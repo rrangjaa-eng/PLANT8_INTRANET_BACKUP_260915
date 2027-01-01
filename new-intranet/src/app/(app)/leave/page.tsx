@@ -5,10 +5,10 @@ import { CalDialog } from "@/components/CalDialog";
 import { Flash } from "@/components/Flash";
 import { ListCols } from "@/components/ListCols";
 import { Once } from "@/components/Once";
-import { kstTodayIso, kstYear, yearOfDate } from "@/lib/dates";
+import { kstTodayIso, kstYear, parseYmd, yearOfDate } from "@/lib/dates";
 import { snapshot } from "@/lib/db";
 import { sp } from "@/lib/form";
-import { balanceNext, balanceNow, daysText, kindLabel, LEAVE_KINDS, settle, usesOf, type LeaveFacts, type LeaveKind } from "@/lib/leaveRules";
+import { balanceNext, balanceNow, daysText, isLeaveKind, kindLabel, LEAVE_KINDS, leaveSpan, settle, usesOf, type LeaveFacts, type LeaveKind } from "@/lib/leaveRules";
 import { dotDate, periodText } from "@/lib/leaveText";
 import { leaveBook, leaveFacts, leaveYears, listLeaves, ownShut, type LeaveListed, type LotRow } from "@/lib/repo/leave";
 import { isCeo, type Member } from "@/lib/roles";
@@ -96,7 +96,7 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
           <Flash q={q} />
           <ActionForm action={askLeave} className="cal-form">
             <Once />
-            <LeaveForm facts={facts} today={today} back={back} />
+            <LeaveForm key={`${q.start}${q.end}${q.kind}`} facts={facts} today={today} back={back} first={firstOf(q, today)} />
           </ActionForm>
         </CalDialog>
       )}
@@ -104,6 +104,12 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
   );
 }
 
+/** 「이 날짜로 신청」(lib/leavePromo askHref)의 날짜와 구분. 신청할 수 있는 날짜가 아니면 빈 창이다 */
+function firstOf(q: Record<string, string>, today: string): { kind: LeaveKind; start: string; end: string } | undefined {
+  const { min, max } = leaveSpan(today), day = (v: string | undefined) => (v && parseYmd(v) && min <= v && v <= max ? v : "");
+  const start = day(q.start), end = day(q.end);
+  return start && end >= start ? { start, end: end === start ? "" : end, kind: isLeaveKind(q.kind ?? "") ? (q.kind as LeaveKind) : "연차" } : undefined;
+}
 const lotName = (l: LotRow) => (l.kind === "부여" ? l.reason : l.kind === "시작" ? "시작할 때 남은 연차" : l.kind);
 
 /** 내년 남은 연차는 내년 연차를 이미 신청한 직원에게만 보인다 */
