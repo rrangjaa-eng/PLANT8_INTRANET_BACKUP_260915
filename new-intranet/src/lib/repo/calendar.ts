@@ -8,7 +8,7 @@ import { canSeeProject, isAdminTeam, isMgmt, roleOf, roleTeam, sameName, type Me
 import { canEditProject, lockedProject } from "../rules";
 import { seeProjectWhere } from "../roleSql";
 import { FormError, GoneForm } from "../form";
-import { eventEndIso, isoOf, parseYmd, showDates, splitProjectDate } from "../dates";
+import { eventEndIso, isoOf, parseYmd, projectDateText, splitProjectDate } from "../dates";
 import { eventEndSql, sqlDate } from "../sort";
 import { checkSeen, lockFresh } from "../fresh";
 import { STALE_DELETE, verOf } from "../ver";
@@ -176,7 +176,7 @@ export async function eventProjects(me: Member, c: Db = pool()): Promise<{ value
   return list.map((p) => ({ value: String(p.pro_num), label: labelOf(p) }));
 }
 const labelOf = (p: { pro_num: number; project_name: string | null; project_date: string | null }) =>
-  `${p.project_name || `#${p.pro_num}`}${p.project_date?.trim() ? ` (${showDates(p.project_date)})` : ""}`;
+  `${p.project_name || `#${p.pro_num}`}${p.project_date?.trim() ? ` (${projectDateText(p.project_date)})` : ""}`;
 /**
  * 이미 연결된 행사의 이름. see: 그 프로젝트를 열 수 있는가. 지워졌으면 null.
  * 볼 수 없는 프로젝트의 이름은 캘린더에 이름이 보이는 것(행사일이 있는 것)만 말한다. 공지에 연결한 행사는 모든 팀이 본다

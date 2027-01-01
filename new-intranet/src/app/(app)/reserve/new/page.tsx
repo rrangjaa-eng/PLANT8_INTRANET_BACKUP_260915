@@ -59,7 +59,7 @@ export default async function NewReserveBill({ searchParams }: { searchParams: P
           {from && !fix && <p className="muted">{shownName(from.project_name)} · 등록하면 선택한 항목이 프로젝트의 계산서 발행에서 제외됩니다.</p>}
           {!fix && <div className="tbl-wrap m-cards">
             <table>
-              <thead><tr><th>발행일</th><th>계산서 내역</th><th className="n">합계</th><th><span className="sr">선택</span></th></tr></thead>
+              <thead><tr><th>발행일</th><th className="l">계산서 내역</th><th className="n">합계</th><th><span className="sr">선택</span></th></tr></thead>
               <tbody>
                 {groups.map((g, k) => (
                   <tr key={k}>

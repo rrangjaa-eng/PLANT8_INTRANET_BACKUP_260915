@@ -13,7 +13,7 @@ import { PaymentPrint } from "@/components/PaymentPrint";
 import { ReportPrint } from "@/components/ReportPrint";
 import { reportInfo, reportRate } from "@/lib/reportInfo";
 import { QuotePrint } from "@/components/QuotePrint";
-import { PAGE, payFit } from "@/lib/payPrint";
+import { PAGE, payFit, ROOM, roomy } from "@/lib/payPrint";
 import { quotePrintLines } from "@/lib/quotePrint";
 import type { Line } from "@/lib/repo/lines";
 import { PrintButton } from "@/components/PrintButton";
@@ -23,7 +23,7 @@ const ROOT = path.resolve(__dirname, "..");
 const css = fs.readFileSync(path.join(ROOT, "src/app/globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const ledger = fs.readFileSync(path.join(ROOT, "src/app/(app)/ledger/page.tsx"), "utf8");
 
-const logo = { src: "/logo.png", width: 1701, height: 298, name: "PLANT8" };
+const logo = { src: "/logo.png", light: "/logo-light.png", width: 1701, height: 298, name: "PLANT8" };
 const base = {
   no: 1, registered: "2026.12.01", client: "가", project: "나", eventDate: "", place: "", company: "다", writer: "라",
   supply: "1,000", tax: "부가세", taxAmount: "100", pay: "1,100", payDate: "2026.12.20", bank: "", account: "", holder: "", contact: "", phone: "",
@@ -47,6 +47,7 @@ describe("대조표 가로 인쇄", () => {
   });
   it("대조표 화면이 그 화면에만 A4 가로 쪽 규칙을 넣는다", () => {
     expect(ledger).toMatch(/@page \{ size: A4 landscape;/);
+    expect(src("src/app/(app)/inbox/page.tsx"), "캘린더도 가로 쪽: 세로면 하루짜리 행사의 이름이 사라진다").toMatch(/@page \{ size: A4 landscape;/);
     expect(ledger).toContain("<style>{LEDGER_PAGE}</style>");
   });
   it("세로로 찍힐 때 금액 칸이 줄바꿈 없이 들어가는 규칙이 있다", () => {
@@ -347,5 +348,44 @@ describe("인쇄한 사람과 긴 글자", () => {
   });
   it("인쇄 단추는 인쇄에서 빠진다", () => {
     expect(renderToStaticMarkup(createElement(PrintButton))).toBe('<button type="button" class="btn noprint">인쇄</button>');
+  });
+});
+
+describe("인쇄물 모양(사용자 확정 27-01-01)", () => {
+  const decl = (sel: string) => new RegExp(`(?:^|\\n)\\s*${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`).exec(printCss)?.[1] ?? "";
+  it("색은 맨 위 이름값 한 곳에서 정한다", () => {
+    const fixed = { ink: "#212524", line: "#b3bab7", accent: "#4f9e82", bar: "#4e7165", th: "#ebefed", key: "#f2f4f3", total: "#ebefee", sign: "#7d8783" };
+    for (const [n, v] of Object.entries(fixed)) expect(css.match(new RegExp(`--doc-${n}: (#\\w+);`, "g")), n).toEqual([`--doc-${n}: ${v};`]);
+    // 인쇄 문서 규칙에 색을 직접 적으면 일부 문서만 옛 색으로 남는다
+    const bad = [...printCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, sel, d]) => /\.(print-doc|pr-|pd-|rp-|pay-print|leave-print|ledger-print|lp-print|roomy|dense)/.test(sel) && /#[0-9a-f]{3,8}\b/i.test(d));
+    expect(bad.map((m) => m[1].trim())).toEqual([]);
+  });
+  it("머리 띠·제목·표 머리·이름 칸·소제목 띠·합계·결재란이 그 이름을 쓴다", () => {
+    expect(decl(".pr-head")).toMatch(/border: solid var\(--doc-ink\); border-width: 3pt 0 1\.5pt/);
+    expect(decl(".pr-head::before")).toMatch(/width: 17%; height: 3pt; background: var\(--doc-accent\)/);
+    expect(decl(".pr-title h1")).toContain("font-size: 21pt");
+    expect(decl(".print-doc table :is(th, td)")).toContain("border: solid var(--doc-line)");
+    expect(decl(".print-doc th")).toContain("background: var(--doc-th)");
+    expect(decl(".print-doc table.pd-info th")).toContain("background: var(--doc-key)");
+    expect(decl(".print-doc h2::before")).toMatch(/width: 3pt;.*background: var\(--doc-bar\)/);
+    expect(decl(".print-doc table.pd-sign :is(th, td)")).toContain("solid var(--doc-sign)");
+    for (const s of [".print-doc tfoot td", ".print-doc .pd-info .pay > *"]) expect(decl(s), s).toContain("background: var(--doc-total)");
+    expect(printCss.match(/tfoot td[^{}]*\{[^}]*background/g)).toHaveLength(1); // 합계 바탕은 문서마다 따로 두지 않는다
+  });
+  it("바탕색을 쓰는 인쇄 문서는 배경 인쇄를 꺼도 바탕이 찍힌다", () => expect(decl(".print-doc")).toContain("print-color-adjust: exact"));
+  it("흑백으로 찍어도 글자가 바탕보다 뚜렷하다", () => {
+    const light = (n: string) => { const h = new RegExp(`--doc-${n}: #(\\w+);`).exec(css)![1]; const [r, g, b] = [0, 2, 4].map((i) => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    for (const f of ["ink", "sub"]) for (const b of ["th", "key", "total"]) expect((light(b) + 0.05) / (light(f) + 0.05), `${f} ${b}`).toBeGreaterThan(7);
+    expect(1.05 / (light("line") + 0.05)).toBeGreaterThan(1.9); // 가로선
+  });
+  it("줄 사이는 한 쪽에 넉넉히 드는 문서만 넓힌다", () => {
+    const rows = (n: number, s = "짧은 글"): [string, number][][] => Array.from({ length: n }, () => [[s, 10]]);
+    expect(roomy(rows(7), ROOM.tall)).toBe(true);
+    expect(roomy(rows(14), ROOM.tall)).toBe(false);
+    expect(roomy(rows(7, "가".repeat(40)), ROOM.tall)).toBe(false);
+    expect(renderToStaticMarkup(createElement(ReportPrint, report))).toContain('class="print-doc report-print roomy"');
+    expect(renderToStaticMarkup(createElement(ReportPrint, { ...report, lines: Array(20).fill(report.lines[0]) }))).toContain('class="print-doc report-print"');
+    expect(ledger).toMatch(/roomy\(printLines\.map/);
+    for (const c of ["quote-print", "report-print", "ledger-print"]) expect(printCss).toContain(`.print-doc.${c}.roomy `);
   });
 });

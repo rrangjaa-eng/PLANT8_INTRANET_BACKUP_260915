@@ -159,36 +159,33 @@ export async function insertLine(proNum: number, v: LineInput, writer: string, d
 }
 
 /** 복사한 결과. noReason: 사유가 없어 복사하지 않은 조정 항목의 번호, stoppedPartners: 사용 중지라 비운 업체명, stoppedCates: 사용 중지됐지만 그대로 복사한 분류 */
-export type CopiedLines = { count: number; firstId: number; noReason: number[]; stoppedPartners: string[]; stoppedCates: string[] };
-/** 사용 중지라 비웠거나 그대로 둔 것을 알리는 글(프로젝트 복사·항목 복사가 함께 쓴다). 없으면 빈 글자 */
+export type CopiedLines = { count: number; noReason: number[]; stoppedPartners: string[]; stoppedCates: string[] };
+/** 사용 중지라 비웠거나 그대로 둔 것을 알리는 글(프로젝트 복사의 결과 안내). 없으면 빈 글자 */
 export const copyStopNote = (r: Pick<CopiedLines, "stoppedPartners" | "stoppedCates">) =>
   (r.stoppedPartners.length ? ` 사용 중지한 업체(${r.stoppedPartners.join(", ")})의 항목은 업체명을 비웠으니 다시 입력해 주세요.` : "") +
   (r.stoppedCates.length ? ` 사용 중지한 분류(${r.stoppedCates.join(", ")})의 항목은 분류를 다시 선택해 주세요.` : "");
 
 /**
- * 저장된 항목을 그대로 베껴 새 항목으로 넣는다(프로젝트 복사 = 법인카드 항목을 뺀 전부, 항목 복사 = 한 항목). 넣은 수와 첫 번호를 돌려준다.
+ * 프로젝트 복사: 저장된 항목을 법인카드 항목만 빼고 모두 그대로 베껴 새 항목으로 넣는다. 넣은 수를 돌려준다.
  * 결재·페이먼트는 베끼지 않는다: 「조정」으로 저장된 것만 조정, 나머지는 페이먼트등록 상태로 시작한다. 견적가·매출이익은 다시 계산한다.
  * 넣는 차례가 새 항목의 등록 차례가 되므로, 바꿔 둔 순서대로 넣는다.
  * 조정 항목은 비고에 사유가 있어야 새로 만들 수 있다(rules.adjustReasonProblem). 사유 없는 옛 조정 항목은 복사하지 않고 그 번호를 noReason 으로 알린다: 부른 곳이 사용자에게 알린다.
- * 원본 프로젝트의 항목을 모두 번호 순으로 잠근 뒤(한 항목만 복사할 때도: 이어서 순서를 적으려고 전부 잠근다) 세고 베낀다: 세는 것과 베끼는 것 사이에 원본이 바뀌면 알린 수와 들어간 항목이 어긋난다.
+ * 원본 프로젝트의 항목을 모두 번호 순으로 잠근 뒤 세고 베낀다: 세는 것과 베끼는 것 사이에 원본이 바뀌면 알린 수와 들어간 항목이 어긋난다.
  * 수량·일수가 빈 옛 항목은 1로 적는다(rules.countInput: 견적가를 그렇게 계산했다).
  * 복사한 것도 새 항목이다: 사용 중지한 업체는 업체명을 비워 다시 고르게 하고(stoppedPartners), 사용 중지한 분류는 비우면 항목이 무엇인지
  * 알 수 없으므로 그대로 두고 이름을 돌려준다(stoppedCates). 부른 곳이 copyStopNote 로 알린다. 부른 곳은 toPro 프로젝트를 잠그고 있어야 한다.
  */
-export async function copyLines(from: { pro: number; num?: number }, toPro: number, writer: string, at: string, db: Db): Promise<CopiedLines> {
-  const single = from.num !== undefined;
-  const pick = `l.pro_num = ?${single ? " AND l.num = ?" : ""}`;
-  const srcArgs = single ? [from.pro, from.num] : [from.pro];
+export async function copyLines(from: { pro: number }, toPro: number, writer: string, at: string, db: Db): Promise<CopiedLines> {
   await lockProjectLines(from.pro, db);
-  const noReason = (await rows<{ num: number }>(`SELECT l.num FROM QUOTATION_LINE l WHERE ${pick} AND NOT ${cardLineSql("l.")} AND ${adjustNoReasonSql("l.")} ORDER BY l.num`, srcArgs, db)).map((r) => Number(r.num));
+  const noReason = (await rows<{ num: number }>(`SELECT l.num FROM QUOTATION_LINE l WHERE l.pro_num = ? AND NOT ${cardLineSql("l.")} AND ${adjustNoReasonSql("l.")} ORDER BY l.num`, [from.pro], db)).map((r) => Number(r.num));
   const r = await exec(
     `INSERT INTO QUOTATION_LINE (pro_num, cate1_num, cate1_name, cate1_align, cate2_num, cate2_name, cate2_align, quo_price, quo_soo, quo_day,
        quo_expect, quo_execute, quo_benefit, quo_company, quo_remark, writeID, app_date, pay_status)
      SELECT ?, l.cate1_num, l.cate1_name, l.cate1_align, l.cate2_num, l.cate2_name, l.cate2_align, l.quo_price, COALESCE(l.quo_soo, 1), COALESCE(l.quo_day, 1),
        ${lineExpectSql("l.")}, l.quo_execute, ${lineExpectSql("l.")} - COALESCE(l.quo_execute, 0), l.quo_company, l.quo_remark, ?, ?,
        CASE WHEN ${adjustPickedSql("l.")} THEN '${LINE_STATUS.adjust}' ELSE ? END
-     FROM QUOTATION_LINE l WHERE ${pick} AND NOT ${cardLineSql("l.")} AND NOT ${adjustNoReasonSql("l.")} ORDER BY ${lineOrderSql("l.")}`,
-    [toPro, writer, at, LINE_STATUS.registered, ...srcArgs],
+     FROM QUOTATION_LINE l WHERE l.pro_num = ? AND NOT ${cardLineSql("l.")} AND NOT ${adjustNoReasonSql("l.")} ORDER BY ${lineOrderSql("l.")}`,
+    [toPro, writer, at, LINE_STATUS.registered, from.pro],
     db,
   );
   // 방금 넣은 항목: 이 프로젝트는 잠겨 있어 다른 사람의 새 항목이 섞이지 않는다
@@ -207,7 +204,7 @@ export async function copyLines(from: { pro: number; num?: number }, toPro: numb
       stoppedPartners.push(name);
     }
   const stoppedCates = [...new Set(made.filter((x) => Number(x.off)).map((x) => x.cate))].sort();
-  return { count: r.affectedRows, firstId: r.insertId, noReason, stoppedPartners, stoppedCates };
+  return { count: r.affectedRows, noReason, stoppedPartners, stoppedCates };
 }
 
 declare const LOCKED: unique symbol;

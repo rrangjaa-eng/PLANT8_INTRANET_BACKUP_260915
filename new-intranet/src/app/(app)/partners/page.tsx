@@ -21,7 +21,7 @@ import { namesList } from "@/lib/namesFrom";
 import { SimilarNameInput } from "@/components/SimilarNameInput";
 import { paymentCounts } from "@/lib/repo/payments";
 import { showBizNo } from "@/lib/partnerRules";
-import { SortTh, type SortCtx } from "@/components/SortTh";
+import { SortHead, SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
 import { PAY_COMPANY_MAX, PAY_CONTACT_MAX } from "@/lib/rules";
@@ -122,7 +122,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
       <div className="tbl-wrap m-cards">
         <table className="cols-partners">
           <ListCols of="partners" />
-          <thead><tr><th>번호</th><SortTh k="company" ctx={sc} className="l">업체명</SortTh><SortTh k="contact" ctx={sc}>담당자</SortTh><th>전화</th><th>휴대폰</th><SortTh k="bank" ctx={sc}>은행</SortTh><th>계좌번호</th><SortTh k="holder" ctx={sc} className="l">예금주</SortTh><th>사업자등록번호</th><th className="c">페이먼트</th><th className="l">관리</th></tr></thead>
+          <SortHead ctx={sc}><tr><th>번호</th><SortTh k="company" ctx={sc} className="l">업체명</SortTh><SortTh k="contact" ctx={sc}>담당자</SortTh><th>전화</th><th>휴대폰</th><SortTh k="bank" ctx={sc}>은행</SortTh><th>계좌번호</th><SortTh k="holder" ctx={sc} className="l">예금주</SortTh><th>사업자등록번호</th><th className="c">페이먼트</th><th className="l">관리</th></tr></SortHead>
           <tbody>
             {list.map((p, i) => (
               <tr key={p.num}>
@@ -143,7 +143,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                   );
                 })()}
                 <td className="nowrap keep" data-l="사업자등록번호">{p.biz_no ? showBizNo(p.biz_no) : Number(p.no_biz) ? "사업자 아님" : orDash("")}</td>
-                <td className="c" data-l="페이먼트">{pays(p.company) ? <a href={"/payments" + qs({ company: p.company ?? "", gyear: "all" })} aria-label={`${p.company ?? ""} 페이먼트 ${pays(p.company)}건 보기`}>{cases(pays(p.company))}</a> : orDash("")}</td>
+                <td className="c k" data-l="페이먼트">{pays(p.company) ? <a href={"/payments" + qs({ company: p.company ?? "", gyear: "all" })} aria-label={`${p.company ?? ""} 페이먼트 ${pays(p.company)}건 보기`}>{cases(pays(p.company))}</a> : orDash("")}</td>
                 <td className="row-actions m-acts">
                   <a className="btn mini" href={"/partners" + qs({ ...keep, edit: p.num })} aria-label={`${p.company ?? ""} 수정`}>수정</a>
                   <ActionForm action={togglePartner}>

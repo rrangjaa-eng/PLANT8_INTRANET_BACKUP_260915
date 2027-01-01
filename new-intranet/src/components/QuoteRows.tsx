@@ -44,18 +44,18 @@ export function QuoteRows({ cate1, cate2 }: { cate1: C1[]; cate2: C2[] }) {
   });
   return (
     <>
-      <div className="tbl-wrap tbl-cyan entry-tbl" ref={box}>
+      <div className="tbl-wrap tbl-cyan m-cards entry-tbl" ref={box}>
         <table className="quote-tbl">
           <QuoteCols entry />
           <thead>
-            <tr><th><FieldName req>대분류</FieldName></th><th>소분류</th><th><FieldName req>단가</FieldName></th><th>수량</th><th>일</th><th>견적가</th><th>비고</th></tr>
+            <tr><th className="l"><FieldName req>대분류</FieldName></th><th className="l">소분류</th><th className="n"><FieldName req>단가</FieldName></th><th className="n">수량</th><th className="n">일</th><th className="n">견적가</th><th className="l">비고</th></tr>
           </thead>
           <tbody>
             {Array.from({ length: n }, (_, i) => (
               <tr key={`${gen}-${i}`}>
                 <CategoryPicker cate1={cate1} cate2={cate2} idPrefix={`q${i}`} row={rowName(i)} optional />
                 <AmountFields withExecute={false} row={rowName(i)} optional />
-                <td><input name="remark" maxLength={500} aria-label={rowLabel(rowName(i), "비고")} /></td>
+                <td className="l" data-l="비고"><input name="remark" maxLength={500} aria-label={rowLabel(rowName(i), "비고")} /></td>
               </tr>
             ))}
           </tbody>

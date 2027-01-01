@@ -12,9 +12,13 @@ export function FilterFold({ on, children }: { on: boolean; children: ReactNode 
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="ff-btn btn" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>
-        검색 조건{on ? <b> · 적용 중</b> : null}
-      </button>
+      <div className="ff-row">
+        <button type="button" className="ff-btn btn" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>
+          검색 조건{on ? <b> · 적용 중</b> : null}
+        </button>
+        {/* 표의 「정렬」 고르는 칸(SortPick)이 이 자리로 온다 */}
+        <span className="ff-sort" />
+      </div>
       <div id={id} className="ff-body" data-open={open || undefined}>
         {children}
       </div>

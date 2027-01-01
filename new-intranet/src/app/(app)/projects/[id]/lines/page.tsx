@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { JumpDown } from "@/components/JumpDown";
 import { EmptyActs } from "@/components/EmptyList";
 import { PopForm, PopLink } from "@/components/Pop";
 import { requireUser } from "@/lib/session";
@@ -7,9 +8,11 @@ import { projectFor } from "@/lib/guards";
 import { idOf, qs, rowName, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { adjustOnlyAdd, adjustPicked, canEditProject, canFixCompany, groupPickProblem, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineTone, lineEditable, lineStateOf, lineTotals, lockedProject, PAY_COMPANY_MAX, projectLocked, rateText } from "@/lib/rules";
+import { adjustOnlyAdd, adjustPicked, canEditProject, canFixCompany, gainCls, moneyCls, groupPickProblem, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineTone, lineEditable, lineStateOf, lineTotals, lockedProject, PAY_COMPANY_MAX, projectLocked, rateText } from "@/lib/rules";
 import { LINE_DELETE_VER, LINE_SORT, LINE_VER, lineTitles, listLines, usedCategories } from "@/lib/repo/lines";
-import { SortTh, type SortCtx } from "@/components/SortTh";
+import { SortHead, SortTh, type SortCtx } from "@/components/SortTh";
+import { ListCols } from "@/components/ListCols";
+import { FilterFold } from "@/components/FilterFold";
 import { parseSort, sortParams } from "@/lib/sort";
 
 import { madeBy, payByLine, paymentsForProject, visiblePaymentNums } from "@/lib/repo/payments";
@@ -31,7 +34,7 @@ import { removeCardUse } from "../../../cards/actions";
 import { Why } from "@/components/Why";
 import { HashRow } from "@/components/HashRow";
 import { PickSum } from "@/components/PickSum";
-import { LineCopy, LineMove } from "@/components/LineOrder";
+import { LineMove } from "@/components/LineOrder";
 import { BulkSave, RowToasts } from "@/components/RowToasts";
 import { REOPEN_NOTE } from "@/lib/repo/projects";
 import { PartnerNames, UnknownPartners } from "@/components/PartnerNames";
@@ -129,7 +132,8 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
       <PartnerNames />
       <HashRow rows={all.map((l) => l.num).join()} />
       {/* 제목이 맨 위, 그 아래 거르개(균형-12: 예전엔 「:::: 대분류 ::::」 거르개가 제목 위에 있었다) */}
-      <h1 className="lines-title">실행가·페이먼트 등록</h1>
+      <div className="title-row"><h1 className="lines-title">실행가·페이먼트 등록</h1><JumpDown to="lines-end" text="합계·저장" /></div>
+      <FilterFold on={filtered}>
       <form className="panel filters lines-filter" method="get">
         <select name="cate1" defaultValue={f.cate1 ?? ""} aria-label="대분류"><option value="">대분류 전체</option>{cate1Names.map((n) => <option key={n} value={n}>{n}</option>)}</select>
         <select name="cate2" defaultValue={f.cate2 ?? ""} aria-label="소분류"><option value="">소분류 전체</option>{cate2Names.map((n) => <option key={n} value={n}>{n}</option>)}</select>
@@ -139,6 +143,7 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
         <button className="btn" type="submit">검색</button>
         {filtered && <Link className="btn" href={base + qs(sortParams(sort))}>초기화</Link>}
       </form>
+      </FilterFold>
 
       <Flash q={q} />
       {/* 스스로 DB 를 읽는 부품은 여기서 불러 같은 시점으로 읽는다(부품으로 두면 화면을 돌려준 뒤에 따로 읽는다, 삼-04) */}
@@ -172,14 +177,15 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
       <form method="get" action="/payments/request" id="group">
         <input type="hidden" name="pro_num" value={p.pro_num} />
         <LineCates cate1={c1} cate2={c2}>
-        <div className="tbl-wrap tbl-cyan lines-tbl">
-          <table>
-            <thead>
+        <div className="tbl-wrap tbl-cyan m-cards lines-tbl">
+          <table className="cols-lines">
+            <ListCols of="lines" />
+            <SortHead ctx={sc}>
               <tr>
                 <th className="c">선택</th><SortTh k="cate1" ctx={sc} className="l">대분류</SortTh><SortTh k="cate2" ctx={sc} className="l">소분류</SortTh><SortTh k="price" ctx={sc} className="n">단가</SortTh><SortTh k="qty" ctx={sc} className="n">수량</SortTh><SortTh k="day" ctx={sc} className="n">일</SortTh>
-                <SortTh k="expect" ctx={sc} className="n">견적가</SortTh><SortTh k="execute" ctx={sc} className="n">실행가</SortTh><SortTh k="benefit" ctx={sc} className="n">매출이익</SortTh><SortTh k="company" ctx={sc} className="l">업체명</SortTh><th className="l">비고</th><th className="l">수정</th><SortTh k="status" ctx={sc}>페이먼트</SortTh>
+                <SortTh k="expect" ctx={sc} className="n">견적가</SortTh><SortTh k="execute" ctx={sc} className="n">실행가</SortTh><SortTh k="benefit" ctx={sc} className="n">매출이익</SortTh><SortTh k="company" ctx={sc} className="l co">업체명</SortTh><th className="l">비고</th><th className="l">수정</th><SortTh k="status" ctx={sc}>페이먼트</SortTh>
               </tr>
-            </thead>
+            </SortHead>
             <LineBody form="bulk" show={idOf(q.showline)}>
               {all.map((l, i) => {
                 const out = !fits(l);
@@ -200,7 +206,6 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
                 const label = [row, l.cate2_name || l.cate1_name || "이름 없는", (l.quo_company ?? "").trim()].filter(Boolean).join(" ");
                 const rowBtns = (
                   <>
-                    {!card && !locked && <LineCopy pro={p.pro_num} num={l.num} label={label} sorted={!!sort} />}
                     {card && cardDel && <DelButton message={cardUses.has(Number(l.card_num)) ? `${cardDeleteAsk(cardUses.get(Number(l.card_num))!)} 법인카드 사용 내역에서도 함께 삭제됩니다.` : "법인카드 사용 내역과 연결되지 않은 예전 항목이라 이 견적에서만 삭제됩니다. 삭제하시겠습니까?"} form={`delc-${l.num}`} what={`${label} 항목`} />}
                     {editable && (
                       <>
@@ -213,7 +218,7 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
                 if (out && !inline) return null;
                 const cells = (
                   <>
-                    <td className="c pick-cell">{canOrder && <LineMove pro={p.pro_num} num={l.num} label={label} pos={i + 1} above={lines[i - 1]?.num} below={lines[i + 1]?.num} />}{open && (free || !locked) && <WhenShown><input key={String(free)} type="checkbox" name="line" value={l.num} disabled={!free} data-co={nameOf(l)} data-exe={Number(l.quo_execute ?? 0)} aria-label={`${label} 항목 선택`} /></WhenShown>}</td>
+                    <td className="c pick-cell" data-l={canOrder ? "순서" : undefined}>{canOrder && <LineMove pro={p.pro_num} num={l.num} label={label} pos={i + 1} above={lines[i - 1]?.num} below={lines[i + 1]?.num} />}{open && (free || !locked) && <WhenShown><input key={String(free)} type="checkbox" name="line" value={l.num} disabled={!free} data-co={nameOf(l)} data-exe={Number(l.quo_execute ?? 0)} aria-label={`${label} 항목 선택`} /></WhenShown>}</td>
                     {inline ? (
                       <LineCells
                         key={l.num}
@@ -239,26 +244,26 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
                       </LineCells>
                     ) : (
                       <>
-                        <td><span className="cell">{l.cate1_name}</span></td>
-                        <td><span className="cell">{l.cate2_name}</span></td>
-                        <td><span className="cell n ro">{won(l.quo_price ?? 0)}</span></td>
-                        <td><span className="cell n ro">{won(l.quo_soo ?? 0)}</span></td>
-                        <td><span className="cell n ro">{won(l.quo_day ?? 0)}</span></td>
-                        <td><span className="cell n calc">{won(l.quo_expect ?? 0)}</span></td>
-                        <td><span className="cell n ro">{won(l.quo_execute ?? 0)}</span></td>
-                        <td><span className="cell n calc">{won(lineBenefit(l))}</span></td>
-                        <td>
+                        <td className="pick" data-l="대분류"><span className="cell">{l.cate1_name}</span></td>
+                        <td className="pick" data-l="소분류"><span className="cell">{l.cate2_name}</span></td>
+                        <td data-l="단가"><span className="cell n ro">{won(l.quo_price ?? 0)}</span></td>
+                        <td className="few" data-l="수량"><span className="cell n ro">{won(l.quo_soo ?? 0)}</span></td>
+                        <td className="few day" data-l="일"><span className="cell n ro">{won(l.quo_day ?? 0)}</span></td>
+                        <td className={moneyCls(l.quo_expect ?? 0, l.quo_execute ?? 0)} data-l="견적가"><span className="cell n calc">{won(l.quo_expect ?? 0)}</span></td>
+                        <td className="exe" data-l="실행가"><span className="cell n ro">{won(l.quo_execute ?? 0)}</span></td>
+                        <td className={gainCls(l.quo_expect ?? 0, l.quo_execute ?? 0)} data-l="매출이익"><span className="cell n calc">{won(lineBenefit(l))}</span></td>
+                        <td className="co" title={l.company_text || undefined} data-l="업체명">
                           {fill ? (
                             <CompanyFix num={l.num} company={l.quo_company ?? ""} label={label} />
                           ) : (
                             <span className="cell ro co" title={l.company_text || undefined}>{l.company_text}</span>
                           )}
                         </td>
-                        <td>{l.remark_text ? <span className="cell l ro">{l.remark_text}</span> : adjust ? <span className="cell l ro muted">(사유 없음)</span> : null}</td>
+                        <td className="memo" data-l="비고">{l.remark_text ? <span className="cell l ro">{l.remark_text}</span> : adjust ? <span className="cell l ro muted">(사유 없음)</span> : null}</td>
                       </>
                     )}
                     {!inline && <td className="row-actions">{rowBtns}</td>}
-                    <td>
+                    <td className="pay-cell">
                       {adjust ? (
                         <Why className="adjust-tag" text="조정 항목: 지급 없이 합계만 정정하므로 페이먼트로 올리지 않습니다">{LINE_STATUS.adjust}</Why>
                       ) : card ? (
@@ -293,7 +298,7 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
             </LineBody>
             <tfoot>
               <tr className="total">
-                <td colSpan={6}>합계{filtered ? " (검색된 항목만)" : ""}</td><td className="n">{won(sum.e)}</td><td className="n">{won(sum.x)}</td><td className="n">{won(sum.e - sum.x)}</td>
+                <td colSpan={6} className="m-title">합계{filtered ? " (검색된 항목만)" : ""}</td><td className={`n ${moneyCls(sum.e, sum.x) ?? ""}`} data-l="견적가">{won(sum.e)}</td><td className="n" data-l="실행가">{won(sum.x)}</td><td className="n" data-l="매출이익">{won(sum.e - sum.x)}</td>
                 <td colSpan={4} className={isLoss(sum.e, sum.x) ? "loss" : undefined}>수익률 {rateText(sum.e, sum.x)}</td>
               </tr>
             </tfoot>
@@ -322,7 +327,7 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
       <RowToasts reopen={REOPEN_NOTE}>
         <PickSum formId="group" rev={lines.filter(canPick).map((l) => `${l.num}:${l.quo_execute}:${l.quo_company}`).join()} />
       </RowToasts>
-      <div className="btnbar lines-bar">
+      <div className="btnbar lines-bar" id="lines-end">
         {(anyEditable || canAdd) && <BulkSave form="bulk" />}
         {/* 고른 항목이 없을 때의 자리: 항목을 고르면 아래 자리(PickSum)의 같은 단추로 누른다 */}
         <button className="btn primary group-go" type="submit" form="group" disabled title="체크한 항목을 한 페이먼트로 묶습니다">그룹페이먼트</button>

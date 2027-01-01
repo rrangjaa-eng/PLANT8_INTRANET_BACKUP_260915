@@ -18,7 +18,7 @@ type Kind = "make" | "edit" | "make+edit" | "delete" | "toggle" | "approve" | "o
 const ACTIONS: Record<string, Kind> = {
   "projects/lineActions addQuoteLines": "make", "projects/lineActions addLineRow": "make", "projects/lineActions saveLinesBulk": "make+edit",
   "projects/lineActions saveLineRow": "edit", "projects/lineActions fixCompany": "edit", "projects/lineActions removeLine": "delete",
-  "projects/lineActions copyLine": "make", "projects/lineActions moveLine": "other", // 순서만 바꾼다: 옆 항목(beside)을 보내 서버가 지금 자리에서 옮긴다
+  "projects/lineActions moveLine": "other", // 순서만 바꾼다: 옆 항목(beside)을 보내 서버가 지금 자리에서 옮긴다
   "projects/actions saveProject": "make+edit", "projects/actions projectApprove": "approve", "projects/actions removeProject": "delete", "projects/actions copyProjectAction": "make",
   "projects/carryActions carryDecide": "edit",
   "payments/actions savePaymentAction": "make+edit", "payments/actions decidePayment": "approve", "payments/actions removePayment": "delete", "payments/actions savePayDue": "edit",
@@ -95,6 +95,14 @@ export function msgRedirects(body: string): string[] {
   return out.filter((x) => !/"error"/.test(x));
 }
 const NOT_SAVED = /저장하지 않|저장되지 않|못했습니다|그사이|바뀌었습니다/;
+
+describe("견적 항목 복사는 없다(사용자 결정 2027-01-01 「빼기」)", () => {
+  it("항목 하나를 복사하는 동작과 단추가 다시 생기지 않는다. 항목을 베끼는 곳은 프로젝트 복사 하나다", () => {
+    expect([...bodies.keys()].filter((k) => /^projects\/lineActions .*copy/i.test(k))).toEqual([]);
+    expect(files.filter((f) => /\bcopyLines\(/.test(read(f))).sort()).toEqual(["lib/repo/lines.ts", "lib/repo/projects.ts"]);
+    for (const f of ["components/LineOrder.tsx", "components/LineCells.tsx", "app/(app)/projects/[id]/lines/page.tsx"]) expect(read(f), f).not.toMatch(/복사/);
+  });
+});
 
 describe("쓰기 동작 전수 검사", () => {
   it("모든 동작이 표에 있고, 없는 동작이 표에 남아 있지 않다", () => {

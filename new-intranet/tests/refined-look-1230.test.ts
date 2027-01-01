@@ -65,7 +65,7 @@ describe("결재란 도장", () => {
 describe("움직임이 기능을 막지 않는다", () => {
   it("펼치는 단추(summary)에는 움직임을 주지 않는다: 휴대폰 반려 창의 어두운 막이 단추 안에 갇힌다", () => {
     for (const r of css.match(/[^{}]*\.btn[^{}]*:active[^{}]*\{[^}]*filter: b[^}]*\}/g)!) expect(r).toContain("not(summary");
-    expect(css).toMatch(/tr:active:not\(\.total, :has\(details\[open\], summary:active, button:active\)\)/);
+    expect(css).toMatch(/tr:active:not\(\.total, :has\(\.cell\.in, details\[open\], summary:active, button:active\)\)/);
   });
   it("단추는 올리거나 눌러도 자리와 크기가 그대로다: 움직이면 가장자리를 누른 것이 빗나간다", () => {
     for (const r of css.match(/[^{}]*(\.btn|button)[^{}]*:(hover|active)[^{}]*\{[^}]*\}/g)!.filter((x) => !x.includes(".m-cards tbody tr:active"))) expect(r).not.toMatch(/transform: (?!none)/);
@@ -96,22 +96,18 @@ describe("목록 인쇄", () => {
     expect(css).toMatch(/@media print \{ \.panel \{[^}]*border: 1px solid var\(--line\)/);
   });
   it("화면에서 굵게·흐리게 한 이름·번호·제목은 종이에 옮기지 않는다: 굵으면 줄이 더 접혀 쪽이 늘어난다", () => {
-    for (const r of [/\ntd:is\(\.name, \.ev, \.co\) a:not\(\.btn\) \{[^}]*font-weight: 500/, /\ntd\.code \{ font-variant-numeric: tabular-nums; \}/, /\nh1 \{ font-size: var\(--f-input\); margin: 0; \}/, /\nth, h1, h2, td\.code, td b\.cl, \.chip\.yes \{ font-weight: 600; \}/, /\ntr\.total td \{[^}]*font-weight: 600/, /\n\.inbox h2 \{(?![^}]*font-weight)/]) expect(css).toMatch(r);
+    for (const r of [/\ntd:is\(\.name, \.ev, \.co\) a:not\(\.btn\) \{[^}]*font-weight: 500/, /\ntd\.code \{ font-variant-numeric: tabular-nums; \}/, /\nh1 \{ font-size: var\(--f-title\); margin: 0; \}/, /\nth, h1, h2, td\.code, td b\.cl, \.chip\.yes \{ font-weight: 600; \}/, /\n:is\(tr\.total, tfoot\) td \{[^}]*font-weight: 600/, /\n\.inbox h2 \{(?![^}]*font-weight)/]) expect(css).toMatch(r);
   });
   it("본문을 자르지 않는다: 자르면 넓은 표가 종이 폭에 맞춰 줄지 않고 오른쪽 칸(승인·수익률)이 잘려 나온다", () => {
     for (const r of css.match(/(^|[\s,}])\.(main|shell)\s*\{[^}]*\}/g) ?? []) expect(r).not.toMatch(/overflow(-x)?:/);
   });
 });
 
-describe("수익률 선", () => {
-  const rate = (expect: number, execute: number, gold = false) => renderToStaticMarkup(createElement("table", null, createElement("tbody", null, createElement("tr", null, createElement(ProjectFigureCells, { f: { invoice: 0, expect, execute }, gold })))));
-  it("수익률 40%에서 가득 차고(12-31 사용자 결정), 합계와 계산할 수 없는 칸에는 없다", () => {
-    expect(rate(100, 80)).toContain("--v:50%");
-    expect(rate(100, 60)).toContain("--v:100%");
-    expect(rate(100, 20)).toContain("--v:100%");
-    expect(rate(100, 150)).toContain("--v:0%");
-    expect(rate(0, 10)).not.toContain("--v");
-    expect(rate(100, 75, true)).not.toContain("--v");
+describe("수익률 칸", () => {
+  it("숫자만 보인다: 아래에 막대를 그리지 않는다(01-01 사용자 결정, 12-31 수익률 선 대체)", () => {
+    const html = renderToStaticMarkup(createElement("table", null, createElement("tbody", null, createElement("tr", null, createElement(ProjectFigureCells, { f: { invoice: 0, expect: 100, execute: 80 } })))));
+    expect(html).toContain(">20.00%</td>");
+    expect(html + css).not.toMatch(/--v:|\.rate\b/);
   });
 });
 

@@ -10,8 +10,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { stripMsg } from "./form";
 import type { Member } from "./roles";
 
-/** 첫 저장의 결과: 안내 글, 만든 화면 주소, 만든 자료의 번호 */
-export type Made = { msg: string; url?: string; num?: number };
+/** 첫 저장의 결과: 안내 글, 만든 화면 주소 */
+export type Made = { msg: string; url?: string };
 /** gate: 저장 관문(saveGate.ts)의 진행 중 표시. at = 마지막으로 새로 적은 때(ms) */
 type Gate = { id: string; at: number };
 type Slot = { token?: string; sig?: string; written?: string; used?: boolean; made?: Made; actor?: Member; gate?: Gate; saved?: "all" | "part" };
@@ -94,16 +94,16 @@ export function noteTxFailed() {
  * 다시 보낸 사람이 꼭 알아야 할 것(새 번호·빠진 항목·풀린 승인)이 있는 저장은 이것을 쓴다: 저장 뒤 따로 적으면(action.noteMade) 그 사이 끊기거나
  * 같은 전송이 동시에 와서 기다리던 쪽은 결과를 읽지 못한다.
  */
-export function keepResult(msg: string, url?: string, num?: number): string {
+export function keepResult(msg: string, url?: string): string {
   const s = slots.getStore();
-  if (s) s.made = { msg, url, num };
+  if (s) s.made = { msg, url };
   return msg;
 }
-/** 결과를 표에 적는 식 (커밋 직전 db.tx, 저장 뒤 action.noteMade 가 함께 쓴다). 번호를 모르는 쪽이 이미 적힌 번호를 지우지 않는다 */
-export const MADE_SQL = "UPDATE app_submit_token SET made_url = ?, made_msg = ?, made_ref = COALESCE(?, made_ref) WHERE token = ?";
+/** 결과를 표에 적는 식 (커밋 직전 db.tx, 저장 뒤 action.noteMade 가 함께 쓴다) */
+export const MADE_SQL = "UPDATE app_submit_token SET made_url = ?, made_msg = ? WHERE token = ?";
 /** 칸(500자)보다 긴 주소는 자르지 않고 적지 않는다: 잘린 주소로 보내면 조건이 풀린다. 주소가 없으면 폼이 있던 화면으로 답한다 */
 const fitUrl = (url?: string) => (url && stripMsg(url).length <= 500 ? stripMsg(url) : null);
-export const madeParams = (m: Made) => [fitUrl(m.url), m.msg.slice(0, 500) || null, m.num ? String(m.num) : null];
+export const madeParams = (m: Made) => [fitUrl(m.url), m.msg.slice(0, 500) || null];
 export const keptResult = () => slots.getStore()?.made;
 
 /** 이번 요청에서 커밋된 표(만든 자료 주소를 적을 때), 맡겼지만 아무 트랜잭션도 가져가지 않은 표 */

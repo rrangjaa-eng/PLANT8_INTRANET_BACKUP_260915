@@ -1,3 +1,4 @@
+import { EventName } from "@/components/EventName";
 import Link from "next/link";
 import { requireUser } from "@/lib/session";
 import { canSeeProject, isAdminTeam, type Member } from "@/lib/roles";
@@ -6,7 +7,6 @@ import { snapshot } from "@/lib/db";
 import { qs, sp, idOf } from "@/lib/form";
 import { won } from "@/lib/money";
 import { showDate } from "@/lib/dates";
-import { shownName } from "@/lib/projectCode";
 import { moveStateOf, moveUrl } from "@/lib/reserveRules";
 import { cutoverDone } from "@/lib/cutover";
 import { clientSums, ledgerTotals, listReserves, manualReserveLines, orphanCounts, projectSums } from "@/lib/repo/reserve";
@@ -55,7 +55,7 @@ async function listView(me: Member, admin: boolean, q: Record<string, string>) {
       </SegTabs>
       <Flash q={q} />
       <div className="stats">
-        <span className="stat"><span>잔액</span><b>{won(t.left)}원</b> ({t.leftCount}건)</span>
+        <span className="stat"><span>잔액</span><b className="key">{won(t.left)}원</b> ({t.leftCount}건)</span>
         <span className="stat"><span>사용 예정</span><b>{won(t.planned)}원</b> ({t.plannedCount}건)</span>
       </div>
       {goneN > 0 && gone && (
@@ -76,11 +76,11 @@ async function ClientTab() {
   return (
     <div className="tbl-wrap m-cards">
       <table>
-        <thead><tr><th>클라이언트</th><th className="c">건수</th><th className="n">배정액</th><th className="n">사용액(예정 포함)</th><th className="n">사용 예정</th><th className="n">잔액</th></tr></thead>
+        <thead><tr><th className="l">클라이언트</th><th className="c">건수</th><th className="n">배정액</th><th className="n">사용액(예정 포함)</th><th className="n">사용 예정</th><th className="n">잔액</th></tr></thead>
         <tbody>
           {list.map((c) => (
             <tr key={c.client_num}>
-              <td className="m-title"><Link href={"/reserve" + qs({ tab: "each", client: c.client_num })}>{c.client_name ?? <span className="error">삭제된 클라이언트(#{c.client_num})</span>}</Link></td>
+              <td className="l m-title"><Link href={"/reserve" + qs({ tab: "each", client: c.client_num })}>{c.client_name ?? <span className="error">삭제된 클라이언트(#{c.client_num})</span>}</Link></td>
               <td className="c m-no" data-l="건수">{c.n}</td>
               <td className="n m-fig3" data-l="배정액">{won(c.amount)}</td><td className="n m-fig3" data-l="사용액(예정 포함)">{won(c.used)}</td><td className="n m-fig3" data-l="사용 예정">{won(c.planned)}</td><td className="n m-money" data-l="잔액"><b className="amt">{won(c.left)}</b></td>
             </tr>
@@ -103,14 +103,14 @@ async function EachTab({ client, me }: { client: number; me: Awaited<ReturnType<
       )}
       <div className="tbl-wrap m-cards">
         <table>
-          <thead><tr><th>발행일</th><th>클라이언트</th><th>PO</th><th>발생 프로젝트</th><th className="n">배정액</th><th className="n">사용액(예정 포함)</th><th className="n">사용 예정</th><th className="n">잔액</th><th>상태</th></tr></thead>
+          <thead><tr><th>발행일</th><th className="l">클라이언트</th><th className="l">PO</th><th className="l">발생 프로젝트</th><th className="n">배정액</th><th className="n">사용액(예정 포함)</th><th className="n">사용 예정</th><th className="n">잔액</th><th>상태</th></tr></thead>
           <tbody>
             {list.map((r) => (
               <tr key={r.id}>
                 <td data-l="발행일"><Link href={`/reserve/bill/${r.bill_id}`}>{showDate(r.issue_date)}</Link></td>
-                <td data-l="클라이언트">{r.client_name ?? <span className="error">삭제된 클라이언트(#{r.client_num})</span>}</td>
-                <td className="m-title"><Link href={`/reserve/${r.id}`}>{r.po_no || "(PO 없음)"}</Link></td>
-                <td className="m-full" data-l="발생 프로젝트"><ProjName p={r.from} me={me} /></td>
+                <td className="l" data-l="클라이언트">{r.client_name ?? <span className="error">삭제된 클라이언트(#{r.client_num})</span>}</td>
+                <td className="l m-title"><Link href={`/reserve/${r.id}`}>{r.po_no || "(PO 없음)"}</Link></td>
+                <td className="l m-full" data-l="발생 프로젝트"><ProjName p={r.from} me={me} /></td>
                 <td className="n m-fig3" data-l="배정액">{won(r.amount)}</td><td className="n m-fig3" data-l="사용액(예정 포함)">{won(r.used)}</td><td className="n m-fig3" data-l="사용 예정">{won(r.planned)}</td><td className="n m-money" data-l="잔액"><b className="amt">{won(r.left)}</b></td>
                 <td className="m-no"><ReserveState left={r.left} uses={r.use_n} /></td>
               </tr>
@@ -132,11 +132,11 @@ async function ProjectTab({ me }: { me: Awaited<ReturnType<typeof requireUser>> 
   return (
     <div className="tbl-wrap m-cards">
       <table>
-        <thead><tr><th>프로젝트</th><th className="n">리저브 전환액</th><th className="n">사용 예정액</th><th className="n">사용 확정액</th></tr></thead>
+        <thead><tr><th className="l">프로젝트</th><th className="n">리저브 전환액</th><th className="n">사용 예정액</th><th className="n">사용 확정액</th></tr></thead>
         <tbody>
           {list.map((p) => (
             <tr key={p.pro_num ?? 0}>
-              <td className="m-title"><ProjName p={p} me={me} /></td>
+              <td className="l m-title"><ProjName p={p} me={me} /></td>
               <td className="n m-fig3" data-l="리저브 전환액">{p.from_amount ? `${won(p.from_amount)} (${p.from_n}건)` : "-"}</td>
               <td className="n m-fig3" data-l="사용 예정액">{p.used_planned ? won(p.used_planned) : "-"}</td>
               <td className="n m-fig3" data-l="사용 확정액">{p.used_done ? won(p.used_done) : "-"}</td>
@@ -144,7 +144,7 @@ async function ProjectTab({ me }: { me: Awaited<ReturnType<typeof requireUser>> 
           ))}
           {hidden.length > 0 && (
             <tr>
-              <td className="muted m-title">다른 팀 프로젝트 {hidden.length}건</td>
+              <td className="l muted m-title">다른 팀 프로젝트 {hidden.length}건</td>
               <td className="n m-fig3" data-l="리저브 전환액">{sum("from_amount") ? `${won(sum("from_amount"))} (${sum("from_n")}건)` : "-"}</td>
               <td className="n m-fig3" data-l="사용 예정액">{sum("used_planned") ? won(sum("used_planned")) : "-"}</td>
               <td className="n m-fig3" data-l="사용 확정액">{sum("used_done") ? won(sum("used_done")) : "-"}</td>
@@ -165,7 +165,7 @@ async function ManualTab() {
       <p className="muted">행사명에 Reserve·리저브가 포함된 2026년 이후 프로젝트입니다. {after ? "「이관」으로 등록한 계산서 항목은 프로젝트에서 제외됩니다. 취소 계산서(0원 이하)가 있으면 「계산서 수정」에서 금액을 먼저 정리합니다." : "계산서를 등록할 때 「이관 원본 프로젝트」로 선택하면 이관 완료로 봅니다."}{after && list.some((p) => p.fix && p.moved_n > 0) && " 이미 이관한 계산서가 취소되었으면 리저브의 배정액과 계산서 금액을 줄인 뒤 프로젝트의 취소 항목을 삭제합니다."}</p>
       <div className="tbl-wrap m-cards">
         <table>
-          <thead><tr><th>프로젝트</th><th>클라이언트</th><th>계산서 내역</th><th className="n">계산서 합계</th><th className="n">이관액</th><th>이관 여부</th><th><span className="sr">처리</span></th></tr></thead>
+          <thead><tr><th className="l">프로젝트</th><th className="l">클라이언트</th><th className="l">계산서 내역</th><th className="n">계산서 합계</th><th className="n">이관액</th><th>이관 여부</th><th><span className="sr">처리</span></th></tr></thead>
           <tbody>
             {list.map((p) => {
               const sum = p.items.reduce((s, i) => s + i.amount, 0);
@@ -173,8 +173,8 @@ async function ManualTab() {
               const state = moveStateOf({ noted, count: p.moved_n, sum, after, left: p.left, fix: p.fix });
               return (
                 <tr key={p.pro_num ?? 0}>
-                  <td className="m-title"><Link href={`/projects/${p.pro_num}/lines`}>{shownName(p.project_name)}</Link></td>
-                  <td data-l="클라이언트">{p.client ?? ""}</td>
+                  <td className="l m-title"><Link href={`/projects/${p.pro_num}/lines`}><EventName name={p.project_name} /></Link></td>
+                  <td className="l" data-l="클라이언트">{p.client ?? ""}</td>
                   <td className="wrap m-full" data-l="계산서 내역">{p.items.length ? p.items.map((i, k) => <div key={k}>{showDate(i.date) || "날짜 없음"} · {i.money}{[i.issuer, i.memo].filter(Boolean).map((t, n) => <span key={n} className="muted"> · {t}</span>)}</div>) : <span className="muted">없음</span>}</td>
                   <td className="n m-money" data-l="계산서 합계"><span className="amt">{won(sum)}</span></td>
                   <td className="n" data-l="이관액">{noted ? won(noted) : "-"}</td>

@@ -6,7 +6,7 @@ import { PAYMENT_HIDDEN, projectFor, projectOfPayment } from "@/lib/guards";
 import { idOf, withMsg } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { showDate, showDates, showStamp, toIso } from "@/lib/dates";
+import { projectDateText, showDate, showStamp, toIso } from "@/lib/dates";
 import { canSeeProject, isAdminTeam, isCeo, nameKey, type Member } from "@/lib/roles";
 import { AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, duePrefill, groupPickProblem, isRejectAction, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, payoutPassed, payoutPassedText, toInt } from "@/lib/rules";
 import { dueSeenOf } from "@/lib/round";
@@ -53,6 +53,9 @@ import { FilesMoved } from "@/components/FilesMoved";
 import { FilesHold } from "@/components/FilesHold";
 import { PayFiles } from "@/components/PayFiles";
 import { FieldName } from "@/components/FieldName";
+import { JumpDown } from "@/components/JumpDown";
+import { SumBand } from "@/components/SumBand";
+import { orDash } from "@/components/Dash";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "페이먼트" };
@@ -184,6 +187,8 @@ async function requestView(me: Member, raw: Query, st: Settings) {
     ? await Promise.all([accountEdits(payCompanies), stage === "open" ? got!.changed : null, dueChanges([existing]), nextAwaiting(existing.num, me)])
     : [null, null, null, null];
   const canDecide = !!existing && paymentActions(me, existing).some((a) => a.endsWith("Approve"));
+  /** 이 화면에서 지금 할 일이 있는 아래 자리 */
+  const go = canDecide ? { to: "pay-sign", text: "결재" } : editable ? { to: "pay-files", text: "증빙·저장" } : undefined;
   const companyDiffers = !!existing && (lineCompany.length !== 1 || lineCompany[0] !== (existing.com_name ?? "").trim());
   // 지금 견적 줄의 업체가 저장된 업체와 다르다(줄이 모두 지워진 것은 따로 알린다)
   const lineMoved = companyDiffers && lines.length > 0;
@@ -209,7 +214,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
     <div key={existing ? `${existing.num}|${verOf(existing, PAYMENT_VER)}|${sumExec}|${payeeOf}` : `new|${proNum}|${lineNums.join(",")}`} className={existing ? "report has-print m-page" : "report m-page"}>
       {existing && showAcc && (
         <PaymentPrint
-          no={existing.num} registered={showDate(existing.app_date)} client={p.client_kor ?? ""} project={p.project_name ?? ""} eventDate={showDates(p.project_date)} place={p.project_place ?? ""}
+          no={existing.num} registered={showDate(existing.app_date)} client={p.client_kor ?? ""} project={p.project_name ?? ""} eventDate={projectDateText(p.project_date)} place={p.project_place ?? ""}
           company={company} writer={writerName}
           supply={known.supply ? won(supply) : UNKNOWN} tax={taxNameOf(existing.tax)} taxAmount={known.tax ? printTax : UNKNOWN} pay={won(printPay)} payDate={showDate(existing.pay_date)} payDateReason={dateReason} dueDate={showDate(due)}
           bank={showAcc.bank} account={showAcc.account} accountNote={regDiff && ACCOUNT_DIFF[regDiff].label} holder={showAcc.holder} contact={existing.pay_name ?? ""} phone={existing.pay_phone ?? ""}
@@ -221,11 +226,12 @@ async function requestView(me: Member, raw: Query, st: Settings) {
       {existing && <PrintUnsaved />}
       {/* 줄의 실행가·업체가 바뀌어 금액·입금 계좌를 새로 채운 화면은 저장 전이다: 인쇄를 막는다 */}
       <UnsavedPage when={!!existing && (form.refill || companyChanged)} />
-      <div className="head noprint">
+      <div className="head pay-head noprint">
         <h1>페이먼트 {existing ? <small className="muted">P.NO {existing.num}</small> : <small className="muted">등록</small>}</h1>
+        {existing && go && <JumpDown {...go} />}
         {existing && (await LastEdit({ of: "payment", num: existing.num }))}
         <div className="row-actions">
-          {next && <Link className={canDecide ? "btn" : "btn primary"} href={`/payments/request?num=${next.num}`}>다음 결재 건 (대기 기간이 긴 순, {next.left}건)</Link>}
+          {next && <Link className={canDecide ? "btn" : "btn primary"} href={`/payments/request?num=${next.num}`}>다음 결재 건 (<span className="pc-only">대기 기간이 긴 순, </span>{next.left}건)</Link>}
           {/* 인쇄 문서는 저장된 요청서로 만든다. 새로 쓰는 중에는 저장된 것이 없어 단추를 두지 않는다.
               칸을 고쳤거나 항목 실행가·업체가 바뀌어 다시 채운 화면은 「저장 뒤 인쇄」로 막힌다(→  lib/unsaved) */}
           {existing && <PrintButton />}
@@ -237,6 +243,11 @@ async function requestView(me: Member, raw: Query, st: Settings) {
       </div>
       <h1 className="printonly c">페이먼트{existing ? ` (P.NO ${existing.num})` : ""}</h1>
       {existing && <PopIdentity kind="pay" href={`/payments/request?num=${existing.num}`} />}
+      {/* 금액은 저장된 지급 금액(인쇄본과 같은 값). 이동 링크는 지금 결재할 사람, 아니면 고칠 수 있는 사람에게만 보인다 */}
+      {existing && (
+        <SumBand label="지급 금액" amount={won(printPay)} facts={[{ label: "업체", value: orDash(company) }, { label: "지급예정일", value: orDash(showDate(due)) }]}
+          go={go} />
+      )}
       <Flash q={q} />
       {/* 스스로 DB 를 읽는 두 부품도 여기서 불러 같은 시점으로 읽는다(부품으로 두면 화면을 돌려준 뒤에 따로 읽는다) */}
       {existing && (await SyncDropNote({ refs: [{ tbl: "QUOTATION_PAYMENT", pk: existing.num, what: `이 페이먼트(P.NO ${existing.num})`, fix: payDropFix({ open: paymentEditable(existing), mine }) }] }))}
@@ -253,8 +264,8 @@ async function requestView(me: Member, raw: Query, st: Settings) {
       )}
       <dl className="meta">
         <dt>클라이언트</dt><dd>{p.client_kor}</dd>
-        <dt>행사명</dt><dd>{p.project_name}</dd>
-        <dt>행사일</dt><dd>{showDates(p.project_date)}</dd>
+        <dt>행사명</dt><dd className="k">{p.project_name}</dd>
+        <dt>행사일</dt><dd>{projectDateText(p.project_date)}</dd>
         <dt>장소</dt><dd>{p.project_place}</dd>
         <dt>업체</dt><dd>{company}</dd>
         <dt>등록자</dt><dd>{writerName}</dd>
@@ -265,7 +276,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
             {lineMoved && <span className="error"> 바뀌기 전 업체 「{company}」의 계좌입니다. 계좌를 다시 확인해 주세요.</span>}
           </dd></>
         )}
-        {existing && due && <><dt>지급예정일</dt><dd>{showDate(due)}{movedDue?.has(existing.num) ? <> <DueMoved c={movedDue.get(existing.num)!} /></> : null}</dd></>}
+        {existing && due && <><dt>지급예정일</dt><dd className="k">{showDate(due)}{movedDue?.has(existing.num) ? <> <DueMoved c={movedDue.get(existing.num)!} /></> : null}</dd></>}
       </dl>
       {(p.description ?? "").trim() && (
         <details className="more noprint">
@@ -274,10 +285,10 @@ async function requestView(me: Member, raw: Query, st: Settings) {
         </details>
       )}
       <table className="tbl-cyan m-lines">
-        <thead><tr><th>번호</th><th>항목</th><th className="n">단가</th><th className="n">수량</th><th className="n">일</th><th className="n">견적가</th><th className="n">실행가</th></tr></thead>
+        <thead><tr><th>번호</th><th className="l">항목</th><th className="n">단가</th><th className="n">수량</th><th className="n">일</th><th className="n">견적가</th><th className="n">실행가</th></tr></thead>
         <tbody>
           {lines.map((l) => (
-            <tr key={l.num}><td className="m-hide keep">{l.num}</td><td className="m-title">{l.cate1_name} / {l.cate2_name}</td><td className="n" data-l="단가">{won(l.quo_price ?? 0)}</td><td className="n" data-l="수량">{won(l.quo_soo ?? 0)}</td><td className="n" data-l="일">{won(l.quo_day ?? 0)}</td><td className="n" data-l="견적가">{won(l.quo_expect ?? 0)}</td><td className="n" data-l="실행가">{won(l.quo_execute ?? 0)}</td></tr>
+            <tr key={l.num}><td className="m-hide keep">{l.num}</td><td className="l m-title plain">{l.cate1_name} / {l.cate2_name}</td><td className="n" data-l="단가">{won(l.quo_price ?? 0)}</td><td className="n" data-l="수량">{won(l.quo_soo ?? 0)}</td><td className="n" data-l="일">{won(l.quo_day ?? 0)}</td><td className="n" data-l="견적가">{won(l.quo_expect ?? 0)}</td><td className="n k" data-l="실행가">{won(l.quo_execute ?? 0)}</td></tr>
           ))}
           {saveOff && <tr><td colSpan={7} className="c error m-title">{goneText}{paymentActions(me, existing).includes("delete") && " 페이먼트를 삭제하고 다시 만들어 주세요."}</td></tr>}
         </tbody>
@@ -342,7 +353,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
 
       {existing && (
         <div className="panel">
-          <h2>결재</h2>
+          <h2 id="pay-sign" className="anchor">결재</h2>
           {changed && (
             <div className="noprint">
               <h3>반려 뒤 바뀐 것</h3>

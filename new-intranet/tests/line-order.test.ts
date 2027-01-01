@@ -1,11 +1,11 @@
 /**
- * 견적 항목의 순서·복사와 업체명 찾기 (DB 필요).
+ * 견적 항목의 순서와 프로젝트 복사, 업체명 찾기 (DB 필요).
  *   바꾼 순서는 항목을 읽는 모든 함수(실행가·견적서·완료보고서 listLines, 페이먼트 getLines)와 프로젝트 복사에 똑같이 나온다.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { exec, one, pool, rows, tx } from "@/lib/db";
 import { copyLines, getLine, getLines, listLines } from "@/lib/repo/lines";
-import { dropOrder, linePos, moveBeside, placeAfter } from "@/lib/repo/lineOrder";
+import { dropOrder, linePos, moveBeside } from "@/lib/repo/lineOrder";
 import { copyProject, getProject, listProjects, projectTotals, withCompanyMatch } from "@/lib/repo/projects";
 import { partnerNames, partnersByCompany, unknownPartners } from "@/lib/repo/masters";
 import { payeesOf } from "@/lib/repo/accounts";
@@ -77,49 +77,40 @@ describe("항목 순서", () => {
     if (!up) return ctx.skip();
     expect((await listLines(pro, {}, { key: "cate2", dir: "asc" })).map((l) => l.cate2_name)).toEqual(["가", "나", "다"]);
   });
-  it("그 뒤 더한 항목은 맨 아래, 복사한 항목은 원본 바로 아래. 복사본은 페이먼트를 올리지 않은 상태", async (ctx) => {
+  it("그 뒤 더한 항목은 맨 아래", async (ctx) => {
     if (!up) return ctx.skip();
     await add("라", { pay_status: "대표승인" });
     expect(await names()).toEqual(["가", "다", "나", "라"]);
-    const src = await id("라");
-    await exec("UPDATE QUOTATION_LINE SET cate2_name = '라' WHERE num = ?", [src]);
-    const r = await tx(async (c) => {
-      const m = await copyLines({ pro, num: src }, pro, "__t", "2026-12-28 00:00:00", c);
-      await placeAfter(pro, await id("가"), m.firstId, c);
-      return m;
-    });
-    expect(r.count).toBe(1);
-    expect(await names()).toEqual(["가", "라", "다", "나", "라"]);
-    expect(await getLine(r.firstId)).toMatchObject({ pay_status: "페이먼트등록", writeID: "__t", quo_benefit: 1500 });
-    await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [r.firstId]);
   });
+  /** 프로젝트 복사가 항목을 베끼는 함수. 시험에서는 같은 프로젝트에 넣고 작성자로 가려 지운다 */
+  const copyAll = () => tx((c) => copyLines({ pro }, pro, "__copy", "2026-12-28 00:00:00", c));
+  const drop = (nums: number[]) => exec("DELETE FROM QUOTATION_LINE WHERE num IN (?) OR (pro_num = ? AND writeID = '__copy')", [nums, pro]);
   it("법인카드 항목은 복사하지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     const card = await add("카드", { card_num: 1, pay_status: "법카사용" });
-    expect((await tx((c) => copyLines({ pro, num: card }, pro, "__t", "2026-12-28 00:00:00", c))).count).toBe(0);
-    await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [card]);
+    expect((await copyAll()).count).toBe(4);
+    expect((await names()).filter((n) => n === "카드")).toHaveLength(1);
+    await drop([card]);
   });
-  it("사유 없는 조정 항목은 복사하지 않고 그 수를 알린다. 사유가 있으면 복사한다", async (ctx) => {
+  it("사유 없는 조정 항목은 복사하지 않고 그 번호를 알린다. 사유가 있으면 복사한다", async (ctx) => {
     if (!up) return ctx.skip();
     const bad = [await add("사유없음", { pay_status: "조정" }), await add("마이너스", { quo_execute: -100, quo_remark: " \u3000" })];
     const good = await add("사유있음", { quo_execute: -100, quo_remark: "환불" });
-    const copy = (num: number) => tx((c) => copyLines({ pro, num }, pro, "__t", "2026-12-28 00:00:00", c));
-    for (const n of bad) expect(await copy(n)).toMatchObject({ count: 0, noReason: [n] });
-    const r = await copy(good);
-    expect(r).toMatchObject({ count: 1, noReason: [] });
-    await exec("DELETE FROM QUOTATION_LINE WHERE num IN (?)", [[good, r.firstId]]);
-    const all = await tx((c) => copyLines({ pro }, pro, "__copy", "2026-12-28 00:00:00", c));
-    expect(all).toMatchObject({ count: 4, noReason: bad });
-    await exec("DELETE FROM QUOTATION_LINE WHERE num IN (?) OR (pro_num = ? AND writeID = '__copy')", [bad, pro]);
+    expect(await copyAll()).toMatchObject({ count: 5, noReason: bad });
+    expect((await names()).filter((n) => n === "사유있음")).toHaveLength(2);
+    await drop([...bad, good]);
   });
   it("수량·일수가 빈 항목은 1로 적고, 견적가·매출이익도 그 값으로 다시 계산한다", async (ctx) => {
     if (!up) return ctx.skip();
-    for (const [soo, day, expect_] of [[null, 3, 3000], [2, null, 2000], [null, null, 1000]] as const) {
-      const src = await add("빈수량", { quo_soo: soo, quo_day: day, quo_expect: 7, quo_benefit: 7 });
-      const r = await tx((c) => copyLines({ pro, num: src }, pro, "__t", "2026-12-28 00:00:00", c));
-      expect(await getLine(r.firstId)).toMatchObject({ quo_soo: soo ?? 1, quo_day: day ?? 1, quo_expect: expect_, quo_benefit: expect_ - 500 });
-      await exec("DELETE FROM QUOTATION_LINE WHERE num IN (?)", [[src, r.firstId]]);
-    }
+    const cases = [[null, 3, 3000], [2, null, 2000], [null, null, 1000]] as const;
+    const src: number[] = [];
+    for (const [soo, day] of cases) src.push(await add("빈수량", { quo_soo: soo, quo_day: day, quo_expect: 7, quo_benefit: 7 }));
+    await copyAll();
+    const got = await rows<{ num: number }>("SELECT num FROM QUOTATION_LINE WHERE pro_num = ? AND writeID = '__copy' AND cate2_name = '빈수량' ORDER BY num", [pro]);
+    expect(got).toHaveLength(cases.length);
+    for (const [i, [soo, day, expect_]] of cases.entries())
+      expect(await getLine(got[i].num)).toMatchObject({ quo_soo: soo ?? 1, quo_day: day ?? 1, quo_expect: expect_, quo_benefit: expect_ - 500 });
+    await drop(src);
   });
   it("프로젝트를 복사하면 바꾼 순서대로, 새 행사일의 해로 번호가 붙고 PO는 아직 정하지 않은 것이 된다", async (ctx) => {
     if (!up) return ctx.skip();
@@ -128,6 +119,8 @@ describe("항목 순서", () => {
     const r = await copyProject(pro, admin, { start_date: "2031.03.02", end_date: "2031.03.03" });
     made.push(r.id);
     expect(await names(r.id)).toEqual(["가", "다", "나", "라"]);
+    // 원본이 대표승인까지 갔어도 복사본은 페이먼트를 올리지 않은 상태다
+    for (const l of await listLines(r.id)) expect(l).toMatchObject({ pay_status: "페이먼트등록", writeID: "__t", quo_benefit: 1500 });
     expect(r.code.slice(0, 2)).toBe("31");
     expect(await getProject(r.id)).toMatchObject({ po_gbn: "Y", po_number: "" });
     if (!seq.length) await exec("DELETE FROM app_project_code_seq WHERE prefix = '31'");

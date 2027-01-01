@@ -1,10 +1,11 @@
+import { EventName } from "@/components/EventName";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { requireUser } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { won, cases } from "@/lib/money";
 import { projectDateLines, showDates } from "@/lib/dates";
-import { listCode, shownName } from "@/lib/projectCode";
+import { listCode } from "@/lib/projectCode";
 import { teamName } from "@/lib/roles";
 import { canEditCardUse, PAY_COMPANY_MAX } from "@/lib/rules";
 import { cardProjectOf, kindOf } from "@/lib/repo/cards";
@@ -51,13 +52,13 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       {none && <div role="status"><EmptyActs text={`「${q}」에 맞는 자료가 없습니다.`} acts={[canName(q, PAY_COMPANY_MAX) && [`「${q}」 업체 등록`, "/partners" + qs({ new: q })]]} /></div>}
       {found && (
         <>
-          <Group name="프로젝트" {...found.projects} head={<><th>번호</th><th>클라이언트</th><th>행사일</th><th className="l">행사명</th><th>팀</th></>}>
+          <Group name="프로젝트" {...found.projects} head={<><th>번호</th><th className="l">클라이언트</th><th>행사일</th><th className="l">행사명</th><th>팀</th></>}>
             {found.projects.list.map((p) => (
               <tr key={p.pro_num}>
                 <td className="nowrap code m-no" data-l="번호">{listCode(p.project_name).code || "-"}</td>
-                <td className="m-client">{p.client_kor}</td>
+                <td className="l m-client">{p.client_kor}</td>
                 <td className="dates m-date">{projectDateLines(p.project_date).map((d, i) => <span key={i}>{d}</span>)}</td>
-                <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link></td>
+                <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}><EventName name={p.project_name} /></Link></td>
                 <td className="nowrap" data-l="팀">{teamName(p.subteam)}</td>
               </tr>
             ))}
@@ -74,7 +75,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
               </tr>
             ))}
           </Group>
-          <Group name="법인카드" {...found.cards} head={<><th>구분</th><th>사용일</th><th>업체</th><th>사용자</th><th className="l">행사명</th><th className="n">금액</th><th>사용 내용</th></>}>
+          <Group name="법인카드" {...found.cards} head={<><th>구분</th><th>사용일</th><th className="l">업체</th><th>사용자</th><th className="l">행사명</th><th className="n">금액</th><th className="l">사용 내용</th></>}>
             {found.cards.list.map((c) => (
               <tr key={c.num}>
                 <td className="nowrap m-no">{kindOf(c.gubun) || "행사"}</td>

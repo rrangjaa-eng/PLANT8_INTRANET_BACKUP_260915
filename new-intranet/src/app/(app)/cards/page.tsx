@@ -22,7 +22,7 @@ import { getSettings } from "@/lib/settings";
 import { firstYear, readYear, yearAsked } from "@/lib/settingsRules";
 import { removeCardUse } from "./actions";
 import { DelButton } from "@/components/DelButton";
-import { SortTh, type SortCtx } from "@/components/SortTh";
+import { SortHead, SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 import { ListTabs } from "@/components/ListTabs";
 import { FilterFold } from "@/components/FilterFold";
@@ -93,13 +93,13 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
     <div className="m-page">
       <div className="head">
         <h1>법인카드 사용</h1>
+        <ListTabs base="/cards" view={f.mine ? "mine" : "all"} year={{ year: f.year !== first ? f.year : undefined }} mine={{ view: "mine" }} />
         <Link className="btn primary" href={`/cards/new${qs({ event_num: eventLocked ? undefined : f.event_num, back })}`}>사용 등록</Link>
       </div>
       <Flash q={q} />
       {waiting > 0 && (
         <div className="flash" role="status">프로젝트를 다시 선택해야 하는 법인카드 사용이 {waiting}건 있습니다. 프로젝트 등록자가 「{CARD_RETURN}」으로 반환했습니다. <Link href="/cards?returned=1">반환된 내역 보기</Link></div>
       )}
-      <ListTabs base="/cards" view={f.mine ? "mine" : "all"} year={{ year: f.year !== first ? f.year : undefined }} mine={{ view: "mine" }} />
       <FilterFold on={filtered}>
       <form className="panel filters one" method="get">
         <label>연도<select name="year" defaultValue={f.year}><option value="all">전체</option><option value={first}>{thisYear} + 올해 등록</option>{years.map((y) => <option key={y} value={y}>{y}</option>)}</select></label>
@@ -146,7 +146,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
       <div className="tbl-wrap tbl-cyan m-cards m-carduses">
         <table className="cols-cards">
           <ListCols of="cards" />
-          <thead>
+          <SortHead ctx={sc}>
             <tr>
               <th>번호</th>
               <SortTh k="kind" ctx={sc}>구분</SortTh>
@@ -163,7 +163,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
               <th className="l">사용 내용</th>
               <th className="print-drop">삭제</th>
             </tr>
-          </thead>
+          </SortHead>
           <tbody>
             {[...extra, ...list].map((c, i) => {
               const flags = cardProjectOf(c);

@@ -5,14 +5,13 @@ import { projectFor } from "@/lib/guards";
 import { all, backOf, checkLen, FormError, StaleForm, idOf, INT_MAX, intOf, num, rowName, str, withMsg } from "@/lib/form";
 import { bodySig, CHANGED, claimRow, firstTime, noteRow, pruneOnceTokens, reply, run, sameVer, STALE_ROW, STALE_SAVE, usedRow, verOf, type Reply, type UsedRow } from "@/lib/action";
 import { dropToken, keepResult } from "@/lib/once";
-import { logError } from "@/lib/log";
 import { bulkProblem } from "@/lib/ver";
-import { nowKst, pool, tx, type Db } from "@/lib/db";
+import { pool, tx, type Db } from "@/lib/db";
 import { adjustPicked, adjustReasonProblem, adjustStatusOf, canAddLine, countInput, isCardLine, lineAmounts, LINE_STATUS, lineEditable, lineStateOf, lockedProject, NEW_LINE_MAX, projectLocked, type LinePay } from "@/lib/rules";
 import { isMgmt, teamName } from "@/lib/roles";
-import { copyLines, copyStopNote, deleteLine, getLine, insertLine, LINE_VER, lineTitle, updateLine, updateLineCells, type Line, type LineInput, type LockedLine } from "@/lib/repo/lines";
+import { deleteLine, getLine, insertLine, LINE_VER, lineTitle, updateLine, updateLineCells, type Line, type LineInput, type LockedLine } from "@/lib/repo/lines";
 import { linePayments, paymentForLine } from "@/lib/repo/payments";
-import { linePos, moveBeside, placeAfter } from "@/lib/repo/lineOrder";
+import { linePos, moveBeside } from "@/lib/repo/lineOrder";
 import { fixLineCompany, GONE_LINE, isOrphanCardLine, lockLineForEdit, lockLinesForEdit, offMsg, offWhy } from "@/lib/repo/lineLock";
 import { lockOpenProject, reopenLeaderReview, REOPEN_NOTE } from "@/lib/repo/projects";
 import { CATE1_ETC, CATE2_NONE, isFreeCate2 } from "@/lib/cateRules";
@@ -503,7 +502,7 @@ export async function saveLineRow(input: { pro_num: number; num: number; ver: st
   });
 }
 
-const lockedOrder = (p: Locked) => `${lockedProject(p)}는 항목의 순서를 바꾸거나 복사할 수 없습니다.`;
+const lockedOrder = (p: Locked) => `${lockedProject(p)}는 항목의 순서를 바꿀 수 없습니다.`;
 
 /**
  * 항목을 beside 의 바로 위나 아래로 옮긴다(▲▼는 한 칸, 끌기는 여러 칸). 바꾼 순서는 실행가·견적서·완료보고서 화면과 인쇄에 똑같이 쓰인다(lineOrder.ts).
@@ -533,44 +532,6 @@ export async function moveLine(input: { pro_num: number; num: number; by: number
       return { ok: true, msg: moved.to === Number(input?.to) ? "" : `그사이 순서가 바뀌어 있어 ${at}에 놓았습니다.`, moved };
     }, undefined, { readCommitted: true });
   });
-}
-
-/**
- * 항목 하나를 저장된 내용으로 바로 아래에 복사한다(사용 중지한 업체는 업체명을 비운다). 복사한 항목은 페이먼트를 올리지 않은 상태로 시작한다.
- * sorted: 표를 정렬해 보는 중이라 복사본이 바로 아래에 보이지 않을 수 있다(안내 글만 달라진다)
- */
-export async function copyLine(input: { pro_num: number; num: number; once: string; sorted?: boolean }): Promise<Reply> {
-  const r = await reply([], async () => {
-    const me = await requireUser();
-    const fd = new FormData();
-    fd.set("_once", String(input?.once ?? ""));
-    fd.set("pro_num", String(idOf(input?.pro_num)));
-    fd.set("num", String(idOf(input?.num)));
-    if (!(await firstTime(fd))) return { ok: true, msg: "이미 복사되었습니다. 두 번 전송되어 한 번만 복사했습니다." };
-    const p = await projectFor(me, idOf(input?.pro_num));
-    if (projectLocked(p)) throw new StaleForm(lockedOrder(p));
-    const line = await getLine(idOf(input?.num));
-    if (!line || line.pro_num !== p.pro_num) throw new StaleForm(GONE_LINE);
-    if (isCardLine(line)) throw new FormError("법인카드 항목은 복사할 수 없습니다. 법인카드 사용 내역에서 등록해 주세요.");
-    return tx(async (c): Promise<Reply> => {
-      await lockOpenProject(p.pro_num, me, c);
-      const made = await copyLines({ pro: p.pro_num, num: line.num }, p.pro_num, me.neo_id, nowKst(), c);
-      const why = adjustReasonProblem(made.noReason.length > 0, "");
-      if (why) throw new FormError(`${why} 사유를 저장한 뒤 복사해 주세요.`);
-      if (!made.count) throw new StaleForm(GONE_LINE);
-      const at = await placeAfter(p.pro_num, line.num, made.firstId, c);
-      const neo = await getLine(made.firstId, c);
-      const re = await reopenLeaderReview(p.pro_num, me, "견적 항목 복사", c);
-      await audit(me, { kind: "line", action: "복사", num: made.firstId, pro: p.pro_num, title: lineTitle(neo), after: neo, note: `항목 ${line.num}번을 복사해 ${at}번째에 놓음` + (made.stoppedPartners.length ? `, 사용 중지한 업체 ${made.stoppedPartners.join(", ")}의 업체명은 비움` : "") }, c);
-      const msg = await keepResult((input?.sorted ? "복사했습니다. 기본 순서에서는 원본 바로 아래에 있습니다." : "바로 아래에 복사했습니다.") + copyStopNote(made) + (re ? REOPEN_NOTE : ""), undefined, made.firstId);
-      return { ok: true, msg, num: made.firstId };
-    }, undefined, { readCommitted: true });
-  }, input?.once);
-  // 다시 온 전송: 복사한 항목이 그사이 지워졌으면 없는 줄로 가는 링크를 주지 않는다
-  // 저장은 이미 끝났으니, 있는지 보지 못했으면 저장 결과를 그대로 알린다
-  const here = !r.num || (await getLine(r.num).catch((e) => (logError("action", "복사한 항목이 남아 있는지 보지 못함", e), true)));
-  if (here) return r;
-  return { ...r, num: undefined, msg: `${r.msg} 복사한 항목은 그 뒤 삭제되었습니다.` };
 }
 
 /** 승인이 끝난 프로젝트의 줄에서 경영관리가 업체명만 고친다 (비어 있거나 업체 등록의 이름과 달라 지급요청을 올릴 수 없을 때) */

@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/session";
 import { CLIENT_SORT, CLIENT_VER, clientNames, clientProjectCounts, clientRenamePreview, listClients, getClient } from "@/lib/repo/masters";
 import { reserveClients } from "@/lib/repo/reserve";
 import { verOf } from "@/lib/action";
-import { SortTh, type SortCtx } from "@/components/SortTh";
+import { SortHead, SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
 import { idOf, qs, rowBack, sp } from "@/lib/form";
@@ -79,14 +79,14 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
       <div className="tbl-wrap m-cards">
         <table className="cols-clients">
           <ListCols of="clients" />
-          <thead><tr><th>번호</th><SortTh k="name" ctx={sc}>클라이언트명</SortTh><SortTh k="code" ctx={sc}>코드</SortTh><SortTh k="projects" ctx={sc} className="c">프로젝트</SortTh><th className="l">관리</th></tr></thead>
+          <SortHead ctx={sc}><tr><th>번호</th><SortTh k="name" ctx={sc} className="l">클라이언트명</SortTh><SortTh k="code" ctx={sc}>코드</SortTh><SortTh k="projects" ctx={sc} className="c">프로젝트</SortTh><th className="l">관리</th></tr></SortHead>
           <tbody>
             {list.map((c, i) => (
               <tr key={c.num}>
                 <td className="m-no keep" data-l="번호">{list.length - i}</td>
-                <td className="m-title">{c.partner_name}</td>
+                <td className="l m-title">{c.partner_name}</td>
                 <td data-l="코드">{c.partner_id}</td>
-                <td className="c" data-l="프로젝트">{Number(c.projects) ? <a href={"/projects" + qs({ client_id: c.partner_id ?? "", gyear: "all" })} aria-label={`${c.partner_name ?? ""} 프로젝트 ${c.projects}건 보기`}>{cases(c.projects)}</a> : orDash("")}</td>
+                <td className="c k" data-l="프로젝트">{Number(c.projects) ? <a href={"/projects" + qs({ client_id: c.partner_id ?? "", gyear: "all" })} aria-label={`${c.partner_name ?? ""} 프로젝트 ${c.projects}건 보기`}>{cases(c.projects)}</a> : orDash("")}</td>
                 <td className="row-actions m-acts">
                   <a className="btn mini" href={"/clients" + qs({ ...keep, edit: c.num })} aria-label={`${c.partner_name ?? ""} 수정`}>수정</a>
                   <ActionForm data-drops={`client:${c.num}`} ver={verOf(c, CLIENT_VER)} action={removeClient}>

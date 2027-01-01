@@ -111,7 +111,7 @@ describe("사용촉진 화면", () => {
       expect(await one("SELECT mail FROM app_leave_paper WHERE neo_id = ?", [fresh.neo_id])).toEqual({ mail: "off" });
     } finally { h.mail = true; vi.setSystemTime(new Date("2027-07-14T10:00:00+09:00")); }
   });
-  it("직원이 낸 계획서를 확인할 차례면 「사용계획서 확인」이 파란 글자이고, 그 줄의 「보기」는 계획서를 바로 연다", async (t) => {
+  it("직원이 낸 계획서를 확인할 차례면 「사용계획서 확인」이 강조 글자이고, 그 줄의 「보기」는 계획서를 바로 연다", async (t) => {
     if (!up) return t.skip();
     vi.setSystemTime(new Date("2027-07-05T10:00:00+09:00"));
     try {

@@ -1,5 +1,7 @@
 import { snapshot } from "@/lib/db";
-import { kstYear, yearOfDate } from "@/lib/dates";
+import { addDaysIso, kstTodayIso, kstYear, yearOfDate } from "@/lib/dates";
+import { mainOf, PLAN_DAYS, PLAN_MAX, plansOf } from "@/lib/homeBand";
+import { won } from "@/lib/money";
 import { isAdminTeam, nameKey, roleOf, sameId, sameName, type Member } from "@/lib/roles";
 import { isRejectAction, paymentActions, paymentStuckNoLeader, projectActions, projectReturned, stuckNoLeader, type PaymentAction, type ProjectAction } from "@/lib/rules";
 import type { Sort } from "@/lib/sort";
@@ -7,7 +9,7 @@ import { leaderMap, leaderOf, personNames } from "@/lib/repo/members";
 import { dateReasons } from "@/lib/repo/paymentNotes";
 import { accountMismatch } from "@/lib/repo/accounts";
 import { dueChanges, listSigns } from "@/lib/repo/paymentSigns";
-import { listPayments, PAYMENT_SORT, QUEUE_ORDER, type PaymentRow } from "@/lib/repo/payments";
+import { listPayments, PAYMENT_SORT, QUEUE_ORDER, upcomingDues, type PaymentRow } from "@/lib/repo/payments";
 import { leaveQueue } from "@/lib/repo/awaiting";
 import { listCalendar, type CalItem } from "@/lib/repo/calendar";
 import { CAL_MEMBER, joinedBy, PROJECT_MEMBER } from "@/lib/repo/eventExtra";
@@ -69,7 +71,8 @@ async function gather(me: Member, sort?: Sort) {
   const none = { list: [] as ProjectRow[], total: 0 };
   const proSort = sort?.key.startsWith(PRO_KEY) ? { ...sort, key: sort.key.slice(PRO_KEY.length) } : undefined;
 
-  const [payList, proList, returned, returnedPros, drafts, inFlight, proByTeam, proByCeo, leaders, stuckPayList, stuckList, leaves] = await Promise.all([
+  const today = kstTodayIso(), until = addDaysIso(today, PLAN_DAYS);
+  const [payList, proList, returned, returnedPros, drafts, inFlight, proByTeam, proByCeo, leaders, stuckPayList, stuckList, leaves, dues, soon] = await Promise.all([
     // 어느 단계든 지금 내가 승인할 수 있는 페이먼트 (한 건은 한 번만, 건수도 SQL 한 번)
     // 순서는 팀장 승인이 끝난 것, 그 안에서 오래 기다린 것부터: 100건이 넘어도 오래된 건이 빠지지 않는다
     listPayments({ awaitsMe: true, gyear: "all" }, me, 0, MAX, proSort ? undefined : sort, QUEUE_ORDER),
@@ -91,6 +94,9 @@ async function gather(me: Member, sort?: Sort) {
     // 관리팀에게만: 담당 팀에 팀장이 없어 팀장 승인에서 멈춘 프로젝트. 직원 현황에서 팀장을 지정해야 이어진다
     adminTeam ? listProjects({ noLeader: true, gyear: "all" }, me, 0, MAX) : Promise.resolve(none),
     gatherLeaves(me),
+    // 메인 카드의 「다가오는 일정」
+    upcomingDues(me, today, until, PLAN_MAX),
+    listCalendar(me, today, until),
   ]);
   const stuckPays = stuckPayList.list.filter(paymentStuckNoLeader);
   // 한 건의 단추는 그 건에서 내가 할 수 있는 결재 전부(rules.ts paymentActions). 두 단계에 함께 걸린 건(관리팀 팀장이 쓴 건 등)도 단추가 모두 붙는다
@@ -116,6 +122,8 @@ async function gather(me: Member, sort?: Sort) {
   const proCount = proList.total;
   return {
     adminTeam,
+    main: mainOf({ pays: payList, returned, drafts, inFlight }),
+    plans: plansOf(today, dues, soon, won),
     leaves,
     pays,
     pros,

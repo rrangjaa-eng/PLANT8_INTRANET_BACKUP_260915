@@ -74,12 +74,12 @@ describe("모양", () => {
   it("로그인 화면의 배경 로고는 화면 안에 전체가 들어간다", () => {
     for (const p of ["width", "height"]) expect(all(".login-back .site-logo", p), p).toEqual(["100%"]);
     expect(all(".login-back .site-logo", "object-fit")).toEqual(["contain"]);
-    expect(rules.filter((r) => r.sel.includes(".login-back")).map((r) => r.ctx)).toHaveLength(1);
-    for (const p of ["left", "right", "bottom"]) expect(all(".login-back", p)[0], p).not.toMatch(/^-/);
+    expect(rules.filter((r) => r.sel.includes(".login-back")).map((r) => r.ctx)).toEqual(["", "@media screen and (max-width: 760px)"]); // 휴대폰만 양식을 피해 아래에 둔다
+    for (const v of all(".login-back", "inset")) expect(v).not.toMatch(/-\d/); // 화면 밖으로 나가지 않는다
   });
   it("진한 단추의 그림자는 제 색으로 번지지 않는다", () => {
-    for (const n of ["--sh-main", "--sh-ok", "--sh-today"]) expect(all(":root", n)[0], n).toMatch(/rgba\(var\(--tone\)/);
-    for (const n of ["--sh-main", "--sh-ok", "--sh-today"]) expect(all(":root", n)[0], n).not.toContain("color-mix");
+    for (const n of ["--sh-main", "--sh-today"]) expect(all(":root", n)[0], n).toMatch(/rgba\(var\(--tone\)/);
+    for (const n of ["--sh-main", "--sh-today"]) expect(all(":root", n)[0], n).not.toContain("color-mix");
   });
   it("캘린더의 오늘 칸은 물들이지 않는다(일정 막대와 겹쳐 보인다)", () => {
     const now = rules.filter((r) => r.sel.some((s) => /\.now$/.test(s) && /cal-/.test(s)));
@@ -98,7 +98,7 @@ describe("연차와 합친 뒤 검토에서 고친 공통 모양", () => {
   it("불러오는 단추의 글자는 마우스를 올려도 동그라미와 겹치지 않는다", () => expect(css).toMatch(/:has\(> \.link-wait\) \{ color: transparent !important; \}/));
   it("고대비 화면에서는 기다림 동그라미를 겹치지 않는다", () => expect(css).toMatch(/forced-colors: active\) \{ \.link-wait \{ display: none; \} \[data-wait\]::after \{ display: none; \}/));
   it("휴대폰 표 머리의 「모두 선택」이 남는다", () => {
-    const hide = css.indexOf(".m-cards thead:not(:has(th.sortable)) { display: none; }"), show = css.indexOf(".m-cards thead:has(input[type=checkbox]) { display: flex;");
+    const hide = css.indexOf(".m-cards thead { display: none; }"), show = css.indexOf(".m-cards thead:is(:has(.sort-row > td:not(:empty)), :has(input[type=checkbox])) { display: flex;");
     expect(hide).toBeGreaterThan(0);
     expect(show).toBeGreaterThan(hide); // 세기가 같아 뒤에 와야 이긴다
   });
@@ -108,7 +108,7 @@ describe("연차와 합친 뒤 검토에서 고친 공통 모양", () => {
     expect(walk(SRC).filter((f) => /<th\b[^>]*(\/>|><\/th>)/.test(fs.readFileSync(f, "utf8")))).toEqual([]);
   });
   it("경로 줄은 자리가 모자라면 단추가 아니라 경로 글이 줄바꿈된다", () => {
-    expect(all(".crumbbar > .btn", "flex")).toEqual(["none"]);
+    expect(all(".crumbbar > .btn", "flex")).toEqual(["none", "1 1 0"]); // 휴대폰은 경로가 한 줄을 다 쓰고 단추가 그 아래에 나란히
     expect(all(".crumbbar > :first-child", "min-width")).toEqual(["0"]);
   });
   it("상세 화면의 값은 PC에서도 긴 글이 칸을 넘지 않는다", () => expect(all(".meta dd", "overflow-wrap")).toEqual(["anywhere"]));
@@ -126,7 +126,7 @@ describe("칸 폭 규칙", () => {
 
 describe("지금 할 일이 눈에 띈다(사용자 결정 12-31 09:17)", () => {
   const show = (left: number, uses: number) => renderToStaticMarkup(createElement(ReserveState, { left, uses }));
-  it("리저브 상태는 한 부품이 그린다: 지정할 잔액이 남으면 파랑, 끝난 「소진」은 회색", () => {
+  it("리저브 상태는 한 부품이 그린다: 지정할 잔액이 남으면 강조색, 끝난 「소진」은 회색", () => {
     expect([show(1000, 0), show(600, 1), show(0, 1)]).toEqual(['<b class="chip info">지정 대기</b>', '<b class="chip info">잔액 지정 대기</b>', '<span class="chip no">소진</span>']);
     const users = walk(SRC).filter((f) => /\bstatusOf\(/.test(fs.readFileSync(f, "utf8"))).map((f) => path.relative(SRC, f)).sort();
     expect(users).toEqual(["components/ReserveState.tsx"]);

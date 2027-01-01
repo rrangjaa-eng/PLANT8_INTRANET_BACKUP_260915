@@ -406,7 +406,7 @@ function Box({ target, pay, party, files, canAdd, canEdit: could, approving }: P
 
   if (!canAdd && !list.length && !unread) return null;
   return (
-    <section ref={box} className={over ? "wide pf noprint over" : "wide pf noprint"} aria-label="증빙">
+    <section id="pay-files" ref={box} className={over ? "wide pf anchor noprint over" : "wide pf anchor noprint"} aria-label="증빙">
       <div className="pf-head">
         <b>증빙{list.length ? ` ${list.length}개` : ""}</b>
         {canAdd && (

@@ -44,12 +44,12 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
       </div>
       <div className="tbl-wrap">
         <table>
-          <thead><tr><th>번호</th><th>대분류</th><th>소분류</th><th>사용 항목</th><th>상태</th><th>관리</th></tr></thead>
+          <thead><tr><th>번호</th><th className="l">대분류</th><th>소분류</th><th>사용 항목</th><th>상태</th><th className="l">관리</th></tr></thead>
           <tbody>
             {c1s.map((c) => (
               <tr key={c.cate_num} className={sel?.cate_num === c.cate_num ? "picked" : undefined}>
                 <td className="c">{c.cate_num}</td>
-                <td>{c.cate_title}{isFixedCate1(c.cate_num) && <small className="muted"> (고정: 직접 입력하는 칸)</small>}</td>
+                <td className="l">{c.cate_title}{isFixedCate1(c.cate_num) && <small className="muted"> (고정: 직접 입력하는 칸)</small>}</td>
                 <td className="c">{subsOf(c.cate_num).length}개</td>
                 <td className="c">{usage.c1.get(c.cate_num) ?? 0}건</td>
                 <td className="c nowrap">{c.stopped ? <span className="muted">사용 중지</span> : "사용 중"}</td>
@@ -108,7 +108,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
           )}
           <div className="tbl-wrap mt8">
             <table>
-              <thead><tr><th>번호</th><th><FieldName req={!fixed}>소분류 이름</FieldName></th><th>순서</th><th>사용 항목</th><th>상태</th><th>관리</th></tr></thead>
+              <thead><tr><th>번호</th><th className="l"><FieldName req={!fixed}>소분류 이름</FieldName></th><th>순서</th><th>사용 항목</th><th>상태</th><th className="l">관리</th></tr></thead>
               <tbody>
                 {subs.map((x) => {
                   const lock = fixed || isFixedCate2(x.NUM);
@@ -117,7 +117,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
                     // 이름·순서 칸은 폼(c2-번호) 바깥에 있어 ActionForm 의 ver 로는 다시 서지 않는다. 줄을 지문으로 새로 그린다(동시-12)
                     <tr key={`${x.NUM}-${verOf(x, CATE2_VER)}`}>
                       <td className="c">{x.NUM}</td>
-                      <td>{lock ? x.SUBCATE_TIT : <input form={fid} name="title" defaultValue={x.SUBCATE_TIT} required maxLength={45} aria-label={`소분류 ${x.SUBCATE_TIT} 이름`} className="cate2-name" />}</td>
+                      <td className="l">{lock ? x.SUBCATE_TIT : <input form={fid} name="title" defaultValue={x.SUBCATE_TIT} required maxLength={45} aria-label={`소분류 ${x.SUBCATE_TIT} 이름`} className="cate2-name" />}</td>
                       <td className="c">{lock ? x.SUBCATE_ALIGN : <input form={fid} name="align" type="number" min={0} max={9999} defaultValue={x.SUBCATE_ALIGN ?? 0} aria-label={`소분류 ${x.SUBCATE_TIT} 순서`} className="w80" />}</td>
                       <td className="c">{usage.c2.get(x.NUM) ?? 0}건</td>
                       <td className="c nowrap">{x.stopped ? <span className="muted">사용 중지</span> : sel.stopped ? <span className="muted">사용 중지(대분류)</span> : "사용 중"}</td>

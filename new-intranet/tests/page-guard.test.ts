@@ -115,7 +115,6 @@ const ACTIONS: Record<string, Level> = {
   "projects/lineActions saveLinesBulk": "User",
   "projects/lineActions saveLineRow": "User",
   "projects/lineActions moveLine": "User",
-  "projects/lineActions copyLine": "User",
   "projects/lineActions fixCompany": "User",
   "projects/lineActions removeLine": "User",
   "inbox/actions saveEvent": "User", // 종류·팀 권한은 lib/calendarRules.ts 를 repo/calendar 가 잠근 뒤 본다(tests/calendar.test.ts)

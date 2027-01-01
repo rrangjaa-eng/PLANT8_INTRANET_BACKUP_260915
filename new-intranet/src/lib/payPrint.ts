@@ -10,11 +10,11 @@ const rows = (s: string, width: number) => Math.max(1, Math.ceil(cells(s) / widt
 /** 쪽 안쪽 높이(pt): A4 297mm 에서 위아래 여백 14mm 씩(@page)을 빼면 762.5. 반올림에 대비해 조금 남긴다 */
 export const PAGE = 754;
 /** 여백을 가장 좁혔을 때의 높이(pt): 항목·세부사항을 뺀 나머지, 항목 하나, 글이 한 줄 늘 때(항목 / 정보 표·세부사항) */
-const BASE = 481, ITEM = 18.6, NAME = 12.9, TEXT = 15.3;
+const BASE = 489, ITEM = 18.6, NAME = 12.9, TEXT = 15.3;
 /** 가장 넓힐 때 느는 높이(pt): 항목 수와 상관없는 몫과 항목 하나마다. 항목이 한두 개일 때 종이 끝까지 벌어지지 않게 한다 */
 const AIR_BASE = 153, AIR_ITEM = 6;
 /** 보통 글자로 이만큼도 넓히지 못하면 작은 글자로 바꾸고 여백을 지킨다 */
-const MIN_AIR = 0.2;
+const MIN_AIR = 0.15;
 /** 작은 글자로 모든 글이 한 줄씩이어도 한 쪽을 넘는 항목 수: 어차피 두 쪽이라 두 쪽 안에서 넓힌다. 쪽이 바뀌는 자리에서 줄 하나가 통째로 넘어가 비는 몫(SPLIT 과 가장 긴 항목 이름)을 남긴다 */
 const TWO_PAGES = 28, SPLIT = 80;
 
@@ -46,6 +46,10 @@ export function payFit(p: Pay): { dense: boolean; tall: number; pages: number; g
   const gap = pages === 1 ? 0 : Math.round(SPLIT + longest), room = Math.max(PAGE, pages * PAGE - gap);
   return { dense: pages === 2 || h + MIN_AIR * air > room, tall: Math.min(room, Math.round(h + air)), pages, gap };
 }
+
+/** 완료보고서·견적서·대조표: 줄이 적어 줄 사이를 넓혀도(globals.css 「.roomy」) 한 쪽에 드는가. lines: 줄마다 [글, 그 칸에 드는 글자 폭]. room: 머리·정보 표·합계·꼬리를 뺀 높이(pt) */
+export const roomy = (lines: [string, number][][], room: number) => lines.reduce((a, l) => a + 32.3 + 13.5 * (Math.max(...l.map(([s, w]) => rows(s, w))) - 1), 0) <= room;
+export const ROOM = { tall: 430, wide: 300 };
 
 /** 완료보고서·견적서 항목 표의 글 칸: 띄어쓰기 없이 한글 10자(영문·숫자 20자) 폭을 넘는 글이 있으면 그 칸만 글자에서도 줄을 바꾼다(globals.css .rp-lines td.any) */
 export const textCell = (s: string) => (s.split(/\s+/).some((w) => cells(w) > 20) ? "l any" : "l");

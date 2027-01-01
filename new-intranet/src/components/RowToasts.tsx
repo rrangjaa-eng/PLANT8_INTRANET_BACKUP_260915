@@ -4,12 +4,11 @@ import { useRouter } from "next/navigation";
 import type { Reply } from "@/lib/action";
 import { nextToast, NO_TOAST, type Toast } from "@/lib/lineNotes";
 import { asking, movedAway, staleNotice } from "./FormKeeper";
-import { rowAt } from "./rowArrival";
 import { useNoticeLife } from "./useNoticeLife";
 import { useUnsavedCount } from "./unsavedRows";
 
 /**
- * 실행가 화면의 결과 안내는 모두 여기 하나에 뜬다(항목 이동·복사·수정·등록·한 번에 더할 수 있는 수).
+ * 실행가 화면의 결과 안내는 모두 여기 하나에 뜬다(항목 이동·수정·등록·한 번에 더할 수 있는 수).
  * 예전엔 줄마다 안내를 따로 들고 같은 자리에 띄워, 앞 안내가 뒤 안내를 가리거나 줄이 화면에서 빠지면 거절 까닭까지 함께 사라졌다.
  * 적던 줄이 화면에서 빠졌을 때 남기는 글은 모든 화면이 함께 쓰는 leftOver 가 맡는다.
  * 화면 아래 자리(dock)에 선택 합계(PickSum)와 세로로 쌓이고, 문서 안에 자리를 차지하므로 맨 아래 단추를 가리지 않는다.
@@ -35,7 +34,7 @@ export const renameToast = (from: string, to: string | null) => {
 };
 
 /**
- * 줄에서 바로 하는 저장(이동·복사·수정·등록) 하나를 보낸다. 화면을 옮기지 않으므로 다른 줄에 적던 내용이 남는다.
+ * 줄에서 바로 하는 저장(이동·수정·등록) 하나를 보낸다. 화면을 옮기지 않으므로 다른 줄에 적던 내용이 남는다.
  * 로그인이 풀렸거나 프로젝트가 지워졌으면 다른 화면으로 옮겨 간다: 적던 것은 FormKeeper 가 되채우거나 글로 남긴다.
  * job: 어느 일인가. 답이 끊긴 뒤 같은 일의 답을 받아야 저장된 것을 안다(FormKeeper.asking).
  * who: 응답이 끊겼을 때 어느 항목인지 안내 앞에 적을 이름(등록된 항목의 거절에는 서버가 이름을 적는다. 새 항목의 거절에는 say 로 적는다).
@@ -101,9 +100,8 @@ export function RowToasts({ reopen, children }: { reopen: string; children?: Rea
   }, []);
 
   // 잘된 결과 한 줄은 잠시 뒤 스스로 사라진다(다른 완료 안내와 같은 규칙). 오류와 꼭 볼 안내는 닫을 때까지 남는다.
-  // 링크가 가리키는 줄이 아직 화면에 없으면(새 내용을 받는 중) 재지 않는다: 줄이 나타난 때부터 온전히 보인다
   const [box, setBox] = useState<HTMLDivElement | null>(null);
-  useNoticeLife(box, toast.ok ? toast.msg : "", toast, () => hush(), () => !!toast.href && !rowAt(toast.href));
+  useNoticeLife(box, toast.ok ? toast.msg : "", toast, () => hush());
 
   const line = toast.quiet ? "" : toast.msg;
   return (
@@ -114,7 +112,6 @@ export function RowToasts({ reopen, children }: { reopen: string; children?: Rea
           <div ref={setBox} className={`row-toast flash ${toast.ok || !line ? "msg" : "error"}`} role={toast.ok || !line ? undefined : "alert"}>
             <span>
               {line}
-              {line && toast.href && <> <a href={toast.href}>복사한 항목 보기</a></>}
               {toast.notes.map((n) => <span key={n} className="row-toast-note">{n}</span>)}
             </span>
             <button type="button" className="row-toast-x" onClick={() => set({ toast: NO_TOAST })} aria-label="안내 닫기">×</button>

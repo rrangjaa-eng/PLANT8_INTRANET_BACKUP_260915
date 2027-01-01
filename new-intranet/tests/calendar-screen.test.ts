@@ -13,7 +13,8 @@ vi.mock("@/lib/settings", async (orig) => {
   return { ...(await orig<typeof import("@/lib/settings")>()), getSettings: async () => ({ ...DEFAULTS, leaveOn: true }) };
 });
 
-import { CalendarTab } from "@/app/(app)/inbox/calendar";
+import { CalendarTab, legendOf } from "@/app/(app)/inbox/calendar";
+import type { CalItem } from "@/lib/repo/calendar";
 import { exec, pool } from "@/lib/db";
 import type { Member } from "@/lib/roles";
 import { applySchema } from "@/lib/schema";
@@ -88,8 +89,29 @@ describe("휴대폰 날짜별 목록", () => {
     expect(["2031-07-01", "2031-07-02", "2031-07-03"].map(dot)).toEqual(["cal-leave cal-wait cal-dot", "cal-leave cal-dot", "cal-home cal-wait cal-dot"]);
     expect(line(s, "2031-07-01", "시험가").replace(/<span class="sr">[^<]*<\/span>/g, "")).not.toContain("승인 전");
     const css = readFileSync("src/app/globals.css", "utf8");
-    expect(css).toMatch(/\.cal-dot\.cal-leave \{ background: var\(--ok-text\); \}/);
-    expect(css).toMatch(/\.cal-dot\.cal-home \{ background: var\(--home-text\); \}/);
-    expect(css).toMatch(/\.cal-dot\.cal-wait \{ background: var\(--surface\); border: 1px dashed currentColor; \}/);
+    expect(css).toMatch(/\.cal-dot \{[^}]*background: var\(--mark\); \}/);
+    expect(css).toMatch(/^:is\(\.cal-ev, \.cal-ev\.at, \.cal-dot\)\.cal-wait \{ background: var\(--surface\); border: 1px dashed currentColor;/m);
+  });
+});
+
+describe("색 안내(01-01 사용자 결정)", () => {
+  const item = (o: Partial<CalItem>): CalItem => ({ key: "k", kind: "일정", title: "가", start: "2031-06-10", end: "2031-06-10", time: "", team: "", dim: false, open: null, ...o });
+  const names = (l: CalItem[]) => { const { teams, kinds } = legendOf(["기획1팀", "기획2팀"], l); return [teams, kinds].map((x) => x.map(([, n]) => n)); };
+  it("그려진 종류만 적고, 팀 색이 있으면 행사 대신 팀 이름을 적는다", () => {
+    expect(names([])).toEqual([[], []]);
+    expect(names([item({ kind: "재택" }), item({ kind: "연차", wait: true }), item({ kind: "행사" })])).toEqual([[], ["행사", "연차·휴가", "재택"]]);
+    expect(names([item({ kind: "행사", dim: true })])).toEqual([[], ["다른 팀"]]);
+    expect(names([item({ kind: "연차", paper: 1 })])).toEqual([[], []]);
+    expect(names([item({ kind: "행사", hue: "기획2팀" }), item({ hue: "기획1팀" }), item({ kind: "공지" })])).toEqual([["기획1팀", "기획2팀"], ["추가 일정", "공지"]]);
+    expect(legendOf(["기획1팀", "기획2팀"], [item({ kind: "행사", hue: "기획2팀" })]).teams).toEqual([["cal-pro cal-t2", "기획2팀"]]);
+  });
+  it("월별은 PC 위 줄과 휴대폰 달력 아래에 같은 안내가 나오고, 번호는 행사명과 따로 나뉜다", async (t) => {
+    if (!up) return t.skip();
+    await add("[31001] __t번호", "2031-11-05");
+    const html = await show(a, { ym: "2031-11" }), [bar, under] = ["cal-key", "cal-key cal-under"].map((c) => html.split(`<span class="${c}">`)[1]?.match(/^(?:<span>[\s\S]*?<\/span>)+/)?.[0]);
+    expect(bar).toContain('<i class="cal-add"></i>추가 일정');
+    expect(under).toBe(bar);
+    expect(html).toMatch(/<span class="no">\[31001\] <\/span><span class="nm">__t번호<\/span>/);
+    expect(await show(a, { ym: "2031-11", view: "week", d: "2031-11-05" })).not.toContain("cal-key cal-under");
   });
 });

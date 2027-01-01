@@ -38,19 +38,17 @@ describe("화면", () => {
     expect(css).not.toContain(`--team-${TEAM_TONES + 1}:`);
   });
   it("막대·색 안내·휴대폰 목록이 모두 팀 색을 쓰고, 추가한 일정은 휴대폰 목록에도 색과 이름이 있다", () => {
-    expect(page).toContain("export const tintOf = (teams: Parameters<typeof teamTone>[0], e: CalItem) => (e.hue ? `${look(e)} cal-team cal-t${teamTone(teams, e.hue)}` : look(e));");
+    expect(page).toContain("export const tintOf = (teams: Parameters<typeof teamTone>[0], e: CalItem) => (e.hue ? `${look(e)} cal-t${teamTone(teams, e.hue)}` : look(e));");
     expect(page).toContain("className: `cal-ev ${tint(e)} ${at.className}`");
-    expect(page).toContain("<i className={`cal-pro cal-team cal-t${teamTone(teams, t)}`} />{t}");
     expect(page).toContain('{(e.hue || look(e) === "cal-add" || isLeave(e)) && <i className={`${tint(e)} cal-dot`} />}');
     expect(page).toContain('export const stateOf = (e: CalItem) => (e.wait ? "승인 전" : e.kind === "일정" ? "추가 일정" : "");');
     expect(page.match(/stateOf\(e\)/g)?.length).toBeGreaterThanOrEqual(3); // 막대·도움말·목록: 색을 못 보는 사람에게도 종류를 알린다
-    for (const rule of [".cal-pro.cal-team { background: var(--team); color: var(--team-on); }", ".cal-ev.cal-pro.cal-team { background: var(--team-edge); }", ".cal-dot.cal-pro.cal-team { background: var(--team-edge); }"]) expect(css).toContain(rule);
+    for (const rule of [".cal-pro { background: var(--team); color: var(--team-on); }", "--mark: color-mix(in srgb, var(--team-on) 55%, var(--team));"]) expect(css).toContain(rule);
   });
-  it("추가한 일정은 어디서나 흰 바탕에 선과 글자만 색이다: 관리팀·대표에게는 팀 색, 기획팀에게는 행사 색", () => {
+  it("추가한 일정은 어디서나 흰 바탕에 선과 글자만 색이다: 관리팀·대표에게는 팀 색, 기획팀에게는 행사 색(첫 팀 색)", () => {
     expect(css).toContain(".cal-ev.cal-add, .cal-ev.at.cal-add, .cal-key .cal-add, .cal-dot.cal-add { background: var(--surface); border: 1px solid currentColor; }");
-    for (const rule of [".cal-add { color: var(--act); }", ".cal-add.cal-team { color: var(--team-line); }", ".cal-ev.cal-add .t { color: inherit; }"]) expect(css).toContain(rule);
+    for (const rule of [".cal-add { color: var(--team-line); }", ".cal-ev:is(.cal-pro, .cal-add, .cal-wait, .cal-plan) .t { color: inherit; }"]) expect(css).toContain(rule);
     expect(css.match(/^[^\n/]*\.cal-add[^\n]*\{[^}]*(background|border)[a-z-]*: /gm)).toHaveLength(1); // 바탕과 선을 정하는 곳은 한 줄뿐: 휴대폰만 다르게 채우거나 선을 없애지 않는다
-    expect(css).toContain(".cal-ev.cal-note { background: var(--note-bar); }"); // 휴대폰의 가는 막대: 공지는 채우고 추가 일정은 선만
   });
   it("위 줄은 색 안내만 줄어들고(「일정 추가」와 겹치지 않게), 좁은 창에서는 색 안내를 다음 줄로 내린다", () => {
     expect(css).toMatch(/@media screen \{ \.cal-bar > \* \{ flex: none; \} \.cal-bar h2 \{ white-space: nowrap; \} \.cal-bar > \.cal-key \{ flex: 0 1 auto; min-width: 0; \} \.cal-key \.teams \{ flex: 1 1 0; min-width: 0; [^}]*overflow: hidden; \} \}/);
@@ -63,6 +61,21 @@ describe("화면", () => {
     const part = Number(/--team-line: color-mix\(in srgb, var\(--team-on\) (\d+)%, var\(--team\)\)/.exec(css)![1]) / 100;
     const mix = (a: string, b: string) => `#${[1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * part + parseInt(b.slice(i, i + 2), 16) * (1 - part)).toString(16).padStart(2, "0")).join("")}`;
     for (const n of TONES.map((t) => `--team-${t}`)) expect(ratio(mix(hex(`${n}-on`), hex(n)), hex("--surface")), n).toBeGreaterThan(4.5);
-    expect(ratio(hex("--act"), hex("--surface"))).toBeGreaterThan(4.5);
+  });
+  it("팀 색은 한 벌이다: 기획팀의 행사도, 휴대폰의 막대와 네모도 같은 이름값에서 나온다(01-01 사용자 결정)", () => {
+    expect(css).toMatch(/^\.cal-pro, \.cal-add \{ --team: var\(--team-1\); --team-on: var\(--team-1-on\);/m);
+    expect([hex("--team-1"), hex("--team-1-on"), hex("--team-2")]).toEqual(["#c9f1e1", "#02473a", "#cfe5f7"]);
+    for (const t of TONES) expect(css.match(new RegExp(`var\\(--team-${t}\\)`, "g")), t).toHaveLength(t === "1" ? 2 : 1); // 쓰는 곳은 번호 클래스 하나(첫 색은 기본값까지)
+    expect(css).not.toMatch(/\.cal-(ev|dot)\.cal-(pro|note|dim|leave|home)[^{]*\{[^}]*background/); // 막대·네모마다 종류의 색을 다시 적지 않는다
+    expect(css).not.toMatch(/^\s*\.cal-(?:ev|pro|t\w)\b[^{]*\{[^}]*border-left/m); // 왼쪽 세로 띠 없음
+  });
+  it("막대의 글은 한 줄이고, 좁으면 행사명만 줄어 번호는 숨지 않는다", () => {
+    expect(page).toContain('{code && <span className="no">[{code}] </span>}<span className="nm">{rest}</span>');
+    expect(css).toMatch(/^\.cal-ev \{[^}]*overflow: hidden; white-space: nowrap;/m);
+    expect(css).toContain(".cal-ev > * { flex: none; }");
+    expect(css).toContain(".cal-ev .nm { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }");
+    const hid = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)].filter((m) => /\.cal-[^{]*\.no\b(?!-)/.test(m[1]) && /display: none|visibility|overflow|flex/.test(m[2])).map((m) => m[1].trim());
+    expect(hid).toEqual([]);
+    expect(css).toMatch(/@container cal-ev \(width <= 230px\) \{ \.cal-ev :is\(\.t, \.no, \.tm\) \{[^}]*font-size: var\(--f-sub\)/);
   });
 });

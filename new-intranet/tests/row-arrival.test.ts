@@ -1,4 +1,4 @@
-/** 「복사한 항목 보기」: 줄이 아직 화면에 없을 때 눌러도, 새 내용을 받아 줄이 생기면 그리로 간다 (components/rowArrival) */
+/** 항목 링크(#자리): 줄이 아직 화면에 없을 때 눌러도, 새 내용을 받아 줄이 생기면 그리로 간다 (components/rowArrival) */
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetRow, goRow, rowsChanged } from "@/components/rowArrival";
@@ -46,10 +46,10 @@ describe("항목 줄로 옮겨 가기", () => {
     rowsChanged();
     expect(rows["line-2"].scrollIntoView).toHaveBeenCalledTimes(1);
   });
-  it("숨었던 줄이 보이게 된 때도 알린다. 복사한 항목은 검색 조건에 맞지 않아도 보인다", () => {
+  it("숨었던 줄이 보이게 된 때도 알린다. 이미 등록된 것으로 확인된 항목은 검색 조건에 맞지 않아도 보인다", () => {
     const src = (f: string) => readFileSync(`src/components/${f}.tsx`, "utf8");
     expect(src("LineCells")).toMatch(/useEffect\(\(\) => \{ if \(!off\) rowsChanged\(\); \}, \[off\]\)/);
-    expect(src("LineOrder")).toMatch(/done: \(r\) => \{[^}]*show\(r\.num\)/);
+    expect(src("NewLineRows")).toContain("if (r.line) show(r.line);");
   });
   it("기다리는 사이 다른 칸에 적고 있으면 커서와 화면을 두고 줄만 칠한다", () => {
     goRow("#line-2");

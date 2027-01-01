@@ -1,4 +1,4 @@
-import { showDates } from "./dates";
+import { projectDateText } from "./dates";
 import { rateText } from "./rules";
 
 /**
@@ -11,7 +11,7 @@ export function reportInfo(p: { project_name: string | null; client_kor: string 
   return [
     { label: "행사명", value: p.project_name ?? "" },
     { label: "클라이언트", value: p.client_kor ?? "" },
-    { label: "행사일", value: showDates(p.project_date) },
+    { label: "행사일", value: projectDateText(p.project_date) },
     { label: "장소", value: p.project_place ?? "" },
     { label: "규모", value: p.project_target ?? "" },
   ];

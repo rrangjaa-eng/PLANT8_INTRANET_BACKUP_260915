@@ -1,5 +1,5 @@
 /**
- * 삭제: 확인창에 알린 것, 확인한 지문, 실제로 지우는 것, 변경 기록이 모두 같은가. 그리고 삭제·복사가 항목을 번호 순으로 잠그는가.
+ * 삭제: 확인창에 알린 것, 확인한 지문, 실제로 지우는 것, 변경 기록이 모두 같은가. 그리고 삭제·순서 옮기기가 항목을 번호 순으로 잠그는가.
  * 화면의 서버 동작을 그대로 불러 본다(로그인·화면 이동은 시험용으로 바꿔 끼운다). 로컬 DB에 닿지 않으면 건너뛴다.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -135,13 +135,13 @@ afterAll(async () => {
 });
 
 describe("항목을 잠그는 차례", () => {
-  for (const what of ["복사", "삭제"] as const)
-    it(`항목 ${what}는 앞 번호 항목을 기다리는 동안 그 항목을 먼저 쥐고 있지 않는다(페이먼트 저장과 서로 기다리지 않게)`, async (ctx) => {
+  for (const what of ["순서 옮기기", "삭제"] as const)
+    it(`항목 ${what}: 앞 번호 항목을 기다리는 동안 그 항목을 먼저 쥐고 있지 않는다(페이먼트 저장과 서로 기다리지 않게)`, async (ctx) => {
       if (!up) return ctx.skip();
       const [a, b] = [await line("앞"), await line("뒤")];
       const release = await other("SELECT num FROM QUOTATION_LINE WHERE num = ? FOR UPDATE", [a]);
-      const { copyLine } = await import("@/app/(app)/projects/lineActions");
-      const done = what === "복사" ? copyLine({ pro_num: pro, num: b, once: crypto.randomUUID() }) : removeLine(b);
+      const { moveLine } = await import("@/app/(app)/projects/lineActions");
+      const done = what === "순서 옮기기" ? moveLine({ pro_num: pro, num: b, by: -1, beside: a, to: 1 }) : removeLine(b);
       try {
         await wait(400);
         // 기다리는 중이어야 하고(아직 끝나지 않음), 뒤 번호는 비어 있어야 한다
@@ -151,7 +151,7 @@ describe("항목을 잠그는 차례", () => {
         await release();
         await done;
       }
-      expect((await listLines(pro)).map((l) => l.cate2_name)).toEqual(what === "복사" ? ["앞", "뒤", "뒤"] : ["앞"]);
+      expect((await listLines(pro)).map((l) => l.cate2_name)).toEqual(what === "순서 옮기기" ? ["뒤", "앞"] : ["앞"]);
     });
 });
 

@@ -1,3 +1,4 @@
+import { EventName } from "@/components/EventName";
 import { EmptyActs } from "@/components/EmptyList";
 import { ListCols } from "@/components/ListCols";
 import Link from "next/link";
@@ -13,7 +14,7 @@ import { Flash } from "@/components/Flash";
 import { SteadyBody } from "@/components/SteadyBody";
 import { carryDecide } from "../carryActions";
 import { ActionForm } from "@/components/ActionForm";
-import { SortTh, type SortCtx } from "@/components/SortTh";
+import { SortHead, SortTh, type SortCtx } from "@/components/SortTh";
 import { looseHas, parseSort, sortList, sortParams, type SortValue } from "@/lib/sort";
 import { FilterFold } from "@/components/FilterFold";
 
@@ -106,23 +107,23 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
       <div className="tbl-wrap m-cards m-carry">
         <table className="cols-carry">
           <ListCols of="carry" />
-          <thead>
+          <SortHead ctx={sc}>
             <tr>
-              <SortTh k="code" ctx={sc} rowSpan={2}>번호</SortTh><SortTh k="name" ctx={sc} rowSpan={2} className="l">행사명</SortTh><SortTh k="date" ctx={sc} rowSpan={2}>행사일</SortTh><SortTh k="expect" ctx={sc} rowSpan={2} className="gold n">견적금액</SortTh>
-              <th colSpan={2} className="grp">계산서</th><SortTh k="reason" ctx={sc} rowSpan={2}>이월 사유</SortTh><SortTh k="advance" ctx={sc} rowSpan={2} className="gold n">이월하면 선수금</SortTh><th rowSpan={2} className="l">확인</th>
+              <SortTh k="code" ctx={sc} rowSpan={2}>번호</SortTh><SortTh k="name" ctx={sc} rowSpan={2} className="l">행사명</SortTh><SortTh k="date" ctx={sc} rowSpan={2}>행사일</SortTh><SortTh k="expect" ctx={sc} rowSpan={2} className="n">견적금액</SortTh>
+              <th colSpan={2} className="grp">계산서</th><SortTh k="reason" ctx={sc} rowSpan={2} className="l">이월 사유</SortTh><SortTh k="advance" ctx={sc} rowSpan={2} className="n">이월하면 선수금</SortTh><th rowSpan={2} className="l">확인</th>
             </tr>
             <tr><SortTh k="issued" ctx={sc} className="n"><span className="sr grp-of">계산서 </span>발행</SortTh><SortTh k="left" ctx={sc} className="n">미발행 잔액</SortTh></tr>
-          </thead>
+          </SortHead>
           <SteadyBody sig={list.map((x) => `${x.r.pro_num}${x.state}`).join()}>
             {list.map((x) => (
               <tr key={x.r.pro_num} className={x.state === "wait" ? undefined : "done"}>
                 <td className="nowrap code m-no">{x.code || "-"}</td>
-                <td className="wrap name m-title"><Link href={`/projects/${x.r.pro_num}/edit`}>{shownName(x.r.project_name)}</Link></td>
+                <td className="wrap name m-title"><Link href={`/projects/${x.r.pro_num}/edit`}><EventName name={x.r.project_name} /></Link></td>
                 <td className="dates m-date">{projectDateLines(x.r.project_date).map((d, i) => <span key={i}>{d}</span>)}</td>
                 <td className="n" data-l="견적금액">{won(x.expect)}</td>
                 <td className="n" data-l="계산서 발행">{won(x.total)}</td>
-                <td className="n" data-l="미발행 잔액">{won(Math.max(0, x.left))}</td>
-                <td data-l="이월 사유">{x.reason || "-"}</td>
+                <td className="n k" data-l="미발행 잔액">{won(Math.max(0, x.left))}</td>
+                <td className="l" data-l="이월 사유">{x.reason || "-"}</td>
                 <td className="n" data-l="이월하면 선수금">{won(x.advance)}</td>
                 <td className="row-actions m-acts">
                   {x.state === "wait" && (

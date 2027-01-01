@@ -35,18 +35,19 @@ function onWhite(at: Box, w: number, d: Uint8Array, dark: (i: number) => number)
 
 /** 그림을 푸는 동안 메모리를 많이 쓰므로 한 번에 하나씩만 처리한다 */
 let last: Promise<unknown> = Promise.resolve();
-export function trimLogo(sent: Buffer, mime: FileMime) {
-  const mine = last.then(() => trim(sent, mime));
+export function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const mine = last.then(work);
   last = mine.catch(() => {});
   return mine;
 }
+export const trimLogo = (sent: Buffer, mime: FileMime) => inTurn(() => trim(sent, mime));
 
 /**
  * 투명한 여백을 자르고, 흰 바탕이면 흰 여백도 자른다. 색이 있는 바탕은 로고의 일부로 보고 자르지 않는다.
  * 자를 것이 없으면 받은 파일 그대로. 열리지 않거나 아무것도 그려지지 않은 그림은 안내 문구
  */
 async function trim(sent: Buffer, mime: FileMime): Promise<{ img: Buffer; w: number; h: number } | string> {
-  // 로고를 내줄 때(/logo)는 쓰지 않는 큰 부품이라 업로드할 때만 불러온다. 부품을 불러오지 못한 것은 파일 탓이 아니므로 try 밖에 둔다
+  // 큰 부품이라 로고를 업로드할 때와 밝은 로고를 만들 때(logoLight.ts)만 불러온다. 부품을 불러오지 못한 것은 파일 탓이 아니므로 try 밖에 둔다
   const sharp = (await import("sharp")).default;
   // 풀어 둔 그림을 쌓아 두지 않고 한 줄로만 처리해 메모리를 아낀다
   sharp.cache(false);

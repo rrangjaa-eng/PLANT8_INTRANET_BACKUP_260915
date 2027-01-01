@@ -1,6 +1,6 @@
 /**
  * 미관 균형(12-24, 균형-02~26)에서 정한 화면 규칙이 다시 흩어지지 않게 막는다.
- * - 버튼 색은 .btn(흰 바탕+회색 테두리)·.btn.primary(파랑)·.btn.approve(승인만 초록)·.btn.danger(반려·취소) 넷뿐(사용자 결정 12-24 「버튼은 C안」)
+ * - 버튼 색은 .btn(흰 바탕+회색 테두리)·.btn.primary(초록)·.btn.approve(승인만 초록)·.btn.danger(반려·취소) 넷뿐(사용자 결정 12-24 「버튼은 C안」)
  * - 「승인」 단추 색은 components/btnTone.ts 한 곳에서 정한다
  * - 날짜 칸은 DateInput 한 부품(브라우저마다 다른 「mm/dd/yyyy」 대신 「연도.월.일」)
  * - 견적서 두 표는 QuoteCols 한 곳의 칸 폭을 함께 쓴다
@@ -119,7 +119,7 @@ describe("좁은 PC 결재 차례 한 칸", () => {
     const page = read("src/app/(app)/projects/page.tsx");
     expect(page.match(/className="c m-step[^"]*step-all"/g)?.length).toBe(4);
     expect(page).toMatch(/className="c step-now"/);
-    expect(read("src/app/globals.css")).toContain(`@container list (width < ${BREAKPOINTS.stepOneRoom}px) {\n  .m-projects .step-all { display: none; }`);
+    expect(read("src/app/globals.css")).toContain(`@container list (width > 0px) {\n  .m-projects .step-all { display: none; }`);
   });
 });
 

@@ -1,7 +1,7 @@
 import { CARD_MASTER_SORT, CARD_MASTER_VER, cardUseCounts, getCard, listCards } from "@/lib/repo/masters";
 import { FieldName } from "@/components/FieldName";
 import { verOf } from "@/lib/action";
-import { SortTh, type SortCtx } from "@/components/SortTh";
+import { SortHead, SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
 import { requireMgmt } from "@/lib/session";
@@ -54,11 +54,11 @@ export default async function CardMasterPage({ searchParams }: { searchParams: P
       </div>}
       <div className="tbl-wrap m-cards">
         <table>
-          <thead><tr><th>번호</th><SortTh k="name" ctx={sc}>카드명</SortTh><SortTh k="num" ctx={sc}>카드번호</SortTh><SortTh k="stopped" ctx={sc}>상태</SortTh><th className="l">관리</th></tr></thead>
+          <SortHead ctx={sc}><tr><th>번호</th><SortTh k="name" ctx={sc} className="l">카드명</SortTh><SortTh k="num" ctx={sc}>카드번호</SortTh><SortTh k="stopped" ctx={sc}>상태</SortTh><th className="l">관리</th></tr></SortHead>
           <tbody>
             {list.map((c, i) => (
               <tr key={c.num}>
-                <td className="m-no" data-l="번호">{i + 1}</td><td className="m-title">{c.card_name}</td><td data-l="카드번호">{c.card_num}</td>
+                <td className="m-no" data-l="번호">{i + 1}</td><td className="l m-title">{c.card_name}</td><td className="k" data-l="카드번호">{c.card_num}</td>
                 <td className="m-date">{c.stopped ? <span className="muted">사용 중지</span> : "사용 중"}</td>
                 <td className="row-actions m-acts">
                   <a className="btn mini" href={"/cards/master" + qs({ ...keep, edit: c.num })} aria-label={`${c.card_name ?? ""} 수정`}>수정</a>
