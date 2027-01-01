@@ -9,6 +9,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({}), usePathname: () => "/
 
 import { PayLeadCells, PayMoneyCell } from "@/components/PayCells";
 import { ProjectApprove, ProjectCancel } from "@/components/ProjectApprove";
+import { RequestBar } from "@/components/RequestBar";
 import { ReasonPick } from "@/components/ReasonPick";
 import { TaxMoney } from "@/components/TaxMoney";
 import { nextOf } from "@/lib/afterSave";
@@ -60,7 +61,7 @@ describe("사유 창", () => {
 });
 
 describe("프로젝트 승인요청 창", () => {
-  const p = { pro_num: 1, project_name: "가", po_number: "", round: 1 }, o = { p, a: "manager", seen: "", back: "/", reasons: [] };
+  const p = { pro_num: 1, project_name: "가", po_number: "", round: 1 }, o = { p, a: "manager", seen: "", back: "/", reasons: [], poReasons: [] };
   const sums = { lines: 3, expect: 9000000, execute: 8000000, noExec: 2, noPay: 0 };
   it("견적·실행·수익률과 남은 건수를 보인다. 0건은 적지 않는다", () => {
     const h = html(ProjectApprove, { ...o, sums });
@@ -73,9 +74,13 @@ describe("프로젝트 승인요청 창", () => {
     expect(h).toContain('href="/projects/1/quotation"');
     expect(h).not.toContain("<form");
   });
-  it("PO 없음 사유는 목록을 주면 고르고, 안 주면 직접 적는다", () => {
+  it("PO 없음 사유는 어느 화면에서나 목록에서 고른다", () => {
     expect(html(ProjectApprove, { ...o, poReasons: ["발주서 추후 발행"] })).toMatch(/<select name="po_reason_pick" required="">.*발주서 추후 발행.*name="po_reason_more"/);
-    expect(html(ProjectApprove, o)).toMatch(/<input[^>]*required=""[^>]*name="po_reason"/);
+  });
+  it("견적서·실행가 화면의 승인요청도 목록과 같은 숫자와 PO 사유를 보인다", () => {
+    const h = html(RequestBar, { r: { ask: { round: 1, seen: "", proxy: false, off: false, sums } }, p, back: "/", st: { projectRejectReasons: [], poReasons: ["발주서 추후 발행"] } });
+    expect(h).toContain("수익률 11.11%");
+    expect(h).toContain("발주서 추후 발행");
   });
   it("「요청 취소」는 아무도 승인하지 않은 내 요청에만 보인다", () => {
     const me = { neo_id: "w1", neo_name: "가", neo_team: "기획실", neo_subteam: "1팀", neo_manager: "" };

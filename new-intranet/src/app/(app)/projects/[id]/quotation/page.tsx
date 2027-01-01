@@ -119,7 +119,7 @@ async function quotationView(me: Member, id: number, q: Record<string, string>, 
           <tfoot><tr className="total"><td colSpan={5}>합계</td><td className="n" data-l="견적가">{won(sum)}</td><td /><td /></tr></tfoot>
         </table>
       </div>
-      <RequestBar r={request} p={p} back={`/projects/${p.pro_num}/quotation`} reasons={st.rejectReasons} />
+      <RequestBar r={request} p={p} back={`/projects/${p.pro_num}/quotation`} st={st} />
     </div>
   );
 }

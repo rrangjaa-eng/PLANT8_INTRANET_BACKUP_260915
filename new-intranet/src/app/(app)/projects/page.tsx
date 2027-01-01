@@ -196,7 +196,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
               const btn = (...as: ProjectAction[]) => {
                 const show = as.filter((a) => acts.includes(a));
                 /* 인쇄에는 단추가 빠지므로 지금 상태를 글자로 */
-                return show.length ? <><div className="row-actions tight">{show.map((a) => <ProjectApprove key={a} p={p} a={a} seen={seen.get(p.pro_num) ?? ""} back={back} reasons={st.projectRejectReasons} poReasons={st.poReasons} sums={sums.get(p.pro_num)} proxy={a === "manager" && proxy} off={a === "manager" && noLeader} />)}</div><span className="printonly">{show.includes("manager") ? "요청 전" : show.includes("ceoCancel") ? "승인" : "대기"}</span></> : null;
+                return show.length ? <><div className="row-actions tight">{show.map((a) => <ProjectApprove key={a} p={p} a={a} seen={seen.get(p.pro_num) ?? ""} back={back} reasons={st.projectRejectReasons} poReasons={st.poReasons} sums={sums.get(p.pro_num) ?? null} proxy={a === "manager" && proxy} off={a === "manager" && noLeader} />)}</div><span className="printonly">{show.includes("manager") ? "요청 전" : show.includes("ceoCancel") ? "승인" : "대기"}</span></> : null;
               };
               /* 반려되어 돌아왔으면 담당자 칸에 누가 왜 돌려보냈는지 */
               const returned = projectReturned(p) ? <Why className="chip danger" text={`${p.last_actor ?? ""} · ${p.last_reason ?? ""}`}>{PROJECT_REJECT_LABEL[p.last_action as ProjectRejectAction]}</Why> : null;

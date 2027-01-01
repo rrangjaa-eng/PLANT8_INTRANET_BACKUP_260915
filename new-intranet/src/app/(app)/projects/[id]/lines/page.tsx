@@ -351,7 +351,7 @@ async function linesView(me: Member, id: number, q: Record<string, string>, st: 
           <Link className="btn" href={`/cards?event_num=${p.pro_num}`}>등록된 법인카드</Link>
         </div>
       </div>
-      <RequestBar r={request} p={p} back={back} reasons={st.rejectReasons} />
+      <RequestBar r={request} p={p} back={back} st={st} />
 
       {all.filter((l) => lineEditable(l, p, null) && !payOf.has(l.num)).map((l) => (
         <ActionForm key={l.num} id={`del-${l.num}`} ver={verOf(l, LINE_DELETE_VER)} action={removeLine} hidden data-nokeep data-drops={`line:${l.num}`}>

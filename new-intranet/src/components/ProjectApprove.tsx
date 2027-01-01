@@ -11,7 +11,6 @@ import type { Member } from "@/lib/roles";
 import { ActionForm } from "./ActionForm";
 import { projectTone } from "./btnTone";
 import { ConfirmButton } from "./Confirm";
-import { FieldName } from "./FieldName";
 import { ReasonPick } from "./ReasonPick";
 import { RejectBox } from "./RejectBox";
 
@@ -29,13 +28,13 @@ const sumsText = (s: RequestSums): string[] => [
 /**
  * 프로젝트 승인요청·승인·반려 단추 하나. 프로젝트 목록과 결재 대기가 이 부품으로만 그린다. 반려·승인 취소는 페이먼트 반려처럼 사유를 골라야 보낼 수 있다.
  * PO 번호가 없는 프로젝트의 승인요청은 그 사유를 적는 창을 연다(사용자 결정 2026-12-31). 적었는지는 저장하는 함수가 다시 본다(setProjectFlag).
- * sums: 승인요청 창에 보일 숫자. 견적 항목이 없으면 승인요청 대신 견적서로 보낸다(서버도 막는다). poReasons: PO 없음 사유 목록(없으면 직접 적는 칸만)
+ * sums: 승인요청 창에 보일 숫자. 견적 항목이 없으면 승인요청 대신 견적서로 보낸다(서버도 막는다). poReasons: PO 없음 사유 목록. 둘 다 빠뜨릴 수 없게 꼭 받는다(견적서·실행가 화면만 숫자 없이 옛 사유 칸을 그리던 것). 승인·반려만 그리는 곳은 sums 에 null
  * full: 단추에 「팀장 승인」처럼 온전한 이름을 쓴다(완료보고서). 목록 칸에서는 칸 머리가 말해 주므로 짧게 쓴다
  * seen: 승인 단추가 보낼 「본 내용」 지문(repo/projects.projectSeen). proxy: 등록자가 요청할 수 없어 대신 요청하는 것
  */
 export function ProjectApprove({ p, a, seen, back, reasons, proxy, off, sums, poReasons, full }: {
   p: Shown & { po_number: string | null }; a: ProjectAction; seen: string; back: string; reasons: readonly string[]; proxy?: boolean; /** 지금 보낼 수 없음(팀장이 없는 팀의 승인요청) */ off?: boolean;
-  sums?: RequestSums; poReasons?: readonly string[]; full?: boolean;
+  sums: RequestSums | null; poReasons: readonly string[]; full?: boolean;
 }) {
   const label = PROJECT_ACTION_LABEL[a], name = (p.project_name ?? "").trim();
   const what = `「${name}」${josa(name, "을를")} `;
@@ -71,9 +70,7 @@ export function ProjectApprove({ p, a, seen, back, reasons, proxy, off, sums, po
           <input type="hidden" name="_seen" value={seen} />
           <p className="reject-what">{name}</p>
           {info.map((x) => <p key={x}>{x}</p>)}
-          {poReasons
-            ? <ReasonPick name={PO_REASON_AT.pick} textName={PO_REASON_AT.typed} moreName={PO_REASON_AT.more} options={poReasons} required label={PO_REASON} textLabel="사유 직접 입력" maxLength={1000} />
-            : <label><FieldName req>{PO_REASON}</FieldName><input name="po_reason" required maxLength={1000} /></label>}
+          <ReasonPick name={PO_REASON_AT.pick} textName={PO_REASON_AT.typed} moreName={PO_REASON_AT.more} options={poReasons} required label={PO_REASON} textLabel="사유 직접 입력" maxLength={1000} />
           <button className="btn small primary" type="submit">{proxy ? "대신 승인요청" : label}</button>
         </ActionForm>
       </RejectBox>

@@ -24,7 +24,7 @@ import { isFreeCate2 } from "@/lib/cateRules";
 import type { Member } from "@/lib/roles";
 import { getLine, LINE_VER, listLines } from "@/lib/repo/lines";
 import { pickableCates } from "@/lib/repo/masters";
-import { getProject } from "@/lib/repo/projects";
+import { getProject, requestSums } from "@/lib/repo/projects";
 import { requestInfo } from "@/lib/repo/returned";
 import { LINE_STATUS } from "@/lib/rules";
 import { verOf } from "@/lib/ver";
@@ -123,5 +123,12 @@ describe("반려된 프로젝트의 사유", () => {
   it("승인요청할 수 없는 사람에게는 승인요청 단추를 주지 않는다", async (ctx) => {
     if (!up) return ctx.skip();
     expect((await info({ ...owner, neo_id: `${T}_x`, neo_subteam: "다른팀" })).ask).toBeNull();
+  });
+  it("승인요청 단추에 그 프로젝트의 숫자를 함께 준다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await exec("UPDATE fone_project SET confirm_manager = 'N' WHERE pro_num = ?", [pro]);
+    const ask = (await info()).ask!;
+    expect(ask.sums).toEqual((await requestSums([pro])).get(pro));
+    expect(ask.off).toBe(!ask.sums!.lines); // 견적 항목이 없으면 누를 수 없다
   });
 });

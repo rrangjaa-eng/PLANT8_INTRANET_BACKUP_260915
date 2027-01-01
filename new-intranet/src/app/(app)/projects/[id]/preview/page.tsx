@@ -77,7 +77,7 @@ async function previewView(me: Member, id: number, q: Record<string, string>, st
       </div>
       {turn && acts.length > 0 && (
         <div className="row-actions noprint">
-          {acts.map((a) => <ProjectApprove key={a} p={turn} a={a} seen={seen} back={`/projects/${p.pro_num}/preview`} reasons={st.projectRejectReasons} full />)}
+          {acts.map((a) => <ProjectApprove key={a} p={turn} a={a} seen={seen} back={`/projects/${p.pro_num}/preview`} reasons={st.projectRejectReasons} sums={null} poReasons={st.poReasons} full />)}
         </div>
       )}
       <table className="m-lines done-report">

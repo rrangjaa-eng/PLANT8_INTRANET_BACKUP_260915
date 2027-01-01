@@ -198,7 +198,7 @@ export function ProSection({ st, box, sc }: Sorted) {
                   <td className="nowrap name-cell" data-l="등록자">{writerOf(box, p)}</td>
                   <ProjectFigureCells f={{ invoice: billedTotalOf(p), reserve: Number(p.reserve_used), expect: Number(p.expect_total), execute: Number(p.execute_total) }} />
                   <td className="c m-step m-first print-drop"><PopLink kind="report" className="btn mini" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink></td>
-                  <td className="c step m-step"><div className="row-actions tight">{acts.map((a) => <ProjectApprove key={a} p={p} a={a} seen={seen} back={backOf(sc)} reasons={st.projectRejectReasons} />)}</div><span className="printonly">{byStep(acts)[0].name} 대기</span></td>
+                  <td className="c step m-step"><div className="row-actions tight">{acts.map((a) => <ProjectApprove key={a} p={p} a={a} seen={seen} back={backOf(sc)} reasons={st.projectRejectReasons} sums={null} poReasons={st.poReasons} />)}</div><span className="printonly">{byStep(acts)[0].name} 대기</span></td>
                 </tr>
               );
             })}
@@ -484,7 +484,7 @@ export function DraftProSection({ me, st, box }: Ctx) {
                 <td className="m-client"><b className="cl">{p.client_kor}</b></td>
                 <td className="dates m-date">{dateLines(p.project_date)}</td>
                 <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/lines`}><EventName name={p.project_name} /></Link><PoNone p={p} /></td>
-                <td className="c m-step m-first print-drop"><div className="row-actions tight"><ProjectApprove p={p} a="manager" seen={box.seen.get(p.pro_num) ?? ""} back={BACK} reasons={st.projectRejectReasons} sums={box.sums.get(p.pro_num)} poReasons={st.poReasons} off={!leaderOf(box.leaders, p.subteam)} /></div></td>
+                <td className="c m-step m-first print-drop"><div className="row-actions tight"><ProjectApprove p={p} a="manager" seen={box.seen.get(p.pro_num) ?? ""} back={BACK} reasons={st.projectRejectReasons} sums={box.sums.get(p.pro_num) ?? null} poReasons={st.poReasons} off={!leaderOf(box.leaders, p.subteam)} /></div></td>
               </tr>
             ))}
           </tbody>
@@ -553,7 +553,7 @@ export function GoneProSection({ st, box }: Pick<Ctx, "st" | "box">) {
                   <td className="nowrap name-cell" data-l="국 · 팀">{teamName(p.subteam) || "팀 없음"}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
                   <td className="nowrap name-cell" data-l="등록자">{writerOf(box, p)}</td>
                   <td className="c m-step m-first back-act" data-l="상태"><LeftChip back={back} /> {can
-                    ? <ProjectApprove p={p} a="manager" seen={box.seen.get(p.pro_num) ?? ""} back={BACK} reasons={st.projectRejectReasons} sums={box.sums.get(p.pro_num)} poReasons={st.poReasons} proxy />
+                    ? <ProjectApprove p={p} a="manager" seen={box.seen.get(p.pro_num) ?? ""} back={BACK} reasons={st.projectRejectReasons} sums={box.sums.get(p.pro_num) ?? null} poReasons={st.poReasons} proxy />
                     : <Link className="btn mini" href={`/projects/${p.pro_num}/lines`}>수정<span className="sr"> {shownName(p.project_name)}</span><LinkWait /></Link>}</td>
                   <td className="wrap m-full" data-l="사유">{back ? p.last_reason : null}</td>
                 </tr>

@@ -44,7 +44,7 @@ const box = {
   stuck: { list: [pro], total: 130 }, stuckPays: { list: [pay], total: 130 },
 };
 const html = (S: (c: never) => ReactElement | null, sort?: { key: string; dir: "asc" }, more: object = {}) =>
-  renderToStaticMarkup(createElement(S as never, { me, st: { taxRules: [], rejectReasons: ["사유"], projectRejectReasons: ["프로젝트 사유"] }, box, sc: { base: "/inbox", params: {}, sort }, ...more } as never));
+  renderToStaticMarkup(createElement(S as never, { me, st: { taxRules: [], rejectReasons: ["사유"], poReasons: [], projectRejectReasons: ["프로젝트 사유"] }, box, sc: { base: "/inbox", params: {}, sort }, ...more } as never));
 
 describe("반려 사유 창", () => {
   it("표의 어느 칸에서 열어도 떠 있는 창이다(칸 이름으로 고르지 않는다)", () => {
