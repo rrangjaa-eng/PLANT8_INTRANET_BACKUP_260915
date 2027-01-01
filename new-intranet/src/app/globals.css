@@ -1533,7 +1533,7 @@ html { scroll-padding-bottom: calc((var(--dock-h, 0px) + var(--toast-h, 0px)) * 
    페이먼트 칸의 결재 상태는 단추 모양일 뿐 글이라 남긴다 */
 @media print {
   .lines-tbl .cell.in { display: none; }
-  .lines-tbl .printonly, .lines-tbl .adjust-remark { text-align: left; }
+  .lines-tbl .printonly, .lines-tbl td:has(> .adjust-remark) { text-align: left; }
   .lines-tbl .printonly.n { text-align: right; white-space: nowrap; }
   .lines-tbl .cell.co { max-width: none; white-space: normal; }
   .lines-tbl tfoot { display: table-row-group; } /* 합계는 마지막 쪽에 한 번만(인쇄 문서와 같다) */

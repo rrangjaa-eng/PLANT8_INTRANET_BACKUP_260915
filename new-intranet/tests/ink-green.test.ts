@@ -51,13 +51,12 @@ describe("같은 화면 안의 자리(#)로 가기", () => {
 describe("둥근 흰 판 로고", () => {
   const svg = (s: string) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200">${s}</svg>`)).png().toBuffer();
   const same = async (s: string) => { const x = { hash: s, mime: "image/png", img: await svg(s) }; return (await lightLogo(x)) === x; };
-  it("흰 판 위의 검은 글자를 희게 바꾸면 아무것도 안 보인다: 흰 판이 있으면 받은 그림 그대로", async () => {
-    expect(await same(`<circle cx="200" cy="100" r="95" fill="#fff"/><rect x="150" y="80" width="100" height="40" fill="#000"/>`)).toBe(true);
-    expect(await same(`<rect width="400" height="200" rx="100" fill="#fff"/><rect x="60" y="60" width="280" height="80" fill="#000"/>`)).toBe(true);
-    expect(await same(`<rect x="60" y="60" width="280" height="80" fill="#000"/>`)).toBe(false);
-  });
   const at = async (s: string, pts: number[][]) => { const { data: d, info } = await sharp((await lightLogo({ hash: s, mime: "image/png", img: await svg(s) })).img).ensureAlpha().raw().toBuffer({ resolveWithObject: true }); return pts.map(([x, y]) => [...d.subarray((y * info.width + x) * 4, (y * info.width + x) * 4 + 4)]); };
   const INK = [0, 0, 0, 255], PAPER = [255, 255, 255, 255];
+  it("흰 판 위의 검은 글자를 희게 바꾸면 아무것도 안 보인다: 판도 글자도 받은 색 그대로", async () => {
+    expect(await at(`<circle cx="200" cy="100" r="95" fill="#fff"/><rect x="150" y="80" width="100" height="40" fill="#000"/>`, [[200, 100], [200, 40]])).toEqual([INK, PAPER]);
+    expect(await at(`<rect width="400" height="200" rx="100" fill="#fff"/><rect x="60" y="60" width="280" height="80" fill="#000"/>`, [[200, 100], [200, 30]])).toEqual([INK, PAPER]);
+  });
   it("어두운 부분과 흰 부분이 함께 있으면 색을 바꾸지 않고 흰 판을 깐다: 색 판 속 흰 글자 옆의 검은 회사명, 흰 구멍이 남은 글자", async () => {
     expect(await at(`<circle cx="80" cy="100" r="70" fill="#005446"/><rect x="50" y="80" width="60" height="40" fill="#fff"/><rect x="200" y="70" width="180" height="60" fill="#000"/>`, [[88, 100], [300, 100], [180, 40]])).toEqual([PAPER, INK, PAPER]);
     expect(await at(`<rect x="40" y="60" width="80" height="80" fill="#000"/><rect x="160" y="60" width="80" height="80" fill="#000"/><rect x="180" y="80" width="40" height="40" fill="#fff"/>`, [[84, 100], [200, 100], [140, 100], [170, 100]])).toEqual([INK, PAPER, PAPER, INK]);
@@ -78,7 +77,9 @@ describe("둥근 흰 판 로고", () => {
     ["초록 판 속 흰 글자와 검은 글자", `<circle cx="80" cy="100" r="70" fill="#005446"/>` + word(50, "#fff") + word(200, "#000"), "흰 판"],
     ...["#ffd400", "#fff"].map((c) => ["밝은 판 속 검은 글자와 작은 검은 회사명 " + c, `<circle cx="100" cy="100" r="95" fill="${c}"/>` + word(30, "#000") + word(110, "#000") + word(240, "#000", 24, 24) + word(280, "#000", 24, 24), "흰 판"]),
     ["주황 이름과 옅게 비치는 검은 부제", word(40, "#f58220", 120, 120) + word(200, "#000", 30, 30).replace("<path", `<path fill-opacity=".45"`), "밝게"],
-    ["둥근 흰 판", `<rect x="20" y="20" width="360" height="160" rx="30" fill="#fff"/>` + word(100, "#005446"), "그대로"],
+    ["밝은 곡선이 가로지르는 검은 글자", word(40, "#000") + word(140, "#000") + `<rect x="20" y="82" width="220" height="6" fill="#f58220"/>`, "흰 판"],
+    ["가장자리에 흰 점이 남은 검은 글자(배경만 지운 사진)", `<rect x="38" y="68" width="64" height="64" fill="#fff"/>` + word(40, "#000") + `<rect x="138" y="68" width="64" height="64" fill="#fff"/>` + word(140, "#000"), "흰 판"],
+    ["둥근 흰 판", `<rect x="20" y="20" width="360" height="160" rx="30" fill="#fff"/>` + word(100, "#005446"), "흰 판"],
     ["칠한 네모 바탕", `<rect width="400" height="200" fill="#fff"/>` + word(100, "#000"), "그대로"],
     ["주황 글자", word(40, "#f90") + word(140, "#f90"), "그대로"],
   ])("메뉴의 로고: %s", async (_, s, want) => {
