@@ -23,7 +23,7 @@ const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a
 /** 달라지는 곳이 이 비율을 넘으면 섞인 로고로 본다 */
 const MIXED = 0.0005;
 /** 어두운 색을 밝게 바꾸면 그림 속이 달라지는가: 맞닿은 두 색의 차이가 바뀌는 곳이 있는지 본다(흰 판 속 검은 글자, 색 판 속 흰 글자, 흰 점이 남은 글자).
- *  달라지는 곳이 없으면 바꿔도 모든 글자가 그대로 보인다: lightOf 는 어느 색이든 메뉴와의 명암비를 3 이상으로 만든다 */
+ *  달라지는 곳이 없으면 바꿔도 모든 글자가 그대로 보인다: lightOf 는 비치지 않는 색이면 어느 색이든 메뉴와의 명암비를 3 이상으로 만든다 */
 function breaks(d: Buffer, W: number, H: number): boolean {
   const was = new Float32Array(W * H), now = new Float32Array(W * H);
   for (let p = 0, i = 0; p < was.length; p++, i += 4) { was[p] = lum(d[i], d[i + 1], d[i + 2]); now[p] = lum(...lightOf(d[i], d[i + 1], d[i + 2])); }

@@ -48,7 +48,7 @@ describe("같은 화면 안의 자리(#)로 가기", () => {
   });
 });
 
-describe("둥근 흰 판 로고", () => {
+describe("메뉴의 로고", () => {
   const svg = (s: string) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200">${s}</svg>`)).png().toBuffer();
   const same = async (s: string) => { const x = { hash: s, mime: "image/png", img: await svg(s) }; return (await lightLogo(x)) === x; };
   const at = async (s: string, pts: number[][]) => { const { data: d, info } = await sharp((await lightLogo({ hash: s, mime: "image/png", img: await svg(s) })).img).ensureAlpha().raw().toBuffer({ resolveWithObject: true }); return pts.map(([x, y]) => [...d.subarray((y * info.width + x) * 4, (y * info.width + x) * 4 + 4)]); };
@@ -82,7 +82,7 @@ describe("둥근 흰 판 로고", () => {
     ["둥근 흰 판", `<rect x="20" y="20" width="360" height="160" rx="30" fill="#fff"/>` + word(100, "#005446"), "흰 판"],
     ["칠한 네모 바탕", `<rect width="400" height="200" fill="#fff"/>` + word(100, "#000"), "그대로"],
     ["주황 글자", word(40, "#f90") + word(140, "#f90"), "그대로"],
-  ])("메뉴의 로고: %s", async (_, s, want) => {
+  ])("%s", async (_, s, want) => {
     const got = (await same(s)) ? "그대로" : (await at(s, [[200, 4]]))[0].join() === "255,255,255,255" ? "흰 판" : "밝게";
     if (want === "그대로 아님") expect(got).not.toBe("그대로"); else expect(got).toBe(want);
   });
