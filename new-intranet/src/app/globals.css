@@ -1337,7 +1337,7 @@ td.n.plus { color: var(--ok-text); }
   .m-cards:has([data-sorting]) tbody, body:has(.ff-sort [data-sorting]) .m-cards tbody { opacity: .45; transition: opacity .15s .15s; } /* 새 차례를 받는 동안 옛 차례를 흐리게 */
   .m-sort select { flex: 1; min-width: 0; height: 40px; padding-left: 2px; border: 0; background-color: transparent; color: var(--fg); font-weight: 600; }
   .m-sort > .btn { flex: none; height: var(--touch); }
-  :is(.m-cards, .m-lines) :is(tbody, tfoot) tr:not([hidden]) { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px 10px; align-items: start; margin: 0 0 14px; padding: 15px; background: var(--surface); box-shadow: var(--sh-box); border-radius: var(--r2); }
+  :is(.m-cards, .m-lines) :is(tbody, tfoot) tr:where(:not([hidden])) { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px 10px; align-items: start; margin: 0 0 14px; padding: 15px; background: var(--surface); box-shadow: var(--sh-box); border-radius: var(--r2); }
   /* 누르는 카드가 살짝 눌린다. 반려 창이 열렸거나 열릴 때는 뺀다: 카드에 움직임이 걸리면 아래에서 올라오는 창(position: fixed)이 카드 안에 갇힌다 */
   .m-cards tbody tr:not(.total, :has(details[open])) { transition: transform .25s var(--ease), box-shadow .25s; }
   .m-cards tbody tr:active:not(.total, :has(.cell.in, details[open], summary:active, button:active)) { transform: scale(.975); box-shadow: var(--sh-tap); }
@@ -1737,8 +1737,8 @@ tr.picked { background: var(--pick); }
 /* 비고 칸의 「조정」, 업체명 칸의 「저장」은 어느 폭에서도 적는 칸과 한 줄이다(사용자 결정 01-01 18:21). 겹침 안내가 있을 때만 안내가 다음 줄로 간다 */
 .lines-tbl .adjust-remark:where(:not(:has(> .clash-note))), .lines-tbl .inline { flex-wrap: nowrap; }
 .lines-tbl .inline > input.cell.in { flex: 1 1 0; }
-/* 좁은 창에서 「조정」 옆의 사유 칸은 적는 동안만 넓어진다(한 줄은 그대로). 줄 높이와 칸 폭은 바뀌지 않는다 */
-@media screen and (min-width: 761px) and (max-width: 1280px) { .lines-tbl .adjust-remark:has(> .adjust-pick):not(:has(> .clash-note)) { position: relative; } .lines-tbl .adjust-remark:has(> .adjust-pick):not(:has(> .clash-note)) > input.cell.in:focus { position: absolute; top: 50%; right: 0; width: 160px; transform: translateY(-50%); } }
+/* 좁은 창에서 「조정」 옆의 사유 칸은 적는 동안만 왼쪽으로 넓어진다(한 줄은 그대로). 「조정」은 넓어진 칸 위에 그대로 남아 누를 수 있다. 줄 높이와 칸 폭은 바뀌지 않는다 */
+@container list (width < 1000px) { .lines-tbl .adjust-remark:has(> .adjust-pick):not(:has(> .clash-note)) { position: relative; } .lines-tbl .adjust-pick { position: relative; z-index: var(--z-cell); } .lines-tbl .adjust-remark:has(> .adjust-pick):not(:has(> .clash-note)) > input.cell.in:focus { position: absolute; top: 50%; left: -88px; right: 0; width: auto; padding-right: calc(100% + 2px); transform: translateY(-50%); } }
 .lines-tbl .adjust-pick { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; font-size: var(--f-body); }
 .lines-tbl input.cell.in.need { border-color: var(--bad-text); background: var(--bad-soft); }
 .adjust-tag { display: inline-block; padding: 1px 8px; border: 1px solid var(--btn-line); background: var(--tag); color: var(--warn); font-size: var(--f-body); white-space: nowrap; }
@@ -1890,7 +1890,7 @@ dialog:not([open]) { display: none; }
 .cal-key .teams { display: flex; column-gap: 12px; }
 @media screen { .cal-bar > * { flex: none; } .cal-bar h2 { white-space: nowrap; } .cal-bar > .cal-key { flex: 0 1 auto; min-width: 0; } .cal-key .teams { flex: 1 1 0; min-width: 0; max-height: var(--l18); overflow: hidden; } } /* 자리가 모자라면 색 안내만 줄어든다. 팀이 많아도 팀 이름은 한 줄(창이 1100px보다 좁으면 다른 안내와 두 줄이 될 수 있다): 이 줄이 두 줄이 되면 달력이 줄어 보이는 일정이 준다. 팀 이름은 행사마다 적혀 있다 */
 /* 태블릿 폭의 완료보고서: 열한 칸의 글이 꺾이지 않으면 표가 화면 밖으로 나간다. 글 칸은 꺾고 금액은 꺾지 않는다 */
-@media screen and (min-width: 761px) and (max-width: 900px) { .report > table.m-lines { font-size: var(--f-body); } .report > table.m-lines :is(th, td) { padding-inline: 2px 4px; } .report > table.m-lines :is(th, td):not(.n) { white-space: normal; overflow-wrap: anywhere; } .report > table.m-lines :is(th, .n, td:last-child) { white-space: nowrap; } .report > table.m-lines th:nth-child(1) { width: 92px; } .report > table.m-lines th:nth-child(2) { width: 74px; } .report > table.m-lines th:nth-child(9) { width: 74px; } .report > table.m-lines tbody td:last-child { overflow-wrap: normal; } }
+@media screen and (min-width: 761px) and (max-width: 900px) { .report > .done-report { font-size: var(--f-body); } .report > .done-report :is(th, td) { padding-inline: 2px 4px; } .report > .done-report td:not(.n, .reg) { white-space: normal; overflow-wrap: anywhere; } .report > .done-report :is(th, .n, .reg) { white-space: nowrap; } .report > .done-report th:nth-child(1) { width: 92px; } .report > .done-report th:is(:nth-child(2), :nth-child(9)) { width: 74px; } }
 @media screen and (min-width: 761px) and (max-width: 900px) { .cal-bar { flex-wrap: wrap; } .cal-bar > .cal-key { order: 1; flex: 1 1 100%; margin: 0; } .cal-bar > .primary { margin-left: auto; } } /* 좁은 창: 색 안내는 다음 줄 하나로 */
 .cal-key i { display: inline-block; width: 12px; height: 12px; margin-right: 4px; vertical-align: -2px; border: 1px solid color-mix(in srgb, var(--ink) 22%, transparent); border-radius: var(--r-s); } /* 얇은 테: 옅은 색도 점으로 보이게 */
 .cal-key.cal-under { display: none; } /* 달력 아래의 색 안내는 휴대폰에만 */

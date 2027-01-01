@@ -18,7 +18,10 @@ export function lightOf(r: number, g: number, b: number): [number, number, numbe
   return [r, g, b].map((v) => Math.round(150 + 85 * (1 - (top - v) / tint))) as [number, number, number];
 }
 
-/** 투명한 바탕의 로고만 바꾼다. 바탕이 칠해졌거나(네모 판) 이미 흰 부분이 넉넉한 로고(둥근 흰 판, 흰 글자)는 그대로도 보이므로 null(받은 그림 그대로 쓴다).
+/** 이어진 덩어리 가운데 흰 부분이 이만큼 있으면 그대로도 보인다(흰 판 위의 글자, 색 판 위의 흰 글자) */
+const WHITE_PART = 0.04;
+/** 투명한 바탕의 로고에서, 이어진 덩어리마다 따로 보고 흰 부분이 없는 것만 밝게 바꾼다(색 판 속 흰 글자는 두고 옆의 검은 회사명은 바꾼다).
+ *  바탕이 칠해졌거나(네모 판) 바꿀 덩어리가 없으면 null(받은 그림 그대로 쓴다).
  *  바꾸는 법을 고치면 lib/siteLogo.ts 의 LIGHT_VER 를 올린다: 주소가 그대로면 이미 받은 사람에게 1년 동안 옛 그림이 보인다 */
 async function lighten(img: Buffer): Promise<Buffer | null> {
   const sharp = (await import("sharp")).default;
@@ -26,10 +29,26 @@ async function lighten(img: Buffer): Promise<Buffer | null> {
   sharp.concurrency(1);
   const { data: d, info } = await sharp(img, { limitInputPixels: LOGO_MAX_PIXELS }).resize({ width: WIDTH, withoutEnlargement: true })
     .toColourspace("srgb").ensureAlpha().raw({ depth: "uchar" }).toBuffer({ resolveWithObject: true });
-  let solid = 0, white = 0;
-  for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 245) { solid++; if (Math.min(d[i], d[i + 1], d[i + 2]) >= 225) white++; }
-  if (solid >= (d.length / 4) * 0.9 || white >= solid * 0.12) return null;
-  for (let i = 0; i < d.length; i += 4) if (d[i + 3]) [d[i], d[i + 1], d[i + 2]] = lightOf(d[i], d[i + 1], d[i + 2]);
+  const W = info.width, all = W * info.height;
+  let solid = 0, turned = 0;
+  for (let p = 0; p < all; p++) if (d[p * 4 + 3] > 245) solid++;
+  if (solid >= all * 0.9) return null;
+  const seen = new Uint8Array(all);
+  for (let from = 0; from < all; from++) {
+    if (seen[from] || !d[from * 4 + 3]) continue;
+    const part = [from];
+    let body = 0, white = 0;
+    seen[from] = 1;
+    for (let k = 0; k < part.length; k++) {
+      const p = part[k], i = p * 4, x = p % W;
+      if (d[i + 3] > 127) { body++; if (Math.min(d[i], d[i + 1], d[i + 2]) >= 225) white++; }
+      for (const q of [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p - W, p + W]) if (q >= 0 && q < all && !seen[q] && d[q * 4 + 3]) { seen[q] = 1; part.push(q); }
+    }
+    if (body && white >= body * WHITE_PART) continue;
+    turned++;
+    for (const p of part) { const i = p * 4; [d[i], d[i + 1], d[i + 2]] = lightOf(d[i], d[i + 1], d[i + 2]); }
+  }
+  if (!turned) return null;
   return sharp(d, { raw: { width: info.width, height: info.height, channels: 4 } }).png({ compressionLevel: 9 }).toBuffer();
 }
 

@@ -56,6 +56,11 @@ describe("둥근 흰 판 로고", () => {
     expect(await same(`<rect width="400" height="200" rx="100" fill="#fff"/><rect x="60" y="60" width="280" height="80" fill="#000"/>`)).toBe(true);
     expect(await same(`<rect x="60" y="60" width="280" height="80" fill="#000"/>`)).toBe(false);
   });
+  it("흰 글자가 든 색 판은 두고 옆의 검은 회사명만 밝게 바꾼다. 조금 비치는 검은 로고도 바꾼다", async () => {
+    const at = async (s: string, pts: number[][]) => { const { data: d, info } = await sharp((await lightLogo({ hash: s, mime: "image/png", img: await svg(s) })).img).ensureAlpha().raw().toBuffer({ resolveWithObject: true }); return pts.map(([x, y]) => d[(y * info.width + x) * 4]); };
+    expect(await at(`<circle cx="80" cy="100" r="70" fill="#005446"/><rect x="50" y="80" width="60" height="40" fill="#fff"/><rect x="200" y="70" width="180" height="60" fill="#000"/>`, [[80, 40], [80, 100], [300, 100]])).toEqual([0, 255, 244]);
+    expect(await at(`<rect x="60" y="60" width="280" height="80" fill="#000" fill-opacity=".9"/>`, [[200, 100]])).toEqual([244]);
+  });
   it("만드는 법의 차례 번호가 주소에 들어가, 1년 보관된 옛 그림이 보이지 않는다", () => {
     const hash = "a".repeat(64);
     const key = JSON.stringify({ hash, w: 400, h: 200 });
@@ -88,6 +93,6 @@ describe("globals.css", () => {
     expect(ratio(fg, bg)).toBeGreaterThanOrEqual(4.5);
   });
   it("초록 표 머리의 필수 표시는 머리글자색을 따른다", () => { expect(css).toMatch(/th \.req \{ color: inherit; \}/); });
-  it("검색으로 숨긴 카드 줄은 휴대폰에서도 숨는다", () => { expect(css).toContain(":is(tbody, tfoot) tr:not([hidden]) { display: grid;"); });
-  it("태블릿 폭의 완료보고서는 글 칸을 꺾어 화면 안에 든다", () => { expect(css).toMatch(/max-width: 900px\) \{ \.report > table\.m-lines \{/); });
+  it("검색으로 숨긴 카드 줄은 휴대폰에서도 숨는다", () => { expect(css).toContain(":is(tbody, tfoot) tr:where(:not([hidden])) { display: grid;"); }); // :where 가 없으면 합계 줄의 바탕색을 이긴다
+  it("태블릿 폭의 완료보고서는 글 칸을 꺾어 화면 안에 든다", () => { expect(css).toMatch(/max-width: 900px\) \{ \.report > \.done-report \{/); expect(read("src/app/(app)/projects/[id]/preview/page.tsx")).toContain('className="reg" data-l="등록일"'); });
 });

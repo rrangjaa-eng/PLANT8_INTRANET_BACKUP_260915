@@ -84,9 +84,9 @@ export function rateText(expect: number, execute: number): string {
 
 /** 손해(실행가가 견적보다 큼)인가. 화면에서 수익률을 붉게 보일 때 쓴다 */
 export const isLoss = (expect: number, execute: number) => expect > 0 && execute > expect;
-/** 실행가 표의 매출이익 칸 모양: 이익은 초록, 손실은 붉은 글자. 견적 없이 쓴 비용(법인카드)은 손실로 세지 않으므로 보통 글자다 */
 /** 휴대폰 항목 카드에서 세 금액(견적가·실행가·매출이익)을 한 줄에 담을 수 없는 줄인가: 이름 자리 셋은 억 미만, 좁은 매출이익 칸은 천만 미만까지 든다. 견적가 칸에 붙이면 CSS 가 매출이익을 아래 줄로 내린다 */
 export const moneyCls = (expect: number, execute: number) => (Math.max(Math.abs(expect), Math.abs(execute)) >= 1e8 || Math.abs(expect - execute) >= 1e7 ? "big" : undefined);
+/** 실행가 표의 매출이익 칸 모양: 이익은 초록, 손실은 붉은 글자. 견적 없이 쓴 비용(법인카드)은 손실로 세지 않으므로 보통 글자다 */
 export const gainCls = (expect: number, execute: number) => (isLoss(expect, execute) ? "gain loss" : expect > execute ? "gain" : undefined);
 
 /* ───────── 프로젝트 4단 승인 ───────── */
