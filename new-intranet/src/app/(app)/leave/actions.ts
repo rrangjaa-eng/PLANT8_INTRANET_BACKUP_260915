@@ -13,10 +13,10 @@ import type { Db } from "@/lib/db";
 import { isoOf, kstTodayIso, parseYmd, yearOfDate } from "@/lib/dates";
 import { sameId, type Member } from "@/lib/roles";
 import { periodText } from "@/lib/leaveText";
-import { daysText, isLeaveKind, kindLabel, leaveInput, quartersOf, type LeaveInput } from "@/lib/leaveRules";
+import { daysText, isLeaveKind, leaveInput, quartersOf, type LeaveInput } from "@/lib/leaveRules";
 import { getMemberByNo } from "@/lib/repo/members";
 import {
-  adjustLeave, approveLeave, cancelLeave, getLeave, grantLeave, leaveLog, myTurn, rejectLeave, requestLeave, saveLeaveMemo, startLeave,
+  adjustLeave, approveLeave, cancelLeave, getLeave, grantLeave, leaveLog, leaveTitle, myTurn, rejectLeave, requestLeave, saveLeaveMemo, startLeave,
   type LeaveBook, type LeaveRequest,
 } from "@/lib/repo/leave";
 
@@ -31,10 +31,9 @@ function inputOf(fd: FormData): LeaveInput {
   const start_date = dateOf(str(fd, "start_date", 20), "시작일"), end = str(fd, "end_date", 20);
   return { ...leaveInput(kind, start_date, end ? dateOf(end, "종료일") : "", str(fd, "start_time", 5)), reason: text(fd, "reason", 300, "사유") };
 }
-const titleOf = (r: LeaveRequest) => `${r.name} ${kindLabel(r.kind)} ${periodText(r.start_date, r.end_date)}`;
 /** 결재·취소는 「수정」이 아니라 한 일의 이름으로 남긴다: 변경 기록에서 골라 볼 수 있게 */
 const logEnd = (me: Member, action: "승인" | "반려" | "취소") => async (c: Db, x: { before: LeaveRequest; after: LeaveRequest }) =>
-  audit(me, { kind: "leave", action, num: x.after.id, title: titleOf(x.after), before: await leaveLog(x.before, c), after: await leaveLog(x.after, c) }, c);
+  audit(me, { kind: "leave", action, num: x.after.id, title: leaveTitle(x.after), before: leaveLog(x.before), after: leaveLog(x.after) }, c);
 
 /** 신청. 병가(무급)는 남은 연차부터 채우므로 한 번에 두 건이 될 수 있다 */
 export async function askLeave(fd: FormData) {
@@ -43,7 +42,7 @@ export async function askLeave(fd: FormData) {
     if (!(await firstTime(fd))) redirect(withMsg("/leave", "이미 신청했습니다."));
     const v = inputOf(fd), back = `/leave?year=${yearOfDate(v.start_date)}`;
     await requestLeave(me, v, str(fd, "_plan", 8000), async (c, r) => {
-      await audit(me, { kind: "leave", action: "추가", num: r.id, title: titleOf(r), after: await leaveLog(r, c) }, c);
+      await audit(me, { kind: "leave", action: "추가", num: r.id, title: leaveTitle(r), after: leaveLog(r) }, c);
       keepResult("신청했습니다.", back);
     });
     redirect(withMsg(back, "신청했습니다."));

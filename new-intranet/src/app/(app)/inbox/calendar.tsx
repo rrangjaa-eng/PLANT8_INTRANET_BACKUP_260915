@@ -11,6 +11,7 @@ import { CAL_LANES, CAL_VIEWS, calKinds, calMove, calQuery, calShow, clockHours,
 import { CAL_GONE, CAL_PATH, calVer, eventProjects, getCalProject, getEvent, linkedProject, listCalendar, memberVer, PRO_GONE, type CalEvent, type CalItem, type CalProject } from "@/lib/repo/calendar";
 import { memberNames, memberPicks } from "@/lib/repo/eventExtra";
 import { ActionForm } from "@/components/ActionForm";
+import { ConfirmButton } from "@/components/Confirm";
 import { CalDialog } from "@/components/CalDialog";
 import { DateInput } from "@/components/DateInput";
 import { DelButton } from "@/components/DelButton";
@@ -20,7 +21,7 @@ import { Once } from "@/components/Once";
 import { MemberPick } from "@/components/MemberPick";
 import { ProjectPick } from "@/components/ProjectPick";
 import { FieldName } from "@/components/FieldName";
-import { removeEvent, saveEvent, saveProjectMembers } from "./actions";
+import { askOff, removeEvent, saveEvent, saveProjectMembers } from "./actions";
 
 const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
 type Linked = { num: number; label: string; see: boolean } | null;
@@ -272,9 +273,10 @@ function EventWin({ me, win: { ev, projects, linked, picks, names }, back, show,
         </div>
         {ev && <p className="cal-by">등록자 {ev.by_name}{go && <> · {go}</>}</p>}
         <div className="actions">
-          {ev && <DelButton label form="cal-del" what={ev.title} message={`「${ev.title}」${name === "휴일" ? "을" : name === "공지" ? "를" : " 일정을"} 삭제하시겠습니까?`} />}
+          {ev && <DelButton label form="cal-del" ask={name === "휴일" ? askOff : undefined} what={ev.title} message={`「${ev.title}」${name === "휴일" ? "을" : name === "공지" ? "를" : " 일정을"} 삭제하시겠습니까?`} />}
           <Link className="btn" data-close href={back} scroll={false}>취소</Link>
-          <button className="btn primary">{ev ? "저장" : "등록"}</button>
+          {/* 휴일로 저장하거나 휴일이던 것을 고치면 그날이 든 연차의 일수가 바뀐다 */}
+          {kinds.includes("휴일") ? <ConfirmButton className="btn primary" ask={askOff} when={name === "휴일" ? undefined : ["kind", "휴일"]}>{ev ? "저장" : "등록"}</ConfirmButton> : <button className="btn primary">{ev ? "저장" : "등록"}</button>}
         </div>
       </ActionForm>
       {ev && <ActionForm id="cal-del" data-drops={`cal:${ev.id}`} action={removeEvent} ver={calVer(ev)}><input type="hidden" name="id" value={ev.id} />{seen}</ActionForm>}

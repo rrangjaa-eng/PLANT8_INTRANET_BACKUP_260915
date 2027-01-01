@@ -73,18 +73,18 @@ export function secondWindow(grp: PromoGroup, expires: string, got: string, off:
 export const inWindow = (w: PromoWindow, today: string) => w.from <= today && today <= w.to;
 export const daysLeft = (w: PromoWindow, today: string) => { const n = (d: string) => Math.round((Date.parse(d) - Date.parse(today)) / 86400000); return n(w.by) >= 0 ? n(w.by) : n(w.to); };
 
-/** 정한 날 하나가 지금 어떤가. used: 그날 승인된 연차로 쓴 몫 */
-export type DayState = Use & { used: number; state: "사용" | "예정" | "미사용" };
-export const dayStates = (days: readonly Use[], taken: LeaveFacts["taken"], today: string): DayState[] => {
+/** 정한 날 하나가 지금 어떤가. used: 그날 승인된 연차로 쓴 몫. 휴일: 정한 뒤에 쉬는 날이 되어 연차를 쓸 수 없는 날이다(정하지 않은 것으로 돌아간다) */
+export type DayState = Use & { used: number; state: "사용" | "예정" | "미사용" | "휴일" };
+export const dayStates = (days: readonly Use[], taken: LeaveFacts["taken"], today: string, off: ReadonlySet<string> = new Set()): DayState[] => {
   const ok = usesOf(taken, "승인");
   return days.map((d) => {
     const used = Math.min(d.q, ok.reduce((n, u) => n + (u.date === d.date ? u.q : 0), 0));
-    return { ...d, used, state: used === d.q ? "사용" : d.date < today ? "미사용" : "예정" };
+    return { ...d, used, state: used === d.q ? "사용" : off.has(d.date) ? "휴일" : d.date < today ? "미사용" : "예정" };
   });
 };
 const sum = (d: readonly Use[]) => d.reduce((n, x) => n + x.q, 0);
 /** 정했지만 아직 쓰지 않은 몫 */
-export const openOf = (days: readonly DayState[]) => days.reduce((n, d) => n + d.q - d.used, 0);
+export const openOf = (days: readonly DayState[]) => days.reduce((n, d) => n + (d.state === "휴일" ? 0 : d.q - d.used), 0);
 /** 아직 날짜를 정하지 않은 연차. 정한 날에 못 쉰 것은 정한 것이다: 직원이 날짜를 바꾼다 */
 export const undecided = (left: number, days: readonly DayState[]) => Math.max(0, left - openOf(days));
 

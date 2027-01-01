@@ -70,7 +70,7 @@ CREATE TABLE IF NOT EXISTS app_leave_request (
   CONSTRAINT chk_leave_req_end CHECK (status <> '반려' OR end_reason <> '')
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- 신청마다 실제로 쉬는 날(주말·공휴일을 뺀 날). 신청한 때의 날짜를 그대로 둔다: 나중에 휴일을 추가해도 결재받은 일수는 바뀌지 않는다.
+-- 신청마다 실제로 쉬는 날(주말·공휴일을 뺀 날). 신청한 때의 휴일로 세고, 나중에 휴일을 추가·수정·삭제하면 그 저장에서 함께 다시 센다(src/lib/repo/leaveRecount.ts).
 CREATE TABLE IF NOT EXISTS app_leave_day (
   request_id  INT   NOT NULL,
   day         DATE  NOT NULL,

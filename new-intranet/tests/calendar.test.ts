@@ -135,6 +135,7 @@ describe("저장", () => {
     return as(m, saveEvent, form({ id, _ver: ver ?? calVer(e), kind: e.kind, title: e.title, start_date: e.start_date, end_date: e.end_date, start_time: e.start_time, end_time: e.end_time, pro_num: e.pro_num ?? "", memo: e.memo, ...o }));
   };
   const clean = async () => {
+    await exec("DELETE D FROM app_leave_day D JOIN app_leave_request R ON R.id = D.request_id WHERE R.neo_id LIKE ?", [likeStart("__t_cal_")]);
     await exec("DELETE FROM app_leave_request WHERE neo_id LIKE ?", [likeStart("__t_cal_")]);
     await exec("DELETE FROM app_calendar WHERE by_id LIKE ?", [likeStart("__t_cal_")]);
     await exec("DELETE FROM app_audit_log WHERE actor_id LIKE ?", [likeStart("__t_cal_")]);
@@ -221,9 +222,13 @@ describe("저장", () => {
 
   describe("연차·재택·휴가", () => {
     const boss: Member = { ...who("__t_cal_lead", T1), neo_manager: T1 };
-    const ask = async (kind: string, status: string, a = "2031-03-11", b = a, start_time: string | null = null) =>
-      (await exec("INSERT INTO app_leave_request (neo_id, name, team, kind, start_date, end_date, start_time, reason, status, end_reason, created_at, updated_at) VALUES (?, '예전 이름', ?, ?, ?, ?, ?, '비밀 사유', ?, ?, NOW(), NOW())",
+    const ask = async (kind: string, status: string, a = "2031-03-11", b = a, start_time: string | null = null) => {
+      const id = (await exec("INSERT INTO app_leave_request (neo_id, name, team, kind, start_date, end_date, start_time, reason, status, end_reason, created_at, updated_at) VALUES (?, '예전 이름', ?, ?, ?, ?, ?, '비밀 사유', ?, ?, NOW(), NOW())",
         [a1.neo_id, T1, kind, a, b, start_time, status, status === "반려" ? "일정 겹침" : ""])).insertId;
+      // 저장된 신청에는 쉬는 날이 늘 있다(모두 휴일이 된 신청은 달력에 그리지 않는다: 27번)
+      await exec("INSERT INTO app_leave_day (request_id, day, q) VALUES ?", [(a === b ? [a] : [a, b]).map((d) => [id, d, 4])]);
+      return id;
+    };
     const see = async (m: Member) => (await listCalendar(m, FROM, TO)).filter((i) => i.kind === "연차" || i.kind === "재택");
     const menu = async (on: boolean) => { const st = await getSettings(); globalThis.__plant8Settings = { at: Date.now(), value: { ...st, leaveOn: on } }; };
     beforeEach(() => menu(true));

@@ -49,8 +49,9 @@ async function withDays(list: Paper[], c: Db, today: string, books?: (id: string
   const book = books ?? (await leaveBooks([...new Set(list.map((p) => p.neo_id))], c)), days = new Map<number, Use[]>();
   for (const d of await rows<Use & { paper_id: number }>(`SELECT paper_id, DATE_FORMAT(day, '%Y-%m-%d') date, q FROM app_leave_paper_day WHERE paper_id IN (?) ORDER BY day`, [list.map((p) => p.id)], c))
     days.set(d.paper_id, [...(days.get(d.paper_id) ?? []), { date: d.date, q: d.q }]);
+  const set = [...days.values()].flat().map((d) => d.date).sort(), off = set.length ? await offDays(set[0], set[set.length - 1], c) : new Set<string>();
   const key = (p: Paper, step: number) => `${nameKey(p.neo_id)}|${p.grp}|${p.expires}|${step}`;
-  const all = new Map(list.map((p) => [key(p, p.step), { ...p, days: dayStates(days.get(p.id) ?? [], book(p.neo_id).taken, today) }]));
+  const all = new Map(list.map((p) => [key(p, p.step), { ...p, days: dayStates(days.get(p.id) ?? [], book(p.neo_id).taken, today, off) }]));
   return [...all.values()].map((p) => { const o = all.get(key(p, 3 - p.step)); return { ...p, other: o?.sent_at ? o : null }; });
 }
 /** 한 묶음의 문서(1차·2차)를 함께 읽는다 */

@@ -281,3 +281,48 @@ export const QUARTER_TIMES = Array.from({ length: 15 }, (_, i) => `${String(9 + 
 export const leaveInput = (kind: LeaveKind, start_date: string, end_date: string, start_time: string): Omit<LeaveInput, "reason"> => ({
   kind, start_date, end_date: LEAVE_KINDS[kind].oneDay ? start_date : end_date || start_date, start_time: kind === "반반차" && QUARTER_TIMES.includes(start_time) ? start_time : null,
 });
+
+/* ───── 휴일이 바뀐 뒤 다시 세기 ───── */
+
+/** 대기·승인인 신청 하나와 센 날들. pair: 병가로 한 번에 신청해 연차와 병가로 나뉜 두 건은 같은 값이다. sick: 병가로 신청했는가(남은 연차로 채운 건 포함) */
+export type Counted = { id: number; pair: string; sick: boolean; kind: LeaveKind; start_date: string; end_date: string; start_time: string | null; days: Use[] };
+/**
+ * 휴일을 추가·삭제하거나 날짜를 옮긴 뒤 한 직원의 신청을 다시 센다(27번). list: 그 직원의 대기·승인 신청 전부, was·now: 바꾸기 전과 뒤의 휴일. 돌려주는 값: 날이 바뀐 신청만.
+ *   - 새로 쉬는 날이 된 날은 빠진다. 구분은 가리지 않는다.
+ *   - 일하는 날로 돌아온 날은, 그날이 기간에 든 신청에 신청할 때와 같은 몫으로 다시 든다(planOf 와 같은 규칙). 그사이 그날로 낸 다른 신청과 겹치면 넣지 않는다.
+ *   - 병가 한 번이 두 건으로 나뉘었으면 두 건을 한 기간으로 보고, 돌아온 날도 남은 연차부터 채운다. 빠진 날 때문에 남은 연차로, 이미 무급인 다른 날을 바꾸지는 않는다
+ */
+export function recount(list: readonly Counted[], was: ReadonlySet<string>, now: ReadonlySet<string>, f: Pick<LeaveFacts, "lots" | "cuts">): Counted[] {
+  const gone = (d: string) => now.has(d) && !was.has(d);
+  const out = list.map((r) => ({ ...r, days: r.days.filter((d) => !gone(d.date)) }));
+  const taken = () => out.flatMap((r) => r.days.map((d) => ({ day: d.date, kind: r.kind, q: d.q, start_time: r.start_time, status: "" })));
+  const put = (r: Counted, date: string, q: number) => {
+    if (!q) return;
+    r.days = [...r.days, { date, q }].sort((a, b) => a.date.localeCompare(b.date));
+    if (date < r.start_date) r.start_date = date;
+    if (date > r.end_date) r.end_date = date;
+  };
+  for (const date of [...was].filter((d) => !now.has(d) && isWorkDay(d)).sort()) {
+    for (const pair of new Set(out.map((r) => r.pair))) {
+      const both = out.filter((r) => r.pair === pair), [r] = both, k = LEAVE_KINDS[r.kind];
+      if (both.some((x) => x.days.some((d) => d.date === date)) || !both.some((x) => x.start_date <= date) || !both.some((x) => date <= x.end_date)) continue;
+      const rest = r.sick || k.group === "휴가" ? restOn(taken(), date) : 0, q = k.oneDay ? k.days : rest > 0 && rest < DAY ? DAY - rest : DAY;
+      if (clashes(taken(), { day: date, kind: r.kind, q, start_time: r.start_time })) continue;
+      const leave = both.find((x) => x.kind !== "병가"), sick = both.find((x) => x.kind === "병가");
+      if (!leave || !sick) { put(r, date, q); continue; }
+      const s = sickSplit(f.lots, [...f.cuts, ...usesOf(taken())], [{ date, q }]);
+      for (const u of s.leave) put(leave, date, u.q);
+      for (const u of s.sick) put(sick, date, u.q);
+    }
+  }
+  return out.filter((r, i) => JSON.stringify(r.days) !== JSON.stringify(list[i].days));
+}
+/**
+ * 신청한 때 저장한 「신청 뒤 남은 연차」도 바뀐 일수만큼 옮긴다: 그대로 두면 신청서에서 부여 = 신청 전 사용 + 이번 신청 + 남은 연차가 어긋난다.
+ * 내년 연차에서 나간 칸은 내년 것에서 옮긴다
+ */
+export function movedLeft<T extends { created_at: string; left_q: number | null; next_q?: number | null; next_use_q?: number | null }>(r: T, was: readonly Use[], now: readonly Use[]): { left_q: number | null; next_q: number | null; next_use_q: number | null } {
+  const y = yearOfDate(r.created_at.slice(0, 10))!, sum = (u: readonly Use[], later: boolean) => u.reduce((n, d) => n + (yearOfDate(d.date)! > y === later ? d.q : 0), 0);
+  const use = r.next_use_q ?? null, back = sum(was, true) - sum(now, true), next = r.next_q == null || use === null ? 0 : Math.min(back, use);
+  return { left_q: r.left_q === null ? null : r.left_q + sum(was, false) - sum(now, false) + back - next, next_q: r.next_q == null ? null : r.next_q + next, next_use_q: use === null ? null : use - next };
+}
