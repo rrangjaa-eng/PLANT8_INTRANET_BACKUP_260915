@@ -124,6 +124,9 @@ const billOf = (r: Record<string, unknown>): Bill => ({
   issue_date: String(r.issue_date ?? ""), total: num(r.total), memo: String(r.memo ?? ""), by_name: String(r.by_name ?? ""),
   created_at: String(r.created_at ?? ""), reserved: num(r.reserved), moved: projOf(r, "m"),
 });
+/** 리저브 계산서 모두(전환 전에 지워질 입력을 받을 때) */
+export const listBills = async (db: Db = pool()): Promise<Bill[]> =>
+  (await rows<Record<string, unknown>>(`${BILL_SQL} ORDER BY b.issue_date DESC, b.id DESC`, [], db)).map(billOf);
 export async function getBill(id: number, db: Db = pool()): Promise<Bill | undefined> {
   const r = await one<Record<string, unknown>>(`${BILL_SQL} WHERE b.id = ?`, [id], db);
   return r ? billOf(r) : undefined;

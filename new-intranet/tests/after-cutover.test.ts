@@ -26,6 +26,17 @@ describe("예전 서버 멈춤 경고: 평일 하루", () => {
     expect(sourceSilent(ref, kst("2026-12-21T18:01:00"))).toMatch(/2026\.12\.18 18:00 .*평일 기준 24시간/);
     expect(sourceSilent(null, kst("2026-12-25T00:00:00"))).toBeNull();
   });
+  it("공휴일과 대체공휴일은 세지 않는다: 연휴가 끝난 뒤 평일 24시간을 넘어야 경고한다", () => {
+    // 2026-12-31 목 18:00 → 2027-01-01(금, 신정)·주말을 지나 01-04 월 18:00 이 평일 24시간
+    const newYear = "sync/20261231T090000Z.fp.txt";
+    expect(weekdayHoursBetween(kst("2027-01-01T00:00:00"), kst("2027-01-02T00:00:00"))).toBe(0);
+    expect(sourceSilent(newYear, kst("2027-01-04T17:59:00"))).toBeNull();
+    expect(sourceSilent(newYear, kst("2027-01-04T18:01:00"))).toMatch(/평일 기준 24시간/);
+    // 2027 설날은 02-07(일): 02-08 월 연휴, 02-09 화 대체공휴일. 02-05 금 18:00 → 02-10 수 18:00
+    const seol = "sync/20270205T090000Z.fp.txt";
+    expect(sourceSilent(seol, kst("2027-02-10T17:59:00"))).toBeNull();
+    expect(sourceSilent(seol, kst("2027-02-10T18:01:00"))).toMatch(/평일 기준 24시간/);
+  });
 });
 
 describe("전환한 지 며칠", () => {

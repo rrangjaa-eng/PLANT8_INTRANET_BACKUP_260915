@@ -3,7 +3,8 @@
  * 덤프는 예전 서버가 바뀐 것이 있을 때 sync/<UTC 시각>.sql.gz 와 sync/<UTC 시각>.fp.txt(지문)로 올린다.
  * 「덤프」를 가리킬 때는 늘 지문 파일 이름 sync/<시각>.fp.txt 를 쓴다(버킷에서 실제로 어디 있는지와 상관없이).
  */
-import { nowKst } from "./dates";
+import { nowKst, yearOfDate } from "./dates";
+import { holidaysOf } from "./holidays";
 
 const REF = /^sync\/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z\.fp\.txt$/;
 export const isDumpRef = (ref: string) => REF.test(ref);
@@ -30,7 +31,7 @@ export const dumpRefAt = (at: Date): string => `sync/${at.toISOString().slice(0,
 
 const KST_MS = 9 * 3600_000;
 const DAY_MS = 24 * 3600_000;
-/** from 부터 to 까지 가운데 한국 날짜로 월~금에 든 시간(시간 단위). 토·일은 세지 않는다(공휴일은 가리지 않는다) */
+/** from 부터 to 까지 가운데 한국 날짜로 월~금에 든 시간(시간 단위). 토·일과 공휴일(holidays.ts)은 세지 않는다. 그때그때 정하는 임시공휴일·선거일은 계산할 수 없어 평일로 센다 */
 export function weekdayHoursBetween(from: Date, to: Date): number {
   let a = from.getTime() + KST_MS; // 한국 시각을 UTC 칸에 옮겨 요일·자정을 UTC 함수로 센다
   const b = to.getTime() + KST_MS;
@@ -38,14 +39,14 @@ export function weekdayHoursBetween(from: Date, to: Date): number {
   while (a < b) {
     const dayEnd = (Math.floor(a / DAY_MS) + 1) * DAY_MS;
     const end = Math.min(dayEnd, b);
-    const wd = new Date(a).getUTCDay();
-    if (wd >= 1 && wd <= 5) ms += end - a;
+    const day = new Date(a).toISOString().slice(0, 10), wd = new Date(a).getUTCDay();
+    if (wd >= 1 && wd <= 5 && !holidaysOf(yearOfDate(day) ?? 0).has(day)) ms += end - a;
     a = end;
   }
   return ms / 3600_000;
 }
 
-/** 평일 하루(24시간) 넘게 예전 인트라넷 자료가 오지 않으면 「멈춘 것 같음」(공휴일 헛경고는 감수) */
+/** 평일 하루(24시간) 넘게 예전 인트라넷 자료가 오지 않으면 「멈춘 것 같음」 */
 export const SOURCE_SILENT_HOURS = 24;
 /**
  * 예전 서버가 멈춘 것 같은가. newestRef = 버킷에 올라온 가장 새 덤프(반영 전 것 포함).
