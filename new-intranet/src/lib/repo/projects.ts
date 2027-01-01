@@ -65,6 +65,8 @@ export type Project = {
   common_project: string | null;
 };
 
+/** 찾는 말에서 보는 낱말 수. 긴 글을 통째로 붙여 넣어도 질의가 끝없이 길어지지 않게 */
+const WORDS_MAX = 8;
 export type ProjectFilter = {
   /** "2026" · "all" · "2026+"(그해 것과, 해와 상관없이 대표 승인이 안 끝난 것) */
   gyear?: string;
@@ -87,7 +89,7 @@ export type ProjectFilter = {
   end_date?: string;
   /** search 가 업체명에 맞은 프로젝트 번호들. withCompanyMatch 가 채운다 */
   companyPros?: number[];
-  /** 찾는 말 하나로: 행사명(앞의 [번호] 포함)·클라이언트 가운데 하나라도 맞는 건 (전체 찾기 /search) */
+  /** 찾는 말 하나로: 행사명(앞의 [번호] 포함)·클라이언트·클라이언트 담당자·PO 번호·장소. 빈칸으로 나눈 낱말마다 그 가운데 한 칸에 있으면 된다 (전체 찾기 /search) */
   any?: string;
 };
 
@@ -131,7 +133,10 @@ function where(f: ProjectFilter, m: Member, alias = "") {
     params: [looseOf(v), looseOf(v), looseOf(v)],
   });
   const nameIs = (v: string) => looseIs(`${a}project_name`, v);
-  for (const x of [f.client ? clientIs(f.client) : null, f.any ? anyOf([nameIs(f.any), clientIs(f.any)]) : null])
+  // 낱말마다 따로 본다: 통째로 견주면 「신차 가나다」처럼 차례가 다르거나 담당자와 행사명을 함께 적었을 때 한 건도 나오지 않았다
+  const words = (v: string) => v.split(/\s+/).filter(Boolean).slice(0, WORDS_MAX);
+  const anyIs = (v: string) => anyOf([nameIs(v), clientIs(v), ...["client_name", "po_number", "project_place"].map((c) => looseIs(`${a}${c}`, v))]);
+  for (const x of [f.client ? clientIs(f.client) : null, ...words(f.any ?? "").map(anyIs)])
     if (x) (w.push(x.sql), p.push(...x.params));
   if (f.client_id) (w.push(`${teamNameSql(`${a}client`)} = ?`), p.push(teamName(f.client_id)));
   if (f.writer) {

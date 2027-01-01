@@ -68,6 +68,25 @@ describe("찾기 결과 (로컬 DB)", () => {
     expect(r.cards.list.length).toBe(SEARCH_EACH);
     expect(JSON.stringify(r.partners.list)).not.toContain("110-000"); // 업체 결과에 계좌를 싣지 않는다
   });
+  it("프로젝트: 클라이언트 담당자·PO 번호·장소로도, 낱말 차례가 달라도 찾는다. 「모두 보기」로 연 목록도 같다(D-01)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const [a, b] = await Promise.all(["신차 발표회", "정기 모임"].map(async (name, i) => (await exec(
+      "INSERT INTO fone_project (project_name, client_kor, client_name, po_number, project_place, writeid, subteam, common_project, project_date) VALUES (?, ?, ?, ?, ?, '__t82a', '__t팀A', 'team', '2019.01.01')",
+      [`[9877${i}] ${MARK} ${name}`, `__t가나다${i}`, i ? "__t시험담당 과장" : "__t시험담당 대리", `__tPO-82-01${i}`, `__t시험홀 ${i}층`])).insertId));
+    const nums = async (q: string, me = mine) => (await find(q, me)).projects.list.map((p) => Number(p.pro_num)).sort((x, y) => x - y);
+    expect(await nums("__t시험담당")).toEqual([a, b]);
+    expect(await nums("__t시험담당 과장")).toEqual([b]);
+    expect(await nums("po-82-010")).toEqual([a]);
+    expect(await nums("__t시험홀")).toEqual([a, b]);
+    expect(await nums("__t가나다0 신차")).toEqual([a]);
+    expect(await nums(`발표회 ${MARK}  신차`)).toEqual([a]);
+    expect(await nums("__t시험홀 과장 정기")).toEqual([b]); // 낱말마다 다른 칸에서 맞아도 된다
+    expect(await nums("신차 __t시험담당 과장")).toEqual([]); // 낱말은 모두 맞아야 한다
+    expect(await nums("__t시험담당", other)).toEqual([]); // 볼 수 있는 것만
+    const r = await find("__t시험홀 과장", mine), q = new URLSearchParams(r.projects.href.split("?")[1]);
+    expect((await listProjects({ gyear: q.get("gyear")!, any: q.get("any")! }, mine, 0, 50)).list.map((p) => p.pro_num)).toEqual([b]);
+    await exec("DELETE FROM fone_project WHERE pro_num IN (?)", [[a, b]]);
+  });
   it("계좌번호 일부로는 업체를 찾을 수 없다(아직 나누지 못한 옛 계좌 한 줄도). 예금주로는 찾는다", async (ctx) => {
     if (!up) return ctx.skip();
     await exec("UPDATE fone_partners SET account_number = '신한 110-987-654321 예금주찾기82' WHERE company = ?", [`${MARK} 업체`]);
