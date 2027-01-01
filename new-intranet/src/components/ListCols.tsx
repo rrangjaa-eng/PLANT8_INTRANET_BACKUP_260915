@@ -5,7 +5,7 @@
  * 표에 칸을 더하거나 빼면 여기와 CSS 폭을 같이 고친다(tests/list-cols-1229.test.ts 가 본다).
  */
 export const LIST_COLS = {
-  projects: ["no", "client", "date", "name", "team", "amt", "amt", "amt", "amt", "rate", "step", "step", "step", "step", "now", "go", "del"],
+  projects: ["no", "client", "date", "name", "team", "bill", "amt", "amt", "amt", "rate", "step", "step", "step", "step", "now", "go", "del"],
   payments: ["no", "name", "co", "date", "date", "amt", "date", "due", "writer", "step", "step", "step", "del"],
   cards: ["no", "kind", "cate", "cate2", "used", "co", "card", "writer", "writer", "date", "name", "amt", "memo", "del"],
   carry: ["no", "name", "date", "amt", "amt", "amt", "why", "amt", "acts"],

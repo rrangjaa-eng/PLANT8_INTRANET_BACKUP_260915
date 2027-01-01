@@ -240,6 +240,19 @@ export function canEditProject(m: Member, p: Pick<ProjectFlags, "confirm_admin" 
  */
 export const projectLinesGo = (m: Member, p: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">, payable: boolean) => canEditProject(m, p) || payable;
 
+/**
+ * 프로젝트 목록의 한 줄에서 강조할 단추(사용자 결정 2027-01-01 「다음에 할 일 단추 하나」). 강조할 것이 없으면 null.
+ * acts: 지금 누를 수 있는 결재(projectActions). 내가 승인할 차례면 승인 단추가 이미 민트라 더 강조하지 않는다.
+ * lines: 견적 항목 수. noLeader: 팀장이 없어 승인요청이 막혀 있다. payable: 올릴 페이먼트가 남았는가(linePayableSql)
+ */
+export function projectNext(p: ProjectStepFlags, { acts, lines, noLeader, payable }: { acts: readonly ProjectAction[]; lines: number; noLeader: boolean; payable: boolean }): "quote" | "request" | "lines" | null {
+  if (acts.some((a) => a === "leader" || a === "admin" || a === "ceo")) return null;
+  if (!projectLocked(p) && !lines) return "quote";
+  if (acts.includes("manager")) return noLeader ? null : "request";
+  // 승인요청 전이면 실행가를 적고, 올린 뒤에는 올릴 페이먼트가 남았을 때만 그 화면에 할 일이 있다
+  return projectStepNow(p) === "manager" || payable ? "lines" : null;
+}
+
 export function canDeleteProject(m: Member, p: ProjectFlags): boolean {
   if (isMgmt(m)) return true;
   return sameId(p.writeid, m.neo_id) && !yes(p.confirm_manager) && !yes(p.confirm_admin);

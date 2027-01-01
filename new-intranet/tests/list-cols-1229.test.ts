@@ -150,8 +150,8 @@ describe("목록 칸 폭", () => {
     const left = (box: number) => (box <= 1029 ? 1 : box <= 1189 ? 2 : 3);
     const right = (t: ListName, box: number) => (t === "projects" ? (box <= 1029 ? 2 : 5) : 7);
     // 브라우저에서 잰 글자 폭(2026-12-29)
-    const money: [ListName, number, string][] = [
-      ["projects", 89.4, "99,999,999,999"], ["ledger", 89.4, "99,999,999,999"], ["carry", 89.4, "99,999,999,999"],
+    const money: [ListName, number, string, string?][] = [
+      ["projects", 89.4, "99,999,999,999"], ["projects", 89.4, "99,999,999,999", "bill"], ["ledger", 89.4, "99,999,999,999"], ["carry", 89.4, "99,999,999,999"],
       ["payments", 82.1, "9,999,999,999"], ["cards", 80, "-999,999,999"],
       ["inpay", 82.1, "9,999,999,999"], ["inpro", 82.1, "9,999,999,999"], ["stuckpay", 82.1, "9,999,999,999"], ["backpay", 82.1, "9,999,999,999"], ["draftpay", 82.1, "9,999,999,999"], ["minepay", 82.1, "9,999,999,999"],
     ];
@@ -170,11 +170,11 @@ describe("목록 칸 폭", () => {
       ["inleave", "date", 147, "2026.12.30 ~ 2027.01.04"], ["inleave", "act", 91, "승인 반려"], ["minepay", "due", 103, "2026.12.10에서 바뀜"], ["inpay", "act", 91, "승인 반려"], ["inpro", "act", 91, "승인 반려"], ["projects", "team", 38.3, "기획2팀"], ["projects", "now", 54.6, "담당자 차례"],
     ];
     const bad: string[] = [];
-    for (const [t, w, what] of money)
+    for (const [t, w, what, k = "amt"] of money)
       each(t, (v, at) => {
         if (!fixed(t, v)) return;
         const tight = t === "projects" && v.box <= 1029 ? 0.34 * what.length : 0; // 글자 폭은 자간 -.06px 로 잰 값이라, -.4px 로 좁힌 만큼. 지금 기본 자간(-.18px)은 그보다 좁아 다른 칸에는 여유로 남는다
-        const have = px(value(t, "amt", "width", v)!, v.box) - 1 - right(t, v.box);
+        const have = px(value(t, k, "width", v)!, v.box) - 1 - right(t, v.box);
         if (have < w - tight) bad.push(`${t} ${what} ${at}: ${have} < ${w - tight}`);
       });
     // 가운데로 맞춘 글자는 오른쪽 여백까지 써도 옆 칸을 덮지 않는다
@@ -259,6 +259,15 @@ describe("목록 칸 폭", () => {
     const s = read("src/app/(app)/projects/page.tsx");
     expect(s).toMatch(/colSpan=\{16\} className="[^"]*step-all"/);
     expect(s).toMatch(/colSpan=\{13\} className="[^"]*step-now"/);
+  });
+  it("메뉴가 펼쳐진 1200·1366px 창의 프로젝트 목록에서 여섯 글자 클라이언트가 한 줄에 들고, 행사일·결재 차례가 옆 칸에 붙지 않는다", () => {
+    for (const [w, box, name] of [[1200, 980, 95], [1366, 1017, 130]]) { // 표 상자는 브라우저에서 잰 값(2027-01-01)
+      const of = (k: string) => px(value("projects", k, "width", { box })!, box) - 2;
+      expect(of("client"), `${w}px`).toBeGreaterThanOrEqual(61 + 4); // 「가나다모터스」 11px 굵은 글자 60.6px(잰 값)
+      expect(of("date"), `${w}px`).toBeGreaterThanOrEqual(65 + 6); // 「2026.12.05-」
+      expect(of("now"), `${w}px`).toBeGreaterThanOrEqual(54 + 6); // 「관리팀 차례」
+      expect(box - layout("projects", { box }).sum, `${w}px`).toBeGreaterThanOrEqual(name);
+    }
   });
   it("쪽이나 연도를 넘기는 목록 화면은 모두 ListCols 를 쓴다", () => {
     const dir = path.join(ROOT, "src/app/(app)");

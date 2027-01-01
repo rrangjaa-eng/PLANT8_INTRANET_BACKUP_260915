@@ -47,16 +47,17 @@ const html = (S: (c: never) => ReactElement | null, sort?: { key: string; dir: "
   renderToStaticMarkup(createElement(S as never, { me, st: { taxRules: [], rejectReasons: ["사유"], poReasons: [], projectRejectReasons: ["프로젝트 사유"] }, box, sc: { base: "/inbox", params: {}, sort }, ...more } as never));
 
 describe("반려 사유 창", () => {
-  it("표의 어느 칸에서 열어도 떠 있는 창이다(칸 이름으로 고르지 않는다)", () => {
-    expect(decl("td details.reject[open] > form").position).toBe("fixed");
-    expect(rules.flatMap((r) => r.sel).filter((s) => /step[^ ]* details\.reject\[open\] > form/.test(s))).toEqual([]);
+  it("표 안이든 밖이든, PC 든 휴대폰이든 떠 있는 창이다(놓인 자리로 고르지 않는다)", () => {
+    expect(decl("details.reject[open] > form").position).toBe("fixed");
+    expect(decl("details.reject[open] > form", PHONE)).toMatchObject({ position: "fixed", bottom: "0" });
+    expect(rules.flatMap((r) => r.sel).filter((s) => /\S (details)?\.reject\b[^ ]* (> )?form/.test(s))).toEqual([]);
   });
   it("프로젝트 목록의 「결재 차례」 한 칸에서도 승인·반려를 위아래로 쌓는다", () => {
     expect(decl(".m-projects td:is(.m-step, .step-now) .row-actions.tight")["flex-direction"]).toBe("column");
   });
   it("목록의 「대기」도 같은 부품으로 띄워 칸을 넓히지 않는다", () => {
     expect(read("src/components/Turn.tsx")).toMatch(/<FloatDetails className="turn">/);
-    expect(decl("td details.turn[open] > .sub", PC).position).toBe("fixed");
+    expect(decl("details.turn[open] > .sub", PC).position).toBe("fixed");
   });
   it("Esc 는 떠 있는 창 두 가지를 모두 닫는다", () => {
     const sel = read("src/components/InputGuard.tsx").match(/querySelector<HTMLDetailsElement>\("([^"]+)"\)/)?.[1];

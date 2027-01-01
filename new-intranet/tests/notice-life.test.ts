@@ -20,6 +20,9 @@ const src = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "ut
 describe("되돌리기가 붙은 안내", () => {
   it("휴대폰에서 단추 글자가 세로로 꺾이지 않는다: 줄어드는 것은 글뿐이다", () => {
     expect(src("src/app/globals.css")).toContain(".done-note > :not(span) { flex: none; }");
+    // 이어서 할 일 단추는 글 바로 옆, × 만 오른쪽 끝
+    expect(src("src/app/globals.css")).toMatch(/\.done-note \{ display: flex; align-items: center; gap: 8px;/);
+    expect(src("src/app/globals.css")).toContain(".done-note > .row-toast-x { margin-left: auto; }");
   });
   it("누를 단추가 있으면 스스로 사라지지 않는다", () => {
     expect(src("src/components/DoneNote.tsx")).toContain('life === "on" && !act ? text : ""');
