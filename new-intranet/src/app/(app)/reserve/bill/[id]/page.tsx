@@ -66,19 +66,19 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
       </div>
       {b.memo && <p className="muted">메모: {b.memo}</p>}
 
-      <div className="tbl-wrap">
+      <div className="tbl-wrap m-cards">
         <table>
           <thead><tr><th>PO</th><th>발생 프로젝트</th><th className="n">배정액</th><th className="n">사용액(예정 포함)</th><th className="n">사용 예정</th><th className="n">잔액</th><th>상태</th></tr></thead>
           <tbody>
             {list.map((r) => (
               <tr key={r.id}>
-                <td><Link href={`/reserve/${r.id}`}>{r.po_no || "(PO 없음)"}</Link></td>
-                <td><ProjName p={r.from} me={me} /></td>
-                <td className="n">{won(r.amount)}</td><td className="n">{won(r.used)}</td><td className="n">{won(r.planned)}</td><td className="n"><b>{won(r.left)}</b></td>
-                <td><ReserveState left={r.left} uses={r.use_n} /></td>
+                <td className="m-title"><Link href={`/reserve/${r.id}`}>{r.po_no || "(PO 없음)"}</Link></td>
+                <td className="m-full" data-l="발생 프로젝트"><ProjName p={r.from} me={me} /></td>
+                <td className="n m-fig3" data-l="배정액">{won(r.amount)}</td><td className="n m-fig3" data-l="사용액(예정 포함)">{won(r.used)}</td><td className="n m-fig3" data-l="사용 예정">{won(r.planned)}</td><td className="n m-money" data-l="잔액"><b className="amt">{won(r.left)}</b></td>
+                <td className="m-no"><ReserveState left={r.left} uses={r.use_n} /></td>
               </tr>
             ))}
-            {!list.length && <tr><td colSpan={7} className="c muted">PO별 리저브가 없습니다.</td></tr>}
+            {!list.length && <tr><td colSpan={7} className="c muted m-full">PO별 리저브가 없습니다.</td></tr>}
           </tbody>
         </table>
       </div>

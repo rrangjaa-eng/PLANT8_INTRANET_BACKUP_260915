@@ -70,21 +70,21 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
       </div>
       {r.memo && <p className="muted">메모: {r.memo}</p>}
 
-      <div className="tbl-wrap">
+      <div className="tbl-wrap m-cards">
         <table>
           <thead><tr><th>등록일시</th><th>종류</th><th>프로젝트</th><th className="n">금액</th><th>예정·확정</th><th>근거</th><th>등록자</th>{admin && <th>관리</th>}</tr></thead>
           <tbody>
             {uses.map((u) => (
               <tr key={u.id}>
-                <td>{showStamp(u.created_at)}</td>
-                <td>{u.kind}</td>
-                <td><ProjName p={u.project} me={me} /></td>
-                <td className="n">{u.kind === "조정" ? signedAmount(u.amount) : won(u.amount)}{u.was_amount !== null && canSeeProject(me, u.project) && <span className="sub">정정 전 {won(u.was_amount)}</span>}</td>
-                <td>{u.state}</td>
-                <td className="wrap">{u.basis}{u.fix_why && canSeeProject(me, u.project) && <span className="sub">정정 사유: {u.fix_why}</span>}</td>
-                <td>{u.by_name}</td>
+                <td className="m-no">{showStamp(u.created_at)}</td>
+                <td className="m-title">{u.kind}</td>
+                <td className="m-full" data-l="프로젝트"><ProjName p={u.project} me={me} /></td>
+                <td className="n m-money"><span className="amt">{u.kind === "조정" ? signedAmount(u.amount) : won(u.amount)}</span>{u.was_amount !== null && canSeeProject(me, u.project) && <span className="sub">정정 전 {won(u.was_amount)}</span>}</td>
+                <td data-l="예정·확정">{u.state}</td>
+                <td className="wrap m-full" data-l="근거">{u.basis}{u.fix_why && canSeeProject(me, u.project) && <span className="sub">정정 사유: {u.fix_why}</span>}</td>
+                <td data-l="등록자">{u.by_name}</td>
                 {admin && (
-                  <td className="row-actions">
+                  <td className="row-actions m-acts">
                     {u.kind === "사용" && after && <Link className="btn mini" href={`${back}?fix=${u.id}#fix`}>금액 정정</Link>}
                     {u.kind === "사용" && !after && (
                       <ActionForm action={toggleUse}>
@@ -105,7 +105,7 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
                 )}
               </tr>
             ))}
-            {!uses.length && <tr><td colSpan={admin ? 8 : 7} className="c muted">사용 내역이 없습니다. 잔액 전부 지정 대기입니다.</td></tr>}
+            {!uses.length && <tr><td colSpan={admin ? 8 : 7} className="c muted m-full">사용 내역이 없습니다. 잔액 전부 지정 대기입니다.</td></tr>}
           </tbody>
         </table>
       </div>

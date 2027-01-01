@@ -69,3 +69,19 @@ it("45번: 이관할 금액이 있으면 처음부터 그 금액이다", () => {
   vi.stubGlobal("window", new EventTarget());
   expect(mount(FollowMoney, { name: "amount", label: "배정액", of: "total", start: 15000 }, billForm("15,000").dom).part(AmountInput)!.props.value).toBe("15,000");
 });
+
+it("47번: 리저브 표는 모두 휴대폰에서 카드가 되고, PO가 제목이며 잔액과 상태가 첫 줄에 있다", () => {
+  const at = "src/app/(app)/reserve";
+  const files = ["page.tsx", "[id]/page.tsx", "bill/[id]/page.tsx", "new/page.tsx"].map((f) => [f, readFileSync(`${at}/${f}`, "utf8")] as const);
+  for (const [f, s] of files) {
+    expect(s, f).not.toContain('className="tbl-wrap"');
+    // 카드에서는 머리글이 없어 칸마다 이름(data-l)이나 자리(m-…)가 있어야 한다. 「없습니다」 줄은 온 폭을 쓴다
+    for (const tbl of s.match(/<tbody>[\s\S]*?<\/tbody>/g)!) for (const [td] of tbl.matchAll(/<td(?=[\s>])[^>]*>/g)) expect(td, f).toMatch(/data-l="|className="[^"]*\bm-(title|no|money|acts|full)\b/);
+  }
+  for (const f of ["page.tsx", "bill/[id]/page.tsx"]) {
+    const s = files.find(([n]) => n === f)![1];
+    expect(s, f).toMatch(/<td className="m-title"><Link href=\{`\/reserve\/\$\{r\.id\}`\}>\{r\.po_no/);
+    expect(s, f).toMatch(/<td className="n m-money" data-l="잔액"><b className="amt">\{won\(r\.left\)\}<\/b><\/td>/);
+    expect(s, f).toMatch(/<td className="m-no"><ReserveState/);
+  }
+});

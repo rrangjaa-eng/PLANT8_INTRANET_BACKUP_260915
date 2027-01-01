@@ -53,19 +53,19 @@ export default async function NewReserveBill({ searchParams }: { searchParams: P
           {fix ? <p className="error">{MOVE_FIX}</p> : lost && <p className="error">선택한 항목이 그사이 바뀌었거나 이미 이관되었습니다.</p>}
           {fix && <p><Link className="btn" href={`/projects/${moved}/edit`}>계산서 수정</Link></p>}
           {from && !fix && <p className="muted">{shownName(from.project_name)} · 등록하면 선택한 항목이 프로젝트의 계산서 발행에서 제외됩니다.</p>}
-          {!fix && <div className="tbl-wrap">
+          {!fix && <div className="tbl-wrap m-cards">
             <table>
               <thead><tr><th>발행일</th><th>계산서 내역</th><th className="n">합계</th><th><span className="sr">선택</span></th></tr></thead>
               <tbody>
                 {groups.map((g, k) => (
                   <tr key={k}>
-                    <td>{showDate(g.date) || "날짜 없음"}</td>
-                    <td className="wrap">{g.items.map((i, n) => <div key={n}>{[i.money, i.issuer, i.memo].filter(Boolean).join(" · ")}</div>)}</td>
-                    <td className="n">{won(g.sum)}</td>
-                    <td>{g === pick ? <b>선택됨</b> : <Link className="btn mini" href={moveUrl(moved, g.mark)}>선택</Link>}</td>
+                    <td className="m-no">{showDate(g.date) || "날짜 없음"}</td>
+                    <td className="wrap m-full" data-l="계산서 내역">{g.items.map((i, n) => <div key={n}>{[i.money, i.issuer, i.memo].filter(Boolean).join(" · ")}</div>)}</td>
+                    <td className="n m-money"><span className="amt">{won(g.sum)}</span></td>
+                    <td className="m-acts">{g === pick ? <b>선택됨</b> : <Link className="btn mini" href={moveUrl(moved, g.mark)}>선택</Link>}</td>
                   </tr>
                 ))}
-                {!groups.length && <tr><td colSpan={4} className="c muted">이관할 항목이 없습니다.</td></tr>}
+                {!groups.length && <tr><td colSpan={4} className="c muted m-full">이관할 항목이 없습니다.</td></tr>}
               </tbody>
             </table>
           </div>}
