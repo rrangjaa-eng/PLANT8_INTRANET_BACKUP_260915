@@ -95,6 +95,11 @@ export function logWarn(tag: string, msg: string, ctx?: Ctx) {
   else process.stderr.write(JSON.stringify(line) + "\n");
 }
 
+/** 나중에 찾아볼 기록. 경보가 보지 않는 심각도(INFO)라 메일이 가지 않는다(브라우저에서 깨진 화면, lib/browserError.ts) */
+export function logInfo(tag: string, msg: string, ctx?: Ctx) {
+  process.stderr.write(JSON.stringify({ severity: "INFO", message: `[${tag}] ${msg}`, ...safeCtx(ctx) }) + "\n");
+}
+
 /**
  * 직원이 기다린 일(실패는 아니지만 느림). 기록 글자는 늘 「[tag] 느림: …」이고 severity 는 ERROR 다:
  * 새 경보를 만들지 않고 이미 켜진 「서버 오류 기록」 경보(deploy/alerts/server-errors.json)가 알리게 하려고(한도는 src/lib/slow.ts).
