@@ -138,7 +138,7 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
             </h3>
             {has.map((e) => {
               const line = [view === "month" && e.start !== e.end && spanOf(e), under(e, d)].filter(Boolean).join(" · ");
-              const body = <><span className="t">{e.kind === "공지" ? "공지" : e.kind === "행사" ? "행사" : e.kind === "연차" ? "연차·휴가" : e.kind === "재택" ? "재택" : e.time ? timeOnDay(e, d) : e.dim ? "" : "종일"}</span><span>{(e.hue || look(e) === "cal-add") && <i className={`${tint(e)} dot`} />}<b>{e.title}</b>{(e.wait || e.kind === "일정") && <span className="sr"> {e.wait ? "승인 전" : "추가 일정"}</span>}{line && <span className="tm">{line}</span>}</span></>;
+              const body = <><span className="t">{e.kind === "공지" ? "공지" : e.kind === "행사" ? "행사" : e.kind === "연차" ? "연차·휴가" : e.kind === "재택" ? "재택" : e.time ? timeOnDay(e, d) : e.dim ? "" : "종일"}</span><span>{(e.hue || look(e) === "cal-add" || isLeave(e)) && <i className={`${tint(e)} dot`} />}<b>{e.title}</b>{(e.wait || e.kind === "일정") && <span className="sr"> {e.wait ? "승인 전" : "추가 일정"}</span>}{line && <span className="tm">{line}</span>}</span></>;
               const cls = e.dim ? "r dim" : "r", go = href(e);
               return go ? <Link key={e.key} className={cls} href={go} scroll={isLeave(e)}>{body}</Link> : <div key={e.key} className={cls}>{body}</div>;
             })}
