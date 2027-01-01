@@ -59,6 +59,8 @@ const PAGES: Record<string, Level> = {
 const ROUTES: Record<string, Level> = {
   "inbox/count GET": "User",
   "settings/sync/after-cutover/csv GET": "AdminTeam",
+  "settings/sync/status GET": "AdminTeam",
+  "settings/sync/wipe/csv GET": "AdminTeam", // 업체 계좌와 연차가 들어 있다
   "files GET": "User", // 볼 수 있는 페이먼트인지·올릴 수 있는지는 repo/paymentFiles(tests/payment-files.test.ts)
   "files POST": "User",
   "files DELETE": "User", // 자기 올리기 번호만 취소한다

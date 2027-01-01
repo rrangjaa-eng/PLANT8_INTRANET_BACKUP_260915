@@ -15,6 +15,7 @@ const ALLOW: Record<string, { count: number; why: string }> = {
   "src/app/login/actions.ts": { count: 1, why: "로그아웃은 다른 기기를 끊는 저장을 4초만 기다린다. DB 가 답하지 않아도 이 기기에서는 나가야 한다(서버 코드)" },
   "src/components/CopyButton.tsx": { count: 1, why: "「복사했습니다」를 2.5초 보이고 숨긴다" },
   "src/components/SiteNotes.tsx": { count: 1, why: "저장 막힘·공지·예전 인트라넷 자료 시각이 바뀐 것을 서버가 열어 둔 화면에 알려 주는 길이 없어, 보고 있는 동안 1분마다 묻는다" },
+  "src/components/CutoverWatch.tsx": { count: 1, why: "전환이 끝난 것을 서버가 열어 둔 화면에 알려 주는 길이 없어, 기다리는 동안만 30초마다 묻는다" },
 };
 
 function files(dir: string): string[] {

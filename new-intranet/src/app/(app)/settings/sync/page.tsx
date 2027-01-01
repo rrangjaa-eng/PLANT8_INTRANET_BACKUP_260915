@@ -14,6 +14,10 @@ import { Flash } from "@/components/Flash";
 import { ConfirmButton } from "@/components/Confirm";
 import { ackOldInputAction, cancelCutoverAction, requestCutoverAction } from "./actions";
 import { ActionForm } from "@/components/ActionForm";
+import { CutoverWatch } from "@/components/CutoverWatch";
+import { Download } from "@/components/Download";
+import { CUTOVER_DONE, watchOf } from "@/lib/cutoverWatch";
+import { cutoverTodo } from "@/lib/cutoverTodo";
 import { FieldName } from "@/components/FieldName";
 import { recentEditors } from "@/lib/audit";
 
@@ -63,6 +67,10 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
   // 예전 서버가 평일 하루 넘게 자료를 보내지 않음. 전환 뒤에는 오지 않는 것이 정상이라 보지 않는다
   const silent = done ? null : sourceSilent(state?.pending_ref ?? state?.imported_ref);
   const days = daysSinceCutover(cut);
+  // 전환한 뒤에는 그날 할 것(직원 메일·인트라넷 주소)만 정리하는 날까지 둔다
+  const todo = !done ? await cutoverTodo() : (days ?? 0) <= AFTER_CUTOVER_DAYS ? (await cutoverTodo()).filter((t) => t.by === "전환한 날") : [];
+  // 전환을 기다리는 동안만 화면이 스스로 다시 묻는다
+  const wait = watchOf(pace, cutoverSeen(cut));
   const report = done ? readReport(cut?.report ?? null) : null;
   return (
     <>
@@ -71,6 +79,8 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
         <Link className="btn" href="/settings">시스템 설정으로</Link>
       </div>
       <Flash q={q} />
+      {wait.wait && <CutoverWatch seen={wait.seen} />}
+      {done && !cut?.closed_at && <p className="flash msg">{CUTOVER_DONE.text} <Link href={CUTOVER_DONE.link.href}>{CUTOVER_DONE.link.label}</Link></p>}
 
       <section className="panel">
         <h2>자동 가져오기</h2>
@@ -85,7 +95,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
         {silent && (
           <p>
             <span className="chip bad">멈춘 것 같음</span> {silent}
-            <br /><small className="muted">평일(월~금) 하루 넘게 예전 인트라넷 자료가 오지 않으면 표시됩니다. 공휴일에는 아무도 사용하지 않아 잘못 표시될 수 있습니다. 평일인데 표시되면 예전 인트라넷이 열리는지 보고, 열리는데도 표시되면 시스템 담당에게 문의해 주세요.</small>
+            <br /><small className="muted">평일(월~금) 하루 넘게 예전 인트라넷 자료가 오지 않으면 표시됩니다. 공휴일은 제외합니다. 임시공휴일·선거일에는 잘못 표시될 수 있습니다. 평일인데 표시되면 예전 인트라넷이 열리는지 보고, 열리는데도 표시되면 시스템 담당에게 문의해 주세요.</small>
           </p>
         )}
         {done && !cut?.closed_at && (
@@ -183,6 +193,25 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
         )}
       </section>
 
+      {todo.length > 0 && (
+        <section className="panel">
+          <h2>{done ? "전환한 날 할 일" : "전환 전에 할 일"}</h2>
+          <div className="tbl-wrap"><table>
+            <thead><tr><th className="l">할 일</th><th>맡은 사람</th><th>끝낼 날</th><th>남은 건수</th></tr></thead>
+            <tbody>
+              {todo.map((t) => (
+                <tr key={t.what}>
+                  <td className="wrap">{t.what}</td>
+                  <td>{t.who}</td>
+                  <td>{t.by}</td>
+                  <td>{t.left === null ? <span className="muted">직접 확인</span> : t.left ? <span className="chip warn">{cases(t.left)}</span> : <span className="chip yes">완료</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table></div>
+        </section>
+      )}
+
       <section className="panel" id="cutover">
         <h2>전환 (넘어가는 날 한 번)</h2>
         {cut && (
@@ -230,8 +259,8 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
             <input type="hidden" name="seen" value={cutoverSeen(cut)} />
             <p className="muted">
               {pace.phase === "overrun" ? "그동안은 저장이 막혀 있습니다." : pace.phase === "running"
-                ? "자료를 바꾸는 중입니다. 보통 20분 안에 끝납니다. 이 화면을 새로고침해 「완료」가 되면 입력을 시작하세요. 그동안은 저장이 막혀 있습니다."
-                : <><b>{cut?.dump_ref ? dumpWhen(cut.dump_ref) : "-"}</b> 예전 인트라넷 자료로 {pace.next} 때 바꿉니다. 그 사이 예전 인트라넷에 입력이 있어 새 자료가 올라오면 아무것도 바꾸지 않고 「{ends}」로 끝납니다. 시작됐는지는 이 화면을 새로고침해야 표시됩니다. 시작되기 전에는 취소할 수 있습니다. 예약한 뒤로는 저장이 막혀 있습니다.</>}
+                ? "자료를 바꾸는 중입니다. 보통 20분 안에 끝납니다. 「완료」로 바뀌면 입력을 시작하세요. 그동안은 저장이 막혀 있습니다."
+                : <><b>{cut?.dump_ref ? dumpWhen(cut.dump_ref) : "-"}</b> 예전 인트라넷 자료로 {pace.next} 때 바꿉니다. 그 사이 예전 인트라넷에 입력이 있어 새 자료가 올라오면 아무것도 바꾸지 않고 「{ends}」로 끝납니다. 시작되기 전에는 취소할 수 있습니다. 예약한 뒤로는 저장이 막혀 있습니다.</>}
             </p>
             {cut?.status === "requested" && <ConfirmButton className="btn" message="전환 예약을 취소할까요?">예약 취소</ConfirmButton>}
           </ActionForm>
@@ -258,7 +287,8 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
                   <td><span className="chip bad">모두 삭제됨</span></td>
                   <td className="wrap">
                     {wipes.filter((w) => w.n > 0).map((w) => `${w.label} ${cases(w.n)}`).join(" · ") || "삭제할 자료 없음"}
-                    <br /><small className="muted">전환 뒤에 다시 입력해야 하는 것이 있으면 전환 전에 따로 기록해 두세요.</small>
+                    <br /><Download className="btn small" href="/settings/sync/wipe/csv">엑셀로 받기</Download>
+                    <br /><small className="muted">전환 뒤 다시 입력할 것을 받아 둡니다. 증빙 파일은 프로젝트의 「증빙 모두 받기」로 받습니다.</small>
                   </td>
                 </tr>
               </tbody>
