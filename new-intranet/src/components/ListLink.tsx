@@ -17,19 +17,29 @@ export function rememberList(pathname: string, query: string) {
   }
 }
 
+/** 기억해 둔 목록 주소. 없으면(주소를 바로 열었을 때) "" */
+const listOf = (base: string) => {
+  try {
+    const saved = sessionStorage.getItem(KEY + base);
+    return saved && (saved === base || saved.startsWith(base + "?")) ? saved : "";
+  } catch {
+    return "";
+  }
+};
+
+/** 저장한 뒤에도 보던 목록으로 돌아가게 폼에 담는 숨은 칸(서버는 form.backTo 로 읽는다) */
+export function ListBack({ base }: { base: string }) {
+  const [back, setBack] = useState("");
+  useEffect(() => setBack(listOf(base)), [base]);
+  return <input type="hidden" name="back" value={back} />;
+}
+
 /**
  * 「목록」 단추: 방금 보던 목록의 연도·검색·쪽으로 돌아간다 (예전에는 늘 올해 1쪽으로 갔다).
  * 기억해 둔 주소가 없으면(주소를 바로 열었을 때) 조건 없는 목록으로 간다.
  */
 export function ListLink({ base, className, children }: { base: string; className?: string; children: React.ReactNode }) {
   const [href, setHref] = useState(base);
-  useEffect(() => {
-    try {
-      const saved = sessionStorage.getItem(KEY + base);
-      if (saved && (saved === base || saved.startsWith(base + "?"))) setHref(saved);
-    } catch {
-      /* 그대로 둔다 */
-    }
-  }, [base]);
+  useEffect(() => setHref(listOf(base) || base), [base]);
   return <Link className={className} href={href}>{children}</Link>;
 }

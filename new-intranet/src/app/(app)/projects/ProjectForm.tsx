@@ -6,16 +6,17 @@ import { canEditProject, lockedProject } from "@/lib/rules";
 import { eventTimesOf, poNoneShut, PROJECT_VER, type Project } from "@/lib/repo/projects";
 import { activeSubteams } from "@/lib/repo/members";
 import { listCode } from "@/lib/projectCode";
-import { splitProjectDate, toIso } from "@/lib/dates";
+import { kstYear, splitProjectDate, toIso } from "@/lib/dates";
+import { saveLabel, saveReopens } from "@/lib/canDo";
 import { verOf } from "@/lib/action";
 import { clientChoices } from "@/lib/repo/masters";
 import { MoneyInput } from "@/components/AmountInput";
-import { InvoiceRows } from "@/components/InvoiceRows";
+import { FillLeft, InvoiceRows } from "@/components/InvoiceRows";
 import { ClientFields, EventDates, PoFields } from "@/components/ProjectPairs";
 import { Once } from "@/components/Once";
 import { saveProject } from "./actions";
 import { carryDecide } from "./carryActions";
-import { advanceFlags, baseYearOf, carryAllowed, carryGap, carrySeen } from "@/lib/carryRules";
+import { advanceFlags, baseYearOf, carryGap, carryNext, carrySeen } from "@/lib/carryRules";
 import { getCarry } from "@/lib/repo/carry";
 import { cutoverDone } from "@/lib/cutover";
 import { lineSums } from "@/lib/repo/lines";
@@ -27,7 +28,8 @@ import { billClientsOf, isManualReserve, manualReserveLines, projectUses, sameBi
 import { showDate } from "@/lib/dates";
 import { invoiceView } from "@/lib/invoiceView";
 import { ProjectSubmit } from "@/components/ReserveSubmit";
-import { ListLink } from "@/components/ListLink";
+import { ListBack, ListLink } from "@/components/ListLink";
+import { EventYearAsk } from "@/components/OddAsk";
 import { ActionForm } from "@/components/ActionForm";
 import { FieldName } from "@/components/FieldName";
 
@@ -61,6 +63,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const eventYear = baseYearOf(p?.project_edate, p?.project_name);
   const carriedTo = carry?.to_year ?? null;
   const projYear = carriedTo ?? eventYear;
+  const nextYear = carryNext(carriedTo, eventYear);
   const reserve = uses.reduce((s, u) => s + u.amount, 0);
   const invoiceTotal = p ? billedTotalOf({ ...p, reserve_used: reserve }) : 0;
   // 「이월 안 함」으로 정한 해에는 이월도 되돌리기도 받지 않는다(carryActions 의 notKept)
@@ -80,6 +83,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
     : !(await isManualReserve(p.pro_num)) ? { cut: { pro: p.pro_num, list: await sameBillList() } }
     : (await manualReserveLines()).filter((m) => m.pro_num === p.pro_num && m.groups.length).map((m) => ({ moveHref: moveUrl(p.pro_num, m.groups[0].mark) }))[0] ?? {};
   // 이 프로젝트에 이어진 리저브 계산서의 클라이언트: 프로젝트의 클라이언트를 바꿀 때 견준다
+  const save = saveLabel(!!p && saveReopens(p));
   const bills = p && can ? await billClientsOf(p.pro_num) : [];
   return (
     <>
@@ -93,10 +97,11 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
     )}
     <ActionForm ver={p ? verOf(p, PROJECT_VER) : undefined} action={saveProject} className="panel form-grid">
       <input type="hidden" name="pro_num" value={p?.pro_num ?? ""} />
-      {!p && <Once />}
+      {p ? <ListBack base="/projects" /> : <Once />}
+      <EventYearAsk year={kstYear()} start={d.start} end={d.end} />
       {!can && <p className="wide flash error">{lockedProject(p)}입니다. 내용은 관리팀·대표만 수정할 수 있습니다.</p>}
       <fieldset disabled={!can} className="wide fields">
-        <ClientFields client={client?.partner_id ?? ""} name={p?.client_name ?? ""} gone={clientGone ? p?.client_kor ?? "" : undefined} locked={!can}
+        <ClientFields client={client?.partner_id ?? ""} name={p?.client_name ?? ""} gone={clientGone ? p?.client_kor ?? "" : undefined} locked={!can} fresh={!p}
           clients={clients.map((c) => ({ code: c.partner_id ?? "", name: c.partner_name ?? "" }))} />
         {mgmt ? (
           <label><FieldName req>담당 팀</FieldName>
@@ -108,7 +113,6 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         ) : (
           <label>담당 팀
             <input value={myTeam} readOnly disabled />
-            {p && <small className="muted">팀은 관리팀·대표만 바꿀 수 있습니다.</small>}
           </label>
         )}
         <label>공개 범위
@@ -119,9 +123,8 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         </label>
         {p && <label>프로젝트 번호<input value={code || "없음"} readOnly disabled /></label>}
         <label className={p ? "span3" : "wide"}><FieldName req>행사명</FieldName><input name="projectname" defaultValue={rest} maxLength={480} required /></label>
-        {!p && <small className="wide muted hint">프로젝트 번호는 행사 시작일의 연도로 부여되며 바꿀 수 없습니다.</small>}
-        <EventDates start={start} end={end} startTime={event.start_time} endTime={event.end_time} odd={oddDate ? p?.project_date ?? "" : undefined} />
-        <label className="span2">장소<input name="place" defaultValue={p?.project_place ?? ""} maxLength={500} /></label>
+        <EventDates start={start} end={end} startTime={event.start_time} endTime={event.end_time} odd={oddDate ? p?.project_date ?? "" : undefined} numbered={!p} />
+        <label className="span2">장소<input name="place" data-list="client-places" defaultValue={p?.project_place ?? ""} maxLength={500} /></label>
         <label>규모<input name="targetsize" defaultValue={p?.project_target ?? ""} maxLength={500} /></label>
         <label>사전견적<MoneyInput name="quotation" defaultValue={p?.project_quotation ?? ""} /></label>
         <PoFields saved={p ? poOf(p.po_gbn ?? "", p.po_number ?? "") : PO_ASK} keep={!!p && (await poNoneShut(p))} />
@@ -142,15 +145,15 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
               <div className="inline carry-line">
                 <span>계산서 합계 <b>{won(invoiceTotal)}</b>{reserve ? ` (리저브 ${won(reserve)} 포함)` : ""}</span>
                 <span>견적금액 <b>{won(sums.expect)}</b></span>
-                <span>{sums.expect <= 0 ? "견적 항목 없음" : gap.left > 0 ? <>미발행 잔액 <b>{won(gap.left)}</b></> : "발행 완료"}</span>
+                <span>{sums.expect <= 0 ? "견적 항목 없음" : gap.left > 0 ? <FillLeft left={gap.left} /> : "발행 완료"}</span>
                 {sums.expect > 0 ? <small className="muted">{projYear ? `${projYear}년 말까지 발행한 계산서 기준(이월 후보와 같음)` : "발행한 계산서 전체 기준"}</small> : null}
                 {carriedTo ? <span className="chip info">{carriedTo}년으로 이월됨</span> : null}
                 {kept ? <span className="chip no">이월 안 함</span> : null}
                 {isAdminTeam(me) && carriedTo ? (
                   <ConfirmButton message={`이월을 되돌리시겠습니까?\n이 화면에서 수정하던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="undo" off={kept}>이월 되돌리기</ConfirmButton>
                 ) : null}
-                {isAdminTeam(me) && !carriedTo && carryAllowed(projYear) ? (
-                  <ConfirmButton message={`이 프로젝트를 ${projYear + 1}년으로 이월하시겠습니까?\n${projYear + 1}년 프로젝트 목록과 합계로 옮겨지고, 그 전에 발행한 계산서는 선수금으로 표시됩니다.\n이 화면에서 수정하던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="carry" off={kept}>{projYear + 1}년으로 이월</ConfirmButton>
+                {isAdminTeam(me) && nextYear ? (
+                  <ConfirmButton message={`이 프로젝트를 ${nextYear}년으로 이월하시겠습니까?\n${nextYear}년 프로젝트 목록과 합계로 옮겨지고, 그 전에 발행한 계산서는 선수금으로 표시됩니다.\n이 화면에서 수정하던 내용은 저장되지 않습니다.`} className="btn small" form="carry-form" name="carry_act" value="carry" off={kept}>{nextYear}년으로 이월</ConfirmButton>
                 ) : null}
               </div>
             )}
@@ -177,8 +180,8 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         )}
       </fieldset>
       <div className="wide actions">
-        {can && (bills.length ? <ProjectSubmit now={client?.partner_id ?? p?.client ?? ""} bills={bills}>저장</ProjectSubmit>
-          : <button className="btn primary" type="submit">{p ? "저장" : "등록"}</button>)}
+        {can && (bills.length ? <ProjectSubmit now={client?.partner_id ?? p?.client ?? ""} bills={bills}>{save}</ProjectSubmit>
+          : <button className="btn primary" type="submit">{p ? save : "등록"}</button>)}
         <ListLink className="btn" base="/projects">목록</ListLink>
       </div>
     </ActionForm>
