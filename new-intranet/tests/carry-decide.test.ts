@@ -100,7 +100,7 @@ describe("이월 결정: 낡은 화면이 남의 결정을 덮지 않는다 (로
     expect((await press(second, "undo", 2027, await see())).msg).toContain("이월을 되돌렸습니다");
   });
 
-  it("이월한 프로젝트를 다음 해로 다시 이월한다: 단추의 해(carryNext)와 서버가 넘기는 해가 같고, 되돌리면 한 해씩 돌아온다(F-07)", async (ctx) => {
+  it("이월한 프로젝트를 다음 해로 다시 이월한다: 단추의 해(carryNext)와 서버가 넘기는 해가 같고, 되돌리면 한 해씩 돌아온다", async (ctx) => {
     if (!up) return ctx.skip();
     const at = async () => (await getCarry(pro))?.to_year ?? null;
     for (const [from, next] of [[2026, 2027], [2027, 2028], [2028, 2029]] as const) {

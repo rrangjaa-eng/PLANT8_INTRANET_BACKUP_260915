@@ -80,6 +80,8 @@ export type ProjectFilter = {
   invoice?: string; // 발행 | 미발행
   /** K | A | Y, E(행사 끝남, 요청 전), R(반려되어 돌아옴) */
   confirm?: string;
+  /** 지금 승인요청할 건(repo/todo): first = 행사가 끝났고 아직 한 번도 요청하지 않은 것(반려된 것은 따로 보인다), gone = 등록자가 승인요청할 수 없는 건(반려·행사 끝남) 가운데 내가 대신 요청하는 것(관리팀, 담당 팀 팀장) */
+  toRequest?: "first" | "gone";
   /** 지금 내가 승인할 차례인 건 (팀장·관리팀·대표 가운데 어느 단계든, rules.projectWaits). 결재 대기가 쓴다 */
   awaitsMe?: boolean;
   /** 팀장 승인을 기다리는데 담당 팀에 지금 팀장이 없는 건 (rules.stuckNoLeader) */
@@ -156,6 +158,13 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   else if (f.confirm === "E") (w.push(projectOverdueSql(a)), p.push(kstTodayIso()));
   const waits = projectWaitsSql(a);
   const leaderNow = leaderIdSql(`${a}subteam`);
+  // 결재 기록이 없으면 projectReturnedSql 이 NULL 이라 NOT 만 붙이면 빠진다
+  if (f.toRequest === "first") (w.push(projectOverdueSql(a), `COALESCE(${projectReturnedSql(a)}, 0) = 0`), p.push(kstTodayIso()));
+  if (f.toRequest === "gone") {
+    w.push(WRITER_GONE, `(${projectReturnedSql(a)} OR ${projectOverdueSql(a)})`);
+    p.push(kstTodayIso());
+    if (!isAdminTeam(m)) (w.push(`${leaderNow} = ?`), p.push(m.neo_id));
+  }
   if (f.awaitsMe) {
     const any = [`(${waits.leader} AND ${leaderNow} = ?)`];
     p.push(m.neo_id);

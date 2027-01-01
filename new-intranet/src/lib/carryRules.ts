@@ -69,7 +69,7 @@ export const carryAllowed = (year: number | null | undefined): year is number =>
 
 /**
  * 「N년으로 이월」 단추가 넘길 해, 없으면 null. 이월된 프로젝트는 이월된 해에서 다시 한 해 뒤로 넘긴다: 서버(projects/carryActions)는 받는데
- * 수정 화면은 이월된 적 없는 것에만 단추를 두어, 두 해째 넘길 방법이 없었다(F-07). eventYear: 이월을 빼고 본 해(baseYearOf)
+ * 수정 화면은 이월된 적 없는 것에만 단추를 두어, 두 해째 넘길 방법이 없었다. eventYear: 이월을 빼고 본 해(baseYearOf)
  */
 export const carryNext = (toYear: number | null | undefined, eventYear: number | null | undefined): number | null => {
   const year = toYear || eventYear;

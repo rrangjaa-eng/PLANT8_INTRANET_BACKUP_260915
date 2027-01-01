@@ -128,7 +128,7 @@ async function call(action: (fd: FormData) => Promise<unknown>, me: Member, v: R
   throw new Error("화면을 옮기지 않았다");
 }
 
-describe("법인카드 내역: 등록할 수 있는 동안에는 등록한 사람이 수정·삭제도 한다(B-04)", () => {
+describe("법인카드 내역: 등록할 수 있는 동안에는 등록한 사람이 수정·삭제도 한다", () => {
   const cat = async () => (await one<{ cate1: string; cate2: number }>("SELECT CATE_NUM cate1, NUM cate2 FROM REPORT_CATEGORY2 B WHERE EXISTS (SELECT 1 FROM REPORT_CATEGORY1 A WHERE A.cate_num = B.CATE_NUM) LIMIT 1"))!;
   const item = { used_date: "2026.01.05", used_name: "디직원", reason: "식대", money: 30000, remark: "" };
   const add = async (to = pro, me = staff) => {
@@ -213,7 +213,7 @@ describe("법인카드 내역: 등록할 수 있는 동안에는 등록한 사�
   });
 });
 
-describe("프로젝트 승인요청 취소(A-03)", () => {
+describe("프로젝트 승인요청 취소", () => {
   const request = (me = staff) => setProjectFlag(pro, "manager", me, "", undefined, undefined, "구두 발주");
   const row = async (me: Member) => (await listProjects({ gyear: "all", client_id: "__d" }, me, 0, 50)).list.find((x) => x.pro_num === pro);
   const leaderId = async () => (await one<{ a: number }>("SELECT neo_auth a FROM fone_member WHERE neo_id = ?", [lead.neo_id]))?.a ? lead.neo_id : null;
@@ -316,7 +316,7 @@ describe("프로젝트 승인요청 취소(A-03)", () => {
   });
 });
 
-describe("저장하면 팀장 승인이 풀리는가(A-18): 저장 단추 이름이 보는 답과 저장이 실제로 하는 것이 같다", () => {
+describe("저장하면 팀장 승인이 풀리는가: 저장 단추 이름이 보는 답과 저장이 실제로 하는 것이 같다", () => {
   it("승인 칸 모든 조합", async (ctx) => {
     if (!up) return ctx.skip();
     for (const s of ALL16) {
@@ -330,7 +330,7 @@ describe("저장하면 팀장 승인이 풀리는가(A-18): 저장 단추 이름
   });
 });
 
-describe("페이먼트로 올릴 항목(A-16): 실행가가 0이면 세지 않는다", () => {
+describe("페이먼트로 올릴 항목: 실행가가 0이면 세지 않는다", () => {
   it("JS 판과 SQL 판이 같은 답", async (ctx) => {
     if (!up) return ctx.skip();
     const add = (money: number | null, status: string | null, card: number | null = null) =>

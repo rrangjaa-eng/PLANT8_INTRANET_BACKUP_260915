@@ -142,6 +142,15 @@ export async function sentPapers(year: number, c: Db = pool(), today = kstTodayI
   const books = await leaveBooks([...new Set(list.map((p) => p.neo_id))], c);
   return (await withDays(list, c, today, books)).filter((p) => p.doc_year === year).map((p) => reading(p, books(p.neo_id), today)).sort((a, b) => b.doc_no! - a.doc_no!);
 }
+/** 직원이 낸 사용계획서 가운데 관리팀이 확인할 것의 수: 보낸 문서 목록의 「사용계획서 확인」과 같은 것(보낸 해와 관계없이) */
+export async function plansToCheck(c: Db = pool(), today = kstTodayIso()): Promise<number> {
+  const list = await rows<Paper>(`SELECT ${COLS} FROM app_leave_paper WHERE (neo_id, grp, expires) IN (SELECT neo_id, grp, expires FROM app_leave_paper WHERE step = 1 AND expires >= ? AND plan_at IS NOT NULL AND check_at IS NULL)`, [today], c);
+  const books = await leaveBooks([...new Set(list.map((p) => p.neo_id))], c);
+  return (await withDays(list, c, today, books)).filter((p) => p.sent_at && reading(p, books(p.neo_id), today).next === "사용계획서 확인").length;
+}
+/** 본인이 받고 아직 확인하지 않은 문서의 수(연차 화면의 「확인」) */
+export const unreadPapers = async (me: Pick<Member, "neo_id">, c: Db = pool(), today = kstTodayIso()): Promise<number> =>
+  Number((await one<{ n: number }>("SELECT COUNT(*) n FROM app_leave_paper WHERE neo_id = ? AND sent_at IS NOT NULL AND expires >= ? AND read_at IS NULL AND given_date IS NULL", [me.neo_id, today], c))?.n ?? 0);
 export const paperYears = async (c: Db = pool()) => (await rows<{ y: number }>("SELECT DISTINCT doc_year y FROM app_leave_paper WHERE doc_year IS NOT NULL ORDER BY y DESC", [], c)).map((r) => Number(r.y));
 
 /** 받은 문서에 정한 날 가운데 아직 신청하지 않은 것. 받음을 확인하기 전에는 확인이 먼저다 */

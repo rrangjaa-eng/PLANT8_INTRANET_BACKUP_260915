@@ -15,7 +15,7 @@ type Steps = Pick<ProjectFlags, "confirm_manager" | "confirm_kuckjang" | "confir
 
 /**
  * 법인카드 사용 내역을 고치거나 지울 수 없는 까닭, 할 수 있으면 null. 등록할 수 있는 동안(관리팀·대표 승인 전, repo/projects.openProjectsFor)에는
- * 등록한 사람이 고치고 지울 수도 있다: 승인요청 뒤에 등록은 되는데 바로 뒤에 틀린 금액을 본인이 고칠 수 없었다(B-04).
+ * 등록한 사람이 고치고 지울 수도 있다: 승인요청 뒤에 등록은 되는데 바로 뒤에 틀린 금액을 본인이 고칠 수 없었다.
  * 팀장 승인 뒤에 직원이 실행가를 바꾸면 새 등록과 같이 팀장 승인이 풀린다(repo/cards.reopenForCard).
  * 볼 수 있는가·등록한 사람인가·잠겼는가와 그 글은 rules.cardUseBlock 그대로다. 그 함수의 「승인요청한 뒤」 줄만 여기서는 보지 않는다.
  */
