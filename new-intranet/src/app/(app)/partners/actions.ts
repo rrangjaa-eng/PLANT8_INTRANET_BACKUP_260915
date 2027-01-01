@@ -1,4 +1,5 @@
 "use server";
+import { ALONG_NOTE } from "@/lib/repo/paymentPartner";
 import { PARTNER_NAME_MAX } from "@/lib/rules";
 import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
@@ -146,7 +147,7 @@ export async function savePartner(fd: FormData) {
       // 업체·계좌·변경 기록을 한 트랜잭션으로, 잠근 뒤 지문을 견주고 저장한다
       let payNote = "";
       const { moved, locked, accounts } = await updatePartner(id, str(fd, "_ver", 40), { ...v, ...biz }, acc, async (c, r) => {
-        for (const x of r.accounts) await audit(me, { kind: "partner", action: "수정", num: x.num, title: v.company, before: x, after: await getPartner(x.num, c), note: "같은 사업자등록번호의 다른 계좌 등록이라 업체명을 함께 바꿈" }, c);
+        for (const x of r.accounts) await audit(me, { kind: "partner", action: "수정", num: x.num, title: v.company, before: x, after: await getPartner(x.num, c), note: ALONG_NOTE }, c);
         await audit(me, { kind: "partner", action: "수정", num: id, title: v.company, before: r.before, after: await getPartner(id, c), note: [
           r.moved || r.locked ? `견적 항목 ${r.moved}건의 업체명도 함께 바꿈` + (r.locked ? `, 승인이 끝난 프로젝트의 항목 ${r.locked}건은 그대로 둠` : "") : "",
           r.confirmed ? "자동으로 나눈 예전 계좌를 확인함" : "",

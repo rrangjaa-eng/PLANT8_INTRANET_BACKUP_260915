@@ -941,7 +941,7 @@ const fileNames = async (num: number, c: Db) =>
  * seen: 지우는 사람이 화면에서 본 내용의 지문(verOf(p, PAYMENT_DELETE_VER): 결재 상태와 함께 지워지는 지급예정일까지). 그사이 바뀌었으면 지우지 않는다.
  * files: 지우는 사람이 본 증빙의 지문(PayDelButton). 증빙 칸의 filesSeen 이거나 목록의 body_files 다
  */
-export async function deletePayment(num: number, actor: Member, seen: string, files: string): Promise<Payment | null> {
+export async function deletePayment(num: number, actor: Member, seen: string, files: string): Promise<(Payment & { /** 금액 정정 조정을 되돌려 실행금액이 달라진 만큼 */ undone: number }) | null> {
   return withLockedPayment(num, actor, async (p, c) => {
     if (!paymentActions(actor, p).includes("delete")) return null;
     checkSeen(seen, p, PAYMENT_DELETE_VER, STALE_DELETE);
@@ -952,7 +952,7 @@ export async function deletePayment(num: number, actor: Member, seen: string, fi
     // 붙은 기록은 페이먼트보다 먼저 읽고 적는다: 전환 뒤에는 페이먼트를 지우는 순간 DB가 연결 기록도 함께 지운다(constraints.ts)
     const names = await fileNames(p.num, c);
     await exec("UPDATE app_file F JOIN app_payment_file L ON L.file_id = F.id SET F.unlinked_at = ? WHERE L.pay_num = ?", [nowKst(), p.num], c);
-    if (p.pro_num) await undoExecGap(p.num, p.pro_num, actor, c);
+    const undone = p.pro_num ? await undoExecGap(p.num, p.pro_num, actor, c) : 0;
     await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [p.num], c);
     // 이 번호에 붙여 둔 기록도 함께 지운다 (남으면 나중에 같은 번호의 다른 건에 붙는다)
     for (const { table } of PAYMENT_TABLES) await exec(`DELETE FROM ${table} WHERE pay_num = ?`, [p.num], c);
@@ -960,7 +960,7 @@ export async function deletePayment(num: number, actor: Member, seen: string, fi
     await setLineStatus(p.pro_num, p.line_nums, LINE_STATUS.registered, c);
     await logApproval("payment", p.num, p.pro_num, "delete", actor, "", c);
     await auditPayment(actor, p, undefined, c, undefined, names);
-    return p;
+    return { ...p, undone };
   });
 }
 

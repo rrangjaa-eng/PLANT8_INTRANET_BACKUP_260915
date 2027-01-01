@@ -117,6 +117,13 @@ async function edit(name: string, to: string) {
   const [{ num }] = await rows<{ num: number }>("SELECT num FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = ?", [pro, name]);
   return { l_num: String(num), l_ver: verOf(await getLine(num), LINE_VER), l_price: "1000", l_qty: "1", l_days: "1", l_execute: "1000", l_company: "", l_remark: to, l_adjust: "" };
 }
+it("「일괄 저장」의 답이 끊긴 뒤 등록된 새 항목을 제외하고 다시 저장하면 남아 있다고 알린다", async (ctx) => {
+  if (!up) return ctx.skip();
+  const t = uuid(), a = { once: uuid(), name: "제외가" }, b = { once: uuid(), name: "제외나" }, c = { once: uuid(), name: "제외다" };
+  expect((await bulk(t, [a, b])).msg).not.toMatch(/제외한/);
+  expect((await bulk(t, [a])).msg).toMatch(/이번에 제외한 1건\(.*제외나.* · 1,000원\)/);
+  expect((await bulk(t, [a, c])).msg).toMatch(/새 항목 1건을 등록했습니다.*이번에 제외한 1건\(.*제외나/);
+});
 const count = async (name: string) => (await rows("SELECT num FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = ?", [pro, name])).length;
 
 describe("새 항목은 한 번만 등록된다", () => {

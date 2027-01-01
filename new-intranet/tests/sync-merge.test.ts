@@ -530,6 +530,17 @@ describe("PO 두 칸과 항목 순서", () => {
     expect(await all(`SELECT pk FROM ${T(names.live, "app_sync_log")} WHERE kind = '양쪽수정'`)).toEqual([{ pk: "1" }]);
   });
 
+  it("견줄 지난 기준이 없어도, 번호가 겹쳐 예전 인트라넷 항목으로 바뀐 줄에는 자동 조정 표시가 남지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await setup("QUOTATION_LINE", "(num INT PRIMARY KEY, pro_num INT, quo_remark VARCHAR(50))");
+    await run(createTableSql("app_line_auto", names.live));
+    await run(`DROP TABLE ${T(names.base, "QUOTATION_LINE")}`);
+    await run(`INSERT INTO ${T(names.stage, "QUOTATION_LINE")} VALUES (3, 5, '옛 항목'), (4, 5, '같은 조정')`);
+    await run(`INSERT INTO ${T(names.live, "QUOTATION_LINE")} VALUES (3, 5, '조정'), (4, 5, '같은 조정')`);
+    await run(`INSERT INTO ${T(names.live, "app_line_auto")} (num, pay_num) VALUES (3, 9), (4, 9)`);
+    await mergeAws(c!, names, { originKnown: true });
+    expect(await all(`SELECT num FROM ${T(names.live, "app_line_auto")}`)).toEqual([{ num: 4 }]);
+  });
   it("같은 번호의 다른 항목으로 바뀐 줄은 앞 항목의 순서를 물려받지 않고, 고쳐지기만 한 줄의 순서는 남는다", async (ctx) => {
     if (!up) return ctx.skip();
     await setup("QUOTATION_LINE", "(num INT PRIMARY KEY, pro_num INT, quo_remark VARCHAR(50))");

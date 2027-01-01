@@ -105,6 +105,22 @@ for (const [name, post, have] of [["견적 항목", quote, quoted], ["법인카�
       expect(r).toMatchObject({ error: "", again: null });
       expect(await have("나")).toEqual(["1", "2", "2", "3", "4"]);
     });
+    it("답이 끊긴 뒤 등록된 줄을 제외하고 다시 보내면 그 줄이 남아 있다고 이름과 금액으로 알린다. 삭제한 뒤에는 말하지 않는다", async (ctx) => {
+      if (!up) return ctx.skip();
+      const f = uuid(), a = row("사1"), b = row("사2", "2,000"), c = row("사3");
+      await post(f, [a, b]);
+      const left = /이번에 제외한 1건\(.*사2.* · 2,000원\)은 앞선 저장에서 이미 등록되었습니다/;
+      expect((await post(f, [a])).msg).toMatch(left); // 제외만
+      const r = await post(f, [a, c]); // 제외하고 새로 더함
+      expect(r.error).toBe("");
+      expect(r.msg).toMatch(left);
+      // 고친 줄이 있어 「하나 더 등록」에 확인하면 폼의 표가 바뀌어도 알린다
+      expect((await post(f, [{ ...a, money: "1,500" }])).again).toBe("1");
+      expect((await post(uuid(), [{ ...a, money: "1,500" }])).msg).toMatch(/제외한 2건\(.*사2.*사3/);
+      await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ? AND cate1_name IN ('사2', '사3')", [pro]);
+      await exec("DELETE FROM CARD_USED WHERE card_gbn = ? AND used_reason IN ('사2', '사3')", [T]);
+      expect((await post(f, [a, row("사4")])).msg).not.toMatch(/제외한/);
+    });
     it("더한 줄을 동시에 두 번 보내도 한 번만 등록한다", async (ctx) => {
       if (!up) return ctx.skip();
       const f = uuid(), list = [row("다1")];

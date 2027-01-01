@@ -76,6 +76,9 @@ export async function linkByName(partnerNum: number, company: string, db: Db) {
   for (const p of list) await link(Number(p.num), partnerNum, p.com_name, db);
 }
 
+/** 업체명을 바꿀 때 함께 바뀐 다른 계좌 등록의 변경 기록에 적는 말. 「계좌 바뀜」이 한 저장에서 바뀐 등록들을 이것으로 묶는다(paymentSigns) */
+export const ALONG_NOTE = "같은 사업자등록번호의 다른 계좌 등록이라 업체명을 함께 바꿈";
+
 /** 업체 등록 하나를 지울 때: 이어 둔 페이먼트를 같은 업체명의 다른 등록(to)으로 옮긴다. 남는 등록이 없으면 푼다 */
 export const moveLinks = (from: number, to: number | undefined, db: Db) =>
   to === undefined ? exec("DELETE FROM app_payment_partner WHERE partner_num = ?", [from], db)

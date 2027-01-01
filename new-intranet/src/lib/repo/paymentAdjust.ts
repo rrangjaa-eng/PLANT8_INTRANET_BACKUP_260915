@@ -13,7 +13,8 @@ import { getLine, lineTitle } from "./lines";
  *  - 견주는 금액은 지급 금액이 아니라 공급가다: 실행가는 부가세를 더하거나 원천징수를 빼기 전 금액이다
  *  - 시스템이 넣은 조정은 app_line_auto 표로 알아본다(비고의 글로 짐작하지 않는다)
  *  - 잠긴 프로젝트: 그 P.NO의 조정이 이미 있으면(관리팀이 비고에 P.NO를 적어 직접 넣은 것도) 그만큼 빼고 차이만 넣는다: 다시 승인해도 겹치지 않는다
- *  - 잠기지 않은(승인 취소된) 프로젝트: 시스템이 넣은 조정이 남아 있을 때만 맞춘다. 사람이 넣은 환불만 있으면 아무것도 넣지 않는다
+ *  - 잠기지 않은(승인 취소된) 프로젝트: 시스템이 넣은 조정의 합이 남아 있을 때만 맞춘다. 상쇄돼 0이거나 사람이 넣은 환불만 있으면 아무것도 넣지 않는다
+ *  - 사람이 시스템 조정의 금액·비고·조정 여부를 고치면 그때부터 사람이 넣은 것이다(lines.keepAuto 가 표시를 지운다)
  *  - 반려된 동안에는 그대로 두고, 다시 승인될 때 맞춘다. 페이먼트를 삭제하면 시스템이 넣은 만큼만 되돌린다(undoExecGap)
  *  - 모르면 넣지 않는다: 확정한 공급가가 없는 예전 페이먼트, 묶인 항목이 삭제된 페이먼트
  */
@@ -50,7 +51,7 @@ async function gapOf(payNum: number, proNum: number, c: Db): Promise<{ gap: numb
   if (!project) return null;
   const { pays, lines } = await together(payNum, c);
   const had = await adjustsOf(pays, proNum, c);
-  if (!projectLocked(project) && !had.some((l) => l.auto)) return null;
+  if (!projectLocked(project) && !lineTotals(had.filter((l) => l.auto)).execute) return null;
   const list = await rows<{ num: number; REQ_CEO: string | null; supply: number | null }>(
     `SELECT Q.num, Q.REQ_CEO, (SELECT X.supply FROM app_payment_amount X WHERE X.pay_num = Q.num AND ${amountMatchSql("X", "Q")}) supply FROM QUOTATION_PAYMENT Q WHERE Q.num IN (${marks(pays)})`, pays, c);
   if (!lines.length || list.length !== pays.length || list.some((p) => !yes(p.REQ_CEO) || p.supply === null)) return null;
@@ -81,13 +82,18 @@ export async function settleExecGap(payNum: number, proNum: number, actor: Membe
 
 /**
  * 페이먼트를 삭제하기 바로 앞: 시스템이 넣은 조정을 같은 금액만큼 되돌린다. 사람이 넣은 조정은 그대로 둔다.
- * 지우고 나면 어느 페이먼트와 항목을 함께 담았는지 알 수 없어, 지우기 전에 부른다. 나눠 지급한 건은 어느 쪽을 지워도 함께 넣은 조정이 되돌아간다
+ * 지우고 나면 어느 페이먼트와 항목을 함께 담았는지 알 수 없어, 지우기 전에 부른다. 나눠 지급한 건은 어느 쪽을 지워도 함께 넣은 조정이 되돌아간다.
+ * 반환: 실행금액이 달라진 만큼(삭제 안내에 적는다)
  */
-export async function undoExecGap(payNum: number, proNum: number, actor: Member, c: Db) {
+export async function undoExecGap(payNum: number, proNum: number, actor: Member, c: Db): Promise<number> {
   const { pays } = await together(payNum, c);
+  let undone = 0;
   const auto = (await adjustsOf(pays, proNum, c)).filter((l) => l.auto);
   for (const of of [...new Set(auto.map((l) => l.auto!))].sort((a, b) => a - b)) {
     const mine = auto.filter((l) => l.auto === of), sum = lineTotals(mine).execute;
-    if (sum) await addAuto({ payNum: of, proNum, execute: -sum, like: Number(mine.at(-1)!.num), note: `P.NO ${payNum} 삭제로 되돌린 조정 항목` }, actor, c);
+    if (!sum) continue;
+    await addAuto({ payNum: of, proNum, execute: -sum, like: Number(mine.at(-1)!.num), note: `P.NO ${payNum} 삭제로 되돌린 조정 항목` }, actor, c);
+    undone -= sum;
   }
+  return undone;
 }

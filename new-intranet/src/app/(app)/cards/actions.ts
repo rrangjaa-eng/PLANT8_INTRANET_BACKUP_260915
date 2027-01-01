@@ -4,11 +4,11 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, backOf, checkLen, FormError, formErrors, idOf, intOf, num, qs, str, text, withMsg } from "@/lib/form";
-import { bodySig, firstTime, noteRow, rowsOnce, run, skipNote, type UsedRow } from "@/lib/action";
+import { bodySig, firstTime, leftNote, leftRows, noteRow, rowsOnce, run, skipNote, type UsedRow } from "@/lib/action";
 import { dropToken, keepResult } from "@/lib/once";
 import { dotOf, parseYmd } from "@/lib/dates";
 import { CARD_ITEM_MAX, CARD_RETURN, CARD_USER_ETC, cardUserName } from "@/lib/cardKinds";
-import { MAX_CARD } from "@/lib/money";
+import { MAX_CARD, won } from "@/lib/money";
 import { isMgmt, sameName, teamName, teamOfSubteam, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { allSubteamsOf } from "@/lib/settingsRules";
@@ -17,7 +17,7 @@ import { lockedProject, projectLocked } from "@/lib/rules";
 import { CARD_VER, cardUserNames, kindOf, deleteCardUse, getCardUse, insertCardUses, updateCardUse, type CardItem, type CardResult, type CardUseInput } from "@/lib/repo/cards";
 import { lineTitle } from "@/lib/repo/lines";
 import { checkSeen } from "@/lib/fresh";
-import type { Db } from "@/lib/db";
+import { pool, type Db } from "@/lib/db";
 import { cateChoiceNote, stoppedCardNote } from "@/lib/repo/masters";
 import { CATE1_ETC } from "@/lib/cateRules";
 import { activeSubteams } from "@/lib/repo/members";
@@ -42,6 +42,16 @@ async function auditLines(me: Member, r: Pick<CardResult, "was" | "now">, conn: 
     if (!at(r.was, l)) await audit(me, { kind: "line", action: "추가", num: l.num, pro: l.pro_num, title: lineTitle(l), after: l, note: "법인카드 사용과 함께 생김" }, conn);
 }
 
+/** 답이 끊긴 뒤 제외하고 다시 보낸 내역 가운데 이미 등록되어 남아 있는 것의 안내(action.leftRows) */
+async function leftCards(fd: FormData, sent: string[], db: Db) {
+  const left: string[] = [];
+  for (const ref of await leftRows(fd, sent, db)) {
+    const c = await getCardUse(Number(ref), db);
+    if (c) left.push(`${c.used_reason ?? ""} · ${won(c.used_money)}원`);
+  }
+  return leftNote(left);
+}
+
 /** 법인카드 사용 등록·수정 (옛 cardusedsubmit) */
 export async function saveCardUse(fd: FormData) {
   return run(fd, async () => {
@@ -64,16 +74,16 @@ export async function saveCardUse(fd: FormData) {
     // 이미 등록된 줄은 적은 값을 검사하기 전에 가린다. 위의 공통 칸(프로젝트·분류·카드)을 바꿨으면 모든 줄이 고친 줄이다
     const both = ["gubun", "event_num", "neo_subteam", "card_gbn", "cate1", "cate1_text", "cate2", "cate2_text"].map((k) => str(fd, k));
     const sigOf = (i: number) => bodySig([both, dates[i], picks[i], typed[i], reasons[i], moneys[i].replace(/[,\s원]/g, ""), remarks[i]]);
-    const known: UsedRow[] = [], skips = new Set<number>();
+    const known: UsedRow[] = [], skips = new Set<number>(), filled = (i: number) => !!(reasons[i] || moneys[i] || remarks[i]), sent = tokens.filter((_, i) => filled(i));
     for (const [i, token] of tokens.entries()) {
-      const used = reasons[i] || moneys[i] || remarks[i] ? await once.known(token, sigOf(i)) : null;
+      const used = filled(i) ? await once.known(token, sigOf(i)) : null;
       if (used) { known.push(used); skips.add(i); }
     }
     /** 저장한 뒤 갈 곳. 「등록하고 이어서」는 방금 등록한 것을 이어 받는 새 양식으로 */
     const nextTo = (last: number | string | null | undefined) => (fd.get("more") === "1" && last ? `/cards/new${qs({ from: last, back })}` : back);
-    if (known.length && !reasons.some((r, i) => !skips.has(i) && (r || moneys[i] || remarks[i]))) {
+    if (known.length && !reasons.some((_, i) => !skips.has(i) && filled(i))) {
       dropToken(); // 저장할 것이 없어 표를 쓰지 않는다
-      redirect(withMsg(nextTo(known.at(-1)!.ref), skipNote(known.map((u) => u.made))));
+      redirect(withMsg(nextTo(known.at(-1)!.ref), [skipNote(known.map((u) => u.made)), await leftCards(fd, sent, pool())].filter(Boolean).join(" ")));
     }
     const c = cardNum ? await getCardUse(cardNum) : undefined;
     if (cardNum && !c) redirect(withMsg(back, GONE, "error"));
@@ -181,8 +191,9 @@ export async function saveCardUse(fd: FormData) {
       }
       next = nextTo(ids.at(-1) ?? again.at(-1)?.ref);
       const did = !ids.length ? "" : (p ? `「${event}」에 ${ids.length}건 등록했습니다. 프로젝트 실행가에도 반영됐습니다.` : `${gubun} ${ids.length}건 등록했습니다.`) + (r.reopened ? REOPEN_NOTE : "");
-      for (const [k, token] of mine.entries()) await noteRow(token, ids[k], did, conn);
-      said = keepResult([did, skipNote(again.map((u) => u.made))].filter(Boolean).join(" "), next);
+      const left = byRow ? await leftCards(fd, sent, conn) : "";
+      for (const [k, token] of mine.entries()) await noteRow(token, ids[k], did, conn, str(fd, "_once", 64));
+      said = keepResult([did, skipNote(again.map((u) => u.made)), left].filter(Boolean).join(" "), next);
     }, async (it, conn) => {
       if (!byRow) return false;
       if (it === items[0]) [mine, again] = [[], [...known]]; // 교착으로 트랜잭션을 다시 하면 처음부터 센다

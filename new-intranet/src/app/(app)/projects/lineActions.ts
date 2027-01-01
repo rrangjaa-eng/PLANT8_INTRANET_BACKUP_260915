@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { afterSave } from "@/lib/afterSave";
 import { all, backOf, checkLen, FormError, formErrors, StaleForm, idOf, INT_MAX, intOf, num, rowName, str, withMsg } from "@/lib/form";
-import { bodySig, CHANGED, claimRow, firstTime, noteRow, pruneOnceTokens, reply, rowsOnce, run, sameVer, skipNote, STALE_ROW, STALE_SAVE, usedRow, verOf, type Reply, type UsedRow } from "@/lib/action";
+import { bodySig, CHANGED, claimRow, firstTime, leftNote, leftRows, noteRow, pruneOnceTokens, reply, rowsOnce, run, sameVer, skipNote, STALE_ROW, STALE_SAVE, usedRow, verOf, type Reply, type UsedRow } from "@/lib/action";
 import { dropToken, keepResult } from "@/lib/once";
 import { bulkProblem } from "@/lib/ver";
 import { pool, tx, type Db } from "@/lib/db";
@@ -18,7 +18,7 @@ import { lockOpenProject, reopenLeaderReview, REOPEN_NOTE } from "@/lib/repo/pro
 import { CATE1_ETC, CATE2_NONE, isFreeCate2 } from "@/lib/cateRules";
 import { cateChoiceNote, findCate2ByName, holdRefs, stoppedPartnerNote } from "@/lib/repo/masters";
 import { audit } from "@/lib/audit";
-import { MAX_LINE } from "@/lib/money";
+import { MAX_LINE, won } from "@/lib/money";
 import { newLineTouched } from "@/lib/lineMerge";
 
 /** 한 줄 금액의 위 끝: 100억 원 미만 (자릿수를 잘못 적은 값이 그대로 저장되지 않게. 지금까지 가장 큰 줄은 1억 원 안쪽) */
@@ -74,6 +74,16 @@ function lineOf(
 /** 화면의 「조정」 칸 값 (숨은 칸 "Y"/"") */
 const picked = (v: unknown) => String(v ?? "").trim() === "Y";
 
+/** 답이 끊긴 뒤 제외하고 다시 보낸 항목 가운데 이미 등록되어 남아 있는 것의 안내(action.leftRows). money: 그 화면에서 적는 금액 */
+async function leftLines(fd: FormData, sent: string[], proNum: number, money: "quo_expect" | "quo_execute", c: Db) {
+  const left: string[] = [];
+  for (const ref of await leftRows(fd, sent, c)) {
+    const l = await getLine(Number(ref), c);
+    if (l && Number(l.pro_num) === proNum) left.push(`${lineTitle(l)} · ${won(l[money])}원`);
+  }
+  return leftNote(left);
+}
+
 /** 사전 견적 줄 등록 (옛 quotation_ok): 실행가·업체 없이 견적가만. 표에 적은 여러 줄을 한 번에 등록한다. */
 export async function addQuoteLines(fd: FormData) {
   return run(fd, async () => {
@@ -92,17 +102,18 @@ export async function addQuoteLines(fd: FormData) {
     if (c1.length > NEW_LINE_MAX) throw new FormError(`견적 항목은 한 번에 ${NEW_LINE_MAX}개까지 등록할 수 있습니다.`);
     // 아무것도 적지 않은 줄은 건너뛴다. 수량·일수만 적었어도(기본값 1이 아니면) 적은 것이다: 말없이 빼지 않고 빠진 칸을 알린다
     // 이미 등록된 줄은 분류·잠김을 검사하기 전에 가린다: 첫 저장 뒤 바뀐 규칙으로 거절하지 않는다
-    const todo: { i: number; raw: RawNew & { [K in keyof RawNew]: string }; token: string; sig: string }[] = [], known: UsedRow[] = [];
+    const todo: { i: number; raw: RawNew & { [K in keyof RawNew]: string }; token: string; sig: string }[] = [], known: UsedRow[] = [], sent: string[] = [];
     for (const [i, c] of c1.entries()) {
       const raw = { cate1: c, cate1_text: t1[i], cate2_text: t2[i], price: price[i], qty: qty[i], days: days[i], execute: "", company: "", remark: remark[i], adjust: "" };
       if (!newTouched(raw)) continue;
       const token = tokens[i], sig = newSig(raw), used = byRow ? await once.known(token, sig) : null;
+      if (byRow) sent.push(token);
       if (used) known.push(used);
       else todo.push({ i, raw, token, sig });
     }
     if (known.length && !todo.length) {
       dropToken(); // 저장할 것이 없어 표를 쓰지 않는다
-      redirect(withMsg(back, skipNote(known.map((u) => u.made))));
+      redirect(withMsg(back, [skipNote(known.map((u) => u.made)), await leftLines(fd, sent, num(fd, "pro_num"), "quo_expect", pool())].filter(Boolean).join(" ")));
     }
     const p = await projectFor(me, num(fd, "pro_num"));
     if (projectLocked(p)) throw new FormError(`${lockedProject(p)}는 견적을 바꿀 수 없습니다.`);
@@ -134,8 +145,9 @@ export async function addQuoteLines(fd: FormData) {
       }
       const reopened = out.length > 0 && (await reopenLeaderReview(p.pro_num, me, "견적 항목 추가", c));
       const did = out.length ? `견적 항목 ${out.length}건을 등록했습니다.${reopened ? REOPEN_NOTE : ""}` : "";
-      for (const [k, token] of mine.entries()) await noteRow(token, out[k], did, c);
-      return keepResult([did, skipNote(again.map((u) => u.made))].filter(Boolean).join(" "), back);
+      const left = byRow ? await leftLines(fd, sent, p.pro_num, "quo_expect", c) : "";
+      for (const [k, token] of mine.entries()) await noteRow(token, out[k], did, c, str(fd, "_once", 64));
+      return keepResult([did, skipNote(again.map((u) => u.made)), left].filter(Boolean).join(" "), back);
     });
     redirect(afterSave(back, msg, { kind: "lines", id: p.pro_num }));
   }, "/projects");
@@ -425,10 +437,12 @@ export async function saveLinesBulk(fd: FormData) {
     // 표 안에서 「줄 추가」로 적은 새 줄: 아무것도 적지 않은 줄은 건너뛴다. 한 줄이라도 잘못되면 하나도 저장·등록하지 않는다
     const fresh: { v: LineInput; once: string; sig: string; where: string }[] = [];
     const known: UsedRow[] = []; // 줄 「등록」이나 앞선 저장으로 이미 등록된 새 줄: 분류·잠김을 검사하지 않고 건너뛴다(addLineRow 와 같다)
+    const sent: string[] = [];
     const taken = (e: LineTaken): never => redirect(withMsg(back, e.message, "error") + (e.num ? `&showline=${e.num}` : ""));
     for (const [i, raw] of news.entries()) {
       if (!newTouched(raw)) continue;
       const where = `${rowName(i, "새 ")} 항목: `, sig = newSig(raw);
+      sent.push(nonce[i]);
       const used = await usedRow(nonce[i], sig), at = cellIn("n_", i);
       const stop = wrong || [gone, sealed, card, stuck, stale].some((x) => x.length); // 이미 저장할 수 없다: 새 줄에서도 고칠 칸만 더 찾는다
       if (used && !used.same) {
@@ -457,7 +471,7 @@ export async function saveLinesBulk(fd: FormData) {
     if (fresh.some(({ v }) => !canAddLine(me, p, isAdjustInput(v)))) throw new StaleForm(lockedAdd(p));
     if (!changes.length && !fresh.length) {
       dropToken(); // 저장할 것이 없어 표를 쓰지 않는다
-      redirect(withMsg(back, againNote(known) || "바뀐 내용이 없습니다."));
+      redirect(withMsg(back, [againNote(known) || "바뀐 내용이 없습니다.", await leftLines(fd, sent, p.pro_num, "quo_execute", pool())].filter(Boolean).join(" ")));
     }
     const msg = await tx(async (c) => {
       // 잠긴 프로젝트는 고칠 줄이 없고(lineEditable) 관리팀의 조정 줄만 들어온다(canAddLine)
@@ -486,8 +500,9 @@ export async function saveLinesBulk(fd: FormData) {
       // 결과 안내도 저장과 함께 확정한다: 커밋 뒤에 찾다 실패하면 저장된 것을 실패로 알리고(5차 검토 56), 다시 보낸 사람은 풀린 승인·다시 채워질 금액을 듣지 못한다
       const note = (reopened ? REOPEN_NOTE : "") + (await boundNote(p.pro_num, changes, c));
       const did = [changes.length ? `${changes.length}건을 저장했습니다.` : "", out.length ? `새 항목 ${out.length}건을 등록했습니다.` : ""].filter(Boolean).join(" ");
-      for (const x of out) await noteRow(x.once, x.id, did + note, c);
-      return keepResult([did + note, againNote(again)].filter(Boolean).join(" "), back);
+      const left = await leftLines(fd, sent, p.pro_num, "quo_execute", c);
+      for (const x of out) await noteRow(x.once, x.id, did + note, c, str(fd, "_once", 64));
+      return keepResult([did + note, againNote(again), left].filter(Boolean).join(" "), back);
     }).catch((e) => {
       if (e instanceof LineTaken) return taken(e);
       throw e;

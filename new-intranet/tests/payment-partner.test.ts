@@ -11,7 +11,7 @@ import { verOf } from "@/lib/ver";
 import { accountEdits } from "@/lib/repo/paymentSigns";
 import { accountMismatch, partnersByCompany, savePartnerAccount } from "@/lib/repo/accounts";
 import { deletePartner, getPartner, PARTNER_VER, partnerPayCount, partnersInUse, updatePartner } from "@/lib/repo/masters";
-import { companyNowOf, linkPaymentPartners, payPartnerIs, payPartnerLike, savePaymentPartner } from "@/lib/repo/paymentPartner";
+import { ALONG_NOTE, companyNowOf, linkPaymentPartners, payPartnerIs, payPartnerLike, savePaymentPartner } from "@/lib/repo/paymentPartner";
 import { listPayments, paymentCompanies, paymentCounts } from "@/lib/repo/payments";
 import { nameKey, type Member } from "@/lib/roles";
 import type { Cond } from "@/lib/sort";
@@ -149,6 +149,41 @@ describe("업체명을 바꾼 뒤 예전 이름을 다시 쓸 때", () => {
     await log(r, "추가", ["", e]);
     await rename(r, f);
     expect(await sign(f)).toBe("added");
+  });
+  it("「계좌 바뀜」: 쓰던 업체명을 비켜 놓고 그 이름에 다른 계좌를 넣으면 있고(새로 등록·다른 업체의 이름을 바꿈), 한 저장에서 함께 바뀐 다른 계좌 등록에는 없다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const log = (n: number, action: string, company: [string, string], note?: string) => exec(
+      "INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, title, detail) VALUES (?, 'x', 'x', 'partner', ?, ?, '', ?)", [`${kstTodayIso()} 09:00:00`, action, n, JSON.stringify({ changes: { company }, note })]);
+    const sign = async (c: string) => (await accountEdits([c])).get(nameKey(c))?.kind;
+    for (const how of ["added", "renamed"] as const) {
+      const a = co(`비${how}`), b = co(`켜${how}`), p = await partner(a);
+      await pay(a);
+      await rename(p, b);
+      await log(p, "수정", [a, b]);
+      if (how === "added") await log(await partner(a), "추가", ["", a]);
+      else {
+        const c = co("딴"), q = await partner(c);
+        await rename(q, a);
+        await log(q, "수정", [c, a]);
+      }
+      expect([await sign(a), await sign(b)], how).toEqual([how, undefined]);
+    }
+    // 같은 사업자등록번호로 계좌 둘. 페이먼트는 어느 쪽에 이어져 있어도 같다
+    for (const at of [0, 1]) {
+      const a = co(`묶${at}`), b = co(`음${at}`), two = [await partner(a), await partner(a, "110-222-222222")];
+      const n = await pay(a);
+      await exec("DELETE FROM app_payment_partner WHERE pay_num = ?", [n]);
+      await exec("INSERT INTO app_payment_partner (pay_num, partner_num, com_name, updated_at) VALUES (?, ?, ?, NOW())", [n, two[at], a]);
+      for (const p of two) await rename(p, b);
+      await log(two[1], "수정", [a, b], ALONG_NOTE);
+      await log(two[0], "수정", [a, b]);
+      expect(await sign(b), String(at)).toBeUndefined();
+      // 따로 저장해 같은 이름이 된 등록은 함께 바뀐 것이 아니다
+      const z = await partner(a, "110-333-333333");
+      await rename(z, b);
+      await log(z, "수정", [a, b]);
+      expect(await sign(b), String(at)).toBe("renamed");
+    }
   });
 });
 

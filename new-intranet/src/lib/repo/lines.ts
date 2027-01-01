@@ -1,7 +1,7 @@
 import { won } from "../money";
 import { exec, nowKst, one, rows, type Db, pool } from "../db";
 import { dropOrder, lineOrderSql, lockProjectLines } from "./lineOrder";
-import { adjustNoReasonSql, adjustPickedSql, adjustStatusOf, cardLineSql, LINE_STATUS, lineExpectSql, lineAmounts, lineCompanySql, lineFreeSql, lineRemarkSql, lineStatusSql, lineSumSql } from "../rules";
+import { adjustNoReasonSql, adjustPicked, adjustPickedSql, adjustStatusOf, cardLineSql, LINE_STATUS, lineExpectSql, lineAmounts, lineCompanySql, lineFreeSql, lineRemarkSql, lineStatusSql, lineSumSql } from "../rules";
 import { isFreeCate2 } from "../cateRules";
 import { teamNameSql } from "../roleSql";
 import { heldPartnerStopped, holdPartner, holdRefs, resolveCategory } from "./masters";
@@ -216,12 +216,19 @@ declare const LOCKED: unique symbol;
  */
 export type LockedLine = LineRow & { readonly [LOCKED]: true };
 
+/** 시스템이 넣은 조정 항목(app_line_auto)의 금액·비고·조정 여부를 사람이 고치면 표시를 지운다: 그대로 두면 페이먼트를 삭제할 때 사람이 적은 환불까지 되돌리고, 프로젝트를 복사할 때 그 항목이 빠졌다 */
+async function keepAuto(line: LockedLine, v: { execute: number; remark?: string | null; adjust?: boolean }, db: Db) {
+  const same = Number(line.quo_execute ?? 0) === v.execute && (line.quo_remark ?? "").trim() === (v.remark ?? "").trim() && adjustPicked(line) === !!v.adjust;
+  if (!same) await exec("DELETE FROM app_line_auto WHERE num = ?", [line.num], db);
+}
+
 export async function updateLine(line: LockedLine, v: LineInput, writer: string, db: Db) {
   const num = line.num;
   // 저장할 때는 늘 계산값(견적가 = 단가×수량×일수, 매출이익 = 견적가 − 실행가). 옛 저장값을 되살리지 않는다
   const keep = { cate1: line.cate1_num, cate2: line.cate2_num, company: line.quo_company };
   const { c: found, a } = await values(v, db, keep);
   const c = keepCateNames(found, v, line);
+  await keepAuto(line, { execute: a.execute, remark: v.remark, adjust: v.adjust }, db);
   await exec(
     `UPDATE QUOTATION_LINE SET ${OPEN_STATUS_SET}, cate1_num=?, cate1_name=?, cate2_num=?, cate2_name=?, quo_price=?, quo_soo=?, quo_day=?,
        quo_expect=?, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark=?, writeID=? WHERE num = ?`,
@@ -243,6 +250,7 @@ export async function updateLineCells(
   const num = line.num;
   const a = lineAmounts(v);
   await holdPartner(v.company, db, line.quo_company);
+  await keepAuto(line, { execute: a.execute, remark: v.remark, adjust: v.adjust }, db);
   await exec(
     `UPDATE QUOTATION_LINE SET ${OPEN_STATUS_SET}, quo_price=?, quo_soo=?, quo_day=?, quo_expect=?, quo_execute=?, quo_benefit=?, quo_company=?, quo_remark=?, writeID=?
      WHERE num = ?`,

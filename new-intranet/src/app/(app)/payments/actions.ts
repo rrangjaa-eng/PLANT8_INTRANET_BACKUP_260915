@@ -327,7 +327,7 @@ export async function removePayment(fd: FormData) {
     if (!paymentActions(me, p).includes("delete")) throw new FormError("삭제할 수 없습니다. 등록자는 어느 단계든 승인이 나기 전까지, 관리팀·대표는 대표 승인 전까지 삭제할 수 있습니다.");
     const done = await deletePayment(p.num, me, str(fd, "_ver", 40), str(fd, "_files", 1000));
     if (!done) redirect(withMsg(after(p.pro_num), "이미 삭제되었거나 그사이 승인이 나서 삭제할 수 없습니다.", "error"));
-    redirect(withMsg(after(p.pro_num), `페이먼트를 삭제했습니다.${Number(p.lines_gone) ? "" : " 항목은 다시 '페이먼트등록' 상태가 됐습니다."}`));
+    redirect(withMsg(after(p.pro_num), `페이먼트를 삭제했습니다.${Number(p.lines_gone) ? "" : " 항목은 다시 '페이먼트등록' 상태가 됐습니다."}${done.undone ? ` 금액 정정으로 추가된 조정 항목을 되돌려 실행금액이 ${won(Math.abs(done.undone))}원 ${done.undone > 0 ? "늘었습니다" : "줄었습니다"}.` : ""}`));
   }, "/payments");
 }
 

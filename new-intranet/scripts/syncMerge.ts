@@ -427,6 +427,8 @@ const attachedTo = (table: string): { table: string; col: string; also?: string 
   ...CUTOVER_CONSTRAINTS.flatMap((r) => (r.kind === "fk" && r.onDelete === "CASCADE" && r.ref === table && r.table !== "app_ledger" ? [{ table: r.table, col: r.col }] : [])),
   ...(table === "REPORT_CATEGORY1" ? [{ table: "app_cate_off", col: "cate_id", also: "z.level = 1" }] : table === "REPORT_CATEGORY2" ? [{ table: "app_cate_off", col: "cate_id", also: "z.level = 2" }] : []),
 ];
+/** 새 인트라넷에서 생긴 항목에만 뜻이 있는 기록: 번호가 겹쳐 예전 인트라넷의 것으로 바뀌면 견줄 기준이 없어도 치운다. 자동 조정은 새 인트라넷에서만 생긴다 */
+const NEW_ONLY = new Set(["app_line_order", "app_line_auto"]);
 /** 프로젝트에 딸린 옛 표와 그 프로젝트 번호 칸 */
 const PROJECT_CHILD: Record<string, string> = { QUOTATION_LINE: "pro_num", QUOTATION_PAYMENT: "pro_num", CARD_USED: "event_num" };
 type Pk = (string | number)[];
@@ -723,9 +725,9 @@ async function mergeAwsBody(c: PoolConnection, names: MergeNames, opts: MergeOpt
         const n = await note("번호겹침", clash, "같은 번호의 새 인트라넷 자료를 예전 인트라넷 자료로 바꿈", `${N} x JOIN ${L} l ON ${on("l", "x")}`);
         if (n) {
           // 앞 건에 붙어 있던 기록(사업자등록번호·사용 중지·떼어 낸 표시·나눈 계좌·항목 순서 등)이 번호만 같은 새 건에 붙지 않게 치운다
-          // (항목 순서는 프로젝트 번호까지 같으면 뒤의 정리로는 못 가른다). 견줄 기준이 없으면 같은 건일 수 있어 순서만 치운다.
+          // (항목 순서는 프로젝트 번호까지 같으면 뒤의 정리로는 못 가른다). 견줄 기준이 없으면 같은 건일 수 있어 순서와 자동 조정 표시(NEW_ONLY)만 치운다.
           // 그 기록이 있는 번호만 미리 고르지 않는다: 고른 뒤에 직원이 처음 적은 것이 남는다. 이 줄들과 그 프로젝트는 이미 잠갔다
-          const attached = p.pk.length === 1 ? attachedTo(p.table).filter((a) => liveTables.has(a.table) && (p.hasBase || a.table === "app_line_order")) : [];
+          const attached = p.pk.length === 1 ? attachedTo(p.table).filter((a) => liveTables.has(a.table) && (p.hasBase || NEW_ONLY.has(a.table))) : [];
           for (const part of chunks(await pick(`${N} x JOIN ${L} l ON ${on("l", "x")}`, clash))) {
             const w = pkIn(p, "x", part);
             await c.query(`UPDATE ${N} x STRAIGHT_JOIN ${L} l ${BY_PK} ON ${on("l", "x")} SET ${cmp.map((k) => `l.${q(k)} = x.${q(k)}`).join(", ")} WHERE ${w.sql}`, w.params);

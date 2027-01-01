@@ -8,7 +8,7 @@ import { currentUser } from "./session";
 import { RESTORE_HOLD_MSG, restoreHeld } from "./restoreHold";
 import { headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
-import { connLost, DB_LIMITS, exec, isUndone, nowKst, one, type Db } from "./db";
+import { connLost, DB_LIMITS, exec, isUndone, nowKst, one, rows, type Db } from "./db";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { DuplicateSubmit, MADE_SQL, OnceMisuse, dropToken, heldSig, holdToken, keptResult, madeParams, savedState, tokenUsed, unusedToken, withOnceSlot, writtenToken } from "./once";
@@ -478,9 +478,24 @@ export async function usedRow(token: string, sig: string): Promise<UsedRow | nul
   const was = await one<RowMade>(ROW_MADE, [token]);
   return was ? rowOf(was, sig) : null;
 }
-/** claimRow 로 받은 줄이 만든 자료와 그 저장의 안내 글을 표에 적는다(같은 트랜잭션에서) */
-export const noteRow = (token: string, ref: string | number, msg: string, c: Db) =>
-  exec("UPDATE app_submit_token SET made_ref = ?, made_msg = ? WHERE token = ?", [String(ref), msg.slice(0, 500) || null, token], c);
+/** claimRow 로 받은 줄이 만든 자료와 그 저장의 안내 글을 표에 적는다(같은 트랜잭션에서). form: 여러 줄을 함께 보낸 폼의 표(leftRows 가 본다) */
+export const noteRow = (token: string, ref: string | number, msg: string, c: Db, form?: string) =>
+  exec("UPDATE app_submit_token SET made_ref = ?, made_msg = ?, form_token = ? WHERE token = ?", [String(ref), msg.slice(0, 500) || null, form || null, token], c);
+
+/**
+ * 앞선 전송이 등록했는데 이번에는 오지 않은 줄들이 만든 자료 번호: 답이 끊겨 등록된 줄 모르고 제외하거나 비운 것이다.
+ * 이번 폼의 표로 등록한 줄과, 이번에 온 줄과 함께 등록된 줄(「하나 더 등록」에 확인하면 폼의 표가 바뀐다)에서 찾는다.
+ * sent: 이번에 내용을 담아 온 줄의 표. 그 자료가 아직 있는지는 부른 쪽이 본다(leftNote)
+ */
+export async function leftRows(fd: FormData, sent: string[], c: Db): Promise<string[]> {
+  const form = String(fd.get("_once") ?? ""), here = new Set(sent);
+  const forms = sent.length ? (await rows<{ f: string }>("SELECT DISTINCT form_token f FROM app_submit_token WHERE token IN (?) AND form_token IS NOT NULL", [sent], c)).map((r) => r.f) : [];
+  return (await rows<{ token: string; ref: string }>("SELECT token, made_ref ref FROM app_submit_token WHERE form_token IN (?) AND made_ref IS NOT NULL ORDER BY made_ref + 0", [[form, ...forms]], c))
+    .filter((r) => !here.has(r.token)).map((r) => r.ref);
+}
+/** 제외했지만 이미 등록되어 있는 줄들의 안내. names: 그 가운데 아직 있는 자료의 이름과 금액 */
+export const leftNote = (names: string[]) =>
+  names.length ? `이번에 제외한 ${names.length}건(${names.slice(0, 3).join(", ")}${names.length > 3 ? " 등" : ""})은 앞선 저장에서 이미 등록되었습니다. 필요 없으면 목록에서 삭제해 주세요.` : "";
 
 /**
  * 여러 줄을 한 번에 등록하는 폼(견적 항목·법인카드 사용)의 줄 표. firstTime(rows) 바로 뒤에 부른다. 이미 등록된 줄이면 그 결과, 새로 등록할 줄이면 null.
