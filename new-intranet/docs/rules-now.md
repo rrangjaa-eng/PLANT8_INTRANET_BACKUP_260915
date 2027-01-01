@@ -46,6 +46,7 @@
 | 프로젝트 내용은 관리팀이나 대표가 승인한 뒤에는 관리팀·대표만 수정한다. | `src/lib/rules.ts` `canEditProject` |
 | 프로젝트는 등록자가 승인요청 전까지, 관리팀·대표는 그 뒤에도 삭제하고, 페이먼트나 법인카드 사용이 남아 있으면 삭제할 수 없다. | `src/lib/rules.ts` `projectDeleteBlock` |
 | 법인카드 사용은 등록자가 프로젝트 승인요청 전까지, 관리팀·대표가 관리팀 승인 전까지 수정하거나 삭제한다. | `src/lib/rules.ts` `cardUseBlock` |
+| 일반관리비·접대비는 사용한 팀과 등록한 직원, 관리팀·대표가 보고, 대표가 사용한 것은 관리팀·대표만 본다. 행사에 사용한 것은 그 프로젝트를 볼 수 있는 직원이 본다. | `src/lib/rules.ts` `canSeeCardUse` |
 | 시스템 설정, 직원 현황, 변경 기록은 관리팀만 연다(대표도 열 수 없다). | `src/lib/session.ts` `requireAdminTeam` |
 | 캘린더의 일정은 누구나, 공지는 관리팀·대표가, 휴일은 관리팀만 추가한다. | `src/lib/calendarRules.ts` `calKinds` |
 | 캘린더에서 다른 팀 일정은 이름과 팀만 보이고, 참여 직원과 관리팀·대표에게는 그대로 보인다. | `src/lib/calendarRules.ts` `seesEvent` |
