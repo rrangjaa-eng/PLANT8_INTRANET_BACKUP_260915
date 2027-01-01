@@ -1877,8 +1877,12 @@ dialog:not([open]) { display: none; }
 .ask-fields > .field-view.w { grid-column: 1 / -1; }
 .ask-fields :is(input:where(:not([type=checkbox], [type=radio])), select) { width: 100%; height: 29px; font-weight: 400; }
 .ask-lock { border: 0; margin: 0; padding: 0; min-width: 0; }
-@media screen and (max-width: 760px) { .ask-fields { grid-template-columns: minmax(0, 1fr); } }
 .ask-body .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+@media screen and (max-width: 760px) { /* 창은 .main 밖(body)에 그려져 본문의 손가락 높이를 물려받지 않는다 */
+  .ask-fields { grid-template-columns: minmax(0, 1fr); }
+  .ask-fields :is(input:where(:not([type=checkbox], [type=radio])), select) { height: var(--touch); font-size: var(--f-input); }
+  .ask-body .actions .btn { min-height: var(--touch); }
+}
 /* 캘린더(「결재·일정」): 한 주가 한 격자. 첫 줄은 날짜, 그 아래 줄마다 막대. 화면에서는 한 달이 창 안에 들어가게 주마다 같은 높이로 나누고, 칸에 들어가는 줄까지만 보인다. 종이에는 전부 나온다 */
 .cal-bar { display: flex; align-items: center; gap: 6px; }
 .inbox .cal-bar h2 { display: block; margin: 0; min-width: 84px; text-align: center; font-size: var(--f-title); font-variant-numeric: tabular-nums; }

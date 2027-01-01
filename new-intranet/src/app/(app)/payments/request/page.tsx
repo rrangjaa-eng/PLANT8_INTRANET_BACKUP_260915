@@ -9,15 +9,18 @@ import { verOf } from "@/lib/action";
 import { showDate, showDates, showStamp, toIso } from "@/lib/dates";
 import { canSeeProject, isAdminTeam, isCeo, nameKey, type Member } from "@/lib/roles";
 import { AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, duePrefill, groupPickProblem, isRejectAction, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, payoutPassed, payoutPassedText, toInt } from "@/lib/rules";
+import { yes } from "@/lib/flags";
 import { dueSeenOf } from "@/lib/round";
 import { TaxMoney } from "@/components/TaxMoney";
 import { taxCalcBy, taxNameOf } from "@/lib/taxFormula";
 import { payGap, payNotes, requestAmounts, savedAmounts, UNKNOWN } from "@/lib/payAmount";
+import { nowFormulaPay, nowFormulaText } from "@/lib/oddValues";
 import { PayDateReason } from "@/components/PayDateReason";
 import { readPayment } from "@/lib/repo/paymentRead";
 import { shownAccount, UNSURE_ACCOUNT } from "@/lib/bankAccount";
+import { companyNowOf } from "@/lib/repo/paymentPartner";
 import { accountComplete, payeesOf, payeesVer, registeredAccountCheck } from "@/lib/repo/accounts";
-import { getLines } from "@/lib/repo/lines";
+import { getLine, getLines } from "@/lib/repo/lines";
 import { accountEdits, dueChanges, SIGN } from "@/lib/repo/paymentSigns";
 import { CopyButton } from "@/components/CopyButton";
 import { DueMoved } from "@/components/PayCells";
@@ -86,7 +89,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   const existing = got?.p;
   if (first(raw.num) && !existing) redirect(withMsg("/payments", "페이먼트를 찾을 수 없습니다. 이미 삭제되었을 수 있습니다.", "error"));
   if (existing && !canSeePayment(me, existing)) redirect(withMsg("/payments", PAYMENT_HIDDEN, "error"));
-  const p = existing ? await projectOfPayment(me, existing, got.project) : await projectFor(me, idOf(first(raw.pro_num)));
+  const p = existing ? await projectOfPayment(me, existing, got.project) : await projectFor(me, idOf(first(raw.pro_num)) || Number((await getLine(idOf(first(raw.line))))?.pro_num)); // 「다음 항목 올리기」(lib/afterSave)는 항목 번호만 보낸다
   const proNum = p.pro_num;
   const linesPage = `/projects/${proNum}/lines`;
   const lineNums = existing
@@ -103,6 +106,8 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   }
 
   const company = existing?.com_name ?? lines[lines.length - 1]?.quo_company ?? "";
+  // 계좌를 견줄 업체: 업체명을 바꾼 뒤에도 번호로 이은 지금 이름으로 찾는다(목록·결재 대기와 같다). 적힌 이름은 요청서에 그대로 보인다
+  const coNow = existing ? await companyNowOf(existing) : company;
   const mine = !existing || canWritePayment(me, existing);
   const editable = paymentEditable(existing ?? null) && mine;
   const lineCompany = [...new Set(lines.map((l) => (l.quo_company ?? "").trim()))];
@@ -172,6 +177,8 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   // 저장할 때 확정한 공급가·세액이 있으면 화면과 인쇄본이 그 값을 쓴다
   const fixed = got?.amount;
   const { supply, taxAmount: printTax, pay: printPay, known } = savedAmounts({ rules: taxRules, tax: existing?.tax ?? null, payMoney: existing?.pay_money ?? null, fixed, sumExec, linked });
+  // 세금 계산식이 바뀐 뒤의 금액(결재 중이거나 다시 연 임시저장). 금액은 바꾸지 않고 알리기만 한다
+  const nowPay = existing ? nowFormulaPay({ rules: taxRules, tax: existing.tax, supply: fixed?.supply, pay: toInt(existing.pay_money), done: yes(existing.REQ_CEO) }) : null;
   // 저장한 뒤에 줄의 실행가가 바뀌었으면, 고칠 수 있는 사람에게는 금액 칸을 새 실행가로 다시 계산해 채운다 (인쇄본은 저장된 금액 그대로)
   const form = requestAmounts({ exists: !!existing, editable, payMoney: existing?.pay_money ?? null, fixed, sumExec: linked, expectedPay });
   // 저장된 지급 금액이 실행가(세금 포함)와 다르면 결재자가 알 수 있게 보여 준다 (표시만 하고 승인은 그대로 받는다)
@@ -179,11 +186,11 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   const notes = existing ? payNotes({ changed: form.changed, refill: form.refill, sumExec: linked, pay: printPay, expectedPay, gap }) : [];
   // 입금 계좌가 업체 등록 계좌와 다르면 결재자가 알 수 있게 크게 보여 준다 (표시만 하고 승인은 막지 않는다)
   // 승인·이체는 저장된 요청서로 하므로 저장된 업체와 저장된 계좌를 짝지어 견준다(업체가 바뀐 화면에서도 새 업체와 옛 계좌를 섞지 않는다)
-  const regCheck = savedAcc && accountComplete(savedAcc) ? await registeredAccountCheck(company, savedAcc) : undefined;
+  const regCheck = savedAcc && accountComplete(savedAcc) ? await registeredAccountCheck(coNow, savedAcc) : undefined;
   const regDiff = regCheck?.match === "differs" || regCheck?.match === "holder" ? regCheck.match : undefined;
   // 결재자에게 보이는 표시: 업체 계좌가 최근 바뀜, 반려 뒤 바뀐 것. 보이기만 하고 승인을 막지 않는다
   // 업체가 바뀐 화면은 새로 채운 업체(payeeOf)의 계좌가 바뀐 것도 따로 보인다
-  const payCompanies = [...new Set([company, payeeOf].map((x) => x.trim()))];
+  const payCompanies = [...new Set([coNow, ...(companyChanged ? [payeeOf] : [])].map((x) => x.trim()))];
   const [edits, changed, movedDue, next] = existing
     ? await Promise.all([accountEdits(payCompanies), stage === "open" ? got!.changed : null, dueChanges([existing]), nextAwaiting(existing.num, me)])
     : [null, null, null, null];
@@ -205,10 +212,10 @@ async function requestView(me: Member, raw: Query, st: Settings) {
   const saveOff = !!existing && !!Number(existing.lines_gone);
   const goneText = lineNums.length ? "이 페이먼트에 묶인 항목 가운데 삭제된 항목이 있습니다." : "이 페이먼트에 묶인 항목이 없습니다.";
   // 목록에서 뺀 옛 구분이 적힌 요청서는 그 값을 그대로 보여 준다
-  // 새 요청서는 설정 목록의 첫 구분이 기본값이고, 설정에 없는 이름은 나오지 않는다(설정에서 「없음」을 지우면 여기서도 사라진다).
+  // 새 요청서는 비워 두고 직접 고른다(사용자 결정 2027-01-01): 첫 구분이 미리 들어 있으면 고르지 않은 것을 알 수 없다. 설정에 없는 이름은 나오지 않는다.
   // 옛 요청서에 세금 구분이 비어 있으면 예전처럼 「없음」으로 본다.
-  v.tax = existing ? taxNameOf(existing.tax) : taxOptions[0] ?? "";
-  const taxes = taxOptions.includes(v.tax) ? taxOptions : [...taxOptions, v.tax];
+  v.tax = existing ? taxNameOf(existing.tax) : "";
+  const taxes = !v.tax || taxOptions.includes(v.tax) ? taxOptions : [...taxOptions, v.tax];
 
   return (
     // key: 「다음 결재 건」처럼 주소의 번호만 바뀌면 화면이 칸을 그대로 두어 앞 건의 금액·계좌가 남는다. 건이나 채울 값이 바뀌면 칸을 새로 만든다
@@ -243,6 +250,8 @@ async function requestView(me: Member, raw: Query, st: Settings) {
         </div>
       </div>
       <h1 className="printonly c">페이먼트{existing ? ` (P.NO ${existing.num})` : ""}</h1>
+      {/* 새 요청서도 실행가 화면이 그 항목을 여는 주소로: 「다음 항목 올리기」로 옮겨 온 창과 실행가 화면에서 연 창이 같은 창이 되게 */}
+      {!existing && lineNums.length === 1 && <PopIdentity kind="pay" href={`/payments/request?pro_num=${proNum}&line=${lineNums[0]}`} />}
       {existing && <PopIdentity kind="pay" href={`/payments/request?num=${existing.num}`} />}
       {/* 금액은 저장된 지급 금액(인쇄본과 같은 값). 이동 링크는 지금 결재할 사람, 아니면 고칠 수 있는 사람에게만 보인다 */}
       {existing && (
@@ -301,7 +310,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
           <span className="chip danger">{ACCOUNT_DIFF[regDiff].label}</span> 입금 계좌 {showAcc?.bank} {showAcc?.account} {showAcc?.holder}
           {regCheck.registered.length
             ? <> · 업체 등록 계좌: {regCheck.registered.map((a) => `${a.bank} ${a.account} ${a.holder}`.trim()).join(" / ")}</>
-            : <> · 「{company}」{josa(company, "은는")} 업체 등록에 확인된 계좌가 없습니다</>}
+            : <> · 「{coNow}」{josa(coNow, "은는")} 업체 등록에 확인된 계좌가 없습니다</>}
         </p>
       )}
       {existing && !editable && lineMoved && (
@@ -329,7 +338,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
         <input type="hidden" name="_payee_seen" value={payeesVer(payees)} />
         {editable && taxBlocked && <p className="wide error" role="alert">{taxBlocked}</p>}
         <fieldset disabled={!editable} className="wide fields">
-          <TaxMoney of={String(sumExec)} supply={form.supply} amount={form.amount} tax={v.tax} pay={form.pay} options={taxes} rules={taxRules} locked={!editable || saveOff} known={existing ? known : undefined} />
+          <TaxMoney of={String(sumExec)} supply={form.supply} amount={form.amount} tax={v.tax} pay={form.pay} options={taxes} rules={taxRules} locked={!editable || saveOff} known={existing ? known : undefined} nowPay={nowPay === null ? undefined : nowFormulaText(nowPay)} />
           {existing && editable && !accountComplete(acc) && <p className="wide error">은행·계좌번호·예금주 가운데 비어 있는 칸이 있습니다. 예전 계좌 칸 「{existing.pay_account}」을 보고 채워 주세요. 세 칸이 다 있어야 저장됩니다.</p>}
           {existing && editable && accountComplete(acc) && !acc.sure && <p className="wide error">예전 계좌 칸 「{acc.raw}」을 자동으로 나눈 값입니다. 은행·계좌번호·예금주가 맞는지 확인하고 저장해 주세요.</p>}
           <PayeeFields of={payeeOf.trim()} name={v.pay_name} phone={v.pay_phone} bank={acc.bank} account={acc.account} holder={acc.holder} cut={!!auto?.cut} choices={distinct > 1 ? payees : []} />
