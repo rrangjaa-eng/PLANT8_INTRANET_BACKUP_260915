@@ -45,7 +45,7 @@ import { dueSeenOf } from "@/lib/round";
 import { accountEdited, auditDue, dueChanges } from "@/lib/repo/paymentSigns";
 import { DUE_WITH_APPROVAL, dueByApproval, payRecord } from "@/lib/repo/paymentAudit";
 import { changedSinceReject } from "@/lib/repo/paymentReject";
-import { awaitingCount } from "@/lib/repo/awaiting";
+import { awaitingCount } from "@/lib/repo/todo";
 import { countProjects, deleteProject, getProject, insertProject, listProjects, projectSeen, rejectProject, setProjectFlag } from "@/lib/repo/projects";
 import { insertLine } from "@/lib/repo/lines";
 import { payeesOf, payeesVer, savePartnerAccount, savePaymentAccount } from "@/lib/repo/accounts";

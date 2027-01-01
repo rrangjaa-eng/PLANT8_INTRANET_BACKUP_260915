@@ -11,7 +11,7 @@ import { sameTeamPick, type TeamPick } from "@/lib/sameSaved";
  * 따로 합치면 한 사람이 팀을 옮기고 다른 사람이 팀장으로 정했을 때 아무도 정하지 않은 팀의 팀장이 됐다(5차 검토 19).
  */
 export function TeamFields({ teams, shut, ...now }: TeamPick & { teams: string[]; /** 고를 수 없는 팀 */ shut: string[] }) {
-  const say = (v: TeamPick) => `${v.team || "팀 미선택"} · ${v.leader ? "팀장" : "팀장아님"}`;
+  const say = (v: TeamPick) => `${v.team || "팀 미선택"} · ${v.leader ? "팀장" : "팀장 아님"}`;
   const { box, val, setVal, clash, take } = useKeptValue<TeamPick>({ key: "team", now, same: sameTeamPick, tell: (v) => `팀·팀장 여부: ${say(v)}` });
   const own = { "data-keep-own": "", "data-clash": clash ? "1" : undefined };
   return (
@@ -28,7 +28,7 @@ export function TeamFields({ teams, shut, ...now }: TeamPick & { teams: string[]
       <label className="label" htmlFor="mb-role">팀장 여부</label>
       <span {...own}>
         <select id="mb-role" name="neo_leader" value={val.leader} onChange={(e) => setVal({ ...val, leader: e.target.value })}>
-          <option value="">팀장아님</option>
+          <option value="">팀장 아님</option>
           <option value="Y">팀장</option>
         </select>
         {val.leader === "Y" && (MGMT_SUBTEAMS as readonly string[]).includes(val.team) && <small className="muted"> {val.team === "대표" ? "자기 페이먼트는 관리팀이 승인하면 대표 승인까지 끝납니다." : "자기 페이먼트는 관리팀 단계까지 자동으로 승인됩니다."}</small>}

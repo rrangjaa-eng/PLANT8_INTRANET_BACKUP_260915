@@ -5,9 +5,8 @@ import { BREAKPOINTS, PC_MIN_QUERY } from "@/lib/breakpoints";
 
 /**
  * 이 폭보다 좁은 PC 화면(휴대폰 폭 760px 초과)에서는, 메뉴를 직접 고른 적 없는 사람에게 왼쪽 메뉴를 아이콘만 남기고 접는다.
- * 기준은 가장 넓은 표인 프로젝트 목록(「삭제」 칸까지)이 펼친 메뉴(178px) 옆에서도 「결재 차례」와 바로가기까지 여유 있게 들어가는 폭이다(가장 좁게는 1492px: 배율 1.07을 곱한 값).
- * 칸 폭은 globals.css 「목록 칸 폭」이 정하고, 그 합이 이 기준에 드는지 tests/list-cols-1229.test.ts 가 본다.
- * (예전엔 「삭제」 칸 없는 17칸으로, 그때 자료로만 재서 지울 줄이 있거나 합계가 큰 해에는 1440px 에서 17~33px 넘쳤다)
+ * 기준은 펼친 메뉴(178px) 옆에서도 모든 목록 표가 옆으로 밀리지 않는 폭이다. 칸 폭은 globals.css 「목록 칸 폭」이 정하고, 그 합이 이 기준에 드는지 tests/list-cols-1229.test.ts 가 본다.
+ * (예전 기준 1500px 은 칸 폭을 정하기 전의 것이라, 노트북에서 처음 여는 사람에게 메뉴가 그림만 보였다)
  */
 export const RAIL_FOLD_BELOW = BREAKPOINTS.railFoldBelow;
 const FOLD_QUERY = `${PC_MIN_QUERY} and (max-width: ${RAIL_FOLD_BELOW - 1}px)`;

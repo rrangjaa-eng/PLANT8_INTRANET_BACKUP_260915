@@ -33,14 +33,18 @@ const PC = /^@media screen and \(min-width: 761px\)$/;
 const me = { neo_no: 1, neo_id: "ceo1", neo_name: "대표", neo_subteam: "대표", neo_leader: "N", neo_auth: "1" } as unknown as Member;
 const pay = { num: 7, pro_num: 3, project_name: "[26001]행사", com_name: "업체", app_date: "2026.12.01", project_date: "2026.12.05", pay_money: "1000", pay_wirteid: "ceo1", REQ_WRITER: "Y", REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "N" };
 const pro = { pro_num: 3, project_name: "[26001]행사", project_date: "2026.12.05", client_kor: "가", writeid: "a", subteam: "", confirm_manager: "Y", confirm_kuckjang: "Y", confirm_admin: "Y", confirm_ceo: "N" };
+const leave = { id: 9, neo_id: "ceo1", name: "나", kind: "연차", start_date: "2026-12-30", end_date: "2026-12-31", start_time: null, reason: "쉼", q: 8, status: "반려", turn: null, end_name: "팀장", end_reason: "행사와 겹침", lead_id: null, ceo_id: null };
+const gonePay = { num: 8, pro_num: 3, project_name: "[26001]행사", com_name: "업체", pay_money: "1000", pay_wirteid: "x", writer_name: "퇴사자", returned: true, reason: "금액 확인", can: true };
 const box = {
+  payReason: new Map([[7, "증빙 없음"]]), returnedLeaves: [leave], proDrafts: { list: [pro], total: 130 }, seen: new Map([[3, "지문"]]), inFlightLeaves: [{ ...leave, status: "대기", turn: "팀장" }], approved: { n: 2, href: "/payments?confirm=D" },
+  gone: { pays: { list: [gonePay], total: 130 }, pros: { list: [{ p: pro, can: true }], total: 130 } },
   pays: [{ p: pay, show: ["ceoApprove"] }], payCount: 130, paySum: 1000, accDiff: new Map(), why: new Map(), writerName: new Map(), signs: new Map(), dueMoved: new Map(),
   pros: [{ p: pro, acts: ["ceo", "ceoReject"], seen: "" }], proCount: 130, inFlight: { list: [pay], total: 130 },
   returned: { list: [pay], total: 130 }, drafts: { list: [pay], total: 130 }, returnedPros: { list: [pro], total: 130 }, inFlightPros: { list: [pro], total: 130 }, leaders: new Map(),
   stuck: { list: [pro], total: 130 }, stuckPays: { list: [pay], total: 130 },
 };
 const html = (S: (c: never) => ReactElement | null, sort?: { key: string; dir: "asc" }, more: object = {}) =>
-  renderToStaticMarkup(createElement(S as never, { me, st: { taxRules: [], rejectReasons: ["사유"] }, box, sc: { base: "/inbox", params: {}, sort }, ...more } as never));
+  renderToStaticMarkup(createElement(S as never, { me, st: { taxRules: [], rejectReasons: ["사유"], projectRejectReasons: ["프로젝트 사유"] }, box, sc: { base: "/inbox", params: {}, sort }, ...more } as never));
 
 describe("반려 사유 창", () => {
   it("표의 어느 칸에서 열어도 떠 있는 창이다(칸 이름으로 고르지 않는다)", () => {
@@ -126,9 +130,13 @@ describe("결재 대기 안내", () => {
     expect(html(ProSection as never)).toContain('href="/projects?gyear=all&amp;confirm=Y"');
   });
   it("모든 묶음이 전체 건수를 적고, 다 못 보이면 보이는 건수와 나머지를 볼 곳을 알린다", () => {
-    // 연차·휴가는 줄이지 않고 모두 그린다(tests/inbox-leave.test.ts)
-    const all = Object.entries(parts).filter(([k]) => k.endsWith("Section") && k !== "LeaveSection");
-    expect(all).toHaveLength(9);
+    // 연차·휴가는 줄이지 않고 모두 그린다(tests/inbox-leave.test.ts). 등록자가 처리할 수 없는 건은 나머지를 이 화면에서 연다
+    const all = Object.entries(parts).filter(([k]) => k.endsWith("Section") && !/Leave|Gone/.test(k));
+    expect(all).toHaveLength(10);
+    for (const [S, id] of [[parts.GonePaySection, "inbox-gone-pay"], [parts.GoneProSection, "inbox-gone-pro"]] as const) {
+      expect(html(S as never)).toContain(`모두 130건 가운데 1건만 표시됩니다. <a href="/inbox?gone=1#${id}">더 보기</a>`);
+      expect(html(S as never)).toMatch(/<span class="count">130건/);
+    }
     for (const [k, S] of all) {
       const h = html(S as never);
       expect(h, k).toMatch(/<span class="count">130건/);
@@ -138,8 +146,41 @@ describe("결재 대기 안내", () => {
   });
   it("맨 위 바로가기가 화면의 모든 묶음을 담는다", () => {
     const ids = [...read("src/app/(app)/inbox/parts.tsx").matchAll(/<h2 id="([^"]+)"/g)].map((m) => m[1]);
-    expect(ids).toHaveLength(10);
+    expect(ids).toHaveLength(15);
     for (const id of ids) expect(read("src/app/(app)/inbox/page.tsx")).toContain(`id: "${id}"`);
+  });
+});
+
+describe("내 건과 등록자가 처리할 수 없는 건", () => {
+  it("반려된 페이먼트와 연차에도 사유를 적는다", () => {
+    expect(html(parts.ReturnedSection as never)).toContain('<td class="wrap m-full" data-l="사유">증빙 없음</td>');
+    expect(html(parts.ReturnedLeaveSection as never)).toContain('<td class="wrap m-full" data-l="사유">행사와 겹침</td>');
+  });
+  it("반려된 프로젝트의 「수정」은 고칠 것이 있는 실행가 화면으로, 「다시 신청」은 그 신청이 채워진 신청 창으로 간다", () => {
+    expect(html(parts.ReturnedProSection as never)).toMatch(/<a class="btn mini" href="\/projects\/3\/lines">수정/);
+    expect(html(parts.ReturnedLeaveSection as never)).toMatch(/<a class="btn mini" href="\/leave\?new=1&amp;from=9">다시 신청/);
+  });
+  it("승인요청 전 프로젝트는 팀장이 있어야 단추가 눌린다", () => {
+    const at = (leaders: Map<string, string>) => html(parts.DraftProSection as never, undefined, { box: { ...box, leaders, proDrafts: { list: [{ ...pro, subteam: "가팀" }], total: 1 } } });
+    expect(at(new Map())).toMatch(/<button[^>]*disabled=""[^>]*>요청/);
+    expect(at(new Map([["가팀", "l1"]]))).toContain('name="action" value="manager"');
+  });
+  it("등록자가 처리할 수 없는 건: 할 수 있는 사람에게만 「수정」·승인요청, 팀장은 「보기」", () => {
+    expect(html(parts.GonePaySection as never)).toMatch(/>수정<span class="sr"> P\.NO 8/);
+    expect(html(parts.GonePaySection as never, undefined, { box: { ...box, gone: { ...box.gone, pays: { list: [{ ...gonePay, can: false }], total: 1 } } } })).toMatch(/>보기<span class="sr"> P\.NO 8/);
+    expect(html(parts.GoneProSection as never)).toContain('name="action" value="manager"');
+    const no = html(parts.GoneProSection as never, undefined, { box: { ...box, gone: { ...box.gone, pros: { list: [{ p: pro, can: false }], total: 1 } } } });
+    expect(no).not.toContain('value="manager"');
+    expect(no).toMatch(/href="\/projects\/3\/lines">수정/);
+  });
+  it("승인이 완료되어 지급을 기다리는 건은 결재 중인 건이 없어도 건수와 목록 링크로 보인다", () => {
+    const at = (n: number) => html(InFlightSection as never, undefined, { box: { ...box, inFlight: { list: [], total: 0 }, approved: { n, href: "/payments?confirm=D" } } });
+    expect(at(2)).toContain('<a class="btn small" href="/payments?confirm=D">승인 완료 · 지급 예정 2건<');
+    expect(at(2)).not.toContain("<table");
+    expect(at(0)).toBe("");
+  });
+  it("프로젝트 반려 창은 프로젝트 반려 사유를 쓴다", () => {
+    expect(html(ProSection as never)).toContain("프로젝트 사유");
   });
 });
 
@@ -155,6 +196,11 @@ describe("한 건에서 두 단계를 결재하는 사람", () => {
     expect(at).toEqual([...at].sort((a, b) => a - b));
     expect(cell.match(/class="step-set"/g)).toHaveLength(2);
     expect(cell.match(/id="adm-7"/g)).toHaveLength(1);
+  });
+  it("결재할 팀장이 없으면 「팀장 승인 전」이 아니라 팀장을 정하는 화면으로 잇는 「팀장 없음」이다", () => {
+    const h = html(PaySection as never, undefined, { me: boss, box: { ...box, pays: [{ p: { ...both, leader_now: "" }, show: ["adminApprove", "adminReject"] }] } });
+    expect(h).not.toContain("팀장 승인 전");
+    expect(h).toMatch(/<a class="chip danger"[^>]*href="\/members"[^>]*>팀장 없음<\/a>/);
   });
   it("한 단계뿐이면 적지 않는다", () => expect(draw(["leaderApprove", "leaderReject"])).not.toContain('<span class="sub">팀장</span>'));
 });

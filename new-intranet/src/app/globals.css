@@ -1453,7 +1453,8 @@ td.n.plus { color: var(--ok-text); }
   .m-cards.lines-tbl tr.total > td[colspan]:last-child { grid-column: 1 / -1; }
   .inbox .m-cards tbody tr > td.m-step { grid-column: span 6; }
   .inbox .m-cards tbody tr > td.m-step.m-first { grid-column: 1 / span 6; }
-  .inbox .m-cards tbody tr > td.m-step.m-first:last-child { grid-column: 1 / -1; }
+  .inbox .m-cards tbody tr > td.m-step.m-first:is(:last-child, .back-act) { grid-column: 1 / -1; }
+  .inbox .m-cards .step-set > a.chip { display: inline-flex; align-items: center; min-height: var(--touch); } /* 「팀장 없음」은 직원 현황으로 가는 링크다 */
   .inbox h2 .count { font-size: var(--f-lead); }
   .inbox .m-cards td.back-act { display: flex; flex-direction: column; } /* 반려한 단계·사람을 먼저, 「수정」은 그 아래 */
   .inbox .m-cards td.back-act .btn { order: 1; margin-top: 6px; }
@@ -2551,11 +2552,11 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   :is(.cols-inpay, .cols-minepay) .step-set { --step-gap: 0px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; column-gap: 4px; }
   :is(.cols-inpay, .cols-minepay) .step-set > * { margin: 0; white-space: normal; }
 }
-/* 결재 대기의 열 표. 남는 폭(--room)을 행사명 한 칸에 몰아주지 않고 칸마다 나눈다: 몰아주면 가운데가 비어 보인다(2026-12-29).
-   칸이 적은 일곱 표는 폭의 몫(cqw)으로 정해, 위아래로 놓인 표의 번호·날짜·금액·마지막 칸이 서로 맞는다.
+/* 결재 대기의 표들. 남는 폭(--room)을 행사명 한 칸에 몰아주지 않고 칸마다 나눈다: 몰아주면 가운데가 비어 보인다(2026-12-29).
+   칸이 적은 표는 폭의 몫(cqw)으로 정해, 위아래로 놓인 표의 번호·날짜·금액·마지막 칸이 서로 맞는다.
    상자 930px(메뉴를 접은 1024px 창) 미만에서는 고정하지 않고 브라우저에 맡긴다: 고정하면 태블릿 세로에서 표가 더 밀린다 */
 @container list (min-width: 930px) {
-  :is(.cols-inleave, .cols-inpay, .cols-inpro, .cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-draftpay, .cols-backpro, .cols-minepay, .cols-minepro) { table-layout: fixed; --room: max(0px, 100cqw - 941px); }
+  :is(.cols-inleave, .cols-inpay, .cols-inpro, .cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-draftpay, .cols-backpro, .cols-minepay, .cols-minepro, .cols-draftpro, .cols-gonepay, .cols-gonepro, .cols-backleave, .cols-mineleave) { table-layout: fixed; --room: max(0px, 100cqw - 941px); }
   .cols-inleave .c-writer { width: max(66px, 8cqw); }
   .cols-inleave .c-date { width: max(160px, 17cqw); } /* 「2026.12.30 ~ 2027.01.04」가 한 줄에 든다 */
   .cols-inleave .c-kind { width: max(92px, 10cqw); }
@@ -2577,17 +2578,22 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-inpro .c-rate { width: calc(58px + var(--room) * .03); }
   .cols-inpro .c-go { width: calc(76px + var(--room) * .05); }
   .cols-inpro .c-act { width: calc(98px + var(--room) * .06); }
-  :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-draftpay, .cols-backpro, .cols-minepay, .cols-minepro) { --co-w: max(130px, 15cqw); }
-  :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-draftpay, .cols-backpro, .cols-minepay, .cols-minepro) .c-no { width: max(58px, 5cqw); } /* P.NO 는 일곱 자리까지. 프로젝트 표도 같은 폭이라야 위아래가 맞는다 */
-  :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-draftpay, .cols-backpro, .cols-minepay, .cols-minepro) .c-co { width: max(130px, 15cqw); }
-  :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-draftpay, .cols-backpro, .cols-minepay, .cols-minepro) .c-date { width: max(75px, 9cqw); }
-  :is(.cols-stuckpro, .cols-backpro, .cols-minepro) .c-date { width: max(75px, 15cqw); } /* 프로젝트 표는 칸이 대여섯이라 날짜에 더 나눈다: 9cqw 면 행사명이 표의 60%가 되어 비어 보인다 */
-  :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-draftpay, .cols-backpro, .cols-minepay, .cols-minepro) .c-amt { width: max(100px, 10cqw); }
-  :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-draftpay, .cols-backpro, .cols-minepay, .cols-minepro) :is(.c-team, .c-writer) { width: max(56px, 7cqw); }
-  :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-draftpay, .cols-backpro, .cols-minepay, .cols-minepro) .c-act { width: max(130px, 17cqw); }
+  :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-draftpay, .cols-backpro, .cols-minepay, .cols-minepro, .cols-draftpro, .cols-gonepay, .cols-gonepro) { --co-w: max(130px, 15cqw); }
+  :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-draftpay, .cols-backpro, .cols-minepay, .cols-minepro, .cols-draftpro, .cols-gonepay, .cols-gonepro) .c-no { width: max(58px, 5cqw); } /* P.NO 는 일곱 자리까지. 프로젝트 표도 같은 폭이라야 위아래가 맞는다 */
+  :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-draftpay, .cols-backpro, .cols-minepay, .cols-minepro, .cols-draftpro, .cols-gonepay, .cols-gonepro) .c-co { width: max(130px, 15cqw); }
+  :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-draftpay, .cols-backpro, .cols-minepay, .cols-minepro, .cols-draftpro, .cols-gonepay, .cols-gonepro) .c-date { width: max(75px, 9cqw); }
+  :is(.cols-stuckpro, .cols-backpro, .cols-minepro, .cols-draftpro, .cols-gonepro) .c-date { width: max(75px, 15cqw); } /* 프로젝트 표는 칸이 대여섯이라 날짜에 더 나눈다: 9cqw 면 행사명이 표의 60%가 되어 비어 보인다 */
+  :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-draftpay, .cols-backpro, .cols-minepay, .cols-minepro, .cols-draftpro, .cols-gonepay, .cols-gonepro) .c-amt { width: max(100px, 10cqw); }
+  :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-draftpay, .cols-backpro, .cols-minepay, .cols-minepro, .cols-draftpro, .cols-gonepay, .cols-gonepro) :is(.c-team, .c-writer) { width: max(56px, 7cqw); }
+  :is(.cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-draftpay, .cols-backpro, .cols-minepay, .cols-minepro, .cols-draftpro, .cols-gonepay, .cols-gonepro) .c-act { width: max(130px, 17cqw); }
+  .cols-draftpro .c-client { width: max(76px, 15cqw); }
+  :is(.cols-backleave, .cols-mineleave) .c-date { width: max(160px, 17cqw); }
+  :is(.cols-backleave, .cols-mineleave) .c-kind { width: max(92px, 12cqw); }
+  :is(.cols-backleave, .cols-mineleave) .c-amt { width: max(66px, 7cqw); }
+  :is(.cols-backleave, .cols-mineleave) .c-act { width: max(130px, 17cqw); }
   .cols-minepay .c-due { width: max(112px, 9cqw); } /* 「2026.12.10에서 바뀜」이 한 줄에 든다 */
-  :is(.cols-inleave, .cols-inpay, .cols-inpro, .cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-draftpay, .cols-backpro, .cols-minepay, .cols-minepro) td.n { padding-left: 0; white-space: normal; overflow-wrap: anywhere; }
-  :is(.cols-inleave, .cols-inpay, .cols-inpro, .cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-draftpay, .cols-backpro, .cols-minepay, .cols-minepro) td.name-cell { white-space: normal; overflow-wrap: anywhere; }
+  :is(.cols-inleave, .cols-inpay, .cols-inpro, .cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-draftpay, .cols-backpro, .cols-minepay, .cols-minepro, .cols-draftpro, .cols-gonepay, .cols-gonepro, .cols-backleave, .cols-mineleave) td.n { padding-left: 0; white-space: normal; overflow-wrap: anywhere; }
+  :is(.cols-inleave, .cols-inpay, .cols-inpro, .cols-stuckpro, .cols-stuckpay, .cols-backpay, .cols-draftpay, .cols-backpro, .cols-minepay, .cols-minepro, .cols-draftpro, .cols-gonepay, .cols-gonepro, .cols-backleave, .cols-mineleave) td.name-cell { white-space: normal; overflow-wrap: anywhere; }
   .cols-inpay .sub.gap { white-space: normal; }
 }
 /* 고정하지 않는 좁은 자리에서는 「저장」을 날짜 아래에 두어 표가 덜 밀리게 한다 */

@@ -84,14 +84,15 @@ const yearOf = (iso: string) => yearOfDate(iso)!;
 /** 그해와 다음 해의 쉬는 날 */
 const offAround = (iso: string, c: Db) => offDays(`${yearOf(iso)}-01-01`, `${yearOf(iso) + 1}-12-31`, c);
 export type PromoSide = { rows: PromoRow[]; window: PromoWindow; /** 기한이 지나 보내지 못한 직원 */ missed: PromoRow[] };
+type LeaveBooks = Awaited<ReturnType<typeof leaveBooks>>;
 export type PromoBoard = { first: PromoSide; second: PromoSide; off: string[] };
 
-/** 지금 보낼 직원. 대표와 로그인을 막은 계정은 뺀다. only: 한 직원만 */
-export async function promoBoard(c: Db = pool(), today = kstTodayIso(), only?: number): Promise<PromoBoard> {
+/** 지금 보낼 직원. 대표와 로그인을 막은 계정은 뺀다. only: 한 직원만, known: 이미 읽은 장부(모든 직원) */
+export async function promoBoard(c: Db = pool(), today = kstTodayIso(), only?: number, known?: LeaveBooks): Promise<PromoBoard> {
   const y = yearOf(today), off = await offAround(today, c);
   const members = await rows<Pick<Member, "neo_no" | "neo_id" | "neo_name" | "neo_subteam">>(
     `SELECT M.neo_no, M.neo_id, M.neo_name, M.neo_subteam FROM fone_member M WHERE ${activeSql("M.")} AND NOT ${ceoTeamSql("M.neo_subteam")}${only ? " AND M.neo_no = ?" : ""} ORDER BY M.neo_subteam, M.neo_name, M.neo_no`, only ? [only] : [], c);
-  const ids = members.map((m) => m.neo_id), books = await leaveBooks(ids, c);
+  const ids = members.map((m) => m.neo_id), books = known ?? (await leaveBooks(ids, c));
   const papers = ids.length ? await withDays(await rows<Paper>(`SELECT ${COLS} FROM app_leave_paper WHERE expires >= ? AND neo_id IN (?)`, [today, ids], c), c, today, books) : [];
   const at = new Map(papers.map((p) => [`${nameKey(p.neo_id)}|${p.grp}|${p.expires}|${p.step}`, p]));
   const one = { rows: [] as PromoRow[], missed: [] as PromoRow[], soon: [] as PromoWindow[] }, two = { rows: [] as PromoRow[], missed: [] as PromoRow[], soon: [] as PromoWindow[] };
@@ -124,7 +125,7 @@ export async function promoBoard(c: Db = pool(), today = kstTodayIso(), only?: n
   return { first: side(one, next), second: side(two, secondWindow("정기", `${end}-12-31`, next.from, off)), off: [...off] };
 }
 /** 「사용촉진」 탭의 숫자: 지금 보낼 문서의 수. 1차는 부여 전이면 세지 않는다(부여할 것은 직원별 연차가 알린다). 2차는 발송 기한이 정해져 있어 부여가 남아 막힌 것도 센다. 메뉴가 열려 있는 화면에서만 부른다 */
-export const promoCount = async (c: Db = pool(), today = kstTodayIso()) => { const b = await promoBoard(c, today); return b.first.rows.filter((r) => !r.due).length + b.second.rows.length; };
+export const promoCount = async (c: Db = pool(), today = kstTodayIso(), known?: LeaveBooks) => { const b = await promoBoard(c, today, undefined, known); return b.first.rows.filter((r) => !r.due).length + b.second.rows.length; };
 
 /** next: 다음 할 일 칸. 관리팀이 지금 할 일이 먼저다: 발송 기한이 있는 「2차 발송」, 직원이 낸(다시 낸) 계획서의 확인, 그다음이 직원을 기다리는 것. reply: 회신 기한, late: 정하지 않은 채 그 기한이 지났는가 */
 export type SentPaper = FullPaper & { undecided: number; missed: number; planQ: number; next: "" | "종이로 전달" | "사용계획서 확인" | "제출 대기" | "2차 발송" | "날짜 변경 대기" | "기한 지남"; reply: string | null; late: boolean };
