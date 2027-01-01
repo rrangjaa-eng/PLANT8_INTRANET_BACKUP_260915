@@ -56,10 +56,15 @@ describe("둥근 흰 판 로고", () => {
     expect(await same(`<rect width="400" height="200" rx="100" fill="#fff"/><rect x="60" y="60" width="280" height="80" fill="#000"/>`)).toBe(true);
     expect(await same(`<rect x="60" y="60" width="280" height="80" fill="#000"/>`)).toBe(false);
   });
-  it("흰 글자가 든 색 판은 두고 옆의 검은 회사명만 밝게 바꾼다. 조금 비치는 검은 로고도 바꾼다", async () => {
-    const at = async (s: string, pts: number[][]) => { const { data: d, info } = await sharp((await lightLogo({ hash: s, mime: "image/png", img: await svg(s) })).img).ensureAlpha().raw().toBuffer({ resolveWithObject: true }); return pts.map(([x, y]) => d[(y * info.width + x) * 4]); };
-    expect(await at(`<circle cx="80" cy="100" r="70" fill="#005446"/><rect x="50" y="80" width="60" height="40" fill="#fff"/><rect x="200" y="70" width="180" height="60" fill="#000"/>`, [[80, 40], [80, 100], [300, 100]])).toEqual([0, 255, 244]);
-    expect(await at(`<rect x="60" y="60" width="280" height="80" fill="#000" fill-opacity=".9"/>`, [[200, 100]])).toEqual([244]);
+  const at = async (s: string, pts: number[][]) => { const { data: d, info } = await sharp((await lightLogo({ hash: s, mime: "image/png", img: await svg(s) })).img).ensureAlpha().raw().toBuffer({ resolveWithObject: true }); return pts.map(([x, y]) => [...d.subarray((y * info.width + x) * 4, (y * info.width + x) * 4 + 4)]); };
+  const INK = [0, 0, 0, 255], PAPER = [255, 255, 255, 255];
+  it("어두운 부분과 흰 부분이 함께 있으면 색을 바꾸지 않고 흰 판을 깐다: 색 판 속 흰 글자 옆의 검은 회사명, 흰 구멍이 남은 글자", async () => {
+    expect(await at(`<circle cx="80" cy="100" r="70" fill="#005446"/><rect x="50" y="80" width="60" height="40" fill="#fff"/><rect x="200" y="70" width="180" height="60" fill="#000"/>`, [[88, 100], [300, 100], [180, 40]])).toEqual([PAPER, INK, PAPER]);
+    expect(await at(`<rect x="40" y="60" width="80" height="80" fill="#000"/><rect x="160" y="60" width="80" height="80" fill="#000"/><rect x="180" y="80" width="40" height="40" fill="#fff"/>`, [[84, 100], [200, 100], [140, 100], [170, 100]])).toEqual([INK, PAPER, PAPER, INK]);
+  });
+  it("조금 비치는 검은 로고도 밝게 바꾸고, 흰 글자만 있는 로고는 그대로 둔다", async () => {
+    expect((await at(`<rect x="60" y="60" width="280" height="80" fill="#000" fill-opacity=".9"/>`, [[200, 100]]))[0].slice(0, 3)).toEqual([244, 247, 245]);
+    expect(await same(`<rect x="60" y="60" width="280" height="80" fill="#fff"/>`)).toBe(true);
   });
   it("만드는 법의 차례 번호가 주소에 들어가, 1년 보관된 옛 그림이 보이지 않는다", () => {
     const hash = "a".repeat(64);
@@ -86,6 +91,7 @@ it("휴대폰 실행가 카드: 세 금액이 한 줄에 안 들어가는 줄만
 });
 
 describe("globals.css", () => {
+  it("「조정」 사유 칸은 창이나 표가 아니라 그 칸의 폭으로 좁은지 가린다", () => { expect(css).toContain("container: adjust / inline-size"); expect(css).toContain("@container adjust (width < 150px)"); });
   const value = (n: string) => new RegExp(`^  --${n}:\\s*(#[0-9a-f]{6})`, "m").exec(css)![1];
   const lum = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
   const ratio = (a: string, b: string) => { const [x, y] = [lum(value(a)), lum(value(b))].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };

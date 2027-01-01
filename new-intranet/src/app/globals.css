@@ -1731,14 +1731,15 @@ td.keep { white-space: nowrap; overflow-wrap: normal; }
 .anchor { scroll-margin-top: 8px; }
 tr.picked { background: var(--pick); }
 /* 조정 줄: 비고 칸 앞의 「조정」 고르기, 페이먼트 칸의 「조정」 표시 */
-.lines-tbl .adjust-remark { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+.lines-tbl .adjust-remark { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
 .lines-tbl .adjust-remark > input.cell.in { flex: 1 1 0; }
 .lines-tbl .adjust-remark > .clash-note { flex: 1 0 100%; order: 1; }
 /* 비고 칸의 「조정」, 업체명 칸의 「저장」은 어느 폭에서도 적는 칸과 한 줄이다(사용자 결정 01-01 18:21). 겹침 안내가 있을 때만 안내가 다음 줄로 간다 */
 .lines-tbl .adjust-remark:where(:not(:has(> .clash-note))), .lines-tbl .inline { flex-wrap: nowrap; }
 .lines-tbl .inline > input.cell.in { flex: 1 1 0; }
-/* 좁은 창에서 「조정」 옆의 사유 칸은 적는 동안만 왼쪽으로 넓어진다(한 줄은 그대로). 「조정」은 넓어진 칸 위에 그대로 남아 누를 수 있다. 줄 높이와 칸 폭은 바뀌지 않는다 */
-@container list (width < 1000px) { .lines-tbl .adjust-remark:has(> .adjust-pick):not(:has(> .clash-note)) { position: relative; } .lines-tbl .adjust-pick { position: relative; z-index: var(--z-cell); } .lines-tbl .adjust-remark:has(> .adjust-pick):not(:has(> .clash-note)) > input.cell.in:focus { position: absolute; top: 50%; left: -88px; right: 0; width: auto; padding-right: calc(100% + 2px); transform: translateY(-50%); } }
+/* 비고 칸이 좁으면(창이 아니라 그 칸의 폭으로 잰다) 「조정」 옆의 사유 칸은 적는 동안만 왼쪽으로 넓어진다(한 줄은 그대로). 「조정」은 넓어진 칸 위에 그대로 남아 누를 수 있다. 줄 높이와 칸 폭은 바뀌지 않는다 */
+@media screen and (min-width: 761px) { .lines-tbl .adjust-remark { container: adjust / inline-size; } }
+@container adjust (width < 150px) { .lines-tbl .adjust-remark > .adjust-pick { position: relative; z-index: var(--z-cell); } .lines-tbl .adjust-remark > .adjust-pick + input.cell.in:focus:not(:has(~ .clash-note)) { position: absolute; top: 50%; left: -88px; right: 0; width: auto; padding-right: calc(100% + 2px); transform: translateY(-50%); } .lines-tbl .adjust-remark > .adjust-pick + input.cell.in:has(~ .clash-note) { flex: 1 0 100%; } .lines-tbl .adjust-remark > .clash-note { min-width: 0; } }
 .lines-tbl .adjust-pick { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; font-size: var(--f-body); }
 .lines-tbl input.cell.in.need { border-color: var(--bad-text); background: var(--bad-soft); }
 .adjust-tag { display: inline-block; padding: 1px 8px; border: 1px solid var(--btn-line); background: var(--tag); color: var(--warn); font-size: var(--f-body); white-space: nowrap; }
