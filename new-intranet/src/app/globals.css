@@ -1738,7 +1738,7 @@ dialog:not([open]) { display: none; }
 .cal-add { color: var(--act); }
 .cal-add.cal-team { color: var(--team-line); }
 .cal-key .teams ~ span .cal-add { color: var(--muted); } /* 팀마다 색이 달라 색 안내에는 모양만 */
-.cal-ev.cal-add, .cal-ev.at.cal-add, .cal-key .cal-add, .cal-list .dot.cal-add { background: var(--surface); border: 1px solid currentColor; }
+.cal-ev.cal-add, .cal-ev.at.cal-add, .cal-key .cal-add, .cal-dot.cal-add { background: var(--surface); border: 1px solid currentColor; }
 .cal-ev.cal-add .t { color: inherit; }
 /* 관리팀·대표에게 보이는 행사의 팀 색(사용자 요청 12-31) */
 .cal-t1 { --team: var(--team-1); --team-on: var(--team-1-on); }
@@ -1761,6 +1761,16 @@ dialog:not([open]) { display: none; }
 .cal-ev.cal-wait, .cal-ev.at.cal-wait { background: var(--surface); border: 1px dashed currentColor; font-weight: 400; } /* 승인 전: 점선. 승인되면 같은 자리에서 색이 찬다 */
 .cal-ev.cal-plan { background: var(--surface); border: 1px solid var(--ok-text); font-weight: 400; } /* 사용계획서의 날(본인만): 신청한 것이 아니라 색을 채우지 않는다 */
 .cal-ev:is(.cal-wait, .cal-plan) .t { color: inherit; }
+/* 글 앞의 작은 네모: 휴대폰 목록과 결재 대기의 「같은 날 일정」. 막대와 같은 이름의 색을 쓰되, 작아서 옅은 색이 안 보이는 것은 진하게 */
+.cal-dot { display: inline-block; box-sizing: border-box; width: 10px; height: 10px; margin-right: 5px; vertical-align: -1px; border-radius: var(--r-s); }
+.cal-dot.cal-pro { background: var(--act); }
+.cal-dot.cal-pro.cal-team { background: var(--team-edge); }
+.cal-dot.cal-note { background: var(--note-bar); }
+.cal-dot.cal-dim { background: var(--btn-line); }
+.cal-dot.cal-leave { background: var(--ok-text); }
+.cal-dot.cal-home { background: var(--home-text); }
+.cal-dot.cal-wait { background: var(--surface); border: 1px dashed currentColor; }
+.cal-dot.cal-plan { background: var(--surface); border: 1px solid currentColor; }
 .cal-mon { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .cal-dow { padding: 6px; text-align: center; font-weight: 600; color: var(--th-fg); border-right: 1px solid var(--line); border-top: 1px solid var(--line); }
 .cal-mon .red, .cal-mon .red a, .cal-list .red, .cal-list .red a { color: var(--bad-text); }
@@ -1914,12 +1924,6 @@ fieldset[disabled] .po-pick :is(button, .po-head > label:not(:has(:checked))) { 
   .cal-list .r { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 8px; align-items: center; min-height: var(--touch); padding: 6px 0; border-top: 1px solid var(--line); box-sizing: border-box; font-size: var(--f-m); color: var(--ink); overflow-wrap: anywhere; }
   .cal-list .r :is(.t, .tm) { color: var(--muted); font-size: var(--f-body); }
   .cal-list .r .tm { display: block; }
-  .cal-list .dot { display: inline-block; box-sizing: border-box; width: 10px; height: 10px; margin-right: 5px; vertical-align: -1px; border-radius: var(--r-s); }
-  .cal-list .dot.cal-pro { background: var(--team-edge); } /* 위 달력의 막대와 같은 색 */
-  .cal-list .dot.cal-leave { background: var(--ok-text); }
-  .cal-list .dot.cal-home { background: var(--home-text); }
-  .cal-list .dot.cal-wait { background: var(--surface); border: 1px dashed currentColor; }
-  .cal-list .dot.cal-plan { background: var(--surface); border: 1px solid currentColor; }
   .cal-list .r b { font-weight: 600; }
   .cal-list .r.dim b { font-weight: 400; color: var(--off-fg); }
   .cal-dialog .actions .btn { flex: 1; }

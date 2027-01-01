@@ -62,13 +62,13 @@ export type Use = { date: string; q: number; cut?: true };
 /**
  * 어느 연차에서 나갔는지 정한다: 쉬는 날 기준으로 기한이 먼저 끝나는 것부터, 기한이 같으면 법정 먼저. 그것도 같으면 적힌 차례대로다.
  * 공제는 회사가 추가한 연차부터 뺀다: 잘못 추가한 것을 공제로 바로잡을 때 법정 연차가 깎이지 않게(12-31 검토).
- * 날짜 차례로 기한이 빠른 것을 쓰면 채울 수 있는 만큼 늘 채워진다. left: 연차마다 남은 칸, short: 채우지 못한 날(신청을 막는다)
+ * 날짜 차례로 기한이 빠른 것을 쓰면 채울 수 있는 만큼 늘 채워진다. left: 연차마다 남은 칸, short: 채우지 못한 날(신청을 막는다), of: 그 날들이 나간 연차의 번호
  */
-export function settle(lots: readonly Lot[], uses: readonly Use[]): { left: Map<number, number>; short: Use[] } {
+export function settle(lots: readonly Lot[], uses: readonly Use[]): { left: Map<number, number>; short: Use[]; of: (days: readonly Use[]) => Set<number> } {
   const left = new Map(lots.map((l) => [l.id, l.q]));
   const order = [...lots].sort((a, b) => a.to.localeCompare(b.to) || Number(b.legal) - Number(a.legal) || a.from.localeCompare(b.from));
   const cutOrder = [...order.filter((l) => !l.legal), ...order.filter((l) => l.legal)];
-  const short: Use[] = [];
+  const short: Use[] = [], from = new Map<Use, number[]>();
   for (const u of [...uses].sort((a, b) => a.date.localeCompare(b.date))) {
     let q = u.q;
     for (const l of u.cut ? cutOrder : order) {
@@ -76,11 +76,12 @@ export function settle(lots: readonly Lot[], uses: readonly Use[]): { left: Map<
       if (u.date < l.from || u.date > l.to) continue;
       const n = Math.min(q, left.get(l.id)!);
       left.set(l.id, left.get(l.id)! - n);
+      if (n) from.set(u, [...(from.get(u) ?? []), l.id]);
       q -= n;
     }
     if (q) short.push({ date: u.date, q });
   }
-  return { left, short };
+  return { left, short, of: (days) => new Set(days.flatMap((d) => from.get(d) ?? [])) };
 }
 
 /**
@@ -222,7 +223,7 @@ export function nextGrant(hired: string, startDate: string | null, today: string
 
 export type LeaveInput = { kind: LeaveKind; start_date: string; end_date: string; start_time: string | null; reason: string };
 /** 계산에 쓰는 한 직원의 사실. ready: 남은 연차를 아는가(입사일만 입력한 직원은 이미 쓴 일수를 모른다: repo/leave.needsStart). lots 에는 내년에 부여할 것(nextGrant)도 있다. 신청 창에도 보내므로 메모·사유는 담지 않는다. off: 관리팀이 추가한 휴일. blind: 쓴 일수를 모르는 연차(repo/leave.unknownOf). 남은 일수가 아니라 많아야 이만큼이라는 뜻이라, 모자란지 모르는 것인지 가를 때만 쓴다 */
-export type LeaveFacts = { blind?: Lot[]; hired: boolean; ready: boolean; lots: Lot[]; cuts: Use[]; taken: (Taken & { status: string })[]; off: string[] };
+export type LeaveFacts = { blind: Lot[]; hired: boolean; ready: boolean; lots: Lot[]; cuts: Use[]; taken: (Taken & { status: string })[]; off: string[] };
 /** 연차에서 나간 날(병가·경조휴가·기타휴가·재택은 아니다) */
 export const usesOf = (taken: LeaveFacts["taken"], status?: string): Use[] =>
   taken.filter((t) => LEAVE_KINDS[t.kind].group === "연차" && (!status || t.status === status)).map((t) => ({ date: t.day, q: t.q }));
@@ -239,17 +240,26 @@ export const basisOf = (f: Pick<LeaveFacts, "lots" | "cuts" | "taken">): Basis =
 /**
  * 그 바탕에서 mine(그 신청의 연차 날들)을 쓰면 어느 연차가 얼마나 줄어드는가. day: 신청한 날. 신청할 때(planOf), 휴일이 바뀌어 다시 셀 때(movedLeft), 신청서(repo/leaveSheet)가 모두 이 답을 쓴다:
  * 신청서가 「일수에서 내년 몫을 뺀 나머지」를 올해 몫으로 짐작하면, 신청한 날에 기한이 지났거나 시작되지 않은 연차로 쉰 날까지 올해에서 나간 것으로 적혔다.
- *   - left·next: 쓴 뒤 올해(신청한 날 쓸 수 있는 연차)·내년에 남는 칸, used·use: 거기서 나간 칸. ends: 줄어든 연차의 사용 기한
+ *   - left·next: 쓴 뒤 올해(신청한 날 쓸 수 있는 연차)·내년에 남는 칸, used·use: 거기서 줄어든 칸. ends: 이 날들이 나간 연차의 사용 기한. 줄어든 연차의 기한으로 적으면, 먼저 신청한 날이 다른 연차로 밀린 신청서에 그 날의 기한이 적힌다(1차 재확인)
  *   - over·nextOver: 그 바탕으로는 모자라는 칸. 신청한 뒤 받은 연차에서 나간 것이라 휴일을 지워 일수가 늘 때만 생기고, 그해 부여에 더한다. 지난해 날짜는 올해 부여가 아니므로 어디에도 더하지 않는다
  */
 export type Drawn = { left: number; next: number; used: number; use: number; ends: string[]; over: number; nextOver: number };
 export function leftWith(b: Basis, mine: readonly Use[], day: string): Drawn {
   const y = yearOfDate(day)!, now = (l: Lot) => l.from <= day && day <= l.to, later = (l: Lot) => yearOfDate(l.from) === y + 1;
-  const old = settle(b.lots, [...b.cuts, ...b.uses]), at = settle(b.lots, [...b.cuts, ...b.uses, ...mine]);
+  const old = settle(b.lots, [...b.cuts, ...b.uses]), at = settle(b.lots, [...b.cuts, ...b.uses, ...mine]), mineOf = at.of(mine);
   const sum = (x: typeof old, of: (l: Lot) => boolean) => b.lots.reduce((n, l) => n + (of(l) ? x.left.get(l.id)! : 0), 0);
   const lack = (of: (year: number) => boolean) => [at, old].map((x) => x.short.reduce((n, u) => n + (of(yearOfDate(u.date)!) ? u.q : 0), 0)).reduce((p, q) => p - q);
   const left = sum(at, now), next = sum(at, later), over = lack((v) => v === y), nextOver = lack((v) => v > y);
-  return { left, next, used: sum(old, now) - left + over, use: sum(old, later) - next + nextOver, ends: [...new Set(b.lots.filter((l) => at.left.get(l.id)! < old.left.get(l.id)!).map((l) => l.to))].sort(), over, nextOver };
+  return { left, next, used: sum(old, now) - left + over, use: sum(old, later) - next + nextOver, ends: [...new Set(b.lots.filter((l) => mineOf.has(l.id)).map((l) => l.to))].sort(), over, nextOver };
+}
+/**
+ * 신청서에 적는 「신청 뒤 남은 연차」: 신청할 때와 휴일이 바뀌어 새로 생기는 건이 함께 쓴다. ready: 올해 남은 연차를 아는 직원인가(아니면 올해 것은 null)
+ * 내년 것은 늘 함께 센다. 화면과 신청서에 내년 것을 보이는지는 next_use_q 하나로 정한다: 날짜의 해로 따로 정했더니, 첫해 연차가 해를 넘기는 직원의 12월 신청서에 남은 연차가 나오지 않았다(1차 재확인)
+ */
+export type Sheet = { given_q: number | null; left_q: number | null; next_given_q: number | null; next_q: number | null; next_use_q: number | null };
+export function sheetOf(b: Basis, mine: readonly Use[], day: string, ready = true): Sheet {
+  const d = leftWith(b, mine, day), y = yearOfDate(day)! + 1, given = (of?: (l: Lot) => boolean) => balanceOf(b.lots, { cut: b.cuts, ok: [], wait: [] }, day, of).granted;
+  return { given_q: ready ? given() + d.over : null, left_q: ready ? d.left : null, next_given_q: given((l) => yearOfDate(l.from) === y) + d.nextOver, next_q: d.next, next_use_q: d.use };
 }
 /** more 를 더 쓰면 새로 모자라는 칸 수 */
 export const lackOf = (f: Pick<LeaveFacts, "lots" | "cuts" | "taken">, more: readonly Use[]): number => {
@@ -257,14 +267,32 @@ export const lackOf = (f: Pick<LeaveFacts, "lots" | "cuts" | "taken">, more: rea
   return short(more) - short([]);
 };
 
+/**
+ * more 를 더 쓸 수 없는 까닭. 모자라지 않으면 null, 모자라면 그 칸 수.
+ * 쓴 일수를 모르는 연차가 있으면 둘로 나뉜다: 「입력 전」은 남은 연차를 입력하면 풀리고, 「모름」(시작 입력에 들지 않는 지난 기간)은 관리팀이 그 기간의 연차를 추가해야 풀린다. 신청(planOf)과 공제(adjustLeave)가 이 하나로 답한다:
+ * 따로 정했더니 공제는 이미 입력을 마친 직원에게 입력하라고 안내하고, 모자란 일수도 아는 것만으로 세었다(1차 재확인)
+ */
+export function shortWhy(f: Pick<LeaveFacts, "lots" | "cuts" | "taken" | "ready" | "blind">, more: readonly Use[]): null | "입력 전" | "모름" | number {
+  if (lackOf(f, more) <= 0) return null;
+  return !f.ready ? "입력 전" : lackOf({ ...f, lots: allLots(f) }, more) || "모름";
+}
+const allLots = (f: Pick<LeaveFacts, "lots" | "blind">) => [...f.lots, ...f.blind];
+/**
+ * 병가의 날들을 연차와 병가(무급)로 나누고, 그 무급이 확실한지 답한다. 신청할 때(planOf)와 휴일이 바뀌어 돌아온 날(recount)이 함께 쓴다: 다시 셀 때 나누기만 하고 이것을 묻지 않아, 남은 연차를 입력하지 않은 직원의 병가가 말없이 무급이 됐다(1차 재확인)
+ *   - blank: 남은 연차를 입력하기 전이라 무급인지 알 수 없다(저장하지 않는다). blind: 쓴 일수를 모르는 연차를 추가하면 무급이 줄 수 있다
+ */
+export function sickWhy(f: Pick<LeaveFacts, "lots" | "cuts" | "ready" | "blind">, uses: readonly Use[], days: readonly Use[]): { leave: Use[]; sick: Use[]; blank: boolean; blind: boolean } {
+  const sum = (u: readonly Use[]) => u.reduce((n, x) => n + x.q, 0), all = [...f.cuts, ...uses], s = sickSplit(f.lots, all, days);
+  return { ...s, blank: s.sick.length > 0 && !f.ready, blind: f.blind.length > 0 && sum(sickSplit(allLots(f), all, days).sick) < sum(s.sick) };
+}
+
 /** 신청 한 번이 만드는 한 건. 병가는 연차와 병가(무급) 두 건이 될 수 있다 */
 export type LeavePart = { kind: LeaveKind; start_date: string; end_date: string; q: number; days: Taken[] };
 /**
- * left: 신청 뒤 올해 남은 연차(오늘 쓸 수 있는 것), next: 신청 뒤 내년 남은 연차. 연차를 세지 않는 구분은 둘 다 null 이고(남은 연차를 입력하기 전이면 left·given 만 null), next 는 내년 날짜가 없는 신청도 null.
- * given·nextGiven: left·next 를 셀 때의 부여 합계. 신청서가 뺄셈에 쓰므로 함께 저장한다.
- * now: 올해 연차에서 나가는 칸이 있는가. 내년 연차만 쓰는 신청이면 false(화면은 next 만 보인다), nextUse: 내년 연차에서 나가는 칸
+ * left: 신청 뒤 올해 남은 연차(오늘 쓸 수 있는 것), next: 신청 뒤 내년 남은 연차. 신청 창이 보일 것만 담는다: 내년 연차만 쓰는 신청은 left 가, 내년 연차를 쓰지 않는 신청은 next 가 null. 연차를 세지 않는 구분은 둘 다 null 이고, 남은 연차를 입력하기 전이면 left 가 null.
+ * sheet: 신청에 저장할 것(신청서가 읽는다). 연차를 세지 않는 구분은 null
  */
-export type LeavePlan = { parts: LeavePart[]; given: number | null; nextGiven: number | null; left: number | null; late: boolean; next: number | null; nextUse: number; now: boolean; /** 쓴 일수를 모르는 연차가 있어 무급이 된 병가가 있는가 */ blind?: boolean };
+export type LeavePlan = { parts: LeavePart[]; left: number | null; next: number | null; sheet: Sheet | null; late: boolean; /** 쓴 일수를 모르는 연차가 있어 무급이 된 병가가 있는가 */ blind?: boolean };
 /** 화면에서 확인한 나뉨. 신청하는 사이 남은 연차가 바뀌면 달라진다 */
 export const planKey = (p: LeavePlan) => p.parts.map((x) => `${x.kind}:${x.days.map((d) => `${d.day}=${d.q}`).join(",")}`).join("|");
 const partOf = (kind: LeaveKind, start_time: string | null, u: readonly Use[], span?: [string, string]): LeavePart => ({
@@ -293,29 +321,24 @@ export function planOf(f: LeaveFacts, v: Omit<LeaveInput, "reason">, today: stri
   const hit = days.find((d) => clashes(f.taken, { day: d.date, kind: v.kind, q: d.q, start_time: v.start_time }));
   if (hit) return `${hit.date.replaceAll("-", ".")}에 이미 신청한 내역이 있습니다.`;
   const whole = partOf(v.kind, v.start_time, days, [v.start_date, v.end_date]);
-  const ahead = yearOfDate(v.end_date)! > yearOfDate(today)!;
   const plan = (parts: LeavePart[], count: boolean): LeavePlan => {
     const base = { parts, late: v.start_date < today };
-    if (!count) return { ...base, given: null, nextGiven: null, left: null, next: null, nextUse: 0, now: false };
-    const mine = usesOf(parts.flatMap((x) => x.days.map((d) => ({ ...d, status: "대기" })))), { left, next, use: nextUse } = leftWith(basisOf(f), mine, today), q = mine.reduce((n, x) => n + x.q, 0);
+    if (!count) return { ...base, left: null, next: null, sheet: null };
+    const mine = usesOf(parts.flatMap((x) => x.days.map((d) => ({ ...d, status: "대기" })))), sheet = sheetOf(basisOf(f), mine, today, f.ready), use = sheet.next_use_q!;
     // 올해 남은 연차를 모르는 직원(입력 전)은 적지 않는다: 아는 것만 센 일수가 신청서에 부여로 남는다
-    return { ...base, given: f.ready ? balanceNow(f, today).granted : null, left: f.ready ? left : null, nextGiven: ahead ? balanceNext(f, today).granted : null, next: ahead ? next : null, nextUse, now: !ahead || q > nextUse };
+    return { ...base, left: mine.reduce((n, x) => n + x.q, 0) > use ? sheet.left_q : null, next: use ? sheet.next_q : null, sheet };
   };
   if (k.group !== "연차" && v.kind !== "병가") return plan([whole], false);
   if (!f.hired) return NO_HIRE;
-  const all = [...f.lots, ...(f.blind ?? [])];
   if (v.kind === "병가") {
-    const uses = [...f.cuts, ...usesOf(f.taken)], { leave, sick } = sickSplit(f.lots, uses, days), unpaid = (u: readonly Use[]) => u.reduce((n, x) => n + x.q, 0);
-    if (sick.length && !f.ready) return NO_START;
+    const { leave, sick, blank, blind } = sickWhy(f, usesOf(f.taken), days);
+    if (blank) return NO_START;
     const p = plan(!leave.length ? [whole] : !sick.length ? [{ ...whole, kind: "연차", days: whole.days.map((d) => ({ ...d, kind: "연차" as const })) }] : [partOf("연차", null, leave), partOf("병가", null, sick)], true);
-    return f.blind?.length && unpaid(sickSplit(all, uses, days).sick) < unpaid(sick) ? { ...p, blind: true } : p;
+    return blind ? { ...p, blind: true } : p;
   }
-  const lack = lackOf(f, days);
-  if (lack > 0 && !f.ready) return NO_START;
-  // 모르는 연차를 다 쓸 수 있다고 쳐도 모자라면 모자란 것이다. 채울 수 있으면 모자란지 모르는 것이다
-  const sure = lack > 0 ? lackOf({ ...f, lots: all }, days) : 0;
-  if (lack > 0 && !sure) return BLIND;
-  return lack > 0 ? `${yearOfDate(v.start_date)! > yearOfDate(today)! ? "내년 " : ""}남은 연차가 ${daysText(sure)} 부족합니다.` : plan([whole], true);
+  const why = shortWhy(f, days);
+  if (why === null) return plan([whole], true);
+  return why === "입력 전" ? NO_START : why === "모름" ? BLIND : `${yearOfDate(v.start_date)! > yearOfDate(today)! ? "내년 " : ""}남은 연차가 ${daysText(why)} 부족합니다.`;
 }
 /** 반반차 시작 시각. 2시간이 18시 안에 끝나게 고른다 */
 export const QUARTER_TIMES = Array.from({ length: 15 }, (_, i) => `${String(9 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
@@ -327,16 +350,17 @@ export const leaveInput = (kind: LeaveKind, start_date: string, end_date: string
 /* ───── 휴일이 바뀐 뒤 다시 세기 ───── */
 
 /** 대기·승인인 신청 하나와 센 날들. pair: 병가로 한 번에 신청해 연차와 병가로 나뉜 두 건은 같은 값이다. sick: 병가로 신청했는가(남은 연차로 채운 건 포함) */
-export type Counted = { /** 0 이면 다시 세면서 새로 생긴 건 */ id: number; pair: string; sick: boolean; kind: LeaveKind; start_date: string; end_date: string; start_time: string | null; days: Use[] };
+export type Counted = { /** 0 이면 다시 세면서 새로 생긴 건 */ id: number; pair: string; sick: boolean; kind: LeaveKind; start_date: string; end_date: string; start_time: string | null; days: Use[]; /** 휴일이 되어 빠진 날과 그때의 몫. 일하는 날로 돌아오면 이 몫으로 든다 */ gone: Use[]; /** 남은 연차를 입력하기 전이라 연차인지 무급인지 정할 수 없는 날이 있다 */ blank?: true };
 /**
  * 휴일을 추가·삭제하거나 날짜를 옮긴 뒤 한 직원의 신청을 다시 센다(27번). list: 그 직원의 대기·승인 신청 전부, was·now: 바꾸기 전과 뒤의 휴일. 돌려주는 값: 날이 바뀐 신청만.
  *   - 새로 쉬는 날이 된 날은 빠진다. 구분은 가리지 않는다.
- *   - 일하는 날로 돌아온 날은, 그날이 기간에 든 신청에 신청할 때와 같은 몫으로 다시 든다(planOf 와 같은 규칙). 그사이 그날로 낸 다른 신청과 겹치면 넣지 않는다.
- *   - 병가 한 번이 두 건으로 나뉘었으면 두 건을 한 기간으로 보고, 돌아온 날도 남은 연차부터 채운다. 모두 연차로 채웠던 병가도 같다: 이제 모자라는 몫은 병가(무급) 한 건을 새로 만든다(id 0, 짝은 그대로). 빠진 날 때문에 남은 연차로, 이미 무급인 다른 날을 바꾸지는 않는다
+ *   - 휴일이 되어 빠졌던 날이 돌아오면 빠질 때의 몫(gone)으로 다시 든다. 빠진 몫을 적어 두지 않고 기간과 지금 장부로 다시 정했더니, 따로 취소한 반쪽이 되살아나고 그 뒤 추가한 연차로 무급이던 날이 연차로 바뀌었다(1차 재확인). 병가의 연차 몫은 그사이 연차가 모자라게 됐으면 그만큼 무급이다.
+ *   - 신청할 때부터 휴일이던 날이 일하는 날이 되면, 그날이 기간에 든 신청에 신청할 때와 같은 규칙(planOf)으로 든다. 어느 쪽이든 그사이 그날로 낸 다른 신청과 겹치면 넣지 않는다.
+ *   - 병가 한 번은 연차와 병가(무급) 두 건까지를 한 기간으로 보고, 돌아온 날도 남은 연차부터 채운다(sickWhy). 지금 한 건만 있어도 같다: 없는 쪽에 들 몫이 생기면 그 건을 새로 만든다(id 0, 짝은 그대로). 빠진 날 때문에 남은 연차로, 이미 무급인 다른 날을 바꾸지는 않는다
  */
-export function recount(list: readonly Counted[], was: ReadonlySet<string>, now: ReadonlySet<string>, f: Pick<LeaveFacts, "lots" | "cuts">): Counted[] {
+export function recount(list: readonly Counted[], was: ReadonlySet<string>, now: ReadonlySet<string>, f: Pick<LeaveFacts, "lots" | "cuts" | "ready" | "blind">): Counted[] {
   const gone = (d: string) => now.has(d) && !was.has(d);
-  const out = list.map((r) => ({ ...r, days: r.days.filter((d) => !gone(d.date)) }));
+  const out: Counted[] = list.map((r) => { const off = r.days.filter((d) => gone(d.date)); return { ...r, days: r.days.filter((d) => !gone(d.date)), gone: [...r.gone.filter((g) => !off.some((d) => d.date === g.date)), ...off] }; });
   const taken = () => out.flatMap((r) => r.days.map((d) => ({ day: d.date, kind: r.kind, q: d.q, start_time: r.start_time, status: "" })));
   const put = (r: Counted, date: string, q: number) => {
     if (!q) return;
@@ -348,13 +372,17 @@ export function recount(list: readonly Counted[], was: ReadonlySet<string>, now:
     for (const pair of new Set(out.map((r) => r.pair))) {
       const both = out.filter((r) => r.pair === pair), [r] = both, k = LEAVE_KINDS[r.kind];
       if (both.some((x) => x.days.some((d) => d.date === date)) || !both.some((x) => x.start_date <= date) || !both.some((x) => date <= x.end_date)) continue;
-      const rest = r.sick || k.group === "휴가" ? restOn(taken(), date) : 0, q = k.oneDay ? k.days : rest > 0 && rest < DAY ? DAY - rest : DAY;
+      const held = both.flatMap((x) => x.gone.filter((d) => d.date === date).map((d) => ({ x, q: d.q })));
+      const rest = r.sick || k.group === "휴가" ? restOn(taken(), date) : 0, q = held.length ? held.reduce((n, h) => n + h.q, 0) : k.oneDay ? k.days : rest > 0 && rest < DAY ? DAY - rest : DAY;
       if (clashes(taken(), { day: date, kind: r.kind, q, start_time: r.start_time })) continue;
       const leave = both.find((x) => x.kind !== "병가"), sick = both.find((x) => x.kind === "병가");
-      if (!leave || !r.sick) { put(r, date, q); continue; }
-      const s = sickSplit(f.lots, [...f.cuts, ...usesOf(taken())], [{ date, q }]);
-      for (const u of s.leave) put(leave, date, u.q);
-      for (const u of s.sick) if (sick) put(sick, date, u.q); else out.push({ id: 0, pair, sick: true, kind: "병가", start_date: date, end_date: date, start_time: null, days: [u] });
+      for (const x of both) x.gone = x.gone.filter((d) => d.date !== date);
+      if (!r.sick) { put(r, date, q); continue; }
+      const unpaid = held.filter((h) => h.x.kind === "병가").reduce((n, h) => n + h.q, 0), s = sickWhy(f, usesOf(taken()), q > unpaid ? [{ date, q: q - unpaid }] : []);
+      const add = (to: Counted | undefined, kind: LeaveKind, u: Use) => { if (to) put(to, date, u.q); else out.push({ id: 0, pair, sick: true, kind, start_date: date, end_date: date, start_time: null, days: [u], gone: [] }); };
+      for (const u of s.leave) add(leave, "연차", u);
+      if (unpaid || s.sick.length) add(sick, "병가", { date, q: unpaid + s.sick.reduce((n, u) => n + u.q, 0) });
+      if (s.blank) for (const x of out) if (x.pair === pair) x.blank = true;
     }
   }
   return out.filter((r, i) => JSON.stringify(r.days) !== JSON.stringify(list[i]?.days));
@@ -363,7 +391,6 @@ export function recount(list: readonly Counted[], was: ReadonlySet<string>, now:
  * 신청한 때 저장한 「신청 뒤 남은 연차」도 바뀐 일수만큼 옮긴다. 그때의 연차로 모자라면 그 뒤에 받은 연차에서 나간 것이라 부여에 더한다: 그대로 두면 신청서에서 부여 = 신청 전 사용 + 이번 신청 + 남은 연차가 어긋난다.
  * 어느 연차에서 나간 날인지는 신청한 때의 바탕(basis)으로만 센다. 지금 장부로 세면 그 뒤의 추가·공제·다른 신청에 따라 달라지고, 휴일을 등록했다 삭제해도 처음 값으로 돌아오지 않았다(1차 재검토)
  */
-export type Sheet = { given_q: number | null; left_q: number | null; next_given_q: number | null; next_q: number | null; next_use_q: number | null };
 export function movedLeft(r: Partial<Sheet> & { created_at: string }, basis: Basis, was: readonly Use[], now: readonly Use[]): Sheet {
   const day = r.created_at.slice(0, 10), a = leftWith(basis, was, day), b = leftWith(basis, now, day), moved = (v: number | null | undefined, k: Exclude<keyof Drawn, "ends">) => (v == null ? null : v + b[k] - a[k]);
   return { given_q: moved(r.given_q, "over"), left_q: moved(r.left_q, "left"), next_given_q: moved(r.next_given_q, "nextOver"), next_q: moved(r.next_q, "next"), next_use_q: moved(r.next_use_q, "use") };

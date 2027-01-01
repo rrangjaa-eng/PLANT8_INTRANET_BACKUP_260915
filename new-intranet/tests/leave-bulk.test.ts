@@ -23,10 +23,11 @@ vi.mock("@/lib/settings", async (orig) => {
 
 import { giveMany, saveStarts } from "@/app/(app)/leave/actions";
 import LeaveMembersPage from "@/app/(app)/leave/members/page";
+import LeaveMemberPage from "@/app/(app)/leave/members/[no]/page";
 import { kstTodayIso } from "@/lib/dates";
 import { exec, pool, rows } from "@/lib/db";
-import { DAY, daysText, firstEnd, firstYear, yearGrant } from "@/lib/leaveRules";
-import { balance, bookVer, dueOf, leaveBook, needsStart, notGiven, startCounting, startLeave, type LeaveBook, type LotRow } from "@/lib/repo/leave";
+import { DAY, daysText, firstEnd, firstYear, planKey, workDays, yearGrant } from "@/lib/leaveRules";
+import { balance, bookVer, dueOf, leaveBook, needsStart, notGiven, planLeave, requestLeave, startCounting, startLeave, type LeaveBook, type LotRow } from "@/lib/repo/leave";
 import type { Member } from "@/lib/roles";
 import { applySchema } from "@/lib/schema";
 import { dbUp } from "./dbUp";
@@ -56,7 +57,8 @@ const logs = () => rows<{ title: string; detail: string }>("SELECT title, detail
 
 let up = false;
 async function clean() {
-  for (const t of ["app_leave_lot", "app_leave_member", "fone_member"]) await exec(`DELETE FROM ${t} WHERE neo_id LIKE ?`, [likeStart(P)]);
+  await exec("DELETE D FROM app_leave_day D JOIN app_leave_request R ON R.id = D.request_id WHERE R.neo_id LIKE ?", [likeStart(P)]);
+  for (const t of ["app_leave_request", "app_leave_lot", "app_leave_member", "fone_member"]) await exec(`DELETE FROM ${t} WHERE neo_id LIKE ?`, [likeStart(P)]);
   await exec("DELETE FROM app_audit_log WHERE actor_id LIKE ?", [likeStart(P)]);
 }
 beforeAll(async () => { up = await dbUp(); if (up) await applySchema(pool()); }, 60_000);
@@ -68,6 +70,19 @@ beforeEach(async (ctx) => {
   for (const m of all) m.neo_no = (await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?, ?, '', ?, ?, 1)", [m.neo_id, m.neo_name, m.neo_subteam, m.neo_manager])).insertId;
 });
 afterAll(async () => { if (up) await clean(); await pool().end(); });
+
+describe("직원별 연차의 내년 몫", () => {
+  it("내년 연차를 신청한 직원은 목록과 직원 화면에서 본인 화면과 같은 내년 남은 연차·신청 중이 보인다. 신청하지 않은 직원에게는 없다", async () => {
+    for (const m of [a, b]) await startLeave(adm, m.neo_id, { hire_date: hire, start_date: today, lefts: [{ to: END, q: 5 * DAY }] }, bookVer(await book(m)), none);
+    const [d] = workDays(`${y + 1}-03-02`, `${y + 1}-03-31`), v = { kind: "연차" as const, start_date: d, end_date: d, start_time: null, reason: "" };
+    await requestLeave(a, v, planKey(await planLeave(a, v)), none);
+    const next = daysText(yearGrant(hire, y + 1)!.q - DAY), html = await show(adm), line = (m: Member) => html.split("<tr").find((x) => x.includes(m.neo_name!))!;
+    expect([line(a).match(/내년 [^<]*/g), line(b).match(/내년 [^<]*/g)]).toEqual([["내년 1일", `내년 ${next}`], null]);
+    const one = async (m: Member) => renderToStaticMarkup(await LeaveMemberPage({ params: Promise.resolve({ no: String(m.neo_no) }), searchParams: Promise.resolve({}) }));
+    expect(await one(a)).toContain(`<span>내년 남은 연차</span><b>${next}</b></span><span class="stat"><span>내년 신청 중</span><b>1일</b>`);
+    expect(await one(b)).not.toContain("내년 남은 연차");
+  });
+});
 
 describe("N명 부여(30번)", () => {
   /** 지난해 말에 0일로 시작해 올해 정기분이 부여할 것으로 남은 직원. 기준일은 입력하는 해의 날짜라 시계를 그날로 옮겼다 돌아온다 */

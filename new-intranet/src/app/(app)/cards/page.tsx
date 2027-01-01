@@ -19,7 +19,7 @@ import { GoneOption } from "@/components/GoneOption";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { getSettings } from "@/lib/settings";
-import { firstYear, readYear } from "@/lib/settingsRules";
+import { firstYear, readYear, yearAsked } from "@/lib/settingsRules";
 import { removeCardUse } from "./actions";
 import { DelButton } from "@/components/DelButton";
 import { SortTh, type SortCtx } from "@/components/SortTh";
@@ -44,7 +44,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   const f: Omit<CardFilter, "nums"> = {
     // 연도(사용일 기준): 처음 열면 사용일이나 등록일이 올해인 것(first), 「전체」는 all.
     // 기간을 넣었으면 연도 칸과 상관없이 모든 해에서 찾는다. 돌아온 내역·한 행사의 내역은 처음 열 때만 모든 해이고, 연도를 고르면 그 해만 본다 (프로젝트·페이먼트 목록과 같게)
-    year: toIso(q.start_date) || toIso(q.end_date) ? "all" : q.year === undefined ? (q.returned === "1" || idOf(q.event_num) ? "all" : first) : readYear(q.year) ? q.year : "all",
+    year: toIso(q.start_date) || toIso(q.end_date) ? "all" : yearAsked(q.year, q.returned === "1" || idOf(q.event_num) ? "all" : first, thisYear),
     event_num: idOf(q.event_num) ? String(idOf(q.event_num)) : undefined,
     team: q.team,
     date_type: q.date_type,

@@ -12,7 +12,7 @@ import { FollowMoney } from "@/components/FollowMoney";
 import { ClientFirstPick } from "@/components/ClientFirstPick";
 import { ProjectPick } from "@/components/ProjectPick";
 import { ConfirmButton } from "@/components/Confirm";
-import { OriginSubmit, UseSubmit } from "@/components/ReserveSubmit";
+import { OriginSubmit, ProjectSubmit, UseSubmit } from "@/components/ReserveSubmit";
 import { clientAsk, clientFirst } from "@/lib/reserveRules";
 import { mount } from "./runHooks";
 
@@ -165,6 +165,26 @@ describe("44번: 다른 클라이언트의 프로젝트", () => {
     expect(said(new Box("20"), new Box("1"), new Box("1"))!.split("\n")).toHaveLength(2);
     const fixed = OriginSubmit({ pros: ["from_pro_num"], client: B, parties, ask: "등록하시겠습니까?", children: "등록" }) as never;
     expect(press(fixed, formOf({ from_pro_num: new Box("1") })).said).toContain("예시전자 → 샘플제약");
+  });
+  it("계산서의 클라이언트를 바꾸면 이미 이어진 프로젝트와도 견준다. 안 바꿨으면 묻지 않는다", () => {
+    const b = OriginSubmit({ pros: ["moved_from"], linked: ["1", "2"], clients: { "10": A, "20": B }, parties, ask: "저장하시겠습니까?", children: "저장" }) as never;
+    const said = (client: Box) => press(b, formOf({ client_num: client, moved_from: new Box("") })).said;
+    expect(said(new Box("20", "10"))).toBe("클라이언트가 다릅니다: 예시전자 → 샘플제약\n저장하시겠습니까?");
+    expect(said(new Box("20", "20"))).toBeNull();
+  });
+  it("프로젝트의 클라이언트를 바꾸면 이어진 리저브 계산서와 견준다. 그대로이거나 같은 클라이언트면 묻지 않는다", () => {
+    const b = (bills: typeof A[]) => ProjectSubmit({ now: A.code, names: { [A.code]: A.name, [B.code]: B.name }, bills, children: "저장" }) as never;
+    const said = (bills: typeof A[], to: string) => press(b(bills), formOf({ client: new Box(to) })).said;
+    expect(said([A], B.code)).toBe("리저브 계산서와 클라이언트가 다릅니다: 예시전자 → 샘플제약\n저장하시겠습니까?");
+    expect([said([A], A.code), said([B], A.code), said([B], B.code)]).toEqual([null, null, null]);
+  });
+  it("발행일을 바꿔 확정된 매출이 다른 해로 옮겨지면 무엇이 옮겨지는지 묻고, 본 글을 함께 보낸다", () => {
+    const uses = [{ name: "[26002] 행사", event: 2026, amount: 3_000_000 }, { name: "[27001] 행사", event: 2027, amount: 1_000 }];
+    const b = OriginSubmit({ pros: [], clients: {}, parties, year: { from: "2026-12-20", uses }, ask: "저장하시겠습니까?", children: "저장" }) as never;
+    const go = (date: string) => { const f = { issue_date: new Box(date), year_ok: new Box("옛것") }; return [press(b, formOf(f)).said, f.year_ok.value]; };
+    const line = "[26002] 행사 3,000,000원 · 매출 연도 2026년 → 발행일 기준 2027년, 행사일 기준 2026년";
+    expect(go("2027-01-05")).toEqual([`${line}\n저장하시겠습니까?`, line]);
+    expect(go("2026-12-21")).toEqual([null, ""]);
   });
   it("세 화면의 저장 단추가 모두 이 확인을 거친다", () => {
     const src = (f: string) => readFileSync(`src/app/(app)/reserve/${f}`, "utf8");

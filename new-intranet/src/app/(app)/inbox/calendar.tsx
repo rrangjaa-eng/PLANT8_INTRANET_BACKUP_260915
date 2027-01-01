@@ -61,7 +61,7 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
   const red = (d: string, o = offOf(d)) => weekday(d) === 0 || !!o.name || o.own.length > 0;
   const href = (i: CalItem) => (i.paper ? `/leave/papers/${i.paper}` : i.open === null ? null : i.kind === "행사" ? `${base}&pro=${i.open}` : isLeave(i) ? `/leave/${i.open}` : `${base}&open=${i.open}`);
   /** 막대의 색: 종류마다. 관리팀·대표에게는 행사(바탕)와 추가 일정(선과 글자)에 팀 색을 더한다 */
-  const tint = (e: CalItem) => (e.hue ? `${look(e)} cal-team cal-t${teamTone(teams, e.hue)}` : look(e));
+  const tint = (e: CalItem) => tintOf(teams, e);
   const onDay = (d: string) => list.filter((i) => i.start <= d && d <= i.end);
   // 휴대폰 목록: 월별은 내용이 있는 날만, 주별·일별은 모든 날. 월별에서 여러 날 일정은 시작하는 날(지난달부터 이어지면 1일)에 한 번만(1-1 점검 36번)
   const first = (e: CalItem) => (e.start < `${ym}-01` ? `${ym}-01` : e.start);
@@ -70,8 +70,8 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
   /** 막대 하나. 다음 주로 이어지는 막대에는 시작 시간을 다시 적지 않는다 */
   const bar = (e: CalItem, first: string, at: { className: string; style: CSSProperties }) => {
     const t = e.kind === "공지" ? "공지" : first === e.start ? e.time.slice(0, 5) : "", go = href(e);
-    const body = <>{t && <span className="t">{t}</span>}<span className="nm">{e.title}</span>{e.team && <span className="tm">{e.team}</span>}<span className="sr">{spanOf(e)}{e.wait ? " 승인 전" : e.kind === "일정" && " 추가 일정"}</span></>;
-    const p = { ...at, className: `cal-ev ${tint(e)} ${at.className}`, title: [e.title, spanOf(e), ...(e.start === e.end ? [e.time] : [timeOnDay(e, e.start), timeOnDay(e, e.end)]), e.team, e.kind === "일정" && "추가 일정"].filter(Boolean).join(" · ") };
+    const body = <>{t && <span className="t">{t}</span>}<span className="nm">{e.title}</span>{e.team && <span className="tm">{e.team}</span>}<span className="sr">{spanOf(e)}{stateOf(e) && ` ${stateOf(e)}`}</span></>;
+    const p = { ...at, className: `cal-ev ${tint(e)} ${at.className}`, title: [e.title, spanOf(e), ...(e.start === e.end ? [e.time] : [timeOnDay(e, e.start), timeOnDay(e, e.end)]), e.team, stateOf(e)].filter(Boolean).join(" · ") };
     return go ? <Link key={e.key} {...p} href={go} scroll={isLeave(e)}>{body}</Link> : <div key={e.key} {...p}>{body}</div>;
   };
   const offs = (o: ReturnType<typeof offOf>) => <>
@@ -138,7 +138,7 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
             </h3>
             {has.map((e) => {
               const line = [view === "month" && e.start !== e.end && spanOf(e), under(e, d)].filter(Boolean).join(" · ");
-              const body = <><span className="t">{e.kind === "공지" ? "공지" : e.kind === "행사" ? "행사" : e.kind === "연차" ? "연차·휴가" : e.kind === "재택" ? "재택" : e.time ? timeOnDay(e, d) : e.dim ? "" : "종일"}</span><span>{(e.hue || look(e) === "cal-add" || isLeave(e)) && <i className={`${tint(e)} dot`} />}<b>{e.title}</b>{(e.wait || e.kind === "일정") && <span className="sr"> {e.wait ? "승인 전" : "추가 일정"}</span>}{line && <span className="tm">{line}</span>}</span></>;
+              const body = <><span className="t">{e.kind === "공지" ? "공지" : e.kind === "행사" ? "행사" : e.kind === "연차" ? "연차·휴가" : e.kind === "재택" ? "재택" : e.time ? timeOnDay(e, d) : e.dim ? "" : "종일"}</span><span>{(e.hue || look(e) === "cal-add" || isLeave(e)) && <i className={`${tint(e)} cal-dot`} />}<b>{e.title}</b>{stateOf(e) && <span className="sr"> {stateOf(e)}</span>}{line && <span className="tm">{line}</span>}</span></>;
               const cls = e.dim ? "r dim" : "r", go = href(e);
               return go ? <Link key={e.key} className={cls} href={go} scroll={isLeave(e)}>{body}</Link> : <div key={e.key} className={cls}>{body}</div>;
             })}
@@ -190,6 +190,11 @@ const isLeave = (e: CalItem) => e.kind === "연차" || e.kind === "재택";
 /** 휴대폰 목록에서 이름 아래 줄: 행사와 연차는 앞 칸이 종류라 시간을 여기에 적는다 */
 const under = (e: CalItem, d: string) => [(e.kind === "행사" || isLeave(e)) && timeOnDay(e, d), e.team].filter(Boolean).join(" · ");
 const look = (e: CalItem) => (e.dim ? "cal-dim" : e.kind === "공지" ? "cal-note" : e.kind === "행사" ? "cal-pro" : isLeave(e) ? `${e.kind === "재택" ? "cal-home" : "cal-leave"}${e.wait ? " cal-wait" : e.paper ? " cal-plan" : ""}` : "cal-add");
+
+/** 일정 하나의 색과 모양. 캘린더의 막대·목록과 결재 대기의 「같은 날 일정」이 같이 쓴다 */
+export const tintOf = (teams: Parameters<typeof teamTone>[0], e: CalItem) => (e.hue ? `${look(e)} cal-team cal-t${teamTone(teams, e.hue)}` : look(e));
+/** 모양으로만 구분되는 것을 글로 적은 것 */
+export const stateOf = (e: CalItem) => (e.wait ? "승인 전" : e.kind === "일정" ? "추가 일정" : "");
 
 const viewLine = (label: string, v: React.ReactNode, wide = false) => (v ? <div className={wide ? "field-view w" : "field-view"}><span>{label}</span><b>{v}</b></div> : null);
 /** 보기 창의 날짜와 시간: 하루면 따로, 여러 날이면 날짜 옆에 시간을 붙인다 */

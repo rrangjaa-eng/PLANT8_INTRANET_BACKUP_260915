@@ -23,9 +23,10 @@ import { moveUrl } from "@/lib/reserveRules";
 import { won } from "@/lib/money";
 import { ConfirmButton } from "@/components/Confirm";
 import { billedTotalOf, readInvoices } from "@/lib/invoices";
-import { isManualReserve, manualReserveLines, projectUses, sameBillList, type ProjectUse } from "@/lib/repo/reserve";
+import { billClientsOf, isManualReserve, manualReserveLines, projectUses, sameBillList, type ProjectUse } from "@/lib/repo/reserve";
 import { showDate } from "@/lib/dates";
 import { invoiceView } from "@/lib/invoiceView";
+import { ProjectSubmit } from "@/components/ReserveSubmit";
 import { ListLink } from "@/components/ListLink";
 import { ActionForm } from "@/components/ActionForm";
 import { FieldName } from "@/components/FieldName";
@@ -78,6 +79,8 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
   const toReserve = !reserving ? {}
     : !(await isManualReserve(p.pro_num)) ? { cut: { pro: p.pro_num, list: await sameBillList() } }
     : (await manualReserveLines()).filter((m) => m.pro_num === p.pro_num && m.groups.length).map((m) => ({ moveHref: moveUrl(p.pro_num, m.groups[0].mark) }))[0] ?? {};
+  // 이 프로젝트에 이어진 리저브 계산서의 클라이언트: 프로젝트의 클라이언트를 바꿀 때 견준다
+  const bills = p && can ? await billClientsOf(p.pro_num) : [];
   return (
     <>
     {/* 이월 단추는 따로 둔 폼으로 보낸다: 수정 폼 안의 제출 단추가 되면 Enter 키가 「저장」 대신 이월을 누르게 된다 */}
@@ -174,7 +177,8 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         )}
       </fieldset>
       <div className="wide actions">
-        {can && <button className="btn primary" type="submit">{p ? "저장" : "등록"}</button>}
+        {can && (bills.length ? <ProjectSubmit now={client?.partner_id ?? p?.client ?? ""} names={Object.fromEntries(clients.map((c) => [c.partner_id ?? "", c.partner_name ?? ""]))} bills={bills}>저장</ProjectSubmit>
+          : <button className="btn primary" type="submit">{p ? "저장" : "등록"}</button>)}
         <ListLink className="btn" base="/projects">목록</ListLink>
       </div>
     </ActionForm>

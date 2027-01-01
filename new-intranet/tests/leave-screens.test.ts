@@ -176,7 +176,7 @@ describe("입력 창", () => {
 describe("내년 연차", () => {
   it("신청 창은 올해와 내년을 나눠 보인다: 줄어드는 해의 것만", () => {
     const lot = (n: number, year: number, q: number) => ({ id: n, from: `${year}-01-01`, to: `${year}-12-31`, q: q * DAY, legal: true });
-    const facts = { hired: true, ready: true, lots: [lot(1, 2026, 3), lot(-2027, 2027, 15)], cuts: [], taken: [], off: [] };
+    const facts = { hired: true, ready: true, lots: [lot(1, 2026, 3), lot(-2027, 2027, 15)], cuts: [], taken: [], off: [], blind: [] };
     const see = (kind: LeaveKind, start: string, end: string) => {
       const p = planOf(facts, leaveInput(kind, start, end, ""), "2026-12-01");
       if (typeof p === "string") throw new Error(p);

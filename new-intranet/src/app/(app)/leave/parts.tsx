@@ -4,7 +4,7 @@
 import Link from "next/link";
 import { LinkWait } from "@/components/LinkWait";
 import { SegTabs } from "@/components/SegTabs";
-import { daysText, kindLabel, usedDays } from "@/lib/leaveRules";
+import { daysText, kindLabel, usedDays, type Balance } from "@/lib/leaveRules";
 import { isAdminTeam, isCeo, isMgmt, leaderKeyForSubteam, nameKey, sameId, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { LEAVE_CLOSED, type LeaveListed, type LeaveRequest } from "@/lib/repo/leave";
@@ -74,3 +74,9 @@ export function SignText({ r, lead }: { r: LeaveListed; lead: LeadName }) {
   if (r.turn) done.push(r.turn === "팀장" ? lead(r) : r.turn);
   return <>{done.join(", ") || "-"}</>;
 }
+
+/** 내년 연차를 이미 신청한 직원에게만 보이는 두 칸. 본인 화면과 직원별 화면이 같이 쓴다 */
+export const NextStats = ({ next }: { next: Balance }) => <>
+  {next.used + next.waiting > 0 && <span className="stat"><span>내년 남은 연차</span><b>{daysText(next.left)}</b></span>}
+  {next.waiting > 0 && <span className="stat"><span>내년 신청 중</span><b>{daysText(next.waiting)}</b></span>}
+</>;

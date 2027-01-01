@@ -11,7 +11,7 @@ export const FORM_KEYS = new Set([
   ROUND_FIELD,
 ]);
 /** 사람이 적은 것이 아니라 확인 창에서 「예」를 누르면 화면이 채우는 칸. 다시 보낸 것이 첫 전송과 같은지 볼 때(action.typedOf) 견주지 않는다 */
-export const SCREEN_OKS = ["invoice_ok", "done_ok"] as const;
+export const SCREEN_OKS = ["invoice_ok", "done_ok", "year_ok"] as const;
 /** 숨은 칸이지만 폼을 가리는 데 쓰지 않는 것: 돌아갈 곳, 화면이 열 때 본 값, 사용자가 고르는 대로 바뀌는 값 */
 export const NOT_KEYS = new Set([
   "l_num", "l_ver", "l_cate1_text", "n_cate1_text", "back", "next", "was", "note", "dump_ref", "taxRules", "cate1_text", "cate2", "cate2_text", "gubun", "sort", "dir", "tab", "blank", "event_num",

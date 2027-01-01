@@ -1,7 +1,7 @@
 import { kstYear } from "./dates";
 import { idOf, type sp } from "./form";
 import { isAdminTeam, isCeo, roleOf, type Member } from "./roles";
-import { firstYear } from "./settingsRules";
+import { firstYear, yearAsked } from "./settingsRules";
 import type { PaymentFilter } from "./repo/payments";
 import type { ProjectFilter } from "./repo/projects";
 
@@ -15,7 +15,7 @@ export function projectQuery(me: Member, q: Query) {
   const f: ProjectFilter = {
     // 주소에 연도가 없으면 처음 화면(올해 + 미완료 건), "전체"는 all.
     // 행사일 기간을 넣었으면 연도 칸과 상관없이 모든 해에서 찾는다. 연도 칸도 「전체」로 보여 준다
-    gyear: q.start_date || q.end_date ? "all" : q.gyear === undefined ? (turn || q.client_id ? "all" : firstYear(kstYear())) : q.gyear === "" ? "all" : q.gyear,
+    gyear: q.start_date || q.end_date ? "all" : yearAsked(q.gyear, turn || q.client_id ? "all" : firstYear(kstYear()), kstYear()),
     subteam: q.subteam,
     client: q.client,
     client_id: q.client_id,
@@ -38,7 +38,7 @@ export function paymentQuery(q: Query) {
   const f: PaymentFilter = {
     // 주소에 연도가 없으면 처음 화면(한 프로젝트만 볼 때는 전체), "전체"는 all. 지급예정일 기간을 넣었으면 연도 칸과 상관없이 찾는다
     // P.NO로 찾을 때는 연도 칸과 상관없이 모든 해에서 찾는다. 연도 칸도 「전체」로 보여 준다
-    gyear: q.search || q.due_from || q.due_to ? "all" : q.gyear === undefined ? (turn || idOf(q.pro_num) || q.company ? "all" : firstYear(kstYear())) : q.gyear === "" ? "all" : q.gyear,
+    gyear: q.search || q.due_from || q.due_to ? "all" : yearAsked(q.gyear, turn || idOf(q.pro_num) || q.company ? "all" : firstYear(kstYear()), kstYear()),
     subteam: q.subteam,
     partner: q.partner,
     company: q.company,

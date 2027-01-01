@@ -9,7 +9,7 @@ import { daysText, firstYear } from "@/lib/leaveRules";
 import { dotDate } from "@/lib/leaveText";
 import { isAdminTeam, isCeo, roleOf, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { balance, bookVer, dueOf, LEAVE_CLOSED, leaveBook, leftByEnd, listLeaves, needsStart, NOT_GIVEN, notGiven, ownShut, type LeaveBook } from "@/lib/repo/leave";
+import { balance, balanceNextYear, bookVer, dueOf, LEAVE_CLOSED, leaveBook, leftByEnd, listLeaves, needsStart, NOT_GIVEN, notGiven, ownShut, type LeaveBook } from "@/lib/repo/leave";
 import { getMemberByNo } from "@/lib/repo/members";
 import { ActionForm } from "@/components/ActionForm";
 import { CalDialog } from "@/components/CalDialog";
@@ -20,7 +20,7 @@ import { ListCols } from "@/components/ListCols";
 import { Once } from "@/components/Once";
 import { addAdjust, askHire, saveStart } from "../../actions";
 import { MemoCell, memoKey, MemoWindow } from "../../MemoEdit";
-import { LeaveClosed, leadNames } from "../../parts";
+import { LeaveClosed, leadNames, NextStats } from "../../parts";
 import { RequestTable } from "../../RequestTable";
 import { GiveButton } from "../GiveButton";
 
@@ -64,6 +64,7 @@ async function view(me: Member, no: number, on: boolean, q: Record<string, strin
             <span className="stat"><span>부여</span><b>{days(s.granted)}</b></span>
             <span className="stat"><span>사용</span><b>{days(s.used)}</b></span>
             <span className="stat"><span>신청 중</span><b>{days(s.waiting)}</b></span>
+            <NextStats next={balanceNextYear(b, today)} />
             {ends.length > 0 && <span className="stat"><span>사용 기한</span><b>{ends.map((e) => `${dotDate(e.to)}${ends.length > 1 ? `까지 ${daysText(e.q)}` : ""}`).join(", ")}</b></span>}
           </>
         )}

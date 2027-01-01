@@ -313,6 +313,8 @@ describe("화면의 삭제 단추", () => {
     const ProjectsPage = (await import("@/app/(app)/projects/page")).default;
     const cardRow = (await listLines(pro)).find((l) => Number(l.card_num) === c1)!;
     const lines = await LinesPage(page({}));
+    // 확인 창은 어느 항목인지 적는다: 비슷한 줄이 많은 표에서 옆 줄을 지우지 않게
+    expect(propsIn(lines, (p) => p.form === `del-${a}`).map((p) => p.message)).toEqual([expect.stringMatching(/^「[^」]*가[^」]*」 항목을 삭제하시겠습니까\?$/)]);
     const verOn = (tree: unknown, hit: (p: Record<string, unknown>) => boolean) => String(propsIn(tree, hit)[0]?.ver ?? "");
     expect((await removeCard(c1, verOn(lines, (p) => p.id === `delc-${cardRow.num}`))).msg).toMatch(/삭제했습니다/);
     expect((await removeCard(c2, verOn(await CardsPage(page({ event_num: String(pro) })), (p) => p.action === cards.removeCardUse))).msg).toMatch(/삭제했습니다/);

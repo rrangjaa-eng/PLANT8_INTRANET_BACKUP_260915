@@ -38,15 +38,16 @@ describe("화면", () => {
     expect(css).not.toContain(`--team-${TEAM_TONES + 1}:`);
   });
   it("막대·색 안내·휴대폰 목록이 모두 팀 색을 쓰고, 추가한 일정은 휴대폰 목록에도 색과 이름이 있다", () => {
-    expect(page).toContain("const tint = (e: CalItem) => (e.hue ? `${look(e)} cal-team cal-t${teamTone(teams, e.hue)}` : look(e));");
+    expect(page).toContain("export const tintOf = (teams: Parameters<typeof teamTone>[0], e: CalItem) => (e.hue ? `${look(e)} cal-team cal-t${teamTone(teams, e.hue)}` : look(e));");
     expect(page).toContain("className: `cal-ev ${tint(e)} ${at.className}`");
     expect(page).toContain("<i className={`cal-pro cal-team cal-t${teamTone(teams, t)}`} />{t}");
-    expect(page).toContain('{(e.hue || look(e) === "cal-add" || isLeave(e)) && <i className={`${tint(e)} dot`} />}');
-    expect(page.match(/" ?추가 일정"/g)?.length).toBeGreaterThanOrEqual(3); // 막대·도움말·목록: 색을 못 보는 사람에게도 종류를 알린다
-    for (const rule of [".cal-pro.cal-team { background: var(--team); color: var(--team-on); }", ".cal-ev.cal-pro.cal-team { background: var(--team-edge); }", ".cal-list .dot.cal-pro { background: var(--team-edge); }"]) expect(css).toContain(rule);
+    expect(page).toContain('{(e.hue || look(e) === "cal-add" || isLeave(e)) && <i className={`${tint(e)} cal-dot`} />}');
+    expect(page).toContain('export const stateOf = (e: CalItem) => (e.wait ? "승인 전" : e.kind === "일정" ? "추가 일정" : "");');
+    expect(page.match(/stateOf\(e\)/g)?.length).toBeGreaterThanOrEqual(3); // 막대·도움말·목록: 색을 못 보는 사람에게도 종류를 알린다
+    for (const rule of [".cal-pro.cal-team { background: var(--team); color: var(--team-on); }", ".cal-ev.cal-pro.cal-team { background: var(--team-edge); }", ".cal-dot.cal-pro.cal-team { background: var(--team-edge); }"]) expect(css).toContain(rule);
   });
   it("추가한 일정은 어디서나 흰 바탕에 선과 글자만 색이다: 관리팀·대표에게는 팀 색, 기획팀에게는 행사 색", () => {
-    expect(css).toContain(".cal-ev.cal-add, .cal-ev.at.cal-add, .cal-key .cal-add, .cal-list .dot.cal-add { background: var(--surface); border: 1px solid currentColor; }");
+    expect(css).toContain(".cal-ev.cal-add, .cal-ev.at.cal-add, .cal-key .cal-add, .cal-dot.cal-add { background: var(--surface); border: 1px solid currentColor; }");
     for (const rule of [".cal-add { color: var(--act); }", ".cal-add.cal-team { color: var(--team-line); }", ".cal-ev.cal-add .t { color: inherit; }"]) expect(css).toContain(rule);
     expect(css.match(/^[^\n/]*\.cal-add[^\n]*\{[^}]*(background|border)[a-z-]*: /gm)).toHaveLength(1); // 바탕과 선을 정하는 곳은 한 줄뿐: 휴대폰만 다르게 채우거나 선을 없애지 않는다
     expect(css).toContain(".cal-ev.cal-note { background: var(--note-bar); }"); // 휴대폰의 가는 막대: 공지는 채우고 추가 일정은 선만

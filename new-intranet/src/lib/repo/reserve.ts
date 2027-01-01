@@ -10,7 +10,7 @@ import { FormError, GoneForm } from "../form";
 import { inMenuLock } from "../settings";
 import { audit } from "../audit";
 import { cutoverDone } from "../cutover";
-import { baseYearOf, type ReserveUsed } from "../carryRules";
+import { baseYearOf, movesMark, YEAR_ASK, yearMoves, type ReserveUsed, type SettledUse } from "../carryRules";
 import { yes, yesSql } from "../flags";
 import { billedTotalSql, invoiceExtraSql, invoiceItems, readInvoices, type InvoiceItem, type InvoiceRead } from "../invoices";
 import { leadingAmount, won } from "../money";
@@ -158,6 +158,26 @@ export async function projectUses(proNum: number, db: Db = pool()): Promise<Proj
     was_amount: u.was_amount === null ? null : num(u.was_amount), fix_why: String(u.fix_why ?? ""),
   }));
 }
+
+/** 계산서 1장에서 대표 완료 승인으로 확정된 사용: 발행일을 고치면 매출의 해가 옮겨지는 것을 가린다. 전환이 끝나기 전에는 없다. lock: 그사이 커밋된 승인까지 지금 값으로 */
+export async function settledUses(billId: number, db: Db = pool(), lock = false): Promise<SettledUse[]> {
+  const list = await rows<{ pro_num: number; project_name: string | null; project_edate: string | null; to_year: number | null; amount: number }>(
+    `SELECT u.pro_num, p.project_name, p.project_edate, k.to_year, u.amount
+     FROM app_reserve_use u JOIN app_cutover x ON x.id = 1 AND x.status = 'done' JOIN app_reserve r ON r.id = u.reserve_id
+     LEFT JOIN fone_project p ON p.pro_num = u.pro_num LEFT JOIN app_project_carry k ON k.pro_num = u.pro_num
+     WHERE r.bill_id = ? AND u.kind = '사용' AND u.state = '확정' ORDER BY u.id${lock ? " FOR SHARE OF u" : ""}`, [billId], db,
+  );
+  return list.map((u) => ({ name: shownName(u.project_name) || `삭제된 프로젝트(#${u.pro_num})`, event: u.to_year ?? baseYearOf(u.project_edate, u.project_name), amount: num(u.amount) }));
+}
+/** 계산서 1장에 이어진 프로젝트 번호(PO별 리저브의 발생 프로젝트와 사용 프로젝트). 이관 원본은 계산서 자신의 칸이다 */
+export const linkedPros = async (billId: number, db: Db = pool()): Promise<string[]> =>
+  (await rows<{ n: number }>("SELECT from_pro_num n FROM app_reserve WHERE bill_id = ? AND from_pro_num IS NOT NULL UNION SELECT u.pro_num FROM app_reserve_use u JOIN app_reserve r ON r.id = u.reserve_id WHERE r.bill_id = ? AND u.pro_num IS NOT NULL", [billId, billId], db)).map((x) => String(x.n));
+/** 프로젝트에 이어진 리저브 계산서(이관 원본·발생·사용)의 클라이언트들 */
+export const billClientsOf = async (proNum: number, db: Db = pool()): Promise<Party[]> =>
+  (await rows<{ partner_id: string | null; partner_name: string | null }>(
+    `SELECT DISTINCT c.partner_id, c.partner_name FROM app_reserve_bill b JOIN fone_client c ON c.num = b.client_num
+     WHERE b.moved_from = ? OR EXISTS (SELECT 1 FROM app_reserve r LEFT JOIN app_reserve_use u ON u.reserve_id = r.id WHERE r.bill_id = b.id AND (r.from_pro_num = ? OR u.pro_num = ?))`, [proNum, proNum, proNum], db,
+  )).map((c) => ({ code: c.partner_id ?? "", name: c.partner_name ?? "" }));
 
 /** 프로젝트마다 쓴 리저브 목록(이월·매출 규칙 carryRules 이 읽는다). nums 가 없으면 모든 프로젝트. 전환이 끝나기 전에는 없다 */
 export async function usesOf(nums: number[] | null, db: Db = pool()): Promise<Map<number, ReserveUsed[]>> {
@@ -456,8 +476,11 @@ export async function addReserve(me: Who, billId: number, seen: string, r: Reser
   });
 }
 
-/** 계산서 수정: 배정액 합보다 작게 줄일 수 없다. 클라이언트·발행일·이관 원본을 바꿔 새로 관련된 계산서가 생기면 등록할 때처럼 확인받는다 */
-export async function updateBill(id: number, seen: string, b: BillInput, alsoDo: (c: PoolConnection, before: Bill) => Promise<unknown>, ok = ""): Promise<void> {
+/**
+ * 계산서 수정: 배정액 합보다 작게 줄일 수 없다. 클라이언트·발행일·이관 원본을 바꿔 새로 관련된 계산서가 생기면 등록할 때처럼 확인받는다(ok).
+ * 발행일을 바꿔 확정된 매출이 다른 해로 옮겨지면, 화면이 그 내용을 보이고 확인받은 것(yearOk)이 지금과 같을 때만 저장한다
+ */
+export async function updateBill(id: number, seen: string, b: BillInput, alsoDo: (c: PoolConnection, before: Bill) => Promise<unknown>, ok = "", yearOk = ""): Promise<void> {
   await write(async (c) => {
     // 무엇이 바뀌는지는 잠그지 않고 먼저 읽는다(장부를 고치는 저장은 리저브 잠금 안에서 한 번에 하나라 그사이 바뀌지 않는다)
     const was = await getBill(id, c);
@@ -471,6 +494,8 @@ export async function updateBill(id: number, seen: string, b: BillInput, alsoDo:
     const why = checkSplit(b.total, have.map((x) => num(x.amount)));
     if (why) throw new FormError(why);
     if (b.moved_from !== before.moved.pro_num) await checkOrigin(c, b.moved_from);
+    const moves = b.issue_date === before.issue_date ? [] : yearMoves(await settledUses(id, c, true), before.issue_date, b.issue_date);
+    if (movesMark(moves) !== (moves.length ? yearOk : "")) throw new FormError(YEAR_ASK);
     await exec("UPDATE app_reserve_bill SET client_num = ?, issue_date = ?, total = ?, memo = ?, moved_from = ?, updated_at = ? WHERE id = ?", [b.client_num, b.issue_date, b.total, b.memo, b.moved_from, nowKst(), id], c);
     await alsoDo(c, before);
   });

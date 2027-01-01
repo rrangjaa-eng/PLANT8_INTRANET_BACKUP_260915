@@ -27,7 +27,7 @@ export const carryBasis = (expect: number, raw: RawInvoice[], year: number, even
 /** 이월을 쓰기 시작하는 해: 이 해의 프로젝트부터 다음 해로 넘길 수 있다 */
 export const CARRY_FROM = 2026;
 
-import { leadingAmount, signedAmount } from "./money";
+import { leadingAmount, signedAmount, won } from "./money";
 import { splitCode } from "./projectCode";
 import { kstTodayIso, parseYmd, toDot, yearInRange, yearOfDate, yearOfDateSql } from "./dates";
 
@@ -130,6 +130,18 @@ export const reserveYears = (issued: string, projYear: number | null): string =>
   const year = reserveYear({ date: issued }, projYear);
   return !year ? "" : projYear && projYear !== year ? `발행일 기준 ${year}년, 행사일 기준 ${projYear}년` : `${year}년`;
 };
+/** 리저브 계산서 1장에서 확정된 사용 한 건. name: 프로젝트, event: 프로젝트의 해 */
+export type SettledUse = { name: string; event: number | null; amount: number };
+/**
+ * 리저브 계산서의 발행일을 from → to 로 고치면 매출이 다른 해로 옮겨지는 사용(확정된 것만). 한 건에 한 줄, 없으면 [].
+ * 저장 단추가 이 글로 묻고(ReserveSubmit.OriginSubmit), 본 글을 그대로 보내 서버가 지금 자료로 만든 글과 견준다(repo/reserve.updateBill)
+ */
+export const yearMoves = (uses: readonly SettledUse[], from: string, to: string): string[] =>
+  uses.filter((u) => reserveYear({ date: from }, u.event) !== reserveYear({ date: to }, u.event))
+    .map((u) => `${u.name} ${won(u.amount)}원 · 매출 연도 ${reserveYears(from, u.event)} → ${reserveYears(to, u.event)}`);
+/** 본 글의 지문. 줄바꿈은 전송할 때 모양이 바뀌어 쓰지 않는다 */
+export const movesMark = (moves: readonly string[]) => moves.join("|");
+export const YEAR_ASK = "발행일을 바꾸면 완료 승인된 프로젝트의 매출이 다른 해로 옮겨집니다. 이 화면을 연 뒤에 내용이 바뀌어 아직 저장하지 않았습니다. 확인하고, 맞으면 한 번 더 저장해 주세요.";
 /** 그 해 말까지 발행한 리저브 계산서에서 쓴 금액 (해를 모르면 전체) */
 export const reserveThrough = (uses: readonly ReserveUsed[], year: number | null): number => total(uses.filter((u) => year === null || (yearOfDate(u.date) ?? 0) <= year));
 /** 확정된 리저브 사용을 매출의 해에 발행한 계산서로 본 것: 매출 화면들이 계산서 줄과 한 규칙으로 해를 가른다 */

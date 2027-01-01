@@ -7,15 +7,15 @@ import { exec, nowKst, rows, type Db } from "../db";
 import { addDaysIso, kstTodayIso } from "../dates";
 import { FormError } from "../form";
 import { PAPER_TITLE, type PromoStep } from "../leavePromo";
-import { daysText, isWorkDay, kindLabel, LEAVE_KINDS, movedLeft, recount, type Basis, type Counted } from "../leaveRules";
+import { daysText, isWorkDay, kindLabel, LEAVE_KINDS, movedLeft, recount, sheetOf, type Basis, type Counted } from "../leaveRules";
 import { periodText } from "../leaveText";
 import { nameKey, sameId } from "../roles";
 import { verJoin } from "../ver";
-import { basisFor, cutsOf, getLeave, leaveBooks, lotsOf, offDays, REQ_COLS, shortOf, type LeaveRequest } from "./leave";
+import { basisFor, factsOf, getLeave, keepBasis, leaveBooks, offDays, REQ_COLS, shortOf, type LeaveRequest } from "./leave";
 
 export type Range = { start_date: string; end_date: string } | null;
-/** basis: 신청한 때 남은 연차를 센 바탕(leaveRules.movedLeft). 연차에서 나가지 않는 구분은 null. r.id 가 0 이면 새로 생기는 병가(무급)이고 twin 이 그 짝이 된 연차 신청이다 */
-type Hit = { twin?: number; r: LeaveRequest; was: Counted; now: Counted; basis: Basis | null };
+/** basis: 신청한 때 남은 연차를 센 바탕(leaveRules.movedLeft). 연차에서 나가지 않는 구분은 null. r.id 가 0 이면 병가 한 번에서 새로 나뉘는 건이고 twin 이 그 짝이 된 신청이다. drop: 그렇게 생겼던 건이 다시 0일이 되어 없앤다(짝이 남아 있다) */
+type Hit = { twin?: number; drop?: boolean; r: LeaveRequest; was: Counted; now: Counted; basis: Basis | null };
 /** hits: 일수가 바뀌는 신청, papers: 바뀌는 날을 적어 보낸 사용촉진 문서, key: 확인 창에서 본 것의 지문(바뀌는 것이 없으면 "") */
 export type HolidayEffect = { hits: Hit[]; papers: { name: string; step: PromoStep; day: string }[]; key: string };
 export const RECOUNT_STALE = "휴일이 바뀌면 사용 일수가 바뀌는 신청이 있습니다. 다시 저장해 바뀌는 일수를 확인해 주세요.";
@@ -34,28 +34,30 @@ export async function holidayEffect(was: Range, now: Range, id: number, c: Db, t
   const who = await rows<{ neo_id: string }>(
     `SELECT DISTINCT neo_id FROM (SELECT neo_id, MIN(start_date) a, MAX(end_date) b FROM app_leave_request WHERE status IN ('대기', '승인')
      GROUP BY neo_id, IF(sick = 1, CONCAT('s', created_at), CONCAT('r', id))) X WHERE a <= ? AND b >= ?`, [b, a], c);
-  const ids = who.map((x) => x.neo_id), hits: Hit[] = [], lacks: string[] = [];
+  const ids = who.map((x) => x.neo_id), hits: Hit[] = [], lacks: string[] = [], blanks: string[] = [];
   if (ids.length) {
-    const list = await rows<LeaveRequest & { pair: string }>(`SELECT ${REQ_COLS}, IF(sick = 1, CONCAT('s', created_at), CONCAT('r', id)) pair FROM app_leave_request WHERE neo_id IN (?) AND status IN ('대기', '승인') ORDER BY id`, [ids], c);
+    const list = await rows<LeaveRequest & { pair: string; split: number; gone: string | null }>(`SELECT ${REQ_COLS}, split, CAST(gone AS CHAR) gone, IF(sick = 1, CONCAT('s', created_at), CONCAT('r', id)) pair FROM app_leave_request WHERE neo_id IN (?) AND status IN ('대기', '승인') ORDER BY id`, [ids], c);
     const on = new Map<number, { date: string; q: number }[]>(list.map((r) => [r.id, []]));
     if (list.length) for (const d of await rows<{ id: number; date: string; q: number }>("SELECT request_id id, DATE_FORMAT(day, '%Y-%m-%d') date, q FROM app_leave_day WHERE request_id IN (?) ORDER BY day", [list.map((r) => r.id)], c)) on.get(d.id)!.push({ date: d.date, q: d.q });
     const books = await leaveBooks(ids, c);
     for (const neoId of new Map(ids.map((x) => [nameKey(x), x])).values()) {
       const mine = list.filter((r) => sameId(r.neo_id, neoId)), book = books(neoId);
-      const counted = mine.map((r): Counted => ({ id: r.id, pair: r.pair, sick: !!r.sick, kind: r.kind, start_date: r.start_date, end_date: r.end_date, start_time: r.start_time, days: on.get(r.id)! }));
-      const next = recount(counted, before, after, { lots: lotsOf(book, today), cuts: cutsOf(book) });
+      const counted = mine.map((r): Counted => ({ id: r.id, pair: r.pair, sick: !!r.sick, kind: r.kind, start_date: r.start_date, end_date: r.end_date, start_time: r.start_time, days: on.get(r.id)!, gone: r.gone ? (JSON.parse(r.gone) as Counted["days"]) : [] }));
+      const next = recount(counted, before, after, factsOf(book, today));
       if (!next.length) continue;
+      if (next.some((n) => n.blank)) { blanks.push(mine[0].name); continue; }
       const later = [...counted.map((x) => next.find((n) => n.id === x.id) ?? x), ...next.filter((n) => !n.id)];
       const mineHits: Hit[] = [];
       for (const n of next) {
-        if (!n.id) { const t = mine.find((x) => x.pair === n.pair)!; mineHits.push({ twin: t.id, r: { ...t, id: 0, kind: n.kind, start_date: n.start_date, end_date: n.end_date, q: 0 }, was: { ...n, days: [] }, now: n, basis: null }); continue; }
-        const r = mine.find((x) => x.id === n.id)!; mineHits.push({ r, was: counted.find((x) => x.id === n.id)!, now: n, basis: LEAVE_KINDS[r.kind].group === "연차" ? await basisFor(r, c) : null });
+        if (!n.id) { const t = mine.find((x) => x.pair === n.pair)!; mineHits.push({ twin: t.id, r: { ...t, id: 0, kind: n.kind, start_date: n.start_date, end_date: n.end_date, q: 0 }, was: { ...n, days: [] }, now: n, basis: n.kind === "연차" ? await basisFor(t, c) : null }); continue; }
+        const r = mine.find((x) => x.id === n.id)!; mineHits.push({ r, drop: !!r.split && !n.days.length && mine.some((x) => x !== r && x.pair === r.pair), was: counted.find((x) => x.id === n.id)!, now: n, basis: LEAVE_KINDS[r.kind].group === "연차" ? await basisFor(r, c) : null });
       }
       const taken = later.flatMap((x) => x.days.map((d) => ({ day: d.date, kind: x.kind, q: d.q, start_time: x.start_time, status: "대기" })));
       if (shortOf({ ...book, taken }, today) > shortOf(book, today)) lacks.push(...mineHits.map((h) => lineOf(h)));
       hits.push(...mineHits);
     }
   }
+  if (blanks.length) throw new FormError(`남은 연차를 입력하기 전인 직원의 병가가 있습니다. 직원별 연차에서 남은 연차를 먼저 입력해 주세요. (${blanks.join(", ")})`);
   if (lacks.length) throw new FormError(`근무일로 바뀌는 날의 남은 연차가 부족한 신청이 있습니다. 신청을 먼저 취소해 주세요. (${lacks.join(", ")})`);
   const papers = await rows<HolidayEffect["papers"][number]>(
     `SELECT P.name, P.step, DATE_FORMAT(D.day, '%Y-%m-%d') day FROM app_leave_paper_day D JOIN app_leave_paper P ON P.id = D.paper_id WHERE P.sent_at IS NOT NULL AND P.expires >= ? AND D.day IN (?) ORDER BY P.name, D.day, P.id`, [today, days], c);
@@ -79,14 +81,22 @@ export function effectText(e: HolidayEffect, what: string): string {
 
 /** 다시 센 것을 적는다. 신청마다 바꾸기 전과 뒤를 alsoDo 로 넘긴다(변경 기록) */
 export async function saveRecount(e: HolidayEffect, c: Db, alsoDo: (x: { before: LeaveRequest; after: LeaveRequest }) => Promise<unknown>): Promise<void> {
-  for (const { r: old, twin, was, now, basis } of e.hits) {
-    // 모두 연차로 채웠던 병가의 돌아온 날이 이제 모자라면 병가(무급) 한 건이 생긴다. 함께 신청한 것이라 신청일·사유·결재는 짝과 같다
-    const r = twin ? { ...old, id: (await exec(`INSERT INTO app_leave_request (neo_id, name, team, kind, sick, start_date, end_date, reason, status, late, lead_id, lead_name, lead_at, ceo_id, ceo_name, ceo_at, memo, created_at, updated_at)
-      SELECT neo_id, name, team, ?, sick, ?, ?, reason, status, late, lead_id, lead_name, lead_at, ceo_id, ceo_name, ceo_at, memo, created_at, updated_at FROM app_leave_request WHERE id = ?`, [now.kind, now.start_date, now.end_date, twin], c)).insertId } : old;
+  await keepBasis([...new Set(e.hits.map((h) => h.r.neo_id))], c);
+  for (const { r: old, twin, drop, was, now, basis } of e.hits) {
+    // 휴일이 바뀌어 나뉘었던 건이 다시 0일이 되면 나뉘기 전으로 돌아간다: 남겨 두면 결재 목록에 0일 병가가 나온다(1차 재확인)
+    if (drop) {
+      await exec("DELETE FROM app_leave_day WHERE request_id = ?", [old.id], c);
+      await exec("DELETE FROM app_leave_request WHERE id = ?", [old.id], c);
+      await alsoDo({ before: old, after: { ...old, q: 0 } });
+      continue;
+    }
+    // 병가의 돌아온 날이 들 쪽(연차나 무급)이 없으면 그 건이 생긴다. 함께 신청한 것이라 신청일·사유·결재는 짝과 같다
+    const r = twin ? { ...old, id: (await exec(`INSERT INTO app_leave_request (neo_id, name, team, kind, sick, start_date, end_date, reason, status, split, lead_id, lead_name, lead_at, ceo_id, ceo_name, ceo_at, memo, created_at, updated_at)
+      SELECT neo_id, name, team, ?, sick, ?, ?, reason, status, 1, lead_id, lead_name, lead_at, ceo_id, ceo_name, ceo_at, memo, created_at, updated_at FROM app_leave_request WHERE id = ?`, [now.kind, now.start_date, now.end_date, twin], c)).insertId } : old;
     await exec("DELETE FROM app_leave_day WHERE request_id = ?", [r.id], c);
     if (now.days.length) await exec("INSERT INTO app_leave_day (request_id, day, q) VALUES ?", [now.days.map((d) => [r.id, d.date, d.q])], c);
-    const m = basis ? movedLeft(r, basis, was.days, now.days) : { given_q: null, left_q: null, next_given_q: null, next_q: null, next_use_q: null };
-    await exec("UPDATE app_leave_request SET start_date = ?, end_date = ?, given_q = ?, left_q = ?, next_given_q = ?, next_q = ?, next_use_q = ?, basis = ?, updated_at = ? WHERE id = ?", [now.start_date, now.end_date, m.given_q, m.left_q, m.next_given_q, m.next_q, m.next_use_q, basis && JSON.stringify(basis), nowKst(), r.id], c);
+    const m = basis ? (twin ? sheetOf(basis, now.days, r.created_at.slice(0, 10)) : movedLeft(r, basis, was.days, now.days)) : { given_q: null, left_q: null, next_given_q: null, next_q: null, next_use_q: null };
+    await exec("UPDATE app_leave_request SET start_date = ?, end_date = ?, late = ?, given_q = ?, left_q = ?, next_given_q = ?, next_q = ?, next_use_q = ?, basis = ?, gone = ?, updated_at = ? WHERE id = ?", [now.start_date, now.end_date, now.start_date < r.created_at.slice(0, 10) ? 1 : 0, m.given_q, m.left_q, m.next_given_q, m.next_q, m.next_use_q, basis && JSON.stringify(basis), now.gone?.length ? JSON.stringify(now.gone) : null, nowKst(), r.id], c);
     await alsoDo({ before: r, after: (await getLeave(r.id, c))! });
   }
 }

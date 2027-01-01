@@ -1,5 +1,6 @@
 "use client";
 import type { ReactNode } from "react";
+import { movesMark, yearMoves, type SettledUse } from "@/lib/carryRules";
 import { typedAmount } from "@/lib/money";
 import { clientAsk, doneAsk, type DoneProject, type Party } from "@/lib/reserveRules";
 import { ConfirmButton } from "./Confirm";
@@ -32,11 +33,29 @@ export function UseSubmit({ client, parties, done = {}, children }: { client: Pa
 /**
  * 발생 프로젝트·이관 원본 프로젝트(pros)가 있는 양식의 저장 단추. 프로젝트와 계산서의 클라이언트가 다르면 저장하기 전에 한 번 확인한다.
  * 클라이언트는 정해져 있거나(client) 같은 양식에서 고른다(clients: 번호로 찾는 목록). 프로젝트도 클라이언트도 저장된 그대로면 묻지 않는다.
+ * linked: 이 계산서에 이미 이어진 프로젝트(PO별 리저브의 발생·사용 프로젝트). 클라이언트를 바꾸면 이들과도 견준다.
+ * year: 발행일 칸이 있는 양식에서, 확정된 사용의 매출이 다른 해로 옮겨지면 함께 묻고 본 글을 숨은 칸(year_ok)으로 보낸다.
  */
-export function OriginSubmit({ pros, client, clients = {}, parties, ask, children }: { pros: string[]; client?: Party; clients?: Parties; parties: Parties; ask: string; children: ReactNode }) {
+export function OriginSubmit({ pros, linked = [], client, clients = {}, parties, year, ask, children }: {
+  pros: string[]; linked?: string[]; client?: Party; clients?: Parties; parties: Parties; year?: { from: string; uses: SettledUse[] }; ask: string; children: ReactNode;
+}) {
   const message = (form: HTMLFormElement | null) => {
     const pick = client ? undefined : fieldOf(form, "client_num"), to = client ?? clients[pick?.value ?? ""];
-    return lines(pros.map((n) => fieldOf(form, n)).map((el) => (el && (changed(el) || changed(pick)) ? clientAsk(parties[el.value], to) : "")), ask);
+    const picked = pros.map((n) => fieldOf(form, n)).filter((el) => el && (changed(el) || changed(pick))).map((el) => el!.value);
+    const moves = year ? yearMoves(year.uses, year.from, fieldOf(form, "issue_date")?.value ?? "") : [];
+    const ok = fieldOf(form, "year_ok");
+    if (ok) ok.value = movesMark(moves);
+    return lines([...[...picked, ...(changed(pick) ? linked : [])].map((n) => clientAsk(parties[n], to)), ...moves], ask);
+  };
+  return <ConfirmButton message={message} className="btn primary">{children}</ConfirmButton>;
+}
+
+/** 프로젝트 수정의 저장 단추. 클라이언트를 바꾸면 이 프로젝트에 이어진 리저브 계산서의 클라이언트(bills)와 견준다. now: 저장된 클라이언트의 아이디 */
+export function ProjectSubmit({ now, names, bills, children }: { now: string; /** 아이디로 찾는 이름 */ names: Record<string, string>; bills: Party[]; children: ReactNode }) {
+  const message = (form: HTMLFormElement | null) => {
+    const to = fieldOf(form, "client")?.value ?? now;
+    const asks = to === now ? [] : bills.map((b) => clientAsk(b, { code: to, name: names[to] ?? "" })).filter(Boolean);
+    return lines(asks.map((a) => `리저브 계산서와 ${a}`), "저장하시겠습니까?");
   };
   return <ConfirmButton message={message} className="btn primary">{children}</ConfirmButton>;
 }

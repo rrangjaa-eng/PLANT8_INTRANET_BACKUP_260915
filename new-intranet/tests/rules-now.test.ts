@@ -17,8 +17,8 @@ const groups = DOC.split(/^## /m).slice(1).map((part) => {
 });
 
 describe("지금 규칙", () => {
-  it("여섯 묶음이고 묶음마다 12줄을 넘지 않는다", () => {
-    expect(groups.map((g) => g.name)).toEqual(["결재", "금액", "권한", "날짜", "저장·동시", "화면 글"]);
+  it("일곱 묶음이고 묶음마다 12줄을 넘지 않는다", () => {
+    expect(groups.map((g) => g.name)).toEqual(["결재", "금액", "권한", "날짜", "연차", "저장·동시", "화면 글"]);
     expect(groups.filter((g) => !g.rows.length || g.rows.length > MAX).map((g) => `${g.name}: ${g.rows.length}줄`)).toEqual([]);
   });
 

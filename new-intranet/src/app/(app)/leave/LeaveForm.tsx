@@ -66,7 +66,7 @@ export function PlanRows({ p, kind, span }: { p: LeavePlan; kind: LeaveKind; spa
     <>
       <div className="stats">
         {p.parts.map((x) => <span key={x.kind} className="stat"><span>{name(x)}{p.parts.length > 1 && ` ${periodText(x.start_date, x.end_date)}`}</span><b>{daysText(usedDays(x.kind, x.q).leave ?? x.q)}</b></span>)}
-        {p.now && p.left !== null && <span className="stat"><span>신청 뒤 남은 연차</span><b>{daysText(p.left)}</b></span>}
+        {p.left !== null && <span className="stat"><span>신청 뒤 남은 연차</span><b>{daysText(p.left)}</b></span>}
         {p.next !== null && <span className="stat"><span>신청 뒤 내년 남은 연차</span><b>{daysText(p.next)}</b></span>}
       </div>
       {p.blind && <p className="muted">{BLIND}</p>}

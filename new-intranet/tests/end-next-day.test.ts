@@ -6,7 +6,7 @@ import { REFILLED } from "@/components/ActionForm";
 import { ClashNote } from "@/components/ClashNote";
 import { EDITED, groupsOf, keptOf } from "@/components/keepGroup";
 import { EventDates } from "@/components/ProjectPairs";
-import { mount } from "./runHooks";
+import { atOnce, mount } from "./runHooks";
 
 class Field { constructor(public form: unknown) {} }
 beforeAll(() => { vi.stubGlobal("HTMLInputElement", Field); });
@@ -157,20 +157,56 @@ it("사람이 정한 종료일은 시작일을 바꾸는 사이 밤을 넘긴 �
     expect(s.end()).toBe("2027-01-23");
   }
 });
+const told = (p: ReturnType<typeof page>) => window.dispatchEvent(new CustomEvent(REFILLED, { detail: p.form }));
+/** fn 이 적던 것으로 센 횟수 */
+const edits = (fn: () => void) => { let n = 0; const add = () => { n++; }; window.addEventListener(EDITED, add); fn(); window.removeEventListener(EDITED, add); return n; };
 it("종류가 누르지 않고 바뀌어도(되채우기, 「그 값으로」) 휴일이면 채운 종료일을 비우고, 고친 것이 없으면 아무것도 하지 않는다", () => {
-  for (const say of [(p: ReturnType<typeof page>) => window.dispatchEvent(new CustomEvent(REFILLED, { detail: p.form })), (p: ReturnType<typeof page>) => window.dispatchEvent(new CustomEvent(EDITED, { detail: p.form }))]) {
-    const p = page(night);
-    p.type("end_time", "02:00");
-    expect(p.end()).toBe("2027-01-21");
-    p.set("휴일"); say(p);
-    expect(p.end()).toBe("");
-    p.set("일정"); say(p);
-    expect(p.end()).toBe("2027-01-21");
-    p.unmount();
-  }
-  let edits = 0;
-  window.addEventListener(EDITED, () => { edits++; });
+  const p = page(night);
+  p.type("end_time", "02:00");
+  p.set("휴일"); told(p);
+  expect(p.end()).toBe("");
+  p.set("일정"); told(p);
+  expect(p.end()).toBe("2027-01-21");
   const q = page({ ...night, endTime: "02:00", end: "2027-01-21" });
-  q.set("휴일"); window.dispatchEvent(new CustomEvent(REFILLED, { detail: q.form }));
-  expect([q.end(), edits]).toEqual(["2027-01-21", 0]);
+  expect(edits(() => { q.set("휴일"); told(q); q.leave(); })).toBe(0);
+  expect(q.end()).toBe("2027-01-21");
+});
+it("「그 값으로」로 종류를 바꾼 뒤 처음 고친 날짜도, 같은 순간에 되채운 날짜도 옛 값으로 덮이지 않는다", () => {
+  const p = page(night);
+  p.type("end_time", "02:00");
+  atOnce(() => { p.set("휴일"); told(p); });
+  p.type("start_date", "2027-01-25");
+  expect([p.now()[0], p.end()]).toEqual(["2027-01-25", ""]);
+  const mine = page(night);
+  mine.type("end_time", "02:00"); mine.type("start_date", "2027-01-28");
+  const r = page(night);
+  atOnce(() => { r.refill(mine.kept()); told(r); });
+  expect([r.now()[0], r.end()]).toEqual(["2027-01-28", "2027-01-29"]);
+});
+it("다른 사람이 휴일로 바꾼 일정에 내 밤샘이 되채워져도 이틀 휴일이 되지 않는다", () => {
+  const p = page(night);
+  p.type("end_time", "02:00");
+  const q = page({ ...night, kind: "휴일" });
+  atOnce(() => { q.refill(p.kept()); told(q); });
+  expect(q.end()).toBe("");
+});
+it("빈 종료일 칸을 지나가기만 하면 고친 것으로 세지 않는다", () => {
+  const p = page({ start: "2027-01-20" });
+  expect(edits(() => p.leave())).toBe(0);
+  p.type("start_time", "10:00");
+  expect(edits(() => p.leave())).toBe(0);
+});
+it("종료일을 지우는 동안 칸의 change 가 와도 채우지 않는다", () => {
+  const p = page(night);
+  p.type("end_time", "02:00"); p.type("end_date", "");
+  const e = new Event("change"); Object.defineProperty(e, "target", { value: { name: "end_date" } }); p.form.dispatchEvent(e);
+  expect(p.end()).toBe("");
+  p.leave();
+  expect(p.end()).toBe("2027-01-21");
+});
+it("시작일을 지웠다 같은 날짜로 넣은 것은 옮긴 것이 아니다: 밤을 넘기게 되면 종료일이 다시 따라온다", () => {
+  const p = page({ ...night, endTime: "02:00", end: "2027-01-21" });
+  p.type("end_time", ""); p.type("start_date", ""); p.type("start_date", "2027-01-20"); p.type("end_time", "02:00");
+  p.type("start_date", "2027-01-25");
+  expect(p.end()).toBe("2027-01-26");
 });

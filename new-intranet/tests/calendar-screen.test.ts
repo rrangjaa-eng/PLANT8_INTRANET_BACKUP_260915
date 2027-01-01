@@ -85,11 +85,11 @@ describe("휴대폰 날짜별 목록", () => {
     await rest("연차", "2031-07-02", "승인");
     await rest("재택", "2031-07-03", "대기");
     const s = await show(a, { view: "week", d: "2031-07-01" }), dot = (d: string) => /<i class="([^"]*dot)"/.exec(line(s, d, "시험가"))?.[1];
-    expect(["2031-07-01", "2031-07-02", "2031-07-03"].map(dot)).toEqual(["cal-leave cal-wait dot", "cal-leave dot", "cal-home cal-wait dot"]);
+    expect(["2031-07-01", "2031-07-02", "2031-07-03"].map(dot)).toEqual(["cal-leave cal-wait cal-dot", "cal-leave cal-dot", "cal-home cal-wait cal-dot"]);
     expect(line(s, "2031-07-01", "시험가").replace(/<span class="sr">[^<]*<\/span>/g, "")).not.toContain("승인 전");
     const css = readFileSync("src/app/globals.css", "utf8");
-    expect(css).toMatch(/\.cal-list \.dot\.cal-leave \{ background: var\(--ok-text\); \}/);
-    expect(css).toMatch(/\.cal-list \.dot\.cal-home \{ background: var\(--home-text\); \}/);
-    expect(css).toMatch(/\.cal-list \.dot\.cal-wait \{ background: var\(--surface\); border: 1px dashed currentColor; \}/);
+    expect(css).toMatch(/\.cal-dot\.cal-leave \{ background: var\(--ok-text\); \}/);
+    expect(css).toMatch(/\.cal-dot\.cal-home \{ background: var\(--home-text\); \}/);
+    expect(css).toMatch(/\.cal-dot\.cal-wait \{ background: var\(--surface\); border: 1px dashed currentColor; \}/);
   });
 });

@@ -84,7 +84,7 @@ export async function editBill(fd: FormData) {
     await updateBill(id, str(fd, "_ver", 40), b, async (c, before) => {
       await audit(me, { kind: "reserve", action: "수정", num: id, pro: b.moved_from, title: "리저브 계산서", before: billWas(before), after: b }, c);
       said = await cutNote(before.total - b.total, before.moved.pro_num ?? (await listReserves({ bill: id }, c)).find((r) => r.from_pro_num)?.from_pro_num, c);
-    }, str(fd, SAME_OK, 20000));
+    }, str(fd, SAME_OK, 20000), str(fd, "year_ok", 20000));
     redirect(withMsg(back, said));
   }, "/reserve");
 }

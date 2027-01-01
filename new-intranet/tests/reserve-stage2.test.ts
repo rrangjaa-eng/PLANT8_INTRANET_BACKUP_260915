@@ -20,12 +20,12 @@ vi.mock("@/lib/session", () => ({ requireUser: async () => who.me, requireMgmt: 
 
 import { correctUse, editBill, saveBill, saveUse } from "@/app/(app)/reserve/actions";
 import { saveProject } from "@/app/(app)/projects/actions";
-import { carryBasis, carryGap, ledgerCalc, REASON_RESERVE_MISSING, REASON_RESERVE_PLANNED, REASON_UNEXPLAINED, reserveYear, reserveYears, salesByBasis, type ReserveUsed } from "@/lib/carryRules";
+import { carryBasis, carryGap, ledgerCalc, REASON_RESERVE_MISSING, REASON_RESERVE_PLANNED, REASON_UNEXPLAINED, movesMark, reserveYear, reserveYears, salesByBasis, type ReserveUsed, YEAR_ASK, yearMoves } from "@/lib/carryRules";
 import { exec, one, pool, rows } from "@/lib/db";
 import { billedTotalOf, billedTotalSql, invoiceExtra, invoiceItems, invoiceTotalOf, readInvoices } from "@/lib/invoices";
 import { newOnceToken } from "@/lib/onceToken";
 import { getProject, listProjects, projectSeen, PROJECT_VER, rejectProject, setProjectFlag } from "@/lib/repo/projects";
-import { addUse, billVer, clientChoices, deleteUse, fixUse, getBill, getReserve, insertBill, insertBillIn, listReserves, listUses, manualReserveLines, moveGroups, moveLeft, needsFix, projectChoices, projectUses, reserveTargetVer, sameBillList, setUseState, verOfUse } from "@/lib/repo/reserve";
+import { addUse, billClientsOf, billVer, clientChoices, deleteUse, fixUse, getBill, getReserve, insertBill, insertBillIn, linkedPros, listReserves, listUses, manualReserveLines, moveGroups, moveLeft, needsFix, projectChoices, projectUses, reserveTargetVer, sameBillList, settledUses, setUseState, verOfUse } from "@/lib/repo/reserve";
 import { closeBlock, DONE_ASK, moveStateOf, SAME_OK, sameBills, sameLeft, sameMark, type SameBill } from "@/lib/reserveRules";
 import type { Member } from "@/lib/roles";
 import { applySchema } from "@/lib/schema";
@@ -295,6 +295,31 @@ describe("리저브 2단계 (로컬 DB)", () => {
     // 승인을 취소하면 삭제할 수 있다
     await rejectProject(pro, "ceoCancel", boss, "프로젝트 잘못 지정");
     expect(await deleteUse(u.id, verOfUse(await useNow(r.id)), nothing)).toBeTruthy();
+  });
+
+  it("계산서 발행일을 바꿔 확정된 매출의 해가 옮겨지면 확인받은 내용 그대로일 때만 저장한다. 예정이거나 같은 해면 묻지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const r = await reserveOf();
+    await spend(r.id, 3_000_000);
+    const save = async (issue_date: string, year_ok = "") => {
+      const b = (await getBill(r.bill_id))!;
+      return (await act(editBill, { id: String(b.id), _ver: billVer(b), client_num: String(cli), issue_date, total: String(b.total), bill_memo: b.memo, moved_from: "", year_ok })).error;
+    };
+    expect(await save("2027-01-05")).toBe(""); // 예정
+    expect(await save("2026-06-01")).toBe("");
+    expect(await approve()).toBe(true);
+    expect(await save("2026-07-01")).toBe(""); // 같은 해
+    const ok = movesMark(yearMoves(await settledUses(r.bill_id), "2026-07-01", "2027-01-05"));
+    expect(ok).toContain("3,000,000원 · 매출 연도 2026년 → 발행일 기준 2027년");
+    for (const seen of ["", "다른 글"]) expect(await save("2027-01-05", seen)).toBe(YEAR_ASK);
+    expect((await getBill(r.bill_id))!.issue_date).toBe("2026-07-01");
+    expect(await save("2027-01-05", ok)).toBe("");
+    expect(await linkedPros(r.bill_id)).toEqual([String(pro)]);
+    expect(await billClientsOf(pro)).toEqual([{ code: T, name: T }]);
+    await after(false);
+    expect(await settledUses(r.bill_id)).toEqual([]);
+    await after(true);
+    await rejectProject(pro, "ceoCancel", boss, "시험");
   });
 
   it("대표 승인과 사용 등록·정정이 동시에 와도 승인된 프로젝트에 예정이 남거나, 승인한 금액과 다르게 확정되지 않는다", async (ctx) => {

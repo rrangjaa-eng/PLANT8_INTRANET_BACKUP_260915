@@ -1,3 +1,4 @@
+import { EmptyActs } from "@/components/EmptyList";
 import { ListCols } from "@/components/ListCols";
 import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
@@ -147,7 +148,10 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
                 </td>
               </tr>
             ))}
-            {!list.length && <tr><td colSpan={9} className="c muted m-full">{search ? `「${search}」에 맞는 프로젝트가 없습니다. 「초기화」를 눌러 검색 조건을 해제해 보세요.` : view === "all" ? `${year}년에는 이월 후보가 없습니다.` : `${year}년에 「${STATES.find((s) => s.v === view)?.label}」 상태인 프로젝트가 없습니다. 상태를 「전체」로 바꿔 보세요.`}</td></tr>}
+            {!list.length && <tr><td colSpan={9} className="c muted m-full">
+              <EmptyActs text={search ? "맞는 프로젝트가 없습니다." : view === "wait" ? `${year}년에는 확인할 이월 후보가 없습니다.` : view === "all" ? `${year}년에는 이월 후보가 없습니다.` : "맞는 프로젝트가 없습니다."}
+                acts={[view !== "all" && ["모든 상태 보기", "/projects/carry" + qs({ year, state: "all", search })], (!!search || (view !== "wait" && view !== "all")) && ["초기화", "/projects/carry" + qs({ year })]]} />
+            </td></tr>}
           </SteadyBody>
         </table>
       </div>

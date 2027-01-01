@@ -157,7 +157,7 @@ describe("12-31 검토: 공제 순서, 같은 기한의 순서, 반차 시간", 
 
 describe("내년 연차 미리 신청(12-31 사용자 결정)", () => {
   const today = "2027-03-02", hired = "2022-05-02", now = lot(1, "2027-01-01", "2027-12-31", 5);
-  const facts = (have: string[] = [], more: Lot[] = []) => { const n = nextGrant(hired, "2027-01-01", today, new Set(have)); return { hired: true, ready: true, lots: [now, ...more, ...(n ? [n] : [])], cuts: [], taken: [], off: [] } as LeaveFacts; };
+  const facts = (have: string[] = [], more: Lot[] = []) => { const n = nextGrant(hired, "2027-01-01", today, new Set(have)); return { hired: true, ready: true, lots: [now, ...more, ...(n ? [n] : [])], cuts: [], taken: [], off: [], blind: [] } as LeaveFacts; };
   const plan = (f: LeaveFacts, kind: "연차" | "병가", a: string, b = a) => planOf(f, { kind, start_date: a, end_date: b, start_time: null }, today);
   it("부여할 일수는 1월 1일 부여와 같고, 이미 부여했으면 겹쳐 세지 않는다. 첫해 매월분은 세지 않는다", () => {
     expect(nextGrant(hired, "2027-01-01", today, new Set())).toEqual({ id: -2028, from: "2028-01-01", to: "2028-12-31", q: yearGrant(hired, 2028)!.q, legal: true });
@@ -169,9 +169,9 @@ describe("내년 연차 미리 신청(12-31 사용자 결정)", () => {
   });
   it("내년 날짜는 내년 것만 줄고 올해 남은 연차는 그대로다. 부여할 일수를 넘으면 받지 않는다", () => {
     const f = facts(), all = yearGrant(hired, 2028)!.q;
-    expect(plan(f, "연차", "2028-01-04", "2028-01-05")).toMatchObject({ left: 5 * DAY, next: all - 2 * DAY, nextUse: 2 * DAY, now: false });
-    expect(plan(f, "연차", "2027-03-03")).toMatchObject({ left: 4 * DAY, next: null, nextUse: 0, now: true });
-    expect(plan(f, "연차", "2027-12-31", "2028-01-03")).toMatchObject({ left: 4 * DAY, next: all - DAY, nextUse: DAY, now: true });
+    expect(plan(f, "연차", "2028-01-04", "2028-01-05")).toMatchObject({ left: null, next: all - 2 * DAY, sheet: { left_q: 5 * DAY, next_use_q: 2 * DAY } });
+    expect(plan(f, "연차", "2027-03-03")).toMatchObject({ left: 4 * DAY, next: null, sheet: { left_q: 4 * DAY, next_q: all, next_use_q: 0 } });
+    expect(plan(f, "연차", "2027-12-31", "2028-01-03")).toMatchObject({ left: 4 * DAY, next: all - DAY, sheet: { next_use_q: DAY } });
     expect(plan(f, "연차", "2028-01-03", "2028-03-31")).toMatch(/^내년 남은 연차가 .+ 부족합니다/);
     expect(balanceNext(f, today)).toEqual({ granted: all, used: 0, waiting: 0, left: all });
   });
@@ -199,7 +199,7 @@ describe("시작할 때 남은 연차를 쓸 수 있는 첫날(32번)", () => {
 });
 
 describe("남은 연차를 입력하기 전인 직원의 신청(29번)", () => {
-  const ask = (ready: boolean, kind: "연차" | "병가" | "재택", lots: Lot[] = []) => planOf({ hired: true, ready, lots, cuts: [], taken: [], off: [] }, { kind, start_date: "2027-05-06", end_date: "2027-05-07", start_time: null }, "2027-05-01");
+  const ask = (ready: boolean, kind: "연차" | "병가" | "재택", lots: Lot[] = []) => planOf({ hired: true, ready, lots, cuts: [], taken: [], off: [], blind: [] }, { kind, start_date: "2027-05-06", end_date: "2027-05-07", start_time: null }, "2027-05-01");
   it("모자라는지 모르므로 부족·무급으로 답하지 않고 까닭을 적는다", () => {
     expect([ask(false, "연차"), ask(false, "병가")]).toEqual([NO_START, NO_START]);
     expect(ask(true, "연차")).toBe("남은 연차가 2일 부족합니다.");

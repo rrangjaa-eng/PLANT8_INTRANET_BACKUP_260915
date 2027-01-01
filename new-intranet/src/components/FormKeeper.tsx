@@ -53,7 +53,7 @@ type Field = [key: string, value: string, checked: boolean | null, orig?: string
  * 적어 두는 꼴의 판 번호. Rec·Field 나 부품이 맡기는 값(keepGroup 의 orig·mine·open)의 꼴을 바꾸면 하나 올린다.
  * 배포 전 화면이 적어 둔 것을 새 화면이 읽으면 꼴이 달라 되채우기 전체가 멈췄다(3차 검토 8). 판이 다르면 채우지 않고, 적던 글(Pack.texts)만 알린다(5차 검토 12).
  */
-const FMT = 8;
+const FMT = 9;
 /** 폼 하나에 적던 것 */
 type Rec = {
   path: string; fields: Field[];
@@ -297,7 +297,10 @@ function markClash(el: El, type: string, other: string | boolean) {
     off();
     // 단추가 이 안내와 함께 사라진다: 초점을 그 칸에 둔다(ClashNote 와 같다)
     (type === "radio" ? radios(el).find((r) => r.checked) ?? el : el).focus();
-    if (el.form) edited(el.form);
+    if (!el.form) return;
+    edited(el.form);
+    // 동그라미·체크 칸은 넣어도 change 가 오지 않는다: 그 칸을 보는 부품(일정 종류, 고른 직원 수)이 되채웠을 때와 같이 다시 읽게 한다
+    window.dispatchEvent(new CustomEvent<HTMLFormElement>(REFILLED, { detail: el.form }));
   });
   note.append(btn);
 }

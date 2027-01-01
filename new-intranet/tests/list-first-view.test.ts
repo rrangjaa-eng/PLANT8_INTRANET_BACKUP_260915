@@ -20,7 +20,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => undefined, push: () => undefined, replace: () => undefined }), usePathname: () => "/projects", useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
-vi.mock("@/lib/session", () => ({ requireUser: async () => me.now, currentUser: async () => me.now, requireMgmt: async () => { const m = me.now as Member; if (!isMgmt(m)) throw new Moved("/denied?to=mgmt"); return m; } }));
+vi.mock("@/lib/session", () => ({ requireUser: async () => me.now, currentUser: async () => me.now, requireAdminTeam: async () => me.now, requireMgmt: async () => { const m = me.now as Member; if (!isMgmt(m)) throw new Moved("/denied?to=mgmt"); return m; } }));
 
 import { dbUp } from "./dbUp";
 import { exec, rows } from "@/lib/db";
@@ -28,13 +28,14 @@ import { isMgmt, type Member } from "@/lib/roles";
 import ProjectsPage from "@/app/(app)/projects/page";
 import PaymentsPage from "@/app/(app)/payments/page";
 import CardsPage from "@/app/(app)/cards/page";
+import CarryPage from "@/app/(app)/projects/carry/page";
 import PartnersPage from "@/app/(app)/partners/page";
 import ClientsPage from "@/app/(app)/clients/page";
 import SearchPage from "@/app/(app)/search/page";
 import QuotationPage from "@/app/(app)/projects/[id]/quotation/page";
 import { EmptyList } from "@/components/EmptyList";
 import { paymentQuery, projectQuery } from "@/lib/listQuery";
-import { firstYear, firstYearText, readYear } from "@/lib/settingsRules";
+import { firstYear, firstYearText, readYear, yearAsked } from "@/lib/settingsRules";
 import { kstTodayIso, kstYear } from "@/lib/dates";
 import { weekOf } from "@/lib/calendarRules";
 import { GET as paymentsCsv } from "@/app/(app)/payments/csv/route";
@@ -94,6 +95,13 @@ describe("5번: 처음 보일 해", () => {
     expect(projectQuery(admin, { gyear: "2026" }).f.gyear).toBe("2026");
     expect(projectQuery(admin, { gyear: "" }).f.gyear).toBe("all");
   });
+  it("지난해에 저장해 둔 「2026+」 주소도 올해의 처음 화면이고, 읽을 수 없는 연도는 모든 해다. 세 목록이 같다", () => {
+    expect(["2026+", "2027+", "2026", "", "abc", "20271"].map((v) => yearAsked(v, "처음", 2027))).toEqual(["2027+", "2027+", "2026", "all", "all", "all"]);
+    expect(yearAsked(undefined, "처음", 2027)).toBe("처음");
+    expect([projectQuery(admin, { gyear: `${Y - 1}+` }).f.gyear, paymentQuery({ gyear: `${Y - 1}+` }).f.gyear]).toEqual([firstYear(Y), firstYear(Y)]);
+    expect([projectQuery(admin, { gyear: "abc" }).f.gyear, paymentQuery({ gyear: "abc" }).f.gyear]).toEqual(["all", "all"]);
+    for (const f of ["src/lib/listQuery.ts", "src/app/(app)/cards/page.tsx"]) expect(src(f), f).toContain("yearAsked(");
+  });
   it("지난 해 행사는 대표 승인이 안 끝났을 때만 함께 나오고, 목록·건수·합계가 같다", async (ctx) => {
     if (!up) return ctx.skip();
     const now = await project(Y, "Y"), open = await project(Y - 1, "N"), blank = await project(Y - 2, null), done = await project(Y - 1, "Y");
@@ -147,6 +155,13 @@ describe("12번: 0건일 때 다음에 할 일은 단추로", () => {
       // 이미 모든 해면 「초기화」만
       expect(Object.keys(empty(await show(page, staff, { [key]: no, [word]: "all" }))[1] as object)).toEqual(["초기화"]);
     }
+  });
+  it("이월 후보: 상태나 검색으로 0건이면 글로 시키지 않고 「모든 상태 보기」·「초기화」를 둔다. 처음 화면의 0건에는 「모든 상태 보기」만", async (ctx) => {
+    if (!up) return ctx.skip();
+    const boss = { ...admin }, at = (q: Record<string, string>) => show(CarryPage, boss, { year: "2031", ...q }).then((h) => empty(h));
+    expect(await at({ search: "__nl없는말" })).toEqual(["맞는 프로젝트가 없습니다.", { "모든 상태 보기": "/projects/carry?year=2031&state=all&search=__nl없는말", 초기화: "/projects/carry?year=2031" }]);
+    expect(await at({})).toEqual(["2031년에는 확인할 이월 후보가 없습니다.", { "모든 상태 보기": "/projects/carry?year=2031&state=all" }]);
+    expect(await show(CarryPage, boss, { year: "2031", state: "all" })).toContain("2031년에는 이월 후보가 없습니다.</td>");
   });
   it("처음 화면이 0건이면 눌러도 그대로인 「초기화」는 없다. 모든 해가 0건이면 단추도 없다", () => {
     const of = (params: Record<string, string>, turn = false) => renderToStaticMarkup(createElement(EmptyList, { what: "프로젝트", base: "/projects", params, yearKey: "gyear", first: "2027+", turn }));

@@ -26,7 +26,7 @@ import { exec, one, pool, rows } from "@/lib/db";
 import { DAY, movedLeft, planKey, recount, sickSplit, workDays, type Basis, type Counted, type LeaveInput, type LeaveKind, type Lot } from "@/lib/leaveRules";
 import { newOnceToken } from "@/lib/onceToken";
 import { calVer, getEvent, listCalendar } from "@/lib/repo/calendar";
-import { adjustLeave, approveLeave, balance, balanceNextYear, bookVer, cancelLeave, getLeave, leaveBook, leaveVer, planLeave, rejectLeave, requestLeave, startLeave } from "@/lib/repo/leave";
+import { adjustLeave, approveLeave, balance, balanceNextYear, basisFor, bookVer, cancelLeave, getLeave, hireEffect, leaveBook, leaveVer, planLeave, rejectLeave, requestLeave, startLeave } from "@/lib/repo/leave";
 import { getPaper } from "@/lib/repo/leavePromo";
 import { RECOUNT_STALE } from "@/lib/repo/leaveRecount";
 import { leaveSheet } from "@/lib/repo/leaveSheet";
@@ -40,8 +40,8 @@ describe("규칙", () => {
   // 2027-06-14(월) ~ 18(금)은 모두 일하는 날이다
   const D = ["2027-06-14", "2027-06-15", "2027-06-16", "2027-06-17", "2027-06-18"], none = new Set<string>();
   const lot = (d: number): Lot => ({ id: 1, legal: true, from: "2027-01-01", to: "2027-12-31", q: d * DAY });
-  const r = (id: number, kind: LeaveKind, days: string[], o: Partial<Counted> = {}): Counted => ({ id, pair: `r${id}`, sick: false, kind, start_date: days[0], end_date: days[days.length - 1], start_time: null, days: days.map((date) => ({ date, q: kind === "연차" || kind === "병가" || kind === "재택" ? 4 : kind === "반반차" ? 1 : 2 })), ...o });
-  const go = (list: Counted[], was: string[], now: string[], left = 15) => recount(list, new Set(was), new Set(now), { lots: [lot(left)], cuts: [] }).map((x) => [x.id, x.days.map((d) => `${d.date.slice(8)}:${d.q}`).join(" ")]);
+  const r = (id: number, kind: LeaveKind, days: string[], o: Partial<Counted> = {}): Counted => ({ id, pair: `r${id}`, sick: false, kind, start_date: days[0], end_date: days[days.length - 1], start_time: null, gone: [], days: days.map((date) => ({ date, q: kind === "연차" || kind === "병가" || kind === "재택" ? 4 : kind === "반반차" ? 1 : 2 })), ...o });
+  const go = (list: Counted[], was: string[], now: string[], left = 15) => recount(list, new Set(was), new Set(now), { lots: [lot(left)], cuts: [], ready: true, blind: [] }).map((x) => [x.id, x.days.map((d) => `${d.date.slice(8)}:${d.q}`).join(" ")]);
   it("새 휴일은 구분을 가리지 않고 빠지고, 지운 휴일은 신청할 때의 몫으로 돌아온다", () => {
     const list = [r(1, "연차", D), r(2, "오전 반차", [D[1]]), r(3, "반반차", [D[1]], { start_time: "16:00" })].slice(0, 1);
     expect(go(list, [], [D[1]])).toEqual([[1, "14:4 16:4 17:4 18:4"]]);
@@ -72,6 +72,8 @@ describe("규칙", () => {
     const all = [r(1, "연차", [D[0], D[2]], { pair: "s1", sick: true })];
     expect(go(all, [D[1]], [], 2)).toEqual([[0, "15:4"]]);
     expect(go(all, [D[1]], [], 3)).toEqual([[1, "14:4 15:4 16:4"]]);
+    // 이틀이 함께 돌아오면 첫날에 새로 생긴 건에 다음 날도 든다
+    expect(go([r(1, "연차", [D[0], D[3]], { pair: "s1", sick: true })], [D[1], D[2]], [], 2)).toEqual([[0, "15:4 16:4"]]);
   });
   it("신청서의 「신청 뒤 남은 연차」도 같은 만큼 옮기고, 내년 연차로 쓴 날은 내년 것에서 옮긴다", () => {
     const u = (...d: string[]) => d.map((date) => ({ date, q: 4 })), blank = { given_q: null, left_q: null, next_given_q: null, next_q: null, next_use_q: null };
@@ -91,7 +93,7 @@ describe("규칙", () => {
     const old: Basis = { lots: [{ id: 2, legal: true, from: "2026-01-01", to: "2026-12-31", q: 20 }, lot(15)], cuts: [], uses: [] };
     expect(movedLeft({ created_at: "2027-01-05 10:00", left_q: 60 }, old, u("2026-12-30", "2026-12-31"), u("2026-12-30")).left_q).toBe(60);
   });
-  it("아무 휴일도 바뀌지 않으면 바뀌는 신청이 없다", () => { expect(recount([r(1, "연차", D)], none, none, { lots: [lot(15)], cuts: [] })).toEqual([]); });
+  it("아무 휴일도 바뀌지 않으면 바뀌는 신청이 없다", () => { expect(recount([r(1, "연차", D)], none, none, { lots: [lot(15)], cuts: [], ready: true, blind: [] })).toEqual([]); });
 });
 
 describe("저장", () => {
@@ -271,6 +273,15 @@ describe("저장", () => {
     await gone(await lastOff());
     expect(await seen(id)).toEqual(was);
     expect((await one<{ basis: string }>("SELECT basis FROM app_leave_request WHERE id = ?", [id]))!.basis).toContain(W[0]);
+  });
+  it("바탕을 적기 전의 신청: 입사일을 고치기 전에 바탕을 적어, 고친 뒤에도 신청서가 그대로다", async () => {
+    await start(a, 2);
+    const [id] = await ask(a, input("연차", N[0], N[1])), basis = async () => (await one<{ basis: string | null }>("SELECT basis FROM app_leave_request WHERE id = ?", [id]))!.basis;
+    await exec("UPDATE app_leave_request SET basis = NULL WHERE id = ?", [id]);
+    await exec("UPDATE app_leave_lot SET created_at = DATE_SUB(created_at, INTERVAL 5 MINUTE) WHERE neo_id = ? AND kind = '시작'", [a.neo_id]);
+    const was = await basisFor((await getLeave(id))!), b = await leaveBook(a.neo_id), to = `${y - 2}-02-01`, e = await hireEffect(a.neo_id, b, to);
+    await startLeave(adm, a.neo_id, { hire_date: to, start_date: null, lefts: [] }, bookVer(b), none, e.key);
+    expect(JSON.parse((await basis())!)).toEqual(was);
   });
   it("결재 화면을 연 뒤 일수가 바뀌었으면 다시 확인하고 승인한다", async () => {
     await start(a, 15);

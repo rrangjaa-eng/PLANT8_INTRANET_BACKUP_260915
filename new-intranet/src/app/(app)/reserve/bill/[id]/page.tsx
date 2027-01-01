@@ -12,7 +12,7 @@ import { won } from "@/lib/money";
 import { showDate } from "@/lib/dates";
 import { shownName } from "@/lib/projectCode";
 import { BILL_GONE, clientFirst } from "@/lib/reserveRules";
-import { billDeleteVer, billTargetVer, billVer, clientChoices, getBill, listReserves, manualReserveLines, projectChoices, sameBillList } from "@/lib/repo/reserve";
+import { billDeleteVer, billTargetVer, billVer, clientChoices, getBill, linkedPros, listReserves, manualReserveLines, projectChoices, sameBillList, settledUses } from "@/lib/repo/reserve";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
 import { ActionForm } from "@/components/ActionForm";
@@ -44,7 +44,7 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
   const b = id ? await getBill(id) : undefined;
   if (!b) redirect(withMsg("/reserve?tab=each", BILL_GONE, "error")); // PO별 리저브 화면과 같다
   const list = await listReserves({ bill: id });
-  const [clients, projects, manual, same] = admin ? await Promise.all([clientChoices(), projectChoices(), manualReserveLines(), sameBillList()]) : [[], [], [], []];
+  const [clients, projects, manual, same, settled, linked] = admin ? await Promise.all([clientChoices(), projectChoices(), manualReserveLines(), sameBillList(), settledUses(id), linkedPros(id)]) : [[], [], [], [], [], []];
   // 전환 뒤에는 계산서 항목이 남은 프로젝트를 이관 원본으로 고를 수 없다(「이관」으로만 옮긴다)
   const done = admin && (await cutoverDone());
   const origins = done ? manual.filter((m) => !m.left) : manual;
@@ -111,6 +111,7 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
             <ActionForm data-item={`bill:${b.id}`} ver={billVer(b)} action={editBill} className="form-grid">
               <input type="hidden" name="id" value={id} />
               <input type="hidden" name="back" value={back} />
+              <input type="hidden" name="year_ok" />
               <fieldset className="fields">
                 <label className="span2"><FieldName req>클라이언트</FieldName>
                   <select name="client_num" required defaultValue={String(b.client_num)}>
@@ -131,7 +132,7 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
               </fieldset>
               <SameBillAsk list={same} self={b.id} was={{ client_num: b.client_num, date: b.issue_date, pros: [b.moved.pro_num] }} />
               <div className="actions">
-                <OriginSubmit pros={["moved_from"]} clients={Object.fromEntries(clients.map((c) => [c.num, c.client]))} parties={parties} ask="저장하시겠습니까?">저장</OriginSubmit>
+                <OriginSubmit pros={["moved_from"]} linked={linked} clients={Object.fromEntries(clients.map((c) => [c.num, c.client]))} parties={parties} year={{ from: b.issue_date, uses: settled }} ask="저장하시겠습니까?">저장</OriginSubmit>
               </div>
             </ActionForm>
             <ActionForm data-drops={`bill:${b.id}`} ver={billDeleteVer(b, list)} action={removeBill} className="actions">

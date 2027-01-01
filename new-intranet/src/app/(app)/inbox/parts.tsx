@@ -32,6 +32,7 @@ import { SIGN } from "@/lib/repo/paymentSigns";
 import type { PaymentRow } from "@/lib/repo/payments";
 import { ListCols } from "@/components/ListCols";
 import { ProjectFigureCells } from "@/components/ProjectFigures";
+import { stateOf, tintOf } from "./calendar";
 import { PRO_KEY, type Inbox, type PayItem, type ProItem } from "./load";
 
 /*
@@ -119,8 +120,8 @@ export function PaySection(c: Sorted) {
   );
 }
 
-/** 같은 날 일정 한 줄에 적는 날짜. 「03.02」, 「02.26 ~ 03.02」 */
-const nearText = (i: CalItem) => `${i.title} ${dotDate(i.start).slice(5)}${i.end === i.start ? "" : ` ~ ${dotDate(i.end).slice(5)}`}`;
+/** 같은 날 일정 한 줄. 「이름 03.02」, 「이름 02.26 ~ 03.02」. 아직 승인되지 않은 연차는 승인된 것과 견줘야 하므로 글로도 적는다 */
+const nearText = (i: CalItem) => `${i.title} ${dotDate(i.start).slice(5)}${i.end === i.start ? "" : ` ~ ${dotDate(i.end).slice(5)}`}${i.wait ? ` ${stateOf(i)}` : ""}`;
 /** 같은 날 일정은 세 건까지 적고, 더 있으면 눌러서 본다 */
 const NEAR_MAX = 3;
 
@@ -146,7 +147,7 @@ export function LeaveSection({ st, box, sc }: Omit<Sorted, "me">) {
                   <td className="n" data-l="사용 일수">{leaveDays(r.q)}</td>
                   <td className="n" data-l="남은 연차">{left === null ? "-" : leaveDays(left)}{nextLeft !== null && <span className="sub">내년 {leaveDays(nextLeft)}</span>}</td>
                   <td className="wrap m-full" data-l="같은 날 일정">
-                    {near.slice(0, NEAR_MAX).map((i) => <div key={i.key}>{nearText(i)}</div>)}
+                    {near.slice(0, NEAR_MAX).map((i) => <div key={i.key}><i className={`${tintOf(st.teams, i)} cal-dot`} />{nearText(i)}</div>)}
                     {near.length > NEAR_MAX && <Why className="chip no" text={near.slice(NEAR_MAX).map(nearText).join(", ")}>외 {near.length - NEAR_MAX}건</Why>}
                   </td>
                   <td className="nowrap" data-l="다음 결재">{next ? "대표" : <span className="muted">없음</span>}</td>

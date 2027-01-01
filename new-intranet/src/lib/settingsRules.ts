@@ -313,4 +313,14 @@ export function readYear(v: string | undefined): { year: string; open: boolean }
   return m && { year: m[1], open: !!m[2] };
 }
 
+/**
+ * 주소의 연도를 목록의 연도 조건으로. start: 주소에 연도가 없을 때의 값. 빈 값과 읽을 수 없는 값은 모든 해(all)다.
+ * 「2026+」는 한 해의 이름이 아니라 처음 화면(올해와 끝나지 않은 것)이다: 지난해에 저장해 둔 주소로 열면 지난해 것에 머물러, 올해 등록한 것이 빠진 채 처음 화면처럼 보였다. 그래서 지금 해로 읽는다
+ */
+export const yearAsked = (v: string | undefined, start: string, thisYear: number | string): string => {
+  if (v === undefined) return start;
+  const y = readYear(v);
+  return !y ? "all" : y.open ? firstYear(thisYear) : y.year;
+};
+
 export const allSubteamsOf = (s: Pick<Settings, "teams">): string[] => [...MGMT_SUBTEAMS, ...s.teams];

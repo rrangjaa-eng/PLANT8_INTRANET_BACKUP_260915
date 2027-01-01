@@ -119,12 +119,12 @@ describe("시작 입력과 쓴 일수를 모르는 연차(1차 재검토)", () =
     await startLeave(adm, mate.neo_id, { hire_date: addDaysIso(today, -10), start_date: today, lefts: [] }, bookVer(await leaveBook(mate.neo_id)), none);
     expect(needsStart(await leaveBook(mate.neo_id))).toBe(false);
   });
-  it("남은 일수를 입력한 직원도 지난해 연차는 모르는 것이라, 지난해 날짜는 「부족」이 아니고 공제도 먼저 입력하라고 알린다", async () => {
+  it("남은 일수를 입력한 직원도 지난해 연차는 모르는 것이라, 지난해 날짜는 「부족」이 아니고 공제도 그 기간의 연차를 먼저 추가하라고 알린다", async () => {
     at(`${y}-01-10`);
     expect(await save({ start_date: `${y}-01-04`, left_days: "10" })).toBe("저장했습니다.");
     const d = workDays(`${y - 1}-12-20`, `${y - 1}-12-30`)[0];
     await expect(planLeave(staff, input("연차", d))).rejects.toThrow("남은 연차가 입력되지 않았습니다");
-    await expect(adjustLeave(adm, staff.neo_id, { kind: "공제", from: d, to: d, q: DAY, reason: "시험" }, none)).rejects.toThrow("먼저 입력해 주세요");
+    await expect(adjustLeave(adm, staff.neo_id, { kind: "공제", from: d, to: d, q: DAY, reason: "시험" }, none)).rejects.toThrow("그 기간의 연차를 먼저 추가해 주세요");
     // 지난해 연차에서 나간 신청: 올해 표는 없고 사용 기한은 지난해 끝이다
     await adjustLeave(adm, staff.neo_id, { kind: "추가", from: `${y - 1}-12-01`, to: `${y - 1}-12-31`, q: DAY, reason: "지난해 남은 연차" }, none);
     const [id] = await ask(staff, input("연차", d));
