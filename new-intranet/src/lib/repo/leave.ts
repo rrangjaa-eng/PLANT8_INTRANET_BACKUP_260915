@@ -140,12 +140,17 @@ export async function withTurn<R extends LeaveRequest>(list: R[], c: Db = pool()
 }
 
 /** 목록에서 거르는 것. 연도는 신청한 기간의 해, 팀은 화면에 보이는 것과 같이 신청자의 지금 팀 */
-export type LeaveFilter = { neo_id?: string; year?: number; team?: string; kind?: LeaveKind; status?: LeaveRequest["status"] };
+/** open: 그해 것에, 해와 관계없이 이날 아직 끝나지 않은 것(결재 중, 앞으로 쓸 것, 앞날의 반려)을 더한다 */
+export type LeaveFilter = { neo_id?: string; year?: number; open?: string; team?: string; kind?: LeaveKind; status?: LeaveRequest["status"] };
 export type LeaveListed = LeaveRequest & { turn: LeaveStep | null };
 export async function listLeaves(f: LeaveFilter, c: Db = pool()): Promise<LeaveListed[]> {
   const w: string[] = [], p: unknown[] = [], add = (sql: string, ...v: unknown[]) => { w.push(sql); p.push(...v); };
   if ("neo_id" in f) add("neo_id = ?", f.neo_id);
-  if (f.year) add("start_date <= ? AND end_date >= ?", `${f.year}-12-31`, `${f.year}-01-01`);
+  if (f.year) {
+    const inYear = "(start_date <= ? AND end_date >= ?)", days = [`${f.year}-12-31`, `${f.year}-01-01`];
+    if (f.open) add(`(${inYear} OR status = '대기' OR (status IN ('승인', '반려') AND end_date >= ?))`, ...days, f.open);
+    else add(inYear, ...days);
+  }
   if (f.team) add(`${NOW_TEAM} = ?`, roleTeam(f.team));
   if (f.kind) add("kind = ?", f.kind);
   if (f.status) add("status = ?", f.status);

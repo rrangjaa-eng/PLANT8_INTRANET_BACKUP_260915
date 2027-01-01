@@ -220,6 +220,27 @@ describe("내년 연차", () => {
   });
 });
 
+describe("내 연차의 신청 내역(1-1 점검 34번)", () => {
+  it("처음 화면은 올해 것과 해와 관계없이 끝나지 않은 것을 보이고, 연도를 고르면 그 해만 보인다", async (t) => {
+    if (!up) return t.skip();
+    const made: number[] = [], put = async (at: string, status: string) => { const n = await ask({ at, status, why: status === "반려" || status === "취소" ? "까닭" : undefined }); made.push(n); return n; };
+    try {
+      const next = await put(`${y + 1}-03-04`, "대기"), okNext = await put(`${y + 1}-03-05`, "승인"), noNext = await put(`${y + 1}-03-08`, "반려"), cut = await put(`${y + 1}-03-09`, "취소");
+      const oldWait = await put(`${y - 1}-11-03`, "대기"), oldOk = await put(`${y - 1}-11-04`, "승인"), oldNo = await put(`${y - 1}-11-05`, "반려"), thisCut = await put(`${y}-01-04`, "취소");
+      const seen = (s: string) => made.filter((n) => row(s, n));
+      const first = await show("mine", staff);
+      expect(seen(first).sort()).toEqual([next, okNext, noNext, oldWait, thisCut].sort());
+      expect(first).toMatch(/<option value="" selected="">올해·진행 중<\/option>/);
+      expect(seen(await show("mine", staff, { year: String(y + 1) }))).toEqual([next, okNext, noNext, cut]);
+      expect(seen(await show("mine", staff, { year: String(y) }))).toEqual([thisCut]);
+      expect(seen(await show("mine", staff, { year: String(y - 1) }))).toEqual([oldWait, oldOk, oldNo]);
+    } finally {
+      await exec("DELETE FROM app_leave_day WHERE request_id IN (?)", [made]);
+      await exec("DELETE FROM app_leave_request WHERE id IN (?)", [made]);
+    }
+  });
+});
+
 describe("남은 연차를 입력하기 전인 직원(29번)", () => {
   it("직원별 연차에 「남은 연차 입력」 단추가 있고, 어디서나 0일이 아니라 「입력 전」이다. 입력하면 숫자로 바뀐다", async (t) => {
     if (!up) return t.skip();

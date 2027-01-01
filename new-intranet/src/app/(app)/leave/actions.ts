@@ -40,7 +40,7 @@ export async function askLeave(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
     if (!(await firstTime(fd))) redirect(withMsg("/leave", "이미 신청했습니다."));
-    const v = inputOf(fd), back = `/leave?year=${yearOfDate(v.start_date)}`;
+    const v = inputOf(fd), back = "/leave"; // 처음 화면은 해와 관계없이 결재 중인 것을 보인다
     await requestLeave(me, v, str(fd, "_plan", 8000), async (c, r) => {
       await audit(me, { kind: "leave", action: "추가", num: r.id, title: leaveTitle(r), after: leaveLog(r) }, c);
       keepResult("신청했습니다.", back);

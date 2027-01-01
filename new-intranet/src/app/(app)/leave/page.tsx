@@ -24,19 +24,19 @@ export const metadata = { title: "연차" };
 
 const RESTS = (Object.keys(LEAVE_KINDS) as LeaveKind[]).filter((k) => LEAVE_KINDS[k].group === "휴가");
 
-/** 내 연차: 남은 연차, 휴가 사용일수, 신청 내역, 부여 내역. 대표는 이 메뉴에서 신청하지 않아 직원별 연차로 간다 */
+/** 내 연차: 남은 연차, 휴가 사용일수, 신청 내역(처음에는 올해 것과 끝나지 않은 것, 연도를 고르면 그 해만), 부여 내역. 대표는 이 메뉴에서 신청하지 않아 직원별 연차로 간다 */
 export default async function LeavePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const me = await requireUser();
   if (!(await getSettings()).leaveOn) return <LeaveClosed me={me} />;
   if (isCeo(me)) redirect("/leave/members");
   const q = sp(await searchParams), today = kstTodayIso(), thisYear = kstYear();
-  const { facts, book, list, years, year, lead, tabs, papers, shut } = await snapshot(async () => {
+  const { facts, book, list, years, pick, year, lead, tabs, papers, shut } = await snapshot(async () => {
     const had = await leaveYears(me.neo_id), book = await leaveBook(me.neo_id);
     const years = [...new Set([thisYear, ...had, ...book.lots.map((l) => yearOfDate(l.from_date)!)])].sort((a, b) => b - a);
-    const year = years.includes(Number(q.year)) ? Number(q.year) : thisYear;
-    return { book, years, year, facts: await leaveFacts(me.neo_id), list: await listLeaves({ neo_id: me.neo_id, year }), lead: await leadNames(), tabs: await LeaveTabs({ me, at: "/leave" }), papers: await PromoNotice({ me }), shut: await ownShut(me, me.neo_id) };
+    const pick = years.includes(Number(q.year)) ? Number(q.year) : 0, year = pick || thisYear;
+    return { book, years, pick, year, facts: await leaveFacts(me.neo_id), list: await listLeaves({ neo_id: me.neo_id, year, open: pick ? undefined : today }), lead: await leadNames(), tabs: await LeaveTabs({ me, at: "/leave" }), papers: await PromoNotice({ me }), shut: await ownShut(me, me.neo_id) };
   });
-  const back = `/leave${year === thisYear ? "" : `?year=${year}`}`, ask = `/leave?${year === thisYear ? "" : `year=${year}&`}new=1`;
+  const back = `/leave${pick ? `?year=${pick}` : ""}`, ask = `/leave?${pick ? `year=${pick}&` : ""}new=1`;
   const rested = (k: LeaveKind) => facts.taken.filter((t) => t.kind === k && t.status === "승인" && t.day.startsWith(`${thisYear}-`)).reduce((n, t) => n + t.q, 0);
   const lots = book.lots.filter((l) => l.from_date <= `${year}-12-31` && l.to_date >= `${year}-01-01`).sort((a, b) => b.from_date.localeCompare(a.from_date) || b.id - a.id);
   return (
@@ -57,7 +57,7 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
       <div className="head">
         <h2>신청 내역</h2>
         <form className="inline" method="get">
-          <select key={year} name="year" aria-label="연도" defaultValue={String(year)}>{years.map((y) => <option key={y} value={y}>{y}년</option>)}</select>
+          <select key={pick} name="year" aria-label="연도" defaultValue={pick || ""}><option value="">올해·진행 중</option>{years.map((y) => <option key={y} value={y}>{y}년</option>)}</select>
           <button className="btn" type="submit">검색</button>
         </form>
       </div>
