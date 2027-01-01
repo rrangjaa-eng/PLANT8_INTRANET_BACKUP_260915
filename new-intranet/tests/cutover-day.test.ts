@@ -24,6 +24,7 @@ const SCREENS = [
   "src/app/(app)/reserve/page.tsx", // 전환 당일 리저브 정리의 「기존 수기 입력분」 탭
   "src/lib/reserveRules.ts", // 이관 상태 이름
   "src/components/InvoiceRows.tsx", // 되돌릴 때 계산서 칸에 더할 「리저브로 전환할 금액」
+  "src/app/(app)/leave/members/page.tsx", // 연차를 다시 입력할 「시작 입력」 표
   "src/lib/cardKinds.ts", // 반환된 내역의 안내에 쓰는 이름 「내 행사 아님」(CARD_RETURN)
 ].map(code).join("\n");
 

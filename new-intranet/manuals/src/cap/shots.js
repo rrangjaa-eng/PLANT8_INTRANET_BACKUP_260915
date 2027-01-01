@@ -22,9 +22,17 @@ async function clipU(p, sels, name, pad = 14) {
   await p.screenshot({ path: OUT + name + '.png', fullPage: true, clip: { x: Math.max(0, x - pad), y: Math.max(0, y - pad), width: r - x + pad * 2, height: b - y + pad * 2 } });
 }
 const money4 = ['[name=supply]', '[name=tax]', '[name=tax_amount]', '[name=pay_money]'];
-async function ledger(p, year, find, sales, cost, memo) {
+// 그해 프로젝트는 대조표에 이미 있다: 그 줄의 칸을 채우고 「저장」을 누른다
+async function ledger(p, year, name, sales, cost, memo) {
+  await L.go(p, `/ledger?year=${year}`);
+  const row = p.locator('.ledger-tbl tbody tr').filter({ hasText: name });
+  await row.locator('[name^=sales_]').fill(sales); await row.locator('[name^=cost_]').fill(cost); await row.locator('[name^=memo_]').fill(memo);
+  await L.sub(p, 'button[form=ledger-all]'); return L.flash(p);
+}
+// 다른 연도 프로젝트는 찾아서 추가한다. pic 을 주면 등록하기 전에 찍는다
+async function ledgerAdd(p, year, find, sales, cost, pic) {
   await L.go(p, `/ledger?year=${year}&find=${encodeURIComponent(find)}`);
-  await p.fill('[name=sales]', sales); await p.fill('[name=cost]', cost); await p.fill('[name=memo]', memo);
+  await p.fill('[name=sales]', sales); await p.fill('[name=cost]', cost); if (pic) await shot(p, pic);
   await L.sub(p, 'tr:has([name=sales]) button[type=submit]'); return L.flash(p);
 }
 async function addRow(p, i, v) {
@@ -126,9 +134,9 @@ const STEP = {
     await L.go(p, '/projects?gyear=2027'); await shot(p, 'projects-2027');
     await L.go(p, '/projects/4/edit'); await shot(p, 'project-edit-carried');
     log(await ledger(p, 2026, '발표회', '59000000', '43100000', '퀵·주차비 현금 지출 300,000'));
-    await L.go(p, `/ledger?year=2026&find=${encodeURIComponent('대리점')}`); await p.fill('[name=sales]', '17000000'); await p.fill('[name=cost]', '10200000'); await shot(p, 'ledger-find');
-    await L.sub(p, 'tr:has([name=sales]) button[type=submit]');
-    await ledger(p, 2026, '킥오프', '10000000', '0', ''); await ledger(p, 2026, '샘플금융', '30000000', '0', '');
+    log(await ledger(p, 2026, '대리점', '17000000', '10200000', ''));
+    // 내년 행사와 2027년으로 이월한 프로젝트라 2026년 대조표에는 찾아서 추가한다
+    log(await ledgerAdd(p, 2026, '킥오프', '10000000', '0', 'ledger-find')); log(await ledgerAdd(p, 2026, '샘플금융', '30000000', '0'));
     await L.go(p, '/ledger?year=2026'); await shot(p, 'ledger');
     await p.emulateMedia({ media: 'print' }); await p.setViewportSize({ width: 1123, height: 794 }); await shot(p, 'ledger-print', { full: 1 }); await p.emulateMedia({ media: 'screen' }); await p.setViewportSize({ width: 1440, height: 900 });
     await L.go(p, '/ledger?tab=basis&year=2026'); await shot(p, 'ledger-basis');
