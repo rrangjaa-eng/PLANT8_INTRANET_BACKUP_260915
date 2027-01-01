@@ -1,6 +1,6 @@
 /** 연차 규칙(lib/leaveRules). 기댓값은 설계안(12-30)의 예시 그대로다 */
 import { describe, expect, it } from "vitest";
-import { DAY, daysText, LEAVE_KINDS, balanceNext, balanceNow, balanceOf, dueLot, nextGrant, planOf, type LeaveFacts, clashes, grantsDue, kindLabel, leaveInput, monthGrants, monthsAfter, promoWhen, quartersOf, sendBy, settle, sickSplit, stepsOf, turnOf, usedDays, workDays, yearGrant, type Lot } from "@/lib/leaveRules";
+import { DAY, daysText, LEAVE_KINDS, balanceNext, balanceNow, balanceOf, dueLot, nextGrant, planOf, type LeaveFacts, clashes, grantsDue, kindLabel, leaveInput, monthGrants, monthsAfter, promoWhen, quartersOf, sendBy, settle, sickSplit, startFrom, stepsOf, turnOf, usedDays, workDays, yearGrant, type Lot } from "@/lib/leaveRules";
 import { skippedText } from "@/lib/leaveText";
 
 const g = (hired: string, y: number) => { const x = yearGrant(hired, y); return x && x.q / DAY; };
@@ -183,5 +183,12 @@ describe("내년 연차 미리 신청(12-31 사용자 결정)", () => {
     const taken = [{ day: "2028-01-04", kind: "연차" as const, q: DAY, start_time: null, status: "승인" }], q = yearGrant(hired, 2028)!.q;
     const before = balanceNext({ ...facts(), taken }, today), given = { lots: [lot(9, "2028-01-01", "2028-12-31", q / DAY)], cuts: [], taken };
     expect(balanceNow(given, "2028-01-02")).toEqual(before);
+  });
+});
+
+describe("시작할 때 남은 연차를 쓸 수 있는 첫날(32번)", () => {
+  it("기준일이 있는 해의 1월 1일부터, 그해 입사했으면 입사일부터다", () => {
+    expect([startFrom("2020-03-02", "2026-12-31"), startFrom("2026-05-11", "2026-12-31"), startFrom("2026-05-11", "2027-01-04"), startFrom("2026-01-01", "2026-12-31"), startFrom("2026-12-31", "2026-12-31")])
+      .toEqual(["2026-01-01", "2026-05-11", "2027-01-01", "2026-01-01", "2026-12-31"]);
   });
 });

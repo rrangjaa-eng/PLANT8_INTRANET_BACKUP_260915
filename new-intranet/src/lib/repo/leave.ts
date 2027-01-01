@@ -11,7 +11,7 @@ import { verOf } from "../ver";
 import { addDaysIso, kstTodayIso, yearOfDate, yearOfDateSql } from "../dates";
 import { canLogin, isAdminTeam, isCeo, isMgmt, leaderKeyForSubteam, nameKey, roleOf, roleTeam, sameId, sameName, type Member } from "../roles";
 import { activeSql, adminTeamSql, roleTeamSql, teamNameSql } from "../roleSql";
-import { balanceNext, balanceNow, daysText, dueLot, grantsDue, kindLabel, lackOf, LEAVE_KINDS, leaveSpan, monthsAfter, nextGrant, planKey, planOf, settle, turnOf, usesOf, type Balance, type Grant, type LeaveFacts, type LeaveInput, type LeaveKind, type LeavePlan, type LeaveStep, type Lot, type Taken, type Use } from "../leaveRules";
+import { balanceNext, balanceNow, daysText, dueLot, grantsDue, kindLabel, lackOf, LEAVE_KINDS, leaveSpan, monthsAfter, nextGrant, planKey, planOf, settle, startFrom, turnOf, usesOf, type Balance, type Grant, type LeaveFacts, type LeaveInput, type LeaveKind, type LeavePlan, type LeaveStep, type Lot, type Taken, type Use } from "../leaveRules";
 import { holdPicked } from "./eventExtra";
 import { holdMemberById, leadersByKey } from "./members";
 
@@ -86,7 +86,7 @@ const pendingOf = (b: LeaveBook, today: string): (Grant & { key: string })[] => 
 export const lotsOf = (b: LeaveBook, today: string): (Lot & { key: string | null })[] => {
   const ready = !!b.start_date || b.lots.some((l) => l.kind === "부여"), next = b.hire_date && nextGrant(b.hire_date, b.start_date, today, keysOf(b));
   const coming = [...(ready ? pendingOf(b, today).map((g) => ({ ...dueLot(g), key: g.key })) : []), ...(next ? [{ ...next, key: null }] : [])];
-  return [...b.lots.filter((l) => l.kind !== "공제").map((l) => ({ id: l.id, key: l.grant_key, from: l.from_date, to: l.to_date, q: l.q, legal: l.kind !== "추가" })), ...coming];
+  return [...b.lots.filter((l) => l.kind !== "공제").map((l) => ({ id: l.id, key: l.grant_key, from: l.kind === "시작" && b.hire_date ? startFrom(b.hire_date, l.from_date) : l.from_date, to: l.to_date, q: l.q, legal: l.kind !== "추가" })), ...coming];
 };
 /** 관리팀이 공제한 것. 사용촉진 문서도 같은 것을 쓴다(회사 추가분부터 빠진다: leaveRules.settle) */
 export const cutsOf = (b: LeaveBook): Use[] => b.lots.filter((l) => l.kind === "공제").map((l) => ({ date: l.from_date, q: l.q, cut: true }));

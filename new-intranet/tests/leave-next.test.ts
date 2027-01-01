@@ -307,6 +307,24 @@ describe("부여와 시작 입력", () => {
   });
 });
 
+describe("시작할 때 남은 연차보다 앞 날짜(32번)", () => {
+  const put = async (hire_date: string, d: number, to = `${y}-12-31`) => startLeave(adm, staff.neo_id, { hire_date, start_date: today, lefts: [{ to, q: d * DAY }] }, bookVer(await leaveBook(staff.neo_id)), none);
+  const back = workDays(`${y}-05-06`, addDaysIso(today, -1)).slice(0, 4);
+  it("기준일 앞 날짜의 병가도 남은 연차부터 채우고, 연차 사후 신청도 받는다", async () => {
+    await put(hire, 2);
+    const p = await planLeave(staff, input("병가", back[0], back[3]));
+    expect([p.parts.map((x) => [x.kind, x.q / DAY]), p.left]).toEqual([[["연차", 2], ["병가", 2]], 0]);
+    await ask(staff, input("연차", back[1]));
+    expect(balance(await leaveBook(staff.neo_id)).left).toBe(DAY);
+  });
+  it("작년 날짜와 그해 입사자의 입사 전 날짜에는 쓰지 못한다", async () => {
+    await put(back[1], 3, addDaysIso(`${y + 1}-${back[1].slice(5)}`, -1));
+    await expect(ask(staff, input("연차", back[0]))).rejects.toThrow("부족");
+    await expect(ask(staff, input("연차", workDays(`${y - 1}-12-20`, `${y - 1}-12-31`)[0]))).rejects.toThrow("부족");
+    await ask(staff, input("연차", back[1]));
+  });
+});
+
 describe("변경 기록", () => {
   it("승인·반려·취소는 그 이름으로, 누구의 언제 신청인지와 함께 남는다. 메모와 공제도 같다", async () => {
     await start(staff, 5);

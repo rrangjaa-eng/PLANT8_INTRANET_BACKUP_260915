@@ -143,6 +143,11 @@ export function monthsAfter(iso: string, n: number): string {
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
 
 export type Grant = { from: string; to: string; q: number; name: string };
+/**
+ * 「시작할 때 남은 연차」를 쓸 수 있는 첫날: 기준일이 있는 해의 1월 1일, 그해 입사했으면 입사일(1-1 점검 32번).
+ * 기준일부터로 세면 그 앞 날짜의 연차는 모자란다고 막히고, 병가는 남은 연차가 있어도 무급으로 나뉘었다. 남은 일수에서 이미 뺀 날은 신청하지 않는다(여는 날 절차)
+ */
+export const startFrom = (hired: string, started: string): string => { const jan = `${yearOfDate(started)}-01-01`; return hired > jan && hired <= started ? hired : jan; };
 /** 그해 1월 1일에 부여할 연차. 그날까지 채운 근속 연수로 정하고, 한 해를 못 채웠으면 일한 날만큼 나누어 0.25일로 올린다. 아직 입사 전이면 null */
 export function yearGrant(hired: string, year: number): Grant | null {
   const from = `${year}-01-01`, to = `${year}-12-31`;
