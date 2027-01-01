@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/session";
 import { deletePartner, getPartner, insertPartner, PARTNER_VER, partnersByCompany, renamedWith, setPartnerOff, similarPartners, updatePartner, type Partner, type PartnerOff } from "@/lib/repo/masters";
 import { backOf, checkLen, FormError, formErrors, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
+import { afterSave } from "@/lib/afterSave";
 import { keepResult } from "@/lib/once";
 import { checkSeen } from "@/lib/fresh";
 import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
@@ -157,12 +158,14 @@ export async function savePartner(fd: FormData) {
       redirect(withMsg(back, (moved ? `저장했습니다. 페이먼트를 올리기 전인 견적 항목 ${moved}건의 업체명도 새 이름으로 바꿨습니다.` : "저장했습니다.") + accNote + lockedNote + payNote));
     }
     const biz = check();
-    let said = "";
+    let said = "", newId = 0;
     await insertPartner({ ...v, ...biz }, acc, async (c, made) => {
       await audit(me, { kind: "partner", action: "추가", num: made, title: v.company, after: await getPartner(made, c) }, c);
+      newId = made;
       said = keepResult("등록했습니다." + (await accNoteOf(c)), back);
     }, checkName(0));
-    redirect(withMsg(back, said));
+    // 계좌가 비었으면 안내 줄에서 바로 그 업체의 계좌 칸으로 간다
+    redirect(afterSave(back, said, missing.length ? { kind: "account", id: newId } : undefined));
   }, "/partners");
 }
 

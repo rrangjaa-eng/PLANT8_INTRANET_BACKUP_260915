@@ -8,7 +8,7 @@ import { withMsg } from "./form";
 const NEXT = {
   quote: { label: "견적서 입력", href: (id: number) => `/projects/${id}/quotation` },
   lines: { label: "실행가 입력", href: (id: number) => `/projects/${id}/lines` },
-  account: { label: "계좌 입력", href: (id: number) => `/partners?edit=${id}` },
+  account: { label: "계좌 입력", href: (id: number) => `/partners?edit=${id}&at=bank` },
 } as const;
 export type NextKind = keyof typeof NEXT;
 

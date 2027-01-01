@@ -158,6 +158,7 @@ const ACTIONS: Record<string, Level> = {
   "settings/categories/actions removeCate1": "AdminTeam",
   "settings/categories/actions addCate2": "AdminTeam",
   "settings/categories/actions saveCate2": "AdminTeam",
+  "settings/categories/actions moveCate2Action": "AdminTeam",
   "settings/categories/actions removeCate2": "AdminTeam",
   "settings/categories/actions toggleCate": "AdminTeam",
   "settings/sync/actions requestCutoverAction": "AdminTeam",

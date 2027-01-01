@@ -170,6 +170,8 @@ describe("첫 저장의 결과는 저장과 함께 적힌다", () => {
     const { savePartner } = await import("@/app/(app)/partners/actions");
     expect(await save(savePartner, { company: T, bank: "", account_no: "", holder: "", contact_name: "", contact_phone: "", contact_hphone: "", no_biz: "1" }))
       .toMatch(/^등록했습니다\. 은행·계좌번호·예금주가 비어 있어 이 업체로는 페이먼트를 만들 수 없습니다\.$/);
+    const made = (await one<{ num: number }>("SELECT num FROM fone_partners WHERE company = ?", [T]))!.num;
+    expect(new URL(went, "http://x").searchParams.get("next")).toBe(`account-${made}`);
   });
   it("클라이언트 등록 두 곳", async (ctx) => {
     if (!up) return ctx.skip();
@@ -184,7 +186,7 @@ describe("첫 저장의 결과는 저장과 함께 적힌다", () => {
     const { saveCard } = await import("@/app/(app)/cards/master/actions");
     expect(await save(addCate1, { title: T })).toMatch(new RegExp(`^대분류 「${T}」.* 추가했습니다`));
     const c1 = (await one<{ n: number }>("SELECT cate_num n FROM REPORT_CATEGORY1 WHERE cate_title = ?", [T]))!.n;
-    expect(await save(addCate2, { c1: String(c1), title: "__t소", align: "1" })).toMatch(/^소분류 「__t소」.* 추가했습니다/);
+    expect(await save(addCate2, { c1: String(c1), title: "__t소" })).toMatch(/^소분류 「__t소」.* 추가했습니다/);
     expect(await save(saveCard, { card_name: "__t새카드", card_num: "9713" })).toBe("등록했습니다.");
   });
 });

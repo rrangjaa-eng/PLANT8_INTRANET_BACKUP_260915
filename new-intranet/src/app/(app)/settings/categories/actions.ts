@@ -1,7 +1,7 @@
 "use server";
 import { redirect } from "next/navigation";
 import { requireAdminTeam } from "@/lib/session";
-import { FormError, intOf, num, str, text, withMsg } from "@/lib/form";
+import { FormError, idOf, num, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { keepResult } from "@/lib/once";
 import { checkSeen } from "@/lib/fresh";
@@ -11,6 +11,7 @@ import {
   CATE1_VER, CATE2_VER, cate2CountOf, deleteCate1, deleteCate2, getCate1, getCate2, insertCate1, insertCate2,
   renameCate1, setCateOff, updateCate2, usageOfCate,
 } from "@/lib/repo/masters";
+import { lastAlign, moveCate2 } from "@/lib/repo/cateOrder";
 import { isFixedCate1, isFixedCate2 } from "@/lib/cateRules";
 
 const BASE = "/settings/categories";
@@ -25,9 +26,6 @@ function nameOf(fd: FormData, label: string): string {
   if (!v) throw new FormError(`${label}을 입력해 주세요.`, { name: "title" });
   return v;
 }
-
-/** 적은 글자 전부를 읽는다: 앞 열 글자만 잘라 읽으면 뒤가 잘린 다른 숫자가 저장됐다 */
-const orderOf = (fd: FormData) => intOf(fd.get("align"), "순서", { min: 0, max: 9999 });
 
 export async function addCate1(fd: FormData) {
   return run(fd, async () => {
@@ -89,13 +87,13 @@ export async function addCate2(fd: FormData) {
     if (!c1) redirect(withMsg(BASE, "이미 삭제된 대분류입니다.", "error"));
     if (isFixedCate1(c1.cate_num)) throw new FormError(FIXED);
     const title = nameOf(fd, "소분류 이름");
-    const align = orderOf(fd);
+    const align = await lastAlign(c1.cate_num);
     let said = "";
     await insertCate2(c1, title, align, async (c, r) => {
       await audit(me, { kind: "category", action: "추가", num: r.id, title: `소분류 ${r.parent} > ${title}`, after: { SUBCATE_TIT: title, SUBCATE_ALIGN: align } }, c);
       said = keepResult(`소분류 「${title}」${josa(String(title), "을를")} 추가했습니다.`, at(c1.cate_num));
     });
-    redirect(withMsg(at(c1.cate_num), said));
+    redirect(withMsg(at(c1.cate_num), said) + "&at=new"); // 여러 개를 이어서 적게 새 이름 칸에 커서를 둔다
   }, BASE);
 }
 
@@ -108,12 +106,28 @@ export async function saveCate2(fd: FormData) {
     if (isFixedCate2(cur.NUM)) throw new FormError(FIXED);
     checkSeen(str(fd, "_ver", 40), cur, CATE2_VER);
     const title = nameOf(fd, "소분류 이름");
-    const align = orderOf(fd);
+    const align = Number(cur.SUBCATE_ALIGN ?? 0); // 순서는 ▲▼(moveCate2Action)로만 바꾼다
     // 잠근 뒤 화면 지문(이름·순서)을 견주고 바꾸기 전 이름도 잠근 뒤 읽는다(동시-13). 변경 기록은 같은 트랜잭션(동시-16)
     const { moved, same, before } = await updateCate2(cur.NUM, c1, str(fd, "_ver", 40), title, align, (c, r) =>
       audit(me, { kind: "category", action: "수정", num: cur.NUM, title: `소분류 ${title}`, before: { SUBCATE_TIT: r.before.SUBCATE_TIT, SUBCATE_ALIGN: r.before.SUBCATE_ALIGN }, after: { SUBCATE_TIT: title, SUBCATE_ALIGN: align }, note: r.moved ? `견적 항목·법인카드 내역 ${r.moved}건의 이름도 함께 바꿈` : undefined }, c));
     if (same) redirect(withMsg(at(c1), "바뀐 내용이 없습니다."));
     redirect(withMsg(at(c1), `소분류 「${title}」${josa(String(title), "을를")} 저장했습니다.${title === before.SUBCATE_TIT ? "" : ` ${RENAMED(moved)}`}`));
+  }, BASE);
+}
+
+/** 소분류 순서 ▲▼. up·down 에는 넘어갈 이웃의 번호가 온다 */
+export async function moveCate2Action(fd: FormData) {
+  return run(fd, async () => {
+    const me = await requireAdminTeam();
+    const cur = await getCate2(num(fd, "num"));
+    if (!cur) redirect(withMsg(BASE, "이미 삭제된 소분류입니다.", "error"));
+    const c1 = Number(cur.CATE_NUM);
+    if (isFixedCate2(cur.NUM)) throw new FormError(FIXED);
+    const up = idOf(fd.get("up"));
+    const moved = await moveCate2(cur.NUM, c1, up ? -1 : 1, up || idOf(fd.get("down")), (c, r) =>
+      audit(me, { kind: "category", action: "수정", num: cur.NUM, title: `소분류 ${cur.SUBCATE_TIT}`, note: `순서를 ${r.from}번째에서 ${r.to}번째로 옮김` }, c));
+    if (moved === null) redirect(withMsg(at(c1), "그사이 소분류가 삭제되어 순서를 바꾸지 않았습니다. 순서를 확인하고 다시 눌러 주세요.", "error"));
+    redirect(withMsg(at(c1), moved ? `소분류 「${cur.SUBCATE_TIT}」${josa(String(cur.SUBCATE_TIT), "을를")} ${moved}번째로 옮겼습니다.` : "바뀐 내용이 없습니다."));
   }, BASE);
 }
 

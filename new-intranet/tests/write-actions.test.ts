@@ -43,7 +43,7 @@ const ACTIONS: Record<string, Kind> = {
   "settings/actions testMailAction": "other", // 메일만 보낸다
   "settings/actions renameTeamAction": "other", // 바꿀 이름(from)이 지금 목록에 있을 때만 바꾼다
   "settings/categories/actions addCate1": "make", "settings/categories/actions renameCate1Action": "edit", "settings/categories/actions removeCate1": "delete",
-  "settings/categories/actions addCate2": "make", "settings/categories/actions saveCate2": "edit", "settings/categories/actions removeCate2": "delete", "settings/categories/actions toggleCate": "toggle",
+  "settings/categories/actions addCate2": "make", "settings/categories/actions saveCate2": "edit", "settings/categories/actions moveCate2Action": "other", /* 순서만: 넘어갈 이웃의 번호를 받아 두 번 와도 한 번만 옮긴다 */ "settings/categories/actions removeCate2": "delete", "settings/categories/actions toggleCate": "toggle",
   "settings/sync/actions requestCutoverAction": "other", "settings/sync/actions cancelCutoverAction": "other", "settings/sync/actions ackOldInputAction": "other", // 전환: 본 자료(dump_ref·seen·fp)를 견준다
   // 사용촉진: 두 번 발송은 유일 열쇠(직원·묶음·소멸일·차수)와 고른 줄의 지문(pick)이 막는다. 받음 확인·메일 다시 보내기는 남의 자료를 덮지 않는다
   "leave/promo/actions sendPaperAction": "other", "leave/promo/actions remailPaper": "other", "leave/promo/actions readPaperAction": "other",

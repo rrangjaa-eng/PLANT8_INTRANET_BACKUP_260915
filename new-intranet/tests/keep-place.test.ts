@@ -23,6 +23,10 @@ describe("보던 자리", () => {
     expect(samePlace(was, { path: "/partners", query: "q=가&page=2&new=1", hash: "" })).toBe(false);
     expect(samePlace(was, { path: "/partners", query: was.query, hash: "#line-3" })).toBe(false);
   });
+  it("등록 양식을 닫고 나오면 방금 등록한 것이 있는 맨 위를 본다", () => {
+    expect(samePlace({ path: "/partners", query: "q=가&new=1" }, { path: "/partners", query: "q=가&msg=x", hash: "" })).toBe(false);
+    expect(samePlace({ path: "/partners", query: "q=가&new=1" }, { path: "/partners", query: "q=가&new=1&error=x", hash: "" })).toBe(true);
+  });
   it("누른 줄을 누를 때의 높이로 되돌리고, 그 줄이 지워졌으면 옆 줄로, 다 없으면 적어 둔 만큼 내린다", () => {
     const p: Place = { path: "/p", query: "", y: 1500, spots: [{ key: "a", top: 300 }, { key: "b", top: 340 }] };
     // 맨 위(0)로 올라간 화면에서 그 줄이 1820 에 있다: 1520 내리면 300 높이에 온다
@@ -37,7 +41,7 @@ describe("이어서 할 일", () => {
   it("주소에는 종류와 번호만 싣고 단추는 정해 둔 표에서 찾는다", () => {
     const q = read(afterSave("/partners?q=가", "등록했습니다.", { kind: "account", id: 12 }));
     expect(q).toEqual({ q: "가", msg: "등록했습니다.", next: "account-12" });
-    expect(nextOf(q.next)).toEqual({ label: "계좌 입력", href: "/partners?edit=12" });
+    expect(nextOf(q.next)).toEqual({ label: "계좌 입력", href: "/partners?edit=12&at=bank" });
     expect(afterSave("/partners", "등록했습니다.")).not.toContain("next=");
   });
   it("모르는 종류나 번호가 아닌 것은 단추가 없다", () => {
