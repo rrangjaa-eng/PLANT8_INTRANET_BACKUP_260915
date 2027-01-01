@@ -15,6 +15,7 @@ import { canName, EmptyActs } from "@/components/EmptyList";
 import { Flash } from "@/components/Flash";
 import { PayLeadCells, PayMoneyCell, PayWriterCell } from "@/components/PayCells";
 import { SearchBox } from "@/components/SearchBox";
+import { FirstFocus } from "@/components/FirstFocus";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "통합 검색" };
@@ -48,6 +49,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       <div className="head"><h1>통합 검색</h1></div>
       <Flash q={params} />
       <SearchBox q={q} label="검색어" />
+      {!q && <FirstFocus touch />}
       {!found && <p role="status">{q ? `${SEARCH_MIN}글자 이상 입력해 주세요.` : "검색어를 입력하고 「검색」을 눌러 주세요."}</p>}
       {none && <div role="status"><EmptyActs text={`「${q}」에 맞는 자료가 없습니다.`} acts={[canName(q, PAY_COMPANY_MAX) && [`「${q}」 업체 등록`, "/partners" + qs({ new: q })]]} /></div>}
       {found && (

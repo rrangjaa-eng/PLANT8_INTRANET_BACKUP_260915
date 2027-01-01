@@ -967,7 +967,8 @@ export function FormKeeper() {
     }
 
     if (pathname === "/login") {
-      markBase(true);
+      // 오류로 돌아왔거나 안내만 뗀 것이면 되채운 아이디를 서버 값으로 적지 않는다: 예전엔 두 번째로 틀리면 「고치지 않은 칸」이 되어 아이디가 비었다
+      if (how !== "keep") markBase(true);
       // 주소에 아무것도 없거나 ONLY_HERE 면 스스로 로그아웃한 것이다(login/actions.logoutAction). 로그인이 풀린 것이면 돌아갈 곳(next)·까닭(expired)이, 로그인하다 오류가 났으면 error 가 붙어 온다
       if (!query || (q.get("expired") === ONLY_HERE && !hasErr)) {
         setOwner(""); // 이어서 로그인한 사람은 바뀐 것이 아니라 새로 온 것이다. 화면의 주인을 비우는 곳은 여기뿐이다

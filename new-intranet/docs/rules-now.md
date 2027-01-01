@@ -110,6 +110,7 @@
 | 팀장이 없어 결재가 멈추면 어느 팀에 팀장이 없는지 알린다. | `src/lib/rules.ts` `noLeaderText` |
 | 저장하면 보던 자리에 그대로 있고, 결과 글은 화면 위에 붙어 보인다. | `src/lib/keepPlace.ts` `samePlace` |
 | 저장이 거절되면 틀린 칸에 까닭을 붙이고 첫 칸으로 간다. | `src/components/fieldNote.ts` `markBad` |
+| 등록·수정 양식을 열면 첫 칸에 커서를 둔다. 손가락으로 쓰는 화면은 검색과 로그인만 둔다. | `src/components/FirstFocus.tsx` `FirstFocus` |
 | 저장하면서 팀장 승인이 해제되면 저장 결과 글에 함께 알린다. | `src/lib/rules.ts` `REOPEN_NOTE` |
 | 목록의 처음 연도 칸은 「2027 + 미완료 건」처럼 적는다. | `src/lib/settingsRules.ts` `firstYearText` |
 | PO 번호 앞에는 「PO」를 붙이고, 번호가 이미 PO로 시작하면 더 붙이지 않는다. | `src/lib/po.ts` `poLabel` |

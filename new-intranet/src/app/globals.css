@@ -2398,7 +2398,6 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-carry .c-acts { width: 134px; }
   .cols-carry td.m-acts { white-space: normal; }
 
-  .cols-partners .c-no { width: 41px; }
   .cols-partners .c-person { width: calc(76px + var(--grow) * .1); }
   .cols-partners .c-tel { width: 100px; }
   .cols-partners .c-bank { width: 72px; }
@@ -2408,7 +2407,6 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-partners .c-count { width: 52px; }
   .cols-partners .c-acts { width: 136px; }
 
-  .cols-clients .c-no { width: 80px; }
   .cols-clients .c-count { width: 160px; }
   .cols-clients .c-acts { width: 76px; }
 
@@ -2608,7 +2606,6 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-cards .c-used { width: 71px; }
   .cols-cards .c-co { width: 104px; }
   .cols-cards .c-memo { width: clamp(90px, 100cqw - 840px, 118px); }
-  .cols-partners .c-no { width: 39px; }
   .cols-partners .c-person { width: 52px; }
   .cols-partners .c-tel { width: 92px; } /* 010-0000-0000 이 한 줄에 */
   .cols-partners .c-bank { width: 62px; }

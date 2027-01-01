@@ -12,6 +12,7 @@ import { removeCard, saveCard, toggleCard } from "./actions";
 import { ConfirmButton } from "@/components/Confirm";
 import { DelButton } from "@/components/DelButton";
 import { ActionForm } from "@/components/ActionForm";
+import { FirstFocus } from "@/components/FirstFocus";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "보유 법인카드" };
@@ -40,6 +41,7 @@ export default async function CardMasterPage({ searchParams }: { searchParams: P
           <input type="hidden" name="num" value={edit?.num ?? ""} />
           <input type="hidden" name="back" value={back} />
           {!edit && <Once />}
+          <FirstFocus key={edit?.num ?? "new"} />
           <label className="label" htmlFor="cm-name"><FieldName req>카드명</FieldName></label><input id="cm-name" name="card_name" defaultValue={edit?.card_name ?? ""} required maxLength={45} />
           <label className="label" htmlFor="cm-num"><FieldName req>카드번호(뒤 4자리)</FieldName></label>
           <span>

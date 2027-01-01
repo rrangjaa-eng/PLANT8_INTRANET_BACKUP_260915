@@ -408,6 +408,21 @@ describe("다른 직원으로 바뀐 화면", () => {
     expect([t.went, again.get("m"), t.now().who]).toEqual([[], "적던 글", "10"]);
     a.leave();
   });
+  it("로그인을 몇 번 틀려도 적은 아이디가 남는다", async () => {
+    const login = () => Object.assign(new Form("login", new Input("id", "")), { closest: (s: string) => (s === ".login" ? {} : null) });
+    let f = login();
+    const a = await start("/login", "", f);
+    await a.type(f, "id", "staff");
+    for (const _ of [1, 2, 3]) {
+      await a.send(f);
+      f = login(); // 답이 오면 폼은 새로 선다
+      await show(f);
+      await a.go("/login", "error=틀림");
+      expect(f.get("id")).toBe("staff");
+      await a.go("/login", ""); // 안내를 주소에서 뗀다
+    }
+    a.leave();
+  });
   it("로그인이 풀린 화면에 다른 직원이 로그인하면 새로 열고, 스스로 로그아웃한 뒤면 새로 열지 않는다", async () => {
     const t = shared(), a = await start("/payments", "", new Form("f", new Input("m", "")));
     const { useOwner } = await import("@/components/DataEpoch"), { ownerNow } = await import("@/components/tabStore");
