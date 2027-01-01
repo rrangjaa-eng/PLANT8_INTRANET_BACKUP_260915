@@ -13,15 +13,14 @@ import { memberNames, memberPicks } from "@/lib/repo/eventExtra";
 import { ActionForm } from "@/components/ActionForm";
 import { ConfirmButton } from "@/components/Confirm";
 import { CalDialog } from "@/components/CalDialog";
-import { DateInput } from "@/components/DateInput";
 import { DelButton } from "@/components/DelButton";
 import { Flash } from "@/components/Flash";
 import { LinkWait } from "@/components/LinkWait";
 import { Once } from "@/components/Once";
 import { MemberPick } from "@/components/MemberPick";
+import { EventDates } from "@/components/ProjectPairs";
 import { ProjectPick } from "@/components/ProjectPick";
 import { FieldName } from "@/components/FieldName";
-import { EndNextDay } from "./EndNextDay";
 import { askOff, removeEvent, saveEvent, saveProjectMembers } from "./actions";
 
 const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
@@ -267,11 +266,7 @@ function EventWin({ me, win: { ev, projects, linked, picks, names }, back, show,
             </fieldset>
           )}
           <label className="w"><FieldName req>제목</FieldName><input name="title" maxLength={100} required defaultValue={ev?.title} /></label>
-          <label><FieldName req>시작일</FieldName><DateInput name="start_date" data-together="days" required {...DATE_RANGE} defaultValue={ev?.start_date ?? day} /></label>
-          <label><FieldName opt>종료일</FieldName><DateInput name="end_date" data-together="days" {...DATE_RANGE} defaultValue={ev && ev.end_date !== ev.start_date ? ev.end_date : ""} /></label>
-          <label className="no-off"><FieldName opt>시작 시간</FieldName><input type="time" name="start_time" data-together="times" defaultValue={ev?.start_time} /></label>
-          <label className="no-off"><FieldName opt>종료 시간</FieldName><input type="time" name="end_time" data-together="times" defaultValue={ev?.end_time} /></label>
-          <EndNextDay />
+          <EventDates cal start={ev?.start_date ?? day} end={ev && ev.end_date !== ev.start_date ? ev.end_date : ""} startTime={ev?.start_time} endTime={ev?.end_time} />
           <label className="w no-off"><FieldName opt>관련 행사</FieldName><ProjectPick name="pro_num" options={options} defaultValue={ev?.pro_num ? String(ev.pro_num) : ""} empty="없음" /></label>
           {kinds.includes("일정") && <MemberPick className="w ev-only" saved={ev?.members ?? []} {...picks} />}
           <label className="w"><FieldName opt>메모</FieldName><textarea name="memo" rows={2} maxLength={500} defaultValue={ev?.memo} /></label>

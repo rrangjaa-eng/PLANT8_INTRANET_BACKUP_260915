@@ -3,7 +3,7 @@ import { FieldName } from "@/components/FieldName";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { DateInput } from "@/components/DateInput";
-import { daysText, isLeaveKind, kindLabel, LEAVE_KINDS, leaveInput, leaveSpan, planKey, planOf, QUARTER_TIMES, usedDays, type LeaveFacts, type LeaveKind, type LeavePart, type LeavePlan } from "@/lib/leaveRules";
+import { BLIND, daysText, isLeaveKind, kindLabel, LEAVE_KINDS, leaveInput, leaveSpan, planKey, planOf, QUARTER_TIMES, usedDays, type LeaveFacts, type LeaveKind, type LeavePart, type LeavePlan } from "@/lib/leaveRules";
 import { periodText, skippedText, spanText } from "@/lib/leaveText";
 
 const KINDS = Object.keys(LEAVE_KINDS) as LeaveKind[];
@@ -69,6 +69,7 @@ export function PlanRows({ p, kind, span }: { p: LeavePlan; kind: LeaveKind; spa
         {p.now && p.left !== null && <span className="stat"><span>신청 뒤 남은 연차</span><b>{daysText(p.left)}</b></span>}
         {p.next !== null && <span className="stat"><span>신청 뒤 내년 남은 연차</span><b>{daysText(p.next)}</b></span>}
       </div>
+      {p.blind && <p className="muted">{BLIND}</p>}
       {(span || p.late) && <p className="muted">{[span, p.late && "사후 신청"].filter(Boolean).join(" · ")}</p>}
     </>
   );

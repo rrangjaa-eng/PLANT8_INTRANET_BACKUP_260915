@@ -70,8 +70,12 @@ beforeEach(async (ctx) => {
 afterAll(async () => { if (up) await clean(); await pool().end(); });
 
 describe("N명 부여(30번)", () => {
-  /** 지난해 말에 0일로 시작해 올해 정기분이 부여할 것으로 남은 직원 */
-  const ready = async (m: Member) => startLeave(adm, m.neo_id, { hire_date: hire, start_date: `${y - 1}-12-31`, lefts: [] }, bookVer(await book(m)), none);
+  /** 지난해 말에 0일로 시작해 올해 정기분이 부여할 것으로 남은 직원. 기준일은 입력하는 해의 날짜라 시계를 그날로 옮겼다 돌아온다 */
+  const ready = async (m: Member) => {
+    vi.setSystemTime(new Date(`${y - 1}-12-31T10:00:00+09:00`));
+    await startLeave(adm, m.neo_id, { hire_date: hire, start_date: `${y - 1}-12-31`, lefts: [] }, bookVer(await book(m)), none);
+    midYear();
+  };
   it("부여할 직원이 있으면 표 위에 단추가 있고, 창에 이름·일수·사용 기한이 모두 체크된 채 보인다. 대표에게는 없다", async () => {
     await ready(a); await ready(b);
     expect(await show(adm)).toMatch(/give=1"[^>]*>2(<!-- -->)?명 부여</);

@@ -34,7 +34,7 @@ function StartTable({ list, today }: { list: Person[]; today: string }) {
     <ActionForm action={saveStarts} data-keep="leave-starts" ver={verJoin(list.map(({ m, b }) => `${m.neo_no}|${bookVer(b)}`))}>
       <div className="panel">
         <div className="form-grid">
-          <label><FieldName req>기준일</FieldName><DateInput name="start_date" required max={today} defaultValue={today} /></label>
+          <label><FieldName req>기준일</FieldName><DateInput name="start_date" required min={`${yearOfDate(today)}-01-01`} max={today} defaultValue={today} /></label>
           <div className="actions wide"><Link className="btn" href="/leave/members">취소</Link><button className="btn primary">저장</button></div>
         </div>
       </div>

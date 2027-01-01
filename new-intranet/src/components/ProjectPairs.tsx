@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { registerClient, type ClientItem as Item } from "@/app/(app)/clients/actions";
 import { yes } from "@/lib/flags";
 import { PO_ASK, PO_ONE_MAX, poJoin, poList, poOf, samePo, type Po } from "@/lib/po";
-import { DATE_RANGE, showDate } from "@/lib/dates";
+import { DATE_RANGE, parseYmd, showDate } from "@/lib/dates";
 import { followEnd, overnightEnd } from "@/lib/eventTime";
 import { sameClient, sameDates, type ClientPick, type DatePair } from "@/lib/sameSaved";
 import { CLIENT_SET } from "./ActionForm";
@@ -83,23 +83,46 @@ const sayDates = (v: DatePair) => [[v.start && showDate(v.start), v.startTime], 
 
 /** 값과, 이 화면이 종료일을 채웠는지(eventTime.EndCell). 값에 함께 두어 저장이 거절돼 되채워도 이어지고, 다른 사람 값을 받으면 함께 지워진다 */
 type Dates = DatePair & { filled?: string; was?: string };
-/** 행사 시작·종료일과 시간 네 칸. odd: 날짜로 읽을 수 없는 옛 행사일(비워 두면 그 값을 그대로 둔다) */
-export function EventDates({ start, end, startTime = "", endTime = "", odd }: DatePair & { odd?: string }) {
-  const { box, val, setVal, clash, take } = useKeptValue<Dates>({ key: "dates", now: { start, end, startTime, endTime }, same: sameDates, tell: (v) => `행사일: ${sayDates(v)}` });
-  /** 밤을 넘기면 종료일을 다음 날로 채워 보인다(캘린더 일정 창 EndNextDay 와 같은 규칙: eventTime.followEnd) */
-  const auto = (v: DatePair) => overnightEnd(v.start, v.startTime ?? "", v.endTime ?? "");
-  const put = (v: DatePair) => { const next = followEnd({ end: v.end, filled: val.filled ?? "", was: val.was ?? auto(val) }, auto(v)); setVal({ ...v, ...next }); };
+const nightOf = (v: DatePair) => overnightEnd(v.start, v.startTime ?? "", v.endTime ?? "");
+/** 시작일·시간을 o 에서 v 로 바꾼 뒤의 묶음. off: 시간을 쓰지 않는 종류(휴일) */
+function follow(o: Dates, v: Dates, off: boolean): Dates {
+  const next = followEnd({ end: v.end, filled: v.filled ?? "", was: v.was ?? nightOf(o) }, off ? "" : nightOf(v), v.start !== o.start && !!parseYmd(v.start));
+  return { ...v, ...next };
+}
+/**
+ * 시작·종료일과 시간 네 칸: 프로젝트의 행사일과 캘린더 일정 창(cal)이 같은 부품을 쓴다. 밤을 넘기면 종료일을 다음 날로 채워 보인다(eventTime.followEnd).
+ * 캘린더만 칸을 따로 두고 밖에서 고쳐 쓰다, 되채울 때 종료일이 당겨지고 「그 값으로」 받은 날짜를 이 화면이 채운 것으로 알았다(2027-01-01 재확인).
+ * odd: 날짜로 읽을 수 없는 옛 행사일(비워 두면 그 값을 그대로 둔다). cal: 종류가 휴일이면 시간을 쓰지 않는다(no-off 로 숨기고, 서버도 받지 않는다)
+ */
+export function EventDates({ start, end, startTime = "", endTime = "", odd, cal }: DatePair & { odd?: string; cal?: boolean }) {
+  const what = cal ? "일정" : "행사일";
+  const { box, val, setVal, clash, take } = useKeptValue<Dates>({ key: "dates", now: { start, end, startTime, endTime }, same: sameDates, tell: (v) => `${what}: ${sayDates(v)}` });
+  const form = () => (box.current as HTMLInputElement | null)?.form;
+  // 종류는 고르는 동그라미 여럿이거나 숨은 칸 하나다: 둘 다 value 로 읽힌다
+  const off = () => !!cal && (form()?.elements.namedItem("kind") as HTMLInputElement | null)?.value === "휴일";
+  const put = (v: Dates) => setVal(follow(val, v, off()));
+  useEffect(() => {
+    const at = cal && form();
+    if (!at) return;
+    const turn = (e: Event) => { if ((e.target as HTMLInputElement).name === "kind") { const no = off(); setVal((o) => follow(o, o, no)); } };
+    at.addEventListener("change", turn);
+    return () => at.removeEventListener("change", turn);
+  }, [cal]);
+  const hide = cal ? "no-off" : undefined;
+  const last = <label key="end" {...own(clash)}>{cal ? <FieldName opt>종료일</FieldName> : "행사 종료일"}
+    {/* 직접 입력한 날짜는 이 화면이 채운 것이 아니다. 지우는 동안에는 채우지 않고 칸을 떠날 때 본다 */}
+    <DateInput name="end_date" value={val.end} onChange={(e) => setVal({ ...val, end: e.target.value, filled: "", was: undefined })} onBlur={() => { if (!val.end) put(val); }} {...DATE_RANGE} /></label>;
+  const from = <label key="from" className={hide} {...own(clash)}><FieldName opt>시작 시간</FieldName><input type="time" name="start_time" value={val.startTime ?? ""} onChange={(e) => put({ ...val, startTime: e.target.value })} /></label>;
   return (
     <>
       <input type="hidden" ref={box as React.Ref<HTMLInputElement>} />
-      <label {...own(clash)}><FieldName req={odd === undefined}>행사 시작일</FieldName>
+      <label {...own(clash)}><FieldName req={odd === undefined}>{cal ? "시작일" : "행사 시작일"}</FieldName>
         <DateInput name="start_date" value={val.start} onChange={(e) => put({ ...val, start: e.target.value })} required={odd === undefined} {...DATE_RANGE} />
         {odd !== undefined && <small className="muted">저장된 행사일: {odd ? `「${odd}」` : "없음"}. 날짜를 선택하면 바뀌고, 비워 두면 그대로 둡니다.</small>}
       </label>
-      <label {...own(clash)}><FieldName opt>시작 시간</FieldName><input type="time" name="start_time" value={val.startTime ?? ""} onChange={(e) => put({ ...val, startTime: e.target.value })} /></label>
-      <label {...own(clash)}>행사 종료일<DateInput name="end_date" value={val.end} onChange={(e) => setVal({ ...val, end: e.target.value })} onBlur={() => { if (!val.end) put(val); }} {...DATE_RANGE} /></label>
-      <label {...own(clash)}><FieldName opt>종료 시간</FieldName><input type="time" name="end_time" value={val.endTime ?? ""} onChange={(e) => put({ ...val, endTime: e.target.value })} /></label>
-      {clash && <div className="wide"><ClashNote box={box} label="행사일" other={sayDates(clash)} onTake={take} /></div>}
+      {cal ? [last, from] : [from, last]}
+      <label className={hide} {...own(clash)}><FieldName opt>종료 시간</FieldName><input type="time" name="end_time" value={val.endTime ?? ""} onChange={(e) => put({ ...val, endTime: e.target.value })} /></label>
+      {clash && <div className="wide w"><ClashNote box={box} label={what} other={sayDates(clash)} onTake={take} /></div>}
     </>
   );
 }

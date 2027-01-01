@@ -98,7 +98,7 @@ async function view(me: Member, no: number, on: boolean, q: Record<string, strin
                 <td data-l="구분">{l.kind === "시작" ? "시작할 때 남은 연차" : l.kind === "부여" ? l.reason : l.kind}</td>
                 <td className="n" data-l="일수">{l.kind === "공제" && "-"}{daysText(l.q)}</td>
                 <td data-l="사용 기한">{l.kind === "공제" ? "-" : dotDate(l.to_date)}</td>
-                <td className="wrap m-full" data-l="사유">{l.kind === "추가" || l.kind === "공제" ? l.reason : ""}</td>
+                <td className="wrap m-full" data-l="사유">{l.kind === "부여" ? "" : l.reason}</td>
                 <td className="m-full" data-l="등록">{l.by_name} {dotDate(l.created_at.slice(0, 10))}</td>
                 <td className="wrap m-full" data-l="메모"><MemoCell memo={l.memo} href={admin ? at(memoKey("lot", l.id)) : undefined} of={`${dotDate(l.from_date)} ${l.kind} ${daysText(l.q)}`} /></td>
               </tr>
@@ -139,7 +139,7 @@ function StartForm({ m, b, shut, hire, today }: { m: Member; b: LeaveBook; shut:
         <h2 className="wide">시작할 때 남은 연차</h2>
         <input type="hidden" name="neo_no" value={m.neo_no} />
         <input type="hidden" name="hire_date" value={hire} />
-        <fieldset className="fields wide"><label><FieldName req>기준일</FieldName><DateInput name="start_date" required max={today} defaultValue={today} /></label></fieldset>
+        <fieldset className="fields wide"><label><FieldName req>기준일</FieldName><DateInput name="start_date" required min={`${yearOfDate(today)}-01-01`} max={today} defaultValue={today} /></label></fieldset>
         {rows.map((r) => (
           <fieldset key={r.name} className="fields wide">
             <legend>{r.name}</legend>

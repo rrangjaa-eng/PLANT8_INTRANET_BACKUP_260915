@@ -69,14 +69,19 @@ describe("규칙", () => {
     expect(go(less, [D[1]], [], 1)).toEqual([[2, "15:4 16:4 17:4 18:4"]]);
   });
   it("신청서의 「신청 뒤 남은 연차」도 같은 만큼 옮기고, 내년 연차로 쓴 날은 내년 것에서 옮긴다", () => {
-    const u = (...d: string[]) => d.map((date) => ({ date, q: 4 }));
+    const u = (...d: string[]) => d.map((date) => ({ date, q: 4 })), blank = { given_q: null, left_q: null, next_given_q: null, next_q: null, next_use_q: null };
     const basis = (left: number, next: number, uses: string[] = []): Basis => ({ lots: [{ ...lot(1), q: left }, { id: -2028, legal: true, from: "2028-01-01", to: "2028-12-31", q: next }], cuts: [], uses: u(...uses) });
-    expect(movedLeft({ created_at: "2027-06-01 10:00", left_q: 40 }, basis(60, 60), u(...D), u(...D.slice(1)))).toEqual({ left_q: 44, next_q: null, next_use_q: null });
+    expect(movedLeft({ created_at: "2027-06-01 10:00", left_q: 40 }, basis(60, 60), u(...D), u(...D.slice(1)))).toEqual({ ...blank, left_q: 44 });
     // 먼저 신청한 것이 있어도 등록했다가 지우면 처음 값으로 돌아온다
     const b = basis(8, 64, ["2028-01-06"]), one = { created_at: "2027-12-01 10:00", left_q: 4, next_q: 52, next_use_q: 8 }, full = u("2027-12-30", "2028-01-04", "2028-01-05"), cut = u("2027-12-30", "2028-01-05");
     const off = movedLeft(one, b, full, cut);
-    expect(off).toEqual({ left_q: 4, next_q: 56, next_use_q: 4 });
-    expect(movedLeft({ ...one, ...off }, b, cut, full)).toEqual({ left_q: 4, next_q: 52, next_use_q: 8 });
+    expect(off).toEqual({ ...blank, left_q: 4, next_q: 56, next_use_q: 4 });
+    expect(movedLeft({ ...one, ...off }, b, cut, full)).toEqual({ ...blank, left_q: 4, next_q: 52, next_use_q: 8 });
+    // 그때의 연차로 모자라는 날은 그 뒤에 받은 연차에서 나간 것이라 부여에 더한다: 부여 = 신청 전 사용 + 이번 신청 + 남은 연차가 어긋나지 않는다
+    const few = basis(4, 4), s1 = { created_at: "2027-12-01 10:00", given_q: 4, left_q: 0, next_given_q: 4, next_q: 0, next_use_q: 4 }, w1 = u("2027-12-30", "2028-01-04"), w2 = u("2027-12-29", "2027-12-30", "2028-01-04", "2028-01-05");
+    const more = movedLeft(s1, few, w1, w2);
+    expect(more).toEqual({ given_q: 8, left_q: 0, next_given_q: 8, next_q: 0, next_use_q: 8 });
+    expect({ created_at: s1.created_at, ...movedLeft({ ...s1, ...more }, few, w2, w1) }).toEqual(s1);
     // 지난해 연차에서 나간 날은 올해 남은 연차를 바꾸지 않는다
     const old: Basis = { lots: [{ id: 2, legal: true, from: "2026-01-01", to: "2026-12-31", q: 20 }, lot(15)], cuts: [], uses: [] };
     expect(movedLeft({ created_at: "2027-01-05 10:00", left_q: 60 }, old, u("2026-12-30", "2026-12-31"), u("2026-12-30")).left_q).toBe(60);

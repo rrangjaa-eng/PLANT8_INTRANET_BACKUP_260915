@@ -97,7 +97,7 @@ const bookLog = (b: LeaveBook) => ({
   grants: b.lots.filter((l) => l.kind === "부여").map((l) => `${l.reason} ${daysText(l.q)} (${l.from_date} ~ ${l.to_date})${l.memo && ` 메모: ${l.memo}`}`).join(", ") || null,
 });
 
-/** 입사일과 시작할 때 남은 연차. left_days·left_to 는 줄마다 한 쌍이고, 둘 다 빈 줄과 0일은 건너뛴다 */
+/** 입사일과 시작할 때 남은 연차. left_days·left_to 는 줄마다 한 쌍이고, 둘 다 빈 줄은 건너뛴다. 0일도 넘긴다(repo/leave.takeStart) */
 export async function saveStart(fd: FormData) {
   return run(fd, async () => {
     const me = await requireAdminTeam();
@@ -105,7 +105,7 @@ export async function saveStart(fd: FormData) {
     const hire_date = dateOf(str(fd, "hire_date", 20), "입사일"), from = str(fd, "start_date", 20), tos = all(fd, "left_to"), start_date = from ? dateOf(from, "기준일") : null;
     // 앞날을 기준일로 하면 그날까지 생기는 연차가 부여되지도, 입력되지도 않는다
     if (start_date && start_date > kstTodayIso()) throw new FormError(LATE_START);
-    const lefts = all(fd, "left_days").flatMap((d, i) => (d || tos[i] ? [{ to: dateOf(tos[i] ?? "", "사용 기한"), q: quartersOf(d, "남은 연차") }] : [])).filter((l) => l.q > 0);
+    const lefts = all(fd, "left_days").flatMap((d, i) => (d || tos[i] ? [{ to: dateOf(tos[i] ?? "", "사용 기한"), q: quartersOf(d, "남은 연차") }] : []));
     if (new Set(lefts.map((l) => l.to)).size < lefts.length) throw new FormError("사용 기한이 같은 줄이 있습니다. 한 줄로 합쳐 입력해 주세요.");
     await startLeave(me, m.neo_id, { hire_date, start_date, lefts }, str(fd, "_ver", 40), (c, x) =>
       audit(me, { kind: "leave", action: "수정", num: m.neo_no, title, before: bookLog(x.before), after: bookLog(x.after) }, c), str(fd, "_effect", 40));
@@ -160,7 +160,7 @@ export async function saveStarts(fd: FormData) {
         lefts.push({ to: `${yearOfDate(today)}-12-31`, q: quartersOf(left, `${name} 남은 연차`) });
         if (first) lefts.push({ to: first, q: quartersOf(month, `${name} 첫해 매월분`) });
       }
-      picks.push({ m, name, neo_id: m.neo_id, seen: ver, v: { hire_date, start_date: lefts.length ? start_date : null, lefts: lefts.filter((l) => l.q > 0) } });
+      picks.push({ m, name, neo_id: m.neo_id, seen: ver, v: { hire_date, start_date: lefts.length ? start_date : null, lefts } });
     }
     if (!picks.length) throw new FormError("입력한 직원이 없습니다. 입사일이나 남은 연차를 입력해 주세요.");
     await startMany(me, picks, (c, id, x) => { const { m } = picks.find((p) => sameId(p.neo_id, id))!; return audit(me, { kind: "leave", action: "수정", num: m.neo_no, title: `${m.neo_name ?? ""} 연차`, before: bookLog(x.before), after: bookLog(x.after) }, c); });

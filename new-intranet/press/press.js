@@ -192,6 +192,28 @@ async function menus(size, id) {
   });
 }
 
+/* ⑥ 일정 창: 밤을 넘기면 종료일을 채우고, 저장이 거절돼 창이 다시 서도 네 칸이 적은 그대로 돌아온다 */
+const eventWin = size => as('staff1', size, async p => {
+  await L.go(p, '/inbox?tab=cal&add=1');
+  const cell = n => p.locator(`.cal-dialog [name="${n}"]`), now = async () => (await Promise.all(['start_date', 'end_date', 'start_time', 'end_time'].map(n => cell(n).inputValue()))).join(' ');
+  const same = async (want, when) => { for (let i = 0; i < 20 && (await now()) !== want; i++) await p.waitForTimeout(100); check((await now()) === want, `${when}: 「${want}」여야 하는데 「${await now()}」입니다`); };
+  const title = `밤샘 철수 ${size}`;
+  await cell('title').fill(title);
+  await cell('start_date').fill('2026-12-22'); await cell('start_time').fill('22:00'); await cell('end_time').fill('02:00');
+  await same('2026-12-22 2026-12-23 22:00 02:00', '밤을 넘겼을 때');
+  await cell('end_date').fill('2026-12-15');
+  await p.locator('.cal-dialog .actions button.primary').click();
+  await see(p.getByText('종료일이 시작일보다 빠릅니다').first(), '거꾸로 된 기간이 거절되지 않았습니다');
+  await same('2026-12-22 2026-12-15 22:00 02:00', '저장이 거절된 뒤');
+  await cell('end_date').fill(''); await cell('title').focus();
+  await same('2026-12-22 2026-12-23 22:00 02:00', '종료일을 비우고 떠났을 때');
+  await cell('end_time').fill('23:00');
+  await same('2026-12-22  22:00 23:00', '밤을 넘기지 않게 고쳤을 때');
+  await cell('end_time').fill('02:00');
+  await p.locator('.cal-dialog .actions button.primary').click();
+  await see(p.getByText(title).locator('visible=true').first(), '등록한 일정이 캘린더에 없습니다');
+});
+
 /* ⑤ 해가 바뀐 첫날 */
 const LAST = '지난해 끝나지 않은 행사';
 async function newYear(size) {
@@ -246,6 +268,7 @@ async function pool(jobs) {
     ...both('② 반려 뒤 다시 요청', rejectAndAgain),
     ...both('③ 두 번 눌러도 한 건', once),
     ...Object.keys(HIDDEN).flatMap(id => both(`④ ${id} 첫 화면과 메뉴`, s => menus(s, id))),
+    ...both('⑥ 일정 창의 종료일', eventWin),
     ['⑤ 준비: 지난해의 끝나지 않은 건', () => as('staff1', 'PC', p => makePayment(p, LAST))],
   ]);
   await pool([['⑤ 준비: 연차 메뉴 열고 2027-01-01 로', async () => {

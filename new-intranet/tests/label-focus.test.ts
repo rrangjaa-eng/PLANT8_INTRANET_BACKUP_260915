@@ -95,7 +95,7 @@ describe("누른 단추가 사라진 뒤 키보드 자리", () => {
     expect(fs.readFileSync(path.join(SRC, "components/FormKeeper.tsx"), "utf8")).toMatch(/put\(el, type, other\);\s*off\(\);\s*(?:\/\/[^\n]*\s*)?\(type === "radio" \? radios\(el\)\.find\(\(r\) => r\.checked\) \?\? el : el\)\.focus\(\);/);
   });
   it("여러 칸이 나란히 선 묶음의 「그 값으로」는 묶음의 첫 칸으로 옮긴다: 안내가 칸을 감싼 곳 밖에 있어 묶음의 표시(box)를 넘긴다", () => {
-    const outside = walk(SRC).flatMap((f) => fs.readFileSync(f, "utf8").match(/<div className="(?:wide|full)"><ClashNote [^>]*/g) ?? []);
+    const outside = walk(SRC).flatMap((f) => fs.readFileSync(f, "utf8").match(/<div className="(?:wide|full)(?: w)?"><ClashNote [^>]*/g) ?? []);
     expect(outside.length).toBeGreaterThanOrEqual(7);
     expect(outside.filter((t) => !t.includes("box={box}"))).toEqual([]);
   });

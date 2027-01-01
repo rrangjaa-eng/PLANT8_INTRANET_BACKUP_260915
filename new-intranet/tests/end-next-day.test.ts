@@ -1,68 +1,84 @@
-/** 일정 창의 종료일 채우기(1-1 점검 37번): 밤을 넘기면 다음 날로 채워 보이고, 직접 입력한 종료일은 건드리지 않는다 (브라우저 없이) */
-import { beforeEach, expect, it, vi } from "vitest";
+/** 일정 창의 종료일 채우기(1-1 점검 37번): 밤을 넘기면 다음 날로 채워 보이고, 직접 입력한 종료일은 건드리지 않는다. 프로젝트의 행사일과 같은 부품이다(EventDates) */
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 vi.mock("react", async (real) => ({ ...(await real<typeof import("react")>()), ...(await import("./runHooks")).hooks }));
-import { EndNextDay } from "@/app/(app)/inbox/EndNextDay";
-import { REFILLED } from "@/components/ActionForm";
+vi.mock("@/app/(app)/clients/actions", () => ({ registerClient: async () => ({}) }));
+import { ClashNote } from "@/components/ClashNote";
 import { groupsOf, keptOf } from "@/components/keepGroup";
+import { EventDates } from "@/components/ProjectPairs";
 import { mount } from "./runHooks";
 
+class Field { constructor(public form: unknown) {} }
+beforeAll(() => { vi.stubGlobal("HTMLInputElement", Field); });
 beforeEach(() => { vi.stubGlobal("window", new EventTarget()); });
 
-function page(v: Partial<Record<string, string>> = {}) {
-  const form = new EventTarget() as any, heard: string[] = [], cells: Record<string, any> = {};
-  const send = (k: string, type: string) => { const e = new Event(type); Object.defineProperty(e, "target", { value: cells[k] }); form.dispatchEvent(e); };
-  for (const k of ["kind", "start_date", "end_date", "start_time", "end_time"]) cells[k] = { value: v[k] ?? "", dispatchEvent: () => { heard.push(cells[k].value); send(k, "input"); } };
-  form.elements = { namedItem: (k: string) => cells[k] };
-  mount(EndNextDay, {}, { closest: () => form });
-  const refill = (o: Record<string, string>) => { for (const [k, x] of Object.entries(o)) cells[k].value = x; window.dispatchEvent(new CustomEvent(REFILLED, { detail: form })); };
-  return { form, heard, refill, end: () => cells.end_date.value, type: (k: string, x: string) => { cells[k].value = x; send(k, "input"); }, leave: (k: string) => send(k, "focusout") };
+type V = { kind?: string; start?: string; end?: string; startTime?: string; endTime?: string };
+/** 일정 창을 연다. kind 는 이 부품 밖의 칸이다 */
+function page({ kind = "일정", start = "", end = "", startTime = "", endTime = "" }: V = {}) {
+  const cell = { name: "kind", value: kind }, form = Object.assign(new EventTarget(), { elements: { namedItem: () => cell } }) as any;
+  const on = mount(EventDates, { cal: true, start, end, startTime, endTime }, new Field(form));
+  const g = () => groupsOf(form)[0];
+  return {
+    ...on,
+    now: () => ["start_date", "end_date", "start_time", "end_time"].map((n) => on.field(n).props.value),
+    end: () => on.field("end_date").props.value as string,
+    leave: () => on.field("end_date").props.onBlur(),
+    turn: (k: string) => { cell.value = k; const e = new Event("change"); Object.defineProperty(e, "target", { value: cell }); form.dispatchEvent(e); },
+    kept: () => JSON.parse(JSON.stringify(keptOf(g().it))) as NonNullable<ReturnType<typeof keptOf>>,
+    refill: (k: NonNullable<ReturnType<typeof keptOf>>) => g().g.put(k.orig, k.mine, k.open),
+    clash: () => on.part(ClashNote)?.props as { other: string; onTake: () => void } | undefined,
+  };
 }
-const night = { kind: "일정", start_date: "2027-01-20", start_time: "22:00" };
+const night = { start: "2027-01-20", startTime: "22:00" };
 
 it("종료 시간이 더 이르면 다음 날로 채우고, 채운 것은 시작일과 시간을 따라 바뀌거나 비워진다", () => {
   const p = page(night);
   p.type("end_time", "02:00");
-  expect([p.end(), p.heard]).toEqual(["2027-01-21", ["2027-01-21"]]);
+  expect(p.end()).toBe("2027-01-21");
   p.type("start_date", "2027-01-31");
   expect(p.end()).toBe("2027-02-01");
   p.type("end_time", "23:00");
   expect(p.end()).toBe("");
 });
 it("직접 입력한 종료일은 그대로 두고, 지우는 동안에는 채우지 않다가 칸을 떠날 때 채운다", () => {
-  const p = page({ ...night, end_date: "2027-01-20" });
+  const p = page({ ...night, end: "2027-01-20" });
   p.type("end_time", "02:00");
   expect(p.end()).toBe("2027-01-20");
   p.type("end_date", "");
   expect(p.end()).toBe("");
-  p.leave("end_date");
+  p.leave();
   expect(p.end()).toBe("2027-01-21");
   p.type("end_date", "2027-01-25");
   p.type("end_time", "23:00");
   expect(p.end()).toBe("2027-01-25");
 });
-it("휴일은 시간을 쓰지 않아 채우지 않고, 휴일로 바꾸면 채운 것을 비운다", () => {
-  const p = page({ ...night, end_time: "02:00" });
+it("채운 날짜를 직접 다시 입력하면 입력한 것이 되어, 시간을 고쳐도 비우지 않는다", () => {
+  const p = page(night);
+  p.type("end_time", "02:00");
+  p.type("end_date", ""); p.type("end_date", "2027-01-21");
+  p.type("end_time", "23:00");
+  expect(p.end()).toBe("2027-01-21");
+});
+it("휴일은 시간을 쓰지 않아 채우지 않고, 휴일로 바꾸면 채운 것을 비우고 되돌리면 다시 채운다", () => {
+  const p = page({ ...night, endTime: "02:00" });
   p.type("start_time", "22:30");
   expect(p.end()).toBe("2027-01-21");
-  p.type("kind", "휴일");
+  p.turn("휴일");
   expect(p.end()).toBe("");
+  p.type("start_date", "2027-01-25");
+  expect(p.end()).toBe("");
+  p.turn("일정");
+  expect(p.end()).toBe("2027-01-26");
 });
 it("저장해 둔 밤샘 일정도 시작일을 옮기면 종료일이 따라온다. 여러 날 일정은 그대로다", () => {
-  const p = page({ ...night, end_time: "02:00", end_date: "2027-01-21" });
+  const p = page({ ...night, endTime: "02:00", end: "2027-01-21" });
   p.type("start_date", "2027-01-25");
   expect(p.end()).toBe("2027-01-26");
-  const q = page({ ...night, end_time: "02:00", end_date: "2027-01-23" });
+  const q = page({ ...night, endTime: "02:00", end: "2027-01-23" });
   q.type("start_date", "2027-01-19");
   expect(q.end()).toBe("2027-01-23");
 });
-it("저장이 거절돼 되채운 뒤에도 채웠던 종료일은 따라온다", () => {
-  const p = page({ kind: "일정" });
-  p.refill({ ...night, end_time: "02:00", end_date: "2027-01-21" });
-  p.type("start_date", "2027-01-10");
-  expect(p.end()).toBe("2027-01-11");
-});
 it("시작일을 지우고 다시 입력해도 저장해 둔 밤샘의 종료일이 따라온다", () => {
-  const p = page({ ...night, start_date: "2027-01-31", end_time: "02:00", end_date: "2027-02-01" });
+  const p = page({ ...night, start: "2027-01-31", endTime: "02:00", end: "2027-02-01" });
   p.type("start_date", "");
   expect(p.end()).toBe("2027-02-01");
   p.type("start_date", "2027-01-10");
@@ -70,21 +86,51 @@ it("시작일을 지우고 다시 입력해도 저장해 둔 밤샘의 종료일
   p.type("end_time", ""); p.type("end_time", "03:00"); p.type("start_date", "2027-01-15");
   expect(p.end()).toBe("2027-01-16");
 });
-it("이 화면이 채운 종료일은 저장이 거절돼 창이 새로 서도, 밤을 넘기지 않게 되면 비워진다", () => {
+it("밤을 넘기지 않는 채로 시작일을 옮겼으면, 그 뒤 시간을 넣어도 남아 있던 종료일을 바꾸지 않는다", () => {
+  const p = page({ ...night, endTime: "02:00", end: "2027-01-21" });
+  p.type("end_time", "");
+  p.type("start_date", "2027-01-18");
+  expect(p.end()).toBe("2027-01-21");
+  p.type("end_time", "02:00");
+  expect(p.end()).toBe("2027-01-21");
+});
+it("저장이 거절돼 창이 새로 서면 네 칸이 한꺼번에 돌아온다: 직접 입력한 종료일이 당겨지지 않고, 채운 것은 시간을 따라 비워진다", () => {
+  const p = page();
+  p.type("start_date", "2027-01-20"); p.type("end_date", "2027-01-23"); p.type("start_time", "22:00"); p.type("end_time", "02:00");
+  const q = page();
+  q.refill(p.kept()); q.turn("일정"); // FormKeeper 는 묶음과 종류 칸을 저마다 되채운다
+  expect(q.now()).toEqual(["2027-01-20", "2027-01-23", "22:00", "02:00"]);
+  const r = page(night);
+  r.type("end_time", "02:00");
+  const s = page(night);
+  s.refill(r.kept());
+  expect(s.end()).toBe("2027-01-21");
+  s.type("end_time", "23:00");
+  expect(s.end()).toBe("");
+});
+it("저장해 둔 하루 일정의 종료일을 길게 고친 것도 되채운 그대로다", () => {
+  const was = { ...night, endTime: "02:00", end: "2027-01-21" }, p = page(was);
+  p.type("start_date", "2027-01-19"); p.type("end_date", "2027-01-22");
+  const q = page(was);
+  q.refill(p.kept()); q.turn("일정");
+  expect(q.now()).toEqual(["2027-01-19", "2027-01-22", "22:00", "02:00"]);
+});
+it("다른 사람과 겹쳤으면 네 칸을 섞지 않고 알리고, 「그 값으로」 받은 종료일은 시간을 고쳐도 비우지 않는다", () => {
   const p = page(night);
   p.type("end_time", "02:00");
-  const kept = keptOf(groupsOf(p.form)[0].it)!, q = page({ kind: "일정" });
-  expect([kept.mine, kept.text]).toEqual(["2027-01-21", ""]);
-  groupsOf(q.form)[0].g.put(kept.orig, kept.mine);
-  q.refill({ ...night, end_time: "02:00", end_date: "2027-01-21" });
-  q.type("end_time", "23:00");
-  expect(q.end()).toBe("");
+  const q = page({ start: "2027-01-20", end: "2027-01-21", startTime: "14:00", endTime: "12:00" });
+  q.refill(p.kept());
+  expect(q.now()).toEqual(["2027-01-20", "2027-01-21", "22:00", "02:00"]);
+  expect(q.clash()?.other).toBe("2027.01.20 14:00 ~ 2027.01.21 12:00");
+  q.clash()!.onTake();
+  q.type("end_time", "15:00");
+  expect(q.now()).toEqual(["2027-01-20", "2027-01-21", "14:00", "15:00"]);
 });
 it("1박 2일의 종료일은 시간만 고쳐 밤을 넘기지 않게 되어도 지우지 않는다(저장해 둔 것, 직접 입력한 것 모두)", () => {
-  const trip = { kind: "일정", start_date: "2027-01-20", end_date: "2027-01-21", start_time: "14:00", end_time: "12:00" }, p = page(trip);
+  const trip = { start: "2027-01-20", end: "2027-01-21", startTime: "14:00", endTime: "12:00" }, p = page(trip);
   p.type("end_time", "15:00");
   expect(p.end()).toBe("2027-01-21");
-  const q = page({ ...trip, end_date: "", end_time: "" });
+  const q = page({ ...trip, end: "", endTime: "" });
   q.type("end_date", "2027-01-21"); q.type("end_time", "12:00"); q.type("end_time", "15:00");
   expect(q.end()).toBe("2027-01-21");
   // 저장된 것을 시작일을 따라 옮긴 뒤에도 마찬가지다

@@ -79,8 +79,8 @@ export async function saveRecount(e: HolidayEffect, c: Db, alsoDo: (x: { before:
   for (const { r, was, now, basis } of e.hits) {
     await exec("DELETE FROM app_leave_day WHERE request_id = ?", [r.id], c);
     if (now.days.length) await exec("INSERT INTO app_leave_day (request_id, day, q) VALUES ?", [now.days.map((d) => [r.id, d.date, d.q])], c);
-    const m = basis ? movedLeft(r, basis, was.days, now.days) : { left_q: null, next_q: null, next_use_q: null };
-    await exec("UPDATE app_leave_request SET start_date = ?, end_date = ?, left_q = ?, next_q = ?, next_use_q = ?, basis = ?, updated_at = ? WHERE id = ?", [now.start_date, now.end_date, m.left_q, m.next_q, m.next_use_q, basis && JSON.stringify(basis), nowKst(), r.id], c);
+    const m = basis ? movedLeft(r, basis, was.days, now.days) : { given_q: null, left_q: null, next_given_q: null, next_q: null, next_use_q: null };
+    await exec("UPDATE app_leave_request SET start_date = ?, end_date = ?, given_q = ?, left_q = ?, next_given_q = ?, next_q = ?, next_use_q = ?, basis = ?, updated_at = ? WHERE id = ?", [now.start_date, now.end_date, m.given_q, m.left_q, m.next_given_q, m.next_q, m.next_use_q, basis && JSON.stringify(basis), nowKst(), r.id], c);
     await alsoDo({ before: r, after: (await getLeave(r.id, c))! });
   }
 }
