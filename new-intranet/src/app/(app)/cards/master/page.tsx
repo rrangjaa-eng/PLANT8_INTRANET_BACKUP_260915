@@ -1,7 +1,7 @@
 import { CARD_MASTER_SORT, CARD_MASTER_VER, cardUseCounts, getCard, listCards } from "@/lib/repo/masters";
 import { FieldName } from "@/components/FieldName";
 import { verOf } from "@/lib/action";
-import { SortTh, type SortCtx } from "@/components/SortTh";
+import { SortHead, SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
 import { requireMgmt } from "@/lib/session";
@@ -54,7 +54,7 @@ export default async function CardMasterPage({ searchParams }: { searchParams: P
       </div>}
       <div className="tbl-wrap m-cards">
         <table>
-          <thead><tr><th>번호</th><SortTh k="name" ctx={sc}>카드명</SortTh><SortTh k="num" ctx={sc}>카드번호</SortTh><SortTh k="stopped" ctx={sc}>상태</SortTh><th className="l">관리</th></tr></thead>
+          <SortHead ctx={sc}><tr><th>번호</th><SortTh k="name" ctx={sc}>카드명</SortTh><SortTh k="num" ctx={sc}>카드번호</SortTh><SortTh k="stopped" ctx={sc}>상태</SortTh><th className="l">관리</th></tr></SortHead>
           <tbody>
             {list.map((c, i) => (
               <tr key={c.num}>

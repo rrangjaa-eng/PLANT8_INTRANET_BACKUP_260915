@@ -39,7 +39,7 @@ const PAPER_OK: Record<string, string> = {
 describe("화면 폭 기준 한 곳", () => {
   it("globals.css 의 @media 폭 숫자는 모두 breakpoints.ts 값에서 나온다", () => {
     const maxOk = new Set<number>([B.phoneMax, B.formTwoColMax, B.narrowPcMax, B.tightPcMax, B.pcZoomOffMax]);
-    const minOk = new Set<number>([B.phoneMax + 1]);
+    const minOk = new Set<number>([B.phoneMax + 1, B.pcWideMin]);
     const ws = mediaWidths(css);
     expect(ws.length).toBeGreaterThan(20);
     const bad = ws.filter((w) => !(w.kind === "max" ? maxOk : minOk).has(w.px)).map((w) => w.head);
@@ -50,7 +50,9 @@ describe("화면 폭 기준 한 곳", () => {
     const pc = `@media screen and (min-width: ${B.phoneMax + 1}px)`;
     expect(set.map((r) => [r.ctx, r.sel.join(), r.decls.find((d) => d.p === "--big")!.v])).toEqual([
       [`${pc} / @supports (zoom: 1)`, ":root", String(B.pcZoom)],
-      [`${pc} / @supports (zoom: 1)`, ":root:has(.shell[data-big])", "1.17"],
+      [`${pc} / @supports (zoom: 1)`, ":root:has(.shell[data-big])", String(B.pcZoomWide)],
+      [`@media screen and (min-width: ${B.pcWideMin}px) / @supports (zoom: 1)`, ":root", String(B.pcZoomWide)],
+      [`@media screen and (min-width: ${B.pcWideMin}px) / @supports (zoom: 1)`, ":root:has(.shell[data-big])", "1.28"],
       [`@media screen and (max-width: ${B.pcZoomOffMax}px)`, ":root", "1"],
     ]);
     // 배율은 이 한 줄에서만 건다: 다른 곳에 또 걸면 안쪽이 두 번 커진다
@@ -60,7 +62,7 @@ describe("화면 폭 기준 한 곳", () => {
     expect(sel).toBe(":is(.shell, body > :is(.toasts, .ask-dialog, .why-box, .line-drag), body > .fv :is(.fv-head, .fv-side, .fv-stage > :is(p, .fv-fail)))");
     // body 에 붙이는 부품이 새로 생기면 위 목록에 더할지 정한다(.line-drop 은 화면 좌표로 적는 선이라 뺀다)
     const dir = path.join(ROOT, "src/components");
-    expect(fs.readdirSync(dir).filter((f) => f.endsWith(".tsx") && /createPortal\(|document\.body\)?\.append\(/.test(fs.readFileSync(path.join(dir, f), "utf8"))).sort()).toEqual(["AskDialog.tsx", "Download.tsx", "DropList.tsx", "FileViewer.tsx", "LineOrder.tsx", "Toast.tsx", "Why.tsx"]);
+    expect(fs.readdirSync(dir).filter((f) => f.endsWith(".tsx") && /createPortal\((?!pick, slot)|document\.body\)?\.append\(/.test(fs.readFileSync(path.join(dir, f), "utf8"))).sort()).toEqual(["AskDialog.tsx", "Download.tsx", "DropList.tsx", "FileViewer.tsx", "LineOrder.tsx", "Toast.tsx", "Why.tsx"]);
     // 몸(body) 바로 아래에 띄워 스크립트가 자리를 적는 것은 배율로 나눠 적는다
     for (const f of ["Why", "LineOrder", "DropList", "RiseRows"]) expect(read(`src/components/${f}.tsx`), f).toMatch(/pageZoom\(\)/);
   });
@@ -96,7 +98,7 @@ describe("화면 폭 기준 한 곳", () => {
 describe("함께 맞춰야 하는 길이는 변수 한 곳", () => {
   it("위 바 높이·메뉴 폭·업체 칸 폭·손가락 높이·아래쪽 메뉴 높이는 :root 변수로만 쓴다", () => {
     const root = css.slice(css.indexOf(":root {"), css.indexOf("}", css.indexOf(":root {")));
-    for (const v of ["--top-h: 50px", "--rail-wide: 168px", "--rail-mini: 50px", "--co-w: 150px", "--touch: 44px", "--tab-h: 56px"]) expect(root).toContain(v);
+    for (const v of ["--top-h: 56px", "--rail-wide: 178px", "--rail-mini: 50px", "--co-w: 150px", "--touch: 44px", "--tab-h: 56px"]) expect(root).toContain(v);
     const body = css.replace(/\/\*[\s\S]*?\*\//g, "");
     // 예전 꼴: 틀 높이·메뉴 폭을 숫자로 따로 적음
     expect(body).not.toMatch(/grid-template-rows:\s*\d+px/);

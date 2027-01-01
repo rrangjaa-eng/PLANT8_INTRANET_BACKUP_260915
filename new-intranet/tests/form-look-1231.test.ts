@@ -98,7 +98,7 @@ describe("연차와 합친 뒤 검토에서 고친 공통 모양", () => {
   it("불러오는 단추의 글자는 마우스를 올려도 동그라미와 겹치지 않는다", () => expect(css).toMatch(/:has\(> \.link-wait\) \{ color: transparent !important; \}/));
   it("고대비 화면에서는 기다림 동그라미를 겹치지 않는다", () => expect(css).toMatch(/forced-colors: active\) \{ \.link-wait \{ display: none; \} \[data-wait\]::after \{ display: none; \}/));
   it("휴대폰 표 머리의 「모두 선택」이 남는다", () => {
-    const hide = css.indexOf(".m-cards thead:not(:has(th.sortable)) { display: none; }"), show = css.indexOf(".m-cards thead:has(input[type=checkbox]) { display: flex;");
+    const hide = css.indexOf(".m-cards thead { display: none; }"), show = css.indexOf(".m-cards thead:is(:has(.sort-row > td:not(:empty)), :has(input[type=checkbox])) { display: flex;");
     expect(hide).toBeGreaterThan(0);
     expect(show).toBeGreaterThan(hide); // 세기가 같아 뒤에 와야 이긴다
   });

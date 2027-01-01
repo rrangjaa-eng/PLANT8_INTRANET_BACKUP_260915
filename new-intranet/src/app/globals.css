@@ -78,6 +78,7 @@
   --check-edge: #b0b6b3;  /* 비어 있는 체크 칸의 선 */
   --field-line: #d2d8d6;  /* 작은 단추·창의 선 */
   --btn: #ffffff;         /* 보조 단추. 회색 면은 막힌 단추로 보여 흰 바탕에 선과 옅은 그림자(--sh-lift)를 두른다 */
+  --tab-on: #272b2a;      /* 탭에서 고른 조각 */
   --btn-line: #c8ccca;    /* 단추처럼 누르는 표시·위 띠 찾기 단추의 선. 보통 단추의 선은 --sh-lift 에 들어 있다 */
   --btn-line-in: #a4aaa7; /* 입력 칸 사이에 놓인 단추의 선(칸 선보다 진해야 단추로 보인다) */
   --btn-m: #ffffff;       /* 휴대폰의 보조 단추 */
@@ -114,9 +115,9 @@
   --cell: #eff0ef; --cell-th: transparent; --cell-grp: #e8ebea; --cell-total: transparent; --cell-done: #eff0ef;
   --cell-in: #e4e8ec;
   /* 안쪽 여백: 단추 크기는 여기 네 가지뿐이다 */
-  --pad-btn: 3px 12px;    /* 보통 단추 */
-  --pad-btn-s: 1px 8px;   /* 작은 단추(.small) */
-  --pad-btn-m: 0 6px;     /* 표 안 단추(.mini) */
+  --pad-btn: 5px 14px;    /* 보통 단추 */
+  --pad-btn-s: 3px 8px;   /* 작은 단추(.small) */
+  --pad-btn-m: 2px 6px;   /* 표 안 단추(.mini) */
   --pad-touch: 8px 14px;  /* 손가락으로 누르는 단추 */
   --pad-band: 8px 12px;   /* 안내 띠·테두리 상자 */
   --r-s: 5px;             /* 표 안 작은 것 */
@@ -137,8 +138,8 @@
   --f-lead: 13px;         /* PC 에서 조금 크게 */
   --f-m: 14px;            /* 휴대폰 기본·PC 작은 제목 */
   --f-mbtn: 15px;         /* 휴대폰 단추·메뉴 */
-  --f-input: 16px;        /* 휴대폰 입력 칸(이보다 작으면 아이폰이 화면을 확대한다)·PC 화면 제목 */
-  --f-title: 18px;        /* 휴대폰 화면 제목 */
+  --f-input: 16px;        /* 휴대폰 입력 칸(이보다 작으면 아이폰이 화면을 확대한다) */
+  --f-title: 20px;        /* 화면 제목 */
   --f-num: 20px;          /* 크게 보일 금액·회사 이름 */
   --f-brand: 24px;        /* 로그인 화면 회사 이름 */
   /* 줄 높이 */
@@ -158,7 +159,6 @@
   --sh-today: 0 1px 2px rgba(var(--tone),.3); /* 캘린더의 오늘 날짜 */
   --sh-top: 0 1px 0 rgba(var(--tone),.12); /* 위 띠 밑 */
   --sh-tab: 0 -1px 0 rgba(var(--tone),.05), 0 -10px 26px -8px rgba(var(--tone),.2); /* 휴대폰 아래쪽 메뉴 */
-  --sh-seg: inset 0 1px 3px rgba(var(--tone),.1); /* 탭 틀 */
   --sh-tap: 0 0 0 2px var(--act);          /* 누르고 있는 휴대폰 카드 */
   --sh-login: 0 30px 70px -30px rgba(var(--tone),.4);
   --sh-grid: 1px 0 0 var(--line), 0 1px 0 var(--line); /* 수정할 수 없는 양식의 칸 선(오른쪽·아래) */
@@ -179,15 +179,15 @@
   --font: "Pretendard Variable", Pretendard, "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", sans-serif;
   --mono: ui-monospace, Consolas, monospace;
   /* 크기: 여러 규칙이 같이 맞춰야 하는 길이는 여기 한 곳(한 곳만 고치면 짝이 어긋나던 숫자) */
-  --top-h: 50px;          /* 위 띠 높이(틀 줄 높이·로고 줄 높이·☰ 단추 높이가 같이 따름). 휴대폰은 48px */
-  --rail-wide: 168px;     /* 펼친 왼쪽 메뉴 폭 */
+  --top-h: 56px;          /* 위 띠 높이(틀 줄 높이·로고 줄 높이·☰ 단추 높이가 같이 따름). 휴대폰은 48px */
+  --rail-wide: 178px;     /* 펼친 왼쪽 메뉴 폭 */
   --rail-mini: 50px;      /* 접힌 왼쪽 메뉴 폭(아이콘에 올리면 이름이 이 폭 옆에 나온다) */
   --co-w: 150px;          /* 업체 칸 폭(화면). A4 인쇄 문서는 26mm */
   --touch: 44px;          /* 휴대폰 손가락으로 누르는 단추·입력 칸 최소 높이 */
   --touch-cell: 36px;     /* 휴대폰에서 옆으로 미는 표 안의 단추·입력 칸·정렬 단추 높이: 줄이 지나치게 높아지지 않게 한 단계 작게 */
   --tab-h: 56px;          /* 휴대폰 아래쪽 메뉴 높이(「전체」 목록이 그 위에 뜬다) */
 }
-/* 화면 폭 기준(760·900·1100·1270·1300·1500px)은 @media 가 변수를 못 써 숫자로 적는다.
+/* 화면 폭 기준(760·900·1100·1280·1300·1500·1600px)은 @media 가 변수를 못 써 숫자로 적는다.
    값과 뜻은 src/lib/breakpoints.ts 한 곳이고, tests/breakpoints.test.ts 가 여기 숫자가 그 값과 같은지 검사한다.
    좁은 폭(max-width) 규칙에는 screen 을 꼭 적는다: A4 세로는 인쇄 창의 여백을 빼면 690~720px 이라, 안 적으면 휴대폰 모양이 종이에 섞인다.
    종이에도 쓸 규칙만 print 를 함께 적고 그 시험의 PAPER_OK 에 까닭을 남긴다. */
@@ -196,7 +196,7 @@ html, body { margin: 0; }
 body { background: var(--bg); color: var(--fg); font-family: var(--font); font-size: var(--f-body); line-height: var(--l18); }
 a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
-h1 { font-size: var(--f-input); margin: 0; }
+h1 { font-size: var(--f-title); margin: 0; }
 h2 { font-size: var(--f-m); margin: 0 0 8px; }
 
 /* 틀: 위 띠(--top-h), 왼쪽 메뉴(--rail-wide, ☰로 --rail-mini까지 접힘) */
@@ -358,8 +358,8 @@ tr.done td { background: var(--done-row); color: var(--done-link); }
 tr.done td a:not(.btn) { color: var(--done-link); }
 tr.done td .fv-open { color: var(--done-link); }
 :is(tr.total, tfoot) td { background: var(--total); color: var(--total-fg); font-weight: 600; }
-.cols-projects tr.total + tr.total td { background: var(--soft); color: var(--muted); } /* 둘째 합계(최종완료건)는 한 단계 조용히 */
-@media screen { tr:not(.total):has(> td .chip.danger) > td, .cols-backpay tbody td, .lines-tbl tr:has(.pay.bad) > td { background: var(--bad-soft); } } /* 반려된 건은 줄 전체를 연분홍으로(사용자 결정 01-01 15:19) */
+.cols-projects tr.total + tr.total { --total: var(--soft); --total-fg: var(--muted); } /* 둘째 합계(최종완료건)는 한 단계 조용히 */
+@media screen { :is(tbody, .m-cards tbody) > tr:not(.total):has(> td .chip.danger), .cols-backpay tbody > tr, .lines-tbl tr:has(.pay.bad) { background: var(--bad-soft); } } /* 반려된 건은 줄(휴대폰은 카드 한 장) 전체를 연분홍으로(사용자 결정 01-01 15:19) */
 @media screen and (min-width: 761px) {
   tr.total > td { border-bottom-width: 3px; background-clip: padding-box; } /* 합계 줄은 색으로 가르고(12-30 20:25) 아래를 조금 띄운다 */
   :is(tr.total, tfoot tr) > td:first-child { border-radius: var(--r-in) 0 0 var(--r-in); }
@@ -536,7 +536,7 @@ table.sign td { height: 58px; vertical-align: middle; }
 .lines-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 4px; }
 .lines-filter select { min-width: 150px; max-width: 100%; width: auto; } /* 고른 이름(「AGENCY PLANNING / MARKETING」)이 잘리지 않게 글 폭만큼 */
 .lines-filter label.inline { display: flex; flex-direction: row; align-items: center; gap: 4px; font-size: var(--f-body); color: var(--fg); }
-h1.lines-title { font-size: var(--f-input); margin: 0; }
+h1.lines-title { margin: 0; }
 .crumbbar { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 6px; font-size: var(--f-body); }
 .crumbbar > :first-child { margin-right: auto; min-width: 0; overflow-wrap: anywhere; }
 .crumbbar > .btn { flex: none; } /* 자리가 모자라면 단추가 아니라 경로 글이 줄바꿈된다 */
@@ -644,23 +644,22 @@ th.grp { padding: 3px; border-bottom-color: var(--cell-grp); }
 .chip.yes { color: var(--ok-text); white-space: nowrap; } /* 끝난 줄의 회색 바탕에서도 5.5:1 */
 .chip.no { color: var(--muted); white-space: nowrap; }
 /* 바로가기 버튼 묶음(균형-13): 같은 폭 세 칸 + 아래 줄 「실행가·페이먼트 등록」 전체. 예전엔 버튼마다 폭·색이 달라 계단처럼 3층으로 쌓였다 */
-/* 바로가기(균형-13): 위 줄 견적·완료보고서·복사는 글자 폭대로(가운데 칸이 글자만큼, 양옆이 남은 폭을 나눔 → 글자가 단추 밖으로 안 나감),
-   아래 줄은 자주 쓰는 「실행가·페이먼트 등록」 하나를 민트 단추(.go)로 칸 전체 폭에. 132px은 메뉴를 펼친 1500px 화면에서 표가 상자 안에 드는 폭(가로 밀림 없음) */
-td.row-actions.go { width: 132px; min-width: 132px; }
-td.row-actions.go > .go-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 3px; margin: 0; }
+/* 바로가기(균형-13): 위 줄 견적·완료보고서·복사는 저마다 글자 폭대로(양옆 5px),
+   아래 줄은 자주 쓰는 「실행가·페이먼트 등록」 하나를 민트 단추(.go)로 칸 전체 폭에. */
+td.row-actions.go { width: 140px; min-width: 140px; }
+td.row-actions.go > .go-grid { display: grid; grid-template-columns: auto auto auto; gap: 3px; margin: 0; }
 td.row-actions.go .go-grid > * { margin: 0; min-width: 0; }
 td.row-actions.go .go-grid > .wide { grid-column: 1 / -1; order: 9; }
-td.row-actions.go .go-grid .btn { width: 100%; min-width: 0; padding: 0 3px; white-space: nowrap; }
+td.row-actions.go .go-grid .btn { width: 100%; min-width: max-content; padding: 0 5px; white-space: nowrap; }
 /* 표 안 작은 단추: 옛 화면의 작은 글자 단추처럼 낮고 좁게. 반려·삭제는 빨간 테두리만(화면이 빨갛게 덮이지 않게) */
 .btn.mini { padding: var(--pad-btn-m); font-size: var(--f-body); line-height: var(--l20); min-width: 44px; }
 .row-actions.tight { display: flex; gap: 2px; justify-content: center; flex-wrap: nowrap; margin-top: 1px; }
 td.step { position: relative; white-space: nowrap; }
 .step-set + .step-set { margin-top: 6px; } /* 결재 대기: 한 건에서 두 단계를 결재하면 단계마다 한 줄 */
-/* 프로젝트 목록 승인 칸: 4칸이 다 안 들어가는 자리에서는 4칸(.step-all) 대신 「결재 차례」 한 칸(.step-now)만 보인다(사용자 결정 12-24).
-   창 폭이 아니라 표 상자의 폭으로 가른다: 같은 창이라도 메뉴를 펼치거나 「크게 보기」를 켜면 자리가 줄어든다(예전엔 이때 표가 밀렸다).
+/* 프로젝트 목록 승인 칸: PC 화면에서는 4칸(.step-all) 대신 「결재 차례」 한 칸(.step-now)만 보이고, 남은 자리는 행사명이 쓴다(사용자 결정 01-01 15:41).
    휴대폰 카드·인쇄는 늘 4칸(그때는 상자가 list 가 아니다) */
 .m-projects .step-now { display: none; }
-@container list (width < 1160px) {
+@container list (width > 0px) {
   .m-projects .step-all { display: none; }
   .m-projects :is(td, th).step-now { display: table-cell; }
   .m-projects col.step-now { display: table-column; }
@@ -802,7 +801,7 @@ td.row-actions:not(.go) { width: 1%; white-space: nowrap; text-align: left; } /*
 body { letter-spacing: -0.005em; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 th, h1, h2, td.code, td b.cl, .chip.yes { font-weight: 600; }
 /* 화면에서만: 제목은 크기를 그대로 두고 굵기로 세우고(사용자 결정 12-30 20:18) 번호는 흐리게 한 발 물린다. 종이는 위 굵기 그대로 */
-@media screen { thead th { font-weight: 700; } h1 { font-weight: 750; color: var(--title); letter-spacing: -.02em; } td.code { color: var(--muted); font-weight: 500; } tr.total td, tfoot td, .inbox h2 { font-weight: 700; } }
+@media screen { thead th { font-weight: 700; } h1 { font-weight: 800; color: var(--title); letter-spacing: -.04em; } td.code { color: var(--muted); font-weight: 500; } tr.total td, tfoot td, .inbox h2 { font-weight: 700; } }
 td, th { font-variant-numeric: tabular-nums; }
 
 /* 팝업 창(완료보고서·지급요청서): 예전처럼 메뉴 없이 문서만 보인다 */
@@ -944,7 +943,9 @@ html[data-pop] .main { padding: 10px; }
 /* ───── 머리글 정렬: 머리글 칸 전체가 눌리고, 정렬된 칸에만 ▲▼가 붙는다(표 폭을 넓히지 않게) ───── */
 th.sortable { position: relative; cursor: pointer; }
 th.sortable > a { color: inherit; text-decoration: none; }
-th.sortable > a::after { content: ""; position: absolute; inset: 0; }
+th.sortable > a:first-child::after { content: ""; position: absolute; inset: 0; }
+th.sortable > a.sub { display: block; position: relative; z-index: var(--z-cell); width: fit-content; margin-inline: auto; }
+.sort-row, .fold-tap { display: none; } /* 휴대폰 카드에서만 */
 th.sortable:is(:hover, .sorted) { background: var(--th-on); }
 th.sortable:focus-within { outline: 2px solid currentColor; outline-offset: -2px; }
 th.sortable > a:focus { outline: none; }
@@ -1014,14 +1015,14 @@ td.n.plus { color: var(--ok-text); }
 .basis-sum dd.sub { font-size: var(--f-sub); font-weight: 400; color: var(--muted); }
 .basis-sum dd.minus { color: var(--bad-text); } .basis-sum dd.plus { color: var(--ok-text); }
 /* 보기 탭: 탭 이름은 한 줄(세로로 쪼개지지 않게), 폭이 모자라면 탭 줄을 옆으로 민다(휴대폰 표와 같은 방식). 밑줄은 안쪽 그림자로 그려 옆으로 밀어도 고른 탭이 밑줄을 덮는다 */
-/* 탭: 연한 틀 안에서 흰 조각(.seg-ind)이 고른 탭으로 미끄러진다. 조각의 자리(--x·--w)는 SegTabs 가 잰다. 재기 전(data-on 없음)에는 고른 탭이 스스로 흰 면을 갖는다 */
-.seg-tabs { position: relative; display: flex; align-self: flex-start; width: fit-content; max-width: 100%; margin: 0 0 10px; padding: 3px; border-radius: var(--r-in); background: color-mix(in srgb, var(--bg) 70%, var(--surface)); box-shadow: var(--sh-seg); overflow-x: auto; overflow-y: hidden; }
-.seg-ind { position: absolute; left: 0; top: 3px; bottom: 3px; width: var(--w); transform: translateX(var(--x)); border-radius: var(--r); background: var(--surface); box-shadow: var(--sh-lift); pointer-events: none; }
+/* 탭: 회색 틀 안에서 먹색 조각(.seg-ind)이 고른 탭으로 미끄러진다. 조각의 자리(--x·--w)는 SegTabs 가 잰다. 재기 전(data-on 없음)에는 고른 탭이 스스로 먹색 면을 갖는다 */
+.seg-tabs { position: relative; display: flex; align-self: flex-start; width: fit-content; max-width: 100%; margin: 0 0 10px; padding: 3px; border-radius: var(--r-in); background: var(--line); overflow-x: auto; overflow-y: hidden; }
+.seg-ind { position: absolute; left: 0; top: 3px; bottom: 3px; width: var(--w); transform: translateX(var(--x)); border-radius: var(--r); background: var(--tab-on); pointer-events: none; }
 .seg-tabs[data-on=slide] .seg-ind { transition: transform .32s var(--ease), width .32s var(--ease); }
 .seg-tabs:not([data-on]) .seg-ind { display: none; }
 .seg-tabs a { position: relative; flex: none; white-space: nowrap; z-index: var(--z-cell); padding: 5px 18px; font-size: var(--f-lead); color: var(--muted); border-radius: var(--r); text-decoration: none; }
-.seg-tabs a[aria-current="page"] { color: inherit; font-weight: 700; }
-.seg-tabs:not([data-on]) a[aria-current="page"] { background: var(--surface); box-shadow: var(--sh-lift); }
+.seg-tabs a[aria-current="page"] { color: var(--on-fill); font-weight: 700; }
+.seg-tabs:not([data-on]) a[aria-current="page"] { background: var(--tab-on); }
 .basis-gaps td.l { text-align: left; }
 @media screen and (max-width: 760px) {
   .basis-sum { grid-template-columns: 1fr; }
@@ -1064,7 +1065,7 @@ td.n.plus { color: var(--ok-text); }
    PC 폭에서는 아래 「PC에서도 쓰는 것」 말고는 아무것도 적용되지 않는다. 인쇄에 섞이지 않게 screen 으로만 건다. */
 
 /* PC에서도 쓰는 것: 휴대폰 전용 부품은 숨기고, .m-page 는 없는 것처럼(자식이 그대로 .box 의 칸이 된다) */
-.tabbar, .tab-sheet, .ff-btn { display: none; }
+.tabbar, .tab-sheet, .ff-row { display: none; }
 .ff-body { display: contents; }
 .m-page { display: contents; }
 .report.m-page { display: flex; }
@@ -1104,7 +1105,7 @@ td.n.plus { color: var(--ok-text); }
   /* ── 틀: 위 띠 한 줄, 왼쪽 메뉴 대신 아래쪽 메뉴 ── */
   .shell, .shell[data-rail="mini"] { display: block; }
   :root { --top-h: 48px; }
-  .topbar { display: flex; height: var(--top-h); position: sticky; top: 0; z-index: var(--z-top); }
+  .topbar { display: flex; background: var(--top); height: var(--top-h); position: sticky; top: 0; z-index: var(--z-top); }
   html { scroll-padding-top: var(--top-h); } /* 바로가기·저장 뒤 옮겨 간 자리·키보드로 간 칸이 붙어 있는 위 띠 뒤에 숨지 않게 */
   .inbox h2 { scroll-margin-top: 12px; }
   /* 긴 화면 이름은 한 줄로 두고 넘치면 「…」: 줄이 바뀌면 띠 아래로 흘러 본문을 가리고, 로그아웃 단추도 눌렸다(5차 검토 90) */
@@ -1190,7 +1191,9 @@ td.n.plus { color: var(--ok-text); }
   .m-page form.due-approve > .btn, .m-page form.due-edit > .btn { flex: 1 1 110px; }
 
   /* 검색 조건: 접어 두고 「검색 조건」을 누르면 편다 */
-  .m-page .ff-btn { display: inline-flex; align-self: flex-start; gap: 4px; background: var(--surface); }
+  .m-page .ff-row { display: flex; gap: 8px; }
+  .ff-sort { flex: 1; min-width: 0; }
+  .m-page .ff-btn { display: inline-flex; flex: none; align-items: center; gap: 4px; background: var(--surface); }
   .m-page .ff-btn::after { content: "▾"; margin-left: 6px; font-size: var(--f-body); }
   .m-page .ff-btn[aria-expanded="true"]::after { content: "▴"; }
   .m-page .ff-btn b { color: var(--act-text); font-weight: 700; }
@@ -1212,30 +1215,34 @@ td.n.plus { color: var(--ok-text); }
   .m-cards table, .m-cards tbody, .m-cards tfoot, table.m-lines, table.m-lines tbody, table.m-lines tfoot { display: block; }
   .m-cards table, table.m-lines { font-size: var(--f-m); line-height: var(--l20); }
   table.m-lines thead { display: none; }
-  /* 표 머리는 정렬 단추 줄로 쓴다(옆으로 밀어 본다) */
-  .m-cards thead:has(th.sortable) { display: flex; align-items: center; gap: 6px; overflow-x: auto; padding: 3px 1px 12px; scrollbar-width: none; }
-  .m-cards thead::before { content: "정렬"; flex: none; font-size: var(--f-body); color: var(--muted); }
-  .m-cards thead:not(:has(th.sortable)) { display: none; }
-  /* 표 머리에 「모두 선택」이 있으면 그것만 보인다 */
-  .m-cards thead:has(input[type=checkbox]) { display: flex; padding: 0 2px 8px; }
-  .m-cards thead:has(input[type=checkbox])::before { content: none; }
-  .m-cards thead tr { display: contents; } /* 머리글이 두 줄인 표(이월 후보·대조표)도 정렬 단추는 한 줄로 */
-  .m-cards thead th { display: none; }
-  .m-cards thead th:has(input[type=checkbox]) { display: block; padding: 0; background: none; color: var(--fg); border: 0; box-shadow: none; }
+  /* 카드에는 표 머리가 없다. 「모두 선택」과 「정렬」 고르는 칸(SortHead)만 남긴다 */
+  .m-cards thead { display: none; }
+  .m-cards thead:is(:has(.sort-row > td:not(:empty)), :has(input[type=checkbox])) { display: flex; align-items: center; gap: 10px; padding: 3px 1px 10px; }
+  .m-cards thead tr { display: contents; }
+  .m-cards thead :is(th, td) { display: none; }
+  .m-cards thead th:has(input[type=checkbox]) { display: block; flex: none; padding: 0; background: none; color: var(--fg); border: 0; box-shadow: none; }
   .m-cards thead th > .pick-all { display: flex; align-items: center; gap: 6px; min-height: var(--touch); font-size: var(--f-m); }
-  /* 두 줄 머리글의 위 줄 이름(「매출」·「비용」): 카드에서는 위 줄이 없으므로 정렬 단추에 함께 적는다 */
-  .m-cards thead .grp-of { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; clip: auto; }
-  .m-cards thead th.sortable { box-shadow: var(--sh-lift); display: block; flex: none; padding: 7px 12px; border: 1px solid transparent; border-radius: var(--r-pill); background: var(--surface); color: var(--fg); font-size: var(--f-lead); line-height: var(--l20); font-weight: 400; white-space: nowrap; }
-  .m-cards thead th.sortable br, .m-cards thead th.sortable .sub { display: none; }
-  .m-cards thead th.sortable .arr { position: static; display: none; margin-left: 4px; font-size: var(--f-mark); }
-  .m-cards thead th.sortable.sorted { background: var(--act); color: var(--on-fill); font-weight: 600; }
-  .m-cards thead th.sortable.sorted .arr { display: inline; }
+  .m-cards thead .sort-row > td { display: block; flex: 1; min-width: 0; padding: 0; border: 0; background: none; text-align: left; }
+  .m-sort { display: flex; gap: 8px; }
+  .m-sort > label { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; height: var(--touch); padding: 0 4px 0 13px; border: 1px solid var(--btn-line); border-radius: var(--r); background: var(--surface); color: var(--muted); font-size: var(--f-body); white-space: nowrap; }
+  .m-sort select { flex: 1; min-width: 0; height: 40px; padding-left: 2px; border: 0; background-color: transparent; color: var(--fg); font-weight: 600; }
+  .m-sort > .btn { flex: none; height: var(--touch); }
   :is(.m-cards, .m-lines) :is(tbody, tfoot) tr { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px 10px; align-items: start; margin: 0 0 14px; padding: 15px; background: var(--surface); box-shadow: var(--sh-box); border-radius: var(--r2); }
   /* 누르는 카드가 살짝 눌린다. 반려 창이 열렸거나 열릴 때는 뺀다: 카드에 움직임이 걸리면 아래에서 올라오는 창(position: fixed)이 카드 안에 갇힌다 */
   .m-cards tbody tr:not(.total, :has(details[open])) { transition: transform .25s var(--ease), box-shadow .25s; }
   .m-cards tbody tr:active:not(.total, :has(details[open], summary:active, button:active)) { transform: scale(.975); box-shadow: var(--sh-tap); }
   :is(.m-cards, .m-lines) tbody tr.done { background: var(--done-row); }
   :is(.m-cards, .m-lines) tr.total { background: var(--total); }
+  /* 합계 줄(FoldRow): 이름·견적금액·수익률만 한 줄로, 누르면 모두 */
+  .m-cards tbody tr.total:has(.fold-tap) { position: relative; padding-right: 34px; }
+  .m-cards tbody tr.total.zero { display: none; }
+  .m-cards tbody tr.fold { display: flex; align-items: baseline; gap: 10px; padding-block: 12px; white-space: nowrap; }
+  .m-cards tbody tr.fold > td:not(.m-title, [data-l="견적금액"], [data-l="수익률"]), tr.fold .more { display: none; }
+  .m-cards tbody tr.fold > td:is([data-l="견적금액"], [data-l="수익률"]) { display: flex; align-items: baseline; gap: 5px; }
+  .m-cards tbody tr.fold > td.m-title { flex: 1; }
+  .fold-tap { display: block; position: absolute; inset: 0; width: 100%; border: 0; background: none; cursor: pointer; }
+  .fold-tap::after { content: ""; position: absolute; right: 16px; top: 19px; width: 7px; height: 7px; border: solid var(--muted); border-width: 0 1.6px 1.6px 0; transform: translateY(-2px) rotate(45deg); }
+  .fold-tap[aria-expanded=true]::after { transform: translateY(2px) rotate(225deg); }
   :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td { display: block; grid-column: span 6; width: auto; min-width: 0; padding: 0; border: 0; background: none; text-align: left; white-space: normal; overflow-wrap: anywhere; }
   :is(.m-cards, .m-lines) tbody tr:hover > td { background-image: none; }
   :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td:empty, :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td.m-hide { display: none; }
@@ -1808,7 +1815,7 @@ dialog:not([open]) { display: none; }
 .cal-ev .tm { margin-left: 5px; font-weight: 400; font-size: var(--f-sub); }
 .cal-list { display: none; }
 .cal-view { display: flex; margin-left: 8px; }
-.inbox > .head .seg-tabs { margin: 0 auto 0 8px; } /* 제목과 한 줄. 캘린더와 결재 대기에서 탭 자리가 같다 */
+.head > .seg-tabs { margin: 0 auto 0 8px; } /* 제목과 한 줄: 목록·결재 대기·캘린더에서 탭 자리가 같다 */
 /* 주별·일별: 머리(날짜)·종일·시간표가 같은 칸 나누기를 쓴다 */
 .cal-clock { --ev-h: 21px; display: flex; flex-direction: column; border: 1px solid var(--line); border-right: 0; }
 .cal-clock > div { display: grid; grid-template-columns: 48px repeat(var(--n), minmax(0, 1fr)); }
@@ -1922,7 +1929,7 @@ fieldset[disabled] .po-pick :is(button, .po-head > label:not(:has(:checked))) { 
   .cal-bar .y { display: none; } /* 주별·일별 제목이 길어 「일정 추가」가 다음 줄로 밀리지 않게 연도는 PC·종이에만 */
   .cal-view { order: 1; flex: 1 1 100%; margin: 0; }
   .cal-view .btn { flex: 1; }
-  .inbox > .head .seg-tabs { flex: 1 1 100%; margin: 0; }
+  .head > .seg-tabs { order: 1; margin: 0; }
   .cal-day { justify-content: center; padding: 5px 0; border-right: 0; }
   .cal-day .h { display: none; }
   .cal-go.down { display: block; position: absolute; inset: 0; z-index: var(--z-pop); }
@@ -1949,7 +1956,7 @@ fieldset[disabled] .po-pick :is(button, .po-head > label:not(:has(:checked))) { 
 }
 /* 캘린더의 모양(사용자 결정 12-30 「떠 있는 층」). 자리와 색의 뜻은 위 그대로 두고 선·면·그림자만 다듬는다. 없앤 선은 투명하게 두어 칸 폭이 같다. 종이는 격자 그대로다 */
 @media screen {
-  .cal-view { padding: 2px; border-radius: var(--r-in); background: color-mix(in srgb, var(--bg) 70%, var(--surface)); box-shadow: var(--sh-seg); } /* 위 탭(.seg-tabs)과 같은 틀 */
+  .cal-view { padding: 2px; border-radius: var(--r-in); background: var(--line); } /* 위 탭(.seg-tabs)과 같은 틀 */
   .cal-view .btn { border-radius: var(--r); background: none; box-shadow: none; color: var(--muted); }
   .cal-view .btn:hover { color: var(--ink); }
   .cal-view .btn[aria-current] { background: var(--surface); box-shadow: var(--sh-lift); color: var(--ink); font-weight: 700; }
@@ -2145,16 +2152,23 @@ tr.arrived > td { background: var(--pick); }
 .source-note.bad { color: var(--note-bad); font-weight: 600; }
 html[data-pop] :is(.site-note, .source-note) { display: none; }
 
-/* PC 화면의 크기: 기본 1.07배(표 글씨 12px → 12.8px), 「크게 보기」(불편-56) 1.17배(14px). 단추·칸도 같은 비율로 커진다.
-   배율은 여기 한 곳(기본값은 breakpoints.ts 의 pcZoom 과 같아야 한다). 휴대폰은 이미 크고 종이는 용지에 맞춘 크기라 걸지 않는다.
+/* PC 화면의 크기(사용자 결정 01-01 15:49 「넓은 창은 전체, 좁은 창은 작은 글자만」).
+   글자: PC 는 본문 13px. 1600px 미만 창에서는 둘째 줄 글자도 12px 로.
+   배율: 기본 1.07배, 1600px 이상 창은 1.17배. 「크게 보기」(불편-56)는 거기서 한 단계 더(1.17배, 넓은 창은 1.28배). 단추·칸도 같은 비율로 커진다.
+   배율은 여기 한 곳(breakpoints.ts 의 pcZoom·pcZoomWide 와 같아야 한다). 휴대폰은 이미 크고 종이는 용지에 맞춘 크기라 걸지 않는다.
    화면 틀(.shell) 밖(body 바로 아래)에 뜨는 것도 여기 적는다. 틀 안에 놓인 작은 창(CalDialog)은 이미 커져 있어 body > 로 가른다. 자리를 스크립트로 적는 것은 lib/pageZoom.ts 로 나눈다 */
 @media screen and (min-width: 761px) {
+  :root { --f-body: 13px; --f-lead: 14px; --f-sub: 12px; }
   @supports (zoom: 1) { :root { --big: 1.07; } :root:has(.shell[data-big]) { --big: 1.17; } } /* zoom 을 모르는 옛 브라우저는 커지지 않으므로 자리 계산도 배율 없이 */
   :is(.shell, body > :is(.toasts, .ask-dialog, .why-box, .line-drag), body > .fv :is(.fv-head, .fv-side, .fv-stage > :is(p, .fv-fail))) { zoom: var(--big); }
   .shell { min-height: calc(100vh / var(--big, 1)); }
 }
+@media screen and (min-width: 1600px) {
+  :root { --f-sub: 11px; }
+  @supports (zoom: 1) { :root { --big: 1.17; } :root:has(.shell[data-big]) { --big: 1.28; } }
+}
 /* 창이 이보다 좁으면(1366 화면의 125% 확대 = 1093px 등) 키운 만큼, 메뉴를 펼쳐 둔 사람의 표가 옆으로 밀린다. 기본 배율을 걸지 않는다. 직접 고른 「크게 보기」는 그대로 */
-@media screen and (max-width: 1270px) { :root { --big: 1; } }
+@media screen and (max-width: 1280px) { :root { --big: 1; } }
 
 /* 표 머리글 붙이기(불편-85). 어느 쪽인지는 ScrollCue 가 표 폭을 재서 적는다.
    page = 옆으로 넘치지 않는 표: 틀이 따로 굴러가지 않게 해(overflow visible) 창을 내릴 때 머리글이 창 위에 붙는다.
@@ -2198,7 +2212,7 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
 .reject-what { margin: 0 0 6px; font-weight: 700; }
 .sub.due-moved { display: block; color: var(--bad-text); font-size: var(--f-body); }
 .copy-state { margin-left: 6px; color: var(--muted); }
-/* 프로젝트 목록의 승인 칸(4칸·「결재 차례」 한 칸)은 좁다: 승인·반려 두 단추를 위아래로 */
+/* 프로젝트 목록의 승인 칸은 좁다: 승인·반려 두 단추를 위아래로 */
 .m-projects td:is(.m-step, .step-now) .row-actions.tight { flex-direction: column; align-items: stretch; }
 
 /* ── 목록 칸 폭(2026-12-29) ──
@@ -2220,17 +2234,15 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-projects { min-width: 933px; }
   .cols-projects :is(td, th).n { padding-right: 5px; }
   .cols-projects tr > th:last-child { padding-left: 0; padding-right: 0; }
-  .cols-projects .c-no { width: 43px; }
-  .cols-projects .c-client { width: calc(72px + var(--grow) * .15); }
-  .cols-projects .c-date { width: 75px; }
-  .cols-projects .c-team { width: 46px; }
-  .cols-projects .c-writer { width: 38px; }
-  .cols-projects .c-amt { width: calc(98px + var(--grow) * .04); }
-  .cols-projects .c-rate { width: 67px; }
-  .cols-projects .c-step { width: 44px; }
-  .cols-projects .c-now { width: 62px; }
-  .cols-projects .c-go { width: 132px; }
-  .cols-projects .c-del { width: 26px; }
+  .cols-projects .c-no { width: 47px; }
+  .cols-projects .c-client { width: calc(80px + var(--grow) * .1); }
+  .cols-projects .c-date { width: 88px; }
+  .cols-projects .c-team { width: 60px; }
+  .cols-projects .c-amt { width: calc(97px + var(--grow) * .02); }
+  .cols-projects .c-rate { width: 60px; }
+  .cols-projects .c-now { width: 68px; }
+  .cols-projects .c-go { width: 140px; }
+  .cols-projects .c-del { width: 30px; }
 
   .cols-payments { min-width: 937px; }
   .cols-payments .c-no { width: 58px; } /* 새 인트라넷에서 올린 페이먼트는 1,000,000번부터라 일곱 자리다 */
@@ -2355,11 +2367,10 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
 @container list (max-width: 1189px) {
   :is(.cols-projects, .cols-payments, .cols-cards, .cols-carry, .cols-partners, .cols-ledger) :is(td, th):not(.n) { padding-left: 2px; padding-right: 2px; }
   .cols-projects .c-no { width: 41px; }
-  .cols-projects .c-date { width: 73px; }
-  .cols-projects .c-team { width: 44px; }
-  .cols-projects .c-writer { width: 36px; }
-  .cols-projects .c-amt { width: 97px; }
-  .cols-projects .c-rate { width: 65px; }
+  .cols-projects .c-date { width: 84px; }
+  .cols-projects .c-team { width: 56px; }
+  .cols-projects .c-amt { width: 96px; }
+  .cols-projects .c-rate { width: 56px; }
 }
 /* 페이먼트: 승인·반려 단추를 위아래로. 지급예정일을 적는 관리팀은 칸이 넓어 먼저 바뀐다 */
 @container list (max-width: 1131px) {
@@ -2417,17 +2428,17 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
 }
 /* 상자 1029px 이하: 1093px 창(1366 화면의 125% 확대), 1440px 창에서 메뉴를 펼치고 「크게 보기」 */
 @container list (max-width: 1029px) {
+  :is(.cols-projects, .cols-payments, .cols-cards, .cols-carry, .cols-partners, .cols-ledger) { --f-body: var(--f-sub); } /* 13px 로는 번호·날짜·단추가 칸에 들지 않는다 */
   :is(.cols-projects, .cols-payments, .cols-cards, .cols-carry, .cols-partners, .cols-ledger) :is(td, th):not(.n) { padding-left: 1px; padding-right: 1px; }
   .cols-projects :is(td, th).n { padding-right: 2px; }
   .cols-projects td.n { letter-spacing: -.4px; } /* 백억대 금액까지 들어가게 */
   .cols-projects .c-client { width: 62px; }
   .cols-projects .c-date { width: 71px; }
   .cols-projects .c-team { width: 42px; }
-  .cols-projects .c-writer { width: 34px; }
   .cols-projects .c-amt { width: clamp(88px, 25cqw - 145.25px, 96px); } /* 네 칸이라 넓어진 만큼을 1/4씩: 행사명 칸이 줄지 않는다 */
   .cols-projects .c-rate { width: 62px; }
   .cols-projects .c-now { width: 57px; }
-  .cols-projects .c-go { width: 126px; }
+  .cols-projects .c-go { width: 132px; }
   .cols-payments { --co-w: 130px; }
   .cols-payments .c-co { width: 130px; }
   .cols-payments .c-date { width: 71px; }

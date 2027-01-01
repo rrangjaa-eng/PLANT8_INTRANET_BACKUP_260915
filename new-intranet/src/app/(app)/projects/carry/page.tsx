@@ -13,7 +13,7 @@ import { Flash } from "@/components/Flash";
 import { SteadyBody } from "@/components/SteadyBody";
 import { carryDecide } from "../carryActions";
 import { ActionForm } from "@/components/ActionForm";
-import { SortTh, type SortCtx } from "@/components/SortTh";
+import { SortHead, SortTh, type SortCtx } from "@/components/SortTh";
 import { looseHas, parseSort, sortList, sortParams, type SortValue } from "@/lib/sort";
 import { FilterFold } from "@/components/FilterFold";
 
@@ -106,13 +106,13 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
       <div className="tbl-wrap m-cards m-carry">
         <table className="cols-carry">
           <ListCols of="carry" />
-          <thead>
+          <SortHead ctx={sc}>
             <tr>
               <SortTh k="code" ctx={sc} rowSpan={2}>번호</SortTh><SortTh k="name" ctx={sc} rowSpan={2} className="l">행사명</SortTh><SortTh k="date" ctx={sc} rowSpan={2}>행사일</SortTh><SortTh k="expect" ctx={sc} rowSpan={2} className="n">견적금액</SortTh>
               <th colSpan={2} className="grp">계산서</th><SortTh k="reason" ctx={sc} rowSpan={2}>이월 사유</SortTh><SortTh k="advance" ctx={sc} rowSpan={2} className="n">이월하면 선수금</SortTh><th rowSpan={2} className="l">확인</th>
             </tr>
             <tr><SortTh k="issued" ctx={sc} className="n"><span className="sr grp-of">계산서 </span>발행</SortTh><SortTh k="left" ctx={sc} className="n">미발행 잔액</SortTh></tr>
-          </thead>
+          </SortHead>
           <SteadyBody sig={list.map((x) => `${x.r.pro_num}${x.state}`).join()}>
             {list.map((x) => (
               <tr key={x.r.pro_num} className={x.state === "wait" ? undefined : "done"}>

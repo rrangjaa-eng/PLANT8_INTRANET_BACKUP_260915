@@ -24,7 +24,7 @@ import { Download } from "@/components/Download";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { PaymentButtons } from "@/components/PaymentButtons";
-import { SortTh, type SortCtx } from "@/components/SortTh";
+import { SortHead, SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 import { ListTabs } from "@/components/ListTabs";
 import { FilterFold } from "@/components/FilterFold";
@@ -110,6 +110,7 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
     <div className="m-page">
       <div className="head">
         <h1>페이먼트</h1>
+        <ListTabs base="/payments" view={turn ? "turn" : sameId(f.writer, me.neo_id) ? "mine" : "all"} year={{ gyear: f.gyear !== first ? f.gyear : undefined }} mine={{ writer: me.neo_id }} turn />
         {/* 돈을 보내는 관리팀·대표: 날마다 거는 조건을 한 번에, 그리고 검색한 그대로 이체할 계좌까지 엑셀로 */}
         {mgmt && (
           <div className="row-actions">
@@ -120,7 +121,6 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
       </div>
       <Flash q={q} />
       {[f.due_from, f.due_to].some((d) => d && !parseYmd(d)) && <p className="flash error" role="alert">지급예정일이 달력에 없는 날짜라 검색하지 않았습니다. 날짜를 다시 선택해 주세요.</p>}
-      <ListTabs base="/payments" view={turn ? "turn" : sameId(f.writer, me.neo_id) ? "mine" : "all"} year={{ gyear: f.gyear !== first ? f.gyear : undefined }} mine={{ writer: me.neo_id }} turn />
       <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== (turn ? "all" : first) : k !== "myTurn" && k !== "pro_num" && k !== "company" && !!v))}>
       <form className="panel filters one" method="get">
         <label>연도
@@ -176,12 +176,12 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
       <div className="tbl-wrap m-cards m-payments">
         <table className={adminTeam ? "cols-payments dues" : "cols-payments"}>
           <ListCols of="payments" />
-          <thead>
+          <SortHead ctx={sc}>
             <tr>
               <SortTh k="num" ctx={sc}>P.NO</SortTh><SortTh k="project" ctx={sc} className="l">행사명</SortTh><SortTh k="company" ctx={sc} className="co">업체(페이먼트)</SortTh><SortTh k="app" ctx={sc}>등록일</SortTh><SortTh k="pdate" ctx={sc}>행사일</SortTh><SortTh k="money" ctx={sc} className="n">금액</SortTh><SortTh k="paydate" ctx={sc}>지급희망일</SortTh><SortTh k="due" ctx={sc}>지급예정일</SortTh><SortTh k="writer" ctx={sc}>등록자</SortTh>
               <SortTh k="leader" ctx={sc} className="c">팀장</SortTh><SortTh k="admin" ctx={sc} className="c">관리팀</SortTh><SortTh k="ceo" ctx={sc} className="c">대표</SortTh><th className="print-drop">취소·삭제</th>
             </tr>
-          </thead>
+          </SortHead>
           <tbody>
             {list.map((p) => {
               const gap = payGap(st.taxRules, p.tax, p.exec_sum, p.pay_money, p.frozen_pay);

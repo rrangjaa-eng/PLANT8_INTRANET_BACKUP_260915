@@ -21,7 +21,7 @@ import { namesList } from "@/lib/namesFrom";
 import { SimilarNameInput } from "@/components/SimilarNameInput";
 import { paymentCounts } from "@/lib/repo/payments";
 import { showBizNo } from "@/lib/partnerRules";
-import { SortTh, type SortCtx } from "@/components/SortTh";
+import { SortHead, SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
 import { PAY_COMPANY_MAX, PAY_CONTACT_MAX } from "@/lib/rules";
@@ -122,7 +122,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
       <div className="tbl-wrap m-cards">
         <table className="cols-partners">
           <ListCols of="partners" />
-          <thead><tr><th>번호</th><SortTh k="company" ctx={sc} className="l">업체명</SortTh><SortTh k="contact" ctx={sc}>담당자</SortTh><th>전화</th><th>휴대폰</th><SortTh k="bank" ctx={sc}>은행</SortTh><th>계좌번호</th><SortTh k="holder" ctx={sc} className="l">예금주</SortTh><th>사업자등록번호</th><th className="c">페이먼트</th><th className="l">관리</th></tr></thead>
+          <SortHead ctx={sc}><tr><th>번호</th><SortTh k="company" ctx={sc} className="l">업체명</SortTh><SortTh k="contact" ctx={sc}>담당자</SortTh><th>전화</th><th>휴대폰</th><SortTh k="bank" ctx={sc}>은행</SortTh><th>계좌번호</th><SortTh k="holder" ctx={sc} className="l">예금주</SortTh><th>사업자등록번호</th><th className="c">페이먼트</th><th className="l">관리</th></tr></SortHead>
           <tbody>
             {list.map((p, i) => (
               <tr key={p.num}>

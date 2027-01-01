@@ -16,8 +16,8 @@ const rules = rulesOf(read("src/app/globals.css"));
 
 /** 표 상자의 폭(px). 창 폭이 아니다: 메뉴를 펼쳤는지, 「크게 보기」인지에 따라 같은 창에서도 달라진다 */
 type View = { box: number; dues?: boolean };
-/** 창 폭에서 표 상자가 쓸 수 있는 폭: 메뉴(펼침 168·접힘 50), 본문 여백, 세로 스크롤 막대 17px(윈도우)을 뺀 값. 브라우저에서 잰 값(2026-12-29) */
-const room = (w: number, rail: "wide" | "mini") => (w - 17) / (w <= BREAKPOINTS.pcZoomOffMax ? 1 : BREAKPOINTS.pcZoom) - (rail === "wide" ? 168 : 50) - (w <= BREAKPOINTS.tightPcMax ? 16 : w <= BREAKPOINTS.narrowPcMax ? 42 : 50);
+/** 창 폭에서 표 상자가 쓸 수 있는 폭: 메뉴(펼침 178·접힘 50), 본문 여백, 세로 스크롤 막대 17px(윈도우)을 뺀 값. 브라우저에서 잰 값(2026-12-29) */
+const room = (w: number, rail: "wide" | "mini") => (w - 17) / (w <= BREAKPOINTS.pcZoomOffMax ? 1 : w >= BREAKPOINTS.pcWideMin ? BREAKPOINTS.pcZoomWide : BREAKPOINTS.pcZoom) - (rail === "wide" ? 178 : 50) - (w <= BREAKPOINTS.tightPcMax ? 16 : w <= BREAKPOINTS.narrowPcMax ? 42 : 50);
 
 /** 그 상자에 걸리는 @container list 인가 */
 const on = (ctx: string, box: number) => {
@@ -65,11 +65,10 @@ function px(raw: string, box: number): number {
   if (!/^[\d\s.+*()\-,a-zM]*$/.test(js)) throw new Error(`모르는 폭: ${raw}`);
   return Number(new Function(`return ${js}`)());
 }
-const oneStep = (v: View) => v.box < BREAKPOINTS.stepOneRoom;
 const fixed = (t: ListName, v: View) => value(t, "table", "table-layout", v) === "fixed";
 const minOf = (t: ListName, v: View) => px(value(t, "table", "min-width", v) ?? "0px", v.box);
 function layout(t: ListName, v: View) {
-  const cols = LIST_COLS[t].filter((k) => !(t === "projects" && ((oneStep(v) && k === "step") || (!oneStep(v) && k === "now"))));
+  const cols = LIST_COLS[t].filter((k) => !(t === "projects" && k === "step"));
   const set = cols.map((k) => value(t, k, "width", v)).filter((x): x is string => !!x).map((x) => px(x, v.box));
   return { sum: set.reduce((a, b) => a + b, 0), free: cols.length - set.length };
 }
@@ -84,13 +83,13 @@ describe("목록 칸 폭", () => {
     const made = rules.filter((r) => r.decls.some((d) => /^container/.test(d.p) && /\blist\b/.test(d.v)));
     expect(made.map((r) => r.ctx)).toEqual([`@media screen and (min-width: ${BREAKPOINTS.phoneMax + 1}px)`]);
     expect(made[0].sel).toEqual([".tbl-wrap:has(> table > .list-cols)"]);
-    const out = rules.filter((r) => r.sel.some((s) => /\.cols-|\.list-cols/.test(s)) && r !== made[0] && !/^@container list /.test(r.ctx) && !r.decls.every((d) => /^(background(-.*)?|color|font-weight)$/.test(d.p)));
+    const out = rules.filter((r) => r.sel.some((s) => /\.cols-|\.list-cols/.test(s)) && r !== made[0] && !/^@container list /.test(r.ctx) && !r.decls.every((d) => /^(background(-.*)?|color|font-weight|--total|--total-fg)$/.test(d.p)));
     expect(out.map((r) => r.sel.join(", "))).toEqual([]);
   });
   it.each(NAMES)("%s: 모든 칸의 폭이 정해져 있고, 긴 글 칸만 남는 폭을 받는다", (t) => {
     const v = { box: 1207 };
     expect(fixed(t, v)).toBe(true);
-    const free = [...new Set(LIST_COLS[t].filter((k) => !value(t, k, "width", v)))];
+    const free = [...new Set(LIST_COLS[t].filter((k) => !value(t, k, "width", v) && !(t === "projects" && k === "step")))];
     expect(free.length).toBeGreaterThan(0);
     for (const k of free) expect(["name", "why", "detail", "code"]).toContain(k);
   });
@@ -224,22 +223,22 @@ describe("목록 칸 폭", () => {
     expect(keepNum("+82-10-2014-9722", 13)).toBe("name-cell");
     expect(keepNum("02-1234-5678 / a@b.kr", 13)).toBe("name-cell");
   });
-  it("승인 네 칸과 「결재 차례」 한 칸은 표 상자 폭으로 바뀌고, 휴대폰과 종이에는 걸리지 않는다", () => {
+  it("승인 네 칸과 「결재 차례」 한 칸: PC 화면은 늘 한 칸, 휴대폰과 종이는 네 칸이다", () => {
     const swap = rules.filter((r) => r.sel.some((s) => /\.step-(all|now)$/.test(s)) && r.decls.some((d) => d.p === "display") && r.ctx);
-    expect([...new Set(swap.map((r) => r.ctx))]).toEqual([`@container list (width < ${BREAKPOINTS.stepOneRoom}px)`]);
+    expect([...new Set(swap.map((r) => r.ctx))]).toEqual(["@container list (width > 0px)"]);
     expect(swap.map((r) => [r.sel.join(), r.decls[0].v])).toEqual([[".m-projects .step-all", "none"], [".m-projects :is(td, th).step-now", "table-cell"], [".m-projects col.step-now", "table-column"]]);
     // 요청할 수 있는 날짜는 목록에 안내하지 않는다: 그 전에는 「미승인」, 되면 「요청」 단추(사용자 결정 2026-12-30)
     expect(read("src/app/(app)/projects/page.tsx")).not.toMatch(/projectRequestWait/);
   });
   it("칸 차례는 표 머리와 칸 수가 같다(표에 칸을 더하면 ListCols 도 고친다)", () => {
     const n: Record<ListName, [string, number]> = {
-      projects: ["projects/page.tsx", 18], payments: ["payments/page.tsx", 13], cards: ["cards/page.tsx", 14], carry: ["projects/carry/page.tsx", 9],
+      projects: ["projects/page.tsx", 17], payments: ["payments/page.tsx", 13], cards: ["cards/page.tsx", 14], carry: ["projects/carry/page.tsx", 9],
       partners: ["partners/page.tsx", 11], clients: ["clients/page.tsx", 5], ledger: ["ledger/page.tsx", 10], gaps: ["ledger/page.tsx", 6], mismatch: ["ledger/page.tsx", 5], audit: ["settings/audit/page.tsx", 6], myleave: ["leave/page.tsx", 8], lots: ["leave/page.tsx", 4], leaves: ["leave/RequestTable.tsx", 10], leavepeople: ["leave/members/page.tsx", 12], leavelots: ["leave/members/[no]/page.tsx", 7], leavedocs: ["leave/promo/page.tsx", 8],
       inleave: ["inbox/parts.tsx", 8], inpay: ["inbox/parts.tsx", 10], inpro: ["inbox/parts.tsx", 13], stuckpro: ["inbox/parts.tsx", 6], stuckpay: ["inbox/parts.tsx", 9],
       backpay: ["inbox/parts.tsx", 7], draftpay: ["inbox/parts.tsx", 7], backpro: ["inbox/parts.tsx", 5], minepay: ["inbox/parts.tsx", 8], minepro: ["inbox/parts.tsx", 5],
     };
     for (const t of NAMES) {
-      const s = read(`src/app/(app)/${n[t][0]}`);
+      const s = read(`src/app/(app)/${n[t][0]}`).replace(/<SortHead [^>]*>/g, "<thead>").replaceAll("</SortHead>", "</thead>");
       expect(LIST_COLS[t].length, t).toBe(n[t][1]);
       // 폭 규칙을 고르는 이름(cols-…)과 칸 차례가 같은 표에 붙는다
       expect(s, t).toMatch(new RegExp(`<table className=[^>]*\\bcols-${t}\\b[^>]*>\\s*<ListCols of="${t}"(?: skip=\\{[^>]*\\})? />`));
@@ -256,8 +255,8 @@ describe("목록 칸 폭", () => {
   });
   it("넓게 걸친 빈 줄이 보이는 칸 수와 같다: 고정 표에서 더 걸치면 없던 칸이 생겨 폭이 어긋난다", () => {
     const s = read("src/app/(app)/projects/page.tsx");
-    expect(s).toMatch(/colSpan=\{17\} className="[^"]*step-all"/);
-    expect(s).toMatch(/colSpan=\{14\} className="[^"]*step-now"/);
+    expect(s).toMatch(/colSpan=\{16\} className="[^"]*step-all"/);
+    expect(s).toMatch(/colSpan=\{13\} className="[^"]*step-now"/);
   });
   it("쪽이나 연도를 넘기는 목록 화면은 모두 ListCols 를 쓴다", () => {
     const dir = path.join(ROOT, "src/app/(app)");
@@ -272,7 +271,7 @@ describe("목록 칸 폭", () => {
     expect([...s.matchAll(/<ListCols of="(\w+)"/g)].map((m) => m[1]).sort()).toEqual([...INBOX].sort());
   });
   it("결재 대기의 칸 이름은 표 머리의 차례와 같다: 칸 수만 같고 차례가 바뀌면 폭이 엉뚱한 칸에 붙는다", () => {
-    const s = read("src/app/(app)/inbox/parts.tsx");
+    const s = read("src/app/(app)/inbox/parts.tsx").replace(/<SortHead [^>]*>/g, "<thead>").replaceAll("</SortHead>", "</thead>");
     const kind: [RegExp, string][] = [[/^(P\.NO|번호)$/, "no"], [/^행사명$/, "name"], [/^업체/, "co"], [/^지급예정일$/, "due"], [/(일|승인요청)$/, "date"], [/금액|계산서|일수$|남은 연차/, "amt"], [/등록자|신청자/, "writer"], [/^기간$/, "date"], [/^구분$/, "kind"], [/같은 날 일정/, "detail"], [/^다음 결재$/, "next"], [/팀$/, "team"], [/클라이언트/, "client"], [/수익률/, "rate"], [/완료보고서/, "go"], [/사유/, "why"]];
     for (const t of INBOX) {
       const table = s.slice(s.indexOf(`<ListCols of="${t}" />`));

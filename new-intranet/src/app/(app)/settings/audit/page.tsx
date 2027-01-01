@@ -6,7 +6,7 @@ import { requireAdminTeam } from "@/lib/session";
 import { idOf, sp } from "@/lib/form";
 import { showStamp, toIso } from "@/lib/dates";
 import { AUDIT_SORT, auditActors, auditProjectName, KEEP, listAudit, type AuditFilter } from "@/lib/audit";
-import { SortTh, type SortCtx } from "@/components/SortTh";
+import { SortHead, SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort } from "@/lib/sort";
 
 import { actionLabel, ACTIONS, fieldLabel, isDerived, isTrialRecord, KIND_LABEL, parseDetail } from "@/lib/auditLabels";
@@ -98,7 +98,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
       <div className="tbl-wrap">
         <table className="cols-audit">
           <ListCols of="audit" />
-          <thead><tr><SortTh k="at" ctx={sc}>일시</SortTh><SortTh k="actor" ctx={sc}>작업자</SortTh><SortTh k="kind" ctx={sc}>종류</SortTh><SortTh k="action" ctx={sc}>작업</SortTh><th>대상</th><th className="l">내용</th></tr></thead>
+          <SortHead ctx={sc}><tr><SortTh k="at" ctx={sc}>일시</SortTh><SortTh k="actor" ctx={sc}>작업자</SortTh><SortTh k="kind" ctx={sc}>종류</SortTh><SortTh k="action" ctx={sc}>작업</SortTh><th>대상</th><th className="l">내용</th></tr></SortHead>
           <tbody>
             {list.map((r) => {
               const d = parseDetail(r.detail);

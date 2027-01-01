@@ -6,7 +6,7 @@ import { listPayments } from "@/lib/repo/payments";
 import { listProjects } from "@/lib/repo/projects";
 import { LeaderGap, LeaderSave } from "@/components/LeaderSave";
 import { TeamFields } from "@/components/TeamFields";
-import { SortTh, type SortCtx } from "@/components/SortTh";
+import { SortHead, SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 
 import { showStamp } from "@/lib/dates";
@@ -114,7 +114,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
       )}
       <div className="tbl-wrap m-cards">
         <table>
-          <thead><tr><SortTh k="name" ctx={sc}>이름</SortTh><SortTh k="id" ctx={sc}>아이디</SortTh><SortTh k="team" ctx={sc}>국</SortTh><SortTh k="subteam" ctx={sc}>팀</SortTh><SortTh k="role" ctx={sc}>결재 역할</SortTh><SortTh k="mail" ctx={sc}>메일</SortTh><SortTh k="auth" ctx={sc}>로그인</SortTh><SortTh k="enter" ctx={sc}>마지막 로그인</SortTh><th className="l">관리</th></tr></thead>
+          <SortHead ctx={sc}><tr><SortTh k="name" ctx={sc}>이름</SortTh><SortTh k="id" ctx={sc}>아이디</SortTh><SortTh k="team" ctx={sc}>국</SortTh><SortTh k="subteam" ctx={sc}>팀</SortTh><SortTh k="role" ctx={sc}>결재 역할</SortTh><SortTh k="mail" ctx={sc}>메일</SortTh><SortTh k="auth" ctx={sc}>로그인</SortTh><SortTh k="enter" ctx={sc}>마지막 로그인</SortTh><th className="l">관리</th></tr></SortHead>
           <tbody>
             {list.map((m) => (
               <tr key={m.neo_no}>

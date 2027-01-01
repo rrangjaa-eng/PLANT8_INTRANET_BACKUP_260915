@@ -96,7 +96,7 @@ describe("목록 인쇄", () => {
     expect(css).toMatch(/@media print \{ \.panel \{[^}]*border: 1px solid var\(--line\)/);
   });
   it("화면에서 굵게·흐리게 한 이름·번호·제목은 종이에 옮기지 않는다: 굵으면 줄이 더 접혀 쪽이 늘어난다", () => {
-    for (const r of [/\ntd:is\(\.name, \.ev, \.co\) a:not\(\.btn\) \{[^}]*font-weight: 500/, /\ntd\.code \{ font-variant-numeric: tabular-nums; \}/, /\nh1 \{ font-size: var\(--f-input\); margin: 0; \}/, /\nth, h1, h2, td\.code, td b\.cl, \.chip\.yes \{ font-weight: 600; \}/, /\n:is\(tr\.total, tfoot\) td \{[^}]*font-weight: 600/, /\n\.inbox h2 \{(?![^}]*font-weight)/]) expect(css).toMatch(r);
+    for (const r of [/\ntd:is\(\.name, \.ev, \.co\) a:not\(\.btn\) \{[^}]*font-weight: 500/, /\ntd\.code \{ font-variant-numeric: tabular-nums; \}/, /\nh1 \{ font-size: var\(--f-title\); margin: 0; \}/, /\nth, h1, h2, td\.code, td b\.cl, \.chip\.yes \{ font-weight: 600; \}/, /\n:is\(tr\.total, tfoot\) td \{[^}]*font-weight: 600/, /\n\.inbox h2 \{(?![^}]*font-weight)/]) expect(css).toMatch(r);
   });
   it("본문을 자르지 않는다: 자르면 넓은 표가 종이 폭에 맞춰 줄지 않고 오른쪽 칸(승인·수익률)이 잘려 나온다", () => {
     for (const r of css.match(/(^|[\s,}])\.(main|shell)\s*\{[^}]*\}/g) ?? []) expect(r).not.toMatch(/overflow(-x)?:/);

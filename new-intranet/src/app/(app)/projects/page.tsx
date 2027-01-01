@@ -17,7 +17,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { billedTotalOf } from "@/lib/invoices";
-import { deptLabel, isCommon, isMgmt, nameKey, sameId, sameName, teamName, teamOfSubteam } from "@/lib/roles";
+import { isCommon, isMgmt, nameKey, sameId, sameName, teamName, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { noLeaderText, projectDeleteBlock, projectActions, projectLinesGo, projectLocked, projectStepNow, PROJECT_REJECT_LABEL, PROJECT_STEP_LABEL, projectReturned, stuckNoLeader, type ProjectAction, type ProjectRejectAction, type ProjectStep } from "@/lib/rules";
 import { leaderMap, leaderOf, personNames } from "@/lib/repo/members";
@@ -30,11 +30,12 @@ import { Pager } from "@/components/Pager";
 import { ProjectFigureCells } from "@/components/ProjectFigures";
 import { removeProject } from "./actions";
 import { DelButton } from "@/components/DelButton";
-import { SortTh, type SortCtx } from "@/components/SortTh";
+import { SortHead, SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 import { ListTabs } from "@/components/ListTabs";
 import { FilterFold } from "@/components/FilterFold";
 import { CopyProject } from "@/components/CopyProject";
+import { FoldRow } from "@/components/FoldRow";
 import { EmptyList } from "@/components/EmptyList";
 import { AnyNote } from "@/components/AnyNote";
 import { ActionForm } from "@/components/ActionForm";
@@ -49,16 +50,15 @@ function Flag({ v }: { v: string | null }) {
   return yes(v) ? <span className="chip yes">승인</span> : <span className="chip no">미승인</span>;
 }
 
-function TotalRow({ label, t }: { label: string; t: Totals }) {
+function TotalRow({ label, more, t, quiet }: { label: string; more: string; t: Totals; /** 값이 모두 0이면 휴대폰에서는 감춘다 */ quiet?: boolean }) {
   return (
-    <tr className="total">
-      <td colSpan={6} className="l m-title">{label}</td>
+    <FoldRow label={label} more={more} span={5} className={quiet && !Object.values(t).some(Number) ? "zero" : ""}>
       <ProjectFigureCells f={t} />
       <td colSpan={4} className="step-all" />
       <td className="step-now" />
       {/* 바로가기·삭제 칸 자리: 인쇄 때는 버튼 칸이 빠지므로 같이 뺀다(print-drop) */}
       <td colSpan={2} className="print-drop" />
-    </tr>
+    </FoldRow>
   );
 }
 
@@ -105,6 +105,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     <div className="m-page">
       <div className="head">
         <h1>프로젝트</h1>
+        <ListTabs base="/projects" view={turn ? "turn" : sameId(f.writer, me.neo_id) ? "mine" : "all"} year={{ gyear: f.gyear !== first ? f.gyear : undefined }} mine={{ writer: me.neo_id }} turn={approver} />
         <div className="row-actions">
           {total > 0 && <Download className="btn" href={"/projects/csv" + qs(params)}>엑셀로 받기</Download>}
           <Link className="btn primary" href="/projects/new">프로젝트 등록</Link>
@@ -112,7 +113,6 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       </div>
       <Flash q={q} />
       <RenumberNote me={me} />
-      <ListTabs base="/projects" view={turn ? "turn" : sameId(f.writer, me.neo_id) ? "mine" : "all"} year={{ gyear: f.gyear !== first ? f.gyear : undefined }} mine={{ writer: me.neo_id }} turn={approver} />
       <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== (turn ? "all" : first) : k !== "awaitsMe" && k !== "client_id" && !!v))}>
       <form className="panel filters one" method="get">
         <label>연도
@@ -169,19 +169,19 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       <div className="tbl-wrap m-cards m-projects">
         <table className="cols-projects">
           <ListCols of="projects" />
-          <thead>
+          <SortHead ctx={sc}>
             <tr>
-              <SortTh k="code" ctx={sc} rowSpan={2} title="프로젝트 번호">번호</SortTh><SortTh k="client" ctx={sc} rowSpan={2}>클라이언트<br /><span className="sub">담당자</span></SortTh><SortTh k="date" ctx={sc} rowSpan={2}>행사일</SortTh><SortTh k="name" ctx={sc} rowSpan={2} className="l">행사명</SortTh><SortTh k="team" ctx={sc} rowSpan={2}>국 · 팀</SortTh><SortTh k="writer" ctx={sc} rowSpan={2}>등록자</SortTh>
+              <SortTh k="code" ctx={sc} rowSpan={2} title="프로젝트 번호">번호</SortTh><SortTh k="client" ctx={sc} rowSpan={2}>클라이언트<br /><span className="sub">담당자</span></SortTh><SortTh k="date" ctx={sc} rowSpan={2}>행사일</SortTh><SortTh k="name" ctx={sc} rowSpan={2} className="l">행사명</SortTh><SortTh k="team" sub={{ k: "writer", label: "등록자" }} ctx={sc} rowSpan={2}>팀</SortTh>
               <SortTh k="invoice" ctx={sc} rowSpan={2} className="n">계산서</SortTh><SortTh k="quotation" ctx={sc} rowSpan={2} className="n">사전견적</SortTh><SortTh k="expect" ctx={sc} rowSpan={2} className="n">견적금액</SortTh><SortTh k="execute" ctx={sc} rowSpan={2} className="n">실행금액</SortTh><SortTh k="rate" ctx={sc} rowSpan={2} className="n">수익률</SortTh>
               <th colSpan={4} className="grp step-all">승인</th><th rowSpan={2} className="step-now">결재 차례</th><th rowSpan={2} className="print-drop">바로가기</th><th rowSpan={2} className="print-drop">삭제</th>
             </tr>
             <tr>
               <SortTh k="manager" ctx={sc} className="step-all">담당자</SortTh><SortTh k="leader" ctx={sc} className="step-all">팀장</SortTh><SortTh k="admin" ctx={sc} className="step-all">관리팀</SortTh><SortTh k="ceo" ctx={sc} className="step-all">대표</SortTh>
             </tr>
-          </thead>
+          </SortHead>
           <tbody>
-            <TotalRow label={mgmt ? "합계" : "합계 (내 팀·공통 프로젝트)"} t={all} />
-            <TotalRow label={mgmt ? "최종완료건(관리팀 승인)" : "최종완료건(관리팀 승인, 내 팀·공통)"} t={admin} />
+            <TotalRow label="합계" more={mgmt ? "" : " (내 팀·공통 프로젝트)"} t={all} />
+            <TotalRow label="최종완료건" more={mgmt ? "(관리팀 승인)" : "(관리팀 승인, 내 팀·공통)"} t={admin} quiet />
             {list.map((p) => {
               const del = toDelete.get(p.pro_num);
               /* 맨 앞 칸은 순번 대신 프로젝트 번호. 번호는 번호 칸과 행사명 앞 [번호] 두 곳에 보인다 (옛 3자리 번호도 인식) */
@@ -220,17 +220,16 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                     <PoNone p={p} />
                     {p.po_number ? <span className="sub">{poLabel(p.po_number)}</span> : null}
                   </td>
-                  <td className="nowrap name-cell" data-l="국 · 팀">{teamName(p.subteam)}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
-                  <td className="nowrap name-cell" data-l="등록자" title={p.writeid ?? undefined}>{people.get(nameKey(p.writeid))?.name}</td>
+                  <td className="nowrap name-cell" data-l="팀" title={p.writeid ?? undefined}>{teamName(p.subteam)}<span className="sub">{people.get(nameKey(p.writeid))?.name}</span></td>
                   <ProjectFigureCells f={{ invoice: billedTotalOf(p), reserve: Number(p.reserve_used), quotation: Number(p.project_quotation ?? 0), expect: Number(p.expect_total), execute: Number(p.execute_total) }} />
                   <td className="c m-step m-first step-all" data-l="담당자">{step.manager ?? <Flag v={p.confirm_manager} />}</td>
                   <td className="c m-step step-all" data-l="팀장">{step.leader ?? <Flag v={p.confirm_kuckjang} />}</td>
                   <td className="c m-step step-all" data-l="관리팀">{step.admin ?? <Flag v={p.confirm_admin} />}</td>
                   <td className="c m-step step-all" data-l="대표">{step.ceo ?? <Flag v={p.confirm_ceo} />}</td>
-                  {/* 좁은 PC에서만 보이는 한 칸: 승인 4칸 대신 지금 차례(내 차례면 그 단추, 막힌 까닭이 있으면 그 표시) */}
+                  {/* PC 화면에서 보이는 한 칸: 승인 4칸 대신 지금 차례(내 차례면 그 단추, 막힌 까닭이 있으면 그 표시) */}
                   <td className="c step-now">{now === "done" ? (step.ceo ?? <span className="chip yes">완료</span>) : (step[now] ?? <span className="chip no">{PROJECT_STEP_LABEL[now]} 차례</span>)}</td>
                   <td className="row-actions go m-full print-drop">
-                    {/* 바로가기(균형-13): 위 줄 흰 단추 셋, 아래 줄은 가장 자주 쓰는 「실행가·페이먼트 등록」을 주 단추(파랑)로 칸 전체 폭에 */}
+                    {/* 바로가기(균형-13): 위 줄 흰 단추 셋, 아래 줄은 가장 자주 쓰는 「실행가·페이먼트 등록」을 민트 단추로 칸 전체 폭에 */}
                     <div className="go-grid">
                       <Link className="btn mini" href={`/projects/${p.pro_num}/quotation`} title={projectLocked(p) ? "견적서 보기·인쇄" : "견적등록"}>견적</Link>
                       {linesGo ? <Link className="btn mini wide go" href={`/projects/${p.pro_num}/lines`}>실행가·페이먼트 등록</Link> : <button type="button" className="btn mini wide primary" disabled>실행가·페이먼트 등록</button>}
@@ -252,9 +251,9 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             })}
             {!list.length && (
               <tr>
-                {/* 칸 폭을 고정한 표는 보이는 칸보다 넓게 걸치면 없던 칸이 생겨 폭이 어긋난다. 보이는 칸 수가 둘이라(승인 4칸·결재 차례 1칸) 두 벌 */}
-                <td colSpan={17} className="c muted m-full step-all">{none}</td>
-                <td colSpan={14} className="c muted step-now">{none}</td>
+                {/* 칸 폭을 고정한 표는 보이는 칸보다 넓게 걸치면 없던 칸이 생겨 폭이 어긋난다. 보이는 칸 수가 둘이라(휴대폰·인쇄는 승인 4칸, PC 화면은 결재 차례 1칸) 두 벌 */}
+                <td colSpan={16} className="c muted m-full step-all">{none}</td>
+                <td colSpan={13} className="c muted step-now">{none}</td>
               </tr>
             )}
           </tbody>

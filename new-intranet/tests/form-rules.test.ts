@@ -51,6 +51,7 @@ describe("고르는 칸", () => {
   });
 });
 const SELECT_EXCEPT: Record<string, string> = {
+  "SortPick.tsx ": "휴대폰의 정렬 고르기. 선택지를 표 머리글에서 읽고, 고르면 주소만 바뀐다(저장·검색에 쓰이지 않음)",
   "MemberPick.tsx ": "한 명씩 더하는 칸이라 고른 값이 남지 않는다. 고른 직원은 숨은 칸 member 로 보내고, 목록에 없는 직원도 이름을 보인다(gone)",
   "PayFiles.tsx ": "코드에 적힌 증빙 종류이고, 고르는 즉시 그 파일에 저장한다",
   "LeaderSave.tsx neo_next": "저장할 때 한 번 고르는 다음 팀장이라 저장된 값이 없다. 고르던 값은 FormKeeper 가 붙인다",
@@ -179,6 +180,7 @@ describe("고른 것의 내용을 다른 칸에 옮겨 적는 고르는 칸 (오
   });
 });
 const BARE_SELECT: Record<string, string> = {
+  "SortPick.tsx ": "정렬만 바꾼다. 서버가 아는 이름(SORTS)이 아니면 기본 순서로 본다",
   "MemberPick.tsx ": "고른 직원은 숨은 칸 member 로 보내고, 저장할 때 서버가 그 직원을 다시 본다(eventExtra.saveMembers)",
   "PayFiles.tsx ": "폼으로 보내지 않고(form=\"\") 고르는 즉시 그 파일에 저장한다",
   "PayeeFields.tsx picked": "고른 업체의 계좌·담당자를 옮겨 적는다. 목록이 바뀌면 다시 넣지 않는다",
