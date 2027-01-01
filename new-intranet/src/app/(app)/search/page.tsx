@@ -6,10 +6,11 @@ import { won, cases } from "@/lib/money";
 import { projectDateLines, showDates } from "@/lib/dates";
 import { listCode, shownName } from "@/lib/projectCode";
 import { teamName } from "@/lib/roles";
-import { canEditCardUse } from "@/lib/rules";
+import { canEditCardUse, PAY_COMPANY_MAX } from "@/lib/rules";
 import { cardProjectOf, kindOf } from "@/lib/repo/cards";
 import { SEARCH_MIN, searchAll } from "@/lib/repo/search";
 import { orDash } from "@/components/Dash";
+import { canName, EmptyActs } from "@/components/EmptyList";
 import { Flash } from "@/components/Flash";
 import { PayLeadCells, PayMoneyCell, PayWriterCell } from "@/components/PayCells";
 import { SearchBox } from "@/components/SearchBox";
@@ -47,7 +48,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       <Flash q={params} />
       <SearchBox q={q} label="검색어" />
       {!found && <p role="status">{q ? `${SEARCH_MIN}글자 이상 입력해 주세요.` : "검색어를 입력하고 「검색」을 눌러 주세요."}</p>}
-      {none && <p role="status">「{q}」에 맞는 자료가 없습니다.</p>}
+      {none && <div role="status"><EmptyActs text={`「${q}」에 맞는 자료가 없습니다.`} acts={[canName(q, PAY_COMPANY_MAX) && [`「${q}」 업체 등록`, "/partners" + qs({ new: q })]]} /></div>}
       {found && (
         <>
           <Group name="프로젝트" {...found.projects} head={<><th>번호</th><th>클라이언트</th><th>행사일</th><th className="l">행사명</th><th>팀</th></>}>

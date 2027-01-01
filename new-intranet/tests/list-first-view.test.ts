@@ -5,8 +5,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { Writable } from "node:stream";
-import type { ReactNode } from "react";
-import { renderToPipeableStream } from "react-dom/server";
+import { createElement, type ReactNode } from "react";
+import { renderToPipeableStream, renderToStaticMarkup } from "react-dom/server";
 
 class Moved extends Error {
   constructor(public url: string) { super(`redirect ${url}`); }
@@ -26,7 +26,13 @@ import { dbUp } from "./dbUp";
 import { exec } from "@/lib/db";
 import { isMgmt, type Member } from "@/lib/roles";
 import ProjectsPage from "@/app/(app)/projects/page";
+import PaymentsPage from "@/app/(app)/payments/page";
+import CardsPage from "@/app/(app)/cards/page";
+import PartnersPage from "@/app/(app)/partners/page";
+import ClientsPage from "@/app/(app)/clients/page";
+import SearchPage from "@/app/(app)/search/page";
 import QuotationPage from "@/app/(app)/projects/[id]/quotation/page";
+import { EmptyList } from "@/components/EmptyList";
 import { paymentQuery, projectQuery } from "@/lib/listQuery";
 import { firstYear, firstYearText, readYear } from "@/lib/settingsRules";
 import { kstYear } from "@/lib/dates";
@@ -113,5 +119,50 @@ describe("10번: 승인이 끝난 프로젝트의 견적서", () => {
     expect(doc).not.toContain("quote-entry");
     expect(doc).not.toMatch(/>수정</);
     expect(doc).toMatch(/<button(?![^>]*disabled)[^>]*>[^<]*인쇄/);
+  });
+});
+
+describe("12번: 0건일 때 다음에 할 일은 단추로", () => {
+  /** 0건 안내의 글과 단추들(이름 → 주소) */
+  const empty = (html: string) => {
+    const acts = /([^<>]*없습니다\.)<span class="empty-acts noprint">(.*?)<\/span><\/(?:td|div)>/.exec(html);
+    return acts ? [acts[1], Object.fromEntries([...acts[2].matchAll(/<a [^>]*href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].map((m) => [m[2], decodeURIComponent(m[1].replaceAll("&amp;", "&"))]))] : [];
+  };
+  it("프로젝트·페이먼트·법인카드: 「모든 연도에서 검색」은 다른 조건을 그대로 두고, 「초기화」는 처음 화면으로", async (ctx) => {
+    if (!up) return ctx.skip();
+    const no = "__nl없는말";
+    for (const [page, base, key, word, what] of [[ProjectsPage, "/projects", "search", "gyear", "맞는 프로젝트가 없습니다."], [PaymentsPage, "/payments", "project", "gyear", "맞는 페이먼트가 없습니다."], [CardsPage, "/cards", "text", "year", "맞는 사용 내역이 없습니다."]] as const) {
+      const [text, acts] = empty(await show(page, staff, { [key]: no, [word]: "2020" })) as [string, Record<string, string>];
+      expect(text).toBe(what);
+      expect(Object.keys(acts)).toEqual(["모든 연도에서 검색", "초기화"]);
+      const q = new URLSearchParams(acts["모든 연도에서 검색"].split("?")[1]);
+      expect(Object.fromEntries(q)).toEqual({ [key]: no, [word]: "all" });
+      expect(acts["초기화"]).toBe(base);
+      // 이미 모든 해면 「초기화」만
+      expect(Object.keys(empty(await show(page, staff, { [key]: no, [word]: "all" }))[1] as object)).toEqual(["초기화"]);
+    }
+  });
+  it("처음 화면이 0건이면 눌러도 그대로인 「초기화」는 없다. 모든 해가 0건이면 단추도 없다", () => {
+    const of = (params: Record<string, string>, turn = false) => renderToStaticMarkup(createElement(EmptyList, { what: "프로젝트", base: "/projects", params, yearKey: "gyear", first: "2027+", turn }));
+    const html = of({ gyear: "2027+", sort: "code", dir: "asc" });
+    expect(html).toContain("맞는 프로젝트가 없습니다.");
+    expect(html).toContain("모든 연도에서 검색");
+    expect(html).not.toContain("초기화");
+    expect(of({ gyear: "all" })).toBe("등록된 프로젝트가 없습니다.");
+    expect(of({ gyear: "all", view: "turn" }, true)).toBe("현재 내 결재 차례인 프로젝트가 없습니다.");
+    expect(of({ gyear: "2025" })).toContain("초기화"); // 고른 해만 걸려 있어도 처음 화면으로 돌아갈 수 있다
+  });
+  it("업체·클라이언트·통합 검색: 찾던 이름이 채워진 등록 양식을 연다. 번호로 찾은 말에는 없다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const name = "__nl 새이름";
+    expect(empty(await show(PartnersPage, admin, { q: name }))).toEqual([`「${name}」에 맞는 업체가 없습니다.`, { [`「${name}」 등록`]: `/partners?q=${name.replace(" ", "+")}&new=${name.replace(" ", "+")}` }]);
+    expect(empty(await show(ClientsPage, admin, { q: name }))).toEqual([`「${name}」에 맞는 클라이언트가 없습니다.`, { [`「${name}」 등록`]: `/clients?q=${name.replace(" ", "+")}&new=${name.replace(" ", "+")}` }]);
+    expect(empty(await show(SearchPage, admin, { q: name }))).toEqual([`「${name}」에 맞는 자료가 없습니다.`, { [`「${name}」 업체 등록`]: `/partners?new=${name.replace(" ", "+")}` }]);
+    expect(empty(await show(PartnersPage, admin, { q: "999-00-99999" }))).toEqual([]);
+    for (const [page, field] of [[PartnersPage, "company"], [ClientsPage, "partner_name"]] as const) {
+      const form = await show(page, admin, { q: name, new: name });
+      expect(form).toMatch(new RegExp(`<input[^>]*name="${field}"[^>]*value="${name}"|<input[^>]*value="${name}"[^>]*name="${field}"`));
+      expect(empty(form)).toEqual([]); // 양식이 열려 있으면 단추는 없다
+    }
   });
 });

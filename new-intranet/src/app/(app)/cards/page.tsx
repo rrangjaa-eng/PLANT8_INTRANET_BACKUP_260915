@@ -26,6 +26,7 @@ import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 import { ListTabs } from "@/components/ListTabs";
 import { FilterFold } from "@/components/FilterFold";
+import { EmptyList } from "@/components/EmptyList";
 import { AnyNote } from "@/components/AnyNote";
 import { ActionForm } from "@/components/ActionForm";
 
@@ -82,7 +83,6 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   if (page > lastPage) redirect("/cards" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error, showline: q.showline }));
   const back = "/cards" + qs({ ...params, page });
   const filtered = Object.entries(f).some(([k, v]) => (k === "mine" ? false : k === "year" ? v !== first : k !== "date_type" && v));
-  const yearOnly = f.year === first; // 처음 연 그대로 올해만 보는 중
   const teamOptions = teamChoices([], [...teams, f.team]); // 같은 팀(대소문자·빈칸만 다름)은 한 번만
   const eventLocked = !!event && projectLocked(event);
   // 방금 등록·수정한 내역이 지금 보는 쪽에 없으면 맨 위에 함께 보인다(건수·합계·줄 번호에는 넣지 않는다). 안내가 사라진 주소에는 showline 이 없다
@@ -193,7 +193,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                 </tr>
               );
             })}
-            {!list.length && !extra.length && <tr><td colSpan={14} className="c muted m-full">{filtered ? `조건에 맞는 사용 내역이 없습니다. ${yearOnly ? "올해 사용일만 검색했습니다. 연도를 「전체」로 바꾸거나 " : ""}「초기화」를 눌러 검색 조건을 해제해 보세요.` : "올해 사용한 내역이 없습니다. 지난해 내역은 연도를 「전체」로 바꿔 검색해 주세요."}</td></tr>}
+            {!list.length && !extra.length && <tr><td colSpan={14} className="c muted m-full"><EmptyList what="사용 내역" base="/cards" params={params} yearKey="year" first={first} /></td></tr>}
           </tbody>
         </table>
       </div>

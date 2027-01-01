@@ -27,6 +27,7 @@ import { SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort, sortParams } from "@/lib/sort";
 import { ListTabs } from "@/components/ListTabs";
 import { FilterFold } from "@/components/FilterFold";
+import { EmptyList } from "@/components/EmptyList";
 import { AnyNote } from "@/components/AnyNote";
 import { yes } from "@/lib/flags";
 import { won, cases } from "@/lib/money";
@@ -111,7 +112,6 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
   const back = "/payments" + qs({ ...params, page });
   const names = new Map([...members.values()].map((w) => [w.neo_id, w.name]));
   const sumText = `합계 ${won(sum)}원`;
-  const filtered = Object.entries(f).some(([k, v]) => v && !(k === "gyear" && v === "all"));
   const adminTeam = isAdminTeam(me);
 
   return (
@@ -202,7 +202,7 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
               </tr>
               );
             })}
-            {!list.length && <tr><td colSpan={13} className="c muted m-full">{turn && f.gyear === "all" && Object.entries(f).every(([k, v]) => !v || k === "gyear" || k === "myTurn") ? "현재 내 결재 차례인 페이먼트가 없습니다." : filtered ? f.gyear === "all" ? "조건에 맞는 페이먼트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "조건에 맞는 페이먼트가 없습니다. 연도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 페이먼트가 없습니다."}</td></tr>}
+            {!list.length && <tr><td colSpan={13} className="c muted m-full"><EmptyList what="페이먼트" base="/payments" params={params} yearKey="gyear" first={first} turn={turn} /></td></tr>}
           </tbody>
         </table>
       </div>

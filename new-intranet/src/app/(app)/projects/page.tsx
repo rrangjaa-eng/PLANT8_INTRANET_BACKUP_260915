@@ -34,6 +34,7 @@ import { parseSort, sortParams } from "@/lib/sort";
 import { ListTabs } from "@/components/ListTabs";
 import { FilterFold } from "@/components/FilterFold";
 import { CopyProject } from "@/components/CopyProject";
+import { EmptyList } from "@/components/EmptyList";
 import { AnyNote } from "@/components/AnyNote";
 import { ActionForm } from "@/components/ActionForm";
 import { snapshot } from "@/lib/db";
@@ -95,10 +96,9 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   if (page > lastPage) redirect("/projects" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error }));
   const back = "/projects" + qs({ ...params, page });
   const mgmt = isMgmt(me);
-  const filtered = Object.entries(f).some(([k, v]) => v && !(k === "gyear" && v === "all"));
   const clientNames = [...new Set(clients.map((c) => c.partner_name ?? "").filter(Boolean))];
 
-  const none = turn && f.gyear === "all" && Object.entries(f).every(([k, v]) => !v || k === "gyear" || k === "awaitsMe") ? "현재 내 결재 차례인 프로젝트가 없습니다." : filtered ? f.gyear === "all" ? "검색 조건에 맞는 프로젝트가 없습니다. 조건을 바꾸거나 「초기화」를 눌러 보세요." : "검색 조건에 맞는 프로젝트가 없습니다. 연도를 「전체」로 바꾸거나 「초기화」를 눌러 보세요." : "등록된 프로젝트가 없습니다. 「프로젝트 등록」으로 시작하세요.";
+  const none = <EmptyList what="프로젝트" base="/projects" params={params} yearKey="gyear" first={first} turn={turn} />;
 
   return (
     <div className="m-page">

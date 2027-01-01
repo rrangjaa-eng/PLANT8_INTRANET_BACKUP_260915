@@ -304,6 +304,8 @@ td .btn.primary:not(:where(.row-save)) { background: var(--act-soft); box-shadow
 .btn.btn:is(:disabled, [aria-disabled="true"]) { background: var(--off-bg); border-color: transparent; box-shadow: none; filter: none; color: var(--off-fg); cursor: not-allowed; }
 .btn.small { padding: var(--pad-btn-s); font-size: var(--f-body); line-height: var(--l18); min-width: 44px; }
 .row-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+/* 0건일 때 안내 밑의 단추(EmptyList) */
+.empty-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
 /* 표 칸에 붙으면 flex가 칸 테두리를 깨므로 칸은 그대로 두고 안쪽만 나란히(좁으면 아래로) */
 td.row-actions { display: table-cell; }
 td.row-actions > * { display: inline-block; margin: 1px 4px 1px 0; vertical-align: middle; } /* 테두리와 그림자가 있는 단추끼리 붙어 보이지 않는 가장 좁은 사이 */
