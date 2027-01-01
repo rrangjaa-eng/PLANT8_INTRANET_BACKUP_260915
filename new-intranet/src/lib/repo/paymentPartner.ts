@@ -39,6 +39,9 @@ export function payPartnerIs(company: string, a = "A."): Cond {
   return anyOf([same(`${a}com_name`), linked(a, same("PP.company"))]);
 }
 
+/** 표로 붙여 세는 꼴: 지금 업체명은 PP.company 다. A: 페이먼트 표 (payments.paymentCounts) */
+export const PAY_PARTNER_JOIN = `LEFT JOIN app_payment_partner XP ON XP.pay_num = A.num AND ${freshSql("XP", "A")} LEFT JOIN fone_partners PP ON PP.num = XP.partner_num`;
+
 /** 이 업체명의 등록 가운데 페이먼트를 번호로 이어 둔 것이 있는 이름의 등록 번호들 (masters.partnersInUse) */
 export async function linkedNames(companies: string[], db: Db = pool()): Promise<Set<number>> {
   const names = [...new Set(companies.map(teamName).filter(Boolean))];

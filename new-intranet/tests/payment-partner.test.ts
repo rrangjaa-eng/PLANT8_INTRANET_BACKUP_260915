@@ -10,6 +10,8 @@ import { verOf } from "@/lib/ver";
 import { accountMismatch, partnersByCompany, savePartnerAccount } from "@/lib/repo/accounts";
 import { deletePartner, getPartner, PARTNER_VER, partnerPayCount, partnersInUse, updatePartner } from "@/lib/repo/masters";
 import { companyNowOf, linkPaymentPartners, payPartnerIs, payPartnerLike, savePaymentPartner } from "@/lib/repo/paymentPartner";
+import { listPayments, paymentCounts } from "@/lib/repo/payments";
+import type { Member } from "@/lib/roles";
 import type { Cond } from "@/lib/sort";
 
 let up = false, pro = 0, seq = 0;
@@ -71,6 +73,22 @@ describe("업체명을 바꾼 뒤", () => {
     // 계좌가 정말 다르면 그대로 알린다
     await rename(p, b, "110-999-999999");
     expect(await differs(n, a)).toBe("differs");
+  });
+  it("목록의 업체명 칸·찾는 말과 업체 등록의 건수가 번호로 찾는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const a = co("가"), b = co("나"), p = await partner(a), n = await pay(a);
+    await rename(p, b);
+    const boss = { neo_no: 0, neo_id: "zq", neo_name: "x", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1, neo_mail: null } as Member;
+    const nums = async (f: object) => (await listPayments({ gyear: "all", ...f } as never, boss, 0, 50)).list.map((x) => x.num);
+    for (const name of [a, b]) for (const f of [{ partner: name }, { any: name }, { company: name }]) expect(await nums(f)).toEqual([n]);
+    const count = await paymentCounts([a, b, co("없음")], boss);
+    expect([count(a), count(b), count(TAG)]).toEqual([1, 1, 0]);
+    // 승인 완료 · 지급예정일 없음
+    expect(await nums({ partner: b, confirm: "U" })).toEqual([]);
+    await exec("UPDATE QUOTATION_PAYMENT SET REQ_MANAGER = 'Y', REQ_ADMIN = 'Y', REQ_CEO = 'Y' WHERE num = ?", [n]);
+    expect(await nums({ partner: b, confirm: "U" })).toEqual([n]);
+    await exec("INSERT INTO app_payment_due (pay_num, due_date, updated_by, updated_at) VALUES (?, '2099-01-01', 'x', '2026-12-28 09:00:00')", [n]);
+    expect(await nums({ partner: b, confirm: "U" })).toEqual([]);
   });
   it("같은 이름의 다른 등록이 남으면 어느 쪽인지 정할 수 없는 페이먼트는 잇지 않는다", async (ctx) => {
     if (!up) return ctx.skip();

@@ -19,6 +19,7 @@ import { getMemberById, holdMembersInOrder, personNames } from "./members";
 import { lockProject, lockSeenProject, logApproval, NOT_SEEN, toFilterOptions, type FilterOptions, type Project } from "./projects";
 import { yearSql } from "./extraTables";
 import { saveDue } from "./paymentDue";
+import { PAY_PARTNER_JOIN, payPartnerIs, payPartnerLike } from "./paymentPartner";
 import { decideDue, type DueAsk } from "../payDue";
 import { taxCalcBy, taxCalcChanged, type TaxRule } from "../taxFormula";
 import { checkSeen } from "../fresh";
@@ -307,10 +308,13 @@ function where(f: PaymentFilter, m: Member) {
   // 국·팀: 권한과 같은 식으로 견준다(국은 팀에서 계산, 옛 「경영관리」·앞 빈칸 붙은 팀도 같은 팀)
   for (const x of [f.team ? deptIsSql("B.subteam", f.team) : null, f.subteam ? subteamIsSql("B.subteam", f.subteam) : null])
     if (x) (w.push(x.sql), p.push(...x.params));
-  // 업체명이 똑같은 것만(업체 등록의 건수에서 온다)
-  if (f.company) (w.push(`${teamNameSql("A.com_name")} = ?`), p.push(teamName(f.company)));
+  // 이 업체의 것만(업체 등록의 건수에서 온다): 적힌 이름이나, 이어 둔 업체의 지금 이름이 같다
+  if (f.company) {
+    const x = payPartnerIs(f.company);
+    w.push(x.sql), p.push(...x.params);
+  }
   // 칸마다 찾는 조건. 검색 칸과 「찾는 말」(any)이 같은 것을 쓴다
-  const partnerIs = (v: string) => looseIs("A.com_name", v);
+  const partnerIs = (v: string) => payPartnerLike(v);
   const projectIs = (v: string) => looseIs("B.project_name", v);
   const moneyIs = (v: string | undefined) => amountIs(sqlMoney("A.pay_money"), v);
   // P.NO 칸에 "P.NO 2160"·"#2160"처럼 적어도 숫자만 뽑아 찾는다
@@ -366,6 +370,8 @@ function where(f: PaymentFilter, m: Member) {
   if (f.mine && f.confirm === "Y" && !isCeo(m)) w.push("1=0");
   // 대표 승인 끝·반려·요청 전: 목록 결재 칸과 같은 단계 판단(rules.ts paymentStage)
   else if (f.confirm === "D") w.push(stage.done);
+  // 승인 완료 · 지급예정일 없음. 너무 오래된 것은 「끝나지 않음」과 같은 기준으로 뺀다(unfinishedSql)
+  else if (f.confirm === "U") (w.push(`${stage.done} AND NOT EXISTS (SELECT 1 FROM app_payment_due DU4 WHERE DU4.pay_num = A.num) AND ${unfinishedSql()}`), p.push(...unfinishedParams()));
   else if (f.confirm === "R") w.push(stage.rejected);
   else if (f.confirm === "O") w.push(stage.open);
   else if (f.confirm === "N") w.push(stage.notRequested);
@@ -539,10 +545,10 @@ export async function paymentCounts(companies: string[], m: Member): Promise<(co
   if (names.length) {
     const w = where({}, m);
     // 같은 이름인지는 DB 가 정한다(Café·Cafe 처럼 DB 만 같다고 보는 이름이 있어, 묶은 뒤 화면 쪽에서 다시 찾으면 0건이 된다)
-    const same = `${teamNameSql("A.com_name")} = ?`;
+    const same = `(${teamNameSql("A.com_name")} = ? OR COALESCE(${teamNameSql("PP.company")} = ?, 0))`, marks = names.map(() => "?").join(",");
     const r = await one<Record<string, number>>(
-      `SELECT ${names.map((_, i) => `SUM(${same}) n${i}`).join(", ")} FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num
-       WHERE ${w.sql} AND ${teamNameSql("A.com_name")} IN (${names.map(() => "?").join(",")})`, [...names, ...w.params, ...names]);
+      `SELECT ${names.map((_, i) => `SUM(${same}) n${i}`).join(", ")} FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num ${PAY_PARTNER_JOIN}
+       WHERE ${w.sql} AND (${teamNameSql("A.com_name")} IN (${marks}) OR ${teamNameSql("PP.company")} IN (${marks}))`, [...names.flatMap((n) => [n, n]), ...w.params, ...names, ...names]);
     names.forEach((n, i) => got.set(n, Number(r?.[`n${i}`] ?? 0)));
   }
   return (c) => got.get(key(c)) ?? 0;
