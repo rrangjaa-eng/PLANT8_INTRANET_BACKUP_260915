@@ -65,17 +65,17 @@ const WARN_REASONS = new Set<string>([REASON_UNEXPLAINED, REASON_ADVANCE_MISSING
 const diffCls = (n: number | null) => (n ? (n < 0 ? "n minus" : "n plus") : "n");
 const amt = (n: number | null) => (n === null ? "" : won(Number(n)));
 
-/** 합계 줄 (화면·A4 출력이 같이 쓴다). 회계 원장 칸이 빈 줄은 그 칸 합계에서 빠지므로 몇 건인지 적는다 */
 /**
  * 대조표 화면의 인쇄 쪽 설정: A4 가로. 이 화면이 열려 있을 때만 문서에 들어가므로 이름 붙은 쪽(@page 이름)이 필요 없다.
  * 쪽 크기 지정을 모르는 브라우저는 세로로 찍고, 그때는 globals.css 「세로로 찍힐 때」 규칙이 칸을 맞춘다.
  */
 const LEDGER_PAGE = "@media print { @page { size: A4 landscape; margin: 12mm; } }";
 
+/** 합계 줄 (화면·A4 출력이 같이 쓴다). 회계 원장 칸이 빈 줄은 합계에서 빠지므로 몇 건, 얼마인지 적는다 */
 function TotalRow({ t, print }: { t: LedgerTotals; print: boolean }) {
   // 출력 양식은 줄과 같이 색 없이 (화면만 +·− 색)
   const diff = (n: number) => (print ? "n" : diffCls(n));
-  const blank = [t.salesBlank ? `매출 빈 칸 ${t.salesBlank}건` : "", t.costBlank ? `비용 빈 칸 ${t.costBlank}건` : ""].filter(Boolean).join(" · ");
+  const blank = [t.salesBlank ? `매출 빈 칸 ${t.salesBlank}건(${won(t.salesBlankSys)}원)` : "", t.costBlank ? `비용 빈 칸 ${t.costBlank}건(${won(t.costBlankSys)}원)` : ""].filter(Boolean).join(" · ");
   return (
     <tfoot>
       <tr className="total">

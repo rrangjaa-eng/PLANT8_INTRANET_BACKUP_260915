@@ -23,17 +23,25 @@ describe("ledgerTotals: 합계 = 줄 합", () => {
   const t = ledgerTotals(lines);
   const sum = (f: (l: (typeof lines)[number]) => number) => lines.reduce((s, l) => s + f(l), 0);
 
-  it("칸마다 그 칸에 보이는 값의 합", () => {
+  it("칸마다 회계 원장을 입력한 줄에 보이는 값의 합. 빈 칸인 줄은 인트라넷 금액도 빼고, 뺀 금액을 따로 돌려준다", () => {
     expect(t.count).toBe(4);
-    expect(t.sysSales).toBe(sum((l) => l.c.sysSales));
-    expect(t.sysCost).toBe(sum((l) => l.c.sysCost));
+    expect(t.sysSales).toBe(sum((l) => (l.sales === null ? 0 : l.c.sysSales)));
+    expect(t.sysCost).toBe(sum((l) => (l.cost === null ? 0 : l.c.sysCost)));
+    expect(t.sysSales + t.salesBlankSys).toBe(sum((l) => l.c.sysSales));
+    expect(t.sysCost + t.costBlankSys).toBe(sum((l) => l.c.sysCost));
     expect(t.sales).toBe(sum((l) => l.sales ?? 0));
     expect(t.cost).toBe(sum((l) => l.cost ?? 0));
     expect(t.salesDiff).toBe(sum((l) => l.c.salesDiff ?? 0));
     expect(t.costDiff).toBe(sum((l) => l.c.costDiff ?? 0));
   });
-  it("실제 숫자: 시스템 매출 17,600,000 · 원장 13,200,000 · 차이 −3,300,000(빈 칸 1건 뺌)", () => {
-    expect(t).toMatchObject({ sysSales: 17_600_000, sales: 13_200_000, salesDiff: -3_300_000, salesBlank: 1, sysCost: 11_900_000, cost: 11_450_000, costDiff: -450_000, costBlank: 1 });
+  it("늘 원장 − 인트라넷 = 차이", () => {
+    expect(t.sales - t.sysSales).toBe(t.salesDiff);
+    expect(t.cost - t.sysCost).toBe(t.costDiff);
+    const one = ledgerTotals([line({ projYear: 2026, invoices: [], execute: 9_600_679, sales: 0, cost: null })]);
+    expect(one).toMatchObject({ sysCost: 0, cost: 0, costDiff: 0, costBlank: 1, costBlankSys: 9_600_679 });
+  });
+  it("실제 숫자: 시스템 매출 16,500,000 · 원장 13,200,000 · 차이 −3,300,000(빈 칸 1건 1,100,000원 뺌)", () => {
+    expect(t).toMatchObject({ sysSales: 16_500_000, sales: 13_200_000, salesDiff: -3_300_000, salesBlank: 1, salesBlankSys: 1_100_000, sysCost: 11_900_000, cost: 11_450_000, costDiff: -450_000, costBlank: 1 });
   });
   it("DB가 금액을 글자로 돌려줘도 같은 합", () => {
     expect(ledgerTotals(lines.map((l) => ({ ...l, sales: l.sales === null ? null : String(l.sales), cost: l.cost === null ? null : String(l.cost) })))).toEqual(t);
@@ -46,5 +54,8 @@ describe("화면 표와 A4 출력이 같은 합계 줄을 쓴다", () => {
   it("합계는 ledgerTotals 한 번, 합계 줄 부품은 두 표에", () => {
     expect(page.match(/ledgerTotals\(/g)?.length).toBe(1);
     expect(page.match(/<TotalRow /g)?.length).toBe(2);
+    // 뺀 건수 옆에 뺀 금액도 적는다
+    expect(page).toContain("`비용 빈 칸 ${t.costBlank}건(${won(t.costBlankSys)}원)`");
+    expect(page).toContain("`매출 빈 칸 ${t.salesBlank}건(${won(t.salesBlankSys)}원)`");
   });
 });
