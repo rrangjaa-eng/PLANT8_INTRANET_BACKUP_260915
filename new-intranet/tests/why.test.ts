@@ -15,7 +15,7 @@ const ALLOW: [RegExp, string][] = [
   [/title=\{p\.writeid \?\? undefined\}/, "등록자 아이디(이름이 보인다)"],
   [/title=\{rule\.formula\}/, "세액 계산식(금액이 보인다)"],
   [/className="who" title=\{who\}/, "로그인한 사람(PC 는 글자 그대로 보이고, 휴대폰은 「전체」 메뉴 맨 위에 보인다)"],
-  [/className="line-grip"[^>]*title="끌어서 순서를 바꿉니다"/, "끄는 손잡이 이름(마우스를 쓰는 PC 에만 나온다. 휴대폰·태블릿·키보드는 ▲▼ 를 쓴다)"],
+  [/className="line-grip"[^>]*title="끌어서 순서를 바꿉니다 \(키보드는 Alt\+↑·↓\)"/, "끄는 손잡이 이름(마우스를 쓰는 PC 에만 나온다. 휴대폰·태블릿은 ▲▼ 를 쓴다)"],
   [/className="h" title=\{o\.name\}/, "말줄임된 공휴일 이름 전체"],
   [/className="one-line" title=\{c\.event_tit\}/, "말줄임된 행사명 전체(좁은 화면과 휴대폰은 줄이지 않는다)"],
   [/className="sub pay-memo" title=\{memo\}/, "말줄임된 세부사항 전체(요청서를 열면 다 보인다)"],

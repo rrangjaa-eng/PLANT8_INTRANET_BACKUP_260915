@@ -14,7 +14,7 @@ import { eventEndIso, kstTodayIso, nextDayIso, showDate, toIso } from "./dates";
 export { toInt };
 
 /**
- * 수량·일수 칸을 비웠을 때의 뜻: 1로 본다. 입력 칸 미리보기(AmountFields·LineCells·NewLineRows)와 서버 저장(lineActions)이 모두 이 함수로 읽는다.
+ * 수량·일수 칸을 비웠을 때의 뜻: 1로 본다. 입력 칸 미리보기(EntryCells)와 서버 저장(lineActions)이 모두 이 함수로 읽는다.
  * (예전엔 미리보기는 0원, 새 줄 저장은 1, 표에서 고친 줄 저장은 0으로 서로 달랐다.)
  */
 export const countInput = (v: unknown): unknown => (v === null || v === undefined || String(v).trim() === "" ? "1" : v);
@@ -34,7 +34,7 @@ export function lineAmounts(input: { price: unknown; qty: unknown; days: unknown
 /** 미리보기 칸 하나: 빈칸은 그대로(countInput 이 1로 본다), 읽을 수 없는 글자는 0 (저장은 서버가 막는다) */
 const previewCell = (s: string, neg = false) => (s.trim() === "" ? "" : typedAmount(s, neg) || 0);
 /**
- * 입력 칸 미리보기(AmountFields·LineCells·NewLineRows): 견적가·차익. 계산은 서버 저장과 같은 lineAmounts 하나(수량·일수를 비우면 1로 본다).
+ * 입력 칸 미리보기(EntryCells): 견적가·차익. 계산은 서버 저장과 같은 lineAmounts 하나(수량·일수를 비우면 1로 본다).
  * 단가·실행가는 마이너스를 받는다. 시험: tests/money-pairs.test.ts
  */
 export const previewAmounts = (v: { price: string; qty: string; days: string; execute?: string }) =>

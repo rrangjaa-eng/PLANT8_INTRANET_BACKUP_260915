@@ -169,7 +169,7 @@ describe("다시 채우기 — 코드 검사", () => {
     expect(src("src/app/(app)/payments/actions.ts")).not.toMatch(/withMsg\([^;]*LINES_CHANGED|instanceof LinesChanged/);
   });
   it("쥔 값을 고르는 칸은 목록에서 빠진 값도 선택지로 둔다(GoneOption): 첫 선택지가 말없이 저장되지 않게", () => {
-    for (const f of ["LineCells", "NewLineRows", "CategoryPicker", "ReasonPick", "TaxMoney", "ProjectPairs"]) expect(src(`src/components/${f}.tsx`), f).toMatch(/<GoneOption /);
+    for (const f of ["EntryCells", "CategoryPicker", "ReasonPick", "TaxMoney", "ProjectPairs"]) expect(src(`src/components/${f}.tsx`), f).toMatch(/<GoneOption /);
   });
 });
 

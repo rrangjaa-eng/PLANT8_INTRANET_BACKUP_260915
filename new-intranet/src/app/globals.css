@@ -648,7 +648,7 @@ input:where(:not([type=checkbox], [type=radio])):is([disabled], [readonly]) { ba
 .entry-tbl td, table.entry td { padding: 3px; }
 .entry-tbl td input, table.entry td input { width: 100%; }
 .entry-tbl td.pick select, .entry-tbl td.pick input { width: 100%; display: block; }
-.entry-tbl td.pick input { margin-top: 2px; }
+.entry-tbl td.pick .pick-box + input { margin-top: 2px; } /* 「기타」 대분류의 이름 칸 */
 /* 견적서 두 표(균형-15): 칸 폭은 QuoteCols 한 곳이 정하고 두 표가 같은 폭·같은 시작점으로 그린다.
    입력 표를 테두리 상자(.panel) 안에 두면 상자 안쪽 여백만큼 시작점이 어긋나 상자 없이 둔다 */
 @media screen and (min-width: 761px) { table.quote-tbl { table-layout: fixed; } .quote-tbl td :is(input, select) { min-width: 0; } }
@@ -1517,7 +1517,7 @@ td.n.plus { color: var(--ok-text); }
 /* 실행가 화면의 아래 자리(RowToasts): 결과 안내와 선택 합계를 한 자리에 세로로 쌓는다. 화면에서는 아래에 붙어 다니고(sticky) 문서 안에 자리를 차지하므로,
    끝까지 내리면 그 아래 단추 줄이 가려지지 않는다. 예전엔 저마다 화면 아래에 고정해 서로 가리고 마지막 단추를 덮었다 */
 .line-dock { position: sticky; bottom: 0; z-index: var(--z-pop); display: flex; flex-direction: column; gap: 6px; }
-.line-dock:has(> .pick-sum, .row-toast) { padding: 6px 0; }
+.line-dock:has(> .pick-sum, > .dock-save, .row-toast) { padding: 6px 0; }
 .line-dock .row-toast { display: flex; align-items: flex-start; width: fit-content; max-width: min(640px, 100%); margin: 0 auto; }
 .line-dock .row-toast > span { min-width: 0; }
 .row-toast-note { display: block; font-weight: 700; }
@@ -1597,8 +1597,13 @@ html { scroll-padding-bottom: calc((var(--dock-h, 0px) + var(--toast-h, 0px)) * 
 @media screen { .lines-tbl tr:has(> .row-actions > [data-unsaved]) > td:first-child { box-shadow: inset 3px 0 var(--accent); } }
 /* 휴대폰은 카드 한 장의 왼쪽에 긋는다 */
 @media screen and (max-width: 760px) { .lines-tbl tbody tr:has(> .row-actions > [data-unsaved]) { box-shadow: inset 3px 0 var(--accent), var(--sh-box); } .lines-tbl tr:has(> .row-actions > [data-unsaved]) > td:first-child { box-shadow: none; } }
+.lines-bar > .seat { visibility: hidden; } /* 저장할 것이 있는 동안 단추는 화면 아래 자리(.dock-save)에 있다. 자리는 남긴다: 없애면 옆 단추가 움직인다 */
+.dock-save > .btn { min-width: 9.5em; box-shadow: var(--sh-pop); }
+.request-bar { border: 0; margin: 0; padding: 0; gap: 8px; }
 .lines-bar > .btn.primary.bulk-save { min-width: 9.5em; } /* 「일괄 저장 100건」이 들어가는 폭: 건수가 붙어도 옆 단추가 움직이지 않는다 */
-@media screen and (max-width: 760px) { .main .lines-bar > .btn.primary.bulk-save { min-width: 127px; } }
+@media screen and (max-width: 760px) { .main .lines-bar > .btn.primary.bulk-save { min-width: 127px; } .dock-save > .btn { width: 100%; }
+  .lines-tbl .row-save:has(.m-only) { flex-direction: column; gap: 3px; padding-inline: 2px; line-height: 1; flex: 0 0 90px; } .lines-tbl .new-row > td.row-actions { grid-column: 1 / -1; } .row-save > .m-only { font-size: var(--f-sub); } /* 「수정 / (팀장 승인 해제)」 두 줄 */
+  .request-bar details.reject form { flex-wrap: wrap; } .request-bar details.reject form :is(.reject-what, label, label > input, label > select) { width: 100%; } }
 
 
 /* ───── 실사용에서 나온 불편 고침 ───── */
@@ -1674,8 +1679,8 @@ td small, th small { font-size: var(--f-sub); }
 @media screen and (max-width: 760px) {
   input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select, textarea { font-size: var(--f-input) !important; }
   .main input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not(.cell), .main select:not(.cell) { min-height: var(--touch-cell); }
-  :is(.entry-tbl, table.entry) td input:where(:not([type=checkbox], [type=radio])) { height: var(--touch-cell); }
-  .lines-tbl input.cell.in, .lines-tbl td.pick select.cell.in { height: var(--touch); } /* 카드가 되어 옆으로 미는 표가 아니다 */
+  .lines-tbl, .entry-tbl { --touch-cell: var(--touch); } /* 항목마다 카드 한 장이라 옆으로 미는 표처럼 낮출 까닭이 없다 */
+  .lines-tbl input.cell.in, :is(.entry-tbl, table.entry) td input:where(:not([type=checkbox], [type=radio])), .lines-tbl td.pick select.cell.in { height: var(--touch-cell); }
   .lines-tbl td input[type=checkbox] { width: 20px; height: 20px; }
   .lines-tbl .adjust-pick, .lines-filter label.inline { min-height: var(--touch); }
   .tbl-wrap:not(.m-cards) td .del { min-width: var(--touch-cell); min-height: var(--touch-cell); justify-content: center; }
@@ -1751,7 +1756,7 @@ tr.picked { background: var(--pick); }
 @media screen and (min-width: 761px) { .lines-tbl .adjust-remark { container: adjust / inline-size; } }
 @container adjust (width < 150px) { .lines-tbl .adjust-remark > .adjust-pick { position: relative; z-index: var(--z-cell); } .lines-tbl .adjust-remark > .adjust-pick + input.cell.in:focus:not(:has(~ .clash-note)) { position: absolute; top: 50%; left: -88px; right: 0; width: auto; padding-right: calc(100% + 2px); transform: translateY(-50%); } .lines-tbl .adjust-remark > .adjust-pick + input.cell.in:has(~ .clash-note) { flex: 1 0 100%; } .lines-tbl .adjust-remark > .clash-note { min-width: 0; } .lines-tbl .adjust-remark > .clash-note .btn { margin-left: 0; } }
 .lines-tbl .adjust-pick { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; font-size: var(--f-body); }
-.lines-tbl input.cell.in.need { border-color: var(--bad-text); background: var(--bad-soft); }
+.lines-tbl .cell.in.need:is(input, select), .entry-tbl td .need { border-color: var(--bad-text); background-color: var(--bad-soft); }
 .adjust-tag { display: inline-block; padding: 1px 8px; border: 1px solid var(--btn-line); background: var(--tag); color: var(--warn); font-size: var(--f-body); white-space: nowrap; }
 /* 전환 뒤 예전 인트라넷 입력 안내: 문단과 같은 위아래 여백(안에 「확인함」 양식이 있어 p 대신 div) */
 .old-input{margin:1em 0}
@@ -2707,12 +2712,12 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .box > .joined { padding: 10px 6px; }
   .joined > .crumbbar { padding: 0 10px; margin-bottom: 6px; }
   .joined .lines-tbl { background: none; }
-  .box:has(> .joined) > :is(div:empty, form:not(:has(> :not([type=hidden]))), .line-dock:not(:has(> .pick-sum, .row-toast))) { margin-bottom: -10px; } /* 비어 있는 안내 자리·보이지 않는 폼이 사이(10px)를 한 번씩 더 벌리지 않게 */
+  .box:has(> .joined) > :is(div:empty, form:not(:has(> :not([type=hidden]))), .line-dock:not(:has(> .pick-sum, > .dock-save, .row-toast))) { margin-bottom: -10px; } /* 비어 있는 안내 자리·보이지 않는 폼이 사이(10px)를 한 번씩 더 벌리지 않게 */
 }
 @media screen and (min-width: 761px) and (max-width: 1300px) { .box > .joined { padding-inline: 0; } } /* 표가 옆으로 밀리지 않게 */
 @media screen and (max-width: 760px) {
   .joined { display: flex; flex-direction: column; gap: 10px; }
-  .box:has(> .joined) > :is(div:empty, form:not(:has(> :not([type=hidden]))), .line-dock:not(:has(> .pick-sum, .row-toast))) { margin-bottom: -12px; } /* PC 와 같은 까닭. 휴대폰의 사이는 12px */
+  .box:has(> .joined) > :is(div:empty, form:not(:has(> :not([type=hidden]))), .line-dock:not(:has(> .pick-sum, > .dock-save, .row-toast))) { margin-bottom: -12px; } /* PC 와 같은 까닭. 휴대폰의 사이는 12px */
   .main > .box > .lines-filter { padding: 0; }
   .lines-filter :is(select, label.inline) { flex: 1 1 auto; } /* 칸마다 폭이 달라 오른쪽 끝이 들쭉날쭉하던 것을 맞춘다 */
 }

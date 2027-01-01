@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { Reply } from "@/lib/action";
+import { saveLabel } from "@/lib/canDo";
 import { nextToast, NO_TOAST, type Toast } from "@/lib/lineNotes";
 import { asking, movedAway, staleNotice } from "./FormKeeper";
 import { useNoticeLife } from "./useNoticeLife";
@@ -68,14 +69,21 @@ export function useRowAct() {
   return { busy, run };
 }
 
-/** 「일괄 저장」 단추. 줄 하나를 저장·등록하는 동안에는 막는다: 같은 새 항목이 두 길로 두 번 등록되던 것. 저장할 항목이 없어도 막고, 있으면 그 수를 함께 적는다 */
-export function BulkSave({ form }: { form: string }) {
+/**
+ * 「일괄 저장」 단추. 줄 하나를 저장·등록하는 동안에는 막는다: 같은 새 항목이 두 길로 두 번 등록되던 것. 저장할 항목이 없어도 막고, 있으면 그 수를 함께 적는다.
+ * 저장하지 않은 항목이 있는 동안은 화면 아래 자리(dock)에 붙어 다니고, 맨 아래 단추 줄에는 빈 자리만 남긴다: 항목이 많으면 저장하러 끝까지 내려가야 했다.
+ * reopens: 저장하면 팀장 승인이 풀리는가(canDo.saveReopens)
+ */
+export function BulkSave({ form, reopens, dock }: { form: string; reopens: boolean; dock?: boolean }) {
   const busy = use((s) => s.flying > 0);
   const n = useUnsavedCount();
-  return <button className="btn primary bulk-save" type="submit" form={form} disabled={busy || !n} title="표에서 수정한 항목과 새로 입력한 항목을 모두 저장합니다">{n ? `일괄 저장 ${n}건` : "일괄 저장"}</button>;
+  const label = saveLabel(reopens, n ? `일괄 저장 ${n}건` : "일괄 저장");
+  if (dock ? !n : n) return dock ? null : <span className="btn primary bulk-save seat" aria-hidden="true">{label}</span>;
+  const btn = <button className="btn primary bulk-save" type="submit" form={form} disabled={busy || !n} title="표에서 수정한 항목과 새로 입력한 항목을 모두 저장합니다">{label}</button>;
+  return dock ? <div className="dock-save">{btn}</div> : btn;
 }
 
-/** 화면 아래 자리. reopen: 닫을 때까지 남길 안내 문장(팀장 승인을 풂). children: 선택 합계 */
+/** 화면 아래 자리. reopen: 닫을 때까지 남길 안내 문장(팀장 승인을 풂). children: 「일괄 저장」과 선택 합계 */
 export function RowToasts({ reopen, children }: { reopen: string; children?: React.ReactNode }) {
   const toast = use((s) => s.toast);
   const dock = useRef<HTMLDivElement>(null);

@@ -8,7 +8,8 @@ import { projectFor } from "@/lib/guards";
 import { idOf, qs, rowName, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { adjustOnlyAdd, adjustPicked, canEditProject, canFixCompany, gainCls, moneyCls, groupPickProblem, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineTone, lineEditable, lineStateOf, lineTotals, lockedProject, PAY_COMPANY_MAX, projectLocked, rateText } from "@/lib/rules";
+import { adjustOnlyAdd, adjustPicked, canEditProject, canFixCompany, gainCls, moneyCls, groupPickProblem, isCardLine, LINE_STATUS, lineBenefit, lineTone, lineEditable, lineStateOf, lineTotals, lockedProject, PAY_COMPANY_MAX, projectLocked } from "@/lib/rules";
+import { payTodo, saveReopens } from "@/lib/canDo";
 import { LINE_DELETE_VER, LINE_SORT, LINE_VER, lineTitles, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortHead, SortTh, type SortCtx } from "@/components/SortTh";
 import { ListCols } from "@/components/ListCols";
@@ -24,7 +25,9 @@ import { offWhy } from "@/lib/repo/lineLock";
 import { LastEdit } from "@/components/LastEdit";
 import { CarryNote } from "@/components/CarryNote";
 import { AddRowButton, NewLineRows } from "@/components/NewLineRows";
-import { CompanyFix, LineBody, LineCates, LineCells, LineRow, WhenShown } from "@/components/LineCells";
+import { LineCates } from "@/components/EntryCells";
+import { CompanyFix, LineBody, LineCells, LineRow, WhenShown } from "@/components/LineCells";
+import { LineTotal } from "@/components/LineTotal";
 import { fixCompany, removeLine, saveLinesBulk } from "../../lineActions";
 import { cardDeleteAsk } from "@/lib/cardKinds";
 import { DelButton } from "@/components/DelButton";
@@ -37,6 +40,10 @@ import { PickSum } from "@/components/PickSum";
 import { LineMove } from "@/components/LineOrder";
 import { BulkSave, RowToasts } from "@/components/RowToasts";
 import { REOPEN_NOTE } from "@/lib/repo/projects";
+import { requestInfo } from "@/lib/repo/returned";
+import { RequestBar, ReturnedNote } from "@/components/RequestBar";
+import { getSettings } from "@/lib/settings";
+import type { Settings } from "@/lib/settingsRules";
 import { PartnerNames, UnknownPartners } from "@/components/PartnerNames";
 import { lineAnchor } from "@/lib/lineAnchor";
 import { Download } from "@/components/Download";
@@ -55,13 +62,15 @@ export default async function LinesPage(props: {
   const me = await requireUser();
   const { id } = await props.params;
   const q = sp(await props.searchParams);
-  return snapshot(() => linesView(me, idOf(id), q)); // 읽는 것 전부를 한 시점으로(재-26)
+  const st = await getSettings();
+  return snapshot(() => linesView(me, idOf(id), q, st)); // 읽는 것 전부를 한 시점으로(재-26). 설정은 몇 초 묵은 값을 나눠 쓰므로 먼저 읽는다
 }
 
-async function linesView(me: Member, id: number, q: Record<string, string>) {
+async function linesView(me: Member, id: number, q: Record<string, string>, st: Settings) {
   const p = await projectFor(me, id);
+  const request = await requestInfo(me, p);
   const f = { cate1: q.cate1?.trim(), cate2: q.cate2?.trim(), company: q.company };
-  // 「안 올린 것만」: 아직 페이먼트로 올리지 않은 항목(상태 「페이먼트등록」). 조정·법인카드 항목은 올리는 항목이 아니라 빠진다
+  // 「안 올린 것만」: 목록의 미등록 건수와 같은 항목(canDo.payTodo). 조정·법인카드 항목과 실행가가 0인 항목은 빠진다
   const todo = q.todo === "1";
   const sort = parseSort(q, LINE_SORT);
   const named = !!(f.cate1 || f.cate2 || f.company);
@@ -78,7 +87,7 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
   const payOf = payByLine(payments);
   const payFor = (l: { num: number }) => payOf.get(l.num) ?? null;
   const isTodo = (l: (typeof all)[number]) => !isCardLine(l) && lineStateOf(l, payFor(l)) === LINE_STATUS.registered;
-  const fits = (l: (typeof all)[number]) => (!match || match.has(l.num)) && (!todo || isTodo(l));
+  const fits = (l: (typeof all)[number]) => (!match || match.has(l.num)) && (!todo || payTodo(l, payFor(l)));
   const lines = all.filter(fits);
   /** 표에서 몇 번째 줄인가: 같은 분류의 줄이 여럿이어도 단추·칸 이름으로 구분된다 */
   const rowNo = (num: number) => {
@@ -117,8 +126,9 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
   const filtered = named || todo;
   // 순서 바꾸기는 모든 항목이 제 차례로 보일 때만(골라 보거나 정렬한 표에서는 「한 칸 위」가 무엇인지 알 수 없다)
   const canOrder = !locked && !sort && !filtered;
-  const t = lineTotals(lines);
-  const sum = { e: t.expect, x: t.execute };
+  const sum = lineTotals(lines);
+  // 저장하면 팀장 승인이 풀리는 동안은 저장 단추에 그렇게 적는다
+  const reopens = saveReopens(p);
   // 옛 이름에 붙은 앞뒤 빈칸은 떼고(거르기도 그렇게 견준다), 지금 고른 이름은 그 분류의 항목이 다 바뀌어 없어져도 목록에 남긴다
   const names = (list: (string | null | undefined)[]) => [...new Set(list.map((n) => (n ?? "").trim()).filter(Boolean))];
   const cate1Names = names([...used.map((u) => u.cate1_name), f.cate1]);
@@ -146,6 +156,7 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
       </FilterFold>
 
       <Flash q={q} />
+      <ReturnedNote r={request} />
       {/* 스스로 DB 를 읽는 부품은 여기서 불러 같은 시점으로 읽는다(부품으로 두면 화면을 돌려준 뒤에 따로 읽는다, 삼-04) */}
       {await SyncDropNote({ refs: [{ tbl: "fone_project", pk: p.pro_num, what: "이 프로젝트", ...projectDropFix({ can: canEditProject(me, p), here: false, invoice: isMgmt(me) }) }, ...[...lineTitles(all)].map(([pk, t]) => ({ tbl: "QUOTATION_LINE", pk, what: `견적 항목 [${t}]${match && !match.has(pk) ? "(검색 조건 밖)" : ""}`, fix: fixOf.get(pk) ?? "" }))] })}
       {await CarryNote({ p })}
@@ -234,11 +245,13 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
                         qty={l.quo_soo}
                         days={l.quo_day}
                         execute={l.quo_execute}
+                        expect={l.quo_expect}
                         company={l.quo_company ?? ""}
                         remark={l.quo_remark ?? ""}
                         adjust={adjustPicked(l)}
                         canAdjust={open || adjust}
                         out={out}
+                        reopens={reopens}
                       >
                         {rowBtns}
                       </LineCells>
@@ -294,13 +307,10 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
                   {filtered ? <EmptyActs text="맞는 항목이 없습니다." acts={[["초기화", base + qs(sortParams(sort))]]} /> : locked ? "등록된 항목이 없습니다." : "등록된 항목이 없습니다. 「항목 추가」를 눌러 등록하세요."}
                 </td></tr>
               )}
-              {canAdd && <NewLineRows form="bulk" pro={p.pro_num} adjustOnly={adjustOnly} />}
+              {canAdd && <NewLineRows form="bulk" pro={p.pro_num} adjustOnly={adjustOnly} reopens={reopens} />}
             </LineBody>
             <tfoot>
-              <tr className="total">
-                <td colSpan={6} className="m-title">합계{filtered ? " (검색된 항목만)" : ""}</td><td className={`n ${moneyCls(sum.e, sum.x) ?? ""}`} data-l="견적가">{won(sum.e)}</td><td className="n" data-l="실행가">{won(sum.x)}</td><td className="n" data-l="매출이익">{won(sum.e - sum.x)}</td>
-                <td colSpan={4} className={isLoss(sum.e, sum.x) ? "loss" : undefined}>수익률 {rateText(sum.e, sum.x)}</td>
-              </tr>
+              <LineTotal expect={sum.expect} execute={sum.execute} note={filtered ? " (검색된 항목만)" : ""} />
             </tfoot>
           </table>
         </div>
@@ -325,10 +335,11 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
       {/* 아래 버튼 줄(균형-12): 왼쪽은 이 화면에서 하는 일(저장·줄 추가·묶기, 주 버튼), 오른쪽은 다른 화면으로 가는 버튼.
           예전엔 8개가 회색·남색 섞여 한 줄로 뒤섞여 있었다 */}
       <RowToasts reopen={REOPEN_NOTE}>
+        {(anyEditable || canAdd) && <BulkSave form="bulk" reopens={reopens} dock />}
         <PickSum formId="group" rev={lines.filter(canPick).map((l) => `${l.num}:${l.quo_execute}:${l.quo_company}`).join()} />
       </RowToasts>
       <div className="btnbar lines-bar" id="lines-end">
-        {(anyEditable || canAdd) && <BulkSave form="bulk" />}
+        {(anyEditable || canAdd) && <BulkSave form="bulk" reopens={reopens} />}
         {/* 고른 항목이 없을 때의 자리: 항목을 고르면 아래 자리(PickSum)의 같은 단추로 누른다 */}
         <button className="btn primary group-go" type="submit" form="group" disabled title="체크한 항목을 한 페이먼트로 묶습니다">그룹페이먼트</button>
         {canAdd && <AddRowButton form="bulk">{adjustOnly ? "조정 항목 추가" : "항목 추가"}</AddRowButton>}
@@ -340,6 +351,7 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
           <Link className="btn" href={`/cards?event_num=${p.pro_num}`}>등록된 법인카드</Link>
         </div>
       </div>
+      <RequestBar r={request} p={p} back={back} reasons={st.rejectReasons} />
 
       {all.filter((l) => lineEditable(l, p, null) && !payOf.has(l.num)).map((l) => (
         <ActionForm key={l.num} id={`del-${l.num}`} ver={verOf(l, LINE_DELETE_VER)} action={removeLine} hidden data-nokeep data-drops={`line:${l.num}`}>

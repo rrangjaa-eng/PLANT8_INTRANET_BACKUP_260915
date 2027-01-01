@@ -1,41 +1,26 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ClashNote } from "./ClashNote";
-import { useKeepGroup, useKeptValue, useSettled } from "./keepGroup";
-import { GoneOption } from "./GoneOption";
+import { Cates, EntryCells, Printed } from "./EntryCells";
+import { gridPaste } from "./entryGrid";
+import { tellEdited, useKeepGroup, useKeptValue, useSettled } from "./keepGroup";
 import { because, leave } from "./leftOver";
-import { useRowAct } from "./RowToasts";
+import { useLineDiff } from "./LineTotal";
+import { tell as toast, useRowAct } from "./RowToasts";
 import { useUnsavedRow } from "./unsavedRows";
 import { rowsChanged } from "./rowArrival";
 import { PARTNER_LIST } from "./PartnerNames";
 import { saveLineRow } from "@/app/(app)/projects/lineActions";
+import { saveLabel } from "@/lib/canDo";
 import { fmtAmount } from "@/lib/money";
 import { rowLabel } from "@/lib/form";
-import { previewAmounts, typed as n } from "./AmountFields";
-import { AmountInput } from "./AmountInput";
-import { CATE1_ETC as ETC1, isFreeCate2 } from "@/lib/cateRules";
-import { gainCls, moneyCls } from "@/lib/rules";
-import { adjClash, cate1Of, isAdjust, KEYS, mergeRow, openClash, sameVals, takeOther, tellRow, type Clash, type Key, type Vals } from "@/lib/lineMerge";
+import { previewAmounts } from "@/lib/rules";
+import { CATE1_ETC as ETC1 } from "@/lib/cateRules";
+import { adjClash, BLANK, cate1Of, isAdjust, KEYS, mergeRow, openClash, sameVals, takeOther, tellRow, type Clash, type Key, type Vals } from "@/lib/lineMerge";
 
-
-type C1 = { cate_num: number; cate_title: string };
-type C2 = { NUM: number; CATE_NUM: string; SUBCATE_TIT: string };
-export const Cates = createContext<{ c1: C1[]; c2: C2[] }>({ c1: [], c2: [] });
-
-/** 표의 줄들이 함께 쓰는 분류 목록. 소분류 고르기 목록(datalist)은 대분류마다 하나씩만 그린다 */
-export function LineCates({ cate1, cate2, children }: { cate1: C1[]; cate2: C2[]; children: React.ReactNode }) {
-  return (
-    <Cates.Provider value={{ c1: cate1, c2: cate2 }}>
-      {cate1.map((c) => (
-        <datalist key={c.cate_num} id={`sub-${c.cate_num}`}>
-          {cate2.filter((x) => Number(x.CATE_NUM) === c.cate_num && !isFreeCate2(x.NUM)).map((x) => <option key={x.NUM} value={x.SUBCATE_TIT} />)}
-        </datalist>
-      ))}
-      {children}
-    </Cates.Provider>
-  );
-}
-
+/** 표 맨 아래에 새 항목을 더하라는 알림(NewLineRows 가 듣는다). rows: 붙여 넣은 값으로 더할 항목들, took: 그 가운데 더한 수. 없으면 빈 항목 하나 */
+export const ADD_ROW = "p8:addrow";
+export type AddRows = { rows: Vals[]; took: number };
 
 /** 이 폼의 저장이 가 있는가: 폼의 data-busy(FormKeeper·ActionForm 이 달고 뗀다)를 본다 */
 export function useFormBusy(form: string): boolean {
@@ -70,15 +55,23 @@ export function LineBody({ form, show = 0, children }: { form: string; show?: nu
   }
   const add = useCallback((num: number) => setShown((s) => new Set([...s, num])), []);
   const board = useMemo(() => ({ shown, show: add }), [shown, add]);
+  const { c1, c2 } = useContext(Cates);
+  const paste = (e: React.ClipboardEvent) => {
+    const said = gridPaste(e, c1, c2, BLANK, (rows) => {
+      const o: AddRows = { rows, took: 0 };
+      window.dispatchEvent(new CustomEvent(ADD_ROW, { detail: o }));
+      return o.took;
+    });
+    if (said === null) return;
+    tellEdited(document.getElementById(form) as HTMLFormElement | null);
+    if (said) toast({ ok: false, msg: said });
+  };
   return (
     <LineBoard.Provider value={board}>
-      <tbody inert={busy} aria-busy={busy || undefined}>{children}</tbody>
+      <tbody data-grid="" onPaste={paste} inert={busy} aria-busy={busy || undefined}>{children}</tbody>
     </LineBoard.Provider>
   );
 }
-
-/** 종이에 찍는 칸의 값. 적는 칸은 브라우저가 정한 폭을 차지하고 넘친 글자를 자르므로, 인쇄에서는 칸을 빼고(globals.css) 이 글자를 찍는다 */
-const Printed = ({ n, children }: { n?: boolean; children: string }) => <span className={n ? "printonly n" : "printonly"}>{children}</span>;
 
 /** 줄 안의 부품(LineCells)이 줄에 알리는 것. hold: 검색 조건에 맞지 않아도 보인다. lock: 줄을 저장하는 중이다 */
 const Row = createContext<{ hold: (on: boolean) => void; lock: (on: boolean) => void }>({ hold: () => {}, lock: () => {} });
@@ -110,54 +103,6 @@ export function WhenShown({ children }: { children: React.ReactNode }) {
   return useContext(Hidden) ? null : <>{children}</>;
 }
 
-/**
- * 비고 칸과 「조정」 고르기 (조정 줄: 지급 없이 합계만 바로잡는 줄). 기존 줄 표(LineCells)와 새 줄(NewLineRows)이 함께 쓴다.
- * 고르는 칸은 저장 폼에 속하되 이름이 없다: 폼에 속해야 「조정」만 바꾼 것도 적던 내용으로 안다(5차 검토 9). 보내는 것은 숨은 칸이다.
- * 실행가가 마이너스면 고르지 않아도 조정 줄이라 칸이 켜진 채 잠긴다. 조정 줄은 비고에 사유를 꼭 적는다(서버 rules.adjustReasonProblem 이 막는다).
- * 숨은 칸(prefix_adjust)이 "Y"/"" 를 늘 보내 「일괄 저장」에서 줄마다 하나씩 짝이 맞는다.
- */
-export function AdjustRemark(props: {
-  form: string; prefix: "l" | "n"; label: string; remark: string; onRemark: (s: string) => void;
-  adj: boolean; onAdj: (b: boolean) => void; negative: boolean; fixed?: boolean; can?: boolean;
-  /** 두 사람이 다르게 고친 비고, 조정 표시 (LineCells) */
-  mark?: (k: "remark" | "adj") => { "data-clash"?: string }; note?: (k: "remark") => React.ReactNode;
-}) {
-  const on = props.adj || props.negative || !!props.fixed;
-  const can = props.can !== false;
-  return (
-    <span className="adjust-remark">
-      <input type="hidden" form={props.form} name={`${props.prefix}_adjust`} value={can && on ? "Y" : ""} />
-      {can && (
-        <label className="adjust-pick" {...props.mark?.("adj")} title={props.negative ? "실행가가 마이너스인 항목은 조정 항목입니다" : props.fixed ? "승인이 끝난 프로젝트에는 조정 항목만 추가할 수 있습니다" : "지급 없이 합계만 조정하는 항목 (페이먼트로 올리지 않습니다)"}>
-          <input type="checkbox" form={props.form} checked={on} disabled={props.negative || props.fixed} onChange={(e) => props.onAdj(e.target.checked)} aria-label={rowLabel(props.label, "조정 항목으로")} />
-          조정
-        </label>
-      )}
-      <input
-        className={`cell in${can && on && !props.remark.trim() ? " need" : ""}`}
-        form={props.form}
-        name={`${props.prefix}_remark`}
-        value={props.remark}
-        onChange={(e) => props.onRemark(e.target.value)}
-        maxLength={500}
-        placeholder={can && on ? "사유 입력(필수)" : undefined}
-        aria-label={rowLabel(props.label, can && on ? "조정 사유" : "비고")}
-        {...props.mark?.("remark")}
-      />
-      <Printed>{props.remark}</Printed>
-      {props.note?.("remark")}
-    </span>
-  );
-}
-
-/**
- * 분류를 고르거나 적는 칸. PC에서는 쓰지 않는 동안 이름을 칸 위에 두 줄까지 그린다: 입력 칸과 고르는 칸의 글은 한 줄뿐이라
- * 「AGENCY PLANNING / MARKETING」 같은 이름이 늘 잘렸다. 칸을 누르면 원래 글이 나온다(globals.css .pick-box).
- */
-export function PickBox({ name, children }: { name: string; children: React.ReactNode }) {
-  return <span className="pick-box">{children}{name.trim() !== "" && <span className="pick-name" aria-hidden="true"><span>{name.replaceAll("(", "\u200b(")}</span></span>}</span>;
-}
-
 type Props = {
   form: string;
   pro: number;
@@ -172,6 +117,8 @@ type Props = {
   qty: number | null;
   days: number | null;
   execute: number | null;
+  /** 저장된 견적가: 표의 합계(LineTotal)가 이 값으로 셈한 것이라 고친 만큼만 더한다 */
+  expect: number | null;
   company: string;
   remark: string;
   /** 「조정」으로 저장된 줄인가 (마이너스라서 조정 줄인 것은 execute 로 안다) */
@@ -180,6 +127,8 @@ type Props = {
   canAdjust: boolean;
   /** 검색 조건에 맞지 않는 줄 (LineRow) */
   out: boolean;
+  /** 저장하면 팀장 승인이 풀리는가(canDo.saveReopens): 저장 단추의 이름에 적는다 */
+  reopens?: boolean;
   /** 줄 왼쪽 칸(선택 체크) 뒤, 분류 칸 앞에는 아무것도 없다. 저장 칸에 함께 놓을 단추(삭제) */
   children?: React.ReactNode;
 };
@@ -267,9 +216,6 @@ export function LineCells(props: Props) {
   useLayoutEffect(() => hold(held), [hold, held]);
   useLayoutEffect(() => { lock(busy); return () => lock(false); }, [lock, busy]);
 
-  const set = (k: Exclude<keyof Vals, "c1" | "n1" | "adj">) => (s: string) => setV((o) => ({ ...o, [k]: s }));
-  const text = (k: "t1" | "t2" | "company" | "remark") => (e: React.ChangeEvent<HTMLInputElement>) => set(k)(e.target.value);
-
   const save = () => {
     const sent = v;
     run(() => saveLineRow({
@@ -298,74 +244,25 @@ export function LineCells(props: Props) {
     const x = KEYS.find((y) => y.k === k)!;
     return <ClashNote label={rowLabel(L, x.label)} other={x.show(base.vals, cateName)} onTake={() => { setV((o) => takeOther(k, o, base.vals)); setClash((c) => c.filter((y) => y !== k)); }} />;
   };
-  const { expect, benefit } = previewAmounts({ price: v.price, qty: v.qty, days: v.days, execute: v.exe });
+  const now = previewAmounts({ price: v.price, qty: v.qty, days: v.days, execute: v.exe });
+  // 저장한 뒤 화면이 새 내용을 받기 전에도(base 만 새것) 합계가 옛 값으로 돌아가 보이지 않게 지문까지 본다
+  useLineDiff(!props.out && (dirty || base.ver !== props.ver) ? { expect: now.expect - Number(props.expect ?? 0), execute: now.expect - now.benefit - Number(props.execute ?? 0) } : null);
   const f = props.form;
-  const etc1 = v.c1 === ETC1;
-  const ids = cates.c1.map((c) => c.cate_num);
-  const kept1 = Number(props.cate1 ?? 0);
-  const name1 = cate1Of(v, cateName);
-  const L = `${props.row} ${name1} ${v.t2}`.trim();
+  const L = `${props.row} ${cate1Of(v, cateName)} ${v.t2}`.trim();
   if (props.out && !held) return null; // 숨은 줄은 칸도 두지 않는다(보이지 않는 칸의 형식 오류가 저장을 막지 않게)
   return (
     <>
-      <td className="pick" data-l="대분류">
-        <input type="hidden" form={f} name="l_num" value={props.num} />
-        <input type="hidden" form={f} name="l_ver" value={base.ver} />
-        <input type="hidden" form={f} name="l_dirty" value={dirty ? "Y" : ""} />
-        <PickBox name={name1}><select
-          className="cell in"
-          form={f}
-          name="l_cate1"
-          value={v.c1}
-          title={name1}
-          aria-label={rowLabel(L, "대분류")}
-          {...mark("cate")}
-          // 대분류를 바꾸면 소분류는 그 대분류의 목록에서 다시 고른다
-          onChange={(e) => setV((o) => ({ ...o, c1: Number(e.target.value), n1: e.target.selectedOptions[0]?.text, t1: "", t2: "" }))}
-        >
-          {/* 쥔 값의 선택지는 늘 둔다: 없으면 브라우저가 첫 선택지를 고른 것처럼 보이고 보낸다(5차 검토 29) */}
-          {(!kept1 || !v.c1) && <option value={0}>{(!kept1 && props.cate1Name) || "대분류 선택"}</option>}
-          {/* 이 줄에 적혀 있던 대분류가 목록에 없으면(사용 중지·삭제) 다른 것으로 바꿨다가도 되돌릴 수 있게 남긴다 */}
-          {kept1 > 0 && <GoneOption value={kept1} list={ids} name={props.cate1Name} saved />}
-          {v.c1 > 0 && v.c1 !== kept1 && <GoneOption value={v.c1} list={ids} name={name1} />}
-          {cates.c1.map((c) => <option key={c.cate_num} value={c.cate_num}>{c.cate_title}</option>)}
-        </select></PickBox>
-        {etc1 ? (
-          <input className="cell in" form={f} name="l_cate1_text" value={v.t1} onChange={text("t1")} maxLength={45} placeholder="대분류 이름" aria-label={rowLabel(L, "대분류 이름")} />
-        ) : (
-          <input type="hidden" form={f} name="l_cate1_text" value="" />
-        )}
-        <Printed>{name1}</Printed>
-      </td>
-      <td className="pick" data-l="소분류">
-        <PickBox name={v.t2}><input
-          className="cell in"
-          form={f}
-          name="l_cate2_text"
-          value={v.t2}
-          onChange={text("t2")}
-          data-list={etc1 ? undefined : `sub-${v.c1}`}
-          maxLength={200}
-          title={v.t2 || "목록에서 선택하거나 이름을 직접 입력합니다"}
-          placeholder="소분류"
-          aria-label={rowLabel(L, "소분류")}
-          {...mark("cate")}
-        /></PickBox>
-        <Printed>{v.t2}</Printed>
-        {clashNote("cate")}
-        {props.out && <small className="muted">검색 조건에 맞지 않는 항목입니다.{dirty ? " 입력하던 내용이 있어 함께 표시됩니다." : ""}</small>}
-      </td>
-      <td data-l="단가"><AmountInput className="cell n in" form={f} name="l_price" value={v.price} onValue={set("price")} neg aria-label={rowLabel(L, "단가")} {...mark("price")} /><Printed n>{v.price}</Printed>{clashNote("price")}</td>
-      <td className="few" data-l="수량"><AmountInput className="cell n in" form={f} name="l_qty" value={v.qty} onValue={set("qty")} aria-label={rowLabel(L, "수량")} {...mark("qty")} /><Printed n>{v.qty}</Printed>{clashNote("qty")}</td>
-      <td className="few day" data-l="일"><AmountInput className="cell n in" form={f} name="l_days" value={v.days} onValue={set("days")} aria-label={rowLabel(L, "일수")} {...mark("days")} /><Printed n>{v.days}</Printed>{clashNote("days")}</td>
-      <td className={moneyCls(expect, expect - benefit)} data-l="견적가"><span className="cell n calc">{fmtAmount(expect)}</span></td>
-      <td className="exe" data-l="실행가"><AmountInput className="cell n in" form={f} name="l_execute" value={v.exe} onValue={set("exe")} neg aria-label={rowLabel(L, "실행가")} {...mark("exe")} /><Printed n>{v.exe}</Printed>{clashNote("exe")}</td>
-      <td className={gainCls(expect, expect - benefit)} data-l="매출이익"><span className="cell n calc">{fmtAmount(benefit)}</span></td>
-      <td className="co" title={v.company || undefined} data-l="업체명"><input className="cell in" form={f} name="l_company" value={v.company} onChange={text("company")} data-list={PARTNER_LIST} maxLength={500} aria-label={rowLabel(L, "업체명")} {...mark("company")} /><Printed>{v.company}</Printed>{clashNote("company")}</td>
-      <td className="memo" data-l="비고">
-        <AdjustRemark form={f} prefix="l" label={L} remark={v.remark} onRemark={set("remark")} adj={v.adj} onAdj={(b) => setV((o) => ({ ...o, adj: b }))}
-          negative={n(v.exe, true) < 0} can={props.canAdjust} mark={mark} note={clashNote} />
-      </td>
+      <EntryCells
+        v={v} set={setV} pre="l_" row={L} form={f} full print
+        kept={{ c1: Number(props.cate1 ?? 0), name: props.cate1Name }}
+        lead={<>
+          <input type="hidden" form={f} name="l_num" value={props.num} />
+          <input type="hidden" form={f} name="l_ver" value={base.ver} />
+          <input type="hidden" form={f} name="l_dirty" value={dirty ? "Y" : ""} />
+        </>}
+        mark={mark} note={clashNote} adjust={{ can: props.canAdjust }}
+        under={props.out && <small className="muted">검색 조건에 맞지 않는 항목입니다.{dirty ? " 입력하던 내용이 있어 함께 표시됩니다." : ""}</small>}
+      />
       <td className="row-actions">
         <button
           type="button"
@@ -374,10 +271,10 @@ export function LineCells(props: Props) {
           disabled={busy}
           data-wait={busy ? "저장 중" : undefined}
           data-unsaved={dirty ? f : undefined}
-          title={dirty ? "이 항목에 수정한 내용을 바로 저장합니다" : "이 항목만 바로 저장합니다 (수정한 내용이 있으면 단추가 초록색으로 바뀝니다)"}
-          aria-label={rowLabel(L, "수정 저장")}
+          title={saveLabel(!!props.reopens, dirty ? "이 항목에 수정한 내용을 바로 저장합니다" : "이 항목만 바로 저장합니다")}
+          aria-label={rowLabel(L, saveLabel(!!props.reopens, "수정 저장"))}
         >
-          수정
+          수정{props.reopens && <span className="m-only">(팀장 승인 해제)</span>}
         </button>
         {props.children}
       </td>
