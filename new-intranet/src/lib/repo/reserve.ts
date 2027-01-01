@@ -10,9 +10,9 @@ import { FormError, GoneForm } from "../form";
 import { inMenuLock } from "../settings";
 import { audit } from "../audit";
 import { cutoverDone } from "../cutover";
-import type { ReserveUsed } from "../carryRules";
-import { yes } from "../flags";
-import { invoiceExtraSql, invoiceItems, readInvoices, type InvoiceItem, type InvoiceRead } from "../invoices";
+import { baseYearOf, type ReserveUsed } from "../carryRules";
+import { yes, yesSql } from "../flags";
+import { billedTotalSql, invoiceExtraSql, invoiceItems, readInvoices, type InvoiceItem, type InvoiceRead } from "../invoices";
 import { leadingAmount, won } from "../money";
 import { isoOf, parseYmd } from "../dates";
 import { shownName } from "../projectCode";
@@ -20,7 +20,7 @@ import { checkSeen, lockFresh } from "../fresh";
 import { STALE_DELETE, verJoin, verOf } from "../ver";
 import {
   BILL_CHANGED, TARGET_CHANGED, checkAmountEdit, checkSplit, checkUse, checkUseRemoval, LAST_RESERVE, RESERVE_CLIENT_REFS, RESERVE_CLOSED, reserveLeft, reserveLeftSql,
-  type Party, SAME_ASK, sameBills, sameLeft, type SameAt, type SameBill, reserveWordSql, type ReserveUse, type UseKind, type UseState,
+  DONE_ASK, type Party, SAME_ASK, sameBills, sameLeft, type SameAt, type SameBill, reserveWordSql, type ReserveUse, type UseKind, type UseState,
   BILL_GONE, MOVE_CHANGED, MOVE_FIX, MOVE_ONLY, RESERVE_GONE, USE_SETTLED,
 } from "../reserveRules";
 import { getProject, updateInvoices, type Project } from "./projects";
@@ -530,7 +530,7 @@ export async function deleteReserve(id: number, seen: string, alsoDo: (c: PoolCo
   });
 }
 
-export type UseInput = { kind: UseKind; amount: number; pro_num: number | null; state: UseState; basis: string };
+export type UseInput = { kind: UseKind; amount: number; pro_num: number | null; state: UseState; basis: string; /** 바로 확정된다는 것을 확인한 프로젝트(화면의 확인 창). 확인 없이 확정될 등록은 저장하지 않는다 */ done_ok?: number };
 
 /** 프로젝트의 대표 완료 승인으로 정해지는 상태. 프로젝트를 잠근 뒤 부른다. 전환이 끝나기 전이면 null(관리팀이 고른 상태를 쓴다) */
 async function stateByProject(proNum: number, c: Db): Promise<UseState | null> {
@@ -549,7 +549,9 @@ export async function addUse(me: Who, reserveId: number, seen: string, u: UseInp
     const uses = await rows<ReserveUse>("SELECT kind, amount, state FROM app_reserve_use WHERE reserve_id = ?", [reserveId], c);
     const why = checkUse({ kind: u.kind, amount: u.amount, proNum: u.pro_num }, reserveLeft(r.amount, uses));
     if (why) throw new FormError(why);
-    const state: UseState = u.kind !== "사용" ? "확정" : ((await stateByProject(u.pro_num!, c)) ?? u.state);
+    const settled = u.kind === "사용" ? await stateByProject(u.pro_num!, c) : null;
+    if (settled === "확정" && u.done_ok !== u.pro_num) throw new FormError(DONE_ASK);
+    const state: UseState = u.kind !== "사용" ? "확정" : (settled ?? u.state);
     const now = nowKst();
     const x = await exec(
       "INSERT INTO app_reserve_use (reserve_id, kind, pro_num, amount, state, basis, by_id, by_name, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -631,13 +633,16 @@ export async function clientChoices(): Promise<ClientChoice[]> {
   return list.map((c) => ({ num: num(c.num), name: `${c.partner_name ?? ""}${c.partner_id ? ` (${c.partner_id})` : ""}`, client: { code: c.partner_id ?? "", name: c.partner_name ?? "" } }));
 }
 /** 고르는 칸: 프로젝트. 최근 것부터 */
-export type ProjectChoice = { value: string; label: string; client: Party };
+export type ProjectChoice = { value: string; label: string; client: Party; /** 전환 뒤 대표가 완료 승인한 프로젝트만: 프로젝트가 속한 해와 지금 계산서 합계 */ done?: { name: string; event: number | null; billed: number } };
 export async function projectChoices(): Promise<ProjectChoice[]> {
-  const list = await rows<{ pro_num: number; project_name: string | null; client: string | null; client_kor: string | null }>(
-    `SELECT pro_num, project_name, client, client_kor FROM fone_project ORDER BY project_name DESC, pro_num DESC LIMIT 3000`,
+  const settled = (await cutoverDone()) ? yesSql("p.confirm_ceo") : "FALSE"; // 전환 전에는 승인과 상관없이 관리팀이 예정·확정을 정한다
+  const list = await rows<{ pro_num: number; project_name: string | null; client: string | null; client_kor: string | null; project_edate: string | null; to_year: number | null; billed: string | null }>(
+    `SELECT p.pro_num, p.project_name, p.client, p.client_kor, p.project_edate, k.to_year, IF(${settled}, ${billedTotalSql("p.")}, NULL) billed
+     FROM fone_project p LEFT JOIN app_project_carry k ON k.pro_num = p.pro_num ORDER BY p.project_name DESC, p.pro_num DESC LIMIT 3000`,
   );
   return list.map((p) => ({
     value: String(p.pro_num), label: `${p.project_name ?? `#${p.pro_num}`}${p.client_kor ? ` · ${p.client_kor}` : ""}`,
     client: { code: p.client ?? "", name: p.client_kor ?? "" },
+    ...(p.billed !== null && { done: { name: shownName(p.project_name), event: p.to_year ?? baseYearOf(p.project_edate, p.project_name), billed: num(p.billed) } }),
   }));
 }

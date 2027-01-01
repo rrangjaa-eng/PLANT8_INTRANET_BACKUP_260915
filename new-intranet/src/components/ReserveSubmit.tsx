@@ -1,6 +1,7 @@
 "use client";
 import type { ReactNode } from "react";
-import { clientAsk, type Party } from "@/lib/reserveRules";
+import { typedAmount } from "@/lib/money";
+import { clientAsk, doneAsk, type DoneProject, type Party } from "@/lib/reserveRules";
 import { ConfirmButton } from "./Confirm";
 import { servedOf, type El } from "./formDom";
 
@@ -14,11 +15,16 @@ const fieldOf = (form: HTMLFormElement | null, name: string) => {
 const changed = (el: El | undefined) => !!el && el.value !== servedOf(el, el.type);
 const lines = (list: string[], ask: string) => (list.some(Boolean) ? [...new Set(list.filter(Boolean)), ask].join("\n") : "");
 
-/** 「사용 내역 등록」의 저장 단추. client: 이 리저브의 클라이언트 */
-export function UseSubmit({ client, parties, children }: { client: Party; parties: Parties; children: ReactNode }) {
+/**
+ * 「사용 내역 등록」의 저장 단추. client: 이 리저브의 클라이언트, done: 전환 뒤 대표가 완료 승인한 프로젝트(바로 확정되므로 묻는다).
+ * 물어본 프로젝트의 번호를 숨은 칸(done_ok)으로 함께 보낸다: 화면을 연 뒤 승인된 프로젝트면 서버가 저장하지 않고 다시 확인받는다(repo/reserve.addUse)
+ */
+export function UseSubmit({ client, parties, done = {}, children }: { client: Party; parties: Parties; done?: Record<string, DoneProject>; children: ReactNode }) {
   const ask = (form: HTMLFormElement | null) => {
     const pro = fieldOf(form, "pro_num")?.value ?? "";
-    return lines([clientAsk(client, parties[pro])], "등록하시겠습니까?");
+    const ok = fieldOf(form, "done_ok");
+    if (ok) ok.value = done[pro] ? pro : "";
+    return lines([clientAsk(client, parties[pro]), doneAsk(done[pro], typedAmount(fieldOf(form, "use_amount")?.value ?? "") || 0)], "등록하시겠습니까?");
   };
   return <ConfirmButton message={ask} className="btn primary">{children}</ConfirmButton>;
 }

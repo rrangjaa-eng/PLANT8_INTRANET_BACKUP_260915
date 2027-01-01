@@ -125,6 +125,11 @@ const total = (uses: readonly ReserveUsed[]) => uses.reduce((s, u) => s + u.amou
  * 계산서를 그 뒤 해에 발행했으면(2026년 행사에 2027년 발행분 사용) 계산서 줄과 같이 발행한 해의 매출이다.
  */
 export const reserveYear = (u: Pick<ReserveUsed, "date">, projYear: number | null): number => Math.max(yearOfDate(u.date) ?? 0, projYear ?? 0);
+/** 화면에 적는 매출의 해(금액 정정·사용 내역 등록). 발행일 기준(회계 원장 대조표)과 행사일 기준의 해가 다르면 둘 다 적는다. 모르면 "" */
+export const reserveYears = (issued: string, projYear: number | null): string => {
+  const year = reserveYear({ date: issued }, projYear);
+  return !year ? "" : projYear && projYear !== year ? `발행일 기준 ${year}년, 행사일 기준 ${projYear}년` : `${year}년`;
+};
 /** 그 해 말까지 발행한 리저브 계산서에서 쓴 금액 (해를 모르면 전체) */
 export const reserveThrough = (uses: readonly ReserveUsed[], year: number | null): number => total(uses.filter((u) => year === null || (yearOfDate(u.date) ?? 0) <= year));
 /** 확정된 리저브 사용을 매출의 해에 발행한 계산서로 본 것: 매출 화면들이 계산서 줄과 한 규칙으로 해를 가른다 */

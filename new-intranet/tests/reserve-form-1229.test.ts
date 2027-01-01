@@ -139,6 +139,22 @@ describe("44번: 다른 클라이언트의 프로젝트", () => {
     const off = new Box("2"); off.off = true;
     expect(press(b, formOf({ pro_num: off }))).toEqual({ said: null, sent: true });
   });
+  it("43번: 전환 뒤 대표가 완료 승인한 프로젝트면 매출 연도·합계 전→후·삭제할 수 없음을 보이고, 승낙한 프로젝트 번호를 함께 보낸다", () => {
+    const done = { "1": { head: "[26002] 행사 · 매출 연도 2026년", billed: 59_000_000 } };
+    const b = UseSubmit({ client: A, parties, done, children: "등록" }) as never;
+    const f = (pro: string) => ({ pro_num: new Box(pro), use_amount: new Box("2,000,000"), done_ok: new Box("9") });
+    const yes = f("1");
+    expect(press(b, formOf(yes)).said).toBe("[26002] 행사 · 매출 연도 2026년\n계산서 합계 59,000,000원 → 61,000,000원 (+2,000,000원)\n대표가 완료 승인한 프로젝트라 바로 확정되고, 등록하면 삭제할 수 없습니다.\n등록하시겠습니까?");
+    expect(yes.done_ok.value).toBe("1");
+    const no = f("1");
+    expect([press(b, formOf(no), false).sent, no.done_ok.value]).toEqual([false, "1"]);
+    // 승인 전 프로젝트는 묻지 않고, 앞서 승낙한 번호도 남지 않는다
+    const plain = f("");
+    expect([press(b, formOf(plain)).said, plain.done_ok.value]).toEqual([null, ""]);
+    // 클라이언트까지 다르면 한 창에서 묻는다
+    const both = UseSubmit({ client: B, parties, done, children: "등록" }) as never;
+    expect(press(both, formOf(f("1"))).said).toMatch(/^클라이언트가 다릅니다: 샘플제약 → 예시전자\n\[26002\]/);
+  });
   it("발생 프로젝트·이관 원본: 프로젝트 → 고른 클라이언트로 묻는다. 이미 저장된 그대로면 묻지 않는다", () => {
     const b = OriginSubmit({ pros: ["moved_from", "from_pro_num"], clients: { "10": A, "20": B }, parties, ask: "저장하시겠습니까?", children: "저장" }) as never;
     const said = (client: Box, moved: Box, from = new Box("")) => press(b, formOf({ client_num: client, moved_from: moved, from_pro_num: from })).said;

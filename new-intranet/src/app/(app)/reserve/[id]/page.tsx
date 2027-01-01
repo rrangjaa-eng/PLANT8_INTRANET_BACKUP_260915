@@ -24,7 +24,7 @@ import { FixSubmit } from "@/components/FixSubmit";
 import { cutoverDone } from "@/lib/cutover";
 import { getProject } from "@/lib/repo/projects";
 import { getCarry } from "@/lib/repo/carry";
-import { baseYearOf, reserveYear } from "@/lib/carryRules";
+import { baseYearOf, reserveYears } from "@/lib/carryRules";
 import { listCode } from "@/lib/projectCode";
 import { correctUse, removeReserve, removeUse, saveReserve, saveUse, toggleUse } from "../actions";
 import { ProjName, ReserveClosed } from "../parts";
@@ -55,6 +55,7 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
   const client: Party = { code: r.client_code, name: r.client_name ?? "" };
   const choices = clientFirst(projects, client.code); // 이 클라이언트의 프로젝트를 맨 위에
   const parties = Object.fromEntries(projects.map((p) => [p.value, p.client]));
+  const done = Object.fromEntries(projects.flatMap((p) => (p.done ? [[p.value, { head: nameYears(p.done.name, reserveYears(r.issue_date, p.done.event)), billed: p.done.billed }]] : [])));
   const back = `/reserve/${id}`;
   const fix = admin && after ? uses.find((u) => u.kind === "사용" && u.id === idOf(q.fix)) : undefined;
   return (
@@ -124,6 +125,7 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
               <Once />
               <input type="hidden" name="reserve_id" value={id} />
               <input type="hidden" name="back" value={back} />
+              <input type="hidden" name="done_ok" />
               <fieldset className="fields">
                 <UseKind key={r.left > 0 ? "on" : "off"} start={r.left > 0 ? "사용" : "조정"} money={<StartMoney name="use_amount" label="금액" start={r.left > 0 ? r.left : ""} neg />}>
                   {!after && <label>예정·확정
@@ -135,7 +137,7 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
                 </UseKind>
                 <label className="span2">근거<input name="basis" maxLength={300} placeholder="클라이언트 메일 날짜 등" /></label>
               </fieldset>
-              <div className="actions"><UseSubmit client={client} parties={parties}>등록</UseSubmit></div>
+              <div className="actions"><UseSubmit client={client} parties={parties} done={done}>등록</UseSubmit></div>
             </ActionForm>
           </div>
           <div className="panel">
@@ -169,15 +171,15 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
   );
 }
 
+/** 확인 창의 첫 줄: 프로젝트와 매출 연도(금액 정정·사용 내역 등록이 같이 쓴다) */
+const nameYears = (name: string, years: string) => `${name}${years ? ` · 매출 연도 ${years}` : ""}`;
+
 /** 「금액 정정」 칸: 어느 프로젝트의 어느 해 매출이 바뀌는지 저장하기 전에 보인다. 목록과 같은 시점에 읽도록 `await`로 부른다 */
 async function FixPanel({ u, back, reserveId, left, issued }: { u: Use; back: string; reserveId: number; left: number; issued: string }) {
   const pro = u.project.pro_num;
   const [p, carry] = pro ? await Promise.all([getProject(pro), getCarry(pro)]) : [undefined, undefined];
   const name = p ? `${listCode(p.project_name).code ? `[${listCode(p.project_name).code}] ` : ""}${listCode(p.project_name).rest}` : `삭제된 프로젝트(#${pro})`;
-  // 발행일 기준(회계 원장 대조표)과 행사일 기준의 해가 다르면 둘 다 알린다
-  const event = carry?.to_year ?? baseYearOf(p?.project_edate, p?.project_name);
-  const year = reserveYear({ date: issued }, event);
-  const years = !year ? "" : event && event !== year ? `발행일 기준 ${year}년, 행사일 기준 ${event}년` : `${year}년`;
+  const years = reserveYears(issued, carry?.to_year ?? baseYearOf(p?.project_edate, p?.project_name));
   const form = `fix-${u.id}`;
   return (
     <div className="panel" id="fix">
@@ -197,7 +199,7 @@ async function FixPanel({ u, back, reserveId, left, issued }: { u: Use; back: st
           <label className="span2"><FieldName req>정정 사유</FieldName><input name="fix_why" required maxLength={300} /></label>
         </fieldset>
         <div className="actions">
-          <FixSubmit form={form} now={u.amount} head={`${name}${years ? ` · 매출 연도 ${years}` : ""}`} tail={u.state === "확정" ? `계산서 합계와 ${years ? "위 연도의 " : ""}매출이 함께 바뀝니다.` : "계산서 합계가 함께 바뀝니다."} />
+          <FixSubmit form={form} now={u.amount} head={nameYears(name, years)} tail={u.state === "확정" ? `계산서 합계와 ${years ? "위 연도의 " : ""}매출이 함께 바뀝니다.` : "계산서 합계가 함께 바뀝니다."} />
           <Link className="btn" href={back}>취소</Link>
         </div>
       </ActionForm>
