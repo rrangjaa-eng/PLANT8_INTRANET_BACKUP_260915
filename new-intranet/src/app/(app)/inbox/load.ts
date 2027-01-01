@@ -14,7 +14,7 @@ import { leaveQueue, loadTodo, payReasons } from "@/lib/repo/todo";
 import { listCalendar, type CalItem } from "@/lib/repo/calendar";
 import { CAL_MEMBER, joinedBy, PROJECT_MEMBER } from "@/lib/repo/eventExtra";
 import { balance, balanceNextYear, leaveBooks, leavesIn, needsStart, type LeaveListed } from "@/lib/repo/leave";
-import { listProjects, PROJECT_QUEUE_ORDER, PROJECT_SORT, projectSeen, type ProjectRow } from "@/lib/repo/projects";
+import { listProjects, PROJECT_QUEUE_ORDER, PROJECT_SORT, projectSeen, requestSums, type ProjectRow } from "@/lib/repo/projects";
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -109,6 +109,7 @@ async function gather(me: Member, sort: Sort | undefined, all: boolean) {
   }
   const seen = await projectSeen([...pros, ...todo.gone.pros.list].map((x) => x.p).concat(todo.proDrafts.list));
   for (const x of pros) x.seen = seen.get(x.p.pro_num) ?? "";
+  const sums = await requestSums([...todo.proDrafts.list, ...todo.gone.pros.list.map((x) => x.p)].map((p) => p.pro_num));
   const stuck = stuckList.list.filter((p) => stuckNoLeader(p, leaderOf(leaders, p.subteam)));
   /** 아이디 → 이름: 지금 직원과, 삭제된 등록자(기록에 남은 이름, 불편-30) */
   const wrote = [...pros.map((x) => x.p), ...stuck, ...todo.gone.pros.list.map((x) => x.p)].map((p) => p.writeid ?? "").filter((id) => id.trim());
@@ -140,6 +141,8 @@ async function gather(me: Member, sort: Sort | undefined, all: boolean) {
     proDrafts: todo.proDrafts,
     /** 프로젝트 번호 → 승인요청 단추가 보낼 「본 내용」 지문 */
     seen,
+    /** 프로젝트 번호 → 승인요청 창에 보일 숫자 */
+    sums,
     /** 등록자가 할 수 없게 된 반려·승인요청 전 건. 옛 건이 많을 수 있어 조금만 보이고, 「모두 보기」(all)로 연다 */
     gone: { pays: { ...todo.gone.pays, list: all ? todo.gone.pays.list : todo.gone.pays.list.slice(0, TOP_MAX) }, pros: { ...todo.gone.pros, list: all ? todo.gone.pros.list : todo.gone.pros.list.slice(0, TOP_MAX) } },
     inFlightLeaves: todo.leaves.waiting,

@@ -1,4 +1,5 @@
 /** 부품이 화면에 붙는 차례와 창으로 돌아온 때의 연결 (12-31 검토). 규칙(formDom)만 시험해, 정작 그것을 부르는 때가 어긋난 것을 몰랐다 */
+import { readdirSync, readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 
 const at = vi.hoisted(() => ({ layout: false, refresh: vi.fn() }));
@@ -13,7 +14,7 @@ vi.mock("react", async (real) => {
 });
 vi.mock("react-dom", async (real) => ({ ...(await real<typeof import("react-dom")>()), useFormStatus: () => ({ pending: false }), flushSync: (f: () => void) => f() }));
 vi.mock("next/navigation", () => ({ useRouter: () => at }));
-import { ActionForm, CUT } from "@/components/ActionForm";
+import { ActionForm, CUT, SendButton } from "@/components/ActionForm";
 import { UnknownPartners } from "@/components/PartnerNames";
 import { EDITED } from "@/components/keepGroup";
 import { mount } from "./runHooks";
@@ -61,6 +62,18 @@ it("저장의 답이 끊기면 오류 화면으로 가지 않고 적던 것을 �
   const moved = Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/cards;307;" });
   await expect(sendOf(moved)).rejects.toBe(moved);
   expect(cut).toHaveBeenCalledTimes(1);
+});
+
+it("폼의 동작이 아닌 제 동작으로 보내는 단추(「지급예정일 저장」)도 답이 끊기면 적던 것을 그대로 둔다. formAction 은 그 단추에만 쓴다", async () => {
+  vi.stubGlobal("window", new EventTarget());
+  const cut = vi.fn();
+  window.addEventListener(CUT, cut);
+  const form = new EventTarget();
+  const on = mount(SendButton, { action: async () => { throw new TypeError("Failed to fetch"); } }, { form });
+  await (on.all().find((e) => e.type === "button")!.props as unknown as { formAction: (fd: FormData) => Promise<void> }).formAction(new FormData());
+  expect(cut.mock.calls[0][0].detail).toBe(form);
+  const used = readdirSync("src", { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx") && /\bformAction=/.test(readFileSync(`src/${f}`, "utf8")));
+  expect(used).toEqual(["components/ActionForm.tsx"]);
 });
 
 it("새 탭에서 업체를 등록하고 돌아오면 안내에서 빼고 표도 새로 읽는다. 그대로면 읽지 않는다", async () => {

@@ -30,6 +30,7 @@ describe("금액 계산", () => {
     expect(rateText(1000, 800)).toBe("20.00%");
     expect(rateText(78_240_000, 123_290_546)).toBe("-57.58%");
     expect(rateText(0, 500)).toBe("—");
+    expect(rateText(1000, 0)).toBe("—"); // 실행가 미입력은 100%가 아니다
     expect(rateText(1000, 1000)).toBe("0.00%");
     expect(isLoss(1000, 1200)).toBe(true);
     expect(isLoss(0, 1200)).toBe(false);

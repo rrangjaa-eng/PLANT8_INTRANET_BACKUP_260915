@@ -921,11 +921,8 @@ async function dropEarlyRequest(p: Project, actor: Member, c: Db): Promise<boole
   await logApproval("project", p.pro_num, p.pro_num, "requestCancel", actor, "행사일 변경", c);
   return true;
 }
-/** 행사일을 바꿔 승인요청이 함께 취소됐을 때 저장 완료 문구 뒤에 붙이는 안내 */
-export const REQUEST_OFF_NOTE = " 행사일이 아직 지나지 않아 승인요청을 취소했습니다. 행사가 끝난 뒤 다시 승인요청해 주세요.";
-
-/** 팀장 승인을 풀었을 때 저장 완료 문구 뒤에 붙이는 안내 */
-export { REOPEN_NOTE } from "../rules";
+/** 저장 완료 문구 뒤에 붙이는 안내: 팀장 승인을 풀었을 때, 행사일을 바꿔 승인요청이 함께 취소됐을 때 */
+export { REOPEN_NOTE, REQUEST_OFF_NOTE } from "../rules";
 
 /** 반려·승인 취소 때 적는 사유의 이름: 고르는 칸(ProjectApprove)과 비었을 때의 안내(projectApprove)가 함께 쓴다 */
 export const projectReasonName = (a: ProjectRejectAction) => (a === "ceoCancel" ? "취소 사유" : "반려 사유");

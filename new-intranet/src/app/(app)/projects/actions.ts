@@ -342,9 +342,8 @@ export async function projectApprove(fd: FormData) {
     let ok: boolean, reason = "";
     if (isProjectReject(action)) {
       // 반려·승인 취소: 사유는 프로젝트 반려 사유 목록에서 고른다.
-      // 반려 창이 아직 페이먼트 반려 사유를 보여 주므로 그 목록에서 고른 것도 받는다. 창이 projectRejectReasons 를 쓰게 바꾸면 rejectReasons 를 뺀다
       const st = await getSettings();
-      reason = readReason(fd, projectReasonName(action), [...st.projectRejectReasons, ...st.rejectReasons]);
+      reason = readReason(fd, projectReasonName(action), st.projectRejectReasons);
       ok = await rejectProject(proNum, action, me, reason, str(fd, ROUND_FIELD, 20), seen);
     } else {
       // PO 없음 사유: 고르는 칸이 있는 화면은 목록에서, 직접 적는 칸만 있는 화면은 적은 글로

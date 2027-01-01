@@ -20,6 +20,7 @@ import { leftText, leftWork } from "@/lib/repo/todo";
 import { kindLabel } from "@/lib/leaveRules";
 import { periodText } from "@/lib/leaveText";
 import { allSubteamsOf } from "@/lib/settingsRules";
+import { FirstFocus } from "@/components/FirstFocus";
 import { Flash } from "@/components/Flash";
 import { LeaveGap } from "./LeaveGap";
 import { removeMember, saveMember, unlockLoginAction } from "./actions";
@@ -97,6 +98,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
             <input type="hidden" name="neo_no" value={edit?.neo_no ?? ""} />
             <input type="hidden" name="back" value={back} />
             {!edit && <Once />}
+            <FirstFocus key={edit?.neo_no ?? "new"} />
             <label className="label" htmlFor="mb-name"><FieldName req>이름</FieldName></label><input id="mb-name" name="neo_name" defaultValue={edit?.neo_name ?? ""} required maxLength={45} />
             <label className="label" htmlFor="mb-id"><FieldName req={!(edit)}>아이디</FieldName></label><input id="mb-id" name="neo_id" defaultValue={edit?.neo_id ?? ""} readOnly={!!edit} required={!edit} maxLength={45} pattern="[A-Za-z0-9._\-]+" title="영문·숫자와 . _ - 만" autoComplete="off" />
             <label className="label" htmlFor="mb-pass"><FieldName req={!(edit)}>비밀번호</FieldName></label><input id="mb-pass" name="neo_pass" type="password" autoComplete="new-password" placeholder={edit ? `바꿀 때만 입력 (${st.passMin}자 이상)` : `${st.passMin}자 이상`} required={!edit} minLength={st.passMin} />

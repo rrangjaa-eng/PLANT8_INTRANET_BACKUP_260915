@@ -74,9 +74,9 @@ export function profitRate(expect: number, execute: number): number | null {
   return ((expect - execute) / expect) * 100;
 }
 
-/** 화면에 보이는 수익률 글자: 12.34% · -57.58% · — */
+/** 화면에 보이는 수익률 글자: 12.34% · -57.58% · —. 실행가를 하나도 입력하지 않았으면 아직 셈할 것이 없다(100%로 보이면 다 남는 행사로 읽힌다) */
 export function rateText(expect: number, execute: number): string {
-  const r = profitRate(expect, execute);
+  const r = execute ? profitRate(expect, execute) : null;
   if (r === null) return "—";
   const t = r.toFixed(2);
   return (t === "-0.00" ? "0.00" : t) + "%";

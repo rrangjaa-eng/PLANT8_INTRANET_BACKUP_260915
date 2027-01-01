@@ -23,6 +23,43 @@ const LOST = "응답을 받지 못했습니다. 인터넷 연결을 확인하고
 /** 답을 받지 못한 것인가. 서버가 답한 오류(digest: 화면 이동·서버 오류)와 새 버전이 나온 것은 아니다: 그것은 Next 와 오류 화면이 맡는다 */
 const unanswered = (e: unknown) => !(e as { digest?: unknown } | null)?.digest && !isStaleVersion(e);
 
+/** 마지막으로 보낸 저장의 답이 끊긴 폼들 */
+const cuts = new WeakSet<HTMLFormElement>();
+type Act = ComponentProps<"form">["action"];
+/**
+ * 저장 동작을 감싼다: 답이 끊기면 오류 화면 대신 적던 화면을 두고 알린다. 폼의 동작도, 단추가 따로 가진 동작(SendButton)도 여기를 지난다.
+ * 화면이 켜진 뒤에만 감싼다: 처음부터 감싸면 켜지기 전에 누른 저장이 서버로 바로 가지 못한다. lost: 그 안내
+ */
+function useSend(action: Act, form: () => HTMLFormElement | null | undefined) {
+  const [on, setOn] = useState(false);
+  useEffect(() => setOn(true), []);
+  const [gone, setGone] = useState(false);
+  const send = async (fd: FormData) => {
+    const f = form();
+    if (f) cuts.delete(f);
+    setGone(false);
+    try {
+      await (action as (fd: FormData) => void | Promise<void>)(fd);
+    } catch (e) {
+      if (!unanswered(e)) throw e;
+      setGone(true);
+      if (!f) return;
+      cuts.add(f);
+      // 저장 동작이 끝나면 React 가 폼을 처음 값으로 되돌린다: 적던 것이 남게 막고, 처음 값을 미리 보이는 날짜 칸(DateInput)에도 알리지 않는다. 그때는 React 가 제 알림(onReset)을 꺼 두어 직접 듣는다
+      f.addEventListener("reset", (r) => { if (cuts.has(f)) { r.preventDefault(); r.stopPropagation(); } }, { once: true });
+      window.dispatchEvent(new CustomEvent<HTMLFormElement>(CUT, { detail: f }));
+    }
+  };
+  return { send: on && typeof action === "function" ? send : action, lost: gone && <Toast tone="error" onClose={() => setGone(false)}>{LOST}</Toast> };
+}
+
+/** 폼의 저장 동작이 아닌 제 동작으로 보내는 단추(결재 폼 안의 「지급예정일 저장」). formAction 을 직접 쓰지 않고 이것을 쓴다(tests/form-wiring.test.ts) */
+export function SendButton({ action, ...props }: Omit<ComponentProps<"button">, "ref" | "type" | "formAction"> & { action: (fd: FormData) => void | Promise<void> }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const { send, lost } = useSend(action, () => ref.current?.form);
+  return <>{lost}<button ref={ref} type="submit" formAction={send} {...props} /></>;
+}
+
 /**
  * 저장 동작(서버 액션)을 보내는 폼. 모든 저장 폼은 <form action={…}> 대신 이것을 쓴다.
  * 저장 중인지는 React 가 아는 실제 전송 상태(useFormStatus)로 정한다(예전에는 10초 타이머로 짐작했다).
@@ -32,8 +69,7 @@ const unanswered = (e: unknown) => !(e as { digest?: unknown } | null)?.digest &
  * 표 안의 칸처럼 폼 밖에 두고 form 속성으로 이은 칸과, 그 칸의 값을 바꾸는 단추(「그 값으로」)도 함께 잠근다. disabled 로 잠그면 보낼 자료에서 빠지므로 쓰지 않는다.
  * 전송이 끝나면 「p8:sent」를 알린다: 떠날까요 보호(InputGuard)가 저장이 됐는지 보고 적던 내용 표시를 지울지 정한다.
  * 폼 안에는 아무것도 더 그리지 않는다(폼 안 칸 배치가 그대로다).
- * 답이 끊기면(인터넷·서버 끊김) 적던 화면을 그대로 두고 화면 아래에 알린다. 예전엔 화면 전체가 오류 화면으로 바뀌었다.
- * 그래서 저장 동작을 감싸는데, 화면이 켜진 뒤에만 감싼다: 처음부터 감싸면 켜지기 전에 누른 저장이 서버로 바로 가지 못한다.
+ * 답이 끊기면(인터넷·서버 끊김) 적던 화면을 그대로 두고 화면 아래에 알린다(useSend). 예전엔 화면 전체가 오류 화면으로 바뀌었다.
  *
  * ver: 고치는 화면의 지문(verOf …). 숨은 칸 _ver 로 보내고, 지문이 바뀌면 폼을 새로 그린다(결정 2026-12-28 동시-12).
  *   다른 사람이 먼저 저장해 「다시 저장」으로 돌아오면 지문이 바뀌므로, 폼 안 칸이 모두 서버의 새 값으로 다시 서고
@@ -45,29 +81,11 @@ const unanswered = (e: unknown) => !(e as { digest?: unknown } | null)?.digest &
 export function ActionForm({ children, ver, round, action, ...props }: Omit<ComponentProps<"form">, "ref"> & { ver?: string; round?: number }) {
   const ref = useRef<HTMLFormElement>(null);
   const [turn, setTurn] = useState(0);
-  const [on, setOn] = useState(false);
-  useEffect(() => setOn(true), []);
-  /** 마지막으로 보낸 저장의 답이 끊겼다 */
-  const [lost, setLost] = useState(false);
-  const cut = useRef(false);
-  const send = typeof action !== "function" ? action : async (fd: FormData) => {
-    cut.current = false;
-    setLost(false);
-    try {
-      await action(fd);
-    } catch (e) {
-      if (!unanswered(e)) throw e;
-      cut.current = true;
-      setLost(true);
-      // 저장 동작이 끝나면 React 가 폼을 처음 값으로 되돌린다: 적던 것이 남게 막고, 처음 값을 미리 보이는 날짜 칸(DateInput)에도 알리지 않는다. 그때는 React 가 제 알림(onReset)을 꺼 두어 직접 듣는다
-      ref.current?.addEventListener("reset", (r) => { if (cut.current) { r.preventDefault(); r.stopPropagation(); } }, { once: true });
-      if (ref.current) window.dispatchEvent(new CustomEvent<HTMLFormElement>(CUT, { detail: ref.current }));
-    }
-  };
+  const { send, lost } = useSend(action, () => ref.current);
   return (
-    <form ref={ref} key={round === undefined ? ver : `${ver ?? ""}/${round}`} action={on ? send : action} {...props}>
-      <Busy form={ref} turn={turn} look={() => setTurn(turn + 1)} cut={cut} />
-      {lost && <Toast tone="error" onClose={() => setLost(false)}>{LOST}</Toast>}
+    <form ref={ref} key={round === undefined ? ver : `${ver ?? ""}/${round}`} action={send} {...props}>
+      <Busy form={ref} turn={turn} look={() => setTurn(turn + 1)} />
+      {lost}
       {ver !== undefined && <input type="hidden" name="_ver" value={ver} />}
       {round !== undefined && <input type="hidden" name={ROUND_FIELD} value={round} />}
       {children}
@@ -80,7 +98,7 @@ export function ActionForm({ children, ver, round, action, ...props }: Omit<Comp
  * 그 말만 믿고 풀면, 겹친 칸이 있는 폼은 누르자마자 풀려 보낸 값과 화면이 달라졌다(두 번 누름도 막지 못했다).
  * 그래서 끝났다는 말을 들으면 폼을 한 번 다시 그려(look) 바른 상태를 읽고, 그때도 끝난 것이면 푼다. turn: 다시 그린 차례
  */
-function Busy({ form, turn, look, cut }: { form: RefObject<HTMLFormElement | null>; turn: number; look: () => void; cut?: RefObject<boolean> }) {
+function Busy({ form, turn, look }: { form: RefObject<HTMLFormElement | null>; turn: number; look: () => void }) {
   const { pending } = useFormStatus();
   useTypedEarly(form);
   const from = useRef<HTMLElement | null>(null);
@@ -122,7 +140,7 @@ function Busy({ form, turn, look, cut }: { form: RefObject<HTMLFormElement | nul
       const typed = f.dataset.dirty !== undefined;
       window.dispatchEvent(new CustomEvent<HTMLFormElement>(SENT, { detail: f }));
       // 답이 끊긴 폼은 저장된 것이 아니다: 「저장 전」 표시를 되돌려 「떠날까요?」를 계속 묻는다
-      if (typed && cut?.current) markDirty(f);
+      if (typed && cuts.has(f)) markDirty(f);
     }
   }, [pending, turn, form]);
   // 보내는 중에 폼이 화면에서 빠질 때(지문이 바뀌어 새로 그려짐): 위의 알림이 나가지 못하므로 떠난 폼의 「저장 전」 표시를 다시 세게 해 인쇄가 막히지 않게 한다

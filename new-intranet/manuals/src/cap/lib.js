@@ -108,7 +108,7 @@ async function projAct(page, code, year = 2026) {
   const row = page.locator('tbody tr').filter({ hasText: `[${code}]` });
   // PO 번호가 없는 프로젝트의 「요청」은 사유 창이 열린다
   const ask = row.locator('details.reject', { has: page.locator('summary:text-is("요청"):visible') }).first(); // 상태 칸과 결재 칸에 같은 단추가 있다
-  if (await ask.count()) { await ask.locator('summary').click(); await ask.locator('[name=po_reason]').fill('클라이언트가 PO를 발행하지 않음'); await sub(page, ask.locator('button:has-text("승인요청")')); return flash(page); }
+  if (await ask.count()) { await ask.locator('summary').click(); await ask.locator('[name=po_reason_pick]').selectOption('클라이언트가 발행하지 않음'); await sub(page, ask.locator('button:has-text("승인요청")')); return flash(page); }
   await sub(page, row.locator('button:is(.approve,.primary,.ok)').first());
   return flash(page);
 }

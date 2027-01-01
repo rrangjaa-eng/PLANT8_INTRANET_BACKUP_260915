@@ -51,6 +51,7 @@ const rowsOf = (page, text) => page.locator('tbody tr').filter({ hasText: text }
 /** 프로젝트를 등록하고 견적과 실행가까지 적는다. 프로젝트 번호와 견적 항목 번호를 돌려준다 */
 async function makeProject(page, name) {
   await L.newProject(page, project(name));
+  await L.go(page, '/projects');
   const row = rowsOf(page, name);
   await see(row, `등록한 프로젝트 「${name}」이 목록에 없습니다`);
   const pro = (await row.locator('a[href$="/edit"]').getAttribute('href')).split('/')[2];
@@ -118,10 +119,12 @@ async function once(size) {
     await L.newProject(p, v);
     const token = await p.inputValue('[name=_once]');
     await save.dblclick();
-    await wait(p.waitForURL(u => u.pathname === '/projects'), '프로젝트 등록 뒤 목록으로 가지 않습니다');
+    await wait(p.waitForURL(u => /^\/projects\/\d+\/quotation$/.test(u.pathname)), '프로젝트 등록 뒤 견적서로 가지 않습니다');
     await p.waitForLoadState('networkidle');
+    await L.go(p, '/projects');
     await one('등록을 두 번 눌렀을 때');
     // 뒤로 가면 빈 양식이다: 그대로 눌러도 등록되지 않는다
+    await p.goBack();
     await p.goBack();
     await wait(p.waitForURL('**/projects/new'), '뒤로 가기로 프로젝트 등록 화면에 돌아가지 않습니다');
     await p.waitForLoadState('networkidle');
@@ -134,6 +137,7 @@ async function once(size) {
     await p.evaluate(t => { document.querySelector('[name=_once]').value = t; }, token);
     await L.sub(p, save);
     await see(p.locator('.flash', { hasText: '저장이 두 번 전송되어' }), '보냈던 등록 양식을 다시 보냈을 때 이미 등록되었다는 안내가 없습니다');
+    await L.go(p, '/projects');
     await one('보냈던 등록 양식을 다시 보냈을 때');
   });
   await as('staff1', size, async p => {

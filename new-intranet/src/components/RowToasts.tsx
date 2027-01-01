@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, use
 import { useRouter } from "next/navigation";
 import type { Reply } from "@/lib/action";
 import { saveLabel } from "@/lib/canDo";
+import { clearBad, markBad } from "./fieldNote";
 import { nextToast, NO_TOAST, type Toast } from "@/lib/lineNotes";
 import { asking, movedAway, staleNotice } from "./FormKeeper";
 import { useNoticeLife } from "./useNoticeLife";
@@ -39,14 +40,24 @@ export const renameToast = (from: string, to: string | null) => {
  * 로그인이 풀렸거나 프로젝트가 지워졌으면 다른 화면으로 옮겨 간다: 적던 것은 FormKeeper 가 되채우거나 글로 남긴다.
  * job: 어느 일인가. 답이 끊긴 뒤 같은 일의 답을 받아야 저장된 것을 안다(FormKeeper.asking).
  * who: 응답이 끊겼을 때 어느 항목인지 안내 앞에 적을 이름(등록된 항목의 거절에는 서버가 이름을 적는다. 새 항목의 거절에는 say 로 적는다).
+ * row: 그 줄. 거절에 틀린 칸이 있으면 그 줄의 칸에 표시하고 첫 칸으로 간다.
  * 거절만으로는 화면을 새로 받지 않는다. 새로 받아야 하는 거절은 서버가 stale 로 알린다.
  */
 export function useRowAct() {
   const router = useRouter();
   const [busy, start] = useTransition();
-  const run = (act: () => Promise<Reply>, o: { job: string; done?: (r: Reply) => void; say?: (r: Reply) => Parameters<typeof tell>[0]; rest?: boolean; who?: string }) => {
+  /** 틀린 칸을 표시하는 일. 보내는 동안 줄이 잠겨(inert) 초점을 옮길 수 없으므로, 풀린 화면이 그려진 다음 한다 */
+  const marks = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    const mark = marks.current;
+    if (busy || !mark) return;
+    marks.current = null;
+    setTimeout(mark);
+  }, [busy]);
+  const run = (act: () => Promise<Reply>, o: { job: string; done?: (r: Reply) => void; say?: (r: Reply) => Parameters<typeof tell>[0]; rest?: boolean; who?: string; row?: () => Element | null | undefined }) => {
     if (busy) return;
     hush();
+    clearBad();
     set({ flying: state.flying + 1 });
     start(async () => {
       let r: Reply | undefined;
@@ -63,6 +74,11 @@ export function useRowAct() {
       // 화면에 남아 있던 이전 안내(「삭제했습니다」·빨간 오류)를 치운다
       if (r.ok) window.dispatchEvent(new Event("p8:saved"));
       o.done?.(r);
+      const bad = r.ok ? undefined : r.bad;
+      if (bad) marks.current = () => {
+        const tr = o.row?.(), at = document.activeElement;
+        markBad(tr?.querySelectorAll("input, select, textarea") ?? [], bad, !at || at === document.body || !!tr?.contains(at));
+      };
       if (r.ok || r.stale) router.refresh();
     });
   };

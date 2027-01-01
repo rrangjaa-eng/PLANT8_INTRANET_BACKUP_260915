@@ -22,7 +22,7 @@ import { listCode, shownName } from "@/lib/projectCode";
 import { leaderOf } from "@/lib/repo/members";
 import type { ProjectRow } from "@/lib/repo/projects";
 import { PoNone } from "@/components/PoNone";
-import { ProjectApprove } from "@/components/ProjectApprove";
+import { ProjectApprove, ProjectCancel } from "@/components/ProjectApprove";
 import { SortHead, SortTh, type SortCtx } from "@/components/SortTh";
 import { daysText, projectTurnText, turnText } from "@/components/Turn";
 import { LeaveApprove } from "@/components/LeaveApprove";
@@ -80,7 +80,7 @@ function PayRow({ me, st, box, sc, item: { p, show }, mixed }: Sorted & { item: 
   return (
     <tr>
       <PayLeadCells p={p} waiting signs={box.signs.get(p.num)} />
-      <PayMoneyCell p={p} gap={gap} acc={box.accDiff.get(p.num)} />
+      <PayMoneyCell p={p} gap={gap} acc={box.accDiff.get(p.num)} detail rules={st.taxRules} />
       <PayWishCell p={p} why={box.why.get(p.num)} />
       <PayDueCell p={p} editable={paymentDueEditable(me, p)} approveForm={show.includes("adminApprove")} back={backOf(sc)} />
       <PayWriterCell p={p} team />
@@ -415,7 +415,12 @@ export function InFlightProSection({ me, box }: Pick<Ctx, "me" | "box">) {
                 <td className="dates m-date">{dateLines(p.project_date)}</td>
                 <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}><EventName name={p.project_name} /></Link></td>
                 <RequestedCell p={p} />
-                <td className="c" data-l="결재 차례">{projectTurnText(p, leaderOf(box.leaders, p.subteam), box.writerName)}</td>
+                <td className="c step m-step m-first" data-l="결재 차례">
+                  <div className="step-set">
+                    <span>{projectTurnText(p, leaderOf(box.leaders, p.subteam), box.writerName)}</span>
+                    <ProjectCancel me={me} p={p} leaderId={leaderOf(box.leaders, p.subteam)} back={BACK} />
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -479,7 +484,7 @@ export function DraftProSection({ me, st, box }: Ctx) {
                 <td className="m-client"><b className="cl">{p.client_kor}</b></td>
                 <td className="dates m-date">{dateLines(p.project_date)}</td>
                 <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/lines`}><EventName name={p.project_name} /></Link><PoNone p={p} /></td>
-                <td className="c m-step m-first print-drop"><div className="row-actions tight"><ProjectApprove p={p} a="manager" seen={box.seen.get(p.pro_num) ?? ""} back={BACK} reasons={st.projectRejectReasons} off={!leaderOf(box.leaders, p.subteam)} /></div></td>
+                <td className="c m-step m-first print-drop"><div className="row-actions tight"><ProjectApprove p={p} a="manager" seen={box.seen.get(p.pro_num) ?? ""} back={BACK} reasons={st.projectRejectReasons} sums={box.sums.get(p.pro_num)} poReasons={st.poReasons} off={!leaderOf(box.leaders, p.subteam)} /></div></td>
               </tr>
             ))}
           </tbody>
@@ -548,7 +553,7 @@ export function GoneProSection({ st, box }: Pick<Ctx, "st" | "box">) {
                   <td className="nowrap name-cell" data-l="국 · 팀">{teamName(p.subteam) || "팀 없음"}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
                   <td className="nowrap name-cell" data-l="등록자">{writerOf(box, p)}</td>
                   <td className="c m-step m-first back-act" data-l="상태"><LeftChip back={back} /> {can
-                    ? <ProjectApprove p={p} a="manager" seen={box.seen.get(p.pro_num) ?? ""} back={BACK} reasons={st.projectRejectReasons} proxy />
+                    ? <ProjectApprove p={p} a="manager" seen={box.seen.get(p.pro_num) ?? ""} back={BACK} reasons={st.projectRejectReasons} sums={box.sums.get(p.pro_num)} poReasons={st.poReasons} proxy />
                     : <Link className="btn mini" href={`/projects/${p.pro_num}/lines`}>수정<span className="sr"> {shownName(p.project_name)}</span><LinkWait /></Link>}</td>
                   <td className="wrap m-full" data-l="사유">{back ? p.last_reason : null}</td>
                 </tr>

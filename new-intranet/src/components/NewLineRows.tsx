@@ -180,6 +180,7 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, reopens, trRef, o
     }), {
       job: `line-new:${tok}`,
       who,
+      row: () => btn.current?.closest("tr"),
       say: (r) => (r.ok ? r : { ...r, msg: who + r.msg }),
       done: (r) => {
         if (r.line) show(r.line); // 앞서 보낸 것이 이미 등록돼 있다: 검색 조건에 맞지 않아도 위 표에 그 항목을 보인다

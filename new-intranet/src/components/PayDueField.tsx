@@ -3,6 +3,7 @@ import { useState } from "react";
 import { DateInput } from "@/components/DateInput";
 import { DATE_RANGE, showDate } from "@/lib/dates";
 import { splitDueSeen } from "@/lib/round";
+import { SendButton } from "./ActionForm";
 import { ClashNote } from "./ClashNote";
 import { useKeptValue } from "./keepGroup";
 
@@ -41,7 +42,7 @@ export function PayDueField({ seen, saved, wish, form, label, approve = false, t
   return (
     <>
       {title ? <label>{title} {field}</label> : field}
-      {save && <button className={save.className} type="submit" form={form} formAction={save.action} data-files-free="" disabled={val === saved && clash === null} aria-label={save.label}>{save.text}</button>}
+      {save && <SendButton className={save.className} form={form} action={save.action} data-files-free="" disabled={val === saved && clash === null} aria-label={save.label}>{save.text}</SendButton>}
     </>
   );
 }
