@@ -12,7 +12,7 @@ import { connLost, DB_LIMITS, exec, isUndone, nowKst, one, type Db } from "./db"
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { DuplicateSubmit, MADE_SQL, OnceMisuse, dropToken, heldSig, holdToken, keptResult, madeParams, savedState, tokenUsed, unusedToken, withOnceSlot, writtenToken } from "./once";
-import { BusyError, FormError, GoneForm, StaleForm, stripMsg, withMsg } from "./form";
+import { BusyError, FormError, GoneForm, StaleForm, stripMsg, withMsg, type BadAt } from "./form";
 import { logError, logSlow } from "./log";
 import { isOnceToken, newOnceToken } from "./onceToken";
 import { SLOW, secText } from "./slow";
@@ -259,7 +259,7 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       const pass = fd && !back.startsWith("/login") && [...SKIP].some((k) => fd.get(k)) ? " 비밀번호는 다시 채워지지 않으니 한 번 더 입력해 주세요." : "";
       const none = await noneMade(e, String(fd?.get("_once") ?? "")), free = none && unusedToken() ? "&free=1" : "";
       // 그 자료가 없어져 다른 화면으로 돌아가면 비밀번호를 다시 적을 칸도 없다
-      if (e instanceof FormError) redirect(withMsg(e instanceof GoneForm ? e.backFrom(back) : back, e instanceof GoneForm ? e.message : e.message + pass, "error") + free);
+      if (e instanceof FormError) redirect(withMsg(e instanceof GoneForm ? e.backFrom(back) : back, e instanceof GoneForm ? e.message : e.message + pass, "error", e.at) + free);
       logError("action", "저장 실패", e, { path: back });
       if (opts.what === "로그인") redirect(withMsg(back, LOGIN_ERROR, "error"));
       redirect(withMsg(back, dbMessage(e, none === false) + pass, "error") + free);
@@ -278,6 +278,8 @@ export type Reply = {
   ok: boolean; msg: string; ver?: string;
   /** 화면이 옛것이라 받지 않았다(남이 고침·지움·승인): 화면이 새 내용을 받아 와야 한다. 저장 앞에서 알았든 잠근 뒤에 알았든 늘 단다(form.StaleForm) */
   stale?: boolean;
+  /** 틀린 칸들. 화면이 그 줄의 칸에 표시한다(components/fieldNote.markBad) */
+  bad?: BadAt[];
   /** 그대로 다시 해 볼 만한 실패(BusyError·DB가 바쁘거나 끊김). 첨부 파일 주소(lib/fileHttp)가 503 으로 답한다 */
   busy?: boolean;
   /** 만든 자료의 화면 주소(안내 문구 포함). 화면이 그리로 옮긴다 */
@@ -321,7 +323,7 @@ export async function reply<T extends Reply = Reply>(values: unknown[], fn: () =
           logError("once", "첫 저장의 결과를 읽지 못함", err);
           return { ok: false, msg: AGAIN_UNREAD };
         });
-      if (e instanceof FormError) return settle({ ok: false, msg: e.message, ...(e instanceof StaleForm ? { stale: true } : {}), ...(e instanceof BusyError ? { busy: true } : {}) });
+      if (e instanceof FormError) return settle({ ok: false, msg: e.message, ...(e instanceof StaleForm ? { stale: true } : {}), ...(e instanceof BusyError ? { busy: true } : {}), ...(e.at ? { bad: e.at } : {}) });
       logError("action", "항목 저장 실패", e, { path: await comingFrom("") });
       return settle({ ok: false, msg: dbMessage(e, (await noneMade(e, String(once ?? ""))) === false), busy: true });
     } finally {

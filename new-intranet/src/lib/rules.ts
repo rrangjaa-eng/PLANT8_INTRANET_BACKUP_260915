@@ -999,10 +999,6 @@ export const approveBlock = (a: PaymentAction, p: { lines_gone: number | string 
 
 /* ───────── 법인카드 ───────── */
 
-/**
- * 법인카드 사용 삭제: 등록자는 프로젝트 승인요청 전까지,
- * 경영관리(관리팀·대표)는 남이 등록한 것도 관리팀 승인 전까지(고치기와 같은 잠금) 지울 수 있다.
- */
 type CardOwner = { writeID: string | null; neo_subteam: string | null };
 /** 카드 사용이 붙은 프로젝트(지금 있는 것). 지워졌으면 null 로 넘긴다 */
 export type CardProject = ProjectFlags & { subteam: string | null; common_project: string | null };
@@ -1020,27 +1016,23 @@ export function canSeeCardUse(m: Member, c: CardOwner, p: Pick<CardProject, "sub
   return (mine !== "" && sameName(roleTeam(c.neo_subteam), mine)) || sameId(c.writeID, m.neo_id);
 }
 
-export function canDeleteCardUse(m: Member, c: CardOwner, p: CardProject | null) {
-  return cardUseBlock(m, c, p, "수정할") === null;
-}
-
-/** 법인카드 사용 수정: 지우기와 같은 잠금 (예전엔 등록자가 승인요청 뒤에도 금액·프로젝트를 고칠 수 있었다) */
-export function canEditCardUse(m: Member, c: CardOwner, p: CardProject | null) {
-  return cardUseBlock(m, c, p, "수정할") === null;
-}
-
-/** 법인카드 사용 내역을 고치거나 지울 수 없는 까닭, 할 수 있으면 null. 막는 규칙과 그 안내 글이 여기 하나다 */
+/**
+ * 법인카드 사용 내역을 고치거나 지울 수 없는 까닭, 할 수 있으면 null. 막는 규칙과 그 안내 글이 여기 하나다.
+ * 등록할 수 있는 동안(관리팀·대표 승인 전, repo/projects.openProjectsFor)에는 등록한 사람이 고치고 지울 수도 있다: 승인요청 뒤에 등록은 되는데 바로 뒤에 틀린 금액을 본인이 고칠 수 없었다.
+ * 팀장 승인 뒤에 직원이 실행가를 바꾸면 새 등록과 같이 팀장 승인이 풀린다(repo/cards.reopenForCard).
+ */
 export function cardUseBlock(m: Member, c: CardOwner, p: CardProject | null, verb: "수정할" | "삭제할" | "수정하거나 삭제할"): string | null {
   // 목록에서 안 보이는 내역은 등록한 본인도 다루지 않는다 (열람 규칙 하나: canSeeCardUse)
   if (!canSeeCardUse(m, c, p)) return `지금은 볼 수 없는 내역이라 ${verb} 수 없습니다.`;
   if (!isMgmt(m) && !sameId(c.writeID, m.neo_id)) return `등록자와 관리팀·대표만 ${verb} 수 있습니다.`;
   if (p && projectLocked(p)) return `${lockedProject(p)}의 내역이라 ${verb} 수 없습니다.`;
-  if (!isMgmt(m) && p && (yes(p.confirm_manager) || yes(p.confirm_kuckjang))) return `프로젝트를 승인요청한 뒤라 ${verb} 수 없습니다. 바꿔야 하면 관리팀에 요청해 주세요.`;
   return null;
 }
 
 /** 저장이 팀장 승인을 풀었을 때 결과 글 뒤에 붙이는 말. 화면은 이 말만 떼어 닫을 때까지 남긴다(Flash·RowToasts) */
 export const REOPEN_NOTE = " 팀장 승인 뒤 내용이 바뀌어 팀장 승인을 해제했습니다.";
+/** 승인요청 중인 프로젝트를 고쳐 승인요청이 취소됐다는 말(repo/projects). REOPEN_NOTE 와 같이 닫을 때까지 남긴다 */
+export const REQUEST_OFF_NOTE = " 행사일이 아직 지나지 않아 승인요청을 취소했습니다. 행사가 끝난 뒤 다시 승인요청해 주세요.";
 
 /** 업체명이 업체등록에 있는지 한 번에 물을 수 있는 수(partners/names). 화면은 이만큼씩 나누어 묻는다 */
 export const NAMES_MAX = 1000;

@@ -4,6 +4,7 @@ import { safePath, sp } from "@/lib/form";
 import { loginAction } from "./actions";
 import { HOME } from "@/lib/home";
 import { ActionForm } from "@/components/ActionForm";
+import { FirstFocus } from "@/components/FirstFocus";
 import { PasswordInput } from "@/components/PasswordInput";
 import { sessionEndText } from "@/lib/sessionEnd";
 import { SiteLogo } from "@/components/SiteLogo";
@@ -37,6 +38,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <input id="id" name="id" autoComplete="username" required autoFocus maxLength={45} />
         <label htmlFor="pass">비밀번호</label>
         <PasswordInput id="pass" name="pass" />
+        <FirstFocus touch blank />
         <button type="submit">로그인 하기</button>
         <p className="help">비밀번호를 잊었거나 계정이 잠겼으면 관리팀에 문의해 주세요.</p>
       </ActionForm>

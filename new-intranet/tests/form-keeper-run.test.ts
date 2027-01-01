@@ -25,6 +25,7 @@ class Node_ extends EventTarget {
   hasAttribute(k: string) { return k in this.attr; }
   closest(_: string): unknown { return null; }
   getClientRects() { return [1]; }
+  getBoundingClientRect() { return { top: 0 }; }
   setAttribute(k: string, v: string) { this.attr[k] = v; }
   removeAttribute(k: string) { delete this.attr[k]; }
   /** 칸 아래에 붙은 말(겹침 표시) */
@@ -77,7 +78,11 @@ beforeEach(() => {
   [forms, box, frames, watch, stands] = [[], {}, new Map(), new Set(), true];
   let n = 0;
   vi.stubGlobal("window", Object.assign(new Target(), { name: "" }));
-  vi.stubGlobal("location", { get pathname() { return at.path; }, get search() { return at.query && `?${at.query}`; } });
+  vi.stubGlobal("CSS", { escape: (s: string) => s });
+  vi.stubGlobal("scrollY", 0);
+  vi.stubGlobal("innerHeight", 800);
+  vi.stubGlobal("scrollTo", () => {});
+  vi.stubGlobal("location", { hash: "", get pathname() { return at.path; }, get search() { return at.query && `?${at.query}`; } });
   doc = Object.assign(new Target(), {
     title: "시험 화면", body: {}, documentElement: { hasAttribute: () => false, toggleAttribute: () => {} }, getElementById: () => null, createElement: () => new Note(),
     querySelector: (s: string) => (s.includes("data-oops") ? null : s.includes("#main") ? (stands ? {} : null) : { dataset: { who: "10" } }),
@@ -401,6 +406,21 @@ describe("다른 직원으로 바뀐 화면", () => {
     await a.go("/payments", "");
     await show(again);
     expect([t.went, again.get("m"), t.now().who]).toEqual([[], "적던 글", "10"]);
+    a.leave();
+  });
+  it("로그인을 몇 번 틀려도 적은 아이디가 남는다", async () => {
+    const login = () => Object.assign(new Form("login", new Input("id", "")), { closest: (s: string) => (s === ".login" ? {} : null) });
+    let f = login();
+    const a = await start("/login", "", f);
+    await a.type(f, "id", "staff");
+    for (const _ of [1, 2, 3]) {
+      await a.send(f);
+      f = login(); // 답이 오면 폼은 새로 선다
+      await show(f);
+      await a.go("/login", "error=틀림");
+      expect(f.get("id")).toBe("staff");
+      await a.go("/login", ""); // 안내를 주소에서 뗀다
+    }
     a.leave();
   });
   it("로그인이 풀린 화면에 다른 직원이 로그인하면 새로 열고, 스스로 로그아웃한 뒤면 새로 열지 않는다", async () => {

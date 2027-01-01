@@ -165,7 +165,7 @@ describe("목록 칸 폭", () => {
       ...(["payments", "inpay", "stuckpay", "backpay", "draftpay", "minepay"] as const).map((t): [ListName, string, number, string] => [t, "no", 53, "1000123"]),
       ...(["projects", "inpro", "stuckpro", "backpro", "minepro"] as const).map((t): [ListName, string, number, string] => [t, "no", 38, "26272"]),
       // 건수를 세는 번호는 줄이 쌓이면 다섯 자리가 된다: 법인카드 목록이 1,000건을 넘자 번호가 「108/25」로 꺾였다
-      ["cards", "no", 36.6, "10825"], ["partners", "no", 36.6, "10825"], ["clients", "no", 36.6, "10825"],
+      ["cards", "no", 36.6, "10825"],
       ["partners", "tel", 90.7, "010-2014-9722"], ["partners", "acc", 117.8, "694-029589-04-011"], ["partners", "biz", 83.4, "123-45-67890"], ["partners", "count", 43.3, "페이먼트"], // 머리글 「페이먼트」는 nowrap 이 아니라 양쪽 여백 안에 들어야 한 줄이다(41.3 + 여백·선 2)
       ["inleave", "date", 147, "2026.12.30 ~ 2027.01.04"], ["inleave", "act", 91, "승인 반려"], ["minepay", "due", 103, "2026.12.10에서 바뀜"], ["inpay", "act", 91, "승인 반려"], ["inpro", "act", 91, "승인 반려"], ["projects", "team", 38.3, "기획2팀"], ["projects", "now", 54.6, "담당자 차례"],
     ];
@@ -234,7 +234,7 @@ describe("목록 칸 폭", () => {
   it("칸 차례는 표 머리와 칸 수가 같다(표에 칸을 더하면 ListCols 도 고친다)", () => {
     const n: Record<ListName, [string, number]> = {
       lines: ["projects/[id]/lines/page.tsx", 13], projects: ["projects/page.tsx", 17], payments: ["payments/page.tsx", 13], cards: ["cards/page.tsx", 14], carry: ["projects/carry/page.tsx", 9],
-      partners: ["partners/page.tsx", 11], clients: ["clients/page.tsx", 5], ledger: ["ledger/page.tsx", 10], gaps: ["ledger/page.tsx", 6], mismatch: ["ledger/page.tsx", 5], audit: ["settings/audit/page.tsx", 6], myleave: ["leave/page.tsx", 8], lots: ["leave/page.tsx", 4], leaves: ["leave/RequestTable.tsx", 10], leavepeople: ["leave/members/page.tsx", 12], leavelots: ["leave/members/[no]/page.tsx", 7], leavedocs: ["leave/promo/page.tsx", 8],
+      partners: ["partners/page.tsx", 10], clients: ["clients/page.tsx", 4], ledger: ["ledger/page.tsx", 10], gaps: ["ledger/page.tsx", 6], mismatch: ["ledger/page.tsx", 5], audit: ["settings/audit/page.tsx", 6], myleave: ["leave/page.tsx", 8], lots: ["leave/page.tsx", 4], leaves: ["leave/RequestTable.tsx", 10], leavepeople: ["leave/members/page.tsx", 12], leavelots: ["leave/members/[no]/page.tsx", 7], leavedocs: ["leave/promo/page.tsx", 8],
       inleave: ["inbox/parts.tsx", 8], inpay: ["inbox/parts.tsx", 10], inpro: ["inbox/parts.tsx", 13], stuckpro: ["inbox/parts.tsx", 6], stuckpay: ["inbox/parts.tsx", 9],
       draftpro: ["inbox/parts.tsx", 5], gonepay: ["inbox/parts.tsx", 7], gonepro: ["inbox/parts.tsx", 7], backleave: ["inbox/parts.tsx", 5], mineleave: ["inbox/parts.tsx", 5],
       backpay: ["inbox/parts.tsx", 8], draftpay: ["inbox/parts.tsx", 7], backpro: ["inbox/parts.tsx", 5], minepay: ["inbox/parts.tsx", 8], minepro: ["inbox/parts.tsx", 5],

@@ -112,7 +112,7 @@ describe("다시 채우기 — 코드 검사", () => {
   });
   it("못 채운 내용은 글이 같아도 합치지 않는다(5차 검토 63), 칸 이름은 for 로 이은 이름표까지 본다(5차 검토 64)", () => {
     expect(src("src/components/leftOver.tsx")).not.toMatch(/new Set\(\[\.\.\.left/);
-    expect(src("src/components/FormKeeper.tsx")).toMatch(/el\.labels/);
+    expect(src("src/components/fieldNote.ts")).toMatch(/el\.labels/);
   });
   it("맨 위 띠의 이름은 PC·휴대폰 모두 한 줄이고 넘치면 「…」다: 길면 본문 위로 흘렀다(5차 검토 90)", () => {
     expect(src("src/app/globals.css")).toMatch(/^\.topbar \.logo \{ min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;/m);

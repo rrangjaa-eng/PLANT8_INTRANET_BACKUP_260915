@@ -434,8 +434,9 @@ html[data-other]::before { content: "로그인한 직원이 바뀌어 화면을 
 .done-note > span { min-width: 0; }
 .done-note > :not(span) { flex: none; } /* 줄어드는 것은 글뿐: 휴대폰에서 「되돌리기」 글자가 한 자씩 세로로 꺾였다 */
 .done-note.past { opacity: 0; visibility: hidden; }
-/* 긴 목록에서 한 건씩 처리하는 화면(이월 후보): 내려가 있어도 결과와 「되돌리기」가 보인다 */
-.flash-stick { position: sticky; top: 0; z-index: var(--z-stick); }
+/* 저장하면 보던 자리를 지키므로(FormKeeper) 내려가 있어도 결과와 단추가 보인다. 긴 글이 화면을 덮지 않게 높이를 묶는다 */
+.flash-stick { position: sticky; top: 0; z-index: var(--z-stick); max-height: 40vh; overflow: auto; }
+html { scroll-padding-top: calc(var(--stick-h, 0px) * var(--big, 1)); }
 
 /* 직원·내정보·설정 양식: 입력 칸이 화면 끝까지 늘어나지 않게 */
 /* 둘째 칸은 상자 끝까지(균형-19): 예전엔 둘째 칸이 340px에서 끝나 「전체 폭」 줄(세금 구분 표)도 448px 안에 갇혀,
@@ -654,7 +655,7 @@ input:where(:not([type=checkbox], [type=radio])):is([disabled], [readonly]) { ba
 @media screen and (min-width: 761px) { table.quote-tbl { table-layout: fixed; } .quote-tbl td :is(input, select) { min-width: 0; } }
 form.quote-entry { display: flex; flex-direction: column; gap: 8px; }
 /* 숫자 칸에 소수점·글자가 섞였을 때 */
-input.bad, input[pattern]:user-invalid { border-color: var(--bad-text); background: var(--bad-soft); }
+input.bad, input[pattern]:user-invalid, [aria-invalid="true"], .lines-tbl .cell.in[aria-invalid="true"] { border-color: var(--bad-text); background-color: var(--bad-soft); }
 /* 남이 먼저 고쳐 저장이 거절된 뒤, 두 사람이 같은 칸을 고친 곳(FormKeeper·LineCells, 동시-12): 노랗게 칠하고 아래에 다른 사람 값 */
 /* 표 줄 칸(.lines-tbl input.cell.in)이 자기 바탕을 따로 정해, 표 안 칸은 같은 깊이로 한 번 더 적는다 */
 [data-clash], [data-keep-own][data-clash] :is(input, select), .lines-tbl .cell.in[data-clash], .lines-tbl input.cell.in[data-clash]:focus { background-color: var(--clash); border-color: var(--clash-line); }
@@ -662,6 +663,7 @@ input.bad, input[pattern]:user-invalid { border-color: var(--bad-text); backgrou
 .keep-own { display: contents; }
 .clash-note { display: block; color: var(--clash-line); font-size: var(--f-body); margin: 2px 0 0; }
 .clash-note .btn { margin-left: 4px; }
+.clash-note.bad-note { color: var(--bad-text); } /* 틀린 칸의 까닭(fieldNote.markBad) */
 /* 표 안에서는 긴 값이 표를 넓히지 않게: 폭은 0 으로 셈하고 칸 폭만큼만 쓰며(min-width), 안에서 줄을 바꾼다 */
 .lines-tbl .clash-note { box-sizing: border-box; width: 0; min-width: max(100%, 11em); text-align: left; white-space: normal; overflow-wrap: anywhere; }
 /* 이름표 칸·입력 칸 두 줄 격자(직원·내 정보·설정)에서는 입력 칸 아래에: 안 정하면 이름표 자리에 들어가 다음 칸들이 한 칸씩 밀린다 */
@@ -1198,7 +1200,7 @@ td.n.plus { color: var(--ok-text); }
   .shell, .shell[data-rail="mini"] { display: block; }
   :root { --top-h: 48px; }
   .topbar { display: flex; background: var(--top); height: var(--top-h); position: sticky; top: 0; z-index: var(--z-top); }
-  html { scroll-padding-top: var(--top-h); } /* 바로가기·저장 뒤 옮겨 간 자리·키보드로 간 칸이 붙어 있는 위 띠 뒤에 숨지 않게 */
+  html { scroll-padding-top: calc(var(--top-h) + var(--stick-h, 0px)); } /* 바로가기·저장 뒤 옮겨 간 자리·키보드로 간 칸이 붙어 있는 위 띠 뒤에 숨지 않게 */
   .inbox h2 { scroll-margin-top: 12px; }
   /* 긴 화면 이름은 한 줄로 두고 넘치면 「…」: 줄이 바뀌면 띠 아래로 흘러 본문을 가리고, 로그아웃 단추도 눌렸다(5차 검토 90) */
   .topbar .logo { background: none; color: var(--title); padding: 0 14px; font-size: var(--f-input); line-height: var(--top-h); }
@@ -2433,7 +2435,6 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-carry .c-acts { width: 134px; }
   .cols-carry td.m-acts { white-space: normal; }
 
-  .cols-partners .c-no { width: 41px; }
   .cols-partners .c-person { width: calc(76px + var(--grow) * .1); }
   .cols-partners .c-tel { width: 100px; }
   .cols-partners .c-bank { width: 72px; }
@@ -2443,7 +2444,6 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-partners .c-count { width: 52px; }
   .cols-partners .c-acts { width: 140px; }
 
-  .cols-clients .c-no { width: 80px; }
   .cols-clients .c-count { width: 160px; }
   .cols-clients .c-acts { width: 76px; }
 
@@ -2648,7 +2648,6 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-cards .c-used { width: 71px; }
   .cols-cards .c-co { width: 104px; }
   .cols-cards .c-memo { width: clamp(90px, 100cqw - 840px, 118px); }
-  .cols-partners .c-no { width: 39px; }
   .cols-partners .c-person { width: 52px; }
   .cols-partners .c-tel { width: 92px; } /* 010-0000-0000 이 한 줄에 */
   .cols-partners .c-bank { width: 62px; }

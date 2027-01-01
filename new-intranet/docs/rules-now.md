@@ -46,7 +46,7 @@
 | 페이먼트는 본인 것을 보고, 팀장은 자기 팀 프로젝트와 자기 팀이 결재하는 것도, 관리팀·대표는 모두 본다. | `src/lib/repo/payments.ts` `canSeePayment` |
 | 프로젝트 내용은 관리팀이나 대표가 승인한 뒤에는 관리팀·대표만 수정한다. | `src/lib/rules.ts` `canEditProject` |
 | 프로젝트는 등록자가 승인요청 전까지, 관리팀·대표는 그 뒤에도 삭제하고, 페이먼트나 법인카드 사용, 리저브 기록이 남아 있으면 삭제할 수 없다. 승인요청한 뒤에는 견적 항목을 먼저 삭제하고, 대조표에 입력된 것은 관리팀만 삭제한다. | `src/lib/rules.ts` `projectDeleteBlock` |
-| 법인카드 사용은 등록자와 관리팀·대표가 프로젝트의 관리팀 승인 전까지 수정하거나 삭제한다. 팀장 승인 뒤에 등록자가 금액을 바꾸면 팀장 승인이 해제된다. | `src/lib/canDo.ts` `cardUseBlock` |
+| 법인카드 사용은 등록자와 관리팀·대표가 프로젝트의 관리팀 승인 전까지 수정하거나 삭제한다. 팀장 승인 뒤에 등록자가 금액을 바꾸면 팀장 승인이 해제된다. | `src/lib/rules.ts` `cardUseBlock` |
 | 리저브를 클라이언트가 다른 프로젝트에 이으면(등록하거나, 이어진 뒤 한쪽의 클라이언트를 바꿀 때) 한 번 묻고 막지는 않는다. | `src/lib/reserveRules.ts` `clientAsk` |
 | 일반관리비·접대비는 사용한 팀과 등록한 직원, 관리팀·대표가 보고, 대표가 사용한 것은 관리팀·대표만 본다. 행사에 사용한 것은 그 프로젝트를 볼 수 있는 직원이 본다. | `src/lib/rules.ts` `canSeeCardUse` |
 | 시스템 설정, 직원 현황, 변경 기록은 관리팀만 연다(대표도 열 수 없다). | `src/lib/session.ts` `requireAdminTeam` |
@@ -108,6 +108,9 @@
 | 인쇄할 수 없을 때는 안내문을 더하지 않고 「인쇄」 단추를 끈다. | `src/components/PrintButton.tsx` `PrintButton` |
 | 잠긴 프로젝트를 말할 때는 관리팀과 대표 가운데 누가 승인했는지 함께 적는다. | `src/lib/rules.ts` `lockedProject` |
 | 팀장이 없어 결재가 멈추면 어느 팀에 팀장이 없는지 알린다. | `src/lib/rules.ts` `noLeaderText` |
+| 저장하면 보던 자리에 그대로 있고, 결과 글은 화면 위에 붙어 보인다. | `src/lib/keepPlace.ts` `samePlace` |
+| 저장이 거절되면 틀린 칸에 까닭을 붙이고 첫 칸으로 간다. | `src/components/fieldNote.ts` `markBad` |
+| 등록·수정 양식을 열면 첫 칸에 커서를 둔다. 손가락으로 쓰는 화면은 검색과 로그인만 둔다. | `src/components/FirstFocus.tsx` `FirstFocus` |
 | 저장하면서 팀장 승인이 해제되면 저장 결과 글에 함께 알린다. | `src/lib/rules.ts` `REOPEN_NOTE` |
 | 목록의 처음 연도 칸은 「2027 + 미완료 건」처럼 적는다. | `src/lib/settingsRules.ts` `firstYearText` |
 | PO 번호 앞에는 「PO」를 붙이고, 번호가 이미 PO로 시작하면 더 붙이지 않는다. | `src/lib/po.ts` `poLabel` |

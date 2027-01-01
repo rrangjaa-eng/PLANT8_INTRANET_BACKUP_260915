@@ -13,7 +13,7 @@ vi.mock("react", async (real) => {
 });
 vi.mock("react-dom", async (real) => ({ ...(await real<typeof import("react-dom")>()), useFormStatus: () => ({ pending: false }), flushSync: (f: () => void) => f() }));
 vi.mock("next/navigation", () => ({ useRouter: () => at }));
-import { ActionForm } from "@/components/ActionForm";
+import { ActionForm, CUT } from "@/components/ActionForm";
 import { UnknownPartners } from "@/components/PartnerNames";
 import { EDITED } from "@/components/keepGroup";
 import { mount } from "./runHooks";
@@ -41,6 +41,26 @@ it("저장 폼은 켜지기 전에 적은 것을 다시 알린다. 폼의 ref �
   expect(heard).toEqual(["먼저 적음"]);
   expect(form.dataset.dirty).toBe("1");
   expect(told).toHaveBeenCalledTimes(1); // 「저장 전」 표시와 입력 보관
+});
+
+it("저장의 답이 끊기면 오류 화면으로 가지 않고 적던 것을 그대로 둔다. 서버가 답한 오류(화면 이동)는 그대로 넘긴다", async () => {
+  vi.stubGlobal("window", new EventTarget());
+  const cut = vi.fn();
+  window.addEventListener(CUT, cut);
+  const form = new EventTarget();
+  const sendOf = (e: unknown) => {
+    const on = mount(ActionForm, { action: async () => { throw e; } }, form);
+    const { props } = on.all()[0] as unknown as { props: { action: (fd: FormData) => Promise<void> } };
+    return props.action(new FormData());
+  };
+  await sendOf(new TypeError("Failed to fetch"));
+  expect(cut).toHaveBeenCalledTimes(1);
+  // React 가 폼을 처음 값으로 되돌리려는 것을 막는다. 그다음 것은 막지 않는다
+  const reset = () => { const e = new Event("reset", { cancelable: true }); form.dispatchEvent(e); return e.defaultPrevented; };
+  expect([reset(), reset()]).toEqual([true, false]);
+  const moved = Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/cards;307;" });
+  await expect(sendOf(moved)).rejects.toBe(moved);
+  expect(cut).toHaveBeenCalledTimes(1);
 });
 
 it("새 탭에서 업체를 등록하고 돌아오면 안내에서 빼고 표도 새로 읽는다. 그대로면 읽지 않는다", async () => {

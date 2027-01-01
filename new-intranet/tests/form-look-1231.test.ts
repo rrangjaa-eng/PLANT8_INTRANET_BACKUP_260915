@@ -30,7 +30,7 @@ describe("필수·선택 표시", () => {
   });
   it("표시는 이름과 한 덩어리이고, 칸 이름을 읽는 곳이 그 덩어리를 읽는다", () => {
     expect(renderToStaticMarkup(createElement(FieldName, { req: true, children: "행사명" }))).toBe('<span class="f-name">행사명<span class="req"> *</span></span>');
-    expect(read("components/FormKeeper.tsx")).toContain('"f-name"');
+    expect(read("components/fieldNote.ts")).toContain('"f-name"');
   });
 });
 

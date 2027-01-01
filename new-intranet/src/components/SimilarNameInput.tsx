@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { FieldName } from "./FieldName";
 import { REFILLED } from "./ActionForm";
 import { josa } from "@/lib/josa";
-import { flatName, readBizNo, SIMILAR_OK, similarMark, similarName } from "@/lib/partnerRules";
+import { flatName, readBizNo, SIMILAR_OK, similarMark, similarName, similarView } from "@/lib/partnerRules";
 
 /** 적은 이름(now)과 견줘, 이미 있어 저장되지 않는 곳(taken)이나 다른 곳인지 물을 비슷한 곳(hits)을 고른다 */
 export function nameHits<T extends { name: string }>(others: T[], now: string, unique: boolean): { taken?: T; hits: T[] } {
@@ -56,20 +56,24 @@ export function SimilarNameInput({ label, name, defaultValue, prefill, maxLength
   const now = typed.trim();
   const near = now !== defaultValue.trim() ? others.filter((o) => !(o.along && sameBiz)) : [];
   const { taken, hits } = nameHits(near, now, unique);
-  const mark = similarMark(hits);
+  const mark = similarMark(hits), seen = similarView(hits, now, what);
+  const link = (h: { num: number; name: string; note?: string; href: string }) => (
+    <span key={h.num}><a href={h.href} target="_blank" rel="noopener"><b>{h.name}</b></a>{h.note && ` (${h.note})`}</span>
+  );
   const tell = sameBiz ? note : noteApart ?? note;
   return (
     <>
       <label className="span2"><FieldName req>{label}</FieldName><input ref={box} name={name} defaultValue={prefill ?? defaultValue} required maxLength={maxLength} /></label>
       {taken && (
         <div className="wide note-box" role="status">
-          이미 등록된 {what}입니다: <b>{taken.name}</b>{taken.note && ` (${taken.note})`}. 새로 등록하지 말고 목록에 있는 {what}{josa(what, "을를")} 사용해 주세요.
+          이미 등록된 {what}입니다: <a href={similarView([taken], now, what).shown[0].href} target="_blank" rel="noopener"><b>{taken.name}</b></a>{taken.note && ` (${taken.note})`}. 새로 등록하지 말고 목록에 있는 {what}{josa(what, "을를")} 사용해 주세요.
         </div>
       )}
       {hits.length > 0 && (
         <div className="wide note-box" role="status">
-          {/* 표시는 보인 것 전부를 확인했다는 뜻이므로 이름이 같은 등록도 하나씩, 몇 곳이든 모두 보인다 */}
-          비슷한 이름의 {what}가 이미 {hits.length}곳 있습니다: <span className="similar-list">{hits.map((h, i) => <span key={h.num}>{i > 0 && ", "}<b>{h.name}</b>{h.note && ` (${h.note})`}</span>)}</span>
+          {/* 표시는 여기 있는 것 전부를 확인했다는 뜻이므로 이름이 같은 등록도 하나씩 적고, 많으면 나머지는 접어 둔다 */}
+          비슷한 이름의 {what}가 이미 {hits.length}곳 있습니다: <span className="similar-list">{seen.shown.map((h, i) => [i > 0 && ", ", link(h)])}</span>
+          {seen.rest.length > 0 && <details><summary>나머지 {seen.rest.length}곳 보기</summary><span className="similar-list">{seen.rest.map((h, i) => [i > 0 && ", ", link(h)])}</span></details>}
           <label className="inline">{/* 적은 이름이나 비슷한 곳이 바뀌면 다시 표시하게 새 칸으로 그린다 */}<input key={now + mark} type="checkbox" name={SIMILAR_OK} value={mark} required /> 위와 다른 {what}입니다</label>
         </div>
       )}

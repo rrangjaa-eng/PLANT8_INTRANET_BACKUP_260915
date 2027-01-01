@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  canDeleteCardUse, canDeleteProject, canEditCardUse, cardUseBlock, lockedProject, canSeeCardUse, canEditProject, lineAmounts, lineEditable, lineStateOf, LINE_STATUS, parseQuoNums, paymentActions, paymentEditable, paymentStuckNoLeader,
+  canDeleteProject, cardUseBlock, lockedProject, canSeeCardUse, canEditProject, lineAmounts, lineEditable, lineStateOf, LINE_STATUS, parseQuoNums, paymentActions, paymentEditable, paymentStuckNoLeader,
   paymentRequestable, paymentTransition, profitRate, rateText, isLoss, projectActions, projectRequestWait, projectRequestWaitFor, requestTransition, stuckNoLeader,
 } from "@/lib/rules";
 import { canSeeProject, requestLevel, type Member } from "@/lib/roles";
@@ -336,7 +336,7 @@ describe("막힌 까닭의 글은 한 곳에서 만든다(lockedProject·cardUse
   it("법인카드 내역: 관리팀만 승인 · 대표만 승인 · 승인요청만 · 권한 없음", () => {
     expect(cardUseBlock(admin, mine, cp("YYYN"), "수정할")).toBe("관리팀 승인이 끝난 프로젝트의 내역이라 수정할 수 없습니다.");
     expect(cardUseBlock(staff, mine, cp("YYNY"), "삭제할")).toBe("대표 승인이 끝난 프로젝트의 내역이라 삭제할 수 없습니다.");
-    expect(cardUseBlock(staff, mine, cp("YNNN"), "수정할")).toBe("프로젝트를 승인요청한 뒤라 수정할 수 없습니다. 바꿔야 하면 관리팀에 요청해 주세요.");
+    expect(cardUseBlock(staff, mine, cp("YNNN"), "수정할")).toBeNull();
     expect(cardUseBlock(leader, mine, cp("NNNN"), "수정할")).toBe("등록자와 관리팀·대표만 수정할 수 있습니다.");
     expect(cardUseBlock(staff, { ...mine, neo_subteam: "대표" }, null, "수정할")).toBe("지금은 볼 수 없는 내역이라 수정할 수 없습니다.");
     expect([cardUseBlock(staff, mine, cp("NNNN"), "수정할"), cardUseBlock(admin, mine, cp("YYNN"), "삭제할")]).toEqual([null, null]);
@@ -344,21 +344,25 @@ describe("막힌 까닭의 글은 한 곳에서 만든다(lockedProject·cardUse
 });
 
 describe("법인카드", () => {
+  const canDeleteCardUse = (...[m, c, p]: Parameters<typeof canSeeCardUse>) => !cardUseBlock(m, c, p as Parameters<typeof cardUseBlock>[2], "삭제할");
+  const canEditCardUse = (...[m, c, p]: Parameters<typeof canSeeCardUse>) => !cardUseBlock(m, c, p as Parameters<typeof cardUseBlock>[2], "수정할");
   /** 카드 사용이 붙은 프로젝트: 기본은 기획1팀 프로젝트 */
   const cp = (s: string, subteam = "기획1팀", common_project = "team") => ({ ...flags(s), subteam, common_project });
-  it("삭제: 작성자는 승인요청 전까지, 경영관리는 남의 것도 관리팀 승인 전까지", () => {
+  it("삭제: 작성자와 경영관리 모두 관리팀 승인 전까지", () => {
     expect(canDeleteCardUse(staff, { writeID: "staff", neo_subteam: "기획1팀" }, cp("NNNN"))).toBe(true);
-    expect(canDeleteCardUse(staff, { writeID: "staff", neo_subteam: "기획1팀" }, cp("YNNN"))).toBe(false);
+    expect(canDeleteCardUse(staff, { writeID: "staff", neo_subteam: "기획1팀" }, cp("YNNN"))).toBe(true);
+    expect(canDeleteCardUse(staff, { writeID: "staff", neo_subteam: "기획1팀" }, cp("YYNN"))).toBe(true);
     expect(canDeleteCardUse(leader, { writeID: "staff", neo_subteam: "기획1팀" }, cp("NNNN"))).toBe(false);
     expect(canDeleteCardUse(admin, { writeID: "staff", neo_subteam: "기획1팀" }, cp("NNNN"))).toBe(true);
     expect(canDeleteCardUse(ceo, { writeID: "staff", neo_subteam: "기획1팀" }, cp("YYNN"))).toBe(true);
     expect(canDeleteCardUse(admin, { writeID: "staff", neo_subteam: "기획1팀" }, cp("YYYN"))).toBe(false);
     expect(canDeleteCardUse(admin, { writeID: "staff", neo_subteam: "기획1팀" }, null)).toBe(true);
   });
-  it("수정은 지우기와 같은 잠금: 작성자는 승인요청 전까지, 경영관리는 관리팀 승인 전까지", () => {
+  it("수정은 지우기와 같은 잠금", () => {
     expect(canEditCardUse(admin, { writeID: "staff", neo_subteam: "기획1팀" }, cp("YYNN"))).toBe(true);
     expect(canEditCardUse(staff, { writeID: "staff", neo_subteam: "기획1팀" }, cp("NNNN"))).toBe(true);
-    expect(canEditCardUse(staff, { writeID: "staff", neo_subteam: "기획1팀" }, cp("YNNN"))).toBe(false);
+    expect(canEditCardUse(staff, { writeID: "staff", neo_subteam: "기획1팀" }, cp("YNNN"))).toBe(true);
+    expect(canEditCardUse(staff, { writeID: "staff", neo_subteam: "기획1팀" }, cp("YYNN"))).toBe(true);
     expect(canEditCardUse(staff, { writeID: "staff", neo_subteam: "기획1팀" }, cp("YYYN"))).toBe(false);
     expect(canEditCardUse(leader, { writeID: "staff", neo_subteam: "기획1팀" }, cp("NNNN"))).toBe(false);
   });

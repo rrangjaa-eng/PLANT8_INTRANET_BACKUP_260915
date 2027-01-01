@@ -32,7 +32,7 @@ const YEAR = 2026;
 const owner: Member = { neo_no: 0, neo_id: `${T}_a`, neo_name: "첫결과관리", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1, neo_mail: null };
 const staff: Member = { ...owner, neo_id: `${T}_b`, neo_name: "첫결과직원", neo_team: "기획실", neo_subteam: "__t첫팀", neo_manager: "" };
 const tokens: string[] = [];
-let up = false, pro = 0, cardName = "", wasOn: boolean | undefined;
+let up = false, pro = 0, cardName = "", went = "", wasOn: boolean | undefined;
 
 /** 저장 하나를 부르고, 커밋하는 순간 표에 적혀 있던 글(kept)과 처음 누른 사람이 본 글(said)·간 화면을 돌려준다 */
 async function save(act: (fd: FormData) => Promise<unknown>, v: Record<string, string>) {
@@ -61,6 +61,7 @@ async function save(act: (fd: FormData) => Promise<unknown>, v: Record<string, s
     expect(u.searchParams.get("error"), e.url).toBeNull();
     said = u.searchParams.get("msg") ?? "";
     to = u.pathname;
+    went = e.url;
   } finally {
     spy.mockRestore();
   }
@@ -133,6 +134,22 @@ describe("첫 저장의 결과는 저장과 함께 적힌다", () => {
     });
     expect(said).toBe(`「${T}」에 1건 등록했습니다. 프로젝트 실행가에도 반영됐습니다.${REOPEN_NOTE}`);
   });
+  it("법인카드 「등록하고 이어서」: 목록이 아니라 방금 등록한 내역을 이어 받는 양식으로 간다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { saveCardUse } = await import("@/app/(app)/cards/actions");
+    who.me = staff;
+    const use = (reason: string, more?: string) => save(saveCardUse, {
+      gubun: "접대비", event_num: "", neo_subteam: staff.neo_subteam ?? "", card_gbn: cardName, back: "/cards?q=가",
+      used_date: "2026-11-21", used_name: staff.neo_name, used_name_text: "", used_reason: reason, used_money: "1,000", used_remark: "", ...(more && { more }),
+    });
+    expect(await use("이어서하나", "1")).toBe("접대비 1건 등록했습니다.");
+    const made = (await one<{ num: number }>("SELECT num FROM CARD_USED WHERE card_gbn = ? AND used_reason = '이어서하나'", [cardName]))!.num;
+    const q = new URL(went, "http://x");
+    expect([q.pathname, q.searchParams.get("from"), q.searchParams.get("back")]).toEqual(["/cards/new", String(made), "/cards?q=가"]);
+    await use("이어서둘");
+    expect([...new URL(went, "http://x").searchParams.keys()]).toContain("showline");
+    expect(went.startsWith("/cards?")).toBe(true);
+  });
   it("대조표 추가", async (ctx) => {
     if (!up) return ctx.skip();
     who.me = owner;
@@ -153,6 +170,8 @@ describe("첫 저장의 결과는 저장과 함께 적힌다", () => {
     const { savePartner } = await import("@/app/(app)/partners/actions");
     expect(await save(savePartner, { company: T, bank: "", account_no: "", holder: "", contact_name: "", contact_phone: "", contact_hphone: "", no_biz: "1" }))
       .toMatch(/^등록했습니다\. 은행·계좌번호·예금주가 비어 있어 이 업체로는 페이먼트를 만들 수 없습니다\.$/);
+    const made = (await one<{ num: number }>("SELECT num FROM fone_partners WHERE company = ?", [T]))!.num;
+    expect(new URL(went, "http://x").searchParams.get("next")).toBe(`account-${made}`);
   });
   it("클라이언트 등록 두 곳", async (ctx) => {
     if (!up) return ctx.skip();
@@ -167,7 +186,7 @@ describe("첫 저장의 결과는 저장과 함께 적힌다", () => {
     const { saveCard } = await import("@/app/(app)/cards/master/actions");
     expect(await save(addCate1, { title: T })).toMatch(new RegExp(`^대분류 「${T}」.* 추가했습니다`));
     const c1 = (await one<{ n: number }>("SELECT cate_num n FROM REPORT_CATEGORY1 WHERE cate_title = ?", [T]))!.n;
-    expect(await save(addCate2, { c1: String(c1), title: "__t소", align: "1" })).toMatch(/^소분류 「__t소」.* 추가했습니다/);
+    expect(await save(addCate2, { c1: String(c1), title: "__t소" })).toMatch(/^소분류 「__t소」.* 추가했습니다/);
     expect(await save(saveCard, { card_name: "__t새카드", card_num: "9713" })).toBe("등록했습니다.");
   });
 });

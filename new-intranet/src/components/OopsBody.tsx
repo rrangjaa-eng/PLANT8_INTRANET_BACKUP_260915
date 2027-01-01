@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { keptForm, markRetry } from "@/components/FormKeeper";
 import { ErrorRef } from "@/components/ErrorRef";
+import { sendBrowserError } from "@/lib/browserError";
 import { STALE_DO, STALE_TITLE, isNotRun, isStaleVersion } from "@/lib/staleVersion";
 const UNSURE = "저장하던 중이었다면 저장되었는지 확인하지 못했습니다. 다시 저장하기 전에 목록에서 이미 저장되었는지 먼저 확인해 주세요.";
 /**
@@ -19,7 +20,8 @@ export function OopsBody({ error }: { error: Error & { digest?: string } }) {
     // 이미 저장된 것을 다시 보내도 같은 표(Once)와 지문으로 서버가 알아보므로 두 번 저장되지 않는다
     markRetry();
     setKept(keptForm());
-  }, []);
+    sendBrowserError(error);
+  }, [error]);
   return (
     <>
       <h1>{stale ? STALE_TITLE : "화면을 불러오지 못했습니다"}</h1>

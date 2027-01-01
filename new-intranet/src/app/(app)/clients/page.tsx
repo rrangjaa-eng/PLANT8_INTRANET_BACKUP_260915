@@ -18,6 +18,7 @@ import { SimilarNameInput } from "@/components/SimilarNameInput";
 import { projectScope } from "@/lib/repo/projects";
 import { canName, EmptyActs } from "@/components/EmptyList";
 import { ActionForm } from "@/components/ActionForm";
+import { FirstFocus } from "@/components/FirstFocus";
 
 const CLIENT_NAME_MAX = 45;
 
@@ -51,6 +52,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
           <input type="hidden" name="num" value={edit?.num ?? ""} />
           <input type="hidden" name="back" value={back} />
           {!edit && <Once />}
+          <FirstFocus key={edit?.num ?? "new"} />
           <fieldset className="fields">
             <SimilarNameInput label="클라이언트명" name="partner_name" defaultValue={edit?.partner_name ?? ""} prefill={!edit && q.new !== "1" && (q.new ?? "").length <= CLIENT_NAME_MAX ? q.new : undefined} maxLength={CLIENT_NAME_MAX} what="클라이언트" unique
               others={names.filter((n) => n.num !== edit?.num).map((n) => ({ num: n.num, name: n.name, note: n.code ? `코드 ${n.code}` : "코드 없음" }))} />
@@ -79,11 +81,10 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
       <div className="tbl-wrap m-cards">
         <table className="cols-clients">
           <ListCols of="clients" />
-          <SortHead ctx={sc}><tr><th>번호</th><SortTh k="name" ctx={sc} className="l">클라이언트명</SortTh><SortTh k="code" ctx={sc}>코드</SortTh><SortTh k="projects" ctx={sc} className="c">프로젝트</SortTh><th className="l">관리</th></tr></SortHead>
+          <SortHead ctx={sc}><tr><SortTh k="name" ctx={sc} className="l">클라이언트명</SortTh><SortTh k="code" ctx={sc}>코드</SortTh><SortTh k="projects" ctx={sc} className="c">프로젝트</SortTh><th className="l">관리</th></tr></SortHead>
           <tbody>
-            {list.map((c, i) => (
+            {list.map((c) => (
               <tr key={c.num}>
-                <td className="m-no keep" data-l="번호">{list.length - i}</td>
                 <td className="l m-title">{c.partner_name}</td>
                 <td data-l="코드">{c.partner_id}</td>
                 <td className="c k" data-l="프로젝트">{Number(c.projects) ? <a href={"/projects" + qs({ client_id: c.partner_id ?? "", gyear: "all" })} aria-label={`${c.partner_name ?? ""} 프로젝트 ${c.projects}건 보기`}>{cases(c.projects)}</a> : orDash("")}</td>
@@ -97,7 +98,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
                 </td>
               </tr>
             ))}
-            {!list.length && <tr><td colSpan={5} className="c muted m-full">{q.q
+            {!list.length && <tr><td colSpan={4} className="c muted m-full">{q.q
               ? <EmptyActs text={`「${q.q}」에 맞는 클라이언트가 없습니다.`} acts={[canName(q.q, CLIENT_NAME_MAX) && !showForm && [`「${q.q}」 등록`, "/clients" + qs({ ...keep, new: q.q })]]} />
               : "등록된 클라이언트가 없습니다."}</td></tr>}
           </tbody>

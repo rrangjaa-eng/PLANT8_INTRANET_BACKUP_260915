@@ -24,11 +24,11 @@ import type { Member } from "@/lib/roles";
 import { STALE_DELETE, verOf } from "@/lib/ver";
 import {
   CARD_MASTER_VER, CATE1_VER, CATE2_VER, cardUseCount, cate2CountOf, cate2NameTaken, CLIENT_VER, clientByName, clientProjectCount, getCard, getCate1, getCate2, getClient,
-  holdClient, insertCard, insertCate1, insertCate2, listClients, renameCate1, setCateOff, stoppedCardNote, updateCard, updateCate2, updateClient,
+  holdClient, insertCard, insertCate1, insertCate2, listCate2, listClients, renameCate1, setCateOff, stoppedCardNote, updateCard, updateCate2, updateClient,
 } from "@/lib/repo/masters";
 import { removeClient } from "@/app/(app)/clients/actions";
 import { removeCard, saveCard, toggleCard } from "@/app/(app)/cards/master/actions";
-import { addCate1, addCate2, removeCate1, removeCate2, toggleCate } from "@/app/(app)/settings/categories/actions";
+import { addCate1, addCate2, moveCate2Action, removeCate1, removeCate2, toggleCate } from "@/app/(app)/settings/categories/actions";
 import { similarLeft, similarMark } from "@/lib/partnerRules";
 import { nameHits } from "@/components/SimilarNameInput";
 import { likeStart } from "./likeStart";
@@ -171,12 +171,27 @@ describe("다시 온 등록·순서 칸", () => {
     expect(await rows("SELECT num FROM fone_card WHERE card_name = ?", [`${T}동시`])).toHaveLength(1);
     expect(await rows("SELECT cate_num FROM REPORT_CATEGORY1 WHERE cate_title = ?", [`${T}동시`])).toHaveLength(1);
   });
-  it("순서는 적은 숫자 전부를 읽는다", async (ctx) => {
+  it("새 소분류는 맨 끝에 놓이고, 순서 값이 겹친 옛 자료도 ▲▼ 로 한 칸씩 옮겨진다", async (ctx) => {
     if (!up) return ctx.skip();
-    const c1 = (await insertCate1(`${T}순서`)).insertId;
-    expect((await send(addCate2, { c1: String(c1), title: `${T}순서12`, align: "00000000012" })).msg).toContain("추가했습니다");
-    expect((await one<{ a: number }>("SELECT SUBCATE_ALIGN a FROM REPORT_CATEGORY2 WHERE SUBCATE_TIT = ?", [`${T}순서12`]))?.a).toBe(12);
-    expect((await send(addCate2, { c1: String(c1), title: `${T}순서큰`, align: "00000000099999" })).error).toContain("너무 큽니다");
+    const c1 = (await insertCate1(`${T}순서`)).insertId, c = (await getCate1(c1))!;
+    const names = async () => (await listCate2()).filter((x) => Number(x.CATE_NUM) === c1).map((x) => x.SUBCATE_TIT.slice(T.length));
+    const num = Object.fromEntries(await Promise.all(["가", "나", "다"].map(async (n) => [n, (await insertCate2(c, `${T}${n}`, 3)).insertId]))) as Record<string, number>;
+    await exec("UPDATE REPORT_CATEGORY2 SET SUBCATE_ALIGN = 3 WHERE CATE_NUM = ?", [String(c1)]);
+    const first = await names();
+    expect(new Set(first)).toEqual(new Set(["가", "나", "다"]));
+    expect((await send(addCate2, { c1: String(c1), title: `${T}라` })).msg).toContain("추가했습니다");
+    expect(await names()).toEqual([...first, "라"]);
+    // 가운데 것을 위로. 같은 단추가 두 번 와도 한 칸만 옮긴다
+    const [a, b, d] = first, up2 = { num: String(num[b]), up: String(num[a]) };
+    expect((await send(moveCate2Action, up2)).msg).toContain("1번째로 옮겼습니다");
+    expect((await send(moveCate2Action, up2)).msg).toBe("바뀐 내용이 없습니다.");
+    expect(await names()).toEqual([b, a, d, "라"]);
+    expect((await send(moveCate2Action, { num: String(num[b]), down: String(num[d]) })).msg).toContain("3번째로 옮겼습니다");
+    expect(await names()).toEqual([a, d, b, "라"]);
+    // 이웃이 그사이 지워졌으면 옮기지 않고 알린다
+    await exec("DELETE FROM REPORT_CATEGORY2 WHERE NUM = ?", [num[d]]);
+    expect((await send(moveCate2Action, { num: String(num[b]), up: String(num[d]) })).error).toContain("그사이 소분류가 삭제되어");
+    expect(await names()).toEqual([a, b, "라"]);
   });
 });
 
