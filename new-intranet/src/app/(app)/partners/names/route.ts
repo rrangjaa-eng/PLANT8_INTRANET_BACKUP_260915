@@ -1,17 +1,18 @@
-/** 업체명 칸의 고르기 목록(PartnerNames): 적은 글자가 든 업체명만 30곳까지. 이름만 내보낸다(계좌·연락처 없음) */
+/** 업체명 칸의 고르기 목록(PartnerNames): 적은 글자가 든 업체명만 30곳까지. 이름만 내보낸다(계좌·연락처 없음). client=코드 로 물으면 그 클라이언트의 지난 담당자·장소(프로젝트 양식) */
 import { requireUser } from "@/lib/session";
 import { NAMES_MAX } from "@/lib/rules";
 import { isNamesFrom, NAMES_SHOWN } from "@/lib/namesFrom";
 import { cardCompanies } from "@/lib/repo/cards";
 import { paymentCompanies } from "@/lib/repo/payments";
-import { projectCompanies } from "@/lib/repo/projects";
+import { clientPast, projectCompanies } from "@/lib/repo/projects";
 import { partnerNames, unknownPartners } from "@/lib/repo/masters";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   const me = await requireUser();
-  const p = new URL(req.url).searchParams, from = p.get("from");
+  const p = new URL(req.url).searchParams, from = p.get("from"), client = p.get("client");
+  if (client !== null) return Response.json(await clientPast(me, client.slice(0, 100)), { headers: { "Cache-Control": "no-store" } });
   const q = (p.get("q") ?? "").slice(0, 100);
   if (from !== null && !isNamesFrom(from)) return Response.json([], { status: 400 });
   const find = { payments: paymentCompanies, projects: projectCompanies, cards: cardCompanies, partners: (_: unknown, w: string) => partnerNames(w, NAMES_SHOWN, true) };

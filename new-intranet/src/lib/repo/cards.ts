@@ -8,7 +8,8 @@ import { sameVer, STALE_DELETE, verJoin, verOf } from "../ver";
 import { canSeeProject, isMgmt, teamName, teamOfSubteam, type Member } from "../roles";
 import { activeSql, idIsSql, roleTeamSql, seeCardWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { CARD_GENERAL, cardEventOf, KIND_ALIAS, kindOf } from "../cardKinds";
-import { cardUseBlock, LINE_STATUS, lockedProject, projectLocked, lineAmounts, lineTotals, type CardProject } from "../rules";
+import { cardUseBlock } from "../canDo";
+import { LINE_STATUS, lockedProject, projectLocked, lineAmounts, lineTotals, type CardProject } from "../rules";
 import { keepCateNames, LINE_DELETE_VER, type LineRow } from "./lines";
 import { dropOrder } from "./lineOrder";
 import { copyIsSql, holdCard, resolveCategory } from "./masters";
@@ -295,7 +296,7 @@ async function lockCardProjects<T extends CardOwnerRow & { event_num: number | n
   const old = Number(card.event_num) > 0 ? Number(card.event_num) : null;
   // 카드 행을 잠그기 전에 다른 사람이 행사를 옮겼으면 잠근 프로젝트가 맞지 않는다
   if (old !== null && !found.has(old)) throw new FormError("그사이 내역이 바뀌어 수정하거나 삭제할 수 없습니다. 화면을 새로 불러와 확인해 주세요.");
-  // 원래 행사에서 그사이 승인요청이 올라갔으면 등록한 직원은 더 고치거나 지울 수 없다(화면에서 확인한 규칙을 잠근 행에 다시 적용).
+  // 화면에서 확인한 규칙(canDo.cardUseBlock)을 잠근 행에 다시 적용한다: 그사이 담당 팀이 바뀌어 볼 수 없게 됐을 수 있다.
   // 행사 없는 내역(일반관리비·접대비)도 잠근 카드 행으로 한 번 더 본다(그사이 사용 팀이 「대표」로 바뀐 경우)
   const block = opt.owner.me && cardUseBlock(opt.owner.me, card, old === null ? null : (found.get(old) ?? null), "수정하거나 삭제할");
   if (block) throw new FormError(`${block} 화면을 새로 불러와 확인해 주세요.`);
@@ -309,9 +310,10 @@ async function peekCardEvent(num: number, conn: Db): Promise<number | null | und
 }
 
 /**
- * 카드 사용으로 실행가가 바뀌었을 때 팀장 승인을 푸는 규칙(사용자 결정 2026-12-28)은 여기 하나다: 직원이 프로젝트에 새로 붙였을 때만 푼다.
+ * 카드 사용으로 실행가가 바뀌었을 때 팀장 승인을 푸는 규칙(사용자 결정 2026-12-28)은 여기 하나다: 직원이 등록·수정·삭제해 실행가가 바뀐 프로젝트만 푼다.
  *  - 관리팀·대표가 등록·수정·삭제하면 그대로 둔다: 바로 다음 결재자라 이미 아는 금액이고, 풀면 카드 금액을 넣을 때마다 팀장이 다시 승인해야 한다.
- *  - 직원이 수정으로 다른 프로젝트에 붙이면(돌려받은 것을 다시 붙임 포함) 붙은 프로젝트는 새 등록과 같다. 떼어 낸 프로젝트는 풀지 않는다.
+ *  - 직원이 수정으로 다른 프로젝트에 붙이면(돌려받은 것을 다시 붙임 포함) 붙은 프로젝트와 떼어 낸 프로젝트를 저마다 본다.
+ *    예전엔 직원이 승인요청 뒤에 고치거나 지울 수 없어 떼어 낸 쪽과 삭제는 볼 일이 없었다(canDo.cardUseBlock 이 열었다).
  *  - 실행가 합계(before → after)가 그대로면 풀지 않는다(업체·카드·분류 이름만 바뀐 때).
  * 견적 화면에서 항목을 직접 고치는 것은 이 규칙이 아니라 projects.reopenLeaderReview 를 바로 부른다(누가 고치든 풀림).
  */
@@ -360,8 +362,11 @@ async function dropLines(lines: LineRow[], conn: Db) {
   if (lines.length) await exec(`DELETE FROM QUOTATION_LINE WHERE num IN (${lines.map(() => "?").join(", ")})`, lines.map((l) => l.num), conn);
 }
 
-/** alsoDo: 같은 트랜잭션에서 할 일(변경 기록, 동시-16). 받는 것은 새 내역 번호들과 함께 바뀐 것(CardResult) */
-export async function insertCardUses(v: CardUseInput, items: CardItem[], me: Member, alsoDo?: (c: PoolConnection, ids: number[], r: CardResult) => Promise<unknown>) {
+/**
+ * alsoDo: 같은 트랜잭션에서 할 일(변경 기록, 동시-16). 받는 것은 새 내역 번호들과 함께 바뀐 것(CardResult)
+ * skip: 적기 직전에 묻는다. 그사이 이미 등록된 줄이면 true(줄마다의 한 번용 표, action.rowsOnce)
+ */
+export async function insertCardUses<T extends CardItem>(v: CardUseInput, items: T[], me: Member, alsoDo?: (c: PoolConnection, ids: number[], r: CardResult) => Promise<unknown>, skip?: (it: T, c: PoolConnection) => Promise<boolean>) {
   // 등록자 이름은 직원 줄을 잡은 뒤의 me.neo_name 을 적는다(holdActing 이 지금 이름으로 고쳐 둔다): 변경 기록의 이름과 같게
   const writerId = me.neo_id;
   const general = v.gubun !== "";
@@ -376,7 +381,10 @@ export async function insertCardUses(v: CardUseInput, items: CardItem[], me: Mem
     const c = general ? NO_CATE : await resolveCategory(v.cate1, v.cate2, v.cate1_text, v.cate2_text, conn);
     await holdCard(v.card_gbn, conn);
     const ids: number[] = [];
+    let sum = 0;
     for (const it of items) {
+      if (await skip?.(it, conn)) continue;
+      sum += it.money;
       const r = await exec(
         `INSERT INTO CARD_USED (cate1_num, cate1_name, cate1_align, cate2_num, cate2_name, cate2_align, neo_team, neo_subteam,
            card_gbn, gubun, writer, writeID, event_num, event_tit, event_date, used_name, used_date, used_reason, used_remark,
@@ -392,7 +400,7 @@ export async function insertCardUses(v: CardUseInput, items: CardItem[], me: Mem
       if (general) continue; // 일반관리비·접대비는 프로젝트 견적 줄을 만들지 않는다
       await insertCardLine(r.insertId, writerId, v, c, it.money, conn);
     }
-    const reopened = !general && (await reopenForCard(v.event_num, me, "사용 추가", 0, items.reduce((a, it) => a + it.money, 0), conn));
+    const reopened = !general && ids.length > 0 && (await reopenForCard(v.event_num, me, "사용 추가", 0, sum, conn));
     if (alsoDo) {
       const now: LineRow[] = [];
       for (const id of ids) now.push(...(await holdCardLines(id, [v.event_num], conn)));
@@ -471,7 +479,8 @@ export async function updateCardUse(num: number, seen: string, v: CardUseInput, 
     await dropLines(was.filter((l) => l !== line), conn);
     await exec("DELETE FROM app_card_return WHERE card_use_num = ?", [num], conn);
     const now = await holdCardLines(num, at, conn);
-    const reopened = !!me && (await reopenForCard(v.event_num, me, "사용 수정", executeAt(was, v.event_num), executeAt(now, v.event_num), conn));
+    let reopened = false;
+    for (const n of new Set(at)) if (me && (await reopenForCard(n, me, "사용 수정", executeAt(was, n), executeAt(now, n), conn))) reopened = true;
     if (alsoDo) await alsoDo(conn, old, { reopened, was, now });
     return old;
   }, undefined, { readCommitted: true, actorLater: true });
@@ -499,8 +508,8 @@ export async function deleteCardUse(num: number, seen: string, me?: Member, also
     const returned = await getCardReturn(num, conn);
     await exec("DELETE FROM app_card_return WHERE card_use_num = ?", [num], conn);
     await exec("DELETE FROM CARD_USED WHERE num = ?", [num], conn);
-    // 팀장 승인은 풀지 않는다: 승인요청 뒤에는 관리팀·대표만 지울 수 있다(reopenForCard 의 규칙)
-    if (alsoDo) await alsoDo(conn, before, { reopened: false, was, now: [], returned });
+    const reopened = !!me && (await reopenForCard(before.event_num, me, "사용 삭제", executeAt(was, before.event_num), 0, conn));
+    if (alsoDo) await alsoDo(conn, before, { reopened, was, now: [], returned });
     return true;
   }, undefined, { readCommitted: true });
 }

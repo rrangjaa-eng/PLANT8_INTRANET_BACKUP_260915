@@ -57,6 +57,17 @@ export const showBizNo = (v: string | null | undefined) => (v && /^\d{10}$/.test
 export const SIMILAR_OK = "similar_ok";
 /** 표시 칸의 값: 화면이 보여 준 곳의 번호와 이름. 번호만 담으면 그사이 그곳의 이름이 바뀌어도 바뀐 이름을 못 본 채 통과했다 */
 export const similarMark = (hits: { num: number; name: string }[]) => JSON.stringify(hits.map((h) => [h.num, h.name.trim()]));
+/** 비슷한 곳을 먼저 이만큼 보이고 나머지는 「나머지 ○곳 보기」로 연다 */
+export const SIMILAR_SHOWN = 10;
+/**
+ * 비슷한 곳을 화면에 보일 모양: 그 등록을 여는 주소(새 창)를 달고, 법인 표시·띄어쓰기만 다른 것을 앞에 둔다(가장 같은 업체일 만한 것이 「나머지」에 묻히지 않게).
+ * 표시 칸의 값(similarMark)은 줄이지 않은 hits 로 만든다: 서버는 모든 곳을 확인했는지 본다
+ */
+export function similarView<T extends { num: number; name: string }>(hits: T[], typed: string, what: string): { shown: (T & { href: string })[]; rest: (T & { href: string })[] } {
+  const key = nameKey(typed), same = (h: T) => nameKey(h.name) === key;
+  const list = [...hits.filter(same), ...hits.filter((h) => !same(h))].map((h) => ({ ...h, href: `${what === "클라이언트" ? "/clients" : "/partners"}?edit=${h.num}` }));
+  return { shown: list.slice(0, SIMILAR_SHOWN), rest: list.slice(SIMILAR_SHOWN) };
+}
 /** 저장 폼에 담겨 온 확인 표시. 길이를 자르지 않는다: 비슷한 곳이 많으면 뒤쪽 번호가 잘려, 표시해도 계속 다시 물었다 */
 export const similarOk = (fd: FormData) => String(fd.get(SIMILAR_OK) ?? "");
 /** 비슷한 곳 가운데 저장하는 사람이 아직 보고 확인하지 않은 것(번호와 지금 이름이 모두 본 것과 같아야 확인한 것) */

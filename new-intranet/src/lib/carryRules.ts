@@ -67,6 +67,15 @@ export function baseYearOf(edate: string | null | undefined, name: string | null
 /** 이월할 수 있는 해인가: 이월은 CARRY_FROM 해의 프로젝트부터 쓴다 (이월 단추·이월 확정·이월 후보 화면이 함께 쓴다) */
 export const carryAllowed = (year: number | null | undefined): year is number => !!year && year >= CARRY_FROM && yearInRange(year + 1);
 
+/**
+ * 「N년으로 이월」 단추가 넘길 해, 없으면 null. 이월된 프로젝트는 이월된 해에서 다시 한 해 뒤로 넘긴다: 서버(projects/carryActions)는 받는데
+ * 수정 화면은 이월된 적 없는 것에만 단추를 두어, 두 해째 넘길 방법이 없었다. eventYear: 이월을 빼고 본 해(baseYearOf)
+ */
+export const carryNext = (toYear: number | null | undefined, eventYear: number | null | undefined): number | null => {
+  const year = toYear || eventYear;
+  return carryAllowed(year) ? year + 1 : null;
+};
+
 /** 이월 되돌리기: 두 해 이상 넘긴 프로젝트는 한 해씩 되돌린다. null 이면 이월을 지운다(행사한 해로 돌아감) */
 export const carryUndoTo = (toYear: number, eventYear: number | null): number | null =>
   eventYear && toYear - 1 > eventYear ? toYear - 1 : null;

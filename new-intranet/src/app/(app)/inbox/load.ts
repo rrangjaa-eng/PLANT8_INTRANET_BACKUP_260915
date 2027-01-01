@@ -3,18 +3,18 @@ import { addDaysIso, kstTodayIso, kstYear, yearOfDate } from "@/lib/dates";
 import { mainOf, PLAN_DAYS, PLAN_MAX, plansOf } from "@/lib/homeBand";
 import { won } from "@/lib/money";
 import { isAdminTeam, nameKey, roleOf, sameId, sameName, type Member } from "@/lib/roles";
-import { isRejectAction, paymentActions, paymentStuckNoLeader, projectActions, projectReturned, stuckNoLeader, type PaymentAction, type ProjectAction } from "@/lib/rules";
+import { isRejectAction, paymentActions, projectActions, projectReturned, stuckNoLeader, type PaymentAction, type ProjectAction } from "@/lib/rules";
 import type { Sort } from "@/lib/sort";
 import { leaderMap, leaderOf, personNames } from "@/lib/repo/members";
 import { dateReasons } from "@/lib/repo/paymentNotes";
 import { accountMismatch } from "@/lib/repo/accounts";
 import { dueChanges, listSigns } from "@/lib/repo/paymentSigns";
 import { listPayments, PAYMENT_SORT, QUEUE_ORDER, upcomingDues, type PaymentRow } from "@/lib/repo/payments";
-import { leaveQueue } from "@/lib/repo/awaiting";
+import { leaveQueue, loadTodo, payReasons } from "@/lib/repo/todo";
 import { listCalendar, type CalItem } from "@/lib/repo/calendar";
 import { CAL_MEMBER, joinedBy, PROJECT_MEMBER } from "@/lib/repo/eventExtra";
 import { balance, balanceNextYear, leaveBooks, leavesIn, needsStart, type LeaveListed } from "@/lib/repo/leave";
-import { listProjects, PROJECT_QUEUE_ORDER, PROJECT_SORT, projectSeen, type ProjectRow } from "@/lib/repo/projects";
+import { listProjects, PROJECT_QUEUE_ORDER, PROJECT_SORT, projectSeen, requestSums, type ProjectRow } from "@/lib/repo/projects";
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -65,21 +65,22 @@ async function gatherLeaves(me: Member): Promise<LeaveItem[]> {
  * 결재 대기에 보일 것을 모은다. 누가 무엇을 결재할 수 있는지는 목록 화면과 같은 규칙(rules.ts paymentActions·projectActions)으로 정한다.
  * 여기서 새로 정하는 권한은 없다. 줄과 줄에 붙는 표시는 한 시점으로 읽는다(db.snapshot).
  */
-export const loadInbox = (me: Member, sort?: Sort) => snapshot(() => gather(me, sort));
-async function gather(me: Member, sort?: Sort) {
+/** all: 등록자가 할 수 없게 된 건을 줄이지 않고 보인다 */
+export const loadInbox = (me: Member, sort?: Sort, all = false) => snapshot(() => gather(me, sort, all));
+async function gather(me: Member, sort: Sort | undefined, all: boolean) {
   const adminTeam = isAdminTeam(me);
   const none = { list: [] as ProjectRow[], total: 0 };
   const proSort = sort?.key.startsWith(PRO_KEY) ? { ...sort, key: sort.key.slice(PRO_KEY.length) } : undefined;
 
   const today = kstTodayIso(), until = addDaysIso(today, PLAN_DAYS);
-  const [payList, proList, returned, returnedPros, drafts, inFlight, proByTeam, proByCeo, leaders, stuckPayList, stuckList, leaves, dues, soon] = await Promise.all([
+  const [payList, proList, returned, returnedPros, drafts, inFlight, proByTeam, proByCeo, leaders, stuckList, leaves, dues, soon, todo] = await Promise.all([
     // 어느 단계든 지금 내가 승인할 수 있는 페이먼트 (한 건은 한 번만, 건수도 SQL 한 번)
     // 순서는 팀장 승인이 끝난 것, 그 안에서 오래 기다린 것부터: 100건이 넘어도 오래된 건이 빠지지 않는다
     listPayments({ awaitsMe: true, gyear: "all" }, me, 0, MAX, proSort ? undefined : sort, QUEUE_ORDER),
     // 프로젝트도 같은 방식: 어느 단계든 지금 내 차례인 것 (rules.projectWaits)
     listProjects({ awaitsMe: true, gyear: "all" }, me, 0, MAX, proSort, PROJECT_QUEUE_ORDER),
     // 반려되어 돌아온 내 지급요청: 고쳐서 다시 올려야 하는 것
-    listPayments({ confirm: "R", writer: me.neo_id }, me, 0, MAX),
+    listPayments({ confirm: "R", writer: me.neo_id, gyear: "all" }, me, 0, MAX),
     listProjects({ confirm: "R", writer: me.neo_id, gyear: "all" }, me, 0, MAX),
     // 등록만 하고 승인요청하지 않은 내 페이먼트: 승인요청해야 결재가 시작된다. 새것부터
     listPayments({ confirm: "N", writer: me.neo_id, gyear: "all" }, me, 0, TOP_MAX),
@@ -89,16 +90,14 @@ async function gather(me: Member, sort?: Sort) {
     listProjects({ confirm: "A", writer: me.neo_id, gyear: "all" }, me, 0, MAX, undefined, PROJECT_QUEUE_ORDER),
     listProjects({ confirm: "Y", writer: me.neo_id, gyear: "all" }, me, 0, MAX, undefined, PROJECT_QUEUE_ORDER),
     leaderMap(),
-    // 관리팀에게만: 결재할 지금 팀장이 없어 팀장 결재에서 멈춘 페이먼트(팀장이 내려갔거나 팀을 옮김). 프로젝트의 「팀장 없음」과 같다
-    adminTeam ? listPayments({ noLeader: true, gyear: "all" }, me, 0, MAX) : Promise.resolve({ list: [] as PaymentRow[], total: 0 }),
     // 관리팀에게만: 담당 팀에 팀장이 없어 팀장 승인에서 멈춘 프로젝트. 직원 현황에서 팀장을 지정해야 이어진다
     adminTeam ? listProjects({ noLeader: true, gyear: "all" }, me, 0, MAX) : Promise.resolve(none),
     gatherLeaves(me),
     // 메인 카드의 「다가오는 일정」
     upcomingDues(me, today, until, PLAN_MAX),
     listCalendar(me, today, until),
+    loadTodo(me, today),
   ]);
-  const stuckPays = stuckPayList.list.filter(paymentStuckNoLeader);
   // 한 건의 단추는 그 건에서 내가 할 수 있는 결재 전부(rules.ts paymentActions). 두 단계에 함께 걸린 건(관리팀 팀장이 쓴 건 등)도 단추가 모두 붙는다
   const pays: PayItem[] = payList.list.map((p) => ({ p, show: paymentActions(me, p).filter((a) => a.endsWith("Approve") || isRejectAction(a)) }));
   // 프로젝트는 한 번에 한 단계만 기다리므로 단추도 그 단계의 승인·반려 한 벌 (projectActions 가 고른 것)
@@ -108,16 +107,18 @@ async function gather(me: Member, sort?: Sort) {
     const acts = can.filter((a) => PRO_SHOW.includes(a));
     if (acts.length) pros.push({ p, acts, seen: "" });
   }
-  const seen = await projectSeen(pros.map((x) => x.p));
+  const seen = await projectSeen([...pros, ...todo.gone.pros.list].map((x) => x.p).concat(todo.proDrafts.list));
   for (const x of pros) x.seen = seen.get(x.p.pro_num) ?? "";
+  const sums = await requestSums([...todo.proDrafts.list, ...todo.gone.pros.list.map((x) => x.p)].map((p) => p.pro_num));
   const stuck = stuckList.list.filter((p) => stuckNoLeader(p, leaderOf(leaders, p.subteam)));
   /** 아이디 → 이름: 지금 직원과, 삭제된 등록자(기록에 남은 이름, 불편-30) */
-  const wrote = [...pros.map((x) => x.p), ...stuck].map((p) => p.writeid ?? "").filter((id) => id.trim());
+  const wrote = [...pros.map((x) => x.p), ...stuck, ...todo.gone.pros.list.map((x) => x.p)].map((p) => p.writeid ?? "").filter((id) => id.trim());
   const people = await personNames(wrote);
   const writerName = new Map([...people.values()].map((p) => [p.neo_id, p.name]));
   for (const id of wrote) writerName.set(id, people.get(nameKey(id))!.name);
   // 100건(MAX)이 넘으면 화면엔 100건까지만 그리고, 건수는 SQL 건수 그대로 보인다 (예전엔 넘칠 때 전부 다시 읽어 셌다)
   const top = <T,>(list: T[]) => (leaves.length || pays.length || pros.length ? list.slice(0, TOP_MAX) : list);
+  const returnedTop = top(returned.list);
   const payCount = payList.total;
   const proCount = proList.total;
   return {
@@ -129,10 +130,24 @@ async function gather(me: Member, sort?: Sort) {
     pros,
     // 건수(total)는 SQL 건수 그대로: 100건이 넘어도 줄지 않는다
     stuck: { list: stuck, total: stuckList.total },
-    stuckPays: { list: stuckPays, total: stuckPayList.total },
-    returned: { ...returned, list: top(returned.list) },
+    stuckPays: todo.stuckPays,
+    returned: { ...returned, list: returnedTop },
+    /** 반려된 내 페이먼트의 마지막 반려 사유 (P.NO → 사유) */
+    payReason: await payReasons(returnedTop.map((p) => p.num)),
     returnedPros: { list: top(returnedPros.list.filter(projectReturned)), total: returnedPros.total },
+    returnedLeaves: todo.leaves.returned,
     drafts,
+    /** 행사가 끝났는데 승인요청하지 않은 내 프로젝트 */
+    proDrafts: todo.proDrafts,
+    /** 프로젝트 번호 → 승인요청 단추가 보낼 「본 내용」 지문 */
+    seen,
+    /** 프로젝트 번호 → 승인요청 창에 보일 숫자 */
+    sums,
+    /** 등록자가 할 수 없게 된 반려·승인요청 전 건. 옛 건이 많을 수 있어 조금만 보이고, 「모두 보기」(all)로 연다 */
+    gone: { pays: { ...todo.gone.pays, list: all ? todo.gone.pays.list : todo.gone.pays.list.slice(0, TOP_MAX) }, pros: { ...todo.gone.pros, list: all ? todo.gone.pros.list : todo.gone.pros.list.slice(0, TOP_MAX) } },
+    inFlightLeaves: todo.leaves.waiting,
+    approved: todo.approved,
+    cutover: todo.cutover,
     inFlight,
     // 두 묶음을 다시 오래 기다린 차례(PROJECT_QUEUE_ORDER)로. 요청한 때를 모르는 옛 건이 맨 앞
     inFlightPros: {

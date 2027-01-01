@@ -22,6 +22,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const s = vi.hoisted(() => ({ cut: null as unknown, state: null as unknown, health: null as unknown }));
 vi.mock("server-only", () => ({}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) })); // 기다리는 화면(CutoverWatch)
 vi.mock("@/lib/session", () => ({ requireAdminTeam: async () => ({ neo_id: "adm" }) }));
 vi.mock("@/app/(app)/settings/sync/actions", () => ({ ackOldInputAction: "/ack", cancelCutoverAction: "/x", requestCutoverAction: "/x" }));
 vi.mock("@/components/ActionForm", () => ({ ActionForm: ({ children }: { children: ReactNode }) => createElement("form", null, children) }));

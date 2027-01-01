@@ -85,8 +85,8 @@ export const sameVals = (a: Vals, b: Vals) => KEYS.every((x) => x.same(a, b));
  * 새 줄에 무엇이든 적었는가. 화면과 서버(일괄 저장이 빈 줄을 건너뛸 때)가 함께 쓴다: 따로 판단하면 화면은 보낸 줄을 빼고 서버는 저장하지 않아 적은 것이 사라진다(5차 검토 8).
  * 수량·일수는 처음 값 1(빈칸도 1)에서 바뀌었으면 적은 것이다. 「조정」은 잠긴 프로젝트에서 처음부터 켜져 있으므로 보지 않는다.
  */
-export function newLineTouched(v: { [K in Exclude<keyof Vals, "c1" | "n1" | "adj">]: string } & { c1: unknown }): boolean {
-  return !!(Number(v.c1) || [v.t1, v.t2, v.price, v.exe, v.company, v.remark].some((x) => x.trim()) || !countEq(v.qty, "1") || !countEq(v.days, "1"));
+export function newLineTouched(v: { [K in Exclude<keyof Vals, "c1" | "n1" | "adj">]: string } & { c1: unknown; /** 붙여 넣었는데 목록에 없는 대분류 글 */ n1?: string }): boolean {
+  return !!(Number(v.c1) || v.n1 || [v.t1, v.t2, v.price, v.exe, v.company, v.remark].some((x) => x.trim()) || !countEq(v.qty, "1") || !countEq(v.days, "1"));
 }
 
 /** 빈 새 줄 (수량·일수의 1은 적은 것으로 치지 않는다) */

@@ -5,7 +5,7 @@ import { sp } from "@/lib/form";
 import { DATE_RANGE, kstTodayIso, kstYear, showStamp, YEAR_MAX, YEAR_MIN } from "@/lib/dates";
 import { readSettingsNow, settingsVer } from "@/lib/settings";
 import { MAIL_UNSURE, smtpConfig } from "@/lib/mail";
-import { isMailPort, MAIL_PORTS, SECTION_KEYS, TEAM_RENAME_WAIT } from "@/lib/settingsRules";
+import { isMailPort, MAIL_PORTS, SECTION_KEYS, SECTION_NAME, sectionSave, TEAM_RENAME_WAIT, type SettingsSection } from "@/lib/settingsRules";
 import { cutoverDone } from "@/lib/cutover";
 import { MGMT_SUBTEAMS, nameKey, PLAN_TEAM } from "@/lib/roles";
 import { memberCountBySubteam } from "@/lib/repo/members";
@@ -14,6 +14,7 @@ import { recentMailLog } from "@/lib/repo/payments";
 import { Flash } from "@/components/Flash";
 import { TaxRulesEditor } from "@/components/TaxRulesEditor";
 import { ScrollTo } from "@/components/ScrollTo";
+import { JumpPick } from "@/components/JumpDown";
 import { ConfirmButton } from "@/components/Confirm";
 import { renameTeamAction, leaveMenuAction, reserveMenuAction, saveSettingsAction, testMailAction } from "./actions";
 import { closeBlock } from "@/lib/reserveRules";
@@ -30,18 +31,8 @@ import { logoOf } from "@/lib/siteLogo";
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "시스템 설정" };
 
-const SECTIONS = [
-  ["notice", "공지"],
-  ["years", "목록 연도"],
-  ["teams", "팀 목록"],
-  ["payment", "페이먼트"],
-  ["mail", "메일"],
-  ["login", "로그인·비밀번호"],
-  ["logo", "회사 로고"],
-  ["screen", "화면"],
-  ["reserve", "리저브 메뉴"],
-  ["leave", "연차 메뉴"],
-] as const;
+/** 저장하는 묶음(이름은 settingsRules 한 곳)과, 누르면 바로 바뀌는 메뉴 열기·닫기 */
+const SECTIONS: (readonly [id: string, name: string])[] = [...Object.entries(SECTION_NAME), ["reserve", "리저브 메뉴"], ["leave", "연차 메뉴"]];
 
 const MAIL_STATUS: Record<string, string> = { sent: "발송", failed: "실패", skipped: "미발송" };
 
@@ -77,9 +68,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       {children}
     </section>
   );
-  const Save = () => (
+  const Save = ({ of }: { of: SettingsSection }) => (
     <div className="full inline">
-      <button className="btn primary" type="submit">이 묶음 저장</button>
+      <button className="btn primary" type="submit">{sectionSave(of)}</button>
       {unsaved}
     </div>
   );
@@ -96,7 +87,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       </div>
       {!known && <Flash q={q} />}
       {known && (q.msg || q.error) && <ScrollTo id={q.sec} />}
-      <nav className="inline wrap-row mb10" aria-label="설정 묶음">
+      <JumpPick label="설정 묶음" list={SECTIONS} />
+      <nav className="inline wrap-row mb10 pc-only" aria-label="설정 묶음">
         {SECTIONS.map(([id, label]) => <a key={id} className="btn small" href={`#${id}`}>{label}</a>)}
       </nav>
 
@@ -115,7 +107,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <small className="muted"> 비워 두면 계속 표시됩니다.</small>
             {st.notice && st.noticeUntil && st.noticeUntil < kstTodayIso() && <small className="chip warn"> 종료일이 지나 현재는 표시되지 않습니다.</small>}
           </span>
-          <Save />
+          <Save of="notice" />
         </ActionForm>
       </Section>
 
@@ -132,7 +124,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </span>
           <span className="label">지금 연도 칸</span>
           <span>{years.join(" · ")} ({years.length}개)</span>
-          <Save />
+          <Save of="years" />
         </ActionForm>
       </Section>
 
@@ -151,7 +143,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <br />
             <small className="muted">팀 이름은 아래 「팀 이름 바꾸기」에서 바꿉니다.</small>
           </span>
-          <Save />
+          <Save of="teams" />
         </ActionForm>
         {after ? (
           <ActionForm action={renameTeamAction} className="form mt12">
@@ -180,11 +172,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <b>세금 구분과 계산식</b>
             {st.taxRulesBroken && <p className="flash error" role="alert">저장된 세금 구분을 읽지 못해 지금은 기본 세율로 계산하고 있습니다({st.taxRulesBroken}). 아래 목록을 확인해 다시 저장해 주세요.</p>}
             <TaxRulesEditor rules={st.taxRules.filter((r) => !r.off)} />
-            <small className="muted taxrules-help">
+            <small className="muted">바꾼 식은 그 뒤에 저장하는 페이먼트부터 적용됩니다.</small>
+            <details className="taxrules-help muted">
+              <summary>식 예시</summary>
               「세액 가산」「세액 차감」은 식이 세액이고, 「지급 금액 계산식」은 식의 결과가 지급 금액입니다. 예: <code>공급가 * 0.967</code> (사업소득 3.3% 공제)<br />
-              · 식에 사용할 수 있는 항목: <code>공급가</code>, 숫자, <code>+ - * /</code>, 괄호, <code>10%</code>, <code>반올림( )</code> <code>올림( )</code> <code>버림( )</code> <code>절사10( )</code>(10원 미만 버림) <code>절사100( )</code> <code>절사1000( )</code><br />
-              · 바꾼 식은 그 뒤에 저장하는 페이먼트부터 적용됩니다.
-            </small>
+              · 식에 사용할 수 있는 항목: <code>공급가</code>, 숫자, <code>+ - * /</code>, 괄호, <code>10%</code>, <code>반올림( )</code> <code>올림( )</code> <code>버림( )</code> <code>절사10( )</code>(10원 미만 버림) <code>절사100( )</code> <code>절사1000( )</code>
+            </details>
           </div>
           <label className="label" htmlFor="st-payDateReasons">지급희망일 사유</label>
           <span>
@@ -192,13 +185,25 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <br />
             <small className="muted">한 줄에 하나씩 입력합니다.</small>
           </span>
-          <label className="label" htmlFor="st-rejectReasons">반려 사유</label>
+          <label className="label" htmlFor="st-rejectReasons">페이먼트 반려 사유</label>
           <span>
             <textarea id="st-rejectReasons" name="rejectReasons" rows={Math.max(4, st.rejectReasons.length + 1)} defaultValue={st.rejectReasons.join("\n")} />
             <br />
             <small className="muted">한 줄에 하나씩 입력합니다.</small>
           </span>
-          <Save />
+          <label className="label" htmlFor="st-projectRejectReasons">프로젝트 반려 사유</label>
+          <span>
+            <textarea id="st-projectRejectReasons" name="projectRejectReasons" rows={Math.max(4, st.projectRejectReasons.length + 1)} defaultValue={st.projectRejectReasons.join("\n")} />
+            <br />
+            <small className="muted">한 줄에 하나씩 입력합니다.</small>
+          </span>
+          <label className="label" htmlFor="st-poReasons">PO 없음 사유</label>
+          <span>
+            <textarea id="st-poReasons" name="poReasons" rows={Math.max(4, st.poReasons.length + 1)} defaultValue={st.poReasons.join("\n")} />
+            <br />
+            <small className="muted">한 줄에 하나씩 입력합니다.</small>
+          </span>
+          <Save of="payment" />
         </ActionForm>
       </Section>
 
@@ -247,7 +252,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <br />
             <small className="muted">메일의 「바로가기」 링크에 사용합니다.</small>
           </span>
-          <Save />
+          <Save of="mail" />
         </ActionForm>
         <ActionForm action={testMailAction} data-nodirty="" className="form" style={{ marginTop: 12 }}>
           <label className="label" htmlFor="st-to"><FieldName req>시험 발송</FieldName></label>
@@ -294,7 +299,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <input id="st-passMin" name="passMin" type="number" min={4} max={32} defaultValue={st.passMin} required className="w110" /> 자
             <small className="muted"> 새로 설정하거나 변경하는 비밀번호에만 적용됩니다. 현재 사용하는 비밀번호는 그대로 사용할 수 있습니다.</small>
           </span>
-          <Save />
+          <Save of="login" />
         </ActionForm>
       </Section>
 
@@ -302,7 +307,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <ActionForm ver={settingsVer(st, SECTION_KEYS.logo)} action={saveSettingsAction} className="form">
           <input type="hidden" name="section" value="logo" />
           <LogoPicker logo={logoOf(st)} />
-          <Save />
+          <Save of="logo" />
         </ActionForm>
         {st.logo && (
           <ActionForm ver={settingsVer(st, SECTION_KEYS.logo)} action={saveSettingsAction} className="mt12">
@@ -332,7 +337,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               <label key={k} className="inline"><FieldName req>{label}</FieldName> <input name={k} type="number" min={5} max={200} defaultValue={v} required className="w80" /></label>
             ))}
           </span>
-          <Save />
+          <Save of="screen" />
         </ActionForm>
       </Section>
 

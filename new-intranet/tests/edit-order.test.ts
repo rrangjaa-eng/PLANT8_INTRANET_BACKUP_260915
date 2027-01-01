@@ -50,7 +50,7 @@ const CASES: [string, (fd: FormData) => Promise<unknown>, () => Promise<number |
   ["클라이언트", saveClient, () => first("fone_client"), { partner_name: "", partner_id: "" }],
   ["보유 법인카드", saveCard, () => first("fone_card"), { card_name: "", card_num: "번호아님" }],
   ["대분류", renameCate1Action, async () => (await listCate1()).find((c) => !isFixedCate1(c.cate_num))?.cate_num, { title: "" }],
-  ["소분류", saveCate2, async () => (await listCate2()).find((c) => !isFixedCate2(c.NUM))?.NUM, { title: "", align: "숫자아님" }],
+  ["소분류", saveCate2, async () => (await listCate2()).find((c) => !isFixedCate2(c.NUM))?.NUM, { title: "" }],
 ];
 describe("고치는 저장이 보는 차례", () => {
   for (const [name, act, pick, bad] of CASES)

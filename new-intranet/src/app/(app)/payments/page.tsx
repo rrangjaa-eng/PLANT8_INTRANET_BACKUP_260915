@@ -155,6 +155,7 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
             <option value="A">관리팀 결재 대기</option>
             <option value="Y">대표 결재 대기</option>
             <option value="D">대표 승인 완료</option>
+            <option value="U">승인 완료 · 지급예정일 없음</option>
             <option value="R">반려</option>
           </select>
         </label>
@@ -188,8 +189,8 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
               const canApprove = adminTeam && paymentActions(me, p).includes("adminApprove");
               return (
               <tr key={p.num} className={yes(p.REQ_CEO) ? "done" : undefined}>
-                <PayLeadCells p={p} signs={signs.get(p.num)} />
-                <PayMoneyCell p={p} gap={gap} acc={accDiff.get(p.num)} />
+                <PayLeadCells p={p} signs={signs.get(p.num)} detail={turn} />
+                <PayMoneyCell p={p} gap={gap} acc={accDiff.get(p.num)} detail={turn} rules={st.taxRules} />
                 <PayWishCell p={p} why={why.get(p.num)} />
                 {/* 지급예정일: 관리팀은 승인요청이 올라오면 날짜만 따로 저장할 수 있고(희망일이 미리 들어가 있다), 승인하면 칸의 날짜가 함께 저장된다. 다른 사람은 보기만 한다 */}
                 <PayDueCell p={p} editable={canApprove || paymentDueEditable(me, p)} approveForm={canApprove} back={back} moved={moved.get(p.num)} />

@@ -31,7 +31,7 @@ it("줄 하나를 「수정」으로 저장하는 동안 그 줄 전체가 잠�
   const ctx = row.all()[0] as unknown as { type: { _currentValue: unknown }; props: { value: unknown } };
   const was = ctx.type._currentValue;
   ctx.type._currentValue = ctx.props.value;
-  const p = { form: "bulk", pro: 1, num: 5, row: "1번째", ver: "v", cate1: 1, cate1Name: "가", cate2Name: "나", price: 1, qty: 1, days: 1, execute: 1, company: "업체", remark: "", adjust: false, canAdjust: true, out: false };
+  const p = { form: "bulk", pro: 1, num: 5, row: "1번째", ver: "v", cate1: 1, cate1Name: "가", cate2Name: "나", price: 1, qty: 1, days: 1, execute: 1, expect: 1, company: "업체", remark: "", adjust: false, canAdjust: true, out: false };
   const cells = mount(LineCells, p);
   expect([tr().inert, tr()["aria-busy"]]).toEqual([false, undefined]);
   act.busy = true;

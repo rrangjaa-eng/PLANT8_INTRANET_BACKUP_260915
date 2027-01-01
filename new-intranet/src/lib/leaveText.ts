@@ -20,3 +20,13 @@ export function skippedText(a: string, b: string, off: ReadonlySet<string>): str
   const list = [...(weekend ? [`주말 ${weekend}일`] : []), ...names, ...(more ? [`휴일 ${more}일`] : [])];
   return list.length ? `${list.join(", ")} 제외` : "";
 }
+
+/* ───── 반려·취소된 신청을 다시 신청 ───── */
+
+type Ended = { id: number; status: string; start_date: string; end_date: string };
+/** 다시 신청할 수 있는 신청인가: 반려·취소됐고 쉬려던 날이 지나지 않았으며, 같은 날의 다른 신청이 살아 있지 않은 것. list: 그 직원의 신청들 */
+export const canAskAgain = (r: Ended, list: readonly Ended[], today: string) =>
+  (r.status === "반려" || r.status === "취소") && r.end_date >= today
+  && !list.some((x) => (x.status === "대기" || x.status === "승인") && x.start_date <= r.end_date && x.end_date >= r.start_date);
+/** 그 신청의 내용이 채워진 신청 창 */
+export const againHref = (r: Pick<Ended, "id">) => `/leave?new=1&from=${r.id}`;

@@ -45,7 +45,7 @@ import { dueSeenOf } from "@/lib/round";
 import { accountEdited, auditDue, dueChanges } from "@/lib/repo/paymentSigns";
 import { DUE_WITH_APPROVAL, dueByApproval, payRecord } from "@/lib/repo/paymentAudit";
 import { changedSinceReject } from "@/lib/repo/paymentReject";
-import { awaitingCount } from "@/lib/repo/awaiting";
+import { awaitingCount } from "@/lib/repo/todo";
 import { countProjects, deleteProject, getProject, insertProject, listProjects, projectSeen, rejectProject, setProjectFlag } from "@/lib/repo/projects";
 import { insertLine } from "@/lib/repo/lines";
 import { payeesOf, payeesVer, savePartnerAccount, savePaymentAccount } from "@/lib/repo/accounts";
@@ -416,21 +416,44 @@ describe("결재 흐름 (로컬 DB)", () => {
     expect(await press(admin, w, "adminReject")).toMatch(/error=이미 대표 승인까지 끝난/);
     expect(await press(ceo, w, "ceoApprove")).toMatch(/msg=이미 대표 승인까지 끝난/); // 두 번 누른 것은 오류가 아니라 안내
   });
-  it("등록자가 팀을 옮긴 건도 결재한 팀장은 승인 뒤 보던 요청서 그대로 처리 결과를 본다", async (ctx) => {
+  it("요청서에서 승인하면 결재 대기의 다음 건이 열리고, 없으면 보던 요청서 그대로 처리 결과를 본다: 등록자가 팀을 옮긴 건도 같다", async (ctx) => {
     if (!up) return ctx.skip();
     const { decidePayment } = await actions();
+    /** 요청서에서 승인하고, 결재 대기 차례(QUEUE_ORDER)의 다음 건이 열리는지 본다. 남은 것이 없으면 있던 요청서다 */
+    const press1 = async (num: number) => {
+      const waits = (await listPayments({ awaitsMe: true, gyear: "all" }, lead, 0, 200, undefined, QUEUE_ORDER)).list.map((p) => p.num).filter((x) => x !== num);
+      const to = await call(decidePayment, lead, { num: String(num), action: "leaderApprove", back: `/payments/request?num=${num}`, _seen: await seenOf(num), _round: await roundOf(num) });
+      expect(to).toMatch(new RegExp(`^/payments/request\\?num=${waits[0] ?? num}&msg=팀장 승인`));
+      expect(to.includes("다음 결재 건을 열었습니다.")).toBe(waits.length > 0);
+    };
     const n = await pay(staff);
     await exec("UPDATE fone_member SET neo_subteam = '__q다른팀' WHERE neo_id = ?", [staff.neo_id]);
     try {
       expect((await getPayment(n))!.leader_now).toBe(lead.neo_id); // 등록자가 팀을 옮겨 프로젝트 담당 팀 팀장이 결재한다
       await act(n, "adminApprove", admin);
-      expect(await call(decidePayment, lead, { num: String(n), action: "leaderApprove", back: `/payments/request?num=${n}`, _seen: await seenOf(n), _round: await roundOf(n) })).toMatch(new RegExp(`^/payments/request\\?num=${n}&msg=팀장 승인`));
+      await press1(n);
     } finally {
       await exec("UPDATE fone_member SET neo_subteam = ? WHERE neo_id = ?", [staff.neo_subteam, staff.neo_id]);
     }
-    // 계속 볼 수 있으면 보던 요청서 그대로
-    const s = await pay(staff);
-    expect(await call(decidePayment, lead, { num: String(s), action: "leaderApprove", back: `/payments/request?num=${s}`, _seen: await seenOf(s), _round: await roundOf(s) })).toMatch(new RegExp(`^/payments/request\\?num=${s}&msg=팀장 승인`));
+    const [s, last] = [await pay(staff), await pay(staff)];
+    await press1(s);
+    // 목록에서 승인하면 있던 목록 그대로
+    expect(await call(decidePayment, lead, { num: String(last), action: "leaderApprove", back: "/payments?view=turn", _seen: await seenOf(last), _round: await roundOf(last) })).toMatch(/^\/payments\?view=turn&msg=팀장 승인/);
+  });
+  it("「다음 항목 올리기」는 같은 프로젝트에서 눌렀을 때 정말 열리는 다음 항목을 고른다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { nextToRequest } = await import("@/app/(app)/payments/newRequest");
+    const line = (v: object) => insertLine(pro, { ...cat, price: 100000, qty: 1, days: 1, execute: 100000, company: CO, ...v } as never, staff.neo_id, pool());
+    const now = await line({});
+    const skip = [await line({ execute: 0 }), await line({ company: "" }), await line({ company: `${CO}미등록` })];
+    const next = await line({});
+    const p = (await getProject(pro))!;
+    expect(await nextToRequest(staff, p, pro, [now])).toBe(next);
+    // 묶음으로 올렸으면 그 가운데 맨 뒤 다음부터, 끝이면 처음부터
+    const round = await nextToRequest(staff, p, pro, [now, next]);
+    expect([next, ...skip]).not.toContain(round);
+    await exec("UPDATE QUOTATION_LINE SET quo_execute = 0 WHERE pro_num = ?", [pro]);
+    expect(await nextToRequest(staff, p, pro, [now])).toBeUndefined();
   });
   it("잠그는 사이 묶인 줄이 바뀌면 페이먼트를 잡은 채 다시 잠그지 않고, 새 트랜잭션으로 처음부터 한다", async (ctx) => {
     if (!up) return ctx.skip();

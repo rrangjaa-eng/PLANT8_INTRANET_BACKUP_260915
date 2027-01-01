@@ -19,6 +19,8 @@ import { getMemberById, holdMembersInOrder, personNames } from "./members";
 import { lockProject, lockSeenProject, logApproval, NOT_SEEN, toFilterOptions, type FilterOptions, type Project } from "./projects";
 import { yearSql } from "./extraTables";
 import { saveDue } from "./paymentDue";
+import { undoExecGap } from "./paymentAdjust";
+import { PAY_COMPANY, PAY_PARTNER_JOIN, payPartnerIs, payPartnerLike } from "./paymentPartner";
 import { decideDue, type DueAsk } from "../payDue";
 import { taxCalcBy, taxCalcChanged, type TaxRule } from "../taxFormula";
 import { checkSeen } from "../fresh";
@@ -307,10 +309,13 @@ function where(f: PaymentFilter, m: Member) {
   // 국·팀: 권한과 같은 식으로 견준다(국은 팀에서 계산, 옛 「경영관리」·앞 빈칸 붙은 팀도 같은 팀)
   for (const x of [f.team ? deptIsSql("B.subteam", f.team) : null, f.subteam ? subteamIsSql("B.subteam", f.subteam) : null])
     if (x) (w.push(x.sql), p.push(...x.params));
-  // 업체명이 똑같은 것만(업체 등록의 건수에서 온다)
-  if (f.company) (w.push(`${teamNameSql("A.com_name")} = ?`), p.push(teamName(f.company)));
+  // 이 업체의 것만(업체 등록의 건수에서 온다): 적힌 이름이나, 이어 둔 업체의 지금 이름이 같다
+  if (f.company) {
+    const x = payPartnerIs(f.company);
+    w.push(x.sql), p.push(...x.params);
+  }
   // 칸마다 찾는 조건. 검색 칸과 「찾는 말」(any)이 같은 것을 쓴다
-  const partnerIs = (v: string) => looseIs("A.com_name", v);
+  const partnerIs = (v: string) => payPartnerLike(v);
   const projectIs = (v: string) => looseIs("B.project_name", v);
   const moneyIs = (v: string | undefined) => amountIs(sqlMoney("A.pay_money"), v);
   // P.NO 칸에 "P.NO 2160"·"#2160"처럼 적어도 숫자만 뽑아 찾는다
@@ -366,6 +371,8 @@ function where(f: PaymentFilter, m: Member) {
   if (f.mine && f.confirm === "Y" && !isCeo(m)) w.push("1=0");
   // 대표 승인 끝·반려·요청 전: 목록 결재 칸과 같은 단계 판단(rules.ts paymentStage)
   else if (f.confirm === "D") w.push(stage.done);
+  // 승인 완료 · 지급예정일 없음. 너무 오래된 것은 「끝나지 않음」과 같은 기준으로 뺀다(unfinishedSql)
+  else if (f.confirm === "U") (w.push(`${stage.done} AND NOT EXISTS (SELECT 1 FROM app_payment_due DU4 WHERE DU4.pay_num = A.num) AND ${unfinishedSql()}`), p.push(...unfinishedParams()));
   else if (f.confirm === "R") w.push(stage.rejected);
   else if (f.confirm === "O") w.push(stage.open);
   else if (f.confirm === "N") w.push(stage.notRequested);
@@ -436,6 +443,8 @@ export type PaymentRow = Payment & {
   exec_sum: number | null;
   /** 세금 식을 바꾸기 전에 적어 둔 실행가 기준 지급 금액. 없거나 그 뒤 줄의 실행가가 바뀌었으면 null (지금 식으로 계산) */
   frozen_pay: number | null;
+  /** 저장할 때 확정한 공급가. 없거나 그 뒤 금액·세금 구분이 바뀌었으면 null (세금 계산식이 바뀌었는지 견줄 때 쓴다, oddValues.nowFormulaPay) */
+  supply: number | null;
   /** 보는 사람이 이 건의 프로젝트도 열 수 있는가 (팀을 옮긴 등록자는 본인 페이먼트만 볼 수 있다: 행사명에 링크를 걸지 않는다) */
   project_open: boolean;
   /** 붙은 증빙 파일 수 */
@@ -539,10 +548,10 @@ export async function paymentCounts(companies: string[], m: Member): Promise<(co
   if (names.length) {
     const w = where({}, m);
     // 같은 이름인지는 DB 가 정한다(Café·Cafe 처럼 DB 만 같다고 보는 이름이 있어, 묶은 뒤 화면 쪽에서 다시 찾으면 0건이 된다)
-    const same = `${teamNameSql("A.com_name")} = ?`;
+    const marks = names.map(() => "?").join(",");
     const r = await one<Record<string, number>>(
-      `SELECT ${names.map((_, i) => `SUM(${same}) n${i}`).join(", ")} FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num
-       WHERE ${w.sql} AND ${teamNameSql("A.com_name")} IN (${names.map(() => "?").join(",")})`, [...names, ...w.params, ...names]);
+      `SELECT ${names.map((_, i) => `SUM(${PAY_COMPANY} = ?) n${i}`).join(", ")} FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num ${PAY_PARTNER_JOIN}
+       WHERE ${w.sql} AND ${PAY_COMPANY} IN (${marks})`, [...names, ...w.params, ...names]);
     names.forEach((n, i) => got.set(n, Number(r?.[`n${i}`] ?? 0)));
   }
   return (c) => got.get(key(c)) ?? 0;
@@ -567,6 +576,7 @@ async function readPayments(c: Db, f: PaymentFilter, m: Member, offset: number, 
          WHERE PL.pay_num = A.num AND QL.pro_num = A.pro_num ORDER BY PL.pos LIMIT 1) AS line_status,
        ${LAST_ACTION}, ${ROUND},
        (SELECT COUNT(*) FROM app_payment_file PF WHERE PF.pay_num = A.num) AS file_n,
+       (SELECT X.supply FROM app_payment_amount X WHERE X.pay_num = A.num AND ${amountMatchSql("X", "A")}) AS supply,
        ${REQUEST_LOG} AS requested_at,
        (SELECT MAX(LL.created_at) FROM app_approval_log LL WHERE LL.target = 'payment' AND LL.target_num = A.num) AS last_at,
        B.project_name, B.project_date, M.neo_name AS writer_name, M.neo_subteam AS writer_team, DATE_FORMAT(D.due_date, '%Y-%m-%d') AS due_date
@@ -931,7 +941,7 @@ const fileNames = async (num: number, c: Db) =>
  * seen: 지우는 사람이 화면에서 본 내용의 지문(verOf(p, PAYMENT_DELETE_VER): 결재 상태와 함께 지워지는 지급예정일까지). 그사이 바뀌었으면 지우지 않는다.
  * files: 지우는 사람이 본 증빙의 지문(PayDelButton). 증빙 칸의 filesSeen 이거나 목록의 body_files 다
  */
-export async function deletePayment(num: number, actor: Member, seen: string, files: string): Promise<Payment | null> {
+export async function deletePayment(num: number, actor: Member, seen: string, files: string): Promise<(Payment & { /** 금액 정정 조정을 되돌려 실행금액이 달라진 만큼 */ undone: number }) | null> {
   return withLockedPayment(num, actor, async (p, c) => {
     if (!paymentActions(actor, p).includes("delete")) return null;
     checkSeen(seen, p, PAYMENT_DELETE_VER, STALE_DELETE);
@@ -942,6 +952,7 @@ export async function deletePayment(num: number, actor: Member, seen: string, fi
     // 붙은 기록은 페이먼트보다 먼저 읽고 적는다: 전환 뒤에는 페이먼트를 지우는 순간 DB가 연결 기록도 함께 지운다(constraints.ts)
     const names = await fileNames(p.num, c);
     await exec("UPDATE app_file F JOIN app_payment_file L ON L.file_id = F.id SET F.unlinked_at = ? WHERE L.pay_num = ?", [nowKst(), p.num], c);
+    const undone = p.pro_num ? await undoExecGap(p.num, p.pro_num, actor, c) : 0;
     await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [p.num], c);
     // 이 번호에 붙여 둔 기록도 함께 지운다 (남으면 나중에 같은 번호의 다른 건에 붙는다)
     for (const { table } of PAYMENT_TABLES) await exec(`DELETE FROM ${table} WHERE pay_num = ?`, [p.num], c);
@@ -949,7 +960,7 @@ export async function deletePayment(num: number, actor: Member, seen: string, fi
     await setLineStatus(p.pro_num, p.line_nums, LINE_STATUS.registered, c);
     await logApproval("payment", p.num, p.pro_num, "delete", actor, "", c);
     await auditPayment(actor, p, undefined, c, undefined, names);
-    return p;
+    return { ...p, undone };
   });
 }
 
@@ -1051,13 +1062,13 @@ export type MailLog = { payment_num: number; to_addr: string | null; subject: st
 export const recentMailLog = (limit = 10) =>
   rows<MailLog>("SELECT payment_num, to_addr, subject, status, error, created_at FROM app_mail_log ORDER BY id DESC LIMIT ?", [limit]);
 
-/** 「업체」 검색 칸의 추천: 이 사람이 볼 수 있는 페이먼트에 실제로 있는 업체명만 */
+/** 「업체」 검색 칸의 추천: 이 사람이 볼 수 있는 페이먼트의 업체명만. 찾기(payPartnerLike)처럼 적힌 이름과 지금 이름 둘 다 */
 export async function paymentCompanies(m: Member, q: string): Promise<string[]> {
   if (!q.trim()) return [];
-  const w = where({}, m);
+  const w = where({}, m), from = `FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num ${PAY_PARTNER_JOIN} WHERE (${w.sql})`;
+  const pick = (name: string, col: string) => `SELECT ${name} name ${from} AND ${looseSql(col)}`, p = [...w.params, looseOf(q)];
   return (await rows<{ name: string }>(
-    `SELECT DISTINCT ${teamNameSql("A.com_name")} name FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num
-     WHERE (${w.sql}) AND ${looseSql("A.com_name")} ORDER BY CHAR_LENGTH(name), name LIMIT ?`, [...w.params, looseOf(q), NAMES_SHOWN])).map((r) => r.name);
+    `SELECT DISTINCT name FROM (${pick(teamNameSql("A.com_name"), "A.com_name")} UNION ${pick(teamNameSql("PP.company"), "PP.company")}) N ORDER BY CHAR_LENGTH(name), name LIMIT ?`, [...p, ...p, NAMES_SHOWN])).map((r) => r.name);
 }
 /** 지급요청 검색 칸(국·팀·등록자)에 넣을 목록: 이 사람이 볼 수 있는 지급요청에 실제로 있는 값만. 팀은 프로젝트 담당 팀, 등록자는 요청서를 쓴 사람 */
 export async function paymentFilterOptions(m: Member): Promise<FilterOptions> {

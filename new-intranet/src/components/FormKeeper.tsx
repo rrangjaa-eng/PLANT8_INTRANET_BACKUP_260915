@@ -1,9 +1,9 @@
 "use client";
 import { submitForm } from "@/lib/browser";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { rememberList } from "./ListLink";
-import { REFILLED, SENT } from "./ActionForm";
+import { CUT, REFILLED, SENT } from "./ActionForm";
 import { DROPPED, markDirty, unmarkDirty } from "./dirtyForms";
 import { fieldKeys } from "@/lib/formMatch";
 import { byHand } from "./dropState";
@@ -24,6 +24,9 @@ import { withoutFlash } from "@/lib/flashParams";
 import { baseAfter, findForm, identOf, inTime, MAX_AGE, oldTexts, ordOf, type FormMark } from "@/lib/keepForm";
 import { ROUND_FIELD } from "@/lib/round";
 import { ONLY_HERE } from "@/lib/sessionEnd";
+import { readBad } from "@/lib/form";
+import { clearBad, labelOf, markBad, noteAt } from "./fieldNote";
+import { keepPlace, leavePlace, notePlace } from "./placeKeeper";
 
 /**
  * 모든 화면에 깔리는 보이지 않는 도우미.
@@ -36,6 +39,7 @@ import { ONLY_HERE } from "@/lib/sessionEnd";
  *  4) 저장하지 않은 내용은 폼마다 여기 한 곳(held)에 적는 대로 적어 두고, 적던 칸이 화면에서 빠지면 다시 채우거나 글로 남긴다(5차 검토 1·3·4·6·13).
  *     예전엔 「보내는 순간의 보내는 폼」만 보관해, 폼을 보내지 않는 길(줄의 「수정」, 팝업을 닫아 목록이 새로 읽힘)이나 함께 적던 다른 폼은 길마다 따로 막아야 했다.
  *  5) 한 폼이 저장 중이면 같은 화면의 다른 저장 폼은 끝날 때까지 기다린다(아래 sendingOf).
+ *  6) 저장한 뒤에도 보던 자리를 지키고(placeKeeper), 거절된 저장은 되채운 다음 틀린 칸을 표시하고 그리로 간다(showBad).
  *
  * 다시 채울 때는 내가 고친 칸만 채운다(사용자 결정 2026-12-28, 동시-12). 칸마다 화면을 열 때의 값(orig)을 함께 적어 두었다가,
  * 돌아온 화면의 지금 값과 견준다(lib/mergeMine). 여러 칸이 한 덩어리인 입력은 그 부품이 덩어리째 합친다(keepGroup). 예전엔 모든 칸을 내 화면 값으로 되돌려, 남이 먼저 고쳐 거절된 저장을
@@ -53,7 +57,7 @@ type Field = [key: string, value: string, checked: boolean | null, orig?: string
  * 적어 두는 꼴의 판 번호. Rec·Field 나 부품이 맡기는 값(keepGroup 의 orig·mine·open)의 꼴을 바꾸면 하나 올린다.
  * 배포 전 화면이 적어 둔 것을 새 화면이 읽으면 꼴이 달라 되채우기 전체가 멈췄다(3차 검토 8). 판이 다르면 채우지 않고, 적던 글(Pack.texts)만 알린다(5차 검토 12).
  */
-const FMT = 9;
+const FMT = 10;
 /** 폼 하나에 적던 것 */
 type Rec = {
   path: string; fields: Field[];
@@ -173,14 +177,6 @@ function formOf(rec: Rec): HTMLFormElement | null {
   return forms[findForm(rec.mark, forms.map(markOf))] ?? null;
 }
 
-/** 이름표에 바로 적은 글과 이름 덩어리(FieldName)의 글. 칸 옆의 안내 글은 이름이 아니다 */
-const words = (el: Element) => Array.from(el.childNodes).filter((n) => n.nodeType === Node.TEXT_NODE || (n as Element).className === "f-name").map((n) => n.textContent).join(" ");
-/** 사람이 읽는 칸 이름: 칸을 감싼 이름표뿐 아니라 for 로 이은 이름표(직원·설정 양식)와 표 머리글을 가리키는 것까지 본다(5차 검토 64) */
-const labelOf = (el: El) => {
-  const by = (el.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => (id && document.getElementById(id)?.textContent) || "").join(" ");
-  const tags = Array.from(el.labels ?? []).map((l) => (words(l).trim() ? words(l) : l.contains(el) ? "" : l.textContent)).join(" ");
-  return [by, el.getAttribute("aria-label"), tags, el.title, el.getAttribute("placeholder")].map((t) => (t ?? "").replace(/\*/g, "").replace(/\s+/g, " ").trim()).find(Boolean) ?? "이름 없는 칸";
-};
 /** 보냈는데 저장됐는지 모르는 등록의 표 (Rec.sent) */
 const sentOnce = new Set<string>();
 /** 지금 채울 수 없는 칸인가. 묶음(fieldset)째 잠긴 것까지 본다(disabled 속성은 그 칸에 직접 단 것만 안다) */
@@ -240,31 +236,6 @@ function shown(el: El, type: string, v: string | boolean): string {
     return o?.dataset.name ?? o?.text.trim() ?? v;
   }
   return type === "date" ? showDate(v) : v;
-}
-
-let notes = 0;
-/** 칸 아래에 말을 붙인다. 날짜 칸은 겹쳐 보이는 글자까지 감싼 상자(.date-in) 뒤에 붙인다: 칸 바로 뒤에 끼우면 글자를 감추는 규칙이 끊겨 두 겹으로 보였다(5차 검토 86) */
-function noteAt(el: El, at: HTMLElement, text: string) {
-  const note = document.createElement("small");
-  note.className = "clash-note";
-  note.id = `clash-note-${++notes}`;
-  note.append(text);
-  const label = labelOf(el);
-  const had = el.getAttribute("aria-label");
-  const was = el.getAttribute("aria-describedby");
-  // 이름표가 칸을 감싸면 그 안에 붙은 말까지 칸 이름으로 읽힌다: 붙어 있는 동안만 이름을 못 박는다(5차 검토 88)
-  if (had === null && el.closest("label")) el.setAttribute("aria-label", label);
-  el.setAttribute("aria-describedby", [was, note.id].filter(Boolean).join(" "));
-  (at.closest(".date-in") ?? at).insertAdjacentElement("afterend", note);
-  return {
-    note, label,
-    remove: () => {
-      note.remove();
-      if (had === null) el.removeAttribute("aria-label");
-      if (was === null) el.removeAttribute("aria-describedby");
-      else el.setAttribute("aria-describedby", was);
-    },
-  };
 }
 
 /** 두 사람이 같은 칸을 고쳤다: 칸을 노랗게 칠하고(CSS [data-clash]) 아래에 다른 사람 값과 「그 값으로」 단추를 붙인다 */
@@ -559,7 +530,9 @@ let waiting = false;
 /** 폼을 보내지 않는 저장(줄의 「수정」「등록」·작은 창) 가운데 답을 기다리는 수와, 답이 끊긴 일들. 끊긴 일은 바로 그 일의 답을 받아야 풀린다: 예전엔 다른 줄이 저장되면 앞 줄도 된 것으로 봤다 */
 let asked = 0;
 const cuts = new Set<string>();
-/** 저장됐는지 모르는 것이 있는가: 이때 새로고침하면 적던 것을 넘겨 다시 채운다(keptForReload) */
+/** 폼으로 보낸 저장의 답이 끊겼다는 이름(ActionForm). 화면에서 한 번에 하나만 보내므로 이름도 하나다 */
+const FORM_CUT = "form";
+/** 저장됐는지 모르는 것이 있는가: 이때 화면을 떠나면 적던 것을 적어 둔다(keptForReload) */
 export const unsure = () => waiting || asked > 0 || cuts.size > 0;
 /** 폼을 보내지 않는 저장은 이것을 거쳐 보낸다: 답이 오기 전이나 답이 끊긴 뒤 새로고침해도 적던 것이 남는다. job: 어느 일인가(줄 번호·한 번용 표 등). 다시 누르면 같은 이름이다 */
 export async function asking<T>(act: () => Promise<T>, job: string): Promise<T> {
@@ -730,6 +703,38 @@ function restore(rec: Rec, other?: Other, full?: () => void, gone: "form" | "awa
   run();
 }
 
+/**
+ * 거절된 저장의 틀린 칸(FormError.at)을 표시한다. 다시 채우기 전에 표시하면 칸이 새로 서며 지워지므로, 화면 변화가 멎은 다음에 한다.
+ * 어느 칸인지는 주소가 아니라 안내(Flash)에 적힌 것을 읽는다: 서명이 맞는 것만 거기에 있다(form.sp).
+ * rec: 보낸 폼. 화면이 켜지기 전에 누른 저장이면 모르므로 그 이름의 칸이 있는 폼으로 본다
+ */
+function showBad(rec: Rec | null) {
+  let frame = 0, go = true;
+  const seen = new MutationObserver(wait);
+  const byUser = (e: Event) => { if (byHand(e)) go = false; };
+  const off = listen([[window, "pointerdown", byUser, true], [window, "keydown", byUser, true]]);
+  const stop = () => {
+    seen.disconnect();
+    off();
+    cancelAnimationFrame(frame);
+    stops.delete(stop);
+  };
+  function wait() {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => {
+      const at = readBad(document.querySelector<HTMLElement>("[data-bad]")?.dataset.bad);
+      const form = rec ? formOf(rec) : posts().find((f) => at.length && at.every((b) => f.elements.namedItem(b.name)));
+      if (!standing() || !at.length || !form) return;
+      stop();
+      if (go) leavePlace();
+      markBad(form.elements, at, go);
+    }); });
+  }
+  stops.add(stop);
+  seen.observe(document.body, { childList: true, subtree: true });
+  wait();
+}
+
 /** 두고 왔던 폼이 있으면 채운다 */
 function bringBack(who: string): boolean {
   const came = takeAway(who);
@@ -790,7 +795,8 @@ export function staleNotice(e: unknown): string {
   return STALE_MSG;
 }
 /**
- * 새 버전 안내를 봤거나 저장됐는지 모르는 채로(unsure) 화면을 떠나는 순간(beforeunload·pagehide): 지금 적힌 것을 새로고침 뒤 채울 것으로 모두 적는다. 적었으면 true(「떠날까요?」를 묻지 않는다).
+ * 새 버전 안내를 봤거나 저장됐는지 모르는 채로(unsure) 화면을 떠나는 순간(beforeunload·pagehide): 지금 적힌 것을 새로고침 뒤 채울 것으로 모두 적는다. 「떠날까요?」를 묻지 않아도 되면 true.
+ * 답이 끊겼으면(cuts) 적어 두고도 묻는다: 적어 둔 것은 이 탭에서 다시 열 때만 채워져, 창을 닫으면 저장됐는지 모르는 채로 사라진다. 새 버전 안내(old)는 새로 고치라고 한 것이라 묻지 않는다.
  * 저장이 실은 됐어도 두 번 저장되지 않는다: 고친 칸은 지금 값과 견주어 같으면 고친 것이 아니고, 새 등록은 보낸 표로 다시 보내 서버가 알아본다.
  * 오류 화면이면 markRetry 가 적어 둔 것을 그대로 둔다: 보낸 폼은 거기에만 있다.
  * 보낸 폼이 로그인 폼이면 담지 않는다(주소가 아니라 폼으로 가린다, hold 와 같다): 로그인하자마자 주소만 바뀌고 화면이 서기 전에 다른 화면을 열면, 아이디가 다음 화면에 못 채운 글로 떴다.
@@ -798,7 +804,7 @@ export function staleNotice(e: unknown): string {
 export function keptForReload(): boolean {
   if (!(old || unsure()) || location.pathname === "/login" || document.querySelector("[data-oops]")) return false;
   const p = pack(waiting && sentRec?.path !== "/login" ? sentRec : null);
-  return !!p && store(KEY, { ...p, retry: true });
+  return !!p && store(KEY, { ...p, retry: true }) && (old || !cuts.size);
 }
 
 export function FormKeeper() {
@@ -806,6 +812,12 @@ export function FormKeeper() {
   const search = useSearchParams();
   const query = search.toString();
   const was = useRef<{ path: string; query: string } | null>(null);
+
+  // 저장의 답이 그려진 그 순간(그리기 앞)에 한다: 늦으면 맨 위가 한 번 비친다
+  useLayoutEffect(() => {
+    const q = new URLSearchParams(query);
+    if (q.has("msg") || q.has("error")) keepPlace(standing);
+  }, [pathname, query]);
 
   useEffect(() => {
     const onSubmit = (e: Event) => {
@@ -820,13 +832,16 @@ export function FormKeeper() {
       // 전송이 끝나면 ActionForm 이 실제 전송 상태(useFormStatus)를 보고 뗀다. 화면이 바뀌면 아래에서 모두 뗀다
       markSending(form, posts());
       lastSent = form;
+      const by = (e as SubmitEvent).submitter;
+      notePlace(by ?? form);
+      clearBad();
+      cuts.delete(FORM_CUT);
       if (location.pathname === "/login") loginSent();
       waiting = true;
       // data-nokeep(줄 삭제 등)은 「이 폼의 칸은 되채우지 않는다」는 뜻이다. 함께 적던 다른 폼은 똑같이 지킨다
       const once = onceInput(form)?.value;
       if (once) sentOnce.add(once);
       sentRec = snapshot(form);
-      const by = (e as SubmitEvent).submitter;
       if (by instanceof HTMLButtonElement) sentRec.by = [by.name, by.value, by.textContent];
       store(location.pathname === "/login" ? KEY_LOGIN : KEY, null);
       keep();
@@ -864,6 +879,13 @@ export function FormKeeper() {
           waiting = false;
           settleSoon();
         });
+      }],
+      // 답이 끊겼다: 폼은 그대로 있으므로 적던 폼으로 되돌려 세고, 새로고침해도 남게 한다
+      [window, CUT, (e: CustomEvent<HTMLFormElement>) => {
+        lastSent = sentRec = null;
+        waiting = false;
+        cuts.add(FORM_CUT);
+        hold(e.detail);
       }],
       // 값을 쥔 부품이 새 값을 받은 뒤에 적도록 마지막(bubble)에 듣는다. 먼저 들으면 마지막 한 번 고친 것이 빠진다
       [window, "input", onTouch],
@@ -904,7 +926,7 @@ export function FormKeeper() {
     ownLeft(whoNow());
     // 칸이 화면에서 빠졌으면 거기 붙은 겹친 표시도 잊는다
     clashes.forEach((off, el) => !el.isConnected && off());
-    const sent = lastSent;
+    const sent = lastSent, sentWas = sentRec;
     const drops = sent?.dataset.drops;
     if (how !== "keep" || hasErr) {
       [...stops].forEach((stop) => stop());
@@ -946,7 +968,8 @@ export function FormKeeper() {
     }
 
     if (pathname === "/login") {
-      markBase(true);
+      // 오류로 돌아왔거나 안내만 뗀 것이면 되채운 아이디를 서버 값으로 적지 않는다: 예전엔 두 번째로 틀리면 「고치지 않은 칸」이 되어 아이디가 비었다
+      if (how !== "keep") markBase(true);
       // 주소에 아무것도 없거나 ONLY_HERE 면 스스로 로그아웃한 것이다(login/actions.logoutAction). 로그인이 풀린 것이면 돌아갈 곳(next)·까닭(expired)이, 로그인하다 오류가 났으면 error 가 붙어 온다
       if (!query || (q.get("expired") === ONLY_HERE && !hasErr)) {
         setOwner(""); // 이어서 로그인한 사람은 바뀐 것이 아니라 새로 온 것이다. 화면의 주인을 비우는 곳은 여기뿐이다
@@ -990,6 +1013,7 @@ export function FormKeeper() {
     }
     if (bringBack(who)) restoring = true;
     watchAway();
+    if (q.has("bad")) showBad(sentWas);
     // 저장이 끝났거나 다른 화면이면 지금 값을 새 기준값으로 적는다. 안내만 주소에서 뗀 것이면 두고, 새로 생긴 칸만 적는다(lib/keepForm)
     if (!restoring) markBase(how !== "keep");
     settleSoon();

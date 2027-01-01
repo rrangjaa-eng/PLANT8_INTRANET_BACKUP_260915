@@ -1,4 +1,5 @@
 /** 연차 화면이 실제로 그리는 것: 결재 단추, 다음 결재자, 창 안의 거절 안내, 쪽 넘김. 로컬 DB 에 닿지 않으면 건너뛴다 */
+import { flashSig } from "@/lib/flashSign";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -98,6 +99,27 @@ describe("신청 상세", () => {
   });
 });
 
+describe("반려된 신청을 다시 신청", () => {
+  const field = (win: string, name: string) => new RegExp(`name="${name}"[^>]*value="([^"]*)"|value="([^"]*)"[^>]*name="${name}"`).exec(win)?.slice(1).find((x) => x !== undefined) ?? "";
+  it("내 연차의 반려된 줄에 「다시 신청」이 있고, 그 신청의 날짜·구분·시각·사유가 채워진 창이 열린다. 남의 신청은 채우지 않는다", async (t) => {
+    if (!up) return t.skip();
+    const far = addDaysIso(day, 90); // 결재 중인 신청과 겹치지 않는 날
+    const n = await ask({ status: "반려", why: "행사와 겹침", at: far });
+    await exec("UPDATE app_leave_request SET kind = '반반차', start_time = '10:00', reason = '병원' WHERE id = ?", [n]);
+    try {
+      expect(row(await show("mine", staff, { year: String(yearOfDate(far)) }), n)).toContain(`href="/leave?new=1&amp;from=${n}"`);
+      expect(row(await show("mine", staff, { year: String(yearOfDate(day)) }), id.no)).not.toContain("다시 신청"); // 같은 날로 다시 신청해 결재 중이다
+      const { win } = split(await show("mine", staff, { new: "1", from: String(n) }));
+      expect([field(win, "start_date"), field(win, "reason")]).toEqual([far, "병원"]);
+      expect(win).toMatch(/<option value="반반차" selected="">/);
+      expect(win).toMatch(/<option selected="">10:00</);
+      expect(field(split(await show("mine", adm, { new: "1", from: String(n) })).win, "reason")).toBe("");
+    } finally {
+      for (const [from, key] of [["app_leave_day", "request_id"], ["app_leave_request", "id"]]) await exec(`DELETE FROM ${from} WHERE ${key} = ?`, [n]);
+    }
+  });
+});
+
 describe("신청 표", () => {
   it("다음 결재자 이름과 반려 사유, 메모의 줄바꿈이 보인다", async (t) => {
     if (!up) return t.skip();
@@ -149,11 +171,11 @@ describe("입력 창", () => {
       ["member", adm, { adjust: "공제" }, p], ["member", adm, { memo: `lot${id.lot}` }, p], ["member", adm, { memo: `request${id.wait}` }, p],
       ["all", adm, { team: T, memo: `request${id.wait}` }, {}], ["mine", staff, { new: "1" }, {}],
     ] as const) {
-      const { win, page: rest } = split(await show(page, me, { ...q, error }, params));
+      const { win, page: rest } = split(await show(page, me, { ...q, error, sig: flashSig("", error) }, params));
       expect([win.split(error).length, rest.split(error).length], JSON.stringify(q)).toEqual([2, 1]);
     }
     // 메모할 내역이 없어져 창이 열리지 않으면 화면에 보인다
-    expect(await show("member", adm, { memo: "lot999999999", error }, p)).toContain(error);
+    expect(await show("member", adm, { memo: "lot999999999", error, sig: flashSig("", error) }, p)).toContain(error);
   });
   it("「이 날짜로 신청」으로 열면 시작일·종료일·구분이 채워져 있고, 받을 수 없는 날짜면 빈 창이다(1-1 점검 33번)", async (t) => {
     if (!up) return t.skip();

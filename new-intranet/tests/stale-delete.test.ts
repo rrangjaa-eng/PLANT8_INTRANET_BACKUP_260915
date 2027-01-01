@@ -58,7 +58,7 @@ const arrow = (name: string) => new RegExp(`export const ${name} = [\\s\\S]*?;\\
 const GUARDED: { file: string; at: RegExp; tables: Record<string, Kept | string>; /** 지문을 견주는 곳이 삭제 함수 밖이면 그 까닭 */ outside?: string }[] = [
   { file: "projects", at: /export const deleteProject = [\s\S]*?\n\};\n/, tables: {
     fone_project: kept(PROJECT_DELETE_VER, "project_name", "confirm_manager"), QUOTATION_LINE: kept(LINE_DELETE_VER, "quo_execute", "quo_expect", "card_num"),
-    app_line_order: "지문이 항목을 보이던 차례대로 담는다(projectDeleteSeen)", app_project_carry: kept(CARRY_DELETE_VER, "to_year", "kept_year"), app_ledger: kept(LEDGER_DELETE_VER, "sales", "cost", "memo"), app_invoice_extra: kept(EXTRA_DELETE_VER, "items"),
+    app_line_order: "지문이 항목을 보이던 차례대로 담는다(projectDeleteSeen)", app_line_auto: "항목에 붙은 표시라 항목의 지문이 지킨다", app_project_carry: kept(CARRY_DELETE_VER, "to_year", "kept_year"), app_ledger: kept(LEDGER_DELETE_VER, "sales", "cost", "memo"), app_invoice_extra: kept(EXTRA_DELETE_VER, "items"),
     app_project_time: kept(EVENT_DELETE_VER, "start_time", "end_time"), app_project_member: kept(EVENT_DELETE_VER, "members") } },
   { file: "cards", at: fn("deleteCardUse"), tables: { CARD_USED: kept(CARD_VER, "used_money", "event_num"), app_card_return: "돌려보내면 내역의 프로젝트(event_num)가 바뀌어 사용 내역의 지문이 지킨다" } },
   { file: "cards", at: /async function dropLines[\s\S]*?\n\}\n/, outside: "deleteCardUse 가 부르기 전에 딸린 항목까지 견준다(cardDeleteSeen)", tables: { QUOTATION_LINE: kept(LINE_DELETE_VER, "quo_execute", "card_num") } },
@@ -67,7 +67,7 @@ const GUARDED: { file: string; at: RegExp; tables: Record<string, Kept | string>
   { file: "masters", at: arrow("deleteCate2"), tables: { REPORT_CATEGORY2: kept(CATE2_VER, "SUBCATE_TIT", "SUBCATE_ALIGN"), app_cate_off: kept(CATE2_VER, "stopped") } },
   { file: "masters", at: arrow("deleteClient"), tables: { fone_client: kept(CLIENT_VER, "partner_id", "partner_name") } },
   { file: "masters", at: fn("deletePartner"), tables: { fone_partners: kept(PARTNER_VER, "company", "account_number"), app_partner_account: kept(PARTNER_VER, "bank", "account_no", "holder"), app_partner_info: kept(PARTNER_VER, "biz_no", "no_biz", "stopped") } },
-  { file: "lines", at: fn("deleteLine"), outside: "부르는 removeLine 이 잠근 뒤 견준다", tables: { QUOTATION_LINE: kept(LINE_DELETE_VER, "quo_execute", "quo_expect", "card_num") } },
+  { file: "lines", at: fn("deleteLine"), outside: "부르는 removeLine 이 잠근 뒤 견준다", tables: { QUOTATION_LINE: kept(LINE_DELETE_VER, "quo_execute", "quo_expect", "card_num"), app_line_auto: "항목에 붙은 표시라 항목의 지문이 지킨다" } },
   { file: "payments", at: fn("deletePayment"), tables: { QUOTATION_PAYMENT: kept(PAYMENT_DELETE_VER, "pay_money", "PAY_STATUS"), PAYMENT_TABLES: "아래 시험이 표마다 본다" } },
   { file: "members", at: fn("deleteMember"), tables: { fone_member: kept(MEMBER_VER, "neo_name", "neo_subteam", "neo_auth"), app_member_auth: kept(MEMBER_VER, "pass_ver"), app_session_cut: "한 번도 쓰지 않은 아이디의 로그인 끊은 표시: 화면에 적는 값이 아니다" } },
   { file: "ledger", at: fn("deleteLedger"), outside: "부르는 removeLedger 가 lockLedger 로 잠그고 견준다", tables: { app_ledger: "적은 값 전부를 ledgerSig 로 견준다" } },
@@ -84,6 +84,7 @@ const PAY_SIDE: Record<string, string[] | string> = {
   app_payment_line: ["line_nums", "body_lines"],
   app_payment_calc: "세금 식을 바꾸기 전 금액: 계산에만 쓰고 화면에서 고치지 않는다",
   app_payment_team: "팀장 결재를 한 팀: 결재할 때만 적히고 그때 결재 상태(REQ_MANAGER)가 함께 바뀌어 지문이 달라진다",
+  app_payment_partner: "업체 번호: 적힌 업체명을 어느 등록으로 읽을지만 정한다. 업체명·입금 계좌는 따로 지문에 있다",
   app_payment_reject: "반려할 때 내용의 사본: 반려할 때만 적히고 그때 결재 상태가 함께 바뀌어 지문이 달라진다",
 };
 const repo = (f: string) => files.find((x) => x.f === path.join("lib", "repo", `${f}.ts`))!.s;

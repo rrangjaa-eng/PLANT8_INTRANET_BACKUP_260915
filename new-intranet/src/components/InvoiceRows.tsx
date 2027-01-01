@@ -2,7 +2,8 @@
 import { DateInput } from "@/components/DateInput";
 import { DATE_RANGE, showDate } from "@/lib/dates";
 import { ISSUER_MAX, INVOICE_MEMO_MAX } from "@/lib/invoices";
-import { splitInvoiceAmount } from "@/lib/money";
+import { splitInvoiceAmount, typedAmount, won } from "@/lib/money";
+import { cutSplit, invoiceDateMissing } from "@/lib/oddValues";
 import { newOnceToken } from "@/lib/onceToken";
 import { AmountInput } from "./AmountInput";
 import { ClashNote } from "./ClashNote";
@@ -11,12 +12,27 @@ import { CLIENT_SET } from "./ActionForm";
 import { SameBillBox } from "./SameBills";
 import { SAME_LABEL, sameBills, sameMark, type SameBill } from "@/lib/reserveRules";
 import { useKeptValue } from "./keepGroup";
+import { listen } from "./formDom";
+import { FieldName } from "./FieldName";
 import { keptRaw, sameInvoices, savedInvoices, type InvoiceRow } from "@/lib/sameSaved";
 
 type Row = InvoiceRow;
 const EMPTY: Row = { money: "", date: "", issuer: "", memo: "" };
 const hasMemo = (money = "") => !!splitInvoiceAmount(money)?.memo;
 const say = (l: Row[]) => savedInvoices(l).map((r) => `${r.money || "금액 없음"} (${showDate(r.date) || r.raw || "발행일 없음"}${[r.issuer, r.memo, r.cut && `리저브로 전환할 금액 ${r.cut}`, r.po && `리저브 PO 번호 ${r.po}`].filter(Boolean).map((t) => ` · ${t}`).join("")})`).join(", ");
+const sumOf = (l: { money: string }[]) => l.reduce((s, r) => s + (typedAmount(splitInvoiceAmount(r.money)?.amount ?? "", true) || 0), 0);
+/** 전환할 금액을 적은 줄: 프로젝트와 리저브로 나뉘는 금액. 아직 읽을 수 없으면 아무것도 보이지 않는다 */
+const splitOf = (r: Row) => {
+  const total = typedAmount(splitInvoiceAmount(r.money)?.amount ?? "", true), cut = typedAmount(r.cut ?? "");
+  return r.money.trim() && r.cut?.trim() && !Number.isNaN(total) && !Number.isNaN(cut) ? cutSplit(total, cut) : null;
+};
+
+/** 「미발행 잔액」 단추가 같은 폼의 계산서 줄에 알리는 것. detail: 화면을 열 때의 잔액 */
+const FILL = "p8-invoice-fill";
+export function FillLeft({ left }: { left: number }) {
+  return <button type="button" className="btn small" title="빈 항목에 이 금액 입력" onClick={(e) => e.currentTarget.form?.dispatchEvent(new CustomEvent(FILL, { detail: left }))}>미발행 잔액 <b>{won(left)}</b></button>;
+}
+
 /** 끝의 빈 줄을 정리하고 적을 자리를 남긴다(앞쪽 줄의 차례는 그대로: 줄마다 붙는 표시가 차례로 맞춰진다) */
 const pad = (rows: Row[]) => {
   let n = rows.length;
@@ -65,6 +81,22 @@ export function InvoiceRows({ rows, advance = [], amountOnly = false, cut, moveH
     form.addEventListener(CLIENT_SET, again);
     return () => form.removeEventListener(CLIENT_SET, again);
   }, [on]);
+  // 금액만 적고 발행일이 빈 줄. 저장과 같은 기준이라 발행일 없이 저장된 옛 줄은 그대로 둘 수 있다
+  const noDate = new Set(invoiceDateMissing(list.map((r) => ({ money: r.money, date: r.date, raw: keptRaw(r) })), rows.map((r) => ({ money: r.money, date: r.date || r.raw || "" }))));
+  // 잔액에서 이 화면에 더 적은 만큼을 빼고 빈 줄에 넣는다. 발행일은 사람이 정하므로 그 칸으로 간다
+  const dateAt = useRef<number | null>(null);
+  useEffect(() => listen([[add.current?.closest("form"), FILL, (e: Event) => {
+    const left = (e as CustomEvent<number>).detail - (sumOf(list) - sumOf(rows));
+    if (left <= 0) return;
+    const free = list.findIndex((r) => !r.money.trim() && !r.date && !keptRaw(r)), at = free < 0 ? list.length : free;
+    dateAt.current = at;
+    setList((l) => (free < 0 ? [...l, { ...EMPTY, money: won(left) }] : l.map((r, k) => (k === at ? { ...r, money: won(left) } : r))));
+  }]]), [list, rows]);
+  useEffect(() => {
+    if (dateAt.current === null) return;
+    (box.current as HTMLElement | null)?.querySelectorAll<HTMLInputElement>('[name="invoice_date"]')[dateAt.current]?.focus();
+    dateAt.current = null;
+  }, [list, box]);
   const same = (r: Row) => (cut && r.cut?.trim() ? sameBills(cut.list, { client_code: client, date: r.date, pros: [cut.pro] }) : []);
   const cutting = !!cut && (cutOn || list.some((r) => r.cut?.trim() || r.po?.trim()));
   return (
@@ -74,7 +106,7 @@ export function InvoiceRows({ rows, advance = [], amountOnly = false, cut, moveH
           {plain(i, r.money)
             ? <label>금액<AmountInput name="invoice_money" value={r.money} onValue={(money) => set(i, { money })} neg maxLength={60} /></label>
             : <label>금액<input className="num" name="invoice_money" value={r.money} onChange={(e) => set(i, { money: e.target.value })} maxLength={60} size={26} placeholder="금액 (메모)" title="숫자로 시작. 메모는 숫자 뒤 괄호 안에" /></label>}
-          <label>발행일<DateInput name="invoice_date" value={r.date} onChange={(e) => set(i, { date: e.target.value, raw: undefined })} {...DATE_RANGE} /></label>
+          <label><FieldName req={noDate.has(i)}>발행일</FieldName><DateInput name="invoice_date" required={noDate.has(i)} className={noDate.has(i) ? "bad" : undefined} value={r.date} onChange={(e) => set(i, { date: e.target.value, raw: undefined })} {...DATE_RANGE} /></label>
           <label>발행처<input name="invoice_issuer" value={r.issuer ?? ""} onChange={(e) => set(i, { issuer: e.target.value })} maxLength={ISSUER_MAX} /></label>
           <label>메모<input name="invoice_memo" value={r.memo ?? ""} onChange={(e) => set(i, { memo: e.target.value })} maxLength={INVOICE_MEMO_MAX} /></label>
           <input type="hidden" name="invoice_raw" value={keptRaw(r)} />
@@ -84,6 +116,7 @@ export function InvoiceRows({ rows, advance = [], amountOnly = false, cut, moveH
               <label>리저브 PO 번호<input name="invoice_po" value={r.po ?? ""} onChange={(e) => { setCutOn(true); set(i, { po: e.target.value }); }} maxLength={60} /></label>
               <input type="hidden" name="invoice_once" value={r.once ?? ""} />
               <input type="hidden" name="invoice_ok" value={r.ok ?? ""} />
+              {splitOf(r) && <small className={splitOf(r)!.problem ? "error" : "muted"} role="status">{splitOf(r)!.problem || splitOf(r)!.text}</small>}
               {same(r).length > 0 && (
                 <SameBillBox hits={same(r)} label={SAME_LABEL.cut}><input type="checkbox" required checked={r.ok === sameMark(same(r))} onChange={(e) => set(i, { ok: e.target.checked ? sameMark(same(r)) : undefined })} /></SameBillBox>
               )}

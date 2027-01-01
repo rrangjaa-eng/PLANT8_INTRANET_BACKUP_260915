@@ -1,5 +1,6 @@
 "use server";
-import { newRequestStop } from "./newRequest";
+import { newRequestStop, nextToRequest } from "./newRequest";
+import { afterSave } from "@/lib/afterSave";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor, projectOfPayment } from "@/lib/guards";
@@ -15,7 +16,7 @@ import {
 } from "@/lib/rules";
 import { holdMemberById, leaderIdForSubteam } from "@/lib/repo/members";
 import {
-  applyPaymentAction, CANNOT_WRITE, canSeePayment, canWritePayment, deletePayment, dropFrozenCalc, DUE_ADMIN_ONLY, execSum, getPayment, LINES_CHANGED, PAYMENT_VER, paymentForLine, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
+  applyPaymentAction, CANNOT_WRITE, canSeePayment, canWritePayment, deletePayment, dropFrozenCalc, DUE_ADMIN_ONLY, execSum, getPayment, nextAwaiting, LINES_CHANGED, PAYMENT_VER, paymentForLine, saveDueChecked, savePayment, savePaymentAmount, type Payment, type RequestStep,
 } from "@/lib/repo/payments";
 import { sendRejectMail, type MailResult } from "@/lib/mail";
 import { getSettings } from "@/lib/settings";
@@ -23,10 +24,13 @@ import { taxSaveBlock } from "@/lib/settingsRules";
 import { QUO_NUM_LEN } from "@/lib/schema";
 import { auditView } from "@/lib/audit";
 import { josa } from "@/lib/josa";
+import { readReason } from "@/lib/readReason";
 import { reasonMissing, resolveReason } from "@/lib/reasons";
 import { dateReasonOf, saveDateReason } from "@/lib/repo/paymentNotes";
-import { accountDigits, joinAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
-import { accountComplete, savePaymentAccount } from "@/lib/repo/accounts";
+import { accountDigits, joinAccount, matchAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
+import { accountComplete, partnersByCompany, savePaymentAccount } from "@/lib/repo/accounts";
+import { askNoDue, askOdd, taxPickProblem } from "@/lib/oddValues";
+import { savePaymentPartner } from "@/lib/repo/paymentPartner";
 import { getLines } from "@/lib/repo/lines";
 import type { Project } from "@/lib/repo/projects";
 import { MAX_BIG, toInt, won } from "@/lib/money";
@@ -110,6 +114,9 @@ export async function savePaymentAction(fd: FormData) {
     if (typedNo && /[^0-9\s-]/.test(typedNo)) throw new FormError("계좌번호에는 숫자와 - 만 입력해 주세요.");
     if (!accountComplete(acc)) throw new FormError("은행·계좌번호·예금주를 모두 입력해 주세요. 셋 중 하나라도 비면 페이먼트를 저장할 수 없습니다.");
     if (accountDigits(acc.account) < 6) throw new FormError("계좌번호가 너무 짧습니다. 다시 확인해 주세요.");
+    // 세금을 고르지 않으면 지급 금액을 셈할 수 없다: 금액보다 먼저 알린다
+    const noTax = taxPickProblem(str(fd, "tax", 45));
+    if (noTax) throw new FormError(noTax);
     const input = {
       pay_money: intOf(fd.get("pay_money"), "지급 금액", { max: MAX_BIG }).toLocaleString("ko-KR"),
       tax: str(fd, "tax", 45),
@@ -172,6 +179,7 @@ export async function savePaymentAction(fd: FormData) {
       // 계좌·확정 금액·사유는 페이먼트 저장·승인요청과 한 번에 저장한다(하나라도 실패하면 모두 저장하지 않음)
       alsoSave: async (id, c) => {
         await savePaymentAccount(id, acc, c);
+        await savePaymentPartner(id, async (co) => (await partnersByCompany([co], c)).get(co) ?? [], (x) => ["same", "holder"].includes(matchAccount(acc, [x.acc]) ?? ""), c);
         await savePaymentAmount(id, supply, taxAmount, lineSum, c);
         // 다시 저장한 페이먼트는 지금 세금 식으로 본다 (식을 바꾸기 전에 적어 둔 금액은 버린다)
         await dropFrozenCalc(id, c);
@@ -189,7 +197,9 @@ export async function savePaymentAction(fd: FormData) {
       if (e instanceof FormError) await stopNew();
       throw e;
     });
-    redirect(withMsg(`/payments/request?num=${id}`, said));
+    // 같은 프로젝트에 더 올릴 항목이 있으면 안내 옆에 「다음 항목 올리기」. 저장은 끝났으므로 찾지 못해도 저장 안내는 그대로 보낸다
+    const more = canSeeProject(me, p) ? await nextToRequest(me, p, proNum, lineNums).catch((e) => void logError("payment", "다음에 올릴 항목을 찾지 못함", e)) : undefined;
+    redirect(afterSave(`/payments/request?num=${id}`, said, more ? { kind: "more", id: more } : undefined));
   }, "/payments");
 }
 
@@ -259,9 +269,7 @@ export async function decidePayment(fd: FormData) {
     if (action === "delete" || !(action in DONE)) throw new FormError("알 수 없는 결재입니다.");
     const needsReason = isRejectAction(action);
     // 반려 사유는 시스템 설정에 등록된 목록에서 고른다. 「기타(직접 입력)」일 때만 적은 글을 쓴다
-    const reasonPick = str(fd, "reason_pick", 80);
-    const reason = needsReason ? resolveReason(reasonPick, text(fd, "reason", 1000, "반려 사유"), (await getSettings()).rejectReasons) : "";
-    if (needsReason && !reason) throw new FormError(reasonMissing(reasonPick, "반려 사유"));
+    const reason = needsReason ? readReason(fd, "반려 사유", (await getSettings()).rejectReasons) : "";
     // 관리팀 승인 때 함께 보내는 지급예정일. 칸이 있는 화면에서 승인하면 칸의 값이 그대로 지급예정일이 된다
     // (비워서 승인하면 미리 저장해 둔 날짜도 지운다). 칸이 없는 승인은 저장해 둔 날짜를 건드리지 않는다.
     const due = action === "adminApprove" && fd.has("due_date") ? readDue(fd) : undefined;
@@ -274,7 +282,9 @@ export async function decidePayment(fd: FormData) {
       if (done && needsReason && !(await rejectedByMe("payment", now.num, me, reason))) throw new FormError(OTHER_REJECTED);
       return redirect(withMsg(await landing(me, back, now.num), refusal(me, now, action), done ? undefined : "error"));
     };
-    if (!paymentActions(me, p).includes(action)) return refuse(p);
+    const mine = paymentActions(me, p);
+    if (!mine.includes(action)) return refuse(p);
+    askOdd(fd, askNoDue(action, due ? due.iso : p.due_date));
     // 결재자가 본 내용의 지문. 비어 있으면 승인을 받지 않는다(applyPaymentAction 이 잠근 뒤 지금 내용과 견준다)
     const done = await applyPaymentAction(p.num, action, me, reason, str(fd, "_seen", 40), due, str(fd, ROUND_FIELD, 20));
     if (!done) {
@@ -298,7 +308,10 @@ export async function decidePayment(fd: FormData) {
         mail = MAIL.failed;
       }
     }
-    redirect(withMsg(await landing(me, back, done.num), DONE[action] + (done.ceoPassed ? " 대표가 올린 페이먼트라 결재가 모두 끝났습니다." : "") + dueMsg + mail + nameOf(done)));
+    // 요청서에서 내 차례의 결재를 마쳤으면 다음 결재 건을 바로 연다(결재 대기와 같은 차례). 목록에서 눌렀거나 다음 건이 없으면 있던 화면 그대로
+    const next = back.startsWith("/payments/request") && mine.some((a) => a.endsWith("Approve")) ? await nextAwaiting(done.num, me) : null;
+    const to = next ? `/payments/request?num=${next.num}` : await landing(me, back, done.num);
+    redirect(withMsg(to, DONE[action] + (done.ceoPassed ? " 대표가 올린 페이먼트라 결재가 모두 끝났습니다." : "") + dueMsg + mail + nameOf(done) + (next ? " 다음 결재 건을 열었습니다." : "")));
   }, "/payments");
 }
 
@@ -314,7 +327,7 @@ export async function removePayment(fd: FormData) {
     if (!paymentActions(me, p).includes("delete")) throw new FormError("삭제할 수 없습니다. 등록자는 어느 단계든 승인이 나기 전까지, 관리팀·대표는 대표 승인 전까지 삭제할 수 있습니다.");
     const done = await deletePayment(p.num, me, str(fd, "_ver", 40), str(fd, "_files", 1000));
     if (!done) redirect(withMsg(after(p.pro_num), "이미 삭제되었거나 그사이 승인이 나서 삭제할 수 없습니다.", "error"));
-    redirect(withMsg(after(p.pro_num), `페이먼트를 삭제했습니다.${Number(p.lines_gone) ? "" : " 항목은 다시 '페이먼트등록' 상태가 됐습니다."}`));
+    redirect(withMsg(after(p.pro_num), `페이먼트를 삭제했습니다.${Number(p.lines_gone) ? "" : " 항목은 다시 '페이먼트등록' 상태가 됐습니다."}${done.undone ? ` 금액 정정으로 추가된 조정 항목을 되돌려 실행금액이 ${won(Math.abs(done.undone))}원 ${done.undone > 0 ? "늘었습니다" : "줄었습니다"}.` : ""}`));
   }, "/payments");
 }
 

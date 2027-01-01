@@ -16,9 +16,11 @@ import { Once } from "@/components/Once";
 import { canLogin, choiceOf, deptLabel, isAdminTeam, isCeo, leaderKeyForSubteam, managerLabel, nameKey, noLeadText, roleOf, teamChoices } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { futureLeaves } from "@/lib/repo/leave";
+import { leftWork } from "@/lib/repo/todo";
 import { kindLabel } from "@/lib/leaveRules";
 import { periodText } from "@/lib/leaveText";
 import { allSubteamsOf } from "@/lib/settingsRules";
+import { FirstFocus } from "@/components/FirstFocus";
 import { Flash } from "@/components/Flash";
 import { LeaveGap } from "./LeaveGap";
 import { removeMember, saveMember, unlockLoginAction } from "./actions";
@@ -32,7 +34,8 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const me = await requireAdminTeam(); // 관리팀 계정만 (대표 계정이 팀·비밀번호를 바꿔 관리팀 전용 화면에 들어갈 수 있었다)
   const q = sp(await searchParams);
   const sort = parseSort(q, MEMBER_SORT);
-  const list = await listMembers(sort);
+  // 로그인을 막은 직원은 맨 아래에 둔다: 고른 정렬은 그 안에서 지킨다
+  const all = await listMembers(sort), list = [...all.filter(canLogin), ...all.filter((m) => !canLogin(m))];
   const keep = sortParams(sort);
   const back = "/members" + qs(keep);
   const sc: SortCtx = { base: "/members", params: {}, sort };
@@ -72,6 +75,10 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
     : null;
   // 로그인을 막을 때 취소할 신청(퇴사한 직원의 앞날 연차). 연차 메뉴가 닫혀 있으면 열어 볼 화면이 없다
   const rests = edit && st.leaveOn ? (await futureLeaves(edit.neo_id)).map((r) => ({ id: r.id, what: `${kindLabel(r.kind)} ${periodText(r.start_date, r.end_date)} (${r.status})` })) : [];
+  // 막거나 다른 팀으로 옮기면 이 직원이 이어서 처리할 수 없게 되는 건
+  const left = edit ? await leftWork(edit.neo_id) : [];
+  /** 목록의 「로그인 차단」으로 열었으면 차단이 선택되어 있다. 저장을 눌러야 막힌다 */
+  const block = q.block === "1" && !!edit && !self;
   /** 삭제 확인 글 (기록이 하나도 없는 직원만 삭제할 수 있다) */
   const delMessage = (m: { neo_no: number; neo_name: string | null }) =>
     `${m.neo_name} 직원을 삭제하시겠습니까?\n\n이 직원이 남긴 프로젝트·페이먼트·결재·연차 기록은 없습니다.\n삭제한 직원은 되살릴 수 없습니다.${leadGone.has(Number(m.neo_no)) ? `\n\n${noLeadText(leadGone.get(Number(m.neo_no))!)}` : ""}`;
@@ -91,6 +98,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
             <input type="hidden" name="neo_no" value={edit?.neo_no ?? ""} />
             <input type="hidden" name="back" value={back} />
             {!edit && <Once />}
+            <FirstFocus key={edit?.neo_no ?? "new"} />
             <label className="label" htmlFor="mb-name"><FieldName req>이름</FieldName></label><input id="mb-name" name="neo_name" defaultValue={edit?.neo_name ?? ""} required maxLength={45} />
             <label className="label" htmlFor="mb-id"><FieldName req={!(edit)}>아이디</FieldName></label><input id="mb-id" name="neo_id" defaultValue={edit?.neo_id ?? ""} readOnly={!!edit} required={!edit} maxLength={45} pattern="[A-Za-z0-9._\-]+" title="영문·숫자와 . _ - 만" autoComplete="off" />
             <label className="label" htmlFor="mb-pass"><FieldName req={!(edit)}>비밀번호</FieldName></label><input id="mb-pass" name="neo_pass" type="password" autoComplete="new-password" placeholder={edit ? `바꿀 때만 입력 (${st.passMin}자 이상)` : `${st.passMin}자 이상`} required={!edit} minLength={st.passMin} />
@@ -98,13 +106,13 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
             <TeamFields team={choiceOf(ALL_SUBTEAMS, edit?.neo_subteam)} leader={edit && roleOf(edit).leader ? "Y" : ""} teams={ALL_SUBTEAMS} shut={self ? ALL_SUBTEAMS.filter((t) => !isAdminTeam({ neo_subteam: t, neo_manager: null })) : []} />
             <label className="label" htmlFor="mb-auth">로그인</label>
             <span>
-              <select id="mb-auth" name="neo_auth" defaultValue={String(edit?.neo_auth ?? 1)}>
+              <select key={block ? 0 : 1} id="mb-auth" name="neo_auth" defaultValue={block ? "0" : String(edit?.neo_auth ?? 1)}>
                 <option value="1">허용</option>
-                <option value="0" disabled={self}>차단 (팀장 해제)</option>
+                <option value="0" disabled={self}>차단{edit && roleOf(edit).leader && " (팀장 해제)"}</option>
               </select>
             </span>
             {(seat || lead) && <LeaderGap seat={seat} waits={waits} lead={lead} />}
-            {rests.length > 0 && <LeaveGap list={rests} />}
+            {(rests.length > 0 || left.length > 0) && edit && <LeaveGap list={rests} left={left} team={edit.neo_subteam ?? ""} />}
             <div className="full inline">
               <LeaderSave edit={!!edit} leaders={leaders} selfNo={edit?.neo_no ?? 0} />
               <a className="btn" href={back}>취소</a>
@@ -117,12 +125,12 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
           <SortHead ctx={sc}><tr><SortTh k="name" ctx={sc}>이름</SortTh><SortTh k="id" ctx={sc}>아이디</SortTh><SortTh k="team" ctx={sc}>국</SortTh><SortTh k="subteam" ctx={sc}>팀</SortTh><SortTh k="role" ctx={sc}>결재 역할</SortTh><SortTh k="mail" ctx={sc}>메일</SortTh><SortTh k="auth" ctx={sc}>로그인</SortTh><SortTh k="enter" ctx={sc}>마지막 로그인</SortTh><th className="l">관리</th></tr></SortHead>
           <tbody>
             {list.map((m) => (
-              <tr key={m.neo_no}>
+              <tr key={m.neo_no} className={canLogin(m) ? undefined : "done"}>
                 <td className="m-title">{m.neo_name}</td>
                 <td className="m-no" data-l="아이디">{m.neo_id}</td>
                 <td data-l="국">{deptLabel(m.neo_subteam)}</td>
                 <td data-l="팀">{m.neo_subteam}</td>
-                <td data-l="결재 역할">{canLogin(m) && (roleOf(m).leader || isCeo(m)) ? managerLabel(leaderKeyForSubteam(m.neo_subteam)) + (roleOf(m).leader ? "" : " (팀장아님)") : <span className="muted">-</span>}</td>
+                <td data-l="결재 역할">{canLogin(m) && (roleOf(m).leader || isCeo(m)) ? managerLabel(leaderKeyForSubteam(m.neo_subteam)) + (roleOf(m).leader ? "" : " (팀장 아님)") : <span className="muted">-</span>}</td>
                 <td data-l="메일">{m.neo_mail || <span className="chip warn">없음</span>}</td>
                 <td className="m-date">
                   <span className="m-only">로그인 </span>{canLogin(m) ? <span className="chip ok">허용</span> : <span className="chip bad">차단</span>}
@@ -138,6 +146,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                     </ActionForm>
                   )}
                   <a className="btn mini" href={"/members" + qs({ ...keep, edit: m.neo_no })} aria-label={`${m.neo_name} 수정`}>수정</a>
+                  {canLogin(m) && m.neo_no !== me.neo_no && <a className="btn mini" href={"/members" + qs({ ...keep, edit: m.neo_no, block: 1 })} aria-label={`${m.neo_name} 로그인 차단`}>로그인 차단</a>}
                   {onlyLeader.has(Number(m.neo_no)) ? (
                     <small className="muted">다른 {isCeo(m) ? "대표를" : "팀장을"} 정한 뒤 삭제</small>
                   ) : !recorded.has(nameKey(m.neo_id)) && (

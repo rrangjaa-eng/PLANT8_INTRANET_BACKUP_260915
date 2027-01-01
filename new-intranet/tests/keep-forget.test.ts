@@ -40,7 +40,7 @@ describe("적어 둔 것을 버린다", () => {
   });
   it("자료 판이 바뀐 탭과 스스로 로그아웃한 로그인 화면이 그것을 부른다. 로그인이 풀린 것은 주소에 까닭·돌아갈 곳이 붙어 와 지우지 않는다", () => {
     expect(src("components/DataEpoch.tsx")).toMatch(/seen !== value\) forgetKept\(\)/);
-    expect(src("components/FormKeeper.tsx")).toMatch(/if \(pathname === "\/login"\) \{\s*markBase\(true\);[^\n]*\n[^\n]*\n\s*if \(!query \|\| \(q\.get\("expired"\) === ONLY_HERE && !hasErr\)\) \{\s*setOwner\(""\);[^\n]*\n\s*return forgetKept\(\);/);
+    expect(src("components/FormKeeper.tsx")).toMatch(/if \(pathname === "\/login"\) \{[^\n]*\n[^\n]*\n\s*if \(how !== "keep"\) markBase\(true\);[^\n]*\n[^\n]*\n\s*if \(!query \|\| \(q\.get\("expired"\) === ONLY_HERE && !hasErr\)\) \{\s*setOwner\(""\);[^\n]*\n\s*return forgetKept\(\);/);
     expect(src("app/login/actions.ts")).toMatch(/endSession\(\);\s*redirect\(all \? "\/login" : `\/login\?expired=\$\{ONLY_HERE\}`\);/); // 다른 안내·돌아갈 곳을 붙이면 지우지 않게 된다
     expect(src("lib/session.ts")).toMatch(/redirect\("\/login" \+ qs\(\{ next: [^\n]*expired: ended \}\)\)/);
   });
@@ -124,7 +124,7 @@ describe("저장됐는지 모르는 채로 새로고침", () => {
   it("보낸 폼은 보낸 때의 내용과 표로, 함께 적던 것은 지금 내용으로 넘긴다. 폼을 보내지 않는 저장도 모두 asking 을 거친다", () => {
     const fk = src("components/FormKeeper.tsx");
     expect(fk).toMatch(/unsure = \(\) => waiting \|\| asked > 0 \|\| cuts\.size > 0/);
-    expect(fk).toMatch(/const p = pack\(waiting && sentRec\?\.path !== "\/login" \? sentRec : null\);\s*return !!p && store\(KEY, \{ \.\.\.p, retry: true \}\);/);
+    expect(fk).toMatch(/const p = pack\(waiting && sentRec\?\.path !== "\/login" \? sentRec : null\);\s*return !!p && store\(KEY, \{ \.\.\.p, retry: true \}\) && \(old \|\| !cuts\.size\);/);
     expect(fk).toMatch(/lastSent = sentRec = null;\s*waiting = false;/); // 답을 받아 화면이 바뀌면 푼다
     expect(fk).toMatch(/if \(moved\) cuts\.clear\(\);/); // 끊긴 줄은 그 화면을 떠날 때 잊는다
     expect(src("components/RowToasts.tsx")).toMatch(/r = await asking\(act, o\.job\);/);
@@ -164,11 +164,11 @@ describe("페이먼트 표의 새 항목", () => {
     expect(form).toContain("<Once />");
   });
   it("승인으로 잠기기 전에 적은 보통 항목은 잠긴 뒤에도 조정 항목으로 저절로 바뀌지 않는다(5차 검토 21)", () => {
-    expect(src("components/NewLineRows.tsx")).toMatch(/fixed=\{adjustOnly && !!kept\.fixed\}/);
+    expect(src("components/NewLineRows.tsx")).toContain("adjust={{ fixed: adjustOnly && !!kept.fixed }}");
     expect(src("components/NewLineRows.tsx")).toMatch(/init \?\? \{ v: \{ \.\.\.BLANK, adj: adjustOnly \}, once: uuid\(\), fixed: adjustOnly \}/);
   });
   it("수량·일수만 적은 줄을 사전견적도 말없이 빼지 않는다: 페이먼트 표와 같은 규칙(lineMerge.newLineTouched)", () => {
     const a = src("app/(app)/projects/lineActions.ts");
-    expect(a.slice(a.indexOf("export async function addQuoteLines"), a.indexOf("async function boundNote"))).toMatch(/const touched = newLineTouched\(/);
+    expect(a.slice(a.indexOf("export async function addQuoteLines"), a.indexOf("async function boundNote"))).toMatch(/if \(!newTouched\(raw\)\) continue;/);
   });
 });

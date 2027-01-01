@@ -67,6 +67,7 @@ export function TabBar({ tabs, more, manuals, who }: {
               <Link href={i.href} aria-current={i.href === cur ? "page" : undefined} onClick={() => { if (isHere(i.href)) setOpen(false); }}>
                 <Icon of={i.icon} />
                 {i.label}
+                <AwaitingBadge href={i.href} />
                 <LinkWait />
               </Link>
             </li>
@@ -90,7 +91,7 @@ export function TabBar({ tabs, more, manuals, who }: {
           <Link key={i.href} href={i.href} className={!open && i.href === cur ? "on" : undefined} aria-current={i.href === cur ? "page" : undefined}>
             <Icon of={i.icon} />
             <span>{i.label}</span>
-            {i.href === "/inbox" ? <AwaitingBadge /> : null}
+            <AwaitingBadge href={i.href} />
             <LinkWait />
           </Link>
         ))}
@@ -98,6 +99,8 @@ export function TabBar({ tabs, more, manuals, who }: {
           <button type="button" className={open || inMore ? "on" : undefined} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
             <Icon of="menu" />
             <span>전체</span>
+            {/* 숫자가 붙는 메뉴가 「전체」 안에 있으면 여기에도 붙인다: 열어 보지 않으면 모른다 */}
+            {more.map((i) => <AwaitingBadge key={i.href} href={i.href} />)}
           </button>
         )}
       </nav>

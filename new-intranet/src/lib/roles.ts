@@ -9,9 +9,9 @@
  *   - 관리팀·대표는 팀 이름으로 정해지고, 결재 역할 칸의 admin·ceo 는 그 팀의 「팀장」 표시다(자기 건 자동 통과).
  */
 
-/** 팀이 아직 없다는 뜻으로 고르는 이름 */
+/** 예전 인트라넷에서 팀이 아직 없다는 뜻으로 고르던 이름. 쓰는 직원이 없어 고르는 목록(SUBTEAMS)에서 뺐다. 이 값이 남은 자료는 그대로 읽는다(calendarRules.teamTone) */
 export const NO_SUBTEAM = "현재없음";
-export const SUBTEAMS = ["기획1팀", "기획2팀", "기획3팀", "기획4팀", NO_SUBTEAM] as const; // 옛 TEAMARR
+export const SUBTEAMS = ["기획1팀", "기획2팀", "기획3팀", "기획4팀"] as const; // 옛 TEAMARR
 /** 경영관리 국과 그 아래 두 팀의 이름. 판단·문구 모두 이 값을 쓴다 */
 export const MGMT_TEAM = "경영관리";
 export const PLAN_TEAM = "기획실";
@@ -185,7 +185,7 @@ export function whoLabel(m: Pick<Member, "neo_name" | "neo_subteam" | "neo_manag
 
 export function managerLabel(v: string | null): string {
   const t = teamName(v);
-  if (!t) return "팀장아님";
+  if (!t) return "팀장 아님";
   if (sameName(t, ROLE_ADMIN)) return ADMIN_SUBTEAM;
   if (sameName(t, ROLE_CEO)) return CEO_SUBTEAM;
   return `${t} 팀장`;

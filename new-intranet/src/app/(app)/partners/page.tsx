@@ -27,6 +27,7 @@ import { parseSort, sortParams } from "@/lib/sort";
 import { PAY_COMPANY_MAX, PAY_CONTACT_MAX } from "@/lib/rules";
 import { rawAccountNote } from "@/lib/bankAccount";
 import { ActionForm } from "@/components/ActionForm";
+import { FirstFocus } from "@/components/FirstFocus";
 import { PartnerAccount } from "@/components/AccountFields";
 import { canName, EmptyActs } from "@/components/EmptyList";
 import { auditView } from "@/lib/audit";
@@ -56,7 +57,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
   const sc: SortCtx = { base: "/partners", params: { q: q.q, any: q.any, noacc }, sort };
   const { list, total } = await partnerPage(f, (page - 1) * PER, PER, sort);
   const lastPage = Math.max(1, Math.ceil(total / PER));
-  if (page > lastPage) redirect("/partners" + qs({ q: q.q, any: q.any, noacc, ...sp2, page: lastPage, new: q.new, edit: q.edit, msg: q.msg, error: q.error }));
+  if (page > lastPage) redirect("/partners" + qs({ q: q.q, any: q.any, noacc, ...sp2, page: lastPage, new: q.new, edit: q.edit, at: q.at, msg: q.msg, error: q.error, next: q.next, bad: q.bad }));
   const edit = idOf(q.edit) ? await partnerWithAcc(idOf(q.edit)) : undefined;
   const word = q.q || q.any || "";
   const showForm = !!edit || !!q.new; // 실행가 화면의 「업체 등록」은 new 에 업체명을 담아 연다
@@ -83,12 +84,12 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
       <Flash q={q} />
       {showForm && <div className="panel">
         <h2>{edit ? "업체 수정" : "새 업체"}</h2>
-        <p className="muted mt0 mb8">은행·계좌번호·예금주를 모두 입력해야 페이먼트를 만들 수 있습니다.</p>
         {/* 등록 양식(균형-05): 다른 등록 화면과 같은 4칸 격자, 버튼은 맨 아래 줄에 따로(예전엔 검정 저장 단추가 입력칸 사이에 끼어 있었다) */}
         <ActionForm data-keep={edit ? undefined : `partner-new:${q.new ?? ""}`} data-item={edit ? `partner:${edit.num}` : undefined} ver={edit ? verOf(edit, PARTNER_VER) : undefined} action={savePartner} className="form-grid">
           <input type="hidden" name="num" value={edit?.num ?? ""} />
           <input type="hidden" name="back" value={back} />
           {!edit && <Once />}
+          <FirstFocus key={edit?.num ?? "new"} on={q.at === "bank" ? "bank" : undefined} />
           <fieldset className="fields">
             <SimilarNameInput label="업체명" name="company" defaultValue={edit?.company ?? ""} prefill={!edit && q.new !== "1" && (q.new ?? "").length <= PAY_COMPANY_MAX ? q.new : undefined} maxLength={Math.max(PAY_COMPANY_MAX, (edit?.company ?? "").length)} what="업체" bizNo={edit?.biz_no ?? ""}
               others={names.filter((n) => n.num !== edit?.num).map((n) => ({ num: n.num, name: n.company, note: Number(n.stopped) ? "사용 중지" : undefined, along: rename?.accounts.includes(n.num) || undefined }))}
@@ -122,18 +123,17 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
       <div className="tbl-wrap m-cards">
         <table className="cols-partners">
           <ListCols of="partners" />
-          <SortHead ctx={sc}><tr><th>번호</th><SortTh k="company" ctx={sc} className="l">업체명</SortTh><SortTh k="contact" ctx={sc}>담당자</SortTh><th>전화</th><th>휴대폰</th><SortTh k="bank" ctx={sc}>은행</SortTh><th>계좌번호</th><SortTh k="holder" ctx={sc} className="l">예금주</SortTh><th>사업자등록번호</th><th className="c">페이먼트</th><th className="l">관리</th></tr></SortHead>
+          <SortHead ctx={sc}><tr><SortTh k="company" ctx={sc} className="l">업체명</SortTh><SortTh k="contact" ctx={sc}>담당자</SortTh><th>전화</th><th>휴대폰</th><SortTh k="bank" ctx={sc}>은행</SortTh><th>계좌번호</th><SortTh k="holder" ctx={sc} className="l">예금주</SortTh><th>사업자등록번호</th><th className="c">페이먼트</th><th className="l">관리</th></tr></SortHead>
           <tbody>
-            {list.map((p, i) => (
+            {list.map((p) => (
               <tr key={p.num}>
-                <td className="m-no keep" data-l="번호">{total - (page - 1) * PER - i}</td>
                 <td className="l m-title">{p.company}{Number(p.stopped) ? <span className="sub">사용 중지</span> : null}</td>
                 <td data-l="담당자">{orDash(p.contact_name)}</td>
                 <td className={keepNum(p.contact_phone, 13)} data-l="전화">{orDash(p.contact_phone)}</td>
                 <td className={keepNum(p.contact_hphone, 13)} data-l="휴대폰">{orDash(p.contact_hphone)}</td>
                 {(() => {
                   const a = p.acc, raw = rawAccountNote(a);
-                  const miss = (v?: string) => (v ? v : <span className="error">비어 있음</span>);
+                  const miss = (v?: string) => (v ? v : <span className="error">미입력</span>);
                   return (
                     <>
                       <td className="nowrap name-cell" data-l="은행">{miss(a.bank)}</td>
@@ -162,7 +162,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                 </td>
               </tr>
             ))}
-            {!list.length && <tr><td colSpan={11} className="c muted m-full">{word
+            {!list.length && <tr><td colSpan={10} className="c muted m-full">{word
               ? <EmptyActs text={`「${word}」에 맞는 업체가 없습니다.`} acts={[canName(word, PAY_COMPANY_MAX) && !noacc && !showForm && [`「${word}」 등록`, "/partners" + qs({ ...keep, new: word })]]} />
               : noacc ? "입금 계좌가 없는 업체가 없습니다." : "등록된 업체가 없습니다."}</td></tr>}
           </tbody>

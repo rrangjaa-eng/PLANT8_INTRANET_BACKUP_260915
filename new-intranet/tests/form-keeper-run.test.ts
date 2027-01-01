@@ -25,6 +25,7 @@ class Node_ extends EventTarget {
   hasAttribute(k: string) { return k in this.attr; }
   closest(_: string): unknown { return null; }
   getClientRects() { return [1]; }
+  getBoundingClientRect() { return { top: 0 }; }
   setAttribute(k: string, v: string) { this.attr[k] = v; }
   removeAttribute(k: string) { delete this.attr[k]; }
   /** 칸 아래에 붙은 말(겹침 표시) */
@@ -77,7 +78,11 @@ beforeEach(() => {
   [forms, box, frames, watch, stands] = [[], {}, new Map(), new Set(), true];
   let n = 0;
   vi.stubGlobal("window", Object.assign(new Target(), { name: "" }));
-  vi.stubGlobal("location", { get pathname() { return at.path; }, get search() { return at.query && `?${at.query}`; } });
+  vi.stubGlobal("CSS", { escape: (s: string) => s });
+  vi.stubGlobal("scrollY", 0);
+  vi.stubGlobal("innerHeight", 800);
+  vi.stubGlobal("scrollTo", () => {});
+  vi.stubGlobal("location", { hash: "", get pathname() { return at.path; }, get search() { return at.query && `?${at.query}`; } });
   doc = Object.assign(new Target(), {
     title: "시험 화면", body: {}, documentElement: { hasAttribute: () => false, toggleAttribute: () => {} }, getElementById: () => null, createElement: () => new Note(),
     querySelector: (s: string) => (s.includes("data-oops") ? null : s.includes("#main") ? (stands ? {} : null) : { dataset: { who: "10" } }),
@@ -380,7 +385,7 @@ describe("다른 직원으로 바뀐 화면", () => {
   });
   it("로그인이 풀린 동안 다른 직원이 다녀갔어도, 같은 직원이 다시 로그인하면 적던 것을 그대로 채운다", async () => {
     const t = shared();
-    vi.stubGlobal("performance", { timeOrigin: Date.now() - 1 });
+    vi.stubGlobal("performance", { timeOrigin: Date.now() - 1, now: Date.now });
     const f = new Form("memo", new Input("m", "")), a = await start("/payments", "", f);
     const { useOwner } = await import("@/components/DataEpoch");
     const Page = ({ of }: { of: string }) => (useOwner(of), null), page = run.mount(Page, { of: "10" });
@@ -401,6 +406,21 @@ describe("다른 직원으로 바뀐 화면", () => {
     await a.go("/payments", "");
     await show(again);
     expect([t.went, again.get("m"), t.now().who]).toEqual([[], "적던 글", "10"]);
+    a.leave();
+  });
+  it("로그인을 몇 번 틀려도 적은 아이디가 남는다", async () => {
+    const login = () => Object.assign(new Form("login", new Input("id", "")), { closest: (s: string) => (s === ".login" ? {} : null) });
+    let f = login();
+    const a = await start("/login", "", f);
+    await a.type(f, "id", "staff");
+    for (const _ of [1, 2, 3]) {
+      await a.send(f);
+      f = login(); // 답이 오면 폼은 새로 선다
+      await show(f);
+      await a.go("/login", "error=틀림");
+      expect(f.get("id")).toBe("staff");
+      await a.go("/login", ""); // 안내를 주소에서 뗀다
+    }
     a.leave();
   });
   it("로그인이 풀린 화면에 다른 직원이 로그인하면 새로 열고, 스스로 로그아웃한 뒤면 새로 열지 않는다", async () => {
@@ -427,7 +447,7 @@ describe("다른 직원으로 바뀐 화면", () => {
   it("다른 직원이 로그인한 뒤에 늦게 뜬 앞 직원의 화면은 다른 탭에 알리지 않고 저만 새로 연다. 그 뒤에 부른 화면은 알린다", async () => {
     for (const [at, late, who = "11"] of [[5, true], [-5, false], [HOURS, false], [5, true, ""]] as const) { // 이 문서를 부른 때와 견준 때(ms). 앞으로 간 시계로 적힌 것은 믿지 않는다
       vi.resetModules();
-      vi.stubGlobal("performance", { timeOrigin: Date.now() - 100 });
+      vi.stubGlobal("performance", { timeOrigin: Date.now() - 100, now: Date.now });
       const t = shared();
       t.put(who, performance.timeOrigin + at); // "": 다른 탭에서 로그인 단추를 눌렀다
       const { useOwner } = await import("@/components/DataEpoch");

@@ -14,7 +14,7 @@ import { eventEndIso, kstTodayIso, nextDayIso, showDate, toIso } from "./dates";
 export { toInt };
 
 /**
- * 수량·일수 칸을 비웠을 때의 뜻: 1로 본다. 입력 칸 미리보기(AmountFields·LineCells·NewLineRows)와 서버 저장(lineActions)이 모두 이 함수로 읽는다.
+ * 수량·일수 칸을 비웠을 때의 뜻: 1로 본다. 입력 칸 미리보기(EntryCells)와 서버 저장(lineActions)이 모두 이 함수로 읽는다.
  * (예전엔 미리보기는 0원, 새 줄 저장은 1, 표에서 고친 줄 저장은 0으로 서로 달랐다.)
  */
 export const countInput = (v: unknown): unknown => (v === null || v === undefined || String(v).trim() === "" ? "1" : v);
@@ -34,7 +34,7 @@ export function lineAmounts(input: { price: unknown; qty: unknown; days: unknown
 /** 미리보기 칸 하나: 빈칸은 그대로(countInput 이 1로 본다), 읽을 수 없는 글자는 0 (저장은 서버가 막는다) */
 const previewCell = (s: string, neg = false) => (s.trim() === "" ? "" : typedAmount(s, neg) || 0);
 /**
- * 입력 칸 미리보기(AmountFields·LineCells·NewLineRows): 견적가·차익. 계산은 서버 저장과 같은 lineAmounts 하나(수량·일수를 비우면 1로 본다).
+ * 입력 칸 미리보기(EntryCells): 견적가·차익. 계산은 서버 저장과 같은 lineAmounts 하나(수량·일수를 비우면 1로 본다).
  * 단가·실행가는 마이너스를 받는다. 시험: tests/money-pairs.test.ts
  */
 export const previewAmounts = (v: { price: string; qty: string; days: string; execute?: string }) =>
@@ -74,9 +74,9 @@ export function profitRate(expect: number, execute: number): number | null {
   return ((expect - execute) / expect) * 100;
 }
 
-/** 화면에 보이는 수익률 글자: 12.34% · -57.58% · — */
+/** 화면에 보이는 수익률 글자: 12.34% · -57.58% · —. 실행가를 하나도 입력하지 않았으면 아직 셈할 것이 없다(100%로 보이면 다 남는 행사로 읽힌다) */
 export function rateText(expect: number, execute: number): string {
-  const r = profitRate(expect, execute);
+  const r = execute ? profitRate(expect, execute) : null;
   if (r === null) return "—";
   const t = r.toFixed(2);
   return (t === "-0.00" ? "0.00" : t) + "%";
@@ -239,6 +239,19 @@ export function canEditProject(m: Member, p: Pick<ProjectFlags, "confirm_admin" 
  * 「견적」은 늘 켠다(사용자 2027-01-01): 견적서는 보고 인쇄하는 화면이기도 하고, 잠긴 프로젝트에서는 그 화면이 추가를 막는다.
  */
 export const projectLinesGo = (m: Member, p: Pick<ProjectFlags, "confirm_admin" | "confirm_ceo">, payable: boolean) => canEditProject(m, p) || payable;
+
+/**
+ * 프로젝트 목록의 한 줄에서 강조할 단추(사용자 결정 2027-01-01 「다음에 할 일 단추 하나」). 강조할 것이 없으면 null.
+ * acts: 지금 누를 수 있는 결재(projectActions). 내가 승인할 차례면 승인 단추가 이미 민트라 더 강조하지 않는다.
+ * lines: 견적 항목 수. noLeader: 팀장이 없어 승인요청이 막혀 있다. payable: 올릴 페이먼트가 남았는가(linePayableSql)
+ */
+export function projectNext(p: ProjectStepFlags, { acts, lines, noLeader, payable }: { acts: readonly ProjectAction[]; lines: number; noLeader: boolean; payable: boolean }): "quote" | "request" | "lines" | null {
+  if (acts.some((a) => a === "leader" || a === "admin" || a === "ceo")) return null;
+  if (!projectLocked(p) && !lines) return "quote";
+  if (acts.includes("manager")) return noLeader ? null : "request";
+  // 승인요청 전이면 실행가를 적고, 올린 뒤에는 올릴 페이먼트가 남았을 때만 그 화면에 할 일이 있다
+  return projectStepNow(p) === "manager" || payable ? "lines" : null;
+}
 
 export function canDeleteProject(m: Member, p: ProjectFlags): boolean {
   if (isMgmt(m)) return true;
@@ -999,10 +1012,6 @@ export const approveBlock = (a: PaymentAction, p: { lines_gone: number | string 
 
 /* ───────── 법인카드 ───────── */
 
-/**
- * 법인카드 사용 삭제: 등록자는 프로젝트 승인요청 전까지,
- * 경영관리(관리팀·대표)는 남이 등록한 것도 관리팀 승인 전까지(고치기와 같은 잠금) 지울 수 있다.
- */
 type CardOwner = { writeID: string | null; neo_subteam: string | null };
 /** 카드 사용이 붙은 프로젝트(지금 있는 것). 지워졌으면 null 로 넘긴다 */
 export type CardProject = ProjectFlags & { subteam: string | null; common_project: string | null };
@@ -1020,27 +1029,23 @@ export function canSeeCardUse(m: Member, c: CardOwner, p: Pick<CardProject, "sub
   return (mine !== "" && sameName(roleTeam(c.neo_subteam), mine)) || sameId(c.writeID, m.neo_id);
 }
 
-export function canDeleteCardUse(m: Member, c: CardOwner, p: CardProject | null) {
-  return cardUseBlock(m, c, p, "수정할") === null;
-}
-
-/** 법인카드 사용 수정: 지우기와 같은 잠금 (예전엔 등록자가 승인요청 뒤에도 금액·프로젝트를 고칠 수 있었다) */
-export function canEditCardUse(m: Member, c: CardOwner, p: CardProject | null) {
-  return cardUseBlock(m, c, p, "수정할") === null;
-}
-
-/** 법인카드 사용 내역을 고치거나 지울 수 없는 까닭, 할 수 있으면 null. 막는 규칙과 그 안내 글이 여기 하나다 */
+/**
+ * 법인카드 사용 내역을 고치거나 지울 수 없는 까닭, 할 수 있으면 null. 막는 규칙과 그 안내 글이 여기 하나다.
+ * 등록할 수 있는 동안(관리팀·대표 승인 전, repo/projects.openProjectsFor)에는 등록한 사람이 고치고 지울 수도 있다: 승인요청 뒤에 등록은 되는데 바로 뒤에 틀린 금액을 본인이 고칠 수 없었다.
+ * 팀장 승인 뒤에 직원이 실행가를 바꾸면 새 등록과 같이 팀장 승인이 풀린다(repo/cards.reopenForCard).
+ */
 export function cardUseBlock(m: Member, c: CardOwner, p: CardProject | null, verb: "수정할" | "삭제할" | "수정하거나 삭제할"): string | null {
   // 목록에서 안 보이는 내역은 등록한 본인도 다루지 않는다 (열람 규칙 하나: canSeeCardUse)
   if (!canSeeCardUse(m, c, p)) return `지금은 볼 수 없는 내역이라 ${verb} 수 없습니다.`;
   if (!isMgmt(m) && !sameId(c.writeID, m.neo_id)) return `등록자와 관리팀·대표만 ${verb} 수 있습니다.`;
   if (p && projectLocked(p)) return `${lockedProject(p)}의 내역이라 ${verb} 수 없습니다.`;
-  if (!isMgmt(m) && p && (yes(p.confirm_manager) || yes(p.confirm_kuckjang))) return `프로젝트를 승인요청한 뒤라 ${verb} 수 없습니다. 바꿔야 하면 관리팀에 요청해 주세요.`;
   return null;
 }
 
 /** 저장이 팀장 승인을 풀었을 때 결과 글 뒤에 붙이는 말. 화면은 이 말만 떼어 닫을 때까지 남긴다(Flash·RowToasts) */
 export const REOPEN_NOTE = " 팀장 승인 뒤 내용이 바뀌어 팀장 승인을 해제했습니다.";
+/** 승인요청 중인 프로젝트를 고쳐 승인요청이 취소됐다는 말(repo/projects). REOPEN_NOTE 와 같이 닫을 때까지 남긴다 */
+export const REQUEST_OFF_NOTE = " 행사일이 아직 지나지 않아 승인요청을 취소했습니다. 행사가 끝난 뒤 다시 승인요청해 주세요.";
 
 /** 업체명이 업체등록에 있는지 한 번에 물을 수 있는 수(partners/names). 화면은 이만큼씩 나누어 묻는다 */
 export const NAMES_MAX = 1000;

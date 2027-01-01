@@ -9,9 +9,10 @@ import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
 import { ConfirmButton } from "@/components/Confirm";
 import { DelButton } from "@/components/DelButton";
-import { addCate1, addCate2, removeCate1, removeCate2, renameCate1Action, saveCate2, toggleCate } from "./actions";
+import { addCate1, addCate2, moveCate2Action, removeCate1, removeCate2, renameCate1Action, saveCate2, toggleCate } from "./actions";
 import { josa } from "@/lib/josa";
 import { ActionForm } from "@/components/ActionForm";
+import { FirstFocus } from "@/components/FirstFocus";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "비용 분류 관리" };
@@ -24,7 +25,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
   const subsOf = (n: number) => c2s.filter((x) => Number(x.CATE_NUM) === n);
   const subs = sel ? subsOf(sel.cate_num) : [];
   const fixed = isFixedCate1(sel?.cate_num);
-  const nextAlign = subs.reduce((m, x) => Math.max(m, isFixedCate2(x.NUM) ? 0 : Number(x.SUBCATE_ALIGN ?? 0)), 0) + 1;
+  const order = subs.filter((x) => !isFixedCate2(x.NUM)); // ▲▼ 로 옮기는 것들
   // 같은 이름이 두 번 들어 있는 소분류 (옛 자료에 그대로 들어 있던 것)
   const twice = new Set(subs.filter((x, i) => subs.findIndex((y) => y.SUBCATE_TIT === x.SUBCATE_TIT) !== i).map((x) => x.SUBCATE_TIT));
   return (
@@ -36,10 +37,10 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
       <Flash q={q} />
       <p className="muted">이름을 바꾸면 이미 입력한 항목과 법인카드 내역에도 새 이름으로 표시됩니다(관리팀·대표 승인이 끝난 프로젝트는 그대로).</p>
       <div className="panel">
-        <ActionForm action={addCate1} className="filters">
+        <ActionForm action={addCate1} className="form">
           <Once />
-          <label><FieldName req>새 대분류 이름</FieldName><input name="title" required maxLength={45} /></label>
-          <button className="btn primary" type="submit">대분류 등록</button>
+          <label className="label" htmlFor="c1-new"><FieldName req>새 대분류 이름</FieldName></label>
+          <span className="inline"><input id="c1-new" name="title" required maxLength={45} /> <button className="btn primary" type="submit">대분류 등록</button></span>
         </ActionForm>
       </div>
       <div className="tbl-wrap">
@@ -87,17 +88,17 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
             <p className="muted">「기타」는 견적 항목에서 분류 이름을 직접 입력하게 하는 고정 분류라 바꿀 수 없습니다.</p>
           ) : (
             <>
-              <ActionForm data-item={`cate1:${sel.cate_num}`} ver={verOf(sel, CATE1_VER)} action={renameCate1Action} className="filters">
+              <ActionForm data-item={`cate1:${sel.cate_num}`} ver={verOf(sel, CATE1_VER)} action={renameCate1Action} className="form">
                 <input type="hidden" name="num" value={sel.cate_num} />
-                <label><FieldName req>대분류 이름</FieldName><input name="title" defaultValue={sel.cate_title} required maxLength={45} className="minw260" /></label>
-                <button className="btn" type="submit">이름 바꾸기</button>
+                <label className="label" htmlFor="c1-name"><FieldName req>대분류 이름</FieldName></label>
+                <span className="inline"><input id="c1-name" name="title" defaultValue={sel.cate_title} required maxLength={45} className="minw260" /> <button className="btn" type="submit">이름 바꾸기</button></span>
               </ActionForm>
-              <ActionForm data-item={`cate1:${sel.cate_num}`} action={addCate2} className="filters mt8">
+              <ActionForm data-item={`cate1:${sel.cate_num}`} action={addCate2} className="form mt8">
                 <Once />
+                {q.at === "new" && <FirstFocus key={subs.length} />}
                 <input type="hidden" name="c1" value={sel.cate_num} />
-                <label><FieldName req>새 소분류 이름</FieldName><input name="title" required maxLength={45} className="minw260" /></label>
-                <label>순서<input name="align" type="number" min={0} max={9999} defaultValue={nextAlign} className="w80" /></label>
-                <button className="btn primary" type="submit">소분류 등록</button>
+                <label className="label" htmlFor="c2-new"><FieldName req>새 소분류 이름</FieldName></label>
+                <span className="inline"><input id="c2-new" name="title" required maxLength={45} className="minw260" /> <button className="btn primary" type="submit">소분류 등록</button></span>
               </ActionForm>
               {twice.size > 0 && (
                 <p className="muted">
@@ -112,13 +113,21 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
               <tbody>
                 {subs.map((x) => {
                   const lock = fixed || isFixedCate2(x.NUM);
-                  const fid = `c2-${x.NUM}`;
+                  const fid = `c2-${x.NUM}`, i = order.indexOf(x);
                   return (
-                    // 이름·순서 칸은 폼(c2-번호) 바깥에 있어 ActionForm 의 ver 로는 다시 서지 않는다. 줄을 지문으로 새로 그린다(동시-12)
+                    // 이름 칸은 폼(c2-번호) 바깥에 있어 ActionForm 의 ver 로는 다시 서지 않는다. 줄을 지문으로 새로 그린다(동시-12)
                     <tr key={`${x.NUM}-${verOf(x, CATE2_VER)}`}>
                       <td className="c">{x.NUM}</td>
                       <td className="l">{lock ? x.SUBCATE_TIT : <input form={fid} name="title" defaultValue={x.SUBCATE_TIT} required maxLength={45} aria-label={`소분류 ${x.SUBCATE_TIT} 이름`} className="cate2-name" />}</td>
-                      <td className="c">{lock ? x.SUBCATE_ALIGN : <input form={fid} name="align" type="number" min={0} max={9999} defaultValue={x.SUBCATE_ALIGN ?? 0} aria-label={`소분류 ${x.SUBCATE_TIT} 순서`} className="w80" />}</td>
+                      <td className="c nowrap">
+                        {!lock && (
+                          <ActionForm action={moveCate2Action}>
+                            <input type="hidden" name="num" value={x.NUM} />
+                            <button className="btn small" type="submit" name="up" value={order[i - 1]?.NUM} disabled={i === 0} aria-label={`소분류 ${x.SUBCATE_TIT} 위로`}>▲</button>{" "}
+                            <button className="btn small" type="submit" name="down" value={order[i + 1]?.NUM} disabled={i === order.length - 1} aria-label={`소분류 ${x.SUBCATE_TIT} 아래로`}>▼</button>
+                          </ActionForm>
+                        )}
+                      </td>
                       <td className="c">{usage.c2.get(x.NUM) ?? 0}건</td>
                       <td className="c nowrap">{x.stopped ? <span className="muted">사용 중지</span> : sel.stopped ? <span className="muted">사용 중지(대분류)</span> : "사용 중"}</td>
                       <td className="row-actions">
@@ -150,7 +159,6 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
               </tbody>
             </table>
           </div>
-          <p className="muted mb0">순서 숫자가 작을수록 선택 목록에서 먼저 표시됩니다.</p>
         </div>
       )}
     </>

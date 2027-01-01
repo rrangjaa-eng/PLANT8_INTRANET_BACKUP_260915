@@ -143,8 +143,8 @@ describe("저장", () => {
   it("발행처·메모를 저장하고, 변경 기록에 남고, 리저브의 기존 수기 입력분에도 보인다. 비우면 행이 없어진다", async (ctx) => {
     if (!up) return ctx.skip();
     who.done = false;
-    const r = await send([["1000(카결 5)", "2026-12-01", "가나 주식회사", "선금"], ["2000", ""]]);
-    expect(r).toEqual({ error: "", items: [{ money: "1,000(카결 5)", date: "2026.12.01", issuer: "가나 주식회사", memo: "선금" }, { money: "2,000", date: "" }] });
+    const r = await send([["1000(카결 5)", "2026-12-01", "가나 주식회사", "선금"], ["2000", "2026-12-02"]]);
+    expect(r).toEqual({ error: "", items: [{ money: "1,000(카결 5)", date: "2026.12.01", issuer: "가나 주식회사", memo: "선금" }, { money: "2,000", date: "2026.12.02" }] });
     const log = await one<{ changes: unknown }>("SELECT * FROM app_audit_log WHERE pro_num = ? ORDER BY id DESC LIMIT 1", [pro]);
     expect(JSON.stringify(log)).toContain("invoice_extra");
     const { manualReserveLines } = await import("@/lib/repo/reserve");
@@ -170,9 +170,9 @@ describe("저장", () => {
   it("전환이 끝나면 금액 칸에 메모를 새로 붙일 수 없고, 이미 붙은 금액은 저장된 개수만큼 그대로 둔다", async (ctx) => {
     if (!up) return ctx.skip();
     who.done = false;
-    await send([["1000(카결 5)", "2026-12-01"], ["2000", ""]]);
+    await send([["1000(카결 5)", "2026-12-01"], ["2000", "2026-12-01"]]);
     who.done = true;
-    expect(await send([["1,000(카결 5)", "2026-12-02", "", "추가"], ["3000", ""]])).toEqual({ error: "", items: [{ money: "1,000(카결 5)", date: "2026.12.02", memo: "추가" }, { money: "3,000", date: "" }] });
+    expect(await send([["1,000(카결 5)", "2026-12-02", "", "추가"], ["3000", "2026-12-01"]])).toEqual({ error: "", items: [{ money: "1,000(카결 5)", date: "2026.12.02", memo: "추가" }, { money: "3,000", date: "2026.12.01" }] });
     expect((await send([["1,000(카결 5)", "2026-12-02"], ["3000(메모)", ""]])).error).toMatch(/금액만/);
     expect((await send([["1,000(카결 6)", "2026-12-02"]])).error).toMatch(/금액만/);
     expect((await send([["1,000(카결 5)", "2026-12-02"], ["1,000(카결 5)", ""]])).error).toMatch(/금액만/);

@@ -1,8 +1,8 @@
 # 전환 30일 정리 뒤 걷어낼 코드 (계획)
 
-예전 인트라넷과 새 인트라넷을 함께 돌리는 동안에만 쓰는 코드가 많다. 2026-12-23 기준으로 아래 「걷어낼 것」이 약 4,300줄이고,
-화면·서버 코드 전체(약 2만 줄)의 5분의 1쯤이다. 함께 돌리는 기간이 길어질수록 「옮기다 생기는 빈틈」을 막는 코드가 이 묶음에 계속 붙는다.
+예전 인트라넷과 새 인트라넷을 함께 돌리는 동안에만 쓰는 코드가 많다. 함께 돌리는 기간이 길어질수록 「옮기다 생기는 빈틈」을 막는 코드가 계속 붙는다.
 그래서 근본 처방은 전환일을 정하는 것이고, 이 문서는 그 뒤 무엇을 어떤 차례로 걷어낼지 정해 둔다. 아직 아무것도 지우지 않았다.
+아래 「걷어낼 것」·「고칠 곳」·「남길 것」의 파일은 `tests/after-cutover-cleanup.test.ts` 가 실제 코드와 견준다: 전환용 파일을 새로 만들거나 다른 화면이 그것을 부르게 되면 이 문서에 적을 때까지 실패한다.
 
 ## 언제
 
@@ -13,26 +13,45 @@
 
 | 묶음 | 파일 | 하는 일 |
 |---|---|---|
-| 15분 가져오기·전환·감시 | scripts/sync-job.ts, scripts/syncMerge.ts, scripts/dumpGuard.ts, scripts/sync-upload.ts | 예전 인트라넷 덤프를 받아 합치고, 전환하고, 전환 뒤 감시·정리 |
+| 15분 가져오기·전환·감시 | scripts/sync-job.ts, scripts/syncMerge.ts, scripts/syncNameLock.ts, scripts/dumpGuard.ts, scripts/sync-upload.ts, src/lib/cutoverFiles.ts | 예전 인트라넷 덤프를 받아 합치고, 전환하고, 전환 뒤 감시·정리 |
 | 처음 이관 검사 | scripts/verify-totals.ts, scripts/guard-dump.ts | 처음 옮길 때 한 번 쓴 검사 |
 | 구버전 자료 넣기 | scripts/cafe24.ts, deploy/upload-cafe24.sh | 구버전(cafe24) 자료 넣기와 확인 |
-| 예전 서버 쪽 | deploy/ec2-*.sh, deploy/dump-from-ec2.sh, deploy/remote-dump.sh, deploy/prepare-ec2-upload.sh, deploy/show-ec2-command.sh, deploy/setup-sync.sh, deploy/cutover.sh, deploy/stop-sync.sh | 예전 서버에서 덤프를 떠 보내기, 가져오기 작업 설치·정리 |
-| 전환 화면 | src/app/(app)/settings/sync/ 전체, src/lib/afterCutover.ts, src/lib/syncDump.ts | 자료 가져오기·전환 화면, 전환 뒤 바뀐 것·엑셀 |
+| 예전 서버 쪽 | deploy/ec2-dump-lib.sh, deploy/ec2-dump-upload.sh, deploy/ec2-sync-install.sh, deploy/ec2-sync.sh, deploy/dump-from-ec2.sh, deploy/remote-dump.sh, deploy/prepare-ec2-upload.sh, deploy/show-ec2-command.sh, deploy/setup-sync.sh, deploy/cutover.sh, deploy/stop-sync.sh, deploy/fingerprint.sql, deploy/alerts/sync-failed.json, deploy/alerts/sync-stalled.json, deploy/alerts/sync-warning.json | 예전 서버에서 덤프를 떠 보내기, 가져오기 작업 설치·정리와 그 경보 |
+| 전환 화면 | src/app/(app)/settings/sync/, src/components/CutoverWatch.tsx, src/lib/afterCutover.ts, src/lib/syncDump.ts, src/lib/cutoverWatch.ts, src/lib/cutoverTodo.ts, src/lib/wipeExport.ts | 자료 가져오기·전환 화면, 전환 뒤 바뀐 것·엑셀, 할 일 목록, 지워질 입력 받기 |
+| 가져오며 버린 수정 알림 | src/lib/syncDrop.ts, src/components/SyncDropNote.tsx | 양쪽에서 고친 건을 그 화면에 알리는 띠 |
+| 배포 뒤처짐 점검 | src/lib/deployLag.ts, src/lib/deployWindow.ts | 가져오기 작업이 한 시간에 한 번 본다. 그 작업이 없어지면 돌릴 곳도 없다. 계속 보려면 걷어내기 전에 GitHub Actions 의 정해진 시각 실행으로 옮긴다. 근무 시간 배포 규칙은 `deploy/common.sh` 와 워크플로에 남는다 |
 | 옛 값 정리 | src/lib/legacyNormalize.ts, src/lib/legacyTables.ts | 가져온 옛 값 모양 맞추기, 옛 표 이름표 |
 | 쓰지 않는 칸 | `app_submit_token.kept`(sql/099) | 전환 때 남길 줄을 가리던 표시. 이제 모두 비워 쓰지 않는다. 새 sql 파일로 지운다 |
 | 시험 | 위 파일을 부르는 시험 | 같이 지운다 |
 
+## 고칠 곳 (남지만 걷어낼 것을 부른다)
+
+걷어내기 **전에** 이 파일들부터 고친다. 그러지 않으면 빌드가 깨진다.
+
+| 파일 | 고칠 것 |
+|---|---|
+| src/lib/listCsv.ts | `csvCell` 을 afterCutover.ts 에서 이 파일로 옮긴다(목록의 엑셀 받기가 쓴다) |
+| src/lib/cutover.ts | 저장 막기(`savesBlocked`)는 되살리는 중인지만 보게 줄이고, 전환 상태·지울 표·가져오기 기록은 걷어낸다 |
+| src/lib/siteNotesText.ts, src/lib/siteNotes.ts | 시험 기간 글(`TRIAL_NOTE`·`TRIAL_STOP`)과 가져오기·전환 상태 글(`syncPace`·`sourceNote`)을 걷어낸다. 공지와 저장 막힘은 남긴다 |
+| src/app/(app)/payments/request/page.tsx, src/app/(app)/projects/[id]/edit/page.tsx, src/app/(app)/projects/[id]/lines/page.tsx | 버린 수정 알림 띠를 뺀다 |
+| src/app/(app)/projects/ProjectForm.tsx, src/app/(app)/projects/actions.ts, src/app/(app)/settings/actions.ts, src/app/(app)/settings/page.tsx, src/app/(app)/reserve/actions.ts, src/app/(app)/reserve/page.tsx, src/app/(app)/reserve/new/page.tsx, src/app/(app)/reserve/[id]/page.tsx, src/app/(app)/reserve/bill/[id]/page.tsx, src/lib/repo/reserve.ts | `cutoverDone` 을 「끝남」으로 굳히고 전환 전 갈래를 걷어낸다. 설정 화면의 링크도 뺀다 |
+| src/app/(app)/settings/audit/page.tsx | 전환 상태를 읽는 곳을 뺀다 |
+| src/lib/repo/todo.ts | 전환 뒤 확인할 것 한 줄(`cutoverTodo`)을 걷어낸다 |
+| scripts/migrate.ts | 가져온 뒤 정리를 부르는 곳을 뺀다 |
+| scripts/afterRestore.ts | 예전 자료 사본과 전환 상태를 고치는 곳을 뺀다 |
+| Dockerfile, deploy/setup-gcp.sh | 가져오기 작업 묶기와 fingerprint.sql 을 뺀다 |
+
 ## 남길 것 (다른 화면이 쓴다)
 
-- src/lib/cutover.ts 의 저장 막기(`savesBlocked`): 모든 저장이 `lib/action.ts run` 에서 부른다. 전환이 다시 없으므로 「늘 막지 않음」으로 줄이고 전환 표 읽기는 걷어낸다.
 - src/lib/origin.ts·src/lib/paymentTables.ts: 프로젝트·페이먼트 화면이 「어디서 온 자료인가」와 딸린 표 목록으로 쓴다.
 - 예전 표 이름(`fone_*`)과 칸: 운영 자료가 그 표에 있으므로 그대로 둔다. 표 이름을 바꾸는 일은 따로 정한다.
 - sql/ 의 파일: 이미 운영 DB에서 돈 것이므로 지우지 않는다(`schema.ts` 가 파일 지문으로 확인한다).
+- 운영 스크립트: scripts/dbSetup.ts, scripts/reactReplayFix.cjs, scripts/recover-admin.ts, deploy/bucket-folders.json, deploy/common.sh, deploy/config.env, deploy/recover-admin.sh, deploy/restore-db.sh, deploy/rollback.sh, deploy/rotate-secret.sh, deploy/setup-files.sh, deploy/setup-github-deploy.sh, deploy/setup-safety.sh, deploy/unlock.sh, deploy/alerts/db-down.json, deploy/alerts/login-down.json, deploy/alerts/server-errors.json
 
 ## 차례
 
 1. 정리를 마친 것을 화면과 변경 기록(「전환 뒤 한 달 정리」 한 줄)으로 확인한다.
-2. 「전환 화면」 묶음과 설정 메뉴의 링크를 걷어내고, `savesBlocked` 를 줄인다.
+2. 「고칠 곳」을 먼저 고친 뒤 「전환 화면」 묶음과 설정 메뉴의 링크를 걷어낸다.
 3. scripts/·deploy/ 의 묶음과 그 시험을 걷어낸다. `.github/workflows/deploy-intranet.yml` 의 가져오기 작업 갱신 단계도 함께 뺀다.
 4. README·docs/cutover-day.md 의 전환 절은 「지난 일」로 옮기고, 지금 쓰는 절차만 남긴다.
 5. 시험 전체·빌드·운영 화면을 확인한다.

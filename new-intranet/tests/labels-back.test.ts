@@ -16,7 +16,10 @@ const me = { neo_no: 0, neo_id: "__lb_staff", neo_name: "이름표직원", neo_t
 vi.mock("@/lib/session", () => ({ requireUser: async () => me }));
 
 import { savePartner } from "@/app/(app)/partners/actions";
-import { fieldLabel, isDerived, isTrialRecord } from "@/lib/auditLabels";
+import { fieldLabel, isDerived, isTrialRecord, parseDetail, shownDetail, valueLabel } from "@/lib/auditLabels";
+import { payAsk } from "@/lib/payAsk";
+import { PAYMENT_ACTION_LABEL } from "@/lib/rules";
+import { SECTION_KEYS, sectionSave, type SettingsSection } from "@/lib/settingsRules";
 import { exec, one, pool, rows } from "@/lib/db";
 import { backOf, backTo, FormError, PATH_MAX, str } from "@/lib/form";
 import { PAYMENT_HIDDEN } from "@/lib/guards";
@@ -117,5 +120,38 @@ describe("업체 저장 (로컬 DB)", () => {
     const msg = (await save(id, none)).get("msg");
     expect(msg).toContain("같은 업체명의 다른 등록에 있는 계좌는 사용할 수 있습니다");
     expect(msg).not.toContain("만들 수 없습니다");
+  });
+});
+
+describe("저장된 값을 화면 말로", () => {
+  it("직원을 차단한 기록은 「로그인: 허용 → 차단」, 카드 사용 중지는 「사용 여부: 사용 중 → 사용 중지」", () => {
+    const show = (kind: string, changes: Record<string, [string, string]>) =>
+      Object.entries(parseDetail(shownDetail(JSON.stringify({ changes }))).changes!).map(([k, [a, b]]) => `${fieldLabel(kind, k)}: ${a} → ${b}`);
+    expect(show("member", { neo_auth: ["1", "0"] })).toEqual(["로그인: 허용 → 차단"]);
+    for (const kind of ["cardMaster", "partner", "category"]) expect(show(kind, { stopped: ["0", "1"] })).toEqual(["사용 여부: 사용 중 → 사용 중지"]);
+    expect(show("project", { confirm_kuckjang: ["N", "Y"], common_project: ["team", "common"], po_gbn: ["Y", "N"] })).toEqual(["팀장 승인: 승인 안 됨 → 승인", "공통 프로젝트: 아니요 → 예", "PO 구분: 있음 → 없음"]);
+    expect(show("payment", { PAY_STATUS: ["Y", "R"] })).toEqual(["진행 상태: 승인요청 → 반려"]);
+  });
+  it("칸 이름에 저장 값(1·0)을 풀어 적은 것이 남아 있지 않다", () => {
+    for (const [kind, key] of [["member", "neo_auth"], ["card", "stopped"], ["cardMaster", "stopped"], ["partner", "stopped"], ["category", "stopped"]]) expect(fieldLabel(kind, key)).not.toMatch(/[01]/);
+  });
+  it("모르는 값·다른 칸·메모는 그대로 둔다. 읽을 수 없는 기록도 깨지지 않는다", () => {
+    expect([valueLabel("neo_auth", "7"), valueLabel("quo_soo", "1"), valueLabel("neo_auth", ""), valueLabel("confirm_ceo", "Y ")]).toEqual(["7", "1", "", "승인"]);
+    expect(JSON.parse(shownDetail(JSON.stringify({ values: { no_biz: "1", quo_day: "0" }, note: "0" }))!)).toEqual({ values: { no_biz: "예", quo_day: "0" }, note: "0" });
+    for (const v of [null, "x{", '{"note":"가"}', "[]"]) expect(shownDetail(v)).toBe(v);
+  });
+});
+
+describe("묻는 글과 저장 단추 이름", () => {
+  it("승인요청 취소는 「…페이먼트의 승인요청을 취소하시겠습니까?」", () => {
+    expect(payAsk("홍사회(MC)", "1,207,410", PAYMENT_ACTION_LABEL.requestCancel)).toBe("홍사회(MC) 1,207,410원 페이먼트의 승인요청을 취소하시겠습니까?");
+    expect(payAsk("예시무대", "1,000", PAYMENT_ACTION_LABEL.leaderApprove)).toBe("예시무대 1,000원 페이먼트를 팀장 승인 하시겠습니까?");
+    expect(payAsk("예시무대", "1,000", PAYMENT_ACTION_LABEL.delete)).toBe("예시무대 1,000원 페이먼트를 삭제하시겠습니까?");
+    expect(payAsk("예시무대", "1,000", "저장하고 승인요청")).toBe("예시무대 1,000원 페이먼트를 저장하고 승인요청 하시겠습니까?");
+  });
+  it("시스템 설정의 저장 단추 이름은 묶음마다 다르다", () => {
+    const all = (Object.keys(SECTION_KEYS) as SettingsSection[]).map(sectionSave);
+    expect(all).toContain("공지 저장");
+    expect(new Set(all).size).toBe(all.length);
   });
 });

@@ -1,4 +1,5 @@
 import { FLASH_KEYS } from "./flashParams";
+import { flashOk, flashSig } from "./flashSign";
 import { MAX_BIG, readAmount } from "./money";
 
 /**
@@ -30,7 +31,47 @@ export function idOf(v: unknown): number {
 }
 
 /** 사용자가 고칠 수 있는 입력 오류. 저장 동작이 이 오류를 던지면 원래 화면으로 돌아가 문구를 보여 준다. */
-export class FormError extends Error {}
+export class FormError extends Error {
+  /** 틀린 칸들. 화면이 그 칸을 빨갛게 하고 첫 칸으로 간다. i: 같은 이름이 여러 줄이면 몇 번째(0부터) */
+  at?: BadAt[];
+  constructor(msg: string, at?: BadAt | BadAt[]) {
+    super(msg);
+    if (at) this.at = Array.isArray(at) ? at : [at];
+  }
+}
+export type BadAt = { name: string; i?: number; /** 그 칸 아래에 적을 글. 없으면 표시만 */ why?: string };
+/**
+ * 틀린 칸을 주소에 싣는 꼴(bad)과 읽기. 까닭 글도 실으므로 안내 글과 함께 서명한다(flashSign): 주소로 아무 글이나 칸 아래에 띄울 수 없게.
+ * 주소가 너무 길어지지 않게 까닭은 앞의 것부터 담을 수 있는 만큼만 담고, 나머지는 칸 표시만 한다
+ */
+export function writeBad(at: BadAt[] | undefined): string {
+  let left = 300;
+  return at?.length ? JSON.stringify(at.slice(0, 50).map(({ name, i = 0, why = "" }) => (why && (left -= why.length) >= 0 ? [name, i, why] : [name, i]))) : "";
+}
+export function readBad(v: string | undefined): BadAt[] {
+  try {
+    const list: unknown = JSON.parse(v || "[]");
+    return Array.isArray(list) ? list.flatMap((x) => (Array.isArray(x) && typeof x[0] === "string" ? [{ name: x[0], i: Number(x[1]) || 0, ...(typeof x[2] === "string" ? { why: x[2] } : {}) }] : [])) : [];
+  } catch {
+    return [];
+  }
+}
+/** 여러 칸을 한 번에 알린다: 칸마다 담고 끝에 한 번 던진다. 첫 잘못에서 멈추면 고칠 때마다 다음 것을 또 알렸다 */
+export function formErrors() {
+  const bad: BadAt[] = [], said: string[] = [];
+  return {
+    add: (why: string, at: Omit<BadAt, "why">) => { bad.push({ ...at, why }); said.push(why); },
+    /** fn 이 던진 FormError 를 그 칸의 잘못으로 담는다. StaleForm 처럼 고쳐 적어도 안 되는 것은 그대로 던진다 */
+    take<T>(at: Omit<BadAt, "why">, fn: () => T, empty: T): T {
+      try { return fn(); } catch (e) {
+        if (!(e instanceof FormError) || e.constructor !== FormError) throw e;
+        bad.push({ ...at, why: e.message }); said.push(e.message);
+        return empty;
+      }
+    },
+    end: () => { if (bad.length) throw new FormError(said.length > 1 ? `${said[0]} (모두 ${said.length}곳)` : said[0], bad); },
+  };
+}
 /** 적은 내용 탓이 아니라 지금 잠깐 안 되는 것(전환·되살리기 중, 앞선 요청 처리 중): 그대로 다시 해 볼 만하다 */
 export class BusyError extends FormError {}
 /**
@@ -85,16 +126,24 @@ export function intOf(raw: unknown, label: string, opt: { min?: number; max?: nu
 }
 export const INT_MAX = 2_147_483_647;
 
-/** searchParams → 문자열 객체. 검색어 앞뒤의 빈칸은 뗀다 ("Reserve " 처럼 끝에 빈칸이 붙으면 한 건도 안 나왔다) */
+/**
+ * searchParams → 문자열 객체. 검색어 앞뒤의 빈칸은 뗀다 ("Reserve " 처럼 끝에 빈칸이 붙으면 한 건도 안 나왔다).
+ * 안내 글(msg·error)과 틀린 칸(bad)은 서버가 만든 것만 남긴다(flashSign): 화면은 주소를 늘 이것으로 읽는다
+ */
 export function sp(params: Record<string, string | string[] | undefined>) {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(params)) out[k] = (Array.isArray(v) ? v[0] ?? "" : v ?? "").trim();
+  if ((out.msg || out.error) && !flashOk(out.msg, out.error, out.sig, out.bad)) (delete out.msg, delete out.error);
+  if (!out.error) delete out.bad;
+  delete out.sig;
   return out;
 }
 
 export function qs(params: Record<string, string | number | undefined | null>) {
   const u = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && String(v) !== "") u.set(k, String(v));
+  const sig = flashSig(u.get("msg") ?? "", u.get("error") ?? "", u.get("bad") ?? "");
+  if (sig) u.set("sig", sig);
   const s = u.toString();
   return s ? `?${s}` : "";
 }
@@ -108,10 +157,10 @@ export function stripMsg(path: string): string {
   return s ? `${p}?${s}` : p;
 }
 
-/** 주소에 안내를 붙인다. 앞서 붙은 안내 칸(FLASH_KEYS)은 모두 떼므로, 묶음 자리(sec)나 항목(showline)은 path 에 적지 말고 결과 뒤에 붙인다 */
-export const withMsg = (path: string, msg: string, kind: "msg" | "error" = "msg") => {
-  const base = stripMsg(path);
-  return `${base}${base.includes("?") ? "&" : "?"}${kind}=${encodeURIComponent(msg)}`;
+/** 주소에 안내와 그 서명을 붙인다. 앞서 붙은 안내 칸(FLASH_KEYS)은 모두 떼므로, 묶음 자리(sec)나 항목(showline)은 path 에 적지 말고 결과 뒤에 붙인다 */
+export const withMsg = (path: string, msg: string, kind: "msg" | "error" = "msg", /** 틀린 칸(FormError.at) */ at?: BadAt[]) => {
+  const base = stripMsg(path), bad = writeBad(at), sig = kind === "msg" ? flashSig(msg) : flashSig("", msg, bad);
+  return `${base}${base.includes("?") ? "&" : "?"}${kind}=${encodeURIComponent(msg)}${bad && `&bad=${encodeURIComponent(bad)}`}${sig && `&sig=${sig}`}`;
 };
 
 /** 앱 안쪽 주소만 허용 (로그인 뒤 돌아갈 곳, back 값). 글자 모양이 아니라 브라우저가 주소를 읽은 결과로 본다: 브라우저는 탭·줄바꿈을 버리고 읽어 「/(탭)/밖」도 바깥 주소가 된다 */

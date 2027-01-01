@@ -142,9 +142,26 @@ describe("설정: 적은 것을 말없이 자르지 않는다", () => {
     expect((await call(first, saveSettingsAction, { section: "login", _ver: await ver("login"), passMin: "0000000006000" })).error).toContain("너무 큽니다");
     expect(await rows("SELECT * FROM app_setting ORDER BY 1")).toEqual(before);
   });
+  it("사유 목록은 일마다 따로 저장되고, 화면에 없던 목록은 지우지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const before = await rows("SELECT * FROM app_setting ORDER BY 1");
+    const ver = async () => settingsVer(await readSettingsNow(), SECTION_KEYS.payment);
+    try {
+      const st = await readSettingsNow();
+      const base = { section: "payment", taxRules: JSON.stringify(st.taxRules), payDateReasons: st.payDateReasons.join("\n"), rejectReasons: st.rejectReasons.join("\n") };
+      expect((await call(first, saveSettingsAction, { ...base, _ver: await ver(), projectRejectReasons: "가짜 사유1\n가짜 사유2", poReasons: "가짜 사유3" })).error).toBeFalsy();
+      expect(await readSettingsNow()).toMatchObject({ projectRejectReasons: ["가짜 사유1", "가짜 사유2"], poReasons: ["가짜 사유3"], rejectReasons: st.rejectReasons });
+      await call(first, saveSettingsAction, { ...base, _ver: await ver(), rejectReasons: "가짜 사유4" });
+      expect(await readSettingsNow()).toMatchObject({ projectRejectReasons: ["가짜 사유1", "가짜 사유2"], poReasons: ["가짜 사유3"], rejectReasons: ["가짜 사유4"] });
+    } finally {
+      await exec("DELETE FROM app_setting WHERE k IN ('taxRules','payDateReasons','rejectReasons','projectRejectReasons','poReasons')");
+      for (const r of before as Record<string, unknown>[]) await exec(`REPLACE INTO app_setting (${Object.keys(r).map((k) => `\`${k}\``).join(",")}) VALUES (${Object.keys(r).map(() => "?").join(",")})`, Object.values(r) as never);
+    }
+    expect(await rows("SELECT * FROM app_setting ORDER BY 1")).toEqual(before);
+  });
   it("묶음을 읽는 코드에 자르는 str(fd, 칸, 길이)가 없다", () => {
     const s = read("src/app/(app)/settings/actions.ts");
-    expect(s.slice(s.indexOf("async function readSection"), s.indexOf("const NAME"))).not.toMatch(/str\(fd, \w+|str\(fd, "\w+", \d/);
+    expect(s.slice(s.indexOf("async function readSection"), s.indexOf("const WHEN"))).not.toMatch(/str\(fd, \w+|str\(fd, "\w+", \d/);
   });
 });
 

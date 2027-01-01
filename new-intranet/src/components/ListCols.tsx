@@ -5,26 +5,31 @@
  * 표에 칸을 더하거나 빼면 여기와 CSS 폭을 같이 고친다(tests/list-cols-1229.test.ts 가 본다).
  */
 export const LIST_COLS = {
-  projects: ["no", "client", "date", "name", "team", "amt", "amt", "amt", "amt", "rate", "step", "step", "step", "step", "now", "go", "del"],
+  projects: ["no", "client", "date", "name", "team", "bill", "amt", "amt", "amt", "rate", "step", "step", "step", "step", "now", "go", "del"],
   payments: ["no", "name", "co", "date", "date", "amt", "date", "due", "writer", "step", "step", "step", "del"],
   cards: ["no", "kind", "cate", "cate2", "used", "co", "card", "writer", "writer", "date", "name", "amt", "memo", "del"],
   carry: ["no", "name", "date", "amt", "amt", "amt", "why", "amt", "acts"],
-  partners: ["no", "name", "person", "tel", "tel", "bank", "acc", "holder", "biz", "count", "acts"],
-  clients: ["no", "name", "code", "count", "acts"],
+  partners: ["name", "person", "tel", "tel", "bank", "acc", "holder", "biz", "count", "acts"],
+  clients: ["name", "code", "count", "acts"],
   ledger: ["no", "name", "date", "amt", "fill", "amt", "amt", "fill", "amt", "why"],
   gaps: ["no", "name", "year", "kind", "detail", "amt"],
   mismatch: ["no", "name", "amt", "amt", "amt"],
-  // 결재 대기의 열 묶음
+  // 결재 대기의 묶음들
   inleave: ["writer", "date", "kind", "amt", "amt", "detail", "next", "act"],
   inpay: ["no", "name", "co", "date", "date", "amt", "date", "due", "writer", "act"],
   inpro: ["no", "client", "date", "name", "date", "team", "writer", "amt", "amt", "amt", "rate", "go", "act"],
   stuckpro: ["no", "date", "name", "team", "writer", "act"],
   stuckpay: ["no", "name", "co", "date", "date", "amt", "writer", "team", "act"],
-  backpay: ["no", "name", "co", "date", "date", "amt", "act"],
+  backpay: ["no", "name", "co", "date", "date", "amt", "act", "why"],
   draftpay: ["no", "name", "co", "date", "date", "amt", "act"],
   backpro: ["no", "date", "name", "act", "why"],
+  backleave: ["date", "kind", "amt", "act", "why"],
+  draftpro: ["no", "client", "date", "name", "act"],
+  gonepay: ["no", "name", "co", "amt", "writer", "act", "why"],
+  gonepro: ["no", "date", "name", "team", "writer", "act", "why"],
   minepay: ["no", "name", "co", "date", "date", "amt", "due", "act"],
   minepro: ["no", "date", "name", "date", "act"],
+  mineleave: ["date", "kind", "amt", "act", "why"],
   audit: ["at", "who", "kind", "act", "target", "detail"],
   // 내 연차의 신청 내역과 부여 내역
   myleave: ["span", "kind", "days", "days", "why", "state", "sign", "act"],

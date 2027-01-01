@@ -23,7 +23,7 @@ describe("여러 줄 표의 칸 이름", () => {
   });
 
   it("견적 줄 추가(5줄): 칸 이름이 줄마다 다르다", () => {
-    const html = renderToStaticMarkup(createElement(QuoteRows, { cate1: [{ cate_num: 1, cate_title: "무대" }], cate2: [] }));
+    const html = renderToStaticMarkup(createElement(QuoteRows, { cate1: [{ cate_num: 1, cate_title: "무대" }], cate2: [], onces: ["a", "b", "c", "d", "e"] }));
     const xs = labels(html);
     expect(xs).toContain("1번째 항목 대분류");
     expect(xs).toContain("5번째 항목 단가");

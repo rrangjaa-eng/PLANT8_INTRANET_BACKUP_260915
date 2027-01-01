@@ -8,11 +8,11 @@ import { currentUser } from "./session";
 import { RESTORE_HOLD_MSG, restoreHeld } from "./restoreHold";
 import { headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
-import { connLost, DB_LIMITS, exec, isUndone, nowKst, one, type Db } from "./db";
+import { connLost, DB_LIMITS, exec, isUndone, nowKst, one, rows, type Db } from "./db";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { DuplicateSubmit, MADE_SQL, OnceMisuse, dropToken, heldSig, holdToken, keptResult, madeParams, savedState, tokenUsed, unusedToken, withOnceSlot, writtenToken } from "./once";
-import { BusyError, FormError, GoneForm, StaleForm, stripMsg, withMsg } from "./form";
+import { BusyError, FormError, GoneForm, StaleForm, stripMsg, withMsg, type BadAt } from "./form";
 import { logError, logSlow } from "./log";
 import { isOnceToken, newOnceToken } from "./onceToken";
 import { SLOW, secText } from "./slow";
@@ -259,7 +259,7 @@ export async function run<T>(fd: FormData | null, fn: () => Promise<T>, fallback
       const pass = fd && !back.startsWith("/login") && [...SKIP].some((k) => fd.get(k)) ? " 비밀번호는 다시 채워지지 않으니 한 번 더 입력해 주세요." : "";
       const none = await noneMade(e, String(fd?.get("_once") ?? "")), free = none && unusedToken() ? "&free=1" : "";
       // 그 자료가 없어져 다른 화면으로 돌아가면 비밀번호를 다시 적을 칸도 없다
-      if (e instanceof FormError) redirect(withMsg(e instanceof GoneForm ? e.backFrom(back) : back, e instanceof GoneForm ? e.message : e.message + pass, "error") + free);
+      if (e instanceof FormError) redirect(withMsg(e instanceof GoneForm ? e.backFrom(back) : back, e instanceof GoneForm ? e.message : e.message + pass, "error", e.at) + free);
       logError("action", "저장 실패", e, { path: back });
       if (opts.what === "로그인") redirect(withMsg(back, LOGIN_ERROR, "error"));
       redirect(withMsg(back, dbMessage(e, none === false) + pass, "error") + free);
@@ -278,6 +278,8 @@ export type Reply = {
   ok: boolean; msg: string; ver?: string;
   /** 화면이 옛것이라 받지 않았다(남이 고침·지움·승인): 화면이 새 내용을 받아 와야 한다. 저장 앞에서 알았든 잠근 뒤에 알았든 늘 단다(form.StaleForm) */
   stale?: boolean;
+  /** 틀린 칸들. 화면이 그 줄의 칸에 표시한다(components/fieldNote.markBad) */
+  bad?: BadAt[];
   /** 그대로 다시 해 볼 만한 실패(BusyError·DB가 바쁘거나 끊김). 첨부 파일 주소(lib/fileHttp)가 503 으로 답한다 */
   busy?: boolean;
   /** 만든 자료의 화면 주소(안내 문구 포함). 화면이 그리로 옮긴다 */
@@ -321,7 +323,7 @@ export async function reply<T extends Reply = Reply>(values: unknown[], fn: () =
           logError("once", "첫 저장의 결과를 읽지 못함", err);
           return { ok: false, msg: AGAIN_UNREAD };
         });
-      if (e instanceof FormError) return settle({ ok: false, msg: e.message, ...(e instanceof StaleForm ? { stale: true } : {}), ...(e instanceof BusyError ? { busy: true } : {}) });
+      if (e instanceof FormError) return settle({ ok: false, msg: e.message, ...(e instanceof StaleForm ? { stale: true } : {}), ...(e instanceof BusyError ? { busy: true } : {}), ...(e.at ? { bad: e.at } : {}) });
       logError("action", "항목 저장 실패", e, { path: await comingFrom("") });
       return settle({ ok: false, msg: dbMessage(e, (await noneMade(e, String(once ?? ""))) === false), busy: true });
     } finally {
@@ -413,8 +415,8 @@ async function againReply(token: string): Promise<Reply> {
  * 이 폼 전송을 처음 처리하는 것이면 true. 같은 표가 이미 저장에 쓰였으면 첫 저장의 결과(만든 화면·안내 글)로 답하고 끝낸다(run 은 그 화면으로 옮기고 reply 는 답의 href·msg).
  * 첫 저장이 이제 막 끝나 결과를 아직 모르면 false. 보낸 내용이 첫 전송과 다르면 저장된 것처럼 알리지 않고 고친 내용은 저장되지 않았다고 알린다(5차 검토 51).
  * 화면에는 <Once />를 넣고, 겹침·사용 중지 같은 검사보다 먼저 부른다: 거꾸로면 방금 내가 등록한 것과 겹친다고 잘못 알린다.
- * rows: 이미 있는 줄까지 함께 보내는 표(「일괄 저장」). 첫 저장으로 화면의 줄이 늘고 바뀌어, 사람이 고치지 않아도 다시 보낸 내용이 첫 전송과 다르다.
- *   그래서 다르면 거절하지 않고 새 저장으로 본다. 두 번 저장은 줄마다 막는다(고친 줄은 지문, 새 줄은 claimRow).
+ * rows: 줄마다 제 표나 지문이 있는 저장(「일괄 저장」, 견적 항목·법인카드 사용 등록). 첫 저장으로 화면의 줄이 늘고 바뀌거나, 답이 끊긴 뒤 줄을 더 적어 다시 보낸다.
+ *   그래서 다르면 거절하지 않고 새 저장으로 본다. 두 번 저장은 줄마다 막는다(고친 줄은 지문, 새 줄은 claimRow·rowsOnce).
  * single: 하나 더 만들 수 없는 저장(이미 페이먼트로 묶인 항목)이면 준다. 고쳐서 다시 와도 하나 더 할지 묻지 않고 처음 것의 화면으로 보낸다.
  * 표는 그 요청의 첫 db.tx 가 저장과 함께 적는다(once.ts): 저장이 실패하면 표도 되돌아가고, 동시에 두 번 오면 늦은 쪽이 멈춘다.
  */
@@ -479,6 +481,65 @@ export async function usedRow(token: string, sig: string): Promise<UsedRow | nul
 /** claimRow 로 받은 줄이 만든 자료와 그 저장의 안내 글을 표에 적는다(같은 트랜잭션에서) */
 export const noteRow = (token: string, ref: string | number, msg: string, c: Db) =>
   exec("UPDATE app_submit_token SET made_ref = ?, made_msg = ? WHERE token = ?", [String(ref), msg.slice(0, 500) || null, token], c);
+
+/**
+ * 이번 전송이 속한 묶음들. 첫 전송의 폼 표가 묶음의 이름이고, 줄 표와 폼 표의 form_token 에 적는다.
+ * 「하나 더 등록」에 확인하면 폼의 표는 바뀌지만, 함께 온 줄을 따라 첫 전송의 묶음에 그대로 든다(맨 앞이 이어 적을 묶음)
+ */
+async function groupsOf(fd: FormData, sent: string[], c: Db): Promise<string[]> {
+  const form = String(fd.get("_once") ?? "");
+  const was = await rows<{ token: string; g: string }>("SELECT token, form_token g FROM app_submit_token WHERE token IN (?) AND form_token IS NOT NULL", [[form, ...sent]], c);
+  return [...new Set([...was.filter((r) => r.token === form), ...was].map((r) => r.g).concat(form))];
+}
+/** 여러 줄을 함께 보낸 폼이 이번에 등록한 줄들을 적는다(noteRow). 어느 전송에서 등록했는지도 적어 leftRows 가 본다. 등록한 줄이 없어도 부른다 */
+export async function noteRows(fd: FormData, sent: string[], made: { token: string; ref: string | number }[], msg: string, c: Db) {
+  const [group] = await groupsOf(fd, sent, c);
+  for (const m of made) await noteRow(m.token, m.ref, msg, c);
+  await exec("UPDATE app_submit_token SET form_token = ? WHERE token IN (?) AND form_token IS NULL", [group, [String(fd.get("_once") ?? ""), ...made.map((m) => m.token)]], c);
+}
+/**
+ * 앞선 전송이 등록했는데 이번에는 오지 않은 줄들이 만든 자료 번호: 답이 끊겨 등록된 줄 모르고 제외하거나 비운 것이다.
+ * sent: 이번에 내용을 담아 온 줄의 표. lost: 줄만 따로 등록하다 답이 끊긴 뒤 제외한 줄의 표(화면이 보낸다). 그 자료가 아직 있는지는 부른 쪽이 본다(leftNote)
+ */
+export async function leftRows(fd: FormData, sent: string[], c: Db, lost: string[] = []): Promise<string[]> {
+  const here = new Set(sent);
+  return (await rows<{ token: string; ref: string }>("SELECT token, made_ref ref FROM app_submit_token WHERE (form_token IN (?) OR token IN (?)) AND made_ref IS NOT NULL ORDER BY made_ref + 0", [await groupsOf(fd, sent, c), ["", ...lost]], c))
+    .filter((r) => !here.has(r.token)).map((r) => r.ref);
+}
+/** 제외했지만 이미 등록되어 있는 줄들의 안내. names: 그 가운데 아직 있는 자료의 이름과 금액 */
+export const leftNote = (names: string[]) =>
+  names.length ? `이번에 제외한 ${names.length}건(${names.slice(0, 3).join(", ")}${names.length > 3 ? " 등" : ""})은 앞선 저장에서 이미 등록되었습니다. 필요 없으면 목록에서 삭제해 주세요.` : "";
+
+/**
+ * 여러 줄을 한 번에 등록하는 폼(견적 항목·법인카드 사용)의 줄 표. firstTime(rows) 바로 뒤에 부른다. 이미 등록된 줄이면 그 결과, 새로 등록할 줄이면 null.
+ * 첫 전송 뒤 내용을 고친 줄이면 하나 더 등록할지 묻게 하고(DuplicateSubmit → againTo), 「확인」해 새 폼 표로 온 것이면 새로 등록한다. 묻는 것은 고친 줄에만 해당하고, 그대로인 줄은 그때도 건너뛴다.
+ * 예전엔 폼에만 표가 있어, 답이 끊긴 뒤 줄을 더 적고 「확인」하면 앞 줄까지 또 등록됐다.
+ */
+export function rowsOnce(fd: FormData) {
+  const more = !!unusedToken();
+  const seen = (u: UsedRow | null) => {
+    if (!u || u.same) return u;
+    if (more) return null;
+    throw new DuplicateSubmit(String(fd.get("_once") ?? ""));
+  };
+  return {
+    /** 적은 값·잠김을 검사하기 전에 */
+    known: async (token: string, sig: string) => seen(await usedRow(token, sig)),
+    /** 저장 트랜잭션 안에서, 그 줄을 적기 전에. 하나 더 등록하는 줄은 지문을 새 내용으로 바꿔, 그 뒤 또 끊겨도 한 번만 등록한다 */
+    claim: async (token: string, sig: string, c: Db) => {
+      const u = await claimRow(token, c, sig);
+      if (u.first) return null;
+      const was = seen(u);
+      if (!was) await exec("UPDATE app_submit_token SET body_sig = ? WHERE token = ?", [sig, token], c);
+      return was;
+    },
+  };
+}
+/** 이미 등록된 줄을 건너뛰었다는 안내. made: 그 줄들의 첫 저장 안내. 답이 끊긴 사람은 풀린 팀장 승인을 아직 듣지 못했다 */
+export const skipNote = (made: (string | undefined)[], what = "") => {
+  const said = [...new Set(made)].filter(Boolean);
+  return made.length ? `${what}${made.length}건은 이미 등록되어 있어 중복 등록하지 않았습니다.${said.length ? ` 첫 저장 결과: ${said.join(" ")}` : ""}` : "";
+};
 
 /* ───── 두 사람이 같은 자료를 고칠 때 나중 저장이 앞사람 것을 말없이 덮는 것 막기 ───── */
 

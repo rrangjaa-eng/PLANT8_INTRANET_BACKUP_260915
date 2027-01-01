@@ -112,7 +112,7 @@ describe("다시 채우기 — 코드 검사", () => {
   });
   it("못 채운 내용은 글이 같아도 합치지 않는다(5차 검토 63), 칸 이름은 for 로 이은 이름표까지 본다(5차 검토 64)", () => {
     expect(src("src/components/leftOver.tsx")).not.toMatch(/new Set\(\[\.\.\.left/);
-    expect(src("src/components/FormKeeper.tsx")).toMatch(/el\.labels/);
+    expect(src("src/components/fieldNote.ts")).toMatch(/el\.labels/);
   });
   it("맨 위 띠의 이름은 PC·휴대폰 모두 한 줄이고 넘치면 「…」다: 길면 본문 위로 흘렀다(5차 검토 90)", () => {
     expect(src("src/app/globals.css")).toMatch(/^\.topbar \.logo \{ min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;/m);
@@ -169,7 +169,7 @@ describe("다시 채우기 — 코드 검사", () => {
     expect(src("src/app/(app)/payments/actions.ts")).not.toMatch(/withMsg\([^;]*LINES_CHANGED|instanceof LinesChanged/);
   });
   it("쥔 값을 고르는 칸은 목록에서 빠진 값도 선택지로 둔다(GoneOption): 첫 선택지가 말없이 저장되지 않게", () => {
-    for (const f of ["LineCells", "NewLineRows", "CategoryPicker", "ReasonPick", "TaxMoney", "ProjectPairs"]) expect(src(`src/components/${f}.tsx`), f).toMatch(/<GoneOption /);
+    for (const f of ["EntryCells", "CategoryPicker", "ReasonPick", "TaxMoney", "ProjectPairs"]) expect(src(`src/components/${f}.tsx`), f).toMatch(/<GoneOption /);
   });
 });
 

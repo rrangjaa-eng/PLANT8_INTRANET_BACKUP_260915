@@ -54,7 +54,7 @@ function value(t: ListName, col: string, prop: string, v: View): string | undefi
 const GROW_FROM = Number(/--grow: max\(0px, 100cqw - (\d+)px\)/.exec(read("src/app/globals.css"))?.[1]);
 /** 결재 대기 표가 늘기 시작하는 상자 폭 */
 const ROOM_FROM = Number(/--room: max\(0px, 100cqw - (\d+)px\)/.exec(read("src/app/globals.css"))?.[1]);
-const INBOX = ["inleave", "inpay", "inpro", "stuckpro", "stuckpay", "backpay", "draftpay", "backpro", "minepay", "minepro"] as const;
+const INBOX = ["inleave", "inpay", "inpro", "stuckpro", "stuckpay", "backpay", "draftpay", "backpro", "minepay", "minepro", "draftpro", "gonepay", "gonepro", "backleave", "mineleave"] as const;
 function px(raw: string, box: number): number {
   const js = raw
     .replaceAll("var(--grow)", `${Math.max(0, box - GROW_FROM)}px`)
@@ -104,7 +104,8 @@ describe("목록 칸 폭", () => {
     });
     expect(bad.slice(0, 5)).toEqual([]);
   });
-  it("메뉴를 접은 1024px 창부터, 그리고 메뉴가 저절로 펼쳐지는 창에서 표가 상자를 넘지 않는다", () => {
+  it("메뉴를 접은 1024px 창부터, 그리고 메뉴가 저절로 펼쳐지는 창(노트북 1280·1366px 포함)에서 표가 상자를 넘지 않는다", () => {
+    expect(BREAKPOINTS.railFoldBelow).toBeLessThanOrEqual(1280);
     for (const t of NAMES)
       for (let w = 1024; w <= 1920; w++) {
         const box = room(w, w < BREAKPOINTS.railFoldBelow ? "mini" : "wide");
@@ -149,8 +150,8 @@ describe("목록 칸 폭", () => {
     const left = (box: number) => (box <= 1029 ? 1 : box <= 1189 ? 2 : 3);
     const right = (t: ListName, box: number) => (t === "projects" ? (box <= 1029 ? 2 : 5) : 7);
     // 브라우저에서 잰 글자 폭(2026-12-29)
-    const money: [ListName, number, string][] = [
-      ["projects", 89.4, "99,999,999,999"], ["ledger", 89.4, "99,999,999,999"], ["carry", 89.4, "99,999,999,999"],
+    const money: [ListName, number, string, string?][] = [
+      ["projects", 89.4, "99,999,999,999"], ["projects", 89.4, "99,999,999,999", "bill"], ["ledger", 89.4, "99,999,999,999"], ["carry", 89.4, "99,999,999,999"],
       ["payments", 82.1, "9,999,999,999"], ["cards", 80, "-999,999,999"],
       ["inpay", 82.1, "9,999,999,999"], ["inpro", 82.1, "9,999,999,999"], ["stuckpay", 82.1, "9,999,999,999"], ["backpay", 82.1, "9,999,999,999"], ["draftpay", 82.1, "9,999,999,999"], ["minepay", 82.1, "9,999,999,999"],
     ];
@@ -164,16 +165,16 @@ describe("목록 칸 폭", () => {
       ...(["payments", "inpay", "stuckpay", "backpay", "draftpay", "minepay"] as const).map((t): [ListName, string, number, string] => [t, "no", 53, "1000123"]),
       ...(["projects", "inpro", "stuckpro", "backpro", "minepro"] as const).map((t): [ListName, string, number, string] => [t, "no", 38, "26272"]),
       // 건수를 세는 번호는 줄이 쌓이면 다섯 자리가 된다: 법인카드 목록이 1,000건을 넘자 번호가 「108/25」로 꺾였다
-      ["cards", "no", 36.6, "10825"], ["partners", "no", 36.6, "10825"], ["clients", "no", 36.6, "10825"],
+      ["cards", "no", 36.6, "10825"],
       ["partners", "tel", 90.7, "010-2014-9722"], ["partners", "acc", 117.8, "694-029589-04-011"], ["partners", "biz", 83.4, "123-45-67890"], ["partners", "count", 43.3, "페이먼트"], // 머리글 「페이먼트」는 nowrap 이 아니라 양쪽 여백 안에 들어야 한 줄이다(41.3 + 여백·선 2)
       ["inleave", "date", 147, "2026.12.30 ~ 2027.01.04"], ["inleave", "act", 91, "승인 반려"], ["minepay", "due", 103, "2026.12.10에서 바뀜"], ["inpay", "act", 91, "승인 반려"], ["inpro", "act", 91, "승인 반려"], ["projects", "team", 38.3, "기획2팀"], ["projects", "now", 54.6, "담당자 차례"],
     ];
     const bad: string[] = [];
-    for (const [t, w, what] of money)
+    for (const [t, w, what, k = "amt"] of money)
       each(t, (v, at) => {
         if (!fixed(t, v)) return;
         const tight = t === "projects" && v.box <= 1029 ? 0.34 * what.length : 0; // 글자 폭은 자간 -.06px 로 잰 값이라, -.4px 로 좁힌 만큼. 지금 기본 자간(-.18px)은 그보다 좁아 다른 칸에는 여유로 남는다
-        const have = px(value(t, "amt", "width", v)!, v.box) - 1 - right(t, v.box);
+        const have = px(value(t, k, "width", v)!, v.box) - 1 - right(t, v.box);
         if (have < w - tight) bad.push(`${t} ${what} ${at}: ${have} < ${w - tight}`);
       });
     // 가운데로 맞춘 글자는 오른쪽 여백까지 써도 옆 칸을 덮지 않는다
@@ -233,9 +234,10 @@ describe("목록 칸 폭", () => {
   it("칸 차례는 표 머리와 칸 수가 같다(표에 칸을 더하면 ListCols 도 고친다)", () => {
     const n: Record<ListName, [string, number]> = {
       lines: ["projects/[id]/lines/page.tsx", 13], projects: ["projects/page.tsx", 17], payments: ["payments/page.tsx", 13], cards: ["cards/page.tsx", 14], carry: ["projects/carry/page.tsx", 9],
-      partners: ["partners/page.tsx", 11], clients: ["clients/page.tsx", 5], ledger: ["ledger/page.tsx", 10], gaps: ["ledger/page.tsx", 6], mismatch: ["ledger/page.tsx", 5], audit: ["settings/audit/page.tsx", 6], myleave: ["leave/page.tsx", 8], lots: ["leave/page.tsx", 4], leaves: ["leave/RequestTable.tsx", 10], leavepeople: ["leave/members/page.tsx", 12], leavelots: ["leave/members/[no]/page.tsx", 7], leavedocs: ["leave/promo/page.tsx", 8],
+      partners: ["partners/page.tsx", 10], clients: ["clients/page.tsx", 4], ledger: ["ledger/page.tsx", 10], gaps: ["ledger/page.tsx", 6], mismatch: ["ledger/page.tsx", 5], audit: ["settings/audit/page.tsx", 6], myleave: ["leave/page.tsx", 8], lots: ["leave/page.tsx", 4], leaves: ["leave/RequestTable.tsx", 10], leavepeople: ["leave/members/page.tsx", 12], leavelots: ["leave/members/[no]/page.tsx", 7], leavedocs: ["leave/promo/page.tsx", 8],
       inleave: ["inbox/parts.tsx", 8], inpay: ["inbox/parts.tsx", 10], inpro: ["inbox/parts.tsx", 13], stuckpro: ["inbox/parts.tsx", 6], stuckpay: ["inbox/parts.tsx", 9],
-      backpay: ["inbox/parts.tsx", 7], draftpay: ["inbox/parts.tsx", 7], backpro: ["inbox/parts.tsx", 5], minepay: ["inbox/parts.tsx", 8], minepro: ["inbox/parts.tsx", 5],
+      draftpro: ["inbox/parts.tsx", 5], gonepay: ["inbox/parts.tsx", 7], gonepro: ["inbox/parts.tsx", 7], backleave: ["inbox/parts.tsx", 5], mineleave: ["inbox/parts.tsx", 5],
+      backpay: ["inbox/parts.tsx", 8], draftpay: ["inbox/parts.tsx", 7], backpro: ["inbox/parts.tsx", 5], minepay: ["inbox/parts.tsx", 8], minepro: ["inbox/parts.tsx", 5],
     };
     for (const t of NAMES) {
       const s = read(`src/app/(app)/${n[t][0]}`).replace(/<SortHead [^>]*>/g, "<thead>").replaceAll("</SortHead>", "</thead>");
@@ -257,6 +259,15 @@ describe("목록 칸 폭", () => {
     const s = read("src/app/(app)/projects/page.tsx");
     expect(s).toMatch(/colSpan=\{16\} className="[^"]*step-all"/);
     expect(s).toMatch(/colSpan=\{13\} className="[^"]*step-now"/);
+  });
+  it("메뉴가 펼쳐진 1200·1366px 창의 프로젝트 목록에서 여섯 글자 클라이언트가 한 줄에 들고, 행사일·결재 차례가 옆 칸에 붙지 않는다", () => {
+    for (const [w, box, name] of [[1200, 980, 95], [1366, 1017, 130]]) { // 표 상자는 브라우저에서 잰 값(2027-01-01)
+      const of = (k: string) => px(value("projects", k, "width", { box })!, box) - 2;
+      expect(of("client"), `${w}px`).toBeGreaterThanOrEqual(61 + 4); // 「가나다모터스」 11px 굵은 글자 60.6px(잰 값)
+      expect(of("date"), `${w}px`).toBeGreaterThanOrEqual(65 + 6); // 「2026.12.05-」
+      expect(of("now"), `${w}px`).toBeGreaterThanOrEqual(54 + 6); // 「관리팀 차례」
+      expect(box - layout("projects", { box }).sum, `${w}px`).toBeGreaterThanOrEqual(name);
+    }
   });
   it("쪽이나 연도를 넘기는 목록 화면은 모두 ListCols 를 쓴다", () => {
     const dir = path.join(ROOT, "src/app/(app)");
@@ -299,7 +310,7 @@ describe("목록 칸 폭", () => {
       if (m[2].includes('className="step-set"')) sets.add(t || "inpay");
       else expect(m[2].trim(), t).toMatch(/^<div className="row-actions tight">/);
     }
-    expect([...sets].sort()).toEqual(["inpay", "minepay"]);
+    expect([...sets].sort()).toEqual(["inpay", "minepay", "minepro"]);
     const sel = `:is(${[...sets].sort().map((x) => `.cols-${x}`).join(", ")}) .step-set`;
     const of = (x: string) => rules.filter((r) => r.sel.includes(x) && r.ctx === "@container list (width > 0px)").flatMap((r) => r.decls);
     expect(of(sel)).toEqual(expect.arrayContaining([{ p: "display", v: "flex" }, { p: "flex-wrap", v: "wrap" }, { p: "--step-gap", v: "0px" }]));

@@ -11,6 +11,7 @@ import { getSettings } from "@/lib/settings";
 import { verJoin } from "@/lib/ver";
 import { balance, balanceNextYear, bookVer, dueOf, LEAVE_CLOSED, leaveBooks, leftByEnd, listsLeave, needsStart, ownShut, type LeaveBook } from "@/lib/repo/leave";
 import { listMembers } from "@/lib/repo/members";
+import { grantsDue } from "@/lib/repo/todo";
 import { ActionForm } from "@/components/ActionForm";
 import { CalDialog } from "@/components/CalDialog";
 import { DateInput } from "@/components/DateInput";
@@ -108,7 +109,7 @@ async function view(me: Member, order: readonly string[], on: boolean, q: Record
   const teams = teamChoices(order, [...people.map((m) => m.neo_subteam), q.team]), teamAt = (m: Member) => teams.findIndex((t) => sameName(t, roleOf(m).team));
   people.sort((a, b) => teamAt(a) - teamAt(b) || (a.neo_name ?? "").localeCompare(b.neo_name ?? "", "ko") || a.neo_no - b.neo_no);
   const team = choiceOf(teams, q.team), shown = team ? people.filter((m) => sameName(team, roleOf(m).team)) : people, tabs = await LeaveTabs({ me, at: "/leave/members" });
-  const home = "/leave/members" + qs({ team }), due = admin ? shown.map((m) => ({ m, b: bookOf(m.neo_id) })).filter((x) => !needsStart(x.b, today)).map((x) => ({ ...x, due: dueOf(x.b, today) })).filter((x) => x.due.length) : [];
+  const home = "/leave/members" + qs({ team }), due = admin ? shown.map((m) => ({ m, b: bookOf(m.neo_id) })).filter((x) => grantsDue(x.m, x.b, today)).map((x) => ({ ...x, due: dueOf(x.b, today) })) : [];
   const shut = admin && (await ownShut(me, me.neo_id)), starts = admin ? shown.map((m) => ({ m, b: bookOf(m.neo_id) })).filter(({ m, b }) => canLogin(m) && (!b.hire_date || needsStart(b, today)) && !(shut && sameId(m.neo_id, me.neo_id))) : [];
   const start = !!q.start && starts.length > 0, give = !!q.give && !start && due.length > 0;
   return (

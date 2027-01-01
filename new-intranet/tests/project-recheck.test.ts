@@ -33,7 +33,7 @@ import { dbUp } from "./dbUp";
 import { dropClient, makeClient } from "./clientFixture";
 import { exec, one, pool, tx } from "@/lib/db";
 import type { Member } from "@/lib/roles";
-import { DEFAULT_REJECT_REASONS, REASON_ETC } from "@/lib/reasons";
+import { DEFAULT_PO_REASONS, DEFAULT_PROJECT_REJECT_REASONS, REASON_ETC } from "@/lib/reasons";
 import { OLD_INTRANET_ACTION, projectActions, projectLinesGo, REQUEST_AGAIN, type ProjectAction } from "@/lib/rules";
 import { ROUND_FIELD, roundSql } from "@/lib/round";
 import { approvalLog, approvalStepLabel, deleteProject, getProject, insertProject, listProjects, logApproval, projectDeleteSeen, projectSeen, setProjectFlag, updateProject } from "@/lib/repo/projects";
@@ -97,6 +97,9 @@ afterAll(async () => {
 beforeEach(async () => {
   if (!up) return;
   await flags(pro, "NNNN");
+  // 견적 항목이 없으면 승인요청이 서지 않는다
+  await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [pro]);
+  await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_remark, pay_status) VALUES (?, '시험', '조정')", [pro]);
   await exec("DELETE FROM app_approval_log WHERE target = 'project' AND target_num = ?", [pro]);
   await exec("UPDATE fone_project SET project_date = '2026.01.05', subteam = ?, writeid = ? WHERE pro_num IN (?, ?)", [T, staff.neo_id, pro, other]);
 });
@@ -117,7 +120,7 @@ async function call(action: (fd: FormData) => Promise<unknown>, me: Member, v: R
 }
 const approve = async (me: Member, action: ProjectAction, v: Record<string, string> = {}) =>
   call(projectApprove, me, { pro_num: String(pro), action, back: "/projects", _seen: await seenOf(pro), [ROUND_FIELD]: await roundOf(pro), ...(action === "manager" ? { po_reason: "구두 발주" } : {}), ...v }); // 시험 프로젝트는 PO 가 없다
-const why = { reason_pick: DEFAULT_REJECT_REASONS[0] };
+const why = { reason_pick: DEFAULT_PROJECT_REJECT_REASONS[0] };
 
 describe("프로젝트 목록의 바로가기: 승인으로 잠겨 할 일이 없으면 「실행가·페이먼트 등록」을 끄고(12-31 사용자 결정), 「견적」은 늘 켠다(2027-01-01 사용자 결정)", () => {
   const go = async (m: Member) => {
@@ -309,7 +312,7 @@ describe("처리하지 못한 프로젝트 결재의 안내", () => {
     expect((await approve(admin, "adminReject", why)).error).toBeUndefined(); // 두 번 보낸 같은 반려
     const before = (await approvalLog("project", pro)).length;
     expect(await approve({ ...admin, neo_id: ceo.neo_id }, "adminReject", why)).toEqual(other);
-    expect(await approve(admin, "adminReject", { reason_pick: DEFAULT_REJECT_REASONS[1] })).toEqual(other);
+    expect(await approve(admin, "adminReject", { reason_pick: DEFAULT_PROJECT_REJECT_REASONS[1] })).toEqual(other);
     expect((await approvalLog("project", pro)).length).toBe(before);
   });
 });
@@ -331,11 +334,11 @@ describe("프로젝트 승인요청 차례(round)", () => {
     expect(await flagsOf(pro)).toBe("YYYY");
     expect((await approve(ceo, "ceoCancel", why)).msg).toMatch(/승인을 취소했습니다/);
   });
-  it("목록이 주는 차례가 저장이 보는 차례와 같고, 폼 셋이 모두 보낸다", async (ctx) => {
+  it("목록이 주는 차례가 저장이 보는 차례와 같고, 폼 넷이 모두 보낸다", async (ctx) => {
     const form = fs.readFileSync("src/components/ProjectApprove.tsx", "utf8");
     // 차례는 ActionForm 의 round 로 보낸다(숨은 칸은 ActionForm 이 그린다): 승인·반려 폼이 하나도 빠지지 않게
     const forms = form.match(/<ActionForm [^\n]*/g) ?? [];
-    expect(forms).toHaveLength(3);
+    expect(forms).toHaveLength(4);
     for (const f of forms) expect(f).toMatch(/round=\{p\.round\}/);
     if (!up) return ctx.skip();
     const row = async () => String((await listProjects({ gyear: "all", client: "__r" }, admin, 0, 50)).list.find((p) => p.pro_num === pro)?.round);
@@ -401,6 +404,22 @@ describe("프로젝트 결재 안내", () => {
   it("단추가 있는 승인 칸은 인쇄할 글자를 함께 낸다", () => {
     const btn = fs.readFileSync("src/app/(app)/projects/page.tsx", "utf8").split("const btn =")[1].split("const returned")[0];
     expect(btn).toMatch(/<span className="printonly">\{show\.includes\("manager"\) \? "요청 전" : show\.includes\("ceoCancel"\) \? "승인" : "대기"\}/);
+  });
+  it("프로젝트 반려 사유 목록에서 고르고, 덧붙일 말은 사유 뒤에 이어 남는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await flags(pro, "YNNN");
+    await approve(lead, "leaderReject", { reason_pick: DEFAULT_PROJECT_REJECT_REASONS[0], reason_more: " 무대 실행가 빠짐 " });
+    expect(await flagsOf(pro)).toBe("NNNN");
+    expect((await approvalLog("project", pro)).at(-1)).toMatchObject({ action: "leaderReject", reason: `${DEFAULT_PROJECT_REJECT_REASONS[0]} · 무대 실행가 빠짐` });
+  });
+  it("PO 없음 사유도 목록에서 고를 수 있고, 목록에 없는 값은 받지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await flags(pro, "NNNN");
+    expect((await approve(staff, "manager", { po_reason_pick: "", po_reason: "" })).error).toContain("PO 없음 사유를 선택해 주세요");
+    expect((await approve(staff, "manager", { po_reason_pick: "없는 사유", po_reason: "" })).error).toContain("「없는 사유」");
+    expect(await flagsOf(pro)).toBe("NNNN");
+    await approve(staff, "manager", { po_reason_pick: DEFAULT_PO_REASONS[0], po_reason: "", po_reason_more: "1월 말 예정" });
+    expect((await approvalLog("project", pro)).at(-1)).toMatchObject({ action: "manager", reason: `${DEFAULT_PO_REASONS[0]} · 1월 말 예정` });
   });
   it("승인 취소는 「취소 사유」, 반려는 「반려 사유」로 묻는다", async (ctx) => {
     if (!up) return ctx.skip();

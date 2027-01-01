@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
  * first: 저장된 값과 견주는 첫 줄. 새 저장 동작이 저장된 값과 견주면 여기에 더한다.
  */
 const SAVES = [
-  { file: "projects", fn: "saveProject", ver: "PROJECT_VER", first: "await readProject(fd, me, cur)" },
+  { file: "projects", fn: "saveProject", ver: "PROJECT_VER", first: "await readProject(fd, me, cur, bad)" },
   { file: "members", fn: "saveMember", ver: "MEMBER_VER", first: "read(fd, st, cur)" },
   { file: "partners", fn: "savePartner", ver: "PARTNER_VER", first: "" },
   { file: "clients", fn: "saveClient", ver: "CLIENT_VER", first: "" },

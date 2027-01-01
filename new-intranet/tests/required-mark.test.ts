@@ -55,7 +55,8 @@ const NO_MARK = ["app/login/page.tsx 아이디", "ledger/page.tsx 다른 연도 
 const NO_LABEL = [
   // 표 머리글에 * (QuoteRows 의 수량·일은 비우면 1 이라 붙이지 않는다)
   ...["used_date", "used_money", "used_name", "used_name_text", "used_reason"].map((n) => `cards/CardItems.tsx (표) "${n}"`),
-  ...["price", "qty", "days"].map((n) => `components/AmountFields.tsx (표) "${n}"`),
+  "components/EntryCells.tsx (표) {`${pre}cate1`}",
+  // 이름표는 아래 「분류 칸은 필수일 때만」 시험이 본다
   ...["cate1", "cate1_text"].map((n) => `components/CategoryPicker.tsx (표) "${n}"`),
   "components/TaxRulesEditor.tsx (표) input", 'settings/categories/page.tsx (표) "title"',
   // 이름표를 다른 파일이나 앞 칸의 이름표가 맡는다
@@ -63,7 +64,7 @@ const NO_LABEL = [
   // 확인 체크(「다른 계산서임」·「등록되지 않은 금액임」): 이름표는 SameBillBox 에 있고, SimilarNameInput 의 확인처럼 * 를 붙이지 않는다
   "components/InvoiceRows.tsx (표) input", "components/SameBills.tsx (표) {SAME_OK}",
   // 단추나 날짜 칸에 딸린 사유 선택, 저장된 실행가 항목을 고치는 칸, 여러 칸이 이름 하나를 함께 쓰는 PO 번호
-  ...["PayDateReason.tsx (표) \"date_reason_pick\"", "PaymentButtons.tsx (표) \"reason_pick\"", "ProjectApprove.tsx (표) \"reason_pick\"", "ProjectPairs.tsx (표) \"po_number\"", "LineCells.tsx (표) \"company\""].map((x) => `components/${x}`),
+  ...["PayDateReason.tsx (표) \"date_reason_pick\"", "PaymentButtons.tsx (표) \"reason_pick\"", "ProjectApprove.tsx (표) \"reason_pick\"", "ProjectApprove.tsx (표) {PO_REASON_AT.pick}", "ProjectPairs.tsx (표) \"po_number\"", "LineCells.tsx (표) \"company\""].map((x) => `components/${x}`),
 ];
 
 const name = (children: string, req: boolean) => renderToStaticMarkup(createElement(FieldName, { req, children }));

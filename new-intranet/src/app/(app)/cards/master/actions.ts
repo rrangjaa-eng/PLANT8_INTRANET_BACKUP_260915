@@ -21,10 +21,10 @@ export async function saveCard(fd: FormData) {
     if (cur) checkSeen(str(fd, "_ver", 40), cur, CARD_MASTER_VER);
     const name = text(fd, "card_name", 45, "카드명");
     const cardNum = text(fd, "card_num", 45, "카드번호");
-    if (!name || !cardNum) throw new FormError("카드명과 카드번호를 입력해 주세요.");
+    if (!name || !cardNum) throw new FormError("카드명과 카드번호를 입력해 주세요.", [...(name ? [] : [{ name: "card_name" }]), ...(cardNum ? [] : [{ name: "card_num" }])]);
     // 카드번호는 뒤 4자리 숫자. 예전부터 다른 모양으로 등록된 카드는 번호를 고치지 않으면 그대로 저장된다
     const was = (cur?.card_num ?? "").trim();
-    if (cardNum !== was && !/^\d{4}$/.test(cardNum)) throw new FormError("카드번호는 뒤 4자리 숫자만 입력해 주세요. (예: 5860)");
+    if (cardNum !== was && !/^\d{4}$/.test(cardNum)) throw new FormError("카드번호는 뒤 4자리 숫자만 입력해 주세요. (예: 5860)", { name: "card_num" });
     // 번호 겹침은 저장(insertCard·updateCard)이 두 번 눌림 표를 적고 잠근 뒤 본다: 여기서 먼저 보면 동시에 두 번 온 같은 등록이 방금 등록한 내 카드와 겹친다고 알린다
     if (cur) {
       // 잠근 뒤 화면 지문을 견주고(동시-14), 변경 기록은 저장과 같은 트랜잭션에서 남긴다(동시-16)

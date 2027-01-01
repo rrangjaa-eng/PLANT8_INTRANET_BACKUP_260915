@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 type Log = { id: number; run_at: string; kind: string; tbl: string; pk: string; detail: string };
 const s = vi.hoisted(() => ({ cut: {} as Record<string, unknown>, state: {} as Record<string, unknown>, health: {} as { checked: unknown; failed: unknown } }));
 vi.mock("server-only", () => ({}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) })); // 기다리는 화면(CutoverWatch)
 vi.mock("@/lib/session", () => ({ requireAdminTeam: async () => ({ neo_id: "adm" }) }));
 vi.mock("@/app/(app)/settings/sync/actions", () => ({ ackOldInputAction: "/ack", cancelCutoverAction: "/x", requestCutoverAction: "/x" }));
 vi.mock("@/components/ActionForm", () => ({ ActionForm: ({ children }: { children: ReactNode }) => createElement("form", null, children) }));

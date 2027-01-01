@@ -70,6 +70,11 @@ describe("화면 용어집", () => {
     });
   }
 
+  it("그대로 두기로 한 파일에는 그 말이 실제로 남아 있다: 화면에서 바꿨으면 glossary.ts 의 allow 에서 빼야 다시 생기지 않게 막는다", () => {
+    const left = GLOSSARY.flatMap((t) => (t.allow ?? []).filter((a) => a.endsWith(".tsx")).filter((a) => !SOURCES.find((f) => f.rel === a)?.texts.some((s) => t.avoid.test(s))).map((a) => `${t.avoidText}: ${a}`));
+    expect(left).toEqual([]);
+  });
+
   it("말투 규칙이 풀어 쓴 말은 잡고, 같은 글자로 된 다른 뜻은 잡지 않는다", () => {
     const caught = (s: string) => STYLE_TERMS.some((t) => t.avoid.test(s));
     for (const s of ["사유 꼭 적기", "업체를 골라 주세요", "계좌를 고쳐 주세요", "목록에서 빠졌습니다", "잠금이 풀렸습니다", "관리팀에 알려 주세요", "안 쓰는 카드", "새로고치면", "대신 쓰기 시작하는 날", "늘 표시"]) expect(caught(s), s).toBe(true);

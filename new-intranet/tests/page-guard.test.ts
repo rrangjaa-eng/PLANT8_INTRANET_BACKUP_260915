@@ -59,6 +59,8 @@ const PAGES: Record<string, Level> = {
 const ROUTES: Record<string, Level> = {
   "inbox/count GET": "User",
   "settings/sync/after-cutover/csv GET": "AdminTeam",
+  "settings/sync/status GET": "AdminTeam",
+  "settings/sync/wipe/csv GET": "AdminTeam", // 업체 계좌와 연차가 들어 있다
   "files GET": "User", // 볼 수 있는 페이먼트인지·올릴 수 있는지는 repo/paymentFiles(tests/payment-files.test.ts)
   "files POST": "User",
   "files DELETE": "User", // 자기 올리기 번호만 취소한다
@@ -67,6 +69,7 @@ const ROUTES: Record<string, Level> = {
   "files/[id] PATCH": "User",
   "files/[id] DELETE": "User",
   "projects/[id]/files GET": "User",
+  "browser-error POST": "User(401)", // 오류 이름·번호·주소만 적는다(lib/browserError)
   "projects/csv GET": "User", // 프로젝트 목록을 엑셀로: 볼 수 있는 자료만(목록 함수의 열람 범위)
   "payments/csv GET": "Mgmt", // 이체할 계좌번호가 모두 들어 있다
   "partners/names GET": "User", // 업체명 칸의 고르기 목록(이름만)
@@ -158,6 +161,7 @@ const ACTIONS: Record<string, Level> = {
   "settings/categories/actions removeCate1": "AdminTeam",
   "settings/categories/actions addCate2": "AdminTeam",
   "settings/categories/actions saveCate2": "AdminTeam",
+  "settings/categories/actions moveCate2Action": "AdminTeam",
   "settings/categories/actions removeCate2": "AdminTeam",
   "settings/categories/actions toggleCate": "AdminTeam",
   "settings/sync/actions requestCutoverAction": "AdminTeam",

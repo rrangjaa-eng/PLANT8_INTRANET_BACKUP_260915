@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { idOf, safePath, sp, withMsg } from "@/lib/form";
-import { canSeeCardUse, cardUseBlock } from "@/lib/rules";
+import { cardUseBlock } from "@/lib/canDo";
+import { canSeeCardUse } from "@/lib/rules";
 import { snapshot } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
 import type { Member } from "@/lib/roles";

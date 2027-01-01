@@ -5,8 +5,8 @@ import { FieldName } from "@/components/FieldName";
 
 /**
  * 직원 현황의 「저장」 단추. 팀장으로 지정하려는 팀에 이미 다른 팀장이 있으면 바꿀지 먼저 묻는다.
- * 한 팀에 팀장이 둘이면 결재가 한 명에게만 가므로, 저장하면 서버가 먼저 있던 팀장을 「팀장아님」으로 바꾼다.
- * leaders: 팀장 값(nameKey) → 그 값이 적힌 직원(repo/members.teamLeaders: 저장 때 「팀장아님」으로 바뀌는 사람과 같은 목록, 관리팀·대표 제외).
+ * 한 팀에 팀장이 둘이면 결재가 한 명에게만 가므로, 저장하면 서버가 먼저 있던 팀장을 「팀장 아님」으로 바꾼다.
+ * leaders: 팀장 값(nameKey) → 그 값이 적힌 직원(repo/members.teamLeaders: 저장 때 「팀장 아님」으로 바뀌는 사람과 같은 목록, 관리팀·대표 제외).
  * 이 목록의 번호를 함께 보내, 화면을 연 뒤 다른 사람이 팀장을 바꿨으면 서버가 저장하지 않고 다시 묻게 한다.
  * selfNo: 고치고 있는 직원 번호(새 직원이면 0).
  */
@@ -26,7 +26,7 @@ export function LeaderSave({ leaders, selfNo, edit }: { edit: boolean; leaders: 
         const others = (leaders[nameKey(leaderKeyForSubteam(team))] ?? []).filter((l) => l.no !== selfNo);
         if (fd.get("neo_leader") !== "Y" || blocked || !others.length) return;
         const names = others.map((l) => l.name).join(", ");
-        if (!window.confirm(`${team} 팀장은 지금 ${names} 님입니다.\n이 직원으로 바꾸시겠습니까?\n\n저장하면 ${names} 님은 「팀장아님」이 됩니다.`)) e.preventDefault();
+        if (!window.confirm(`${team} 팀장은 지금 ${names} 님입니다.\n이 직원으로 바꾸시겠습니까?\n\n저장하면 ${names} 님은 「팀장 아님」이 됩니다.`)) e.preventDefault();
       }}
     >
       {edit ? "저장" : "등록"}
@@ -36,7 +36,7 @@ export function LeaderSave({ leaders, selfNo, edit }: { edit: boolean; leaders: 
 }
 
 /**
- * 지금 팀장인 직원을 차단·팀 옮김·팀장아님으로 바꾸려 하면, 저장하기 전에 멈출 결재 건수를 보이고 다음 팀장을 고르게 한다(불편-31).
+ * 지금 팀장인 직원을 차단·팀 옮김·팀장 아님으로 바꾸려 하면, 저장하기 전에 멈출 결재 건수를 보이고 다음 팀장을 고르게 한다(불편-31).
  * 예전에는 저장한 뒤에야 결재 대기에 「팀장 없음」 건이 쌓였다. 서버도 같은 것을 지킨다(repo/members.updateMember 의 NEEDS_NEXT).
  * seat 이 없으면 비울 자리가 없다(다른 팀장·대표가 있거나 관리팀). lead: 관리팀·대표 팀의 하나뿐인 「팀장」이면 그 팀(members.soleLead).
  */

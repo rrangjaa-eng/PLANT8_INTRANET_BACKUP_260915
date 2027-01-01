@@ -180,7 +180,7 @@ describe("목록 정렬 (로컬 DB)", () => {
       expectOrdered((await by("date")).map((p) => ymd(p.project_date)), dir, numCmp);
       expectOrdered((await by("expect")).map((p) => Number(p.expect_total)), dir, numCmp);
       expectOrdered((await by("execute")).map((p) => Number(p.execute_total)), dir, numCmp);
-      expectOrdered((await by("rate")).map((p) => profitRate(Number(p.expect_total), Number(p.execute_total))), dir, (a, b) => (Math.abs(a - b) < 1e-9 ? 0 : a - b));
+      expectOrdered((await by("rate")).map((p) => (Number(p.execute_total) ? profitRate(Number(p.expect_total), Number(p.execute_total)) : null)), dir, (a, b) => (Math.abs(a - b) < 1e-9 ? 0 : a - b));
     }
   });
 

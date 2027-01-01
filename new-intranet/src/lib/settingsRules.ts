@@ -4,7 +4,7 @@
  * 바꾸려면 개발자가 필요했다. 새 시스템은 app_setting 표에 두고 경영관리가 화면에서 바꾼다.
  */
 import { COMMON, MGMT_SUBTEAMS, MGMT_TEAM, nameKey, PLAN_TEAM, ROLE_ADMIN, ROLE_CEO, sameName, SUBTEAMS } from "./roles";
-import { DEFAULT_PAY_DATE_REASONS, DEFAULT_REJECT_REASONS } from "./reasons";
+import { DEFAULT_PAY_DATE_REASONS, DEFAULT_PO_REASONS, DEFAULT_PROJECT_REJECT_REASONS, DEFAULT_REJECT_REASONS } from "./reasons";
 import { checkTaxRules, DEFAULT_TAX_RULES, findRule, OTHER_INCOME, rulesOf, type TaxRule } from "./taxFormula";
 import { josa } from "./josa";
 import { toIso, YEAR_MAX, YEAR_MIN, yearInRange } from "./dates";
@@ -30,8 +30,12 @@ export type Settings = {
   taxRulesBroken: string;
   /** 지급요청서에서 지급희망일을 적을 때 고르는 사유 (끝에 「기타(직접 입력)」이 늘 붙는다) */
   payDateReasons: string[];
-  /** 지급요청을 반려할 때 고르는 사유 */
+  /** 페이먼트를 반려할 때 고르는 사유 */
   rejectReasons: string[];
+  /** 프로젝트를 반려하거나 승인을 취소할 때 고르는 사유 */
+  projectRejectReasons: string[];
+  /** PO 번호 없이 프로젝트를 승인요청할 때 고르는 사유 */
+  poReasons: string[];
   mailOn: boolean;
   mailPrefix: string;
   smtpHost: string;
@@ -78,6 +82,8 @@ export const DEFAULTS: Settings = {
   taxRulesBroken: "",
   payDateReasons: DEFAULT_PAY_DATE_REASONS,
   rejectReasons: DEFAULT_REJECT_REASONS,
+  projectRejectReasons: DEFAULT_PROJECT_REJECT_REASONS,
+  poReasons: DEFAULT_PO_REASONS,
   mailOn: true,
   mailPrefix: "[PLANT8 인트라넷]",
   smtpHost: "",
@@ -200,6 +206,8 @@ export function parseSettings(raw: Record<string, string>): Settings {
     taxRulesBroken,
     payDateReasons: listOrEmpty(s("payDateReasons")) ?? d.payDateReasons,
     rejectReasons: listOrEmpty(s("rejectReasons")) ?? d.rejectReasons,
+    projectRejectReasons: listOrEmpty(s("projectRejectReasons")) ?? d.projectRejectReasons,
+    poReasons: listOrEmpty(s("poReasons")) ?? d.poReasons,
     mailOn: s("mailOn") === undefined ? d.mailOn : s("mailOn") !== "N",
     // 머리말을 따로 저장한 적이 없으면 화면 이름을 따라간다 (화면 이름만 바꾸고 메일 제목은 옛 이름으로 나가지 않게)
     mailPrefix: s("mailPrefix") ?? `[${siteName} 인트라넷]`,
@@ -234,13 +242,19 @@ export const SECTION_KEYS = {
   notice: ["notice", "noticeUntil"],
   years: ["yearFrom", "yearTo"],
   teams: ["teams"],
-  payment: ["taxRules", "payDateReasons", "rejectReasons"],
+  payment: ["taxRules", "payDateReasons", "rejectReasons", "projectRejectReasons", "poReasons"],
   mail: ["mailOn", "smtpHost", "smtpPort", "smtpUser", "smtpPass", "mailFrom", "mailPrefix", "siteUrl"],
   login: ["sessionHours", "passMin"],
   logo: ["logo"],
   screen: ["siteName", "perProjects", "perPayments", "perCards", "perPartners", "perAudit"],
 } as const satisfies Record<string, readonly (keyof Settings)[]>;
 export type SettingsSection = keyof typeof SECTION_KEYS;
+/** 묶음 이름. 화면 제목·저장 단추·저장 안내가 함께 쓴다 */
+export const SECTION_NAME: Record<SettingsSection, string> = {
+  notice: "공지", years: "목록 연도", teams: "팀 목록", payment: "페이먼트", mail: "메일", login: "로그인·비밀번호", logo: "회사 로고", screen: "화면",
+};
+/** 묶음마다의 저장 단추 이름: 「공지 저장」 */
+export const sectionSave = (sec: SettingsSection) => `${SECTION_NAME[sec]} 저장`;
 
 /** 지문에 넣을 묶음 값: 글자로 바꾼 값(비밀번호는 있는지만. 값이 화면으로 나가지 않게) */
 export function sectionSnap(st: Settings, keys: readonly (keyof Settings)[]): Record<string, string> {

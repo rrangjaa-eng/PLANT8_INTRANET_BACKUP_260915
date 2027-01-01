@@ -3,15 +3,19 @@ import Link from "next/link";
 import { JumpDown } from "@/components/JumpDown";
 import { QuoteCols } from "@/components/QuoteCols";
 import { PopLink } from "@/components/Pop";
+import { newOnce } from "@/lib/action";
 import { requireUser } from "@/lib/session";
 import { snapshot } from "@/lib/db";
 import type { Member } from "@/lib/roles";
 import { projectFor } from "@/lib/guards";
 import { idOf, sp } from "@/lib/form";
 import { won } from "@/lib/money";
-import { lineEditable, lineStateOf, lineTotals, lockedProject, projectLocked } from "@/lib/rules";
+import { LINE_STATUS, lineEditable, lineStateOf, lineTotals, lockedProject, projectLocked } from "@/lib/rules";
 import { linePayments } from "@/lib/repo/payments";
 import { LINE_SORT, listLines } from "@/lib/repo/lines";
+import { requestInfo } from "@/lib/repo/returned";
+import { RequestBar, ReturnedNote } from "@/components/RequestBar";
+import { saveReopens } from "@/lib/canDo";
 import { SortHead, SortTh, type SortCtx } from "@/components/SortTh";
 import { parseSort } from "@/lib/sort";
 
@@ -50,6 +54,7 @@ export default async function QuotationPage(props: {
 
 async function quotationView(me: Member, id: number, q: Record<string, string>, st: Settings) {
   const p = await projectFor(me, id);
+  const request = await requestInfo(me, p);
   const sort = parseSort(q, LINE_SORT);
   const sc: SortCtx = { base: `/projects/${p.pro_num}/quotation`, params: {}, sort };
   // 사용 중지한 분류는 새 줄에 고를 수 없다
@@ -77,6 +82,7 @@ async function quotationView(me: Member, id: number, q: Record<string, string>, 
         </div>
       </div>
       <Flash q={q} />
+      <ReturnedNote r={request} />
       {/* 스스로 DB 를 읽는 부품도 여기서 불러 같은 시점으로 읽는다(부품으로 두면 화면을 돌려준 뒤에 따로 읽는다, 삼-04) */}
       {await CarryNote({ p })}
       {locked ? (
@@ -85,7 +91,8 @@ async function quotationView(me: Member, id: number, q: Record<string, string>, 
         <ActionForm action={addQuoteLines} className="panel quote-entry">
           <input type="hidden" name="pro_num" value={p.pro_num} />
           <Once />
-          <QuoteRows cate1={c1} cate2={c2} />
+          {/* 아직 항목이 없으면 빈 줄 다섯, 있으면 하나로 시작한다: 방금 등록한 항목이 빈 다섯 줄 아래로 밀렸다 */}
+          <QuoteRows cate1={c1} cate2={c2} onces={Array.from({ length: lines.length ? 1 : 5 }, newOnce)} reopens={saveReopens(p)} />
         </ActionForm>
       )}
       <div className="tbl-wrap tbl-cyan m-cards" id="quote-list">
@@ -96,13 +103,13 @@ async function quotationView(me: Member, id: number, q: Record<string, string>, 
           </SortHead>
           <tbody>
             {lines.map((l) => {
-              const pay = payOf.get(l.num) ?? null;
+              const pay = payOf.get(l.num) ?? null, state = lineStateOf(l, pay);
               return (
               <tr key={l.num}>
                 <td className="l" data-l="대분류">{l.cate1_name}</td><td className="l" data-l="소분류">{l.cate2_name}</td>
                 <td className="n" data-l="단가">{won(l.quo_price)}</td><td className="n few" data-l="수량">{won(l.quo_soo)}</td><td className="n few day" data-l="일">{won(l.quo_day)}</td>
                 <td className="n" data-l="견적가">{won(l.quo_expect)}</td><td className="wrap" data-l="비고">{l.remark_text}</td><td className="m-full" data-l="상태">
-                  {lineStateOf(l, pay)}
+                  {state === LINE_STATUS.registered ? "페이먼트 미등록" : state /* 저장된 값 「페이먼트등록」은 등록이 끝난 것으로 읽힌다 */}
                   {/* 고치는 화면은 실행가·페이먼트 등록 하나다. 고칠 수 있는 항목만 그 화면의 그 항목으로 바로 간다 */}
                   {lineEditable(l, p, pay) && <> <a className="btn mini keep" href={lineHref(p.pro_num, l.num)} aria-label={`${l.cate2_name ?? "항목"} 수정하러 가기`}>수정</a></>}
                 </td>
@@ -114,6 +121,7 @@ async function quotationView(me: Member, id: number, q: Record<string, string>, 
           <tfoot><tr className="total"><td colSpan={5}>합계</td><td className="n" data-l="견적가">{won(sum)}</td><td /><td /></tr></tfoot>
         </table>
       </div>
+      <RequestBar r={request} p={p} back={`/projects/${p.pro_num}/quotation`} st={st} />
     </div>
   );
 }

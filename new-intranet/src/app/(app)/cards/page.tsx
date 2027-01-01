@@ -10,7 +10,8 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { idOf, qs, sp, withMsg } from "@/lib/form";
 import { won, cases } from "@/lib/money";
-import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
+import { cardUseBlock } from "@/lib/canDo";
+import { projectLocked } from "@/lib/rules";
 import { cardDeleteAsk, CARD_EVENT_LABEL, CARD_ITEM_MAX, CARD_RETURN } from "@/lib/cardKinds";
 import { CARD_GENERAL, CARD_SORT, cardDeleteSeen, cardProjectOf, cardTeamOptions, cardUserOptions, cardWriterOptions, cardYearOptions, kindOf, countReturned, listCardUses, type CardFilter } from "@/lib/repo/cards";
 import { listCards } from "@/lib/repo/masters";
@@ -88,7 +89,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   // 방금 등록·수정한 내역이 지금 보는 쪽에 없으면 맨 위에 함께 보인다(건수·합계·줄 번호에는 넣지 않는다). 안내가 사라진 주소에는 showline 이 없다
   const justSaved = (q.showline ?? "").split(",").map(idOf).filter((n) => n && !list.some((c) => c.num === n)).slice(0, CARD_ITEM_MAX);
   const extra = justSaved.length ? (await listCardUses({ nums: justSaved }, me, 0, justSaved.length)).list : [];
-  const delVer = await cardDeleteSeen([...extra, ...list].filter((c) => canDeleteCardUse(me, c, cardProjectOf(c))));
+  const delVer = await cardDeleteSeen([...extra, ...list].filter((c) => !cardUseBlock(me, c, cardProjectOf(c), "삭제할")));
   return (
     <div className="m-page">
       <div className="head">
@@ -167,7 +168,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
           <tbody>
             {[...extra, ...list].map((c, i) => {
               const flags = cardProjectOf(c);
-              const canEdit = canEditCardUse(me, c, flags);
+              const canEdit = !cardUseBlock(me, c, flags, "수정할");
               return (
                 <tr key={c.num}>
                   <td className="m-hide keep code">{i < extra.length ? null : total - (page - 1) * PER - (i - extra.length)}</td>

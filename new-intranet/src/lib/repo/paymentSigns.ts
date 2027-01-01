@@ -6,6 +6,7 @@ import { isMgmt, nameKey, sameName, teamName, type Member } from "../roles";
 import { teamNameSql } from "../roleSql";
 import { paymentActions, paymentStage } from "../rules";
 import { accountMismatch } from "./accounts";
+import { ALONG_NOTE, companyNow, PAY_COMPANY, PAY_PARTNER_JOIN } from "./paymentPartner";
 import { dueByApproval } from "./paymentAudit";
 import { changedSinceRejects } from "./paymentReject";
 import { getPayments, paymentUnfinished, type Payment, type PaymentRow } from "./payments";
@@ -69,6 +70,7 @@ export type AccountEdit = { kind: "account" | "added" | "renamed"; who: string; 
  * 이 업체명들로 돈을 보낼 등록 계좌가 최근(ACCOUNT_NOTE_DAYS)에 누구 손으로 달라졌나(열쇠는 roles.nameKey). 같은 이름의 업체가 여럿이면 모두 본다. 계좌번호는 기록에 가려진 대로(끝 4자리).
  * 계좌 칸을 고친 것만 보면, 업체를 지우고 다시 등록하거나 다른 업체의 이름을 바꿔 계좌를 갈아 끼운 것은 보이지 않는다.
  * 그 두 가지는 이 업체명으로 그때보다 먼저 만든 페이먼트가 있던 때만 알린다(처음 거래하는 업체의 등록은 늘 있는 일이다). 같은 날이라도 시각으로 견준다.
+ * 「이 이름으로 지급한 적이 있는가」는 「지금 어느 업체의 페이먼트인가」(건수·삭제)와 다른 물음이다: 적힌 이름과 지금 이름을 모두 본다. 지금 이름만 보면 쓰던 업체명을 비켜 놓고 그 이름에 다른 계좌를 넣은 것이 보이지 않는다.
  */
 export async function accountEdits(companies: (string | null)[], today = kstTodayIso(), db: Db = pool()): Promise<Map<string, AccountEdit>> {
   const out = new Map<string, AccountEdit>();
@@ -81,13 +83,15 @@ export async function accountEdits(companies: (string | null)[], today = kstToda
   if (!edits.length) return out;
   const keyOf = new Map(partners.map((x) => [Number(x.num), nameKey(x.company)]));
   const first = await firstPaidAt([...new Set(edits.map((l) => names.get(keyOf.get(Number(l.target_num))!)!))], db);
+  const together = renamedTogether(edits);
   for (const l of edits) {
     const k = keyOf.get(Number(l.target_num))!;
     if (out.has(k)) continue;
     const c = changesOf(l.detail), by = { who: l.actor_name || l.actor_id, at: l.created_at };
     const hit = Object.entries(c).find(([x]) => isAccountKey(x));
     const renamed = l.action === "수정" && c.company && sameName(c.company[1], k) && !sameName(c.company[0], k);
-    const paidBefore = first.has(k) && first.get(k)! < String(l.created_at);
+    // 이름을 바꾼 것이면 그 저장에서 함께 바뀐 등록들이 예전 이름으로 올린 페이먼트는 뺀다: 계좌가 그대로라 갈아 끼운 것이 아니다
+    const paidBefore = first.some((x) => (x.written === k || x.now === k) && !!x.at && x.at < String(l.created_at) && !(renamed && x.written !== k && together.get(l)?.has(Number(x.partner))));
     if ((renamed || l.action === "추가") && paidBefore) out.set(k, { ...by, kind: renamed ? "renamed" : "added", before: renamed ? c.company[0] : "", after: "" });
     else if (l.action === "수정" && hit) out.set(k, { ...by, kind: "account", before: hit[1][0], after: hit[1][1] });
   }
@@ -96,11 +100,26 @@ export async function accountEdits(companies: (string | null)[], today = kstToda
 export const accountEdited = async (company: string, today = kstTodayIso(), db: Db = pool()): Promise<AccountEdit | null> =>
   (await accountEdits([company], today, db)).get(nameKey(company)) ?? null;
 
-/** 업체명마다 첫 페이먼트를 만든 때 */
+/** 업체명을 바꾼 기록 → 그 저장에서 함께 바뀐 등록 번호들. 같은 사업자등록번호의 다른 계좌 등록은 한 저장에서 따라 바뀌고 기록은 등록마다 하나씩 남는다(ALONG_NOTE 가 붙고, 직접 고친 등록의 기록이 맨 뒤). edits 는 새것부터다 */
+function renamedTogether(edits: Logged[]): Map<Logged, Set<number>> {
+  const out = new Map<Logged, Set<number>>(), open = new Map<string, Set<number>>();
+  for (const l of edits) {
+    const c = changesOf(l.detail).company;
+    if (!c) continue;
+    const key = JSON.stringify(c.map(nameKey)), lead = open.get(key);
+    const set = noteOf(l.detail) === ALONG_NOTE && lead ? lead : new Set<number>();
+    open.set(key, set.add(Number(l.target_num)));
+    out.set(l, set);
+  }
+  return out;
+}
+
+/** 이 업체명들로 페이먼트를 처음 만든 때. 적힌 이름(written)·이어진 등록의 지금 이름(now)·등록(partner)마다 따로 */
 const firstPaidAt = async (companies: string[], db: Db) =>
-  new Map((await rows<{ k: string; at: string | null }>(
-    `SELECT ${teamNameSql("A.com_name")} k, MIN(A.app_date) at FROM QUOTATION_PAYMENT A WHERE ${teamNameSql("A.com_name")} IN (${marks(companies.length)}) GROUP BY k`, companies, db))
-    .flatMap((x) => (x.at ? [[nameKey(x.k), String(x.at)] as const] : [])));
+  (await rows<{ written: string; now: string; partner: number | null; at: string | null }>(
+    `SELECT written, now_name now, partner, MIN(at) at FROM (SELECT ${teamNameSql("A.com_name")} written, ${PAY_COMPANY} now_name, PP.num partner, A.app_date at FROM QUOTATION_PAYMENT A ${PAY_PARTNER_JOIN}) N
+     WHERE now_name IN (${marks(companies.length)}) OR written IN (${marks(companies.length)}) GROUP BY written, now_name, partner`, [...companies, ...companies], db))
+    .map((x) => ({ ...x, written: nameKey(x.written), now: nameKey(x.now) }));
 
 /* ───── 목록 ───── */
 
@@ -112,8 +131,9 @@ export const SIGN = { gone: "항목 삭제됨", account: "계좌 바뀜", change
  */
 export async function listSigns(pays: (Pick<Payment, "num" | "com_name" | "lines_gone"> & Parameters<typeof paymentStage>[0])[], today = kstTodayIso(), db: Db = pool()): Promise<Map<number, string[]>> {
   if (!pays.length) return new Map();
+  const co = await companyNow(pays, db); // 업체명을 바꾼 업체도 지금 이름으로 본다
   const [edits, changed] = await Promise.all([
-    accountEdits(pays.map((p) => p.com_name), today, db),
+    accountEdits([...co.values()], today, db),
     rows<{ n: number }>(`SELECT pay_num n FROM app_payment_reject WHERE pay_num IN (${marks(pays.length)})`, pays.map((p) => p.num), db)
       // 목록 줄에는 따로 둔 내용(body_*)이 없을 수 있어 다시 읽는다
       .then(async (x) => (x.length ? changedSinceRejects((await getPayments(x.map((r) => r.n), db)).filter((p) => paymentStage(p) === "open"), db) : new Map<number, unknown[]>())),
@@ -121,7 +141,7 @@ export async function listSigns(pays: (Pick<Payment, "num" | "com_name" | "lines
   const out = new Map<number, string[]>();
   for (const p of pays) {
     const n = Number(p.num);
-    const signs = [!!Number(p.lines_gone) && SIGN.gone, edits.has(nameKey(p.com_name)) && SIGN.account, !!changed.get(n)?.length && SIGN.changed].filter((x) => x !== false);
+    const signs = [!!Number(p.lines_gone) && SIGN.gone, edits.has(nameKey(co.get(n))) && SIGN.account, !!changed.get(n)?.length && SIGN.changed].filter((x) => x !== false);
     if (signs.length) out.set(n, signs);
   }
   return out;

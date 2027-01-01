@@ -6,7 +6,7 @@ import { cases } from "@/lib/money";
 import { Why } from "@/components/Why";
 import { DateInput } from "@/components/DateInput";
 import { PoNone } from "@/components/PoNone";
-import { ProjectApprove } from "@/components/ProjectApprove";
+import { ProjectApprove, ProjectCancel } from "@/components/ProjectApprove";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { projectQuery } from "@/lib/listQuery";
@@ -20,9 +20,9 @@ import { qs, sp } from "@/lib/form";
 import { billedTotalOf } from "@/lib/invoices";
 import { isCommon, isMgmt, nameKey, sameId, sameName, teamName, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { noLeaderText, projectDeleteBlock, projectActions, projectLinesGo, projectLocked, projectStepNow, PROJECT_REJECT_LABEL, PROJECT_STEP_LABEL, projectReturned, stuckNoLeader, type ProjectAction, type ProjectRejectAction, type ProjectStep } from "@/lib/rules";
+import { noLeaderText, projectDeleteBlock, projectActions, projectLinesGo, projectNext, projectLocked, projectStepNow, PROJECT_REJECT_LABEL, PROJECT_STEP_LABEL, projectReturned, stuckNoLeader, type ProjectAction, type ProjectRejectAction, type ProjectStep } from "@/lib/rules";
 import { leaderMap, leaderOf, personNames } from "@/lib/repo/members";
-import { childrenOf, listProjects, PROJECT_SORT, projectDeleteMessage, projectDeleteSeen, projectSeen, projectFilterOptions, projectTotals, projectYears, withCompanyMatch, type Totals } from "@/lib/repo/projects";
+import { childrenOf, listProjects, PROJECT_SORT, projectDeleteMessage, projectDeleteSeen, projectSeen, requestSums, projectFilterOptions, projectTotals, projectYears, withCompanyMatch, type Totals } from "@/lib/repo/projects";
 import { clientChoices } from "@/lib/repo/masters";
 import { Download } from "@/components/Download";
 import { Flash } from "@/components/Flash";
@@ -84,6 +84,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   ]);
   // 승인 단추가 보낼 「본 내용」 지문 (프로젝트 + 견적 줄). 승인할 때 지금 내용과 같아야 받는다
   const seen = await projectSeen(list);
+  const sums = await requestSums(list.map((p) => p.pro_num)); // 승인요청 창에 보일 숫자
   const canDel = list.filter((p) => !projectDeleteBlock(me, p, childrenOf(p)));
   // 삭제 확인창의 글과 단추가 보낼 지문: 함께 지워지는 것을 한 번 읽어 둘 다 만든다
   const toDelete = await projectDeleteSeen(canDel);
@@ -190,12 +191,14 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
               const gone = Number(p.writer_gone) === 1;
               const acts = projectActions(me, p, leaderOf(leaders, p.subteam), gone);
               const noLeader = !leaderOf(leaders, p.subteam);
+              const payable = Number(p.payable) === 1;
+              const next = projectNext(p, { acts, lines: childrenOf(p).lines, noLeader, payable });
               const noLeaderChip = (when: "stuck" | "request") => <Why className="chip danger" text={noLeaderText(p.subteam, when)}>팀장 없음</Why>;
               const proxy = gone && !sameId(p.writeid, me.neo_id);
               const btn = (...as: ProjectAction[]) => {
                 const show = as.filter((a) => acts.includes(a));
                 /* 인쇄에는 단추가 빠지므로 지금 상태를 글자로 */
-                return show.length ? <><div className="row-actions tight">{show.map((a) => <ProjectApprove key={a} p={p} a={a} seen={seen.get(p.pro_num) ?? ""} back={back} reasons={st.rejectReasons} proxy={a === "manager" && proxy} off={a === "manager" && noLeader} />)}</div><span className="printonly">{show.includes("manager") ? "요청 전" : show.includes("ceoCancel") ? "승인" : "대기"}</span></> : null;
+                return show.length ? <><div className="row-actions tight">{show.map((a) => <ProjectApprove key={a} p={p} a={a} seen={seen.get(p.pro_num) ?? ""} back={back} reasons={st.projectRejectReasons} poReasons={st.poReasons} sums={sums.get(p.pro_num) ?? null} proxy={a === "manager" && proxy} off={a === "manager" && noLeader} go={a === "manager" && next === "request"} />)}</div><span className="printonly">{show.includes("manager") ? "요청 전" : show.includes("ceoCancel") ? "승인" : "대기"}</span></> : null;
               };
               /* 반려되어 돌아왔으면 담당자 칸에 누가 왜 돌려보냈는지 */
               const returned = projectReturned(p) ? <Why className="chip danger" text={`${p.last_actor ?? ""} · ${p.last_reason ?? ""}`}>{PROJECT_REJECT_LABEL[p.last_action as ProjectRejectAction]}</Why> : null;
@@ -208,7 +211,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                 ceo: btn("ceo", "ceoReject", "ceoCancel"),
               };
               const now = projectStepNow(p);
-              const linesGo = projectLinesGo(me, p, Number(p.payable) === 1);
+              const cancel = <ProjectCancel me={me} p={p} leaderId={leaderOf(leaders, p.subteam)} back={back} />;
+              const linesGo = projectLinesGo(me, p, payable);
               return (
                 <tr key={p.pro_num} className={yes(p.confirm_ceo) ? "done" : ""}>
                   <td className="nowrap code m-no" data-l="번호">{code || "-"}</td>
@@ -223,19 +227,19 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   </td>
                   <td className="nowrap name-cell" data-l="팀" title={p.writeid ?? undefined}>{teamName(p.subteam) || "-"}<span className="sub"><span className="sr">등록자 </span>{people.get(nameKey(p.writeid))?.name}</span></td>
                   <ProjectFigureCells f={{ invoice: billedTotalOf(p), reserve: Number(p.reserve_used), quotation: Number(p.project_quotation ?? 0), expect: Number(p.expect_total), execute: Number(p.execute_total) }} />
-                  <td className="c m-step m-first step-all" data-l="담당자">{step.manager ?? <Flag v={p.confirm_manager} />}</td>
+                  <td className="c m-step m-first step-all" data-l="담당자">{step.manager ?? <><Flag v={p.confirm_manager} />{cancel}</>}</td>
                   <td className="c m-step step-all" data-l="팀장">{step.leader ?? <Flag v={p.confirm_kuckjang} />}</td>
                   <td className="c m-step step-all" data-l="관리팀">{step.admin ?? <Flag v={p.confirm_admin} />}</td>
                   <td className="c m-step step-all" data-l="대표">{step.ceo ?? <Flag v={p.confirm_ceo} />}</td>
                   {/* PC 화면에서 보이는 한 칸: 승인 4칸 대신 지금 차례(내 차례면 그 단추, 막힌 까닭이 있으면 그 표시) */}
-                  <td className="c step-now">{now === "done" ? (step.ceo ?? <span className="chip yes">완료</span>) : (step[now] ?? <span className="chip no">{PROJECT_STEP_LABEL[now]} 차례</span>)}</td>
+                  <td className="c step-now">{now === "done" ? (step.ceo ?? <span className="chip yes">완료</span>) : (step[now] ?? <><span className="chip no">{PROJECT_STEP_LABEL[now]} 차례</span>{cancel}</>)}</td>
                   <td className="row-actions go m-full print-drop">
-                    {/* 바로가기(균형-13): 위 줄 흰 단추 셋, 아래 줄은 가장 자주 쓰는 「실행가·페이먼트 등록」을 민트 단추로 칸 전체 폭에 */}
+                    {/* 바로가기(균형-13): 위 줄 단추 셋, 아래 줄은 「실행가·페이먼트 등록」을 칸 전체 폭에 */}
                     <div className="go-grid">
-                      <Link className="btn mini" href={`/projects/${p.pro_num}/quotation`} title={projectLocked(p) ? "견적서 보기·인쇄" : "견적등록"}>견적</Link>
-                      {linesGo ? <Link className="btn mini wide go" href={`/projects/${p.pro_num}/lines`}>실행가·페이먼트 등록</Link> : <button type="button" className="btn mini wide primary" disabled>실행가·페이먼트 등록</button>}
+                      <Link className={`btn mini${next === "quote" ? " go" : ""}`} href={`/projects/${p.pro_num}/quotation`} title={projectLocked(p) ? "견적서 보기·인쇄" : "견적등록"}>견적</Link>
+                      {linesGo ? <Link className={`btn mini wide${next === "lines" ? " go" : ""}`} href={`/projects/${p.pro_num}/lines`}>실행가·페이먼트 등록</Link> : <button type="button" className="btn mini wide primary" disabled>실행가·페이먼트 등록</button>}
                       <PopLink kind="report" className="btn mini" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
-                      <CopyProject pro={p.pro_num} name={shownName(p.project_name)} />
+                      <CopyProject pro={p.pro_num} name={shownName(p.project_name)} year={thisYear} />
                     </div>
                   </td>
                   <td className="m-del print-drop">

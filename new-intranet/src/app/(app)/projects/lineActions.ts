@@ -2,8 +2,9 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { all, backOf, checkLen, FormError, StaleForm, idOf, INT_MAX, intOf, num, rowName, str, withMsg } from "@/lib/form";
-import { bodySig, CHANGED, claimRow, firstTime, noteRow, pruneOnceTokens, reply, run, sameVer, STALE_ROW, STALE_SAVE, usedRow, verOf, type Reply, type UsedRow } from "@/lib/action";
+import { afterSave } from "@/lib/afterSave";
+import { all, backOf, checkLen, FormError, formErrors, StaleForm, idOf, INT_MAX, intOf, num, rowName, str, withMsg } from "@/lib/form";
+import { bodySig, CHANGED, claimRow, firstTime, leftNote, leftRows, noteRow, noteRows, pruneOnceTokens, reply, rowsOnce, run, sameVer, skipNote, STALE_ROW, STALE_SAVE, usedRow, verOf, type Reply, type UsedRow } from "@/lib/action";
 import { dropToken, keepResult } from "@/lib/once";
 import { bulkProblem } from "@/lib/ver";
 import { pool, tx, type Db } from "@/lib/db";
@@ -17,53 +18,72 @@ import { lockOpenProject, reopenLeaderReview, REOPEN_NOTE } from "@/lib/repo/pro
 import { CATE1_ETC, CATE2_NONE, isFreeCate2 } from "@/lib/cateRules";
 import { cateChoiceNote, findCate2ByName, holdRefs, stoppedPartnerNote } from "@/lib/repo/masters";
 import { audit } from "@/lib/audit";
-import { MAX_LINE } from "@/lib/money";
+import { MAX_LINE, won } from "@/lib/money";
 import { newLineTouched } from "@/lib/lineMerge";
 
 /** 한 줄 금액의 위 끝: 100억 원 미만 (자릿수를 잘못 적은 값이 그대로 저장되지 않게. 지금까지 가장 큰 줄은 1억 원 안쪽) */
 const MAX_AMOUNT = MAX_LINE;
 
-/** 한 줄의 숫자·글자 검사. where 는 여러 줄 입력에서 "3번째 줄: " 같은 머리말 */
-function amounts(raw: { price: unknown; qty: unknown; days: unknown; execute?: unknown }, where = "") {
+/** 한 줄의 칸이 폼 안에서 어디인지: 칸 이름의 머리말(EntryCells 의 pre)과 몇 번째 줄인가. 화면이 틀린 칸을 표시할 때 쓴다 */
+type Cell = (name: string) => { name: string; i: number };
+const cellIn = (pre: string, i = 0): Cell => (name) => ({ name: pre + name, i });
+type Bad = ReturnType<typeof formErrors>;
+
+/** 여러 줄을 읽는 동안 줄마다 나온 잘못을 한 묶음으로 모은다. 첫 줄에서 멈추면 고칠 때마다 다음 줄의 잘못을 또 알렸다 */
+const keepBad = (bad: Bad, e: unknown, at: Cell) => {
+  if (!(e instanceof FormError)) throw e;
+  if (!e.at?.length) return bad.add(e.message, at("cate1"));
+  for (const x of e.at) bad.add(x.why ?? e.message, x);
+};
+
+/** 한 줄의 숫자·글자 검사. where 는 여러 줄 입력에서 "3번째 줄: " 같은 머리말. 틀린 칸은 bad 에 담고 NaN 을 준다(부르는 쪽이 끝에 bad.end) */
+function amounts(raw: { price: unknown; qty: unknown; days: unknown; execute?: unknown }, where: string, bad: Bad, at: Cell) {
   // 단가·실행가는 마이너스를 받는다(옛 자료에도 있다). 실행가가 마이너스인 줄은 조정 줄(지급 없음). 수량·일수는 0 이상
-  const price = intOf(raw.price, `${where}단가`, { min: -MAX_AMOUNT, max: MAX_AMOUNT });
+  const price = bad.take(at("price"), () => intOf(raw.price, `${where}단가`, { min: -MAX_AMOUNT, max: MAX_AMOUNT }), NaN);
   // 수량·일수를 비우면 1로 본다 (미리보기와 같은 규칙 rules.countInput)
-  const qty = intOf(countInput(raw.qty), `${where}수량`, { max: INT_MAX });
-  const days = intOf(countInput(raw.days), `${where}일수`, { max: INT_MAX });
-  const execute = intOf(raw.execute ?? 0, `${where}실행가`, { min: -MAX_AMOUNT, max: MAX_AMOUNT });
+  const qty = bad.take(at("qty"), () => intOf(countInput(raw.qty), `${where}수량`, { max: INT_MAX }), NaN);
+  const days = bad.take(at("days"), () => intOf(countInput(raw.days), `${where}일수`, { max: INT_MAX }), NaN);
+  const execute = bad.take(at("execute"), () => intOf(raw.execute ?? 0, `${where}실행가`, { min: -MAX_AMOUNT, max: MAX_AMOUNT }), NaN);
   const { expect } = lineAmounts({ price, qty, days });
-  if (!Number.isSafeInteger(expect) || Math.abs(expect) > MAX_AMOUNT)
-    throw new FormError(`${where}단가 × 수량 × 일수가 너무 큽니다. 한 항목은 ${MAX_AMOUNT.toLocaleString("ko-KR")}원까지 입력할 수 있습니다. 숫자를 확인해 주세요.`);
+  if (![price, qty, days].some(Number.isNaN) && (!Number.isSafeInteger(expect) || Math.abs(expect) > MAX_AMOUNT))
+    bad.add(`${where}단가 × 수량 × 일수가 너무 큽니다. 한 항목은 ${MAX_AMOUNT.toLocaleString("ko-KR")}원까지 입력할 수 있습니다. 숫자를 확인해 주세요.`, at("price"));
   return { price, qty, days, execute };
 }
 
+/** 새 줄 하나를 읽는다. 틀린 칸이 여럿이면 모두 담아 한 번에 던진다. bad: 부르는 쪽이 먼저 찾은 잘못 */
 function lineOf(
   raw: { cate1: unknown; cate2: unknown; cate1_text: string; cate2_text: string; price: unknown; qty: unknown; days: unknown; execute?: unknown; company?: string; remark: string; adjust?: unknown },
-  where = "",
+  where: string, at: Cell, bad = formErrors(),
 ): LineInput {
   const cate1 = idOf(raw.cate1);
-  if (!cate1) throw new FormError(`${where}대분류를 선택해 주세요.`);
-  const cate1_text = checkLen(raw.cate1_text.trim(), 45, `${where}대분류 이름`);
-  if (cate1 === CATE1_ETC && !cate1_text) throw new FormError(`${where}대분류 '기타'는 대분류 이름을 직접 입력해 주세요.`);
-  const a = amounts(raw, where);
-  const remark = checkLen(raw.remark.trim(), 500, `${where}비고`);
+  if (!cate1) bad.add(`${where}대분류를 선택해 주세요.`, at("cate1"));
+  if (cate1 === CATE1_ETC && !raw.cate1_text.trim()) bad.add(`${where}대분류 '기타'는 대분류 이름을 직접 입력해 주세요.`, at("cate1_text"));
+  const cate1_text = bad.take(at("cate1_text"), () => checkLen(raw.cate1_text.trim(), 45, `${where}대분류 이름`), "");
+  const cate2_text = bad.take(at("cate2_text"), () => checkLen(raw.cate2_text.trim(), 500, `${where}소분류 이름`), "");
+  if (!String(raw.price ?? "").trim()) bad.add(`${where}단가를 입력해 주세요.`, at("price"));
+  const a = amounts(raw, where, bad, at);
+  const company = bad.take(at("company"), () => checkLen((raw.company ?? "").trim(), 500, `${where}업체`), "");
+  const remark = bad.take(at("remark"), () => checkLen(raw.remark.trim(), 500, `${where}비고`), "");
   const adjust = picked(raw.adjust);
-  const why = adjustReasonProblem(adjustStatusOf(adjust, a.execute) === LINE_STATUS.adjust, remark, where);
-  if (why) throw new FormError(why);
-  return {
-    cate1,
-    cate2: idOf(raw.cate2),
-    cate1_text,
-    cate2_text: checkLen(raw.cate2_text.trim(), 500, `${where}소분류 이름`),
-    ...a,
-    company: checkLen((raw.company ?? "").trim(), 500, `${where}업체`),
-    remark,
-    adjust,
-  };
+  const why = adjustReasonProblem(adjustStatusOf(adjust, a.execute) === LINE_STATUS.adjust, raw.remark.trim(), where);
+  if (why) bad.add(why, at("remark"));
+  bad.end();
+  return { cate1, cate2: idOf(raw.cate2), cate1_text, cate2_text, ...a, company, remark, adjust };
 }
 
 /** 화면의 「조정」 칸 값 (숨은 칸 "Y"/"") */
 const picked = (v: unknown) => String(v ?? "").trim() === "Y";
+
+/** 답이 끊긴 뒤 제외하고 다시 보낸 항목 가운데 이미 등록되어 남아 있는 것의 안내(action.leftRows). money: 그 화면에서 적는 금액. fixed: 이번 저장에서 고친 항목(남은 줄 아는 것이라 알리지 않는다) */
+async function leftLines(fd: FormData, sent: string[], proNum: number, money: "quo_expect" | "quo_execute", c: Db, fixed: number[] = []) {
+  const left: string[] = [];
+  for (const ref of await leftRows(fd, sent, c, all(fd, "n_gone"))) {
+    if (fixed.includes(Number(ref))) continue;
+    const l = await getLine(Number(ref), c);
+    if (l && Number(l.pro_num) === proNum) left.push(`${lineTitle(l)} · ${won(l[money])}원`);
+  }
+  return leftNote(left);
+}
 
 /** 사전 견적 줄 등록 (옛 quotation_ok): 실행가·업체 없이 견적가만. 표에 적은 여러 줄을 한 번에 등록한다. */
 export async function addQuoteLines(fd: FormData) {
@@ -71,47 +91,73 @@ export async function addQuoteLines(fd: FormData) {
     const me = await requireUser();
     // 이미 저장한 전송인지부터 본다: 첫 저장 뒤 프로젝트가 잠기거나 분류가 바뀌었다고 저장 안 된 것처럼 알리지 않게
     const back = `/projects/${num(fd, "pro_num")}/quotation`;
-    if (!(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
-    const p = await projectFor(me, num(fd, "pro_num"));
-    if (projectLocked(p)) throw new FormError(`${lockedProject(p)}는 견적을 바꿀 수 없습니다.`);
+    // 줄 표(_row_once)는 2027-01-02 앞의 화면이 보내지 않는다: 그때는 폼의 표 하나로만 막는다
+    const tokens = all(fd, "_row_once"), byRow = tokens.length > 0;
+    if (!(await firstTime(fd, { rows: byRow }))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
+    const once = rowsOnce(fd);
     const c1 = all(fd, "cate1"), c2 = all(fd, "cate2"), t1 = all(fd, "cate1_text"), t2 = all(fd, "cate2_text");
     const price = all(fd, "price"), qty = all(fd, "qty"), days = all(fd, "days"), remark = all(fd, "remark");
     // 칸 수가 어긋나면 다른 줄의 금액·분류가 섞인다(saveLinesBulk 와 같은 규칙)
-    if ([c2, t1, t2, price, qty, days, remark].some((a) => a.length !== c1.length)) throw new FormError("견적 항목의 입력 칸 수가 일치하지 않습니다. 화면을 새로 불러온 뒤 다시 등록해 주세요.");
+    // 소분류 번호(cate2)는 칸이 둘이던 옛 화면만 보낸다: 지금은 실행가 화면처럼 이름 한 칸이다
+    if ([t1, t2, price, qty, days, remark, ...(c2.length ? [c2] : []), ...(byRow ? [tokens] : [])].some((a) => a.length !== c1.length)) throw new FormError("견적 항목의 입력 칸 수가 일치하지 않습니다. 화면을 새로 불러온 뒤 다시 등록해 주세요.");
     if (c1.length > NEW_LINE_MAX) throw new FormError(`견적 항목은 한 번에 ${NEW_LINE_MAX}개까지 등록할 수 있습니다.`);
-    // 안내에 적는 줄 번호는 화면에서 본 차례다: 빈 줄을 빼고 다시 세면 다른 줄을 가리킨다
-    const list: { v: LineInput; where: string }[] = [];
-    c1.forEach((c, i) => {
-      // 아무것도 적지 않은 줄은 건너뛴다. 수량·일수만 적었어도(기본값 1이 아니면) 적은 것이다: 말없이 빼지 않고 빠진 칸을 알린다
-      const touched = newLineTouched({ c1: idOf(c), t1: txt(t1[i]), t2: txt(t2[i]), price: txt(price[i]), qty: txt(qty[i]), days: txt(days[i]), exe: "", company: "", remark: txt(remark[i]) });
-      if (!touched) return;
-      const where = c1.length > 1 ? `${rowName(i)} 항목: ` : "";
-      if (!(price[i] ?? "")) throw new FormError(`${where}단가를 입력해 주세요.`);
-      list.push({ v: lineOf({ cate1: c, cate2: c2[i], cate1_text: t1[i] ?? "", cate2_text: t2[i] ?? "", price: price[i], qty: qty[i], days: days[i], remark: remark[i] ?? "" }, where), where });
-    });
-    if (!list.length) throw new FormError("등록할 항목이 없습니다. 대분류와 단가를 입력해 주세요.");
-    // 없어졌거나 짝이 안 맞거나 사용 중지한 분류는 새 줄에 고를 수 없다 (화면을 열어 둔 사이 바뀐 경우·손으로 만든 전송)
-    for (const { v, where } of list) {
-      const note = await cateChoiceNote(v.cate1, v.cate2);
-      if (note) throw new FormError(`${where}${note}`);
+    // 아무것도 적지 않은 줄은 건너뛴다. 수량·일수만 적었어도(기본값 1이 아니면) 적은 것이다: 말없이 빼지 않고 빠진 칸을 알린다
+    // 이미 등록된 줄은 분류·잠김을 검사하기 전에 가린다: 첫 저장 뒤 바뀐 규칙으로 거절하지 않는다
+    const todo: { i: number; raw: RawNew & { [K in keyof RawNew]: string }; token: string; sig: string }[] = [], known: UsedRow[] = [], sent: string[] = [];
+    for (const [i, c] of c1.entries()) {
+      const raw = { cate1: c, cate1_text: t1[i], cate2_text: t2[i], price: price[i], qty: qty[i], days: days[i], execute: "", company: "", remark: remark[i], adjust: "" };
+      if (!newTouched(raw)) continue;
+      const token = tokens[i], sig = newSig(raw), used = byRow ? await once.known(token, sig) : null;
+      if (byRow) sent.push(token);
+      if (used) known.push(used);
+      else todo.push({ i, raw, token, sig });
     }
+    if (known.length && !todo.length) {
+      dropToken(); // 저장할 것이 없어 표를 쓰지 않는다
+      redirect(withMsg(back, [skipNote(known.map((u) => u.made)), await leftLines(fd, sent, num(fd, "pro_num"), "quo_expect", pool())].filter(Boolean).join(" ")));
+    }
+    const p = await projectFor(me, num(fd, "pro_num"));
+    if (projectLocked(p)) throw new FormError(`${lockedProject(p)}는 견적을 바꿀 수 없습니다.`);
+    // 안내에 적는 줄 번호는 화면에서 본 차례다: 빈 줄을 빼고 다시 세면 다른 줄을 가리킨다
+    const list: { v: LineInput; where: string; token: string; sig: string }[] = [], bad = formErrors();
+    for (const { i, raw, token, sig } of todo) {
+      const where = c1.length > 1 ? `${rowName(i)} 항목: ` : "", at = cellIn("", i);
+      try {
+        list.push({ v: c2.length && !isFreeCate2(idOf(c2[i])) ? await oldPick({ ...raw, cate2: c2[i] }, where, at) : await readNew(raw, where, at), where, token, sig });
+      } catch (e) { keepBad(bad, e, at); }
+    }
+    bad.end();
+    if (!list.length) throw new FormError("등록할 항목이 없습니다. 대분류와 단가를 입력해 주세요.");
     const msg = await tx(async (c) => {
       await lockOpenProject(p.pro_num, me, c);
       await holdRefs(c, { cates: list.map(({ v }) => v), companies: list.map(({ v }) => v.company) });
-      const out: number[] = [];
+      const out: number[] = [], mine: string[] = [], again = [...known];
       // 위에서 본 뒤 그사이 분류가 중지·삭제됐으면 insertLine 이 멈춘다: 몇 번째 항목인지 붙여 알린다
-      for (const { v, where } of list)
+      for (const { v, where, token, sig } of list) {
+        const used = byRow ? await once.claim(token, sig, c) : null;
+        if (used) { again.push(used); continue; }
         out.push(await insertLine(p.pro_num, v, me.neo_id, c).catch((e) => { throw e instanceof FormError ? new FormError(`${where}${e.message}`) : e; }));
+        if (byRow) mine.push(token);
+      }
       // 변경 기록은 같은 트랜잭션에서(동시-16)
       for (const id of out) {
         const neo = await getLine(id, c);
         await audit(me, { kind: "line", action: "추가", num: id, pro: p.pro_num, title: lineTitle(neo), after: neo, note: "사전견적 항목" }, c);
       }
-      const reopened = await reopenLeaderReview(p.pro_num, me, "견적 항목 추가", c);
-      return keepResult(`견적 항목 ${list.length}건을 등록했습니다.${reopened ? REOPEN_NOTE : ""}`, back);
+      const reopened = out.length > 0 && (await reopenLeaderReview(p.pro_num, me, "견적 항목 추가", c));
+      const did = out.length ? `견적 항목 ${out.length}건을 등록했습니다.${reopened ? REOPEN_NOTE : ""}` : "";
+      const left = byRow ? await leftLines(fd, sent, p.pro_num, "quo_expect", c) : "";
+      if (byRow) await noteRows(fd, sent, mine.map((token, k) => ({ token, ref: out[k] })), did, c);
+      return keepResult([did, skipNote(again.map((u) => u.made)), left].filter(Boolean).join(" "), back);
     });
-    redirect(withMsg(back, msg));
+    redirect(afterSave(back, msg, { kind: "lines", id: p.pro_num }));
   }, "/projects");
+}
+/** 소분류를 번호로 보낸 옛 견적서 화면의 줄. 없어졌거나 짝이 안 맞거나 사용 중지한 분류는 새 줄에 고를 수 없다 */
+async function oldPick(raw: { [K in keyof RawNew]: string } & { cate2: string }, where: string, at: Cell): Promise<LineInput> {
+  const v = lineOf(raw, where, at), note = await cateChoiceNote(v.cate1, v.cate2);
+  if (note) throw new FormError(`${where}${note}`, at("cate1"));
+  return v;
 }
 
 /**
@@ -146,23 +192,20 @@ const newSig = (r: RawNew) => {
   return bodySig([c1, c1 === CATE1_ETC ? txt(r.cate1_text) : "", txt(r.cate2_text), n(r.price), n(countInput(r.qty)), n(countInput(r.days)), n(r.execute) || "0", txt(r.company), txt(r.remark), picked(r.adjust)]);
 };
 
-async function readNew(raw: RawNew, where: string): Promise<LineInput> {
-  const cate1 = idOf(raw.cate1);
-  if (!cate1) throw new FormError(`${where}대분류를 선택해 주세요.`);
-  // 없어졌거나 사용 중지한 대분류는 새 줄에 고를 수 없다 (소분류는 아래에서 이름으로 찾는다)
-  const stop1 = await cateChoiceNote(cate1, CATE2_NONE);
-  if (stop1) throw new StaleForm(`${where}${stop1}`);
-  if (!txt(raw.price)) throw new FormError(`${where}단가를 입력해 주세요.`);
+/** at: 그 줄의 칸이 폼 안에서 어디인지. 틀린 칸이 여럿이면 모두 담아 던진다 */
+async function readNew(raw: RawNew, where: string, at: Cell): Promise<LineInput> {
+  const cate1 = idOf(raw.cate1), t2 = txt(raw.cate2_text), bad = formErrors();
+  // 없어졌거나 사용 중지한 분류는 새 줄에 고를 수 없다. 소분류는 이름으로 찾는다
+  const stop1 = cate1 ? await cateChoiceNote(cate1, CATE2_NONE) : "";
+  if (stop1) throw new StaleForm(`${where}${stop1}`, at("cate1"));
+  const { hit, note } = !cate1 || cate1 === CATE1_ETC ? { hit: undefined, note: "" } : await findCate2ByName(cate1, t2);
+  if (note) throw new StaleForm(`${where}${note}`, at("cate2_text"));
   const stopCo = await stoppedPartnerNote(txt(raw.company));
-  if (stopCo) throw new FormError(`${where}${stopCo}`);
-  const t2 = txt(raw.cate2_text);
-  const etc1 = cate1 === CATE1_ETC;
-  const { hit, note } = etc1 ? { hit: undefined, note: "" } : await findCate2ByName(cate1, t2);
-  if (note) throw new StaleForm(`${where}${note}`);
+  if (stopCo) bad.add(`${where}${stopCo}`, at("company"));
   return lineOf({
     cate1, cate2: hit ? hit.NUM : CATE2_NONE, cate1_text: txt(raw.cate1_text), cate2_text: hit ? "" : t2,
     price: raw.price, qty: raw.qty, days: raw.days, execute: txt(raw.execute) || "0", company: txt(raw.company), remark: txt(raw.remark), adjust: raw.adjust,
-  }, where);
+  }, where, at, bad);
 }
 
 /** 변경 기록은 저장과 같은 트랜잭션(c) 안에서 적는다: 밖에서 다시 읽으면 그사이 남이 저장한 값이 내 기록에 섞인다(동시-16). locked: 잠근 뒤의 승인 상태(lockOpenProject) */
@@ -225,7 +268,7 @@ export async function addLineRow(input: { pro_num: number; once: string } & Reco
     // 고쳐서 다시 보낸 것은 프로젝트를 볼 수 있는지 본 뒤에 어느 항목인지 알린다
     if (used) return usedReply(used, pool());
     mustAdd(me, p);
-    const v = await readNew(raw, "");
+    const v = await readNew(raw, "", cellIn("n_"));
     const locked = projectLocked(p);
     if (!canAddLine(me, p, isAdjustInput(v))) throw new StaleForm(lockedAdd(p));
     await pruneOnceTokens();
@@ -255,7 +298,7 @@ const whereOf = (line: Line) => `${line.cate1_name ?? ""} ${line.cate2_name ?? "
  * 표에서 고른 분류를 읽는다. 화면에서 건드리지 않았으면 null (옛 줄은 저장된 분류 이름이 지금 분류표와 다른 것이 있어 그대로 둔다).
  * 소분류는 한 칸에 적는다: 그 대분류의 소분류 이름과 같으면 그 소분류, 아니면 직접 적은 이름이다.
  */
-async function readCate(line: Line, raw: RawCells, where: string): Promise<Change["cat"] | null> {
+async function readCate(line: Line, raw: RawCells, where: string, bad: Bad, at: Cell): Promise<Change["cat"] | null> {
   if (raw.cate1 === undefined || raw.cate1 === null) return null; // 분류 칸이 없는 옛 화면에서 온 전송
   const cate1 = idOf(raw.cate1);
   const t1 = String(raw.cate1_text ?? "").trim();
@@ -263,17 +306,21 @@ async function readCate(line: Line, raw: RawCells, where: string): Promise<Chang
   const etc1 = cate1 === CATE1_ETC;
   const same = cate1 === Number(line.cate1_num ?? 0) && (!etc1 || t1 === (line.cate1_name ?? "").trim()) && t2 === (line.cate2_name ?? "").trim();
   if (same) return null;
-  if (!cate1) throw new FormError(`${where}대분류를 선택해 주세요.`);
+  const got = { cate1, cate2: CATE2_NONE, cate1_text: t1, cate2_text: t2 };
+  if (!cate1) {
+    bad.add(`${where}대분류를 선택해 주세요.`, at("cate1"));
+    return got;
+  }
   // 없어졌거나 사용 중지한 대분류로는 바꿀 수 없다. 이 줄에 이미 적혀 있던 분류는 그대로 둘 수 있다
   const keep = { cate1: line.cate1_num, cate2: line.cate2_num };
   const stop1 = await cateChoiceNote(cate1, CATE2_NONE, keep);
-  if (stop1) throw new StaleForm(`${where}${stop1}`);
-  if (etc1 && !t1) throw new FormError(`${where}대분류 '기타'는 대분류 이름을 직접 입력해 주세요.`);
-  checkLen(t1, 45, `${where}대분류 이름`);
-  checkLen(t2, 500, `${where}소분류 이름`);
-  if (etc1) return { cate1, cate2: CATE2_NONE, cate1_text: t1, cate2_text: t2 };
+  if (stop1) throw new StaleForm(`${where}${stop1}`, at("cate1"));
+  if (etc1 && !t1) bad.add(`${where}대분류 '기타'는 대분류 이름을 직접 입력해 주세요.`, at("cate1_text"));
+  bad.take(at("cate1_text"), () => checkLen(t1, 45, `${where}대분류 이름`), "");
+  bad.take(at("cate2_text"), () => checkLen(t2, 500, `${where}소분류 이름`), "");
+  if (etc1) return got;
   const { hit, note } = await findCate2ByName(cate1, t2, keep);
-  if (note) throw new StaleForm(`${where}${note}`);
+  if (note) throw new StaleForm(`${where}${note}`, at("cate2_text"));
   if (hit) return { cate1, cate2: hit.NUM, cate1_text: "", cate2_text: "" };
   // 직접 적은 소분류: 원래 '기타'(107)로 적혀 있던 줄은 그 번호를 그대로 둔다
   const cur2 = Number(line.cate2_num ?? 0);
@@ -284,9 +331,9 @@ async function readCate(line: Line, raw: RawCells, where: string): Promise<Chang
  * 표의 한 줄에 적은 값을 검사해 읽는다. DB 내용과 같으면 null (저장할 것이 없다).
  * pay: 이 줄을 담은 페이먼트(없으면 null). 묶였는지는 줄 상태 칸이 아니라 페이먼트로 본다(lineStateOf: 상태가 '페이먼트등록'으로 남은 옛 묶인 줄이 있다)
  */
-async function readRow(line: Line, raw: RawCells, pay: LinePay | null): Promise<Change | null> {
-  const where = whereOf(line);
-  const a = amounts(raw, where);
+async function readRow(line: Line, raw: RawCells, pay: LinePay | null, at: Cell): Promise<Change | null> {
+  const where = whereOf(line), bad = formErrors();
+  const a = amounts(raw, where, bad, at);
   const state = lineStateOf(line, pay);
   const open = !isCardLine(line) && state === LINE_STATUS.registered;
   const wasAdjust = !isCardLine(line) && state === LINE_STATUS.adjust;
@@ -294,19 +341,21 @@ async function readRow(line: Line, raw: RawCells, pay: LinePay | null): Promise<
   const pick = raw.adjust === undefined || raw.adjust === null ? adjustPicked(line) : picked(raw.adjust);
   const v = {
     ...a,
-    company: checkLen(String(raw.company ?? ""), 500, `${where}업체`),
-    remark: checkLen(String(raw.remark ?? ""), 500, `${where}비고`),
+    company: bad.take(at("company"), () => checkLen(String(raw.company ?? ""), 500, `${where}업체`), ""),
+    remark: bad.take(at("remark"), () => checkLen(String(raw.remark ?? ""), 500, `${where}비고`), ""),
     adjust: pick,
   };
   // 사용 중지한 업체로는 바꿀 수 없다. 이 항목에 이미 적혀 있던 업체명은 그대로 둘 수 있다
   const stopCo = await stoppedPartnerNote(v.company, line.quo_company);
-  if (stopCo) throw new FormError(`${where}${stopCo}`);
-  const cat = await readCate(line, raw, where);
+  if (stopCo) bad.add(`${where}${stopCo}`, at("company"));
+  const cat = await readCate(line, raw, where, bad, at);
   const nowAdjust = adjustStatusOf(pick, a.execute) === LINE_STATUS.adjust;
   // 페이먼트(임시저장·반려)에 묶인 줄은 조정 줄로 바꿀 수 없다: 지급 없는 줄이 지급 요청에 묶여 남는다. 이미 「조정」이거나 마이너스였던 옛 줄은 그대로 둔다.
   // 같은지보다 먼저 본다: 묶인 줄은 조정 여부를 견주지 않으므로, 「조정」만 켠 저장이 말없이 버려지고 저장됐다고 했다(5차 검토 9)
   if (!open && !wasAdjust && ((pick && !adjustPicked(line)) || (a.execute < 0 && Number(line.quo_execute ?? 0) >= 0)))
-    throw new FormError(`${where}페이먼트에 묶인 항목은 조정 항목으로 바꾸거나 실행가를 마이너스로 바꿀 수 없습니다. 페이먼트를 먼저 삭제한 뒤 수정해 주세요.`);
+    bad.add(`${where}페이먼트에 묶인 항목은 조정 항목으로 바꾸거나 실행가를 마이너스로 바꿀 수 없습니다. 페이먼트를 먼저 삭제한 뒤 수정해 주세요.`, at("execute"));
+  // 칸의 잘못부터 모두 알린다: 읽지 못한 칸이 있으면 아래에서 같은지 견줄 수 없다
+  bad.end();
   const same =
     v.price === Number(line.quo_price ?? 0) && v.qty === Number(line.quo_soo ?? 0) && v.days === Number(line.quo_day ?? 0) &&
     v.execute === Number(line.quo_execute ?? 0) && v.company.trim() === (line.quo_company ?? "").trim() && v.remark.trim() === (line.quo_remark ?? "").trim() &&
@@ -315,7 +364,7 @@ async function readRow(line: Line, raw: RawCells, pay: LinePay | null): Promise<
   if (same && !cat) return null;
   // 조정 줄은 사유(비고)가 있어야 한다. 사유 없는 옛 마이너스 줄은 고쳐 저장할 때부터 요구한다 (2026-12-17 사용자 결정)
   const why = adjustReasonProblem(nowAdjust && (open || wasAdjust), v.remark, where);
-  if (why) throw new FormError(why);
+  if (why) throw new FormError(why, { ...at("remark"), why });
   return { line, v, ...(cat ? { cat } : {}) };
 }
 
@@ -355,8 +404,9 @@ export async function saveLinesBulk(fd: FormData) {
     const changes: Change[] = [];
     const payOf = await linePayments(p.pro_num);
     // 그사이 달라진 항목은 하나만 찾고 멈추지 않고 모두 모아 알린다: 지워진 항목은 돌아온 표에서 사라지므로, 다른 항목 이야기만 하면 거기 적은 내용이 말없이 없어진다
-    const gone: string[] = [], sealed: string[] = [], card: string[] = [], stuck: string[] = [], stale: string[] = [], bad: string[] = [];
-    let fine = 0;
+    const gone: string[] = [], sealed: string[] = [], card: string[] = [], stuck: string[] = [], stale: string[] = [];
+    const bad = formErrors();
+    let fine = 0, wrong = false;
     for (let i = 0; i < nums.length; i++) {
       if (untouched(i)) continue;
       const line = nums[i] ? await getLine(nums[i]) : undefined;
@@ -367,15 +417,16 @@ export async function saveLinesBulk(fd: FormData) {
       // 고칠 수 있는 항목인지, 남이 고쳤는지는 적은 값이 맞는지와 따로 본다. 적은 값부터 보면 이미 결재가 진행된 항목에 「금액을 확인해 주세요」라고만 알렸다(4차 검토 7)
       const off = !lineEditable(line, p, payOf.get(line.num) ?? null) ? { locked: sealed, card, stuck }[offWhy(p, line)] : !sameVer(ver[i] ?? "", verOf(line, LINE_VER)) ? stale : null;
       let ch: Change | null = null;
+      const at = cellIn("l_", i);
       try {
         ch = await readRow(line, {
           cate1: withCate ? c1[i] : undefined, cate1_text: t1[i], cate2_text: t2[i],
           price: price[i], qty: qty[i], days: days[i], execute: exe[i], company: company[i] ?? "", remark: remark[i] ?? "",
           adjust: withAdjust ? adj[i] : undefined,
-        }, payOf.get(line.num) ?? null);
+        }, payOf.get(line.num) ?? null, at);
       } catch (e) {
         if (!(e instanceof FormError)) throw e;
-        if (!off || off === stale) bad.push(e.message);
+        if (!off || off === stale) keepBad(bad, e, at), (wrong = true);
         off?.push(`「${lineTitle(line)}」`);
         continue;
       }
@@ -384,19 +435,19 @@ export async function saveLinesBulk(fd: FormData) {
       else fine++;
       changes.push(ch);
     }
-    // 화면에 다시 채워지는 것: 고칠 수 있는 항목과, 더할 수 있는 새 항목
-    const more = canAddLine(me, p, true) && news.some(newTouched);
-    const problem = bulkProblem({ gone, locked: sealed, card, stuck, stale, bad, rest: more || fine > 0, p });
-    if (problem) throw new FormError(problem);
     // 표 안에서 「줄 추가」로 적은 새 줄: 아무것도 적지 않은 줄은 건너뛴다. 한 줄이라도 잘못되면 하나도 저장·등록하지 않는다
     const fresh: { v: LineInput; once: string; sig: string; where: string }[] = [];
     const known: UsedRow[] = []; // 줄 「등록」이나 앞선 저장으로 이미 등록된 새 줄: 분류·잠김을 검사하지 않고 건너뛴다(addLineRow 와 같다)
+    const sent: string[] = [];
     const taken = (e: LineTaken): never => redirect(withMsg(back, e.message, "error") + (e.num ? `&showline=${e.num}` : ""));
     for (const [i, raw] of news.entries()) {
       if (!newTouched(raw)) continue;
       const where = `${rowName(i, "새 ")} 항목: `, sig = newSig(raw);
-      const used = await usedRow(nonce[i], sig);
+      sent.push(nonce[i]);
+      const used = await usedRow(nonce[i], sig), at = cellIn("n_", i);
+      const stop = wrong || [gone, sealed, card, stuck, stale].some((x) => x.length); // 이미 저장할 수 없다: 새 줄에서도 고칠 칸만 더 찾는다
       if (used && !used.same) {
+        if (stop) continue;
         const t = await takenLine(used, pool());
         taken(new LineTaken(where + t.msg, t.num));
       }
@@ -404,15 +455,24 @@ export async function saveLinesBulk(fd: FormData) {
         known.push(used);
         continue;
       }
+      if (stop && !canAddLine(me, p, true)) continue;
       mustAdd(me, p);
-      fresh.push({ v: await readNew(raw, where), once: nonce[i], sig, where });
+      try {
+        fresh.push({ v: await readNew(raw, where, at), once: nonce[i], sig, where });
+      } catch (e) { keepBad(bad, e, at); wrong = true; }
     }
-    const againNote = (list: UsedRow[]) => (list.length ? `새 항목 ${list.length}건은 이미 등록되어 있어 중복 등록하지 않았습니다.${firstNote(list.map((u) => u.made))}` : "");
+    // 화면에 다시 채워지는 것: 고칠 수 있는 항목과, 더할 수 있는 새 항목
+    const more = canAddLine(me, p, true) && news.some(newTouched);
+    let miss: FormError | undefined;
+    try { bad.end(); } catch (e) { miss = e as FormError; }
+    const problem = bulkProblem({ gone, locked: sealed, card, stuck, stale, bad: miss ? [miss.message] : [], rest: more || fine > 0, p });
+    if (problem) throw new FormError(problem, miss?.at);
+    const againNote = (list: UsedRow[]) => skipNote(list.map((u) => (u.made === ADDED ? undefined : u.made)), "새 항목 ");
     const locked = projectLocked(p);
     if (fresh.some(({ v }) => !canAddLine(me, p, isAdjustInput(v)))) throw new StaleForm(lockedAdd(p));
     if (!changes.length && !fresh.length) {
       dropToken(); // 저장할 것이 없어 표를 쓰지 않는다
-      redirect(withMsg(back, againNote(known) || "바뀐 내용이 없습니다."));
+      redirect(withMsg(back, [againNote(known) || "바뀐 내용이 없습니다.", await leftLines(fd, sent, p.pro_num, "quo_execute", pool())].filter(Boolean).join(" ")));
     }
     const msg = await tx(async (c) => {
       // 잠긴 프로젝트는 고칠 줄이 없고(lineEditable) 관리팀의 조정 줄만 들어온다(canAddLine)
@@ -441,8 +501,9 @@ export async function saveLinesBulk(fd: FormData) {
       // 결과 안내도 저장과 함께 확정한다: 커밋 뒤에 찾다 실패하면 저장된 것을 실패로 알리고(5차 검토 56), 다시 보낸 사람은 풀린 승인·다시 채워질 금액을 듣지 못한다
       const note = (reopened ? REOPEN_NOTE : "") + (await boundNote(p.pro_num, changes, c));
       const did = [changes.length ? `${changes.length}건을 저장했습니다.` : "", out.length ? `새 항목 ${out.length}건을 등록했습니다.` : ""].filter(Boolean).join(" ");
-      for (const x of out) await noteRow(x.once, x.id, did + note, c);
-      return keepResult([did + note, againNote(again)].filter(Boolean).join(" "), back);
+      const left = await leftLines(fd, sent, p.pro_num, "quo_execute", c, changes.map((ch) => Number(ch.line.num)));
+      await noteRows(fd, sent, out.map((x) => ({ token: x.once, ref: x.id })), did + note, c);
+      return keepResult([did + note, againNote(again), left].filter(Boolean).join(" "), back);
     }).catch((e) => {
       if (e instanceof LineTaken) return taken(e);
       throw e;
@@ -475,7 +536,7 @@ export async function saveLineRow(input: { pro_num: number; num: number; ver: st
     const old = !sameVer(sent, now);
     let ch: Change | null;
     try {
-      ch = await readRow(line, raw, pay);
+      ch = await readRow(line, raw, pay, cellIn("l_"));
     } catch (e) {
       // 남이 고친 항목이면 새 값부터 받아 온다. 적은 값의 잘못은 다시 누를 때 알린다
       if (old && e instanceof FormError) return staleRow;

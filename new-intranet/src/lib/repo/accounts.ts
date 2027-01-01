@@ -4,6 +4,7 @@ import { josa } from "../josa";
 import { teamName } from "../roles";
 import { teamNameSql } from "../roleSql";
 import { parts } from "./paymentAudit";
+import { companyNow } from "./paymentPartner";
 import type { Payment } from "./payments";
 import { PAY_CONTACT_MAX } from "../rules";
 import { verOf } from "../ver";
@@ -238,7 +239,7 @@ export async function payeesOf(company: string, db: Db = pool()): Promise<{ paye
 
 /**
  * 페이먼트의 입금 계좌를 그 업체 등록 계좌(usableAccount)와 견준다 (결재 화면의 「등록 계좌와 다름」「예금주 다름」, 판단은 bankAccount.matchAccount).
- * 등록 업체가 없거나 확인된 계좌가 없으면 registered 가 비어 있고 match 는 "differs"다.
+ * 등록 업체가 없거나 확인된 계좌가 없으면 registered 가 비어 있고 match 는 "differs"다. company 는 저장된 페이먼트면 지금 업체명(paymentPartner.companyNowOf)을 넘긴다.
  */
 export async function registeredAccountCheck(company: string, acc: Account): Promise<{ registered: Account[]; match: AccountMatch | null }> {
   const registered = (await registeredAccounts([company])).get(teamName(company)) ?? [];
@@ -249,6 +250,7 @@ export async function registeredAccountCheck(company: string, acc: Account): Pro
  * 목록용: 입금 계좌가 업체 등록 계좌와 다른 페이먼트(번호 → "differs" 또는 "holder"). 결재 단추가 목록에도 있어 상세를 열지 않고 승인할 수 있으므로
  * 목록에도 같은 표시를 붙인다. 계좌번호가 비었거나 업체 이름이 빈 건은 견주지 않는다(따로 「계좌 미입력」으로 막힌다).
  * 나눠 둔 값이 없는 페이먼트(옛 자료)는 옛 한 칸을 나눠 견준다.
+ * 등록 계좌는 페이먼트에 적힌 이름이 아니라 이어 둔 업체의 지금 이름으로 찾는다(paymentPartner.companyNow): 업체명을 바꿔도 「등록 계좌와 다름」이 되지 않는다.
  */
 export async function accountMismatch(pays: { num: number; com_name: string | null; pay_account: string | null }[]): Promise<Map<number, Exclude<AccountMatch, "same">>> {
   const list = pays.filter((p) => (p.com_name ?? "").trim());
@@ -258,10 +260,11 @@ export async function accountMismatch(pays: { num: number; com_name: string | nu
   const split = await rows<{ pay_num: number; bank: string; account_no: string; holder: string }>(
     `SELECT pay_num, bank, account_no, holder FROM app_payment_account WHERE pay_num IN (${nums.map(() => "?").join(",")})`, nums);
   const payAcc = new Map(split.map((r) => [Number(r.pay_num), { bank: r.bank, account: r.account_no, holder: r.holder }]));
-  const reg = await registeredAccounts(list.map((p) => p.com_name ?? ""));
+  const co = await companyNow(list);
+  const reg = await registeredAccounts([...co.values()]);
   for (const p of list) {
     const acc = payAcc.get(Number(p.num)) ?? parseAccount(p.pay_account);
-    const m = matchAccount(acc, reg.get(teamName(p.com_name)) ?? []);
+    const m = matchAccount(acc, reg.get(co.get(Number(p.num)) ?? "") ?? []);
     if (m === "differs" || m === "holder") out.set(Number(p.num), m);
   }
   return out;

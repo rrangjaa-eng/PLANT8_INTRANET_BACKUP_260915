@@ -1,6 +1,6 @@
 /**
- * 사유 고르기: 지급희망일 사유와 지급요청 반려 사유는
- * 시스템 설정에 등록한 목록에서 고른다. 목록에 없는 경우를 위해 「기타(직접 입력)」을 늘 끝에 둔다.
+ * 사유 고르기: 지급희망일 사유, 페이먼트 반려 사유, 프로젝트 반려 사유, PO 없음 사유는
+ * 시스템 설정에 등록한 목록에서 고른다. 목록은 일마다 따로 둔다: 하나를 함께 쓰면 프로젝트를 반려할 때 「계좌 정보 확인 필요」 같은 페이먼트 사유가 나왔다. 목록에 없는 경우를 위해 「기타(직접 입력)」을 늘 끝에 둔다.
  * 순수 함수라 화면과 서버가 같이 쓴다.
  */
 import { josa } from "./josa";
@@ -8,6 +8,8 @@ export const REASON_ETC = "기타(직접 입력)";
 
 export const DEFAULT_PAY_DATE_REASONS = ["업체 요청", "계약서에 정한 지급일", "선금·착수금", "행사 전에 지급 필요", "세금계산서 발행일 기준"];
 export const DEFAULT_REJECT_REASONS = ["금액이 견적·계약과 다름", "증빙(세금계산서·견적서) 누락", "계좌 정보 확인 필요", "세부사항 보완 필요", "중복 요청"];
+export const DEFAULT_PROJECT_REJECT_REASONS = ["실행가 확인 필요", "견적 항목 확인 필요", "미등록 페이먼트 있음", "계산서 확인 필요"];
+export const DEFAULT_PO_REASONS = ["발주서 추후 발행", "클라이언트가 발행하지 않음"];
 
 export type Reason = { pick: string; typed: string };
 /** 저장된 사유 한 줄 → 고르는 칸·적는 칸. 목록에 없는 글은 기타로 */
@@ -24,6 +26,10 @@ export function resolveReason(pick: string, typed: string, list: readonly string
   if (p === REASON_ETC) return typed.trim();
   return list.includes(p) ? p : "";
 }
+
+/** 고른 사유에 덧붙인 말(안 적어도 됨). 「금액이 견적·계약과 다름 · 견적은 110만원」처럼 한 줄로 저장된다 */
+export const REASON_MORE = "덧붙일 말";
+export const withMore = (reason: string, more: string) => (reason && more.trim() ? `${reason} · ${more.trim()}` : reason);
 
 /** 사유가 빈 채로 온 까닭(resolveReason 이 "" 일 때). 화면을 연 뒤 설정에서 빠진 사유는 적는 칸이 없으므로 적으라고 하지 않는다(5차 검토 77) */
 export function reasonMissing(pick: string, label: string): string {

@@ -108,6 +108,9 @@ describe("프로젝트 금액 칸은 부품 하나 (균형-28)", () => {
     expect((four.match(/m-fig2/g) ?? []).length).toBe(4);
     expect(phone).toMatch(/td\.m-fig3\s*\{\s*grid-column:\s*span 4/);
     expect(phone).toMatch(/td\.m-fig2\s*\{\s*grid-column:\s*span 6/);
+    // 「팀」이 계산서와 한 줄을 나누는 목록 카드는 다섯 칸 모두 반씩: 사전견적·견적금액과 실행금액·수익률의 세로줄이 맞는다
+    expect(phone).toContain('.m-cards tr > td[data-l="팀"] ~ td.m-fig3 { grid-column: span 6; }');
+    expect(phone).toContain(".m-cards tr.total > td.m-fig2 { grid-column: span 4; }");
   });
 });
 

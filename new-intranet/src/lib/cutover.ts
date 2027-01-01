@@ -19,6 +19,7 @@ import { nativeSql } from "./origin";
 import { KEEP_OLD_ON_CUTOVER, PAYMENT_TABLES } from "./paymentTables";
 import { dumpWhen } from "./syncDump";
 import { showStamp } from "./dates";
+import { type CutoverWatch, watchOf } from "./cutoverWatch";
 import { BASE_LOST_DO, type CutPhase, SYNC_LATE_MIN, SYNC_NEXT, syncLate, type SyncPace, syncPace } from "./siteNotesText";
 
 /**
@@ -88,6 +89,7 @@ export const CUTOVER_WIPE: { table: string; label: string; where?: string; /** �
   { table: "app_partner_account", label: "업체 은행·계좌번호·예금주", quiet: true },
   { table: "app_card_return", label: "프로젝트에서 떼어 낸 법인카드 표시" },
   { table: "app_line_order", label: "바꾼 견적 항목 순서" },
+  { table: "app_line_auto", label: "자동 조정 항목 표시", quiet: true },
   ...PAYMENT_TABLES.map((t) =>
     KEEP_OLD_ON_CUTOVER.has(t.table) ? { ...t, label: `${t.label}(새 인트라넷에서 만든 페이먼트 것만)`, where: nativeSql("QUOTATION_PAYMENT", "pay_num") } : t,
   ),
@@ -418,6 +420,12 @@ export const showsFail = (cut: Pick<Cutover, "status" | "requested_at"> | null, 
 /** 지금 전환·자동 실행의 상태와 그 글(siteNotesText.syncPace)을 DB 의 기록으로 */
 export const syncPaceOf = (cut: Pick<Cutover, "status" | "started_at" | "base_ref"> | null, st: Pick<SyncState, "checked_at" | "imported_ref"> | null, h: SyncHealth): SyncPace =>
   syncPace({ checkedAt: st?.checked_at, failedAt: h.failed?.run_at, failing: syncFailing(h), cut, baseLost: cut?.status === "broken" && cutoverBase(cut, true, st, h) === null });
+
+/** 「자료 가져오기·전환」 화면이 전환을 기다리는 동안 묻는 답. 화면이 처음 그릴 때의 값도 이것으로 만든다(cutoverWatch.watchOf) */
+export async function cutoverWatchNow(): Promise<CutoverWatch> {
+  const [cut, st, h] = await Promise.all([getCutover(), getSyncState(), syncHealth()]);
+  return watchOf(syncPaceOf(cut, st, h), cutoverSeen(cut));
+}
 
 /* ───── 지금 반영된 예전 인트라넷 자료 (app_sync_state, sql/050) ───── */
 

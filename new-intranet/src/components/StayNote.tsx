@@ -16,7 +16,7 @@ export function StayNote({ text }: { text: string }) {
   }
   if (!kept) return null;
   return (
-    <div className="flash warn" role="status">
+    <div className="flash warn flash-stick" role="status">
       {kept} <button type="button" className="btn small" onClick={() => setKept("")} aria-label="안내 닫기">닫기</button>
     </div>
   );

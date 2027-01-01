@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { registerClient, type ClientItem as Item } from "@/app/(app)/clients/actions";
 import { yes } from "@/lib/flags";
 import { PO_ASK, PO_ONE_MAX, poJoin, poList, poOf, samePo, type Po } from "@/lib/po";
-import { DATE_RANGE, parseYmd, showDate } from "@/lib/dates";
+import { DATE_RANGE, endFrom, parseYmd, showDate } from "@/lib/dates";
+import { clientCodeOwner, clientCodeProblem } from "@/lib/oddValues";
 import { endBy, followEnd, overnightEnd, type EndBy } from "@/lib/eventTime";
 import { sameClient, sameDates, type ClientPick, type DatePair } from "@/lib/sameSaved";
 import { CLIENT_SET, REFILLED } from "./ActionForm";
@@ -98,7 +99,7 @@ const follow = (o: Dates, v: Dates, off: boolean): Dates => {
  * 캘린더만 칸을 따로 두고 밖에서 고쳐 쓰다, 되채울 때 종료일이 당겨지고 「그 값으로」 받은 날짜를 이 화면이 채운 것으로 알았다(2027-01-01 재확인).
  * odd: 날짜로 읽을 수 없는 옛 행사일(비워 두면 그 값을 그대로 둔다). cal: 종류가 휴일이면 시간을 쓰지 않는다(no-off 로 숨기고, 서버도 받지 않는다)
  */
-export function EventDates({ start, end, startTime = "", endTime = "", odd, cal }: DatePair & { odd?: string; cal?: boolean }) {
+export function EventDates({ start, end, startTime = "", endTime = "", odd, cal, numbered }: DatePair & { odd?: string; cal?: boolean; /** 새 등록: 이 날짜의 해로 번호가 정해진다는 것을 보인다 */ numbered?: boolean }) {
   const what = cal ? "일정" : "행사일";
   const { box, val, setVal, clash, take } = useKeptValue<Dates>({ key: "dates", now: { start, end, startTime, endTime }, same: sameDates, tell: (v) => `${what}: ${sayDates(v)}` });
   const form = () => (box.current as HTMLInputElement | null)?.form;
@@ -123,7 +124,7 @@ export function EventDates({ start, end, startTime = "", endTime = "", odd, cal 
   const hide = cal ? "no-off" : undefined;
   const last = <label key="end" {...own(clash)}>{cal ? <FieldName opt>종료일</FieldName> : "행사 종료일"}
     {/* 직접 입력한 날짜는 이 화면이 채운 것이 아니다. 지우는 동안에는 채우지 않고 칸을 떠날 때 본다 */}
-    <DateInput name="end_date" value={val.end} onChange={(e) => setVal({ ...val, end: e.target.value, by: e.target.value ? "typed" : "mine" })} onBlur={() => { if (!val.end) settle(); }} {...DATE_RANGE} /></label>;
+    <DateInput name="end_date" value={val.end} onChange={(e) => setVal({ ...val, end: e.target.value, by: e.target.value ? "typed" : "mine" })} onBlur={() => { if (!val.end) settle(); }} {...(cal ? DATE_RANGE : endFrom(val.start))} /></label>;
   const from = <label key="from" className={hide} {...own(clash)}><FieldName opt>시작 시간</FieldName><input type="time" name="start_time" value={val.startTime ?? ""} onChange={(e) => put({ ...val, startTime: e.target.value })} /></label>;
   return (
     <>
@@ -131,6 +132,7 @@ export function EventDates({ start, end, startTime = "", endTime = "", odd, cal 
       <label {...own(clash)}><FieldName req={odd === undefined}>{cal ? "시작일" : "행사 시작일"}</FieldName>
         <DateInput name="start_date" value={val.start} onChange={(e) => put({ ...val, start: e.target.value })} required={odd === undefined} {...DATE_RANGE} />
         {odd !== undefined && <small className="muted">저장된 행사일: {odd ? `「${odd}」` : "없음"}. 날짜를 선택하면 바뀌고, 비워 두면 그대로 둡니다.</small>}
+        {numbered && parseYmd(val.start) && <small className="muted">프로젝트 번호: {parseYmd(val.start)!.y}년 (등록 뒤 변경 불가)</small>}
       </label>
       {cal ? [last, from] : [from, last]}
       <label className={hide} {...own(clash)}><FieldName opt>종료 시간</FieldName><input type="time" name="end_time" value={val.endTime ?? ""} onChange={(e) => put({ ...val, endTime: e.target.value })} /></label>
@@ -139,12 +141,32 @@ export function EventDates({ start, end, startTime = "", endTime = "", odd, cal 
   );
 }
 
+/** 고른 클라이언트의 지난 담당자·장소 추천 목록(GET /partners/names?client=). 못 받으면 목록 없이 직접 적는다 */
+function ClientPast({ client }: { client: string }) {
+  const [past, setPast] = useState<{ staff: string[]; places: string[] }>({ staff: [], places: [] });
+  useEffect(() => {
+    setPast({ staff: [], places: [] });
+    if (!client) return;
+    const ctl = new AbortController();
+    fetch(`/partners/names?client=${encodeURIComponent(client)}`, { signal: ctl.signal })
+      .then((r) => (r.ok && r.headers.get("content-type")?.includes("json") ? r.json() : null))
+      .then((got) => { if (got && !ctl.signal.aborted) setPast(got); })
+      .catch(() => {});
+    return () => ctl.abort();
+  }, [client]);
+  return <>
+    <datalist id="client-staff">{past.staff.map((n) => <option key={n} value={n} />)}</datalist>
+    <datalist id="client-places">{past.places.map((n) => <option key={n} value={n} />)}</datalist>
+  </>;
+}
+
 /**
  * 클라이언트·담당자. 목록에 없는 클라이언트는 「새로 등록」으로 이 화면에서 등록하고 바로 고른다(적던 내용은 그대로).
  * gone: 저장된 클라이언트가 목록에서 지워졌으면 그 이름.
+ * fresh: 새 등록이면 첫 칸인 여기서 시작한다. 고른 클라이언트의 지난 담당자·장소는 추천 목록으로만 보인다(장소 칸은 ProjectForm 이 client-places 로 가리킨다): 저절로 채우면 지난 담당자가 말없이 저장된다.
  * locked: 고칠 수 없는 화면. 눌러 볼 수 없는 칸은 긴 이름을 끝까지 볼 길이 없으므로 이름을 글로 보인다
  */
-export function ClientFields(props: ClientPick & { clients: Item[]; gone?: string; locked?: boolean }) {
+export function ClientFields(props: ClientPick & { clients: Item[]; gone?: string; locked?: boolean; fresh?: boolean }) {
   const [added, setAdded] = useState<Item[]>([]);
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
@@ -166,13 +188,14 @@ export function ClientFields(props: ClientPick & { clients: Item[]; gone?: strin
   useEffect(() => { if (said) sel.current?.focus(); }, [said]);
   useEffect(() => { sel.current?.form?.dispatchEvent(new Event(CLIENT_SET)); }, [val.client]);
   const full = nameOf(val.client);
+  const codeUsed = clientCodeOwner(code, list), codeBad = !code.trim() ? "" : codeUsed ? `이미 사용 중인 코드입니다: ${codeUsed.name}` : clientCodeProblem(code);
   return (
     <>
       <input type="hidden" ref={box as React.Ref<HTMLInputElement>} />
       {props.locked ? <div className="field-view"><span>클라이언트</span><b>{props.gone || full || "없음"}</b></div> : (
         <label {...own(clash)}><FieldName req>클라이언트</FieldName>
           <span className="pick-add">
-            <select ref={sel} name="client" value={val.client} required aria-label="클라이언트" title={full || undefined} onChange={(e) => { setSaid(""); setVal({ ...val, client: e.target.value }); }}>
+            <select ref={sel} name="client" value={val.client} required aria-label="클라이언트" title={full || undefined} autoFocus={props.fresh} onChange={(e) => { setSaid(""); setVal({ ...val, client: e.target.value }); }}>
               <option value="">선택</option>
               <GoneOption value={val.client} list={list.map((c) => c.code)} name="선택한 클라이언트" />
               {list.map((c, i) => <option key={`${i}-${c.code}`} value={c.code}>{c.name}</option>)}
@@ -183,14 +206,15 @@ export function ClientFields(props: ClientPick & { clients: Item[]; gone?: strin
           {props.gone !== undefined && <small className="muted">저장된 클라이언트 「{props.gone}」가 목록에서 삭제되었습니다. 다시 선택해 주세요.</small>}
         </label>
       )}
-      <label {...own(clash)}>클라이언트 담당자<input name="client_name" value={val.name} onChange={(e) => setVal({ ...val, name: e.target.value })} maxLength={45} /></label>
+      <label {...own(clash)}>클라이언트 담당자<input name="client_name" data-list="client-staff" value={val.name} onChange={(e) => setVal({ ...val, name: e.target.value })} maxLength={45} /></label>
+      {!props.locked && <ClientPast client={val.client} />}
       {clash && <div className="wide"><ClashNote box={box} label="클라이언트·담당자" other={say(clash)} onTake={take} /></div>}
       {ask.open && (
         <AskDialog title="클라이언트 등록" busy={ask.busy} error={ask.error} onClose={ask.close}
-          actions={<button type="button" className="btn primary" disabled={ask.busy || !name.trim() || !code.trim()} data-wait={ask.busy ? "등록 중" : undefined} onClick={() => ask.send({ partner_name: name, partner_id: code })}>등록</button>}>
+          actions={<button type="button" className="btn primary" disabled={ask.busy || !name.trim() || !code.trim() || !!codeBad} data-wait={ask.busy ? "등록 중" : undefined} onClick={() => ask.send({ partner_name: name, partner_id: code })}>등록</button>}>
           <div className="ask-fields">
             <label><FieldName req>클라이언트명</FieldName><input value={name} onChange={(e) => setName(e.target.value)} maxLength={45} autoFocus /></label>
-            <label><FieldName req>코드</FieldName><input value={code} onChange={(e) => setCode(e.target.value)} maxLength={45} /></label>
+            <label><FieldName req>코드</FieldName><input value={code} onChange={(e) => setCode(e.target.value)} maxLength={45} aria-invalid={!!codeBad || undefined} className={codeBad ? "bad" : undefined} />{codeBad && <small className="error" role="status">{codeBad}</small>}</label>
           </div>
         </AskDialog>
       )}

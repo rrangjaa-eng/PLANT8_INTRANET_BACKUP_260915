@@ -7,7 +7,8 @@ import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { Cates, CompanyFix, LineCells } from "@/components/LineCells";
+import { Cates } from "@/components/EntryCells";
+import { CompanyFix, LineCells } from "@/components/LineCells";
 import { DueMoved } from "@/components/PayCells";
 import { BREAKPOINTS } from "@/lib/breakpoints";
 import { rulesOf } from "./css-dup.test";
@@ -44,6 +45,13 @@ describe("좁은 PC의 입력 표", () => {
     const pc = (v: string) => { const n = /^var\((--[\w-]+)\)$/.exec(v)?.[1]; return px(n ? val(":root", n, PC) ?? v : v); };
     for (const r of rules.filter((x) => x.sel.some((s) => s.startsWith(".lines-tbl") || s === ".cols-lines")).flatMap((x) => x.decls)) if (r.p === "font-size" && r.v !== "inherit") expect(pc(r.v), r.v).toBeGreaterThanOrEqual(12);
   });
+  it("실행가 표의 대분류는 1200px 창(메뉴 펼침, 세로 막대를 뺀 표 상자 967px)과 옆으로 밀어 보는 상자에서 「PRODUCTION」이 낱말 가운데서 꺾이지 않는다", () => {
+    const cate = (ctx: string) => rules.filter((r) => r.sel.includes(".cols-lines .c-cate") && r.ctx === `@container list (${ctx})`).flatMap((r) => r.decls)[0].v;
+    const need = 77 + 28; // 글자(12px) + 화살표·칸 여백
+    const [, min, rate, less, max] = /^clamp\((\d+)px, (\d+)cqw - (\d+)px, (\d+)px\)$/.exec(cate("width > 0px"))!.map(Number);
+    expect(Math.min(Math.max(min, (967 * rate) / 100 - less), max)).toBeGreaterThanOrEqual(need);
+    expect(parseInt(cate("width < 940px"))).toBeGreaterThanOrEqual(need);
+  });
   it("실행가 표의 폭은 칸 이름(ListCols) 한 곳에서만 정한다: 적는 칸·td 에 최소 폭을 따로 두지 않는다", () => {
     expect(val(".lines-tbl input.cell.in", "min-width")).toBe("0");
     const own = rules.filter((r) => r.sel.some((s) => /^\.lines-tbl (input|select|td)/.test(s)) && r.decls.some((d) => d.p === "min-width" && d.v !== "0"));
@@ -56,19 +64,21 @@ describe("좁은 PC의 입력 표", () => {
     expect(val(".lines-tbl .adjust-pick", "white-space")).toBe("nowrap");
   });
   it("위의 폭 규칙이 가리키는 상자·칸이 실제 실행가 표에 있다", () => {
-    const page = src("app/(app)/projects/[id]/lines/page.tsx"), cells = src("components/LineCells.tsx");
+    const page = src("app/(app)/projects/[id]/lines/page.tsx"), cells = src("components/EntryCells.tsx"), row = src("components/LineCells.tsx");
     expect(page.match(/lines-tbl/g)).toHaveLength(1);
     const table = /<div className="tbl-wrap tbl-cyan m-cards lines-tbl">\s*<table className="cols-lines">([\s\S]*?)<\/table>/.exec(page)![1];
     for (const x of ['<ListCols of="lines" />', "<LineCells", "<LineMove", "pick-cell", 'className="row-actions"', 'type="checkbox"']) expect(table, x).toContain(x);
-    expect(cells.match(/<td className="pick"/g)!.length).toBeGreaterThanOrEqual(2);
+    expect(cells.match(/<td className=\{wide\}/g)).toHaveLength(2);
+    expect(cells).toContain('const wide = full ? "pick" : "pick m-full";');
     expect(cells.match(/<td className="few( day)?"/g)).toHaveLength(2);
-    for (const x of ['className="row-actions"', 'className="adjust-remark"', 'name="l_company"']) expect(cells, x).toContain(x);
+    for (const x of ['className="adjust-remark"', "name={`${pre}company`}"]) expect(cells, x).toContain(x);
+    for (const x of ['className="row-actions"', 'pre="l_"']) expect(row, x).toContain(x);
     expect(src("components/LineOrder.tsx")).toContain("line-move");
   });
   it("휴대폰 카드로 바뀌는 표의 칸은 모두 이름(data-l)이 있다: 새 줄·고치는 줄·읽는 줄이 같은 이름을 쓴다", () => {
     const names = (f: string) => [...src(f).matchAll(/<td[^>]*data-l="([^"]+)"/g)].map((m) => m[1]);
     const want = ["대분류", "소분류", "단가", "수량", "일", "견적가", "실행가", "매출이익", "업체명", "비고"];
-    for (const f of ["components/LineCells.tsx", "components/NewLineRows.tsx", "app/(app)/projects/[id]/lines/page.tsx"]) expect(names(f).slice(0, 10), f).toEqual(want);
+    for (const f of ["components/EntryCells.tsx", "app/(app)/projects/[id]/lines/page.tsx"]) expect(names(f).slice(0, 10), f).toEqual(want);
   });
   it("가장 좁은 PC 폭에서는 업체 칸을 줄여 페이먼트 목록이 옆으로 밀리지 않는다", () => {
     const w = px(val(":root", "--co-w", `@media screen and (min-width: ${BREAKPOINTS.phoneMax + 1}px) and (max-width: ${BREAKPOINTS.tightPcMax}px)`));
@@ -140,7 +150,7 @@ describe("떠 있는 안내", () => {
 
 describe("실행가 등록 화면을 인쇄하면 모든 칸이 글자로 나온다(결정 2026-12-29 화면-1)", () => {
   // 적는 칸은 브라우저가 정한 폭(약 150px)을 차지해 표가 종이보다 세 배 넓어졌다: 종이에는 칸 대신 그 값을 글자로 찍는다
-  const line = { form: "bulk", pro: 1, num: 7, row: "1번째", ver: "v", cate1: 3, cate1Name: "무대", cate2Name: "트러스 설치", price: 1234567, qty: 2, days: 3, execute: 7654321, company: "가나업체", remark: "비고 글", adjust: false, canAdjust: true, out: false };
+  const line = { form: "bulk", pro: 1, num: 7, row: "1번째", ver: "v", cate1: 3, cate1Name: "무대", cate2Name: "트러스 설치", price: 1234567, qty: 2, days: 3, execute: 7654321, expect: 7407402, company: "가나업체", remark: "비고 글", adjust: false, canAdjust: true, out: false };
   const printed = (html: string) => [...html.matchAll(/<span class="printonly[^"]*">([^<]*)<\/span>/g)].map((m) => m[1]);
   const cells = (o: object = {}) => renderToStaticMarkup(createElement(Cates.Provider, { value: { c1: [{ cate_num: 3, cate_title: "무대" }], c2: [] } }, createElement("table", null, createElement("tbody", null, createElement("tr", null, createElement(LineCells, { ...line, ...o }))))));
   it("고치는 항목: 적는 칸마다 같은 값의 인쇄용 글자가 있다", () => {
