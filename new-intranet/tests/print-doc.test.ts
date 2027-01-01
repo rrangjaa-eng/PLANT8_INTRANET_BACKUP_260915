@@ -310,7 +310,7 @@ describe("대조표 0건 출력", () => {
     const off = renderToStaticMarkup(createElement(PrintButton, { label: "출력", off: "없음" }));
     expect(off).toBe('<button type="button" class="btn noprint" disabled="">출력</button>');
     expect(renderToStaticMarkup(createElement(PrintButton, { label: "출력" }))).not.toMatch(/disabled/);
-    expect(ledger).toMatch(/<PrintButton label="출력" off=\{lines\.length \? undefined : /);
+    expect(ledger).toMatch(/<PrintButton label="출력" off=\{printLines\.length \? undefined : /);
   });
 });
 

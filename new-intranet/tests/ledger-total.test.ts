@@ -51,9 +51,12 @@ describe("ledgerTotals: 합계 = 줄 합", () => {
 
 describe("화면 표와 A4 출력이 같은 합계 줄을 쓴다", () => {
   const page = fs.readFileSync(path.join(__dirname, "../src/app/(app)/ledger/page.tsx"), "utf8");
-  it("합계는 ledgerTotals 한 번, 합계 줄 부품은 두 표에", () => {
+  it("합계 계산은 한 곳, 합계 줄 부품은 두 표에. 출력은 회계 원장 금액을 입력한 줄만", () => {
     expect(page.match(/ledgerTotals\(/g)?.length).toBe(1);
     expect(page.match(/<TotalRow /g)?.length).toBe(2);
+    expect(page).toContain("const printLines = all.filter((l) => l.r.entered);");
+    expect(page).toContain("{printLines.map((l) => (");
+    expect(page).toContain("<TotalRow t={totalOf(printLines)} print />");
     // 뺀 건수 옆에 뺀 금액도 적는다
     expect(page).toContain("`비용 빈 칸 ${t.costBlank}건(${won(t.costBlankSys)}원)`");
     expect(page).toContain("`매출 빈 칸 ${t.salesBlank}건(${won(t.salesBlankSys)}원)`");

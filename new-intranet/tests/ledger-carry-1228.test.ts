@@ -33,7 +33,7 @@ import { editAmount, readAmount, tidyAmount } from "@/lib/money";
 import { newOnceToken } from "@/lib/onceToken";
 import { RESTORE_LOST_MARK } from "@/lib/restoreHold";
 import { carriedBy, carryStartYear, getCarry, listCarry } from "@/lib/repo/carry";
-import { getLedger, ledgerSig, saveLedger } from "@/lib/repo/ledger";
+import { getLedger, LEDGER_NEW, ledgerSig, saveLedger } from "@/lib/repo/ledger";
 import type { Member } from "@/lib/roles";
 import { readSettingsNow, settingsVer } from "@/lib/settings";
 import { SECTION_KEYS } from "@/lib/settingsRules";
@@ -167,12 +167,64 @@ describe("회계 원장 대조표 (로컬 DB)", () => {
     expect(Number((await getLedger(2026, c))?.sales)).toBe(100);
     await saveLedger(2026, b, v(100), second);
     await saveLedger(2026, a, v(100), second);
+    // 다른 해 프로젝트는 금액을 삭제하면 줄이 없어지므로 되채울 칸이 없다
+    await exec("UPDATE fone_project SET project_edate = '2025-05-01' WHERE pro_num = ?", [b]);
     await exec("DELETE FROM app_ledger WHERE pro_num = ?", [b]);
     const gone = await call(first, saveLedgerAll, send);
     expect(gone.error).toContain("나행사");
     expect(gone.error).toContain("저장되지 않습니다");
     expect(gone.error).not.toContain("가행사");
     expect(Number((await getLedger(2026, a))?.sales)).toBe(100);
+    // 그 해 프로젝트는 금액을 삭제해도 빈 줄로 남으므로 입력한 것을 되채우고 다시 확인하게 한다
+    await exec("UPDATE fone_project SET project_edate = '2026-05-01' WHERE pro_num = ?", [b]);
+    const blank = await call(first, saveLedgerAll, send);
+    expect(blank.error).toContain("나행사");
+    expect(blank.error).not.toContain("저장되지 않습니다");
+    expect(await getLedger(2026, b)).toBeUndefined();
+  });
+
+  it("그 해 프로젝트의 빈 줄을 한 번에 저장하고, 그대로 둔 빈 줄은 건너뛴다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const c = await project("다행사");
+    const blank = (n: number) => form(n, "", LEDGER_NEW);
+    const send = { year: 2026, pro: [a, b, c].map(String), ...form(a, "100", LEDGER_NEW), ...blank(b), ...form(c, "", LEDGER_NEW), [`cost_${c}`]: "70" };
+    expect((await call(first, saveLedgerAll, send)).msg).toBe("저장했습니다. (바뀐 프로젝트 2건)");
+    expect(await getLedger(2026, a)).toMatchObject({ sales: 100, cost: null });
+    expect(await getLedger(2026, b)).toBeUndefined();
+    expect(await getLedger(2026, c)).toMatchObject({ sales: null, cost: 70 });
+    // 빈 줄뿐이면 바뀐 것이 없다
+    expect((await call(first, saveLedgerAll, { year: 2026, pro: [String(b)], ...blank(b) })).msg).toBe("바뀐 내용이 없습니다.");
+    // 메모만 있거나 지문이 빠졌거나, 입력했던 줄을 비운 것은 행사명으로 알리고 멈춘다
+    const memo = await call(first, saveLedgerAll, { year: 2026, pro: [String(b)], ...blank(b), [`memo_${b}`]: "메모" });
+    expect(memo.error).toContain("나행사");
+    expect(memo.error).toContain("매출이나 비용을 입력해 주세요");
+    expect((await call(first, saveLedgerAll, { year: 2026, pro: [String(b)], ...form(b, "5", "") })).error).toContain("화면 정보가 누락");
+    expect((await call(first, saveLedgerAll, { year: 2026, pro: [String(a)], ...form(a, "", ledgerSig(v(100))) })).error).toContain("매출이나 비용을 입력해 주세요");
+    expect((await call(first, saveLedgerAll, { year: 2026, pro: [String(b)], ...form(b, "글자", LEDGER_NEW) })).error).toContain("나행사」 회계 원장 매출");
+    expect(await getLedger(2026, b)).toBeUndefined();
+    // 그사이 다른 사람이 먼저 입력한 줄은 덮지 않는다
+    await saveLedger(2026, b, v(7), second);
+    const late = await call(first, saveLedgerAll, { year: 2026, pro: [String(b)], ...form(b, "9", LEDGER_NEW) });
+    expect(late.error).toContain("나행사");
+    expect(Number((await getLedger(2026, b))?.sales)).toBe(7);
+  });
+
+  it("금액을 삭제하면 그 해 프로젝트는 금액만, 다른 해 프로젝트는 대조표에서 빠졌다고 알린다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await saveLedger(2026, a, v(100), first);
+    await saveLedger(2027, a, v(100), first);
+    const was = ledgerSig(v(100));
+    expect((await call(first, removeLedger, { year: 2026, pro_num: a, was })).msg).toBe("회계 원장 금액을 삭제했습니다. 프로젝트 기록은 그대로입니다.");
+    expect((await call(first, removeLedger, { year: 2027, pro_num: a, was })).msg).toBe("대조표에서 제외했습니다. 프로젝트 기록은 그대로입니다.");
+    expect([await getLedger(2026, a), await getLedger(2027, a)]).toEqual([undefined, undefined]);
+  });
+
+  it("「미입력만」 보기: 그 해 프로젝트 가운데 매출이나 비용이 빈 줄", () => {
+    const s = read("src/app/(app)/ledger/page.tsx");
+    expect(s).toContain("const todo = (l: Line) => l.c.own && (l.r.sales === null || l.r.cost === null);");
+    expect(s).toMatch(/type="checkbox" name="blank" value="1" defaultChecked=\{!!blank\}/);
+    expect(s).toContain("const view = { year, search, blank, ...sortParams(sort) };");
+    expect(s).not.toContain("입력한 프로젝트만 표시됩니다");
   });
 
   it("추가한 뒤 찾기를 연 채 돌아오고, 늦은 추가·제외는 제 사정에 맞게 알린다", async (ctx) => {

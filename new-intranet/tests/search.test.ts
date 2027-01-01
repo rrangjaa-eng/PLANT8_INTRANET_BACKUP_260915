@@ -14,6 +14,7 @@ import { listProjects } from "@/lib/repo/projects";
 import { cardWriterOptions, listCardUses } from "@/lib/repo/cards";
 import { countPartners, listPartners } from "@/lib/repo/masters";
 import { findForLedger, LEDGER_FIND_MAX } from "@/lib/repo/ledger";
+import { yearSql } from "@/lib/repo/extraTables";
 
 const admin: Member = { neo_no: 0, neo_id: "__t_admin", neo_name: "테스트관리", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1, neo_mail: null };
 
@@ -186,7 +187,8 @@ describe("실제 목록에서", () => {
   });
   it("회계 원장: 넣을 프로젝트 찾기는 더 있는지 알 수 있게 한 건 더 돌려준다", async (ctx) => {
     if (!up) return ctx.skip();
-    const all = await n("SELECT COUNT(*) n FROM fone_project");
+    // 1999년 프로젝트는 대조표에 이미 나오므로 찾기에는 나머지만 나온다
+    const all = await n(`SELECT COUNT(*) n FROM fone_project p WHERE COALESCE(${yearSql("p.")}, 0) <> 1999`);
     const found = await findForLedger(1999, "");
     expect(found.length).toBe(Math.min(all, LEDGER_FIND_MAX + 1));
   });

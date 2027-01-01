@@ -208,7 +208,7 @@ describe("회계 원장 대조표: 프로젝트를 잠근 뒤의 모습으로 �
     const title = async () => (await one<{ title: string }>("SELECT title FROM app_audit_log WHERE pro_num = ? ORDER BY id DESC LIMIT 1", [pro]))?.title;
     expect(await title()).toBe(`${P} 새이름`);
     const now = ledgerSig(await getLedger(2026, pro));
-    expect((await call(first, removeLedger, { year: 2026, pro_num: pro, was: now })).msg).toContain("제외했습니다");
+    expect((await call(first, removeLedger, { year: 2026, pro_num: pro, was: now })).msg).toContain("삭제했습니다");
     expect(await title()).toBe(`${P} 새이름`);
     expect(await getLedger(2026, pro)).toBeUndefined();
   });

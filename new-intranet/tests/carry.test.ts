@@ -244,15 +244,22 @@ describe("이월·대조표·지급예정일 저장 (로컬 DB)", () => {
     await expect(withCarry(999999999, async () => 1)).rejects.toThrow(/삭제된 프로젝트/);
   });
 
-  it("대조표는 적은 프로젝트만 나오고, 찾기에서는 이미 적은 것이 빠진다", async (ctx) => {
+  it("대조표는 그 해 프로젝트를 모두 내고(입력 전에는 빈 줄), 찾기에는 다른 연도 프로젝트만 나온다", async (ctx) => {
     if (!up || !pro) return ctx.skip();
-    expect((await listLedger(2026, TAG)).length).toBe(0);
-    expect((await findForLedger(2026, TAG)).some((r) => r.pro_num === pro)).toBe(true);
+    const at = async (y: number) => (await listLedger(y, TAG)).find((r) => r.pro_num === pro);
+    const found = async (y: number) => (await findForLedger(y, TAG)).some((r) => r.pro_num === pro);
+    expect(await at(2026)).toMatchObject({ entered: 0, sales: null, cost: null, memo: "" });
+    expect(await found(2026)).toBe(false);
     await saveLedger(2026, pro, { sales: 1500000, cost: null, memo: "" }, admin);
-    const row = (await listLedger(2026, TAG)).find((r) => r.pro_num === pro);
-    expect([Number(row?.sales), row?.cost]).toEqual([1500000, null]);
-    expect((await findForLedger(2026, TAG)).some((r) => r.pro_num === pro)).toBe(false);
-    expect((await listLedger(2027, TAG)).length).toBe(0); // 해마다 따로
+    const row = await at(2026);
+    expect([row?.entered, Number(row?.sales), row?.cost]).toEqual([1, 1500000, null]);
+    // 다른 해 대조표에는 추가했을 때만 나온다
+    expect(await at(2027)).toBeUndefined();
+    expect(await found(2027)).toBe(true);
+    await saveLedger(2027, pro, { sales: 1, cost: null, memo: "" }, admin);
+    expect((await at(2027))?.entered).toBe(1);
+    expect(await found(2027)).toBe(false);
+    await deleteLedger(2027, pro);
     await saveLedger(2026, pro, { sales: -200000, cost: 0, memo: "메모" }, admin);
     const v = await getLedger(2026, pro);
     expect([Number(v?.sales), Number(v?.cost), v?.memo]).toEqual([-200000, 0, "메모"]);
