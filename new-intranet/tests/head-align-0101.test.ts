@@ -7,14 +7,14 @@ const SRC = path.resolve(__dirname, "../src");
 type Side = "왼쪽" | "오른쪽" | "가운데";
 /** globals.css 의 표 정렬 규칙과 같은 차례. 가운데가 기본값 */
 const side = (tag: string, cls: string): Side => {
-  const has = new RegExp(`(^|[\\s"\`'])(${tag === "td" ? "l|wrap|co|why|row-actions" : "l|co"})(?=$|[\\s"\`'])`);
+  const has = new RegExp(`(^|[\\s"\`'])(${tag === "td" ? "l|wrap|co|why|row-actions|pick|memo" : "l|co"})(?=$|[\\s"\`'])`);
   return /(^|[\s"`'])n(?=$|[\s"`'])/.test(cls) ? "오른쪽" : has.test(cls) ? "왼쪽" : "가운데";
 };
 /** 화면 하나에서 「칸 이름 → 선 쪽」 */
 export function sides(src: string, tag: "td" | "th"): Map<string, Set<Side>> {
   const out = new Map<string, Set<Side>>();
   const add = (name: string, cls: string) => out.set(name, (out.get(name) ?? new Set()).add(side(tag, cls)));
-  if (tag === "td") for (const [, at] of src.matchAll(/<td\b([^>]*?data-l="[^"]+"[^>]*)/g)) add(/data-l="([^"]+)"/.exec(at)![1], /className=("[^"]*"|\{`[^`]*`\}|\{[^}]*\})/.exec(at)?.[1] ?? "");
+  if (tag === "td") for (const [, at] of src.matchAll(/<td\b([^>]*?data-l="[^"]+"[^>]*>(?:<span className="cell n\b)?)/g)) add(/data-l="([^"]+)"/.exec(at)![1], /<span/.test(at) ? "n" : /className=("[^"]*"|\{`[^`]*`\}|\{[^}]*\})/.exec(at)?.[1] ?? "");
   else for (const [, , at, name] of src.matchAll(/<(th|SortTh)\b([^>]*)>([^<{]+)</g)) add(name.trim(), /className=("[^"]*"|\{`[^`]*`\}|\{[^}]*\})/.exec(at)?.[1] ?? "");
   return out;
 }

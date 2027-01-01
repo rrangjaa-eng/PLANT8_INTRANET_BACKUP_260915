@@ -6,6 +6,7 @@ import { Flash } from "@/components/Flash";
 import { parseSort } from "@/lib/sort";
 import type { SortCtx } from "@/components/SortTh";
 import { RiseRows } from "@/components/RiseRows";
+import { HomeBand } from "@/components/HomeBand";
 import { SegTabs } from "@/components/SegTabs";
 import { LinkWait } from "@/components/LinkWait";
 import { awaitingCount } from "@/lib/repo/awaiting";
@@ -71,6 +72,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
       </div>
       <RiseRows />
       <Flash q={q} />
+      <HomeBand main={box.main} plans={box.plans} />
       {nothing && (
         <div className="panel inbox-empty">
           <p>결재할 건이 없습니다.</p>

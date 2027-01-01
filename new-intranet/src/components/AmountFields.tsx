@@ -16,6 +16,9 @@ const init = (v: number | null | undefined, blank = "") => (v === null || v === 
 /** 입력 칸 글자를 숫자로(읽을 수 없으면 0, 저장은 서버가 막는다). 조정 줄 자동 표시처럼 화면에서 부호만 볼 때 쓴다 */
 export const typed = (s: string, neg = false) => typedAmount(s, neg) || 0;
 
+/** 휴대폰 카드에서 좁게 두는 칸 */
+const FEW: Record<string, string | undefined> = { 수량: "few", 일수: "few day" };
+
 /**
  * 단가·수량·일수·실행가 입력과 견적가·차익 미리보기. 저장 때는 서버가 다시 계산한다.
  * row: 표 안 여러 줄 입력용(라벨 없이 칸만). 칸 이름은 「3번째 줄 단가」처럼 줄을 밝힌다. optional: 빈 줄을 허용
@@ -47,6 +50,6 @@ export function AmountFields(props: {
         ]
       : []),
   ];
-  if (props.row !== undefined) return <>{cells.map((c) => <td key={c.label}>{c.el}</td>)}</>;
+  if (props.row !== undefined) return <>{cells.map((c) => <td key={c.label} className={FEW[c.label]} data-l={c.label}>{c.el}</td>)}</>;
   return <>{cells.map((c) => <label key={c.label}>{c.label}{c.el}</label>)}</>;
 }

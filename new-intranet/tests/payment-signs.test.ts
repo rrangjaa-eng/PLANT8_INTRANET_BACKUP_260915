@@ -305,6 +305,44 @@ describe("한 화면은 한 때의 값만 보인다(점검 15·17·18·19)", () 
   });
 });
 
+describe("맨 위 지급 금액 띠", () => {
+  const ceo = { ...base, neo_id: "__s_ceo", neo_name: "표시대표", neo_team: "대표", neo_subteam: "대표", neo_manager: "ceo" } as Member;
+  /** 띠의 글자와 이동 링크. 링크가 가리키는 자리가 화면에 하나 있는지도 본다 */
+  const band = async (n: number, me: Member) => {
+    const h = await page(n, me), b = /<div class="sum-band noprint">[\s\S]*?<\/div>/.exec(h)![0];
+    const a = /<a class="btn primary" href="#([\w-]+)">([^<]*?) </.exec(b);
+    if (a) expect(h.match(new RegExp(` id="${a[1]}"`, "g"))).toHaveLength(1);
+    return { text: b.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim(), go: a ? `${a[2]} ${a[1]}` : "", saved: /<input(?=[^>]*name="pay_money")[^>]*value="([^"]*)"/.exec(h)![1] };
+  };
+  it("결재할 사람은 「결재」, 고칠 수 있는 등록자는 「증빙·저장」으로 가고, 보기만 하는 사람에게는 이동 단추가 없다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const n = await pay(co("띠"));
+    expect((await band(n, admin)).go).toBe("결재 pay-sign"); // 고칠 수도 있지만 결재가 먼저다
+    expect((await band(n, base)).go).toBe("증빙·저장 pay-files");
+    expect((await band(n, ceo)).go).toBe("증빙·저장 pay-files"); // 아직 대표 차례가 아니다
+    await exec("UPDATE QUOTATION_PAYMENT SET REQ_MANAGER = 'Y', REQ_ADMIN = 'Y' WHERE num = ?", [n]);
+    expect((await band(n, ceo)).go).toBe("결재 pay-sign");
+    for (const m of [admin, base]) expect((await band(n, m)).go).toBe(""); // 승인이 난 뒤의 등록자와 관리팀은 보기만 한다
+    await exec("UPDATE QUOTATION_PAYMENT SET REQ_CEO = 'Y' WHERE num = ?", [n]);
+    expect((await band(n, ceo)).go).toBe("");
+  });
+  it("금액은 저장된 지급 금액 그대로다: 실행가가 바뀌어 입력 칸이 다시 계산되어도 저장하기 전에는 바뀌지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const c = co("띠금액"), l = await line(c), n = await pay(c, { lines: [l], money: "1,234,567" });
+    const step = (v: string) => exec("UPDATE QUOTATION_PAYMENT SET REQ_MANAGER = ?, REQ_ADMIN = ? WHERE num = ?", [v, v, n]);
+    await step("Y");
+    const seen = await band(n, base);
+    expect([seen.text, seen.saved]).toEqual([`지급 금액 1,234,567 원 업체 ${c} 지급예정일 -`, "1,234,567"]);
+    await step("N");
+    await exec("INSERT INTO app_payment_amount (pay_num, supply, tax_amount, line_sum, updated_at, pay_money, tax) VALUES (?, 1234567, 0, 200, NOW(), '1,234,567', '없음')", [n]);
+    try {
+      await exec("UPDATE QUOTATION_LINE SET quo_execute = 900 WHERE num = ?", [l]);
+      const b = await band(n, base);
+      expect([b.text.slice(0, 15), b.saved]).toEqual(["지급 금액 1,234,567", "900"]);
+    } finally { await exec("DELETE FROM app_payment_amount WHERE pay_num = ?", [n]); }
+  });
+});
+
 describe("묶인 실행가 항목이 삭제된 페이먼트", () => {
   const lead = { ...base, neo_id: "__s_lead", neo_name: "표시팀장", neo_manager: T } as Member;
   const ceo = { ...base, neo_id: "__s_ceo", neo_name: "표시대표", neo_team: "대표", neo_subteam: "대표", neo_manager: "ceo" } as Member;

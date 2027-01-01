@@ -10,9 +10,9 @@ import { GoneOption } from "./GoneOption";
 import { PARTNER_LIST } from "./PartnerNames";
 import { hush, renameToast, tell, useRowAct } from "./RowToasts";
 import { useUnsavedRow } from "./unsavedRows";
-import { AdjustRemark, Cates, LineBoard, useFormBusy } from "./LineCells";
+import { AdjustRemark, Cates, LineBoard, PickBox, useFormBusy } from "./LineCells";
 import { BLANK, cate1Of, isAdjust, newLineTouched, tellRow, type Vals } from "@/lib/lineMerge";
-import { NEW_LINE_MAX as MAX } from "@/lib/rules";
+import { gainCls, NEW_LINE_MAX as MAX } from "@/lib/rules";
 import { CATE1_ETC as ETC1 } from "@/lib/cateRules";
 import { rowLabel, rowName } from "@/lib/form";
 import { newOnceToken as uuid } from "@/lib/onceToken";
@@ -194,30 +194,30 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone }: 
   const etc1 = v.c1 === ETC1;
   return (
     <tr ref={trRef} className="new-row" data-keep-own="" aria-busy={busy || undefined} inert={busy}>
-      <td className="c"><input type="hidden" form={f} name="n_once" value={kept.once} /></td>
-      <td className="pick">
-        <select className="cell in" form={f} name="n_cate1" value={v.c1} aria-label={rowLabel(row, "대분류")} onChange={(e) => setV((o) => ({ ...o, c1: Number(e.target.value), n1: e.target.selectedOptions[0]?.text, t1: "", t2: "" }))}>
+      <td className="m-hide"><input type="hidden" form={f} name="n_once" value={kept.once} /></td>
+      <td className="pick" data-l="대분류">
+        <PickBox name={cates.c1.find((c) => c.cate_num === v.c1)?.cate_title ?? cate1Of(v)}><select className="cell in" form={f} name="n_cate1" value={v.c1} aria-label={rowLabel(row, "대분류")} onChange={(e) => setV((o) => ({ ...o, c1: Number(e.target.value), n1: e.target.selectedOptions[0]?.text, t1: "", t2: "" }))}>
           <option value={0}>대분류 선택</option>
           {v.c1 > 0 && <GoneOption value={v.c1} list={cates.c1.map((c) => c.cate_num)} name={cate1Of(v)} />}
           {cates.c1.map((c) => <option key={c.cate_num} value={c.cate_num}>{c.cate_title}</option>)}
-        </select>
+        </select></PickBox>
         {etc1 ? (
           <input key="t" className="cell in" form={f} name="n_cate1_text" value={v.t1} onChange={text("t1")} maxLength={45} placeholder="대분류 이름" aria-label={rowLabel(row, "대분류 이름")} />
         ) : (
           <input key="h" type="hidden" form={f} name="n_cate1_text" value="" />
         )}
       </td>
-      <td className="pick">
-        <input className="cell in" form={f} name="n_cate2_text" value={v.t2} onChange={text("t2")} data-list={etc1 || !v.c1 ? undefined : `sub-${v.c1}`} maxLength={200} placeholder="소분류" title={v.t2 || "목록에서 선택하거나 이름을 직접 입력합니다"} aria-label={rowLabel(row, "소분류")} />
+      <td className="pick" data-l="소분류">
+        <PickBox name={v.t2}><input className="cell in" form={f} name="n_cate2_text" value={v.t2} onChange={text("t2")} data-list={etc1 || !v.c1 ? undefined : `sub-${v.c1}`} maxLength={200} placeholder="소분류" title={v.t2 || "목록에서 선택하거나 이름을 직접 입력합니다"} aria-label={rowLabel(row, "소분류")} /></PickBox>
       </td>
-      <td><AmountInput className="cell n in" form={f} name="n_price" value={v.price} onValue={set("price")} neg aria-label={rowLabel(row, "단가")} /></td>
-      <td className="few"><AmountInput className="cell n in" form={f} name="n_qty" value={v.qty} onValue={set("qty")} aria-label={rowLabel(row, "수량")} /></td>
-      <td className="few"><AmountInput className="cell n in" form={f} name="n_days" value={v.days} onValue={set("days")} aria-label={rowLabel(row, "일수")} /></td>
-      <td><span className="cell n calc">{fmtAmount(expect)}</span></td>
-      <td><AmountInput className="cell n in" form={f} name="n_execute" value={v.exe} onValue={set("exe")} neg aria-label={rowLabel(row, "실행가")} /></td>
-      <td><span className="cell n calc">{fmtAmount(benefit)}</span></td>
-      <td><input className="cell in" form={f} name="n_company" value={v.company} onChange={text("company")} data-list={PARTNER_LIST} maxLength={500} aria-label={rowLabel(row, "업체명")} /></td>
-      <td>
+      <td data-l="단가"><AmountInput className="cell n in" form={f} name="n_price" value={v.price} onValue={set("price")} neg aria-label={rowLabel(row, "단가")} /></td>
+      <td className="few" data-l="수량"><AmountInput className="cell n in" form={f} name="n_qty" value={v.qty} onValue={set("qty")} aria-label={rowLabel(row, "수량")} /></td>
+      <td className="few day" data-l="일"><AmountInput className="cell n in" form={f} name="n_days" value={v.days} onValue={set("days")} aria-label={rowLabel(row, "일수")} /></td>
+      <td data-l="견적가"><span className="cell n calc">{fmtAmount(expect)}</span></td>
+      <td className="exe" data-l="실행가"><AmountInput className="cell n in" form={f} name="n_execute" value={v.exe} onValue={set("exe")} neg aria-label={rowLabel(row, "실행가")} /></td>
+      <td className={gainCls(expect, expect - benefit)} data-l="매출이익"><span className="cell n calc">{fmtAmount(benefit)}</span></td>
+      <td className="co" title={v.company || undefined} data-l="업체명"><input className="cell in" form={f} name="n_company" value={v.company} onChange={text("company")} data-list={PARTNER_LIST} maxLength={500} aria-label={rowLabel(row, "업체명")} /></td>
+      <td className="memo" data-l="비고">
         <AdjustRemark form={f} prefix="n" label={row} remark={v.remark} onRemark={set("remark")} adj={v.adj} onAdj={(b) => setV((o) => ({ ...o, adj: b }))}
           negative={isAdjust({ ...v, adj: false })} fixed={adjustOnly && !!kept.fixed} />
       </td>

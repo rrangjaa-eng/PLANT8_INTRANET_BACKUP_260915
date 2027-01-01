@@ -120,14 +120,14 @@ describe("저장을 마쳤다는 DB 의 답이 끊겼을 때", () => {
       await firstTime(form(t));
       const msg = await tx(async (c) => {
         await exec(`INSERT INTO ${HIT} (token) VALUES (?)`, [t], c);
-        return keepResult("다른 전송이 저장", undefined, 42);
+        return keepResult("다른 전송이 저장");
       });
-      return { ok: true, msg, num: 42 };
+      return { ok: true, msg };
     });
     const r = await cut(t, false, true, other);
-    expect(r).toMatchObject({ ok: true, settled: true, num: 42, msg: expect.stringContaining("첫 저장 결과: 다른 전송이 저장") });
+    expect(r).toMatchObject({ ok: true, settled: true, msg: expect.stringContaining("첫 저장 결과: 다른 전송이 저장") });
     // 저장된 쪽이 적은 결과를 되돌려진 쪽이 덮지 않는다
-    expect(await one("SELECT made_msg, made_ref FROM app_submit_token WHERE token = ?", [t])).toEqual({ made_msg: "다른 전송이 저장", made_ref: "42" });
+    expect(await one("SELECT made_msg FROM app_submit_token WHERE token = ?", [t])).toEqual({ made_msg: "다른 전송이 저장" });
     expect(await hits(t)).toBe(1);
   });
   it("확인할 표가 없는 저장은 저장 안 됐다고 단정하지 않는다", async (ctx) => {
@@ -155,12 +155,12 @@ describe("답이 끊긴 뒤 다시 보내기: 첫 전송이 어떻게 됐든, �
         await exec(`INSERT INTO ${HIT} (token) VALUES (?)`, [t], c);
         await o.gate;
         if (o.undo) throw boom("ECONNRESET");
-        return keepResult("복사했습니다.", undefined, 7);
+        return keepResult("복사했습니다.");
       });
-      return { ok: true, msg, num: 7 };
+      return { ok: true, msg };
     });
   };
-  /** 화면(useAsk·LineCopy)이 하는 일: 표를 받아 보내고, 답이 오면 알린다 */
+  /** 화면(useAsk)이 하는 일: 표를 받아 보내고, 답이 오면 알린다 */
   const click = async (o: How = {}) => {
     const t = sendToken(KIND, { name: o.name ?? "가" });
     made.push(t);
@@ -202,8 +202,8 @@ describe("답이 끊긴 뒤 다시 보내기: 첫 전송이 어떻게 됐든, �
     expect(t2).toBe(t);
     const saved = first !== "되돌려짐";
     if (again === "수정한 내용" && saved) expect(r).toMatchObject({ ok: false, settled: true, changed: true, msg: expect.stringContaining("두 번 등록되지 않게") });
-    else if (again === "같은 내용" || again === "수정한 내용") expect(r).toMatchObject({ ok: true, settled: true, num: 7 });
-    else if (again === "거절" && first === "저장됨") expect(r).toMatchObject({ ok: true, settled: true, num: 7 }); // 이미 저장됐으면 검사보다 먼저 안다
+    else if (again === "같은 내용" || again === "수정한 내용") expect(r).toMatchObject({ ok: true, settled: true, msg: expect.stringContaining("복사했습니다.") });
+    else if (again === "거절" && first === "저장됨") expect(r).toMatchObject({ ok: true, settled: true, msg: expect.stringContaining("복사했습니다.") }); // 이미 저장됐으면 검사보다 먼저 안다
     else {
       if (again === "로그인") expect(r).toBeNull();
       else expect(r!.ok).toBe(false);
@@ -214,7 +214,7 @@ describe("답이 끊긴 뒤 다시 보내기: 첫 전송이 어떻게 됐든, �
       // 한 번 더 누른다: 같은 표라 둘이 되지 않는다
       const last = await click();
       expect(last.t).toBe(t);
-      expect(last.r).toMatchObject({ ok: true, settled: true, num: 7 });
+      expect(last.r).toMatchObject({ ok: true, settled: true, msg: expect.stringContaining("복사했습니다.") });
     }
     await sent;
     expect(await hits(t)).toBe(1);
@@ -230,7 +230,7 @@ describe("답이 끊긴 뒤 다시 보내기: 첫 전송이 어떻게 됐든, �
     });
     expect(r).toMatchObject({ ok: false, msg: expect.stringMatching(/서버 연결이 잠깐 끊겼습니다/) });
     expect(r.settled).toBeUndefined();
-    expect(await send(t)).toMatchObject({ ok: true, settled: true, num: 7 });
+    expect(await send(t)).toMatchObject({ ok: true, settled: true, msg: expect.stringContaining("복사했습니다.") });
   });
 });
 
@@ -593,7 +593,7 @@ describe("두 번 눌림 방지 표를 받는 동작", () => {
     const files = walk(path.resolve(__dirname, "../src"));
     const need = files.filter((f) => /ctions\.ts$/.test(f)).flatMap((f) =>
       fs.readFileSync(f, "utf8").split(/^export async function /m).slice(1).filter((x) => /firstTime\(fd[,)]/.test(x)).map((x) => x.match(/^\w+/)![0]));
-    expect(need).toEqual(expect.arrayContaining(["saveLinesBulk", "copyLine"]));
+    expect(need).toEqual(expect.arrayContaining(["saveLinesBulk", "copyProjectAction"]));
     // 물음 창으로 부르는 동작의 표는 useAsk 가 붙인다
     expect(fs.readFileSync(path.resolve(__dirname, "../src/components/useAsk.ts"), "utf8")).toContain('fd.set("_once", once);');
     // 만들기와 고치기를 함께 하는 동작을 고치기로만 부르는 폼(고칠 번호를 보낸다)

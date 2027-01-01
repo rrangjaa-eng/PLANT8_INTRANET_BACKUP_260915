@@ -108,7 +108,7 @@ describe("연차와 합친 뒤 검토에서 고친 공통 모양", () => {
     expect(walk(SRC).filter((f) => /<th\b[^>]*(\/>|><\/th>)/.test(fs.readFileSync(f, "utf8")))).toEqual([]);
   });
   it("경로 줄은 자리가 모자라면 단추가 아니라 경로 글이 줄바꿈된다", () => {
-    expect(all(".crumbbar > .btn", "flex")).toEqual(["none"]);
+    expect(all(".crumbbar > .btn", "flex")).toEqual(["none", "1 1 0"]); // 휴대폰은 경로가 한 줄을 다 쓰고 단추가 그 아래에 나란히
     expect(all(".crumbbar > :first-child", "min-width")).toEqual(["0"]);
   });
   it("상세 화면의 값은 PC에서도 긴 글이 칸을 넘지 않는다", () => expect(all(".meta dd", "overflow-wrap")).toEqual(["anywhere"]));

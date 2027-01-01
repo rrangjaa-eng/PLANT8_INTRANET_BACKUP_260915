@@ -130,7 +130,7 @@ describe("색 조합: 먹색과 초록(사용자 결정 27-01-01, 12-29 파랑 B
       ["--go-fg", "--go"], ["--go-fg", "--go-over"], ["--no-fg", "--no"], ["--on-fill", "--no-over"], ["--on-fill", "--note"], ["--note-tag-fg", "--note-tag"], ["--total-fg", "--total"], ["--act", "--surface"], ["--muted", "--soft"],
       ["--title", "--surface"], ["--stamp", "--surface"], ["--muted", "--bg"], ["--off-fg", "--off-bg"], ["--on-fill", "--act"], ["--on-fill", "--count"], ["--act-dark", "--act-soft"],
       ["--warn", "--surface"], ["--warn", "--tag"], ["--warn", "--done-row"], ["--fg", "--warn-soft"], ["--clash-line", "--surface"], ["--ink", "--clash"], ["--note-bad", "--bg"],
-      ["--ok-text", "--done-row"], ["--ok-text", "--ok-soft"], ["--bad-text", "--done-row"], ["--bad-text", "--bad-soft"], ["--bad-text", "--total"], ["--ok-text", "--total"], ["--bad-text", "--bg"], ["--muted", "--done-row"],
+      ["--done-text", "--surface"], ["--done-text", "--done-row"], ["--done-text", "--bad-soft"], ["--label", "--surface"], ["--label", "--total"], ["--ok-text", "--done-row"], ["--ok-text", "--ok-soft"], ["--bad-text", "--done-row"], ["--bad-text", "--bad-soft"], ["--bad-text", "--total"], ["--ok-text", "--total"], ["--bad-text", "--bg"], ["--muted", "--done-row"],
       ["--on-fill", "--act-dark"], ["--clash-line", "--pick-soft"], ["--warn", "--pick"], ["--ok-text", "--pick"], ["--bad-text", "--pick"], ["--muted", "--pick"], ["--fg", "--bad-soft"], ["--muted", "--bad-soft"], ["--ok-text", "--bad-soft"]];
     expect(pairs.filter(([f, b]) => ratio(f, b) < 4.5)).toEqual([]);
   });
@@ -159,6 +159,14 @@ describe("색 조합: 먹색과 초록(사용자 결정 27-01-01, 12-29 파랑 B
   });
   it("주의 글자는 갈색이 아니다(파랑이 빨강보다 적지 않다)", () => {
     for (const n of ["--warn", "--tag", "--note-bad", "--muted"]) { const [r, , b] = rgb(n); expect(b, n).toBeGreaterThanOrEqual(r); }
+  });
+  it("끝난 「승인」 글자는 어디서나 회색 이름값 하나이고, 초록은 누를 수 있는 「승인」 단추만 쓴다", () => {
+    const [r, g, b] = rgb("--done-text");
+    expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThan(12);
+    const tint = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, sel, d]) => /\.chip[^{]*\.(yes|ok)\b|\.pay[\w.]*\.ok\b/.test(sel) && /(?<![-\w])color:/.test(d));
+    expect(tint.length).toBe(2);
+    for (const [, sel, d] of tint) expect(d, sel).toContain("color: var(--done-text)");
+    expect(css).toMatch(/\.chip:is\(\.yes, \.ok\) \{ font-weight: 500; \}/);
   });
   it("정한 색이 실제 자리에 이어져 있다", () => {
     expect(css).toMatch(/\.source-note\.bad \{ color: var\(--note-bad\)/);

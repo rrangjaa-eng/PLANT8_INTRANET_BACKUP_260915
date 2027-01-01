@@ -6,6 +6,7 @@ import { getSettings } from "@/lib/settings";
 import { snapshot } from "@/lib/db";
 import { DATE_RANGE, kstTodayIso, showDate, yearOfDate } from "@/lib/dates";
 import { idOf } from "@/lib/form";
+import { listCode } from "@/lib/projectCode";
 import { holidaysOf, weekday } from "@/lib/holidays";
 import { CAL_LANES, CAL_VIEWS, calKinds, calMove, calQuery, calShow, clockHours, editsEvent, hiddenOn, onClock, placeDay, placeWeek, teamsShown, teamTone, timeOnDay, WEEK_LANES, weekOf, weeksOf, withNeed, ymOf, type CalView } from "@/lib/calendarRules";
 import { CAL_PATH, calVer, eventProjects, getCalProject, getEvent, linkedProject, listCalendar, memberVer, noEvent, PRO_GONE, type CalEvent, type CalItem, type CalProject } from "@/lib/repo/calendar";
@@ -33,7 +34,7 @@ type ProWinData = { p: CalProject; picks: Awaited<ReturnType<typeof memberPicks>
  * 창은 주소로 연다: &add=1 추가, &open=번호 일정 보기·수정, &pro=번호 행사 보기와 참여 직원. 볼 수 없는 것의 번호면 없는 것과 같다.
  */
 export async function CalendarTab({ me, q }: { me: Member; q: Record<string, string> }) {
-  const { leaveOn, teams } = await getSettings();
+  const { teams } = await getSettings();
   const today = kstTodayIso(), show = calShow(q, today), { view } = show, ym = ymOf(show.day);
   const weeks = view === "month" ? weeksOf(ym) : [view === "week" ? weekOf(show.day) : [show.day]], shown = weeks.flat();
   const to = (v: CalView, d: string) => CAL_PATH + calQuery(v, d);
@@ -67,13 +68,19 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
   const first = (e: CalItem) => (e.start < `${ym}-01` ? `${ym}-01` : e.start);
   const days = shown.filter((d) => view !== "month" || d.startsWith(ym)).map((d) => ({ d, o: offOf(d), has: view === "month" ? onDay(d).filter((e) => first(e) === d) : onDay(d) })).filter((x) => view !== "month" || x.has.length || x.o.name || x.o.own.length || x.d === today);
   const step = CAL_STEP[view], dayName = (d: string) => `${md(d)} 일정 전부 보기`;
-  /** 막대 하나. 다음 주로 이어지는 막대에는 시작 시간을 다시 적지 않는다 */
+  /** 막대 하나(한 줄): 시간·번호·행사명·팀. 번호는 줄어들지 않게 이름에서 떼어 둔다. 다음 주로 이어지는 막대에는 시작 시간을 다시 적지 않는다. 연차는 이름이 곧 사람이라 팀을 적지 않는다(도움말에는 있다) */
   const bar = (e: CalItem, first: string, at: { className: string; style: CSSProperties }) => {
-    const t = e.kind === "공지" ? "공지" : first === e.start ? e.time.slice(0, 5) : "", go = href(e);
-    const body = <>{t && <span className="t">{t}</span>}<span className="nm">{e.title}</span>{e.team && <span className="tm">{e.team}</span>}<span className="sr">{spanOf(e)}{stateOf(e) && ` ${stateOf(e)}`}</span></>;
+    const t = e.kind === "공지" ? "공지" : first === e.start ? e.time.slice(0, 5) : "", go = href(e), { code, rest } = isLeave(e) ? { code: "", rest: e.title } : listCode(e.title);
+    const body = <>{t && <span className="t">{t}</span>}{code && <span className="no">[{code}] </span>}<span className="nm">{rest}</span>{e.team && !isLeave(e) && <span className="tm">{e.team}</span>}<span className="sr">{spanOf(e)}{stateOf(e) && ` ${stateOf(e)}`}</span></>;
     const p = { ...at, className: `cal-ev ${tint(e)} ${at.className}`, title: [e.title, spanOf(e), ...(e.start === e.end ? [e.time] : [timeOnDay(e, e.start), timeOnDay(e, e.end)]), e.team, stateOf(e)].filter(Boolean).join(" · ") };
     return go ? <Link key={e.key} {...p} href={go} scroll={isLeave(e)}>{body}</Link> : <div key={e.key} {...p}>{body}</div>;
   };
+  const marks = legendOf(teams, list), key = (cls = "cal-key") => (
+    <span className={cls}>
+      {marks.teams.length > 0 && <span className="teams">{marks.teams.map(([c, name]) => <span key={name}><i className={c} />{name}</span>)}</span>}
+      {marks.kinds.map(([c, name]) => <span key={c}><i className={c} />{name}</span>)}
+    </span>
+  );
   const offs = (o: ReturnType<typeof offOf>) => <>
     {o.name && <span className="h" title={o.name}>{o.name}</span>}
     {o.own.map((x) => <Link key={x.key} className="h" href={`${base}&open=${x.open}`} title={x.title} scroll={false}>{x.title}</Link>)}
@@ -89,11 +96,7 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
         <nav className="cal-view" aria-label="캘린더 보기">
           {(Object.keys(CAL_VIEWS) as CalView[]).map((v) => <Link key={v} className="btn" href={to(v, show.day)} aria-current={v === view ? "true" : undefined} scroll={false}>{CAL_VIEWS[v]}<LinkWait /></Link>)}
         </nav>
-        <span className="cal-key">
-          {isMgmt(me) ? <span className="teams">{teamsShown(teams, list.map((e) => e.hue)).map((t) => <span key={t}><i className={`cal-pro cal-team cal-t${teamTone(teams, t)}`} />{t}</span>)}</span> : <span><i className="cal-pro" />행사</span>}<span><i className="cal-add" />추가 일정</span><span><i className="cal-note" />공지</span>
-          {!isMgmt(me) && <span><i className="cal-dim" />다른 팀</span>}
-          {leaveOn && <><span><i className="cal-leave" />연차·휴가</span><span><i className="cal-home" />재택</span></>}
-        </span>
+        {key()}
         <Link className="btn primary" href={`${base}&add=1`} scroll={false}>일정 추가<LinkWait /></Link>
       </div>
       {view === "month" ? (
@@ -128,6 +131,7 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
         const o = offOf(d), label = `${Number(d.slice(8))} (${WEEK[weekday(d)]})`;
         return <div className={`cal-day${red(d, o) ? " red" : ""}${d === today ? " now" : ""}`}><span className="d">{label}</span>{offs(o)}{view === "week" && <Link className="cal-go" href={to("day", d)} aria-label={dayName(d)} scroll={false}><LinkWait /></Link>}</div>;
       }} />}
+      {view === "month" && marks.teams.length + marks.kinds.length > 0 && key("cal-key cal-under")}
       <div className={view === "month" ? "cal-list" : "cal-list all"}>
         {days.map(({ d, o, has }) => (
           <section key={d} id={`d-${d}`}>
@@ -192,7 +196,17 @@ const under = (e: CalItem, d: string) => [(e.kind === "행사" || isLeave(e)) &&
 const look = (e: CalItem) => (e.dim ? "cal-dim" : e.kind === "공지" ? "cal-note" : e.kind === "행사" ? "cal-pro" : isLeave(e) ? `${e.kind === "재택" ? "cal-home" : "cal-leave"}${e.wait ? " cal-wait" : e.paper ? " cal-plan" : ""}` : "cal-add");
 
 /** 일정 하나의 색과 모양. 캘린더의 막대·목록과 결재 대기의 「같은 날 일정」이 같이 쓴다 */
-export const tintOf = (teams: Parameters<typeof teamTone>[0], e: CalItem) => (e.hue ? `${look(e)} cal-team cal-t${teamTone(teams, e.hue)}` : look(e));
+export const tintOf = (teams: Parameters<typeof teamTone>[0], e: CalItem) => (e.hue ? `${look(e)} cal-t${teamTone(teams, e.hue)}` : look(e));
+/** 색 안내에 적을 종류의 차례와 이름 */
+const KEY_NAMES = [["cal-pro", "행사"], ["cal-add", "추가 일정"], ["cal-note", "공지"], ["cal-dim", "다른 팀"], ["cal-leave", "연차·휴가"], ["cal-home", "재택"]] as const;
+/** 색 안내: 따로 적어 둔 목록이 아니라 지금 그린 것에서 만든다. 팀 색이 있으면(관리팀·대표) 행사는 팀 이름으로 적는다. 사용계획서의 날은 글로 읽히므로 넣지 않는다. PC 위 줄과 휴대폰 달력 아래가 함께 쓴다 */
+export function legendOf(teams: Parameters<typeof teamTone>[0], list: readonly CalItem[]): { teams: [string, string][]; kinds: [string, string][] } {
+  const drawn = list.filter((e) => !e.paper), has = (c: string) => drawn.some((e) => look(e).split(" ")[0] === c && !(c === "cal-pro" && e.hue));
+  return {
+    teams: teamsShown(teams, drawn.map((e) => e.hue)).map((t) => [`cal-pro cal-t${teamTone(teams, t)}`, t]),
+    kinds: KEY_NAMES.filter(([c]) => has(c)).map(([c, name]) => [c, name]),
+  };
+}
 /** 모양으로만 구분되는 것을 글로 적은 것 */
 export const stateOf = (e: CalItem) => (e.wait ? "승인 전" : e.kind === "일정" ? "추가 일정" : "");
 

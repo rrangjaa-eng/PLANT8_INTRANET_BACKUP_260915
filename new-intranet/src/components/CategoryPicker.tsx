@@ -92,8 +92,8 @@ export function CategoryPicker(props: {
   if (bare)
     return (
       <>
-        <td className="pick" data-keep-own="" ref={box as React.Ref<HTMLTableCellElement>}>{sel1}{text1}</td>
-        <td className="pick" data-keep-own="">{sel2}{text2}</td>
+        <td className="pick m-full" data-l="대분류" data-keep-own="" ref={box as React.Ref<HTMLTableCellElement>}>{sel1}{text1}</td>
+        <td className="pick m-full" data-l="소분류" data-keep-own="">{sel2}{text2}</td>
       </>
     );
   return (

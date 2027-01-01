@@ -11,6 +11,7 @@ import { isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { PrintFoot, PrintHead } from "@/components/PrintHead";
 import { baseYearOf, ledgerCalc, ledgerStartYear, REASON_ADVANCE_MISSING, REASON_RESERVE_MISSING, REASON_UNEXPLAINED, ledgerTotals, type LedgerCalc, type LedgerTotals } from "@/lib/carryRules";
+import { ROOM, roomy } from "@/lib/payPrint";
 import { listCode, shownName } from "@/lib/projectCode";
 import { basisOf, findForLedger, GAP_SORT, LEDGER_FIND_MAX, MISMATCH_SORT, issuedOutside, ledgerSig, listLedger, type LedgerRow } from "@/lib/repo/ledger";
 import { projectYears } from "@/lib/repo/projects";
@@ -149,12 +150,15 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
     return print ? <thead>{rows}</thead> : <SortHead ctx={sc}>{rows}</SortHead>;
   };
 
+  /** 인쇄본의 「차이가 나는 이유」 */
+  const why = (l: (typeof printLines)[number]) => [...l.c.reasons.map((x) => `${x.label} (${x.detail})`), l.r.memo ? `비용: ${l.r.memo}` : ""].filter(Boolean).join(" / ");
+
   return (
     <div className="report has-print ledger m-page">
       {/* 이 화면을 인쇄할 때만 쪽을 A4 가로로. 다른 화면(페이먼트 인쇄 등)은 globals.css 의 A4 세로 그대로 */}
       <style>{LEDGER_PAGE}</style>
       {/* 출력 양식 (A4 가로): 화면에서는 보이지 않고 인쇄할 때만 나온다 */}
-      <section className="print-doc ledger-print" aria-hidden="true">
+      <section className={`print-doc ledger-print${roomy(printLines.map((l) => [[shownName(l.r.project_name), 20], [showDates(l.r.project_date), 12], [why(l), 20]]), ROOM.wide) ? " roomy" : ""}`} aria-hidden="true">
         <PrintHead title="회계 원장 대조표" sub={`${year}년 · ${printLines.length}건${search ? ` · 행사명 「${search}」` : ""}`} site={st.siteName} logo={logoOf(st)} printed={printed} unit="원" />
         <table>
           <colgroup><col className="c-code" /><col className="c-name" /><col className="c-date" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col className="c-n" /><col /></colgroup>
@@ -165,7 +169,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                 <td className="keep">{l.code || "-"}</td><td className="l">{shownName(l.r.project_name)}</td><td className="d">{showDates(l.r.project_date)}</td>
                 <td className="n">{won(l.c.sysSales)}</td><td className="n">{amt(l.r.sales)}</td><td className="n">{l.c.salesDiff === null ? "" : signedAmount(l.c.salesDiff)}</td>
                 <td className="n">{won(l.c.sysCost)}</td><td className="n">{amt(l.r.cost)}</td><td className="n">{l.c.costDiff === null ? "" : signedAmount(l.c.costDiff)}</td>
-                <td className="l">{[...l.c.reasons.map((x) => `${x.label} (${x.detail})`), l.r.memo ? `비용: ${l.r.memo}` : ""].filter(Boolean).join(" / ")}</td>
+                <td className="l">{why(l)}</td>
               </tr>
             ))}
             {!printLines.length && <tr><td colSpan={10}>회계 원장 금액을 입력한 프로젝트가 없습니다.</td></tr>}

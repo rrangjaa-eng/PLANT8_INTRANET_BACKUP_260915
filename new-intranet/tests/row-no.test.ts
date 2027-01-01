@@ -30,12 +30,11 @@ describe("표 한 칸의 번호와 단추", () => {
     expect(val(".row-no", "display")).toBe("inline-block");
     expect(parseInt(val(".row-no", "min-width") ?? "")).toBe(String(CARD_ITEM_MAX).length);
   });
-  it("실행가 표에서 적는 칸 옆의 「저장」·「조정」은 같은 줄에 놓이고, 자리가 좁을 때만 줄을 바꾼다", () => {
+  it("실행가 표에서 적는 칸 옆의 「저장」·「조정」은 같은 줄에 놓이고, 자리가 좁아도 줄을 바꾸지 않는다(사용자 지시 2027-01-01)", () => {
     for (const box of [".lines-tbl .inline", ".lines-tbl .adjust-remark"]) {
       expect(val(`${box} > input.cell.in`, "flex"), box).toBe("1 1 0");
-      const wraps = rules.filter((r) => r.sel.some((x) => x.replace(/:where\(.*\)$/, "") === box)).flatMap((r) => r.decls.filter((d) => d.p === "flex-wrap").map((d) => [r.ctx.includes("@container lines") ? "좁음" : "보통", d.v]));
-      expect(wraps.at(-1), box).toEqual(["좁음", "wrap"]);
-      expect(wraps.filter((w) => w[0] === "보통").at(-1), box).toEqual(["보통", "nowrap"]);
+      const wraps = rules.filter((r) => r.sel.some((x) => x.replace(/:where\(.*\)$/, "") === box)).flatMap((r) => r.decls.filter((d) => d.p === "flex-wrap").map((d) => d.v));
+      expect(wraps.at(-1), box).toBe("nowrap");
     }
   });
 });

@@ -65,7 +65,7 @@ describe("결재란 도장", () => {
 describe("움직임이 기능을 막지 않는다", () => {
   it("펼치는 단추(summary)에는 움직임을 주지 않는다: 휴대폰 반려 창의 어두운 막이 단추 안에 갇힌다", () => {
     for (const r of css.match(/[^{}]*\.btn[^{}]*:active[^{}]*\{[^}]*filter: b[^}]*\}/g)!) expect(r).toContain("not(summary");
-    expect(css).toMatch(/tr:active:not\(\.total, :has\(details\[open\], summary:active, button:active\)\)/);
+    expect(css).toMatch(/tr:active:not\(\.total, :has\(\.cell\.in, details\[open\], summary:active, button:active\)\)/);
   });
   it("단추는 올리거나 눌러도 자리와 크기가 그대로다: 움직이면 가장자리를 누른 것이 빗나간다", () => {
     for (const r of css.match(/[^{}]*(\.btn|button)[^{}]*:(hover|active)[^{}]*\{[^}]*\}/g)!.filter((x) => !x.includes(".m-cards tbody tr:active"))) expect(r).not.toMatch(/transform: (?!none)/);

@@ -1,3 +1,4 @@
+import type { Due } from "@/lib/homeBand";
 import { readYear } from "../settingsRules";
 import { NAMES_SHOWN } from "../namesFrom";
 import { addDaysIso, cmpYmd, isoOf, kstTodayIso, parseYmd, showDate } from "../dates";
@@ -605,6 +606,17 @@ async function readPayments(c: Db, f: PaymentFilter, m: Member, offset: number, 
     c,
   );
   return { list, total: Number(all_?.n ?? 0), sum: Number(all_?.s ?? 0) };
+}
+/** 다가오는 지급: 내가 볼 수 있는 페이먼트를 지급예정일마다 묶은 건수와 금액(결재·일정의 메인 카드). 반려된 건은 뺀다 */
+export async function upcomingDues(m: Member, from: string, to: string, days: number): Promise<Due[]> {
+  const w = where({ gyear: "all", due_from: from, due_to: to }, m);
+  const list = await rows<Due>(
+    `SELECT DATE_FORMAT(D.due_date, '%Y-%m-%d') due_date, COUNT(*) n, COALESCE(SUM(${sqlMoney("A.pay_money")}), 0) s, MIN(A.com_name) name
+     FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num JOIN app_payment_due D ON D.pay_num = A.num
+     WHERE ${w.sql} AND NOT ${paymentStageSql("A.").rejected} GROUP BY D.due_date ORDER BY D.due_date LIMIT ?`,
+    [...w.params, days],
+  );
+  return list.map((x) => ({ ...x, n: Number(x.n), s: Number(x.s) }));
 }
 /** 조건에 맞는 페이먼트 수만 (메뉴의 결재 대기 건수) */
 export async function countPayments(f: PaymentFilter, m: Member): Promise<number> {

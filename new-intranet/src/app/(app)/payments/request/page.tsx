@@ -53,6 +53,8 @@ import { FilesMoved } from "@/components/FilesMoved";
 import { FilesHold } from "@/components/FilesHold";
 import { PayFiles } from "@/components/PayFiles";
 import { FieldName } from "@/components/FieldName";
+import { SumBand } from "@/components/SumBand";
+import { orDash } from "@/components/Dash";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "페이먼트" };
@@ -237,6 +239,11 @@ async function requestView(me: Member, raw: Query, st: Settings) {
       </div>
       <h1 className="printonly c">페이먼트{existing ? ` (P.NO ${existing.num})` : ""}</h1>
       {existing && <PopIdentity kind="pay" href={`/payments/request?num=${existing.num}`} />}
+      {/* 금액은 저장된 지급 금액(인쇄본과 같은 값). 이동 링크는 지금 결재할 사람, 아니면 고칠 수 있는 사람에게만 보인다 */}
+      {existing && (
+        <SumBand label="지급 금액" amount={won(printPay)} facts={[{ label: "업체", value: orDash(company) }, { label: "지급예정일", value: orDash(showDate(due)) }]}
+          go={canDecide ? { to: "pay-sign", text: "결재" } : editable ? { to: "pay-files", text: "증빙·저장" } : undefined} />
+      )}
       <Flash q={q} />
       {/* 스스로 DB 를 읽는 두 부품도 여기서 불러 같은 시점으로 읽는다(부품으로 두면 화면을 돌려준 뒤에 따로 읽는다) */}
       {existing && (await SyncDropNote({ refs: [{ tbl: "QUOTATION_PAYMENT", pk: existing.num, what: `이 페이먼트(P.NO ${existing.num})`, fix: payDropFix({ open: paymentEditable(existing), mine }) }] }))}
@@ -342,7 +349,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
 
       {existing && (
         <div className="panel">
-          <h2>결재</h2>
+          <h2 id="pay-sign" className="anchor">결재</h2>
           {changed && (
             <div className="noprint">
               <h3>반려 뒤 바뀐 것</h3>

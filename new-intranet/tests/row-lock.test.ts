@@ -53,7 +53,7 @@ it("ActionForm 을 쓰지 않는 저장은 여기 적힌 곳뿐이고, 저마다
   const LOCK: Record<string, RegExp | null> = {
     LineCells: /<tr [^>]*inert=\{busy\}/,
     NewLineRows: /<tr [^>]*inert=\{busy\}/,
-    LineOrder: null, // 순서 바꾸기·복사 단추뿐이고 적는 칸이 없다
+    LineOrder: null, // 순서 바꾸기 단추뿐이고 적는 칸이 없다
     ProjectPairs: /<AskDialog\b/, // 작은 창이 묶음째 잠근다
     CopyProject: /<AskDialog\b/,
   };
