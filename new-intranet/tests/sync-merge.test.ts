@@ -537,7 +537,7 @@ describe("PO 두 칸과 항목 순서", () => {
     await run(`DROP TABLE ${T(names.base, "QUOTATION_LINE")}`);
     await run(`INSERT INTO ${T(names.stage, "QUOTATION_LINE")} VALUES (3, 5, '옛 항목'), (4, 5, '같은 조정')`);
     await run(`INSERT INTO ${T(names.live, "QUOTATION_LINE")} VALUES (3, 5, '조정'), (4, 5, '같은 조정')`);
-    await run(`INSERT INTO ${T(names.live, "app_line_auto")} (num, pay_num) VALUES (3, 9), (4, 9)`);
+    await run(`INSERT INTO ${T(names.live, "app_line_auto")} (num, pay_num, amount) VALUES (3, 9, 1), (4, 9, 1)`);
     await mergeAws(c!, names, { originKnown: true });
     expect(await all(`SELECT num FROM ${T(names.live, "app_line_auto")}`)).toEqual([{ num: 4 }]);
   });

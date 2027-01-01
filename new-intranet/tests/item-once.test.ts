@@ -124,6 +124,22 @@ it("「일괄 저장」의 답이 끊긴 뒤 등록된 새 항목을 제외하�
   expect((await bulk(t, [a])).msg).toMatch(/이번에 제외한 1건\(.*제외나.* · 1,000원\)/);
   expect((await bulk(t, [a, c])).msg).toMatch(/새 항목 1건을 등록했습니다.*이번에 제외한 1건\(.*제외나/);
 });
+it("안내대로 위 표의 항목을 고치고 새 항목을 제외했으면 삭제하라고 하지 않는다", async (ctx) => {
+  if (!up) return ctx.skip();
+  const t = uuid(), a = { once: uuid(), name: "알림가" };
+  await bulk(t, [a]);
+  expect((await bulk(t, [{ ...a, execute: "900" }])).error).toMatch(/위 표의/);
+  expect((await bulk(t, [], await edit("알림가", "알림가고침"))).msg).toBe("1건을 저장했습니다.");
+});
+it("줄의 「등록」이 끊긴 뒤 제외하고 「일괄 저장」하면 남아 있다고 알린다. 답을 받은 「등록」은 말하지 않는다", async (ctx) => {
+  if (!up) return ctx.skip();
+  const gone = uuid(), f = uuid();
+  await row(gone, "끊김가");
+  expect((await bulk(f, [{ once: uuid(), name: "끊김나" }], { n_gone: gone })).msg).toMatch(/이번에 제외한 1건\(.*끊김가/);
+  await row(uuid(), "끊김다");
+  expect((await bulk(uuid(), [{ once: uuid(), name: "끊김라" }])).msg).toBe("새 항목 1건을 등록했습니다.");
+  expect((await bulk(uuid(), [{ once: uuid(), name: "끊김마" }], { n_gone: uuid() })).msg).toBe("새 항목 1건을 등록했습니다.");
+});
 const count = async (name: string) => (await rows("SELECT num FROM QUOTATION_LINE WHERE pro_num = ? AND quo_remark = ?", [pro, name])).length;
 
 describe("새 항목은 한 번만 등록된다", () => {

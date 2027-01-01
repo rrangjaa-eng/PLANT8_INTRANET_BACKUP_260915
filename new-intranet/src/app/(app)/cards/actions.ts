@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, backOf, checkLen, FormError, formErrors, idOf, intOf, num, qs, str, text, withMsg } from "@/lib/form";
-import { bodySig, firstTime, leftNote, leftRows, noteRow, rowsOnce, run, skipNote, type UsedRow } from "@/lib/action";
+import { bodySig, firstTime, leftNote, leftRows, noteRows, rowsOnce, run, skipNote, type UsedRow } from "@/lib/action";
 import { dropToken, keepResult } from "@/lib/once";
 import { dotOf, parseYmd } from "@/lib/dates";
 import { CARD_ITEM_MAX, CARD_RETURN, CARD_USER_ETC, cardUserName } from "@/lib/cardKinds";
@@ -192,7 +192,7 @@ export async function saveCardUse(fd: FormData) {
       next = nextTo(ids.at(-1) ?? again.at(-1)?.ref);
       const did = !ids.length ? "" : (p ? `「${event}」에 ${ids.length}건 등록했습니다. 프로젝트 실행가에도 반영됐습니다.` : `${gubun} ${ids.length}건 등록했습니다.`) + (r.reopened ? REOPEN_NOTE : "");
       const left = byRow ? await leftCards(fd, sent, conn) : "";
-      for (const [k, token] of mine.entries()) await noteRow(token, ids[k], did, conn, str(fd, "_once", 64));
+      if (byRow) await noteRows(fd, sent, mine.map((token, k) => ({ token, ref: ids[k] })), did, conn);
       said = keepResult([did, skipNote(again.map((u) => u.made)), left].filter(Boolean).join(" "), next);
     }, async (it, conn) => {
       if (!byRow) return false;

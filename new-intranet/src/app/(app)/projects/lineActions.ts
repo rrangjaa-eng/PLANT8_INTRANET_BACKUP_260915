@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { afterSave } from "@/lib/afterSave";
 import { all, backOf, checkLen, FormError, formErrors, StaleForm, idOf, INT_MAX, intOf, num, rowName, str, withMsg } from "@/lib/form";
-import { bodySig, CHANGED, claimRow, firstTime, leftNote, leftRows, noteRow, pruneOnceTokens, reply, rowsOnce, run, sameVer, skipNote, STALE_ROW, STALE_SAVE, usedRow, verOf, type Reply, type UsedRow } from "@/lib/action";
+import { bodySig, CHANGED, claimRow, firstTime, leftNote, leftRows, noteRow, noteRows, pruneOnceTokens, reply, rowsOnce, run, sameVer, skipNote, STALE_ROW, STALE_SAVE, usedRow, verOf, type Reply, type UsedRow } from "@/lib/action";
 import { dropToken, keepResult } from "@/lib/once";
 import { bulkProblem } from "@/lib/ver";
 import { pool, tx, type Db } from "@/lib/db";
@@ -74,10 +74,11 @@ function lineOf(
 /** 화면의 「조정」 칸 값 (숨은 칸 "Y"/"") */
 const picked = (v: unknown) => String(v ?? "").trim() === "Y";
 
-/** 답이 끊긴 뒤 제외하고 다시 보낸 항목 가운데 이미 등록되어 남아 있는 것의 안내(action.leftRows). money: 그 화면에서 적는 금액 */
-async function leftLines(fd: FormData, sent: string[], proNum: number, money: "quo_expect" | "quo_execute", c: Db) {
+/** 답이 끊긴 뒤 제외하고 다시 보낸 항목 가운데 이미 등록되어 남아 있는 것의 안내(action.leftRows). money: 그 화면에서 적는 금액. fixed: 이번 저장에서 고친 항목(남은 줄 아는 것이라 알리지 않는다) */
+async function leftLines(fd: FormData, sent: string[], proNum: number, money: "quo_expect" | "quo_execute", c: Db, fixed: number[] = []) {
   const left: string[] = [];
-  for (const ref of await leftRows(fd, sent, c)) {
+  for (const ref of await leftRows(fd, sent, c, all(fd, "n_gone"))) {
+    if (fixed.includes(Number(ref))) continue;
     const l = await getLine(Number(ref), c);
     if (l && Number(l.pro_num) === proNum) left.push(`${lineTitle(l)} · ${won(l[money])}원`);
   }
@@ -146,7 +147,7 @@ export async function addQuoteLines(fd: FormData) {
       const reopened = out.length > 0 && (await reopenLeaderReview(p.pro_num, me, "견적 항목 추가", c));
       const did = out.length ? `견적 항목 ${out.length}건을 등록했습니다.${reopened ? REOPEN_NOTE : ""}` : "";
       const left = byRow ? await leftLines(fd, sent, p.pro_num, "quo_expect", c) : "";
-      for (const [k, token] of mine.entries()) await noteRow(token, out[k], did, c, str(fd, "_once", 64));
+      if (byRow) await noteRows(fd, sent, mine.map((token, k) => ({ token, ref: out[k] })), did, c);
       return keepResult([did, skipNote(again.map((u) => u.made)), left].filter(Boolean).join(" "), back);
     });
     redirect(afterSave(back, msg, { kind: "lines", id: p.pro_num }));
@@ -500,8 +501,8 @@ export async function saveLinesBulk(fd: FormData) {
       // 결과 안내도 저장과 함께 확정한다: 커밋 뒤에 찾다 실패하면 저장된 것을 실패로 알리고(5차 검토 56), 다시 보낸 사람은 풀린 승인·다시 채워질 금액을 듣지 못한다
       const note = (reopened ? REOPEN_NOTE : "") + (await boundNote(p.pro_num, changes, c));
       const did = [changes.length ? `${changes.length}건을 저장했습니다.` : "", out.length ? `새 항목 ${out.length}건을 등록했습니다.` : ""].filter(Boolean).join(" ");
-      const left = await leftLines(fd, sent, p.pro_num, "quo_execute", c);
-      for (const x of out) await noteRow(x.once, x.id, did + note, c, str(fd, "_once", 64));
+      const left = await leftLines(fd, sent, p.pro_num, "quo_execute", c, changes.map((ch) => Number(ch.line.num)));
+      await noteRows(fd, sent, out.map((x) => ({ token: x.once, ref: x.id })), did + note, c);
       return keepResult([did + note, againNote(again), left].filter(Boolean).join(" "), back);
     }).catch((e) => {
       if (e instanceof LineTaken) return taken(e);

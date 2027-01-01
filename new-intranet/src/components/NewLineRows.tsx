@@ -40,6 +40,8 @@ type Kept = { v: Vals; once: string; fixed?: boolean };
  */
 const registered = new Set<string>();
 const ROW_DONE = "p8:rowdone";
+/** 줄의 「등록」을 보냈는데 답이 끊긴 표. 그 줄을 「제외」하면 「일괄 저장」이 표(n_gone)를 함께 보내, 이미 등록돼 남아 있으면 서버가 알린다(action.leftRows) */
+const lost = new Set<string>();
 
 /**
  * 페이먼트 표 안에서 새 줄을 적는다 (아래 따로 둔 등록 칸이 아니라 등록된 줄들이 있는 표에 줄을 더한다).
@@ -54,6 +56,8 @@ export function NewLineRows({ form, pro, adjustOnly = false, reopens }: { form: 
   const typed = useRef(new Map<number, Kept>());
   /** 「일괄 저장」으로 보낸 줄들 */
   const gone = useRef(new Set<number>());
+  /** 답이 끊긴 채 제외한 줄의 표 */
+  const [left, setLeft] = useState<string[]>([]);
   const count = useRef(0);
   count.current = rows.length;
   const next = useRef(0);
@@ -85,7 +89,9 @@ export function NewLineRows({ form, pro, adjustOnly = false, reopens }: { form: 
       if ((e.target as Element).getAttribute("id") === form) gone.current = new Set(typed.current.keys());
     };
     const done = (e: Event) => {
-      if ((e as CustomEvent<HTMLFormElement>).detail.getAttribute("id") === form) setRows((r) => r.filter((x) => !gone.current.has(x.id)));
+      if ((e as CustomEvent<HTMLFormElement>).detail.getAttribute("id") !== form) return;
+      setRows((r) => r.filter((x) => !gone.current.has(x.id)));
+      setLeft([]);
     };
     return listen([[window, "submit", sending, true], [window, FORM_SAVED, done]]);
   }, [form]);
@@ -136,10 +142,15 @@ export function NewLineRows({ form, pro, adjustOnly = false, reopens }: { form: 
     window.dispatchEvent(new CustomEvent("p8:rowclean", { detail: form }));
   }, [rows, form]);
 
-  return rows.map(({ id, init }, i) => (
+  return <>{rows.map(({ id, init }, i) => (
     <NewRow key={id} init={init} onVals={(x) => typed.current.set(id, x)} row={rowName(i, "새 ")} form={form} pro={pro} adjustOnly={adjustOnly} reopens={reopens}
-      trRef={i === rows.length - 1 ? last : undefined} onGone={() => { typed.current.delete(id); setRows((r) => r.filter((x) => x.id !== id)); }} />
-  ));
+      trRef={i === rows.length - 1 ? last : undefined} onGone={() => {
+        const tok = typed.current.get(id)?.once;
+        if (tok && lost.delete(tok)) setLeft((l) => [...l, tok]);
+        typed.current.delete(id);
+        setRows((r) => r.filter((x) => x.id !== id));
+      }} />
+  ))}{left.length > 0 && <tr hidden><td>{left.map((t) => <input key={t} type="hidden" form={form} name="n_gone" value={t} />)}</td></tr>}</>;
 }
 
 function NewRow({ row, init, onVals, form: f, pro, adjustOnly, reopens, trRef, onGone }: { row: string; init?: Kept; onVals: (v: Kept) => void; form: string; pro: number; adjustOnly: boolean; reopens?: boolean; trRef?: React.Ref<HTMLTableRowElement>; onGone: () => void }) {
@@ -182,7 +193,9 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, reopens, trRef, o
       who,
       row: () => btn.current?.closest("tr"),
       say: (r) => (r.ok ? r : { ...r, msg: who + r.msg }),
+      lost: () => lost.add(tok),
       done: (r) => {
+        lost.delete(tok); // 등록됐거나 등록되지 않은 것을 알았다
         if (r.line) show(r.line); // 앞서 보낸 것이 이미 등록돼 있다: 검색 조건에 맞지 않아도 위 표에 그 항목을 보인다
         if (!r.ok) return; // 저장이 되돌려지면 표도 되돌아가 같은 표로 다시 등록할 수 있다
         registered.add(tok);

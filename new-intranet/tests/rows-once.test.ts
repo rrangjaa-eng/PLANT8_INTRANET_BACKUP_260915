@@ -121,6 +121,16 @@ for (const [name, post, have] of [["견적 항목", quote, quoted], ["법인카�
       await exec("DELETE FROM CARD_USED WHERE card_gbn = ? AND used_reason IN ('사2', '사3')", [T]);
       expect((await post(f, [a, row("사4")])).msg).not.toMatch(/제외한/);
     });
+    it("「하나 더 등록」에 확인한 저장까지 또 끊긴 뒤 줄을 더해 다시 보내도, 처음에 등록된 줄을 제외한 것을 알린다", async (ctx) => {
+      if (!up) return ctx.skip();
+      const f = uuid(), g = uuid(), a = row("아1"), b = row("아2"), c = row("아3");
+      await post(f, [a, b]);
+      const fixed = { ...a, money: "3,000" };
+      expect((await post(f, [fixed])).again).toBe("1");
+      await post(g, [fixed]);
+      expect((await post(g, [fixed, c])).msg).toMatch(/이번에 제외한 1건\(.*아2/);
+      expect((await post(g, [row("아4")])).msg).toMatch(/이번에 제외한 3건/); // 모두 제외하고 새 줄만
+    });
     it("더한 줄을 동시에 두 번 보내도 한 번만 등록한다", async (ctx) => {
       if (!up) return ctx.skip();
       const f = uuid(), list = [row("다1")];

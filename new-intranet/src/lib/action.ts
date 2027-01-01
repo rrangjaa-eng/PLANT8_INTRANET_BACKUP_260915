@@ -478,19 +478,32 @@ export async function usedRow(token: string, sig: string): Promise<UsedRow | nul
   const was = await one<RowMade>(ROW_MADE, [token]);
   return was ? rowOf(was, sig) : null;
 }
-/** claimRow 로 받은 줄이 만든 자료와 그 저장의 안내 글을 표에 적는다(같은 트랜잭션에서). form: 여러 줄을 함께 보낸 폼의 표(leftRows 가 본다) */
-export const noteRow = (token: string, ref: string | number, msg: string, c: Db, form?: string) =>
-  exec("UPDATE app_submit_token SET made_ref = ?, made_msg = ?, form_token = ? WHERE token = ?", [String(ref), msg.slice(0, 500) || null, form || null, token], c);
+/** claimRow 로 받은 줄이 만든 자료와 그 저장의 안내 글을 표에 적는다(같은 트랜잭션에서) */
+export const noteRow = (token: string, ref: string | number, msg: string, c: Db) =>
+  exec("UPDATE app_submit_token SET made_ref = ?, made_msg = ? WHERE token = ?", [String(ref), msg.slice(0, 500) || null, token], c);
 
 /**
- * 앞선 전송이 등록했는데 이번에는 오지 않은 줄들이 만든 자료 번호: 답이 끊겨 등록된 줄 모르고 제외하거나 비운 것이다.
- * 이번 폼의 표로 등록한 줄과, 이번에 온 줄과 함께 등록된 줄(「하나 더 등록」에 확인하면 폼의 표가 바뀐다)에서 찾는다.
- * sent: 이번에 내용을 담아 온 줄의 표. 그 자료가 아직 있는지는 부른 쪽이 본다(leftNote)
+ * 이번 전송이 속한 묶음들. 첫 전송의 폼 표가 묶음의 이름이고, 줄 표와 폼 표의 form_token 에 적는다.
+ * 「하나 더 등록」에 확인하면 폼의 표는 바뀌지만, 함께 온 줄을 따라 첫 전송의 묶음에 그대로 든다(맨 앞이 이어 적을 묶음)
  */
-export async function leftRows(fd: FormData, sent: string[], c: Db): Promise<string[]> {
-  const form = String(fd.get("_once") ?? ""), here = new Set(sent);
-  const forms = sent.length ? (await rows<{ f: string }>("SELECT DISTINCT form_token f FROM app_submit_token WHERE token IN (?) AND form_token IS NOT NULL", [sent], c)).map((r) => r.f) : [];
-  return (await rows<{ token: string; ref: string }>("SELECT token, made_ref ref FROM app_submit_token WHERE form_token IN (?) AND made_ref IS NOT NULL ORDER BY made_ref + 0", [[form, ...forms]], c))
+async function groupsOf(fd: FormData, sent: string[], c: Db): Promise<string[]> {
+  const form = String(fd.get("_once") ?? "");
+  const was = await rows<{ token: string; g: string }>("SELECT token, form_token g FROM app_submit_token WHERE token IN (?) AND form_token IS NOT NULL", [[form, ...sent]], c);
+  return [...new Set([...was.filter((r) => r.token === form), ...was].map((r) => r.g).concat(form))];
+}
+/** 여러 줄을 함께 보낸 폼이 이번에 등록한 줄들을 적는다(noteRow). 어느 전송에서 등록했는지도 적어 leftRows 가 본다. 등록한 줄이 없어도 부른다 */
+export async function noteRows(fd: FormData, sent: string[], made: { token: string; ref: string | number }[], msg: string, c: Db) {
+  const [group] = await groupsOf(fd, sent, c);
+  for (const m of made) await noteRow(m.token, m.ref, msg, c);
+  await exec("UPDATE app_submit_token SET form_token = ? WHERE token IN (?) AND form_token IS NULL", [group, [String(fd.get("_once") ?? ""), ...made.map((m) => m.token)]], c);
+}
+/**
+ * 앞선 전송이 등록했는데 이번에는 오지 않은 줄들이 만든 자료 번호: 답이 끊겨 등록된 줄 모르고 제외하거나 비운 것이다.
+ * sent: 이번에 내용을 담아 온 줄의 표. lost: 줄만 따로 등록하다 답이 끊긴 뒤 제외한 줄의 표(화면이 보낸다). 그 자료가 아직 있는지는 부른 쪽이 본다(leftNote)
+ */
+export async function leftRows(fd: FormData, sent: string[], c: Db, lost: string[] = []): Promise<string[]> {
+  const here = new Set(sent);
+  return (await rows<{ token: string; ref: string }>("SELECT token, made_ref ref FROM app_submit_token WHERE (form_token IN (?) OR token IN (?)) AND made_ref IS NOT NULL ORDER BY made_ref + 0", [await groupsOf(fd, sent, c), ["", ...lost]], c))
     .filter((r) => !here.has(r.token)).map((r) => r.ref);
 }
 /** 제외했지만 이미 등록되어 있는 줄들의 안내. names: 그 가운데 아직 있는 자료의 이름과 금액 */

@@ -55,7 +55,7 @@ export function useRowAct() {
     marks.current = null;
     setTimeout(mark);
   }, [busy]);
-  const run = (act: () => Promise<Reply>, o: { job: string; done?: (r: Reply) => void; say?: (r: Reply) => Parameters<typeof tell>[0]; rest?: boolean; who?: string; row?: () => Element | null | undefined }) => {
+  const run = (act: () => Promise<Reply>, o: { job: string; done?: (r: Reply) => void; /** 답을 받지 못했다: 서버에는 저장됐을 수 있다 */ lost?: () => void; say?: (r: Reply) => Parameters<typeof tell>[0]; rest?: boolean; who?: string; row?: () => Element | null | undefined }) => {
     if (busy) return;
     hush();
     clearBad();
@@ -66,6 +66,7 @@ export function useRowAct() {
         r = await asking(act, o.job);
       } catch (e) {
         if (movedAway(e)) return;
+        o.lost?.();
         return tell({ ok: false, msg: staleNotice(e) || (o.who ?? "") + "응답을 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요. 이미 저장됐어도 두 번 저장되지 않습니다." });
       } finally {
         set({ flying: Math.max(0, state.flying - 1) });

@@ -220,18 +220,50 @@ describe("잠긴 프로젝트의 실행가를 지급하는 금액에 맞춘다",
     await finish(n);
     expect(await amounts(pro)).toEqual([-50000, 50000, -200000]);
   });
-  it("시스템이 넣은 조정을 사람이 고치면 사람이 넣은 것이 된다: 삭제로 되돌리지 않고 복사할 때 가져간다. 업체만 고치면 그대로다", async (ctx) => {
+  /** 자동 조정 −50,000 이 든, 승인이 취소된 프로젝트에서 그 항목을 사람이 고친다 */
+  async function edited(over: { price?: number; execute?: number; company?: string; remark?: string; adjust?: boolean }) {
+    const pro = await project(), l = await line(pro, 1000000), n = await pay(pro, [l], none(950000));
+    await finish(n); await undo(n); await unlock(pro);
+    const old = (await getLine((await adjusts(pro))[0].num))!;
+    await updateLineCells(old as never, { price: 0, qty: 1, days: 1, execute: -50000, company: "", remark: old.quo_remark!, adjust: true, ...over }, staff.neo_id, pool());
+    return { pro, l, n };
+  }
+  it("시스템이 넣은 조정을 사람이 고치면 시스템이 넣은 금액까지만 시스템 것이다: 다시 승인하고 삭제해도 사람이 적은 것만 남는다", async (ctx) => {
     if (!up) return ctx.skip();
-    for (const mine of [true, false]) {
-      const pro = await project(), to = await project(false), n = await pay(pro, [await line(pro, 1000000)], none(950000));
-      await finish(n); await undo(n); await unlock(pro);
-      const old = (await getLine((await adjusts(pro))[0].num))!;
-      const cells = { price: 0, qty: 1, days: 1, execute: mine ? -250000 : -50000, company: mine ? CO : "", remark: mine ? "현장 환불 20만 포함" : old.quo_remark!, adjust: true };
-      await updateLineCells(old as never, cells, staff.neo_id, pool());
-      expect((await drop(n)).undone).toBe(mine ? 0 : 50000);
-      expect(await amounts(pro), String(mine)).toEqual(mine ? [-250000] : [-50000, 50000]);
-      await copyLines({ pro }, to, staff.neo_id, "2027-01-01 00:00:00", pool());
-      expect(await amounts(to)).toEqual(mine ? [-250000] : []);
+    // [고친 것, 같은 금액으로 다시 승인한 뒤의 실행금액, 삭제한 뒤의 실행금액]
+    for (const [over, again, dropped] of [
+      [{ company: CO }, 950000, 1000000],
+      [{ remark: "환율 차이" }, 950000, 1000000],
+      [{ execute: -250000, remark: "현장 환불 20만 포함" }, 750000, 800000],
+      [{ execute: -30000, remark: "일부만" }, 950000, 1000000],
+      [{ execute: 0, remark: "취소" }, 1000000, 1000000],
+    ] as const) {
+      const a = await edited(over);
+      await pay(a.pro, [a.l], none(950000), staff, a.n);
+      await finish(a.n);
+      expect(await total(a.pro), JSON.stringify(over)).toBe(again);
+      const b = await edited(over), before = await total(b.pro);
+      expect((await drop(b.n)).undone).toBe(dropped - before);
+      expect(await total(b.pro), JSON.stringify(over)).toBe(dropped);
+    }
+  });
+  it("상쇄된 자동 조정 한쪽의 비고만 고치고 삭제해도 실행금액이 그대로다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pro = await project(), l = await line(pro, 1000000), n = await pay(pro, [l], none(950000));
+    await finish(n); await undo(n);
+    await pay(pro, [l], none(1000000), staff, n);
+    await finish(n); await undo(n); await unlock(pro);
+    const old = (await getLine((await adjusts(pro))[0].num))!;
+    await updateLineCells(old as never, { price: 0, qty: 1, days: 1, execute: -50000, company: "", remark: "환율 차이", adjust: true }, staff.neo_id, pool());
+    expect((await drop(n)).undone).toBe(0);
+    expect(await total(pro)).toBe(1000000);
+  });
+  it("복사할 때 그대로인 자동 조정은 빼고, 사람이 실행가나 견적가를 적었거나 보통 항목으로 바꾼 것은 가져간다", async (ctx) => {
+    if (!up) return ctx.skip();
+    for (const [over, took] of [[{ remark: "환율 차이" }, 0], [{ execute: -250000 }, 1], [{ price: 30000 }, 1], [{ execute: 50000, adjust: false }, 1]] as const) {
+      const { pro } = await edited(over), to = await project(false);
+      const base = await one<{ n: number }>("SELECT COUNT(*) n FROM QUOTATION_LINE WHERE pro_num = ?", [pro]);
+      expect((await copyLines({ pro }, to, staff.neo_id, "2027-01-01 00:00:00", pool())).count, JSON.stringify(over)).toBe(Number(base!.n) - 1 + took);
     }
   });
   it("한 항목을 나눠 지급한 건은 어느 쪽을 삭제해도 함께 넣은 조정이 되돌아간다", async (ctx) => {
