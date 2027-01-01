@@ -2,7 +2,7 @@ import { PartnerNames } from "@/components/PartnerNames";
 import { namesList } from "@/lib/namesFrom";
 import { ListCols } from "@/components/ListCols";
 import { Why } from "@/components/Why";
-import { kstYear, parseYmd } from "@/lib/dates";
+import { kstTodayIso, kstYear, parseYmd } from "@/lib/dates";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
@@ -20,6 +20,7 @@ import { listPayments, PAYMENT_SORT, paymentFilterOptions, paymentUnfinished, ty
 import { getProject, projectYears } from "@/lib/repo/projects";
 import { dueChanges, listSigns, SIGN } from "@/lib/repo/paymentSigns";
 import { personNames } from "@/lib/repo/members";
+import { weekOf } from "@/lib/calendarRules";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { PaymentButtons } from "@/components/PaymentButtons";
@@ -113,10 +114,20 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
   const names = new Map([...members.values()].map((w) => [w.neo_id, w.name]));
   const sumText = `합계 ${won(sum)}원`;
   const adminTeam = isAdminTeam(me);
+  const today = kstTodayIso(), week = weekOf(today);
+  const toPay = [["오늘 지급", today, today], ["이번 주 지급", week[0], week[6]]] as const;
 
   return (
     <div className="m-page">
-      <div className="head"><h1>페이먼트</h1></div>
+      <div className="head">
+        <h1>페이먼트</h1>
+        {/* 돈을 보내는 관리팀·대표: 날마다 거는 조건을 한 번에 */}
+        {mgmt && (
+          <div className="row-actions">
+            {toPay.map(([name, from, to]) => <Link key={name} className="btn" href={"/payments" + qs({ confirm: "D", due_from: from, due_to: to })} aria-current={f.confirm === "D" && f.due_from === from && f.due_to === to ? "page" : undefined}>{name}</Link>)}
+          </div>
+        )}
+      </div>
       <Flash q={q} />
       {[f.due_from, f.due_to].some((d) => d && !parseYmd(d)) && <p className="flash error" role="alert">지급예정일이 달력에 없는 날짜라 검색하지 않았습니다. 날짜를 다시 선택해 주세요.</p>}
       <ListTabs base="/payments" view={turn ? "turn" : sameId(f.writer, me.neo_id) ? "mine" : "all"} year={{ gyear: f.gyear !== first ? f.gyear : undefined }} mine={{ writer: me.neo_id }} turn />
