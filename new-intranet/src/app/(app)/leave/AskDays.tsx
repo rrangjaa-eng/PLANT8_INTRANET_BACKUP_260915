@@ -8,6 +8,6 @@ import { periodText } from "@/lib/leaveText";
 export function AskDays({ asks }: { asks: readonly AskSpan[] }) {
   return asks.map((s) => {
     const when = `${periodText(s.from, s.to)} (${daysText(s.q)})`;
-    return <div key={`${s.from}${s.kind}`} className="head"><span>{when}</span><Link className="btn" href={askHref(s)} aria-label={`${when} 이 날짜로 신청`}>이 날짜로 신청<LinkWait /></Link></div>;
+    return <div key={`${s.from}${s.kind}`} className="head mt8"><span>{when}</span><Link className="btn" href={askHref(s)} aria-label={`${when} 이 날짜로 신청`}>이 날짜로 신청<LinkWait /></Link></div>;
   });
 }

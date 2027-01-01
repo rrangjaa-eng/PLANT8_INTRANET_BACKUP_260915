@@ -38,7 +38,7 @@ function StartTable({ list, today }: { list: Person[]; today: string }) {
           <div className="actions wide"><Link className="btn" href="/leave/members">취소</Link><button className="btn primary">저장</button></div>
         </div>
       </div>
-      <div className="tbl-wrap m-cards">
+      <div className="tbl-wrap m-cards mt12">
         <table>
           <thead><tr><th className="l">이름</th><th className="l">팀</th><th className="l">입사일</th><th className="l">남은 연차(일)</th><th className="l">첫해 매월분(일)</th></tr></thead>
           <tbody>
