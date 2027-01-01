@@ -97,6 +97,9 @@ afterAll(async () => {
 beforeEach(async () => {
   if (!up) return;
   await flags(pro, "NNNN");
+  // 견적 항목이 없으면 승인요청이 서지 않는다
+  await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [pro]);
+  await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_remark, pay_status) VALUES (?, '시험', '조정')", [pro]);
   await exec("DELETE FROM app_approval_log WHERE target = 'project' AND target_num = ?", [pro]);
   await exec("UPDATE fone_project SET project_date = '2026.01.05', subteam = ?, writeid = ? WHERE pro_num IN (?, ?)", [T, staff.neo_id, pro, other]);
 });

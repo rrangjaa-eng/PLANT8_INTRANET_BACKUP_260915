@@ -6,8 +6,9 @@ import { projectFor } from "@/lib/guards";
 import { all, backOf, checkLen, FormError, intOf, num, qs, str, text, withMsg } from "@/lib/form";
 import { bodySig, claimRow, firstTime, reply, run, usedRow, type Reply } from "@/lib/action";
 import { keepResult } from "@/lib/once";
-import { cmpYmd, dotOf, isoOf, parseYmd, splitProjectDate, yearOfDate } from "@/lib/dates";
+import { cmpYmd, dotOf, isoOf, kstYear, parseYmd, splitProjectDate, yearOfDate } from "@/lib/dates";
 import { MAX_INVOICE, MAX_QUOTATION, splitInvoiceAmount } from "@/lib/money";
+import { askEventYear, askOdd, cutSplit, INVOICE_DATE_NEEDED, invoiceDateMissing } from "@/lib/oddValues";
 import { extraChange, INVOICE_MEMO_MAX, invoiceItems, ISSUER_MAX } from "@/lib/invoices";
 import { cutoverDone } from "@/lib/cutover";
 import { canSeeProject, commonValue, isAdminTeam, isMgmt, sameName, teamName, teamOfSubteam, type Member } from "@/lib/roles";
@@ -155,6 +156,7 @@ function readInvoices(fd: FormData, cur: Project | undefined, amountOnly: boolea
   const odd = new Set(cur ? invoiceItems(cur).map((x) => x.date).filter((d) => d && !parseYmd(d)) : []);
   // 칸 수가 어긋난 전송은 발행일이 다른 줄에 붙으므로 저장하지 않는다
   if (dates.length !== money.length || (raws.length && raws.length !== money.length) || issuers.length !== money.length || memos.length !== money.length) throw new FormError("계산서 입력 칸 수가 일치하지 않습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.");
+  const noDate = new Set(invoiceDateMissing(money.map((m, i) => ({ money: m, date: dates[i] ?? "", raw: raws[i] })), cur ? invoiceItems(cur) : []));
   const out: InvoiceItem[] = [];
   let total = 0;
   money.forEach((m, i) => {
@@ -188,10 +190,12 @@ function readInvoices(fd: FormData, cur: Project | undefined, amountOnly: boolea
     const p = parseYmd(d);
     if (d && !p) throw new FormError(`${label}: 발행일이 달력에 없는 날짜입니다.`);
     if (raw && !odd.has(raw)) throw new FormError(`${label}: 저장된 발행일이 바뀌었습니다. 화면을 새로 불러온 뒤 다시 저장해 주세요.`);
+    if (noDate.has(i)) throw new FormError(`${label}: ${INVOICE_DATE_NEEDED}`);
     if (cutText) {
       const cut = intOf(cutText, `${label} 리저브로 전환할 금액`, { min: 1, max: RESERVE_MAX });
       if (!p) throw new FormError(`${label}: 리저브로 전환하려면 발행일이 필요합니다. 발행일을 선택해 주세요.`);
-      if (cut > whole) throw new FormError(`${label}: 리저브로 전환할 금액(${cut.toLocaleString("ko-KR")}원)이 계산서 금액(${whole.toLocaleString("ko-KR")}원)보다 큽니다.`);
+      const over = cutSplit(whole, cut).problem;
+      if (over) throw new FormError(`${label}: ${over}`);
       const split = `계산서 ${whole.toLocaleString("ko-KR")}원 중 ${cut.toLocaleString("ko-KR")}원 리저브 전환`;
       cuts.push({ issue_date: isoOf(p), amount: cut, po_no: po, once: onces[i], ok: oks[i], from: [split, issuer && `발행처 ${issuer}`, memo].filter(Boolean).join(" · ") });
       total -= cut;
@@ -241,6 +245,8 @@ export async function saveProject(fd: FormData) {
     if (cur) for (const t of cutTokens(fd)) if (await usedRow(t, "")) throw new FormError(CUT_AGAIN);
     if (cur) checkSeen(str(fd, "_ver", 40), cur, PROJECT_VER);
     const v = await readProject(fd, me, cur);
+    const old = splitProjectDate(cur?.project_date ?? null);
+    askOdd(fd, askEventYear(v.start_date, v.end_date, kstYear(), old));
     const after = await cutoverDone();
     const read = isMgmt(me) && fd.has("invoice_money") ? readInvoices(fd, cur, after, !!cur && after && isAdminTeam(me)) : null;
     const invoices = read?.items ?? null, cuts = read?.cuts ?? [];
@@ -388,7 +394,9 @@ export async function copyProjectAction(fd: FormData): Promise<Reply> {
     if (!(await firstTime(fd))) return { ok: true, msg: "이미 복사했습니다." };
     const p = await projectFor(me, num(fd, "pro_num"));
     let msg = "";
-    const made = await copyProject(p.pro_num, me, readDates(fd), undefined, async (c, r) => {
+    const dates = readDates(fd);
+    askOdd(fd, askEventYear(dates.start_date, dates.end_date, kstYear()));
+    const made = await copyProject(p.pro_num, me, dates, undefined, async (c, r) => {
       const left = r.noReason.length;
       await audit(me, {
         kind: "project", action: "복사", num: r.id, pro: r.id, title: r.name, after: r.after,

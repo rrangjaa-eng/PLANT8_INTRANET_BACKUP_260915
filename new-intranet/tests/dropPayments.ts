@@ -2,7 +2,7 @@
 import { exec } from "@/lib/db";
 
 export async function dropPayments(where: string, params: unknown[]) {
-  for (const t of ["app_payment_team", "app_payment_due", "app_payment_line"])
+  for (const t of ["app_payment_team", "app_payment_partner", "app_payment_due", "app_payment_line"])
     await exec(`DELETE FROM ${t} WHERE pay_num IN (SELECT num FROM QUOTATION_PAYMENT WHERE ${where})`, params);
   await exec(`DELETE FROM QUOTATION_PAYMENT WHERE ${where}`, params);
 }

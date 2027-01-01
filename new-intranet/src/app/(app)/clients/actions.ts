@@ -11,6 +11,7 @@ import { checkSeen } from "@/lib/fresh";
 import type { Db } from "@/lib/db";
 import type { Member } from "@/lib/roles";
 import { josa } from "@/lib/josa";
+import { clientCodeProblem } from "@/lib/oddValues";
 import { similarLeft, similarNote, similarOk } from "@/lib/partnerRules";
 
 /** 변경 기록에 남길 말: 함께 바꾼 프로젝트 */
@@ -20,8 +21,11 @@ const notes = (r: { moved: number; named: number; locked: number }) => [
   r.moved ? `프로젝트 ${r.moved}건의 클라이언트 코드도 함께 바꿈` : "",
 ].filter(Boolean);
 
-function needClient(name: string, code: string) {
+/** was: 저장된 코드. 새로 적거나 바꾼 코드만 글자를 본다 */
+function needClient(name: string, code: string, was?: string | null) {
   if (!code || !name) throw new FormError("클라이언트명과 코드를 입력해 주세요.");
+  const bad = clientCodeProblem(code, was ?? "");
+  if (bad) throw new FormError(bad);
 }
 /**
  * 겹치는 코드·이름과 비슷한 이름. 등록 화면과 프로젝트 화면의 「새로 등록」이 같이 쓴다.
@@ -97,7 +101,7 @@ export async function saveClient(fd: FormData) {
     if (cur) checkSeen(str(fd, "_ver", 40), cur, CLIENT_VER);
     const name = text(fd, "partner_name", 45, "클라이언트명");
     const code = text(fd, "partner_id", 45, "코드");
-    needClient(name, code);
+    needClient(name, code, cur?.partner_id);
     const check = takenCheck(name, code, similarOk(fd), cur);
     if (cur) {
       // 변경 기록은 저장과 같은 트랜잭션에서(동시-16)

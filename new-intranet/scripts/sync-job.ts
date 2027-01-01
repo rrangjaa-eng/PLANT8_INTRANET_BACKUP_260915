@@ -26,6 +26,7 @@ import { applyAppTables, rehash } from "./dbSetup";
 import { fitOldTables, MIGRATE_LOCK, MIGRATE_WAIT_SEC, oldTablesWhole } from "../src/lib/schema";
 import { setPassword } from "../src/lib/repo/members";
 import { syncPartnerAccounts } from "../src/lib/repo/accounts";
+import { linkPaymentPartners } from "../src/lib/repo/paymentPartner";
 import { normalizeLegacyValues, normalizeSummary } from "../src/lib/legacyNormalize";
 import { teamNameSql } from "../src/lib/roleSql";
 import { getSettings } from "../src/lib/settings";
@@ -765,6 +766,9 @@ export async function runOnce() {
     if (await oldTablesWhole(pool())) {
       const split = await syncPartnerAccounts();
       if (split) log(`업체 계좌 나눔: ${split}곳`);
+      const base = `${database}_aws`;
+      const linked = await linkPaymentPartners((await tableExists(base, "fone_partners")) ? base : undefined);
+      if (linked) log(`페이먼트에 업체 번호를 붙임: ${linked}건`);
     }
   } finally {
     await dropLock(lock, SYNC_LOCK);

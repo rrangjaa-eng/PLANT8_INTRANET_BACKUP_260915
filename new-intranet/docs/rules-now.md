@@ -8,7 +8,7 @@
 | 규칙 | 코드 위치 |
 |---|---|
 | 프로젝트 완료 승인은 담당자, 팀장, 관리팀, 대표 차례로 하고 앞 단계가 끝나야 다음 단계가 열린다. | `src/lib/rules.ts` `projectWaits` |
-| 프로젝트 완료 승인요청은 행사가 끝난 다음 날부터 할 수 있고, 행사일이 없으면 할 수 없다. | `src/lib/rules.ts` `projectRequestWait` |
+| 프로젝트 완료 승인요청은 행사가 끝난 다음 날부터 할 수 있고, 행사일이나 견적 항목이 없으면 할 수 없다. | `src/lib/rules.ts` `projectRequestWait` |
 | 프로젝트를 반려하거나 대표가 승인을 취소하면 모든 승인이 해제되어 담당자 승인요청부터 다시 한다. | `src/lib/repo/projects.ts` `rejectProject` |
 | 팀장 승인 뒤 관리팀 승인 전에 프로젝트 내용이나 견적 항목을 수정하면 팀장 승인이 해제된다. | `src/lib/repo/projects.ts` `reopenLeaderReview` |
 | 페이먼트는 팀장과 관리팀이 순서 없이 승인하고, 대표는 둘 다 승인한 뒤에 승인한다. | `src/lib/rules.ts` `paymentWaits` |
@@ -18,7 +18,7 @@
 | 페이먼트 등록자는 다른 사람이 승인하기 전까지만 「요청 취소」를 할 수 있다. | `src/lib/rules.ts` `canCancelRequest` |
 | 페이먼트 내용은 승인이 하나라도 나면 수정할 수 없다. | `src/lib/rules.ts` `paymentEditable` |
 | 승인이 난 뒤에도 관리팀은 페이먼트의 지급예정일을 바꿀 수 있다. | `src/lib/rules.ts` `paymentDueEditable` |
-| 관리팀이나 대표가 승인한 프로젝트에는 관리팀이 조정 항목만 추가할 수 있다. | `src/lib/rules.ts` `canAddLine` |
+| 관리팀이나 대표가 승인한 프로젝트에는 관리팀이 조정 항목만 추가할 수 있다. 그 프로젝트의 페이먼트가 대표 승인까지 끝나면 공급가와 실행가의 차이는 조정 항목으로 저절로 들어간다. | `src/lib/rules.ts` `canAddLine` |
 
 ## 금액
 
@@ -33,7 +33,7 @@
 | 견적서를 인쇄하면 견적가 0원 항목은 나오고, 견적가 0원인 법인카드 항목은 나오지 않는다. | `src/lib/quotePrint.ts` `quotePrintLines` |
 | 조정 항목은 비고에 사유를 입력해야 저장된다. | `src/lib/rules.ts` `adjustReasonProblem` |
 | 그룹페이먼트는 업체명이 같은 항목끼리만 묶을 수 있다. | `src/lib/rules.ts` `groupPickProblem` |
-| 입금 계좌는 업체 등록에서 은행·계좌번호·예금주가 모두 확인된 계좌만 쓴다. | `src/lib/repo/accounts.ts` `usableAccount` |
+| 입금 계좌는 업체 등록에서 은행·계좌번호·예금주가 모두 확인된 계좌만 쓰고, 업체명을 바꿔도 페이먼트에 이어 둔 업체 번호로 견준다. | `src/lib/repo/accounts.ts` `usableAccount` |
 | 프로젝트의 계산서 합계에는 리저브 사용액도 들어간다(새 인트라넷으로 전환한 뒤). | `src/lib/invoices.ts` `billedTotalOf` |
 | 회계 원장 대조표에는 그해 프로젝트가 모두 나오고, 회계 원장 금액이 빈 줄은 합계의 두 쪽에서 모두 뺀다. | `src/lib/carryRules.ts` `ledgerTotals` |
 
@@ -96,6 +96,8 @@
 | 페이먼트 증빙 파일은 승인이 하나라도 나면 추가만 되고 제외는 안 된다. | `src/lib/repo/paymentFiles.ts` `takeOffFile` |
 | 페이먼트 증빙 파일은 올린 날부터 7년 동안 보관한다. | `src/lib/fileKinds.ts` `FILE_KEEP_YEARS` |
 | 변경 기록에는 계좌번호를 끝 4자리만 남긴다. | `src/lib/bankAccount.ts` `maskAccountNo` |
+| 계산서 금액은 발행일이, 페이먼트는 세금 구분이 있어야 저장된다. 이미 발행일 없이 저장된 금액은 그대로 둘 수 있다. | `src/lib/oddValues.ts` `invoiceDateMissing` |
+| 새 클라이언트 코드에는 영문, 숫자, _, - 만 쓴다. 예전 코드는 바꿀 때만 본다. | `src/lib/oddValues.ts` `clientCodeProblem` |
 
 ## 화면 글
 
