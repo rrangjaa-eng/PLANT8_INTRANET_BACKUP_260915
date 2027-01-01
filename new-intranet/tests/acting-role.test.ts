@@ -205,9 +205,11 @@ describe("프로젝트 승인요청은 지금 담당 팀의 팀장을 본다", (
   it("화면을 연 뒤 팀장이 없어지면 승인요청이 서지 않는다(결재할 사람 없이 멈추지 않게)", async (ctx) => {
     if (!up) return ctx.skip();
     const me = await who(ME);
+    await exec("INSERT INTO QUOTATION_LINE (pro_num, quo_remark) VALUES (?, '시험')", [pro]);
     const seen = (await projectSeen([(await getProject(pro))!])).get(pro) ?? "";
     await exec("UPDATE fone_member SET neo_manager = '' WHERE neo_id = ?", [LEAD]);
     await expect(as(me, () => setProjectFlag(pro, "manager", me, seen))).rejects.toThrow(/팀장/);
+    await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ?", [pro]);
     expect((await getProject(pro))!.confirm_manager).not.toBe("Y");
   });
 });

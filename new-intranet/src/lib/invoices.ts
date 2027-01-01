@@ -85,7 +85,7 @@ export function extraChange(before: string | null | undefined, after: string | n
     });
   };
   drop((x, y) => oneText(x) === oneText(y));
-  const at = (i: InvoiceItem) => `${moneyKey(i.money)}|${dateKey(i.date)}`;
+  const at = (i: InvoiceItem) => `${invoiceMoneyKey(i.money)}|${dateKey(i.date)}`;
   // 금액·발행일이 같은 계산서가 여럿일 수 있어 있고 없음이 아니라 몇 장인지로 본다
   const was = extraItems(before).map(at), is = extraItems(after).map(at);
   const grew = (k: string) => is.filter((i) => i === k).length - was.filter((i) => i === k).length;
@@ -100,7 +100,7 @@ export function invoiceExtra(items: InvoiceItem[]): string | null {
 }
 
 /** 견줄 꼴: 쉼표·빈칸, 날짜 표기(2026-06-16·2026.06.16)만 다른 것은 같은 항목이다 */
-const moneyKey = (v: string) => v.replace(/[,\s]/g, "");
+export const invoiceMoneyKey = (v: string) => v.replace(/[,\s]/g, "");
 const dateKey = (v: string) => {
   const d = parseYmd(v);
   return d ? `${d.y}-${d.m}-${d.d}` : v.trim();
@@ -114,7 +114,7 @@ const dateKey = (v: string) => {
  */
 function attachExtra(items: InvoiceItem[], saved: Required<InvoiceItem>[]): InvoiceItem[] {
   if (!saved.length) return items;
-  const key = (i: InvoiceItem) => ({ m: moneyKey(i.money), d: dateKey(i.date) });
+  const key = (i: InvoiceItem) => ({ m: invoiceMoneyKey(i.money), d: dateKey(i.date) });
   const now = items.map(key), old = saved.map(key);
   const from = new Array<number>(items.length).fill(-1);
   const used = new Set<number>();

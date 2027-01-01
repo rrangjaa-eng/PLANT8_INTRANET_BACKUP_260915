@@ -8,7 +8,7 @@
 | 규칙 | 코드 위치 |
 |---|---|
 | 프로젝트 완료 승인은 담당자, 팀장, 관리팀, 대표 차례로 하고 앞 단계가 끝나야 다음 단계가 열린다. | `src/lib/rules.ts` `projectWaits` |
-| 프로젝트 완료 승인요청은 행사가 끝난 다음 날부터 할 수 있고, 행사일이 없으면 할 수 없다. | `src/lib/rules.ts` `projectRequestWait` |
+| 프로젝트 완료 승인요청은 행사가 끝난 다음 날부터 할 수 있고, 행사일이나 견적 항목이 없으면 할 수 없다. | `src/lib/rules.ts` `projectRequestWait` |
 | 프로젝트를 반려하거나 대표가 승인을 취소하면 모든 승인이 해제되어 담당자 승인요청부터 다시 한다. | `src/lib/repo/projects.ts` `rejectProject` |
 | 팀장 승인 뒤 관리팀 승인 전에 프로젝트 내용이나 견적 항목을 수정하면 팀장 승인이 해제된다. | `src/lib/repo/projects.ts` `reopenLeaderReview` |
 | 페이먼트는 팀장과 관리팀이 순서 없이 승인하고, 대표는 둘 다 승인한 뒤에 승인한다. | `src/lib/rules.ts` `paymentWaits` |
@@ -96,6 +96,8 @@
 | 페이먼트 증빙 파일은 승인이 하나라도 나면 추가만 되고 제외는 안 된다. | `src/lib/repo/paymentFiles.ts` `takeOffFile` |
 | 페이먼트 증빙 파일은 올린 날부터 7년 동안 보관한다. | `src/lib/fileKinds.ts` `FILE_KEEP_YEARS` |
 | 변경 기록에는 계좌번호를 끝 4자리만 남긴다. | `src/lib/bankAccount.ts` `maskAccountNo` |
+| 계산서 금액은 발행일이, 페이먼트는 세금 구분이 있어야 저장된다. 이미 발행일 없이 저장된 금액은 그대로 둘 수 있다. | `src/lib/oddValues.ts` `invoiceDateMissing` |
+| 새 클라이언트 코드에는 영문, 숫자, _, - 만 쓴다. 예전 코드는 바꿀 때만 본다. | `src/lib/oddValues.ts` `clientCodeProblem` |
 
 ## 화면 글
 

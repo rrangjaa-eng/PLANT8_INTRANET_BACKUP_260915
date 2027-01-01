@@ -3,6 +3,7 @@ import { kstTodayIso, parseYmd, YEAR_MAX, YEAR_MIN } from "@/lib/dates";
 import { redirect } from "next/navigation";
 import { holdActing } from "@/lib/actorRole";
 import { requireAdminTeam } from "@/lib/session";
+import { askOdd, askTaxRules } from "@/lib/oddValues";
 import { FormError, intOf, str, text, withMsg } from "@/lib/form";
 import { run } from "@/lib/action";
 import { getSettings, holdMenuSwitch, lockTaxRules, saveSettings } from "@/lib/settings";
@@ -101,6 +102,7 @@ async function readSection(sec: Section, fd: FormData, cur: Settings, logo: { ke
       const taxRules = mergeTaxRules(cur.taxRules, inputs);
       const bad = checkTaxRules(taxRules);
       if (bad) throw new FormError(bad);
+      askOdd(fd, askTaxRules(taxRules, cur.taxRules));
       const payDateReasons = listOf(fd, "payDateReasons", "지급희망일 사유");
       const rejectReasons = listOf(fd, "rejectReasons", "반려 사유");
       const badReason = checkReasons(payDateReasons, "지급희망일 사유") || checkReasons(rejectReasons, "반려 사유");

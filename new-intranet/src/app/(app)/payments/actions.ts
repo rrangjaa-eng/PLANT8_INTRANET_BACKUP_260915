@@ -27,6 +27,7 @@ import { reasonMissing, resolveReason } from "@/lib/reasons";
 import { dateReasonOf, saveDateReason } from "@/lib/repo/paymentNotes";
 import { accountDigits, joinAccount, matchAccount, normalizeAccountNo, normalizeBank } from "@/lib/bankAccount";
 import { accountComplete, partnersByCompany, savePaymentAccount } from "@/lib/repo/accounts";
+import { askNoDue, askOdd, taxPickProblem } from "@/lib/oddValues";
 import { savePaymentPartner } from "@/lib/repo/paymentPartner";
 import { getLines } from "@/lib/repo/lines";
 import type { Project } from "@/lib/repo/projects";
@@ -111,6 +112,9 @@ export async function savePaymentAction(fd: FormData) {
     if (typedNo && /[^0-9\s-]/.test(typedNo)) throw new FormError("계좌번호에는 숫자와 - 만 입력해 주세요.");
     if (!accountComplete(acc)) throw new FormError("은행·계좌번호·예금주를 모두 입력해 주세요. 셋 중 하나라도 비면 페이먼트를 저장할 수 없습니다.");
     if (accountDigits(acc.account) < 6) throw new FormError("계좌번호가 너무 짧습니다. 다시 확인해 주세요.");
+    // 세금을 고르지 않으면 지급 금액을 셈할 수 없다: 금액보다 먼저 알린다
+    const noTax = taxPickProblem(str(fd, "tax", 45));
+    if (noTax) throw new FormError(noTax);
     const input = {
       pay_money: intOf(fd.get("pay_money"), "지급 금액", { max: MAX_BIG }).toLocaleString("ko-KR"),
       tax: str(fd, "tax", 45),
@@ -277,6 +281,7 @@ export async function decidePayment(fd: FormData) {
       return redirect(withMsg(await landing(me, back, now.num), refusal(me, now, action), done ? undefined : "error"));
     };
     if (!paymentActions(me, p).includes(action)) return refuse(p);
+    askOdd(fd, askNoDue(action, due ? due.iso : p.due_date));
     // 결재자가 본 내용의 지문. 비어 있으면 승인을 받지 않는다(applyPaymentAction 이 잠근 뒤 지금 내용과 견준다)
     const done = await applyPaymentAction(p.num, action, me, reason, str(fd, "_seen", 40), due, str(fd, ROUND_FIELD, 20));
     if (!done) {

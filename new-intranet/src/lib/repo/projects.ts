@@ -2,7 +2,7 @@ import { NAMES_SHOWN } from "../namesFrom";
 import { exec, nowKst, one, rows, snapshot, tx, type Db, pool } from "../db";
 import { canSeeProject, commonValue, isAdminTeam, isCeo, isMgmt, nameKey, sameId, teamName, teamOfSubteam, type Member } from "../roles";
 import { RESERVE_PROJECT_REFS, reserveUsedSql } from "../reserveRules";
-import { linePayableSql, AUTO_PASS_ACTION, AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, lineCompanySql, isCardLine, lineStatusSql, lockedProject, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, noLeaderText, projectActions, LINE_STATUS, PAYMENT_ACTION_LABEL, PROJECT_REJECT_LABEL, projectLocked, projectNotYetSql, projectRequestedSql, projectRequestWait, projectRequestWaitFor, projectWaitsSql, PROJECT_REJECT_ACTIONS, type PaymentAction, type ProjectChildren, type ProjectRejectAction } from "../rules";
+import { lineBoundSql, lineOpenSql, linePayableSql, AUTO_PASS_ACTION, AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, lineCompanySql, isCardLine, lineStatusSql, lockedProject, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, noLeaderText, projectActions, LINE_STATUS, PAYMENT_ACTION_LABEL, PROJECT_REJECT_LABEL, projectLocked, projectNotYetSql, projectRequestedSql, projectRequestWait, projectRequestWaitFor, projectWaitsSql, PROJECT_REJECT_ACTIONS, type PaymentAction, type ProjectChildren, type ProjectRejectAction } from "../rules";
 import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
@@ -805,6 +805,8 @@ export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, ac
       if (req?.action === "manager" && projectRequestWait(cur))
         throw new FormError("승인요청 뒤에 행사일이 바뀌어 아직 끝나지 않은 행사이거나 행사일이 비어 있습니다. 행사가 끝난 다음 날부터 승인할 수 있습니다. 행사일이 잘못되었으면 프로젝트 수정 화면에서 바꿔 주세요.");
     }
+    // 빈 견적을 올리면 결재자가 볼 것이 없어 반려하고 처음부터 다시 한다. 실행가를 안 적은 항목과 페이먼트를 안 올린 항목은 막지 않고 건수만 보인다(requestSums)
+    if (step === "manager" && !(await one("SELECT 1 FROM QUOTATION_LINE WHERE pro_num = ? LIMIT 1", [proNum], c))) throw new FormError(NO_LINES);
     // 팀장이 없는 팀은 승인요청부터 막는다 (페이먼트와 같게)
     if (step === "manager" && !leader) throw new FormError(noLeaderText(cur.subteam, "request"));
     if (step === "manager" && !poList(cur.po_number).length && !poReason.trim()) throw new FormError(`PO 번호가 없는 프로젝트입니다. ${PO_REASON}를 입력해 주세요.`);
@@ -821,6 +823,21 @@ export async function setProjectFlag(proNum: number, step: keyof typeof FLAG, ac
     }
     return true;
   });
+}
+
+export const NO_LINES = "견적 항목이 없어 승인요청할 수 없습니다. 견적서에서 항목을 입력해 주세요.";
+/** 승인요청 창에 보일 숫자. lines: 견적 항목 수(0이면 승인요청할 수 없다), noExec: 실행가를 안 적은 항목, noPay: 실행가는 있는데 페이먼트를 안 올린 항목. 수익률은 rules.profitRate(expect, execute) 로 낸다 */
+export type RequestSums = { lines: number; expect: number; execute: number; noExec: number; noPay: number };
+export async function requestSums(nums: number[], db: Db = pool()): Promise<Map<number, RequestSums>> {
+  const out = new Map<number, RequestSums>(nums.map((n) => [Number(n), { lines: 0, expect: 0, execute: 0, noExec: 0, noPay: 0 }]));
+  if (!nums.length) return out;
+  const open = `${lineOpenSql("l.")} AND NOT ${lineBoundSql("l.")}`;
+  for (const r of await rows<Record<"pro_num" | "n" | "expect" | "execute" | "noExec" | "noPay", number>>(
+    `SELECT l.pro_num, COUNT(*) n, ${lineSumSql("quo_expect", "l.")} expect, ${lineSumSql("quo_execute", "l.")} execute,
+       SUM(${open} AND COALESCE(l.quo_execute, 0) = 0) noExec, SUM(${open} AND COALESCE(l.quo_execute, 0) <> 0) noPay
+     FROM QUOTATION_LINE l WHERE l.pro_num IN (${nums.map(() => "?").join(",")}) GROUP BY l.pro_num`, nums, db))
+    out.set(Number(r.pro_num), { lines: Number(r.n), expect: Number(r.expect), execute: Number(r.execute), noExec: Number(r.noExec), noPay: Number(r.noPay) });
+  return out;
 }
 
 /**
