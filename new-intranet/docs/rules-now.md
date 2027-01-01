@@ -18,7 +18,7 @@
 | 페이먼트 등록자는 다른 사람이 승인하기 전까지만 「요청 취소」를 할 수 있다. | `src/lib/rules.ts` `canCancelRequest` |
 | 페이먼트 내용은 승인이 하나라도 나면 수정할 수 없다. | `src/lib/rules.ts` `paymentEditable` |
 | 승인이 난 뒤에도 관리팀은 페이먼트의 지급예정일을 바꿀 수 있다. | `src/lib/rules.ts` `paymentDueEditable` |
-| 관리팀이나 대표가 승인한 프로젝트에는 관리팀이 조정 항목만 추가할 수 있다. | `src/lib/rules.ts` `canAddLine` |
+| 관리팀이나 대표가 승인한 프로젝트에는 관리팀이 조정 항목만 추가할 수 있다. 그 프로젝트의 페이먼트가 대표 승인까지 끝나면 공급가와 실행가의 차이는 조정 항목으로 저절로 들어간다. | `src/lib/rules.ts` `canAddLine` |
 
 ## 금액
 

@@ -2,7 +2,7 @@ import { NAMES_SHOWN } from "../namesFrom";
 import { exec, nowKst, one, rows, snapshot, tx, type Db, pool } from "../db";
 import { canSeeProject, commonValue, isAdminTeam, isCeo, isMgmt, nameKey, sameId, teamName, teamOfSubteam, type Member } from "../roles";
 import { RESERVE_PROJECT_REFS, reserveUsedSql } from "../reserveRules";
-import { linePayableSql, AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, lineCompanySql, isCardLine, lineStatusSql, lockedProject, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, noLeaderText, projectActions, LINE_STATUS, PAYMENT_ACTION_LABEL, PROJECT_REJECT_LABEL, projectLocked, projectNotYetSql, projectRequestedSql, projectRequestWait, projectRequestWaitFor, projectWaitsSql, PROJECT_REJECT_ACTIONS, type PaymentAction, type ProjectChildren, type ProjectRejectAction } from "../rules";
+import { linePayableSql, AUTO_PASS_ACTION, AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, lineCompanySql, isCardLine, lineStatusSql, lockedProject, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, noLeaderText, projectActions, LINE_STATUS, PAYMENT_ACTION_LABEL, PROJECT_REJECT_LABEL, projectLocked, projectNotYetSql, projectRequestedSql, projectRequestWait, projectRequestWaitFor, projectWaitsSql, PROJECT_REJECT_ACTIONS, type PaymentAction, type ProjectChildren, type ProjectRejectAction } from "../rules";
 import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
@@ -25,6 +25,7 @@ import { checkRound, isRequestSql, roundSql } from "../round";
 import { lockFresh } from "../fresh";
 import { copyLines, type CopiedLines, LINE_BODY, LINE_DELETE_VER, linesOf, type Line } from "./lines";
 import { lockProjectLines } from "./lineOrder";
+import { settleExecGap } from "./paymentAdjust";
 import { unlinkProject, type CalRow } from "./calendar";
 import type { Carry } from "./carry";
 import { holdClient, holdRefs } from "./masters";
@@ -898,6 +899,9 @@ export async function projectYears(thisYear: number, picked?: string | number | 
   return yearList(s, thisYear, data.map((r) => Number(r.y)).filter(Boolean), readYear(String(picked ?? ""))?.year);
 }
 
+/** 페이먼트의 대표 단계가 끝나는 동작: 대표가 승인함, 대표가 직접 올린 건이라 관리팀 승인으로 끝남 */
+const FINAL_PAY: string[] = ["ceoApprove", AUTO_PASS_ACTION.ceo];
+
 export async function logApproval(
   target: "project" | "payment",
   targetNum: number,
@@ -913,6 +917,8 @@ export async function logApproval(
     [target, targetNum, proNum, action, actor.neo_id, actor.neo_name, reason || null, nowKst()],
     db,
   );
+  // 잠긴 프로젝트의 실행가를 지급하는 금액에 맞추는 일은 페이먼트가 최종 승인되거나 삭제되는 길이 모두 지나는 여기서, 그 저장과 같은 트랜잭션으로 한다
+  if (target === "payment" && proNum && [...FINAL_PAY, "delete"].includes(action)) await settleExecGap(targetNum, proNum, actor, db);
   // 변경 기록 화면에도 남긴다. 삭제는 지운 내용과 함께 저장 동작 쪽에서 남긴다.
   // 삭제는 삭제 기록이 따로 있고, 대표 본인 건 표시는 바로 앞 승인요청 기록과 같은 일이라 변경 기록에 두 번 적지 않는다
   if (action === "delete" || action === CEO_OWN_REQUEST) return;
