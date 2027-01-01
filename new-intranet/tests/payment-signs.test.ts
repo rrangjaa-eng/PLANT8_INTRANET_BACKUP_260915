@@ -26,7 +26,8 @@ vi.mock("@/lib/repo/lines", async (real) => {
 });
 vi.mock("@/lib/repo/paymentSigns", async (real) => {
   const m = await real<typeof import("@/lib/repo/paymentSigns")>();
-  return { ...m, listSigns: async (...a: Parameters<typeof m.listSigns>) => { await once("signs"); return m.listSigns(...a); } };
+  return { ...m, listSigns: async (...a: Parameters<typeof m.listSigns>) => { await once("signs"); return m.listSigns(...a); },
+    payMarks: async (...a: Parameters<typeof m.payMarks>) => { await once("signs"); return m.payMarks(...a); } };
 });
 vi.mock("@/lib/session", () => ({ requireUser: async () => who.me, currentUser: async () => who.me }));
 
