@@ -11,7 +11,7 @@ import { requireUser } from "@/lib/session";
 import { idOf, qs, sp, withMsg } from "@/lib/form";
 import { won, cases } from "@/lib/money";
 import { canDeleteCardUse, canEditCardUse, projectLocked } from "@/lib/rules";
-import { CARD_EVENT_LABEL, CARD_RETURN } from "@/lib/cardKinds";
+import { CARD_EVENT_LABEL, CARD_ITEM_MAX, CARD_RETURN } from "@/lib/cardKinds";
 import { CARD_GENERAL, CARD_SORT, cardDeleteSeen, cardProjectOf, cardTeamOptions, cardUserOptions, cardWriterOptions, cardYearOptions, kindOf, countReturned, listCardUses, type CardFilter } from "@/lib/repo/cards";
 import { listCards } from "@/lib/repo/masters";
 import { getProject } from "@/lib/repo/projects";
@@ -19,6 +19,7 @@ import { GoneOption } from "@/components/GoneOption";
 import { Flash } from "@/components/Flash";
 import { Pager } from "@/components/Pager";
 import { getSettings } from "@/lib/settings";
+import { firstYear, readYear } from "@/lib/settingsRules";
 import { removeCardUse } from "./actions";
 import { DelButton } from "@/components/DelButton";
 import { SortTh, type SortCtx } from "@/components/SortTh";
@@ -38,10 +39,11 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   const q = sp(await searchParams);
   const PER = (await getSettings()).perCards;
   const thisYear = kstYear();
-  const f: CardFilter = {
-    // 연도(사용일 기준): 처음 열면 올해, 「전체」는 all.
+  const first = firstYear(thisYear);
+  const f: Omit<CardFilter, "nums"> = {
+    // 연도(사용일 기준): 처음 열면 사용일이나 등록일이 올해인 것(first), 「전체」는 all.
     // 기간을 넣었으면 연도 칸과 상관없이 모든 해에서 찾는다. 돌아온 내역·한 행사의 내역은 처음 열 때만 모든 해이고, 연도를 고르면 그 해만 본다 (프로젝트·페이먼트 목록과 같게)
-    year: toIso(q.start_date) || toIso(q.end_date) ? "all" : q.year === undefined ? (q.returned === "1" || idOf(q.event_num) ? "all" : String(thisYear)) : /^\d{4}$/.test(q.year) ? q.year : "all",
+    year: toIso(q.start_date) || toIso(q.end_date) ? "all" : q.year === undefined ? (q.returned === "1" || idOf(q.event_num) ? "all" : first) : readYear(q.year) ? q.year : "all",
     event_num: idOf(q.event_num) ? String(idOf(q.event_num)) : undefined,
     team: q.team,
     date_type: q.date_type,
@@ -66,7 +68,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
     cardTeamOptions(me),
     cardUserOptions(me),
     cardWriterOptions(me),
-    cardYearOptions(me, thisYear, f.year === "all" ? undefined : f.year),
+    cardYearOptions(me, thisYear, readYear(f.year)?.year),
     f.event_num ? getProject(Number(f.event_num)) : undefined,
     f.returned ? 0 : countReturned(me),
   ]);
@@ -77,13 +79,16 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   const params: Record<string, string> = Object.fromEntries(Object.entries({ ...f, mine: "", view: f.mine ? "mine" : "", ...sortParams(sort) }).map(([k, v]) => [k, v ?? ""]));
   const sc: SortCtx = { base: "/cards", params, sort };
   const lastPage = Math.max(1, Math.ceil(total / PER));
-  if (page > lastPage) redirect("/cards" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error }));
+  if (page > lastPage) redirect("/cards" + qs({ ...params, page: lastPage, msg: q.msg, error: q.error, showline: q.showline }));
   const back = "/cards" + qs({ ...params, page });
-  const filtered = Object.entries(f).some(([k, v]) => (k === "mine" ? false : k === "year" ? v !== String(thisYear) : k !== "date_type" && v));
-  const yearOnly = f.year === String(thisYear); // 처음 연 그대로 올해만 보는 중
+  const filtered = Object.entries(f).some(([k, v]) => (k === "mine" ? false : k === "year" ? v !== first : k !== "date_type" && v));
+  const yearOnly = f.year === first; // 처음 연 그대로 올해만 보는 중
   const teamOptions = teamChoices([], [...teams, f.team]); // 같은 팀(대소문자·빈칸만 다름)은 한 번만
   const eventLocked = !!event && projectLocked(event);
-  const delVer = await cardDeleteSeen(list.filter((c) => canDeleteCardUse(me, c, cardProjectOf(c))));
+  // 방금 등록·수정한 내역이 지금 보는 쪽에 없으면 맨 위에 함께 보인다(건수·합계·줄 번호에는 넣지 않는다). 안내가 사라진 주소에는 showline 이 없다
+  const justSaved = (q.showline ?? "").split(",").map(idOf).filter((n) => n && !list.some((c) => c.num === n)).slice(0, CARD_ITEM_MAX);
+  const extra = justSaved.length ? (await listCardUses({ nums: justSaved }, me, 0, justSaved.length)).list : [];
+  const delVer = await cardDeleteSeen([...extra, ...list].filter((c) => canDeleteCardUse(me, c, cardProjectOf(c))));
   return (
     <div className="m-page">
       <div className="head">
@@ -94,10 +99,10 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
       {waiting > 0 && (
         <div className="flash" role="status">프로젝트를 다시 선택해야 하는 법인카드 사용이 {waiting}건 있습니다. 프로젝트 등록자가 「{CARD_RETURN}」으로 반환했습니다. <Link href="/cards?returned=1">반환된 내역 보기</Link></div>
       )}
-      <ListTabs base="/cards" view={f.mine ? "mine" : "all"} year={{ year: f.year !== String(thisYear) ? f.year : undefined }} mine={{ view: "mine" }} />
+      <ListTabs base="/cards" view={f.mine ? "mine" : "all"} year={{ year: f.year !== first ? f.year : undefined }} mine={{ view: "mine" }} />
       <FilterFold on={filtered}>
       <form className="panel filters one" method="get">
-        <label>연도<select name="year" defaultValue={f.year}><option value="all">전체</option>{years.map((y) => <option key={y} value={y}>{y}</option>)}</select></label>
+        <label>연도<select name="year" defaultValue={f.year}><option value="all">전체</option><option value={first}>{thisYear} + 올해 등록</option>{years.map((y) => <option key={y} value={y}>{y}</option>)}</select></label>
         <label>구분<select name="kind" defaultValue={f.kind ?? ""}><option value="">전체</option><option value="event">{CARD_EVENT_LABEL}</option>{CARD_GENERAL.map((k) => <option key={k} value={k}>{k}</option>)}</select></label>
         <label>사용한 팀<select name="team" defaultValue={choiceOf(teamOptions, f.team)}><option value="">전체</option>{teamOptions.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
         <label>날짜 기준<select name="date_type" defaultValue={f.date_type ?? "used_date"}><option value="used_date">사용일</option><option value="app_date">등록일</option></select></label>
@@ -160,12 +165,12 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
             </tr>
           </thead>
           <tbody>
-            {list.map((c, i) => {
+            {[...extra, ...list].map((c, i) => {
               const flags = cardProjectOf(c);
               const canEdit = canEditCardUse(me, c, flags);
               return (
                 <tr key={c.num}>
-                  <td className="m-hide keep code">{total - (page - 1) * PER - i}</td>
+                  <td className="m-hide keep code">{i < extra.length ? null : total - (page - 1) * PER - (i - extra.length)}</td>
                   <td className="nowrap m-no">{kindOf(c.gubun) ? <span className="chip info">{kindOf(c.gubun)}</span> : "행사"}</td>
                   <td className={c.cate1_name ? "wrap" : "wrap m-hide"} data-l="대분류">{c.cate1_name}</td><td className={c.cate2_name ? "wrap" : "wrap m-hide"} data-l="소분류">{c.cate2_name}</td><td className="nowrap" data-l="사용일">{showDates(c.used_date)}{c.app_date ? <span className="sub reg"><span className="sr">등록일 </span>{showDate(c.app_date)}</span> : null}</td>
                   <td className="wrap m-title ev">{canEdit ? <Link href={`/cards/${c.num}/edit${qs({ back })}`}>{c.used_reason || "(업체 없음)"}</Link> : c.used_reason}</td>
@@ -188,7 +193,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
                 </tr>
               );
             })}
-            {!list.length && <tr><td colSpan={14} className="c muted m-full">{filtered ? `조건에 맞는 사용 내역이 없습니다. ${yearOnly ? "올해 사용일만 검색했습니다. 연도를 「전체」로 바꾸거나 " : ""}「초기화」를 눌러 검색 조건을 해제해 보세요.` : "올해 사용한 내역이 없습니다. 지난해 내역은 연도를 「전체」로 바꿔 검색해 주세요."}</td></tr>}
+            {!list.length && !extra.length && <tr><td colSpan={14} className="c muted m-full">{filtered ? `조건에 맞는 사용 내역이 없습니다. ${yearOnly ? "올해 사용일만 검색했습니다. 연도를 「전체」로 바꾸거나 " : ""}「초기화」를 눌러 검색 조건을 해제해 보세요.` : "올해 사용한 내역이 없습니다. 지난해 내역은 연도를 「전체」로 바꿔 검색해 주세요."}</td></tr>}
           </tbody>
         </table>
       </div>

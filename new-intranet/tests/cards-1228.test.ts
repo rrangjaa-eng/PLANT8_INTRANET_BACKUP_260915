@@ -3,6 +3,7 @@
  * 팀장 승인을 푸는 규칙은 tests/card-return.test.ts. DB 시험은 로컬 DB에 닿지 않으면 건너뛴다.
  */
 import fs from "node:fs";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 class Moved extends Error {
@@ -16,6 +17,7 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-p8-path":
 vi.mock("next/navigation", () => ({
   redirect: (u: string) => { throw new Moved(u); },
   unstable_rethrow: (e: unknown) => { if (e instanceof Moved) throw e; },
+  useRouter: () => ({ refresh: () => undefined, push: () => undefined, replace: () => undefined }), usePathname: () => "/cards", useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/session", () => ({ requireUser: async () => who.me, requireAdminTeam: async () => who.me, currentUser: async () => who.me }));
@@ -33,6 +35,8 @@ import { pickableCates } from "@/lib/repo/masters";
 import { setPaymentLines } from "@/lib/repo/paymentLines";
 import { isFreeCate2 } from "@/lib/cateRules";
 import { lockLinesForEdit } from "@/lib/repo/lineLock";
+import CardsPage from "@/app/(app)/cards/page";
+import { kstYear } from "@/lib/dates";
 import { removeCardUse, saveCardUse } from "@/app/(app)/cards/actions";
 import { addQuoteLines, removeLine, saveLinesBulk } from "@/app/(app)/projects/lineActions";
 
@@ -106,6 +110,64 @@ const bind = async (proNum: number, line: number) => {
   await tx((c) => setPaymentLines(n, [line], c));
   return n;
 };
+
+/** 목록 화면(HTML). 스스로 자료를 읽는 부품은 없다 */
+const cardsHtml = async (me: Member, q: Record<string, string>) => {
+  who.me = me;
+  return renderToStaticMarkup(await CardsPage({ searchParams: Promise.resolve(q) })).replaceAll("<!-- -->", "");
+};
+describe("등록한 내역이 목록에 보인다 (보고서 7번)", () => {
+  const Y = kstYear();
+  const save = async (used: string, back: string, reason: string, more: Record<string, string | string[]> = {}) => {
+    who.me = staff;
+    const fd = new FormData();
+    for (const [k, x] of Object.entries({ ...cardForm({ used_date: used, used_reason: reason, ...more }), back, _once: newOnceToken() })) for (const y of Array.isArray(x) ? x : [x]) fd.append(k, String(y));
+    const e = await saveCardUse(fd).then(() => null, (e: unknown) => e);
+    if (!(e instanceof Moved)) throw e;
+    const q = Object.fromEntries(new URLSearchParams(e.url.split("?")[1]));
+    expect(q.error).toBeUndefined();
+    return q;
+  };
+  const rowsOf = (html: string) => [...html.matchAll(/<tr><td class="m-hide keep code">(\d*)<\/td>.*?<td class="wrap m-title ev">(?:<a[^>]*>)?([^<]*)/g)].map((m) => [m[1], m[2]]);
+  it("처음 화면은 사용일이나 등록일이 올해인 것이고, 건수·합계도 같다. 지난해만 고르면 사용일로 본다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await save(`${Y - 1}-12-31`, "/cards", "지난해쓴것");
+    await save(`${Y + 1}-01-02`, "/cards", "다음해쓸것");
+    const [old] = await insertCardUses(v, [{ ...item, used_date: `${Y - 1}.06.01`, reason: "지난해등록" }], staff);
+    await exec("UPDATE CARD_USED SET app_date = ? WHERE num = ?", [`${Y - 1}-06-02 10:00:00`, old]);
+    const html = await cardsHtml(staff, { view: "mine" });
+    expect(html).toContain(`<option value="${Y}+" selected="">${Y} + 올해 등록</option>`);
+    expect(rowsOf(html).map((r) => r[1]).sort()).toEqual(["다음해쓸것", "지난해쓴것"]);
+    const f = { writer: staff.neo_name! };
+    expect(await listCardUses({ ...f, year: `${Y}+` }, staff, 0, 10)).toMatchObject({ total: 2, money: 60000 });
+    expect((await listCardUses({ ...f, year: String(Y) }, staff, 0, 10)).total).toBe(0);
+    expect((await listCardUses({ ...f, year: String(Y - 1) }, staff, 0, 10)).total).toBe(2);
+  });
+  it("조건을 걸어 두고 등록해 목록에 없을 때만 맨 위에 함께 보이고, 건수·합계에는 넣지 않는다. 볼 수 없는 번호는 보이지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const back = `/cards?year=${Y}&view=mine`;
+    const q = await save([`${Y - 1}-12-30`, `${Y - 1}-12-31`] as never, back, ["하나", "둘"] as never, { used_name: [staff.neo_name!, staff.neo_name!], used_name_text: ["", ""], used_money: ["1,000", "2,000"], used_remark: ["", ""] });
+    expect(q.msg).toContain("2건 등록했습니다");
+    const html = await cardsHtml(staff, q);
+    expect(rowsOf(html)).toEqual([["", "둘"], ["", "하나"]]);
+    expect(html).toContain("<b>0건</b>");
+    // 안내를 지난 주소(다시 열기)에는 없다
+    expect(rowsOf(await cardsHtml(staff, { year: String(Y), view: "mine" }))).toEqual([]);
+    // 조건에 드는 것은 두 번 나오지 않는다
+    const again = await save(`${Y}-01-01`, back, "올해것");
+    expect(rowsOf(await cardsHtml(staff, again))).toEqual([["1", "올해것"]]);
+    // 고쳐서 조건을 벗어난 것도 같다
+    const n = Number((await one<{ num: number }>("SELECT num FROM CARD_USED WHERE used_reason = '올해것' AND writeID = ?", [staff.neo_id]))!.num);
+    const moved = await save(`${Y - 1}-05-05`, back, "올해것", { num: String(n), _ver: await ver(n) });
+    expect(rowsOf(await cardsHtml(staff, moved))).toEqual([["", "올해것"]]);
+    // 남의 번호를 주소에 적어도 보이지 않는다
+    await exec("UPDATE fone_project SET common_project = 'team', subteam = '__t다른팀' WHERE pro_num = ?", [pro]);
+    await exec("UPDATE CARD_USED SET writeID = 'zz', writer = 'zz', used_name = 'zz', neo_subteam = '__t다른팀', neo_team = '기획실' WHERE num = ?", [n]);
+    expect(await cardsHtml(staff, { year: String(Y), showline: String(n) })).not.toContain("올해것");
+    await exec("DELETE FROM QUOTATION_LINE WHERE card_num = ?", [n]);
+    await exec("DELETE FROM CARD_USED WHERE num = ?", [n]);
+  });
+});
 
 describe("카드 사용과 견적 항목", () => {
   it("페이먼트에 묶인 항목이면 지우기·옮기기를 막는다", async (ctx) => {

@@ -140,12 +140,12 @@ export async function saveCardUse(fd: FormData) {
         await auditLines(me, r, conn);
         await audit(me, { kind: "card", action: "수정", num: c.num, pro: p?.pro_num, title: `${v.card_gbn} · ${items[0].reason}`, before, after: await getCardUse(c.num, conn) }, conn);
       });
-      redirect(withMsg(back, (p ? "수정했습니다. 프로젝트 실행가에도 반영됐습니다." : "수정했습니다.") + note));
+      redirect(withMsg(back, (p ? "수정했습니다. 프로젝트 실행가에도 반영됐습니다." : "수정했습니다.") + note) + `&showline=${c.num}`);
     }
     if (p && projectLocked(p)) throw new FormError(`${lockedProject(p)}에는 법인카드 사용을 등록할 수 없습니다. 다른 프로젝트를 선택하거나 관리팀에 문의해 주세요.`);
     if (items.length > CARD_ITEM_MAX) throw new FormError(`한 번에 ${CARD_ITEM_MAX}건까지 등록할 수 있습니다.`);
     let said = "";
-    await insertCardUses(v, items, me, async (conn, ids, r) => {
+    const made = await insertCardUses(v, items, me, async (conn, ids, r) => {
       if (p) event = (await getProject(p.pro_num, conn))?.project_name ?? ""; // 잠근 뒤의 이름
       await auditLines(me, r, conn);
       for (const id of ids) {
@@ -154,7 +154,8 @@ export async function saveCardUse(fd: FormData) {
       }
       said = keepResult((p ? `「${event}」에 ${items.length}건 등록했습니다. 프로젝트 실행가에도 반영됐습니다.` : `${gubun} ${items.length}건 등록했습니다.`) + (r.reopened ? REOPEN_NOTE : ""), back);
     });
-    redirect(withMsg(back, said));
+    // 보던 목록의 조건에 들지 않아도 방금 등록한 것은 함께 보인다(목록 화면의 showline)
+    redirect(withMsg(back, said) + `&showline=${made.join(",")}`);
   }, "/cards");
 }
 
