@@ -69,9 +69,8 @@ describe("안내 글이 다니는 길은 한 곳뿐이다", () => {
     expect(files.filter((f) => /[?&](msg|error)=|searchParams\.set\("(msg|error)"/.test(code(f)))).toEqual([]);
   });
   it("화면은 주소를 sp 로 읽는다: 그대로 읽으면 아무 글이나 보인다", () => {
-    const bad = files.filter((f) => /searchParams/.test(code(f)) && /\.(msg|error)\b/.test(code(f)) && /page\.tsx$/.test(f) && !/\bsp\(await (props\.)?searchParams\)/.test(code(f)));
-    // 페이먼트 등록 화면은 화면 작업에서 sp 로 바꾼다. 바꾸면 아래 줄을 []로 고친다. 새로 생기는 것은 여기서 멈춘다
-    expect(bad).toEqual(["src/app/(app)/payments/request/page.tsx"].filter((f) => /first\(raw\.msg\)/.test(code(f))));
+    const bad = files.filter((f) => /searchParams/.test(code(f)) && /\.(msg|error)\b/.test(code(f)) && /page\.tsx$/.test(f) && !/\bsp\((await (props\.)?searchParams|raw)\)/.test(code(f)));
+    expect(bad).toEqual([]);
   });
   it("브라우저에서 만드는 안내는 정해 둔 글뿐이다: 브라우저에는 열쇠가 없다", () => {
     const made = files.filter((f) => /^\s*["']use client["']/.test(code(f)) && /\bwithMsg\(/.test(code(f)));

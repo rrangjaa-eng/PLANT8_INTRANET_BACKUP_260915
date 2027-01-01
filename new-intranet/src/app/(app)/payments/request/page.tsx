@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { PAYMENT_HIDDEN, projectFor, projectOfPayment } from "@/lib/guards";
-import { idOf, withMsg } from "@/lib/form";
+import { idOf, sp, withMsg } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
 import { showDate, showDates, showStamp, toIso } from "@/lib/dates";
@@ -79,7 +79,8 @@ export default async function PaymentRequestPage({ searchParams }: { searchParam
 
 async function requestView(me: Member, raw: Query, st: Settings) {
   const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
-  const q = { msg: first(raw.msg), error: first(raw.error) };
+  // 안내는 우리 서버가 서명한 것만 보인다(다른 화면과 같은 lib/form.sp). line 은 여러 번 올 수 있어 raw 로 읽는다
+  const q = sp(raw);
   const payNum = idOf(first(raw.num));
   const got = await readPayment(payNum);
   const existing = got?.p;
