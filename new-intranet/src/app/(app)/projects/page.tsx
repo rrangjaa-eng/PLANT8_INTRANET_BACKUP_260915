@@ -23,6 +23,7 @@ import { noLeaderText, projectDeleteBlock, projectActions, projectLinesGo, proje
 import { leaderMap, leaderOf, personNames } from "@/lib/repo/members";
 import { childrenOf, listProjects, PROJECT_SORT, projectDeleteMessage, projectDeleteSeen, projectSeen, projectFilterOptions, projectTotals, projectYears, withCompanyMatch, type Totals } from "@/lib/repo/projects";
 import { clientChoices } from "@/lib/repo/masters";
+import { Download } from "@/components/Download";
 import { Flash } from "@/components/Flash";
 import { RenumberNote } from "@/components/RenumberNote";
 import { Pager } from "@/components/Pager";
@@ -104,7 +105,10 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     <div className="m-page">
       <div className="head">
         <h1>프로젝트</h1>
-        <Link className="btn primary" href="/projects/new">프로젝트 등록</Link>
+        <div className="row-actions">
+          {total > 0 && <Download className="btn" href={"/projects/csv" + qs(params)}>엑셀로 받기</Download>}
+          <Link className="btn primary" href="/projects/new">프로젝트 등록</Link>
+        </div>
       </div>
       <Flash q={q} />
       <RenumberNote me={me} />

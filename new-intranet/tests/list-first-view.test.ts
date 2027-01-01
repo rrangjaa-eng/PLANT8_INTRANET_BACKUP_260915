@@ -23,7 +23,7 @@ vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/session", () => ({ requireUser: async () => me.now, currentUser: async () => me.now, requireMgmt: async () => { const m = me.now as Member; if (!isMgmt(m)) throw new Moved("/denied?to=mgmt"); return m; } }));
 
 import { dbUp } from "./dbUp";
-import { exec } from "@/lib/db";
+import { exec, rows } from "@/lib/db";
 import { isMgmt, type Member } from "@/lib/roles";
 import ProjectsPage from "@/app/(app)/projects/page";
 import PaymentsPage from "@/app/(app)/payments/page";
@@ -35,7 +35,10 @@ import QuotationPage from "@/app/(app)/projects/[id]/quotation/page";
 import { EmptyList } from "@/components/EmptyList";
 import { paymentQuery, projectQuery } from "@/lib/listQuery";
 import { firstYear, firstYearText, readYear } from "@/lib/settingsRules";
-import { kstYear } from "@/lib/dates";
+import { kstTodayIso, kstYear } from "@/lib/dates";
+import { weekOf } from "@/lib/calendarRules";
+import { GET as paymentsCsv } from "@/app/(app)/payments/csv/route";
+import { GET as projectsCsv } from "@/app/(app)/projects/csv/route";
 import { countProjects, listProjects, projectTotals } from "@/lib/repo/projects";
 
 const src = (p: string) => readFileSync(p, "utf8");
@@ -48,6 +51,9 @@ let up = false;
 beforeAll(async () => { up = await dbUp(); });
 
 const wipe = async () => {
+  for (const t of ["app_payment_due", "app_payment_account"]) await exec(`DELETE FROM ${t} WHERE pay_num IN (SELECT num FROM QUOTATION_PAYMENT WHERE pay_wirteid = '__nl_staff')`);
+  await exec("DELETE FROM QUOTATION_PAYMENT WHERE pay_wirteid = '__nl_staff'");
+  await exec("DELETE FROM app_audit_log WHERE actor_id = '__t_admin' AND kind = 'payment' AND action = '열람'");
   await exec("DELETE FROM QUOTATION_LINE WHERE pro_num IN (SELECT pro_num FROM fone_project WHERE writeid = '__nl_staff')");
   await exec("DELETE FROM fone_project WHERE writeid = '__nl_staff'");
 };
@@ -164,5 +170,106 @@ describe("12번: 0건일 때 다음에 할 일은 단추로", () => {
       expect(form).toMatch(new RegExp(`<input[^>]*name="${field}"[^>]*value="${name}"|<input[^>]*value="${name}"[^>]*name="${field}"`));
       expect(empty(form)).toEqual([]); // 양식이 열려 있으면 단추는 없다
     }
+  });
+});
+
+/** 승인이 끝난 페이먼트 한 건(지급예정일·계좌까지) */
+const payment = async (pro: number, due: string | null, money: string, over: Record<string, unknown> = {}, acc: [string, string, string] | null = ["국민은행", "0123-45-678901", "김예금"]) => {
+  const num = await insert("QUOTATION_PAYMENT", { pro_num: pro, pay_wirteid: staff.neo_id, com_name: "__nl 업체", pay_money: money, app_date: `${Y}-01-01 09:00:00`, PAY_STATUS: "Y", REQ_MANAGER: "Y", REQ_ADMIN: "Y", REQ_CEO: "Y", ...over });
+  if (due) await exec("INSERT INTO app_payment_due (pay_num, due_date, updated_by, updated_at) VALUES (?,?,'__nl_staff',NOW())", [num, due]);
+  if (acc) await exec("INSERT INTO app_payment_account (pay_num, bank, account_no, holder, updated_at) VALUES (?,?,?,?,NOW())", [num, ...acc]);
+  return num;
+};
+/** 머리의 단추·링크(이름 → 주소) */
+const headLinks = (html: string) => Object.fromEntries([...(/<div class="head">.*?<\/h1>(.*?)<\/div><\/div>/.exec(html)?.[1] ?? "").matchAll(/<a [^>]*href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].map((m) => [m[2], m[1].replaceAll("&amp;", "&")]));
+const csvOf = async (get: (r: Request) => Promise<Response>, url: string) => {
+  const r = await get(new Request("http://x" + url));
+  const bytes = Buffer.from(await r.arrayBuffer());
+  return { r, bom: bytes.subarray(0, 3).toString("hex") === "efbbbf", lines: bytes.toString("utf8").replace("\uFEFF", "").trimEnd().split("\r\n") };
+};
+
+describe("8번: 오늘 지급·이번 주 지급", () => {
+  it("관리팀·대표에게만 있고, 누르면 대표 승인이 끝난 그날(그 주)의 건과 합계가 나온다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const today = kstTodayIso(), week = weekOf(today), other = week.find((d) => d !== today)!;
+    const pro = await project(Y, "N");
+    const a = await payment(pro, today, "1000"), b = await payment(pro, other, "200"), no = await payment(pro, today, "30", { REQ_CEO: "N" });
+    const links = headLinks(await show(PaymentsPage, admin, {}));
+    const of = (name: string) => Object.fromEntries(new URLSearchParams(links[name].split("?")[1]));
+    expect(of("오늘 지급")).toEqual({ confirm: "D", due_from: today, due_to: today });
+    expect(of("이번 주 지급")).toEqual({ confirm: "D", due_from: week[0], due_to: week[6] });
+    const nums = async (q: Record<string, string>) => { const html = await show(PaymentsPage, admin, { ...q, company: "__nl 업체" }); return [[a, b, no].filter((n) => html.includes(`request?num=${n}"`)), /합계 ([\d,]+)원/.exec(html)?.[1]]; };
+    expect(await nums(of("오늘 지급"))).toEqual([[a], "1,000"]);
+    expect(await nums(of("이번 주 지급"))).toEqual([[a, b], "1,200"]);
+    // 지금 보는 것이 어느 쪽인지
+    expect(await show(PaymentsPage, admin, of("오늘 지급"))).toMatch(/<a [^>]*aria-current="page"[^>]*>오늘 지급</);
+    const mine = await show(PaymentsPage, staff, {});
+    for (const w of ["오늘 지급", "이번 주 지급", "엑셀로 받기"]) expect(mine).not.toContain(w);
+  });
+});
+
+describe("14번: 페이먼트를 엑셀로", () => {
+  it("검색한 그대로, 계좌번호의 앞 0이 남고 수식은 막힌다. 누가·몇 건을 받을 때마다 남기고 계좌번호는 적지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pro = await project(Y, "N", { project_name: `[${String(Y).slice(2)}999] =1+1, 행사` });
+    const due = `${Y}-03-05`;
+    const a = await payment(pro, due, "1100000"), b = await payment(pro, due, "5000", { com_name: "=cmd()" }, ["신한은행", "110123456789", "+홍길동"]);
+    const old = await payment(pro, due, "700", { pay_account: "계좌는 따로 연락" }, null);
+    await payment(pro, due, "9", { REQ_CEO: "N" });
+    await payment(pro, `${Y}-03-06`, "8");
+    me.now = admin;
+    const q = `confirm=D&due_from=${due}&due_to=${due}&project=행사&sort=num&dir=asc`;
+    const links = headLinks(await show(PaymentsPage, admin, Object.fromEntries(new URLSearchParams(q))));
+    expect(links["엑셀로 받기"]).toMatch(/^\/payments\/csv\?/);
+    const { r, bom, lines } = await csvOf(paymentsCsv, links["엑셀로 받기"]);
+    expect(r.headers.get("Content-Type")).toBe("text/csv; charset=utf-8");
+    expect(r.headers.get("Cache-Control")).toContain("no-store");
+    expect(decodeURIComponent(r.headers.get("Content-Disposition")!)).toMatch(/페이먼트_\d{12}\.csv/);
+    expect(bom).toBe(true);
+    const day = due.replaceAll("-", "."), ev = `"[${String(Y).slice(2)}999] =1+1, 행사"`;
+    expect(lines).toEqual([
+      "P.NO,업체,은행,계좌번호,예금주,지급 금액,지급예정일,행사명",
+      `${a},__nl 업체,국민은행,="0123-45-678901",김예금,"1,100,000",${day},${ev}`,
+      `${b},'=cmd(),신한은행,="110123456789",'+홍길동,"5,000",${day},${ev}`,
+      `${old},__nl 업체,,계좌는 따로 연락,,700,${day},${ev}`,
+    ]);
+    await csvOf(paymentsCsv, links["엑셀로 받기"]);
+    const log = await rows<{ actor_id: string; detail: unknown; title: string }>("SELECT actor_id, title, CAST(detail AS CHAR) AS detail FROM app_audit_log WHERE actor_id = '__t_admin' AND kind = 'payment' AND action = '열람'");
+    expect(log).toHaveLength(2); // 잇달아 받아도 받을 때마다
+    expect(String(log[0].detail)).toContain("엑셀로 받기 3건");
+    expect(JSON.stringify(log)).not.toMatch(/678901|456789/);
+  });
+  it("직원은 주소를 알아도 받지 못하고, 받을 것이 없으면 까닭을 말한다", async (ctx) => {
+    if (!up) return ctx.skip();
+    me.now = staff;
+    await expect(paymentsCsv(new Request("http://x/payments/csv"))).rejects.toThrow("/denied?to=mgmt");
+    me.now = admin;
+    for (const u of ["project=__nl없는말", `due_from=${Y}-02-31`]) {
+      expect(await (await paymentsCsv(new Request(`http://x/payments/csv?${u}&check=1`))).json()).toMatchObject({ ok: false, msg: "받을 페이먼트가 없습니다." });
+      expect((await paymentsCsv(new Request(`http://x/payments/csv?${u}`))).status).toBe(400);
+    }
+    expect(await rows("SELECT 1 FROM app_audit_log WHERE actor_id = '__t_admin' AND kind = 'payment' AND action = '열람'")).toHaveLength(0);
+  });
+});
+
+describe("15번: 프로젝트 목록을 엑셀로", () => {
+  it("지금 검색 조건 그대로 보이는 칸을, 볼 수 있는 자료만", async (ctx) => {
+    if (!up) return ctx.skip();
+    const a = await project(Y, "N", { confirm_manager: "Y", po_number: "0042", client_name: "=담당", project_quotation: "900" });
+    await project(Y, "N", { subteam: "기획9팀", project_name: "__nl 남의 팀" });
+    await project(Y - 1, "Y", { project_name: "__nl 지난해" });
+    await insert("QUOTATION_LINE", { pro_num: a, quo_expect: 1000, quo_execute: 700 });
+    const links = headLinks(await show(ProjectsPage, staff, { client: "__nl" }));
+    expect(Object.keys(links)).toEqual(["엑셀로 받기", "프로젝트 등록"]);
+    const { lines, bom } = await csvOf(projectsCsv, links["엑셀로 받기"]);
+    expect(bom).toBe(true);
+    expect(lines).toEqual([
+      "번호,클라이언트,담당자(클라이언트),행사일,행사명,PO번호,국,팀,등록자,계산서,사전견적,견적금액,실행금액,수익률,담당자 승인,팀장 승인,관리팀 승인,대표 승인",
+      `${String(Y).slice(2)}999,__nl,'=담당,${Y}.03.01-${Y}.03.02,[${String(Y).slice(2)}999] __nl 행사,="0042",기획실,기획1팀,__nl_staff,0,900,"1,000",700,30.00%,승인,미승인,미승인,미승인`,
+    ]);
+    me.now = admin;
+    expect((await csvOf(projectsCsv, "/projects/csv?client=__nl&gyear=all")).lines).toHaveLength(4);
+    me.now = staff;
+    expect((await projectsCsv(new Request("http://x/projects/csv?client=__nl없음"))).status).toBe(400);
   });
 });
