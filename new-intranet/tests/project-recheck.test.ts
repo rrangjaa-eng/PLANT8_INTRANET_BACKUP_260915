@@ -334,11 +334,11 @@ describe("프로젝트 승인요청 차례(round)", () => {
     expect(await flagsOf(pro)).toBe("YYYY");
     expect((await approve(ceo, "ceoCancel", why)).msg).toMatch(/승인을 취소했습니다/);
   });
-  it("목록이 주는 차례가 저장이 보는 차례와 같고, 폼 셋이 모두 보낸다", async (ctx) => {
+  it("목록이 주는 차례가 저장이 보는 차례와 같고, 폼 넷이 모두 보낸다", async (ctx) => {
     const form = fs.readFileSync("src/components/ProjectApprove.tsx", "utf8");
     // 차례는 ActionForm 의 round 로 보낸다(숨은 칸은 ActionForm 이 그린다): 승인·반려 폼이 하나도 빠지지 않게
     const forms = form.match(/<ActionForm [^\n]*/g) ?? [];
-    expect(forms).toHaveLength(3);
+    expect(forms).toHaveLength(4);
     for (const f of forms) expect(f).toMatch(/round=\{p\.round\}/);
     if (!up) return ctx.skip();
     const row = async () => String((await listProjects({ gyear: "all", client: "__r" }, admin, 0, 50)).list.find((p) => p.pro_num === pro)?.round);

@@ -1602,6 +1602,8 @@ td .sub.gap { color: var(--bad-text); white-space: nowrap; }
 /* 업체 칸 아래의 결재 전 표시: 업체명은 한 줄 말줄임이지만 표시는 줄을 바꿔 다 보인다 */
 td .sub.signs { color: var(--bad-text); white-space: normal; }
 td .sub.signs a { color: inherit; }
+/* 결재할 목록의 세부사항 첫 줄: 한 줄만, 넘치면 말줄임(글자에 마우스를 올리면 전부) */
+td .sub.pay-memo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 상세 화면 맨 위의 금액 띠(components/SumBand) */
 .sum-band { display: flex; align-items: center; justify-content: space-between; gap: 0 12px; padding: 12px 14px; border-radius: var(--r2); background: var(--total); color: var(--label); font-size: var(--f-lead); font-weight: 600; }
 .sum-band strong { min-width: 0; overflow-wrap: anywhere; color: var(--ink); font-size: var(--f-sum); line-height: var(--l-tight); font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
