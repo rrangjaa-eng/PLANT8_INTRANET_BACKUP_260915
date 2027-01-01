@@ -82,9 +82,11 @@ describe("셸·설정·워크플로가 같은 규칙", () => {
     expect(check).toContain("npx vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }} ");
     // 한 조각에서만 돌리는 단계는 있는 조각을 가리킨다
     const only = [...check.matchAll(/matrix\.shard == (\d+)/g)].map((m) => Number(m[1]));
-    expect(only).toHaveLength(3);
+    expect(only).toHaveLength(4);
     for (const n of only) expect(shards).toContain(n);
     for (const run of ["npm audit ", "npm run typecheck", "docker build "]) expect(check).toContain(`run: ${run}`);
+    // 눌러 보는 시험은 자동 시험의 DB 를 비우므로 그 뒤에 돈다
+    expect(check.indexOf("npm run test:press")).toBeGreaterThan(check.indexOf("npx vitest run"));
     // 조각의 실패를 삼키면 배포 작업(needs: check)이 성공으로 본다
     expect(check).not.toContain("continue-on-error");
     expect(workflow.slice(workflow.indexOf("\n  deploy:"))).toMatch(/needs: \[gate, check\]\n(\s*#[^\n]*\n)*\s*if: (?![^\n]*(always|cancelled|failure)\()/);

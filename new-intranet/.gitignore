@@ -17,3 +17,5 @@ deploy/cafe24/
 /manuals/src/cap/shots/
 /manuals/src/cap/log_*.txt
 /manuals/src/out/
+# 눌러 보는 시험이 실패했을 때의 사진
+/press/out/
