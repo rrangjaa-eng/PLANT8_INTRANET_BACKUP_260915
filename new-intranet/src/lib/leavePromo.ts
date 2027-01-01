@@ -4,7 +4,7 @@
  */
 import { addDaysIso, parseYmd } from "./dates";
 import { FormError } from "./form";
-import { DAY, daysText, isWorkDay, monthGrants, monthsAfter, promoWhen, restOn, sendBy, settle, usesOf, workDays, type LeaveFacts, type Lot, type PromoGroup, type Use } from "./leaveRules";
+import { DAY, daysText, isWorkDay, LEAVE_KINDS, monthGrants, monthsAfter, promoWhen, restOn, sendBy, settle, usesOf, workDays, type LeaveFacts, type LeaveKind, type Lot, type PromoGroup, type Use } from "./leaveRules";
 import { periodText } from "./leaveText";
 
 export type PromoStep = 1 | 2;
@@ -73,18 +73,18 @@ export function secondWindow(grp: PromoGroup, expires: string, got: string, off:
 export const inWindow = (w: PromoWindow, today: string) => w.from <= today && today <= w.to;
 export const daysLeft = (w: PromoWindow, today: string) => { const n = (d: string) => Math.round((Date.parse(d) - Date.parse(today)) / 86400000); return n(w.by) >= 0 ? n(w.by) : n(w.to); };
 
-/** 정한 날 하나가 지금 어떤가. used: 그날 승인된 연차로 쓴 몫 */
-export type DayState = Use & { used: number; state: "사용" | "예정" | "미사용" };
-export const dayStates = (days: readonly Use[], taken: LeaveFacts["taken"], today: string): DayState[] => {
+/** 정한 날 하나가 지금 어떤가. used: 그날 승인된 연차로 쓴 몫. 휴일: 정한 뒤에 쉬는 날이 되어 연차를 쓸 수 없는 날이다(정하지 않은 것으로 돌아간다) */
+export type DayState = Use & { used: number; state: "사용" | "예정" | "미사용" | "휴일" };
+export const dayStates = (days: readonly Use[], taken: LeaveFacts["taken"], today: string, off: ReadonlySet<string> = new Set()): DayState[] => {
   const ok = usesOf(taken, "승인");
   return days.map((d) => {
     const used = Math.min(d.q, ok.reduce((n, u) => n + (u.date === d.date ? u.q : 0), 0));
-    return { ...d, used, state: used === d.q ? "사용" : d.date < today ? "미사용" : "예정" };
+    return { ...d, used, state: used === d.q ? "사용" : off.has(d.date) ? "휴일" : d.date < today ? "미사용" : "예정" };
   });
 };
 const sum = (d: readonly Use[]) => d.reduce((n, x) => n + x.q, 0);
 /** 정했지만 아직 쓰지 않은 몫 */
-export const openOf = (days: readonly DayState[]) => days.reduce((n, d) => n + d.q - d.used, 0);
+export const openOf = (days: readonly DayState[]) => days.reduce((n, d) => n + (d.state === "휴일" ? 0 : d.q - d.used), 0);
 /** 아직 날짜를 정하지 않은 연차. 정한 날에 못 쉰 것은 정한 것이다: 직원이 날짜를 바꾼다 */
 export const undecided = (left: number, days: readonly DayState[]) => Math.max(0, left - openOf(days));
 
@@ -131,6 +131,19 @@ export function spansOf<D extends Use & { state?: string }>(days: readonly D[], 
   }
   return out;
 }
+/**
+ * 정한 날 가운데 아직 연차를 신청하지 않은 것(1-1 점검 33번). 화면의 「이 날짜로 신청」이 이 날짜와 구분으로 신청 창을 연다: 저절로 올리지는 않는다.
+ * 하루가 안 되게 정한 날(남은 연차가 0.5일)은 하루만 신청하는 구분이라 따로 낸다. busy: 이미 신청한 날
+ */
+export type AskSpan = Span & { q: number; kind: LeaveKind };
+export function askSpans(days: readonly DayState[], busy: ReadonlySet<string>, off: ReadonlySet<string> = new Set()): AskSpan[] {
+  const free = days.filter((d) => (d.state === "예정" || d.state === "미사용") && !busy.has(d.date));
+  const whole = spansOf(free.filter((d) => d.q >= DAY).map(({ date, q }) => ({ date, q })), off).map(({ from, to, q }) => ({ from, to, q, kind: "연차" as LeaveKind }));
+  const part = free.filter((d) => d.q < DAY).map((d) => ({ from: d.date, to: d.date, q: d.q, kind: (d.q >= LEAVE_KINDS["오전 반차"].days ? "오전 반차" : "반반차") as LeaveKind }));
+  return [...whole, ...part].sort((a, b) => a.from.localeCompare(b.from));
+}
+/** 그 날짜와 구분이 채워진 신청 창의 주소 */
+export const askHref = (s: AskSpan) => `/leave?new=1&start=${s.from}&end=${s.to}&kind=${encodeURIComponent(s.kind)}`;
 /** 이미 쉬는 날(재택은 아니다) */
 export const busyDays = (taken: LeaveFacts["taken"]) => [...new Set(taken.map((t) => t.day))].filter((d) => restOn(taken, d) > 0);
 

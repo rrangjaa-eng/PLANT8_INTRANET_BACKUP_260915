@@ -4,7 +4,7 @@
  */
 import type { PoolConnection } from "mysql2/promise";
 import { exec, nowKst, one, pool, rows, tx, type Db } from "../db";
-import { canSeeProject, isMgmt, roleOf, roleTeam, sameName, type Member } from "../roles";
+import { canSeeProject, isAdminTeam, isMgmt, roleOf, roleTeam, sameName, type Member } from "../roles";
 import { canEditProject, lockedProject } from "../rules";
 import { seeProjectWhere } from "../roleSql";
 import { FormError, GoneForm } from "../form";
@@ -20,9 +20,10 @@ import { calKinds, editsEvent, seesEvent, type CalKind } from "../calendarRules"
 import { PLAN_DAY_NAME } from "../leavePromo";
 import { kindLabel, LEAVE_KINDS } from "../leaveRules";
 import { spanText } from "../leaveText";
-import { getSettings } from "../settings";
+import { getSettings, menuLock } from "../settings";
 import { leavesIn, seesLeave, type LeaveRequest } from "./leave";
 import { planDaysIn } from "./leavePromo";
+import { effectText, holidayEffect, RECOUNT_STALE, saveRecount, type HolidayEffect, type Range } from "./leaveRecount";
 
 /** 달력에 그리는 한 건. 다른 팀 것(dim)은 날짜 칸에 이름과 팀뿐이다: 시간·메모·관련 행사·참여 직원은 서버에서 보내지 않는다 */
 export type CalItem = {
@@ -55,6 +56,8 @@ const COLS = `id, kind, title, DATE_FORMAT(start_date, '%Y-%m-%d') start_date, D
 export const CAL_VER = ["kind", "title", "start_date", "end_date", "start_time", "end_time", "pro_num", "memo", "members"] as const;
 export const calVer = (e: CalEvent) => verOf(e, [...CAL_VER]);
 export const CAL_GONE = "이미 삭제된 일정입니다.";
+/** 있지만 볼 수 없는 일정. 다른 팀 일정은 달력에 이름과 팀이 보이므로 있다는 것은 숨기지 않는다 */
+const CAL_HIDDEN = "이 일정을 볼 권한이 없습니다.";
 /** 행사 창을 열 수 없을 때: 삭제됐거나, 참여 직원에서 빠져 더는 볼 수 없다. 어느 쪽인지는 알리지 않는다 */
 export const PRO_GONE = "삭제되었거나 볼 수 없는 행사입니다.";
 export const CAL_PATH = "/inbox?tab=cal";
@@ -108,7 +111,7 @@ export async function listCalendar(me: Member, from: string, to: string, c: Db =
   if ((await getSettings(c)).leaveOn) {
     for (const r of await leavesIn(from, to, c)) if (onCalendar(me, r)) items.push(leaveItem(me, r, shown(r.team)));
     // 사용계획서의 날과 회사 지정일은 본인에게만. 그날 연차를 쓰면 신청한 연차가 대신 보인다
-    for (const p of await planDaysIn(me, from, to, c)) if (p.state !== "사용")
+    for (const p of await planDaysIn(me, from, to, c)) if (p.state !== "사용" && p.state !== "휴일")
       items.push({ key: `plan-${p.paper_id}-${p.from}`, kind: "연차", title: `${PLAN_DAY_NAME[p.step]}${p.state === "미사용" ? " 미사용" : ""}`, start: p.from, end: p.to, time: "", team: "", dim: false, open: null, paper: p.paper_id });
   }
   // 줄을 정하는 차례: 공지, 먼저 시작하는 것, 긴 것, 흐리지 않은 것, 시간
@@ -124,6 +127,8 @@ export async function getEvent(id: number, me: Member, c: Db = pool()): Promise<
   const members = await calMembers(id, c);
   return seesEvent(me, x, joined(me, members)) ? { ...x, members } : null;
 }
+/** getEvent 가 없다고 한 일정을 왜 열 수 없는지 */
+export const noEvent = async (id: number, c: Db = pool()) => ((await one("SELECT id FROM app_calendar WHERE id = ?", [id], c)) ? CAL_HIDDEN : CAL_GONE);
 /**
  * 캘린더에서 누른 행사 한 건(12-31 사용자 요청): 날짜·시간·참여 직원. 또렷하게 보이는 사람(볼 수 있는 프로젝트이거나 참여 직원)만 읽고, 아니면 없는 것과 같다.
  * see: 프로젝트를 열 수 있는가(참여 직원이라고 열리지 않는다). edit: 참여 직원을 넣고 뺄 수 있는가 = 그 프로젝트를 수정할 수 있는가
@@ -199,27 +204,44 @@ const checkKind = (me: Member, kind: CalKind) => {
 };
 /** 참여 직원은 옆 표에 있어 일정 줄을 잠근 뒤 따로 읽는다. 문장마다 새로 읽지 않으면, 기다리는 사이 끝난 저장을 모르고 예전 명단과 견준다 */
 const FRESH_TX = { readCommitted: true, actorLater: true };
+/** 휴일은 관리팀만 다룬다. 휴일이 바뀌면 그날이 든 신청의 일수도 같은 저장에서 다시 세므로 연차 잠금을 먼저 잡는다(잠근 뒤에야 종류를 알 수 있어 관리팀의 저장은 모두 잡는다) */
+const offLock = (me: Member) => (isAdminTeam(me) ? menuLock("leave") : undefined);
+const offRange = (e: Pick<CalInput, "kind" | "start_date" | "end_date"> | null | undefined): Range => (e?.kind === "휴일" ? { start_date: e.start_date, end_date: e.end_date } : null);
+/** 휴일이 바뀔 때 함께 바뀌는 신청. seen: 확인 창에서 본 것의 지문(HolidayEffect.key), log: 신청마다 변경 기록 */
+export type OffSeen = { seen: string; log: (c: PoolConnection, x: { before: LeaveRequest; after: LeaveRequest }) => Promise<unknown> };
+async function effectIn(c: PoolConnection, was: Range, now: Range, id: number, off?: OffSeen): Promise<HolidayEffect> {
+  const e = await holidayEffect(was, now, id, c);
+  if (e.key !== "" && e.key !== off?.seen) throw new FormError(RECOUNT_STALE);
+  return e;
+}
+/** 저장·삭제하기 전에 보일 것: 휴일이 바뀌어 일수가 바뀌는 신청. v 가 null 이면 삭제. 없으면 둘 다 빈 글이다 */
+export async function previewOff(id: number, me: Member, v: CalInput | null, c: Db = pool()): Promise<{ key: string; text: string }> {
+  if (!isAdminTeam(me)) return { key: "", text: "" };
+  const was = id ? await one<CalRow>(`SELECT ${COLS} FROM app_calendar WHERE id = ?`, [id], c) : null, e = await holidayEffect(offRange(was), offRange(v), id, c);
+  return { key: e.key, text: effectText(e, v ? "저장" : "삭제") };
+}
 const vals = (v: CalInput) => [v.kind, v.title, v.start_date, v.end_date, v.start_time || null, v.end_time || null, v.pro_num, v.memo];
 
-export async function insertEvent(me: Member, v: CalInput, alsoDo: (c: PoolConnection, id: number) => Promise<unknown>): Promise<number> {
+export async function insertEvent(me: Member, v: CalInput, alsoDo: (c: PoolConnection, id: number) => Promise<unknown>, off?: OffSeen): Promise<number> {
   checkKind(me, v.kind);
   return tx(async (c) => {
     await holdPicked(v.members, c);
     await holdActing(c);
     await holdProject(v.pro_num, me, c);
-    const now = nowKst();
+    const now = nowKst(), hit = await effectIn(c, null, offRange(v), 0, off);
     const r = await exec(
       "INSERT INTO app_calendar (kind, title, start_date, end_date, start_time, end_time, pro_num, memo, team, by_id, by_name, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
       [...vals(v), roleOf(me).team, me.neo_id, me.neo_name ?? "", now, now], c,
     );
     await saveMembers(CAL_MEMBER, r.insertId, v.members, c);
     await alsoDo(c, r.insertId);
+    await saveRecount(hit, c, (x) => off!.log(c, x));
     return r.insertId;
-  }, undefined, FRESH_TX);
+  }, offLock(me), FRESH_TX);
 }
 
 /** 수정. seen: 화면을 열 때의 calVer. 종류를 바꾸는 저장은 지금 종류와 바꿀 종류 모두 다룰 수 있어야 한다 */
-export async function updateEvent(id: number, seen: string, me: Member, v: CalInput, alsoDo: (c: PoolConnection, before: CalEvent) => Promise<unknown>): Promise<void> {
+export async function updateEvent(id: number, seen: string, me: Member, v: CalInput, alsoDo: (c: PoolConnection, before: CalEvent) => Promise<unknown>, off?: OffSeen): Promise<void> {
   await tx(async (c) => {
     await holdPicked(v.members, c);
     await holdActing(c);
@@ -236,25 +258,29 @@ export async function updateEvent(id: number, seen: string, me: Member, v: CalIn
       // 바꾼 뒤에도 다룰 수 있는 것만: 대표가 관리팀 공지를 일정으로 바꾸면 되돌릴 수 없다
       if (!editsEvent(me, { ...before, kind: v.kind })) throw new FormError(`다른 팀에서 등록한 것은 「${v.kind}」으로 변경할 수 없습니다.`);
     }
+    const hit = await effectIn(c, offRange(before), offRange(v), id, off);
     await exec("UPDATE app_calendar SET kind = ?, title = ?, start_date = ?, end_date = ?, start_time = ?, end_time = ?, pro_num = ?, memo = ?, updated_at = ? WHERE id = ?", [...vals(v), nowKst(), id], c);
     await saveMembers(CAL_MEMBER, id, v.members, c);
     await alsoDo(c, before);
-  }, undefined, FRESH_TX);
+    await saveRecount(hit, c, (x) => off!.log(c, x));
+  }, offLock(me), FRESH_TX);
 }
 
 /** 삭제. 이미 지워졌으면 null */
-export async function deleteEvent(id: number, seen: string, me: Member, alsoDo: (c: PoolConnection, before: CalEvent) => Promise<unknown>): Promise<CalEvent | null> {
+export async function deleteEvent(id: number, seen: string, me: Member, alsoDo: (c: PoolConnection, before: CalEvent) => Promise<unknown>, off?: OffSeen): Promise<CalEvent | null> {
   return tx(async (c) => {
     const row = await one<CalRow>(`SELECT ${COLS} FROM app_calendar WHERE id = ? FOR UPDATE`, [id], c);
     if (!row) return null;
     const before: CalEvent = { ...row, members: await calMembers(id, c) };
     if (!editsEvent(me, before)) throw new FormError(NOT_MINE);
     checkSeen(seen, before, CAL_VER, STALE_DELETE);
+    const hit = await effectIn(c, offRange(before), null, id, off);
     await exec("DELETE FROM app_calendar WHERE id = ?", [id], c);
     await exec("DELETE FROM app_calendar_member WHERE cal_id = ?", [id], c);
     await alsoDo(c, before);
+    await saveRecount(hit, c, (x) => off!.log(c, x));
     return before;
-  }, undefined, { readCommitted: true });
+  }, offLock(me), { readCommitted: true });
 }
 
 /** 프로젝트를 지울 때 그 행사를 가리키던 일정의 연결만 푼다(일정은 남는다). 프로젝트를 잠근 트랜잭션 안에서 부르고, 푼 일정을 돌려준다(변경 기록) */

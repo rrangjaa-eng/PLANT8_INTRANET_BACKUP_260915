@@ -6,23 +6,26 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { FormError, idOf, num, str, text, withMsg } from "@/lib/form";
-import { firstTime, run } from "@/lib/action";
+import { firstTime, reply, run } from "@/lib/action";
 import { keepResult } from "@/lib/once";
 import { audit } from "@/lib/audit";
 import { eventEndIso, isoOf, parseYmd, splitProjectDate } from "@/lib/dates";
-import { readTimes } from "@/lib/eventTime";
+import { overnightEnd, readTimes } from "@/lib/eventTime";
 import { memberNames, readMembers } from "@/lib/repo/eventExtra";
 import { CAL_KINDS, calBack, calQuery, calSeen, type CalKind } from "@/lib/calendarRules";
-import { CAL_GONE, CAL_PATH, calLog, deleteEvent, insertEvent, updateEvent, updateProjectMembers, type CalInput } from "@/lib/repo/calendar";
+import { CAL_GONE, CAL_PATH, calLog, deleteEvent, insertEvent, previewOff, updateEvent, updateProjectMembers, type CalInput, type OffSeen } from "@/lib/repo/calendar";
+import { leaveLog, leaveTitle } from "@/lib/repo/leave";
+import type { Member } from "@/lib/roles";
 
 function inputOf(fd: FormData): CalInput {
   const kind = (str(fd, "kind", 10) || "일정") as CalKind;
   if (!CAL_KINDS.includes(kind)) throw new FormError("종류를 다시 선택해 주세요.");
   const title = text(fd, "title", 100, "제목");
   if (!title) throw new FormError("제목을 입력해 주세요.");
-  const a = parseYmd(str(fd, "start_date", 20)), b = parseYmd(str(fd, "end_date", 20)) ?? a;
-  if (!a || !b) throw new FormError("시작일을 입력해 주세요.");
-  const start_date = isoOf(a), end_date = isoOf(b);
+  const a = parseYmd(str(fd, "start_date", 20));
+  if (!a) throw new FormError("시작일을 입력해 주세요.");
+  const start_date = isoOf(a), b = parseYmd(str(fd, "end_date", 20)), night = kind === "휴일" ? "" : overnightEnd(start_date, str(fd, "start_time", 8), str(fd, "end_time", 8));
+  const end_date = b ? isoOf(b) : night || start_date;
   if (end_date < start_date) throw new FormError("종료일이 시작일보다 빠릅니다.");
   // 휴일은 하루 단위라 시간·관련 행사 칸이 화면에 없다
   if (kind === "휴일") return { kind, title, start_date, end_date, start_time: "", end_time: "", pro_num: null, memo: text(fd, "memo", 500, "메모"), members: [] };
@@ -37,6 +40,19 @@ function showPath(fd: FormData, { start_date, end_date }: { start_date: string; 
 /** 저장한 것이 없을 때(두 번 보냄, 이미 삭제됨)는 보던 그대로 */
 const seenPath = (fd: FormData) => CAL_PATH + calSeen(str(fd, "view", 10), str(fd, "seen_day", 10));
 
+/** 휴일이 바뀌어 다시 센 신청마다 연차의 변경 기록을 남긴다(27번) */
+const offSeen = (fd: FormData, me: Member): OffSeen => ({
+  seen: str(fd, "_effect", 40),
+  log: (c, x) => audit(me, { kind: "leave", action: "수정", num: x.after.id, title: leaveTitle(x.after), before: leaveLog(x.before), after: leaveLog(x.after) }, c),
+});
+/** 휴일을 저장하거나(폼의 값) 삭제하기(번호만) 전에, 사용 일수가 바뀌는 신청을 알려 준다. 저장하지 않는다 */
+export async function askOff(fd: FormData) {
+  return reply([...fd.values()], async () => {
+    const me = await requireUser();
+    return { ok: true, msg: "", ...(await previewOff(num(fd, "id"), me, fd.has("start_date") ? inputOf(fd) : null)) };
+  });
+}
+
 export async function saveEvent(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
@@ -46,11 +62,11 @@ export async function saveEvent(fd: FormData) {
     const back = showPath(fd, v);
     let said = "저장했습니다.";
     if (id) await updateEvent(id, str(fd, "_ver", 40), me, v, async (c, before) =>
-      audit(me, { kind: "calendar", action: "수정", num: id, pro: v.pro_num, title: v.title, before: await calLog(before, c), after: await calLog(v, c) }, c));
+      audit(me, { kind: "calendar", action: "수정", num: id, pro: v.pro_num, title: v.title, before: await calLog(before, c), after: await calLog(v, c) }, c), offSeen(fd, me));
     else await insertEvent(me, v, async (c, newId) => {
       await audit(me, { kind: "calendar", action: "추가", num: newId, pro: v.pro_num, title: v.title, after: await calLog(v, c) }, c);
       said = keepResult("등록했습니다.", back);
-    });
+    }, offSeen(fd, me));
     redirect(withMsg(back, said));
   }, CAL_PATH);
 }
@@ -75,7 +91,7 @@ export async function removeEvent(fd: FormData) {
     const me = await requireUser();
     const id = num(fd, "id");
     const was = await deleteEvent(id, str(fd, "_ver", 40), me, async (c, before) =>
-      audit(me, { kind: "calendar", action: "삭제", num: id, pro: before.pro_num, title: before.title, before: { ...(await calLog(before, c)), team: before.team, by_name: before.by_name } }, c));
+      audit(me, { kind: "calendar", action: "삭제", num: id, pro: before.pro_num, title: before.title, before: { ...(await calLog(before, c)), team: before.team, by_name: before.by_name } }, c), offSeen(fd, me));
     redirect(withMsg(was ? showPath(fd, was) : seenPath(fd), was ? "삭제했습니다." : CAL_GONE));
   }, CAL_PATH);
 }

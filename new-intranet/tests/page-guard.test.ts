@@ -120,6 +120,7 @@ const ACTIONS: Record<string, Level> = {
   "projects/lineActions removeLine": "User",
   "inbox/actions saveEvent": "User", // 종류·팀 권한은 lib/calendarRules.ts 를 repo/calendar 가 잠근 뒤 본다(tests/calendar.test.ts)
   "inbox/actions removeEvent": "User",
+  "inbox/actions askOff": "User", // 휴일을 다루는 관리팀에게만 바뀌는 신청을 알려 준다(repo/calendar.previewOff)
   "inbox/actions saveProjectMembers": "User", // 그 프로젝트를 수정할 수 있는 사람인지는 repo/calendar 가 잠근 뒤 본다(tests/event-extra.test.ts)
   "reserve/actions saveBill": "AdminTeam",
   "reserve/actions editBill": "AdminTeam",
@@ -138,6 +139,9 @@ const ACTIONS: Record<string, Level> = {
   "leave/actions rejectLeaveAction": "User",
   "leave/actions cancelLeaveAction": "User",
   "leave/actions saveStart": "AdminTeam",
+  "leave/actions askHire": "AdminTeam",
+  "leave/actions saveStarts": "AdminTeam",
+  "leave/actions giveMany": "AdminTeam",
   "leave/actions giveLeave": "AdminTeam",
   "leave/actions addAdjust": "AdminTeam",
   "leave/actions saveMemo": "AdminTeam",

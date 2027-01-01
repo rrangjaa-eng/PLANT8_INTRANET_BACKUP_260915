@@ -107,6 +107,11 @@ describe("누가 무엇을 하는가", () => {
     expect([a1, adm, ceo].map((m) => editsEvent(m, e("공지", "관리팀")))).toEqual([false, true, true]);
     expect([a1, adm, ceo].map((m) => editsEvent(m, e("휴일", "관리팀")))).toEqual([false, true, false]);
   });
+  it("일정을 등록한 사람은 팀을 옮겨도 보고 고친다. 옮긴 팀의 다른 사람은 아니다(1-1 점검 35번)", () => {
+    const moved = { ...a1, neo_subteam: T2 };
+    expect([moved, b1].map((m) => [seesEvent(m, e("일정")), editsEvent(m, e("일정"))])).toEqual([[true, true], [false, false]]);
+    expect(editsEvent({ ...moved, neo_id: " __T_CAL_A1" }, e("공지"))).toBe(false);
+  });
   it("팀이 없는 사람끼리는 같은 팀이 아니다", () => {
     const x = who("x", ""), y = who("y", "");
     expect([x, y].map((m) => seesEvent(m, { kind: "일정", team: "", by_id: "X " }))).toEqual([true, false]);
@@ -135,6 +140,7 @@ describe("저장", () => {
     return as(m, saveEvent, form({ id, _ver: ver ?? calVer(e), kind: e.kind, title: e.title, start_date: e.start_date, end_date: e.end_date, start_time: e.start_time, end_time: e.end_time, pro_num: e.pro_num ?? "", memo: e.memo, ...o }));
   };
   const clean = async () => {
+    await exec("DELETE D FROM app_leave_day D JOIN app_leave_request R ON R.id = D.request_id WHERE R.neo_id LIKE ?", [likeStart("__t_cal_")]);
     await exec("DELETE FROM app_leave_request WHERE neo_id LIKE ?", [likeStart("__t_cal_")]);
     await exec("DELETE FROM app_calendar WHERE by_id LIKE ?", [likeStart("__t_cal_")]);
     await exec("DELETE FROM app_audit_log WHERE actor_id LIKE ?", [likeStart("__t_cal_")]);
@@ -221,9 +227,13 @@ describe("저장", () => {
 
   describe("연차·재택·휴가", () => {
     const boss: Member = { ...who("__t_cal_lead", T1), neo_manager: T1 };
-    const ask = async (kind: string, status: string, a = "2031-03-11", b = a, start_time: string | null = null) =>
-      (await exec("INSERT INTO app_leave_request (neo_id, name, team, kind, start_date, end_date, start_time, reason, status, end_reason, created_at, updated_at) VALUES (?, '예전 이름', ?, ?, ?, ?, ?, '비밀 사유', ?, ?, NOW(), NOW())",
+    const ask = async (kind: string, status: string, a = "2031-03-11", b = a, start_time: string | null = null) => {
+      const id = (await exec("INSERT INTO app_leave_request (neo_id, name, team, kind, start_date, end_date, start_time, reason, status, end_reason, created_at, updated_at) VALUES (?, '예전 이름', ?, ?, ?, ?, ?, '비밀 사유', ?, ?, NOW(), NOW())",
         [a1.neo_id, T1, kind, a, b, start_time, status, status === "반려" ? "일정 겹침" : ""])).insertId;
+      // 저장된 신청에는 쉬는 날이 늘 있다(모두 휴일이 된 신청은 달력에 그리지 않는다: 27번)
+      await exec("INSERT INTO app_leave_day (request_id, day, q) VALUES ?", [(a === b ? [a] : [a, b]).map((d) => [id, d, 4])]);
+      return id;
+    };
     const see = async (m: Member) => (await listCalendar(m, FROM, TO)).filter((i) => i.kind === "연차" || i.kind === "재택");
     const menu = async (on: boolean) => { const st = await getSettings(); globalThis.__plant8Settings = { at: Date.now(), value: { ...st, leaveOn: on } }; };
     beforeEach(() => menu(true));
@@ -335,13 +345,20 @@ describe("저장", () => {
   });
 
   it("입력값: 날짜가 거꾸로거나 시간이 어긋나면 저장하지 않는다. 종료일을 비우면 하루", async () => {
-    for (const o of [{ title: " " }, { start_date: "2031-02-30" }, { end_date: "2031-03-09" }, { end_time: "10:00" }, { start_time: "12:00", end_time: "10:00" }, { start_time: "25:00" }, { kind: "없음" }, { pro_num: 999999999 }] as Record<string, string | number>[])
+    for (const o of [{ title: " " }, { start_date: "2031-02-30" }, { end_date: "2031-03-09" }, { end_time: "10:00" }, { end_date: "2031-03-10", start_time: "12:00", end_time: "10:00" }, { start_time: "25:00" }, { kind: "없음" }, { pro_num: 999999999 }] as Record<string, string | number>[])
       expect((await add(a1, o)).error, JSON.stringify(o)).toBeTruthy();
     expect((await mine()).length).toBe(0);
     // 여러 날이면 다음 날 새벽에 끝날 수 있다
     expect((await add(a1, { end_date: "2031-03-11", start_time: "22:00", end_time: "02:00" })).msg).toBe("등록했습니다.");
   });
 
+  it("종료일을 비우고 밤을 넘기면 다음 날까지로 저장한다. 종료일을 시작일과 같게 입력했으면 막고, 휴일은 시간을 보지 않는다(1-1 점검 37번)", async () => {
+    expect((await add(a1, { start_time: "22:00", end_time: "02:00" })).msg).toBe("등록했습니다.");
+    expect(await get(await last())).toMatchObject({ start_date: "2031-03-10", end_date: "2031-03-11", start_time: "22:00", end_time: "02:00" });
+    expect((await add(a1, { end_date: "2031-03-10", start_time: "22:00", end_time: "02:00" })).error).toContain("빠릅니다");
+    expect((await add(adm, { kind: "휴일", start_time: "22:00", end_time: "02:00" })).msg).toBe("등록했습니다.");
+    expect(await get(await last())).toMatchObject({ start_date: "2031-03-10", end_date: "2031-03-10", start_time: "" });
+  });
   it("관련 행사: 볼 수 있는 것만 고르고, 연결된 뒤 볼 수 없게 돼도 다른 칸은 저장된다", async () => {
     const names = async (m: Member) => (await eventProjects(m)).filter((p) => p.label.startsWith("__t")).map((p) => Number(p.value)).sort((x, y) => x - y);
     expect(await names(a1)).toEqual([p1, pc]);

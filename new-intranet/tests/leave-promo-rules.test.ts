@@ -1,7 +1,7 @@
 /** 사용촉진 규칙(lib/leavePromo): 묶음 나누기, 보내는 기간, 정한 날 셈 */
 import { describe, expect, it } from "vitest";
 import { DAY } from "@/lib/leaveRules";
-import { dayStates, daysLeft, docNo, docPrefix, dueSet, firstWindow, mergePlan, openOf, PLAN_DAY_NAME, paperText, pickDays, promoSets, replyBy, secondWindow, spansOf, undecided, type PromoLot } from "@/lib/leavePromo";
+import { askHref, askSpans, dayStates, daysLeft, docNo, docPrefix, dueSet, firstWindow, mergePlan, openOf, PLAN_DAY_NAME, paperText, pickDays, promoSets, replyBy, secondWindow, spansOf, undecided, type PromoLot } from "@/lib/leavePromo";
 
 const lot = (id: number, key: string | null, from: string, to: string, d: number, legal = true): PromoLot => ({ id, key, from, to, q: d * DAY, legal });
 const on = (date: string, q = DAY) => ({ date, q });
@@ -57,6 +57,14 @@ describe("정한 날", () => {
     expect(spansOf([on("2027-08-06"), on("2027-08-09"), on("2027-08-11")])).toMatchObject([{ from: "2027-08-06", to: "2027-08-09", q: 8 }, { from: "2027-08-11", to: "2027-08-11", q: 4 }]));
 });
 
+it("「이 날짜로 신청」: 정한 날 가운데 신청하지 않은 것만, 쉬는 날을 건너 이어서 낸다. 하루가 안 되면 반차·반반차로 따로 낸다(1-1 점검 33번)", () => {
+  const d = (date: string, q = 4, state: "사용" | "예정" | "미사용" | "휴일" = "예정") => ({ date, q, used: state === "사용" ? q : 0, state });
+  expect(askSpans([d("2027-08-06"), d("2027-08-09"), d("2027-08-10", 2)], new Set())).toEqual([{ from: "2027-08-06", to: "2027-08-09", q: 8, kind: "연차" }, { from: "2027-08-10", to: "2027-08-10", q: 2, kind: "오전 반차" }]);
+  expect(askSpans([d("2027-08-02"), d("2027-08-03"), d("2027-08-04"), d("2027-08-05", 1)], new Set(["2027-08-03"])).map((s) => [s.from, s.to, s.kind])).toEqual([["2027-08-02", "2027-08-02", "연차"], ["2027-08-04", "2027-08-04", "연차"], ["2027-08-05", "2027-08-05", "반반차"]]);
+  expect(askSpans([d("2027-08-02", 4, "사용"), d("2027-08-03", 4, "휴일")], new Set())).toEqual([]);
+  // 지난 날도 낸다: 쉬고 신청하지 않은 날은 사후 신청이다
+  expect(askHref(askSpans([d("2027-07-30", 4, "미사용")], new Set())[0])).toBe("/leave?new=1&start=2027-07-30&end=2027-07-30&kind=%EC%97%B0%EC%B0%A8");
+});
 it("첫해분은 제61조 제2항, 문서번호는 네 자리", () => {
   expect(paperText({ step: 1, grp: "정기", first_date: null }).law).toContain("제61조 제1항 제1호");
   expect(paperText({ step: 2, grp: "첫해 9일", first_date: "2027-06-01" })).toMatchObject({ lead: expect.stringContaining("2027년 6월 1일에"), law: expect.stringContaining("제2항 제2호") });

@@ -50,7 +50,7 @@ beforeAll(async () => {
   await applySchema(pool());
   await clean();
   for (const m of all) await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?,?,'',?,?,1)", [m.neo_id, m.neo_name, m.neo_subteam, m.neo_manager]);
-  await exec("INSERT INTO app_leave_member (neo_id, hire_date, start_date, by_id, by_name, updated_at) VALUES (?, '2020-01-02', NULL, 'x', 'x', NOW())", [staff.neo_id]);
+  await exec("INSERT INTO app_leave_member (neo_id, hire_date, start_date, by_id, by_name, updated_at) VALUES (?, '2020-01-02', ?, 'x', 'x', NOW())", [staff.neo_id, `${y}-01-01`]);
   await exec("INSERT INTO app_leave_lot (neo_id, kind, from_date, to_date, q, reason, by_id, by_name, created_at) VALUES (?, '추가', ?, ?, ?, 'x', 'x', 'x', NOW())", [staff.neo_id, `${y}-01-01`, `${Number(y) + 1}-12-31`, 5 * DAY]);
   ids = { year: await leave(staff, "연차", DAY), home: await leave(mate, "재택", DAY), ceo: await leave(other, "연차", DAY, "대기", true) };
   await plan(T, "우리"); await plan(T2, "남의"); await plan(T, "쉼", "휴일");

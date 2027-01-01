@@ -41,7 +41,7 @@ describe("화면", () => {
     expect(page).toContain("const tint = (e: CalItem) => (e.hue ? `${look(e)} cal-team cal-t${teamTone(teams, e.hue)}` : look(e));");
     expect(page).toContain("className: `cal-ev ${tint(e)} ${at.className}`");
     expect(page).toContain("<i className={`cal-pro cal-team cal-t${teamTone(teams, t)}`} />{t}");
-    expect(page).toContain('{(e.hue || look(e) === "cal-add") && <i className={`${tint(e)} dot`} />}');
+    expect(page).toContain('{(e.hue || look(e) === "cal-add" || isLeave(e)) && <i className={`${tint(e)} dot`} />}');
     expect(page.match(/" ?추가 일정"/g)?.length).toBeGreaterThanOrEqual(3); // 막대·도움말·목록: 색을 못 보는 사람에게도 종류를 알린다
     for (const rule of [".cal-pro.cal-team { background: var(--team); color: var(--team-on); }", ".cal-ev.cal-pro.cal-team { background: var(--team-edge); }", ".cal-list .dot.cal-pro { background: var(--team-edge); }"]) expect(css).toContain(rule);
   });

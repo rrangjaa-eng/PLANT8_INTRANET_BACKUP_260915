@@ -1907,6 +1907,10 @@ fieldset[disabled] .po-pick :is(button, .po-head > label:not(:has(:checked))) { 
   .cal-list .r .tm { display: block; }
   .cal-list .dot { display: inline-block; box-sizing: border-box; width: 10px; height: 10px; margin-right: 5px; vertical-align: -1px; border-radius: var(--r-s); }
   .cal-list .dot.cal-pro { background: var(--team-edge); } /* 위 달력의 막대와 같은 색 */
+  .cal-list .dot.cal-leave { background: var(--ok-text); }
+  .cal-list .dot.cal-home { background: var(--home-text); }
+  .cal-list .dot.cal-wait { background: var(--surface); border: 1px dashed currentColor; }
+  .cal-list .dot.cal-plan { background: var(--surface); border: 1px solid currentColor; }
   .cal-list .r b { font-weight: 600; }
   .cal-list .r.dim b { font-weight: 400; color: var(--off-fg); }
   .cal-dialog .actions .btn { flex: 1; }
