@@ -31,7 +31,7 @@ describe("휴대폰 카드", () => {
 
 describe("시스템 설정의 안내는 저장한 묶음 자리에 뜬다", () => {
   it("안내를 붙이면 앞서 붙은 안내 칸은 모두 떼고 조건은 남긴다", () => {
-    expect(withMsg("/settings?sec=mail&year=2026&msg=a", "b")).toBe("/settings?year=2026&msg=b");
+    expect(withMsg("/settings?sec=mail&year=2026&msg=a&sig=x", "b")).toMatch(/^\/settings\?year=2026&msg=b&sig=[\w-]{22}$/);
   });
   it("묶음 이름은 안내를 붙인 뒤에 붙인다", () => {
     expect(read(APP + "settings/actions.ts")).toContain('`${withMsg("/settings", msg, kind)}&sec=${sec}`');

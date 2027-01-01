@@ -1,4 +1,5 @@
 import { FLASH_KEYS } from "./flashParams";
+import { flashOk, flashSig } from "./flashSign";
 import { MAX_BIG, readAmount } from "./money";
 
 /**
@@ -85,16 +86,23 @@ export function intOf(raw: unknown, label: string, opt: { min?: number; max?: nu
 }
 export const INT_MAX = 2_147_483_647;
 
-/** searchParams → 문자열 객체. 검색어 앞뒤의 빈칸은 뗀다 ("Reserve " 처럼 끝에 빈칸이 붙으면 한 건도 안 나왔다) */
+/**
+ * searchParams → 문자열 객체. 검색어 앞뒤의 빈칸은 뗀다 ("Reserve " 처럼 끝에 빈칸이 붙으면 한 건도 안 나왔다).
+ * 안내 글(msg·error)은 서버가 만든 것만 남긴다(flashSign): 화면은 주소를 늘 이것으로 읽는다
+ */
 export function sp(params: Record<string, string | string[] | undefined>) {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(params)) out[k] = (Array.isArray(v) ? v[0] ?? "" : v ?? "").trim();
+  if ((out.msg || out.error) && !flashOk(out.msg, out.error, out.sig)) (delete out.msg, delete out.error);
+  delete out.sig;
   return out;
 }
 
 export function qs(params: Record<string, string | number | undefined | null>) {
   const u = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && String(v) !== "") u.set(k, String(v));
+  const sig = flashSig(u.get("msg") ?? "", u.get("error") ?? "");
+  if (sig) u.set("sig", sig);
   const s = u.toString();
   return s ? `?${s}` : "";
 }
@@ -108,10 +116,10 @@ export function stripMsg(path: string): string {
   return s ? `${p}?${s}` : p;
 }
 
-/** 주소에 안내를 붙인다. 앞서 붙은 안내 칸(FLASH_KEYS)은 모두 떼므로, 묶음 자리(sec)나 항목(showline)은 path 에 적지 말고 결과 뒤에 붙인다 */
+/** 주소에 안내와 그 서명을 붙인다. 앞서 붙은 안내 칸(FLASH_KEYS)은 모두 떼므로, 묶음 자리(sec)나 항목(showline)은 path 에 적지 말고 결과 뒤에 붙인다 */
 export const withMsg = (path: string, msg: string, kind: "msg" | "error" = "msg") => {
-  const base = stripMsg(path);
-  return `${base}${base.includes("?") ? "&" : "?"}${kind}=${encodeURIComponent(msg)}`;
+  const base = stripMsg(path), sig = kind === "msg" ? flashSig(msg) : flashSig("", msg);
+  return `${base}${base.includes("?") ? "&" : "?"}${kind}=${encodeURIComponent(msg)}${sig && `&sig=${sig}`}`;
 };
 
 /** 앱 안쪽 주소만 허용 (로그인 뒤 돌아갈 곳, back 값). 글자 모양이 아니라 브라우저가 주소를 읽은 결과로 본다: 브라우저는 탭·줄바꿈을 버리고 읽어 「/(탭)/밖」도 바깥 주소가 된다 */
