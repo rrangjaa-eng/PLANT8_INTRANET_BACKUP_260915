@@ -125,6 +125,7 @@ async function once(size) {
     await one('등록을 두 번 눌렀을 때');
     // 뒤로 가면 빈 양식이다: 그대로 눌러도 등록되지 않는다
     await p.goBack();
+    await p.waitForLoadState('networkidle'); // 견적서가 다 그려진 다음 한 번 더. 그리는 중에 또 가면 Next 가 그리던 화면의 주소를 되돌려 놓는다
     await p.goBack();
     await wait(p.waitForURL('**/projects/new'), '뒤로 가기로 프로젝트 등록 화면에 돌아가지 않습니다');
     await p.waitForLoadState('networkidle');
