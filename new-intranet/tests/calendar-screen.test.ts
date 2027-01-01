@@ -1,4 +1,5 @@
-/** 캘린더 화면이 실제로 그리는 것: 팀을 옮긴 등록자의 일정, 볼 수 없는 일정의 안내. 로컬 DB 에 닿지 않으면 건너뛴다 */
+/** 캘린더 화면이 실제로 그리는 것: 팀을 옮긴 등록자의 일정, 볼 수 없는 일정의 안내, 휴대폰 날짜별 목록. 로컬 DB 에 닿지 않으면 건너뛴다 */
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -30,7 +31,14 @@ const clean = async () => {
 };
 const add = async (title: string, start: string, end = start, times = ["", ""]) =>
   (await exec("INSERT INTO app_calendar (kind, title, start_date, end_date, start_time, end_time, team, memo, by_id, by_name, created_at, updated_at) VALUES ('일정', ?, ?, ?, ?, ?, ?, '', ?, ?, NOW(), NOW())", [title, start, end, ...times, T1, a.neo_id, a.neo_name])).insertId;
+const rest = async (kind: string, day: string, status: string) => {
+  const { insertId } = await exec("INSERT INTO app_leave_request (neo_id, name, team, kind, start_date, end_date, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), NOW())", [a.neo_id, a.neo_name, T1, kind, day, day, status]);
+  await exec("INSERT INTO app_leave_day (request_id, day, q) VALUES (?, ?, 4)", [insertId, day]);
+};
 const show = async (me: Member, q: Record<string, string>) => renderToStaticMarkup(await CalendarTab({ me, q }));
+/** 휴대폰 목록의 날짜마다 나오는 줄 */
+const sections = (html: string) => new Map([...html.slice(html.indexOf('class="cal-list')).matchAll(/<section id="d-([\d-]+)">([\s\S]*?)<\/section>/g)].map((m) => [m[1], m[2]]));
+const line = (html: string, day: string, title: string) => (sections(html).get(day) ?? "").split(/(?=<(?:a|div)[^>]*class="r)/).find((x) => x.includes(title)) ?? "";
 
 beforeAll(async () => {
   up = await dbUp();
@@ -51,5 +59,24 @@ describe("등록한 사람이 팀을 옮긴 일정(1-1 점검 35번)", () => {
     expect(other).toContain("이 일정을 볼 권한이 없습니다.");
     expect(other).not.toContain("이미 삭제된 일정입니다.");
     expect(await show(b, { ym: "2031-06", open: "999999999" })).toContain("이미 삭제된 일정입니다.");
+  });
+});
+
+describe("휴대폰 날짜별 목록", () => {
+  it("월별에서 여러 날 일정은 시작하는 날에 기간과 함께 한 번만 나오고, 지난달부터 이어지면 1일에 나온다(36번)", async (t) => {
+    if (!up) return t.skip();
+    await add("__t긴것", "2031-08-05", "2031-10-04");
+    await add("__t사이", "2031-08-12");
+    const days = async (d: string) => [...sections(await show(a, { ym: d.slice(0, 7) }))].filter(([, s]) => s.includes("__t긴것")).map(([k]) => k);
+    expect([await days("2031-08-20"), await days("2031-09-20"), await days("2031-10-20")]).toEqual([["2031-08-05"], ["2031-09-01"], ["2031-10-01"]]);
+    const aug = await show(a, { ym: "2031-08" });
+    expect(line(aug, "2031-08-05", "__t긴것")).toContain("8월 5일~10월 4일");
+    expect(line(aug, "2031-08-12", "__t사이")).not.toContain("8월 12일~");
+    // 달력에서 그날을 누르면 모두 보인다: 아래 목록에 다 있으면 그리로, 빠진 것이 있으면 일별로
+    expect(aug).toMatch(/class="cal-go down"[^>]*href="#d-2031-08-05"/);
+    for (const d of ["2031-08-12", "2031-08-13"]) expect(aug, d).toMatch(new RegExp(`<a (?=[^>]*class="cal-go down")(?=[^>]*href="/inbox[^"]*${d})`));
+    // 주별·일별은 지금처럼 날마다
+    const week = [...sections(await show(a, { view: "week", d: "2031-08-12" }))].filter(([, s]) => s.includes("__t긴것"));
+    expect(week).toHaveLength(7);
   });
 });

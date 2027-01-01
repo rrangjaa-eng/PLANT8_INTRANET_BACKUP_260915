@@ -63,8 +63,9 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
   /** 막대의 색: 종류마다. 관리팀·대표에게는 행사(바탕)와 추가 일정(선과 글자)에 팀 색을 더한다 */
   const tint = (e: CalItem) => (e.hue ? `${look(e)} cal-team cal-t${teamTone(teams, e.hue)}` : look(e));
   const onDay = (d: string) => list.filter((i) => i.start <= d && d <= i.end);
-  // 휴대폰 목록: 월별은 내용이 있는 날만, 주별·일별은 모든 날
-  const days = shown.filter((d) => view !== "month" || d.startsWith(ym)).map((d) => ({ d, o: offOf(d), has: onDay(d) })).filter((x) => view !== "month" || x.has.length || x.o.name || x.o.own.length || x.d === today);
+  // 휴대폰 목록: 월별은 내용이 있는 날만, 주별·일별은 모든 날. 월별에서 여러 날 일정은 시작하는 날(지난달부터 이어지면 1일)에 한 번만(1-1 점검 36번)
+  const first = (e: CalItem) => (e.start < `${ym}-01` ? `${ym}-01` : e.start);
+  const days = shown.filter((d) => view !== "month" || d.startsWith(ym)).map((d) => ({ d, o: offOf(d), has: view === "month" ? onDay(d).filter((e) => first(e) === d) : onDay(d) })).filter((x) => view !== "month" || x.has.length || x.o.name || x.o.own.length || x.d === today);
   const step = CAL_STEP[view], dayName = (d: string) => `${md(d)} 일정 전부 보기`;
   /** 막대 하나. 다음 주로 이어지는 막대에는 시작 시간을 다시 적지 않는다 */
   const bar = (e: CalItem, first: string, at: { className: string; style: CSSProperties }) => {
@@ -109,7 +110,8 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
                       <span className="d">{Number(d.slice(8))}</span>
                       {offs(o)}
                       <Link className="cal-go" href={to("day", d)} aria-label={dayName(d)} scroll={false}><LinkWait /></Link>
-                      {!out && days.some((x) => x.d === d) && <a className="cal-go down" href={`#d-${d}`} aria-label={`${md(d)} 일정 보기`} />}
+                      {/* 휴대폰: 그날 일정이 아래 목록에 다 있으면 그리로, 앞에서 이어진 일정이 있으면 일별로 */}
+                      {!out && (onDay(d).some((e) => first(e) !== d) ? <Link className="cal-go down" href={to("day", d)} aria-label={dayName(d)} scroll={false}><LinkWait /></Link> : days.some((x) => x.d === d) && <a className="cal-go down" href={`#d-${d}`} aria-label={`${md(d)} 일정 보기`} />)}
                     </div>
                   );
                 })}
@@ -135,7 +137,8 @@ export async function CalendarTab({ me, q }: { me: Member; q: Record<string, str
               {o.own.map((x) => <Link key={x.key} href={`${base}&open=${x.open}`} scroll={false}>{x.title}</Link>)}
             </h3>
             {has.map((e) => {
-              const body = <><span className="t">{e.kind === "공지" ? "공지" : e.kind === "행사" ? "행사" : e.kind === "연차" ? "연차·휴가" : e.kind === "재택" ? "재택" : e.time ? timeOnDay(e, d) : e.dim ? "" : "종일"}</span><span>{(e.hue || look(e) === "cal-add") && <i className={`${tint(e)} dot`} />}<b>{e.title}</b>{(e.wait || e.kind === "일정") && <span className="sr"> {e.wait ? "승인 전" : "추가 일정"}</span>}{under(e, d) && <span className="tm">{under(e, d)}</span>}</span></>;
+              const line = [view === "month" && e.start !== e.end && spanOf(e), under(e, d)].filter(Boolean).join(" · ");
+              const body = <><span className="t">{e.kind === "공지" ? "공지" : e.kind === "행사" ? "행사" : e.kind === "연차" ? "연차·휴가" : e.kind === "재택" ? "재택" : e.time ? timeOnDay(e, d) : e.dim ? "" : "종일"}</span><span>{(e.hue || look(e) === "cal-add") && <i className={`${tint(e)} dot`} />}<b>{e.title}</b>{(e.wait || e.kind === "일정") && <span className="sr"> {e.wait ? "승인 전" : "추가 일정"}</span>}{line && <span className="tm">{line}</span>}</span></>;
               const cls = e.dim ? "r dim" : "r", go = href(e);
               return go ? <Link key={e.key} className={cls} href={go} scroll={isLeave(e)}>{body}</Link> : <div key={e.key} className={cls}>{body}</div>;
             })}
