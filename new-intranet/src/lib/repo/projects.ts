@@ -1028,7 +1028,7 @@ export async function clientPast(m: Member, client: string): Promise<{ staff: st
   if (!client.trim()) return { staff: [], places: [] };
   const w = where({ gyear: "all", client_id: client }, m, "p");
   const past = async (col: "client_name" | "project_place") => (await rows<{ v: string }>(
-    `SELECT v FROM (SELECT TRIM(p.${col}) v, p.project_edate at, p.pro_num num, ROW_NUMBER() OVER (PARTITION BY LOWER(${tightSql(`p.${col}`)}) ORDER BY p.project_edate DESC, p.pro_num DESC) rn
+    `SELECT v FROM (SELECT ${teamNameSql(`p.${col}`)} v, p.project_edate at, p.pro_num num, ROW_NUMBER() OVER (PARTITION BY LOWER(${tightSql(`p.${col}`)}) ORDER BY p.project_edate DESC, p.pro_num DESC) rn
        FROM fone_project p WHERE ${w.sql} AND ${tightSql(`COALESCE(p.${col}, '')`)} <> '') t
      WHERE rn = 1 ORDER BY at DESC, num DESC LIMIT ?`, [...w.params, PAST_MAX])).map((r) => r.v);
   const [staff, places] = await Promise.all([past("client_name"), past("project_place")]);

@@ -70,9 +70,11 @@ describe("찾기 결과 (로컬 DB)", () => {
   });
   it("프로젝트: 클라이언트 담당자·PO 번호·장소로도, 낱말 차례가 달라도 찾는다. 「모두 보기」로 연 목록도 같다(D-01)", async (ctx) => {
     if (!up) return ctx.skip();
-    const [a, b] = await Promise.all(["신차 발표회", "정기 모임"].map(async (name, i) => (await exec(
+    const ids: number[] = [];
+    for (const [i, name] of ["신차 발표회", "정기 모임"].entries()) ids.push((await exec(
       "INSERT INTO fone_project (project_name, client_kor, client_name, po_number, project_place, writeid, subteam, common_project, project_date) VALUES (?, ?, ?, ?, ?, '__t82a', '__t팀A', 'team', '2019.01.01')",
-      [`[9877${i}] ${MARK} ${name}`, `__t가나다${i}`, i ? "__t시험담당 과장" : "__t시험담당 대리", `__tPO-82-01${i}`, `__t시험홀 ${i}층`])).insertId));
+      [`[9877${i}] ${MARK} ${name}`, `__t가나다${i}`, i ? "__t시험담당 과장" : "__t시험담당 대리", `__tPO-82-01${i}`, `__t시험홀 ${i}층`])).insertId);
+    const [a, b] = ids;
     const nums = async (q: string, me = mine) => (await find(q, me)).projects.list.map((p) => Number(p.pro_num)).sort((x, y) => x - y);
     expect(await nums("__t시험담당")).toEqual([a, b]);
     expect(await nums("__t시험담당 과장")).toEqual([b]);
