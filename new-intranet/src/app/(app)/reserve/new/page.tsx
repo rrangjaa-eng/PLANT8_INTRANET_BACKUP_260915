@@ -13,6 +13,7 @@ import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
 import { ActionForm } from "@/components/ActionForm";
 import { MoneyInput } from "@/components/AmountInput";
+import { FollowMoney } from "@/components/FollowMoney";
 import { DateInput } from "@/components/DateInput";
 import { SameBillAsk } from "@/components/SameBills";
 import { ProjectPick } from "@/components/ProjectPick";
@@ -96,7 +97,7 @@ export default async function NewReserveBill({ searchParams }: { searchParams: P
         <fieldset className="fields">
           <legend>첫 PO별 리저브</legend>
           <label>PO 번호<input name="po_no" maxLength={60} /></label>
-          <label><FieldName req>배정액</FieldName><MoneyInput name="amount" required defaultValue={fromSum || ""} /></label>
+          <FollowMoney name="amount" label="배정액" of="total" start={fromSum || ""} />
           <label className="span2">발생 프로젝트(잔액 전환분이면)
             <ProjectPick name="from_pro_num" options={projects} defaultValue="" empty="없음(선결제분)" />
           </label>

@@ -7,6 +7,8 @@ import { expect, it, vi } from "vitest";
 vi.mock("react", async (real) => ({ ...(await real<typeof import("react")>()), ...(await import("./runHooks")).hooks }));
 
 import { UseKind } from "@/components/UseKind";
+import { AmountInput } from "@/components/AmountInput";
+import { FollowMoney } from "@/components/FollowMoney";
 import { mount } from "./runHooks";
 
 const page = readFileSync("src/app/(app)/reserve/[id]/page.tsx", "utf8");
@@ -32,4 +34,38 @@ it("46번: 칸 이름에 「(사용만)」을 쓰지 않고, 프로젝트와 예
   const inside = page.slice(page.indexOf("<UseKind"), page.indexOf("</UseKind>"));
   for (const n of ['name="use_amount"', 'name="state"', 'name="pro_num"']) expect(inside).toContain(n);
   expect(inside).not.toContain('name="basis"');
+});
+
+/** 계산서 금액 칸이 든 양식 흉내 */
+function billForm(total: string) {
+  const box = { value: total };
+  const form = Object.assign(new EventTarget(), { elements: { namedItem: (n: string) => (n === "total" ? box : null) } });
+  return { type: (v: string) => { box.value = v; form.dispatchEvent(new Event("input")); }, dom: { closest: () => form } };
+}
+it("45번: 배정액은 손대지 않은 동안 계산서 금액을 따라가고, 고친 뒤에는 그대로 둔다", () => {
+  vi.stubGlobal("window", new EventTarget());
+  const f = billForm("");
+  const on = mount(FollowMoney, { name: "amount", label: "배정액", of: "total", start: "" }, f.dom);
+  const now = () => on.part(AmountInput)!.props.value;
+  const write = (v: string) => on.part(AmountInput)!.props.onValue(v);
+  expect(now()).toBe("");
+  f.type("10000000"); // 칸이 쉼표를 넣기 전의 글자로 온다
+  expect(now()).toBe("10,000,000");
+  f.type("12,000,000");
+  expect(now()).toBe("12,000,000");
+  write("7,000,000");
+  f.type("15,000,000");
+  expect(now()).toBe("7,000,000");
+  // 다시 같은 금액이면 따라간다(거절된 저장이 두 칸을 되채운 것도 이 모습이다)
+  write("15,000,000");
+  f.type("16,000,000");
+  expect(now()).toBe("16,000,000");
+  // 지운 칸을 도로 채우지 않는다
+  write("");
+  f.type("17,000,000");
+  expect(now()).toBe("");
+});
+it("45번: 이관할 금액이 있으면 처음부터 그 금액이다", () => {
+  vi.stubGlobal("window", new EventTarget());
+  expect(mount(FollowMoney, { name: "amount", label: "배정액", of: "total", start: 15000 }, billForm("15,000").dom).part(AmountInput)!.props.value).toBe("15,000");
 });
