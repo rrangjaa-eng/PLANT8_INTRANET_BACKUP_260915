@@ -251,9 +251,14 @@ describe("견적서 인쇄 문서", () => {
     const t = text(print([line({})]));
     for (const s of ["실행", "이익", "수익률", "업체", "상태", "페이먼트", "7,777"]) expect(t).not.toContain(s);
   });
-  it("견적가 0원 항목(법인카드·추가 지출)도 화면처럼 모두 찍는다", () => {
-    const got = quotePrintLines([line({ num: 1 }), line({ num: 2, quo_price: 615454, quo_day: 0, quo_expect: 0 }), line({ num: 3, card_num: 7, quo_expect: null }), line({ num: 4, quo_expect: -500 })]);
-    expect(got.map((l) => l.num)).toEqual([1, 2, 3, 4]);
+  it("견적가 0원 항목(추가 지출·조정)은 화면처럼 모두 찍고, 법인카드 항목은 줄·비고·건수에서 뺀다", () => {
+    const all = [line({ num: 1 }), line({ num: 2, quo_price: 615454, quo_day: 0, quo_expect: 0 }), line({ num: 3, card_num: 7, quo_expect: 0, remark_text: "답사 점심 4명" }), line({ num: 4, quo_expect: -500 }), line({ num: 5, pay_status: "조정", quo_expect: 0 }), line({ num: 6, pay_status: "법카사용", quo_expect: null, remark_text: "답사 주차비" })];
+    expect(quotePrintLines(all).map((l) => l.num)).toEqual([1, 2, 4, 5]);
+    const t = text(print(all));
+    expect(t).toContain("견적 4건");
+    for (const s of ["답사 점심", "답사 주차비"]) expect(t).not.toContain(s);
+    // 견적가가 있는 옛 법인카드 항목은 총합계와 맞게 찍되 사용 내용은 가린다
+    expect(quotePrintLines([line({ num: 7, card_num: 8, remark_text: "답사 점심" })])).toMatchObject([{ num: 7, expect: "2,000", remark: "" }]);
   });
   it("조정 항목의 비고(내부 사유)는 찍지 않는다", () => {
     expect(quotePrintLines([line({ pay_status: "조정" }), line({ quo_execute: -1 })]).map((l) => l.remark)).toEqual(["", ""]);
@@ -325,7 +330,7 @@ describe("완료보고서 화면과 인쇄본의 정보", () => {
 
 describe("견적서 화면", () => {
   const page = src("src/app/(app)/projects/[id]/quotation/page.tsx");
-  it("인쇄 단추가 있고, 항목이 없으면 막는다", () => expect(page).toMatch(/<PrintButton off=\{lines\.length \?/));
+  it("인쇄 단추가 있고, 찍을 항목이 없으면 막는다", () => expect(page).toMatch(/const printed = quotePrintLines\(lines\);[\s\S]*lines=\{printed\}[\s\S]*<PrintButton off=\{printed\.length \?/));
   it("고칠 수 있는 항목만 실행가 화면의 그 항목으로 가는 링크를 둔다", () => expect(page).toMatch(/lineEditable\(l, p, pay\) &&[\s\S]*lineHref\(p\.pro_num, l\.num\)/));
 });
 

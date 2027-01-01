@@ -56,17 +56,18 @@ async function quotationView(me: Member, id: number, q: Record<string, string>, 
   const [lines, { c1, c2 }, payOf] = await Promise.all([listLines(p.pro_num, {}, sort), pickableCates(), linePayments(p.pro_num)]);
   const locked = projectLocked(p);
   const sum = lineTotals(lines).expect;
+  const printed = quotePrintLines(lines);
   return (
     <div className="report has-print">
       <PrintUnsaved />
       <QuotePrint
         site={st.siteName} logo={logoOf(st)} printed={{ at: Date.now(), by: personName(me.neo_name, me.neo_id) }} code={listCode(p.project_name).code} info={reportInfo(p)}
-        lines={quotePrintLines(lines)} sumExpect={won(sum)}
+        lines={printed} sumExpect={won(sum)}
       />
       <div className="head">
         <h1>견적서 <small className="muted">{p.project_name}</small></h1>
         <div className="row-actions">
-          <PrintButton off={lines.length ? undefined : "인쇄할 견적 항목이 없습니다"} />
+          <PrintButton off={printed.length ? undefined : "인쇄할 견적 항목이 없습니다"} />
           <Link className="btn" href={`/projects/${p.pro_num}/lines`}>실행가·페이먼트 등록</Link>
           <PopLink kind="report" className="btn" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink>
           <Link className="btn" href={`/projects/${p.pro_num}/edit`}>프로젝트 정보</Link>
