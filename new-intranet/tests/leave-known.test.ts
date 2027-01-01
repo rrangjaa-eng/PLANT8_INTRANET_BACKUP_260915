@@ -243,6 +243,16 @@ describe("신청 원본과 날마다의 몫(1차 재확인 두 번째)", () => {
     await rejectLeave(lead, l, leaveVer((await getLeave(l))!), "일정", none); await holiday("2027-06-18", k);
     expect([(await getLeave(s))!.status, (await getLeave(s))!.q]).toEqual(["승인", DAY]);
   });
+  it("0일로 보이던 나뉜 건을 따로 반려하면 사유와 함께 목록에 남고, 짝의 기간은 그때 바로 제 날이 된다", async () => {
+    at("2027-06-14"); await start(OLD, "2027-06-14", [Y, 2]); const h = await holiday("2027-06-16"), [l] = await ask("병가", "2027-06-16", "2027-06-18"); await holiday("2027-06-16", h);
+    for (const m of [lead, ceo]) await approveLeave(m, l, leaveVer((await getLeave(l))!), none);
+    const k = await holiday("2027-06-16"), s = (await of("병가")).id;
+    await rejectLeave(lead, s, leaveVer((await getLeave(s))!), "진단서 없음", none);
+    const now = async () => (await listLeaves({ neo_id: me.neo_id })).sort((a, b) => a.id - b.id).map((r) => [r.kind, r.status, r.end_reason, r.start_date, r.end_date]);
+    const want = [["연차", "승인", "", "2027-06-17", "2027-06-18"], ["병가", "반려", "진단서 없음", "2027-06-16", "2027-06-16"]];
+    expect(await now()).toEqual(want); await holiday("2027-06-16", k); expect(await now()).toEqual(want);
+    at("2027-06-16"); expect(cancelBlock(me, (await getLeave(l))!, "")).toBe(null);
+  });
   it("감춘 건이 짝과 함께 끝나면 변경 기록도 건마다 적고, 결재를 기다리는 건이 있으면 메뉴를 닫을 수 없다", async () => {
     await start(OLD, S0, [Y, 2]); const h = await holiday("2027-06-18"), [l] = await ask("병가", "2027-06-16", "2027-06-18"); await holiday("2027-06-18", h);
     const s = (await of("병가")).id, k = await holiday("2027-06-18"), log: number[] = [];

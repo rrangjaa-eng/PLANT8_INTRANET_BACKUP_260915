@@ -11,7 +11,7 @@ import { daysText, isWorkDay, kindLabel, LEAVE_KINDS, movedLeft, recount, settle
 import { periodText } from "../leaveText";
 import { nameKey, sameId } from "../roles";
 import { verJoin } from "../ver";
-import { basisFor, cutsOf, factsOf, getLeave, keepBasis, leaveBooks, lotsOf, needsBasis, offDays, REQ_COLS, shortOf, type LeaveBook, type LeaveRequest } from "./leave";
+import { basisFor, cutsOf, factsOf, getLeave, goneOf, keepBasis, leaveBooks, lotsOf, needsBasis, offDays, REQ_COLS, shortOf, type LeaveBook, type LeaveRequest } from "./leave";
 
 export type Range = { start_date: string; end_date: string } | null;
 /** basis: 신청한 때 남은 연차를 센 바탕(leaveRules.movedLeft). 연차에서도 병가에서도 나가지 않는 구분은 null. r.id 가 0 이면 병가 한 번에서 새로 나뉘는 건이고 twin 이 그 짝이 된 신청이다 */
@@ -79,7 +79,6 @@ function lateOf({ basis, now }: Hit, b: LeaveBook, today: string): Basis["late"]
   const is = (l: Lot) => had.some((x) => x.id === l.id || (l.legal && x.legal && x.from === l.from && x.to === l.to));
   return [...new Set(lots.filter((l) => used.has(l.id) && !is(l)).map((l) => l.to))].sort();
 }
-const goneOf = (v: string | null) => (v ? (JSON.parse(v) as Use[]) : []);
 const sum = (x: Counted) => x.days.reduce((n, d) => n + d.q, 0);
 const lineOf = ({ r, was, now }: Hit) => `${r.name} ${kindLabel(r.kind)} ${periodText(r.start_date, r.end_date)}: ${daysText(sum(was))} → ${daysText(sum(now))}`;
 const MAX_LINES = 15;

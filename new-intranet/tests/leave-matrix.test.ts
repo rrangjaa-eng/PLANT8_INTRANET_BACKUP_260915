@@ -12,7 +12,7 @@
  *
  * 하는 일: 휴일 하루(가운데·기간 끝) 추가·삭제, 여러 날 휴일 추가·삭제, 연차 건 취소, 무급 건 취소, 연차 추가, 다른 날 연차 신청·취소, 승인, 무급 건만 승인
  * 지켜져야 할 것: ① 날마다 연차·무급 칸 = 따로 센 답  ② 남은 연차 = 받은 것 - 쓴 것  ③ 신청서의 합이 맞고 기한이 있다  ④ 살아 있는 몫이 있으면 보이는 건이 있고, 0일인 나뉜 건은 보이는 짝이 있으면 감춘다
- *   ⑤ 휴일 삭제는 보통 연차가 모자랄 때만 막힌다  ⑥ 보이는 기간은 한 건이면 신청한 기간, 나뉘었으면 그 건의 날이다  ⑦ 승인된 몫은 그 건을 직접 끝내거나 승인된 짝과 함께 끝내지 않는 한 남는다(①의 own)  ⑧ 결재를 기다리는 건이 있으면 메뉴를 닫을 수 없다
+ *   ⑤ 휴일 삭제는 보통 연차가 모자랄 때만 막힌다  ⑥ 보이는 기간은 한 건이면 신청한 기간, 나뉘었으면 그 건의 날이다  ⑦ 승인된 몫은 그 건을 직접 끝내거나 승인된 짝과 함께 끝내지 않는 한 남는다(①의 own)  ⑧ 결재를 기다리는 건이 있으면 메뉴를 닫을 수 없다  ⑨ 직접 끝낸 건은 그 뒤에도 목록에 남는다
  * 답은 아래 model 이 고친 코드(recount)를 쓰지 않고 센다. 보통은 일부만 돌린다. 모두: MATRIX=1, 나눠 돌리기: MATRIX=3 MATRIX_AT=0..2, 더 긴 차례: MATRIX_LEN=4. 로컬 DB 에 닿지 않으면 건너뛴다
  */
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -33,6 +33,7 @@ import { applySchema } from "@/lib/schema";
 import { dbUp } from "./dbUp";
 import { likeStart } from "./likeStart";
 
+const NOW = new Date("2027-06-15T10:00:00+09:00");
 const P = "__t_mx_", none = async () => undefined;
 const who = (id: string, sub: string, manager = ""): Member => ({ neo_no: 0, neo_id: P + id, neo_name: id, neo_team: "", neo_subteam: sub, neo_manager: manager, neo_auth: 1, neo_mail: null });
 const me = who("a", "__t표팀"), lead = who("lead", "__t표팀", "__t표팀"), adm = who("adm", "관리팀", "admin"), ceo = who("ceo", "대표", "ceo");
@@ -47,7 +48,7 @@ beforeAll(async () => { up = await dbUp(); if (up) await applySchema(pool()); },
 beforeEach(async (ctx) => {
   if (!up) return ctx.skip();
   vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date("2027-06-15T10:00:00+09:00"));
+  vi.setSystemTime(NOW);
   await clean();
   for (const m of [me, lead, adm, ceo]) m.neo_no = (await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?, ?, '', ?, ?, 1)", [m.neo_id, m.neo_name, m.neo_subteam, m.neo_manager])).insertId;
 });
@@ -62,6 +63,7 @@ type Op = (typeof OPS)[number];
 type Share = { leave: number; sick: number };
 
 async function story(had: number, first: Off | null, ops: readonly Op[]) {
+  vi.setSystemTime(NOW);
   const on = new Map<Off, number>(), isOff = (d: string) => [...on.keys()].some((k) => OFF[k][0] <= d && d <= OFF[k][1]);
   // 따로 센 답: 날마다 정해진 몫(own), 받은 칸(given), 다른 연차(other: 없음·신청함). over: 병가의 모든 건이 끝났는가
   let given = had, other = false, over = false;
@@ -72,7 +74,7 @@ async function story(had: number, first: Off | null, ops: readonly Op[]) {
 
   const ask = async (kind: LeaveKind, a: string, b: string) => { const v: LeaveInput = { kind, start_date: a, end_date: b, start_time: null, reason: "" }; return requestLeave(me, v, planKey(await planLeave(me, v)), none); };
   const mine = async () => (await listLeaves({ neo_id: me.neo_id })).filter((r) => r.status === "대기" || r.status === "승인").sort((a, b) => a.id - b.id);
-  const stop = async (id: number) => cancelLeave(me, id, leaveVer((await getLeave(id))!), "", none);
+  const stop = async (id: number) => { await cancelLeave(me, id, leaveVer((await getLeave(id))!), "", none); ended.push(id); };
   /** 막히면 false */
   const turn = async (k: Off): Promise<boolean> => {
     const range = { start_date: OFF[k][0], end_date: OFF[k][1] }, del = on.has(k);
@@ -83,6 +85,8 @@ async function story(had: number, first: Off | null, ops: readonly Op[]) {
   };
   /** 나뉜 건 가운데 하나를 이미 끝냈는가 */
   let cut = false;
+  /** 직접 끝낸 건 */
+  const ended: number[] = [];
   const spanOf = async (id: number, two: boolean) => {
     const on = (await rows<{ d: string }>("SELECT DATE_FORMAT(day, '%Y-%m-%d') d FROM app_leave_day WHERE request_id = ? ORDER BY day", [id])).map((x) => x.d);
     if (!two) return [SPAN[0], SPAN[3]];
@@ -103,6 +107,7 @@ async function story(had: number, first: Off | null, ops: readonly Op[]) {
     same("④ 0일인 나뉜 건이 결재가 같은 짝과 함께 보인다", seen.filter((r) => !r.q && all.find((x) => x.id === r.id)!.split && seen.some((x) => x !== r && x.q && stage(x) === stage(r))).length, 0);
     // 나뉜 건이 0일이면 보이든(결재 단계가 다름) 감추든 나머지는 한 건이다
     for (const r of seen) { const [a, b] = await spanOf(r.id, cut || all.some((x) => x.id !== r.id && (Number(x.q) || !x.split))); same(`⑥ ${r.kind} 건의 기간`, [r.start_date, r.end_date, r.late], [a, b, 0]); }
+    const on = new Set((await listLeaves({ neo_id: me.neo_id })).map((r) => r.id)); same("⑨ 직접 끝낸 건이 목록에 없다", ended.filter((id) => !on.has(id)), []);
     // 닫기 확인은 모든 직원을 본다. 시험 DB 에 남은 다른 직원의 신청은 빼고 견준다
     const wait = await rows<{ neo_id: string }>("SELECT neo_id FROM app_leave_request WHERE status = '대기'"), rest = wait.filter((x) => x.neo_id !== me.neo_id).length;
     same("⑧ 메뉴 닫기", Number(/(\d+)건/.exec((await leaveCloseBlock(pool())) ?? "")?.[1] ?? 0) > rest, wait.length > rest);
@@ -115,6 +120,7 @@ async function story(had: number, first: Off | null, ops: readonly Op[]) {
   for (const d of SPAN) if (!isOff(d)) { const s = split(d, undefined, given - used()); own.set(d, s); }
   await check();
   for (const op of ops) {
+    vi.setSystemTime(Date.now() + 60_000);
     if (op in OFF) {
       const k = op as Off;
       if (!on.has(k)) { same(`${op} 등록이 막힘`, await turn(k), true); await put(k); }
@@ -147,7 +153,8 @@ async function story(had: number, first: Off | null, ops: readonly Op[]) {
 
 const LEN = Number(process.env.MATRIX_LEN ?? 3), STEP = Number(process.env.MATRIX ?? 41), AT = Number(process.env.MATRIX_AT ?? 0);
 const seqs = (n: number): Op[][] => (n ? seqs(n - 1).flatMap((s) => OPS.map((o) => [...s, o])) : [[]]);
-const all = [0, 4, 10, 16].flatMap((q) => [null, ...OFFS].flatMap((f) => seqs(LEN).map((s) => [q, f, s] as const))).filter((_, i) => i % STEP === AT);
+/** 처음 있던 휴일을 지워 두 건으로 나뉜 뒤의 일은 한 걸음 더 본다: 나뉜 뒤 「따로 승인 → 휴일 다시 등록 → 따로 취소」를 짧은 차례로는 볼 수 없었다 */
+const all = [0, 4, 10, 16].flatMap((q) => [null, ...OFFS].flatMap((f) => [...seqs(LEN), ...(f ? seqs(LEN).filter((s) => s[0] !== f).map((s): Op[] => [f, ...s]) : [])].map((s) => [q, f, s] as const))).filter((_, i) => i % STEP === AT);
 it("병가 한 번에 생길 수 있는 일을 모든 차례로 이어도 날마다의 몫과 남은 연차가 맞다", async () => {
   const bad = new Map<string, string>(), count = new Map<string, number>();
   for (const [q, f, s] of all) {
