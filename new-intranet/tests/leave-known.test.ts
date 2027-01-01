@@ -11,7 +11,7 @@ vi.mock("@/lib/settings", async (orig) => {
 });
 import { exec, pool } from "@/lib/db";
 import { DAY, planKey, type LeaveInput, type LeaveKind } from "@/lib/leaveRules";
-import { adjustLeave, approveLeave, balance, bookVer, cancelLeave, getLeave, hireEffect, leaveBook, leaveVer, listLeaves, needsStart, planLeave, requestLeave, startLeave } from "@/lib/repo/leave";
+import { adjustLeave, approveLeave, balance, bookVer, cancelBlock, cancelLeave, futureLeaves, getLeave, hireEffect, leaveBook, leaveCloseBlock, leaveVer, listLeaves, needsStart, planLeave, rejectLeave, requestLeave, startLeave } from "@/lib/repo/leave";
 import { holidayEffect, saveRecount } from "@/lib/repo/leaveRecount";
 import { leaveSheet } from "@/lib/repo/leaveSheet";
 import type { Member } from "@/lib/roles";
@@ -223,6 +223,35 @@ describe("신청 원본과 날마다의 몫(1차 재확인 두 번째)", () => {
     const a = await holiday("2027-06-17"), b = await holiday("2027-06-18"), [l] = await ask("병가", "2027-06-16", "2027-06-21");
     await start(OLD, S0, [Y, 2]); await holiday("2027-06-17", a); await drop(l); await holiday("2027-06-18", b);
     expect((await sheet()).left).toBe(null);
+  });
+  it("휴일을 지웠다 다시 등록하면 기간도 처음으로 돌아온다: 사후 신청이 되거나 본인 취소가 막히지 않고, 지난 신청이 앞으로 쉴 것으로 나오지 않는다", async () => {
+    at("2027-06-14"); await start(OLD, "2027-06-14", [Y, 2]);
+    const h = await holiday("2027-06-16"), t = await holiday("2027-06-23"); await ask("병가", "2027-06-16", "2027-06-23");
+    const was = await list();
+    expect(was.map((x) => [x[0], x[1], x[2], x[4]])).toEqual([["연차", "2027-06-17", "2027-06-18", 0], ["병가", "2027-06-21", "2027-06-22", 0]]);
+    await adjust("추가", "2027-06-14", Y, 1);
+    await holiday("2027-06-16", h); await holiday("2027-06-23", t); expect(await list()).not.toEqual(was);
+    await holiday("2027-06-16"); await holiday("2027-06-23"); expect(await list()).toEqual(was);
+    const l = (await of("연차")).id; for (const m of [lead, ceo]) await approveLeave(m, l, leaveVer((await getLeave(l))!), none);
+    at("2027-06-16"); expect(cancelBlock(me, (await getLeave(l))!, "")).toBe(null);
+    at("2027-06-21"); expect((await futureLeaves(me.neo_id)).map((r) => r.kind)).toEqual(["병가"]);
+  });
+  it("따로 승인한 나뉜 건은 0일이 돼도 감추지 않는다: 짝을 반려해도 승인된 채 남아 휴일을 지우면 돌아온다", async () => {
+    await start(OLD, S0, [Y, 2]); const h = await holiday("2027-06-18"), [l] = await ask("병가", "2027-06-16", "2027-06-18"); await holiday("2027-06-18", h);
+    const s = (await of("병가")).id; for (const m of [lead, ceo]) await approveLeave(m, s, leaveVer((await getLeave(s))!), none);
+    const k = await holiday("2027-06-18"); expect((await list()).map((x) => x[0])).toEqual(["연차", "병가"]);
+    await rejectLeave(lead, l, leaveVer((await getLeave(l))!), "일정", none); await holiday("2027-06-18", k);
+    expect([(await getLeave(s))!.status, (await getLeave(s))!.q]).toEqual(["승인", DAY]);
+  });
+  it("감춘 건이 짝과 함께 끝나면 변경 기록도 건마다 적고, 결재를 기다리는 건이 있으면 메뉴를 닫을 수 없다", async () => {
+    await start(OLD, S0, [Y, 2]); const h = await holiday("2027-06-18"), [l] = await ask("병가", "2027-06-16", "2027-06-18"); await holiday("2027-06-18", h);
+    const s = (await of("병가")).id, k = await holiday("2027-06-18"), log: number[] = [];
+    expect((await list()).map((x) => x[0])).toEqual(["연차"]);
+    await cancelLeave(me, l, leaveVer((await getLeave(l))!), "", async (_, x) => { log.push(x.after.id); });
+    expect([log, (await getLeave(s))!.status]).toEqual([[l, s], "취소"]);
+    await holiday("2027-06-18", k); const [x] = await ask("병가", "2027-06-16", "2027-06-18"); const y = (await of("병가")).id;
+    for (const m of [lead, ceo]) await approveLeave(m, x, leaveVer((await getLeave(x))!), none);
+    await holiday("2027-06-18"); expect((await getLeave(y))!.status).toBe("대기"); expect(await leaveCloseBlock(pool())).toContain("승인 대기");
   });
 });
 

@@ -52,7 +52,7 @@ afterAll(async () => { vi.useRealTimers(); if (up) await clean(); await pool().e
 const dice = (seed: number) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
 
 type Req = { id: number; status: string; kind: LeaveKind; sick: number; q: number; given_q: number | null; left_q: number | null; next_given_q: number | null; next_q: number | null; next_use_q: number | null; created: string; basis: string | null; days: string };
-const reqs = () => rows<Req>(`SELECT id, status, kind, sick, given_q, left_q, next_given_q, next_q, next_use_q, DATE_FORMAT(created_at, '%Y-%m-%d') created, basis,
+const reqs = () => rows<Req>(`SELECT id, status, kind, sick, DATE_FORMAT(start_date, '%Y-%m-%d') start_date, DATE_FORMAT(end_date, '%Y-%m-%d') end_date, late, given_q, left_q, next_given_q, next_q, next_use_q, DATE_FORMAT(created_at, '%Y-%m-%d') created, basis,
   (SELECT CAST(COALESCE(SUM(D.q), 0) AS SIGNED) FROM app_leave_day D WHERE D.request_id = R.id) q,
   COALESCE((SELECT GROUP_CONCAT(CONCAT(DATE_FORMAT(D.day, '%Y-%m-%d'), '=', D.q) ORDER BY D.day) FROM app_leave_day D WHERE D.request_id = R.id), '') days FROM app_leave_request R WHERE neo_id = ? ORDER BY id`, [me.neo_id]);
 /** 화면에 보이는 신청. 휴일이 바뀌어 0일이 된 나뉜 건은 감춰진다 */

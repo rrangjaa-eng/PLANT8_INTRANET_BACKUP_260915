@@ -350,16 +350,18 @@ export const leaveInput = (kind: LeaveKind, start_date: string, end_date: string
 
 /* ───── 휴일이 바뀐 뒤 다시 세기 ───── */
 
-/** 대기·승인인 신청 하나와 센 날들. ask: 함께 신청한 건들은 같은 값이다(병가 한 번은 연차와 병가(무급) 두 건까지). span: 직원이 신청한 기간. sick: 병가로 신청했는가(남은 연차로 채운 건 포함). start_date~end_date: 이 건에 보이는 기간 */
-export type Counted = { /** 0 이면 다시 세면서 새로 생긴 건 */ id: number; ask: number; span: [string, string]; sick: boolean; kind: LeaveKind; start_date: string; end_date: string; start_time: string | null; days: Use[]; /** 휴일이 되어 빠진 날과 그때의 몫. 일하는 날로 돌아오면 이 몫으로 이 건에 든다 */ gone: Use[]; /** 남은 연차를 입력하기 전이라 연차인지 무급인지 정할 수 없는 날이 있다 */ blank?: true };
+/** 대기·승인인 신청 하나와 센 날들. ask: 함께 신청한 건들은 같은 값이다(병가 한 번은 연차와 병가(무급) 두 건까지). span: 직원이 신청한 기간. sick: 병가로 신청했는가(남은 연차로 채운 건 포함). split: 휴일이 바뀌어 나뉜 건인가. start_date~end_date: 이 건에 보이는 기간 */
+export type Counted = { /** 0 이면 다시 세면서 새로 생긴 건 */ id: number; ask: number; span: [string, string]; sick: boolean; split: boolean; kind: LeaveKind; start_date: string; end_date: string; start_time: string | null; days: Use[]; /** 휴일이 되어 빠진 날과 그때의 몫. 일하는 날로 돌아오면 이 몫으로 이 건에 든다 */ gone: Use[]; /** 남은 연차를 입력하기 전이라 연차인지 무급인지 정할 수 없는 날이 있다 */ blank?: true };
 /**
- * 휴일을 추가·삭제하거나 날짜를 옮긴 뒤 한 직원의 신청을 다시 센다(27번). list: 그 직원의 대기·승인 신청 전부, was·now: 바꾸기 전과 뒤의 휴일. 돌려주는 값: 날이나 적어 둔 몫이 바뀐 신청만.
+ * 휴일을 추가·삭제하거나 날짜를 옮긴 뒤 한 직원의 신청을 다시 센다(27번). list: 그 직원의 대기·승인 신청 전부, was·now: 바꾸기 전과 뒤의 휴일. 돌려주는 값: 날, 적어 둔 몫, 보이는 기간이 바뀐 신청만.
  * 한 번 정한 날의 몫은 그 건이 끝까지 갖는다(쉬는 날이면 days, 휴일이 되어 빠졌으면 gone). 몫을 다른 건에 넘기거나 나뉜 건을 지우면 그날이 누구의 것인지, 취소한 것인지 알 수 없게 된다(1차 재확인).
  *   - 새로 쉬는 날이 된 날은 빠진다. 구분은 가리지 않는다.
  *   - 휴일이 되어 빠졌던 날이 돌아오면 빠질 때의 몫(gone)으로 다시 든다. 병가의 연차 몫은 그사이 연차가 모자라게 됐으면 그만큼 무급이다.
  *   - 신청할 때부터 휴일이던 날이 일하는 날이 되면, 그날이 신청한 기간(span)에 든 신청에 신청할 때와 같은 규칙(planOf)으로 든다. 어느 쪽이든 그사이 그날로 낸 다른 신청과 겹치면 넣지 않는다.
  *   - 병가의 돌아온 날은 남은 연차부터 채운다(sickWhy). 없는 쪽에 들 몫이 생기면 그 건을 새로 만든다(id 0). 빠진 날 때문에 남은 연차로, 이미 무급인 다른 날을 바꾸지는 않는다.
  *     연차로 신청한 날을 모두 넣은 뒤에 나눈다: 날짜 차례로 하나씩 넣었더니 병가가 먼저 가져간 만큼 뒤에 돌아온 연차가 모자라 휴일을 삭제할 수 없었다(1차 재확인)
+ *   - 건마다 보이는 기간은 적힌 값에 덧붙이지 않고 늘 다시 센다: 늘리기만 했더니 휴일을 되돌려도 기간이 남아, 시작 전인데 본인이 취소할 수 없고 지난 신청이 앞으로 쉴 것으로 나왔다(1차 재확인).
+ *     신청 한 번이 한 건이면 신청한 기간, 두 건으로 나뉘어 있으면 그 건의 날(0일이면 휴일이 되어 빠진 날)이다. 신청할 때(planOf)와 같다
  *   - ended: 신청(ask)마다 취소·반려된 건이 갖고 있던 날. 이미 끝난 날이라 다시 들지 않는다.
  */
 export function recount(list: readonly Counted[], was: ReadonlySet<string>, now: ReadonlySet<string>, f: Pick<LeaveFacts, "lots" | "cuts" | "ready" | "blind">, ended: ReadonlyMap<number, ReadonlySet<string>>): Counted[] {
@@ -368,11 +370,7 @@ export function recount(list: readonly Counted[], was: ReadonlySet<string>, now:
   /** 돌아온 병가의 날. 연차와 무급으로 나누기 전이지만 그날 쉬는 것은 정해졌다 */
   const back: { ask: number; date: string; q: number; unpaid: number }[] = [];
   const taken = () => [...out.flatMap((r) => r.days.map((d) => ({ day: d.date, kind: r.kind, q: d.q, start_time: r.start_time, status: "" }))), ...back.map((b) => ({ day: b.date, kind: "병가" as const, q: b.q, start_time: null, status: "" }))];
-  const put = (r: Counted, date: string, q: number) => {
-    r.days = [...r.days, { date, q }].sort((a, b) => a.date.localeCompare(b.date));
-    if (date < r.start_date) r.start_date = date;
-    if (date > r.end_date) r.end_date = date;
-  };
+  const put = (r: Counted, date: string, q: number) => { r.days = [...r.days, { date, q }].sort((a, b) => a.date.localeCompare(b.date)); };
   for (const date of [...was].filter((d) => !now.has(d) && isWorkDay(d)).sort()) {
     for (const ask of new Set(out.map((r) => r.ask))) {
       const both = out.filter((r) => r.ask === ask), [r] = both, k = LEAVE_KINDS[r.kind];
@@ -391,11 +389,15 @@ export function recount(list: readonly Counted[], was: ReadonlySet<string>, now:
     for (const [kind, n] of [["연차", sum(s.leave)], ["병가", unpaid + sum(s.sick)]] as const) {
       if (!n) continue;
       const to = out.find((x) => x.ask === ask && x.kind === kind);
-      if (to) put(to, date, n); else out.push({ id: 0, ask, span: out.find((x) => x.ask === ask)!.span, sick: true, kind, start_date: date, end_date: date, start_time: null, days: [{ date, q: n }], gone: [] });
+      if (to) put(to, date, n); else out.push({ id: 0, ask, span: out.find((x) => x.ask === ask)!.span, sick: true, split: true, kind, start_date: date, end_date: date, start_time: null, days: [{ date, q: n }], gone: [] });
     }
     if (s.blank) for (const x of out) if (x.ask === ask) x.blank = true;
   }
-  const sig = (r?: Counted) => r && JSON.stringify([r.days, r.gone]);
+  for (const r of out) if (r.sick) {
+    const one = !ended.has(r.ask) && out.every((x) => x === r || x.ask !== r.ask || (x.split && !x.days.length)), on = (r.days.length ? r.days : r.gone).map((d) => d.date).sort();
+    [r.start_date, r.end_date] = one || !on.length ? r.span : [on[0], on[on.length - 1]];
+  }
+  const sig = (r?: Counted) => r && JSON.stringify([r.days, r.gone, r.start_date, r.end_date]);
   return out.filter((r, i) => sig(r) !== sig(list[i]));
 }
 /**

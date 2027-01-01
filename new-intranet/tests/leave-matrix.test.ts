@@ -6,11 +6,13 @@
  * | 신청한 묶음과 기간 | ask_id·ask_from·ask_to | 휴일이 지워져 들 수 있는 날 |
  * | 날마다의 몫(연차·무급) | 쉬는 날 app_leave_day, 휴일이 되어 빠진 날 gone | 사용 일수, 보이는 건(0일인 나뉜 건은 감춤) |
  * | 신청한 때의 연차·공제·먼저 쓴 날, 입력 전 여부 | basis | 신청서의 부여·신청 전 사용·이번 신청·남은 연차·기한 |
+ * | 건마다의 결재 | status·lead·ceo | 누구 차례인지, 감춘 짝이 함께 받는지(같은 단계일 때만), 메뉴를 닫을 수 있는지 |
+ * | 신청한 기간과 날마다의 몫 | 위와 같음 | 건마다 보이는 기간(start_date·end_date)과 사후 신청(late) |
  * | 부여·추가·공제·시작 입력 | app_leave_lot·app_leave_member | 남은 연차 |
  *
- * 하는 일: 휴일 하루(가운데·기간 끝) 추가·삭제, 여러 날 휴일 추가·삭제, 연차 건 취소, 무급 건 취소, 연차 추가, 다른 날 연차 신청·취소, 승인
+ * 하는 일: 휴일 하루(가운데·기간 끝) 추가·삭제, 여러 날 휴일 추가·삭제, 연차 건 취소, 무급 건 취소, 연차 추가, 다른 날 연차 신청·취소, 승인, 무급 건만 승인
  * 지켜져야 할 것: ① 날마다 연차·무급 칸 = 따로 센 답  ② 남은 연차 = 받은 것 - 쓴 것  ③ 신청서의 합이 맞고 기한이 있다  ④ 살아 있는 몫이 있으면 보이는 건이 있고, 0일인 나뉜 건은 보이는 짝이 있으면 감춘다
- *   ⑤ 휴일 삭제는 보통 연차가 모자랄 때만 막힌다
+ *   ⑤ 휴일 삭제는 보통 연차가 모자랄 때만 막힌다  ⑥ 보이는 기간은 한 건이면 신청한 기간, 나뉘었으면 그 건의 날이다  ⑦ 승인된 몫은 그 건을 직접 끝내거나 승인된 짝과 함께 끝내지 않는 한 남는다(①의 own)  ⑧ 결재를 기다리는 건이 있으면 메뉴를 닫을 수 없다
  * 답은 아래 model 이 고친 코드(recount)를 쓰지 않고 센다. 보통은 일부만 돌린다. 모두: MATRIX=1, 나눠 돌리기: MATRIX=3 MATRIX_AT=0..2, 더 긴 차례: MATRIX_LEN=4. 로컬 DB 에 닿지 않으면 건너뛴다
  */
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -23,7 +25,7 @@ vi.mock("@/lib/settings", async (orig) => {
 import { exec, pool, rows } from "@/lib/db";
 import { FormError } from "@/lib/form";
 import { DAY, planKey, type LeaveInput, type LeaveKind } from "@/lib/leaveRules";
-import { adjustLeave, approveLeave, balance, bookVer, cancelLeave, getLeave, leaveBook, leaveVer, listLeaves, planLeave, requestLeave, startLeave } from "@/lib/repo/leave";
+import { adjustLeave, approveLeave, balance, bookVer, cancelLeave, getLeave, leaveBook, leaveCloseBlock, leaveVer, listLeaves, planLeave, requestLeave, startLeave } from "@/lib/repo/leave";
 import { holidayEffect, saveRecount } from "@/lib/repo/leaveRecount";
 import { leaveSheet } from "@/lib/repo/leaveSheet";
 import type { Member } from "@/lib/roles";
@@ -55,7 +57,7 @@ afterAll(async () => { vi.useRealTimers(); if (up) await clean(); await pool().e
 const SPAN = ["2027-06-16", "2027-06-17", "2027-06-18", "2027-06-21"], OTHER = "2027-06-22";
 const OFF = { "휴일 17": ["2027-06-17", "2027-06-17"], "휴일 21": ["2027-06-21", "2027-06-21"], "휴일 17~22": ["2027-06-17", "2027-06-22"] } as const;
 type Off = keyof typeof OFF;
-const OFFS = Object.keys(OFF) as Off[], OPS = [...OFFS, "연차 건 취소", "무급 건 취소", "추가", "다른 연차", "승인"] as const;
+const OFFS = Object.keys(OFF) as Off[], OPS = [...OFFS, "연차 건 취소", "무급 건 취소", "추가", "다른 연차", "승인", "무급 건 승인"] as const;
 type Op = (typeof OPS)[number];
 type Share = { leave: number; sick: number };
 
@@ -79,6 +81,14 @@ async function story(had: number, first: Off | null, ops: readonly Op[]) {
     catch (e) { if (e instanceof FormError) return false; throw e; }
     return true;
   };
+  /** 나뉜 건 가운데 하나를 이미 끝냈는가 */
+  let cut = false;
+  const spanOf = async (id: number, two: boolean) => {
+    const on = (await rows<{ d: string }>("SELECT DATE_FORMAT(day, '%Y-%m-%d') d FROM app_leave_day WHERE request_id = ? ORDER BY day", [id])).map((x) => x.d);
+    if (!two) return [SPAN[0], SPAN[3]];
+    const [x] = await rows<{ gone: string | null }>("SELECT CAST(gone AS CHAR) gone FROM app_leave_request WHERE id = ?", [id]), l = on.length ? on : (JSON.parse(x.gone!) as { date: string }[]).map((g) => g.date).sort();
+    return [l[0], l[l.length - 1]];
+  };
   const check = async () => {
     const got: Record<string, Share> = {}, want: Record<string, Share> = {};
     for (const d of await rows<{ day: string; kind: LeaveKind; q: number }>("SELECT DATE_FORMAT(D.day, '%Y-%m-%d') day, R.kind, D.q FROM app_leave_day D JOIN app_leave_request R ON R.id = D.request_id WHERE R.neo_id = ? AND R.sick = 1 AND R.status IN ('대기', '승인')", [me.neo_id])) (got[d.day] ??= { leave: 0, sick: 0 })[d.kind === "병가" ? "sick" : "leave"] += d.q;
@@ -89,7 +99,13 @@ async function story(had: number, first: Off | null, ops: readonly Op[]) {
     for (const r of list) if (r.kind === "연차" && r.q) { const s = await leaveSheet((await getLeave(r.id))!, adm); same("③ 신청서", [s.left && s.left.before + s.left.q + s.left.left - s.left.granted, s.left?.q, s.until], [0, r.q, ["2027-12-31"]]); }
     const seen = list.filter((r) => r.kind !== "연차" || all.some((x) => x.id === r.id));
     if (all.length) same("④ 살아 있는 몫이 있는데 보이는 건이 없다", seen.length > 0, true);
-    if (seen.some((r) => r.q)) same("④ 0일인 나뉜 건이 보인다", seen.filter((r) => !r.q && all.find((x) => x.id === r.id)!.split).length, 0);
+    const stage = (r: (typeof list)[number]) => [r.status, !!r.lead_at, !!r.ceo_at].join();
+    same("④ 0일인 나뉜 건이 결재가 같은 짝과 함께 보인다", seen.filter((r) => !r.q && all.find((x) => x.id === r.id)!.split && seen.some((x) => x !== r && x.q && stage(x) === stage(r))).length, 0);
+    // 나뉜 건이 0일이면 보이든(결재 단계가 다름) 감추든 나머지는 한 건이다
+    for (const r of seen) { const [a, b] = await spanOf(r.id, cut || all.some((x) => x.id !== r.id && (Number(x.q) || !x.split))); same(`⑥ ${r.kind} 건의 기간`, [r.start_date, r.end_date, r.late], [a, b, 0]); }
+    // 닫기 확인은 모든 직원을 본다. 시험 DB 에 남은 다른 직원의 신청은 빼고 견준다
+    const wait = await rows<{ neo_id: string }>("SELECT neo_id FROM app_leave_request WHERE status = '대기'"), rest = wait.filter((x) => x.neo_id !== me.neo_id).length;
+    same("⑧ 메뉴 닫기", Number(/(\d+)건/.exec((await leaveCloseBlock(pool())) ?? "")?.[1] ?? 0) > rest, wait.length > rest);
   };
 
   await startLeave(adm, me.neo_id, { hire_date: "2022-03-02", start_date: "2027-06-15", lefts: [{ to: "2027-12-31", q: had }] }, bookVer(await leaveBook(me.neo_id)), none);
@@ -119,10 +135,10 @@ async function story(had: number, first: Off | null, ops: readonly Op[]) {
       else if (!isOff(OTHER) && given - used() >= DAY) { await ask("연차", OTHER, OTHER); other = true; }
     } else {
       const list = (await mine()).filter((x) => x.start_date < OTHER);
-      if (op === "승인") { const r = list.find((x) => x.status === "대기"); if (r) for (const m of [lead, ceo]) await approveLeave(m, r.id, leaveVer((await getLeave(r.id))!), none); }
+      if (op === "승인" || op === "무급 건 승인") { const r = list.find((x) => x.status === "대기" && (op === "승인" || x.kind === "병가")); if (r) for (const m of [lead, ceo]) await approveLeave(m, r.id, leaveVer((await getLeave(r.id))!), none); }
       else {
         const kind = op === "연차 건 취소" ? "연차" : "병가", r = list.find((x) => x.kind === kind);
-        if (r) { await stop(r.id); if (list.length === 1) { over = true; own.clear(); } else for (const [d, s] of own) own.set(d, kind === "연차" ? { ...s, leave: 0 } : { ...s, sick: 0 }); }
+        if (r) { await stop(r.id); if (list.length === 1) { over = true; own.clear(); } else { cut = true; for (const [d, s] of own) own.set(d, kind === "연차" ? { ...s, leave: 0 } : { ...s, sick: 0 }); } }
       }
     }
     await check();

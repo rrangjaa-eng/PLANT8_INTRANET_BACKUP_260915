@@ -45,11 +45,13 @@ export const REQ_COLS = `id, neo_id, ${NOW_NAME} name, ${NOW_TEAM} team, name as
 const HAS_DAY = (t: string) => `EXISTS (SELECT 1 FROM app_leave_day D WHERE D.request_id = ${t}.id)`;
 /**
  * 보이는 신청. 휴일이 바뀌어 나뉜 건(split)이 다시 0일이 되면 지우지 않고 감춘다: 빠진 날의 몫을 갖고 있다가 그 휴일이 지워지면 돌아온다(leaveRules.recount). 목록·결재·닫기 확인은 모두 이것으로 거르고,
- * 감춘 건은 함께 신청한 보이는 건의 결재·취소를 같이 받는다(hiddenOf). 보이는 짝이 없으면 감추지 않는다: 감추면 직원이 볼 수도 취소할 수도 없는 신청이 된다
+ * 감춘 건은 함께 신청한 보이는 건의 결재·취소를 같이 받는다(together, 변경 기록도 건마다). 결재가 같은 단계인 보이는 짝이 없으면 감추지 않는다: 감추면 직원이 볼 수도 취소할 수도 없는 신청이 되고,
+ * 따로 승인한 건이 짝의 반려로 말없이 끝나거나, 대기 중인 건을 두고 메뉴가 닫혔다(1차 재확인)
  */
-const SHOWN = `(split = 0 OR ${HAS_DAY("app_leave_request")} OR NOT EXISTS (SELECT 1 FROM app_leave_request X WHERE X.ask_id = app_leave_request.ask_id AND X.id <> app_leave_request.id AND (X.split = 0 OR ${HAS_DAY("X")}) AND (X.status IN ('대기', '승인') OR app_leave_request.status NOT IN ('대기', '승인'))))`;
-const hiddenOf = async (id: number, c: Db): Promise<number[]> =>
-  (await rows<{ id: number }>(`SELECT id FROM app_leave_request WHERE ask_id = (SELECT A.ask_id FROM app_leave_request A WHERE A.id = ?) AND id <> ? AND status IN ('대기', '승인') AND NOT ${SHOWN}`, [id, id], c)).map((r) => r.id);
+const SHOWN = `(split = 0 OR ${HAS_DAY("app_leave_request")} OR NOT EXISTS (SELECT 1 FROM app_leave_request X WHERE X.ask_id = app_leave_request.ask_id AND X.id <> app_leave_request.id AND (X.split = 0 OR ${HAS_DAY("X")}) AND (app_leave_request.status NOT IN ('대기', '승인') OR (X.status = app_leave_request.status AND (X.lead_at IS NULL) = (app_leave_request.lead_at IS NULL) AND (X.ceo_at IS NULL) = (app_leave_request.ceo_at IS NULL)))))`;
+/** 결재·취소를 함께 받는 건: 그 건과, 그 건 때문에 감춰진 짝. 보이는 짝은 하나뿐이다(병가 한 번은 두 건까지) */
+const together = async (r: LeaveRequest, c: Db): Promise<LeaveRequest[]> =>
+  [r, ...(await rows<LeaveRequest>(`SELECT ${REQ_COLS} FROM app_leave_request WHERE ask_id = (SELECT A.ask_id FROM app_leave_request A WHERE A.id = ?) AND id <> ? AND status IN ('대기', '승인') AND NOT ${SHOWN}`, [r.id, r.id], c))];
 /** 결재·취소 화면의 지문 칸. 일수(q)도 본다: 결재 화면을 연 뒤 휴일이 바뀌어 일수가 달라졌으면 다시 보고 승인한다 */
 export const LEAVE_VER = ["kind", "start_date", "end_date", "start_time", "q", "status", "lead_at", "ceo_at"] as const;
 export const leaveVer = (r: LeaveRequest) => verOf(r, [...LEAVE_VER]);
@@ -307,25 +309,24 @@ export async function approveLeave(me: Member, id: number, seen: string, alsoDo:
     const before = await locked(me, c, id, seen, mustWait), step = await myTurn(me, before, c);
     if (!step) throw new FormError(NOT_TURN);
     const now = nowKst(), col = step === "팀장" ? "lead" : "ceo", done = step === "대표" || !LEAVE_KINDS[before.kind].ceo;
-    await exec(`UPDATE app_leave_request SET ${col}_id = ?, ${col}_name = ?, ${col}_at = ?, status = ?, updated_at = ? WHERE id = ?`, [me.neo_id, me.neo_name ?? "", now, done ? "승인" : "대기", now, id], c);
-    const hidden = await hiddenOf(id, c);
-    if (hidden.length) await exec(`UPDATE app_leave_request H JOIN app_leave_request V ON V.id = ? SET ${["lead_id", "lead_name", "lead_at", "ceo_id", "ceo_name", "ceo_at", "status", "updated_at"].map((k) => `H.${k} = V.${k}`).join(", ")} WHERE H.id IN (?) AND H.status = '대기'`, [id, hidden], c);
-    await alsoDo(c, { before, after: (await getLeave(id, c))! });
+    const both = await together(before, c);
+    await exec(`UPDATE app_leave_request SET ${col}_id = ?, ${col}_name = ?, ${col}_at = ?, status = ?, updated_at = ? WHERE id IN (?)`, [me.neo_id, me.neo_name ?? "", now, done ? "승인" : "대기", now, both.map((r) => r.id)], c);
+    for (const r of both) await alsoDo(c, { before: r, after: (await getLeave(r.id, c))! });
     return done;
   });
 }
 
-async function endLeave(me: Member, id: number, status: "반려" | "취소", reason: string, before: LeaveRequest, c: PoolConnection, alsoDo: Also<{ before: LeaveRequest; after: LeaveRequest }>) {
-  const now = nowKst();
-  await exec("UPDATE app_leave_request SET status = ?, end_id = ?, end_name = ?, end_at = ?, end_reason = ?, updated_at = ? WHERE id IN (?)", [status, me.neo_id, me.neo_name ?? "", now, reason.trim(), now, [id, ...(await hiddenOf(id, c))]], c);
-  await alsoDo(c, { before, after: (await getLeave(id, c))! });
+async function endLeave(me: Member, status: "반려" | "취소", reason: string, before: LeaveRequest, c: PoolConnection, alsoDo: Also<{ before: LeaveRequest; after: LeaveRequest }>) {
+  const now = nowKst(), both = await together(before, c);
+  await exec("UPDATE app_leave_request SET status = ?, end_id = ?, end_name = ?, end_at = ?, end_reason = ?, updated_at = ? WHERE id IN (?)", [status, me.neo_id, me.neo_name ?? "", now, reason.trim(), now, both.map((r) => r.id)], c);
+  for (const r of both) await alsoDo(c, { before: r, after: (await getLeave(r.id, c))! });
 }
 export async function rejectLeave(me: Member, id: number, seen: string, reason: string, alsoDo: Also<{ before: LeaveRequest; after: LeaveRequest }>): Promise<void> {
   if (!reason.trim()) throw new FormError("반려 사유를 입력해 주세요.");
   await write(async (c) => {
     const before = await locked(me, c, id, seen, mustWait);
     if (!(await myTurn(me, before, c))) throw new FormError(NOT_TURN);
-    await endLeave(me, id, "반려", reason, before, c, alsoDo);
+    await endLeave(me, "반려", reason, before, c, alsoDo);
   });
 }
 /** 취소할 수 있는가: 본인은 대기 중이거나 시작 전날까지. 관리팀은 시작한 뒤에도 사유를 입력하고 바로잡는다 */
@@ -340,7 +341,7 @@ export async function cancelLeave(me: Member, id: number, seen: string, reason: 
     const before = await locked(me, c, id, seen, (r) => { const why = cancelBlock(me, r, reason); if (why) throw new FormError(why); });
     // 시작한 뒤의 취소는 본인으로서가 아니라 관리팀으로서 바로잡는 것이다
     if (before.status === "승인" && kstTodayIso() >= before.start_date) await notOwn(me, before.neo_id, c);
-    await endLeave(me, id, "취소", reason, before, c, alsoDo);
+    await endLeave(me, "취소", reason, before, c, alsoDo);
   });
 }
 

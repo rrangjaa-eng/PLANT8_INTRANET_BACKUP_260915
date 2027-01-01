@@ -40,7 +40,7 @@ describe("규칙", () => {
   // 2027-06-14(월) ~ 18(금)은 모두 일하는 날이다
   const D = ["2027-06-14", "2027-06-15", "2027-06-16", "2027-06-17", "2027-06-18"], none = new Set<string>();
   const lot = (d: number): Lot => ({ id: 1, legal: true, from: "2027-01-01", to: "2027-12-31", q: d * DAY });
-  const r = (id: number, kind: LeaveKind, days: string[], o: Partial<Counted> = {}): Counted => ({ id, ask: id, span: [days[0], days[days.length - 1]], sick: false, kind, start_date: days[0], end_date: days[days.length - 1], start_time: null, gone: [], days: days.map((date) => ({ date, q: kind === "연차" || kind === "병가" || kind === "재택" ? 4 : kind === "반반차" ? 1 : 2 })), ...o });
+  const r = (id: number, kind: LeaveKind, days: string[], o: Partial<Counted> = {}): Counted => ({ id, ask: id, span: [days[0], days[days.length - 1]], sick: false, split: false, kind, start_date: days[0], end_date: days[days.length - 1], start_time: null, gone: [], days: days.map((date) => ({ date, q: kind === "연차" || kind === "병가" || kind === "재택" ? 4 : kind === "반반차" ? 1 : 2 })), ...o });
   const go = (list: Counted[], was: string[], now: string[], left = 15) => recount(list, new Set(was), new Set(now), { lots: [lot(left)], cuts: [], ready: true, blind: [] }, new Map()).map((x) => [x.id, x.days.map((d) => `${d.date.slice(8)}:${d.q}`).join(" ")]);
   it("새 휴일은 구분을 가리지 않고 빠지고, 지운 휴일은 신청할 때의 몫으로 돌아온다", () => {
     const list = [r(1, "연차", D), r(2, "오전 반차", [D[1]]), r(3, "반반차", [D[1]], { start_time: "16:00" })].slice(0, 1);
@@ -63,7 +63,7 @@ describe("규칙", () => {
     expect(two.map((x) => x.days.length)).toEqual([2, 3]);
     // 연차 2일(14·15)과 병가 3일(16~18) 가운데 15일이 휴일이 되면 연차만 하루 준다
     expect(go(two, [], [D[1]], 2)).toEqual([[1, "14:4"]]);
-    const less = [{ ...two[0], days: two[0].days.slice(0, 1) }, two[1]];
+    const less = [{ ...two[0], end_date: D[0], days: two[0].days.slice(0, 1) }, two[1]];
     expect(go(less, [D[1]], [], 2)).toEqual([[1, "14:4 15:4"]]);
     // 남은 연차가 없으면 돌아온 날은 무급인 건에 든다(두 건의 사이에 낀 날도 기간이다)
     expect(go(less, [D[1]], [], 1)).toEqual([[2, "15:4 16:4 17:4 18:4"]]);
@@ -216,8 +216,9 @@ describe("저장", () => {
     expect([await q(x), await q(s), await left(a)]).toEqual([DAY, 2 * DAY, 1]);
     await press(removeEvent, { ...(await withVer(n)), _effect: (await look({ id: n })).key! });
     expect([await q(x), await q(s), await left(a)]).toEqual([2 * DAY, 3 * DAY, 0]);
+    // 나뉜 건의 기간은 그 건의 날이다: 첫날이 휴일이 되면 다음 날부터이고, 그 기간 안에 빠진 날은 없다
     await save(off(W[0]));
-    expect(await leaveSheet((await getLeave(x))!)).toMatchObject({ r: { q: DAY }, skipped: "회사 휴일" });
+    expect(await leaveSheet((await getLeave(x))!)).toMatchObject({ r: { q: DAY, start_date: W[1], end_date: W[1] }, skipped: "" });
   });
   it("모두 연차로 채운 병가: 휴일을 지워 모자란 날은 병가(무급) 신청이 함께 생기고, 결재와 변경 기록이 이어진다", async () => {
     await start(a, 4);
