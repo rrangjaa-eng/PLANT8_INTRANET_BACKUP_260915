@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef } from "react";
+import { PHONE_QUERY } from "@/lib/breakpoints";
 import { REFILLED } from "./ActionForm";
 
 /**
@@ -24,7 +25,7 @@ export function FirstFocus({ on, touch = false, blank = false }: {
       const at = document.activeElement;
       const free = !at || at === document.body || (blank && at instanceof HTMLInputElement && at.form === form && !!at.value);
       if (!free || (!blank && document.querySelector('[data-flash="error"]'))) return;
-      if (touch || !matchMedia("(pointer: coarse), (max-width: 760px)").matches) el.focus({ preventScroll: true });
+      if (touch || !matchMedia(`(pointer: coarse), ${PHONE_QUERY}`).matches) el.focus({ preventScroll: true });
       const { top, bottom } = el.getBoundingClientRect();
       if (on && (top < 0 || bottom > innerHeight * 0.8)) el.scrollIntoView({ block: "center", behavior: "instant" });
     };
