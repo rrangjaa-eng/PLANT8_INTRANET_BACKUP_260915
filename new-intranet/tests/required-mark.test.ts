@@ -74,7 +74,7 @@ describe("필수 표시", () => {
   });
   it("required 를 달 수 없는 칸(상황에 따라 필수)과 표 머리글에도 * 가 있다", () => {
     const has = (f: string, t: string) => expect(fs.readFileSync(path.join("src", f), "utf8"), f).toContain(t);
-    has("app/(app)/reserve/[id]/page.tsx", "<FieldName req>사용 프로젝트(사용만)</FieldName>");
+    has("app/(app)/reserve/[id]/page.tsx", "<FieldName req>사용 프로젝트</FieldName>");
     has("app/(app)/partners/page.tsx", '<FieldName req={!(edit && !edit.biz_no)}>사업자등록번호</FieldName>');
     has("components/TaxMoney.tsx", "<FieldName req>공급가</FieldName>");
     has("components/TaxRulesEditor.tsx", "<FieldName req>구분 이름</FieldName></th>");

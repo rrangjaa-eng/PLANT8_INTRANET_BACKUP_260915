@@ -65,7 +65,7 @@ const SELECT_EXCEPT: Record<string, string> = {
   "leave/all/page.tsx kind": "코드에 적힌 정해진 목록이라 빠지지 않는다",
   "leave/all/page.tsx status": "코드에 적힌 정해진 목록이라 빠지지 않는다",
   "projects/carry/page.tsx state": "코드에 적힌 정해진 목록이라 빠지지 않는다",
-  "reserve/[id]/page.tsx kind": "코드에 적힌 정해진 목록이라 빠지지 않는다",
+  "UseKind.tsx kind": "코드에 적힌 정해진 목록이라 빠지지 않는다",
   "settings/audit/page.tsx action": "코드에 적힌 정해진 목록이라 빠지지 않는다",
   "settings/audit/page.tsx kind": "코드에 적힌 정해진 목록이라 빠지지 않는다",
   "settings/page.tsx smtpPort": "코드에 적힌 정해진 목록이라 빠지지 않는다. 저장된 포트가 목록에 없으면 옆에 알린다",

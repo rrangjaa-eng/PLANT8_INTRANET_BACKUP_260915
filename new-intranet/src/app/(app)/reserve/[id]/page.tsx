@@ -9,13 +9,14 @@ import { getSettings } from "@/lib/settings";
 import { idOf, sp, withMsg } from "@/lib/form";
 import { signedAmount, won } from "@/lib/money";
 import { showDate, showStamp } from "@/lib/dates";
-import { LAST_RESERVE, removalEffect, RESERVE_GONE, USE_KINDS } from "@/lib/reserveRules";
+import { LAST_RESERVE, removalEffect, RESERVE_GONE } from "@/lib/reserveRules";
 import { getReserve, listReserves, listUses, projectChoices, reserveTargetVer, reserveVer, verOfUse, type Use } from "@/lib/repo/reserve";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
 import { ActionForm } from "@/components/ActionForm";
 import { MoneyInput } from "@/components/AmountInput";
 import { StartMoney } from "@/components/StartMoney";
+import { UseKind } from "@/components/UseKind";
 import { ProjectPick } from "@/components/ProjectPick";
 import { DelButton } from "@/components/DelButton";
 import { FixSubmit } from "@/components/FixSubmit";
@@ -120,16 +121,14 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
               <input type="hidden" name="reserve_id" value={id} />
               <input type="hidden" name="back" value={back} />
               <fieldset className="fields">
-                <label>종류
-                  <select key={r.left > 0 ? "on" : "off"} name="kind" defaultValue={r.left > 0 ? "사용" : "조정"}>{USE_KINDS.map((k) => <option key={k}>{k}</option>)}</select>
-                </label>
-                <StartMoney name="use_amount" label="금액" start={r.left > 0 ? r.left : ""} neg />
-                {!after && <label>예정·확정(사용만)
-                  <select name="state" defaultValue="예정"><option>예정</option><option>확정</option></select>
-                </label>}
-                <label className="span2"><FieldName req>사용 프로젝트(사용만)</FieldName>
-                  <ProjectPick name="pro_num" options={projects} defaultValue="" empty="프로젝트 선택" />
-                </label>
+                <UseKind key={r.left > 0 ? "on" : "off"} start={r.left > 0 ? "사용" : "조정"} money={<StartMoney name="use_amount" label="금액" start={r.left > 0 ? r.left : ""} neg />}>
+                  {!after && <label>예정·확정
+                    <select name="state" defaultValue="예정"><option>예정</option><option>확정</option></select>
+                  </label>}
+                  <label className="span2"><FieldName req>사용 프로젝트</FieldName>
+                    <ProjectPick name="pro_num" options={projects} defaultValue="" empty="프로젝트 선택" />
+                  </label>
+                </UseKind>
                 <label className="span2">근거<input name="basis" maxLength={300} placeholder="클라이언트 메일 날짜 등" /></label>
               </fieldset>
               <div className="actions"><button className="btn primary" type="submit">등록</button></div>
