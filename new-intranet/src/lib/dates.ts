@@ -25,6 +25,8 @@ export const yearOfDateSql = (col: string) => {
 };
 /** 달력 칸(type=date)의 min·max: <input type="date" {...DATE_RANGE} /> */
 export const DATE_RANGE = { min: `${YEAR_MIN}-01-01`, max: `${YEAR_MAX}-12-31` } as const;
+/** 종료일 칸의 min·max: 달력이 시작일에서 열리고 그보다 앞선 날은 고를 수 없다. 시작일이 아직 날짜가 아니면 DATE_RANGE 그대로 */
+export const endFrom = (start: string) => ({ ...DATE_RANGE, ...(parseYmd(start) && { min: start }) });
 
 /** "2026.4.6" · "2026-04-06" · "2026/04/06" → 실제로 있는 날짜만 */
 export function parseYmd(v: string | null | undefined): Ymd | null {

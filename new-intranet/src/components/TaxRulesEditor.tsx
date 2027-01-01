@@ -2,9 +2,11 @@
 import { useEffect, useRef } from "react";
 import { FieldName } from "@/components/FieldName";
 import { ClashNote } from "./ClashNote";
+import { OddAsk } from "./OddAsk";
 import { useKeptValue } from "./keepGroup";
 import { fmtAmount } from "@/lib/money";
 import { rowLabel, rowName } from "@/lib/form";
+import { askTaxRules } from "@/lib/oddValues";
 import { checkFormula, FORMULA_MAX, ruleCalc, sameTaxRules, TAX_MODE_LABEL, type TaxMode, type TaxRule } from "@/lib/taxFormula";
 
 const won = (n: number) => `${fmtAmount(n)}원`;
@@ -60,6 +62,7 @@ export function TaxRulesEditor(props: { rules: TaxRule[] }) {
   return (
     <div className="taxrules" data-keep-own="" data-clash={clash ? "1" : undefined} ref={box as React.Ref<HTMLDivElement>}>
       <input type="hidden" name="taxRules" value={JSON.stringify(clean)} />
+      <OddAsk asks={() => askTaxRules(clean, props.rules)} />
       <table className="tbl-cyan">
         <thead>
           <tr><th className="l w19p"><FieldName req>구분 이름</FieldName></th><th className="l w16p">계산 방식</th><th className="l w28p">계산식</th><th className="l">미리 보기 (공급가 → 지급 금액)</th><th className="l">순서·삭제</th></tr>
