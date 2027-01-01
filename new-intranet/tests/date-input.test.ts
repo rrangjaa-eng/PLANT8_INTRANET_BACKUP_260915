@@ -59,7 +59,9 @@ describe("값을 바깥에서 쥔 칸은 onChange 보다 먼저 다시 그리지
       "app/(app)/leave/PlanRows.tsx", // 날짜 칸은 처음 값만 준다
       "app/(app)/leave/promo/SendBar.tsx", // 단추만 그린다
       "app/(app)/members/LeaveGap.tsx", // 안내 글만 그린다
+      "components/ClientFirstPick.tsx", // 선택지 차례만 바꾸고 칸은 defaultValue 다
       "components/DateInput.tsx",
+      "components/FollowMoney.tsx", // 따라갈 다른 칸의 입력에만 다시 그린다
       "components/FormKeeper.tsx", // 부품이 아닌 안내 글만 다룬다
       "components/LeaderSave.tsx", // 안내 글만 그린다
       "components/PartnerNames.tsx", // 추천 목록만 그린다

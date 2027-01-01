@@ -20,13 +20,13 @@ vi.mock("@/lib/session", () => ({ requireUser: async () => who.me, requireMgmt: 
 
 import { correctUse, editBill, saveBill, saveUse } from "@/app/(app)/reserve/actions";
 import { saveProject } from "@/app/(app)/projects/actions";
-import { carryBasis, carryGap, ledgerCalc, REASON_RESERVE_MISSING, REASON_RESERVE_PLANNED, REASON_UNEXPLAINED, reserveYear, salesByBasis, type ReserveUsed } from "@/lib/carryRules";
+import { carryBasis, carryGap, ledgerCalc, REASON_RESERVE_MISSING, REASON_RESERVE_PLANNED, REASON_UNEXPLAINED, reserveYear, reserveYears, salesByBasis, type ReserveUsed } from "@/lib/carryRules";
 import { exec, one, pool, rows } from "@/lib/db";
 import { billedTotalOf, billedTotalSql, invoiceExtra, invoiceItems, invoiceTotalOf, readInvoices } from "@/lib/invoices";
 import { newOnceToken } from "@/lib/onceToken";
 import { getProject, listProjects, projectSeen, PROJECT_VER, rejectProject, setProjectFlag } from "@/lib/repo/projects";
-import { addUse, billVer, deleteUse, fixUse, getBill, getReserve, insertBill, insertBillIn, listReserves, listUses, manualReserveLines, moveGroups, moveLeft, needsFix, projectUses, reserveTargetVer, sameBillList, setUseState, verOfUse } from "@/lib/repo/reserve";
-import { closeBlock, moveStateOf, SAME_OK, sameBills, sameLeft, sameMark, type SameBill } from "@/lib/reserveRules";
+import { addUse, billVer, clientChoices, deleteUse, fixUse, getBill, getReserve, insertBill, insertBillIn, listReserves, listUses, manualReserveLines, moveGroups, moveLeft, needsFix, projectChoices, projectUses, reserveTargetVer, sameBillList, setUseState, verOfUse } from "@/lib/repo/reserve";
+import { closeBlock, DONE_ASK, moveStateOf, SAME_OK, sameBills, sameLeft, sameMark, type SameBill } from "@/lib/reserveRules";
 import type { Member } from "@/lib/roles";
 import { applySchema } from "@/lib/schema";
 import { inMenuLock, readSettingsNow, saveSettings } from "@/lib/settings";
@@ -79,7 +79,8 @@ describe("리저브 2단계 규칙 (DB 없음)", () => {
     expect(reserveYear({ date: "2026.10.20" }, 2027)).toBe(2027);
     expect(reserveYear({ date: "2027.01.05" }, 2026)).toBe(2027);
     expect(reserveYear({ date: "2026.10.20" }, null)).toBe(2026);
-    expect(readFileSync("src/app/(app)/reserve/[id]/page.tsx", "utf8")).toMatch(/const year = reserveYear\(/);
+    expect([reserveYears("2027.01.05", 2026), reserveYears("2026.10.20", 2027), reserveYears("", null)]).toEqual(["발행일 기준 2027년, 행사일 기준 2026년", "2027년", ""]);
+    expect(readFileSync("src/app/(app)/reserve/[id]/page.tsx", "utf8").match(/reserveYears\(/g)).toHaveLength(2); // 금액 정정과 사용 내역 등록
   });
   it("시스템 설정의 메뉴 닫기 안내는 전환이 끝났는지를 그대로 넘긴다", () => {
     const src = readFileSync("src/app/(app)/settings/page.tsx", "utf8");
@@ -249,13 +250,30 @@ describe("리저브 2단계 (로컬 DB)", () => {
     expect(log.map((l) => l.note)).toEqual(["대표 완료 승인으로 확정", "완료 승인이 취소되어 예정으로 되돌림"]);
   });
 
+  it("선택할 프로젝트와 리저브가 저마다 클라이언트의 아이디를 안다: 화면이 둘을 견줘 묻는다 (44번)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const r = await reserveOf();
+    expect((await projectChoices()).find((p) => p.value === String(pro))?.client).toEqual({ code: T, name: T });
+    expect((await clientChoices()).find((c) => c.num === cli)?.client.code).toBe(T);
+    expect([r.client_code, (await getBill(r.bill_id))!.client_code]).toEqual([T, T]);
+  });
+
   it("승인 뒤: 새 사용은 바로 확정, 삭제는 막고, 금액 정정은 사유와 함께 확정을 유지한다", async (ctx) => {
     if (!up) return ctx.skip();
     const r = await reserveOf();
     await approve();
     const once = newOnceToken();
     tokens.push(once);
-    expect(await act(saveUse, { _once: once, _ver: reserveTargetVer((await getReserve(r.id))!), reserve_id: String(r.id), kind: "사용", use_amount: "3,000,000", pro_num: String(pro), basis: "" })).toMatchObject({ error: "" });
+    const send = { _once: once, _ver: reserveTargetVer((await getReserve(r.id))!), reserve_id: String(r.id), kind: "사용", use_amount: "3,000,000", pro_num: String(pro), basis: "" };
+    // 화면을 연 뒤 승인된 프로젝트: 바로 확정된다는 확인을 받지 않았으면(다른 프로젝트의 것이어도) 저장하지 않는다 (43번)
+    for (const done_ok of ["", "1"]) expect((await act(saveUse, { ...send, done_ok })).error).toBe(DONE_ASK);
+    expect(await listUses({ reserve: r.id })).toEqual([]);
+    expect((await projectChoices()).find((p) => p.value === String(pro))?.done).toEqual({ name: "[26997] __t이단계행사", event: 2026, billed: 7_000_000 });
+    expect(await act(saveUse, { ...send, done_ok: String(pro) })).toMatchObject({ error: "" });
+    expect((await projectChoices()).find((p) => p.value === String(pro))?.done?.billed).toBe(10_000_000);
+    await after(false);
+    expect((await projectChoices()).find((p) => p.value === String(pro))?.done).toBeUndefined();
+    await after(true);
     let u = await useNow(r.id);
     expect(u.state).toBe("확정");
     await expect(deleteUse(u.id, verOfUse(u), nothing)).rejects.toThrow(/금액 정정/);

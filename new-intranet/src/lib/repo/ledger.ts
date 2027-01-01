@@ -13,10 +13,13 @@ import { withUses } from "./reserve";
 
 /**
  * 회계 원장 대조표.
- * 관리팀이 프로젝트마다 그 해의 회계 원장 매출·비용을 적고, 적은 프로젝트만 대조표에 나온다. 기록(계산서·실행가)은 고치지 않는다.
+ * 그 해 프로젝트가 모두 나오고 관리팀이 회계 원장 매출·비용을 적는다(사용자 결정 2027-01-01 「모두 대조」). 다른 해 프로젝트는 찾아서 추가한 것만 나온다.
+ * 기록(계산서·실행가)은 고치지 않는다.
  */
 export type LedgerRow = {
   pro_num: number;
+  /** 회계 원장 금액을 입력했는가(app_ledger 에 줄이 있는가). 그 해 프로젝트는 입력하기 전에도 빈 줄로 나온다 */
+  entered: number;
   sales: number | null;
   cost: number | null;
   memo: string;
@@ -38,14 +41,14 @@ const COLS = `p.pro_num, p.project_name, p.project_date, p.project_edate, p.invo
   (SELECT ${lineSumSql("quo_execute", "l.")} FROM QUOTATION_LINE l WHERE l.pro_num = p.pro_num) AS execute_total,
   ${yearSql("p.")} AS proj_year, (SELECT c.to_year FROM app_project_carry c WHERE c.pro_num = p.pro_num) AS carry_year`;
 
-/** 그 해 대조표에 적힌 프로젝트. search 는 행사명 일부 */
+/** 그 해 대조표: 그 해 프로젝트 전부(아직 입력하지 않은 것 포함)와, 추가해 둔 다른 해 프로젝트. search 는 행사명 일부 */
 export async function listLedger(year: number, search = ""): Promise<LedgerRow[]> {
   return withUses(await rows<LedgerRow>(
-    `SELECT g.sales, g.cost, g.memo, ${COLS}
-     FROM app_ledger g JOIN fone_project p ON p.pro_num = g.pro_num
-     WHERE g.year = ?${search ? ` AND ${looseSql("p.project_name")}` : ""}
+    `SELECT g.pro_num IS NOT NULL AS entered, g.sales, g.cost, COALESCE(g.memo, '') AS memo, ${COLS}
+     FROM fone_project p LEFT JOIN app_ledger g ON g.pro_num = p.pro_num AND g.year = ?
+     WHERE (g.pro_num IS NOT NULL OR ${yearSql("p.")} = ?)${search ? ` AND ${looseSql("p.project_name")}` : ""}
      ORDER BY p.project_edate ASC, p.pro_num ASC`,
-    search ? [year, looseOf(search)] : [year],
+    search ? [year, year, looseOf(search)] : [year, year],
   ));
 }
 
@@ -86,34 +89,35 @@ export const MISMATCH_SORT: Record<string, (m: BasisSummary["mismatches"][number
   m_diff: (m) => m.diff,
 };
 
-/** 「대조표에 넣을 프로젝트 찾기」가 한 번에 보여 주는 건수 */
+/** 「다른 연도 프로젝트 추가」가 한 번에 보여 주는 건수 */
 export const LEDGER_FIND_MAX = 20;
 
 /**
- * 대조표에 넣을 프로젝트 찾기: 행사명·번호 일부. 그 해 대조표에 이미 있는 프로젝트는 빼고 20건까지.
+ * 대조표에 추가할 다른 연도 프로젝트 찾기(선수금 등): 행사명·번호 일부. 대조표에 이미 나오는 것(그 해 프로젝트, 추가해 둔 것)은 빼고 20건까지.
  * 더 있는지 알 수 있게 한 건 더(21건까지) 돌려준다. 화면은 20건만 보여 주고 「더 있음」을 알린다.
  */
 export async function findForLedger(year: number, q: string): Promise<LedgerRow[]> {
   return withUses(await rows<LedgerRow>(
-    `SELECT NULL AS sales, NULL AS cost, '' AS memo, ${COLS}
+    `SELECT 0 AS entered, NULL AS sales, NULL AS cost, '' AS memo, ${COLS}
      FROM fone_project p
-     WHERE ${looseSql("p.project_name")} AND NOT EXISTS (SELECT 1 FROM app_ledger g WHERE g.pro_num = p.pro_num AND g.year = ?)
+     WHERE ${looseSql("p.project_name")} AND COALESCE(${yearSql("p.")}, 0) <> ? AND NOT EXISTS (SELECT 1 FROM app_ledger g WHERE g.pro_num = p.pro_num AND g.year = ?)
      ORDER BY ABS(COALESCE(${yearSql("p.")}, 0) - ?) ASC, p.pro_num DESC LIMIT ${LEDGER_FIND_MAX + 1}`,
-    [looseOf(q), year, year],
+    [looseOf(q), year, year, year],
   ));
 }
 
 export type LedgerValue = { sales: number | null; cost: number | null; memo: string };
 /**
  * 대조표 한 줄의 지문: 화면이 처음 보여 준 값(was_번호)과 저장 직전 값을 견주고, 「내가 이 줄을 고쳤나」도 이것으로 본다.
- * 화면(ledger/page.tsx)과 저장(ledger/actions.ts)이 이 함수 하나를 쓴다. 줄이 없으면 빈 글자(넣기·빼기도 「그사이 생겼나·없어졌나」를 같은 식으로 본다).
+ * 화면(ledger/page.tsx)과 저장(ledger/actions.ts)이 이 함수 하나를 쓴다. 아직 입력하지 않은 줄은 LEDGER_NEW(넣기·빼기도 「그사이 생겼나·없어졌나」를 같은 식으로 본다). 빈 글자는 「화면 정보가 빠짐」이라 어느 것과도 같지 않다.
  * 예전엔 두 곳에 「매출|비용|메모」 이어 붙이기가 따로 있어, 메모에 | 가 들어가면 다른 값이 같은 지문이 될 수 있었다
  */
+export const LEDGER_NEW = "new";
 const LEDGER_VER = ["sales", "cost", "memo"];
 export const ledgerSig = (v: LedgerValue | undefined): string =>
-  v ? verOf({ sales: v.sales === null ? null : Number(v.sales), cost: v.cost === null ? null : Number(v.cost), memo: v.memo ?? "" }, LEDGER_VER) : "";
+  v ? verOf({ sales: v.sales === null ? null : Number(v.sales), cost: v.cost === null ? null : Number(v.cost), memo: v.memo ?? "" }, LEDGER_VER) : LEDGER_NEW;
 
-/** 대조표 줄이 화면에서 본 것과 다를 때. gone: 그 줄이나 프로젝트가 없어짐, stale: 값이 바뀜. 여러 줄 저장은 이것을 모아 한 번에 알린다(ledger/actions.ts) */
+/** 대조표 줄이 화면에서 본 것과 다를 때. gone: 그 줄(다른 해 프로젝트)이나 프로젝트가 없어짐, stale: 값이 바뀜. 여러 줄 저장은 이것을 모아 한 번에 알린다(ledger/actions.ts) */
 export class LedgerClash extends StaleForm {
   constructor(public kind: "gone" | "stale", public title: string, msg: string) {
     super(msg);
@@ -128,18 +132,25 @@ export class LedgerClash extends StaleForm {
  * 둘 다 넣으려다 서로 막혔다(늦은 사람이 「저장이 끝나지 않았습니다」를 본 뒤 다시 눌러 「내용이 바뀌었습니다」를 봄).
  * 있는 행(프로젝트)을 먼저 잡으면 늦은 사람은 기다렸다가 먼저 넣은 줄을 보고 바로 「내용이 바뀌었습니다」로 멈춘다.
  * 여러 줄을 한 번에 저장할 때는 프로젝트 번호 순으로 부른다(ledger/actions.ts).
+ * own: 그 해 프로젝트인가. 금액을 지워도 빈 줄로 남으므로 「없어짐」이 아니라 「바뀜」이다.
  * stale: 값이 바뀌었을 때의 글(넣기·빼기는 저장과 달리 되채우는 칸이 없으므로 따로 준다)
  */
-export async function lockLedger(year: number, proNum: number, was: string, label: string, db: Db, stale: string = STALE_SAVE): Promise<{ before: LedgerValue | undefined; title: string }> {
-  const p = await one<{ project_name: string | null }>("SELECT project_name FROM fone_project WHERE pro_num = ? FOR UPDATE", [proNum], db);
+export async function lockLedger(year: number, proNum: number, was: string, label: string, db: Db, stale: string = STALE_SAVE): Promise<{ before: LedgerValue | undefined; title: string; own: boolean }> {
+  const p = await one<{ project_name: string | null; y: number | null }>(`SELECT p.project_name, ${yearSql("p.")} AS y FROM fone_project p WHERE p.pro_num = ? FOR UPDATE OF p`, [proNum], db);
   if (!p) throw new LedgerClash("gone", label, `${label}: 프로젝트를 찾을 수 없습니다. 이미 삭제되었을 수 있습니다.`);
   const now = await one<LedgerValue>("SELECT sales, cost, memo FROM app_ledger WHERE year = ? AND pro_num = ? FOR UPDATE", [year, proNum], db);
-  const title = p.project_name ?? "";
+  const title = p.project_name ?? "", own = Number(p.y) === year;
   if (ledgerSig(now) !== was) {
-    if (!now) throw new LedgerClash("gone", title, `「${title}」: 그사이 대조표에서 제외되었습니다.`);
+    if (!now && !own) throw new LedgerClash("gone", title, `「${title}」: 그사이 대조표에서 제외되었습니다.`);
     throw new LedgerClash("stale", title, `「${title}」: ${stale}`);
   }
-  return { before: now, title };
+  return { before: now, title, own };
+}
+
+/** 대조표 저장이 오류를 행사명으로 알릴 때 쓴다 */
+export async function ledgerTitles(proNums: number[], db: Db = pool()): Promise<Map<number, string>> {
+  const list = await rows<{ pro_num: number; project_name: string | null }>(`SELECT pro_num, project_name FROM fone_project WHERE pro_num IN (${proNums.map(() => "?").join(",")})`, proNums, db);
+  return new Map(list.map((r) => [r.pro_num, r.project_name ?? ""]));
 }
 
 export async function getLedger(year: number, proNum: number, db: Db = pool()): Promise<LedgerValue | undefined> {

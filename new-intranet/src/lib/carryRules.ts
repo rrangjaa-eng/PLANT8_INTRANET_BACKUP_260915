@@ -29,10 +29,16 @@ export const CARRY_FROM = 2026;
 
 import { leadingAmount, signedAmount } from "./money";
 import { splitCode } from "./projectCode";
-import { toDot, yearInRange, yearOfDate, yearOfDateSql } from "./dates";
+import { kstTodayIso, parseYmd, toDot, yearInRange, yearOfDate, yearOfDateSql } from "./dates";
 
 export { yearOfDate };
 
+
+/** 회계 원장 대조표가 처음 여는 해: 1~3월은 지난해를 마감하는 때라 지난해, 그 뒤는 올해 (주소에 연도가 있으면 그 해) */
+export const ledgerStartYear = (today: string = kstTodayIso()): number => {
+  const d = parseYmd(today)!;
+  return d.m <= 3 ? d.y - 1 : d.y;
+};
 
 export type RawInvoice = { money: string; date: string };
 export type Invoice = { amount: number; date: string; year: number | null };
@@ -119,6 +125,11 @@ const total = (uses: readonly ReserveUsed[]) => uses.reduce((s, u) => s + u.amou
  * 계산서를 그 뒤 해에 발행했으면(2026년 행사에 2027년 발행분 사용) 계산서 줄과 같이 발행한 해의 매출이다.
  */
 export const reserveYear = (u: Pick<ReserveUsed, "date">, projYear: number | null): number => Math.max(yearOfDate(u.date) ?? 0, projYear ?? 0);
+/** 화면에 적는 매출의 해(금액 정정·사용 내역 등록). 발행일 기준(회계 원장 대조표)과 행사일 기준의 해가 다르면 둘 다 적는다. 모르면 "" */
+export const reserveYears = (issued: string, projYear: number | null): string => {
+  const year = reserveYear({ date: issued }, projYear);
+  return !year ? "" : projYear && projYear !== year ? `발행일 기준 ${year}년, 행사일 기준 ${projYear}년` : `${year}년`;
+};
 /** 그 해 말까지 발행한 리저브 계산서에서 쓴 금액 (해를 모르면 전체) */
 export const reserveThrough = (uses: readonly ReserveUsed[], year: number | null): number => total(uses.filter((u) => year === null || (yearOfDate(u.date) ?? 0) <= year));
 /** 확정된 리저브 사용을 매출의 해에 발행한 계산서로 본 것: 매출 화면들이 계산서 줄과 한 규칙으로 해를 가른다 */
@@ -309,31 +320,30 @@ export function salesByBasis(
 
 /**
  * 대조표 합계 줄. 화면 표와 A4 출력이 이 하나를 같이 쓴다.
- * 칸마다 그 칸에 보이는 줄 값을 더한다(합계 = 줄 합). 회계 원장 칸이 빈 줄은 그 칸과 차이 칸에서 빠지고, 몇 줄 빠졌는지 같이 돌려준다.
+ * 칸마다 그 칸에 보이는 줄 값을 더한다(합계 = 줄 합). 회계 원장 칸이 빈 줄은 견줄 것이 없으므로 인트라넷·회계 원장·차이 세 칸 모두에서 빠지고,
+ * 몇 줄, 얼마(인트라넷 금액)가 빠졌는지 같이 돌려준다. 그래서 합계 줄도 늘 「회계 원장 − 인트라넷 = 차이」다.
  */
 export type LedgerTotals = {
   count: number;
   sysSales: number;
   sales: number;
   salesDiff: number;
-  /** 회계 원장 매출 칸이 빈 줄 수 (매출·매출 차이 합에서 빠짐) */
+  /** 회계 원장 매출 칸이 빈 줄 수와 그 줄들의 인트라넷 매출 (매출 세 칸의 합에서 빠짐) */
   salesBlank: number;
+  salesBlankSys: number;
   sysCost: number;
   cost: number;
   costDiff: number;
   costBlank: number;
+  costBlankSys: number;
 };
 export function ledgerTotals(lines: readonly { c: LedgerCalc; sales: number | string | null; cost: number | string | null }[]): LedgerTotals {
-  const t: LedgerTotals = { count: lines.length, sysSales: 0, sales: 0, salesDiff: 0, salesBlank: 0, sysCost: 0, cost: 0, costDiff: 0, costBlank: 0 };
+  const t: LedgerTotals = { count: lines.length, sysSales: 0, sales: 0, salesDiff: 0, salesBlank: 0, salesBlankSys: 0, sysCost: 0, cost: 0, costDiff: 0, costBlank: 0, costBlankSys: 0 };
   for (const { c, sales, cost } of lines) {
-    t.sysSales += c.sysSales;
-    t.sysCost += c.sysCost;
-    if (sales === null) t.salesBlank++;
-    else t.sales += Number(sales);
-    if (cost === null) t.costBlank++;
-    else t.cost += Number(cost);
-    t.salesDiff += c.salesDiff ?? 0;
-    t.costDiff += c.costDiff ?? 0;
+    if (sales === null) (t.salesBlank++, t.salesBlankSys += c.sysSales);
+    else (t.sales += Number(sales), t.sysSales += c.sysSales, t.salesDiff += c.salesDiff ?? 0);
+    if (cost === null) (t.costBlank++, t.costBlankSys += c.sysCost);
+    else (t.cost += Number(cost), t.sysCost += c.sysCost, t.costDiff += c.costDiff ?? 0);
   }
   return t;
 }

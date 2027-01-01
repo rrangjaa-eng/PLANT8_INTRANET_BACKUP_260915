@@ -50,7 +50,7 @@ function unmarked(file: string): string[] {
 }
 
 /** * 를 붙이지 않는 칸: 로그인 아이디, 검색 칸, 묶음 제목(「사용 카드 *」)에 이미 표시한 선택지 */
-const NO_MARK = ["app/login/page.tsx 아이디", "ledger/page.tsx 대조표에 추가할 프로젝트 검색", "cards/CardPick.tsx {k.label}", "components/SimilarNameInput.tsx 위와 다른{what}입니다"];
+const NO_MARK = ["app/login/page.tsx 아이디", "ledger/page.tsx 다른 연도 프로젝트 추가", "cards/CardPick.tsx {k.label}", "components/SimilarNameInput.tsx 위와 다른{what}입니다"];
 /** 이름표가 같은 파일의 <label> 이 아닌 필수 칸. 새로 생기면 표 머리글이나 쓰는 화면의 이름에 * 를 붙였는지 보고 더한다 */
 const NO_LABEL = [
   // 표 머리글에 * (QuoteRows 의 수량·일은 비우면 1 이라 붙이지 않는다)
@@ -74,7 +74,7 @@ describe("필수 표시", () => {
   });
   it("required 를 달 수 없는 칸(상황에 따라 필수)과 표 머리글에도 * 가 있다", () => {
     const has = (f: string, t: string) => expect(fs.readFileSync(path.join("src", f), "utf8"), f).toContain(t);
-    has("app/(app)/reserve/[id]/page.tsx", "<FieldName req>사용 프로젝트(사용만)</FieldName>");
+    has("app/(app)/reserve/[id]/page.tsx", "<FieldName req>사용 프로젝트</FieldName>");
     has("app/(app)/partners/page.tsx", '<FieldName req={!(edit && !edit.biz_no)}>사업자등록번호</FieldName>');
     has("components/TaxMoney.tsx", "<FieldName req>공급가</FieldName>");
     has("components/TaxRulesEditor.tsx", "<FieldName req>구분 이름</FieldName></th>");

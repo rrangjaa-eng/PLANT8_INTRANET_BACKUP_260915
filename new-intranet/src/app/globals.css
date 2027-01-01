@@ -371,6 +371,7 @@ html[data-other]::before { content: "로그인한 직원이 바뀌어 화면을 
 /* 화면 위 완료 안내(DoneNote): 시간이 지나면 글과 색만 거두고 자리는 남긴다(아래 표가 밀리지 않게) */
 .done-note { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; transition: opacity .3s, visibility .3s; }
 .done-note > span { min-width: 0; }
+.done-note > :not(span) { flex: none; } /* 줄어드는 것은 글뿐: 휴대폰에서 「되돌리기」 글자가 한 자씩 세로로 꺾였다 */
 .done-note.past { opacity: 0; visibility: hidden; }
 
 /* 직원·내정보·설정 양식: 입력 칸이 화면 끝까지 늘어나지 않게 */

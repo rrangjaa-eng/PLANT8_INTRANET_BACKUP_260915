@@ -9,20 +9,22 @@ import { getSettings } from "@/lib/settings";
 import { idOf, sp, withMsg } from "@/lib/form";
 import { signedAmount, won } from "@/lib/money";
 import { showDate, showStamp } from "@/lib/dates";
-import { LAST_RESERVE, removalEffect, RESERVE_GONE, USE_KINDS } from "@/lib/reserveRules";
+import { clientFirst, LAST_RESERVE, type Party, removalEffect, RESERVE_GONE } from "@/lib/reserveRules";
 import { getReserve, listReserves, listUses, projectChoices, reserveTargetVer, reserveVer, verOfUse, type Use } from "@/lib/repo/reserve";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
 import { ActionForm } from "@/components/ActionForm";
 import { MoneyInput } from "@/components/AmountInput";
 import { StartMoney } from "@/components/StartMoney";
+import { UseKind } from "@/components/UseKind";
 import { ProjectPick } from "@/components/ProjectPick";
+import { OriginSubmit, UseSubmit } from "@/components/ReserveSubmit";
 import { DelButton } from "@/components/DelButton";
 import { FixSubmit } from "@/components/FixSubmit";
 import { cutoverDone } from "@/lib/cutover";
 import { getProject } from "@/lib/repo/projects";
 import { getCarry } from "@/lib/repo/carry";
-import { baseYearOf, reserveYear } from "@/lib/carryRules";
+import { baseYearOf, reserveYears } from "@/lib/carryRules";
 import { listCode } from "@/lib/projectCode";
 import { correctUse, removeReserve, removeUse, saveReserve, saveUse, toggleUse } from "../actions";
 import { ProjName, ReserveClosed } from "../parts";
@@ -50,6 +52,10 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
   // 다른 사람이 지운 리저브면 까닭 없는 「없는 주소」 대신 목록에서 알린다(5차 검토 81)
   if (!r) redirect(withMsg("/reserve?tab=each", RESERVE_GONE, "error"));
   const [uses, projects, siblings, after] = await Promise.all([listUses({ reserve: id }), admin ? projectChoices() : Promise.resolve([]), listReserves({ bill: r.bill_id }), cutoverDone()]);
+  const client: Party = { code: r.client_code, name: r.client_name ?? "" };
+  const choices = clientFirst(projects, client.code); // 이 클라이언트의 프로젝트를 맨 위에
+  const parties = Object.fromEntries(projects.map((p) => [p.value, p.client]));
+  const done = Object.fromEntries(projects.flatMap((p) => (p.done ? [[p.value, { head: nameYears(p.done.name, reserveYears(r.issue_date, p.done.event)), billed: p.done.billed }]] : [])));
   const back = `/reserve/${id}`;
   const fix = admin && after ? uses.find((u) => u.kind === "사용" && u.id === idOf(q.fix)) : undefined;
   return (
@@ -69,21 +75,21 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
       </div>
       {r.memo && <p className="muted">메모: {r.memo}</p>}
 
-      <div className="tbl-wrap">
+      <div className="tbl-wrap m-cards">
         <table>
           <thead><tr><th>등록일시</th><th>종류</th><th>프로젝트</th><th className="n">금액</th><th>예정·확정</th><th>근거</th><th>등록자</th>{admin && <th>관리</th>}</tr></thead>
           <tbody>
             {uses.map((u) => (
               <tr key={u.id}>
-                <td>{showStamp(u.created_at)}</td>
-                <td>{u.kind}</td>
-                <td><ProjName p={u.project} me={me} /></td>
-                <td className="n">{u.kind === "조정" ? signedAmount(u.amount) : won(u.amount)}{u.was_amount !== null && canSeeProject(me, u.project) && <span className="sub">정정 전 {won(u.was_amount)}</span>}</td>
-                <td>{u.state}</td>
-                <td className="wrap">{u.basis}{u.fix_why && canSeeProject(me, u.project) && <span className="sub">정정 사유: {u.fix_why}</span>}</td>
-                <td>{u.by_name}</td>
+                <td className="m-no">{showStamp(u.created_at)}</td>
+                <td className="m-title">{u.kind}</td>
+                <td className="m-full" data-l="프로젝트"><ProjName p={u.project} me={me} /></td>
+                <td className="n m-money"><span className="amt">{u.kind === "조정" ? signedAmount(u.amount) : won(u.amount)}</span>{u.was_amount !== null && canSeeProject(me, u.project) && <span className="sub">정정 전 {won(u.was_amount)}</span>}</td>
+                <td data-l="예정·확정">{u.state}</td>
+                <td className="wrap m-full" data-l="근거">{u.basis}{u.fix_why && canSeeProject(me, u.project) && <span className="sub">정정 사유: {u.fix_why}</span>}</td>
+                <td data-l="등록자">{u.by_name}</td>
                 {admin && (
-                  <td className="row-actions">
+                  <td className="row-actions m-acts">
                     {u.kind === "사용" && after && <Link className="btn mini" href={`${back}?fix=${u.id}#fix`}>금액 정정</Link>}
                     {u.kind === "사용" && !after && (
                       <ActionForm action={toggleUse}>
@@ -104,7 +110,7 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
                 )}
               </tr>
             ))}
-            {!uses.length && <tr><td colSpan={admin ? 8 : 7} className="c muted">사용 내역이 없습니다. 잔액 전부 지정 대기입니다.</td></tr>}
+            {!uses.length && <tr><td colSpan={admin ? 8 : 7} className="c muted m-full">사용 내역이 없습니다. 잔액 전부 지정 대기입니다.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -119,20 +125,19 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
               <Once />
               <input type="hidden" name="reserve_id" value={id} />
               <input type="hidden" name="back" value={back} />
+              <input type="hidden" name="done_ok" />
               <fieldset className="fields">
-                <label>종류
-                  <select key={r.left > 0 ? "on" : "off"} name="kind" defaultValue={r.left > 0 ? "사용" : "조정"}>{USE_KINDS.map((k) => <option key={k}>{k}</option>)}</select>
-                </label>
-                <StartMoney name="use_amount" label="금액" start={r.left > 0 ? r.left : ""} neg />
-                {!after && <label>예정·확정(사용만)
-                  <select name="state" defaultValue="예정"><option>예정</option><option>확정</option></select>
-                </label>}
-                <label className="span2"><FieldName req>사용 프로젝트(사용만)</FieldName>
-                  <ProjectPick name="pro_num" options={projects} defaultValue="" empty="프로젝트 선택" />
-                </label>
+                <UseKind key={r.left > 0 ? "on" : "off"} start={r.left > 0 ? "사용" : "조정"} money={<StartMoney name="use_amount" label="금액" start={r.left > 0 ? r.left : ""} neg />}>
+                  {!after && <label>예정·확정
+                    <select name="state" defaultValue="예정"><option>예정</option><option>확정</option></select>
+                  </label>}
+                  <label className="span2"><FieldName req>사용 프로젝트</FieldName>
+                    <ProjectPick name="pro_num" options={choices} defaultValue="" empty="프로젝트 선택" />
+                  </label>
+                </UseKind>
                 <label className="span2">근거<input name="basis" maxLength={300} placeholder="클라이언트 메일 날짜 등" /></label>
               </fieldset>
-              <div className="actions"><button className="btn primary" type="submit">등록</button></div>
+              <div className="actions"><UseSubmit client={client} parties={parties} done={done}>등록</UseSubmit></div>
             </ActionForm>
           </div>
           <div className="panel">
@@ -145,11 +150,11 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
                 <label>PO 번호<input name="po_no" maxLength={60} defaultValue={r.po_no} /></label>
                 <label><FieldName req>배정액</FieldName><MoneyInput name="amount" required defaultValue={r.amount} /></label>
                 <label className="span2">발생 프로젝트(잔액 전환분이면)
-                  <ProjectPick name="from_pro_num" options={r.from.pro_num !== null && !projects.some((p) => p.value === String(r.from.pro_num)) ? [{ value: String(r.from.pro_num), label: `#${r.from.pro_num}` }, ...projects] : projects} defaultValue={r.from.pro_num === null ? "" : String(r.from.pro_num)} empty="없음(선결제분)" />
+                  <ProjectPick name="from_pro_num" options={r.from.pro_num !== null && !projects.some((p) => p.value === String(r.from.pro_num)) ? [{ value: String(r.from.pro_num), label: `#${r.from.pro_num}` }, ...choices] : choices} defaultValue={r.from.pro_num === null ? "" : String(r.from.pro_num)} empty="없음(선결제분)" />
                 </label>
                 <label className="span2">메모<input name="memo" maxLength={300} defaultValue={r.memo} /></label>
               </fieldset>
-              <div className="actions"><button className="btn primary" type="submit">저장</button></div>
+              <div className="actions"><OriginSubmit pros={["from_pro_num"]} client={client} parties={parties} ask="저장하시겠습니까?">저장</OriginSubmit></div>
             </ActionForm>
             {r.use_n === 0 && (siblings.length > 1
               ? (
@@ -166,15 +171,15 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
   );
 }
 
+/** 확인 창의 첫 줄: 프로젝트와 매출 연도(금액 정정·사용 내역 등록이 같이 쓴다) */
+const nameYears = (name: string, years: string) => `${name}${years ? ` · 매출 연도 ${years}` : ""}`;
+
 /** 「금액 정정」 칸: 어느 프로젝트의 어느 해 매출이 바뀌는지 저장하기 전에 보인다. 목록과 같은 시점에 읽도록 `await`로 부른다 */
 async function FixPanel({ u, back, reserveId, left, issued }: { u: Use; back: string; reserveId: number; left: number; issued: string }) {
   const pro = u.project.pro_num;
   const [p, carry] = pro ? await Promise.all([getProject(pro), getCarry(pro)]) : [undefined, undefined];
   const name = p ? `${listCode(p.project_name).code ? `[${listCode(p.project_name).code}] ` : ""}${listCode(p.project_name).rest}` : `삭제된 프로젝트(#${pro})`;
-  // 발행일 기준(회계 원장 대조표)과 행사일 기준의 해가 다르면 둘 다 알린다
-  const event = carry?.to_year ?? baseYearOf(p?.project_edate, p?.project_name);
-  const year = reserveYear({ date: issued }, event);
-  const years = !year ? "" : event && event !== year ? `발행일 기준 ${year}년, 행사일 기준 ${event}년` : `${year}년`;
+  const years = reserveYears(issued, carry?.to_year ?? baseYearOf(p?.project_edate, p?.project_name));
   const form = `fix-${u.id}`;
   return (
     <div className="panel" id="fix">
@@ -194,7 +199,7 @@ async function FixPanel({ u, back, reserveId, left, issued }: { u: Use; back: st
           <label className="span2"><FieldName req>정정 사유</FieldName><input name="fix_why" required maxLength={300} /></label>
         </fieldset>
         <div className="actions">
-          <FixSubmit form={form} now={u.amount} head={`${name}${years ? ` · 매출 연도 ${years}` : ""}`} tail={u.state === "확정" ? `계산서 합계와 ${years ? "위 연도의 " : ""}매출이 함께 바뀝니다.` : "계산서 합계가 함께 바뀝니다."} />
+          <FixSubmit form={form} now={u.amount} head={nameYears(name, years)} tail={u.state === "확정" ? `계산서 합계와 ${years ? "위 연도의 " : ""}매출이 함께 바뀝니다.` : "계산서 합계가 함께 바뀝니다."} />
           <Link className="btn" href={back}>취소</Link>
         </div>
       </ActionForm>

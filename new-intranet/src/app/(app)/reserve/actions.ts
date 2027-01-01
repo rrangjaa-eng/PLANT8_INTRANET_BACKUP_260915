@@ -156,7 +156,7 @@ export async function saveUse(fd: FormData) {
     const pro_num = kind === "사용" ? idOf(fd.get("pro_num")) || null : null;
     const basis = text(fd, "basis", 300, "근거");
     let said = "";
-    await addUse(me, reserveId, str(fd, "_ver", 40), { kind, amount, pro_num, state, basis }, async (c, id, saved) => {
+    await addUse(me, reserveId, str(fd, "_ver", 40), { kind, amount, pro_num, state, basis, done_ok: idOf(fd.get("done_ok")) }, async (c, id, saved) => {
       await audit(me, { kind: "reserve", action: "추가", num: id, pro: pro_num, title: `리저브 ${kind}`, after: { reserve_id: reserveId, kind, pro_num, amount, state: saved, basis } }, c);
       // 예전처럼 계산서 항목에 적어 둔 리저브 사용액이 남아 있으면 같은 매출이 두 번 들어간다. 같은 금액의 진짜 계산서일 수도 있어 막지 않고 알린다
       const same = kind === "사용" && pro_num && (await cutoverDone(c)) && (await sameInvoiceLine(pro_num, amount, c));
