@@ -53,7 +53,7 @@ jobs:
       - uses: google-github-actions/setup-gcloud@v2
         if: github.event_name == 'schedule'
       # 「급함」 판정은 배포 뒤처짐 경고와 같은 함수(new-intranet/src/lib/deployWindow.ts)를 그대로 돌린다
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: github.event_name == 'push'
         with:
           node-version: 22
@@ -124,7 +124,7 @@ jobs:
           fetch-depth: 0
       - name: 배포 설정 읽기(DB 이름·계정)
         run: sed -n -e 's/^DB=\([^[:space:]]*\)$/DB_NAME=\1/p' -e 's/^DB_USER=\([^[:space:]]*\)$/DB_USER=\1/p' deploy/config.env >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
