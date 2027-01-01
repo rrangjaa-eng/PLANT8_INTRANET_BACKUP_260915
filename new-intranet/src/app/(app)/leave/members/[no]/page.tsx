@@ -9,7 +9,7 @@ import { daysText, monthsAfter } from "@/lib/leaveRules";
 import { dotDate } from "@/lib/leaveText";
 import { isAdminTeam, isCeo, roleOf, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { balance, bookVer, dueOf, LEAVE_CLOSED, leaveBook, leftByEnd, listLeaves, ownShut, type LeaveBook } from "@/lib/repo/leave";
+import { balance, bookVer, dueOf, LEAVE_CLOSED, leaveBook, leftByEnd, listLeaves, needsStart, ownShut, type LeaveBook } from "@/lib/repo/leave";
 import { getMemberByNo } from "@/lib/repo/members";
 import { ActionForm } from "@/components/ActionForm";
 import { CalDialog } from "@/components/CalDialog";
@@ -40,7 +40,7 @@ async function view(me: Member, no: number, on: boolean, q: Record<string, strin
   if (!m || isCeo(m)) notFound();
   const [b, list, lead, shut] = await Promise.all([leaveBook(m.neo_id), listLeaves({ neo_id: m.neo_id }), leadNames(), ownShut(me, m.neo_id)]);
   const admin = isAdminTeam(me), today = kstTodayIso(), base = `/leave/members/${no}`, at = (memo?: string) => base + qs({ memo });
-  const s = balance(b, today), ends = leftByEnd(b, today), due = dueOf(b, today), given = b.lots.some((l) => l.kind === "부여");
+  const s = balance(b, today), ends = leftByEnd(b, today), due = dueOf(b, today), given = b.lots.some((l) => l.kind === "부여"), blank = needsStart(b), days = (n: number) => (blank ? "-" : daysText(n));
   const lot = admin ? b.lots.find((l) => memoKey("lot", l.id) === q.memo) : undefined;
   const adjust = admin && !shut && b.hire_date && (q.adjust === "추가" || q.adjust === "공제") ? q.adjust : null, win = !!lot || !!adjust || (admin && list.some((r) => memoKey("request", r.id) === q.memo));
   return (
@@ -59,21 +59,21 @@ async function view(me: Member, no: number, on: boolean, q: Record<string, strin
         <span className="stat"><span>입사일</span><b>{b.hire_date ? dotDate(b.hire_date) : "-"}</b></span>
         {b.hire_date && (
           <>
-            <span className="stat"><span>남은 연차</span><b>{daysText(s.left)}</b></span>
-            <span className="stat"><span>부여</span><b>{daysText(s.granted)}</b></span>
-            <span className="stat"><span>사용</span><b>{daysText(s.used)}</b></span>
-            <span className="stat"><span>신청 중</span><b>{daysText(s.waiting)}</b></span>
+            <span className="stat"><span>남은 연차</span><b>{blank ? "입력 전" : daysText(s.left)}</b></span>
+            <span className="stat"><span>부여</span><b>{days(s.granted)}</b></span>
+            <span className="stat"><span>사용</span><b>{days(s.used)}</b></span>
+            <span className="stat"><span>신청 중</span><b>{days(s.waiting)}</b></span>
             {ends.length > 0 && <span className="stat"><span>사용 기한</span><b>{ends.map((e) => `${dotDate(e.to)}${ends.length > 1 ? `까지 ${daysText(e.q)}` : ""}`).join(", ")}</b></span>}
           </>
         )}
       </div>
 
       {admin && !given && <HireForm m={m} b={b} shut={shut} />}
-      {admin && b.hire_date && !given && !b.start_date && <StartForm m={m} b={b} shut={shut} hire={b.hire_date} today={today} />}
+      {admin && blank && <StartForm m={m} b={b} shut={shut} hire={b.hire_date!} today={today} />}
 
       <div className="head">
         <h2>부여 내역</h2>
-        {admin && due.length > 0 && <div className="row-actions"><GiveButton m={m} due={due} ver={bookVer(b)} back={base} first={!given && !b.start_date} /></div>}
+        {admin && due.length > 0 && <div className="row-actions"><GiveButton m={m} due={due} ver={bookVer(b)} back={base} first={blank} /></div>}
       </div>
       <div className="tbl-wrap m-cards">
         <table className="cols-leavelots">

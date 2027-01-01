@@ -8,7 +8,7 @@ import { daysText, type LeaveKind } from "@/lib/leaveRules";
 import { dotDate } from "@/lib/leaveText";
 import { choiceOf, isAdminTeam, isCeo, roleOf, sameName, teamChoices, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
-import { balance, bookVer, dueOf, LEAVE_CLOSED, leaveBooks, leftByEnd, listsLeave, type LeaveBook } from "@/lib/repo/leave";
+import { balance, bookVer, dueOf, LEAVE_CLOSED, leaveBooks, leftByEnd, listsLeave, needsStart, type LeaveBook } from "@/lib/repo/leave";
 import { listMembers } from "@/lib/repo/members";
 import { Flash } from "@/components/Flash";
 import { ListCols } from "@/components/ListCols";
@@ -63,15 +63,15 @@ async function view(me: Member, order: readonly string[], on: boolean, q: Record
           </thead>
           <tbody>
             {shown.map((m) => {
-              const b = bookOf(m.neo_id), has = !!b.hire_date, page = `/leave/members/${m.neo_no}`, s = balance(b, today), ends = leftByEnd(b, today);
-              const due = b.start_date || b.lots.some((l) => l.kind === "부여") ? dueOf(b, today) : [];
+              const b = bookOf(m.neo_id), has = !!b.hire_date, blank = needsStart(b), known = has && !blank, page = `/leave/members/${m.neo_no}`, s = balance(b, today), ends = leftByEnd(b, today);
+              const due = blank ? [] : dueOf(b, today);
               return (
                 <tr key={m.neo_no}>
                   <td className="name-cell m-title">{has || !admin ? <Link href={page}>{m.neo_name}</Link> : m.neo_name}</td>
                   <td data-l="팀">{roleOf(m).team}</td>
-                  <td className="nowrap" data-l="입사일">{b.hire_date ? dotDate(b.hire_date) : admin && <Link className="btn mini" href={page} aria-label={`${m.neo_name ?? ""} 입사일 입력`}>입사일 입력</Link>}</td>
-                  {([["부여", s.granted], ["사용", s.used], ["신청 중", s.waiting]] as const).map(([k, v]) => <td key={k} className="n" data-l={k}>{has && daysText(v)}</td>)}
-                  <td className="n" data-l="남은 연차">{has && <b>{daysText(s.left)}</b>}</td>
+                  <td className="nowrap" data-l="입사일">{b.hire_date ? <>{dotDate(b.hire_date)}{blank && admin && <><br /><Link className="btn mini" href={page} aria-label={`${m.neo_name ?? ""} 남은 연차 입력`}>남은 연차 입력</Link></>}</> : admin && <Link className="btn mini" href={page} aria-label={`${m.neo_name ?? ""} 입사일 입력`}>입사일 입력</Link>}</td>
+                  {([["부여", s.granted], ["사용", s.used], ["신청 중", s.waiting]] as const).map(([k, v]) => <td key={k} className="n" data-l={k}>{known && daysText(v)}</td>)}
+                  <td className="n" data-l="남은 연차">{has && <b>{blank ? "입력 전" : daysText(s.left)}</b>}</td>
                   <td className="nowrap" data-l="사용 기한">{ends.map((e, i) => <Fragment key={e.to}>{i > 0 && <br />}{dotDate(e.to)}{ends.length > 1 && `까지 ${daysText(e.q)}`}</Fragment>)}</td>
                   {REST.map((k) => <td key={k} className="n" data-l={k === "병가" ? "병가(무급)" : k}>{daysText(restDays(b, k, year))}</td>)}
                   {admin && (

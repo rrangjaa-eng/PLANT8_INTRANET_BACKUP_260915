@@ -19,7 +19,7 @@ import {
 } from "../leavePromo";
 import { periodText } from "../leaveText";
 import type { MailResult } from "../mail";
-import { cutsOf, dueOf, LEAVE_CLOSED, leaveBook, leaveBooks, lotsOf, offDays, type LeaveBook } from "./leave";
+import { cutsOf, dueOf, LEAVE_CLOSED, leaveBook, leaveBooks, lotsOf, needsStart, offDays, type LeaveBook } from "./leave";
 
 export const PAPER_GONE = "문서가 없습니다. 화면을 새로 불러와 주세요.";
 export const PROMO_CHANGED = "그사이 보낼 직원이나 남은 연차가 바뀌었습니다. 다시 확인한 뒤 보내 주세요.";
@@ -75,7 +75,7 @@ export type PromoRow = PromoSet & {
   neo_no: number; neo_id: string; name: string; team: string; hire_date: string; window: PromoWindow;
   /** 1차: 사용하지 않은 연차, 2차: 정하지 않은 연차 */ q: number;
   /** 화면에서 본 것. 보낼 때 다르면 멈춘다 */ seen: string;
-  /** 아직 부여하지 않은 연차가 있다: 부여한 뒤에 보낸다 */ due: boolean;
+  /** 아직 부여하지 않은 연차가 있다: 부여한 뒤에 보낸다 */ due: boolean; /** 그 까닭이 시작할 때 남은 연차를 입력하지 않은 것이다 */ blank: boolean;
   /** 2차만 */ first?: FullPaper; draft?: Paper; picked: DayState[]; ready: boolean;
 };
 export const rowKey = (r: Pick<PromoRow, "neo_no" | "grp" | "expires">) => `${r.neo_no}|${r.grp}|${r.expires}`;
@@ -104,7 +104,7 @@ export async function promoBoard(c: Db = pool(), today = kstTodayIso(), only?: n
     for (const s of sets) {
       if (s.expires < today || (s.left <= 0 && !dues.some(hit(s)))) continue;
       const k = `${nameKey(m.neo_id)}|${s.grp}|${s.expires}|`, first = at.get(`${k}1`), draft = at.get(`${k}2`);
-      const base = { ...s, neo_no: m.neo_no, neo_id: m.neo_id, name: m.neo_name ?? "", team: roleOf(m as Member).team, hire_date: b.hire_date!, due };
+      const base = { ...s, neo_no: m.neo_no, neo_id: m.neo_id, name: m.neo_name ?? "", team: roleOf(m as Member).team, hire_date: b.hire_date!, due, blank: needsStart(b) };
       if (!first) { put(one, { ...base, window: firstWindow(s.grp, s.expires, off), q: s.left, seen: verJoin([String(s.left)]), picked: [], ready: !due }); continue; }
       if (draft?.sent_at) continue;
       const q = undecided(s.left, first.days), got = gotDate(first), w = secondWindow(s.grp, s.expires, got ?? first.sent_at!.slice(0, 10), off);

@@ -167,7 +167,7 @@ describe("입력 창", () => {
 describe("내년 연차", () => {
   it("신청 창은 올해와 내년을 나눠 보인다: 줄어드는 해의 것만", () => {
     const lot = (n: number, year: number, q: number) => ({ id: n, from: `${year}-01-01`, to: `${year}-12-31`, q: q * DAY, legal: true });
-    const facts = { hired: true, lots: [lot(1, 2026, 3), lot(-2027, 2027, 15)], cuts: [], taken: [], off: [] };
+    const facts = { hired: true, ready: true, lots: [lot(1, 2026, 3), lot(-2027, 2027, 15)], cuts: [], taken: [], off: [] };
     const see = (kind: LeaveKind, start: string, end: string) => {
       const p = planOf(facts, leaveInput(kind, start, end, ""), "2026-12-01");
       if (typeof p === "string") throw new Error(p);
@@ -208,5 +208,21 @@ describe("내년 연차", () => {
     await exec("DELETE FROM app_leave_day WHERE request_id = ?", [n]);
     await exec("DELETE FROM app_leave_request WHERE id = ?", [n]);
     await exec("DELETE FROM app_leave_lot WHERE id = ?", [lot]);
+  });
+});
+
+describe("남은 연차를 입력하기 전인 직원(29번)", () => {
+  it("직원별 연차에 「남은 연차 입력」 단추가 있고, 어디서나 0일이 아니라 「입력 전」이다. 입력하면 숫자로 바뀐다", async (t) => {
+    if (!up) return t.skip();
+    const line = async (me: Member) => (await show("people", me)).split("<tr").find((x) => x.includes("시험가"))!;
+    const put = (d: string | null) => exec("UPDATE app_leave_member SET start_date = ? WHERE neo_id = ?", [d, staff.neo_id]);
+    expect(await line(adm)).toMatch(/남은 연차 입력<\/a>.*<b>입력 전<\/b>/);
+    expect(await line(ceo)).not.toContain("남은 연차 입력");
+    expect([await show("mine", staff), await show("member", adm, {}, { no: String(no) })].map((s) => /남은 연차<\/span><b>([^<]*)</.exec(s)![1])).toEqual(["입력 전", "입력 전"]);
+    await put(today);
+    try {
+      expect(await line(adm)).not.toMatch(/남은 연차 입력|입력 전/);
+      expect(await show("mine", staff)).toMatch(/남은 연차<\/span><b>[\d.]+일</);
+    } finally { await put(null); }
   });
 });

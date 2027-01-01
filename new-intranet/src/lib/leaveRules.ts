@@ -204,8 +204,8 @@ export function nextGrant(hired: string, startDate: string | null, today: string
 /* ───── 신청 계산 ───── */
 
 export type LeaveInput = { kind: LeaveKind; start_date: string; end_date: string; start_time: string | null; reason: string };
-/** 계산에 쓰는 한 직원의 사실. lots 에는 내년에 부여할 것(nextGrant)도 있다. 신청 창에도 보내므로 메모·사유는 담지 않는다. off: 관리팀이 추가한 휴일 */
-export type LeaveFacts = { hired: boolean; lots: Lot[]; cuts: Use[]; taken: (Taken & { status: string })[]; off: string[] };
+/** 계산에 쓰는 한 직원의 사실. ready: 남은 연차를 아는가(입사일만 입력한 직원은 이미 쓴 일수를 모른다: repo/leave.needsStart). lots 에는 내년에 부여할 것(nextGrant)도 있다. 신청 창에도 보내므로 메모·사유는 담지 않는다. off: 관리팀이 추가한 휴일 */
+export type LeaveFacts = { hired: boolean; ready: boolean; lots: Lot[]; cuts: Use[]; taken: (Taken & { status: string })[]; off: string[] };
 /** 연차에서 나간 날(병가·경조휴가·기타휴가·재택은 아니다) */
 export const usesOf = (taken: LeaveFacts["taken"], status?: string): Use[] =>
   taken.filter((t) => LEAVE_KINDS[t.kind].group === "연차" && (!status || t.status === status)).map((t) => ({ date: t.day, q: t.q }));
@@ -237,6 +237,8 @@ const partOf = (kind: LeaveKind, start_time: string | null, u: readonly Use[], s
   days: u.map((x) => ({ day: x.date, kind, q: x.q, start_time })),
 });
 export const NO_HIRE = "입사일과 남은 연차가 아직 등록되지 않았습니다. 관리팀에 요청해 주세요.";
+/** 입사일만 입력한 직원: 모자라는지 알 수 없는 것을 「부족합니다」나 무급 병가로 답하지 않는다 */
+export const NO_START = "관리팀이 남은 연차를 입력한 뒤 신청할 수 있습니다.";
 /** 신청할 수 있는 날짜: 작년부터 내년까지 */
 export const leaveSpan = (today: string) => { const y = yearOfDate(today)!; return { min: `${y - 1}-01-01`, max: `${y + 1}-12-31` }; };
 
@@ -266,9 +268,11 @@ export function planOf(f: LeaveFacts, v: Omit<LeaveInput, "reason">, today: stri
   if (!f.hired) return NO_HIRE;
   if (v.kind === "병가") {
     const { leave, sick } = sickSplit(f.lots, [...f.cuts, ...usesOf(f.taken)], days);
+    if (sick.length && !f.ready) return NO_START;
     return plan(!leave.length ? [whole] : !sick.length ? [{ ...whole, kind: "연차", days: whole.days.map((d) => ({ ...d, kind: "연차" as const })) }] : [partOf("연차", null, leave), partOf("병가", null, sick)], true);
   }
   const lack = lackOf(f, days);
+  if (lack > 0 && !f.ready) return NO_START;
   return lack > 0 ? `${yearOfDate(v.start_date)! > yearOfDate(today)! ? "내년 " : ""}남은 연차가 ${daysText(lack)} 부족합니다.` : plan([whole], true);
 }
 /** 반반차 시작 시각. 2시간이 18시 안에 끝나게 고른다 */

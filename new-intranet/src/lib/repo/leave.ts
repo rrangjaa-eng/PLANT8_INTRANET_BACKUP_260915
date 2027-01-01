@@ -69,6 +69,8 @@ export async function leaveBooks(ids?: readonly string[], c: Db = pool()): Promi
 }
 /** 한 직원의 장부 */
 export const leaveBook = async (neoId: string, c: Db = pool()): Promise<LeaveBook> => (await leaveBooks([neoId], c))(neoId);
+/** 입사일만 입력하고 남은 연차는 아직인 직원(남은 일수 입력도 부여도 없음): 이미 쓴 일수를 몰라 0일이 아니라 「입력 전」이다. 관리팀이 입력할 직원을 셀 때도 이것으로 센다 */
+export const needsStart = (b: LeaveBook): boolean => !!b.hire_date && !b.start_date && !b.lots.some((l) => l.kind === "부여");
 const keysOf = (b: LeaveBook) => new Set(b.lots.map((l) => l.grant_key ?? ""));
 /**
  * 때가 됐는데 아직 부여하지 않은 연차. 이 메뉴에서 세기 시작한 날(기준일, 없으면 입사일을 처음 입력한 날)에 쓸 수 있던 것은 사용 기한이 지나도 센다:
@@ -84,8 +86,8 @@ const pendingOf = (b: LeaveBook, today: string): (Grant & { key: string })[] => 
  * 부여하지 않은 것을 빼면 생긴 연차가 있어도 관리팀이 누를 때까지 신청이 막히고, 병가는 그만큼 무급이 된다. 입사일만 입력한 직원(남은 일수 입력도 부여도 없음)은 이미 쓴 일수를 모르므로 내년 것만 센다
  */
 export const lotsOf = (b: LeaveBook, today: string): (Lot & { key: string | null })[] => {
-  const ready = !!b.start_date || b.lots.some((l) => l.kind === "부여"), next = b.hire_date && nextGrant(b.hire_date, b.start_date, today, keysOf(b));
-  const coming = [...(ready ? pendingOf(b, today).map((g) => ({ ...dueLot(g), key: g.key })) : []), ...(next ? [{ ...next, key: null }] : [])];
+  const next = b.hire_date && nextGrant(b.hire_date, b.start_date, today, keysOf(b));
+  const coming = [...(!needsStart(b) ? pendingOf(b, today).map((g) => ({ ...dueLot(g), key: g.key })) : []), ...(next ? [{ ...next, key: null }] : [])];
   return [...b.lots.filter((l) => l.kind !== "공제").map((l) => ({ id: l.id, key: l.grant_key, from: l.kind === "시작" && b.hire_date ? startFrom(b.hire_date, l.from_date) : l.from_date, to: l.to_date, q: l.q, legal: l.kind !== "추가" })), ...coming];
 };
 /** 관리팀이 공제한 것. 사용촉진 문서도 같은 것을 쓴다(회사 추가분부터 빠진다: leaveRules.settle) */
@@ -105,7 +107,7 @@ export function leftByEnd(b: LeaveBook, today = kstTodayIso()): { to: string; q:
 /** 신청 계산에 쓰는 사실(leaveRules.planOf). 본인의 신청 창에도 이것만 보낸다: 장부의 메모·사유는 담지 않는다 */
 export async function leaveFacts(neoId: string, c: Db = pool(), today = kstTodayIso()): Promise<LeaveFacts> {
   const b = await leaveBook(neoId, c), { min, max } = leaveSpan(today);
-  return { ...partsOf(b, today), hired: !!b.hire_date, off: [...(await offDays(min, max, c))] };
+  return { ...partsOf(b, today), hired: !!b.hire_date, ready: !needsStart(b), off: [...(await offDays(min, max, c))] };
 }
 
 export const getLeave = (id: number, c: Db = pool()) => one<LeaveRequest>(`SELECT ${REQ_COLS} FROM app_leave_request WHERE id = ?`, [id], c);

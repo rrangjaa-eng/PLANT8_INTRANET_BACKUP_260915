@@ -111,15 +111,15 @@ function Summary({ facts, today }: { facts: LeaveFacts; today: string }) {
   const b = balanceNow(facts, today), next = balanceNext(facts, today), { left } = settle(facts.lots, [...facts.cuts, ...usesOf(facts.taken)]);
   const until = new Map<string, number>();
   for (const l of facts.lots) if (l.from <= today && today <= l.to && left.get(l.id)!) until.set(l.to, (until.get(l.to) ?? 0) + left.get(l.id)!);
-  const ends = [...until].sort(([x], [y]) => x.localeCompare(y)), days = (n: number) => (facts.hired ? daysText(n) : "-");
+  const ends = [...until].sort(([x], [y]) => x.localeCompare(y)), days = (n: number) => (facts.hired && facts.ready ? daysText(n) : "-");
   return (
     <div className="stats">
-      <span className="stat"><span>남은 연차</span><b>{days(b.left)}</b></span>
+      <span className="stat"><span>남은 연차</span><b>{facts.hired && !facts.ready ? "입력 전" : days(b.left)}</b></span>
       <span className="stat"><span>부여</span><b>{days(b.granted)}</b></span>
       <span className="stat"><span>사용</span><b>{days(b.used)}</b></span>
       <span className="stat"><span>신청 중</span><b>{days(b.waiting)}</b></span>
       <span className="stat"><span>사용 기한</span><b>{ends.map(([to, n]) => (ends.length < 2 ? dotDate(to) : `${dotDate(to)}까지 ${daysText(n)}`)).join(", ") || "-"}</b></span>
-      {next.used + next.waiting > 0 && <span className="stat"><span>내년 남은 연차</span><b>{days(next.left)}</b></span>}
+      {next.used + next.waiting > 0 && <span className="stat"><span>내년 남은 연차</span><b>{daysText(next.left)}</b></span>}
     </div>
   );
 }
