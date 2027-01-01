@@ -25,6 +25,7 @@ import { dbUp } from "./dbUp";
 import { auditView, maskStoredViewNotes, VIEW_ACTION } from "@/lib/audit";
 import { ACTIONS, fieldLabel, parseDetail } from "@/lib/auditLabels";
 import { maskNumbersIn } from "@/lib/bankAccount";
+import { withoutFlash } from "@/lib/flashParams";
 import { carryBasis, carrySeen, ledgerStartYear } from "@/lib/carryRules";
 import { exec, nowKst, one, pool, rows } from "@/lib/db";
 import { invoiceItems } from "@/lib/invoices";
@@ -78,7 +79,7 @@ async function call(me: Member, action: (fd: FormData) => Promise<unknown>, f: R
   const e = await action(fd).then(() => null, (x: unknown) => x);
   if (!(e instanceof Moved)) throw e ?? new Error("화면 이동이 없다");
   const u = new URL(e.url, "http://x");
-  return { msg: u.searchParams.get("msg") ?? "", error: u.searchParams.get("error") ?? "", find: u.searchParams.get("find") };
+  return { undo: u.searchParams.get("undo"), msg: u.searchParams.get("msg") ?? "", error: u.searchParams.get("error") ?? "", find: u.searchParams.get("find") };
 }
 
 describe("금액 칸: 붙여넣은 숫자를 자르지 않는다", () => {
@@ -267,6 +268,25 @@ describe("이월 (로컬 DB)", () => {
     expect((await press(first, "carry", 2026, "")).error).not.toBe("");
     expect(await getCarry(a)).toBeUndefined();
     expect((await press(first, "carry", 2026, await basisOf(2026))).msg).toContain("2027년으로 이월했습니다");
+  });
+
+  it("이월 확정·이월 안 함은 묻지 않고 처리하고, 안내 줄에 되돌리기를 낼 프로젝트를 주소에 싣는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    for (const [act, back, from] of [["carry", "undo", 2027], ["keep", "unkeep", 2026]] as const) {
+      expect((await press(first, act, 2026)).undo).toBe(String(a));
+      // 이미 정한 것을 다시 누른 답에는 없다: 방금 한 일이 아니다
+      expect((await press(first, act, 2026)).undo).toBeNull();
+      expect((await press(first, back, from)).undo).toBeNull();
+    }
+    // 프로젝트 수정 화면에서 이월한 것에는 싣지 않는다(그 화면에 되돌리기 단추가 있다)
+    const r = await call(first, carryDecide, { pro_num: a, carry_act: "carry", from_year: 2026, back: `/projects/${a}/edit`, _carry_seen: carrySeen(await getCarry(a)) });
+    expect([r.undo, r.msg.includes("이월했습니다")]).toEqual([null, true]);
+    // 되돌리기는 저장 결과 안내의 일부라 안내와 함께 주소에서 떼어진다
+    expect(withoutFlash(`year=2026&msg=x&undo=${a}`)).toBe("year=2026");
+    const page = read("src/app/(app)/projects/carry/page.tsx");
+    expect(page).not.toContain("ConfirmButton");
+    expect(page).toMatch(/<Flash q=\{q\} act=\{/);
+    expect(page).toContain("<SteadyBody ");
   });
 
   it("네 가지 결정 모두 앞뒤 값이 남고, 이월을 되돌리며 함께 지워진 「이월 안 함」도 남는다", async (ctx) => {

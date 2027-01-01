@@ -26,6 +26,8 @@ async function decide(fd: FormData, act: string) {
     const p = await projectFor(me, num(fd, "pro_num"));
     const back = backOf(fd, `/projects/${p.pro_num}/edit`);
     // 읽기·판단·쓰기·변경 기록을 한 트랜잭션에서 한다(withCarry). 옮겨 가기(redirect)는 끝난 뒤에
+    /** 방금 정한 것(이월 확정·이월 안 함). 이미 정해져 있던 것을 다시 누른 답이면 false */
+    let decided = false;
     const said = await withCarry(p.pro_num, async (c, now) => {
       const name = now.project_name ?? "";
       const cur = now.carry;
@@ -75,6 +77,7 @@ async function decide(fd: FormData, act: string) {
         await sameBasis(nowYear);
         await setCarry(p.pro_num, nowYear + 1, me, c);
         await log(`${nowYear}년에서 ${nowYear + 1}년으로 이월 확정`);
+        decided = true;
         return `${nowYear + 1}년으로 이월했습니다. 이제 ${nowYear + 1}년 프로젝트 목록과 합계에 표시됩니다. (${name})`;
       }
       if (act === "undo") {
@@ -94,6 +97,7 @@ async function decide(fd: FormData, act: string) {
         await sameBasis(nowYear);
         await setKept(p.pro_num, nowYear, me, c);
         await log(`이월 후보 확인: 이월 안 함(${nowYear}년 매출)`);
+        decided = true;
         return `${nowYear}년 매출로 유지합니다. (${name})`;
       }
       if (act === "unkeep") {
@@ -105,6 +109,7 @@ async function decide(fd: FormData, act: string) {
       }
       throw new FormError("알 수 없는 동작입니다.");
     });
-    redirect(withMsg(back, said));
+    // 이월 후보 화면은 묻지 않고 처리하므로 안내 줄에 「되돌리기」를 낸다(projects/carry/page.tsx). 안내 칸은 결과 뒤에 붙인다(withMsg)
+    redirect(withMsg(back, said) + (decided && back.startsWith("/projects/carry") ? `&undo=${p.pro_num}` : ""));
   }, "/projects/carry");
 }

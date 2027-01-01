@@ -17,6 +17,27 @@ import { mount } from "./runHooks";
 
 const src = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 
+describe("되돌리기가 붙은 안내", () => {
+  it("누를 단추가 있으면 스스로 사라지지 않는다", () => {
+    expect(src("src/components/DoneNote.tsx")).toContain('life === "on" && !act ? text : ""');
+  });
+});
+
+describe("줄이 바뀐 직후의 누름", () => {
+  it("잠깐 받지 않는다: 빠른 두 번째 누름이 올라온 다음 줄을 정하지 않게", async () => {
+    vi.useFakeTimers();
+    const { SteadyBody, HOLD_MS } = await import("@/components/SteadyBody");
+    const m = mount(SteadyBody, { sig: "1,2", children: null } as never);
+    const press = () => { const e = { preventDefault: vi.fn(), stopPropagation: vi.fn() }; (m.part("tbody")!.props.onClickCapture as (e: unknown) => void)(e); return e.preventDefault.mock.calls.length > 0; };
+    expect(press()).toBe(false); // 처음 연 화면은 바로 누를 수 있다
+    m.update({ sig: "2", children: null } as never);
+    expect(press()).toBe(true);
+    vi.advanceTimersByTime(HOLD_MS + 1);
+    expect(press()).toBe(false);
+    vi.useRealTimers();
+  });
+});
+
 describe("얼마나 보일까", () => {
   it("짧은 안내는 6초, 긴 안내는 더 오래 보인다", () => {
     expect(noticeMs("저장했습니다.")).toBe(6000);

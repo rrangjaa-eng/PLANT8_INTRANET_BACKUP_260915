@@ -116,7 +116,7 @@ export async function listCarry(year: number): Promise<CarryRow[]> {
 
 export type CarryState = "wait" | "carried" | "kept";
 /** 이월 후보 화면의 한 줄: 저장된 프로젝트와, 그 해 기준으로 계산한 계산서 금액·상태 */
-export type CarryItem = { r: CarryRow; state: CarryState; total: number; expect: number; left: number; reason: string; advance: number; basis: string; eventYear: number | null };
+export type CarryItem = { r: CarryRow; state: CarryState; total: number; expect: number; left: number; reason: string; advance: number; basis: string };
 
 /** 그 해(year)의 이월 후보와 이미 정한 것. 화면의 표와 「처음 여는 해」(carryStartYear)가 같은 판단을 쓴다 */
 export async function carryItems(year: number): Promise<CarryItem[]> {
@@ -129,7 +129,7 @@ export async function carryItems(year: number): Promise<CarryItem[]> {
     const state: CarryState = r.to_year !== null && r.to_year > year ? "carried" : r.kept_year === year ? "kept" : "wait";
     // 보이는 글과 정렬이 같은 값을 쓴다
     const reason = gap.reason || (state === "kept" ? "" : "관리팀이 직접 이월");
-    return { r, state, total: gap.issued, expect, left: gap.left, reason, basis: carryBasis(expect, inv, year, eventYear, reserve), eventYear, advance: advanceOf(inv, year + 1, eventYear) };
+    return { r, state, total: gap.issued, expect, left: gap.left, reason, basis: carryBasis(expect, inv, year, eventYear, reserve), advance: advanceOf(inv, year + 1, eventYear) };
   })
     // 이미 정한 것(이월 확정·이월 안 함)은 계산서를 모두 발행한 뒤에도 남긴다: 빠지면 「미확인으로 되돌리기」를 누를 곳이 없다
     .filter((x) => x.state !== "wait" || x.left > 0);

@@ -4,14 +4,13 @@ import { requireAdminTeam } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { won, cases } from "@/lib/money";
 import { eventDateOf, kstYear, projectDateLines, showDate, yearInRange } from "@/lib/dates";
-import { CARRY_FROM, carryAllowed, carrySeen, carryUndoTo } from "@/lib/carryRules";
+import { CARRY_FROM, carryAllowed, carrySeen } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
 import { carriedBy, carryItems, carryStartYear, type CarryItem, type CarryRow, type CarryState } from "@/lib/repo/carry";
 import { projectYears } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
-import { ConfirmButton } from "@/components/Confirm";
+import { SteadyBody } from "@/components/SteadyBody";
 import { carryDecide } from "../carryActions";
-import { josa } from "@/lib/josa";
 import { ActionForm } from "@/components/ActionForm";
 import { SortTh, type SortCtx } from "@/components/SortTh";
 import { looseHas, parseSort, sortList, sortParams, type SortValue } from "@/lib/sort";
@@ -63,7 +62,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
   const sc: SortCtx = { base: "/projects/carry", params, sort };
   const sumOf = (s: CarryState) => all.filter((x) => x.state === s).reduce((a, x) => a + x.advance, 0);
   const back = "/projects/carry" + qs(params);
-  const act = (x: (typeof all)[number], a: string, label: string, message: string, cls = "btn mini", from = year, off = false) => (
+  const act = (x: (typeof all)[number], a: string, label: string, cls = "btn mini", from = year, off = false, name = label) => (
     // 지문: 이 화면이 보여 준 결정. 그사이 다른 사람이 정했으면 저장이 멈춘다(carryActions)
     <ActionForm action={carryDecide}>
       <input type="hidden" name="pro_num" value={x.r.pro_num} />
@@ -72,21 +71,20 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
       <input type="hidden" name="_carry_seen" value={carrySeen(x.r)} />
       {(a === "carry" || a === "keep") && <input type="hidden" name="_basis" value={x.basis} />}
       <input type="hidden" name="back" value={back} />
-      <ConfirmButton message={message} className={cls} ariaLabel={`${shownName(x.r.project_name)} ${label}`} off={off}>{label}</ConfirmButton>
+      <button type="submit" className={cls} aria-label={`${shownName(x.r.project_name)} ${name}`} disabled={off}>{label}</button>
     </ActionForm>
   );
 
-  /** 「이월 되돌리기」: 두 해 넘긴 프로젝트는 한 해만 되돌아간다(carryUndoTo). 어느 해로 가는지 묻기 전에 알린다 */
-  const undo = (x: Row) => {
-    const to = Number(x.r.to_year);
-    const prev = carryUndoTo(to, x.eventYear) ?? x.eventYear;
-    return act(x, "undo", "이월 되돌리기", `「${x.rest}」의 이월을 되돌리시겠습니까?\n${to}년 목록과 합계에서 제외되고 ${prev ? `${prev}년` : "행사한 해"} 프로젝트 목록과 합계로 돌아갑니다.`, "btn mini", to, x.r.kept_year === to);
-  };
+  /** 「이월 되돌리기」: 두 해 넘긴 프로젝트는 한 해만 되돌아간다(carryUndoTo). 어느 해로 갔는지는 처리한 뒤 안내가 알린다 */
+  const undo = (x: Row, label = "이월 되돌리기") => act(x, "undo", label, "btn mini", Number(x.r.to_year), x.r.kept_year === x.r.to_year, "이월 되돌리기");
+  const unkeep = (x: Row, label = "미확인으로 되돌리기") => act(x, "unkeep", label, "btn mini", year, false, "미확인으로 되돌리기");
+  /** 방금 정한 프로젝트(carryActions): 묻지 않고 처리했으므로 안내 줄에서 바로 되돌릴 수 있게. 지금 상태를 보고 낸다 */
+  const just = q.msg ? all.find((x) => String(x.r.pro_num) === q.undo) : undefined;
 
   return (
     <div className="m-page">
       <div className="head"><h1>이월 후보 <small className="muted">관리팀에만 표시</small></h1></div>
-      <Flash q={q} />
+      <Flash q={q} act={just?.state === "carried" ? undo(just, "되돌리기") : just?.state === "kept" ? unkeep(just, "되돌리기") : undefined} />
       <FilterFold on={!!search || view !== "wait"}>
       <form className="panel filters one" method="get">
         <label>연도
@@ -114,7 +112,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
             </tr>
             <tr><SortTh k="issued" ctx={sc} className="n"><span className="sr grp-of">계산서 </span>발행</SortTh><SortTh k="left" ctx={sc} className="n">미발행 잔액</SortTh></tr>
           </thead>
-          <tbody>
+          <SteadyBody sig={list.map((x) => `${x.r.pro_num}${x.state}`).join()}>
             {list.map((x) => (
               <tr key={x.r.pro_num} className={x.state === "wait" ? undefined : "done"}>
                 <td className="nowrap code m-no">{x.code || "-"}</td>
@@ -128,8 +126,8 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
                 <td className="row-actions m-acts">
                   {x.state === "wait" && (
                     <>
-                      {canCarry && act(x, "carry", "이월 확정", `「${x.rest}」${josa(String(x.rest), "을를")} ${year + 1}년으로 이월하시겠습니까?\n${year + 1}년 프로젝트 목록과 합계로 옮겨집니다.`, "btn mini primary")}
-                      {act(x, "keep", "이월 안 함", `「${x.rest}」${josa(String(x.rest), "을를")} 이월하지 않고 ${year}년 매출로 유지하시겠습니까?`)}
+                      {canCarry && act(x, "carry", "이월 확정", "btn mini primary")}
+                      {act(x, "keep", "이월 안 함")}
                     </>
                   )}
                   {x.state === "carried" && (
@@ -143,14 +141,14 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
                   {x.state === "kept" && (
                     <>
                       <span className="chip no">이월 안 함</span>
-                      {act(x, "unkeep", "미확인으로 되돌리기", `「${x.rest}」${josa(String(x.rest), "을를")} 미확인으로 되돌리시겠습니까?`)}
+                      {unkeep(x)}
                     </>
                   )}
                 </td>
               </tr>
             ))}
             {!list.length && <tr><td colSpan={9} className="c muted m-full">{search ? `「${search}」에 맞는 프로젝트가 없습니다. 「초기화」를 눌러 검색 조건을 해제해 보세요.` : view === "all" ? `${year}년에는 이월 후보가 없습니다.` : `${year}년에 「${STATES.find((s) => s.v === view)?.label}」 상태인 프로젝트가 없습니다. 상태를 「전체」로 바꿔 보세요.`}</td></tr>}
-          </tbody>
+          </SteadyBody>
         </table>
       </div>
       <p className="muted">{year}년 말 선수금 합계: 이월 확정 {won(sumOf("carried"))}원 · 미확인 후보를 모두 이월하면 {won(sumOf("carried") + sumOf("wait"))}원</p>

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { REOPEN_NOTE } from "@/lib/rules";
 import { DoneNote } from "./DoneNote";
 import { FlashUrl } from "./FlashUrl";
@@ -9,13 +10,13 @@ import { StayNote } from "./StayNote";
  * 팀장 승인을 풀었다는 말은 다음 일을 시작해도, 시간이 지나도 치우지 않는다: 떼어서 닫을 때까지 남긴다(StayNote).
  * 안내가 보이면 주소창의 문구는 FlashUrl 이 뗀다.
  */
-export function Flash({ q }: { q: Record<string, string> }) {
+export function Flash({ q, act }: { q: Record<string, string>; /** 방금 한 일을 되돌리는 등, 완료 안내 줄에 함께 낼 단추 */ act?: ReactNode }) {
   const reopened = !!q.msg?.includes(REOPEN_NOTE);
   const msg = reopened ? q.msg.replace(REOPEN_NOTE, "") : q.msg;
   return (
     <>
       <StayNote text={reopened ? REOPEN_NOTE.trim() : ""} />
-      <DoneNote text={msg ?? ""} failed={!!q.error} />
+      <DoneNote text={msg ?? ""} failed={!!q.error} act={act} />
       {q.error && <div className="flash error" role="alert" data-flash="error">{q.error}</div>}
       {(q.msg || q.error) && <FlashUrl />}
     </>
