@@ -1,4 +1,4 @@
-/** 프로젝트 양식: 고른 클라이언트의 지난 담당자·장소 추천(A-24). 로컬 DB에 닿지 않으면 건너뛴다 */
+/** 프로젝트 양식: 고른 클라이언트의 지난 담당자·장소 추천. 로컬 DB에 닿지 않으면 건너뛴다 */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { dbUp } from "./dbUp";
 import { exec, pool } from "@/lib/db";

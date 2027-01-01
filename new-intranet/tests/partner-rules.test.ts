@@ -51,7 +51,7 @@ describe("나눠 둔 계좌(app_partner_account)", () => {
   });
 });
 
-describe("비슷한 곳 보이기(D-05)", () => {
+describe("비슷한 곳 보이기", () => {
   const hits = Array.from({ length: 13 }, (_, i) => ({ num: i + 1, name: i === 12 ? "(주) 가나기획" : `가나기획${i}` }));
   it("열 곳까지 먼저 보이고 나머지를 따로 준다. 이름이 사실상 같은 곳이 맨 앞이다", () => {
     const v = similarView(hits, "가나기획", "업체");

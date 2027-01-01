@@ -123,7 +123,7 @@ describe("업체 저장 (로컬 DB)", () => {
   });
 });
 
-describe("저장된 값을 화면 말로 (D-10)", () => {
+describe("저장된 값을 화면 말로", () => {
   it("직원을 차단한 기록은 「로그인: 허용 → 차단」, 카드 사용 중지는 「사용 여부: 사용 중 → 사용 중지」", () => {
     const show = (kind: string, changes: Record<string, [string, string]>) =>
       Object.entries(parseDetail(shownDetail(JSON.stringify({ changes }))).changes!).map(([k, [a, b]]) => `${fieldLabel(kind, k)}: ${a} → ${b}`);
@@ -142,7 +142,7 @@ describe("저장된 값을 화면 말로 (D-10)", () => {
   });
 });
 
-describe("묻는 글과 저장 단추 이름 (B-19·D-21)", () => {
+describe("묻는 글과 저장 단추 이름", () => {
   it("승인요청 취소는 「…페이먼트의 승인요청을 취소하시겠습니까?」", () => {
     expect(payAsk("홍사회(MC)", "1,207,410", PAYMENT_ACTION_LABEL.requestCancel)).toBe("홍사회(MC) 1,207,410원 페이먼트의 승인요청을 취소하시겠습니까?");
     expect(payAsk("예시무대", "1,000", PAYMENT_ACTION_LABEL.leaderApprove)).toBe("예시무대 1,000원 페이먼트를 팀장 승인 하시겠습니까?");

@@ -1,4 +1,4 @@
-/** 주소의 안내 글(msg·error)은 서버가 만든 것만 보인다: 누가 /login?error=아무 글 을 보내도 우리 화면에 그 글이 나오지 않는다(E-04) */
+/** 주소의 안내 글(msg·error)은 서버가 만든 것만 보인다: 누가 /login?error=아무 글 을 보내도 우리 화면에 그 글이 나오지 않는다 */
 import fs from "node:fs";
 import path from "node:path";
 import { createHmac } from "node:crypto";

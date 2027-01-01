@@ -68,7 +68,7 @@ describe("찾기 결과 (로컬 DB)", () => {
     expect(r.cards.list.length).toBe(SEARCH_EACH);
     expect(JSON.stringify(r.partners.list)).not.toContain("110-000"); // 업체 결과에 계좌를 싣지 않는다
   });
-  it("프로젝트: 클라이언트 담당자·PO 번호·장소로도, 낱말 차례가 달라도 찾는다. 「모두 보기」로 연 목록도 같다(D-01)", async (ctx) => {
+  it("프로젝트: 클라이언트 담당자·PO 번호·장소로도, 낱말 차례가 달라도 찾는다. 「모두 보기」로 연 목록도 같다", async (ctx) => {
     if (!up) return ctx.skip();
     const ids: number[] = [];
     for (const [i, name] of ["신차 발표회", "정기 모임"].entries()) ids.push((await exec(

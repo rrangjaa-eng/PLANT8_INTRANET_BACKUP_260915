@@ -1,4 +1,4 @@
-/** 직원의 브라우저에서 깨진 화면의 기록(E-05): 오류 종류만 한 줄, 값·검색어·누구인지는 없고, 넘치지 않고, 경보 메일이 늘지 않는다 */
+/** 직원의 브라우저에서 깨진 화면의 기록: 오류 종류만 한 줄, 값·검색어·누구인지는 없고, 넘치지 않고, 경보 메일이 늘지 않는다 */
 import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { browserErrorBody, clearBrowserErrors, takeBrowserError } from "@/lib/browserError";
