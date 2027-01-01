@@ -30,7 +30,7 @@ export const ACTIONS = ["추가", "수정", "삭제", "복사", "승인요청", 
 const COMMON: Record<string, string> = {
   num: "번호", pro_num: "프로젝트 번호", writeid: "등록자 아이디", writeID: "등록자 아이디", writer: "등록자",
   cate1_num: "대분류 번호", cate1_name: "대분류", cate1_align: "대분류 순서", cate2_num: "소분류 번호", cate2_name: "소분류", cate2_align: "소분류 순서",
-  card_num: "카드번호", card_name: "카드명", neo_team: "국", neo_subteam: "팀", app_date: "등록 시각", stopped: "사용 중지(1)/사용 중(0)",
+  card_num: "카드번호", card_name: "카드명", neo_team: "국", neo_subteam: "팀", app_date: "등록 시각", stopped: "사용 여부",
 };
 
 const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
@@ -61,12 +61,11 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
     card_gbn: "카드", gubun: "구분", event_num: "프로젝트 번호", event_tit: "행사명", event_date: "행사일",
     used_name: "사용자", used_date: "사용일", used_reason: "업체", used_remark: "사용 내용", used_money: "금액", used_use: "용도", sep_date: "정산일",
   },
-  cardMaster: { stopped: "사용 중지" },
   client: { partner_name: "클라이언트 이름", partner_id: "클라이언트 코드" },
-  partner: { company: "업체명", contact_name: "담당자", contact_phone: "전화", contact_hphone: "휴대전화", account_number: "계좌", bank: "은행", account_no: "계좌번호", holder: "예금주", biz_no: "사업자등록번호", no_biz: "사업자 아님", stopped: "사용 중지" },
+  partner: { company: "업체명", contact_name: "담당자", contact_phone: "전화", contact_hphone: "휴대전화", account_number: "계좌", bank: "은행", account_no: "계좌번호", holder: "예금주", biz_no: "사업자등록번호", no_biz: "사업자 아님" },
   member: {
     neo_no: "직원 번호", neo_id: "아이디", neo_name: "이름", neo_mail: "메일", neo_group: "그룹", neo_position: "직위",
-    neo_auth: "로그인 허용(1)/차단(0)", neo_manager: "결재 역할", enter_date: "마지막 로그인",
+    neo_auth: "로그인", neo_manager: "결재 역할", enter_date: "마지막 로그인",
   },
   setting: {
     yearFrom: "연도 칸 첫 해", yearTo: "연도 칸 마지막 해",
@@ -90,7 +89,7 @@ const BY_KIND: Partial<Record<AuditKind, Record<string, string>>> = {
   calendar: {
     kind: "종류", title: "제목", start_date: "시작일", end_date: "종료일", start_time: "시작 시간", end_time: "종료 시간", team: "팀", pro_num: "관련 행사 번호", project: "관련 행사", members: "참여 직원", memo: "메모", by_name: "등록자",
   },
-  category: { cate_num: "대분류 번호", cate_title: "대분류 이름", NUM: "번호", CATE_NUM: "대분류 번호", CATE_TIT: "대분류", SUBCATE_TIT: "소분류 이름", SUBCATE_ALIGN: "순서", CATE_DIVISION: "구분", stopped: "사용 중지" },
+  category: { cate_num: "대분류 번호", cate_title: "대분류 이름", NUM: "번호", CATE_NUM: "대분류 번호", CATE_TIT: "대분류", SUBCATE_TIT: "소분류 이름", SUBCATE_ALIGN: "순서", CATE_DIVISION: "구분" },
 };
 
 /**
@@ -108,6 +107,24 @@ export const isTrialRecord = (at: string, cut: { status: string; finished_at: st
   cut?.status === "done" && !!cut.finished_at && at < cut.finished_at;
 
 export const fieldLabel = (kind: string, key: string): string => BY_KIND[kind as AuditKind]?.[key] ?? COMMON[key] ?? key;
+
+const YES = { Y: "예", N: "아니요", 1: "예", 0: "아니요" }, OK = { Y: "승인", N: "승인 안 됨" };
+/** 저장된 값 → 화면에서 고르던 말. 표에 없는 값(옛 자료)은 저장된 그대로 보인다 */
+const VALUE: Record<string, Record<string, string>> = {
+  stopped: { 0: "사용 중", 1: "사용 중지" }, neo_auth: { 1: "허용", 0: "차단" }, no_biz: YES, common_project: { common: "예", team: "아니요" }, pay_send: YES, pay_success: YES,
+  po_gbn: { Y: "있음", N: "없음" }, confirm_manager: { Y: "요청함", N: "요청 안 함" }, confirm_kuckjang: OK, confirm_admin: OK, confirm_ceo: OK,
+  REQ_MANAGER: OK, REQ_KUKJANG: OK, REQ_BONBU: OK, REQ_ADMIN: OK, REQ_CEO: OK, PAY_STATUS: { Y: "승인요청", R: "반려", N: "승인요청 안 함" },
+};
+/** 변경 기록에 보일 값. 저장된 값은 그대로 두고 읽을 때만 바꾸므로 이미 쌓인 기록도 함께 바뀌어 보인다 */
+export const valueLabel = (key: string, v: string): string => VALUE[key]?.[v.trim()] ?? v;
+/** 기록 한 줄(detail)의 값을 모두 화면 말로(audit.listAudit). 되살리기·이월처럼 저장된 값이 필요한 곳은 이것을 거치지 않는다 */
+export function shownDetail(detail: string | null): string | null {
+  const { changes, values, ...rest } = parseDetail(detail);
+  if (typeof changes !== "object" && typeof values !== "object") return detail;
+  const each = <T, R>(o: Record<string, T>, f: (k: string, v: T) => R) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(k, v)]));
+  const say = (k: string, v: unknown) => (typeof v === "string" ? valueLabel(k, v) : v);
+  return JSON.stringify({ ...rest, ...(changes && { changes: each(changes, (k, v) => v.map((x) => say(k, x))) }), ...(values && { values: each(values, say) }) });
+}
 
 /**
  * 종류를 모를 때(저장 실패 안내 lib/action.dbMessage)의 칸 화면 이름: 공통 이름, 없으면 종류마다 처음 찾은 이름.
