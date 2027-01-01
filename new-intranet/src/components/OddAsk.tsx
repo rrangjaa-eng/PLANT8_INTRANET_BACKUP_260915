@@ -29,7 +29,7 @@ export function OddAsk({ asks }: { asks: (form: HTMLFormElement) => readonly str
   const ok = useRef<HTMLInputElement>(null), now = useRef(asks);
   const { ask, dialog } = useOddAsk();
   const open = useRef(ask);
-  useEffect(() => { now.current = asks; open.current = ask; });
+  useEffect(() => { now.current = asks; open.current = ask; }, [asks, ask]);
   useEffect(() => {
     const form = ok.current?.form;
     if (!form) return;

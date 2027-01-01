@@ -91,7 +91,7 @@ export function InvoiceRows({ rows, advance = [], amountOnly = false, cut, moveH
     const free = list.findIndex((r) => !r.money.trim() && !r.date && !keptRaw(r)), at = free < 0 ? list.length : free;
     dateAt.current = at;
     setList((l) => (free < 0 ? [...l, { ...EMPTY, money: won(left) }] : l.map((r, k) => (k === at ? { ...r, money: won(left) } : r))));
-  }]]));
+  }]]), [list, rows]);
   useEffect(() => {
     if (dateAt.current === null) return;
     (box.current as HTMLElement | null)?.querySelectorAll<HTMLInputElement>('[name="invoice_date"]')[dateAt.current]?.focus();
