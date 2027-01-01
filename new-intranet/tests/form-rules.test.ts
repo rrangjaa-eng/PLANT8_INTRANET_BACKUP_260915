@@ -132,7 +132,7 @@ describe("함께 정하는 칸", () => {
     const set = (f: string, n: string) => tags("(?:input|select)").concat(tags("DateInput")).find((t) => t.file.endsWith(f) && attr(t, "name") === n)?.open.match(/data-together="(\w+)"/)?.[1];
     // 행사 시작·종료일은 두 칸을 한 값으로 쥔다(ProjectPairs.EventDates: 겹치면 묶음째 알린다)
     const pairs = src("src/components/ProjectPairs.tsx"), ev = pairs.slice(pairs.indexOf("function EventDates("), pairs.indexOf("function ClientFields("));
-    expect(ev).toMatch(/useKeptValue<DatePair>\(\{ key: "dates"/);
+    expect(ev).toMatch(/useKeptValue<Dates>\(\{ key: "dates"/);
     for (const k of ["start", "end"]) expect(ev, k).toMatch(new RegExp(`name="${k}_date" value=\\{val\\.${k}\\}`));
     expect(src("src/app/(app)/projects/ProjectForm.tsx")).toContain("<EventDates ");
     for (const n of ["yearFrom", "yearTo"]) expect(set("settings/page.tsx", n), n).toBe("years");
@@ -219,6 +219,7 @@ describe("답을 못 받은 등록을 되채우는 폼 (삼-03)", () => {
     expect(files.filter((f) => /\buseKeepGroup\(\{/.test(tsx.get(f)!)).sort()).toEqual([
       "src/app/(app)/cards/CardItems.tsx", // 새로 쓸 때 줄을 늘 통째로 되돌린다
       "src/app/(app)/cards/CardPick.tsx", // 새로 쓸 때 고른 카드(지난번 카드 포함)를 늘 되돌린다
+      "src/app/(app)/inbox/EndNextDay.tsx", // 칸이 아니라 「이 화면이 채운 종료일」 표시라 비교할 저장된 값이 없고 늘 되돌린다
       "src/app/(app)/leave/PlanRows.tsx", // 줄 수만 맡는다
       "src/components/LineCells.tsx", // 저장된 줄 고치기: 등록이 아니다
       "src/components/NewLineRows.tsx", // 새 줄은 줄마다 제 표가 있고, 비어 있는 채로 선다

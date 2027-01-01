@@ -20,7 +20,7 @@ import type { Db } from "@/lib/db";
 import { sendTestMail, smtpConfig } from "@/lib/mail";
 import { closeBlock } from "@/lib/reserveRules";
 import { ledgerTotals } from "@/lib/repo/reserve";
-import { leaveCloseBlock, startCounting } from "@/lib/repo/leave";
+import { leaveCloseBlock, openedBefore, startCounting } from "@/lib/repo/leave";
 import { logoFrom, storeLogo } from "@/lib/repo/logo";
 import { STALE_LOGO } from "@/lib/ver";
 
@@ -270,13 +270,14 @@ export async function leaveMenuAction(fd: FormData) {
     const me = await requireAdminTeam();
     await inSection("leave", async () => {
       const on = fd.get("on") === "Y";
+      let again = false;
       const changed = await saveSettings({ leaveOn: on }, me, async (c) => {
         await holdMenuSwitch("leave", c);
-        if (on) return void (await startCounting(c));
+        if (on) { again = await openedBefore(c); return void (await startCounting(c)); }
         const why = await leaveCloseBlock(c);
         if (why) throw new FormError(why);
       }, null);
-      redirect(to("leave", !changed.length ? (on ? "이미 열려 있습니다." : "이미 닫혀 있습니다.") : on ? "연차 메뉴를 열었습니다." : "연차 메뉴를 닫았습니다. 입력한 내역은 그대로 유지됩니다."));
+      redirect(to("leave", !changed.length ? (on ? "이미 열려 있습니다." : "이미 닫혀 있습니다.") : on ? `연차 메뉴를 열었습니다.${again ? " 닫혀 있던 동안 사용한 연차는 지난 날짜로 신청하거나 공제로 입력합니다." : ""}` : "연차 메뉴를 닫았습니다. 입력한 내역은 그대로 유지됩니다."));
     });
   }, "/settings");
 }

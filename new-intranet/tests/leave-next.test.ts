@@ -31,7 +31,7 @@ import { leaveSigns } from "@/lib/leaveSheet";
 import { newOnceToken } from "@/lib/onceToken";
 import { listCalendar } from "@/lib/repo/calendar";
 import {
-  adjustLeave, approveLeave, balance, balanceNextYear, bookVer, cancelLeave, dueOf, futureLeaves, getLeave, GRANT_STALE, grantLeave, HIRE_STALE, hireEffect, LEAVE_GONE, leaveBook, leaveVer, listLeaves, listsLeave, myTurn, OWN_LEAVE, planLeave,
+  adjustLeave, approveLeave, balance, balanceNextYear, bookVer, cancelLeave, dueOf, futureLeaves, getLeave, GRANT_STALE, grantLeave, HIRE_STALE, hireEffect, LEAVE_GONE, leaveBook, leaveVer, listLeaves, listsLeave, myTurn, needsStart, OWN_LEAVE, planLeave,
   rejectLeave, requestLeave, seesLeave, startLeave,
   lotsOf,
 } from "@/lib/repo/leave";
@@ -329,6 +329,32 @@ describe("부여와 시작 입력", () => {
       expect((await book()).lots[0].id).toBe(lot.id);
       expect((await logs()).at(-1)!.detail).toMatch(new RegExp(`"grants":\\["정기 부여 ${q0}일[^"]*","정기 부여 ${q1}일`));
       expect(dueOf(await book())).toEqual([]);
+    });
+    it("세기 시작하기 전부터 다니던 직원으로 바뀌면 「입력 전」이 되고, 남은 일수를 입력하면 이미 쓴 날이 두 번 빠지지 않는다", async () => {
+      await set(`${y}-02-01`);
+      await exec("UPDATE app_leave_member SET first_on = ? WHERE neo_id = ?", [`${y}-02-05`, staff.neo_id]);
+      await grantLeave(adm, staff.neo_id, dueOf(await book()).map((g) => g.key), none);
+      expect(await given()).toHaveLength(4);
+      const past = workDays(addDaysIso(today, -10), addDaysIso(today, -1))[0];
+      await ask(staff, input("연차", past)); await ask(staff, input("연차", days[0]));
+      const e = await look(hire);
+      expect(e.text).toContain("남은 연차: 2일 → 입력 전");
+      await set(hire, e.key);
+      expect([needsStart(await book()), await given()]).toEqual([true, []]);
+      const fill = async (left: number) => startLeave(adm, staff.neo_id, { hire_date: hire, start_date: today, lefts: [{ to: `${y}-12-31`, q: left }] }, bookVer(await book()), none);
+      await expect(fill(DAY / 2)).rejects.toThrow("입력한 남은 일수보다 많습니다");
+      await fill(7 * DAY);
+      // 기준일 전에 쓴 하루는 입력한 7일에서 이미 빠져 있고, 기준일 뒤에 쉴 하루만 빠진다
+      const s = balance(await book());
+      expect([needsStart(await book()), s.granted / DAY, s.waiting / DAY, s.left / DAY]).toEqual([false, 8, 2, 6]);
+    });
+    it("첫해 매월분을 일부 부여한 「입력 전」 직원도 남은 일수를 입력한다: 기준일까지의 부여는 입력한 일수가 대신한다", async () => {
+      await set(`${y}-01-04`);
+      await exec("UPDATE app_leave_member SET first_on = ? WHERE neo_id = ?", [`${y}-04-20`, staff.neo_id]);
+      await grantLeave(adm, staff.neo_id, dueOf(await book()).map((g) => g.key).filter((k) => k === "M4"), none);
+      expect(needsStart(await book())).toBe(true);
+      await startLeave(adm, staff.neo_id, { hire_date: `${y}-01-04`, start_date: today, lefts: [{ to: `${y + 1}-01-03`, q: 3 * DAY }] }, bookVer(await book()), none);
+      expect([await given(), balance(await book()).left / DAY, dueOf(await book())]).toEqual([[], 3, []]);
     });
     it("확인하는 사이 부여나 신청이 바뀌었으면 저장하지 않는다", async () => {
       await open();

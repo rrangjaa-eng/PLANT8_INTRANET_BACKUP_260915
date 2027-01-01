@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 vi.mock("react", async (real) => ({ ...(await real<typeof import("react")>()), ...(await import("./runHooks")).hooks }));
 import { EndNextDay } from "@/app/(app)/inbox/EndNextDay";
 import { REFILLED } from "@/components/ActionForm";
+import { groupsOf, keptOf } from "@/components/keepGroup";
 import { mount } from "./runHooks";
 
 beforeEach(() => { vi.stubGlobal("window", new EventTarget()); });
@@ -14,7 +15,7 @@ function page(v: Partial<Record<string, string>> = {}) {
   form.elements = { namedItem: (k: string) => cells[k] };
   mount(EndNextDay, {}, { closest: () => form });
   const refill = (o: Record<string, string>) => { for (const [k, x] of Object.entries(o)) cells[k].value = x; window.dispatchEvent(new CustomEvent(REFILLED, { detail: form })); };
-  return { heard, refill, end: () => cells.end_date.value, type: (k: string, x: string) => { cells[k].value = x; send(k, "input"); }, leave: (k: string) => send(k, "focusout") };
+  return { form, heard, refill, end: () => cells.end_date.value, type: (k: string, x: string) => { cells[k].value = x; send(k, "input"); }, leave: (k: string) => send(k, "focusout") };
 }
 const night = { kind: "일정", start_date: "2027-01-20", start_time: "22:00" };
 
@@ -59,6 +60,25 @@ it("저장이 거절돼 되채운 뒤에도 채웠던 종료일은 따라온다"
   p.refill({ ...night, end_time: "02:00", end_date: "2027-01-21" });
   p.type("start_date", "2027-01-10");
   expect(p.end()).toBe("2027-01-11");
+});
+it("시작일을 지우고 다시 입력해도 저장해 둔 밤샘의 종료일이 따라온다", () => {
+  const p = page({ ...night, start_date: "2027-01-31", end_time: "02:00", end_date: "2027-02-01" });
+  p.type("start_date", "");
+  expect(p.end()).toBe("2027-02-01");
+  p.type("start_date", "2027-01-10");
+  expect(p.end()).toBe("2027-01-11");
+  p.type("end_time", ""); p.type("end_time", "03:00"); p.type("start_date", "2027-01-15");
+  expect(p.end()).toBe("2027-01-16");
+});
+it("이 화면이 채운 종료일은 저장이 거절돼 창이 새로 서도, 밤을 넘기지 않게 되면 비워진다", () => {
+  const p = page(night);
+  p.type("end_time", "02:00");
+  const kept = keptOf(groupsOf(p.form)[0].it)!, q = page({ kind: "일정" });
+  expect([kept.mine, kept.text]).toEqual(["2027-01-21", ""]);
+  groupsOf(q.form)[0].g.put(kept.orig, kept.mine);
+  q.refill({ ...night, end_time: "02:00", end_date: "2027-01-21" });
+  q.type("end_time", "23:00");
+  expect(q.end()).toBe("");
 });
 it("1박 2일의 종료일은 시간만 고쳐 밤을 넘기지 않게 되어도 지우지 않는다(저장해 둔 것, 직접 입력한 것 모두)", () => {
   const trip = { kind: "일정", start_date: "2027-01-20", end_date: "2027-01-21", start_time: "14:00", end_time: "12:00" }, p = page(trip);

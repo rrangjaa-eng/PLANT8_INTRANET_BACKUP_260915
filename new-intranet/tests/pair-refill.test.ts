@@ -220,6 +220,22 @@ describe("행사 시간이 밤을 넘기면 (1-1 점검 37번과 같은 규칙)"
     const a = open(EventDates, { start: "2027-01-20", end: "2027-01-21", startTime: "22:00", endTime: "02:00" });
     a.type("start_date", "2027-01-25");
     expect(datesNow(a)).toEqual(["2027-01-25", "2027-01-26"]);
+    a.type("start_date", "");
+    a.type("start_date", "2027-01-10");
+    expect(datesNow(a)).toEqual(["2027-01-10", "2027-01-11"]);
+  });
+  it("이 화면이 채운 종료일은 되채운 뒤에도 시간을 따라 비워지고, 「그 값으로」 받은 종료일은 비우지 않는다", () => {
+    const was = { start: "2027-01-20", end: "", startTime: "22:00", endTime: "" }, a = open(EventDates, was);
+    a.type("end_time", "02:00");
+    const b = open(EventDates, was);
+    b.refill(a.kept());
+    b.type("end_time", "23:00");
+    expect(datesNow(b)).toEqual(["2027-01-20", ""]);
+    const c = open(EventDates, { start: "2027-01-20", end: "2027-01-21", startTime: "14:00", endTime: "12:00" });
+    c.refill(a.kept());
+    c.clash()!.onTake();
+    c.type("end_time", "15:00");
+    expect(datesNow(c)).toEqual(["2027-01-20", "2027-01-21"]);
   });
 });
 

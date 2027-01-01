@@ -23,10 +23,10 @@ vi.mock("@/lib/settings", async (orig) => {
 import { askOff, removeEvent, saveEvent } from "@/app/(app)/inbox/actions";
 import { addDaysIso, kstTodayIso } from "@/lib/dates";
 import { exec, one, pool, rows } from "@/lib/db";
-import { DAY, movedLeft, planKey, recount, sickSplit, workDays, type Counted, type LeaveInput, type LeaveKind, type Lot } from "@/lib/leaveRules";
+import { DAY, movedLeft, planKey, recount, sickSplit, workDays, type Basis, type Counted, type LeaveInput, type LeaveKind, type Lot } from "@/lib/leaveRules";
 import { newOnceToken } from "@/lib/onceToken";
 import { calVer, getEvent, listCalendar } from "@/lib/repo/calendar";
-import { adjustLeave, approveLeave, balance, balanceNextYear, bookVer, getLeave, leaveBook, leaveVer, planLeave, rejectLeave, requestLeave, startLeave } from "@/lib/repo/leave";
+import { adjustLeave, approveLeave, balance, balanceNextYear, bookVer, cancelLeave, getLeave, leaveBook, leaveVer, planLeave, rejectLeave, requestLeave, startLeave } from "@/lib/repo/leave";
 import { getPaper } from "@/lib/repo/leavePromo";
 import { RECOUNT_STALE } from "@/lib/repo/leaveRecount";
 import { leaveSheet } from "@/lib/repo/leaveSheet";
@@ -70,13 +70,16 @@ describe("규칙", () => {
   });
   it("신청서의 「신청 뒤 남은 연차」도 같은 만큼 옮기고, 내년 연차로 쓴 날은 내년 것에서 옮긴다", () => {
     const u = (...d: string[]) => d.map((date) => ({ date, q: 4 }));
-    expect(movedLeft({ created_at: "2027-06-01 10:00", left_q: 20 }, u(...D), u(...D.slice(1)))).toEqual({ left_q: 24, next_q: null, next_use_q: null });
-    // 등록했다가 지우면 처음 값으로 돌아온다: 내년에서 돌아간 칸은 장부로 센 것(toNext)을 쓴다
-    const one = { created_at: "2027-12-01 10:00", left_q: 4, next_q: 52, next_use_q: 4 }, full = u("2027-12-30", "2028-01-04", "2028-01-05"), cut = u("2027-12-30", "2028-01-05");
-    const off = movedLeft(one, full, cut, 4);
-    expect(off).toEqual({ left_q: 4, next_q: 56, next_use_q: 0 });
-    expect(movedLeft({ ...one, ...off }, cut, full, -4)).toEqual({ left_q: 4, next_q: 52, next_use_q: 4 });
-    expect(movedLeft({ created_at: "2027-12-01 10:00", left_q: 0, next_q: 52, next_use_q: 8 }, u("2027-12-31", "2028-01-04", "2028-01-05"), u("2027-12-31", "2028-01-05"))).toEqual({ left_q: 0, next_q: 56, next_use_q: 4 });
+    const basis = (left: number, next: number, uses: string[] = []): Basis => ({ lots: [{ ...lot(1), q: left }, { id: -2028, legal: true, from: "2028-01-01", to: "2028-12-31", q: next }], cuts: [], uses: u(...uses) });
+    expect(movedLeft({ created_at: "2027-06-01 10:00", left_q: 40 }, basis(60, 60), u(...D), u(...D.slice(1)))).toEqual({ left_q: 44, next_q: null, next_use_q: null });
+    // 먼저 신청한 것이 있어도 등록했다가 지우면 처음 값으로 돌아온다
+    const b = basis(8, 64, ["2028-01-06"]), one = { created_at: "2027-12-01 10:00", left_q: 4, next_q: 52, next_use_q: 8 }, full = u("2027-12-30", "2028-01-04", "2028-01-05"), cut = u("2027-12-30", "2028-01-05");
+    const off = movedLeft(one, b, full, cut);
+    expect(off).toEqual({ left_q: 4, next_q: 56, next_use_q: 4 });
+    expect(movedLeft({ ...one, ...off }, b, cut, full)).toEqual({ left_q: 4, next_q: 52, next_use_q: 8 });
+    // 지난해 연차에서 나간 날은 올해 남은 연차를 바꾸지 않는다
+    const old: Basis = { lots: [{ id: 2, legal: true, from: "2026-01-01", to: "2026-12-31", q: 20 }, lot(15)], cuts: [], uses: [] };
+    expect(movedLeft({ created_at: "2027-01-05 10:00", left_q: 60 }, old, u("2026-12-30", "2026-12-31"), u("2026-12-30")).left_q).toBe(60);
   });
   it("아무 휴일도 바뀌지 않으면 바뀌는 신청이 없다", () => { expect(recount([r(1, "연차", D)], none, none, { lots: [lot(15)], cuts: [] })).toEqual([]); });
 });
@@ -221,6 +224,28 @@ describe("저장", () => {
     expect(await seen()).not.toEqual(was);
     await press(removeEvent, { ...(await withVer(n)), _effect: (await look({ id: n })).key! });
     expect(await seen()).toEqual(was);
+  });
+  it("신청한 뒤 추가·공제·다른 신청의 취소가 있어도, 휴일을 등록했다 삭제하면 신청서가 처음 값으로 돌아온다", async () => {
+    await start(a, 2);
+    const seen = async (id: number) => { const r = (await getLeave(id))!; return [r.q, r.left_q, r.next_q, r.next_use_q]; };
+    const [first] = await ask(a, input("연차", W[0])), [id] = await ask(a, input("연차", N[0], N[1])), was = await seen(id);
+    // 올해 연차는 내년 날짜에 쓸 수 없다: 내년 신청의 올해 남은 연차는 하루다
+    expect(was.slice(0, 2)).toEqual([2 * DAY, DAY]);
+    await adjustLeave(adm, a.neo_id, { kind: "추가", from: today, to: `${y + 1}-12-31`, q: 5 * DAY, reason: "포상" }, none);
+    await cancelLeave(a, first, leaveVer((await getLeave(first))!), "", none);
+    await save(off(N[0])); const n = await lastOff();
+    expect(await seen(id)).toEqual([DAY, was[1], was[2]! + DAY, was[3]! - DAY]);
+    const gone = async (x: number) => press(removeEvent, { ...(await withVer(x)), _effect: (await look({ id: x })).key! });
+    await gone(n);
+    expect(await seen(id)).toEqual(was);
+    // 바탕을 적기 전의 신청: 신청한 때의 것을 모아 같은 값이 되고, 그 바탕을 적어 둔다
+    await exec("UPDATE app_leave_request SET basis = NULL, created_at = DATE_SUB(created_at, INTERVAL 2 MINUTE) WHERE neo_id = ?", [a.neo_id]);
+    await exec("UPDATE app_leave_lot SET created_at = DATE_SUB(created_at, INTERVAL 5 MINUTE) WHERE neo_id = ? AND kind = '시작'", [a.neo_id]);
+    await save(off(N[0]));
+    expect(await seen(id)).toEqual([DAY, was[1], was[2]! + DAY, was[3]! - DAY]);
+    await gone(await lastOff());
+    expect(await seen(id)).toEqual(was);
+    expect((await one<{ basis: string }>("SELECT basis FROM app_leave_request WHERE id = ?", [id]))!.basis).toContain(W[0]);
   });
   it("결재 화면을 연 뒤 일수가 바뀌었으면 다시 확인하고 승인한다", async () => {
     await start(a, 15);

@@ -81,13 +81,14 @@ export function PoFields({ saved, keep }: { saved: Po; /** 「없음」으로 �
 
 const sayDates = (v: DatePair) => [[v.start && showDate(v.start), v.startTime], [v.end && showDate(v.end), v.endTime]].map((x) => x.filter(Boolean).join(" ")).filter(Boolean).join(" ~ ") || "없음";
 
+/** 값과, 이 화면이 종료일을 채웠는지(eventTime.EndCell). 값에 함께 두어 저장이 거절돼 되채워도 이어지고, 다른 사람 값을 받으면 함께 지워진다 */
+type Dates = DatePair & { filled?: string; was?: string };
 /** 행사 시작·종료일과 시간 네 칸. odd: 날짜로 읽을 수 없는 옛 행사일(비워 두면 그 값을 그대로 둔다) */
 export function EventDates({ start, end, startTime = "", endTime = "", odd }: DatePair & { odd?: string }) {
-  const { box, val, setVal, clash, take } = useKeptValue<DatePair>({ key: "dates", now: { start, end, startTime, endTime }, same: sameDates, tell: (v) => `행사일: ${sayDates(v)}` });
+  const { box, val, setVal, clash, take } = useKeptValue<Dates>({ key: "dates", now: { start, end, startTime, endTime }, same: sameDates, tell: (v) => `행사일: ${sayDates(v)}` });
   /** 밤을 넘기면 종료일을 다음 날로 채워 보인다(캘린더 일정 창 EndNextDay 와 같은 규칙: eventTime.followEnd) */
-  const filled = useRef("");
   const auto = (v: DatePair) => overnightEnd(v.start, v.startTime ?? "", v.endTime ?? "");
-  const put = (v: DatePair) => { const next = followEnd({ end: v.end, filled: filled.current }, auto(val), auto(v)); filled.current = next.filled; setVal({ ...v, end: next.end }); };
+  const put = (v: DatePair) => { const next = followEnd({ end: v.end, filled: val.filled ?? "", was: val.was ?? auto(val) }, auto(v)); setVal({ ...v, ...next }); };
   return (
     <>
       <input type="hidden" ref={box as React.Ref<HTMLInputElement>} />

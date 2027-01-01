@@ -228,8 +228,16 @@ export const balanceNext = (f: Pick<LeaveFacts, "lots" | "cuts" | "taken">, toda
   const y = yearOfDate(today)! + 1;
   return balanceOf(f.lots, { cut: f.cuts, ok: usesOf(f.taken, "승인"), wait: usesOf(f.taken, "대기") }, today, (l) => yearOfDate(l.from) === y);
 };
-/** more 가 내년 연차에서 쓰는 칸: 있을 때와 없을 때의 차이. 신청할 때(planOf)와 휴일이 바뀌어 다시 셀 때(repo/leaveRecount)가 함께 쓴다. f.taken 은 그 신청보다 먼저 낸 것만이다 */
-export const nextUseOf = (f: Pick<LeaveFacts, "lots" | "cuts" | "taken">, more: LeaveFacts["taken"], today: string) => balanceNext(f, today).left - balanceNext({ ...f, taken: [...f.taken, ...more] }, today).left;
+/** 신청한 때 남은 연차를 센 바탕: 그때의 연차와 공제, 먼저 신청한 연차의 날들. 신청에 함께 저장한다(app_leave_request.basis) */
+export type Basis = { lots: Lot[]; cuts: Use[]; uses: Use[] };
+export const basisOf = (f: Pick<LeaveFacts, "lots" | "cuts" | "taken">): Basis => ({ lots: f.lots.map(({ id, legal, from, to, q }) => ({ id, legal, from, to, q })), cuts: [...f.cuts], uses: usesOf(f.taken) });
+/** 그 바탕에서 mine(그 신청의 연차 날들)을 쓴 뒤 올해·내년에 남는 칸과, 내년 연차에서 나가는 칸. day: 신청한 날. 신청할 때(planOf)와 휴일이 바뀌어 다시 셀 때(movedLeft)가 함께 쓴다 */
+export function leftWith(b: Basis, mine: readonly Use[], day: string): { left: number; next: number; use: number } {
+  const y = yearOfDate(day)! + 1, now = (l: Lot) => l.from <= day && day <= l.to, later = (l: Lot) => yearOfDate(l.from) === y;
+  const sum = (more: readonly Use[], of: (l: Lot) => boolean) => { const { left } = settle(b.lots, [...b.cuts, ...b.uses, ...more]); return b.lots.reduce((n, l) => n + (of(l) ? left.get(l.id)! : 0), 0); };
+  const next = sum(mine, later);
+  return { left: sum(mine, now), next, use: sum([], later) - next };
+}
 /** more 를 더 쓰면 새로 모자라는 칸 수 */
 export const lackOf = (f: Pick<LeaveFacts, "lots" | "cuts" | "taken">, more: readonly Use[]): number => {
   const short = (u: readonly Use[]) => settle(f.lots, [...f.cuts, ...usesOf(f.taken), ...u]).short.reduce((n, x) => n + x.q, 0);
@@ -274,10 +282,9 @@ export function planOf(f: LeaveFacts, v: Omit<LeaveInput, "reason">, today: stri
   const plan = (parts: LeavePart[], count: boolean): LeavePlan => {
     const base = { parts, late: v.start_date < today };
     if (!count) return { ...base, given: null, nextGiven: null, left: null, next: null, nextUse: 0, now: false };
-    const more = parts.flatMap((x) => x.days.map((d) => ({ ...d, status: "대기" }))), after = { ...f, taken: [...f.taken, ...more] }, now = balanceNow(after, today), next = balanceNext(after, today);
-    const nextUse = nextUseOf(f, more, today), q = parts.reduce((n, x) => n + (LEAVE_KINDS[x.kind].group === "연차" ? x.q : 0), 0);
+    const mine = usesOf(parts.flatMap((x) => x.days.map((d) => ({ ...d, status: "대기" })))), { left, next, use: nextUse } = leftWith(basisOf(f), mine, today), q = mine.reduce((n, x) => n + x.q, 0);
     // 올해 남은 연차를 모르는 직원(입력 전)은 적지 않는다: 아는 것만 센 일수가 신청서에 부여로 남는다
-    return { ...base, given: f.ready ? now.granted : null, left: f.ready ? now.left : null, nextGiven: ahead ? next.granted : null, next: ahead ? next.left : null, nextUse, now: !ahead || q > nextUse };
+    return { ...base, given: f.ready ? balanceNow(f, today).granted : null, left: f.ready ? left : null, nextGiven: ahead ? balanceNext(f, today).granted : null, next: ahead ? next : null, nextUse, now: !ahead || q > nextUse };
   };
   if (k.group !== "연차" && v.kind !== "병가") return plan([whole], false);
   if (!f.hired) return NO_HIRE;
@@ -334,10 +341,9 @@ export function recount(list: readonly Counted[], was: ReadonlySet<string>, now:
 }
 /**
  * 신청한 때 저장한 「신청 뒤 남은 연차」도 바뀐 일수만큼 옮긴다: 그대로 두면 신청서에서 부여 = 신청 전 사용 + 이번 신청 + 남은 연차가 어긋난다.
- * 내년 연차에서 나간 칸은 내년 것에서 옮긴다. toNext: 내년 것으로 돌아가는 칸(음수면 더 나간 칸). 장부로 센 값을 넘기면(leaveRecount) 휴일을 추가했다 삭제해도 처음과 같은 글이 된다
+ * 어느 연차에서 나간 날인지는 신청한 때의 바탕(basis)으로만 센다. 지금 장부로 세면 그 뒤의 추가·공제·다른 신청에 따라 달라지고, 휴일을 등록했다 삭제해도 처음 값으로 돌아오지 않았다(1차 재검토)
  */
-export function movedLeft<T extends { created_at: string; left_q: number | null; next_q?: number | null; next_use_q?: number | null }>(r: T, was: readonly Use[], now: readonly Use[], toNext?: number): { left_q: number | null; next_q: number | null; next_use_q: number | null } {
-  const y = yearOfDate(r.created_at.slice(0, 10))!, sum = (u: readonly Use[], later: boolean) => u.reduce((n, d) => n + (yearOfDate(d.date)! > y === later ? d.q : 0), 0);
-  const use = r.next_use_q ?? null, back = sum(was, true) - sum(now, true), next = r.next_q == null || use === null ? 0 : Math.min(toNext ?? back, use);
-  return { left_q: r.left_q === null ? null : r.left_q + sum(was, false) - sum(now, false) + back - next, next_q: r.next_q == null ? null : r.next_q + next, next_use_q: use === null ? null : use - next };
+export function movedLeft<T extends { created_at: string; left_q: number | null; next_q?: number | null; next_use_q?: number | null }>(r: T, basis: Basis, was: readonly Use[], now: readonly Use[]): { left_q: number | null; next_q: number | null; next_use_q: number | null } {
+  const day = r.created_at.slice(0, 10), a = leftWith(basis, was, day), b = leftWith(basis, now, day), moved = (v: number | null | undefined, k: keyof typeof a) => (v == null ? null : v + b[k] - a[k]);
+  return { left_q: moved(r.left_q, "left"), next_q: moved(r.next_q, "next"), next_use_q: moved(r.next_use_q, "use") };
 }
