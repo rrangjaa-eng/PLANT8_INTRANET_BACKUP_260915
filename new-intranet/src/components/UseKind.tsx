@@ -16,7 +16,8 @@ export function UseKind({ start, money, children }: { start: Kind; money: ReactN
         <select name="kind" value={kind} onChange={(e) => setKind(e.target.value)}>{USE_KINDS.map((k) => <option key={k}>{k}</option>)}</select>
       </label>
       {money}
-      <fieldset className="wide fields event-only" disabled={off} hidden={off}>{children}</fieldset>
+      {/* 묶음의 테두리 없이 종류·금액과 같은 줄에 선다 */}
+      <fieldset className="fields event-only" disabled={off} hidden={off} style={off ? undefined : { display: "contents" }}>{children}</fieldset>
     </>
   );
 }
