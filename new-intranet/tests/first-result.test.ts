@@ -32,7 +32,7 @@ const YEAR = 2026;
 const owner: Member = { neo_no: 0, neo_id: `${T}_a`, neo_name: "첫결과관리", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1, neo_mail: null };
 const staff: Member = { ...owner, neo_id: `${T}_b`, neo_name: "첫결과직원", neo_team: "기획실", neo_subteam: "__t첫팀", neo_manager: "" };
 const tokens: string[] = [];
-let up = false, pro = 0, cardName = "", wasOn: boolean | undefined;
+let up = false, pro = 0, cardName = "", went = "", wasOn: boolean | undefined;
 
 /** 저장 하나를 부르고, 커밋하는 순간 표에 적혀 있던 글(kept)과 처음 누른 사람이 본 글(said)·간 화면을 돌려준다 */
 async function save(act: (fd: FormData) => Promise<unknown>, v: Record<string, string>) {
@@ -61,6 +61,7 @@ async function save(act: (fd: FormData) => Promise<unknown>, v: Record<string, s
     expect(u.searchParams.get("error"), e.url).toBeNull();
     said = u.searchParams.get("msg") ?? "";
     to = u.pathname;
+    went = e.url;
   } finally {
     spy.mockRestore();
   }
@@ -132,6 +133,22 @@ describe("첫 저장의 결과는 저장과 함께 적힌다", () => {
       used_date: "2026-11-20", used_name: staff.neo_name, used_name_text: "", used_reason: "식대", used_money: "30,000", used_remark: "",
     });
     expect(said).toBe(`「${T}」에 1건 등록했습니다. 프로젝트 실행가에도 반영됐습니다.${REOPEN_NOTE}`);
+  });
+  it("법인카드 「등록하고 이어서」: 목록이 아니라 방금 등록한 내역을 이어 받는 양식으로 간다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const { saveCardUse } = await import("@/app/(app)/cards/actions");
+    who.me = staff;
+    const use = (reason: string, more?: string) => save(saveCardUse, {
+      gubun: "접대비", event_num: "", neo_subteam: staff.neo_subteam ?? "", card_gbn: cardName, back: "/cards?q=가",
+      used_date: "2026-11-21", used_name: staff.neo_name, used_name_text: "", used_reason: reason, used_money: "1,000", used_remark: "", ...(more && { more }),
+    });
+    expect(await use("이어서하나", "1")).toBe("접대비 1건 등록했습니다.");
+    const made = (await one<{ num: number }>("SELECT num FROM CARD_USED WHERE card_gbn = ? AND used_reason = '이어서하나'", [cardName]))!.num;
+    const q = new URL(went, "http://x");
+    expect([q.pathname, q.searchParams.get("from"), q.searchParams.get("back")]).toEqual(["/cards/new", String(made), "/cards?q=가"]);
+    await use("이어서둘");
+    expect([...new URL(went, "http://x").searchParams.keys()]).toContain("showline");
+    expect(went.startsWith("/cards?")).toBe(true);
   });
   it("대조표 추가", async (ctx) => {
     if (!up) return ctx.skip();

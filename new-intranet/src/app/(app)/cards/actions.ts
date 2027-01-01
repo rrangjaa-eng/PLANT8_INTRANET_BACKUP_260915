@@ -3,7 +3,7 @@ import { audit } from "@/lib/audit";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
-import { all, backOf, checkLen, FormError, formErrors, idOf, intOf, num, str, text, withMsg } from "@/lib/form";
+import { all, backOf, checkLen, FormError, formErrors, idOf, intOf, num, qs, str, text, withMsg } from "@/lib/form";
 import { firstTime, run } from "@/lib/action";
 import { keepResult } from "@/lib/once";
 import { dotOf, parseYmd } from "@/lib/dates";
@@ -154,7 +154,7 @@ export async function saveCardUse(fd: FormData) {
     }
     if (p && projectLocked(p)) throw new FormError(`${lockedProject(p)}에는 법인카드 사용을 등록할 수 없습니다. 다른 프로젝트를 선택하거나 관리팀에 문의해 주세요.`, { name: "event_num" });
     if (items.length > CARD_ITEM_MAX) throw new FormError(`한 번에 ${CARD_ITEM_MAX}건까지 등록할 수 있습니다.`);
-    let said = "";
+    let said = "", next = "";
     const made = await insertCardUses(v, items, me, async (conn, ids, r) => {
       if (p) event = (await getProject(p.pro_num, conn))?.project_name ?? ""; // 잠근 뒤의 이름
       await auditLines(me, r, conn);
@@ -162,10 +162,12 @@ export async function saveCardUse(fd: FormData) {
         const neo = await getCardUse(id, conn);
         await audit(me, { kind: "card", action: "추가", num: id, pro: p?.pro_num, title: `${v.card_gbn} · ${neo?.used_reason ?? ""}`, after: neo, note: general ? gubun : undefined }, conn);
       }
-      said = keepResult((p ? `「${event}」에 ${items.length}건 등록했습니다. 프로젝트 실행가에도 반영됐습니다.` : `${gubun} ${items.length}건 등록했습니다.`) + (r.reopened ? REOPEN_NOTE : ""), back);
+      // 「등록하고 이어서」는 방금 등록한 것을 이어 받는 새 양식으로
+      next = fd.get("more") === "1" ? `/cards/new${qs({ from: ids[ids.length - 1], back })}` : back;
+      said = keepResult((p ? `「${event}」에 ${items.length}건 등록했습니다. 프로젝트 실행가에도 반영됐습니다.` : `${gubun} ${items.length}건 등록했습니다.`) + (r.reopened ? REOPEN_NOTE : ""), next);
     });
     // 보던 목록의 조건에 들지 않아도 방금 등록한 것은 함께 보인다(목록 화면의 showline)
-    redirect(withMsg(back, said) + `&showline=${made.join(",")}`);
+    redirect(withMsg(next, said) + (next === back ? `&showline=${made.join(",")}` : ""));
   }, "/cards");
 }
 

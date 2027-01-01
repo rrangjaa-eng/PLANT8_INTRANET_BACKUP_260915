@@ -7,7 +7,8 @@ import { won, cases } from "@/lib/money";
 import { projectDateLines, showDates } from "@/lib/dates";
 import { listCode } from "@/lib/projectCode";
 import { teamName } from "@/lib/roles";
-import { canEditCardUse, PAY_COMPANY_MAX } from "@/lib/rules";
+import { cardUseBlock } from "@/lib/canDo";
+import { PAY_COMPANY_MAX } from "@/lib/rules";
 import { cardProjectOf, kindOf } from "@/lib/repo/cards";
 import { SEARCH_MIN, searchAll } from "@/lib/repo/search";
 import { orDash } from "@/components/Dash";
@@ -82,7 +83,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
               <tr key={c.num}>
                 <td className="nowrap m-no">{kindOf(c.gubun) || "행사"}</td>
                 <td className="nowrap" data-l="사용일">{showDates(c.used_date)}</td>
-                <td className="wrap m-title ev">{canEditCardUse(me, c, cardProjectOf(c)) ? <Link href={`/cards/${c.num}/edit${qs({ back })}`}>{c.used_reason || "(업체 없음)"}</Link> : c.used_reason}</td>
+                <td className="wrap m-title ev">{!cardUseBlock(me, c, cardProjectOf(c), "수정할") ? <Link href={`/cards/${c.num}/edit${qs({ back })}`}>{c.used_reason || "(업체 없음)"}</Link> : c.used_reason}</td>
                 <td className="nowrap" data-l="사용자">{c.used_name}</td>
                 <td className="wrap m-full ev" data-l="행사명">{c.project_name ?? c.event_tit}</td>
                 <td className="n m-money"><span className="amt">{won(c.used_money)}</span></td>

@@ -44,6 +44,8 @@ import {
 import { CARD_VER, cardDeleteSeen, getCardUse, insertCardUses, type CardUseInput } from "@/lib/repo/cards";
 import { projectApprove } from "@/app/(app)/projects/actions";
 import { removeCardUse, saveCardUse } from "@/app/(app)/cards/actions";
+import { cardReopens } from "@/app/(app)/cards/CardSave";
+import { reopening } from "@/app/(app)/cards/reopens";
 
 const T = "__d검사팀", CARD = "__d0000";
 const base = { neo_no: 0, neo_team: "기획실", neo_subteam: T, neo_manager: "", neo_auth: 1, neo_mail: null };
@@ -330,6 +332,26 @@ describe("저장하면 팀장 승인이 풀리는가: 저장 단추 이름이 �
       expect(saveLabel(saveReopens(p))).toBe(s === "YYNN" ? "저장(팀장 승인 해제)" : "저장");
       expect([saveReopensCard(staff, p), saveReopensCard(admin, p), saveReopensCard(ceo, p)]).toEqual([s === "YYNN", false, false]);
     }
+  });
+  it("법인카드 양식: 고를 수 있는 프로젝트 가운데 팀장 승인이 난 것만 단추에 알린다", async (ctx) => {
+    if (!up) return ctx.skip();
+    await flags(pro, "YYNN");
+    expect(await reopening(staff, [pro, other])).toEqual([pro]);
+    expect(await reopening(admin, [pro, other])).toEqual([]);
+    expect(await reopening(staff, [])).toEqual([]);
+  });
+  it("법인카드 저장: 승인 난 프로젝트의 금액이 달라질 때만", () => {
+    const off = [5];
+    // 새로 등록
+    expect(cardReopens(off, { event: 5, money: "1,000" })).toBe(true);
+    expect(cardReopens(off, { event: 4, money: "1,000" })).toBe(false);
+    expect(cardReopens(off, { event: 0, money: "1,000" })).toBe(false);
+    // 수정: 금액을 그대로 두면 풀리지 않고, 다른 프로젝트로 옮기면 나가는 쪽도 들어가는 쪽도 달라진다
+    expect(cardReopens(off, { event: 5, money: "1,000" }, { event: 5, money: "1,000" })).toBe(false);
+    expect(cardReopens(off, { event: 5, money: "2,000" }, { event: 5, money: "1,000" })).toBe(true);
+    expect(cardReopens(off, { event: 4, money: "1,000" }, { event: 5, money: "1,000" })).toBe(true);
+    expect(cardReopens(off, { event: 5, money: "1,000" }, { event: 4, money: "1,000" })).toBe(true);
+    expect(cardReopens(off, { event: 4, money: "2,000" }, { event: 4, money: "1,000" })).toBe(false);
   });
 });
 
