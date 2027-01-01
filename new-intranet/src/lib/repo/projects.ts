@@ -109,13 +109,13 @@ export async function withCompanyMatch(f: ProjectFilter, db?: Db): Promise<Proje
 /** 결재 기록의 마지막 줄에서 칸 하나 */
 const lastLog = (a: string, col: string) => `(SELECT LG.${col} FROM app_approval_log LG WHERE LG.target = 'project' AND LG.target_num = ${a}pro_num ORDER BY LG.id DESC LIMIT 1)`;
 /** rules.projectReturned 의 SQL 짝: 반려되어 담당자에게 돌아와 있는 프로젝트. a: 프로젝트 별칭(점 포함, 빈 값이면 표 이름) */
-const projectReturnedSql = (a: string) =>
+export const projectReturnedSql = (a: string) =>
   `(${["confirm_manager", "confirm_admin", "confirm_ceo"].map((c) => notYesSql(`${a}${c}`)).join(" AND ")} AND ${lastLog(a || "fone_project.", "action")} IN (${PROJECT_REJECT_ACTIONS.map((x) => `'${x}'`).join(", ")}))`;
 /**
  * 행사가 끝났는데(오늘 > 행사 끝나는 날) 아직 완료 승인요청을 하지 않은 프로젝트. rules.projectRequestWait 가 null 이고 승인 칸이 모두 빈 것과 같은 답.
  * (project_edate 는 이름과 달리 시작일이라 쓰지 않는다.) ? = 오늘
  */
-const projectOverdueSql = (a: string) => `(NOT ${projectRequestedSql(a)} AND ${eventEndSql(`${a}project_date`)} < ?)`;
+export const projectOverdueSql = (a: string) => `(NOT ${projectRequestedSql(a)} AND ${eventEndSql(`${a}project_date`)} < ?)`;
 
 /** 옛 get_projectlist의 검색 조건 + 경영관리 아닌 사람의 조회 범위 */
 function where(f: ProjectFilter, m: Member, alias = "") {
@@ -223,8 +223,8 @@ export const PROJECT_SORT: Record<string, string> = {
   quotation: "COALESCE(p.project_quotation, 0)",
   expect: "COALESCE(s.expect_total, 0)",
   execute: "COALESCE(s.execute_total, 0)",
-  // 화면의 수익률과 같은 식 (손해는 음수, 견적 0은 빈 값이라 맨 뒤). 소수 넷째 자리에서 잘리지 않게 실수로 나눈다
-  rate: "CASE WHEN COALESCE(s.expect_total, 0) > 0 THEN (s.expect_total - COALESCE(s.execute_total, 0)) / CAST(s.expect_total AS DOUBLE) END",
+  // 화면의 수익률(rules.rateText)과 같은 식 (손해는 음수, 「—」로 보이는 견적 0·실행가 0은 빈 값이라 맨 뒤). 소수 넷째 자리에서 잘리지 않게 실수로 나눈다
+  rate: "CASE WHEN COALESCE(s.expect_total, 0) > 0 AND COALESCE(s.execute_total, 0) <> 0 THEN (s.expect_total - s.execute_total) / CAST(s.expect_total AS DOUBLE) END",
   // 승인 칸: 오름차순이면 미승인이 먼저
   manager: `CASE WHEN ${yesSql("p.confirm_manager")} THEN 1 ELSE 0 END`,
   leader: `CASE WHEN ${yesSql("p.confirm_kuckjang")} THEN 1 ELSE 0 END`,
@@ -743,6 +743,7 @@ export const deleteProject = async (
     // 잠그고 확인한 항목만 번호로 지운다: 프로젝트 번호로 지우면, 확인한 뒤 가져오기가 넣은 항목까지 기록 없이 지워진다
     if (nums.length) await exec("DELETE FROM QUOTATION_LINE WHERE pro_num = ? AND num IN (?)", [proNum, nums], c);
     await exec("DELETE FROM app_line_order WHERE pro_num = ?", [proNum], c);
+    if (nums.length) await exec("DELETE FROM app_line_auto WHERE num IN (?)", [nums], c);
     // 자동 번호 꼴(YY+3자리, 999를 넘긴 해의 그 뒤 번호)만 발번 기록에 남긴다. 손으로 적은 6자리 번호를 남기면
     // 다음 자동 번호가 그 번호 뒤로 뛴다
     const { code } = splitCode(cur?.project_name);
@@ -982,8 +983,8 @@ export async function logApproval(
     [target, targetNum, proNum, action, actor.neo_id, actor.neo_name, reason || null, nowKst()],
     db,
   );
-  // 잠긴 프로젝트의 실행가를 지급하는 금액에 맞추는 일은 페이먼트가 최종 승인되거나 삭제되는 길이 모두 지나는 여기서, 그 저장과 같은 트랜잭션으로 한다
-  if (target === "payment" && proNum && [...FINAL_PAY, "delete"].includes(action)) await settleExecGap(targetNum, proNum, actor, db);
+  // 잠긴 프로젝트의 실행가를 지급하는 금액에 맞추는 일은 페이먼트가 최종 승인되는 길이 모두 지나는 여기서, 그 저장과 같은 트랜잭션으로 한다
+  if (target === "payment" && proNum && FINAL_PAY.includes(action)) await settleExecGap(targetNum, proNum, actor, db);
   // 변경 기록 화면에도 남긴다. 삭제는 지운 내용과 함께 저장 동작 쪽에서 남긴다.
   // 삭제는 삭제 기록이 따로 있고, 대표 본인 건 표시는 바로 앞 승인요청 기록과 같은 일이라 변경 기록에 두 번 적지 않는다
   if (action === "delete" || action === CEO_OWN_REQUEST) return;

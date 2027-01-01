@@ -19,7 +19,8 @@ import { getMemberById, holdMembersInOrder, personNames } from "./members";
 import { lockProject, lockSeenProject, logApproval, NOT_SEEN, toFilterOptions, type FilterOptions, type Project } from "./projects";
 import { yearSql } from "./extraTables";
 import { saveDue } from "./paymentDue";
-import { PAY_PARTNER_JOIN, payPartnerIs, payPartnerLike } from "./paymentPartner";
+import { undoExecGap } from "./paymentAdjust";
+import { PAY_COMPANY, PAY_PARTNER_JOIN, payPartnerIs, payPartnerLike } from "./paymentPartner";
 import { decideDue, type DueAsk } from "../payDue";
 import { taxCalcBy, taxCalcChanged, type TaxRule } from "../taxFormula";
 import { checkSeen } from "../fresh";
@@ -547,10 +548,10 @@ export async function paymentCounts(companies: string[], m: Member): Promise<(co
   if (names.length) {
     const w = where({}, m);
     // 같은 이름인지는 DB 가 정한다(Café·Cafe 처럼 DB 만 같다고 보는 이름이 있어, 묶은 뒤 화면 쪽에서 다시 찾으면 0건이 된다)
-    const same = `(${teamNameSql("A.com_name")} = ? OR COALESCE(${teamNameSql("PP.company")} = ?, 0))`, marks = names.map(() => "?").join(",");
+    const marks = names.map(() => "?").join(",");
     const r = await one<Record<string, number>>(
-      `SELECT ${names.map((_, i) => `SUM(${same}) n${i}`).join(", ")} FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num ${PAY_PARTNER_JOIN}
-       WHERE ${w.sql} AND (${teamNameSql("A.com_name")} IN (${marks}) OR ${teamNameSql("PP.company")} IN (${marks}))`, [...names.flatMap((n) => [n, n]), ...w.params, ...names, ...names]);
+      `SELECT ${names.map((_, i) => `SUM(${PAY_COMPANY} = ?) n${i}`).join(", ")} FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num ${PAY_PARTNER_JOIN}
+       WHERE ${w.sql} AND ${PAY_COMPANY} IN (${marks})`, [...names, ...w.params, ...names]);
     names.forEach((n, i) => got.set(n, Number(r?.[`n${i}`] ?? 0)));
   }
   return (c) => got.get(key(c)) ?? 0;
@@ -951,6 +952,7 @@ export async function deletePayment(num: number, actor: Member, seen: string, fi
     // 붙은 기록은 페이먼트보다 먼저 읽고 적는다: 전환 뒤에는 페이먼트를 지우는 순간 DB가 연결 기록도 함께 지운다(constraints.ts)
     const names = await fileNames(p.num, c);
     await exec("UPDATE app_file F JOIN app_payment_file L ON L.file_id = F.id SET F.unlinked_at = ? WHERE L.pay_num = ?", [nowKst(), p.num], c);
+    if (p.pro_num) await undoExecGap(p.num, p.pro_num, actor, c);
     await exec("DELETE FROM QUOTATION_PAYMENT WHERE num = ?", [p.num], c);
     // 이 번호에 붙여 둔 기록도 함께 지운다 (남으면 나중에 같은 번호의 다른 건에 붙는다)
     for (const { table } of PAYMENT_TABLES) await exec(`DELETE FROM ${table} WHERE pay_num = ?`, [p.num], c);
@@ -1060,13 +1062,13 @@ export type MailLog = { payment_num: number; to_addr: string | null; subject: st
 export const recentMailLog = (limit = 10) =>
   rows<MailLog>("SELECT payment_num, to_addr, subject, status, error, created_at FROM app_mail_log ORDER BY id DESC LIMIT ?", [limit]);
 
-/** 「업체」 검색 칸의 추천: 이 사람이 볼 수 있는 페이먼트에 실제로 있는 업체명만 */
+/** 「업체」 검색 칸의 추천: 이 사람이 볼 수 있는 페이먼트의 업체명만. 찾기(payPartnerLike)처럼 적힌 이름과 지금 이름 둘 다 */
 export async function paymentCompanies(m: Member, q: string): Promise<string[]> {
   if (!q.trim()) return [];
-  const w = where({}, m);
+  const w = where({}, m), from = `FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num ${PAY_PARTNER_JOIN} WHERE (${w.sql})`;
+  const pick = (name: string, col: string) => `SELECT ${name} name ${from} AND ${looseSql(col)}`, p = [...w.params, looseOf(q)];
   return (await rows<{ name: string }>(
-    `SELECT DISTINCT ${teamNameSql("A.com_name")} name FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num
-     WHERE (${w.sql}) AND ${looseSql("A.com_name")} ORDER BY CHAR_LENGTH(name), name LIMIT ?`, [...w.params, looseOf(q), NAMES_SHOWN])).map((r) => r.name);
+    `SELECT DISTINCT name FROM (${pick(teamNameSql("A.com_name"), "A.com_name")} UNION ${pick(teamNameSql("PP.company"), "PP.company")}) N ORDER BY CHAR_LENGTH(name), name LIMIT ?`, [...p, ...p, NAMES_SHOWN])).map((r) => r.name);
 }
 /** 지급요청 검색 칸(국·팀·등록자)에 넣을 목록: 이 사람이 볼 수 있는 지급요청에 실제로 있는 값만. 팀은 프로젝트 담당 팀, 등록자는 요청서를 쓴 사람 */
 export async function paymentFilterOptions(m: Member): Promise<FilterOptions> {

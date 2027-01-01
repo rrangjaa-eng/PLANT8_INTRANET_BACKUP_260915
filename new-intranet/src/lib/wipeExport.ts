@@ -26,6 +26,7 @@ type Names = { person: (id: string | null | undefined) => string; project: (r: {
 /** 담지 않는 표와 그 까닭 */
 export const NOT_EXPORTED: Record<string, string> = {
   app_line_order: "보는 차례일 뿐 내용이 아니다",
+  app_line_auto: "시스템이 추가한 조정 항목의 표시라 항목과 함께 없어진다",
   app_payment_account: "예전 인트라넷 계좌 칸으로 다시 나눈다",
   app_payment_amount: "페이먼트의 지급 금액과 세금 구분으로 다시 계산한다",
   app_payment_calc: "새 인트라넷에서 만든 페이먼트 것이라 페이먼트와 함께 없어진다",
@@ -132,16 +133,22 @@ async function leaveGroups(c: Db, { person }: Names): Promise<Group[]> {
   ];
 }
 
-/** 새 인트라넷에서 고치거나 등록한 업체 계좌: 마지막으로 가져온 예전 인트라넷 자료와 계좌 칸이 다른 업체 */
+/** 새 인트라넷에서 고치거나 등록한 업체 계좌: 마지막으로 가져온 예전 인트라넷 자료에서 다시 나눈 계좌와 다른 업체 */
 async function accountGroup(c: Db): Promise<Group> {
   const g = { title: "새 인트라넷에서 수정한 업체 계좌", tables: ["app_partner_account"], head: ["업체", "은행", "계좌번호", "예금주"] };
   const { base } = syncDbs(await liveDb(c));
   if (!(await dbExists(base, c)) || !(await dumpRefOf(base, c)))
     return { ...g, lines: [], note: "예전 인트라넷 자료를 가져온 적이 없어 수정한 업체를 가리지 못했습니다. 변경 기록에서 업체 수정을 확인해 주세요." };
-  const list = await rows<{ num: number; company: string | null } & Parameters<typeof splitAcc>[0]>(
-    `SELECT P.company, ${accCols("P")} FROM fone_partners P ${accJoin("P")} LEFT JOIN \`${base}\`.fone_partners O ON O.num = P.num
-     WHERE COALESCE(P.account_number, '') <> '' AND (O.num IS NULL OR BINARY COALESCE(O.account_number, '') <> BINARY P.account_number) ORDER BY P.company, P.num`, [], c);
-  return { ...g, lines: list.map((r) => { const { acc } = splitAcc(r); return [textCell(r.company), textCell(acc.bank), accountCell(acc.account), textCell(acc.holder)]; }) };
+  const list = await rows<{ company: string | null; old_num: number | null; old: string | null } & Parameters<typeof splitAcc>[0]>(
+    `SELECT P.company, ${accCols("P")}, O.num old_num, O.account_number old FROM fone_partners P ${accJoin("P")} LEFT JOIN \`${base}\`.fone_partners O ON O.num = P.num
+     WHERE COALESCE(P.account_number, '') <> '' ORDER BY P.company, P.num`, [], c);
+  // 전환하면 나눈 세 칸을 비우고 예전 한 줄에서 다시 나눈다. 그 결과와 견준다: 한 줄 글자가 같아도 은행·번호·예금주를 확인해 고친 것은 사라진다
+  const same = (["bank", "account", "holder", "sure"] as const);
+  const lines = list.flatMap((r) => {
+    const { acc } = splitAcc(r), { acc: again } = splitAcc({ ...r, account_number: r.old, a_bank: null });
+    return r.old_num !== null && same.every((k) => acc[k] === again[k]) ? [] : [[textCell(r.company), textCell(acc.bank), accountCell(acc.account), textCell(acc.holder)]];
+  });
+  return { ...g, lines };
 }
 
 async function paymentGroups(c: Db, { project }: Names): Promise<Group[]> {

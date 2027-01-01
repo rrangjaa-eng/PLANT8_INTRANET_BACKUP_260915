@@ -959,7 +959,7 @@ describe("예전 인트라넷에서 온 것도 결재 화면 표시에 맞게 �
       `INSERT INTO ${T(d, "fone_partners")} VALUES (1,'가기획','','','','신한 110-111-1111 가'),(2,'옛이름','','','','신한 110-222-2222 나'),(3,'다기획','','','','신한 110-333-3333 다'),(5,'마기획','','','','신한 110-555-5555 마')`,
       `CREATE TABLE ${T(d, "QUOTATION_PAYMENT")} ${PAY}`,
       `INSERT INTO ${T(d, "QUOTATION_PAYMENT")} VALUES (1,1,'나기획','2020-01-01','N','N','N','N'),(2,1,'라기획','2020-01-01','N','N','N','N')`,
-    ], ["app_audit_log"]);
+    ], ["app_audit_log", "app_payment_partner"]);
     const P = T(st, "fone_partners");
     await run(`UPDATE ${P} SET account_number='국민 220-999-9876 가' WHERE num = 1`);
     await run(`UPDATE ${P} SET company='나기획' WHERE num = 2`);

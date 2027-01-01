@@ -12,6 +12,7 @@ import { one, rows } from "./db";
 import { awsSql } from "./origin";
 import { listCode } from "./projectCode";
 import { accountMismatch, unregisteredCompanies } from "./repo/accounts";
+import { companyNow } from "./repo/paymentPartner";
 import { activeSql, teamNameSql } from "./roleSql";
 import { cardLineSql, paymentStageSql, payStatusKindSql } from "./rules";
 import { yesSql } from "./flags";
@@ -31,8 +32,9 @@ const stage = paymentStageSql("A.");
 /** 계좌가 업체 등록과 다른 페이먼트. 승인이 끝난 것은 이미 지급했으므로 세지 않는다. 업체 등록에 없는 업체는 따로 센다 */
 async function accountDiffers(): Promise<number> {
   const pays = await rows<{ num: number; com_name: string | null; pay_account: string | null }>(`SELECT A.num, A.com_name, A.pay_account FROM QUOTATION_PAYMENT A WHERE ${PAY} AND NOT ${stage.done}`);
-  const gone = new Set(await unregisteredCompanies(pays.map((p) => p.com_name ?? "")));
-  return (await accountMismatch(pays.filter((p) => !gone.has((p.com_name ?? "").trim())))).size;
+  // 견주는 것(accountMismatch)과 같이 지금 업체명으로 거른다: 적힌 이름으로 거르면 업체명을 바꾼 업체가 등록에 없는 것으로 빠진다
+  const now = await companyNow(pays), gone = new Set(await unregisteredCompanies([...now.values()]));
+  return (await accountMismatch(pays.filter((p) => !gone.has(now.get(Number(p.num))!)))).size;
 }
 async function stalePays(): Promise<number> {
   const before = addDaysIso(kstTodayIso(), -STALE_PAY_DAYS);

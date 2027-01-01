@@ -10,7 +10,7 @@ import { PAYMENT_TABLES } from "@/lib/paymentTables";
 import type { Member } from "@/lib/roles";
 import { requestTransition, type PaymentAction } from "@/lib/rules";
 import { savePartnerAccount } from "@/lib/repo/accounts";
-import { insertLine } from "@/lib/repo/lines";
+import { copyLines, insertLine } from "@/lib/repo/lines";
 import { adjustedPay } from "@/lib/repo/paymentAdjust";
 import { applyPaymentAction, deletePayment, getPayment, PAYMENT_BODY, PAYMENT_DELETE_VER, PAYMENT_VER, savePayment, savePaymentAmount } from "@/lib/repo/payments";
 import { verOf } from "@/lib/ver";
@@ -64,6 +64,7 @@ afterAll(async () => {
   if (up) {
     for (const pro of pros) {
       for (const { table } of PAYMENT_TABLES) await exec(`DELETE FROM ${table} WHERE pay_num IN (SELECT num FROM QUOTATION_PAYMENT WHERE pro_num = ?)`, [pro]);
+      await exec("DELETE A FROM app_line_auto A JOIN QUOTATION_LINE L ON L.num = A.num WHERE L.pro_num = ?", [pro]);
       for (const t of ["QUOTATION_PAYMENT", "QUOTATION_LINE", "app_approval_log", "app_project_carry", "app_audit_log", "fone_project"]) await exec(`DELETE FROM ${t} WHERE pro_num = ?`, [pro]);
     }
     await exec("DELETE FROM fone_member WHERE LEFT(neo_id, ?) = ?", [`__a${RUN}`.length, `__a${RUN}`]);
@@ -165,6 +166,65 @@ describe("잠긴 프로젝트의 실행가를 지급하는 금액에 맞춘다",
     await exec("DELETE FROM app_payment_amount WHERE pay_num = ?", [m]);
     await finish(m);
     expect(await amounts(old)).toEqual([]);
+  });
+  const by = (pro: number, remark: string, e: number) => exec("INSERT INTO QUOTATION_LINE (pro_num, quo_execute, quo_remark, pay_status) VALUES (?, ?, ?, '조정')", [pro, e, remark]);
+  const drop = async (n: number) => expect(await deletePayment(n, staff, verOf(await getPayment(n), PAYMENT_DELETE_VER), "0:0")).not.toBeNull();
+  const unlock = (pro: number) => exec("UPDATE fone_project SET confirm_manager = 'N', confirm_kuckjang = 'N', confirm_admin = 'N', confirm_ceo = 'N' WHERE pro_num = ?", [pro]);
+  it("잠기지 않은 프로젝트에 사람이 P.NO를 적어 넣은 환불은 승인도 삭제도 건드리지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pro = await project(false), n = await pay(pro, [await line(pro, 1000000)], none(1000000));
+    await by(pro, `P.NO ${n} 일부 환불`, -100000);
+    await finish(n);
+    expect(await amounts(pro)).toEqual([-100000]);
+    await undo(n);
+    await drop(n);
+    expect(await amounts(pro)).toEqual([-100000]);
+  });
+  it("삭제하면 시스템이 넣은 것만 되돌리고 사람이 넣은 것은 남긴다. 기록에는 삭제로 되돌렸다고 남는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pro = await project(), n = await pay(pro, [await line(pro, 1000000)], none(900000));
+    await by(pro, `P.NO ${n} 일부 조정`, -80000);
+    await finish(n);
+    expect(await amounts(pro)).toEqual([-80000, -20000]);
+    await undo(n);
+    await drop(n);
+    expect(await amounts(pro)).toEqual([-80000, -20000, 20000]);
+    const last = (await adjusts(pro)).at(-1)!;
+    expect(last.r).toBe(`P.NO ${n} 금액 정정`);
+    expect((await one<{ detail: string }>("SELECT detail FROM app_audit_log WHERE kind = 'line' AND target_num = ?", [last.num]))?.detail).toContain(`P.NO ${n} 삭제로 되돌린 조정 항목`);
+  });
+  it("완료 승인이 취소된 뒤에도 시스템이 넣은 조정이 남아 있으면 다시 승인할 때 맞춘다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pro = await project(), l = await line(pro, 1000000), n = await pay(pro, [l], none(950000));
+    await finish(n);
+    await undo(n);
+    await unlock(pro);
+    await pay(pro, [l], none(1000000), staff, n);
+    await finish(n);
+    expect(await amounts(pro)).toEqual([-50000, 50000]);
+  });
+  it("한 항목을 나눠 지급한 건은 어느 쪽을 삭제해도 함께 넣은 조정이 되돌아간다", async (ctx) => {
+    if (!up) return ctx.skip();
+    for (const which of [0, 1]) {
+      const pro = await project(), l = await line(pro, 1000000), l2 = await line(pro, 1), a = await pay(pro, [l], none(600000)), b = await pay(pro, [l2], none(300000));
+      await exec("UPDATE app_payment_line SET line_num = ? WHERE pay_num = ?", [l, b]);
+      await exec("DELETE FROM QUOTATION_LINE WHERE num = ?", [l2]);
+      await finish(a); await finish(b);
+      const n = [a, b][which];
+      await undo(n);
+      await drop(n);
+      expect(await amounts(pro), String(which)).toEqual([-100000, 100000]);
+      expect((await adjusts(pro)).map((x) => x.r)).toEqual(Array(2).fill(`P.NO ${b} 금액 정정`));
+    }
+  });
+  it("프로젝트를 복사할 때 시스템이 넣은 조정은 빼고 사람이 넣은 조정은 가져간다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pro = await project(), to = await project(false), n = await pay(pro, [await line(pro, 1000000)], none(900000));
+    await by(pro, "현장 할인", -30000);
+    await finish(n);
+    expect(await amounts(pro)).toEqual([-30000, -100000]);
+    await copyLines({ pro }, to, staff.neo_id, "2027-01-01 00:00:00", pool());
+    expect(await amounts(to)).toEqual([-30000]);
   });
   it("비고에서 P.NO를 읽는다", () => {
     expect(["P.NO 15 금액 정정", "p.no15", "PNO 15, P.NO 16", "P.NO 150", "15번", null].map(adjustedPay)).toEqual([15, 15, 15, 150, null, null]);

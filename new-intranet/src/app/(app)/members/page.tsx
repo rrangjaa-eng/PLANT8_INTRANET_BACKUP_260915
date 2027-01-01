@@ -16,7 +16,7 @@ import { Once } from "@/components/Once";
 import { canLogin, choiceOf, deptLabel, isAdminTeam, isCeo, leaderKeyForSubteam, managerLabel, nameKey, noLeadText, roleOf, teamChoices } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { futureLeaves } from "@/lib/repo/leave";
-import { leftText, leftWork } from "@/lib/repo/todo";
+import { leftWork } from "@/lib/repo/todo";
 import { kindLabel } from "@/lib/leaveRules";
 import { periodText } from "@/lib/leaveText";
 import { allSubteamsOf } from "@/lib/settingsRules";
@@ -76,7 +76,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   // 로그인을 막을 때 취소할 신청(퇴사한 직원의 앞날 연차). 연차 메뉴가 닫혀 있으면 열어 볼 화면이 없다
   const rests = edit && st.leaveOn ? (await futureLeaves(edit.neo_id)).map((r) => ({ id: r.id, what: `${kindLabel(r.kind)} ${periodText(r.start_date, r.end_date)} (${r.status})` })) : [];
   // 막거나 다른 팀으로 옮기면 이 직원이 이어서 처리할 수 없게 되는 건
-  const left = edit ? leftText(await leftWork(edit.neo_id)) : "";
+  const left = edit ? await leftWork(edit.neo_id) : [];
   /** 목록의 「로그인 차단」으로 열었으면 차단이 선택되어 있다. 저장을 눌러야 막힌다 */
   const block = q.block === "1" && !!edit && !self;
   /** 삭제 확인 글 (기록이 하나도 없는 직원만 삭제할 수 있다) */
@@ -112,7 +112,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
               </select>
             </span>
             {(seat || lead) && <LeaderGap seat={seat} waits={waits} lead={lead} />}
-            {(rests.length > 0 || left) && edit && <LeaveGap list={rests} left={left} team={edit.neo_subteam ?? ""} />}
+            {(rests.length > 0 || left.length > 0) && edit && <LeaveGap list={rests} left={left} team={edit.neo_subteam ?? ""} />}
             <div className="full inline">
               <LeaderSave edit={!!edit} leaders={leaders} selfNo={edit?.neo_no ?? 0} />
               <a className="btn" href={back}>취소</a>

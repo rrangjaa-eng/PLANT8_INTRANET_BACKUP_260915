@@ -33,7 +33,7 @@ export function LineTotal({ expect, execute, note }: Diff & { note: string }) {
   const now = useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => list, () => NONE);
   const t = lineTotals([{ quo_expect: expect, quo_execute: execute }, ...now.map((d) => ({ quo_expect: d.expect, quo_execute: d.execute }))]);
   return (
-    <tr className="total">
+    <tr className={`total${Math.max(t.expect, t.execute) >= 1e9 ? " huge" : ""}`}>
       <td colSpan={6} className="m-title">합계{note}{now.length > 0 && <span className="chip warn"> 저장 전</span>}</td><td className={`n ${moneyCls(t.expect, t.execute) ?? ""}`} data-l="견적가">{fmtAmount(t.expect)}</td><td className="n" data-l="실행가">{fmtAmount(t.execute)}</td><td className="n" data-l="매출이익">{fmtAmount(t.expect - t.execute)}</td>
       {/* 실행가를 아직 입력하지 않았으면 수익률은 정해지지 않았다: 100% 로 보이지 않게 */}
       <td colSpan={4} className={isLoss(t.expect, t.execute) ? "loss" : undefined}>수익률 {rateText(t.expect, t.execute)}</td>

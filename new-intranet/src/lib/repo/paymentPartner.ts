@@ -33,24 +33,17 @@ const linked = (a: string, is: Cond): Cond => ({
 });
 /** 업체명으로 페이먼트 찾기: 적힌 이름이나 지금 이름 가운데 하나에 들어 있으면 (목록의 업체명 칸·찾는 말) */
 export const payPartnerLike = (v: string, a = "A."): Cond => anyOf([looseIs(`${a}com_name`, v), linked(a, looseIs("PP.company", v))]);
-/** 이 업체의 페이먼트: 번호로 이은 것은 지금 이름이, 잇지 못한 것은 적힌 이름이 같으면 (업체 등록의 쓰인 건수와 그 목록) */
-export function payPartnerIs(company: string, a = "A."): Cond {
-  const same = (col: string): Cond => ({ sql: `${teamNameSql(col)} = ?`, params: [teamName(company)] });
-  return anyOf([same(`${a}com_name`), linked(a, same("PP.company"))]);
-}
-
-/** 표로 붙여 세는 꼴: 지금 업체명은 PP.company 다. A: 페이먼트 표 (payments.paymentCounts) */
+/** 표로 붙여 읽는 꼴: PP 는 이어진 업체 등록이다. A: 페이먼트 표 */
 export const PAY_PARTNER_JOIN = `LEFT JOIN app_payment_partner XP ON XP.pay_num = A.num AND ${freshSql("XP", "A")} LEFT JOIN fone_partners PP ON PP.num = XP.partner_num`;
-
-/** 이 업체명의 등록 가운데 페이먼트를 번호로 이어 둔 것이 있는 이름의 등록 번호들 (masters.partnersInUse) */
-export async function linkedNames(companies: string[], db: Db = pool()): Promise<Set<number>> {
-  const names = [...new Set(companies.map(teamName).filter(Boolean))];
-  if (!names.length) return new Set();
-  return new Set((await rows<{ num: number }>(
-    `SELECT M.num FROM fone_partners M WHERE ${teamNameSql("M.company")} IN (
-       SELECT ${teamNameSql("P.company")} FROM app_payment_partner X JOIN QUOTATION_PAYMENT Q ON Q.num = X.pay_num AND ${freshSql("X", "Q")} JOIN fone_partners P ON P.num = X.partner_num
-       WHERE ${teamNameSql("P.company")} IN (${names.map(() => "?").join(",")}))`, names, db)).map((r) => Number(r.num)));
-}
+/** 이 페이먼트의 지금 업체명(companyNow 의 SQL 짝): 이어진 등록이 있으면 그 이름, 없을 때만 적힌 이름. 둘 다 세면 한 건이 두 업체의 것이 된다. 앞뒤 빈칸은 지워져 있다 */
+const nowOf = (written: string, linkedName: string) => `COALESCE(NULLIF(${teamNameSql(linkedName)}, ''), ${teamNameSql(written)})`;
+/** PAY_PARTNER_JOIN 을 붙였을 때 */
+export const PAY_COMPANY = nowOf("A.com_name", "PP.company");
+/** 붙이지 않았을 때. a: 페이먼트 표 별칭(점 포함) */
+export const payCompanySql = (a = "A.") =>
+  nowOf(`${a}com_name`, `(SELECT PP.company FROM app_payment_partner XP JOIN fone_partners PP ON PP.num = XP.partner_num WHERE XP.pay_num = ${a}num AND ${freshSql("XP", a.slice(0, -1))})`);
+/** 이 업체의 페이먼트 (업체 등록의 쓰인 건수와 그 목록, 삭제 확인). 예전 이름으로도 찾는 것은 payPartnerLike 다 */
+export const payPartnerIs = (company: string, a = "A."): Cond => ({ sql: `${payCompanySql(a)} = ?`, params: [teamName(company)] });
 
 /** 페이먼트를 업체 등록에 잇는다 */
 const link = (payNum: number, partnerNum: number, comName: string | null, db: Db) =>

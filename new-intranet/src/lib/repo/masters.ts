@@ -12,7 +12,7 @@ import { checkSeen, lockFresh } from "../fresh";
 import { busyText, STALE_DELETE } from "../ver";
 import { halfWidth } from "../money";
 import { accCols, accJoin, accountFreshSql, partnerAccounts, partnersByCompany as registeredOf, savePartnerAccount, splitAcc, unregisteredCompanies, usableAccount, usablePartnerSql, type PartnerAccount } from "./accounts";
-import { linkByName, linkedNames, moveLinks, payPartnerIs } from "./paymentPartner";
+import { linkByName, moveLinks, payCompanySql, payPartnerIs } from "./paymentPartner";
 import { accountComplete, type Account } from "../bankAccount";
 import { flatName, showBizNo, similarName } from "../partnerRules";
 import type { PoolConnection } from "mysql2/promise";
@@ -810,13 +810,12 @@ export const clientProjectCounts = (names: (string | null)[]) => usedCounts({ ta
 /** 지울 수 없는 업체의 번호: 쓰인 업체 가운데, 남는 다른 등록이 그 이름을 대신할 수 없는 것 (deletePartner 와 같은 규칙) */
 export async function partnersInUse(list: { num: number; company: string | null; acc: PartnerAccount }[]): Promise<Set<number>> {
   const at = { table: "fone_partners", col: "company" }, names = list.map((p) => p.company ?? "");
-  const [lines, pays, linked, regs] = await Promise.all([
+  const [lines, pays, regs] = await Promise.all([
     usedCounts(at, { table: "QUOTATION_LINE", col: "quo_company", where: `NOT ${cardLineSql("QUOTATION_LINE.")}` }, names),
-    usedCounts(at, { table: "QUOTATION_PAYMENT", col: "com_name" }, names),
-    linkedNames(names),
+    usedCounts(at, { table: "QUOTATION_PAYMENT A", col: payCompanySql() }, names),
     registeredOf(names),
   ]);
-  return new Set(list.filter((p) => (lines.has(p.num) || pays.has(p.num) || linked.has(p.num)) && soleName(p, regs).sole).map((p) => p.num));
+  return new Set(list.filter((p) => (lines.has(p.num) || pays.has(p.num)) && soleName(p, regs).sole).map((p) => p.num));
 }
 /** 번호가 비었으면 0 (clientProjectCount 와 같은 까닭) */
 export const cardUseCount = async (cardNum: string | null, db: Db = pool()) =>

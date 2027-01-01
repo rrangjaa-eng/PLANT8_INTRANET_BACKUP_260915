@@ -1413,6 +1413,7 @@ export async function tidyAfterMerge(c: PoolConnection, live: string, log: (m: s
   }
   if (have.has("QUOTATION_LINE")) {
     await run("app_line_order", "다른 프로젝트로 옮긴 견적 항목의 순서", ["num"], `${t(live, "app_line_order")} x LEFT JOIN ${t(live, "QUOTATION_LINE")} l ON l.num = x.num AND l.pro_num = x.pro_num`, `l.num IS NULL`);
+    if (have.has("app_line_auto")) await run("app_line_auto", "없어진 자동 조정 항목의 표시", ["num"], ...orphan(live, "app_line_auto", "num", "QUOTATION_LINE", "num"));
   }
   // 페이먼트에 묶은 견적 줄 표를 방금 들어온 옛 칸(quo_num)에 맞춘다. 같은 트랜잭션이라 화면이 어긋난 표를 보는 틈이 없다
   if (have.has("app_payment_line") && have.has("QUOTATION_LINE")) {

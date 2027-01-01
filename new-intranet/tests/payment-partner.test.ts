@@ -6,12 +6,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbUp } from "./dbUp";
 import { dropPayments } from "./dropPayments";
 import { exec, one, pool, rows } from "@/lib/db";
+import { kstTodayIso } from "@/lib/dates";
 import { verOf } from "@/lib/ver";
+import { accountEdits } from "@/lib/repo/paymentSigns";
 import { accountMismatch, partnersByCompany, savePartnerAccount } from "@/lib/repo/accounts";
 import { deletePartner, getPartner, PARTNER_VER, partnerPayCount, partnersInUse, updatePartner } from "@/lib/repo/masters";
 import { companyNowOf, linkPaymentPartners, payPartnerIs, payPartnerLike, savePaymentPartner } from "@/lib/repo/paymentPartner";
-import { listPayments, paymentCounts } from "@/lib/repo/payments";
-import type { Member } from "@/lib/roles";
+import { listPayments, paymentCompanies, paymentCounts } from "@/lib/repo/payments";
+import { nameKey, type Member } from "@/lib/roles";
 import type { Cond } from "@/lib/sort";
 
 let up = false, pro = 0, seq = 0;
@@ -48,6 +50,7 @@ afterAll(async () => {
     await exec(`DROP DATABASE IF EXISTS \`${OLD}\``);
     await dropPayments("pro_num = ?", [pro]);
     await exec("DELETE FROM fone_project WHERE pro_num = ?", [pro]);
+    await exec("DELETE L FROM app_audit_log L JOIN fone_partners P ON P.num = L.target_num WHERE L.kind = 'partner' AND LEFT(P.company, ?) = ?", [TAG.length, TAG]);
     await exec("DELETE A FROM app_partner_account A JOIN fone_partners P ON P.num = A.partner_num WHERE LEFT(P.company, ?) = ?", [TAG.length, TAG]);
     await exec("DELETE FROM fone_partners WHERE LEFT(company, ?) = ?", [TAG.length, TAG]);
   }
@@ -63,10 +66,8 @@ describe("업체명을 바꾼 뒤", () => {
     expect(await linkOf(n)).toBe(p);
     expect(await differs(n, a)).toBeUndefined();
     expect(await companyNowOf({ num: n, com_name: a })).toBe(b);
-    for (const name of [a, b]) {
-      expect(await found(payPartnerLike(name))).toEqual([n]);
-      expect(await found(payPartnerIs(name))).toEqual([n]);
-    }
+    for (const name of [a, b]) expect(await found(payPartnerLike(name))).toEqual([n]);
+    expect([await found(payPartnerIs(a)), await found(payPartnerIs(b))]).toEqual([[], [n]]);
     expect(await found(payPartnerIs(TAG))).toEqual([]);
     expect(await found(payPartnerLike(TAG))).toContain(other);
     expect((await one<{ c: string }>("SELECT com_name c FROM QUOTATION_PAYMENT WHERE num = ?", [n]))!.c).toBe(a);
@@ -80,9 +81,11 @@ describe("업체명을 바꾼 뒤", () => {
     await rename(p, b);
     const boss = { neo_no: 0, neo_id: "zq", neo_name: "x", neo_team: "경영관리", neo_subteam: "관리팀", neo_manager: "admin", neo_auth: 1, neo_mail: null } as Member;
     const nums = async (f: object) => (await listPayments({ gyear: "all", ...f } as never, boss, 0, 50)).list.map((x) => x.num);
-    for (const name of [a, b]) for (const f of [{ partner: name }, { any: name }, { company: name }]) expect(await nums(f)).toEqual([n]);
+    for (const name of [a, b]) for (const f of [{ partner: name }, { any: name }]) expect(await nums(f)).toEqual([n]);
+    expect([await nums({ company: a }), await nums({ company: b })]).toEqual([[], [n]]);
+    for (const name of [a, b]) expect(await paymentCompanies(boss, name)).toEqual([name]);
     const count = await paymentCounts([a, b, co("없음")], boss);
-    expect([count(a), count(b), count(TAG)]).toEqual([1, 1, 0]);
+    expect([count(a), count(b), count(TAG)]).toEqual([0, 1, 0]);
     // 승인 완료 · 지급예정일 없음
     expect(await nums({ partner: b, confirm: "U" })).toEqual([]);
     await exec("UPDATE QUOTATION_PAYMENT SET REQ_MANAGER = 'Y', REQ_ADMIN = 'Y', REQ_CEO = 'Y' WHERE num = ?", [n]);
@@ -109,6 +112,43 @@ describe("업체명을 바꾼 뒤", () => {
     const q = await partner(b, "110-222-222222");
     await drop(p);
     expect(await linkOf(n)).toBe(q);
+  });
+});
+
+describe("업체명을 바꾼 뒤 예전 이름을 다시 쓸 때", () => {
+  it("예전 이름으로 새 업체를 등록해도 페이먼트는 한 업체의 것이고, 페이먼트가 없는 새 업체는 지울 수 있다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const a = co("가"), b = co("나"), p = await partner(a);
+    await pay(a);
+    await rename(p, b);
+    const q = await partner(a);
+    expect([await partnerPayCount(a), await partnerPayCount(b)]).toEqual([0, 1]);
+    const row = async (x: number, name: string) => ({ num: x, company: name, acc: (await partnersByCompany([name])).get(name)!.find((r) => r.num === x)!.acc });
+    expect([...(await partnersInUse([await row(p, b), await row(q, a)]))]).toEqual([p]);
+    await drop(q);
+    expect(await getPartner(q)).toBeFalsy();
+  });
+  it("「계좌 바뀜」: 이름만 바꾼 업체에는 없고, 이미 페이먼트가 있는 이름으로 다른 업체가 바뀌거나 페이먼트 뒤에 등록된 업체에는 이름을 바꿔도 있다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const log = (n: number, action: string, company: [string, string]) => exec(
+      "INSERT INTO app_audit_log (created_at, actor_id, actor_name, kind, action, target_num, title, detail) VALUES (?, 'x', 'x', 'partner', ?, ?, '', ?)", [`${kstTodayIso()} 09:00:00`, action, n, JSON.stringify({ changes: { company } })]);
+    const sign = async (c: string) => (await accountEdits([c])).get(nameKey(c))?.kind;
+    const a = co("가"), b = co("나"), p = await partner(a);
+    await pay(a);
+    await rename(p, b);
+    await log(p, "수정", [a, b]);
+    expect(await sign(b)).toBeUndefined();
+    const c = co("다"), d = co("라"), q = await partner(d);
+    await pay(c);
+    await rename(q, c);
+    await log(q, "수정", [d, c]);
+    expect(await sign(c)).toBe("renamed");
+    const e = co("마"), f = co("바");
+    await pay(e);
+    const r = await partner(e);
+    await log(r, "추가", ["", e]);
+    await rename(r, f);
+    expect(await sign(f)).toBe("added");
   });
 });
 

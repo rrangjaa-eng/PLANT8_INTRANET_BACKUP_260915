@@ -89,6 +89,7 @@ export const CUTOVER_WIPE: { table: string; label: string; where?: string; /** �
   { table: "app_partner_account", label: "업체 은행·계좌번호·예금주", quiet: true },
   { table: "app_card_return", label: "프로젝트에서 떼어 낸 법인카드 표시" },
   { table: "app_line_order", label: "바꾼 견적 항목 순서" },
+  { table: "app_line_auto", label: "자동 조정 항목 표시", quiet: true },
   ...PAYMENT_TABLES.map((t) =>
     KEEP_OLD_ON_CUTOVER.has(t.table) ? { ...t, label: `${t.label}(새 인트라넷에서 만든 페이먼트 것만)`, where: nativeSql("QUOTATION_PAYMENT", "pay_num") } : t,
   ),

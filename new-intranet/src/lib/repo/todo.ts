@@ -14,14 +14,15 @@ import "server-only";
 import { snapshot, one, pool, rows, type Db } from "../db";
 import { kstTodayIso } from "../dates";
 import { qs } from "../form";
+import type { LeftItem } from "../leftWork";
 import { canAskAgain } from "../leaveText";
 import { isAdminTeam, requestLevel, type Member } from "../roles";
 import { activeSql, idIsSql, leaderIdSql, memberSeesProjectSql, sameIdSql } from "../roleSql";
-import { paymentActions, paymentStageSql, projectActions, projectReturned, projectRequested } from "../rules";
+import { paymentActions, paymentStageSql, projectActions, projectRequested } from "../rules";
 import { getSettings } from "../settings";
 import { getCutover, getSyncState, oldInputWatch, syncHealth, syncPaceOf } from "../cutover";
 import { canWritePayment, countPayments, listPayments, type PaymentRow } from "./payments";
-import { countProjects, listProjects, type ProjectRow } from "./projects";
+import { countProjects, listProjects, projectOverdueSql, projectReturnedSql, type ProjectRow } from "./projects";
 import { cancelBlock, dueOf, leaveBooks, listLeaves, listsLeave, myLeaves, needsStart, type LeaveBook, type LeaveListed } from "./leave";
 import { LINES_GONE_SQL } from "./paymentLines";
 import { leaderMap, leaderOf, listMembers } from "./members";
@@ -116,21 +117,21 @@ export async function payReasons(nums: number[], c: Db = pool()): Promise<Map<nu
   return new Map(list.map((r) => [Number(r.num), r.reason ?? ""]));
 }
 
-/** 직원을 막거나 다른 팀으로 옮길 때 보일, 그 사람이 등록해 반려됐거나 아직 승인요청하지 않은 건 수. 프로젝트는 행사가 남은 것도 센다 */
-export type LeftWork = { payReturned: number; payDraft: number; proReturned: number; proDraft: number };
-export async function leftWork(neoId: string, c: Db = pool()): Promise<LeftWork> {
+/** 직원을 막거나 다른 팀으로 옮길 때 보일, 그 사람이 등록해 남은 건(leftWork.leftText 가 글로 만든다). 조건은 위 gonePayments 와 listProjects 의 toRequest "gone" 과 같다 */
+export async function leftWork(neoId: string, c: Db = pool(), today = kstTodayIso()): Promise<LeftItem[]> {
   const stage = paymentStageSql("A."), own = idIsSql("A.pay_wirteid", neoId), pro = idIsSql("p.writeid", neoId);
-  const pay = await one<{ r: number; n: number }>(`SELECT COALESCE(SUM(${stage.rejected}), 0) r, COALESCE(SUM(${stage.notRequested}), 0) n FROM QUOTATION_PAYMENT A WHERE ${own.sql}`, own.params, c);
-  const pros = (await rows<ProjectRow>(
-    `SELECT p.confirm_manager, p.confirm_kuckjang, p.confirm_admin, p.confirm_ceo, (SELECT L.action FROM app_approval_log L WHERE L.target = 'project' AND L.target_num = p.pro_num ORDER BY L.id DESC LIMIT 1) AS last_action
-     FROM fone_project p WHERE ${pro.sql}`, pro.params, c)).filter((x) => !projectRequested(x));
-  const back = pros.filter(projectReturned).length;
-  return { payReturned: Number(pay?.r ?? 0), payDraft: Number(pay?.n ?? 0), proReturned: back, proDraft: pros.length - back };
+  const pays = await rows<{ r: number; pro_num: number | null; subteam: string | null; common_project: string | null }>(
+    `SELECT ${stage.rejected} r, B.pro_num, B.subteam, B.common_project FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON B.pro_num = A.pro_num
+     WHERE ${own.sql} AND (${stage.rejected} OR ${stage.notRequested})`, own.params, c);
+  const pros = await rows<ProjectRow & { back: number | null; late: number }>(
+    `SELECT p.subteam, p.common_project, p.confirm_manager, p.confirm_kuckjang, p.confirm_admin, p.confirm_ceo, ${projectReturnedSql("p.")} back, ${projectOverdueSql("p.")} late
+     FROM fone_project p WHERE ${pro.sql}`, [today, ...pro.params], c);
+  return [
+    ...pays.map((x): LeftItem => ({ what: Number(x.r) ? "반려된 페이먼트" : "승인요청 전 페이먼트", later: false, noProject: x.pro_num === null, subteam: x.subteam, common_project: x.common_project })),
+    ...pros.filter((x) => Number(x.back) || Number(x.late) || !projectRequested(x)).map((x): LeftItem =>
+      ({ what: Number(x.back) ? "반려된 프로젝트" : "승인요청 전 프로젝트", later: !Number(x.back) && !Number(x.late), noProject: false, subteam: x.subteam, common_project: x.common_project })),
+  ];
 }
-/** 「반려된 페이먼트 1건, 승인요청 전 프로젝트 2건」. 남은 것이 없으면 "" */
-export const leftText = (w: LeftWork) =>
-  ([["반려된 페이먼트", w.payReturned], ["승인요청 전 페이먼트", w.payDraft], ["반려된 프로젝트", w.proReturned], ["승인요청 전 프로젝트", w.proDraft]] as const)
-    .filter(([, n]) => n).map(([what, n]) => `${what} ${n}건`).join(", ");
 
 /* ───── 전환 뒤 확인 ───── */
 

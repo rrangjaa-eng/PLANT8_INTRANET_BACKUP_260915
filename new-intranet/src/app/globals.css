@@ -760,6 +760,7 @@ table.entry th.no-del { width: 80px; } /* 번호와 「빼기」가 함께 있�
 .lines-tbl a.btn.pay.primary:hover { text-decoration: underline; text-underline-offset: 3px; }
 .lines-tbl td { padding: 3px; }
 @media screen { .lines-tbl td:not([colspan]) { padding-inline: 2px; } .lines-tbl :is(th, td).co { padding-left: 8px; } .lines-tbl input.cell.n.in { padding-inline: 2px; } .lines-tbl .btn.pay.primary { padding-inline: 0; } }
+@media screen and (min-width: 761px) { .lines-tbl tr.total.huge > td.n { padding-inline: 0 2px; letter-spacing: -.06em; } } /* 합계가 10억을 넘으면 옆 칸 숫자에 붙던 것 */
 
 /* 등록·수정 양식: 4칸 격자에 맞춰 칸을 정렬한다 (칸 폭이 제각각이라 줄이 들쭉날쭉하던 것).
    4칸 격자는 위아래 표처럼 상자 폭을 끝까지 쓴다. 바깥 양식의 「칸당 최대 480px 자동 칸」 격자 안에 두면

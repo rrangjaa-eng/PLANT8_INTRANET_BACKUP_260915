@@ -15,12 +15,13 @@ vi.mock("@/lib/cutover", async (orig) => ({ ...(await orig<typeof import("@/lib/
 import { GET } from "@/app/(app)/inbox/count/route";
 import { addDaysIso, kstTodayIso } from "@/lib/dates";
 import { exec, pool } from "@/lib/db";
-import type { Member } from "@/lib/roles";
+import { COMMON, type Member } from "@/lib/roles";
 import { DAY } from "@/lib/leaveRules";
 import { countPayments } from "@/lib/repo/payments";
 import { projectQuery } from "@/lib/listQuery";
 import { deleteProject, insertProject, listProjects, type ProjectInput } from "@/lib/repo/projects";
-import { awaitingCount, cutoverTodo, inboxCount, leaveTodo, leftText, leftWork, loadTodo, returnedCount } from "@/lib/repo/todo";
+import { leftText } from "@/lib/leftWork";
+import { awaitingCount, cutoverTodo, inboxCount, leaveTodo, leftWork, loadTodo, returnedCount } from "@/lib/repo/todo";
 import { dropClient, makeClient } from "./clientFixture";
 import { dbUp } from "./dbUp";
 import { likeStart } from "./likeStart";
@@ -174,15 +175,27 @@ describe("등록자가 할 수 없게 된 건", () => {
     }
     for (const m of [lead2, staff, ceo]) expect(await gone(m)).toEqual({ pays: [], pros: [] });
   });
-  it("막거나 옮기기 전에 보일 남은 건 수", async (t) => {
+  it("막거나 옮기기 전에 보일 남은 건 수는 저장한 뒤 표에 나오는 수와 같다", async (t) => {
     if (!up) return t.skip();
-    await setup();
-    const back = await project(left, "__td반려");
+    const { p } = await setup();
+    const back = await project(left, "__td반려", soon);
     await log("project", back, back, "ceoReject", "x");
-    const w = await leftWork(left.neo_id);
-    expect(w).toEqual({ payReturned: 1, payDraft: 1, proReturned: 1, proDraft: 2 });
-    expect(leftText(w)).toBe("반려된 페이먼트 1건, 승인요청 전 페이먼트 1건, 반려된 프로젝트 1건, 승인요청 전 프로젝트 2건");
-    expect(leftText(await leftWork(staff.neo_id))).toBe("");
+    // 공통 프로젝트의 건과 프로젝트가 없는 페이먼트는 팀을 옮겨도 등록자가 계속 본다
+    const open = await project(left, "__td공통");
+    await exec("UPDATE fone_project SET common_project = ? WHERE pro_num = ?", [COMMON, open]);
+    await payment(open, left);
+    await payment(0, left);
+    const list = await leftWork(left.neo_id), n = (to: string | null) => [...leftText(list, to).matchAll(/(페이먼트|프로젝트) (\d+)건(?!은)/g)].reduce((a, [, k, v]) => ({ ...a, [k]: a[k as "페이먼트"] + Number(v) }), { 페이먼트: 0, 프로젝트: 0 });
+    expect(leftText(list, null)).toBe("이 직원이 등록한 반려된 페이먼트 1건, 승인요청 전 페이먼트 3건, 반려된 프로젝트 1건, 승인요청 전 프로젝트 2건이 남아 있습니다. 저장하면 담당 팀 팀장과 관리팀의 「결재·일정」에 표시됩니다. 행사가 끝나지 않은 승인요청 전 프로젝트 1건은 행사가 끝난 뒤 표시됩니다.");
+    for (const [set, to, want] of [["neo_auth = 0", null, [4, 3]], [`neo_subteam = '${T2}'`, T2, [2, 2]], ["neo_subteam = '관리팀'", "관리팀", [0, 0]]] as const) {
+      await people();
+      await exec(`UPDATE fone_member SET ${set} WHERE neo_id = ?`, [left.neo_id]);
+      const g = await gone(adm);
+      expect([g.pays.length, g.pros.length], set).toEqual(want);
+      expect(Object.values(n(to)), set).toEqual(want);
+    }
+    expect(p).toBeGreaterThan(0);
+    expect(leftText(await leftWork(staff.neo_id), null)).toBe("");
   });
 });
 

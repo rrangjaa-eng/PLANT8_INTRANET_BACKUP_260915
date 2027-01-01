@@ -38,7 +38,7 @@ import { personName } from "@/lib/personName";
 import { PaymentPrint } from "@/components/PaymentPrint";
 import { Sign } from "@/components/Sign";
 import { PopClose, PopIdentity } from "@/components/Pop";
-import { ConfirmButton } from "@/components/Confirm";
+import { PayRequestButton } from "@/components/PayRequestButton";
 import { PayDueField } from "@/components/PayDueField";
 import { dueKeep } from "@/lib/keepForm";
 import { PayeeFields } from "@/components/PayeeFields";
@@ -351,7 +351,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
           <div className="wide actions noprint">
             {requestable ? (
               <>
-                <ConfirmButton message={`${payeeOf} 페이먼트를 저장하고 승인요청 하시겠습니까?`} className="btn primary" name="intent" value="request" off={saveOff}>저장하고 승인요청</ConfirmButton>
+                <PayRequestButton company={payeeOf} off={saveOff} />
                 <button className="btn" type="submit" name="intent" value="save" disabled={saveOff}>저장만 (임시저장)</button>
               </>
             ) : (

@@ -219,7 +219,7 @@ const eventWin = size => as('staff1', size, async p => {
   await see(p.getByText(title).locator('visible=true').first(), '등록한 일정이 캘린더에 없습니다');
 });
 
-/* ⑦ 표 밖의 승인요청·반려 창도 떠 있는 창이고 화면 안에 다 보인다. 저장하지 않은 항목이 있으면 「요청」은 막힌 단추다 */
+/* ⑧ 표 밖의 승인요청·반려 창도 떠 있는 창이고 화면 안에 다 보인다. 저장하지 않은 항목이 있으면 「요청」은 막힌 단추다 */
 async function floats(page, box, what) {
   await box.locator('summary').click();
   await page.waitForTimeout(500); // 올라오는 움직임

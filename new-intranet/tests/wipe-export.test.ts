@@ -95,11 +95,17 @@ describe("전환하면 지워질 입력 받기", () => {
     await markDump(BASE, "sync/20270101-0000.fp.txt");
     await pool().query(`UPDATE \`${BASE}\`.fone_partners SET account_number = '우리은행 1002-000-000009 김예시' WHERE num = ${b}`);
     await add(`${CO} 새로`, "국민은행 012345678901 이예시");
+    // 한 줄 글자는 예전과 같지만 은행·번호·예금주를 확인해 저장한 업체: 전환하면 확인이 사라진다
+    const ok = await add(`${CO} 확인`, "외환은행 620-1111-2222 박예시");
+    await pool().query(`INSERT INTO \`${BASE}\`.fone_partners SELECT num, company, account_number FROM fone_partners WHERE num = ${ok}`);
+    expect((await g()).lines.filter((l) => l[0] === `${CO} 확인`)).toEqual([]);
+    await exec("INSERT INTO app_partner_account (partner_num, bank, account_no, holder, raw, sure, note, updated_at) VALUES (?, '외환은행', '620-1111-2222', '박예시', '외환은행 620-1111-2222 박예시', 1, '', NOW())", [ok]);
     const r = await g();
     expect(r.note).toBeUndefined();
     expect(r.lines.filter((l) => l[0].startsWith(CO))).toEqual([
       [`${CO} 고침`, "우리은행", '="1002-000-000002"', "김예시"],
       [`${CO} 새로`, "KB국민은행", '="012345678901"', "이예시"],
+      [`${CO} 확인`, "외환은행", '="620-1111-2222"', "박예시"],
     ]);
   });
 

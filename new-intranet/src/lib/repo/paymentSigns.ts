@@ -6,7 +6,7 @@ import { isMgmt, nameKey, sameName, teamName, type Member } from "../roles";
 import { teamNameSql } from "../roleSql";
 import { paymentActions, paymentStage } from "../rules";
 import { accountMismatch } from "./accounts";
-import { companyNow } from "./paymentPartner";
+import { companyNow, PAY_COMPANY, PAY_PARTNER_JOIN } from "./paymentPartner";
 import { dueByApproval } from "./paymentAudit";
 import { changedSinceRejects } from "./paymentReject";
 import { getPayments, paymentUnfinished, type Payment, type PaymentRow } from "./payments";
@@ -88,7 +88,8 @@ export async function accountEdits(companies: (string | null)[], today = kstToda
     const c = changesOf(l.detail), by = { who: l.actor_name || l.actor_id, at: l.created_at };
     const hit = Object.entries(c).find(([x]) => isAccountKey(x));
     const renamed = l.action === "수정" && c.company && sameName(c.company[1], k) && !sameName(c.company[0], k);
-    const paidBefore = first.has(k) && first.get(k)! < String(l.created_at);
+    // 이름을 바꾼 것이면 그 등록이 예전 이름으로 올린 페이먼트는 뺀다: 계좌가 그대로라 갈아 끼운 것이 아니다
+    const paidBefore = first.some((x) => x.k === k && !!x.at && x.at < String(l.created_at) && !(renamed && !Number(x.own) && Number(x.partner) === Number(l.target_num)));
     if ((renamed || l.action === "추가") && paidBefore) out.set(k, { ...by, kind: renamed ? "renamed" : "added", before: renamed ? c.company[0] : "", after: "" });
     else if (l.action === "수정" && hit) out.set(k, { ...by, kind: "account", before: hit[1][0], after: hit[1][1] });
   }
@@ -97,11 +98,11 @@ export async function accountEdits(companies: (string | null)[], today = kstToda
 export const accountEdited = async (company: string, today = kstTodayIso(), db: Db = pool()): Promise<AccountEdit | null> =>
   (await accountEdits([company], today, db)).get(nameKey(company)) ?? null;
 
-/** 업체명마다 첫 페이먼트를 만든 때 */
+/** 지금 이 업체명들의 페이먼트를 처음 만든 때. 이어진 등록마다, 이 이름으로 올린 것(own)과 예전 이름으로 올린 것을 따로 */
 const firstPaidAt = async (companies: string[], db: Db) =>
-  new Map((await rows<{ k: string; at: string | null }>(
-    `SELECT ${teamNameSql("A.com_name")} k, MIN(A.app_date) at FROM QUOTATION_PAYMENT A WHERE ${teamNameSql("A.com_name")} IN (${marks(companies.length)}) GROUP BY k`, companies, db))
-    .flatMap((x) => (x.at ? [[nameKey(x.k), String(x.at)] as const] : [])));
+  (await rows<{ k: string; partner: number | null; own: number; at: string | null }>(
+    `SELECT k, partner, own, MIN(at) at FROM (SELECT ${PAY_COMPANY} k, PP.num partner, ${teamNameSql("A.com_name")} = ${PAY_COMPANY} own, A.app_date at FROM QUOTATION_PAYMENT A ${PAY_PARTNER_JOIN}) N
+     WHERE k IN (${marks(companies.length)}) GROUP BY k, partner, own`, companies, db)).map((x) => ({ ...x, k: nameKey(x.k) }));
 
 /* ───── 목록 ───── */
 

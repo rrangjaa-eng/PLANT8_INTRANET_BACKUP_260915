@@ -147,6 +147,7 @@ describe("묻는 글과 저장 단추 이름", () => {
     expect(payAsk("홍사회(MC)", "1,207,410", PAYMENT_ACTION_LABEL.requestCancel)).toBe("홍사회(MC) 1,207,410원 페이먼트의 승인요청을 취소하시겠습니까?");
     expect(payAsk("예시무대", "1,000", PAYMENT_ACTION_LABEL.leaderApprove)).toBe("예시무대 1,000원 페이먼트를 팀장 승인 하시겠습니까?");
     expect(payAsk("예시무대", "1,000", PAYMENT_ACTION_LABEL.delete)).toBe("예시무대 1,000원 페이먼트를 삭제하시겠습니까?");
+    expect(payAsk("예시무대", "1,000", "저장하고 승인요청")).toBe("예시무대 1,000원 페이먼트를 저장하고 승인요청 하시겠습니까?");
   });
   it("시스템 설정의 저장 단추 이름은 묶음마다 다르다", () => {
     const all = (Object.keys(SECTION_KEYS) as SettingsSection[]).map(sectionSave);
