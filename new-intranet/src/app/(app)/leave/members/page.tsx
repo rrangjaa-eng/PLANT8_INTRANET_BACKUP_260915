@@ -32,9 +32,11 @@ type Person = { m: Member; b: LeaveBook };
 function StartTable({ list, today }: { list: Person[]; today: string }) {
   return (
     <ActionForm action={saveStarts} data-keep="leave-starts" ver={verJoin(list.map(({ m, b }) => `${m.neo_no}|${bookVer(b)}`))}>
-      <div className="panel form-grid">
-        <label><FieldName req>기준일</FieldName><DateInput name="start_date" required max={today} defaultValue={today} /></label>
-        <div className="actions wide"><Link className="btn" href="/leave/members">취소</Link><button className="btn primary">저장</button></div>
+      <div className="panel">
+        <div className="form-grid">
+          <label><FieldName req>기준일</FieldName><DateInput name="start_date" required max={today} defaultValue={today} /></label>
+          <div className="actions wide"><Link className="btn" href="/leave/members">취소</Link><button className="btn primary">저장</button></div>
+        </div>
       </div>
       <div className="tbl-wrap m-cards">
         <table>
@@ -63,7 +65,7 @@ function GiveWindow({ list, back, q }: { list: (Person & { due: ReturnType<typeo
   return (
     <CalDialog title="연차 부여">
       <Flash q={q} />
-      <ActionForm action={giveMany} ver={verJoin(list.map(({ m, b }) => `${m.neo_no}|${bookVer(b)}`))}>
+      <ActionForm action={giveMany} data-keep="leave-give" ver={verJoin(list.map(({ m, b }) => `${m.neo_no}|${bookVer(b)}`))}>
         <input type="hidden" name="back" value={back} />
         <div className="tbl-wrap">
           <table>
