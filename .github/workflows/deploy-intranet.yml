@@ -46,7 +46,7 @@ jobs:
         run: grep -E '^[A-Z0-9_]+=[^[:space:]]+$' new-intranet/deploy/config.env >> "$GITHUB_ENV"
       - name: Google Cloud 로그인(정해진 배포만, 운영 버전 확인용)
         if: github.event_name == 'schedule'
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: projects/${{ env.PROJECT_NUMBER }}/locations/global/workloadIdentityPools/${{ env.WIF_POOL }}/providers/${{ env.WIF_PROVIDER }}
           service_account: ${{ env.DEPLOY_SA_NAME }}@${{ env.PROJECT_ID }}.iam.gserviceaccount.com
@@ -215,7 +215,7 @@ jobs:
         run: grep -E '^[A-Z0-9_]+=[^[:space:]]+$' new-intranet/deploy/config.env >> "$GITHUB_ENV"
 
       - name: Google Cloud 로그인(키 파일 없이)
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: projects/${{ env.PROJECT_NUMBER }}/locations/global/workloadIdentityPools/${{ env.WIF_POOL }}/providers/${{ env.WIF_PROVIDER }}
           service_account: ${{ env.DEPLOY_SA_NAME }}@${{ env.PROJECT_ID }}.iam.gserviceaccount.com
