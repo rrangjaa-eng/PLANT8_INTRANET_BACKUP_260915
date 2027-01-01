@@ -6,11 +6,11 @@ import { Once } from "@/components/Once";
 import { requireMgmt } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { signedAmount, won, cases } from "@/lib/money";
-import { eventDateOf, kstYear, projectDateLines, showDates } from "@/lib/dates";
+import { eventDateOf, kstYear, projectDateLines, showDates, yearInRange } from "@/lib/dates";
 import { isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { PrintFoot, PrintHead } from "@/components/PrintHead";
-import { baseYearOf, ledgerCalc, REASON_ADVANCE_MISSING, REASON_RESERVE_MISSING, REASON_UNEXPLAINED, ledgerTotals, salesByBasis, type LedgerCalc, type LedgerTotals } from "@/lib/carryRules";
+import { baseYearOf, ledgerCalc, ledgerStartYear, REASON_ADVANCE_MISSING, REASON_RESERVE_MISSING, REASON_UNEXPLAINED, ledgerTotals, salesByBasis, type LedgerCalc, type LedgerTotals } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
 import { findForLedger, GAP_SORT, LEDGER_FIND_MAX, MISMATCH_SORT, ledgerSig, listBasis, listLedger, type LedgerRow } from "@/lib/repo/ledger";
 import { projectYears } from "@/lib/repo/projects";
@@ -98,10 +98,10 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
   const me = await requireMgmt();
   const canEdit = isAdminTeam(me);
   const q = sp(await searchParams);
-  const thisYear = kstYear();
-  // 주소로 들어온 해는 연도 칸에 없어도 그 해를 보여 준다 (말없이 올해로 돌아가지 않게)
-  const [years, st] = await Promise.all([projectYears(thisYear, q.year), getSettings()]);
-  const year = years.includes(q.year) ? Number(q.year) : thisYear;
+  const start = ledgerStartYear();
+  // 주소로 들어온 해는 연도 칸에 없어도 그 해를 보여 준다 (말없이 처음 여는 해로 돌아가지 않게)
+  const [years, st] = await Promise.all([projectYears(kstYear(), yearInRange(Number(q.year)) ? q.year : start), getSettings()]);
+  const year = years.includes(q.year) ? Number(q.year) : start;
   const tab = q.tab === "basis" ? "basis" : "ledger";
   const search = (q.search ?? "").trim().slice(0, 100);
   const find = canEdit ? (q.find ?? "").trim().slice(0, 100) : "";
@@ -172,7 +172,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
       </div>
       {tabs}
       <Flash q={q} />
-      <FilterFold on={!!search || year !== thisYear}>
+      <FilterFold on={!!search || year !== start}>
       <form className="panel filters" method="get">
         <label>연도
           <select name="year" defaultValue={String(year)}>{years.map((y) => <option key={y}>{y}</option>)}</select>

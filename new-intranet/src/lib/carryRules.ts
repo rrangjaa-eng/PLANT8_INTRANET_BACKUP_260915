@@ -29,10 +29,16 @@ export const CARRY_FROM = 2026;
 
 import { leadingAmount, signedAmount } from "./money";
 import { splitCode } from "./projectCode";
-import { toDot, yearInRange, yearOfDate, yearOfDateSql } from "./dates";
+import { kstTodayIso, parseYmd, toDot, yearInRange, yearOfDate, yearOfDateSql } from "./dates";
 
 export { yearOfDate };
 
+
+/** 회계 원장 대조표가 처음 여는 해: 1~3월은 지난해를 마감하는 때라 지난해, 그 뒤는 올해 (주소에 연도가 있으면 그 해) */
+export const ledgerStartYear = (today: string = kstTodayIso()): number => {
+  const d = parseYmd(today)!;
+  return d.m <= 3 ? d.y - 1 : d.y;
+};
 
 export type RawInvoice = { money: string; date: string };
 export type Invoice = { amount: number; date: string; year: number | null };

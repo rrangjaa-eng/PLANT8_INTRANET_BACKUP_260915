@@ -25,14 +25,14 @@ import { dbUp } from "./dbUp";
 import { auditView, maskStoredViewNotes, VIEW_ACTION } from "@/lib/audit";
 import { ACTIONS, fieldLabel, parseDetail } from "@/lib/auditLabels";
 import { maskNumbersIn } from "@/lib/bankAccount";
-import { carryBasis, carrySeen } from "@/lib/carryRules";
+import { carryBasis, carrySeen, ledgerStartYear } from "@/lib/carryRules";
 import { exec, nowKst, one, pool, rows } from "@/lib/db";
 import { invoiceItems } from "@/lib/invoices";
 import { canonicalProjectDate } from "@/lib/legacyNormalize";
 import { editAmount, readAmount, tidyAmount } from "@/lib/money";
 import { newOnceToken } from "@/lib/onceToken";
 import { RESTORE_LOST_MARK } from "@/lib/restoreHold";
-import { carriedBy, getCarry, listCarry } from "@/lib/repo/carry";
+import { carriedBy, carryStartYear, getCarry, listCarry } from "@/lib/repo/carry";
 import { getLedger, ledgerSig, saveLedger } from "@/lib/repo/ledger";
 import type { Member } from "@/lib/roles";
 import { readSettingsNow, settingsVer } from "@/lib/settings";
@@ -265,6 +265,32 @@ describe("이월 (로컬 DB)", () => {
     await exec("UPDATE fone_project SET project_edate = '2100-05-01', project_date = '2100.05.01' WHERE pro_num = ?", [a]);
     expect((await press(first, "carry", 2100)).error).toContain("2100년 뒤로는 이월할 수 없습니다");
     expect(read("src/app/(app)/projects/carry/page.tsx")).toMatch(/canCarry && act\(x, "carry"/);
+  });
+});
+
+describe("연초에 처음 여는 해", () => {
+  it("대조표는 1~3월에 지난해로 연다", () => {
+    expect(["2027-01-01", "2027-03-31", "2027-04-01", "2027-12-31"].map(ledgerStartYear)).toEqual([2026, 2026, 2027, 2027]);
+    const s = read("src/app/(app)/ledger/page.tsx");
+    expect(s).toContain("const start = ledgerStartYear();");
+    expect(s).toContain("years.includes(q.year) ? Number(q.year) : start");
+  });
+
+  it("이월 후보는 아직 정하지 않은 후보가 남은 가장 최근의 지난해, 다 정했으면 올해", async (ctx) => {
+    if (!up) return ctx.skip();
+    await exec("UPDATE fone_project SET project_edate = '2090-05-01', project_date = '2090.05.01' WHERE pro_num = ?", [a]);
+    await exec("UPDATE fone_project SET project_edate = '2092-05-01', project_date = '2092.05.01' WHERE pro_num = ?", [b]);
+    // 올해(2092) 후보는 아직 이르므로 세지 않는다
+    expect(await carryStartYear(2092)).toBe(2090);
+    await call(first, carryDecide, { pro_num: a, carry_act: "carry", from_year: 2090, back: "/projects/carry", _carry_seen: carrySeen(await getCarry(a)) });
+    // 넘어간 해에도 미발행이 남아 있으면 그 해의 후보다
+    expect(await carryStartYear(2092)).toBe(2091);
+    await call(first, carryDecide, { pro_num: a, carry_act: "keep", from_year: 2091, back: "/projects/carry", _carry_seen: carrySeen(await getCarry(a)) });
+    expect([2090, 2091]).not.toContain(await carryStartYear(2092));
+    // 남은 것이 없으면 올해 (이월을 쓰기 시작한 해보다 앞은 보지 않는다)
+    expect(await carryStartYear(2026)).toBe(2026);
+    expect(await carryStartYear(2020)).toBe(2026);
+    expect(read("src/app/(app)/projects/carry/page.tsx")).toContain("await carryStartYear(thisYear)");
   });
 });
 

@@ -1,13 +1,12 @@
 import { ListCols } from "@/components/ListCols";
-import { invoiceItems } from "@/lib/invoices";
 import Link from "next/link";
 import { requireAdminTeam } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { won, cases } from "@/lib/money";
-import { eventDateOf, kstYear, projectDateLines, showDate, showDates } from "@/lib/dates";
-import { advanceOf, baseYearOf, CARRY_FROM, carryAllowed, carryBasis, carryGap, carrySeen, carryUndoTo } from "@/lib/carryRules";
+import { eventDateOf, kstYear, projectDateLines, showDate, yearInRange } from "@/lib/dates";
+import { CARRY_FROM, carryAllowed, carrySeen, carryUndoTo } from "@/lib/carryRules";
 import { listCode, shownName } from "@/lib/projectCode";
-import { carriedBy, listCarry, type CarryRow } from "@/lib/repo/carry";
+import { carriedBy, carryItems, carryStartYear, type CarryItem, type CarryRow, type CarryState } from "@/lib/repo/carry";
 import { projectYears } from "@/lib/repo/projects";
 import { Flash } from "@/components/Flash";
 import { ConfirmButton } from "@/components/Confirm";
@@ -21,7 +20,6 @@ import { FilterFold } from "@/components/FilterFold";
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
 export const metadata = { title: "이월 후보" };
 
-type State = "wait" | "carried" | "kept";
 const STATES: { v: string; label: string }[] = [
   { v: "wait", label: "미확인" },
   { v: "carried", label: "이월 확정" },
@@ -29,8 +27,7 @@ const STATES: { v: string; label: string }[] = [
   { v: "all", label: "전체" },
 ];
 
-/** 화면의 한 줄: 저장된 프로젝트와, 그 해 기준으로 계산한 계산서 금액·상태 */
-type Row = { r: CarryRow; state: State; total: number; expect: number; left: number; reason: string; advance: number; basis: string; eventYear: number | null; code: string; rest: string };
+type Row = CarryItem & { code: string; rest: string };
 /** 목록 머리글 정렬. 금액·사유는 화면이 계산하므로 SQL 이 아니라 여기서 정렬한다(sort.sortList) */
 const CARRY_SORT: Record<string, (x: Row) => SortValue> = {
   code: (x) => (x.code ? Number(x.code) : null),
@@ -49,24 +46,12 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
   const q = sp(await searchParams);
   const thisYear = kstYear();
   // 연도 칸은 프로젝트 목록과 같은 목록을 쓴다(이월을 쓰기 시작한 해부터). 설정의 마지막 해도 같이 따른다
-  const picked = Number(q.year) >= CARRY_FROM ? q.year : undefined;
-  const years = (await projectYears(thisYear, picked ?? Math.max(CARRY_FROM, thisYear))).map(Number).filter((y) => y >= CARRY_FROM);
-  const year = years.includes(Number(q.year)) ? Number(q.year) : Math.max(CARRY_FROM, thisYear);
+  const picked = Number(q.year) >= CARRY_FROM && yearInRange(Number(q.year)) ? q.year : undefined;
+  const start = picked ? Number(picked) : await carryStartYear(thisYear);
+  const years = (await projectYears(thisYear, start)).map(Number).filter((y) => y >= CARRY_FROM);
+  const year = years.includes(Number(q.year)) ? Number(q.year) : start;
   const view = STATES.some((s) => s.v === q.state) ? q.state : "wait";
-  const stateOf = (r: CarryRow): State => (r.to_year !== null && r.to_year > year ? "carried" : r.kept_year === year ? "kept" : "wait");
-  const all = (await listCarry(year)).map((r): Row => {
-    const inv = invoiceItems(r);
-    const eventYear = baseYearOf(r.project_edate, r.project_name);
-    // 그 해 말까지 발행한 금액만 센다 (다음 해 발행분을 미리 적어 두어도 후보에서 빠지지 않게). 수정 화면의 「미발행」과 같은 함수
-    const expect = Number(r.expect_total ?? 0), reserve = r.reserve;
-    const gap = carryGap(expect, inv, year, eventYear, reserve);
-    const state = stateOf(r);
-    // 보이는 글과 정렬이 같은 값을 쓴다
-    const reason = gap.reason || (state === "kept" ? "" : "관리팀이 직접 이월");
-    return { r, state, total: gap.issued, expect, left: gap.left, reason, basis: carryBasis(expect, inv, year, eventYear, reserve), eventYear, advance: advanceOf(inv, year + 1, eventYear), ...listCode(r.project_name) };
-  })
-    // 이미 정한 것(이월 확정·이월 안 함)은 계산서를 모두 발행한 뒤에도 남긴다: 빠지면 「미확인으로 되돌리기」를 누를 곳이 없다
-    .filter((x) => x.state !== "wait" || x.left > 0);
+  const all = (await carryItems(year)).map((x): Row => ({ ...x, ...listCode(x.r.project_name) }));
   const search = (q.search ?? "").trim().slice(0, 100);
   const sort = parseSort(q, CARRY_SORT);
   const list = sortList(all.filter((x) => (view === "all" || x.state === view) && looseHas(x.r.project_name, search)), sort, CARRY_SORT);
@@ -76,7 +61,7 @@ export default async function CarryPage({ searchParams }: { searchParams: Promis
   const canCarry = carryAllowed(year);
   const params = { year, state: view, search, ...sortParams(sort) };
   const sc: SortCtx = { base: "/projects/carry", params, sort };
-  const sumOf = (s: State) => all.filter((x) => x.state === s).reduce((a, x) => a + x.advance, 0);
+  const sumOf = (s: CarryState) => all.filter((x) => x.state === s).reduce((a, x) => a + x.advance, 0);
   const back = "/projects/carry" + qs(params);
   const act = (x: (typeof all)[number], a: string, label: string, message: string, cls = "btn mini", from = year, off = false) => (
     // 지문: 이 화면이 보여 준 결정. 그사이 다른 사람이 정했으면 저장이 멈춘다(carryActions)
