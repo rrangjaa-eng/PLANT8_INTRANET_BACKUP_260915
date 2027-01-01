@@ -7,16 +7,16 @@ import { ListCols } from "@/components/ListCols";
 import { Once } from "@/components/Once";
 import { kstTodayIso, kstYear, parseYmd, yearOfDate } from "@/lib/dates";
 import { snapshot } from "@/lib/db";
-import { sp } from "@/lib/form";
+import { idOf, sp } from "@/lib/form";
 import { balanceNext, balanceNow, daysText, isLeaveKind, kindLabel, LEAVE_KINDS, leaveSpan, settle, usesOf, type LeaveFacts, type LeaveKind } from "@/lib/leaveRules";
-import { dotDate, periodText } from "@/lib/leaveText";
-import { leaveBook, leaveFacts, leaveYears, listLeaves, NOT_GIVEN, notGiven, ownShut, type LeaveListed, type LotRow } from "@/lib/repo/leave";
-import { isCeo, type Member } from "@/lib/roles";
+import { againHref, canAskAgain, dotDate, periodText } from "@/lib/leaveText";
+import { getLeave, leaveBook, leaveFacts, leaveYears, listLeaves, NOT_GIVEN, notGiven, ownShut, type LeaveListed, type LeaveRequest, type LotRow } from "@/lib/repo/leave";
+import { isCeo, sameId, type Member } from "@/lib/roles";
 import { requireUser } from "@/lib/session";
 import { getSettings } from "@/lib/settings";
 import { askLeave } from "./actions";
 import { canCancel, CancelLeave } from "./CancelLeave";
-import { LeaveForm } from "./LeaveForm";
+import { LeaveForm, type LeaveFirst } from "./LeaveForm";
 import { PromoNotice } from "./PromoNotice";
 import { KindText, LeaveClosed, leadNames, LeaveTabs, NextStats, SignText, StatusChip, usedOf, type LeadName } from "./parts";
 
@@ -30,11 +30,11 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
   if (!(await getSettings()).leaveOn) return <LeaveClosed me={me} />;
   if (isCeo(me)) redirect("/leave/members");
   const q = sp(await searchParams), today = kstTodayIso(), thisYear = kstYear();
-  const { facts, book, list, years, pick, year, lead, tabs, papers, shut } = await snapshot(async () => {
+  const { facts, book, list, years, pick, year, lead, tabs, papers, shut, from } = await snapshot(async () => {
     const had = await leaveYears(me.neo_id), book = await leaveBook(me.neo_id);
     const years = [...new Set([thisYear, ...had, ...book.lots.map((l) => yearOfDate(l.from_date)!)])].sort((a, b) => b - a);
     const pick = years.includes(Number(q.year)) ? Number(q.year) : 0, year = pick || thisYear;
-    return { book, years, pick, year, facts: await leaveFacts(me.neo_id), list: await listLeaves({ neo_id: me.neo_id, year, open: pick ? undefined : today }), lead: await leadNames(), tabs: await LeaveTabs({ me, at: "/leave" }), papers: await PromoNotice({ me }), shut: await ownShut(me, me.neo_id) };
+    return { book, years, pick, year, facts: await leaveFacts(me.neo_id), list: await listLeaves({ neo_id: me.neo_id, year, open: pick ? undefined : today }), lead: await leadNames(), tabs: await LeaveTabs({ me, at: "/leave" }), papers: await PromoNotice({ me }), shut: await ownShut(me, me.neo_id), from: idOf(q.from) ? await getLeave(idOf(q.from)) : undefined };
   });
   const back = `/leave${pick ? `?year=${pick}` : ""}`, ask = `/leave?${pick ? `year=${pick}&` : ""}new=1`;
   const rested = (k: LeaveKind) => facts.taken.filter((t) => t.kind === k && t.status === "승인" && t.day.startsWith(`${thisYear}-`)).reduce((n, t) => n + t.q, 0);
@@ -67,7 +67,7 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
           <ListCols of="myleave" />
           <thead><tr><th>기간</th><th>구분</th><th className="n">사용 연차</th><th className="n">사용 휴가</th><th className="l">사유</th><th>상태</th><th className="l">결재</th><th><span className="sr">취소·신청서</span></th></tr></thead>
           <tbody>
-            {list.map((r) => <Row key={r.id} r={r} me={me} shut={shut} back={back} lead={lead} />)}
+            {list.map((r) => <Row key={r.id} r={r} again={canAskAgain(r, list, today)} me={me} shut={shut} back={back} lead={lead} />)}
             {!list.length && <tr><td colSpan={8} className="c muted">신청 내역이 없습니다.</td></tr>}
           </tbody>
         </table>
@@ -105,7 +105,7 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
           <Flash q={q} />
           <ActionForm action={askLeave} className="cal-form">
             <Once />
-            <LeaveForm key={`${q.start}${q.end}${q.kind}`} facts={facts} today={today} back={back} first={firstOf(q, today)} />
+            <LeaveForm key={`${q.start}${q.end}${q.kind}${q.from}`} facts={facts} today={today} back={back} first={from && sameId(from.neo_id, me.neo_id) ? againOf(from, today) : firstOf(q, today)} />
           </ActionForm>
         </CalDialog>
       )}
@@ -113,9 +113,16 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
   );
 }
 
+/** 신청할 수 있는 날짜이면 그대로, 아니면 빈 글 */
+const askable = (today: string) => { const { min, max } = leaveSpan(today); return (v: string | undefined) => (v && parseYmd(v) && min <= v && v <= max ? v : ""); };
+/** 「다시 신청」(lib/leaveText againHref): 반려·취소된 내 신청의 구분·날짜·시각·사유. 병가로 신청해 연차에서 빠진 것도 병가다 */
+function againOf(r: LeaveRequest, today: string): LeaveFirst | undefined {
+  const day = askable(today), start = day(r.start_date), end = day(r.end_date);
+  return start && end ? { kind: r.sick ? "병가" : r.kind, start, end: end === start ? "" : end, time: r.start_time ?? undefined, reason: r.reason } : undefined;
+}
 /** 「이 날짜로 신청」(lib/leavePromo askHref)의 날짜와 구분. 신청할 수 있는 날짜가 아니면 빈 창이다 */
-function firstOf(q: Record<string, string>, today: string): { kind: LeaveKind; start: string; end: string } | undefined {
-  const { min, max } = leaveSpan(today), day = (v: string | undefined) => (v && parseYmd(v) && min <= v && v <= max ? v : "");
+function firstOf(q: Record<string, string>, today: string): LeaveFirst | undefined {
+  const day = askable(today);
   const start = day(q.start), end = day(q.end);
   return start && end >= start ? { start, end: end === start ? "" : end, kind: isLeaveKind(q.kind ?? "") ? (q.kind as LeaveKind) : "연차" } : undefined;
 }
@@ -139,7 +146,7 @@ function Summary({ facts, today }: { facts: LeaveFacts; today: string }) {
   );
 }
 
-function Row({ r, me, shut, back, lead }: { r: LeaveListed; me: Member; shut: boolean; back: string; lead: LeadName }) {
+function Row({ r, again, me, shut, back, lead }: { r: LeaveListed; /** 다시 신청할 수 있음 */ again: boolean; me: Member; shut: boolean; back: string; lead: LeadName }) {
   const used = usedOf(r), out = r.status === "승인";
   return (
     <tr>
@@ -151,9 +158,10 @@ function Row({ r, me, shut, back, lead }: { r: LeaveListed; me: Member; shut: bo
       <td data-l="상태"><StatusChip r={r} />{r.end_reason && <span className="sub">{r.end_reason}</span>}</td>
       <td className="l" data-l="결재"><SignText r={r} lead={lead} /></td>
       <td className="c m-step m-first">
-        {(out || canCancel(me, r, shut)) && (
+        {(out || again || canCancel(me, r, shut)) && (
           <div className="row-actions tight">
             <CancelLeave r={r} me={me} shut={shut} back={back} />
+            {again && <Link className="btn mini" href={againHref(r)} scroll={false}>다시 신청<span className="sr"> {periodText(r.start_date, r.end_date)}</span></Link>}
             {out && <Link className="btn mini" href={`/leave/${r.id}`} aria-label={`${periodText(r.start_date, r.end_date)} 신청서`}>신청서</Link>}
           </div>
         )}

@@ -134,7 +134,7 @@ describe("지금 할 일이 눈에 띈다(사용자 결정 12-31 09:17)", () => 
   it("결재 대기는 내가 할 일이 먼저이고 남이 결재할 것이 마지막이다: 바로가기도 같은 차례다", () => {
     const s = read("app/(app)/inbox/page.tsx");
     const view = [...s.matchAll(/<(\w+Section)\b/g)].map((m) => m[1]);
-    expect(view).toEqual(["ReturnedSection", "ReturnedProSection", "DraftSection", "LeaveSection", "PaySection", "ProSection", "StuckSection", "StuckPaySection", "InFlightSection", "InFlightProSection"]);
+    expect(view).toEqual(["ReturnedSection", "ReturnedProSection", "ReturnedLeaveSection", "DraftSection", "DraftProSection", "LeaveSection", "PaySection", "ProSection", "GonePaySection", "GoneProSection", "StuckSection", "StuckPaySection", "InFlightSection", "InFlightProSection", "InFlightLeaveSection"]);
     const parts = read("app/(app)/inbox/parts.tsx");
     const idOf = (name: string) => /<h2 id="([\w-]+)"/.exec(parts.slice(parts.indexOf(`function ${name}(`)))![1];
     expect([...s.matchAll(/\{ id: "([\w-]+)", label/g)].map((m) => m[1])).toEqual(view.map(idOf));
@@ -143,6 +143,6 @@ describe("지금 할 일이 눈에 띈다(사용자 결정 12-31 09:17)", () => 
     const css = read("app/globals.css");
     expect(css).toMatch(/\.inbox \.m-cards td\.back-act \{ display: flex; flex-direction: column; \}/);
     expect(css).toMatch(/\.inbox \.m-cards td\.back-act \.btn \{ order: 1; margin-top: 6px; \}/);
-    expect(read("app/(app)/inbox/parts.tsx").match(/m-first back-act"/g)).toHaveLength(2);
+    expect(read("app/(app)/inbox/parts.tsx").match(/m-first back-act"/g)).toHaveLength(6);
   });
 });

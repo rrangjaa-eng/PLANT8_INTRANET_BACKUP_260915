@@ -6,10 +6,9 @@ import { LinkWait } from "@/components/LinkWait";
 import { SegTabs } from "@/components/SegTabs";
 import { daysText, kindLabel, usedDays, type Balance } from "@/lib/leaveRules";
 import { isAdminTeam, isCeo, isMgmt, leaderKeyForSubteam, nameKey, sameId, type Member } from "@/lib/roles";
-import { getSettings } from "@/lib/settings";
 import { LEAVE_CLOSED, type LeaveListed, type LeaveRequest } from "@/lib/repo/leave";
 import { leadersByKey } from "@/lib/repo/members";
-import { promoCount } from "@/lib/repo/leavePromo";
+import { leaveTodo } from "@/lib/repo/todo";
 import { dotDate, spanText } from "@/lib/leaveText";
 
 /** 메뉴가 닫혀 있을 때 연차 화면이 보이는 것. 관리팀은 직원별 연차에서 여는 날 전에 입력할 수 있다 */
@@ -32,15 +31,15 @@ const TABS = [
   ["/leave/promo", "사용촉진", isAdminTeam],
 ] as const;
 export type LeaveTab = (typeof TABS)[number][0];
-/** 관리팀·대표에게만 보이는 탭. 볼 탭이 하나뿐인 직원에게는 그리지 않는다. 사용촉진에는 지금 문서를 보낼 직원 수를 붙인다(메뉴가 닫혀 있으면 보낼 수 없어 붙이지 않는다). 화면의 한 시점(snapshot) 안에서 await LeaveTabs({…}) 로 부른다 */
+/** 관리팀·대표에게만 보이는 탭. 볼 탭이 하나뿐인 직원에게는 그리지 않는다. 직원별 연차에는 부여할 직원 수, 사용촉진에는 보낼 문서와 확인할 사용계획서 수를 붙인다(메뉴 숫자와 같은 repo/todo.leaveTodo. 메뉴가 닫혀 있으면 붙이지 않는다). 화면의 한 시점(snapshot) 안에서 await LeaveTabs({…}) 로 부른다 */
 export async function LeaveTabs({ me, at }: { me: Member; at: LeaveTab }) {
   const list = TABS.filter(([, , can]) => can(me));
   if (list.length < 2) return null;
-  const promo = isAdminTeam(me) && (await getSettings()).leaveOn ? await promoCount() : 0;
+  const todo = await leaveTodo(me), n: Partial<Record<LeaveTab, number>> = { "/leave": todo.unread, "/leave/members": todo.grant, "/leave/promo": todo.send + todo.check };
   return (
     <SegTabs>
       {list.map(([href, label]) => (
-        <Link key={href} href={href} aria-current={href === at ? "page" : undefined}>{href === "/leave/promo" && promo > 0 ? `${label} ${promo}` : label}<LinkWait /></Link>
+        <Link key={href} href={href} aria-current={href === at ? "page" : undefined}>{n[href] ? `${label} ${n[href]}` : label}<LinkWait /></Link>
       ))}
     </SegTabs>
   );

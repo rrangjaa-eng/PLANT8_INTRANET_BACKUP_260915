@@ -14,6 +14,7 @@ import "server-only";
 import { snapshot, one, pool, rows, type Db } from "../db";
 import { kstTodayIso } from "../dates";
 import { qs } from "../form";
+import { canAskAgain } from "../leaveText";
 import { isAdminTeam, requestLevel, type Member } from "../roles";
 import { activeSql, idIsSql, leaderIdSql, memberSeesProjectSql, sameIdSql } from "../roleSql";
 import { paymentActions, paymentStageSql, projectActions, projectReturned, projectRequested } from "../rules";
@@ -22,6 +23,7 @@ import { getCutover, getSyncState, oldInputWatch, syncHealth, syncPaceOf } from 
 import { canWritePayment, countPayments, listPayments, type PaymentRow } from "./payments";
 import { countProjects, listProjects, type ProjectRow } from "./projects";
 import { cancelBlock, dueOf, leaveBooks, listLeaves, listsLeave, myLeaves, needsStart, type LeaveBook, type LeaveListed } from "./leave";
+import { LINES_GONE_SQL } from "./paymentLines";
 import { leaderMap, leaderOf, listMembers } from "./members";
 import { plansToCheck, promoCount, unreadPapers } from "./leavePromo";
 
@@ -41,10 +43,9 @@ export async function awaitingCount(me: Member): Promise<number> {
 async function ownLeaves(me: Member, today: string): Promise<{ returned: LeaveListed[]; waiting: (LeaveListed & { cancel: boolean })[] }> {
   if (!(await getSettings()).leaveOn) return { returned: [], waiting: [] };
   const list = await listLeaves({ neo_id: me.neo_id });
-  const live = list.filter((r) => r.status === "대기" || r.status === "승인");
   return {
-    // 쉬려던 날이 지났거나, 반려된 뒤 같은 날로 다시 신청한 것은 할 일이 아니다
-    returned: list.filter((r) => r.status === "반려" && r.end_date >= today && !live.some((x) => x.id > r.id && x.start_date <= r.end_date && x.end_date >= r.start_date)).sort((a, b) => b.id - a.id),
+    // 쉬려던 날이 지났거나, 같은 날로 다시 신청한 것은 할 일이 아니다
+    returned: list.filter((r) => r.status === "반려" && canAskAgain(r, list, today)).sort((a, b) => b.id - a.id),
     waiting: list.filter((r) => r.status === "대기").sort((a, b) => a.id - b.id).map((r) => ({ ...r, cancel: cancelBlock(me, r, "", today) === null })),
   };
 }
@@ -75,7 +76,7 @@ export async function leaveTodo(me: Member, c: Db = pool(), today = kstTodayIso(
     if (isAdminTeam(me)) {
       const [members, books] = await Promise.all([listMembers(), leaveBooks(undefined, c)]);
       t.grant = members.filter((m) => grantsDue(m, books(m.neo_id), today)).length;
-      [t.send, t.check] = await Promise.all([promoCount(c, today), plansToCheck(c, today)]);
+      [t.send, t.check] = await Promise.all([promoCount(c, today, books), plansToCheck(c, today)]);
     }
   }
   return { ...t, n: t.grant + t.send + t.check + t.unread };
@@ -84,7 +85,7 @@ export async function leaveTodo(me: Member, c: Db = pool(), today = kstTodayIso(
 /* ───── 등록자가 할 수 없게 된 것 ───── */
 
 /** 대신할 사람이 볼 페이먼트 한 줄. can: 내가 수정해 승인요청할 수 있는가(관리팀). 팀장은 보기만 한다 */
-export type GonePay = { num: number; pro_num: number | null; project_name: string | null; com_name: string | null; pay_money: string | null; pay_wirteid: string | null; writer_name: string | null; returned: boolean; reason: string | null; can: boolean };
+export type GonePay = { num: number; pro_num: number | null; project_name: string | null; com_name: string | null; pay_money: string | null; pay_wirteid: string | null; writer_name: string | null; lines_gone: number; returned: boolean; reason: string | null; can: boolean };
 /**
  * 등록자가 차단·삭제됐거나 팀을 옮겨 그 프로젝트를 볼 수 없는 페이먼트 가운데 반려·승인요청 전인 것: 관리팀에게 모두, 담당 팀 팀장에게 자기 팀 것.
  * 팀을 옮긴 등록자는 자기 페이먼트를 계속 고칠 수 있지만(payments.canHandlePayment) 견적은 열 수 없어, 프로젝트와 같은 기준으로 함께 보인다
@@ -99,12 +100,20 @@ async function gonePayments(me: Member, limit: number): Promise<{ list: GonePay[
   const from = `FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON B.pro_num = A.pro_num WHERE ${where}`, p = admin ? [] : [me.neo_id];
   const [list, n] = [
     await rows<Omit<GonePay, "returned" | "can"> & { returned: number }>(
-      `SELECT A.num, A.pro_num, B.project_name, A.com_name, A.pay_money, A.pay_wirteid, (SELECT MIN(W.neo_name) FROM fone_member W WHERE ${sameIdSql("W.neo_id", "A.pay_wirteid")}) AS writer_name, ${stage.rejected} AS returned,
+      `SELECT A.num, A.pro_num, B.project_name, A.com_name, A.pay_money, A.pay_wirteid, (SELECT MIN(W.neo_name) FROM fone_member W WHERE ${sameIdSql("W.neo_id", "A.pay_wirteid")}) AS writer_name, ${stage.rejected} AS returned, ${LINES_GONE_SQL},
          (SELECT L.reason FROM app_approval_log L WHERE L.target = 'payment' AND L.target_num = A.num ORDER BY L.id DESC LIMIT 1) AS reason
        ${from} ORDER BY A.num DESC LIMIT ?`, [...p, limit]),
     await one<{ n: number }>(`SELECT COUNT(*) n ${from}`, p),
   ];
   return { list: list.map((r) => ({ ...r, returned: Number(r.returned) === 1, can: canWritePayment(me, r) })), total: Number(n?.n ?? 0) };
+}
+
+/** 페이먼트의 마지막 결재 기록에 적힌 사유 (P.NO → 사유). 반려된 건의 표가 쓴다 */
+export async function payReasons(nums: number[], c: Db = pool()): Promise<Map<number, string>> {
+  if (!nums.length) return new Map();
+  const list = await rows<{ num: number; reason: string | null }>(
+    "SELECT target_num AS num, reason FROM app_approval_log WHERE id IN (SELECT MAX(id) FROM app_approval_log WHERE target = 'payment' AND target_num IN (?) GROUP BY target_num)", [nums], c);
+  return new Map(list.map((r) => [Number(r.num), r.reason ?? ""]));
 }
 
 /** 직원을 막거나 다른 팀으로 옮길 때 보일, 그 사람이 등록해 반려됐거나 아직 승인요청하지 않은 건 수. 프로젝트는 행사가 남은 것도 센다 */

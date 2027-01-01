@@ -216,7 +216,7 @@ describe("메뉴 숫자", () => {
     expect(await inboxCount(lead)).toEqual({ n: 1, what: "결재 대기" });
     for (const m of [adm, ceo]) expect(await inboxCount(m)).toEqual({ n: await awaitingCount(m), what: "결재 대기" });
     h.me = staff;
-    expect(await (await GET()).json()).toEqual({ n: 0, inbox: { n: 4, what: "반려" }, leave: 0 });
+    expect(await (await GET()).json()).toEqual({ inbox: { n: 4, what: "반려" }, leave: 0 });
   });
 
   it("연차: 관리팀은 부여할 직원·보낼 문서·확인할 사용계획서, 직원은 확인하지 않은 문서", async (t) => {

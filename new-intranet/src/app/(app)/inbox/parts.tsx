@@ -10,10 +10,12 @@ import { billedTotalOf } from "@/lib/invoices";
 import { projectDateLines, showDate } from "@/lib/dates";
 import { deptLabel, teamName, type Member } from "@/lib/roles";
 import { daysText as leaveDays, kindLabel, LEAVE_KINDS } from "@/lib/leaveRules";
-import { dotDate, periodText, spanText } from "@/lib/leaveText";
+import { againHref, dotDate, periodText, spanText } from "@/lib/leaveText";
+import type { LeaveListed } from "@/lib/repo/leave";
+import { personName } from "@/lib/personName";
 import type { CalItem } from "@/lib/repo/calendar";
-import { noLeaderText, paymentDueEditable, PROJECT_REJECT_LABEL, type PaymentAction, type ProjectAction, type ProjectRejectAction } from "@/lib/rules";
-import { PayDueCell, PayLeadCells, PayMoneyCell, PayOpen, PayWishCell, PayWriterCell, RejectedChip } from "@/components/PayCells";
+import { noLeaderText, paymentDueEditable, paymentStuckNoLeader, projectReturned, PROJECT_REJECT_LABEL, type PaymentAction, type ProjectAction, type ProjectRejectAction } from "@/lib/rules";
+import { payCompany, PayDueCell, PayLeadCells, PayMoneyCell, PayOpen, PayWishCell, PayWriterCell, RejectedChip } from "@/components/PayCells";
 import type { getSettings } from "@/lib/settings";
 import { payGap } from "@/lib/payAmount";
 import { listCode, shownName } from "@/lib/projectCode";
@@ -33,8 +35,10 @@ import { SIGN } from "@/lib/repo/paymentSigns";
 import type { PaymentRow } from "@/lib/repo/payments";
 import { ListCols } from "@/components/ListCols";
 import { ProjectFigureCells } from "@/components/ProjectFigures";
+import { CancelLeave } from "../leave/CancelLeave";
+import { KindText, StatusChip } from "../leave/parts";
 import { stateOf, tintOf } from "./calendar";
-import { PRO_KEY, type Inbox, type PayItem, type ProItem } from "./load";
+import { MAX, PRO_KEY, type Inbox, type PayItem, type ProItem } from "./load";
 
 /*
  * 결재 대기의 묶음들. 묶음마다 표 한 벌만 그린다. PC에서는 페이먼트·프로젝트 목록과 같은 표이고,
@@ -82,12 +86,14 @@ function PayRow({ me, st, box, sc, item: { p, show }, mixed }: Sorted & { item: 
       <PayWriterCell p={p} team />
       <td className="c step m-step m-first" data-l="결재">
         {/* 단계 이름은 표에 서로 다른 단계가 섞여 있을 때만 적는다 (보통은 한 단계뿐이라 칸 머리 「결재」로 충분하다).
-            관리팀은 팀장보다 먼저 승인할 수도 있어 팀장이 이미 본 건인지 적는다 (위쪽에 모인 것이 「팀장 승인 완료」) */}
+            관리팀은 팀장보다 먼저 승인할 수도 있어 팀장이 이미 본 건인지 적는다 (위쪽에 모인 것이 「팀장 승인 완료」). 기다려도 승인할 팀장이 없으면 팀장을 정하는 화면으로 잇는다 */}
         {byStep(show).map(({ name, acts }) => {
-          const note = [mixed ? name : "", acts.includes("adminApprove") ? (yes(p.REQ_MANAGER) ? "팀장 승인 완료" : "팀장 승인 전") : ""].filter(Boolean).join(" · ");
+          const admin = acts.includes("adminApprove"), noLeader = admin && paymentStuckNoLeader(p);
+          const note = [mixed ? name : "", admin && !noLeader ? (yes(p.REQ_MANAGER) ? "팀장 승인 완료" : "팀장 승인 전") : ""].filter(Boolean).join(" · ");
           return (
             <div className="step-set" key={name}>
               {note ? <span className="sub">{note}</span> : null}
+              {noLeader ? <Link className="chip danger" href="/members" title={noLeaderText(p.approver_team, "stuck")}>팀장 없음</Link> : null}
               <PaymentButtons me={me} p={p} back={backOf(sc)} reasons={st.rejectReasons} compact only={acts} approveFormId={`adm-${p.num}`} />
               <span className="printonly">{mixed ? "대기" : `${name} 대기`}</span>
             </div>
@@ -194,7 +200,7 @@ export function ProSection({ st, box, sc }: Sorted) {
                   <td className="nowrap name-cell" data-l="등록자">{writerOf(box, p)}</td>
                   <ProjectFigureCells f={{ invoice: billedTotalOf(p), reserve: Number(p.reserve_used), expect: Number(p.expect_total), execute: Number(p.execute_total) }} />
                   <td className="c m-step m-first print-drop"><PopLink kind="report" className="btn mini" href={`/projects/${p.pro_num}/preview`}>완료보고서</PopLink></td>
-                  <td className="c step m-step"><div className="row-actions tight">{acts.map((a) => <ProjectApprove key={a} p={p} a={a} seen={seen} back={backOf(sc)} reasons={st.rejectReasons} />)}</div><span className="printonly">{byStep(acts)[0].name} 대기</span></td>
+                  <td className="c step m-step"><div className="row-actions tight">{acts.map((a) => <ProjectApprove key={a} p={p} a={a} seen={seen} back={backOf(sc)} reasons={st.projectRejectReasons} />)}</div><span className="printonly">{byStep(acts)[0].name} 대기</span></td>
                 </tr>
               );
             })}
@@ -286,13 +292,14 @@ export function ReturnedSection({ me, box }: Pick<Ctx, "me" | "box">) {
       <div className="tbl-wrap m-cards">
         <table className="cols-backpay">
           <ListCols of="backpay" />
-          <thead><tr><th>P.NO</th><th className="l">행사명</th><th className="co">업체(페이먼트)</th><th>등록일</th><th>행사일</th><th className="n">금액</th><th className="c">반려</th></tr></thead>
+          <thead><tr><th>P.NO</th><th className="l">행사명</th><th className="co">업체(페이먼트)</th><th>등록일</th><th>행사일</th><th className="n">금액</th><th className="c">반려</th><th className="l">사유</th></tr></thead>
           <tbody>
             {returned.list.map((p) => (
               <tr key={p.num}>
                 <PayLeadCells p={p} signs={goneSign(p)} />
                 <PayMoneyCell p={p} />
                 <td className="c m-step m-first back-act" data-l="반려"><RejectedChip p={p} /> <PayOpen p={p}>수정</PayOpen></td>
+                <td className="wrap m-full" data-l="사유">{box.payReason.get(p.num)}</td>
               </tr>
             ))}
           </tbody>
@@ -330,7 +337,7 @@ export function DraftSection({ me, box }: Pick<Ctx, "me" | "box">) {
   );
 }
 
-/** 반려되어 돌아온 내 프로젝트 (완료 승인요청) */
+/** 반려되어 돌아온 내 프로젝트 (완료 승인요청). 고칠 것은 실행가·페이먼트 화면에 있다 */
 export function ReturnedProSection({ me, box }: Pick<Ctx, "me" | "box">) {
   const { list, total } = box.returnedPros;
   if (!list.length) return null;
@@ -347,7 +354,7 @@ export function ReturnedProSection({ me, box }: Pick<Ctx, "me" | "box">) {
                 <td className="nowrap code m-no" data-l="번호">{codeOf(p.project_name) || "-"}</td>
                 <td className="dates m-date">{dateLines(p.project_date)}</td>
                 <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/edit`}><EventName name={p.project_name} /></Link></td>
-                <td className="c m-step m-first back-act" data-l="반려"><span className="chip danger">{PROJECT_REJECT_LABEL[p.last_action as ProjectRejectAction]}</span> <Link className="btn mini" href={`/projects/${p.pro_num}/edit`}>수정<span className="sr"> {shownName(p.project_name)}</span><LinkWait /></Link><span className="sub">{p.last_actor}</span></td>
+                <td className="c m-step m-first back-act" data-l="반려"><span className="chip danger">{PROJECT_REJECT_LABEL[p.last_action as ProjectRejectAction]}</span> <Link className="btn mini" href={`/projects/${p.pro_num}/lines`}>수정<span className="sr"> {shownName(p.project_name)}</span><LinkWait /></Link><span className="sub">{p.last_actor}</span></td>
                 <td className="wrap m-full" data-l="사유">{p.last_reason}</td>
               </tr>
             ))}
@@ -359,14 +366,14 @@ export function ReturnedProSection({ me, box }: Pick<Ctx, "me" | "box">) {
   );
 }
 
-/** 내가 올려 결재 중인 페이먼트: 지금 누구 차례이고 며칠째인지. 아직 아무도 승인하지 않았으면 여기서 요청을 취소할 수 있다 */
+/** 내가 올려 결재 중인 페이먼트: 지금 누구 차례이고 며칠째인지. 아직 아무도 승인하지 않았으면 여기서 요청을 취소할 수 있다. 승인이 끝나 지급을 기다리는 것은 건수만 적고 목록으로 잇는다 */
 export function InFlightSection({ me, st, box }: Ctx) {
-  const { list, total } = box.inFlight;
-  if (!list.length) return null;
+  const { list, total } = box.inFlight, { approved } = box;
+  if (!list.length && !approved.n) return null;
   return (
     <section aria-labelledby="inbox-mine">
-      <h2 id="inbox-mine">결재 중인 내 페이먼트 <span className="count">{total}건</span></h2>
-      <div className="tbl-wrap m-cards">
+      <h2 id="inbox-mine">결재 중인 내 페이먼트 <span className="count">{total}건</span>{approved.n > 0 && <Link className="btn small" href={approved.href}>승인 완료 · 지급 예정 {approved.n}건<LinkWait /></Link>}</h2>
+      {list.length > 0 && <div className="tbl-wrap m-cards">
         <table className="cols-minepay">
           <ListCols of="minepay" />
           <thead><tr><th>P.NO</th><th className="l">행사명</th><th className="co">업체(페이먼트)</th><th>승인요청</th><th>행사일</th><th className="n">금액</th><th>지급예정일</th><th className="c">결재 차례</th></tr></thead>
@@ -386,7 +393,7 @@ export function InFlightSection({ me, st, box }: Ctx) {
             ))}
           </tbody>
         </table>
-      </div>
+      </div>}
       <Rest total={total} shown={list.length}><Link href={mineHref("/payments", me, "O")}>페이먼트 목록</Link>에서 볼 수 있습니다.</Rest>
     </section>
   );
@@ -417,6 +424,168 @@ export function InFlightProSection({ me, box }: Pick<Ctx, "me" | "box">) {
         </table>
       </div>
       <Rest total={total} shown={list.length} oldest>프로젝트 목록의 <Link href={mineHref("/projects", me, "A")}>팀장·관리팀 승인 대기</Link>와 <Link href={mineHref("/projects", me, "Y")}>대표 승인 대기</Link>에서 볼 수 있습니다.</Rest>
+    </section>
+  );
+}
+
+/** 내 연차·휴가 한 줄의 앞 세 칸 */
+const LeaveCells = ({ r }: { r: LeaveListed }) => (
+  <>
+    <td className="m-title"><Link href={`/leave/${r.id}`}>{periodText(r.start_date, r.end_date)}</Link></td>
+    <td data-l="구분"><KindText r={r} /></td>
+    <td className="n" data-l="사용 일수">{leaveDays(r.q)}</td>
+  </>
+);
+
+/** 반려되어 돌아온 내 연차·휴가. 「다시 신청」은 같은 내용이 채워진 신청 창을 연다 */
+export function ReturnedLeaveSection({ box }: Pick<Ctx, "box">) {
+  const list = box.returnedLeaves;
+  if (!list.length) return null;
+  return (
+    <section aria-labelledby="inbox-back-leave">
+      <h2 id="inbox-back-leave">반려된 내 연차·휴가 <span className="count">{list.length}건</span></h2>
+      <div className="tbl-wrap m-cards">
+        <table className="cols-backleave">
+          <ListCols of="backleave" />
+          <thead><tr><th>기간</th><th>구분</th><th className="n">사용 일수</th><th className="c">반려</th><th className="l">사유</th></tr></thead>
+          <tbody>
+            {list.map((r) => (
+              <tr key={r.id}>
+                <LeaveCells r={r} />
+                <td className="c m-step m-first back-act" data-l="반려"><StatusChip r={r} /> <Link className="btn mini" href={againHref(r)}>다시 신청<span className="sr"> {periodText(r.start_date, r.end_date)}</span><LinkWait /></Link><span className="sub">{r.end_name}</span></td>
+                <td className="wrap m-full" data-l="사유">{r.end_reason}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+/** 행사가 끝났는데 승인요청하지 않은 내 프로젝트. 단추는 프로젝트 목록의 「요청」과 같다 */
+export function DraftProSection({ me, st, box }: Ctx) {
+  const { list, total } = box.proDrafts;
+  if (!list.length) return null;
+  return (
+    <section aria-labelledby="inbox-draft-pro">
+      <h2 id="inbox-draft-pro">승인요청 전 내 프로젝트 <span className="count">{total}건</span></h2>
+      <div className="tbl-wrap m-cards">
+        <table className="cols-draftpro">
+          <ListCols of="draftpro" />
+          <thead><tr><th>번호</th><th>클라이언트</th><th>행사일</th><th className="l">행사명</th><th className="print-drop"><span className="sr">승인요청</span></th></tr></thead>
+          <tbody>
+            {list.map((p) => (
+              <tr key={p.pro_num}>
+                <td className="nowrap code m-no" data-l="번호">{codeOf(p.project_name) || "-"}</td>
+                <td className="m-client"><b className="cl">{p.client_kor}</b></td>
+                <td className="dates m-date">{dateLines(p.project_date)}</td>
+                <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/lines`}><EventName name={p.project_name} /></Link><PoNone p={p} /></td>
+                <td className="c m-step m-first print-drop"><div className="row-actions tight"><ProjectApprove p={p} a="manager" seen={box.seen.get(p.pro_num) ?? ""} back={BACK} reasons={st.projectRejectReasons} off={!leaderOf(box.leaders, p.subteam)} /></div></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Rest total={total} shown={list.length}><Link href={mineHref("/projects", me, "E")}>프로젝트 목록</Link>에서 볼 수 있습니다.</Rest>
+    </section>
+  );
+}
+
+/** 등록자가 할 수 없게 된 건은 누구의 목록에도 따로 모이지 않으므로 나머지도 이 화면에서 연다 */
+const GoneRest = ({ id, total, shown }: { id: string; total: number; shown: number }) =>
+  total > shown ? <p className="muted">모두 {total}건 가운데 {shown}건만 표시됩니다. {shown < MAX && <Link href={`${BACK}?gone=1#${id}`}>더 보기</Link>}</p> : null;
+
+/** 등록자가 차단·삭제됐거나 팀을 옮겨 고칠 사람이 없는 페이먼트. 관리팀은 수정해 승인요청하고, 팀장은 보기만 한다 */
+export function GonePaySection({ box }: Pick<Ctx, "box">) {
+  const { list, total } = box.gone.pays;
+  if (!list.length) return null;
+  return (
+    <section aria-labelledby="inbox-gone-pay">
+      <h2 id="inbox-gone-pay">등록자가 처리할 수 없는 페이먼트 <span className="count">{total}건</span></h2>
+      <div className="tbl-wrap m-cards">
+        <table className="cols-gonepay">
+          <ListCols of="gonepay" />
+          <thead><tr><th>P.NO</th><th className="l">행사명</th><th className="co">업체(페이먼트)</th><th className="n">금액</th><th>등록자</th><th className="c">상태</th><th className="l">사유</th></tr></thead>
+          <tbody>
+            {list.map((p) => (
+              <tr key={p.num}>
+                <td className="nowrap code m-no" data-l="P.NO">{p.num}</td>
+                <td className="wrap ev m-sub"><EventName name={p.project_name} /></td>
+                <td className="wrap co m-title" title={(p.com_name ?? "").trim() || undefined}>{payCompany(p)}</td>
+                <td className="n m-money"><span className="amt">{won(p.pay_money) || p.pay_money}</span></td>
+                <td className="nowrap name-cell" data-l="등록자">{personName(p.writer_name, p.pay_wirteid)}</td>
+                <td className="c m-step m-first back-act" data-l="상태"><LeftChip back={p.returned} /> <PayOpen p={p}>{p.can ? "수정" : "보기"}</PayOpen></td>
+                <td className="wrap m-full" data-l="사유">{p.returned ? p.reason : null}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <GoneRest id="inbox-gone-pay" total={total} shown={list.length} />
+    </section>
+  );
+}
+const LeftChip = ({ back }: { back: boolean }) => (back ? <span className="chip danger">반려</span> : <span className="chip no">승인요청 전</span>);
+
+/** 등록자가 할 수 없게 된 프로젝트: 행사가 끝났으면 담당 팀 팀장·관리팀이 대신 승인요청한다 */
+export function GoneProSection({ st, box }: Pick<Ctx, "st" | "box">) {
+  const { list, total } = box.gone.pros;
+  if (!list.length) return null;
+  return (
+    <section aria-labelledby="inbox-gone-pro">
+      <h2 id="inbox-gone-pro">등록자가 처리할 수 없는 프로젝트 <span className="count">{total}건</span></h2>
+      <div className="tbl-wrap m-cards">
+        <table className="cols-gonepro">
+          <ListCols of="gonepro" />
+          <thead><tr><th>번호</th><th>행사일</th><th className="l">행사명</th><th>국 · 팀</th><th>등록자</th><th className="c">상태</th><th className="l">사유</th></tr></thead>
+          <tbody>
+            {list.map(({ p, can }) => {
+              const back = projectReturned(p);
+              return (
+                <tr key={p.pro_num}>
+                  <td className="nowrap code m-no" data-l="번호">{codeOf(p.project_name) || "-"}</td>
+                  <td className="dates m-date">{dateLines(p.project_date)}</td>
+                  <td className="wrap name m-title"><Link href={`/projects/${p.pro_num}/lines`}><EventName name={p.project_name} /></Link><PoNone p={p} /></td>
+                  <td className="nowrap name-cell" data-l="국 · 팀">{teamName(p.subteam) || "팀 없음"}{deptLabel(p.subteam) ? <span className="sub">{deptLabel(p.subteam)}</span> : null}</td>
+                  <td className="nowrap name-cell" data-l="등록자">{writerOf(box, p)}</td>
+                  <td className="c m-step m-first back-act" data-l="상태"><LeftChip back={back} /> {can
+                    ? <ProjectApprove p={p} a="manager" seen={box.seen.get(p.pro_num) ?? ""} back={BACK} reasons={st.projectRejectReasons} proxy />
+                    : <Link className="btn mini" href={`/projects/${p.pro_num}/lines`}>수정<span className="sr"> {shownName(p.project_name)}</span><LinkWait /></Link>}</td>
+                  <td className="wrap m-full" data-l="사유">{back ? p.last_reason : null}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <GoneRest id="inbox-gone-pro" total={total} shown={list.length} />
+    </section>
+  );
+}
+
+/** 내가 신청해 결재 중인 연차·휴가. 아직 승인이 끝나지 않았으므로 여기서 취소할 수 있다 */
+export function InFlightLeaveSection({ me, box }: Pick<Ctx, "me" | "box">) {
+  const list = box.inFlightLeaves;
+  if (!list.length) return null;
+  return (
+    <section aria-labelledby="inbox-mine-leave">
+      <h2 id="inbox-mine-leave">결재 중인 내 연차·휴가 <span className="count">{list.length}건</span></h2>
+      <div className="tbl-wrap m-cards">
+        <table className="cols-mineleave">
+          <ListCols of="mineleave" />
+          <thead><tr><th>기간</th><th>구분</th><th className="n">사용 일수</th><th className="c">결재 차례</th><th className="l">사유</th></tr></thead>
+          <tbody>
+            {list.map((r) => (
+              <tr key={r.id}>
+                <LeaveCells r={r} />
+                <td className="c m-step m-first back-act" data-l="결재 차례"><StatusChip r={r} /> <CancelLeave r={r} me={me} shut={false} back={BACK} /></td>
+                <td className="wrap m-full" data-l="사유">{r.reason}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }

@@ -65,10 +65,10 @@ describe("결재 끝난 줄", () => {
 });
 
 describe("좁은 PC 왼쪽 메뉴", () => {
-  it("직접 고르지 않았으면 1500px 미만에서 접히고, 창 크기를 바꿔도 따라간다", () => {
+  it("직접 고르지 않았으면 1200px 미만에서 접히고, 창 크기를 바꿔도 따라간다", () => {
     const src = read("src/components/RailToggle.tsx");
     expect(src).toMatch(/export const RAIL_FOLD_BELOW = BREAKPOINTS\.railFoldBelow;/);
-    expect(BREAKPOINTS.railFoldBelow).toBe(1500);
+    expect(BREAKPOINTS.railFoldBelow).toBe(1200);
     expect(src).toMatch(/matchMedia\(FOLD_QUERY\)/);
     expect(src).toMatch(/addEventListener\("change"/);
     expect(src).not.toMatch(/innerWidth/);

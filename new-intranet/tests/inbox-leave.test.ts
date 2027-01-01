@@ -19,7 +19,7 @@ import { loadInbox } from "@/app/(app)/inbox/load";
 import { addDaysIso, kstTodayIso } from "@/lib/dates";
 import { exec, pool } from "@/lib/db";
 import { DAY } from "@/lib/leaveRules";
-import { awaitingCount } from "@/lib/repo/awaiting";
+import { awaitingCount } from "@/lib/repo/todo";
 import { approveLeave, getLeave, LEAVE_STALE, leaveVer } from "@/lib/repo/leave";
 import type { Member } from "@/lib/roles";
 import { applySchema } from "@/lib/schema";

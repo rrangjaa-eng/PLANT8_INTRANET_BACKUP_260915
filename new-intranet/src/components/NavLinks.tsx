@@ -34,7 +34,7 @@ export function NavLinks({ items }: { items: { href: string; label: string; icon
           <Link href={i.href} aria-current={i.href === cur ? "page" : undefined}>
             <Icon of={i.icon} />
             <span className="label">{i.label}</span>
-            {i.href === "/inbox" ? <AwaitingBadge /> : null}
+            <AwaitingBadge href={i.href} />
             <LinkWait />
           </Link>
         </li>

@@ -54,7 +54,7 @@ function value(t: ListName, col: string, prop: string, v: View): string | undefi
 const GROW_FROM = Number(/--grow: max\(0px, 100cqw - (\d+)px\)/.exec(read("src/app/globals.css"))?.[1]);
 /** 결재 대기 표가 늘기 시작하는 상자 폭 */
 const ROOM_FROM = Number(/--room: max\(0px, 100cqw - (\d+)px\)/.exec(read("src/app/globals.css"))?.[1]);
-const INBOX = ["inleave", "inpay", "inpro", "stuckpro", "stuckpay", "backpay", "draftpay", "backpro", "minepay", "minepro"] as const;
+const INBOX = ["inleave", "inpay", "inpro", "stuckpro", "stuckpay", "backpay", "draftpay", "backpro", "minepay", "minepro", "draftpro", "gonepay", "gonepro", "backleave", "mineleave"] as const;
 function px(raw: string, box: number): number {
   const js = raw
     .replaceAll("var(--grow)", `${Math.max(0, box - GROW_FROM)}px`)
@@ -104,7 +104,8 @@ describe("목록 칸 폭", () => {
     });
     expect(bad.slice(0, 5)).toEqual([]);
   });
-  it("메뉴를 접은 1024px 창부터, 그리고 메뉴가 저절로 펼쳐지는 창에서 표가 상자를 넘지 않는다", () => {
+  it("메뉴를 접은 1024px 창부터, 그리고 메뉴가 저절로 펼쳐지는 창(노트북 1280·1366px 포함)에서 표가 상자를 넘지 않는다", () => {
+    expect(BREAKPOINTS.railFoldBelow).toBeLessThanOrEqual(1280);
     for (const t of NAMES)
       for (let w = 1024; w <= 1920; w++) {
         const box = room(w, w < BREAKPOINTS.railFoldBelow ? "mini" : "wide");
@@ -235,7 +236,8 @@ describe("목록 칸 폭", () => {
       lines: ["projects/[id]/lines/page.tsx", 13], projects: ["projects/page.tsx", 17], payments: ["payments/page.tsx", 13], cards: ["cards/page.tsx", 14], carry: ["projects/carry/page.tsx", 9],
       partners: ["partners/page.tsx", 11], clients: ["clients/page.tsx", 5], ledger: ["ledger/page.tsx", 10], gaps: ["ledger/page.tsx", 6], mismatch: ["ledger/page.tsx", 5], audit: ["settings/audit/page.tsx", 6], myleave: ["leave/page.tsx", 8], lots: ["leave/page.tsx", 4], leaves: ["leave/RequestTable.tsx", 10], leavepeople: ["leave/members/page.tsx", 12], leavelots: ["leave/members/[no]/page.tsx", 7], leavedocs: ["leave/promo/page.tsx", 8],
       inleave: ["inbox/parts.tsx", 8], inpay: ["inbox/parts.tsx", 10], inpro: ["inbox/parts.tsx", 13], stuckpro: ["inbox/parts.tsx", 6], stuckpay: ["inbox/parts.tsx", 9],
-      backpay: ["inbox/parts.tsx", 7], draftpay: ["inbox/parts.tsx", 7], backpro: ["inbox/parts.tsx", 5], minepay: ["inbox/parts.tsx", 8], minepro: ["inbox/parts.tsx", 5],
+      draftpro: ["inbox/parts.tsx", 5], gonepay: ["inbox/parts.tsx", 7], gonepro: ["inbox/parts.tsx", 7], backleave: ["inbox/parts.tsx", 5], mineleave: ["inbox/parts.tsx", 5],
+      backpay: ["inbox/parts.tsx", 8], draftpay: ["inbox/parts.tsx", 7], backpro: ["inbox/parts.tsx", 5], minepay: ["inbox/parts.tsx", 8], minepro: ["inbox/parts.tsx", 5],
     };
     for (const t of NAMES) {
       const s = read(`src/app/(app)/${n[t][0]}`).replace(/<SortHead [^>]*>/g, "<thead>").replaceAll("</SortHead>", "</thead>");

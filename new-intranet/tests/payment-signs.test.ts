@@ -472,7 +472,7 @@ describe("결재 대기의 내 페이먼트", () => {
     expect((await loadInbox(other)).drafts.total).toBe(0);
     // 결재할 것이 있는 사람에게는 반려된 건도 다섯 건까지만 위에 놓는다. 건수는 그대로다
     for (const n of nums) await exec("UPDATE QUOTATION_PAYMENT SET PAY_STATUS = 'R' WHERE num = ?", [n]);
-    const shown = async (m: Member) => { const r = (await loadInbox(m)).returned; expect(renderToStaticMarkup(ReturnedSection({ me: m, box: { returned: r } as never })).includes("confirm=R")).toBe(r.total > r.list.length); return [r.total, r.list.length]; };
+    const shown = async (m: Member) => { const r = (await loadInbox(m)).returned; expect(renderToStaticMarkup(ReturnedSection({ me: m, box: { returned: r, payReason: new Map() } as never })).includes("confirm=R")).toBe(r.total > r.list.length); return [r.total, r.list.length]; };
     expect(await shown(me)).toEqual([7, 7]);
     // 같은 사람이 그 팀의 팀장이 된다
     const chief = { ...me, neo_manager: T } as Member;
