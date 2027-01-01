@@ -40,7 +40,7 @@ describe("규칙", () => {
   // 2027-06-14(월) ~ 18(금)은 모두 일하는 날이다
   const D = ["2027-06-14", "2027-06-15", "2027-06-16", "2027-06-17", "2027-06-18"], none = new Set<string>();
   const lot = (d: number): Lot => ({ id: 1, legal: true, from: "2027-01-01", to: "2027-12-31", q: d * DAY });
-  const r = (id: number, kind: LeaveKind, days: string[], o: Partial<Counted> = {}): Counted => ({ id, pair: `r${id}`, sick: false, kind, start_date: days[0], end_date: days[days.length - 1], start_time: null, gone: [], days: days.map((date) => ({ date, q: kind === "연차" || kind === "병가" || kind === "재택" ? 4 : kind === "반반차" ? 1 : 2 })), ...o });
+  const r = (id: number, kind: LeaveKind, days: string[], o: Partial<Counted> = {}): Counted => ({ id, ask: id, span: [days[0], days[days.length - 1]], sick: false, kind, start_date: days[0], end_date: days[days.length - 1], start_time: null, gone: [], days: days.map((date) => ({ date, q: kind === "연차" || kind === "병가" || kind === "재택" ? 4 : kind === "반반차" ? 1 : 2 })), ...o });
   const go = (list: Counted[], was: string[], now: string[], left = 15) => recount(list, new Set(was), new Set(now), { lots: [lot(left)], cuts: [], ready: true, blind: [] }, new Map()).map((x) => [x.id, x.days.map((d) => `${d.date.slice(8)}:${d.q}`).join(" ")]);
   it("새 휴일은 구분을 가리지 않고 빠지고, 지운 휴일은 신청할 때의 몫으로 돌아온다", () => {
     const list = [r(1, "연차", D), r(2, "오전 반차", [D[1]]), r(3, "반반차", [D[1]], { start_time: "16:00" })].slice(0, 1);
@@ -58,7 +58,7 @@ describe("규칙", () => {
   });
   it("병가: 남은 연차로 채운 건과 무급인 건을 한 기간으로 보고, 돌아온 날도 남은 연차부터 채운다", () => {
     const days = D.map((date) => ({ date, q: 4 })), s = sickSplit([lot(2)], [], days);
-    const pair = { pair: "s1", sick: true };
+    const pair: Partial<Counted> = { ask: 1, span: [D[0], D[4]], sick: true };
     const two = [r(1, "연차", s.leave.map((d) => d.date), pair), r(2, "병가", s.sick.map((d) => d.date), pair)];
     expect(two.map((x) => x.days.length)).toEqual([2, 3]);
     // 연차 2일(14·15)과 병가 3일(16~18) 가운데 15일이 휴일이 되면 연차만 하루 준다
@@ -69,11 +69,11 @@ describe("규칙", () => {
     expect(go(less, [D[1]], [], 1)).toEqual([[2, "15:4 16:4 17:4 18:4"]]);
   });
   it("모두 연차로 채운 병가도 돌아온 날의 모자란 몫은 병가(무급) 건이 새로 생긴다(id 0)", () => {
-    const all = [r(1, "연차", [D[0], D[2]], { pair: "s1", sick: true })];
+    const all = [r(1, "연차", [D[0], D[2]], { ask: 1, span: [D[0], D[4]], sick: true })];
     expect(go(all, [D[1]], [], 2)).toEqual([[0, "15:4"]]);
     expect(go(all, [D[1]], [], 3)).toEqual([[1, "14:4 15:4 16:4"]]);
     // 이틀이 함께 돌아오면 첫날에 새로 생긴 건에 다음 날도 든다
-    expect(go([r(1, "연차", [D[0], D[3]], { pair: "s1", sick: true })], [D[1], D[2]], [], 2)).toEqual([[0, "15:4 16:4"]]);
+    expect(go([r(1, "연차", [D[0], D[3]], { ask: 1, span: [D[0], D[4]], sick: true })], [D[1], D[2]], [], 2)).toEqual([[0, "15:4 16:4"]]);
   });
   it("신청서의 「신청 뒤 남은 연차」도 같은 만큼 옮기고, 내년 연차로 쓴 날은 내년 것에서 옮긴다", () => {
     const u = (...d: string[]) => d.map((date) => ({ date, q: 4 })), blank = { given_q: null, left_q: null, next_given_q: null, next_q: null, next_use_q: null };

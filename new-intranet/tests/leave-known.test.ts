@@ -75,7 +75,7 @@ describe("휴일이 바뀐 병가(②③⑥⑦)", () => {
     await expect(holiday("2027-06-17", h)).rejects.toThrow("남은 연차를 입력하기 전인 직원의 병가");
     expect(await list()).toEqual([["연차", "2027-06-16", "2027-06-17", 1, 0]]);
   });
-  it("모자란 몫은 무급 건으로 나뉘고, 휴일을 다시 등록하면 그 건이 없어져 처음과 같다", async () => {
+  it("모자란 몫은 무급 건으로 나뉘고, 휴일을 다시 등록하면 그 건이 감춰져 처음과 같다", async () => {
     await start(OLD, "2027-06-15", ["2027-12-31", 3]);
     const h = await holiday("2027-06-17");
     await ask("병가", "2027-06-15", "2027-06-18");
@@ -122,7 +122,7 @@ describe("휴일이 바뀐 병가(②③⑥⑦)", () => {
       expect([await list(), await left()]).toEqual(was);
     }
   });
-  it("나뉜 건이 없어졌다 다시 생겨도 무급이던 몫은 무급이고, 따로 적은 메모나 결재가 있으면 없애지 않는다", async () => {
+  it("나뉜 건이 0일이 되어 감춰졌다 다시 나와도 무급이던 몫은 무급이고, 따로 적은 메모와 결재도 그대로다", async () => {
     await start(OLD, "2027-06-15", ["2027-12-31", 3]);
     const h = await holiday("2027-06-17"); await ask("병가", "2027-06-15", "2027-06-18"); await holiday("2027-06-17", h);
     await adjust("추가", "2027-06-15", "2027-12-31", 1);
@@ -170,6 +170,59 @@ describe("휴일이 바뀐 병가(②③⑥⑦)", () => {
     await ask("병가", "2027-06-14", "2027-06-17");
     await holiday("2027-06-17", h);
     for (const x of await list()) expect([x[1], !!x[4]]).toEqual([x[1], (x[1] as string) < "2027-06-15"]);
+  });
+});
+
+describe("신청 원본과 날마다의 몫(1차 재확인 두 번째)", () => {
+  const S0 = "2027-06-15", Y = "2027-12-31";
+  const drop = async (id: number, m = me) => cancelLeave(m, id, leaveVer((await getLeave(id))!), "", none);
+  const of = async (kind: LeaveKind) => (await listLeaves({ neo_id: me.neo_id })).find((r) => r.kind === kind && r.status !== "취소")!;
+  const sheet = async () => leaveSheet((await getLeave((await of("연차")).id))!, adm);
+  const range = async (a: string, b: string) => { const id = (await exec("INSERT INTO app_calendar (kind, title, start_date, end_date, team, memo, by_id, by_name, created_at, updated_at) VALUES ('휴일', ?, ?, ?, '', '', 'x', '', NOW(), NOW())", [P, a, b])).insertId; await saveRecount(await holidayEffect(null, { start_date: a, end_date: b }, id, pool()), pool(), none); return id; };
+  it("같은 초에 신청하고 취소한 다른 직원의 날을 내 날로 보지 않는다", async () => {
+    const two = who("b", "__t앎팀"), v: LeaveInput = { kind: "병가", start_date: "2027-06-23", end_date: "2027-06-23", start_time: null, reason: "" };
+    await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?, 'b', '', ?, '', 1)", [two.neo_id, two.neo_subteam]);
+    await start(OLD, S0, [Y, 1]); await startLeave(adm, two.neo_id, { hire_date: OLD, start_date: S0, lefts: [{ to: Y, q: 4 }] }, bookVer(await leaveBook(two.neo_id)), none, "");
+    const [x] = await requestLeave(two, v, planKey(await planLeave(two, v)), none); await drop(x, two);
+    const h = await holiday("2027-06-23"); await ask("병가", "2027-06-21", "2027-06-24");
+    const w = { ...v, start_date: "2027-06-22", end_date: "2027-06-24" }; await requestLeave(two, w, planKey(await planLeave(two, w)), none);
+    await holiday("2027-06-23", h);
+    expect((await list()).map((r) => [r[0], r[3]])).toEqual([["연차", 1], ["병가", 3]]);
+  });
+  it("신청 뒤 받은 연차의 기한은 지금 모자랄 때만, 어느 날이 들었든 나온다", async () => {
+    for (const day of ["2027-06-22", "2027-06-23"]) {
+      await clean(); await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?, 'a', '', ?, '', 1), (?, 'adm', '', '관리팀', 'admin', 1)", [me.neo_id, me.neo_subteam, adm.neo_id]);
+      await start(OLD, S0, [Y, 1]); const h = await holiday(day); await ask("연차", "2027-06-22", "2027-06-23");
+      await adjust("추가", S0, "2027-09-30", 1); await holiday(day, h);
+      expect((await sheet()).until).toEqual(["2027-09-30", Y]);
+      await holiday("2027-06-22");
+      expect((await sheet()).until).toEqual([Y]);
+    }
+  });
+  it("병가와 연차가 함께 돌아오면 날짜 차례와 관계없이 연차가 먼저 들고 병가의 모자란 몫이 무급이 된다", async () => {
+    for (const [s, l] of [["21", "22"], ["22", "21"]]) {
+      await clean(); await exec("INSERT INTO fone_member (neo_id, neo_name, neo_team, neo_subteam, neo_manager, neo_auth) VALUES (?, 'a', '', ?, '', 1), (?, 'adm', '', '관리팀', 'admin', 1)", [me.neo_id, me.neo_subteam, adm.neo_id]);
+      await start(OLD, S0, [Y, 2]); await ask("병가", `2027-06-${s}`); await ask("연차", `2027-06-${l}`);
+      const id = await range("2027-06-21", "2027-06-22"); await ask("연차", "2027-06-24");
+      const e = await holidayEffect({ start_date: "2027-06-21", end_date: "2027-06-22" }, null, id, pool()); await exec("DELETE FROM app_calendar WHERE id = ?", [id]); await saveRecount(e, pool(), none);
+      expect([(await of("병가")).start_date, (await of("병가")).q, await left()]).toEqual([`2027-06-${s}`, DAY, 0]);
+    }
+  });
+  it("짝에 메모가 있어도 0일이 된 나뉜 건은 감춰지고, 보이는 짝의 승인을 함께 받는다", async () => {
+    await start(OLD, S0, [Y, 3]); const h = await holiday("2027-06-17"), [l] = await ask("병가", S0, "2027-06-18"); await holiday("2027-06-17", h);
+    await exec("UPDATE app_leave_request SET memo = '진단서' WHERE id = ?", [l]);
+    const k = await holiday("2027-06-17");
+    expect((await list()).map((x) => x[0])).toEqual(["연차"]);
+    for (const m of [lead, ceo]) await approveLeave(m, l, leaveVer((await getLeave(l))!), none);
+    await holiday("2027-06-17", k);
+    const s = await of("병가");
+    expect([s.status, s.lead_name, s.ceo_name, s.q]).toEqual(["승인", "lead", "ceo", DAY]);
+  });
+  it("입력 전에 낸 병가에서 새로 생긴 연차 건도 신청서에 올해 남은 연차를 적지 않는다", async () => {
+    await start(OLD); await adjust("추가", S0, Y, 2);
+    const a = await holiday("2027-06-17"), b = await holiday("2027-06-18"), [l] = await ask("병가", "2027-06-16", "2027-06-21");
+    await start(OLD, S0, [Y, 2]); await holiday("2027-06-17", a); await drop(l); await holiday("2027-06-18", b);
+    expect((await sheet()).left).toBe(null);
   });
 });
 

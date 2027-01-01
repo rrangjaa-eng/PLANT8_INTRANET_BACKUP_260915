@@ -20,7 +20,7 @@ import { addDaysIso, kstTodayIso, kstYear } from "@/lib/dates";
 import { exec, pool, rows } from "@/lib/db";
 import { FormError } from "@/lib/form";
 import { BLIND, DAY, daysText, firstYear, LEAVE_KINDS, monthGrants, planKey, planOf, restOn, settle, sickSplit, usesOf, workDays, yearGrant, type LeaveInput, type LeaveKind, type Lot, type Use } from "@/lib/leaveRules";
-import { adjustLeave, approveLeave, balance, balanceNextYear, bookVer, cancelLeave, cutsOf, dueOf, getLeave, grantLeave, hireEffect, leaveBook, leaveFacts, leaveVer, lotsOf, needsStart, rejectLeave, requestLeave, shortOf, startLeave } from "@/lib/repo/leave";
+import { adjustLeave, approveLeave, balance, balanceNextYear, bookVer, cancelLeave, cutsOf, dueOf, getLeave, grantLeave, hireEffect, leaveBook, leaveFacts, leaveVer, listLeaves, lotsOf, needsStart, rejectLeave, requestLeave, shortOf, startLeave } from "@/lib/repo/leave";
 import { holidayEffect, saveRecount } from "@/lib/repo/leaveRecount";
 import { leaveSheet } from "@/lib/repo/leaveSheet";
 import type { Member } from "@/lib/roles";
@@ -55,11 +55,13 @@ type Req = { id: number; status: string; kind: LeaveKind; sick: number; q: numbe
 const reqs = () => rows<Req>(`SELECT id, status, kind, sick, given_q, left_q, next_given_q, next_q, next_use_q, DATE_FORMAT(created_at, '%Y-%m-%d') created, basis,
   (SELECT CAST(COALESCE(SUM(D.q), 0) AS SIGNED) FROM app_leave_day D WHERE D.request_id = R.id) q,
   COALESCE((SELECT GROUP_CONCAT(CONCAT(DATE_FORMAT(D.day, '%Y-%m-%d'), '=', D.q) ORDER BY D.day) FROM app_leave_day D WHERE D.request_id = R.id), '') days FROM app_leave_request R WHERE neo_id = ? ORDER BY id`, [me.neo_id]);
+/** 화면에 보이는 신청. 휴일이 바뀌어 0일이 된 나뉜 건은 감춰진다 */
+const shown = async () => { const on = new Set((await listLeaves({ neo_id: me.neo_id })).map((x) => x.id)); return (await reqs()).filter((x) => on.has(x.id)); };
 const book = () => leaveBook(me.neo_id);
 const nums = async () => { const b = await book(), t = kstTodayIso(); return { now: balance(b, t), next: balanceNextYear(b, t), blank: needsStart(b, t), short: shortOf(b, t) }; };
 const live = (r: Req) => r.status === "대기" || r.status === "승인";
 /** 신청서에 적히는 것 */
-const sheets = async () => Promise.all((await reqs()).filter(live).map(async ({ basis: _, ...r }) => { const s = await leaveSheet((await getLeave(r.id))!, adm); return { ...r, until: s.until, left: s.left, next: s.next }; }));
+const sheets = async () => Promise.all((await shown()).filter(live).map(async ({ basis: _, ...r }) => { const s = await leaveSheet((await getLeave(r.id))!, adm); return { ...r, until: s.until, left: s.left, next: s.next }; }));
 
 /** 한 직원의 한 줄거리. log 에 지나온 차례를 남겨, 어긋나면 그 차례를 그대로 보인다 */
 async function story(seed: number) {
@@ -131,7 +133,7 @@ async function story(seed: number) {
     }
   };
   const end = async () => {
-    const list = (await reqs()).filter((x) => x.status === "대기" || x.status === "승인");
+    const list = (await shown()).filter(live);
     if (!list.length) return;
     const x = pick(list), how = x.status === "대기" ? pick(["승인", "승인", "반려", "취소"]) : "취소", ver = async () => leaveVer((await getLeave(x.id))!), was = await nums();
     await done(`${how} ${x.id}`, async () => {
@@ -206,6 +208,7 @@ async function story(seed: number) {
   const sums = async () => {
     for (const x of await sheets()) {
       if (LEAVE_KINDS[x.kind].group !== "연차") continue;
+      if (x.q) same(`③ 신청 ${x.id}의 사용 기한이 비었다`, x.until.length > 0, true);
       const was = before.get(x.id), now: [number | null, number | null] = [x.left?.before ?? null, x.next?.before ?? null];
       for (const t of [x.left, x.next]) if (t) same(`③ 신청 ${x.id}의 합`, t.granted, t.before + t.q + t.left);
       if (was) same(`③ 신청 ${x.id}의 신청 전 사용`, now, now.map((v, i) => (v === null ? null : was[i])));
