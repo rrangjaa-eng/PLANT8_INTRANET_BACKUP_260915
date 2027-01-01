@@ -380,7 +380,7 @@ describe("다른 직원으로 바뀐 화면", () => {
   });
   it("로그인이 풀린 동안 다른 직원이 다녀갔어도, 같은 직원이 다시 로그인하면 적던 것을 그대로 채운다", async () => {
     const t = shared();
-    vi.stubGlobal("performance", { timeOrigin: Date.now() - 1 });
+    vi.stubGlobal("performance", { timeOrigin: Date.now() - 1, now: Date.now });
     const f = new Form("memo", new Input("m", "")), a = await start("/payments", "", f);
     const { useOwner } = await import("@/components/DataEpoch");
     const Page = ({ of }: { of: string }) => (useOwner(of), null), page = run.mount(Page, { of: "10" });
@@ -427,7 +427,7 @@ describe("다른 직원으로 바뀐 화면", () => {
   it("다른 직원이 로그인한 뒤에 늦게 뜬 앞 직원의 화면은 다른 탭에 알리지 않고 저만 새로 연다. 그 뒤에 부른 화면은 알린다", async () => {
     for (const [at, late, who = "11"] of [[5, true], [-5, false], [HOURS, false], [5, true, ""]] as const) { // 이 문서를 부른 때와 견준 때(ms). 앞으로 간 시계로 적힌 것은 믿지 않는다
       vi.resetModules();
-      vi.stubGlobal("performance", { timeOrigin: Date.now() - 100 });
+      vi.stubGlobal("performance", { timeOrigin: Date.now() - 100, now: Date.now });
       const t = shared();
       t.put(who, performance.timeOrigin + at); // "": 다른 탭에서 로그인 단추를 눌렀다
       const { useOwner } = await import("@/components/DataEpoch");

@@ -14,7 +14,7 @@ import type { Member } from "./roles";
 import { holdMemberRow, holdRole } from "./actorRole";
 import { likeOf, orderSql, sqlText, type Sort } from "./sort";
 import { errorSummary, logError, logWarn } from "./log";
-import { ACTION_LABEL, isDerived, KIND_LABEL, parseDetail } from "./auditLabels";
+import { ACTION_LABEL, isDerived, KIND_LABEL, parseDetail, shownDetail } from "./auditLabels";
 import { maskAccountNo, maskNumbersIn } from "./bankAccount";
 import { FILE_KEEP_YEARS } from "./fileKinds";
 import { FILE_NAMES } from "./fileLog";
@@ -355,7 +355,7 @@ export const AUDIT_SORT: Record<string, string> = {
   action: sqlText(`CASE action ${Object.entries(ACTION_LABEL).map(([a, b]) => `WHEN '${a}' THEN '${b}'`).join(" ")} ELSE action END`),
 };
 
-/** kindOrder: 종류를 화면 이름(한글) 차례로 정렬하려고 넘기는 종류 코드 목록 */
+/** 변경 기록 화면의 줄들. 값은 화면 말로 바꿔 준다(auditLabels.shownDetail). kindOrder: 종류를 화면 이름(한글) 차례로 정렬하려고 넘기는 종류 코드 목록 */
 export async function listAudit(f: AuditFilter, offset: number, limit: number, sort?: Sort, kindOrder: string[] = []): Promise<{ list: AuditRow[]; total: number }> {
   const w = where(f);
   const kinds = kindOrder.filter((k) => /^[a-z0-9_]+$/i.test(k));
@@ -364,7 +364,7 @@ export async function listAudit(f: AuditFilter, offset: number, limit: number, s
   return snapshot(async (c) => {
     const list = await rows<AuditRow>(`SELECT a.*, (SELECT p.project_name FROM fone_project p WHERE p.pro_num = a.pro_num) project_name FROM app_audit_log a WHERE ${w.sql} ORDER BY ${orderSql(sort, cols, "id DESC")} LIMIT ?, ?`, [...w.params, offset, limit], c);
     const total = Number((await one<{ n: number }>(`SELECT COUNT(*) n FROM app_audit_log WHERE ${w.sql}`, w.params, c))?.n ?? 0);
-    return { list, total };
+    return { list: list.map((r) => ({ ...r, detail: shownDetail(r.detail) })), total };
   });
 }
 

@@ -13,7 +13,7 @@ import { cmpYmd, kstTodayIso, parseYmd, dotOf, isoOf, sameEventDays } from "../d
 import { cardEventOf } from "../cardKinds";
 import { FormError, StaleForm } from "../form";
 import { notYesSql, yes, yesSql } from "../flags";
-import { anyOf, eventEndSql, likeOf, looseIs, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, type Sort } from "../sort";
+import { anyOf, eventEndSql, likeOf, looseIs, looseOf, looseSql, orderRange, orderSql, sqlDate, sqlText, tightSql, type Sort } from "../sort";
 import { invoiceExtra, invoiceExtraSql, invoiceRecord, billedTotalSql, invoiceTotalOf, readInvoices, type InvoiceItem } from "../invoices";
 import { yearSql } from "./extraTables";
 import { originOf } from "../origin";
@@ -67,6 +67,8 @@ export type Project = {
   common_project: string | null;
 };
 
+/** 찾는 말에서 보는 낱말 수. 긴 글을 통째로 붙여 넣어도 질의가 끝없이 길어지지 않게 */
+const WORDS_MAX = 8;
 export type ProjectFilter = {
   /** "2026" · "all" · "2026+"(그해 것과, 해와 상관없이 대표 승인이 안 끝난 것) */
   gyear?: string;
@@ -91,7 +93,7 @@ export type ProjectFilter = {
   end_date?: string;
   /** search 가 업체명에 맞은 프로젝트 번호들. withCompanyMatch 가 채운다 */
   companyPros?: number[];
-  /** 찾는 말 하나로: 행사명(앞의 [번호] 포함)·클라이언트 가운데 하나라도 맞는 건 (전체 찾기 /search) */
+  /** 찾는 말 하나로: 행사명(앞의 [번호] 포함)·클라이언트·클라이언트 담당자·PO 번호·장소. 빈칸으로 나눈 낱말마다 그 가운데 한 칸에 있으면 된다 (전체 찾기 /search) */
   any?: string;
 };
 
@@ -135,7 +137,10 @@ function where(f: ProjectFilter, m: Member, alias = "") {
     params: [looseOf(v), looseOf(v), looseOf(v)],
   });
   const nameIs = (v: string) => looseIs(`${a}project_name`, v);
-  for (const x of [f.client ? clientIs(f.client) : null, f.any ? anyOf([nameIs(f.any), clientIs(f.any)]) : null])
+  // 낱말마다 따로 본다: 통째로 견주면 「신차 가나다」처럼 차례가 다르거나 담당자와 행사명을 함께 적었을 때 한 건도 나오지 않았다
+  const words = (v: string) => v.split(/\s+/).filter(Boolean).slice(0, WORDS_MAX);
+  const anyIs = (v: string) => anyOf([nameIs(v), clientIs(v), ...["client_name", "po_number", "project_place"].map((c) => looseIs(`${a}${c}`, v))]);
+  for (const x of [f.client ? clientIs(f.client) : null, ...words(f.any ?? "").map(anyIs)])
     if (x) (w.push(x.sql), p.push(...x.params));
   if (f.client_id) (w.push(`${teamNameSql(`${a}client`)} = ?`), p.push(teamName(f.client_id)));
   if (f.writer) {
@@ -1080,6 +1085,23 @@ export async function projectCompanies(m: Member, q: string): Promise<string[]> 
   return (await rows<{ name: string }>(
     `SELECT DISTINCT ${teamNameSql(lineCompanySql("fl."))} name FROM QUOTATION_LINE fl JOIN fone_project p ON p.pro_num = fl.pro_num
      WHERE (${w.sql}) AND ${looseSql(lineCompanySql("fl."))} ORDER BY CHAR_LENGTH(name), name LIMIT ?`, [...w.params, looseOf(q), NAMES_SHOWN])).map((r) => r.name);
+}
+
+/** 지난 담당자·장소를 이만큼까지만 추천한다 */
+const PAST_MAX = 12;
+/**
+ * 프로젝트 양식에서 고른 클라이언트의 지난 담당자와 장소(최근 행사부터, 내가 볼 수 있는 프로젝트에서만).
+ * 추천만 한다: 담당자가 바뀌었을 수 있어 칸을 저절로 채우지 않는다. 띄어쓰기·대소문자만 다른 것은 최근에 적은 모양 하나로 보인다.
+ */
+export async function clientPast(m: Member, client: string): Promise<{ staff: string[]; places: string[] }> {
+  if (!client.trim()) return { staff: [], places: [] };
+  const w = where({ gyear: "all", client_id: client }, m, "p");
+  const past = async (col: "client_name" | "project_place") => (await rows<{ v: string }>(
+    `SELECT v FROM (SELECT ${teamNameSql(`p.${col}`)} v, p.project_edate at, p.pro_num num, ROW_NUMBER() OVER (PARTITION BY LOWER(${tightSql(`p.${col}`)}) ORDER BY p.project_edate DESC, p.pro_num DESC) rn
+       FROM fone_project p WHERE ${w.sql} AND ${tightSql(`COALESCE(p.${col}, '')`)} <> '') t
+     WHERE rn = 1 ORDER BY at DESC, num DESC LIMIT ?`, [...w.params, PAST_MAX])).map((r) => r.v);
+  const [staff, places] = await Promise.all([past("client_name"), past("project_place")]);
+  return { staff, places };
 }
 
 /**

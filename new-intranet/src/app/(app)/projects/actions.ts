@@ -35,7 +35,7 @@ import { ROUND_FIELD } from "@/lib/round";
 import { carryLog, getCarry, setCarry, type Carry } from "@/lib/repo/carry";
 import { baseYearOf, carryReleased } from "@/lib/carryRules";
 import { yes } from "@/lib/flags";
-import { reasonMissing, resolveReason } from "@/lib/reasons";
+import { PO_REASON_AT, readReason } from "@/lib/readReason";
 import { PO_MISSING, PO_NUMBER_LEN, PO_ONE_MAX, PO_REASON, poJoin, poList, poOf, type Po } from "@/lib/po";
 
 /** 행사 시작일·종료일: 달력에서 고른 날짜만. 등록·수정·복사가 같은 검사를 쓴다. mayEmpty: 시작일을 비워 둘 수 있는가 */
@@ -332,13 +332,16 @@ export async function projectApprove(fd: FormData) {
     // 할 수 있는 승인인지(차례·지금 팀장·행사일·팀장 없음)는 저장하는 함수가 프로젝트를 잠그고 본다. 못 했으면 지금 상태를 그대로 알린다
     let ok: boolean, reason = "";
     if (isProjectReject(action)) {
-      // 반려·승인 취소: 사유는 페이먼트 반려와 같은 목록에서 고른다
-      const what = projectReasonName(action);
-      const pick = str(fd, "reason_pick", 80);
-      reason = resolveReason(pick, text(fd, "reason", 1000, what), (await getSettings()).rejectReasons);
-      if (!reason) throw new FormError(reasonMissing(pick, what));
+      // 반려·승인 취소: 사유는 프로젝트 반려 사유 목록에서 고른다.
+      // 반려 창이 아직 페이먼트 반려 사유를 보여 주므로 그 목록에서 고른 것도 받는다. 창이 projectRejectReasons 를 쓰게 바꾸면 rejectReasons 를 뺀다
+      const st = await getSettings();
+      reason = readReason(fd, projectReasonName(action), [...st.projectRejectReasons, ...st.rejectReasons]);
       ok = await rejectProject(proNum, action, me, reason, str(fd, ROUND_FIELD, 20), seen);
-    } else ok = await setProjectFlag(proNum, STEP[action], me, str(fd, "_seen", 40), str(fd, ROUND_FIELD, 20), seen, action === "manager" ? text(fd, "po_reason", 1000, PO_REASON) : "");
+    } else {
+      // PO 없음 사유: 고르는 칸이 있는 화면은 목록에서, 직접 적는 칸만 있는 화면은 적은 글로
+      const po = action !== "manager" ? "" : fd.has(PO_REASON_AT.pick) ? readReason(fd, PO_REASON, (await getSettings()).poReasons, PO_REASON_AT) : text(fd, "po_reason", 1000, PO_REASON);
+      ok = await setProjectFlag(proNum, STEP[action], me, str(fd, "_seen", 40), str(fd, ROUND_FIELD, 20), seen, po);
+    }
     if (!ok) {
       const now = { ...(await projectFor(me, proNum)), last_action: (await approvalLog("project", proNum)).at(-1)?.action };
       if (action === "admin" && stuckNoLeader(now, await leaderIdForSubteam(now.subteam))) throw new FormError(noLeaderText(now.subteam, "stuck"));

@@ -1,4 +1,5 @@
 /** 시스템 설정 규칙·변경 기록 비교 (DB 없이 도는 순수 함수) */
+import { readReason } from "@/lib/readReason";
 import { describe, expect, it } from "vitest";
 import { checkTeams, DEFAULTS, encodeSetting, isMailPort, linesOf, parseSettings, taxSaveBlock, yearList } from "@/lib/settingsRules";
 import { diffRows, ownCols, valuesOf } from "@/lib/audit";
@@ -162,6 +163,14 @@ describe("사유 고르기", () => {
     expect(reasonMissing("", "반려 사유")).toBe("반려 사유를 선택해 주세요.");
     expect(reasonMissing(REASON_ETC, "반려 사유")).toBe("반려 사유를 입력해 주세요.");
     expect(reasonMissing("중복 요청", "반려 사유")).toMatch(/「중복 요청」은 그사이 설정에서 제외되었습니다. 다시 선택/);
+  });
+  it("덧붙일 말: 어떤 사유든 뒤에 이어 붙고, 비면 사유만. 합쳐 1000자까지", () => {
+    const fd = (v: Record<string, string>) => { const f = new FormData(); for (const [k, x] of Object.entries(v)) f.set(k, x); return f; };
+    expect(readReason(fd({ reason_pick: "선금", reason_more: " 견적은 110만원 " }), "반려 사유", list)).toBe("선금 · 견적은 110만원");
+    expect(readReason(fd({ reason_pick: REASON_ETC, reason: "직접", reason_more: "더" }), "반려 사유", list)).toBe("직접 · 더");
+    expect(readReason(fd({ reason_pick: "선금" }), "반려 사유", list)).toBe("선금");
+    expect(() => readReason(fd({ reason_pick: "", reason_more: "더" }), "반려 사유", list)).toThrow("반려 사유를 선택해 주세요.");
+    expect(() => readReason(fd({ reason_pick: "선금", reason_more: "가".repeat(999) }), "반려 사유", list)).toThrow();
   });
   it("목록 검사와 저장 → 읽기", () => {
     expect(checkReasons(list, "사유")).toBe("");

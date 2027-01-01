@@ -309,7 +309,7 @@ describe("직원 추가·수정·삭제", () => {
     for (const _leaders of [undefined, "{}", "깨진 글자", JSON.stringify({ [TEAM]: [a.neo_no] })])
       expect((await save({ ...base, ...(_leaders === undefined ? {} : { _leaders }) })).error, String(_leaders)).toMatch(/팀장이 먼저팀장 님으로 바뀌었습니다/);
     expect([(await memberOf(lead.neo_id)).neo_manager, (await memberOf(a.neo_id)).neo_manager]).toEqual([TEAM, ""]);
-    expect((await save({ ...base, _leaders: JSON.stringify({ [TEAM]: [lead.neo_no] }) })).msg).toMatch(/먼저팀장 님은 「팀장아님」이 됐습니다/);
+    expect((await save({ ...base, _leaders: JSON.stringify({ [TEAM]: [lead.neo_no] }) })).msg).toMatch(/먼저팀장 님은 「팀장 아님」이 됐습니다/);
     expect([(await memberOf(lead.neo_id)).neo_manager, (await memberOf(a.neo_id)).neo_manager]).toEqual(["", TEAM]);
     for (const m of [lead, a]) await exec("DELETE FROM fone_member WHERE neo_no = ?", [m.neo_no]);
     await exec("DELETE FROM app_session_cut WHERE neo_id IN (?, ?)", [lead.neo_id, a.neo_id]);
@@ -434,7 +434,7 @@ describe("반려 메일 (팀장 반려 서버 동작)", () => {
     await exec("UPDATE fone_member SET neo_mail = '' WHERE neo_id = ?", [staff.neo_id]);
     const r = await rejectOne();
     expect(r.msg).toMatch(/메일 주소가 등록되어 있지 않아/);
-    expect(await logOf(r.num)).toMatchObject([{ to_addr: null, status: "skipped", error: expect.stringMatching(/메일 주소가 비어/) }]);
+    expect(await logOf(r.num)).toMatchObject([{ to_addr: null, status: "skipped", error: expect.stringMatching(/메일 주소 미입력/) }]);
   });
   it("메일 서버 설정이 없으면 「안 보냄」으로 기록한다", async (ctx) => {
     if (!up) return ctx.skip();

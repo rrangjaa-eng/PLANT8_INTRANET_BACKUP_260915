@@ -1,7 +1,7 @@
 /** 비슷한 업체명·사업자등록번호 규칙 */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { nameKey, readBizNo, showBizNo, SIMILAR_OK, similarLeft, similarMark, similarName, similarOk } from "../src/lib/partnerRules";
+import { nameKey, readBizNo, showBizNo, SIMILAR_OK, similarLeft, similarMark, similarName, similarOk, similarView } from "../src/lib/partnerRules";
 
 describe("비슷한 업체명", () => {
   it("법인 표시·띄어쓰기·전각·대소문자는 다른 업체로 보지 않는다", () => {
@@ -48,5 +48,19 @@ describe("나눠 둔 계좌(app_partner_account)", () => {
     const uses = src.split("\n").filter((l) => /FROM app_partner_account X/.test(l));
     expect(uses.length).toBeGreaterThan(0);
     for (const l of uses) expect(l).toContain("${FRESH}");
+  });
+});
+
+describe("비슷한 곳 보이기", () => {
+  const hits = Array.from({ length: 13 }, (_, i) => ({ num: i + 1, name: i === 12 ? "(주) 가나기획" : `가나기획${i}` }));
+  it("열 곳까지 먼저 보이고 나머지를 따로 준다. 이름이 사실상 같은 곳이 맨 앞이다", () => {
+    const v = similarView(hits, "가나기획", "업체");
+    expect(v.shown.map((h) => h.num)).toEqual([13, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(v.rest.map((h) => h.num)).toEqual([10, 11, 12]);
+    expect(similarView(hits.slice(0, 10), "가나기획", "업체").rest).toEqual([]);
+  });
+  it("이름마다 그 등록을 여는 주소가 있다", () => {
+    expect(similarView([{ num: 7, name: "가" }], "가", "업체").shown[0].href).toBe("/partners?edit=7");
+    expect(similarView([{ num: 7, name: "가" }], "가", "클라이언트").shown[0].href).toBe("/clients?edit=7");
   });
 });

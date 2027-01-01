@@ -28,7 +28,7 @@ const SAVED_AS: Record<string, (a: string, b: string) => boolean> = {
   projectname: sameTitle,
   align: (a, b) => sameNumber(a.trim() || "0", b.trim() || "0"),
   yearFrom: sameNumber, yearTo: sameNumber, sessionHours: sameNumber, passMin: sameNumber,
-  teams: sameLines, payDateReasons: sameLines, rejectReasons: sameLines,
+  teams: sameLines, payDateReasons: sameLines, rejectReasons: sameLines, projectRejectReasons: sameLines, poReasons: sameLines,
   siteUrl: (a, b) => a.trim().replace(/\/+$/, "") === b.trim().replace(/\/+$/, ""),
 };
 /** 폼의 보통 칸(FormKeeper): 글은 앞뒤 빈칸을 떼고, 체크는 그대로. name: 칸 이름 */
