@@ -14,7 +14,8 @@ const fieldOf = (form: HTMLFormElement | null, name: string) => {
   return el && !el.matches(":disabled") ? el : undefined;
 };
 const changed = (el: El | undefined) => !!el && el.value !== servedOf(el, el.type);
-const lines = (list: string[], ask: string) => (list.some(Boolean) ? [...new Set(list.filter(Boolean)), ask].join("\n") : "");
+/** asks: 물을 것(같은 물음은 한 번만), rows: 바뀌는 건마다 한 줄. 내용이 같은 두 건도 두 줄이다 */
+const lines = (asks: string[], ask: string, rows: string[] = []) => { const all = [...new Set(asks.filter(Boolean)), ...rows]; return all.length ? [...all, ask].join("\n") : ""; };
 
 /**
  * 「사용 내역 등록」의 저장 단추. client: 이 리저브의 클라이언트, done: 전환 뒤 대표가 완료 승인한 프로젝트(바로 확정되므로 묻는다).
@@ -45,16 +46,16 @@ export function OriginSubmit({ pros, linked = [], client, clients = {}, parties,
     const moves = year ? yearMoves(year.uses, year.from, fieldOf(form, "issue_date")?.value ?? "") : [];
     const ok = fieldOf(form, "year_ok");
     if (ok) ok.value = movesMark(moves);
-    return lines([...[...picked, ...(changed(pick) ? linked : [])].map((n) => clientAsk(parties[n], to)), ...moves], ask);
+    return lines([...picked, ...(changed(pick) ? linked : [])].map((n) => clientAsk(parties[n], to)), ask, moves);
   };
   return <ConfirmButton message={message} className="btn primary">{children}</ConfirmButton>;
 }
 
-/** 프로젝트 수정의 저장 단추. 클라이언트를 바꾸면 이 프로젝트에 이어진 리저브 계산서의 클라이언트(bills)와 견준다. now: 저장된 클라이언트의 아이디 */
-export function ProjectSubmit({ now, names, bills, children }: { now: string; /** 아이디로 찾는 이름 */ names: Record<string, string>; bills: Party[]; children: ReactNode }) {
+/** 프로젝트 수정의 저장 단추. 클라이언트를 바꾸면 이 프로젝트에 이어진 리저브 계산서의 클라이언트(bills)와 견준다. now: 저장된 클라이언트의 아이디. 이름은 고른 칸에 보이는 것을 읽는다: 이 화면에서 「새로 등록」한 클라이언트는 화면을 열 때의 목록에 없다 */
+export function ProjectSubmit({ now, bills, children }: { now: string; bills: Party[]; children: ReactNode }) {
   const message = (form: HTMLFormElement | null) => {
-    const to = fieldOf(form, "client")?.value ?? now;
-    const asks = to === now ? [] : bills.map((b) => clientAsk(b, { code: to, name: names[to] ?? "" })).filter(Boolean);
+    const el = fieldOf(form, "client") as HTMLSelectElement | undefined, to = el?.value ?? now, name = el?.selectedOptions?.[0]?.textContent?.trim() ?? "";
+    const asks = to === now ? [] : bills.map((b) => clientAsk(b, { code: to, name })).filter(Boolean);
     return lines(asks.map((a) => `리저브 계산서와 ${a}`), "저장하시겠습니까?");
   };
   return <ConfirmButton message={message} className="btn primary">{children}</ConfirmButton>;

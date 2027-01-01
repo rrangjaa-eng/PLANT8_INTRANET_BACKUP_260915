@@ -140,6 +140,7 @@ export const getLeave = (id: number, c: Db = pool()) => one<LeaveRequest>(`SELEC
 
 /**
  * 신청한 때 남은 연차를 센 바탕(leaveRules.Basis). 바탕을 적기 전의 신청은 그때의 것으로 모은다: 그때까지 적힌 장부와, 먼저 신청해 그때 살아 있던 연차.
+ * 병가 한 번은 두 건이 되므로, 함께 신청한 짝은 먼저 신청한 것으로 세지 않는다.
  * 모은 것은 장부를 고치기 전에 신청에 적는다(keepBasis): 그 뒤에는 장부가 바뀌어도 같은 바탕으로 센다
  */
 export async function basisFor(r: LeaveRequest, c: Db = pool()): Promise<Basis> {
@@ -149,9 +150,11 @@ export async function basisFor(r: LeaveRequest, c: Db = pool()): Promise<Basis> 
   const then: LeaveBook = { ...b, start_date: early ? null : b.start_date, lots };
   const taken = await rows<LeaveBook["taken"][number]>(
     `SELECT DATE_FORMAT(D.day, '%Y-%m-%d') day, R.kind, D.q, TIME_FORMAT(R.start_time, '%H:%i') start_time, R.status FROM app_leave_day D JOIN app_leave_request R ON R.id = D.request_id
-     WHERE R.neo_id = ? AND R.id < ? AND (R.status IN ('대기', '승인') OR DATE_FORMAT(R.end_at, '%Y-%m-%d %H:%i') > ?) ORDER BY D.day, R.id`, [r.neo_id, r.id, r.created_at], c);
+     WHERE R.neo_id = ? AND R.id < ? AND NOT (R.sick = 1 AND R.created_at = (SELECT created_at FROM app_leave_request WHERE id = ?)) AND (R.status IN ('대기', '승인') OR DATE_FORMAT(R.end_at, '%Y-%m-%d %H:%i') > ?) ORDER BY D.day, R.id`, [r.neo_id, r.id, r.id, r.created_at], c);
   return basisOf({ ...partsOf(then, r.created_at.slice(0, 10)), taken });
 }
+/** 바탕을 적어 두는 신청: 연차에서 나가는 것과 병가. 무급뿐인 병가도 휴일을 지우면 연차 건이 생긴다 */
+export const needsBasis = (r: Pick<LeaveRequest, "kind" | "sick">) => LEAVE_KINDS[r.kind].group === "연차" || !!r.sick;
 /**
  * 바탕을 적기 전의 신청에 지금 모은 바탕을 적어 둔다. 모을 때 쓰는 것(입사일·기준일·장부의 줄, 다른 신청의 날들)은 고치면 예전 값이 남지 않으므로, 그것을 고치는 저장(startIn, leaveRecount.saveRecount)이 고치기 전에 부른다:
  * 부르지 않으면 입사일을 고친 뒤 신청서의 「이번 신청」이 다른 연차에서 나간 것으로 바뀌어 합이 어긋난다
@@ -159,7 +162,7 @@ export async function basisFor(r: LeaveRequest, c: Db = pool()): Promise<Basis> 
 export async function keepBasis(neoIds: readonly string[], c: Db): Promise<void> {
   if (!neoIds.length) return;
   const old = await rows<LeaveRequest>(`SELECT ${REQ_COLS} FROM app_leave_request WHERE neo_id IN (?) AND basis IS NULL`, [neoIds], c);
-  for (const r of old) if (LEAVE_KINDS[r.kind].group === "연차") await exec("UPDATE app_leave_request SET basis = ? WHERE id = ?", [JSON.stringify(await basisFor(r, c)), r.id], c);
+  for (const r of old) if (needsBasis(r)) await exec("UPDATE app_leave_request SET basis = ? WHERE id = ?", [JSON.stringify(await basisFor(r, c)), r.id], c);
 }
 
 /** 신청자의 팀(r.team: 지금 팀)과 지금 팀장으로 지금 차례를 정하는 함수를 만든다. 신청이 여러 건이어도 팀장은 한 번만 읽는다 */
@@ -270,7 +273,7 @@ export async function requestLeave(me: Member, v: LeaveInput, seen: string, also
     for (const x of p.parts) {
       const { insertId } = await exec(
         "INSERT INTO app_leave_request (neo_id, name, team, kind, sick, start_date, end_date, start_time, reason, late, given_q, left_q, next_given_q, next_q, next_use_q, basis, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        [me.neo_id, me.neo_name ?? "", roleOf(me).team, x.kind, v.kind === "병가" ? 1 : 0, x.start_date, x.end_date, v.start_time, v.reason.trim(), x.start_date < today ? 1 : 0, ...(LEAVE_KINDS[x.kind].group === "연차" ? [p.sheet!.given_q, p.sheet!.left_q, p.sheet!.next_given_q, p.sheet!.next_q, p.sheet!.next_use_q, basis] : [null, null, null, null, null, null]), now, now], c,
+        [me.neo_id, me.neo_name ?? "", roleOf(me).team, x.kind, v.kind === "병가" ? 1 : 0, x.start_date, x.end_date, v.start_time, v.reason.trim(), x.start_date < today ? 1 : 0, ...(LEAVE_KINDS[x.kind].group === "연차" ? [p.sheet!.given_q, p.sheet!.left_q, p.sheet!.next_given_q, p.sheet!.next_q, p.sheet!.next_use_q] : [null, null, null, null, null]), needsBasis({ kind: x.kind, sick: v.kind === "병가" ? 1 : 0 }) ? basis : null, now, now], c,
       );
       await exec("INSERT INTO app_leave_day (request_id, day, q) VALUES ?", [x.days.map((d) => [insertId, d.day, d.q])], c);
       await alsoDo(c, (await getLeave(insertId, c))!);

@@ -157,8 +157,10 @@ async function story(seed: number) {
       if (now.now.left < was.now.left) same("⑨ 추가했는데 올해 것이 줄었다", now.now.left, was.now.left);
     } else if (now.now.left > was.now.left || now.now.left < was.now.left - q) same("⑨ 공제한 뒤", now.now.left, was.now.left - q); }
   };
-  const holiday = async () => {
-    const t = today(), drop = off.size > 0 && r() < 0.55;
+  /** again: 방금 지운 휴일을 그대로 다시 등록했다 지운다. 적어 둔 몫이 남거나 빠지면 두 번째에야 어긋난다 */
+  const holiday = async (again?: string) => {
+    let cut = "";
+    const t = today(), drop = !again && off.size > 0 && r() < 0.55;
     if (!seen.has(offKey())) seen.set(offKey(), JSON.stringify([await sheets(), await nums()]));
     const set = async (id: number, a: string, b: string, del: boolean) => done(`휴일 ${del ? "삭제" : "등록"} ${a}~${b}`, async () => {
       const range = { start_date: a, end_date: b }, e = await holidayEffect(del ? range : null, del ? null : range, id, pool());
@@ -169,9 +171,9 @@ async function story(seed: number) {
       const id = pick([...off.keys()]), [a, b] = off.get(id)!.split("~");
       const paid = (await reqs()).filter((x) => live(x) && !x.sick && LEAVE_KINDS[x.kind].group === "연차").length;
       if (!(await set(id, a, b, true))) { if (!paid && !(await nums()).blank) same("병가로 낸 신청은 모자라면 무급으로 나뉜다", "휴일 삭제가 막힘", "저장"); return; }
-      off.delete(id);
+      off.delete(id); cut = `${a}~${b}`;
     } else {
-      const used = (await reqs()).flatMap((x) => x.days.split(",").filter(Boolean).map((d) => d.slice(0, 10))), a = used.length && r() < 0.8 ? pick(used) : addDaysIso(t, int(1, 30)), b = addDaysIso(a, int(0, 2));
+      const used = (await reqs()).flatMap((x) => x.days.split(",").filter(Boolean).map((d) => d.slice(0, 10))), one = used.length && r() < 0.8 ? pick(used) : addDaysIso(t, int(1, 30)), [a, b] = again ? again.split("~") : [one, addDaysIso(one, int(0, 2))];
       const { insertId } = await exec("INSERT INTO app_calendar (kind, title, start_date, end_date, team, memo, by_id, by_name, created_at, updated_at) VALUES ('휴일', ?, ?, ?, '', '', ?, '', NOW(), NOW())", [P, a, b, adm.neo_id]);
       if (!(await set(insertId, a, b, false))) { await exec("DELETE FROM app_calendar WHERE id = ?", [insertId]); return; }
       off.set(insertId, `${a}~${b}`);
@@ -179,6 +181,7 @@ async function story(seed: number) {
     const now = JSON.stringify([await sheets(), await nums()]), was = seen.get(offKey());
     if (was && was !== now) same("② 휴일을 되돌린 뒤", JSON.parse(now), JSON.parse(was));
     seen.set(offKey(), now);
+    if (cut && r() < 0.5) await holiday(cut);
   };
   const turnHire = async () => {
     const was = await nums(), old = hire, to = pick([addDaysIso(hire, int(-60, 60)), `${Y - 1}-08-01`, `${Y - 3}-05-01`, `${Y}-01-01`]);

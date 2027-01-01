@@ -41,7 +41,7 @@ describe("규칙", () => {
   const D = ["2027-06-14", "2027-06-15", "2027-06-16", "2027-06-17", "2027-06-18"], none = new Set<string>();
   const lot = (d: number): Lot => ({ id: 1, legal: true, from: "2027-01-01", to: "2027-12-31", q: d * DAY });
   const r = (id: number, kind: LeaveKind, days: string[], o: Partial<Counted> = {}): Counted => ({ id, pair: `r${id}`, sick: false, kind, start_date: days[0], end_date: days[days.length - 1], start_time: null, gone: [], days: days.map((date) => ({ date, q: kind === "연차" || kind === "병가" || kind === "재택" ? 4 : kind === "반반차" ? 1 : 2 })), ...o });
-  const go = (list: Counted[], was: string[], now: string[], left = 15) => recount(list, new Set(was), new Set(now), { lots: [lot(left)], cuts: [], ready: true, blind: [] }).map((x) => [x.id, x.days.map((d) => `${d.date.slice(8)}:${d.q}`).join(" ")]);
+  const go = (list: Counted[], was: string[], now: string[], left = 15) => recount(list, new Set(was), new Set(now), { lots: [lot(left)], cuts: [], ready: true, blind: [] }, new Map()).map((x) => [x.id, x.days.map((d) => `${d.date.slice(8)}:${d.q}`).join(" ")]);
   it("새 휴일은 구분을 가리지 않고 빠지고, 지운 휴일은 신청할 때의 몫으로 돌아온다", () => {
     const list = [r(1, "연차", D), r(2, "오전 반차", [D[1]]), r(3, "반반차", [D[1]], { start_time: "16:00" })].slice(0, 1);
     expect(go(list, [], [D[1]])).toEqual([[1, "14:4 16:4 17:4 18:4"]]);
@@ -93,7 +93,7 @@ describe("규칙", () => {
     const old: Basis = { lots: [{ id: 2, legal: true, from: "2026-01-01", to: "2026-12-31", q: 20 }, lot(15)], cuts: [], uses: [] };
     expect(movedLeft({ created_at: "2027-01-05 10:00", left_q: 60 }, old, u("2026-12-30", "2026-12-31"), u("2026-12-30")).left_q).toBe(60);
   });
-  it("아무 휴일도 바뀌지 않으면 바뀌는 신청이 없다", () => { expect(recount([r(1, "연차", D)], none, none, { lots: [lot(15)], cuts: [], ready: true, blind: [] })).toEqual([]); });
+  it("아무 휴일도 바뀌지 않으면 바뀌는 신청이 없다", () => { expect(recount([r(1, "연차", D)], none, none, { lots: [lot(15)], cuts: [], ready: true, blind: [] }, new Map())).toEqual([]); });
 });
 
 describe("저장", () => {

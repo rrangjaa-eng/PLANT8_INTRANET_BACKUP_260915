@@ -177,7 +177,7 @@ export async function ProjectForm({ me, p }: { me: Member; p?: Project }) {
         )}
       </fieldset>
       <div className="wide actions">
-        {can && (bills.length ? <ProjectSubmit now={client?.partner_id ?? p?.client ?? ""} names={Object.fromEntries(clients.map((c) => [c.partner_id ?? "", c.partner_name ?? ""]))} bills={bills}>저장</ProjectSubmit>
+        {can && (bills.length ? <ProjectSubmit now={client?.partner_id ?? p?.client ?? ""} bills={bills}>저장</ProjectSubmit>
           : <button className="btn primary" type="submit">{p ? "저장" : "등록"}</button>)}
         <ListLink className="btn" base="/projects">목록</ListLink>
       </div>
