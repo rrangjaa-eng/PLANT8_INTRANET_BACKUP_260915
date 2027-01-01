@@ -22,40 +22,72 @@ export function lightOf(r: number, g: number, b: number): [number, number, numbe
  *  gain: 앞의 모습보다 이만큼 더 보여야 고른다. 흰 판은 메뉴에서 가장 튀므로 뚜렷이 나을 때만 쓴다 */
 type Look = { color: (r: number, g: number, b: number) => [number, number, number]; ground: [number, number, number]; gain: number };
 const asIs = (r: number, g: number, b: number): [number, number, number] => [r, g, b];
-const LOOKS: Look[] = [{ color: asIs, ground: [0x1a, 0x1e, 0x1c], gain: 0 }, { color: lightOf, ground: [0x1a, 0x1e, 0x1c], gain: 0.005 }, { color: asIs, ground: [255, 255, 255], gain: 0.05 }];
+const LOOKS: Look[] = [{ color: asIs, ground: [0x1a, 0x1e, 0x1c], gain: 0 }, { color: lightOf, ground: [0x1a, 0x1e, 0x1c], gain: 0.005 }, { color: asIs, ground: [255, 255, 255], gain: 0.15 }];
 const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 
+/** 이보다 옅은 점은 투명한 곳으로 본다 / 경계가 이보다 적은 조각은 글자가 아니라 티끌이다 / 판 속 글자의 무게 */
+const FAINT = 20, SPECK = 16, INNER = 0.8;
+
+/** 이어진 조각(글자 하나, 동그라미와 그 안의 글자)마다 번호를 붙인다. 0은 투명한 곳. most: 조각마다 가장 진한 정도 */
+function pieces(d: Buffer, W: number, H: number) {
+  const of = new Int32Array(W * H), most = [0], todo: number[] = [];
+  for (let s = 0; s < of.length; s++) {
+    if (of[s] || d[s * 4 + 3] < FAINT) continue;
+    const k = most.push(0) - 1;
+    of[s] = k;
+    todo.push(s);
+    while (todo.length) {
+      const p = todo.pop()!, x = p % W;
+      if (d[p * 4 + 3] > most[k]) most[k] = d[p * 4 + 3];
+      for (const q of [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p - W, p + W]) if (q >= 0 && q < of.length && !of[q] && d[q * 4 + 3] >= FAINT) { of[q] = k; todo.push(q); }
+    }
+  }
+  return { of, most };
+}
+
 /** 진한 메뉴에서 가장 잘 보이는 모습을 고른다. 로고의 종류를 짐작하지 않고, 받은 그림에 있는 경계(모양과 투명한 곳, 색과 색)가
- *  모습마다 얼마나 보이는지(명암비, 3이면 다 보임)를 재어 평균이 높은 것을 쓴다. 차이가 작으면 앞의 것(덜 바꾼 것)이다.
+ *  모습마다 얼마나 보이는지(명암비 1이면 0, 3이면 1)를 조각마다 재어,
+ *  (판 속에 글자가 든 조각은 판의 테두리보다 속의 글자를 무겁게 본다. 판은 메뉴에 묻혀도 글자는 읽힌다) 가장 안 보이는 조각이 가장 잘 보이는 모습을 쓴다.
+ *  평균으로 고르면 큰 그림이 작은 회사명을 덮는다. 차이가 작으면 앞의 것(덜 바꾼 것)이다.
  *  바꾸는 법을 고치면 lib/siteLogo.ts 의 LIGHT_VER 를 올린다: 주소가 그대로면 이미 받은 사람에게 1년 동안 옛 그림이 보인다 */
 function bestLook(d: Buffer, W: number, H: number): number {
-  let most = 1;
-  for (let i = 3; i < d.length; i += 4) if (d[i] > most) most = d[i];
+  const { of, most } = pieces(d, W, H);
+  // 점마다 메뉴에서의 밝기. 글자 가장자리의 번진 점은 그 조각의 진한 점처럼 본다: 둥근 모양이 흐린 것으로 재어지지 않게
   const seen = LOOKS.map(({ color, ground }) => {
     const l = new Float32Array(W * H);
     for (let p = 0, i = 0; p < l.length; p++, i += 4) {
-      const a = d[i + 3] / 255, c = color(d[i], d[i + 1], d[i + 2]);
+      const a = most[of[p]] / 255, c = color(d[i], d[i + 1], d[i + 2]);
       l[p] = lum(c[0] * a + ground[0] * (1 - a), c[1] * a + ground[1] * (1 - a), c[2] * a + ground[2] * (1 - a));
     }
     return l;
   });
+  const bare = LOOKS.map(({ ground }) => lum(...ground));
   const own = new Float32Array(W * H);
   for (let p = 0, i = 0; p < own.length; p++, i += 4) own[p] = lum(d[i], d[i + 1], d[i + 2]);
-  const sum = LOOKS.map(() => 0);
-  let n = 0;
+  // 조각마다 두 칸: 바깥 테두리(k*2), 속의 색과 색(k*2+1)
+  const n = new Float64Array(most.length * 2), sum = LOOKS.map(() => new Float64Array(most.length * 2));
   const pair = (p: number, q: number) => {
-    const shape = Math.abs(d[p * 4 + 3] - d[q * 4 + 3]) >= most / 2;
-    if (!shape && Math.min(d[p * 4 + 3], d[q * 4 + 3]) < most / 2) return;
+    const strong = d[p * 4 + 3] >= d[q * 4 + 3] ? p : q, k = of[strong], half = most[k] / 2;
+    if (!k) return;
+    const shape = Math.abs(d[p * 4 + 3] - d[q * 4 + 3]) >= half;
+    if (!shape && Math.min(d[p * 4 + 3], d[q * 4 + 3]) < half) return;
     const need = shape ? 3 : Math.min(3, contrast(own[p], own[q]));
     if (need < 1.5) return;
-    n++;
-    seen.forEach((l, k) => { sum[k] += Math.min(1, contrast(l[p], l[q]) / need); });
+    const at = k * 2 + (shape ? 0 : 1);
+    n[at]++;
+    seen.forEach((l, i) => { sum[i][at] += Math.min(1, (contrast(l[strong], shape ? bare[i] : l[p + q - strong]) - 1) / (need - 1)); });
   };
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { // 두 점 떨어진 곳과 견준다: 바로 옆은 글자 가장자리의 번진 점이다
     if (x + 2 < W) pair(y * W + x, y * W + x + 2);
     if (y + 2 < H) pair(y * W + x, (y + 2) * W + x);
   }
-  return sum.reduce((best, v, k) => (v > sum[best] + n * LOOKS[k].gain ? k : best), 0);
+  const worst = sum.map((v) => most.reduce((low, _, k) => {
+    const o = n[k * 2], i = n[k * 2 + 1];
+    if (o + i < SPECK) return low;
+    const inner = i < (o + i) * 0.1 ? 0 : o ? INNER : 1; // 속의 색이 얼마 없으면 판이 아니라 글자다
+    return Math.min(low, (o ? (v[k * 2] / o) * (1 - inner) : 0) + (i ? (v[k * 2 + 1] / i) * inner : 0));
+  }, 1));
+  return worst.reduce((best, v, k) => (v > worst[best] + LOOKS[k].gain ? k : best), 0);
 }
 
 async function lighten(img: Buffer): Promise<Buffer | null> {
