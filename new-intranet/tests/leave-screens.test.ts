@@ -1,4 +1,5 @@
 /** 연차 화면이 실제로 그리는 것: 결재 단추, 다음 결재자, 창 안의 거절 안내, 쪽 넘김. 로컬 DB 에 닿지 않으면 건너뛴다 */
+import { flashSig } from "@/lib/flashSign";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -149,11 +150,11 @@ describe("입력 창", () => {
       ["member", adm, { adjust: "공제" }, p], ["member", adm, { memo: `lot${id.lot}` }, p], ["member", adm, { memo: `request${id.wait}` }, p],
       ["all", adm, { team: T, memo: `request${id.wait}` }, {}], ["mine", staff, { new: "1" }, {}],
     ] as const) {
-      const { win, page: rest } = split(await show(page, me, { ...q, error }, params));
+      const { win, page: rest } = split(await show(page, me, { ...q, error, sig: flashSig("", error) }, params));
       expect([win.split(error).length, rest.split(error).length], JSON.stringify(q)).toEqual([2, 1]);
     }
     // 메모할 내역이 없어져 창이 열리지 않으면 화면에 보인다
-    expect(await show("member", adm, { memo: "lot999999999", error }, p)).toContain(error);
+    expect(await show("member", adm, { memo: "lot999999999", error, sig: flashSig("", error) }, p)).toContain(error);
   });
   it("「이 날짜로 신청」으로 열면 시작일·종료일·구분이 채워져 있고, 받을 수 없는 날짜면 빈 창이다(1-1 점검 33번)", async (t) => {
     if (!up) return t.skip();
