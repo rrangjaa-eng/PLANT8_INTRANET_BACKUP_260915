@@ -6,16 +6,17 @@ import { kstYear, parseYmd } from "@/lib/dates";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
-import { idOf, qs, sp } from "@/lib/form";
+import { qs, sp } from "@/lib/form";
 import { canSeeProject, isAdminTeam, isMgmt, sameId, type Member } from "@/lib/roles";
 import { noLeaderText, rejectLabel, paymentActions, paymentDueEditable, paymentStepShow, type PaymentAction, type PayStep } from "@/lib/rules";
 import { snapshot } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
-import type { Settings } from "@/lib/settingsRules";
+import { paymentQuery } from "@/lib/listQuery";
+import { firstYear, firstYearText, type Settings } from "@/lib/settingsRules";
 import { payGap } from "@/lib/payAmount";
 import { dateReasons } from "@/lib/repo/paymentNotes";
 import { accountMismatch } from "@/lib/repo/accounts";
-import { listPayments, PAYMENT_SORT, paymentFilterOptions, type PaymentFilter, type PaymentRow } from "@/lib/repo/payments";
+import { listPayments, PAYMENT_SORT, paymentFilterOptions, type PaymentRow } from "@/lib/repo/payments";
 import { getProject, projectYears } from "@/lib/repo/projects";
 import { dueChanges, listSigns } from "@/lib/repo/paymentSigns";
 import { personNames } from "@/lib/repo/members";
@@ -66,29 +67,9 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
 
 async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
   const PER = st.perPayments;
-  const thisYear = String(kstYear());
-  // 「결재 대기」 탭: 결재 대기 화면에 모이는 것과 같은 건을 목록 표로 본다
-  const turn = q.view === "turn";
-  // 처음 화면: 올해 것과, 해와 상관없이 결재나 지급이 안 끝난 것. 1월에 열어도 지난해 행사의 안 보낸 건이 보인다 (여러 명이 쓸 때 보고서 23번)
-  const firstYear = `${thisYear}+`;
-  const f: PaymentFilter = {
-    // 주소에 연도가 없으면 처음 화면(한 프로젝트만 볼 때는 전체), "전체"는 all. 지급예정일 기간을 넣었으면 연도 칸과 상관없이 찾는다
-    // P.NO로 찾을 때는 연도 칸과 상관없이 모든 해에서 찾는다. 연도 칸도 「전체」로 보여 준다
-    gyear: q.search || q.due_from || q.due_to ? "all" : q.gyear === undefined ? (turn || idOf(q.pro_num) || q.company ? "all" : firstYear) : q.gyear === "" ? "all" : q.gyear,
-    subteam: q.subteam,
-    partner: q.partner,
-    company: q.company,
-    writer: q.writer,
-    search: q.search,
-    project: q.project,
-    pro_num: idOf(q.pro_num) ? String(idOf(q.pro_num)) : undefined,
-    confirm: q.confirm,
-    money: q.money,
-    myTurn: turn || undefined,
-    any: q.any,
-    due_from: q.due_from,
-    due_to: q.due_to,
-  };
+  const thisYear = kstYear();
+  const first = firstYear(thisYear);
+  const { f, turn } = paymentQuery(q);
   const sort = parseSort(q, PAYMENT_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
   // 목록과 그 건들의 사유·계좌·예정일 표시는 한 시점의 값으로 읽는다
@@ -106,7 +87,7 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
   });
   const [opt, years, onlyRaw, members] = await Promise.all([
     paymentFilterOptions(me),
-    projectYears(Number(thisYear), f.gyear?.replace("+", "")),
+    projectYears(thisYear, f.gyear),
     f.pro_num ? getProject(Number(f.pro_num)) : undefined,
     personNames(),
   ]);
@@ -134,13 +115,13 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
       <div className="head"><h1>페이먼트</h1></div>
       <Flash q={q} />
       {[f.due_from, f.due_to].some((d) => d && !parseYmd(d)) && <p className="flash error" role="alert">지급예정일이 달력에 없는 날짜라 검색하지 않았습니다. 날짜를 다시 선택해 주세요.</p>}
-      <ListTabs base="/payments" view={turn ? "turn" : sameId(f.writer, me.neo_id) ? "mine" : "all"} year={{ gyear: f.gyear !== firstYear ? f.gyear : undefined }} mine={{ writer: me.neo_id }} turn />
-      <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== (turn ? "all" : firstYear) : k !== "myTurn" && k !== "pro_num" && k !== "company" && !!v))}>
+      <ListTabs base="/payments" view={turn ? "turn" : sameId(f.writer, me.neo_id) ? "mine" : "all"} year={{ gyear: f.gyear !== first ? f.gyear : undefined }} mine={{ writer: me.neo_id }} turn />
+      <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== (turn ? "all" : first) : k !== "myTurn" && k !== "pro_num" && k !== "company" && !!v))}>
       <form className="panel filters one" method="get">
         <label>연도
           <select name="gyear" defaultValue={f.gyear}>
             <option value="all">전체</option>
-            <option value={firstYear}>{thisYear} + 미완료 건</option>
+            <option value={first}>{firstYearText(thisYear)}</option>
             {years.map((y) => <option key={y}>{y}</option>)}
           </select>
         </label>

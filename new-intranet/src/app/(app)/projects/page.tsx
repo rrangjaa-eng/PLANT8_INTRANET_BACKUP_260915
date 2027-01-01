@@ -8,6 +8,8 @@ import { PoNone } from "@/components/PoNone";
 import { ProjectApprove } from "@/components/ProjectApprove";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { projectQuery } from "@/lib/listQuery";
+import { firstYear, firstYearText } from "@/lib/settingsRules";
 import { listCode, shownName } from "@/lib/projectCode";
 import { PopLink } from "@/components/Pop";
 import { kstYear, projectDateLines } from "@/lib/dates";
@@ -15,11 +17,11 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { billedTotalOf } from "@/lib/invoices";
-import { deptLabel, isAdminTeam, isCeo, isCommon, isMgmt, nameKey, roleOf, sameId, sameName, teamName, teamOfSubteam } from "@/lib/roles";
+import { deptLabel, isCommon, isMgmt, nameKey, sameId, sameName, teamName, teamOfSubteam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { noLeaderText, projectDeleteBlock, projectActions, projectGo, projectStepNow, PROJECT_REJECT_LABEL, PROJECT_STEP_LABEL, projectReturned, stuckNoLeader, type ProjectAction, type ProjectRejectAction, type ProjectStep } from "@/lib/rules";
 import { leaderMap, leaderOf, personNames } from "@/lib/repo/members";
-import { childrenOf, listProjects, PROJECT_SORT, projectDeleteMessage, projectDeleteSeen, projectSeen, projectFilterOptions, projectTotals, projectYears, withCompanyMatch, type ProjectFilter, type Totals } from "@/lib/repo/projects";
+import { childrenOf, listProjects, PROJECT_SORT, projectDeleteMessage, projectDeleteSeen, projectSeen, projectFilterOptions, projectTotals, projectYears, withCompanyMatch, type Totals } from "@/lib/repo/projects";
 import { clientChoices } from "@/lib/repo/masters";
 import { Flash } from "@/components/Flash";
 import { RenumberNote } from "@/components/RenumberNote";
@@ -63,27 +65,9 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const q = sp(await searchParams);
   const st = await getSettings();
   const PER = st.perProjects;
-  const thisYear = String(kstYear());
-  // 「결재 대기」 탭: 결재 대기 화면의 프로젝트와 같은 건을 목록 표로 본다. 승인하는 사람(팀장·관리팀·대표)에게만 있다
-  const approver = isAdminTeam(me) || isCeo(me) || roleOf(me).level === "leader";
-  const turn = approver && q.view === "turn";
-  const f: ProjectFilter = {
-    // 주소에 연도가 없으면 올해, "전체"는 all.
-    // 행사일 기간을 넣었으면 연도 칸과 상관없이 모든 해에서 찾는다. 연도 칸도 「전체」로 보여 준다
-    gyear: q.start_date || q.end_date ? "all" : q.gyear === undefined ? (turn || q.client_id ? "all" : thisYear) : q.gyear === "" ? "all" : q.gyear,
-    subteam: q.subteam,
-    client: q.client,
-    client_id: q.client_id,
-    writer: q.writer,
-    search: q.search,
-    po_number: q.po_number,
-    invoice: q.invoice,
-    confirm: q.confirm,
-    start_date: q.start_date,
-    end_date: q.end_date,
-    awaitsMe: turn || undefined,
-    any: q.any,
-  };
+  const thisYear = kstYear();
+  const first = firstYear(thisYear);
+  const { f, turn, approver } = projectQuery(me, q);
   const sort = parseSort(q, PROJECT_SORT);
   const page = Math.min(100000, Math.max(1, Math.floor(Number(q.page)) || 1));
   const found = await withCompanyMatch(f);
@@ -92,7 +76,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     snapshot(async (c) => [await listProjects(found, me, (page - 1) * PER, PER, sort, undefined, c), await projectTotals(found, me, false, c), await projectTotals(found, me, true, c)] as const),
     clientChoices(),
     leaderMap(),
-    projectYears(Number(thisYear), f.gyear),
+    projectYears(thisYear, f.gyear),
     projectFilterOptions(me),
   ]);
   // 승인 단추가 보낼 「본 내용」 지문 (프로젝트 + 견적 줄). 승인할 때 지금 내용과 같아야 받는다
@@ -124,12 +108,13 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       </div>
       <Flash q={q} />
       <RenumberNote me={me} />
-      <ListTabs base="/projects" view={turn ? "turn" : sameId(f.writer, me.neo_id) ? "mine" : "all"} year={{ gyear: f.gyear !== thisYear ? f.gyear : undefined }} mine={{ writer: me.neo_id }} turn={approver} />
-      <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== (turn ? "all" : thisYear) : k !== "awaitsMe" && k !== "client_id" && !!v))}>
+      <ListTabs base="/projects" view={turn ? "turn" : sameId(f.writer, me.neo_id) ? "mine" : "all"} year={{ gyear: f.gyear !== first ? f.gyear : undefined }} mine={{ writer: me.neo_id }} turn={approver} />
+      <FilterFold on={Object.entries(f).some(([k, v]) => (k === "gyear" ? v !== (turn ? "all" : first) : k !== "awaitsMe" && k !== "client_id" && !!v))}>
       <form className="panel filters one" method="get">
         <label>연도
           <select name="gyear" defaultValue={f.gyear}>
             <option value="all">전체</option>
+            <option value={first}>{firstYearText(thisYear)}</option>
             {years.map((y) => <option key={y}>{y}</option>)}
           </select>
         </label>

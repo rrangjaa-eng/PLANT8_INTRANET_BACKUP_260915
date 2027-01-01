@@ -301,4 +301,16 @@ export function yearList(s: Pick<Settings, "yearFrom" | "yearTo">, thisYear: num
   return [...set].sort((a, b) => a - b).map(String);
 }
 
+/**
+ * 목록이 처음 보일 해(프로젝트·페이먼트가 함께 쓴다). 연도 칸의 값 「2027+」 = 그해 것과, 해와 상관없이 아직 안 끝난 것.
+ * 1월에 열어도 지난 해의 안 끝난 일이 보인다. 안 끝났다는 뜻은 목록마다 정한다(프로젝트 repo/projects.ts, 페이먼트 repo/payments.ts 의 where).
+ */
+export const firstYear = (thisYear: number | string) => `${thisYear}+`;
+export const firstYearText = (thisYear: number | string) => `${thisYear} + 미완료 건`;
+/** 연도 칸의 값을 읽는다. open: 「2027+」처럼 그해가 아닌 안 끝난 것도 함께. 모든 해(all·빈 값)와 읽을 수 없는 값은 null */
+export function readYear(v: string | undefined): { year: string; open: boolean } | null {
+  const m = /^(\d{4})(\+?)$/.exec(v ?? "");
+  return m && { year: m[1], open: !!m[2] };
+}
+
 export const allSubteamsOf = (s: Pick<Settings, "teams">): string[] => [...MGMT_SUBTEAMS, ...s.teams];

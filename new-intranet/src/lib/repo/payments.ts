@@ -1,3 +1,4 @@
+import { readYear } from "../settingsRules";
 import { NAMES_SHOWN } from "../namesFrom";
 import { addDaysIso, cmpYmd, isoOf, kstTodayIso, parseYmd, showDate } from "../dates";
 import { exec, nowKst, one, rows, snapshot, tx, type Db, pool } from "../db";
@@ -292,9 +293,9 @@ function where(f: PaymentFilter, m: Member) {
   const w = ["B.pro_num IS NOT NULL"];
   const p: unknown[] = [];
   // 이월된 프로젝트의 페이먼트는 이월된 해에 나온다. 「2026+」는 해가 바뀌어도 아직 할 일이 남은 지난해 건을 함께 보인다
-  const year = /^(\d{4})(\+?)$/.exec(f.gyear ?? "");
-  if (year?.[2]) (w.push(`(${yearSql("B.")} = ? OR ${unfinishedSql()})`), p.push(year[1], ...unfinishedParams()));
-  else if (year) (w.push(`${yearSql("B.")} = ?`), p.push(year[1]));
+  const year = readYear(f.gyear);
+  if (year?.open) (w.push(`(${yearSql("B.")} = ? OR ${unfinishedSql()})`), p.push(year.year, ...unfinishedParams()));
+  else if (year) (w.push(`${yearSql("B.")} = ?`), p.push(year.year));
   const [from, to] = orderRange(parseYmd(f.due_from), parseYmd(f.due_to), cmpYmd);
   // 읽을 수 없는 날짜(달력에 없는 날 등)는 조건이 빠진 것처럼 모두 보이지 않게 한다. 화면이 까닭을 알린다(P.NO 칸과 같다)
   if ((f.due_from && !parseYmd(f.due_from)) || (f.due_to && !parseYmd(f.due_to))) w.push("1=0");

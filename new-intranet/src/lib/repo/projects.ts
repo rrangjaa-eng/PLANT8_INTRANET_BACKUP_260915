@@ -7,7 +7,7 @@ import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectS
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
 import { audit, holdActorRole } from "../audit";
-import { yearList } from "../settingsRules";
+import { readYear, yearList } from "../settingsRules";
 import { cmpYmd, kstTodayIso, parseYmd, dotOf, isoOf } from "../dates";
 import { cardEventOf } from "../cardKinds";
 import { FormError, StaleForm } from "../form";
@@ -66,6 +66,7 @@ export type Project = {
 };
 
 export type ProjectFilter = {
+  /** "2026" · "all" · "2026+"(그해 것과, 해와 상관없이 대표 승인이 안 끝난 것) */
   gyear?: string;
   team?: string;
   subteam?: string;
@@ -117,7 +118,9 @@ function where(f: ProjectFilter, m: Member, alias = "") {
   const p: unknown[] = [];
   // 연도 "전체"는 all (주소에 연도가 없으면 올해로 보므로 빈 값과 구분한다)
   // 이월된 프로젝트는 이월된 해의 목록·합계에 나온다
-  if (f.gyear && /^\d{4}$/.test(f.gyear)) (w.push(`${yearSql(a)} = ?`), p.push(f.gyear));
+  // 「2027+」는 해가 바뀌어도 아직 대표 승인이 안 끝난 지난 해 건을 함께 보인다(settingsRules.firstYear)
+  const year = readYear(f.gyear);
+  if (year) (w.push(year.open ? `(${yearSql(a)} = ? OR ${notYesSql(`${a}confirm_ceo`)})` : `${yearSql(a)} = ?`), p.push(year.year));
   // 국·팀: 권한과 같은 식으로 견준다(국은 팀에서 계산, 옛 「경영관리」·앞 빈칸 붙은 팀도 같은 팀)
   for (const x of [f.team ? deptIsSql(`${a}subteam`, f.team) : null, f.subteam ? subteamIsSql(`${a}subteam`, f.subteam) : null])
     if (x) (w.push(x.sql), p.push(...x.params));
@@ -889,7 +892,7 @@ export async function rejectProject(proNum: number, action: ProjectRejectAction,
 export async function projectYears(thisYear: number, picked?: string | number | null): Promise<string[]> {
   const s = await getSettings();
   const data = await rows<{ y: number | null }>(`SELECT DISTINCT ${yearSql("p.")} y FROM fone_project p`);
-  return yearList(s, thisYear, data.map((r) => Number(r.y)).filter(Boolean), picked);
+  return yearList(s, thisYear, data.map((r) => Number(r.y)).filter(Boolean), readYear(String(picked ?? ""))?.year);
 }
 
 export async function logApproval(
