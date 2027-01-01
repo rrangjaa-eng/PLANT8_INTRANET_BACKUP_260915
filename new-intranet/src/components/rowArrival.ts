@@ -14,6 +14,18 @@ export function goRow(hash: string) {
   waiting = hash;
   arrive(false);
 }
+/** 같은 화면의 자리(#)로 옮긴다. 항목 줄이면 goRow, 아니면 그 자리를 화면 위로 올리고 자판 차례도 거기서 잇는다. 없는 자리면 false */
+export function jumpTo(hash: string): boolean {
+  const el = document.getElementById(decodeURIComponent(hash.slice(1)));
+  if (!el) return false;
+  if (el.tagName === "TR") { goRow(hash); return true; }
+  el.scrollIntoView();
+  const had = el.hasAttribute("tabindex");
+  if (!had) el.tabIndex = -1;
+  el.focus({ preventScroll: true });
+  if (!had) el.addEventListener("blur", () => el.removeAttribute("tabindex"), { once: true });
+  return true;
+}
 /** 화면의 줄이 바뀌었다: 기다리던 줄이 생겼으면 옮긴다. 그사이 다른 칸에 적고 있으면 커서와 화면은 두고 줄만 칠한다 */
 export const rowsChanged = () => arrive(true);
 export const forgetRow = () => { waiting = ""; };

@@ -85,6 +85,8 @@ export function rateText(expect: number, execute: number): string {
 /** 손해(실행가가 견적보다 큼)인가. 화면에서 수익률을 붉게 보일 때 쓴다 */
 export const isLoss = (expect: number, execute: number) => expect > 0 && execute > expect;
 /** 실행가 표의 매출이익 칸 모양: 이익은 초록, 손실은 붉은 글자. 견적 없이 쓴 비용(법인카드)은 손실로 세지 않으므로 보통 글자다 */
+/** 휴대폰 항목 카드에서 세 금액(견적가·실행가·매출이익)을 한 줄에 담을 수 없는 줄인가: 이름 자리 셋은 억 미만, 좁은 매출이익 칸은 천만 미만까지 든다. 견적가 칸에 붙이면 CSS 가 매출이익을 아래 줄로 내린다 */
+export const moneyCls = (expect: number, execute: number) => (Math.max(Math.abs(expect), Math.abs(execute)) >= 1e8 || Math.abs(expect - execute) >= 1e7 ? "big" : undefined);
 export const gainCls = (expect: number, execute: number) => (isLoss(expect, execute) ? "gain loss" : expect > execute ? "gain" : undefined);
 
 /* ───────── 프로젝트 4단 승인 ───────── */
@@ -184,11 +186,12 @@ export function projectWaits(p: ProjectStepFlags) {
 /** 프로젝트 승인 단계 이름(목록의 승인 칸 머리와 같은 글자) */
 export const PROJECT_STEP_LABEL = { manager: "담당자", leader: "팀장", admin: "관리팀", ceo: "대표" } as const;
 export type ProjectStep = keyof typeof PROJECT_STEP_LABEL;
-/** 지금 누구 차례인가: 승인요청 전이면 담당자, 그다음은 projectWaits 와 같은 순서. 다 끝났으면 "done". 좁은 PC 목록의 「결재 차례」 한 칸이 쓴다. */
+/** 지금 누구 차례인가: 승인요청 전이면 담당자, 그다음은 projectWaits 와 같은 순서. 다 끝났으면 "done". PC 목록의 「결재 차례」 한 칸이 쓴다.
+ * 앞 단계 칸이 빈 예전 프로젝트에서도 단추(projectActions)와 어긋나지 않게 대표 승인과 projectWaits 를 먼저 본다. */
 export function projectStepNow(p: ProjectStepFlags): ProjectStep | "done" {
-  if (!yes(p.confirm_manager)) return "manager";
+  if (yes(p.confirm_ceo)) return "done";
   const w = projectWaits(p);
-  return w.leader ? "leader" : w.admin ? "admin" : w.ceo ? "ceo" : "done";
+  return w.leader ? "leader" : w.admin ? "admin" : w.ceo ? "ceo" : "manager";
 }
 /**
  * 누른 결재를 지금 할 수 없는 까닭: 프로젝트의 지금 상태를 말로. 화면을 연 사이 상태가 바뀐 때의 안내는 모두 이것을 쓴다(페이먼트는 paymentStateReason).

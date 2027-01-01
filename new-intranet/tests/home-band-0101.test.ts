@@ -23,7 +23,8 @@ describe("메인 카드에 보일 것", () => {
   });
   it("지급예정일 범위는 목록이 다 왔을 때만 적는다: 일부만 보고 적으면 틀린 날짜가 된다", () => {
     const x = { returned: none, drafts: none, inFlight: none };
-    expect(mainOf({ ...x, pays: pile("2027-01-20", null, "2027-01-05") }).sub).toBe("지급예정일 1.5 – 1.20");
+    expect(mainOf({ ...x, pays: pile("2027-01-20", "2027-01-05") }).sub).toBe("지급예정일 1.5 – 1.20");
+    expect(mainOf({ ...x, pays: pile("2027-01-20", null, "2027-01-05") }).sub).toBe("");
     expect(mainOf({ ...x, pays: pile("2027-01-05", "2027-01-05") }).sub).toBe("지급예정일 1.5");
     expect(mainOf({ ...x, pays: { ...pile("2027-01-05"), total: 2 } }).sub).toBe("");
   });
@@ -53,21 +54,21 @@ it("매출이익의 글자색: 이익·손실만 나누고 견적이 없거나 0
 
 describe.skipIf(!(await dbUp()))("다가오는 지급은 볼 수 있는 것만 센다 (DB)", () => {
   const m = (o: Partial<Member>): Member => ({ neo_no: 1, neo_id: "hb_a", neo_name: "가", neo_team: "기획실", neo_subteam: "기획1팀", neo_manager: "", neo_auth: 1, neo_mail: null, ...o });
-  const D = "2091-03-04", nums = [990901, 990902, 990903];
-  const wipe = async () => { await exec(`DELETE FROM fone_project WHERE pro_num = ?`, [nums[0]]); await exec(`DELETE FROM app_payment_due WHERE pay_num IN (?,?,?)`, nums); await exec(`DELETE FROM QUOTATION_PAYMENT WHERE num IN (?,?,?)`, nums); };
-  it("직원은 자기 것만, 관리팀은 모두, 반려된 것은 아무도 세지 않는다. 목록의 합계와 같다", async () => {
+  const D = "2091-03-04", nums = [990901, 990902, 990903, 990904];
+  const wipe = async () => { await exec(`DELETE FROM fone_project WHERE pro_num = ?`, [nums[0]]); await exec(`DELETE FROM app_payment_due WHERE pay_num IN (?,?,?,?)`, nums); await exec(`DELETE FROM QUOTATION_PAYMENT WHERE num IN (?,?,?,?)`, nums); };
+  it("직원은 자기 것만, 관리팀은 모두, 대표 승인 전과 반려된 것은 아무도 세지 않는다. 목록의 「오늘 지급」과 같다", async () => {
     await wipe();
     try {
       await exec(`INSERT INTO fone_project (pro_num, project_name, subteam) VALUES (?, '메인 카드 시험', '기획1팀')`, [nums[0]]); // 프로젝트 없는 건은 아무 목록에도 나오지 않는다
-      for (const [num, id, st, money] of [[nums[0], "hb_a", "Y", "1,000"], [nums[1], "hb_b", "Y", "2,000"], [nums[2], "hb_a", "R", "4,000"]] as const) {
-        await exec(`INSERT INTO QUOTATION_PAYMENT (num, pro_num, quo_num, pay_wirteid, PAY_STATUS, pay_money, com_name) VALUES (?,?,'',?,?,?,?)`, [num, nums[0], id, st, money, `업체${num}`]);
+      for (const [num, id, st, ceo, money] of [[nums[0], "hb_a", "Y", "Y", "1,000"], [nums[1], "hb_b", "Y", "Y", "2,000"], [nums[2], "hb_a", "R", "N", "4,000"], [nums[3], "hb_a", "Y", "N", "8,000"]] as const) {
+        await exec(`INSERT INTO QUOTATION_PAYMENT (num, pro_num, quo_num, pay_wirteid, PAY_STATUS, REQ_CEO, pay_money, com_name) VALUES (?,?,'',?,?,?,?,?)`, [num, nums[0], id, st, ceo, money, `업체${num}`]);
         await exec(`INSERT INTO app_payment_due (pay_num, due_date, updated_at) VALUES (?,?,NOW())`, [num, D]);
       }
       const mgmt = m({ neo_id: "hb_m", neo_team: "경영관리", neo_subteam: "관리팀" });
       expect(await upcomingDues(m({}), D, D, 4)).toEqual([{ due_date: D, n: 1, s: 1000, name: `업체${nums[0]}` }]);
       expect(await upcomingDues(mgmt, D, D, 4)).toMatchObject([{ n: 2, s: 3000 }]);
-      const seen = await listPayments({ gyear: "all", due_from: D, due_to: D }, mgmt, 0, 100);
-      expect(seen.list.filter((x) => x.PAY_STATUS !== "R").length).toBe(2);
+      const seen = await listPayments({ gyear: "all", confirm: "D", due_from: D, due_to: D }, mgmt, 0, 100);
+      expect([seen.total, seen.sum]).toEqual([2, 3000]);
     } finally { await wipe(); }
   });
 });

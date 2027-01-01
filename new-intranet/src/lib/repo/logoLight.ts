@@ -18,16 +18,17 @@ export function lightOf(r: number, g: number, b: number): [number, number, numbe
   return [r, g, b].map((v) => Math.round(150 + 85 * (1 - (top - v) / tint))) as [number, number, number];
 }
 
-/** 투명한 바탕의 로고만 바꾼다. 바탕이 칠해진 로고는 그 바탕이 판이 되므로 null(받은 그림 그대로 쓴다) */
+/** 투명한 바탕의 로고만 바꾼다. 바탕이 칠해졌거나(네모 판) 이미 흰 부분이 넉넉한 로고(둥근 흰 판, 흰 글자)는 그대로도 보이므로 null(받은 그림 그대로 쓴다).
+ *  바꾸는 법을 고치면 lib/siteLogo.ts 의 LIGHT_VER 를 올린다: 주소가 그대로면 이미 받은 사람에게 1년 동안 옛 그림이 보인다 */
 async function lighten(img: Buffer): Promise<Buffer | null> {
   const sharp = (await import("sharp")).default;
   sharp.cache(false);
   sharp.concurrency(1);
   const { data: d, info } = await sharp(img, { limitInputPixels: LOGO_MAX_PIXELS }).resize({ width: WIDTH, withoutEnlargement: true })
     .toColourspace("srgb").ensureAlpha().raw({ depth: "uchar" }).toBuffer({ resolveWithObject: true });
-  let solid = 0;
-  for (let i = 3; i < d.length; i += 4) if (d[i] > 245) solid++;
-  if (solid >= (d.length / 4) * 0.9) return null;
+  let solid = 0, white = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 245) { solid++; if (Math.min(d[i], d[i + 1], d[i + 2]) >= 225) white++; }
+  if (solid >= (d.length / 4) * 0.9 || white >= solid * 0.12) return null;
   for (let i = 0; i < d.length; i += 4) if (d[i + 3]) [d[i], d[i + 1], d[i + 2]] = lightOf(d[i], d[i + 1], d[i + 2]);
   return sharp(d, { raw: { width: info.width, height: info.height, channels: 4 } }).png({ compressionLevel: 9 }).toBuffer();
 }

@@ -8,7 +8,7 @@ import { projectFor } from "@/lib/guards";
 import { idOf, qs, rowName, sp } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { adjustOnlyAdd, adjustPicked, canEditProject, canFixCompany, gainCls, groupPickProblem, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineTone, lineEditable, lineStateOf, lineTotals, lockedProject, PAY_COMPANY_MAX, projectLocked, rateText } from "@/lib/rules";
+import { adjustOnlyAdd, adjustPicked, canEditProject, canFixCompany, gainCls, moneyCls, groupPickProblem, isCardLine, isLoss, LINE_STATUS, lineBenefit, lineTone, lineEditable, lineStateOf, lineTotals, lockedProject, PAY_COMPANY_MAX, projectLocked, rateText } from "@/lib/rules";
 import { LINE_DELETE_VER, LINE_SORT, LINE_VER, lineTitles, listLines, usedCategories } from "@/lib/repo/lines";
 import { SortHead, SortTh, type SortCtx } from "@/components/SortTh";
 import { ListCols } from "@/components/ListCols";
@@ -249,7 +249,7 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
                         <td data-l="단가"><span className="cell n ro">{won(l.quo_price ?? 0)}</span></td>
                         <td className="few" data-l="수량"><span className="cell n ro">{won(l.quo_soo ?? 0)}</span></td>
                         <td className="few day" data-l="일"><span className="cell n ro">{won(l.quo_day ?? 0)}</span></td>
-                        <td data-l="견적가"><span className="cell n calc">{won(l.quo_expect ?? 0)}</span></td>
+                        <td className={moneyCls(l.quo_expect ?? 0, l.quo_execute ?? 0)} data-l="견적가"><span className="cell n calc">{won(l.quo_expect ?? 0)}</span></td>
                         <td className="exe" data-l="실행가"><span className="cell n ro">{won(l.quo_execute ?? 0)}</span></td>
                         <td className={gainCls(l.quo_expect ?? 0, l.quo_execute ?? 0)} data-l="매출이익"><span className="cell n calc">{won(lineBenefit(l))}</span></td>
                         <td className="co" title={l.company_text || undefined} data-l="업체명">
@@ -298,7 +298,7 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
             </LineBody>
             <tfoot>
               <tr className="total">
-                <td colSpan={6} className="m-title">합계{filtered ? " (검색된 항목만)" : ""}</td><td className="n" data-l="견적가">{won(sum.e)}</td><td className="n" data-l="실행가">{won(sum.x)}</td><td className="n" data-l="매출이익">{won(sum.e - sum.x)}</td>
+                <td colSpan={6} className="m-title">합계{filtered ? " (검색된 항목만)" : ""}</td><td className={`n ${moneyCls(sum.e, sum.x) ?? ""}`} data-l="견적가">{won(sum.e)}</td><td className="n" data-l="실행가">{won(sum.x)}</td><td className="n" data-l="매출이익">{won(sum.e - sum.x)}</td>
                 <td colSpan={4} className={isLoss(sum.e, sum.x) ? "loss" : undefined}>수익률 {rateText(sum.e, sum.x)}</td>
               </tr>
             </tfoot>

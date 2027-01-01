@@ -24,7 +24,7 @@ describe("안내 띠(시험 기간·관리팀 공지)", () => {
     expect(css).toMatch(/@media \(hover: hover\) \{ \.site-note:hover \.note-run \{ animation-play-state: paused/);
     expect(css).not.toMatch(/\.site-note[^{]*:focus-within/);
   });
-  it("파란 띠 위의 초점 테두리는 글자색이고, 글이 바뀌면 첫머리부터 다시 흐른다", () => {
+  it("공지 띠 위의 초점 테두리는 글자색이고, 글이 바뀌면 첫머리부터 다시 흐른다", () => {
     expect(css).toMatch(/\.note-more:focus-visible \{ outline-color: currentColor/);
     const notes = fs.readFileSync(path.join(process.cwd(), "src/components/SiteNotes.tsx"), "utf8");
     expect(notes.match(/<NoteBand key=\{(notes\.\w+)\} [^>]*text=\{\1\}/g)).toHaveLength(2);

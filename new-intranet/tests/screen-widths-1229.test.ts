@@ -92,7 +92,7 @@ describe("휴대폰", () => {
   it("표 밖의 작은 단추도 누름 크기 두 값(--touch·--touch-cell)을 쓴다", () => {
     expect(val(".seg-tabs a", "min-height", PHONE)).toBe("var(--touch)");
     expect(val(".main .del", "min-height", PHONE)).toBe("var(--touch)");
-    expect(val(".line-move > button", "height", PHONE)).toBe("var(--touch-cell)");
+    expect(val(".line-move > button", "height", PHONE)).toBe("var(--touch)");
     expect(val(".tbl-wrap:not(.m-cards) th.sortable", "height", PHONE)).toBe("var(--touch-cell)");
     expect(val("button.why:not(.btn)::before", "position", PHONE)).toBe("absolute");
   });

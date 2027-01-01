@@ -12,7 +12,7 @@ import { hush, renameToast, tell, useRowAct } from "./RowToasts";
 import { useUnsavedRow } from "./unsavedRows";
 import { AdjustRemark, Cates, LineBoard, PickBox, useFormBusy } from "./LineCells";
 import { BLANK, cate1Of, isAdjust, newLineTouched, tellRow, type Vals } from "@/lib/lineMerge";
-import { gainCls, NEW_LINE_MAX as MAX } from "@/lib/rules";
+import { gainCls, moneyCls, NEW_LINE_MAX as MAX } from "@/lib/rules";
 import { CATE1_ETC as ETC1 } from "@/lib/cateRules";
 import { rowLabel, rowName } from "@/lib/form";
 import { newOnceToken as uuid } from "@/lib/onceToken";
@@ -213,7 +213,7 @@ function NewRow({ row, init, onVals, form: f, pro, adjustOnly, trRef, onGone }: 
       <td data-l="단가"><AmountInput className="cell n in" form={f} name="n_price" value={v.price} onValue={set("price")} neg aria-label={rowLabel(row, "단가")} /></td>
       <td className="few" data-l="수량"><AmountInput className="cell n in" form={f} name="n_qty" value={v.qty} onValue={set("qty")} aria-label={rowLabel(row, "수량")} /></td>
       <td className="few day" data-l="일"><AmountInput className="cell n in" form={f} name="n_days" value={v.days} onValue={set("days")} aria-label={rowLabel(row, "일수")} /></td>
-      <td data-l="견적가"><span className="cell n calc">{fmtAmount(expect)}</span></td>
+      <td className={moneyCls(expect, expect - benefit)} data-l="견적가"><span className="cell n calc">{fmtAmount(expect)}</span></td>
       <td className="exe" data-l="실행가"><AmountInput className="cell n in" form={f} name="n_execute" value={v.exe} onValue={set("exe")} neg aria-label={rowLabel(row, "실행가")} /></td>
       <td className={gainCls(expect, expect - benefit)} data-l="매출이익"><span className="cell n calc">{fmtAmount(benefit)}</span></td>
       <td className="co" title={v.company || undefined} data-l="업체명"><input className="cell in" form={f} name="n_company" value={v.company} onChange={text("company")} data-list={PARTNER_LIST} maxLength={500} aria-label={rowLabel(row, "업체명")} /></td>

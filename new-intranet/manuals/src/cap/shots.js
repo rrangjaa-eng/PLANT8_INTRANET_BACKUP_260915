@@ -85,7 +85,7 @@ const STEP = {
     await L.go(p, '/projects/1/quotation'); await shot(p, 'quotation');
     await L.go(p, '/projects/1/lines'); await shot(p, 'lines');
     await addRow(p, 0, { c2: '통역 장비', price: 1500000, days: 2, exe: 2400000, company: '샘플영상' }); await shot(p, 'lines-new');
-    // 저장하지 않은 항목의 파란 선과 「일괄 저장 n건」
+    // 저장하지 않은 항목의 초록 선과 「일괄 저장 n건」
     await L.go(p, '/projects/1/lines'); for (const [i, v] of [[1, '현수막 4장'], [2, '기획료']]) await p.locator('[name=l_remark]').nth(i).fill(v).catch(e => log('unsaved', i, e.message.slice(0, 80)));
     await shot(p, 'lines-unsaved');
     await L.go(p, '/payments/request?num=11');

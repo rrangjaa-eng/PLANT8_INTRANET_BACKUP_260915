@@ -111,6 +111,8 @@ export function projectDateLines(v: string | null | undefined): string[] {
   // 시작일과 종료일을 같게 적은 하루 행사는 날짜를 한 번만
   return end && !sameEventDays(v, start) ? [`${showDates(start)}-`, showDates(end)] : [showDates(start)];
 }
+/** 행사일을 한 줄로: 「2026.05.01-2026.05.03」, 하루면 「2026.05.01」. 행사일을 한 줄로 적는 화면·인쇄·엑셀은 모두 이것을 쓴다 */
+export const projectDateText = (v: string | null | undefined) => projectDateLines(v).join("");
 /** 행사가 끝나는 날 "YYYY-MM-DD": 기간이면 끝일, 하루면 그날. 읽을 수 없으면 null */
 export function eventEndIso(v: string | null | undefined): string | null {
   const { start, end } = splitProjectDate(v);

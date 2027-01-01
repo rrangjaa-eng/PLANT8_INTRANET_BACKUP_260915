@@ -166,8 +166,6 @@ export function LeaveSection({ st, box, sc }: Omit<Sorted, "me">) {
 /** 프로젝트의 승인요청 칸: 요청한 날과 「5일째」. 기록이 없는 옛 건은 「-」 */
 const RequestedCell = ({ p }: { p: ProjectRow }) => <td className="nowrap" data-l="승인요청">{orDash(showDate(p.requested_at))}{p.requested_at ? <span className="sub">{daysText(p.requested_at)}</span> : null}</td>;
 
-/** 프로젝트 표 머리글 */
-
 export function ProSection({ st, box, sc }: Sorted) {
   const { pros, proCount } = box;
   if (!pros.length) return null;

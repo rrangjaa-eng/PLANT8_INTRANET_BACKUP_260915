@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { Fragment, type CSSProperties } from "react";
 import type { Member } from "@/lib/roles";
-import { isMgmt } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { snapshot } from "@/lib/db";
 import { DATE_RANGE, kstTodayIso, showDate, yearOfDate } from "@/lib/dates";

@@ -7,7 +7,7 @@ import { Once } from "@/components/Once";
 import { requireMgmt } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
 import { signedAmount, won, cases } from "@/lib/money";
-import { eventDateOf, kstYear, projectDateLines, showDates, yearInRange } from "@/lib/dates";
+import { eventDateOf, kstYear, projectDateLines, yearInRange } from "@/lib/dates";
 import { isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { PrintFoot, PrintHead } from "@/components/PrintHead";

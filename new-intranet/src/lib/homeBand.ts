@@ -13,10 +13,10 @@ const md = (iso: string) => `${Number(iso.slice(5, 7))}.${Number(iso.slice(8, 10
 /** 「업체」 또는 「업체 외 2건」 */
 export const nameAnd = (name: string | null | undefined, n: number) => `${name?.trim() || "업체명 없음"}${n > 1 ? ` 외 ${n - 1}건` : ""}`;
 
-/** 결재할 페이먼트의 지급예정일 범위. 화면에 다 보이지 않는 때(100건 초과)에는 범위를 알 수 없어 적지 않는다 */
+/** 결재할 페이먼트의 지급예정일 범위. 화면에 다 보이지 않거나(100건 초과) 날짜를 아직 정하지 않은 건이 섞이면 적지 않는다: 모두 그날인 것처럼 읽힌다 */
 function dueSpan(p: Pile): string {
   const d = p.list.flatMap((x) => x.due_date ?? []).sort();
-  if (!d.length || p.list.length < p.total) return "";
+  if (!d.length || d.length < p.total) return "";
   return `지급예정일 ${md(d[0])}${d.at(-1) === d[0] ? "" : ` – ${md(d.at(-1)!)}`}`;
 }
 

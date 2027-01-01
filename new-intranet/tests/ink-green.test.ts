@@ -1,0 +1,88 @@
+/** 새 디자인(먹색·초록, 27-01-01) 적용 뒤 여섯 영역 검토에서 나온 것이 다시 생기지 않게 막는다 */
+import { readFileSync } from "node:fs";
+import sharp from "sharp";
+import { afterEach, describe, expect, it, vi } from "vitest";
+vi.mock("@/assets/logo.png", () => ({ default: { src: "/basic.png", width: 1701, height: 298 } }));
+vi.mock("@/assets/logo-light.png", () => ({ default: { src: "/basic-light.png", width: 488, height: 85 } }));
+import { moneyCls, projectActions, projectStepNow } from "@/lib/rules";
+import { projectDateText } from "@/lib/dates";
+import { lightLogo } from "@/lib/repo/logoLight";
+import { logoOf } from "@/lib/siteLogo";
+import { jumpTo } from "@/components/rowArrival";
+
+const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+const css = read("src/app/globals.css");
+
+describe("「결재 차례」 한 칸", () => {
+  const flags = ["Y", "N"].flatMap((m) => ["Y", "N"].flatMap((k) => ["Y", "N"].flatMap((a) => ["Y", "N"].map((c) => [m, k, a, c]))));
+  const who = (o: object) => ({ neo_no: 1, neo_id: "x", neo_name: "가", neo_team: "기획실", neo_subteam: "기획1팀", neo_manager: "", neo_auth: 1, neo_mail: null, ...o }) as Parameters<typeof projectActions>[0];
+  const people = [who({ neo_id: "lead" }), who({ neo_id: "adm", neo_team: "관리팀", neo_subteam: "관리팀" }), who({ neo_id: "boss", neo_team: "대표", neo_subteam: "대표" })];
+  it("앞 단계가 빈 예전 프로젝트까지 모든 경우에, 누를 수 있는 결재 단추가 그 칸에 나온다", () => {
+    let seen = 0;
+    for (const [m, k, a, c] of flags) {
+      const p = { writeid: "w", project_date: "2026.01.01", confirm_manager: m, confirm_kuckjang: k, confirm_admin: a, confirm_ceo: c } as Parameters<typeof projectActions>[1];
+      const now = projectStepNow(p);
+      for (const person of people) for (const act of projectActions(person, p, "lead", false, "2027-01-01")) {
+        if (c === "Y" && act !== "ceoCancel") continue; // 대표 승인이 난 예전 프로젝트의 빈 앞 칸은 「결재 대기」에서 처리한다. 이 칸은 「완료」와 대표의 「취소」
+        seen++;
+        expect(act === "ceoCancel" ? "done" : act.replace("Reject", ""), `${m}${k}${a}${c} ${act}`).toBe(now);
+      }
+    }
+    expect(seen).toBeGreaterThan(8);
+  });
+});
+
+describe("같은 화면 안의 자리(#)로 가기", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it("그 자리로 옮기고 자판 차례도 거기서 잇는다. 없는 자리면 브라우저에 맡긴다", () => {
+    const el = { tagName: "DIV", tabIndex: 0, scrollIntoView: vi.fn(), focus: vi.fn(), hasAttribute: () => false, addEventListener: vi.fn(), removeAttribute: vi.fn() };
+    vi.stubGlobal("document", { getElementById: (id: string) => (id === "sum" ? el : null) });
+    expect(jumpTo("#sum")).toBe(true);
+    expect([el.scrollIntoView.mock.calls.length, el.focus.mock.calls.length, el.tabIndex]).toEqual([1, 1, -1]);
+    expect(jumpTo("#none")).toBe(false);
+  });
+  it("방문 기록에 남기지 않고, 자리만 바뀌는 뒤로 가기는 떠나는 것으로 묻지 않는다", () => {
+    const src = read("src/components/InputGuard.tsx");
+    expect(src).toMatch(/jumpTo\(url\.hash\)\) e\.preventDefault\(\)/);
+    expect(src).toMatch(/navigationType !== "traverse" \|\| e\.hashChange/);
+  });
+});
+
+describe("둥근 흰 판 로고", () => {
+  const svg = (s: string) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200">${s}</svg>`)).png().toBuffer();
+  const same = async (s: string) => { const x = { hash: s, mime: "image/png", img: await svg(s) }; return (await lightLogo(x)) === x; };
+  it("흰 판 위의 검은 글자를 희게 바꾸면 아무것도 안 보인다: 흰 판이 있으면 받은 그림 그대로", async () => {
+    expect(await same(`<circle cx="200" cy="100" r="95" fill="#fff"/><rect x="150" y="80" width="100" height="40" fill="#000"/>`)).toBe(true);
+    expect(await same(`<rect width="400" height="200" rx="100" fill="#fff"/><rect x="60" y="60" width="280" height="80" fill="#000"/>`)).toBe(true);
+    expect(await same(`<rect x="60" y="60" width="280" height="80" fill="#000"/>`)).toBe(false);
+  });
+  it("만드는 법의 차례 번호가 주소에 들어가, 1년 보관된 옛 그림이 보이지 않는다", () => {
+    const hash = "a".repeat(64);
+    const key = JSON.stringify({ hash, w: 400, h: 200 });
+    const l = [key, `${hash}:400x200`, `${hash}.400x200`, `${hash}-400-200`].map((logo) => logoOf({ logo, siteName: "회사" }).light).find((x) => x.startsWith("/logo"));
+    if (l) expect(l).toMatch(/&on=dark&m=\d+$/);
+    expect(read("src/lib/siteLogo.ts")).toContain("&on=dark&m=${LIGHT_VER}");
+  });
+});
+
+it("하루 행사의 날짜는 한 번만 적는다", () => {
+  expect(projectDateText("2027.01.06-2027.01.06")).toBe("2027.01.06");
+  expect(projectDateText("2027.01.06")).toBe("2027.01.06");
+  expect(projectDateText("2027.01.06-2027.01.07")).toBe("2027.01.06-2027.01.07");
+});
+
+it("휴대폰 실행가 카드: 세 금액이 한 줄에 안 들어가는 줄만 가린다", () => {
+  expect([moneyCls(99_999_999, 95_000_000), moneyCls(100_000_000, 99_000_000), moneyCls(20_000_000, 9_000_000), moneyCls(0, -100_000_000), moneyCls(0, 0)]).toEqual([undefined, "big", "big", "big", undefined]);
+});
+
+describe("globals.css", () => {
+  const value = (n: string) => new RegExp(`^  --${n}:\\s*(#[0-9a-f]{6})`, "m").exec(css)![1];
+  const lum = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const ratio = (a: string, b: string) => { const [x, y] = [lum(value(a)), lum(value(b))].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  it.each([["label", "surface"], ["label", "bg"], ["muted", "surface"], ["muted", "bg"], ["faint", "surface"], ["faint", "bg"], ["th-fg", "th"], ["th-sub", "th"], ["th-fg", "th-on"], ["nav-fg", "nav"], ["nav-sub", "nav"], ["nav-on-fg", "nav-on"], ["go-fg", "go"], ["th-soft-fg", "th-soft"], ["total-fg", "total"]])("글자 --%s 는 바탕 --%s 에서 읽힌다(명암비 4.5 이상)", (fg, bg) => {
+    expect(ratio(fg, bg)).toBeGreaterThanOrEqual(4.5);
+  });
+  it("초록 표 머리의 필수 표시는 머리글자색을 따른다", () => { expect(css).toMatch(/th \.req \{ color: inherit; \}/); });
+  it("검색으로 숨긴 카드 줄은 휴대폰에서도 숨는다", () => { expect(css).toContain(":is(tbody, tfoot) tr:not([hidden]) { display: grid;"); });
+  it("태블릿 폭의 완료보고서는 글 칸을 꺾어 화면 안에 든다", () => { expect(css).toMatch(/max-width: 900px\) \{ \.report > table\.m-lines \{/); });
+});

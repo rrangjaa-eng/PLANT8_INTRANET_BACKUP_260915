@@ -5,6 +5,7 @@ import { listCond, withoutFlash } from "@/lib/flashParams";
 import { SENT } from "./ActionForm";
 import { popsOut } from "./Pop";
 import { guarded, isDirty, leaveOk, markDirty, syncDirty, unmarkDirty } from "./dirtyForms";
+import { jumpTo } from "./rowArrival";
 import { keptForReload } from "./FormKeeper";
 import { byHand, dropTakes } from "./dropState";
 import { isEl, isFilter, isGet, listen, type El } from "./formDom";
@@ -19,6 +20,7 @@ import { leaveHeld, UNSAVED_RECHECK } from "@/lib/unsaved";
  *  3) 브라우저 뒤로·앞으로 가기도 2)와 같이 묻는다. 「취소」하면 있던 화면에 그대로 둔다.
  *  4) 검색·정렬·초기화는 뒤로가기 기록에 남기지 않는다. 뒤로가기는
  *     목록에 오기 전 화면으로 가고, 다른 화면에 갔다가 뒤로 오면 검색한 목록이 그대로 나온다.
+ *     같은 화면 안의 자리(#)로 옮겨 가는 것도 기록에 남기지 않고, 떠나는 것으로 세지 않는다.
  *  5) 뒤로·앞으로 가서 나온 화면의 검색 칸은 그 화면 주소의 조건으로 되돌린다.
  * 저장을 눌렀다고 적던 내용 표시를 바로 지우지 않는다. 저장이 끝나 오류 안내 없이 돌아왔을 때(SENT) 지운다.
  * 오류로 돌아오면 적은 내용은 아직 저장되지 않았으므로 계속 묻고, FormKeeper 가 되살려 채운 폼도 적던 중으로 센다(dirtyForms).
@@ -43,7 +45,7 @@ function resetFilters() {
   document.querySelectorAll<HTMLFormElement>("form.filters").forEach((f) => isFilter(f) && f.reset());
 }
 
-type NavEvent = Event & { navigationType: string; destination: { sameDocument: boolean } };
+type NavEvent = Event & { navigationType: string; hashChange?: boolean; destination: { sameDocument: boolean } };
 
 let first = true;
 
@@ -126,7 +128,11 @@ export function InputGuard() {
       if (!a || a.target === "_blank" || a.hasAttribute("download")) return;
       if (a.dataset.pop !== undefined && popsOut()) return; // 새 창으로 여는 링크는 이 화면을 떠나지 않는다
       const url = new URL(a.href, location.href);
-      if (url.origin === location.origin && url.pathname === location.pathname && url.search === location.search) return;
+      if (url.origin === location.origin && url.pathname === location.pathname && url.search === location.search) {
+        // 같은 화면 안의 자리로 가는 링크는 기록에 남기지 않는다: 브라우저가 남긴 기록에는 Next 의 표시가 없어, 다른 화면에 갔다가 뒤로 오면 주소만 바뀌고 화면은 그대로였다
+        if (url.hash && a.getAttribute("href")!.startsWith("#") && jumpTo(url.hash)) e.preventDefault();
+        return;
+      }
       // 정렬 머리글과 「초기화」도 검색과 같이 기록에 남기지 않는다
       const sortLink = !!a.closest("th.sortable");
       const resetLink = !sortLink && isFilter(a.closest("form")) && url.pathname === location.pathname;
@@ -151,7 +157,7 @@ export function InputGuard() {
     // 뒤로·앞으로 가기: 화면이 바뀌기 전에 브라우저가 먼저 알려 주는 navigate 에서 묻는다.
     // (popstate 는 Next 가 화면을 바꾼 뒤에 오므로 쓸 수 없다. navigation 이 없는 옛 브라우저는 묻지 못한다.)
     const onTraverse = (e: NavEvent) => {
-      if (e.navigationType !== "traverse" || !e.destination.sameDocument) return; // 다른 문서로 가는 경우는 beforeunload 가 묻는다
+      if (e.navigationType !== "traverse" || e.hashChange || !e.destination.sameDocument) return; // 같은 화면 안의 자리만 바뀌면 떠나는 것이 아니고, 다른 문서로 가는 경우는 beforeunload 가 묻는다
       if (!leaveOk() && e.cancelable) e.preventDefault();
     };
     const nv = (window as unknown as { navigation?: EventTarget }).navigation;
