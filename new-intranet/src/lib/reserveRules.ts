@@ -182,3 +182,22 @@ export const RESERVE_PROJECT_REFS = [
 /** 기존 수기 입력분을 찾는 말(행사명에 이 말이 든 프로젝트). 대소문자는 가리지 않는다 */
 export const RESERVE_WORDS = ["reserve", "리저브"] as const;
 export const reserveWordSql = (col: string) => `(${RESERVE_WORDS.map((w) => `LOWER(COALESCE(${col}, '')) LIKE '%${w}%'`).join(" OR ")})`;
+
+/* ───── 저장 전에 한 번 확인할 것 ───── */
+
+/** 클라이언트. code: 아이디(fone_client.partner_id, 프로젝트의 client 칸). 지워졌거나 모르면 "" */
+export type Party = { code: string; name: string };
+/** 아이디를 둘 다 알고 서로 다를 때만 다른 클라이언트로 본다: 이름은 표기가 갈려 같은 곳도 다르게 적혀 있다 */
+export const otherClient = (a: Party | undefined, b: Party | undefined): boolean => !!code(a?.code) && !!code(b?.code) && code(a?.code) !== code(b?.code);
+/** 다른 클라이언트의 프로젝트를 이을 때 묻는 말(막지는 않는다: 대행사를 거치는 경우가 있다). 물을 것이 없으면 "" */
+export function clientAsk(from: Party | undefined, to: Party | undefined): string {
+  if (!from || !to || !otherClient(from, to)) return "";
+  const say = (p: Party) => (!p.name || from.name === to.name ? `${p.name}(${p.code})` : p.name);
+  return `클라이언트가 다릅니다: ${say(from)} → ${say(to)}`;
+}
+/** 같은 클라이언트인가(아이디를 모르면 아니다) */
+export const sameClient = (a: Party | undefined, clientCode: string): boolean => !!code(clientCode) && code(a?.code) === code(clientCode);
+/** 고르는 프로젝트 목록: 이 클라이언트의 것을 맨 위에 둔다(그 안의 차례는 그대로) */
+export function clientFirst<T extends { client: Party }>(list: readonly T[], clientCode: string): T[] {
+  return [...list.filter((p) => sameClient(p.client, clientCode)), ...list.filter((p) => !sameClient(p.client, clientCode))];
+}

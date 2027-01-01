@@ -9,7 +9,7 @@ import { getSettings } from "@/lib/settings";
 import { idOf, sp, withMsg } from "@/lib/form";
 import { signedAmount, won } from "@/lib/money";
 import { showDate, showStamp } from "@/lib/dates";
-import { LAST_RESERVE, removalEffect, RESERVE_GONE } from "@/lib/reserveRules";
+import { clientFirst, LAST_RESERVE, type Party, removalEffect, RESERVE_GONE } from "@/lib/reserveRules";
 import { getReserve, listReserves, listUses, projectChoices, reserveTargetVer, reserveVer, verOfUse, type Use } from "@/lib/repo/reserve";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
@@ -18,6 +18,7 @@ import { MoneyInput } from "@/components/AmountInput";
 import { StartMoney } from "@/components/StartMoney";
 import { UseKind } from "@/components/UseKind";
 import { ProjectPick } from "@/components/ProjectPick";
+import { OriginSubmit, UseSubmit } from "@/components/ReserveSubmit";
 import { DelButton } from "@/components/DelButton";
 import { FixSubmit } from "@/components/FixSubmit";
 import { cutoverDone } from "@/lib/cutover";
@@ -51,6 +52,9 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
   // 다른 사람이 지운 리저브면 까닭 없는 「없는 주소」 대신 목록에서 알린다(5차 검토 81)
   if (!r) redirect(withMsg("/reserve?tab=each", RESERVE_GONE, "error"));
   const [uses, projects, siblings, after] = await Promise.all([listUses({ reserve: id }), admin ? projectChoices() : Promise.resolve([]), listReserves({ bill: r.bill_id }), cutoverDone()]);
+  const client: Party = { code: r.client_code, name: r.client_name ?? "" };
+  const choices = clientFirst(projects, client.code); // 이 클라이언트의 프로젝트를 맨 위에
+  const parties = Object.fromEntries(projects.map((p) => [p.value, p.client]));
   const back = `/reserve/${id}`;
   const fix = admin && after ? uses.find((u) => u.kind === "사용" && u.id === idOf(q.fix)) : undefined;
   return (
@@ -126,12 +130,12 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
                     <select name="state" defaultValue="예정"><option>예정</option><option>확정</option></select>
                   </label>}
                   <label className="span2"><FieldName req>사용 프로젝트</FieldName>
-                    <ProjectPick name="pro_num" options={projects} defaultValue="" empty="프로젝트 선택" />
+                    <ProjectPick name="pro_num" options={choices} defaultValue="" empty="프로젝트 선택" />
                   </label>
                 </UseKind>
                 <label className="span2">근거<input name="basis" maxLength={300} placeholder="클라이언트 메일 날짜 등" /></label>
               </fieldset>
-              <div className="actions"><button className="btn primary" type="submit">등록</button></div>
+              <div className="actions"><UseSubmit client={client} parties={parties}>등록</UseSubmit></div>
             </ActionForm>
           </div>
           <div className="panel">
@@ -144,11 +148,11 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
                 <label>PO 번호<input name="po_no" maxLength={60} defaultValue={r.po_no} /></label>
                 <label><FieldName req>배정액</FieldName><MoneyInput name="amount" required defaultValue={r.amount} /></label>
                 <label className="span2">발생 프로젝트(잔액 전환분이면)
-                  <ProjectPick name="from_pro_num" options={r.from.pro_num !== null && !projects.some((p) => p.value === String(r.from.pro_num)) ? [{ value: String(r.from.pro_num), label: `#${r.from.pro_num}` }, ...projects] : projects} defaultValue={r.from.pro_num === null ? "" : String(r.from.pro_num)} empty="없음(선결제분)" />
+                  <ProjectPick name="from_pro_num" options={r.from.pro_num !== null && !projects.some((p) => p.value === String(r.from.pro_num)) ? [{ value: String(r.from.pro_num), label: `#${r.from.pro_num}` }, ...choices] : choices} defaultValue={r.from.pro_num === null ? "" : String(r.from.pro_num)} empty="없음(선결제분)" />
                 </label>
                 <label className="span2">메모<input name="memo" maxLength={300} defaultValue={r.memo} /></label>
               </fieldset>
-              <div className="actions"><button className="btn primary" type="submit">저장</button></div>
+              <div className="actions"><OriginSubmit pros={["from_pro_num"]} client={client} parties={parties} ask="저장하시겠습니까?">저장</OriginSubmit></div>
             </ActionForm>
             {r.use_n === 0 && (siblings.length > 1
               ? (

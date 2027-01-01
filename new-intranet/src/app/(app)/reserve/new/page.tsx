@@ -7,7 +7,7 @@ import { idOf, sp } from "@/lib/form";
 import { kstTodayIso, showDate } from "@/lib/dates";
 import { leadingAmount, won } from "@/lib/money";
 import { shownName } from "@/lib/projectCode";
-import { MOVE_FIX, moveUrl } from "@/lib/reserveRules";
+import { MOVE_FIX, moveUrl, sameClient } from "@/lib/reserveRules";
 import { clientChoices, manualReserveLines, projectChoices, sameBillList } from "@/lib/repo/reserve";
 import { Flash } from "@/components/Flash";
 import { Once } from "@/components/Once";
@@ -16,7 +16,8 @@ import { MoneyInput } from "@/components/AmountInput";
 import { FollowMoney } from "@/components/FollowMoney";
 import { DateInput } from "@/components/DateInput";
 import { SameBillAsk } from "@/components/SameBills";
-import { ProjectPick } from "@/components/ProjectPick";
+import { ClientFirstPick } from "@/components/ClientFirstPick";
+import { OriginSubmit } from "@/components/ReserveSubmit";
 import { saveBill } from "../actions";
 import { ReserveClosed } from "../parts";
 
@@ -43,6 +44,9 @@ export default async function NewReserveBill({ searchParams }: { searchParams: P
   const fromSum = pick?.sum ?? items.reduce((s, i) => s + leadingAmount(i.money), 0);
   // 전환 뒤 직접 고르는 이관 원본은 계산서 항목이 남지 않은 프로젝트만이다(남아 있으면 「이관」으로만 옮긴다)
   const origins = after ? manual.filter((m) => !m.left) : manual;
+  // 「이관」으로 열면 그 프로젝트의 클라이언트를 미리 선택한다
+  const parties = Object.fromEntries(projects.map((p) => [p.value, p.client])), codes = Object.fromEntries(clients.map((c) => [c.num, c.client]));
+  const owner = from && clients.find((c) => sameClient(c.client, parties[String(moved)]?.code ?? ""));
   return (
     <>
       <div className="head"><h1>리저브 계산서 등록</h1></div>
@@ -79,7 +83,7 @@ export default async function NewReserveBill({ searchParams }: { searchParams: P
         <fieldset className="fields">
           <legend>계산서</legend>
           <label className="span2"><FieldName req>클라이언트</FieldName>
-            <select name="client_num" required defaultValue="">
+            <select name="client_num" required defaultValue={owner?.num ?? ""}>
               <option value="" disabled>클라이언트 선택</option>
               {clients.map((c) => <option key={c.num} value={c.num}>{c.name}</option>)}
             </select>
@@ -99,13 +103,13 @@ export default async function NewReserveBill({ searchParams }: { searchParams: P
           <label>PO 번호<input name="po_no" maxLength={60} /></label>
           <FollowMoney name="amount" label="배정액" of="total" start={fromSum || ""} />
           <label className="span2">발생 프로젝트(잔액 전환분이면)
-            <ProjectPick name="from_pro_num" options={projects} defaultValue="" empty="없음(선결제분)" />
+            <ClientFirstPick name="from_pro_num" options={projects} empty="없음(선결제분)" clients={codes} start={owner?.client.code ?? ""} />
           </label>
           <label className="span2">메모<input name="memo" maxLength={300} /></label>
         </fieldset>
         <SameBillAsk list={same} />
         <div className="actions">
-          <button className="btn primary" type="submit">등록</button>
+          <OriginSubmit pros={["moved_from", "from_pro_num"]} clients={codes} parties={parties} ask="등록하시겠습니까?">등록</OriginSubmit>
           <a className="btn" href="/reserve">취소</a>
         </div>
       </ActionForm>}

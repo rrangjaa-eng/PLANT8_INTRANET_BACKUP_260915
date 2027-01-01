@@ -20,19 +20,19 @@ import { checkSeen, lockFresh } from "../fresh";
 import { STALE_DELETE, verJoin, verOf } from "../ver";
 import {
   BILL_CHANGED, TARGET_CHANGED, checkAmountEdit, checkSplit, checkUse, checkUseRemoval, LAST_RESERVE, RESERVE_CLIENT_REFS, RESERVE_CLOSED, reserveLeft, reserveLeftSql,
-  SAME_ASK, sameBills, sameLeft, type SameAt, type SameBill, reserveWordSql, type ReserveUse, type UseKind, type UseState,
+  type Party, SAME_ASK, sameBills, sameLeft, type SameAt, type SameBill, reserveWordSql, type ReserveUse, type UseKind, type UseState,
   BILL_GONE, MOVE_CHANGED, MOVE_FIX, MOVE_ONLY, RESERVE_GONE, USE_SETTLED,
 } from "../reserveRules";
 import { getProject, updateInvoices, type Project } from "./projects";
 
 export type ProjectRef = { pro_num: number | null; project_name: string | null; subteam: string | null; common_project: string | null; gone: number };
 export type Bill = {
-  id: number; client_num: number; client_name: string | null; client_gone: number; issue_date: string; total: number; memo: string;
+  id: number; client_num: number; client_name: string | null; client_code: string; client_gone: number; issue_date: string; total: number; memo: string;
   by_name: string; created_at: string; reserved: number;
 } & { moved: ProjectRef };
 export type Reserve = {
   id: number; bill_id: number; po_no: string; amount: number; memo: string; from_pro_num: number | null; by_name: string; created_at: string;
-  client_num: number; client_name: string | null; issue_date: string; used: number; planned: number; planned_n: number; left: number; use_n: number;
+  client_num: number; client_name: string | null; client_code: string; issue_date: string; used: number; planned: number; planned_n: number; left: number; use_n: number;
 } & { from: ProjectRef };
 export type Use = { id: number; reserve_id: number; kind: UseKind; amount: number; state: UseState; basis: string; by_name: string; created_at: string; /** 대표가 승인한 금액(승인 뒤 정정했을 때만) */ was_amount: number | null; fix_why: string } & { project: ProjectRef };
 
@@ -86,7 +86,7 @@ const projOf = (r: Record<string, unknown>, p: string): ProjectRef => ({
 const PLANNED = "(SELECT COALESCE(SUM(u.amount), 0) FROM app_reserve_use u WHERE u.reserve_id = r.id AND u.kind = '사용' AND u.state = '예정')";
 const RESERVE_SQL = `
   SELECT r.id, r.bill_id, r.po_no, r.amount, r.memo, r.from_pro_num, r.by_name, ${stamp("r.created_at")} created_at,
-         b.client_num, c.partner_name client_name, ${day("b.issue_date")} issue_date,
+         b.client_num, c.partner_name client_name, c.partner_id client_code, ${day("b.issue_date")} issue_date,
          (r.amount - ${reserveLeftSql("r")}) used, ${PLANNED} planned,
          (SELECT COUNT(*) FROM app_reserve_use u WHERE u.reserve_id = r.id AND u.kind = '사용' AND u.state = '예정') planned_n,
          ${reserveLeftSql("r")} AS left_amt, (SELECT COUNT(*) FROM app_reserve_use u WHERE u.reserve_id = r.id) use_n,
@@ -97,7 +97,7 @@ const RESERVE_SQL = `
 const reserveOf = (r: Record<string, unknown>): Reserve => ({
   id: num(r.id), bill_id: num(r.bill_id), po_no: String(r.po_no ?? ""), amount: num(r.amount), memo: String(r.memo ?? ""),
   from_pro_num: r.from_pro_num === null ? null : num(r.from_pro_num), by_name: String(r.by_name ?? ""), created_at: String(r.created_at ?? ""),
-  client_num: num(r.client_num), client_name: (r.client_name as string | null) ?? null, issue_date: String(r.issue_date ?? ""),
+  client_num: num(r.client_num), client_name: (r.client_name as string | null) ?? null, client_code: String(r.client_code ?? ""), issue_date: String(r.issue_date ?? ""),
   used: num(r.used), planned: num(r.planned), planned_n: num(r.planned_n), left: num(r.left_amt), use_n: num(r.use_n), from: projOf(r, "f"),
 });
 
@@ -115,12 +115,12 @@ export async function getReserve(id: number, db: Db = pool()): Promise<Reserve |
 }
 
 const BILL_SQL = `
-  SELECT b.id, b.client_num, c.partner_name client_name, (c.num IS NULL) client_gone, ${day("b.issue_date")} issue_date, b.total, b.memo, b.by_name,
+  SELECT b.id, b.client_num, c.partner_name client_name, c.partner_id client_code, (c.num IS NULL) client_gone, ${day("b.issue_date")} issue_date, b.total, b.memo, b.by_name,
          ${stamp("b.created_at")} created_at, (SELECT COALESCE(SUM(r.amount), 0) FROM app_reserve r WHERE r.bill_id = b.id) reserved,
          ${projCols("b.moved_from", "m")}
   FROM app_reserve_bill b LEFT JOIN fone_client c ON c.num = b.client_num LEFT JOIN fone_project m ON m.pro_num = b.moved_from`;
 const billOf = (r: Record<string, unknown>): Bill => ({
-  id: num(r.id), client_num: num(r.client_num), client_name: (r.client_name as string | null) ?? null, client_gone: num(r.client_gone),
+  id: num(r.id), client_num: num(r.client_num), client_name: (r.client_name as string | null) ?? null, client_code: String(r.client_code ?? ""), client_gone: num(r.client_gone),
   issue_date: String(r.issue_date ?? ""), total: num(r.total), memo: String(r.memo ?? ""), by_name: String(r.by_name ?? ""),
   created_at: String(r.created_at ?? ""), reserved: num(r.reserved), moved: projOf(r, "m"),
 });
@@ -624,15 +624,20 @@ export async function fixUse(id: number, seen: string, amount: number, why: stri
   });
 }
 
-/** 고르는 칸: 클라이언트 */
-export async function clientChoices(): Promise<{ num: number; name: string }[]> {
+/** 고르는 칸: 클라이언트. client: 프로젝트의 클라이언트와 견줄 것 */
+export type ClientChoice = { num: number; name: string; client: Party };
+export async function clientChoices(): Promise<ClientChoice[]> {
   const list = await rows<{ num: number; partner_name: string | null; partner_id: string | null }>("SELECT num, partner_name, partner_id FROM fone_client ORDER BY partner_name, num");
-  return list.map((c) => ({ num: num(c.num), name: `${c.partner_name ?? ""}${c.partner_id ? ` (${c.partner_id})` : ""}` }));
+  return list.map((c) => ({ num: num(c.num), name: `${c.partner_name ?? ""}${c.partner_id ? ` (${c.partner_id})` : ""}`, client: { code: c.partner_id ?? "", name: c.partner_name ?? "" } }));
 }
 /** 고르는 칸: 프로젝트. 최근 것부터 */
-export async function projectChoices(): Promise<{ value: string; label: string }[]> {
-  const list = await rows<{ pro_num: number; project_name: string | null; client_kor: string | null }>(
-    `SELECT pro_num, project_name, client_kor FROM fone_project ORDER BY project_name DESC, pro_num DESC LIMIT 3000`,
+export type ProjectChoice = { value: string; label: string; client: Party };
+export async function projectChoices(): Promise<ProjectChoice[]> {
+  const list = await rows<{ pro_num: number; project_name: string | null; client: string | null; client_kor: string | null }>(
+    `SELECT pro_num, project_name, client, client_kor FROM fone_project ORDER BY project_name DESC, pro_num DESC LIMIT 3000`,
   );
-  return list.map((p) => ({ value: String(p.pro_num), label: `${p.project_name ?? `#${p.pro_num}`}${p.client_kor ? ` · ${p.client_kor}` : ""}` }));
+  return list.map((p) => ({
+    value: String(p.pro_num), label: `${p.project_name ?? `#${p.pro_num}`}${p.client_kor ? ` · ${p.client_kor}` : ""}`,
+    client: { code: p.client ?? "", name: p.client_kor ?? "" },
+  }));
 }

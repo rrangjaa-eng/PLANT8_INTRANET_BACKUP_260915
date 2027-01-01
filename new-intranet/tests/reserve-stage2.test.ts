@@ -25,7 +25,7 @@ import { exec, one, pool, rows } from "@/lib/db";
 import { billedTotalOf, billedTotalSql, invoiceExtra, invoiceItems, invoiceTotalOf, readInvoices } from "@/lib/invoices";
 import { newOnceToken } from "@/lib/onceToken";
 import { getProject, listProjects, projectSeen, PROJECT_VER, rejectProject, setProjectFlag } from "@/lib/repo/projects";
-import { addUse, billVer, deleteUse, fixUse, getBill, getReserve, insertBill, insertBillIn, listReserves, listUses, manualReserveLines, moveGroups, moveLeft, needsFix, projectUses, reserveTargetVer, sameBillList, setUseState, verOfUse } from "@/lib/repo/reserve";
+import { addUse, billVer, clientChoices, deleteUse, fixUse, getBill, getReserve, insertBill, insertBillIn, listReserves, listUses, manualReserveLines, moveGroups, moveLeft, needsFix, projectChoices, projectUses, reserveTargetVer, sameBillList, setUseState, verOfUse } from "@/lib/repo/reserve";
 import { closeBlock, moveStateOf, SAME_OK, sameBills, sameLeft, sameMark, type SameBill } from "@/lib/reserveRules";
 import type { Member } from "@/lib/roles";
 import { applySchema } from "@/lib/schema";
@@ -247,6 +247,14 @@ describe("리저브 2단계 (로컬 DB)", () => {
     expect((await useNow(r.id)).state).toBe("예정");
     const log = await rows<{ note: string }>("SELECT JSON_UNQUOTE(JSON_EXTRACT(detail, '$.note')) note FROM app_audit_log WHERE kind = 'reserve' AND target_num = ? ORDER BY id", [id]);
     expect(log.map((l) => l.note)).toEqual(["대표 완료 승인으로 확정", "완료 승인이 취소되어 예정으로 되돌림"]);
+  });
+
+  it("선택할 프로젝트와 리저브가 저마다 클라이언트의 아이디를 안다: 화면이 둘을 견줘 묻는다 (44번)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const r = await reserveOf();
+    expect((await projectChoices()).find((p) => p.value === String(pro))?.client).toEqual({ code: T, name: T });
+    expect((await clientChoices()).find((c) => c.num === cli)?.client.code).toBe(T);
+    expect([r.client_code, (await getBill(r.bill_id))!.client_code]).toEqual([T, T]);
   });
 
   it("승인 뒤: 새 사용은 바로 확정, 삭제는 막고, 금액 정정은 사유와 함께 확정을 유지한다", async (ctx) => {

@@ -2,13 +2,18 @@
  * 리저브 등록 양식이 하는 일 (점검 43~47번). 부품을 실제로 움직여 본다(runHooks).
  */
 import { readFileSync } from "node:fs";
-import { expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("react", async (real) => ({ ...(await real<typeof import("react")>()), ...(await import("./runHooks")).hooks }));
 
 import { UseKind } from "@/components/UseKind";
 import { AmountInput } from "@/components/AmountInput";
 import { FollowMoney } from "@/components/FollowMoney";
+import { ClientFirstPick } from "@/components/ClientFirstPick";
+import { ProjectPick } from "@/components/ProjectPick";
+import { ConfirmButton } from "@/components/Confirm";
+import { OriginSubmit, UseSubmit } from "@/components/ReserveSubmit";
+import { clientAsk, clientFirst } from "@/lib/reserveRules";
 import { mount } from "./runHooks";
 
 const page = readFileSync("src/app/(app)/reserve/[id]/page.tsx", "utf8");
@@ -84,4 +89,69 @@ it("47번: 리저브 표는 모두 휴대폰에서 카드가 되고, PO가 제�
     expect(s, f).toMatch(/<td className="n m-money" data-l="잔액"><b className="amt">\{won\(r\.left\)\}<\/b><\/td>/);
     expect(s, f).toMatch(/<td className="m-no"><ReserveState/);
   }
+});
+
+describe("44번: 다른 클라이언트의 프로젝트", () => {
+  const A = { code: "EXE", name: "예시전자" }, B = { code: "SMP", name: "샘플제약" };
+  const p = (value: string, client: typeof A) => ({ value, label: value, client });
+  it("아이디가 서로 다를 때만 「A → B」로 묻는다. 모르는 클라이언트는 묻지 않는다", () => {
+    expect(clientAsk(A, B)).toBe("클라이언트가 다릅니다: 예시전자 → 샘플제약");
+    expect([clientAsk(A, { code: " exe ", name: "예시전자(주)" }), clientAsk(A, { code: "", name: "샘플제약" }), clientAsk(undefined, B)]).toEqual(["", "", ""]);
+    expect(clientAsk(A, { code: "EX2", name: "예시전자" })).toBe("클라이언트가 다릅니다: 예시전자(EXE) → 예시전자(EX2)");
+  });
+  it("같은 클라이언트의 프로젝트가 맨 위에 오고 나머지 차례는 그대로다", () => {
+    const list = [p("5", B), p("4", A), p("3", B), p("2", A)];
+    expect(clientFirst(list, "exe").map((x) => x.value)).toEqual(["4", "2", "5", "3"]);
+    expect(clientFirst(list, "").map((x) => x.value)).toEqual(["5", "4", "3", "2"]);
+  });
+  it("계산서 등록: 고른 클라이언트의 프로젝트가 맨 위로 오고, 프로젝트를 고른 뒤에는 차례가 바뀌지 않는다", () => {
+    const v: Record<string, { value: string }> = { client_num: { value: "" }, from_pro_num: { value: "" } };
+    const form = Object.assign(new EventTarget(), { elements: { namedItem: (n: string) => v[n] } });
+    vi.stubGlobal("window", new EventTarget());
+    const on = mount(ClientFirstPick, { name: "from_pro_num", options: [p("3", A), p("2", B), p("1", A)], empty: "없음", clients: { "10": A, "20": B }, start: "" }, { closest: () => form });
+    const order = () => on.part(ProjectPick)!.props.options.map((o: { value: string }) => o.value);
+    const pick = (n: string, x: string) => { v[n].value = x; form.dispatchEvent(new Event("input")); };
+    expect(order()).toEqual(["3", "2", "1"]);
+    pick("client_num", "20");
+    expect(order()).toEqual(["2", "3", "1"]);
+    pick("from_pro_num", "2");
+    pick("client_num", "10");
+    expect(order()).toEqual(["2", "3", "1"]);
+  });
+  /** 저장 단추를 누른다. 확인 창이 뜬 글(안 떴으면 null)과 저장이 나갔는지 */
+  const press = (part: { props: Record<string, any> }, form: unknown, yes = true) => {
+    let stopped = false;
+    const at: { said: string | null } = { said: null };
+    vi.stubGlobal("window", { confirm: (m: string) => { at.said = m; return yes; } });
+    (ConfirmButton(part.props as never) as { props: Record<string, any> }).props.onClick({ currentTarget: { form }, preventDefault: () => { stopped = true; } });
+    return { said: at.said, sent: !stopped };
+  };
+  class Box { type = "select-one"; off = false; constructor(public value: string, public defaultValue = "") {} matches() { return this.off; } }
+  const formOf = (o: Record<string, Box>) => ({ reportValidity: () => true, elements: { namedItem: (n: string) => o[n] ?? null } });
+  const parties = { "1": A, "2": B };
+  beforeEach(() => { vi.stubGlobal("HTMLInputElement", Box); vi.stubGlobal("HTMLSelectElement", class {}); });
+
+  it("사용 등록: 리저브의 클라이언트와 다른 프로젝트면 한 번 묻고, 취소하면 저장하지 않는다. 환불·조정이나 같은 클라이언트면 묻지 않는다", () => {
+    const b = UseSubmit({ client: A, parties, children: "등록" }) as never;
+    expect(press(b, formOf({ pro_num: new Box("2") }))).toEqual({ said: "클라이언트가 다릅니다: 예시전자 → 샘플제약\n등록하시겠습니까?", sent: true });
+    expect(press(b, formOf({ pro_num: new Box("2") }), false).sent).toBe(false);
+    expect(press(b, formOf({ pro_num: new Box("1") }))).toEqual({ said: null, sent: true });
+    const off = new Box("2"); off.off = true;
+    expect(press(b, formOf({ pro_num: off }))).toEqual({ said: null, sent: true });
+  });
+  it("발생 프로젝트·이관 원본: 프로젝트 → 고른 클라이언트로 묻는다. 이미 저장된 그대로면 묻지 않는다", () => {
+    const b = OriginSubmit({ pros: ["moved_from", "from_pro_num"], clients: { "10": A, "20": B }, parties, ask: "저장하시겠습니까?", children: "저장" }) as never;
+    const said = (client: Box, moved: Box, from = new Box("")) => press(b, formOf({ client_num: client, moved_from: moved, from_pro_num: from })).said;
+    expect(said(new Box("20", "10"), new Box("1", "1"))).toBe("클라이언트가 다릅니다: 예시전자 → 샘플제약\n저장하시겠습니까?");
+    expect(said(new Box("20", "20"), new Box("1", "1"))).toBeNull();
+    expect(said(new Box("20", "20"), new Box("1", ""))).toContain("예시전자 → 샘플제약");
+    // 두 칸이 같은 까닭이면 한 번만 적는다
+    expect(said(new Box("20"), new Box("1"), new Box("1"))!.split("\n")).toHaveLength(2);
+    const fixed = OriginSubmit({ pros: ["from_pro_num"], client: B, parties, ask: "등록하시겠습니까?", children: "등록" }) as never;
+    expect(press(fixed, formOf({ from_pro_num: new Box("1") })).said).toContain("예시전자 → 샘플제약");
+  });
+  it("세 화면의 저장 단추가 모두 이 확인을 거친다", () => {
+    const src = (f: string) => readFileSync(`src/app/(app)/reserve/${f}`, "utf8");
+    expect([src("[id]/page.tsx").match(/<(Use|Origin)Submit /g)?.length, src("bill/[id]/page.tsx").match(/<OriginSubmit /g)?.length, src("new/page.tsx").match(/<OriginSubmit /g)?.length]).toEqual([2, 2, 1]);
+  });
 });
