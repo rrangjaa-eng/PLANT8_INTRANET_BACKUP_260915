@@ -6,7 +6,7 @@
 import { redirect } from "next/navigation";
 import { requireAdminTeam, requireUser } from "@/lib/session";
 import { all, backOf, FormError, num, str, text, withMsg } from "@/lib/form";
-import { firstTime, run } from "@/lib/action";
+import { firstTime, reply, run } from "@/lib/action";
 import { keepResult } from "@/lib/once";
 import { audit } from "@/lib/audit";
 import type { Db } from "@/lib/db";
@@ -16,7 +16,7 @@ import { periodText } from "@/lib/leaveText";
 import { daysText, isLeaveKind, leaveInput, quartersOf, type LeaveInput } from "@/lib/leaveRules";
 import { getMemberByNo } from "@/lib/repo/members";
 import {
-  adjustLeave, approveLeave, cancelLeave, getLeave, grantLeave, leaveLog, leaveTitle, myTurn, rejectLeave, requestLeave, saveLeaveMemo, startLeave,
+  adjustLeave, approveLeave, cancelLeave, getLeave, grantLeave, hireEffect, leaveBook, leaveLog, leaveTitle, myTurn, rejectLeave, requestLeave, saveLeaveMemo, startLeave,
   type LeaveBook, type LeaveRequest,
 } from "@/lib/repo/leave";
 
@@ -93,6 +93,7 @@ async function memberOf(fd: FormData) {
 const bookLog = (b: LeaveBook) => ({
   hire_date: b.hire_date, start_from: b.start_date,
   lefts: b.lots.filter((l) => l.kind === "시작").map((l) => `${l.to_date}까지 ${daysText(l.q)}`).join(", ") || null,
+  grants: b.lots.filter((l) => l.kind === "부여").map((l) => `${l.reason} ${daysText(l.q)} (${l.from_date} ~ ${l.to_date})${l.memo && ` 메모: ${l.memo}`}`).join(", ") || null,
 });
 
 /** 입사일과 시작할 때 남은 연차. left_days·left_to 는 줄마다 한 쌍이고, 둘 다 빈 줄과 0일은 건너뛴다 */
@@ -106,9 +107,17 @@ export async function saveStart(fd: FormData) {
     const lefts = all(fd, "left_days").flatMap((d, i) => (d || tos[i] ? [{ to: dateOf(tos[i] ?? "", "사용 기한"), q: quartersOf(d, "남은 연차") }] : [])).filter((l) => l.q > 0);
     if (new Set(lefts.map((l) => l.to)).size < lefts.length) throw new FormError("사용 기한이 같은 줄이 있습니다. 한 줄로 합쳐 입력해 주세요.");
     await startLeave(me, m.neo_id, { hire_date, start_date, lefts }, str(fd, "_ver", 40), (c, x) =>
-      audit(me, { kind: "leave", action: "수정", num: m.neo_no, title, before: bookLog(x.before), after: bookLog(x.after) }, c));
+      audit(me, { kind: "leave", action: "수정", num: m.neo_no, title, before: bookLog(x.before), after: bookLog(x.after) }, c), str(fd, "_effect", 40));
     redirect(withMsg(page, "저장했습니다."));
   }, "/leave/members");
+}
+/** 입사일을 저장하기 전에, 이미 부여한 연차가 어떻게 바뀌는지 알려 준다. 저장하지 않는다 */
+export async function askHire(fd: FormData) {
+  return reply([...fd.values()], async () => {
+    await requireAdminTeam();
+    const { m } = await memberOf(fd), { text: say, key } = await hireEffect(m.neo_id, await leaveBook(m.neo_id), dateOf(str(fd, "hire_date", 20), "입사일"));
+    return { ok: true, msg: "", text: say, key };
+  });
 }
 /** 때가 된 부여. key: 화면에서 확인한 부여마다 하나 */
 export async function giveLeave(fd: FormData) {

@@ -160,7 +160,7 @@ export function yearGrant(hired: string, year: number): Grant | null {
 }
 /** 입사 첫해 매월 1일, 모두 11일. 입사 1년이 되는 날 전까지 쓴다 */
 export const monthGrants = (hired: string): Grant[] =>
-  Array.from({ length: 11 }, (_, i) => ({ from: monthsAfter(hired, i + 1), to: addDaysIso(monthsAfter(hired, 12), -1), q: DAY, name: `첫해 매월 부여 ${i + 1}개월` }));
+  Array.from({ length: 11 }, (_, i) => ({ from: monthsAfter(hired, i + 1), to: firstEnd(hired), q: DAY, name: `첫해 매월 부여 ${i + 1}개월` }));
 
 /** 사용촉진 시기(근로기준법 제61조). 매월분은 먼저 생긴 9일과 나중에 생긴 2일의 때가 다르다 */
 export type PromoGroup = "정기" | "첫해 9일" | "첫해 2일";
@@ -186,6 +186,16 @@ export function grantsDue(hired: string, startDate: string | null, today: string
   for (let y = yearOfDate(hired)! + 1; y <= yearOfDate(today)!; y++) { const g = yearGrant(hired, y); if (g) all.push({ ...g, key: `Y${y}` }); }
   return all.filter((g) => g.from <= today && (!startDate || g.from > startDate) && !have.has(g.key));
 }
+/**
+ * 입사일을 고친 뒤 이미 부여한 줄을 다시 센다(1-1 점검 28번): 줄마다 새 입사일로 같은 열쇠의 부여. 새 입사일로는 아직 때가 아니거나 생기지 않는 부여, 남은 일수 입력에 들어가는 부여는 null(부여 취소)이다.
+ * 새로 때가 된 부여는 여기서 더하지 않는다: 장부에 없는 부여는 늘 grantsDue 가 세고 관리팀이 「부여」로 확인한다
+ */
+export function regrant(keys: readonly string[], hired: string, startDate: string | null, today: string): Map<string, Grant | null> {
+  const due = new Map(grantsDue(hired, startDate, today, new Set()).map((g) => [g.key, g]));
+  return new Map(keys.map((k) => [k, due.get(k) ?? null]));
+}
+/** 첫해 매월분을 쓸 수 있는 마지막 날 */
+export const firstEnd = (hired: string) => addDaysIso(monthsAfter(hired, 12), -1);
 /**
  * 부여할 연차를 부여하기 전에 셀 때의 한 줄. 실제로 부여하면 장부의 줄이 이 줄을 대신한다(grantsDue 가 이미 부여한 것을 빼므로 겹쳐 세지 않는다).
  * 장부에 없는 줄이라 번호는 음수다: 정기분 Y2027 은 -2027, 첫해 매월분 M1~M11 은 -1~-11 이라 서로 겹치지 않는다

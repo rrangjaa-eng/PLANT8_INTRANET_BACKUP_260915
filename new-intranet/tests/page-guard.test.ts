@@ -137,6 +137,7 @@ const ACTIONS: Record<string, Level> = {
   "leave/actions rejectLeaveAction": "User",
   "leave/actions cancelLeaveAction": "User",
   "leave/actions saveStart": "AdminTeam",
+  "leave/actions askHire": "AdminTeam",
   "leave/actions giveLeave": "AdminTeam",
   "leave/actions addAdjust": "AdminTeam",
   "leave/actions saveMemo": "AdminTeam",

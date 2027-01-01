@@ -37,6 +37,7 @@ const ACTIONS: Record<string, Kind> = {
   "settings/actions saveSettingsAction": "edit", "settings/actions reserveMenuAction": "toggle", "settings/actions leaveMenuAction": "toggle",
   "leave/actions askLeave": "make", "leave/actions approveLeaveAction": "approve", "leave/actions rejectLeaveAction": "approve", "leave/actions cancelLeaveAction": "edit",
   "leave/actions saveStart": "edit", "leave/actions giveLeave": "other", // 확인한 부여(key)만, 이미 부여한 것은 건너뛴다
+  "leave/actions askHire": "other", // 저장하지 않는다: 입사일을 바꾸면 달라지는 부여를 알려 준다
   "leave/actions addAdjust": "make", "leave/actions saveMemo": "edit",
   "settings/actions testMailAction": "other", // 메일만 보낸다
   "settings/actions renameTeamAction": "other", // 바꿀 이름(from)이 지금 목록에 있을 때만 바꾼다

@@ -13,11 +13,12 @@ import { balance, bookVer, dueOf, LEAVE_CLOSED, leaveBook, leftByEnd, listLeaves
 import { getMemberByNo } from "@/lib/repo/members";
 import { ActionForm } from "@/components/ActionForm";
 import { CalDialog } from "@/components/CalDialog";
+import { ConfirmButton } from "@/components/Confirm";
 import { DateInput } from "@/components/DateInput";
 import { Flash } from "@/components/Flash";
 import { ListCols } from "@/components/ListCols";
 import { Once } from "@/components/Once";
-import { addAdjust, saveStart } from "../../actions";
+import { addAdjust, askHire, saveStart } from "../../actions";
 import { MemoCell, memoKey, MemoWindow } from "../../MemoEdit";
 import { LeaveClosed, leadNames } from "../../parts";
 import { RequestTable } from "../../RequestTable";
@@ -40,7 +41,7 @@ async function view(me: Member, no: number, on: boolean, q: Record<string, strin
   if (!m || isCeo(m)) notFound();
   const [b, list, lead, shut] = await Promise.all([leaveBook(m.neo_id), listLeaves({ neo_id: m.neo_id }), leadNames(), ownShut(me, m.neo_id)]);
   const admin = isAdminTeam(me), today = kstTodayIso(), base = `/leave/members/${no}`, at = (memo?: string) => base + qs({ memo });
-  const s = balance(b, today), ends = leftByEnd(b, today), due = dueOf(b, today), given = b.lots.some((l) => l.kind === "부여"), blank = needsStart(b), days = (n: number) => (blank ? "-" : daysText(n));
+  const s = balance(b, today), ends = leftByEnd(b, today), due = dueOf(b, today), blank = needsStart(b), days = (n: number) => (blank ? "-" : daysText(n));
   const lot = admin ? b.lots.find((l) => memoKey("lot", l.id) === q.memo) : undefined;
   const adjust = admin && !shut && b.hire_date && (q.adjust === "추가" || q.adjust === "공제") ? q.adjust : null, win = !!lot || !!adjust || (admin && list.some((r) => memoKey("request", r.id) === q.memo));
   return (
@@ -68,7 +69,7 @@ async function view(me: Member, no: number, on: boolean, q: Record<string, strin
         )}
       </div>
 
-      {admin && !given && <HireForm m={m} b={b} shut={shut} />}
+      {admin && <HireForm m={m} b={b} shut={shut} />}
       {admin && blank && <StartForm m={m} b={b} shut={shut} hire={b.hire_date!} today={today} />}
 
       <div className="head">
@@ -111,7 +112,7 @@ function HireForm({ m, b, shut }: { m: Member; b: LeaveBook; shut: boolean }) {
       <ActionForm data-keep={`leave-hire:${m.neo_no}`} action={saveStart} className="form-grid" ver={bookVer(b)}>
         <input type="hidden" name="neo_no" value={m.neo_no} />
         <label><FieldName req>입사일</FieldName><DateInput name="hire_date" required min="1950-01-01" max="2099-12-31" defaultValue={b.hire_date ?? ""} /></label>
-        <div className="actions wide"><button className={`btn${b.hire_date ? "" : " primary"}`} type="submit" disabled={shut}>저장</button></div>
+        <div className="actions wide"><ConfirmButton className={`btn${b.hire_date ? "" : " primary"}`} off={shut} ask={b.hire_date ? askHire : undefined}>저장</ConfirmButton></div>
       </ActionForm>
     </div>
   );

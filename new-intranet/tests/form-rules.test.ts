@@ -212,7 +212,7 @@ describe("답을 못 받은 등록을 되채우는 폼 (삼-03)", () => {
     // 그 자리 저장(reply)으로 등록하는 것은 보낸 표를 넘긴다: 빠지면 확인하지 못한 때에도 저장되지 않았다고 한다
     const replies = (readdirSync("src/app", { recursive: true }) as string[]).filter((f) => f.endsWith(".ts")).flatMap((f) => src(`src/app/${f}`).split(/(?=\breply\(\[|\breply\(Object)/).slice(1).map((x) => x.slice(0, x.search(/\n  \}.*\);/) + 40)));
     const makes = replies.filter((x) => /\b(?:firstTime|usedRow)\(/.test(x));
-    expect([replies.length, makes.length], "등록하지 않는 둘과, 저장하기 전에 바뀌는 것을 알려 주는 것 하나(askOff)").toEqual([7, 4]);
+    expect([replies.length, makes.length], "등록하지 않는 둘과, 저장하기 전에 바뀌는 것을 알려 주는 것 둘(askOff, askHire)").toEqual([8, 4]);
     expect(makes.filter((x) => !/\n  \}, (?:input\?\.once|fd\.get\("_once"\))\);/.test(x))).toEqual([]);
   });
   it("값을 쥔 부품은 useKeptValue 를 쓴다(보낸 값 그대로 담고 되돌리는 일을 맡는다). 직접 맡는 곳은 화면이 바꿔 넣는 기본값이 없거나 늘 되돌리는 곳뿐이다", () => {

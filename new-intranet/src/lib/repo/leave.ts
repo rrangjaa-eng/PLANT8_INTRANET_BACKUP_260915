@@ -7,12 +7,12 @@ import { exec, nowKst, one, pool, rows, type Db } from "../db";
 import { FormError } from "../form";
 import { inMenuLock } from "../settings";
 import { checkSeen, lockFresh } from "../fresh";
-import { verOf } from "../ver";
+import { verJoin, verOf } from "../ver";
 import { addDaysIso, kstTodayIso, yearOfDate, yearOfDateSql } from "../dates";
 import { canLogin, isAdminTeam, isCeo, isMgmt, leaderKeyForSubteam, nameKey, roleOf, roleTeam, sameId, sameName, type Member } from "../roles";
 import { activeSql, adminTeamSql, roleTeamSql, teamNameSql } from "../roleSql";
-import { balanceNext, balanceNow, daysText, dueLot, grantsDue, kindLabel, lackOf, LEAVE_KINDS, leaveSpan, monthsAfter, nextGrant, planKey, planOf, settle, startFrom, turnOf, usesOf, type Balance, type Grant, type LeaveFacts, type LeaveInput, type LeaveKind, type LeavePlan, type LeaveStep, type Lot, type Taken, type Use } from "../leaveRules";
-import { periodText } from "../leaveText";
+import { balanceNext, balanceNow, daysText, dueLot, firstEnd, grantsDue, kindLabel, lackOf, LEAVE_KINDS, leaveSpan, monthsAfter, nextGrant, planKey, planOf, regrant, settle, startFrom, turnOf, usesOf, type Balance, type Grant, type LeaveFacts, type LeaveInput, type LeaveKind, type LeavePlan, type LeaveStep, type Lot, type Taken, type Use } from "../leaveRules";
+import { dotDate, periodText } from "../leaveText";
 import { holdPicked } from "./eventExtra";
 import { holdMemberById, leadersByKey } from "./members";
 
@@ -295,8 +295,46 @@ const BOOK_VER = ["hire_date", "start_date"];
 const bookKeys = (b: LeaveBook) => ({ hire_date: b.hire_date, start_date: b.start_date });
 /** 입사일·남은 일수 입력 창의 지문 */
 export const bookVer = (b: LeaveBook) => verOf(bookKeys(b), BOOK_VER);
-/** 입사일과, 처음 한 번만 입력하는 남은 일수(기한마다 한 줄). 남은 일수를 입력한 뒤에는 추가·공제로 바로잡는다 */
-export async function startLeave(me: Member, neoId: string, v: { hire_date: string; start_date: string | null; lefts: { to: string; q: number }[] }, seen: string, alsoDo: Also<{ before: LeaveBook; after: LeaveBook }>): Promise<void> {
+type LotMove = { l: LotRow; /** null 이면 부여를 취소한다 */ to: Pick<LotRow, "from_date" | "to_date" | "q" | "reason"> | null };
+export type HireEffect = { lots: LotMove[]; text: string; key: string };
+export const HIRE_STALE = "입사일을 바꾸면 이미 부여한 연차나 보낸 문서와 달라집니다. 다시 저장해 바뀌는 내용을 확인해 주세요.";
+/**
+ * 입사일을 hired 로 고치면 장부가 어떻게 바뀌는가(1-1 점검 28번): 이미 부여한 줄은 새 입사일로 다시 세고, 첫해 매월분으로 입력한 남은 일수는 새 기한으로 옮긴다.
+ * text·key: 확인 창의 글과 그 지문. 바뀌는 줄이 없으면 빈 글이고, 신청한 연차가 모자라지면 저장하지 못한다
+ */
+export async function hireEffect(neoId: string, b: LeaveBook, hired: string, c: Db = pool(), today = kstTodayIso()): Promise<HireEffect> {
+  const was = b.hire_date;
+  if (!was || was === hired) return { lots: [], text: "", key: "" };
+  const given = b.lots.filter((l) => l.kind === "부여" && l.grant_key), next = regrant(given.map((l) => l.grant_key!), hired, b.start_date, today), end = firstEnd(hired), lots: LotMove[] = [];
+  for (const l of given) {
+    const g = next.get(l.grant_key!);
+    if (!g) lots.push({ l, to: null });
+    else if (g.from !== l.from_date || g.to !== l.to_date || g.q !== l.q || g.name !== l.reason) lots.push({ l, to: { from_date: g.from, to_date: g.to, q: g.q, reason: g.name } });
+  }
+  for (const l of b.lots) if (l.kind === "시작" && l.to_date === firstEnd(was) && l.to_date !== end && !l.grant_key?.endsWith("-12-31")) {
+    // 열쇠는 그대로 둔다: 입사일이 1월 1일이면 새 기한이 올해분과 같은 12월 31일이라 열쇠가 겹친다. 새 입사일로는 첫해가 기준일 전에 끝났으면 옮길 곳이 없다
+    if (end < l.from_date) throw new FormError("시작할 때 입력한 첫해 매월분을 새 입사일로 옮길 수 없습니다. 입사일을 다시 확인해 주세요.");
+    lots.push({ l, to: { from_date: l.from_date, to_date: end, q: l.q, reason: l.reason } });
+  }
+  const after: LeaveBook = { ...b, hire_date: hired, lots: b.lots.flatMap((l) => { const m = lots.find((x) => x.l.id === l.id); return m ? (m.to ? [{ ...l, ...m.to }] : []) : [l]; }) };
+  if (shortOf(after, today) > shortOf(b, today)) throw new FormError("입사일을 바꾸면 이미 신청한 연차가 부여할 일수보다 많아집니다. 신청을 먼저 취소해 주세요.");
+  const papers = await rows<{ step: number; grp: string; sent: string }>("SELECT step, grp, DATE_FORMAT(sent_at, '%Y-%m-%d') sent FROM app_leave_paper WHERE neo_id = ? AND sent_at IS NOT NULL AND expires >= ? ORDER BY sent_at, id", [neoId, today], c);
+  if (!lots.length && !papers.length) return { lots, text: "", key: "" };
+  const [s0, s1] = [balance(b, today), balance(after, today)], have = keysOf(b), due = dueOf(after, today).filter((g) => !have.has(g.key) && !dueOf(b, today).some((x) => x.key === g.key && x.q === g.q));
+  const until = (d: string, q: number) => `${daysText(q)} (${dotDate(d)}까지)`, nameOf = (l: LotRow) => (l.kind === "시작" ? "시작할 때 남은 연차" : `${l.reason} ${dotDate(l.from_date)}`);
+  const text = [
+    `입사일 ${dotDate(was)} → ${dotDate(hired)}`,
+    ...(lots.length ? ["", "바뀌는 연차"] : []), ...lots.map(({ l, to }) => `${nameOf(l)}: ${to && to.to_date === l.to_date ? daysText(l.q) : until(l.to_date, l.q)} → ${!to ? "부여 취소" : to.to_date === l.to_date ? daysText(to.q) + (to.from_date === l.from_date ? "" : ` (부여일 ${dotDate(to.from_date)})`) : until(to.to_date, to.q)}`),
+    ...(due.length ? ["", "새로 부여할 연차", ...due.map((g) => `${g.name} ${dotDate(g.from)}: ${until(g.to, g.q)}`)] : []),
+    "", `남은 연차: ${daysText(s0.left)} → ${daysText(s1.left)}`,
+    ...(s0.used || s0.waiting ? [`이미 사용 ${daysText(s0.used)}, 신청 중 ${daysText(s0.waiting)}`] : []),
+    ...(papers.length ? ["", `이미 보낸 사용촉진 문서 ${papers.length}건`, ...papers.map((p) => `${p.step}차 ${p.grp} ${dotDate(p.sent)}`)] : []),
+    "", "저장하시겠습니까?",
+  ].join("\n");
+  return { lots, text, key: verJoin([hired, text]) };
+}
+/** 입사일과, 처음 한 번만 입력하는 남은 일수(기한마다 한 줄). 남은 일수를 입력한 뒤에는 추가·공제로 바로잡는다. effect: 확인 창에서 본 것의 지문(HireEffect.key) */
+export async function startLeave(me: Member, neoId: string, v: { hire_date: string; start_date: string | null; lefts: { to: string; q: number }[] }, seen: string, alsoDo: Also<{ before: LeaveBook; after: LeaveBook }>, effect = ""): Promise<void> {
   await prepare(me, async (c) => {
     // 직원 줄을 잡고 본다(차례는 아래 prepare 의 neoId 가 맞춘다): 저장하는 사이 직원이 삭제되면 주인 없는 연차 기록이 남는다
     if (!(await holdMemberById(neoId, c))) throw new FormError("직원이 없습니다. 이미 삭제되었을 수 있습니다.");
@@ -305,21 +343,18 @@ export async function startLeave(me: Member, neoId: string, v: { hire_date: stri
     checkSeen(seen, bookKeys(before), BOOK_VER);
     if (before.start_date && (v.start_date || v.lefts.length)) throw new FormError("시작할 때 남은 일수는 이미 입력했습니다. 추가나 공제로 조정해 주세요.");
     if (v.start_date && before.lots.some((l) => l.kind === "부여")) throw new FormError("이미 부여한 연차가 있습니다. 추가나 공제로 조정해 주세요.");
-    if (before.hire_date && before.hire_date !== v.hire_date && before.lots.some((l) => l.kind === "부여")) throw new FormError("부여한 연차가 있어 입사일을 바꿀 수 없습니다.");
-    // 첫해 매월분의 기한은 입사일에서 정해진다: 입사일만 바꾸면 이미 입력한 기한과 어긋난다
-    if (before.hire_date && before.hire_date !== v.hire_date && before.lots.some((l) => l.kind === "시작" && l.to_date === firstEnd(before.hire_date!))) throw new FormError("첫해 매월분을 입력한 뒤에는 입사일을 바꿀 수 없습니다.");
+    const e = await hireEffect(neoId, before, v.hire_date, c);
+    if (e.key && e.key !== effect) throw new FormError(HIRE_STALE);
     if (v.lefts.some((l) => !v.start_date || l.to < v.start_date || l.q <= 0)) throw new FormError("남은 일수의 기준일과 사용 기한을 확인해 주세요.");
+    for (const { l, to } of e.lots) await (to ? exec("UPDATE app_leave_lot SET from_date = ?, to_date = ?, q = ?, reason = ? WHERE id = ?", [to.from_date, to.to_date, to.q, to.reason, l.id], c) : exec("DELETE FROM app_leave_lot WHERE id = ?", [l.id], c));
     await exec(`INSERT INTO app_leave_member (neo_id, hire_date, start_date, first_on, by_id, by_name, updated_at) VALUES (?,?,?,?,?,?,?) AS n
       ON DUPLICATE KEY UPDATE hire_date = n.hire_date, start_date = COALESCE(app_leave_member.start_date, n.start_date), by_id = n.by_id, by_name = n.by_name, updated_at = n.updated_at`,
       [neoId, v.hire_date, v.start_date, kstTodayIso(), me.neo_id, me.neo_name ?? "", nowKst()], c);
     for (const l of v.lefts) await addLotIn(c, me, neoId, "시작", { key: `S${l.to}`, from: v.start_date!, to: l.to, q: l.q, reason: "" });
-    const after = await leaveBook(neoId, c), today = kstTodayIso();
-    if (before.hire_date && shortOf(after, today) > shortOf(before, today)) throw new FormError("입사일을 바꾸면 이미 신청한 연차가 부여할 일수보다 많아집니다. 신청을 먼저 취소해 주세요.");
+    const after = await leaveBook(neoId, c);
     await alsoDo(c, { before, after });
   }, neoId);
 }
-/** 첫해 매월분을 쓸 수 있는 마지막 날 */
-const firstEnd = (hired: string) => addDaysIso(monthsAfter(hired, 12), -1);
 /** 신청·공제가 쓸 수 있는 연차보다 많은 칸 수 */
 export const shortOf = (b: LeaveBook, today: string) => settle(lotsOf(b, today), [...cutsOf(b), ...usesOf(b.taken)]).short.reduce((n, x) => n + x.q, 0);
 /** 관리팀이 부여할 것. 기한이 지난 것은 거기서 나간 날이 있을 때만: 쓴 날의 근거가 장부에 남게 한다. 쓰지 않고 지난 것은 부여할 까닭이 없다 */
