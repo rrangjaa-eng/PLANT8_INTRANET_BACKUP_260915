@@ -68,6 +68,11 @@ describe("규칙", () => {
     // 남은 연차가 없으면 돌아온 날은 무급인 건에 든다(두 건의 사이에 낀 날도 기간이다)
     expect(go(less, [D[1]], [], 1)).toEqual([[2, "15:4 16:4 17:4 18:4"]]);
   });
+  it("모두 연차로 채운 병가도 돌아온 날의 모자란 몫은 병가(무급) 건이 새로 생긴다(id 0)", () => {
+    const all = [r(1, "연차", [D[0], D[2]], { pair: "s1", sick: true })];
+    expect(go(all, [D[1]], [], 2)).toEqual([[0, "15:4"]]);
+    expect(go(all, [D[1]], [], 3)).toEqual([[1, "14:4 15:4 16:4"]]);
+  });
   it("신청서의 「신청 뒤 남은 연차」도 같은 만큼 옮기고, 내년 연차로 쓴 날은 내년 것에서 옮긴다", () => {
     const u = (...d: string[]) => d.map((date) => ({ date, q: 4 })), blank = { given_q: null, left_q: null, next_given_q: null, next_q: null, next_use_q: null };
     const basis = (left: number, next: number, uses: string[] = []): Basis => ({ lots: [{ ...lot(1), q: left }, { id: -2028, legal: true, from: "2028-01-01", to: "2028-12-31", q: next }], cuts: [], uses: u(...uses) });
@@ -211,6 +216,21 @@ describe("저장", () => {
     expect([await q(x), await q(s), await left(a)]).toEqual([2 * DAY, 3 * DAY, 0]);
     await save(off(W[0]));
     expect(await leaveSheet((await getLeave(x))!)).toMatchObject({ r: { q: DAY }, skipped: "회사 휴일" });
+  });
+  it("모두 연차로 채운 병가: 휴일을 지워 모자란 날은 병가(무급) 신청이 함께 생기고, 결재와 변경 기록이 이어진다", async () => {
+    await start(a, 4);
+    await save(off(W[1])); const n = await lastOff();
+    const ids = await ask(a, input("병가", W[0], W[4])); await yes(ids[0]);
+    expect([ids.length, await q(ids[0]), await left(a)]).toEqual([1, 4 * DAY, 0]);
+    const was = (await getLeave(ids[0]))!, seen = await look({ id: n });
+    expect(seen.ok).toBe(true);
+    expect(seen.text).toMatch(/병가.*0일 → 1일/s);
+    await press(removeEvent, { ...(await withVer(n)), _effect: seen.key! });
+    const two = await rows<{ id: number; kind: string; status: string; ceo_id: string; start_date: string }>("SELECT id, kind, status, ceo_id, start_date FROM app_leave_request WHERE neo_id = ? ORDER BY id", [a.neo_id]);
+    expect(two.map((x) => [x.kind, x.status, x.ceo_id])).toEqual([["연차", "승인", ceo.neo_id], ["병가", "승인", ceo.neo_id]]);
+    const made = (await getLeave(two[1].id))!;
+    expect([made.q, made.start_date, made.reason, made.created_at, await q(ids[0]), await left(a)]).toEqual([DAY, W[1], was.reason, was.created_at, 4 * DAY, 0]);
+    expect((await logs()).filter((l) => l.title.includes("병가") || l.detail.includes("병가")).length).toBeGreaterThan(0);
   });
   it("해를 넘긴 신청: 내년에 쓴 날이 휴일이 되면 내년 연차가 늘고 신청한 때 적은 것도 함께 옮긴다", async () => {
     await start(a, 1);

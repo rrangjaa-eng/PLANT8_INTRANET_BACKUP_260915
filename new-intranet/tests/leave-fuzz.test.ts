@@ -2,9 +2,10 @@
  * 연차가 늘 지켜야 할 규칙을, 입력·부여·신청·취소·휴일·해 넘김을 여러 순서로 섞어 확인한다(1차 재검토).
  * 경우를 하나씩 적은 시험은 적은 것만 본다. 연차는 입사일·기준일·부여를 누른 때가 겹쳐, 고칠 때마다 적지 않은 순서에서 어긋난 곳이 나왔다.
  *   ① 신청했다 취소하면 남은 연차가 처음과 같다  ② 휴일을 등록했다 삭제하면 신청서와 남은 연차가 처음과 같다
- *   ③ 신청서는 부여 = 신청 전 사용 + 이번 신청 + 남은 연차이고, 신청 전 사용은 휴일이 바뀌어도 그대로다  ④ 「부여」를 눌러도 남은 연차가 그대로다
+ *   ③ 신청서는 부여 = 신청 전 사용 + 이번 신청 + 남은 연차이고, 신청 전 사용은 신청 직전 화면의 「부여 - 남은 연차」와 같으며 휴일이 바뀌어도 그대로다  ④ 「부여」를 눌러도 남은 연차가 그대로다
  *   ⑤ 시작 입력 뒤 남은 연차 = 입력한 일수 + 기준일 뒤 부여 - 기준일부터 쓴 날  ⑥ 날이 지나거나 해가 바뀌어도 받은 신청이 모자란 것이 되지 않고, 「내년」이 새해의 「올해」가 된다
- *   ⑦ 입사일을 고쳤다 되돌리면 처음과 같다  ⑧ 받아들인 저장 뒤에 모자란 날이 늘지 않는다  ⑨ 추가·공제는 그 일수만큼만 바꾼다  ⑩ 쓴 일수를 모르는 연차를 「부족」이나 까닭 없는 무급으로 답하지 않는다
+ *   ⑦ 입사일을 고쳤다 되돌리면 처음과 같다  ⑧ 받아들인 저장 뒤에 모자란 날이 늘지 않는다  ⑨ 추가·공제는 그 일수만큼만 바꾼다  ⑩ 쓴 일수를 모르는 연차를 「부족」이나 까닭 없는 무급으로 답하지 않고, 그것을 더해도 모자라면 모자란다고 답한다
+ * 맞는 답은 고친 코드의 값(blind·needsStart)이 아니라 입사일로 생기는 부여(yearGrant·monthGrants)에서 따로 센다: 같은 값으로 견주면 그 값이 틀려도 드러나지 않는다
  * 씨앗이 정해져 있어 늘 같은 순서다. 길게 돌리기: FUZZ_N=2000 FUZZ_SEED=7. 로컬 DB 에 닿지 않으면 건너뛴다
  */
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -18,9 +19,10 @@ vi.mock("@/lib/settings", async (orig) => {
 import { addDaysIso, kstTodayIso, kstYear } from "@/lib/dates";
 import { exec, pool, rows } from "@/lib/db";
 import { FormError } from "@/lib/form";
-import { BLIND, DAY, LEAVE_KINDS, planKey, planOf, workDays, type LeaveInput, type LeaveKind } from "@/lib/leaveRules";
+import { BLIND, DAY, daysText, firstYear, LEAVE_KINDS, monthGrants, planKey, planOf, restOn, settle, sickSplit, usesOf, workDays, yearGrant, type LeaveInput, type LeaveKind, type Lot, type Use } from "@/lib/leaveRules";
 import { adjustLeave, approveLeave, balance, balanceNextYear, bookVer, cancelLeave, cutsOf, dueOf, getLeave, grantLeave, hireEffect, leaveBook, leaveFacts, leaveVer, lotsOf, needsStart, rejectLeave, requestLeave, shortOf, startLeave } from "@/lib/repo/leave";
 import { holidayEffect, saveRecount } from "@/lib/repo/leaveRecount";
+import { leaveSheet } from "@/lib/repo/leaveSheet";
 import type { Member } from "@/lib/roles";
 import { applySchema } from "@/lib/schema";
 import { dbUp } from "./dbUp";
@@ -55,7 +57,9 @@ const reqs = () => rows<Req>(`SELECT id, status, kind, sick, given_q, left_q, ne
   COALESCE((SELECT GROUP_CONCAT(CONCAT(DATE_FORMAT(D.day, '%Y-%m-%d'), '=', D.q) ORDER BY D.day) FROM app_leave_day D WHERE D.request_id = R.id), '') days FROM app_leave_request R WHERE neo_id = ? ORDER BY id`, [me.neo_id]);
 const book = () => leaveBook(me.neo_id);
 const nums = async () => { const b = await book(), t = kstTodayIso(); return { now: balance(b, t), next: balanceNextYear(b, t), blank: needsStart(b, t), short: shortOf(b, t) }; };
-const sheets = async () => (await reqs()).filter((r) => r.status === "대기" || r.status === "승인").map(({ basis: _, ...r }) => r);
+const live = (r: Req) => r.status === "대기" || r.status === "승인";
+/** 신청서에 적히는 것. 돌아온 날을 채울 연차가 없어 생겼다가 다시 휴일이 되어 0일이 된 병가는 세지 않는다 */
+const sheets = async () => Promise.all((await reqs()).filter((r) => live(r) && (r.kind !== "병가" || r.q)).map(async ({ basis: _, ...r }) => { const s = await leaveSheet((await getLeave(r.id))!, adm); return { ...r, until: s.until, left: s.left, next: s.next }; }));
 
 /** 한 직원의 한 줄거리. log 에 지나온 차례를 남겨, 어긋나면 그 차례를 그대로 보인다 */
 async function story(seed: number) {
@@ -76,41 +80,51 @@ async function story(seed: number) {
   };
   tick(0);
   menu.open = r() < 0.8;
-  let hire = pick([`${Y - 5}-03-02`, `${Y - 1}-01-01`, `${Y - 1}-03-10`, `${Y - 1}-08-01`, `${Y - 1}-12-15`, `${Y}-01-01`, addDaysIso(today(), -int(1, 300))]), base = 0;
+  let hire = pick([`${Y - 5}-03-02`, `${Y - 1}-01-01`, `${Y - 1}-03-10`, `${Y - 1}-08-01`, `${Y - 1}-12-15`, `${Y}-01-01`, addDaysIso(today(), -int(1, 300)), addDaysIso(today(), -int(0, 28))]), base = 0;
   const off = new Map<number, string>();
   /** 휴일의 모음마다 그때의 신청서와 남은 연차. 휴일이 아닌 것이 바뀌면 비운다 */
   let seen = new Map<string, string>();
   const offKey = () => [...off.values()].sort().join();
 
+  /** 입사일로 생긴 부여 가운데 쓴 일수를 모르는 것: 세고 있지 않고, 기준일의 남은 일수에 들어 있지도 않다 */
+  const unknown = async (): Promise<Lot[]> => {
+    const b = await book(), t = today(), on = new Set(lotsOf(b, t).map((l) => l.key)), all = monthGrants(hire).map((g, i) => ({ ...g, key: `M${i + 1}`, id: -1000 - i }));
+    for (let y = Number(hire.slice(0, 4)) + 1; y <= year(); y++) { const g = yearGrant(hire, y); if (g) all.push({ ...g, key: `Y${y}`, id: -5000 - y }); }
+    return all.filter((g) => g.from <= t && !on.has(g.key) && !(b.start_date && g.from <= b.start_date && b.start_date <= g.to)).map(({ id, from, to, q }) => ({ id, from, to, q, legal: true }));
+  };
   const start = async (day: string, d: number, m: number) => {
-    const b = await book(), first = (await import("@/lib/leaveRules")).firstYear(hire, today());
-    const lefts = [{ to: `${year()}-12-31`, q: d }, ...(first ? [{ to: first, q: m }] : [])], plain = !b.lots.some((l) => l.kind === "추가" || l.kind === "공제");
+    const b = await book(), first = firstYear(hire, today());
+    const lefts = [{ to: `${year()}-12-31`, q: d }, ...(first ? [{ to: first, q: m }] : [])];
     if (!(await done(`시작 입력 기준일 ${day}, ${lefts.map((l) => `${l.to} ${l.q}칸`).join(" ")}`, () => startLeave(adm, me.neo_id, { hire_date: hire, start_date: day, lefts }, bookVer(b), none)))) return;
     base++;
-    if (!plain) return;
-    const a = await book(), t = today(), later = lotsOf(a, t).filter((l) => l.from <= t && t <= l.to && a.lots.every((x) => x.id !== l.id || x.kind !== "시작")).reduce((n, l) => n + l.q, 0);
+    if (hire > day) same("기준일에 입사 전인데 남은 일수를 받았다", d + (first ? m : 0), 0);
+    // 입력한 일수는 그날 남은 일수 전체다: 그날 쓸 수 있는 추가분도 들어 있다
+    const a = await book(), t = today(), later = lotsOf(a, t).filter((l) => l.from <= t && t <= l.to && a.lots.every((x) => x.id !== l.id || (x.kind !== "시작" && !(x.kind === "추가" && x.from_date <= day)))).reduce((n, l) => n + l.q, 0) - cutsOf(a).filter((x) => x.date >= day).reduce((n, x) => n + x.q, 0);
     const used = a.taken.filter((x) => LEAVE_KINDS[x.kind].group === "연차" && x.day >= day).reduce((n, x) => n + x.q, 0) - balanceNextYear(a, t).used - balanceNextYear(a, t).waiting;
-    if (hire <= day) same("⑤ 시작 입력 뒤 남은 연차", balance(a, t).left, d + (first ? m : 0) + later - used);
+    same("⑤ 시작 입력 뒤 남은 연차", balance(a, t).left, d + (first ? m : 0) + later - used);
   };
   const near = () => { const y = year(); return pick([addDaysIso(today(), int(-40, 60)), `${y}-${pick(["12-28", "01-05", "07-06"])}`, `${y + 1}-${pick(["01-04", "01-25", "03-08"])}`, `${y - 1}-12-${int(10, 30)}`]); };
   const ask = async () => {
     const kind = pick<LeaveKind>(["연차", "연차", "연차", "오전 반차", "반반차", "병가", "병가", "재택"]), a = near(), one = LEAVE_KINDS[kind].oneDay, v: LeaveInput = { kind, start_date: a, end_date: one ? a : addDaysIso(a, int(0, 12)), start_time: kind === "반반차" ? "10:00" : null, reason: "" };
     const was = await nums(), f = await leaveFacts(me.neo_id), p = planOf(f, v, today());
+    const gaps = await unknown(), one1 = LEAVE_KINDS[kind], days = workDays(v.start_date, v.end_date, new Set(f.off)).map((date): Use => { const rest = one1.group === "휴가" ? restOn(f.taken, date) : 0; return { date, q: one1.oneDay ? one1.days : rest > 0 && rest < DAY ? DAY - rest : DAY }; });
+    const all = [...f.lots, ...gaps], uses = [...f.cuts, ...usesOf(f.taken)], short = (u: Use[]) => settle(all, u).short.reduce((n, x) => n + x.q, 0), lack = short([...uses, ...days]) - short(uses);
+    if (!gaps.some((l) => l.from <= today() && today() <= l.to)) same("모르는 연차가 없는데 「입력 전」이다", was.blank, false);
     if (typeof p === "string") {
-      const blind = (f.blind ?? []).some((x) => workDays(v.start_date, v.end_date, new Set(f.off)).some((d) => x.from <= d && d <= x.to));
-      if (p.includes("부족합니다") && blind) same("⑩ 모르는 연차를 부족하다고 답했다", p, BLIND);
+      if (p.includes("부족합니다")) same("⑩ 모르는 연차를 부족하다고 답했다", p, lack > 0 ? p.replace(/[\d.]+일 부족/, `${daysText(lack)} 부족`) : BLIND);
+      if (p === BLIND) same("⑩ 모르는 연차를 더해도 모자란데 까닭이 다르다", lack, 0);
       return;
     }
-    const unpaid = p.parts.filter((x) => x.kind === "병가").flatMap((x) => x.days).filter((d) => (f.blind ?? []).some((x) => x.from <= d.day && d.day <= x.to));
-    if (unpaid.length) same("⑩ 모르는 연차를 까닭 없이 무급으로 나눴다", p.blind, true);
+    if (kind === "병가") { const sum = (u: Use[]) => u.reduce((n, x) => n + x.q, 0); same("⑩ 모르는 연차를 까닭 없이 무급으로 나눴다", !!p.blind, sum(sickSplit(all, uses, days).sick) < p.parts.filter((x) => x.kind === "병가").reduce((n, x) => n + x.q, 0)); }
     let ids: number[] = [];
     if (!(await done(`신청 ${kind} ${v.start_date}~${v.end_date}`, async () => { ids = await requestLeave(me, v, planKey(p), none); }))) return;
+    for (const id of ids) before.set(id, [was.now.granted - was.now.left, was.next.granted - was.next.left]);
     const now = await nums(), made = (await reqs()).filter((x) => ids.includes(x.id) && LEAVE_KINDS[x.kind].group === "연차");
     for (const x of made) {
       if (x.left_q !== null) { same("③ 신청서의 부여", x.given_q, was.now.granted); same("③ 신청서의 남은 연차", x.left_q, now.now.left); }
       if (x.next_q !== null) { same("③ 신청서의 내년 부여", x.next_given_q, was.next.granted); same("③ 신청서의 내년 남은 연차", x.next_q, now.next.left); same("③ 내년에서 나간 칸", x.next_use_q, was.next.left - now.next.left); }
     }
-    if (r() < 0.3) { await exec("UPDATE app_leave_request SET basis = NULL WHERE id IN (?)", [ids]); log.push("  (바탕을 적기 전의 신청)"); }
+    if (r() < 0.3) { await exec("UPDATE app_leave_request SET basis = NULL WHERE id IN (?)", [ids]); for (const id of ids) before.delete(id); log.push("  (바탕을 적기 전의 신청)"); }
     if (r() < 0.35) {
       for (const id of ids) if (!(await done(`방금 신청한 ${id} 취소`, async () => cancelLeave(adm, id, leaveVer((await getLeave(id))!), "시험", none)))) return;
       same("① 신청했다 취소한 뒤", await nums(), was);
@@ -149,7 +163,8 @@ async function story(seed: number) {
     });
     if (drop) {
       const id = pick([...off.keys()]), [a, b] = off.get(id)!.split("~");
-      if (!(await set(id, a, b, true))) return;
+      const paid = (await reqs()).filter((x) => live(x) && !x.sick && LEAVE_KINDS[x.kind].group === "연차").length;
+      if (!(await set(id, a, b, true))) { if (!paid) same("병가로 낸 신청은 모자라면 무급으로 나뉜다", "휴일 삭제가 막힘", "저장"); return; }
       off.delete(id);
     } else {
       const used = (await reqs()).flatMap((x) => x.days.split(",").filter(Boolean).map((d) => d.slice(0, 10))), a = used.length && r() < 0.8 ? pick(used) : addDaysIso(t, int(1, 30)), b = addDaysIso(a, int(0, 2));
@@ -184,12 +199,9 @@ async function story(seed: number) {
   const sums = async () => {
     for (const x of await sheets()) {
       if (LEAVE_KINDS[x.kind].group !== "연차") continue;
-      const y = x.created.slice(0, 4), days = x.days.split(",").filter(Boolean);
-      if (days.some((d) => d.slice(0, 4) < y)) { before.delete(x.id); continue; }
-      const now: [number | null, number | null] = [x.left_q === null ? null : x.given_q! - x.left_q - (x.q - (x.next_use_q ?? 0)), x.next_q === null ? null : x.next_given_q! - x.next_q - x.next_use_q!];
-      if (now.some((v) => v !== null && v < 0) && !before.has(x.id)) continue; // 아직 시작되지 않은 추가분이나 기한이 지난 것에서 나간 신청(leaveSheet.leftRow)
-      if (!before.has(x.id)) before.set(x.id, now);
-      else same(`③ 신청 ${x.id}의 신청 전 사용`, now, before.get(x.id));
+      const was = before.get(x.id), now: [number | null, number | null] = [x.left?.before ?? null, x.next?.before ?? null];
+      for (const t of [x.left, x.next]) if (t) same(`③ 신청 ${x.id}의 합`, t.granted, t.before + t.q + t.left);
+      if (was) same(`③ 신청 ${x.id}의 신청 전 사용`, now, now.map((v, i) => (v === null ? null : was[i])));
     }
   };
 

@@ -14,8 +14,8 @@ import { verJoin } from "../ver";
 import { basisFor, cutsOf, getLeave, leaveBooks, lotsOf, offDays, REQ_COLS, shortOf, type LeaveRequest } from "./leave";
 
 export type Range = { start_date: string; end_date: string } | null;
-/** basis: 신청한 때 남은 연차를 센 바탕(leaveRules.movedLeft). 연차에서 나가지 않는 구분은 null */
-type Hit = { r: LeaveRequest; was: Counted; now: Counted; basis: Basis | null };
+/** basis: 신청한 때 남은 연차를 센 바탕(leaveRules.movedLeft). 연차에서 나가지 않는 구분은 null. r.id 가 0 이면 새로 생기는 병가(무급)이고 twin 이 그 짝이 된 연차 신청이다 */
+type Hit = { twin?: number; r: LeaveRequest; was: Counted; now: Counted; basis: Basis | null };
 /** hits: 일수가 바뀌는 신청, papers: 바뀌는 날을 적어 보낸 사용촉진 문서, key: 확인 창에서 본 것의 지문(바뀌는 것이 없으면 "") */
 export type HolidayEffect = { hits: Hit[]; papers: { name: string; step: PromoStep; day: string }[]; key: string };
 export const RECOUNT_STALE = "휴일이 바뀌면 사용 일수가 바뀌는 신청이 있습니다. 다시 저장해 바뀌는 일수를 확인해 주세요.";
@@ -45,9 +45,12 @@ export async function holidayEffect(was: Range, now: Range, id: number, c: Db, t
       const counted = mine.map((r): Counted => ({ id: r.id, pair: r.pair, sick: !!r.sick, kind: r.kind, start_date: r.start_date, end_date: r.end_date, start_time: r.start_time, days: on.get(r.id)! }));
       const next = recount(counted, before, after, { lots: lotsOf(book, today), cuts: cutsOf(book) });
       if (!next.length) continue;
-      const later = counted.map((x) => next.find((n) => n.id === x.id) ?? x);
+      const later = [...counted.map((x) => next.find((n) => n.id === x.id) ?? x), ...next.filter((n) => !n.id)];
       const mineHits: Hit[] = [];
-      for (const n of next) { const r = mine.find((x) => x.id === n.id)!; mineHits.push({ r, was: counted.find((x) => x.id === n.id)!, now: n, basis: LEAVE_KINDS[r.kind].group === "연차" ? await basisFor(r, c) : null }); }
+      for (const n of next) {
+        if (!n.id) { const t = mine.find((x) => x.pair === n.pair)!; mineHits.push({ twin: t.id, r: { ...t, id: 0, kind: n.kind, start_date: n.start_date, end_date: n.end_date, q: 0 }, was: { ...n, days: [] }, now: n, basis: null }); continue; }
+        const r = mine.find((x) => x.id === n.id)!; mineHits.push({ r, was: counted.find((x) => x.id === n.id)!, now: n, basis: LEAVE_KINDS[r.kind].group === "연차" ? await basisFor(r, c) : null });
+      }
       const taken = later.flatMap((x) => x.days.map((d) => ({ day: d.date, kind: x.kind, q: d.q, start_time: x.start_time, status: "대기" })));
       if (shortOf({ ...book, taken }, today) > shortOf(book, today)) lacks.push(...mineHits.map((h) => lineOf(h)));
       hits.push(...mineHits);
@@ -76,7 +79,10 @@ export function effectText(e: HolidayEffect, what: string): string {
 
 /** 다시 센 것을 적는다. 신청마다 바꾸기 전과 뒤를 alsoDo 로 넘긴다(변경 기록) */
 export async function saveRecount(e: HolidayEffect, c: Db, alsoDo: (x: { before: LeaveRequest; after: LeaveRequest }) => Promise<unknown>): Promise<void> {
-  for (const { r, was, now, basis } of e.hits) {
+  for (const { r: old, twin, was, now, basis } of e.hits) {
+    // 모두 연차로 채웠던 병가의 돌아온 날이 이제 모자라면 병가(무급) 한 건이 생긴다. 함께 신청한 것이라 신청일·사유·결재는 짝과 같다
+    const r = twin ? { ...old, id: (await exec(`INSERT INTO app_leave_request (neo_id, name, team, kind, sick, start_date, end_date, reason, status, late, lead_id, lead_name, lead_at, ceo_id, ceo_name, ceo_at, memo, created_at, updated_at)
+      SELECT neo_id, name, team, ?, sick, ?, ?, reason, status, late, lead_id, lead_name, lead_at, ceo_id, ceo_name, ceo_at, memo, created_at, updated_at FROM app_leave_request WHERE id = ?`, [now.kind, now.start_date, now.end_date, twin], c)).insertId } : old;
     await exec("DELETE FROM app_leave_day WHERE request_id = ?", [r.id], c);
     if (now.days.length) await exec("INSERT INTO app_leave_day (request_id, day, q) VALUES ?", [now.days.map((d) => [r.id, d.date, d.q])], c);
     const m = basis ? movedLeft(r, basis, was.days, now.days) : { given_q: null, left_q: null, next_given_q: null, next_q: null, next_use_q: null };

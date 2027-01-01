@@ -68,6 +68,7 @@
 | 연차는 본인이 시작 전날까지(승인 대기 중이면 언제나) 취소하고, 그 뒤에는 관리팀이 사유를 입력해 취소한다. | `src/lib/repo/leave.ts` `cancelBlock` |
 | 휴일을 추가·수정·삭제하면 그 날짜가 든 연차 신청의 사용 일수를 다시 센다. | `src/lib/leaveRules.ts` `recount` |
 | 종료일을 비우고 종료 시간을 시작 시간보다 이르게 입력하면 다음 날 끝나는 것으로 저장한다. | `src/lib/eventTime.ts` `overnightEnd` |
+| 사람이 정한 종료일은 시작일이나 시간을 바꿔도 움직이지 않는다. | `src/lib/eventTime.ts` `followEnd` |
 
 ## 저장·동시
 

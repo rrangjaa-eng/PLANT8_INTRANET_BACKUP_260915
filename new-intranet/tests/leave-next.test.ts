@@ -111,6 +111,38 @@ describe("시작 입력과 쓴 일수를 모르는 연차(1차 재검토)", () =
     // 이미 세고 있는 연차는 시작 입력으로 바꿀 수 없다(부여를 누르기 전이어도)
     await expect(startLeave(adm, staff.neo_id, { hire_date: hire, start_date: `${y}-01-10`, lefts: [] }, bookVer(await book()), none)).rejects.toThrow("추가나 공제로");
   });
+  const save = async (o: Record<string, string>) => as(adm, saveStart, { neo_no: staff.neo_no, hire_date: hire, left_to: `${y}-12-31`, ...o, _ver: bookVer(await book()) });
+  it("새 입사자는 「입력 전」이 아니라 0일이고, 입사일과 기준일을 함께 입력할 수 있다", async () => {
+    await startLeave(adm, staff.neo_id, { hire_date: addDaysIso(today, -10), start_date: null, lefts: [] }, bookVer(await book()), none);
+    expect([needsStart(await book()), balance(await book()).left]).toEqual([false, 0]);
+    await expect(planLeave(staff, input("연차", days[0]))).rejects.toThrow("부족합니다");
+    await startLeave(adm, mate.neo_id, { hire_date: addDaysIso(today, -10), start_date: today, lefts: [] }, bookVer(await leaveBook(mate.neo_id)), none);
+    expect(needsStart(await leaveBook(mate.neo_id))).toBe(false);
+  });
+  it("남은 일수를 입력한 직원도 지난해 연차는 모르는 것이라, 지난해 날짜는 「부족」이 아니고 공제도 먼저 입력하라고 알린다", async () => {
+    at(`${y}-01-10`);
+    expect(await save({ start_date: `${y}-01-04`, left_days: "10" })).toBe("저장했습니다.");
+    const d = workDays(`${y - 1}-12-20`, `${y - 1}-12-30`)[0];
+    await expect(planLeave(staff, input("연차", d))).rejects.toThrow("남은 연차가 입력되지 않았습니다");
+    await expect(adjustLeave(adm, staff.neo_id, { kind: "공제", from: d, to: d, q: DAY, reason: "시험" }, none)).rejects.toThrow("먼저 입력해 주세요");
+    // 지난해 연차에서 나간 신청: 올해 표는 없고 사용 기한은 지난해 끝이다
+    await adjustLeave(adm, staff.neo_id, { kind: "추가", from: `${y - 1}-12-01`, to: `${y - 1}-12-31`, q: DAY, reason: "지난해 남은 연차" }, none);
+    const [id] = await ask(staff, input("연차", d));
+    expect(await leaveSheet(await req(id), staff)).toMatchObject({ until: [`${y - 1}-12-31`], left: null });
+    expect(balance(await book()).left).toBe(10 * DAY);
+  });
+  it("먼저 추가한 연차도 입력한 남은 일수에 들어 있다: 두 번 세지 않고, 그보다 적은 일수는 받지 않는다", async () => {
+    await startLeave(adm, staff.neo_id, { hire_date: hire, start_date: null, lefts: [] }, bookVer(await book()), none);
+    await adjustLeave(adm, staff.neo_id, { kind: "추가", from: `${y}-01-01`, to: `${y}-12-31`, q: 2 * DAY, reason: "포상" }, none);
+    expect(await save({ start_date: today, left_days: "1" })).toContain("추가한 연차가 2일 남아 있습니다");
+    expect(await save({ start_date: today, left_days: "7" })).toBe("저장했습니다.");
+    expect([balance(await book()).left, (await book()).lots.find((l) => l.kind === "시작")]).toMatchObject([7 * DAY, { q: 5 * DAY, reason: "추가한 연차 2일 제외" }]);
+  });
+  it("기준일에 아직 입사 전이면 남은 일수는 0일만 받는다", async () => {
+    const o = { hire_date: today, start_date: addDaysIso(today, -5) };
+    expect(await save({ ...o, left_days: "3" })).toContain("입사 전인 직원");
+    expect(await save({ ...o, left_days: "0" })).toBe("저장했습니다.");
+  });
 });
 
 describe("부여를 누르는 때와 상관없이 같은 일수", () => {
@@ -137,7 +169,7 @@ describe("부여를 누르는 때와 상관없이 같은 일수", () => {
     at(`${y}-08-20`);
     await startLeave(adm, staff.neo_id, { hire_date: `${y - 3}-08-01`, start_date: null, lefts: [] }, bookVer(await book()), none);
     await give(`Y${y}`);
-    await expect(ask(staff, input("연차", workDays(`${y - 1}-11-01`, `${y - 1}-11-30`)[0]))).rejects.toThrow("부족합니다");
+    await expect(ask(staff, input("연차", workDays(`${y - 1}-11-01`, `${y - 1}-11-30`)[0]))).rejects.toThrow("남은 연차가 입력되지 않았습니다");
     expect(dueOf(await book())).toEqual([]);
   });
   it("입사일만 입력한 직원이 미리 신청해 쓴 뒤 처음 부여해도, 부여한 날이 매월분 기한 앞이든 뒤든 같다", async () => {

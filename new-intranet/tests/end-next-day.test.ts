@@ -2,8 +2,9 @@
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 vi.mock("react", async (real) => ({ ...(await real<typeof import("react")>()), ...(await import("./runHooks")).hooks }));
 vi.mock("@/app/(app)/clients/actions", () => ({ registerClient: async () => ({}) }));
+import { REFILLED } from "@/components/ActionForm";
 import { ClashNote } from "@/components/ClashNote";
-import { groupsOf, keptOf } from "@/components/keepGroup";
+import { EDITED, groupsOf, keptOf } from "@/components/keepGroup";
 import { EventDates } from "@/components/ProjectPairs";
 import { mount } from "./runHooks";
 
@@ -13,15 +14,17 @@ beforeEach(() => { vi.stubGlobal("window", new EventTarget()); });
 
 type V = { kind?: string; start?: string; end?: string; startTime?: string; endTime?: string };
 /** 일정 창을 연다. kind 는 이 부품 밖의 칸이다 */
-function page({ kind = "일정", start = "", end = "", startTime = "", endTime = "" }: V = {}) {
+function page({ kind = "일정", start = "", end = "", startTime = "", endTime = "" }: V = {}, cal = true) {
   const cell = { name: "kind", value: kind }, form = Object.assign(new EventTarget(), { elements: { namedItem: () => cell } }) as any;
-  const on = mount(EventDates, { cal: true, start, end, startTime, endTime }, new Field(form));
+  const on = mount(EventDates, { cal, start, end, startTime, endTime }, new Field(form));
   const g = () => groupsOf(form)[0];
   return {
-    ...on,
+    ...on, form,
     now: () => ["start_date", "end_date", "start_time", "end_time"].map((n) => on.field(n).props.value),
     end: () => on.field("end_date").props.value as string,
     leave: () => on.field("end_date").props.onBlur(),
+    /** 사람이 누르지 않고 종류가 바뀐다(되채우기·「그 값으로」) */
+    set: (k: string) => { cell.value = k; },
     turn: (k: string) => { cell.value = k; const e = new Event("change"); Object.defineProperty(e, "target", { value: cell }); form.dispatchEvent(e); },
     kept: () => JSON.parse(JSON.stringify(keptOf(g().it))) as NonNullable<ReturnType<typeof keptOf>>,
     refill: (k: NonNullable<ReturnType<typeof keptOf>>) => g().g.put(k.orig, k.mine, k.open),
@@ -137,4 +140,37 @@ it("1박 2일의 종료일은 시간만 고쳐 밤을 넘기지 않게 되어도
   const r = page(trip);
   r.type("start_date", "2027-01-25"); r.type("end_time", "15:00");
   expect(r.end()).toBe("2027-01-26");
+});
+it("사람이 정한 종료일은 시작일을 바꾸는 사이 밤을 넘긴 다음 날과 같아져도 움직이지 않는다(저장된 것·직접 입력한 것, 일정·프로젝트 모두)", () => {
+  for (const cal of [true, false]) {
+    const long = { ...night, endTime: "02:00", end: "2027-01-23" }, p = page(long, cal);
+    for (const d of ["2027-01-22", "2027-01-20", "2027-01-22", "", "2027-01-19"]) { p.type("start_date", d); expect(p.end()).toBe("2027-01-23"); }
+    const q = page({ ...night, endTime: "02:00" }, cal);
+    q.type("end_date", "2027-01-23");
+    for (const d of ["2027-01-22", "2027-01-20"]) { q.type("start_date", d); expect(q.end()).toBe("2027-01-23"); }
+    // 시간을 바꿔 같아져도 마찬가지고, 되채운 뒤에도 이어진다
+    const r = page({ ...night, start: "2027-01-22", startTime: "", endTime: "", end: "2027-01-23" }, cal);
+    r.type("start_time", "22:00"); r.type("end_time", "02:00");
+    const s = page({ ...night, start: "2027-01-22", startTime: "", endTime: "", end: "2027-01-23" }, cal);
+    s.refill(r.kept());
+    s.type("start_date", "2027-01-20");
+    expect(s.end()).toBe("2027-01-23");
+  }
+});
+it("종류가 누르지 않고 바뀌어도(되채우기, 「그 값으로」) 휴일이면 채운 종료일을 비우고, 고친 것이 없으면 아무것도 하지 않는다", () => {
+  for (const say of [(p: ReturnType<typeof page>) => window.dispatchEvent(new CustomEvent(REFILLED, { detail: p.form })), (p: ReturnType<typeof page>) => window.dispatchEvent(new CustomEvent(EDITED, { detail: p.form }))]) {
+    const p = page(night);
+    p.type("end_time", "02:00");
+    expect(p.end()).toBe("2027-01-21");
+    p.set("휴일"); say(p);
+    expect(p.end()).toBe("");
+    p.set("일정"); say(p);
+    expect(p.end()).toBe("2027-01-21");
+    p.unmount();
+  }
+  let edits = 0;
+  window.addEventListener(EDITED, () => { edits++; });
+  const q = page({ ...night, endTime: "02:00", end: "2027-01-21" });
+  q.set("휴일"); window.dispatchEvent(new CustomEvent(REFILLED, { detail: q.form }));
+  expect([q.end(), edits]).toEqual(["2027-01-21", 0]);
 });

@@ -72,13 +72,11 @@ export async function leaveBooks(ids?: readonly string[], c: Db = pool()): Promi
 }
 /** 한 직원의 장부 */
 export const leaveBook = async (neoId: string, c: Db = pool()): Promise<LeaveBook> => (await leaveBooks([neoId], c))(neoId);
-/** 입사일만 입력하고 남은 연차는 아직인 직원(남은 일수 입력도 부여도 없음): 이미 쓴 일수를 몰라 0일이 아니라 「입력 전」이다. 관리팀이 입력할 직원을 셀 때도 이것으로 센다.
- * 세기 시작한 뒤에 생긴 부여(afterStart)는 쓴 일수를 모두 안다: 오늘 쓸 수 있는 것이 그것뿐이면 입력할 것이 없다(12월에 입사일을 입력한 직원의 이듬해 1월 1일) */
-export const needsStart = (b: LeaveBook, today = kstTodayIso()): boolean => {
-  if (!noBase(b)) return false;
-  const live = pendingOf(b, today).filter((g) => today <= g.to);
-  return live.length ? live.some((g) => !afterStart(b, g)) : !b.lots.some((l) => l.kind === "부여");
-};
+/**
+ * 입사일만 입력하고 남은 연차는 아직인 직원: 오늘 쓸 수 있는 연차 가운데 쓴 일수를 모르는 것(unknownOf)이 있어 0일이 아니라 「입력 전」이다. 관리팀이 입력할 직원을 셀 때도 이것으로 센다.
+ * 모르는 것이 없으면 입력할 것도 없다: 세기 시작한 뒤에 생긴 부여뿐인 직원(12월에 입사일을 입력한 직원의 이듬해 1월 1일), 아직 연차가 생기지 않은 새 입사자(0일)
+ */
+export const needsStart = (b: LeaveBook, today = kstTodayIso()): boolean => noBase(b) && unknownOf(b, today).some((g) => today <= g.to);
 /**
  * 세기 시작하기 전의 연차를 모른다: 남은 일수 입력도, 그 전에 생긴 연차의 부여도 없다. 세기 시작한 뒤에 생긴 연차는 이미 세고 있으므로, 그것을 부여했다고 그 전의 연차까지 아는 것이 되지 않는다:
  * 부여가 하나라도 있으면 아는 것으로 보았더니, 부여를 누르는 순간 남은 연차가 늘었다(1차 재검토)
@@ -102,8 +100,15 @@ const pendingOf = (b: LeaveBook, today: string): (Grant & { key: string })[] => 
  * 그 뒤의 것까지 빼면 12월에 내년 연차로 받은 신청이 1월 1일이 되는 순간 모자란 것이 됐다(1차 검토)
  */
 const countedOf = (b: LeaveBook, today: string) => pendingOf(b, today).filter((g) => !noBase(b) || afterStart(b, g));
-/** 세기 시작하기 전의 연차라 쓴 일수를 모르는 것. 남은 일수를 입력하면 없어진다 */
-const unknownOf = (b: LeaveBook, today: string) => (noBase(b) ? pendingOf(b, today).filter((g) => !afterStart(b, g)) : []);
+/**
+ * 쓴 일수를 모르는 연차: 입사일로 생긴 부여 가운데 장부에도 없고 세고 있지도 않으며, 입력한 남은 일수에 들어 있지도 않은 것. 기준일이나 세기 시작한 날 전에 끝난 것도 든다.
+ * 아는 것과 모르는 것을 여기 한 곳에서 가른다: 「입력 전」(needsStart), 모자란지 모르는지(planOf), 이미 모자란 날(shortDays)이 저마다 기간을 정했더니, 입력을 마친 직원의 지난해 날짜가 「부족합니다」가 됐다(2027-01-01 재확인)
+ */
+const unknownOf = (b: LeaveBook, today: string): (Grant & { key: string })[] => {
+  if (!b.hire_date) return [];
+  const on = new Set(countedOf(b, today).map((g) => g.key)), { start_date: at } = b;
+  return grantsDue(b.hire_date, null, today, keysOf(b)).filter((g) => !on.has(g.key) && !(at && g.from <= at && at <= g.to));
+};
 export const lotsOf = (b: LeaveBook, today: string): (Lot & { key: string | null })[] => {
   const next = b.hire_date && nextGrant(b.hire_date, b.start_date, today, keysOf(b));
   const coming = [...countedOf(b, today).map((g) => ({ ...dueLot(g), key: g.key })), ...(next ? [{ ...next, key: null }] : [])];
@@ -126,7 +131,7 @@ export function leftByEnd(b: LeaveBook, today = kstTodayIso()): { to: string; q:
 /** 신청 계산에 쓰는 사실(leaveRules.planOf). 본인의 신청 창에도 이것만 보낸다: 장부의 메모·사유는 담지 않는다 */
 export async function leaveFacts(neoId: string, c: Db = pool(), today = kstTodayIso()): Promise<LeaveFacts> {
   const b = await leaveBook(neoId, c), { min, max } = leaveSpan(today);
-  return { ...partsOf(b, today), hired: !!b.hire_date, ready: !needsStart(b, today), blind: unknownOf(b, today).map(({ from, to }) => ({ from, to })), off: [...(await offDays(min, max, c))] };
+  return { ...partsOf(b, today), hired: !!b.hire_date, ready: !needsStart(b, today), blind: unknownOf(b, today).filter((g) => g.to >= min).map(dueLot), off: [...(await offDays(min, max, c))] };
 }
 
 export const getLeave = (id: number, c: Db = pool()) => one<LeaveRequest>(`SELECT ${REQ_COLS} FROM app_leave_request WHERE id = ?`, [id], c);
@@ -374,16 +379,25 @@ export async function hireEffect(neoId: string, b: LeaveBook, hired: string, c: 
 const movedBook = (b: LeaveBook, hired: string, lots: readonly LotMove[]): LeaveBook =>
   ({ ...b, hire_date: hired, lots: b.lots.flatMap((l) => { const m = lots.find((x) => x.l.id === l.id); return m ? (m.to ? [{ ...l, ...m.to }] : []) : [l]; }) });
 /**
- * 기준일의 남은 일수를 입력하면 장부가 어떻게 바뀌는가. 입력한 일수는 기준일 전에 쓴 날을 이미 뺀 것이다.
+ * 기준일의 남은 일수를 입력하면 장부가 어떻게 바뀌는가. 입력한 일수가 곧 그날 남은 일수 전체다: 기준일 전에 쓴 날은 이미 뺐고, 그날 쓸 수 있는 것은 모두 들어 있다.
  *   - drop: 기준일에 쓸 수 있던 부여. 입력한 일수에 들어 있으므로 시작 줄이 대신한다. 그 전에 끝난 부여는 거기서 나간 날의 근거라 둔다.
- *   - lefts: 기준일 전 날짜로 이미 낸 신청·공제가 있으면 그만큼 더해 적는다. 더하지 않으면 그 날들이 한 번 더 빠진다. 0일로 입력한 줄에도 더하므로, 저장하지 않을 0일 줄은 더한 뒤에 뺀다
+ *   - 관리팀이 먼저 추가한 연차도 입력한 일수에 들어 있다. 사유가 적힌 줄이라 지우지 않고, 그날 그 줄에 남은 칸만큼 시작 줄에서 뺀다(less). 빼지 않으면 추가한 일수가 두 번 세어진다.
+ *   - 기준일 전 날짜로 이미 낸 신청·공제가 있으면 그만큼 더해 적는다(more). 더하지 않으면 그 날들이 한 번 더 빠진다. 0일로 입력한 줄에도 더하므로, 저장하지 않을 0일 줄은 더한 뒤에 뺀다
  */
-function takeStart(b: LeaveBook, start: string, lefts: StartInput["lefts"], today: string): { drop: LotRow[]; lefts: (StartInput["lefts"][number] & { more: number })[] } {
+type StartLine = StartInput["lefts"][number] & { more: number; less: number };
+function takeStart(b: LeaveBook, start: string, lefts: StartInput["lefts"], today: string): { drop: LotRow[]; lefts: StartLine[] } {
+  if (start < b.hire_date! && lefts.some((l) => l.q)) throw new FormError("기준일에 아직 입사 전인 직원은 남은 일수를 0일로 입력해 주세요.");
   const drop = b.lots.filter((l) => l.kind === "부여" && l.from_date <= start && start <= l.to_date), rest: LeaveBook = { ...b, start_date: start, lots: b.lots.filter((l) => !drop.includes(l)) };
-  const out = (lefts.length ? [...lefts] : [{ to: `${yearOfDate(start)}-12-31`, q: 0 }]).sort((x, y) => x.to.localeCompare(y.to)).map((l) => ({ ...l, more: 0 }));
-  for (const u of settle(lotsOf(rest, today), [...cutsOf(b), ...usesOf(b.taken)].filter((x) => x.date < start)).short) { const l = out.find((x) => startFrom(b.hire_date!, start, x.to) <= u.date && u.date <= x.to); if (l) { l.q += u.q; l.more += u.q; } }
+  const out = (lefts.length ? [...lefts] : [{ to: `${yearOfDate(start)}-12-31`, q: 0 }]).sort((x, y) => x.to.localeCompare(y.to)).map((l): StartLine => ({ ...l, more: 0, less: 0 }));
+  const { left, short } = settle(lotsOf(rest, today), [...cutsOf(b), ...usesOf(b.taken)].filter((x) => x.date < start));
+  const added = b.lots.filter((l) => l.kind === "추가" && l.from_date <= start && start <= l.to_date).map((l) => ({ to: l.to_date, q: left.get(l.id)! })), total = added.reduce((n, l) => n + l.q, 0);
+  if (total > out.reduce((n, l) => n + l.q, 0)) throw new FormError(`기준일에 추가한 연차가 ${daysText(total)} 남아 있습니다. 이 일수를 포함한 남은 일수를 입력해 주세요.`);
+  for (const a of added) for (const l of [...out].sort((x, y) => Number(y.to === a.to) - Number(x.to === a.to))) { const n = Math.min(a.q, l.q); l.q -= n; l.less += n; a.q -= n; }
+  for (const u of short) { const l = out.find((x) => startFrom(b.hire_date!, start, x.to) <= u.date && u.date <= x.to); if (l) { l.q += u.q; l.more += u.q; } }
   return { drop, lefts: out.filter((l) => l.q > 0) };
 }
+/** 시작 줄의 일수가 입력한 것과 다른 까닭. 연차 내역에 보인다 */
+const startNote = (l: StartLine) => [l.more && `기준일 전에 신청하거나 공제한 ${daysText(l.more)} 포함`, l.less && `추가한 연차 ${daysText(l.less)} 제외`].filter(Boolean).join(", ");
 /** 입사일과, 처음 한 번만 입력하는 남은 일수(기한마다 한 줄). 남은 일수를 입력한 뒤에는 추가·공제로 바로잡는다. effect: 확인 창에서 본 것의 지문(HireEffect.key) */
 export async function startLeave(me: Member, neoId: string, v: StartInput, seen: string, alsoDo: Also<{ before: LeaveBook; after: LeaveBook }>, effect = ""): Promise<void> {
   await startMany(me, [{ neo_id: neoId, v, seen, effect }], (c, _, x) => alsoDo(c, x));
@@ -415,7 +429,8 @@ async function startIn(c: PoolConnection, open: boolean, me: Member, { neo_id: n
   const today = kstTodayIso(), e = await hireEffect(neoId, before, v.hire_date, c, today), moved = movedBook(before, v.hire_date, e.lots);
   if (e.key && e.key !== effect) throw new FormError(HIRE_STALE);
   // 입력은 「입력 전」인 직원만 받는다(화면도 그때만 칸을 보인다). 부여를 눌렀는지로 정하면 안 된다: 누르지 않아도 이미 세고 있는 연차를 입력이 대신해, 거기서 나간 날이 모자란 것이 된다(1차 재검토)
-  if (v.start_date && !needsStart(moved, today)) throw new FormError("이미 부여한 연차가 있습니다. 추가나 공제로 조정해 주세요.");
+  // 아직 받은 연차도 세고 있는 연차도 없는 새 입사자는 대신할 것이 없으므로 받는다(입사일과 함께 입력)
+  if (v.start_date && !needsStart(moved, today) && (moved.lots.some((l) => l.kind === "부여") || countedOf(moved, today).length)) throw new FormError("이미 부여한 연차가 있습니다. 추가나 공제로 조정해 주세요.");
   if (v.lefts.some((l) => !v.start_date || l.to < v.start_date || l.q < 0)) throw new FormError("남은 일수의 기준일과 사용 기한을 확인해 주세요.");
   if (v.start_date && yearOfDate(v.start_date) !== yearOfDate(today)) throw new FormError(START_YEAR);
   for (const { l, to } of e.lots) await (to ? exec("UPDATE app_leave_lot SET from_date = ?, to_date = ?, q = ?, reason = ? WHERE id = ?", [to.from_date, to.to_date, to.q, to.reason, l.id], c) : exec("DELETE FROM app_leave_lot WHERE id = ?", [l.id], c));
@@ -424,7 +439,7 @@ async function startIn(c: PoolConnection, open: boolean, me: Member, { neo_id: n
     [neoId, v.hire_date, v.start_date, open ? today : null, me.neo_id, me.neo_name ?? "", nowKst()], c);
   const start = v.start_date ? takeStart(moved, v.start_date, v.lefts, today) : { drop: [], lefts: [] };
   if (start.drop.length) await exec("DELETE FROM app_leave_lot WHERE id IN (?)", [start.drop.map((l) => l.id)], c);
-  for (const l of start.lefts) await addLotIn(c, me, neoId, "시작", { key: `S${l.to}`, from: v.start_date!, to: l.to, q: l.q, reason: l.more ? `기준일 전에 신청하거나 공제한 ${daysText(l.more)} 포함` : "" });
+  for (const l of start.lefts) await addLotIn(c, me, neoId, "시작", { key: `S${l.to}`, from: v.start_date!, to: l.to, q: l.q, reason: startNote(l) });
   const after = await leaveBook(neoId, c);
   if (v.start_date && shortDays(after, today).some((u) => u.date >= v.start_date!)) throw new FormError("이미 신청한 연차가 입력한 남은 일수보다 많습니다. 신청을 먼저 취소해 주세요.");
   await alsoDo(c, { before, after });
@@ -478,7 +493,8 @@ export async function adjustLeave(me: Member, neoId: string, v: { kind: "추가"
     const b = await leaveBook(neoId, c);
     if (!b.hire_date) throw new FormError("입사일을 먼저 입력해 주세요.");
     await notOwn(me, neoId, c);
-    const lack = v.kind === "공제" ? lackOf(partsOf(b, kstTodayIso()), [{ date: v.from, q: v.q, cut: true }]) : 0;
+    const today = kstTodayIso(), cut: Use[] = [{ date: v.from, q: v.q, cut: true }], lack = v.kind === "공제" ? lackOf(partsOf(b, today), cut) : 0;
+    if (lack > 0 && !lackOf({ ...partsOf(b, today), lots: [...lotsOf(b, today), ...unknownOf(b, today).map(dueLot)] }, cut)) throw new FormError("공제일의 남은 연차가 입력되지 않았습니다. 남은 연차를 먼저 입력해 주세요.");
     if (lack > 0) throw new FormError(`남은 연차보다 ${daysText(lack)} 많이 공제할 수 없습니다.`);
     const { insertId } = await addLotIn(c, me, neoId, v.kind, { key: null, from: v.from, to: v.kind === "공제" ? v.from : v.to, q: v.q, reason: v.reason.trim() });
     await alsoDo(c, insertId);
