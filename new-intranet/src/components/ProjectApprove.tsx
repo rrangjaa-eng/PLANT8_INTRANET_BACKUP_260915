@@ -32,13 +32,13 @@ const sumsText = (s: RequestSums): string[] => [
  * full: 단추에 「팀장 승인」처럼 온전한 이름을 쓴다(완료보고서). 목록 칸에서는 칸 머리가 말해 주므로 짧게 쓴다
  * seen: 승인 단추가 보낼 「본 내용」 지문(repo/projects.projectSeen). proxy: 등록자가 요청할 수 없어 대신 요청하는 것
  */
-export function ProjectApprove({ p, a, seen, back, reasons, proxy, off, sums, poReasons, full }: {
+export function ProjectApprove({ p, a, seen, back, reasons, proxy, off, sums, poReasons, full, go }: {
   p: Shown & { po_number: string | null }; a: ProjectAction; seen: string; back: string; reasons: readonly string[]; proxy?: boolean; /** 지금 보낼 수 없음(팀장이 없는 팀의 승인요청) */ off?: boolean;
-  sums: RequestSums | null; poReasons: readonly string[]; full?: boolean;
+  sums: RequestSums | null; poReasons: readonly string[]; full?: boolean; /** 그 줄에서 다음에 할 일이라 강조한다(rules.projectNext) */ go?: boolean;
 }) {
   const label = PROJECT_ACTION_LABEL[a], name = (p.project_name ?? "").trim();
   const what = `「${name}」${josa(name, "을를")} `;
-  const text = full ? label : SHORT(a), look = `btn ${full ? "small" : "mini"} ${projectTone(a)}`;
+  const text = full ? label : SHORT(a), look = `btn ${full ? "small" : "mini"} ${go ? "go" : projectTone(a)}`;
   if (off) return <button className={look} type="button" title={label} disabled>{text}</button>;
   if (a === "manager" && sums?.lines === 0) return <Link className="btn mini" href={`/projects/${p.pro_num}/quotation`} title="견적 항목이 없습니다. 견적서를 먼저 입력해 주세요.">견적서</Link>;
   const info = a === "manager" && sums ? sumsText(sums) : [];

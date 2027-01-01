@@ -1143,7 +1143,7 @@
 | 2027-01-01 | 제안서 2~5차, 결정 | 예전 인트라넷 멈춤 경고는 공휴일·대체공휴일을 빼고 센다. 임시공휴일·선거일은 평일로 센다(2026-12-17 「공휴일 헛경고는 감수」를 바꿈) | src/lib/syncDump.ts |
 | 2027-01-01 | 제안서 2~5차, 결정 | 전환 전후에 사람이 할 일은 cutoverTodo.ts 한 곳에 두고 docs/cutover-day.md 맨 앞 표와 같게 한다. 전환 때 지워질 입력은 전환 전에 관리팀이 엑셀로 받는다(지우는 범위는 그대로). 전환 화면은 30초마다 스스로 다시 묻는다 | src/lib/cutoverTodo.ts, src/lib/wipeExport.ts, docs/cutover-day.md |
 | 2027-01-01 | 제안서 2~5차, 결정 | 전환 뒤 걷어낼 코드 목록은 부르는 관계로 시험이 지킨다 | docs/after-cutover-cleanup.md, tests/after-cutover-cleanup.test.ts |
-| 2027-01-01 | 제안서 2~5차, 결정 | 프로젝트를 등록하면 그 프로젝트의 견적서가 열린다. 수정하면 보던 목록(검색 조건·쪽)으로 돌아간다. 목록은 다음에 할 일 단추 하나를 강조한다 | src/lib/afterSave.ts, src/app/(app)/projects/actions.ts |
+| 2027-01-01 | 제안서 2~5차, 결정 | 프로젝트를 등록하면 그 프로젝트의 견적서가 열린다. 수정하면 보던 목록(검색 조건·쪽)으로 돌아간다. 목록은 다음에 할 일 단추 하나를 강조한다(견적 → 실행가·페이먼트 등록 → 내가 할 「요청」. 결재 중이면 올릴 페이먼트가 남은 줄만 실행가·페이먼트 등록) | src/lib/afterSave.ts, src/app/(app)/projects/actions.ts, src/lib/rules.ts projectNext |
 | 2027-01-01 | 제안서 2~5차, 결정 | 신규기능의 문서는 이름을 그대로 두고 「PDF」를 붙여 진짜 메뉴와 구분한다 | src/app/globals.css |
 | 2027-01-01 | 제안서 2~5차, 수정 | 답이 끊긴 저장은 폼의 저장이든 단추가 따로 가진 저장이든 한 곳(useSend)을 지난다. 줄 하나를 저장하다 거절돼도 그 줄의 틀린 칸에 표시한다 | src/components/ActionForm.tsx, src/components/RowToasts.tsx, tests/form-wiring.test.ts, tests/row-bad.test.ts |
 | 2027-01-01 | 4차 검토, 수정 | 「0」이 든 금액 칸을 누르면 0 을 통째로 고른다. 근원: 금액 칸은 0 이 미리 들어 있는데 누르면 커서가 0 앞에 서서, 그대로 적으면 금액이 10배가 됐다 | src/components/AmountInput.tsx, tests/amount-input.test.ts, press/press.js |

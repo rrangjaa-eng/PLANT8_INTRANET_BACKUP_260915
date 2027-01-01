@@ -219,6 +219,44 @@ const eventWin = size => as('staff1', size, async p => {
   await see(p.getByText(title).locator('visible=true').first(), '등록한 일정이 캘린더에 없습니다');
 });
 
+/* ⑦ 표 밖의 승인요청·반려 창도 떠 있는 창이고 화면 안에 다 보인다. 저장하지 않은 항목이 있으면 「요청」은 막힌 단추다 */
+async function floats(page, box, what) {
+  await box.locator('summary').click();
+  await page.waitForTimeout(500); // 올라오는 움직임
+  const at = await box.locator('form').evaluate(f => { const r = f.getBoundingClientRect(); return { pos: getComputedStyle(f).position, in: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight + 1 && r.right <= innerWidth + 1, seen: [r.left + 4, r.right - 4].every(x => f.contains(document.elementFromPoint(x, (r.top + r.bottom) / 2))) }; }); // seen: 메뉴 같은 것에 가리지 않았다
+  check(at.pos === 'fixed' && at.in && at.seen, `${what}: 화면 안에 다 보이는 떠 있는 창이 아닙니다(${JSON.stringify(at)})`);
+}
+async function windows(size) {
+  const name = `창 모양 ${size}`;
+  const pro = await as('staff1', size, async p => {
+    await L.newProject(p, project(name, { po: '' }));
+    const id = new URL(p.url()).pathname.split('/')[2];
+    await L.quote(p, id, LINES);
+    await L.execs(p, id, LINES);
+    const box = p.locator('.request-bar details.reject'), off = p.locator('.request-bar button:text-is("요청")');
+    for (const at of ['quotation', 'lines']) {
+      await L.go(p, `/projects/${id}/${at}`);
+      await floats(p, box, `${at} 화면의 「요청」`);
+    }
+    await box.locator('select').selectOption({ index: 1 });
+    const cell = p.locator('.lines-tbl tbody td.exe input').first(), old = await cell.inputValue();
+    await p.keyboard.press('Escape');
+    await cell.fill('1000'); await cell.press('Tab');
+    await see(off, '저장하지 않은 항목이 있는데 「요청」이 막힌 단추가 아닙니다');
+    check(await off.isDisabled() && !(await box.isVisible()), '저장하지 않은 항목이 있는데 「요청」이 눌립니다');
+    await cell.fill(old); await cell.press('Tab');
+    await see(box, '고치던 값을 되돌렸는데 「요청」이 돌아오지 않습니다');
+    check(!(await box.evaluate(d => d.open)) && await box.locator('select').evaluate(s => s.selectedIndex === 1), '돌아온 「요청」은 닫혀 있고 고른 사유가 남아 있어야 합니다');
+    await box.locator('summary').click();
+    await L.sub(p, box.locator('button[type=submit]'));
+    return id;
+  });
+  await as('lead1', size, async p => {
+    await L.go(p, `/projects/${pro}/preview`);
+    await floats(p, p.locator('.row-actions details.reject'), '완료보고서의 반려');
+  });
+}
+
 /* ⑤ 해가 바뀐 첫날 */
 const LAST = '지난해 끝나지 않은 행사';
 async function newYear(size) {
@@ -351,6 +389,7 @@ async function pool(jobs) {
     ...Object.keys(HIDDEN).flatMap(id => both(`④ ${id} 첫 화면과 메뉴`, s => menus(s, id))),
     ...both('⑥ 일정 창의 종료일', eventWin),
     ...both('⑦ 입력과 저장', keep),
+    ...both('⑧ 표 밖의 승인요청·반려 창', windows),
     ['⑤ 준비: 지난해의 끝나지 않은 건', () => as('staff1', 'PC', p => makePayment(p, LAST))],
   ]);
   await pool([['⑤ 준비: 연차 메뉴 열고 2027-01-01 로', async () => {

@@ -45,6 +45,13 @@ describe("좁은 PC의 입력 표", () => {
     const pc = (v: string) => { const n = /^var\((--[\w-]+)\)$/.exec(v)?.[1]; return px(n ? val(":root", n, PC) ?? v : v); };
     for (const r of rules.filter((x) => x.sel.some((s) => s.startsWith(".lines-tbl") || s === ".cols-lines")).flatMap((x) => x.decls)) if (r.p === "font-size" && r.v !== "inherit") expect(pc(r.v), r.v).toBeGreaterThanOrEqual(12);
   });
+  it("실행가 표의 대분류는 1200px 창(메뉴 펼침, 세로 막대를 뺀 표 상자 967px)과 옆으로 밀어 보는 상자에서 「PRODUCTION」이 낱말 가운데서 꺾이지 않는다", () => {
+    const cate = (ctx: string) => rules.filter((r) => r.sel.includes(".cols-lines .c-cate") && r.ctx === `@container list (${ctx})`).flatMap((r) => r.decls)[0].v;
+    const need = 77 + 28; // 글자(12px) + 화살표·칸 여백
+    const [, min, rate, less, max] = /^clamp\((\d+)px, (\d+)cqw - (\d+)px, (\d+)px\)$/.exec(cate("width > 0px"))!.map(Number);
+    expect(Math.min(Math.max(min, (967 * rate) / 100 - less), max)).toBeGreaterThanOrEqual(need);
+    expect(parseInt(cate("width < 940px"))).toBeGreaterThanOrEqual(need);
+  });
   it("실행가 표의 폭은 칸 이름(ListCols) 한 곳에서만 정한다: 적는 칸·td 에 최소 폭을 따로 두지 않는다", () => {
     expect(val(".lines-tbl input.cell.in", "min-width")).toBe("0");
     const own = rules.filter((r) => r.sel.some((s) => /^\.lines-tbl (input|select|td)/.test(s)) && r.decls.some((d) => d.p === "min-width" && d.v !== "0"));

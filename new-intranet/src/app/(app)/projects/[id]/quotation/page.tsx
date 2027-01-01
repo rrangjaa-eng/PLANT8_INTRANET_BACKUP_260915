@@ -10,7 +10,7 @@ import type { Member } from "@/lib/roles";
 import { projectFor } from "@/lib/guards";
 import { idOf, sp } from "@/lib/form";
 import { won } from "@/lib/money";
-import { lineEditable, lineStateOf, lineTotals, lockedProject, projectLocked } from "@/lib/rules";
+import { LINE_STATUS, lineEditable, lineStateOf, lineTotals, lockedProject, projectLocked } from "@/lib/rules";
 import { linePayments } from "@/lib/repo/payments";
 import { LINE_SORT, listLines } from "@/lib/repo/lines";
 import { requestInfo } from "@/lib/repo/returned";
@@ -103,13 +103,13 @@ async function quotationView(me: Member, id: number, q: Record<string, string>, 
           </SortHead>
           <tbody>
             {lines.map((l) => {
-              const pay = payOf.get(l.num) ?? null;
+              const pay = payOf.get(l.num) ?? null, state = lineStateOf(l, pay);
               return (
               <tr key={l.num}>
                 <td className="l" data-l="대분류">{l.cate1_name}</td><td className="l" data-l="소분류">{l.cate2_name}</td>
                 <td className="n" data-l="단가">{won(l.quo_price)}</td><td className="n few" data-l="수량">{won(l.quo_soo)}</td><td className="n few day" data-l="일">{won(l.quo_day)}</td>
                 <td className="n" data-l="견적가">{won(l.quo_expect)}</td><td className="wrap" data-l="비고">{l.remark_text}</td><td className="m-full" data-l="상태">
-                  {lineStateOf(l, pay)}
+                  {state === LINE_STATUS.registered ? "페이먼트 미등록" : state /* 저장된 값 「페이먼트등록」은 등록이 끝난 것으로 읽힌다 */}
                   {/* 고치는 화면은 실행가·페이먼트 등록 하나다. 고칠 수 있는 항목만 그 화면의 그 항목으로 바로 간다 */}
                   {lineEditable(l, p, pay) && <> <a className="btn mini keep" href={lineHref(p.pro_num, l.num)} aria-label={`${l.cate2_name ?? "항목"} 수정하러 가기`}>수정</a></>}
                 </td>

@@ -430,9 +430,10 @@ html[data-other]::before { content: "로그인한 직원이 바뀌어 화면을 
 .flash.msg { background: var(--ok-soft); color: var(--ok-text); border-left: 4px solid var(--ok-line); }
 .flash.error { background: var(--bad-soft); color: var(--bad-text); }
 /* 화면 위 완료 안내(DoneNote): 시간이 지나면 글과 색만 거두고 자리는 남긴다(아래 표가 밀리지 않게) */
-.done-note { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; transition: opacity .3s, visibility .3s; }
+.done-note { display: flex; align-items: center; gap: 8px; transition: opacity .3s, visibility .3s; }
 .done-note > span { min-width: 0; }
 .done-note > :not(span) { flex: none; } /* 줄어드는 것은 글뿐: 휴대폰에서 「되돌리기」 글자가 한 자씩 세로로 꺾였다 */
+.done-note > .row-toast-x { margin-left: auto; } /* 이어서 할 일 단추는 글 바로 옆, × 만 오른쪽 끝 */
 .done-note.past { opacity: 0; visibility: hidden; }
 /* 저장하면 보던 자리를 지키므로(FormKeeper) 내려가 있어도 결과와 단추가 보인다. 긴 글이 화면을 덮지 않게 높이를 묶는다 */
 .flash-stick { position: sticky; top: 0; z-index: var(--z-stick); max-height: 40vh; overflow: auto; }
@@ -489,9 +490,8 @@ html { scroll-padding-top: calc(var(--stick-h, 0px) * var(--big, 1)); }
 .login .help { margin: 14px 0 0; text-align: center; font-size: var(--f-lead); line-height: var(--l20); color: var(--muted); word-break: keep-all; }
 
 details.reject { display: inline-block; }
-details.reject[open] { display: block; }
-details.reject summary { list-style: none; cursor: pointer; }
-details.reject form { display: flex; gap: 4px; margin-top: 4px; }
+details.reject > summary { list-style: none; cursor: pointer; }
+details.reject > summary::-webkit-details-marker { display: none; }
 
 @media print {
   .nav, .topbar, .noprint { display: none !important; }
@@ -721,18 +721,16 @@ td.step { position: relative; white-space: nowrap; }
   td.step .row-actions.tight { --act-h: var(--l26); --act-pad: 8px; --act-gap: 5px; display: inline-flex; flex-wrap: nowrap; gap: var(--act-gap); margin: 0; }
   td.step .row-actions.tight :is(.btn.approve, .reject > summary.btn) { min-width: 0; padding: 0 var(--act-pad); line-height: var(--act-h); }
   :is(td.step, .step-set) > :not(.chip.no, .turn) + .row-actions.tight { margin-left: var(--step-gap, 4px); } /* 숨는 「대기」 뒤에는 띄우지 않는다 */
-  td details.reject summary::-webkit-details-marker { display: none; }
 }
-/* 반려 사유 칸: 좁은 칸을 밀어내지 않고 단추 아래에 작은 창으로 뜬다.
+/* 반려 사유·승인요청 창(RejectBox): 좁은 칸을 밀어내지 않고 단추 아래에 작은 창으로 뜬다.
    화면 기준(fixed)으로 띄워 표 틀의 넘침 자르기에 잘리지 않는다. 자리(--pop-top·--pop-left)는 FloatDetails 가 단추 위치로 정한다.
-   칸 이름(step·m-step·step-now)으로 고르지 않는다: 새 칸에 단추를 두면 창이 칸 안에 펼쳐져 표가 옆으로 밀렸다 */
-td details.reject[open] { display: inline-block; }
-td details.reject[open] > form { position: fixed; top: var(--pop-top, 0); left: var(--pop-left, 0); z-index: var(--z-pop); width: 260px; margin: 0; padding: 14px; gap: 10px; background: var(--surface); border-radius: var(--r-pop); box-shadow: var(--sh-pop); flex-direction: column; text-align: left; white-space: normal; animation: pop .2s var(--ease); }
+   놓인 자리(td, 칸 이름, .m-page)로 고르지 않는다: 새 자리에 단추를 두면 창이 그 자리에 펼쳐져 표를 밀거나 한 줄로 퍼졌다. 휴대폰 모양(아래에서 올라오는 창)은 760px 묶음에 */
+details.reject[open] > form { display: flex; position: fixed; top: var(--pop-top, 0); left: var(--pop-left, 0); z-index: var(--z-pop); width: 260px; margin: 0; padding: 14px; gap: 10px; background: var(--surface); border-radius: var(--r-pop); box-shadow: var(--sh-pop); flex-direction: column; text-align: left; white-space: normal; animation: pop .2s var(--ease); }
 /* 크기는 바꾸지 않는다: FloatDetails 가 창 폭으로 확대율을 잰다 */
 @keyframes pop { from { opacity: 0; transform: translateY(-6px); } }
 @keyframes sheet { from { transform: translateY(100%); } }
 @keyframes veil { from { opacity: 0; } }
-td details.reject[open] > form label { display: flex; flex-direction: column; gap: 2px; font-size: var(--f-body); }
+details.reject[open] > form label { display: flex; flex-direction: column; gap: 2px; font-size: var(--f-body); }
 td:is(.name, .ev, .co) a:not(.btn) { color: inherit; font-weight: 500; } /* 이름은 표에서 가장 많은 링크라 글자색으로 두고, 올리면 강조색 */
 @media screen { td:is(.name, .ev, .co) a:not(.btn) { font-weight: 650; } } /* 화면만: 종이에서 굵으면 줄이 더 접혀 쪽이 늘어난다 */
 td:is(.name, .ev, .co) a:not(.btn):hover { color: var(--act); }
@@ -1190,13 +1188,15 @@ td.n.plus { color: var(--ok-text); }
 /* 결재할 것이 없을 때(균형-17): 작은 상자 왼쪽 위 대신 가운데 문장 + 주 버튼 */
 .inbox-empty { display: flex; flex-direction: column; gap: 14px; align-items: center; text-align: center; padding: 56px 16px; }
 .inbox-empty p { margin: 0; font-size: var(--f-mbtn); }
+@media screen and (max-width: 900px) { .inbox-jump .m-only { display: inline; } .inbox-jump .pc-only { display: none; } } /* 좁은 PC 도 휴대폰의 짧은 이름 */
 /* 결재 대기의 표 머리(균형-17): 프로젝트 표만 「클라이언트/담당자」 두 줄이라 두 표 머리 높이가 달랐다. 같은 높이로 */
 @media screen and (min-width: 761px) {
   .main > .box:has(> .inbox:not(.cal)) { background: none; box-shadow: none; padding: 2px 0; }
   .inbox section { padding: 15px 16px 10px; border-radius: var(--r-pop); background: var(--surface); box-shadow: var(--sh-box); }
   .inbox thead th { height: 32px; }
   /* 다른 목록처럼 이름은 왼쪽, 바로가기 단추와 건수는 오른쪽 끝에: 모두 왼쪽에 두면 오른쪽이 비어 보인다 */
-  .inbox-jump { flex: 1; justify-content: flex-end; }
+  .inbox-jump { flex: 1 0 auto; max-width: 100%; justify-content: flex-end; } /* 제목 옆에 다 들지 않으면 하나만 떨어지지 않고 묶음째 제목 아래 한 줄로 */
+  .inbox-jump .btn { padding-inline: 10px; }
   .inbox h2 { display: flex; align-items: center; gap: 8px; }
 }
 
@@ -1321,10 +1321,10 @@ td.n.plus { color: var(--ok-text); }
   .m-page form.filters label.wide, .m-page form.filters label.inline { grid-column: 1 / -1; }
 
   /* 반려 사유: 화면 아래에서 올라오는 창. 어두운 바깥을 누르면 닫힌다 */
-  .m-page details.reject[open] > summary::before { content: ""; position: fixed; inset: 0; z-index: var(--z-over); background: var(--veil); cursor: default; animation: veil .25s; }
-  .m-page details.reject[open] > form { position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: var(--z-over2); width: auto; margin: 0; padding: 20px 18px calc(24px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; animation: sheet .32s var(--ease); background: var(--surface); border: 0; border-radius: var(--r3) var(--r3) 0 0; box-shadow: var(--sh-sheet); text-align: left; white-space: normal; }
-  .m-page details.reject[open] > form label { display: flex; flex-direction: column; gap: 4px; font-size: var(--f-lead); }
-  .m-page details.reject > form select, .m-page details.reject > form input { width: 100%; }
+  details.reject[open] > summary::before { content: ""; position: fixed; inset: 0; z-index: var(--z-over); background: var(--veil); cursor: default; animation: veil .25s; }
+  details.reject[open] > form { position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: var(--z-over2); width: auto; margin: 0; padding: 20px 18px calc(24px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; animation: sheet .32s var(--ease); background: var(--surface); border: 0; border-radius: var(--r3) var(--r3) 0 0; box-shadow: var(--sh-sheet); text-align: left; white-space: normal; }
+  details.reject[open] > form label { display: flex; flex-direction: column; gap: 4px; font-size: var(--f-lead); }
+  details.reject > form select, details.reject > form input { width: 100%; }
 
   /* ── 표를 카드 목록으로: .tbl-wrap.m-cards(목록)와 table.m-lines(문서 안의 줄 표) ── */
   .m-cards { overflow: visible; background: none; }
@@ -1390,9 +1390,12 @@ td.n.plus { color: var(--ok-text); }
   :is(.m-cards, .m-lines) :is(tbody, tfoot) tr > td.m-note { grid-column: 1 / -1; color: var(--muted); font-size: var(--f-body); }
   .m-lines :is(tbody, tfoot) tr > td[data-l] { grid-column: span 4; }
   .m-lines :is(tbody, tfoot) tr > td.n, .m-cards td.n { font-variant-numeric: tabular-nums; }
-  /* 프로젝트 금액(ProjectFigureCells): 합계 상자·목록 카드·결재 대기 카드가 같은 배치. 앞 세 칸은 셋씩, 뒤 두 칸은 둘씩 → 빈 자리 없음 (균형-28) */
+  /* 프로젝트 금액(ProjectFigureCells): 한 카드 안에서 위아래 세로줄이 맞고 빈 자리가 없다(균형-28). 합계 상자는 셋씩, 「팀」이 계산서와 한 줄을 나누는 목록 카드와 결재 대기 카드는 둘씩 */
   .m-cards tr > td.m-fig3 { grid-column: span 4; }
   .m-cards tr > td.m-fig2 { grid-column: span 6; }
+  .m-cards tr > td[data-l="팀"] ~ td.m-fig3 { grid-column: span 6; }
+  .m-cards tr.total > td.m-fig2 { grid-column: span 4; }
+  .m-cards tr.total > td.m-fig2 + td.m-fig2 { grid-column: span 8; }
   /* 결재 단계 칸: 한 줄에 나란히(지급요청 3칸, 프로젝트 4칸), 단추는 칸 폭에 맞춰 크게 */
   .m-cards tbody tr > td.m-step { order: 1; grid-column: span 4; padding-top: 8px; border-top: 1px solid var(--line); white-space: normal; }
   .m-projects tbody tr > td.m-step { grid-column: span 3; }
@@ -1401,7 +1404,7 @@ td.n.plus { color: var(--ok-text); }
   .m-projects tbody tr > td.m-step.m-first { grid-column: 1 / span 3; }
   .m-cards td.m-step .row-actions.tight { flex-direction: column; flex-wrap: nowrap; gap: 10px; margin-top: 4px; align-items: stretch; }
   .m-cards td.m-step:not([data-l]) > .row-actions.tight:first-child { margin-top: 0; } /* 이름표가 없는 칸의 단추는 옆 칸 단추와 윗줄을 맞춘다 */
-  .m-cards td.m-step form, .m-cards td.m-step details.reject, .m-cards td.m-step details.reject[open] { display: block; }
+  .m-cards td.m-step :is(form:not(details > form), details.reject) { display: block; }
   .m-cards td.m-step .btn { width: 100%; padding: 8px 4px; }
   .m-cards td.m-step .sub { display: block; margin: 0; }
   .m-cards td .sub.reg { display: block; margin: 0; } /* 카드의 반 칸에는 사용일과 등록일이 한 줄에 들지 않는다 */
@@ -1606,11 +1609,11 @@ html { scroll-padding-bottom: calc((var(--dock-h, 0px) + var(--toast-h, 0px)) * 
 @media screen and (max-width: 760px) { .lines-tbl tbody tr:has(> .row-actions > [data-unsaved]) { box-shadow: inset 3px 0 var(--accent), var(--sh-box); } .lines-tbl tr:has(> .row-actions > [data-unsaved]) > td:first-child { box-shadow: none; } }
 .lines-bar > .seat { visibility: hidden; } /* 저장할 것이 있고 이 자리가 화면 밖이면 단추는 화면 아래 자리(.dock-save)에 있다. 자리는 남긴다: 없애면 옆 단추가 움직인다 */
 .dock-save > .btn { min-width: 9.5em; box-shadow: var(--sh-pop); }
-.request-bar { border: 0; margin: 0; padding: 0; gap: 8px; }
+.request-bar { gap: 8px; }
 .lines-bar > .btn.primary.bulk-save { min-width: 9.5em; } /* 「일괄 저장 100건」이 들어가는 폭: 건수가 붙어도 옆 단추가 움직이지 않는다 */
 @media screen and (max-width: 760px) { .main .lines-bar > .btn.primary.bulk-save { min-width: 127px; } .dock-save > .btn { width: 100%; }
   .lines-tbl .row-save:has(.m-only) { flex-direction: column; gap: 3px; padding-inline: 2px; line-height: 1; flex: 0 0 90px; } .lines-tbl .new-row > td.row-actions { grid-column: 1 / -1; } .row-save > .m-only { font-size: var(--f-sub); } /* 「수정 / (팀장 승인 해제)」 두 줄 */
-  .request-bar details.reject form { flex-wrap: wrap; } .request-bar details.reject form :is(.reject-what, label, label > input, label > select) { width: 100%; } }
+}
 
 
 /* ───── 실사용에서 나온 불편 고침 ───── */
@@ -2359,7 +2362,7 @@ details.turn > summary::-webkit-details-marker { display: none; }
 details.turn[open] > summary { font-weight: 600; }
 /* PC 표에서는 칸을 넓히지 않게 반려 사유 창처럼 화면 기준으로 띄운다(자리는 FloatDetails) */
 @media screen and (min-width: 761px) {
-  td details.turn[open] > .sub { position: fixed; top: var(--pop-top, 0); left: var(--pop-left, 0); z-index: var(--z-pop); padding: 6px 10px; background: var(--surface); border-radius: var(--r); box-shadow: var(--sh-pop); white-space: nowrap; animation: pop .2s var(--ease); }
+  details.turn[open] > .sub { position: fixed; top: var(--pop-top, 0); left: var(--pop-left, 0); z-index: var(--z-pop); padding: 6px 10px; background: var(--surface); border-radius: var(--r); box-shadow: var(--sh-pop); white-space: nowrap; animation: pop .2s var(--ease); }
 }
 /* 휴대폰: 누르는 자리를 손가락 크기로. 「대기」는 옆 칸 글자와 줄이 어긋나지 않게 글자 둘레의 눌리는 자리만 넓힌다 */
 @media screen and (max-width: 760px) {
@@ -2369,7 +2372,7 @@ details.turn[open] > summary { font-weight: 600; }
 }
 /* 결재란 아래 결재 단추: 표에 붙지 않게 띄우고, 날짜 칸과 단추의 글자 줄을 맞춘다 */
 table.sign + .row-actions { margin-top: 8px; }
-table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-items: baseline; } /* 단추는 안쪽 묶음에 있다: 반려 칸을 펼쳐도 옆 단추와 글자 줄이 맞는다 */
+table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-items: baseline; } /* 단추는 안쪽 묶음에 있다: 펼치는 단추도 옆 단추와 글자 줄이 맞는다 */
 .reject-what { margin: 0 0 6px; font-weight: 700; }
 .sub.due-moved { display: block; color: var(--bad-text); font-size: var(--f-body); }
 .copy-state { margin-left: 6px; color: var(--muted); }
@@ -2399,7 +2402,7 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-projects .c-client { width: calc(80px + var(--grow) * .1); }
   .cols-projects .c-date { width: 88px; }
   .cols-projects .c-team { width: 60px; }
-  .cols-projects .c-amt { width: calc(97px + var(--grow) * .02); }
+  .cols-projects :is(.c-bill, .c-amt) { width: calc(97px + var(--grow) * .02); }
   .cols-projects .c-rate { width: 60px; }
   .cols-projects .c-now { width: 68px; }
   .cols-projects .c-go { width: 140px; }
@@ -2527,7 +2530,7 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
 @container list (width > 0px) {
   .cols-lines { table-layout: fixed; min-width: 940px; font-size: var(--f-sub); }
   .cols-lines .c-pick { width: 46px; }
-  .cols-lines .c-cate { width: 92px; }
+  .cols-lines .c-cate { width: clamp(92px, 50cqw - 378px, 112px); } /* 1200px 창(윈도우 세로 막대를 빼면 상자 967px)부터 「PRODUCTION」, 1280px 창부터 「MANAGEMENT」가 꺾이지 않는다(글자 77·84px + 칸 여백·화살표 28px) */
   .cols-lines .c-cate2 { width: 82px; }
   .cols-lines .c-price { width: 86px; } /* 적는 칸에 「123,456,789」가 든다 */
   .cols-lines .c-few { width: 44px; } /* 「1,600」 */
@@ -2538,6 +2541,11 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-lines .c-co { width: 90px; }
   .cols-lines .c-acts { width: 74px; }
   .cols-lines .c-pay { width: 84px; }
+}
+/* 어차피 옆으로 밀어 보는 상자(최소 폭 940px 보다 좁다)에서는 늘린 만큼 더 밀면 되므로 「PRODUCTION」이 꺾이지 않게 둔다 */
+@container list (width < 940px) {
+  .cols-lines { min-width: 953px; }
+  .cols-lines .c-cate { width: 105px; }
 }
 @container list (min-width: 1100px) {
   .cols-lines { font-size: var(--f-body); }
@@ -2560,7 +2568,7 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   .cols-projects .c-no { width: 41px; }
   .cols-projects .c-date { width: 84px; }
   .cols-projects .c-team { width: 56px; }
-  .cols-projects .c-amt { width: 96px; }
+  .cols-projects :is(.c-bill, .c-amt) { width: 96px; }
   .cols-projects .c-rate { width: 56px; }
 }
 /* 페이먼트: 보는 사람이 결재하는 칸(.c-own)은 승인·반려가 나란히 드는 폭. 아래에서 단추를 위아래로 쌓는 상자보다 넓을 때만 */
@@ -2631,13 +2639,17 @@ table.sign + .row-actions, table.sign + .row-actions > .row-actions { align-item
   :is(.cols-projects, .cols-payments, .cols-cards, .cols-carry, .cols-partners, .cols-ledger) :is(td, th):not(.n) { padding-left: 1px; padding-right: 1px; }
   .cols-projects :is(td, th).n { padding-right: 2px; }
   .cols-projects td.n { letter-spacing: -.4px; } /* 백억대 금액까지 들어가게 */
-  .cols-projects .c-client { width: 62px; }
-  .cols-projects .c-date { width: 71px; }
+  /* 933px 에서 넓어지는 만큼(973px 까지)을 금액 셋·클라이언트·행사일·결재 차례가 나눠 받는다: 여섯 글자 클라이언트가 한 줄에 들고 칸 사이가 붙어 보이지 않는다. 행사명은 줄지 않는다.
+     계산서는 왼쪽(팀)이 넉넉히 비어 늘리지 않는다 */
+  .cols-projects .c-client { width: clamp(62px, 21cqw - 133.9px, 70px); }
+  .cols-projects .c-date { width: clamp(71px, 11cqw - 31.6px, 75px); }
   .cols-projects .c-team { width: 42px; }
-  .cols-projects .c-amt { width: clamp(88px, 25cqw - 145.25px, 96px); } /* 네 칸이라 넓어진 만큼을 1/4씩: 행사명 칸이 줄지 않는다 */
+  .cols-projects .c-bill { width: 88px; }
+  .cols-projects .c-amt { width: clamp(88px, 15cqw - 52px, 94px); }
   .cols-projects .c-rate { width: 62px; }
-  .cols-projects .c-now { width: 57px; }
+  .cols-projects .c-now { width: clamp(57px, 21cqw - 138.9px, 65px); }
   .cols-projects .c-go { width: 132px; }
+  .cols-projects .c-del { width: 26px; }
   .cols-payments { --co-w: 130px; }
   .cols-payments .c-co { width: 130px; }
   .cols-payments .c-date { width: 71px; }
