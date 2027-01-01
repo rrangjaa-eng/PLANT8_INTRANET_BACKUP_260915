@@ -18,11 +18,11 @@ import { CUT_MANUAL, RESERVE_CLOSED, RESERVE_MAX } from "@/lib/reserveRules";
 import { askSame, insertBillIn, isManualReserve } from "@/lib/repo/reserve";
 import { audit } from "@/lib/audit";
 import { allSubteamsOf } from "@/lib/settingsRules";
-import { canEditProject, isProjectReject, lockedProject, noLeaderText, projectDeleteBlock, projectReturned, projectStateReason, projectWaits, stuckNoLeader, type ProjectAction, type ProjectRejectAction } from "@/lib/rules";
+import { canEditProject, isProjectReject, lockedProject, noLeaderText, projectDeleteBlock, projectLocked, projectReturned, projectStateReason, projectWaits, stuckNoLeader, type ProjectAction, type ProjectRejectAction } from "@/lib/rules";
 import { activeSubteams, leaderIdForSubteam } from "@/lib/repo/members";
 import { TEAM_GONE } from "@/lib/repo/teamGate";
 import {
-  approvalLog, childCounts, copyProject, deleteProject, eventTimesOf, insertProject, NOT_SEEN, OTHER_REJECTED, projectReasonName, PROJECT_VER, projectRejectedText, rejectedByMe, REOPEN_NOTE, rejectProject, setProjectFlag, updateProject, writerGone,
+  approvalLog, cancelProjectRequest, childCounts, copyProject, deleteProject, eventTimesOf, insertProject, NOT_SEEN, OTHER_REJECTED, projectReasonName, PROJECT_VER, projectRejectedText, rejectedByMe, REOPEN_NOTE, rejectProject, REQUEST_OFF_NOTE, setProjectFlag, updateProject, writerGone,
   type InvoiceItem, type Project, type ProjectInput,
 } from "@/lib/repo/projects";
 import { memberNames } from "@/lib/repo/eventExtra";
@@ -256,7 +256,7 @@ export async function saveProject(fd: FormData) {
       let uncarry = false;
       let title = ""; // 저장한 뒤의 이름: 안내와 변경 기록 제목이 옛 이름이 되지 않게
       // 이월 지우기·변경 기록은 저장과 같은 트랜잭션에서, 저장한 바로 그 모습으로 남긴다(동시-16: 예전엔 트랜잭션 밖에서 다시 읽었다)
-      const { reopened } = await updateProject(cur.pro_num, str(fd, "_ver", 40), v, invoices, me, async (c, r) => {
+      const { reopened, requestOff } = await updateProject(cur.pro_num, str(fd, "_ver", 40), v, invoices, me, async (c, r) => {
         title = r.after?.project_name ?? "";
         // 이월은 프로젝트를 잠근 뒤에 읽는다(이월 확정도 같은 행을 먼저 잠근다, repo/carry.withCarry). 예전엔 잠그기 전에 읽어 그사이 확정된 이월이 남았다
         carry = await getCarry(cur.pro_num, c);
@@ -270,7 +270,7 @@ export async function saveProject(fd: FormData) {
           await audit(me, { kind: "project", action: "수정", num: cur.pro_num, pro: cur.pro_num, title, before: carryLog(carry), after: carryLog(undefined), note: `행사 시작일이 ${eventYear}년으로 바뀌어 이월(${carry?.to_year}년)을 해제함` }, c);
         if (cuts.length && r.after) await addCuts(me, fd, cuts, r.after, c as PoolConnection);
       }, cuts.length ? { lock: menuLock("reserve"), gate: async (c) => { if (!(await menuOpenIn("reserve", c))) throw new FormError(RESERVE_CLOSED); } } : undefined);
-      const note = (cuts.length ? ` 리저브 ${cuts.reduce((s, x) => s + x.amount, 0).toLocaleString("ko-KR")}원을 「리저브」에 등록했습니다.` : "") + (reopened ? REOPEN_NOTE : "");
+      const note = (cuts.length ? ` 리저브 ${cuts.reduce((s, x) => s + x.amount, 0).toLocaleString("ko-KR")}원을 「리저브」에 등록했습니다.` : "") + (reopened ? REOPEN_NOTE : requestOff ? REQUEST_OFF_NOTE : "");
       if (carry?.to_year && uncarry) {
         redirect(withMsg(list, `프로젝트를 수정했습니다. 행사일이 ${eventYear}년으로 바뀌어 이월 표시는 해제했습니다. (${title})${note}`));
       }
@@ -302,6 +302,13 @@ const STEP: Record<Exclude<ProjectAction, ProjectRejectAction>, "manager" | "lea
 const already = (p: Project & { last_action?: string | null }, a: ProjectAction) =>
   a === "manager" ? yes(p.confirm_manager) : a === "leader" ? yes(p.confirm_kuckjang) : a === "admin" ? yes(p.confirm_admin) : a === "ceo" ? yes(p.confirm_ceo) : projectReturned(p);
 
+/** 승인요청 취소를 못 했을 때의 안내(페이먼트 refusal 과 같은 말) */
+const cancelRefusal = (p: Project & { last_action?: string | null }): { text: string; done: boolean } =>
+  yes(p.confirm_kuckjang) || projectLocked(p) ? { text: "이미 승인되어 요청을 취소할 수 없습니다. 수정할 것이 있으면 결재자에게 반려를 요청해 주세요.", done: false }
+    : yes(p.confirm_manager) ? { text: "승인요청은 담당자만 취소할 수 있습니다.", done: false }
+      : p.last_action === "requestCancel" ? { text: "이미 승인요청이 취소된 프로젝트입니다.", done: true } : { text: projectStateReason(p), done: false };
+
+/** 프로젝트 결재 단추 모두(승인요청·승인·반려·승인 취소)와 「요청 취소」(action=requestCancel) */
 export async function projectApprove(fd: FormData) {
   return run(fd, async () => {
     const me = await requireUser();
@@ -311,6 +318,11 @@ export async function projectApprove(fd: FormData) {
     const p = await projectFor(me, proNum);
     let name = `(${p.project_name ?? ""})`;
     const seen = (x: Project) => void (name = `(${x.project_name ?? ""})`); // 잠근 뒤의 이름
+    if (str(fd, "action") === "requestCancel") {
+      if (await cancelProjectRequest(proNum, me, str(fd, ROUND_FIELD, 20), seen)) return redirect(withMsg(back, `승인요청을 취소했습니다. 수정한 뒤 다시 승인요청해 주세요. ${name}`));
+      const no = cancelRefusal({ ...(await projectFor(me, proNum)), last_action: (await approvalLog("project", proNum)).at(-1)?.action });
+      return redirect(withMsg(back, `${no.text} ${name}`, no.done ? "msg" : "error"));
+    }
     // 할 수 있는 승인인지(차례·지금 팀장·행사일·팀장 없음)는 저장하는 함수가 프로젝트를 잠그고 본다. 못 했으면 지금 상태를 그대로 알린다
     let ok: boolean, reason = "";
     if (isProjectReject(action)) {

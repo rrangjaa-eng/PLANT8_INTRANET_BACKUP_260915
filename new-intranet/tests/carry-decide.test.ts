@@ -23,7 +23,7 @@ import { dbUp } from "./dbUp";
 import { newOnceToken as newToken } from "@/lib/onceToken";
 import { exec, one, pool, rows, tx, type Db } from "@/lib/db";
 import type { Member } from "@/lib/roles";
-import { carrySeen } from "@/lib/carryRules";
+import { carryNext, carrySeen } from "@/lib/carryRules";
 import { getCarry, listCarry, setCarry } from "@/lib/repo/carry";
 import { getLedger, ledgerSig, saveLedger } from "@/lib/repo/ledger";
 import { carryDecide } from "@/app/(app)/projects/carryActions";
@@ -98,6 +98,20 @@ describe("이월 결정: 낡은 화면이 남의 결정을 덮지 않는다 (로
     expect((await press(second, "unkeep", 2026, await see())).msg).toContain("미확인으로 되돌렸습니다");
     expect((await press(second, "carry", 2026, await see())).msg).toContain("2027년으로 이월했습니다");
     expect((await press(second, "undo", 2027, await see())).msg).toContain("이월을 되돌렸습니다");
+  });
+
+  it("이월한 프로젝트를 다음 해로 다시 이월한다: 단추의 해(carryNext)와 서버가 넘기는 해가 같고, 되돌리면 한 해씩 돌아온다(F-07)", async (ctx) => {
+    if (!up) return ctx.skip();
+    const at = async () => (await getCarry(pro))?.to_year ?? null;
+    for (const [from, next] of [[2026, 2027], [2027, 2028], [2028, 2029]] as const) {
+      expect(carryNext(await at(), 2026)).toBe(next);
+      expect([(await press(first, "carry", from, await see())).error, await at()]).toEqual(["", next]);
+    }
+    for (const [from, left] of [[2029, 2028], [2028, 2027], [2027, null]] as const) {
+      await press(first, "undo", from, await see());
+      expect(await at()).toBe(left);
+    }
+    expect([carryNext(null, 2025), carryNext(null, null)]).toEqual([null, null]);
   });
 
   it("먼저 이월한 것을 옛 화면의 「이월 안 함」이 덮지 않는다", async (ctx) => {

@@ -3,6 +3,7 @@ import { exec, nowKst, one, rows, snapshot, tx, type Db, pool } from "../db";
 import { canSeeProject, commonValue, isAdminTeam, isCeo, isMgmt, nameKey, sameId, teamName, teamOfSubteam, type Member } from "../roles";
 import { RESERVE_PROJECT_REFS, reserveUsedSql } from "../reserveRules";
 import { linePayableSql, AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, lineCompanySql, isCardLine, lineStatusSql, lockedProject, lineSumSql, isRejectAction, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, noLeaderText, projectActions, LINE_STATUS, PAYMENT_ACTION_LABEL, PROJECT_REJECT_LABEL, projectLocked, projectNotYetSql, projectRequestedSql, projectRequestWait, projectRequestWaitFor, projectWaitsSql, PROJECT_REJECT_ACTIONS, type PaymentAction, type ProjectChildren, type ProjectRejectAction } from "../rules";
+import { canCancelProjectRequest, payTodoSql } from "../canDo";
 import { activeSql, deptIsSql, deptSql, idIsSql, leaderIdSql, memberSeesProjectSql, roleTeamSql, sameIdSql, seeProjectWhere, subteamIsSql, teamNameSql } from "../roleSql";
 import { composeName, LIST_CODE_SQL, listCode, nextCode, splitCode, yearPrefix } from "../projectCode";
 import { getSettings } from "../settings";
@@ -173,9 +174,9 @@ function where(f: ProjectFilter, m: Member, alias = "") {
 }
 
 /** carry_year: 이월된 해(이월되지 않았으면 null) */
-export type ProjectRow = Project & { /** 이 프로젝트에 쓴 리저브(전환 전에는 0) */ reserve_used: number; expect_total: number; execute_total: number; carry_year: number | null; /** 등록자가 승인요청할 수 없게 됨(0/1) */ writer_gone: number; /** 회계 원장 대조표에 적힌 건수 */ ledger_n: number; /** 견적 줄 수 (삭제 확인 창에 보여 준다) */ line_n: number; /** 페이먼트로 올릴 항목이 남았나(0/1) */ payable: number;
+export type ProjectRow = Project & { /** 이 프로젝트에 쓴 리저브(전환 전에는 0) */ reserve_used: number; expect_total: number; execute_total: number; carry_year: number | null; /** 등록자가 승인요청할 수 없게 됨(0/1) */ writer_gone: number; /** 회계 원장 대조표에 적힌 건수 */ ledger_n: number; /** 견적 줄 수 (삭제 확인 창에 보여 준다) */ line_n: number; /** 페이먼트로 올릴 항목이 남았나(0/1) */ payable: number; /** 아직 올리지 않은 항목 수(canDo.payTodo: 실행가 0인 것은 빼고) */ todo_n: number;
   /** 페이먼트·법인카드 사용 건수, 리저브 장부 기록 수 (삭제 단추를 서버와 같은 규칙으로 보이게) */ pay_n: number; card_n: number; reserve_n: number;
-  /** 결재 기록의 마지막 동작·사유·한 사람 (반려되어 돌아온 까닭을 보일 때) */ last_action: string | null; last_reason: string | null; last_actor: string | null; /** 마지막 승인요청의 PO 없음 사유 */ po_reason: string | null;
+  /** 결재 기록의 마지막 동작·사유·한 사람 (반려되어 돌아온 까닭을 보일 때) */ last_action: string | null; last_reason: string | null; last_actor: string | null; last_actor_id: string | null; /** 마지막 승인요청의 PO 없음 사유 */ po_reason: string | null;
   /** 마지막으로 승인요청한 때. 기록이 없는 옛 건은 null */ requested_at: string | null;
   /** 승인요청 차례 (lib/round.ts) */ round: number };
 
@@ -240,8 +241,9 @@ export async function listProjects(f: ProjectFilter, m: Member, offset: number, 
     `SELECT p.*, COALESCE(s.expect_total, 0) AS expect_total, COALESCE(s.execute_total, 0) AS execute_total, c.to_year AS carry_year,
        ${WRITER_GONE} AS writer_gone, (SELECT COUNT(*) FROM app_ledger g WHERE g.pro_num = p.pro_num) AS ledger_n, COALESCE(s.line_n, 0) AS line_n,
        EXISTS (SELECT 1 FROM QUOTATION_LINE ql WHERE ql.pro_num = p.pro_num AND ${linePayableSql("ql.")}) AS payable,
+       (SELECT COUNT(*) FROM QUOTATION_LINE qt WHERE qt.pro_num = p.pro_num AND ${payTodoSql("qt.")}) AS todo_n,
        COALESCE(pq.n, 0) AS pay_n, COALESCE(cu.n, 0) AS card_n, ${reserveRefSql("p")} AS reserve_n, ${reserveUsedSql("p.")} AS reserve_used,
-       ${lastLog("p.", "action")} AS last_action, ${lastLog("p.", "reason")} AS last_reason, ${lastLog("p.", "actor_name")} AS last_actor, ${PROJECT_REQUESTED_SQL} AS requested_at, ${PO_REASON_SQL} AS po_reason, ${roundSql("project", "p.pro_num")} AS round
+       ${lastLog("p.", "action")} AS last_action, ${lastLog("p.", "reason")} AS last_reason, ${lastLog("p.", "actor_name")} AS last_actor, ${lastLog("p.", "actor_id")} AS last_actor_id, ${PROJECT_REQUESTED_SQL} AS requested_at, ${PO_REASON_SQL} AS po_reason, ${roundSql("project", "p.pro_num")} AS round
      FROM fone_project p
      LEFT JOIN (SELECT pro_num, ${lineSumSql("quo_expect")} expect_total, ${lineSumSql("quo_execute")} execute_total, COUNT(*) line_n
                 FROM QUOTATION_LINE GROUP BY pro_num) s ON s.pro_num = p.pro_num
@@ -507,7 +509,7 @@ export async function updateProject(
   alsoDo?: (c: Db, r: { before: Project; after: Project | undefined }) => Promise<void>,
   /** 다른 메뉴의 자료도 적으면: 그 메뉴의 이름 잠금(트랜잭션을 열기 전에 잡는다)과, 직원·프로젝트를 잠그기 전에 잡을 설정 문 */
   also?: { lock: Parameters<typeof tx>[1]; gate: (c: Db) => Promise<void> },
-): Promise<{ reopened: boolean; before: Project }> {
+): Promise<{ reopened: boolean; requestOff: boolean; before: Project }> {
   const d = projectDates(v.start_date, v.end_date);
   return tx(async (c) => {
     const listed = await teamGate(c);
@@ -544,10 +546,11 @@ export async function updateProject(
     // 팀장이 본 내용(계산서 말고)이 바뀌었으면 팀장 승인을 푼다
     const changed = !!cur && !!after && (CONTENT_COLS.some((k) => String(cur[k] ?? "").trim() !== String(after[k] ?? "").trim())
       || !samePo(poOf(cur.po_gbn ?? "", cur.po_number ?? ""), poOf(after.po_gbn ?? "", after.po_number ?? "")));
-    const reopened = changed && !!actor && (await reopenLeaderReview(proNum, actor, "프로젝트 내용 수정", c));
+    const requestOff = !!actor && !!after && cur.project_date !== after.project_date && (await dropEarlyRequest(after, actor, c));
+    const reopened = changed && !requestOff && !!actor && (await reopenLeaderReview(proNum, actor, "프로젝트 내용 수정", c));
     // 저장이 바꾸는 것을 모두 끝낸 뒤의 모습으로 부른다: 예전엔 팀장 승인을 풀기 전에 불러, 저절로 풀린 승인이 변경 기록에 빠졌다(3차 검토 10)
-    if (alsoDo) await alsoDo(c, { before: cur, after: reopened ? await getProject(proNum, c) : after });
-    return { reopened, before: cur };
+    if (alsoDo) await alsoDo(c, { before: cur, after: reopened || requestOff ? await getProject(proNum, c) : after });
+    return { reopened, requestOff, before: cur };
   }, also?.lock, { readCommitted: true, actorLater: true });
 }
 
@@ -855,6 +858,40 @@ export async function reopenLeaderReview(proNum: number, actor: Member, what: st
   return true;
 }
 
+/** 승인 칸을 모두 비워 승인요청 전으로 돌린다 */
+const clearFlags = (proNum: number, c: Db) =>
+  exec("UPDATE fone_project SET confirm_manager='N', confirm_kuckjang='N', confirm_admin='N', confirm_ceo='N' WHERE pro_num = ?", [proNum], c);
+
+/**
+ * 프로젝트 승인요청 취소: 다른 사람이 아무도 승인하지 않은 요청을 올린 사람이 거둔다(canDo.canCancelProjectRequest). 사유도 메일도 없다.
+ * 승인·반려와 같은 차례로 잠근 뒤 권한과 승인 칸을 다시 본다: 함께 눌린 팀장 승인이 먼저 끝났으면 아무것도 바꾸지 않고 false.
+ */
+export async function cancelProjectRequest(proNum: number, actor: Member, round?: string, onLock?: (p: Project) => void): Promise<boolean> {
+  return tx(async (c) => {
+    await holdActorRole(actor, c);
+    const p = await lockSeenProject(proNum, actor, c);
+    onLock?.(p);
+    const last = await one<{ last_action: string; last_actor_id: string }>("SELECT action last_action, actor_id last_actor_id FROM app_approval_log WHERE target = 'project' AND target_num = ? ORDER BY id DESC LIMIT 1", [proNum], c);
+    if (!canCancelProjectRequest(actor, { ...p, ...last }, await leaderIdForSubteam(p.subteam, c), await writerGone(proNum, c))) return false;
+    checkRound(round, (await lastRequest(proNum, c))?.id ?? 0);
+    await clearFlags(proNum, c);
+    await logApproval("project", proNum, proNum, "requestCancel", actor, "", c);
+    return true;
+  });
+}
+/**
+ * 승인요청한 프로젝트의 행사일을 아직 끝나지 않은 날로 바꿔 저장하면 요청도 거둔다: 그대로 두면 행사가 끝날 때까지 팀장·관리팀이 승인할 수 없는 건이 결재 대기에 남는다(setProjectFlag).
+ * 예전 인트라넷에서 올라온 요청은 행사 전에도 할 수 있었으므로 두고, 관리팀·대표 승인이 난 건은 건드리지 않는다. p: 저장한 뒤의 모습
+ */
+async function dropEarlyRequest(p: Project, actor: Member, c: Db): Promise<boolean> {
+  if (!yes(p.confirm_manager) || projectLocked(p) || !projectRequestWait(p) || (await lastRequest(p.pro_num, c))?.action !== "manager") return false;
+  await clearFlags(p.pro_num, c);
+  await logApproval("project", p.pro_num, p.pro_num, "requestCancel", actor, "행사일 변경", c);
+  return true;
+}
+/** 행사일을 바꿔 승인요청이 함께 취소됐을 때 저장 완료 문구 뒤에 붙이는 안내 */
+export const REQUEST_OFF_NOTE = " 행사일이 아직 지나지 않아 승인요청을 취소했습니다. 행사가 끝난 뒤 다시 승인요청해 주세요.";
+
 /** 팀장 승인을 풀었을 때 저장 완료 문구 뒤에 붙이는 안내 */
 export { REOPEN_NOTE } from "../rules";
 
@@ -879,7 +916,7 @@ export async function rejectProject(proNum: number, action: ProjectRejectAction,
     onLock?.(p);
     if (!projectActions(actor, p, await leaderIdForSubteam(p.subteam, c)).includes(action)) return false;
     checkRound(round, (await lastRequest(proNum, c))?.id ?? 0);
-    await exec("UPDATE fone_project SET confirm_manager='N', confirm_kuckjang='N', confirm_admin='N', confirm_ceo='N' WHERE pro_num = ?", [proNum], c);
+    await clearFlags(proNum, c);
     await logApproval("project", proNum, proNum, action, actor, reason, c);
     // 완료 승인이 풀리면 리저브 사용은 다시 예정이다(전환 뒤)
     await settleUses(proNum, "예정", actor, c);
