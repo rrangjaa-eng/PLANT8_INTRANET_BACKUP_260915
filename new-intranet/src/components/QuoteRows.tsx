@@ -55,7 +55,7 @@ export function QuoteRows({ cate1, cate2 }: { cate1: C1[]; cate2: C2[] }) {
               <tr key={`${gen}-${i}`}>
                 <CategoryPicker cate1={cate1} cate2={cate2} idPrefix={`q${i}`} row={rowName(i)} optional />
                 <AmountFields withExecute={false} row={rowName(i)} optional />
-                <td className="l m-full" data-l="비고"><input name="remark" maxLength={500} aria-label={rowLabel(rowName(i), "비고")} /></td>
+                <td className="l" data-l="비고"><input name="remark" maxLength={500} aria-label={rowLabel(rowName(i), "비고")} /></td>
               </tr>
             ))}
           </tbody>

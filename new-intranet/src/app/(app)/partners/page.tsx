@@ -143,7 +143,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                   );
                 })()}
                 <td className="nowrap keep" data-l="사업자등록번호">{p.biz_no ? showBizNo(p.biz_no) : Number(p.no_biz) ? "사업자 아님" : orDash("")}</td>
-                <td className="c" data-l="페이먼트">{pays(p.company) ? <a href={"/payments" + qs({ company: p.company ?? "", gyear: "all" })} aria-label={`${p.company ?? ""} 페이먼트 ${pays(p.company)}건 보기`}>{cases(pays(p.company))}</a> : orDash("")}</td>
+                <td className="c k" data-l="페이먼트">{pays(p.company) ? <a href={"/payments" + qs({ company: p.company ?? "", gyear: "all" })} aria-label={`${p.company ?? ""} 페이먼트 ${pays(p.company)}건 보기`}>{cases(pays(p.company))}</a> : orDash("")}</td>
                 <td className="row-actions m-acts">
                   <a className="btn mini" href={"/partners" + qs({ ...keep, edit: p.num })} aria-label={`${p.company ?? ""} 수정`}>수정</a>
                   <ActionForm action={togglePartner}>

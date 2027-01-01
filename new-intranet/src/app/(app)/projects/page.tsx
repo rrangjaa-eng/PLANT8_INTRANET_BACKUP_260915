@@ -1,3 +1,4 @@
+import { EventName } from "@/components/EventName";
 import { PartnerNames } from "@/components/PartnerNames";
 import { namesList } from "@/lib/namesFrom";
 import { ListCols } from "@/components/ListCols";
@@ -214,7 +215,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   <td className="m-client"><b className="cl">{p.client_kor}</b>{p.client_name ? <span className="sub">{p.client_name}</span> : null}</td>
                   <td className="dates m-date">{projectDateLines(p.project_date).map((d, i) => <span key={i}>{d}</span>)}</td>
                   <td className="wrap name m-title">
-                    <Link href={`/projects/${p.pro_num}/edit`}>{shownName(p.project_name)}</Link>
+                    <Link href={`/projects/${p.pro_num}/edit`}><EventName name={p.project_name} /></Link>
                     {p.carry_year ? <> <Why className="chip info" text={`${p.carry_year}년으로 이월된 프로젝트`}>이월</Why></> : null}
                     {isCommon(p.common_project) ? <> <Why className="chip info" text="모든 팀이 보는 공통 프로젝트">공통</Why></> : null}
                     <PoNone p={p} />

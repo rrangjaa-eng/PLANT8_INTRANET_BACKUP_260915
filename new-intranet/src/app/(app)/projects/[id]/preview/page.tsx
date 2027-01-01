@@ -8,7 +8,7 @@ import { projectFor } from "@/lib/guards";
 import { idOf } from "@/lib/form";
 import { won } from "@/lib/money";
 import { listLines } from "@/lib/repo/lines";
-import { lineBenefit, lineTotals } from "@/lib/rules";
+import { gainCls, lineBenefit, lineTotals } from "@/lib/rules";
 import { REPORT_TOTAL, reportInfo, reportRate } from "@/lib/reportInfo";
 import { PrintButton, PrintUnsaved } from "@/components/PrintButton";
 import { PopClose } from "@/components/Pop";
@@ -59,14 +59,14 @@ async function previewView(me: Member, id: number, st: Settings) {
       </dl>
       <table className="m-lines">
         <thead>
-          <tr><th>대분류</th><th>소분류</th><th className="n">단가</th><th className="n">수량</th><th className="n">일</th><th className="n">견적가</th><th className="n">실행가</th><th className="n">매출이익</th><th className="co">업체명</th><th className="l">비고</th>{dated && <th>등록일</th>}</tr>
+          <tr><th className="l">대분류</th><th className="l">소분류</th><th className="n">단가</th><th className="n">수량</th><th className="n">일</th><th className="n">견적가</th><th className="n">실행가</th><th className="n">매출이익</th><th className="co">업체명</th><th className="l">비고</th>{dated && <th>등록일</th>}</tr>
         </thead>
         <tbody>
           {lines.map((l) => (
             <tr key={l.num}>
-              <td className="m-no">{l.cate1_name}</td><td className="m-title">{l.cate2_name}</td>
+              <td className="l m-no">{l.cate1_name}</td><td className="l m-title plain">{l.cate2_name}</td>
               <td className="n" data-l="단가">{won(l.quo_price)}</td><td className="n" data-l="수량">{won(l.quo_soo)}</td><td className="n" data-l="일">{won(l.quo_day)}</td>
-              <td className="n" data-l="견적가">{won(l.quo_expect)}</td><td className="n" data-l="실행가">{won(l.quo_execute)}</td><td className="n" data-l="매출이익">{won(lineBenefit(l))}</td>
+              <td className="n" data-l="견적가">{won(l.quo_expect)}</td><td className="n k" data-l="실행가">{won(l.quo_execute)}</td><td className={`n k ${gainCls(l.quo_expect ?? 0, l.quo_execute ?? 0) ?? ""}`} data-l="매출이익">{won(lineBenefit(l))}</td>
               <td className="co" data-l="업체명" title={l.company_text || undefined}>{l.company_text}</td><td className="wrap" data-l="비고">{l.remark_text}</td>{dated && <td data-l="등록일">{showDate(l.app_date)}</td>}
             </tr>
           ))}

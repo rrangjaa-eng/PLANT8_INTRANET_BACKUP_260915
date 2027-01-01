@@ -37,6 +37,8 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   if (q.tab === "cal")
     return (
       <div className="m-page inbox cal">
+        {/* 가로 쪽: 세로로 찍으면 하루짜리 행사 칸에 번호와 팀 이름만 남고 행사명이 사라진다 */}
+        <style>{"@media print { @page { size: A4 landscape; margin: 12mm; } }"}</style>
         <div className="head"><h1>결재·일정</h1>{tabs(await awaitingCount(me), true)}</div>
         <CalendarTab me={me} q={q} />
       </div>
@@ -47,17 +49,17 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const nothing = !box.leaves.length && !box.pays.length && !box.pros.length && !box.returned.list.length && !box.returnedPros.list.length && !box.drafts.list.length && !box.inFlight.list.length && !box.inFlightPros.list.length && !box.stuck.list.length && !box.stuckPays.list.length;
   /** 종류가 둘 이상이면 맨 위에 바로가기를 둔다 (지급요청이 많으면 프로젝트 결재가 맨 아래에 묻혔다) */
   const jumps = [
-    box.returned.list.length ? { id: "inbox-back", label: "반려된 내 페이먼트", n: box.returned.total } : null,
-    box.returnedPros.list.length ? { id: "inbox-back-pro", label: "반려된 내 프로젝트", n: box.returnedPros.total } : null,
-    box.drafts.list.length ? { id: "inbox-draft", label: "승인요청 전 내 페이먼트", n: box.drafts.total } : null,
+    box.returned.list.length ? { id: "inbox-back", label: "반려된 내 페이먼트", short: "반려", n: box.returned.total } : null,
+    box.returnedPros.list.length ? { id: "inbox-back-pro", label: "반려된 내 프로젝트", short: "프로젝트 반려", n: box.returnedPros.total } : null,
+    box.drafts.list.length ? { id: "inbox-draft", label: "승인요청 전 내 페이먼트", short: "요청 전", n: box.drafts.total } : null,
     box.leaves.length ? { id: "inbox-leave", label: "연차·휴가", n: box.leaves.length } : null,
     box.pays.length ? { id: "inbox-pay", label: "페이먼트", n: box.payCount } : null,
     box.pros.length ? { id: "inbox-pro", label: "프로젝트", n: box.proCount } : null,
-    box.stuck.list.length ? { id: "inbox-stuck", label: "팀장이 없어 보류된 프로젝트", n: box.stuck.total } : null,
-    box.stuckPays.list.length ? { id: "inbox-stuck-pay", label: "팀장이 없어 보류된 페이먼트", n: box.stuckPays.total } : null,
-    box.inFlight.list.length ? { id: "inbox-mine", label: "결재 중인 내 페이먼트", n: box.inFlight.total } : null,
-    box.inFlightPros.list.length ? { id: "inbox-mine-pro", label: "결재 중인 내 프로젝트", n: box.inFlightPros.total } : null,
-  ].filter((x): x is { id: string; label: string; n: number } => !!x);
+    box.stuck.list.length ? { id: "inbox-stuck", label: "팀장이 없어 보류된 프로젝트", short: "프로젝트 보류", n: box.stuck.total } : null,
+    box.stuckPays.list.length ? { id: "inbox-stuck-pay", label: "팀장이 없어 보류된 페이먼트", short: "보류", n: box.stuckPays.total } : null,
+    box.inFlight.list.length ? { id: "inbox-mine", label: "결재 중인 내 페이먼트", short: "결재 중", n: box.inFlight.total } : null,
+    box.inFlightPros.list.length ? { id: "inbox-mine-pro", label: "결재 중인 내 프로젝트", short: "프로젝트 결재 중", n: box.inFlightPros.total } : null,
+  ].filter((x): x is { id: string; label: string; short?: string; n: number } => !!x);
 
   return (
     <div className="m-page inbox">
@@ -66,7 +68,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
         {tabs(box.leaves.length + box.payCount + box.proCount)}
         {jumps.length > 1 && (
           <nav className="inbox-jump" aria-label="결재 종류 바로가기">
-            {jumps.map((j) => <a key={j.id} className="btn" href={`#${j.id}`}>{j.label} <b>{j.n}건</b></a>)}
+            {jumps.map((j) => <a key={j.id} className={j.id === "inbox-back" || j.id === "inbox-back-pro" ? "btn back" : "btn"} href={`#${j.id}`} aria-label={`${j.label} ${j.n}건`}>{j.short ? <><span className="pc-only">{j.label}</span><span className="m-only">{j.short}</span></> : j.label} <b>{j.n}건</b></a>)}
           </nav>
         )}
       </div>

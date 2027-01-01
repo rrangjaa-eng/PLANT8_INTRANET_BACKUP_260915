@@ -175,7 +175,7 @@ describe("색 조합: 먹색과 초록(사용자 결정 27-01-01, 12-29 파랑 B
     expect(css).toMatch(/\.flash\.warn, \.flash\.block-note \{ background: var\(--warn-soft\)/);
     // 단추처럼 누르는 것의 선은 --btn-line 하나로 이어진다(휴대폰 조건 단추는 .btn 의 선을 그대로 쓴다)
     expect(css).toMatch(/\.adjust-tag \{[^}]*solid var\(--btn-line\)/);
-    expect(css).toMatch(/\.search-box \.btn \{ border: 1px solid var\(--btn-line\)/);
+    expect(css).toMatch(/\.search-box \{ [^}]*background: var\(--soft\)/);
     expect(css.match(/\.ff-btn \{[^}]*border-color/g)).toBeNull();
     expect(css.match(/\.line-move > button[^{]*\{[^}]*--field-line/g)).toBeNull();
     expect(css.match(/\.chip\.warn[^{]*\{[^}]*font-weight/g)).toHaveLength(1);

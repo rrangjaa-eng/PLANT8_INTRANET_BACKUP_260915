@@ -71,19 +71,19 @@ async function reserveView(me: Member, id: number, q: Record<string, string>) {
         <span className="stat"><span>발생 프로젝트</span><b><ProjName p={r.from} me={me} /></b></span>
         <span className="stat"><span>배정액</span><b>{won(r.amount)}원</b></span>
         <span className="stat"><span>사용 예정</span><b>{won(r.planned)}원</b></span>
-        <span className="stat"><span>잔액</span><b>{won(r.left)}원</b> · <ReserveState left={r.left} uses={r.use_n} /></span>
+        <span className="stat"><span>잔액</span><b className="key">{won(r.left)}원</b> · <ReserveState left={r.left} uses={r.use_n} /></span>
       </div>
       {r.memo && <p className="muted">메모: {r.memo}</p>}
 
       <div className="tbl-wrap m-cards">
         <table>
-          <thead><tr><th>등록일시</th><th>종류</th><th>프로젝트</th><th className="n">금액</th><th>예정·확정</th><th className="l">근거</th><th>등록자</th>{admin && <th>관리</th>}</tr></thead>
+          <thead><tr><th>등록일시</th><th>종류</th><th className="l">프로젝트</th><th className="n">금액</th><th>예정·확정</th><th className="l">근거</th><th>등록자</th>{admin && <th>관리</th>}</tr></thead>
           <tbody>
             {uses.map((u) => (
               <tr key={u.id}>
                 <td className="m-no">{showStamp(u.created_at)}</td>
                 <td className="m-title">{u.kind}</td>
-                <td className="m-full" data-l="프로젝트"><ProjName p={u.project} me={me} /></td>
+                <td className="l m-full" data-l="프로젝트"><ProjName p={u.project} me={me} /></td>
                 <td className="n m-money"><span className="amt">{u.kind === "조정" ? signedAmount(u.amount) : won(u.amount)}</span>{u.was_amount !== null && canSeeProject(me, u.project) && <span className="sub">정정 전 {won(u.was_amount)}</span>}</td>
                 <td data-l="예정·확정">{u.state}</td>
                 <td className="wrap m-full" data-l="근거">{u.basis}{u.fix_why && canSeeProject(me, u.project) && <span className="sub">정정 사유: {u.fix_why}</span>}</td>

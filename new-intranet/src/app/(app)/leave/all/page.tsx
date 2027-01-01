@@ -45,9 +45,9 @@ async function view(me: Member, order: readonly string[], q: Record<string, stri
     <div className="m-page">
       <div className="head">
         <h1>연차</h1>
+        {tabs}
         {!isCeo(me) && <div className="row-actions"><Link className="btn primary" href="/leave?new=1">연차·휴가 신청</Link></div>}
       </div>
-      {tabs}
       {!win && <Flash q={q} />}
       <form className="panel filters one" method="get">
         <label>연도<select name="year" defaultValue={year || ""}><option value="">전체</option>{[...new Set([now, year || now, ...years])].sort((a, b) => b - a).map((y) => <option key={y} value={y}>{y}년</option>)}</select></label>

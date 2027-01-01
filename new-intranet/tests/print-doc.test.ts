@@ -47,6 +47,7 @@ describe("대조표 가로 인쇄", () => {
   });
   it("대조표 화면이 그 화면에만 A4 가로 쪽 규칙을 넣는다", () => {
     expect(ledger).toMatch(/@page \{ size: A4 landscape;/);
+    expect(src("src/app/(app)/inbox/page.tsx"), "캘린더도 가로 쪽: 세로면 하루짜리 행사의 이름이 사라진다").toMatch(/@page \{ size: A4 landscape;/);
     expect(ledger).toContain("<style>{LEDGER_PAGE}</style>");
   });
   it("세로로 찍힐 때 금액 칸이 줄바꿈 없이 들어가는 규칙이 있다", () => {

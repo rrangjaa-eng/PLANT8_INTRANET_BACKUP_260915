@@ -44,9 +44,9 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
     <div className="m-page">
       <div className="head">
         <h1>연차</h1>
+        {tabs}
         <div className="row-actions"><Link className="btn primary" href={ask} scroll={false}>연차·휴가 신청</Link></div>
       </div>
-      {tabs}
       {q.new !== "1" && <Flash q={q} />}
       {papers}
       <Summary facts={facts} today={today} />
@@ -65,7 +65,7 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
       <div className="tbl-wrap m-cards">
         <table className="cols-myleave">
           <ListCols of="myleave" />
-          <thead><tr><th>기간</th><th>구분</th><th className="n">사용 연차</th><th className="n">사용 휴가</th><th className="l">사유</th><th>상태</th><th>결재</th><th><span className="sr">취소·신청서</span></th></tr></thead>
+          <thead><tr><th>기간</th><th>구분</th><th className="n">사용 연차</th><th className="n">사용 휴가</th><th className="l">사유</th><th>상태</th><th className="l">결재</th><th><span className="sr">취소·신청서</span></th></tr></thead>
           <tbody>
             {list.map((r) => <Row key={r.id} r={r} me={me} shut={shut} back={back} lead={lead} />)}
             {!list.length && <tr><td colSpan={8} className="c muted">신청 내역이 없습니다.</td></tr>}
@@ -129,7 +129,7 @@ function Summary({ facts, today }: { facts: LeaveFacts; today: string }) {
   const ends = [...until].sort(([x], [y]) => x.localeCompare(y)), days = (n: number) => (facts.hired && facts.ready ? daysText(n) : "-");
   return (
     <div className="stats">
-      <span className="stat"><span>남은 연차</span><b>{facts.hired && !facts.ready ? "입력 전" : days(b.left)}</b></span>
+      <span className="stat"><span>남은 연차</span><b className="key">{facts.hired && !facts.ready ? "입력 전" : days(b.left)}</b></span>
       <span className="stat"><span>부여</span><b>{days(b.granted)}</b></span>
       <span className="stat"><span>사용</span><b>{days(b.used)}</b></span>
       <span className="stat"><span>신청 중</span><b>{days(b.waiting)}</b></span>
@@ -149,7 +149,7 @@ function Row({ r, me, shut, back, lead }: { r: LeaveListed; me: Member; shut: bo
       <td className="n" data-l="사용 휴가">{used.rest}</td>
       <td className="wrap" data-l="사유">{r.reason}</td>
       <td data-l="상태"><StatusChip r={r} />{r.end_reason && <span className="sub">{r.end_reason}</span>}</td>
-      <td data-l="결재"><SignText r={r} lead={lead} /></td>
+      <td className="l" data-l="결재"><SignText r={r} lead={lead} /></td>
       <td className="c m-step m-first">
         {(out || canCancel(me, r, shut)) && (
           <div className="row-actions tight">

@@ -118,8 +118,7 @@ export default async function LeavePromo({ searchParams }: { searchParams: Promi
   const flash = <Flash q={q} />;
   return (
     <div className={`report m-page${shown ? " has-print" : ""}`}>
-      <div className="head"><h1>연차</h1></div>
-      {tabs}
+      <div className="head"><h1>연차</h1>{tabs}</div>
       {!win && flash}
       <Side step={1} side={board.first} today={today} />
       <Side step={2} side={board.second} today={today} />

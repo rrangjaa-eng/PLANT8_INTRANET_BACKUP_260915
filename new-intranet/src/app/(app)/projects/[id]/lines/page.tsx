@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { JumpDown } from "@/components/JumpDown";
 import { EmptyActs } from "@/components/EmptyList";
 import { PopForm, PopLink } from "@/components/Pop";
 import { requireUser } from "@/lib/session";
@@ -131,7 +132,7 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
       <PartnerNames />
       <HashRow rows={all.map((l) => l.num).join()} />
       {/* 제목이 맨 위, 그 아래 거르개(균형-12: 예전엔 「:::: 대분류 ::::」 거르개가 제목 위에 있었다) */}
-      <h1 className="lines-title">실행가·페이먼트 등록</h1>
+      <div className="title-row"><h1 className="lines-title">실행가·페이먼트 등록</h1><JumpDown to="lines-end" text="합계·저장" /></div>
       <FilterFold on={filtered}>
       <form className="panel filters lines-filter" method="get">
         <select name="cate1" defaultValue={f.cate1 ?? ""} aria-label="대분류"><option value="">대분류 전체</option>{cate1Names.map((n) => <option key={n} value={n}>{n}</option>)}</select>
@@ -326,7 +327,7 @@ async function linesView(me: Member, id: number, q: Record<string, string>) {
       <RowToasts reopen={REOPEN_NOTE}>
         <PickSum formId="group" rev={lines.filter(canPick).map((l) => `${l.num}:${l.quo_execute}:${l.quo_company}`).join()} />
       </RowToasts>
-      <div className="btnbar lines-bar">
+      <div className="btnbar lines-bar" id="lines-end">
         {(anyEditable || canAdd) && <BulkSave form="bulk" />}
         {/* 고른 항목이 없을 때의 자리: 항목을 고르면 아래 자리(PickSum)의 같은 단추로 누른다 */}
         <button className="btn primary group-go" type="submit" form="group" disabled title="체크한 항목을 한 페이먼트로 묶습니다">그룹페이먼트</button>

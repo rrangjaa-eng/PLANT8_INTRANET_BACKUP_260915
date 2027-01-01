@@ -19,7 +19,7 @@ export function RequestTable({ list, me, shut, who, edit, memo, at, q, lead }: {
       <div className="tbl-wrap m-cards">
         <table className="cols-leaves">
           <ListCols of="leaves" skip={[...(who ? [] : ["who", "team"]), ...(edit ? [] : ["act"])]} />
-          <thead><tr>{who && <><th>신청자</th><th>팀</th></>}<th>기간</th><th>구분</th><th className="n">사용 연차</th><th className="n">사용 휴가</th><th>상태</th><th>결재</th><th className="l">메모</th>{edit && <th><span className="sr">취소</span></th>}</tr></thead>
+          <thead><tr>{who && <><th>신청자</th><th>팀</th></>}<th>기간</th><th>구분</th><th className="n">사용 연차</th><th className="n">사용 휴가</th><th>상태</th><th className="l">결재</th><th className="l">메모</th>{edit && <th><span className="sr">취소</span></th>}</tr></thead>
           <tbody>
             {list.map((r) => {
               const used = usedOf(r);
@@ -31,7 +31,7 @@ export function RequestTable({ list, me, shut, who, edit, memo, at, q, lead }: {
                   <td className="n" data-l="사용 연차">{used.leave}</td>
                   <td className="n" data-l="사용 휴가">{used.rest}</td>
                   <td data-l="상태"><StatusChip r={r} />{r.end_reason && <span className="sub">{r.end_reason}</span>}</td>
-                  <td data-l="결재"><SignText r={r} lead={lead} /></td>
+                  <td className="l" data-l="결재"><SignText r={r} lead={lead} /></td>
                   <td className="wrap m-full" data-l="메모"><MemoCell memo={r.memo} href={memo ? at(memoKey("request", r.id)) : undefined} of={whatOf(r)} /></td>
                   {edit && <td className="c"><CancelLeave r={r} me={me} shut={shut} back={back} /></td>}
                 </tr>

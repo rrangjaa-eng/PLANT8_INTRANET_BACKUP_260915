@@ -63,19 +63,19 @@ async function billView(me: Member, id: number, q: Record<string, string>) {
       <div className="stats">
         <span className="stat"><span>계산서 금액</span><b>{won(b.total)}원</b></span>
         <span className="stat"><span>PO 배정액</span><b>{won(b.reserved)}원</b></span>
-        <span className="stat"><span>미배정액(확정 프로젝트분)</span><b>{won(rest)}원</b></span>
+        <span className="stat"><span>미배정액(확정 프로젝트분)</span><b className="key">{won(rest)}원</b></span>
         {b.moved.pro_num !== null && <span className="stat"><span>이관 원본 프로젝트</span><b><ProjName p={b.moved} me={me} /></b></span>}
       </div>
       {b.memo && <p className="muted">메모: {b.memo}</p>}
 
       <div className="tbl-wrap m-cards">
         <table>
-          <thead><tr><th>PO</th><th>발생 프로젝트</th><th className="n">배정액</th><th className="n">사용액(예정 포함)</th><th className="n">사용 예정</th><th className="n">잔액</th><th>상태</th></tr></thead>
+          <thead><tr><th className="l">PO</th><th className="l">발생 프로젝트</th><th className="n">배정액</th><th className="n">사용액(예정 포함)</th><th className="n">사용 예정</th><th className="n">잔액</th><th>상태</th></tr></thead>
           <tbody>
             {list.map((r) => (
               <tr key={r.id}>
-                <td className="m-title"><Link href={`/reserve/${r.id}`}>{r.po_no || "(PO 없음)"}</Link></td>
-                <td className="m-full" data-l="발생 프로젝트"><ProjName p={r.from} me={me} /></td>
+                <td className="l m-title"><Link href={`/reserve/${r.id}`}>{r.po_no || "(PO 없음)"}</Link></td>
+                <td className="l m-full" data-l="발생 프로젝트"><ProjName p={r.from} me={me} /></td>
                 <td className="n m-fig3" data-l="배정액">{won(r.amount)}</td><td className="n m-fig3" data-l="사용액(예정 포함)">{won(r.used)}</td><td className="n m-fig3" data-l="사용 예정">{won(r.planned)}</td><td className="n m-money" data-l="잔액"><b className="amt">{won(r.left)}</b></td>
                 <td className="m-no"><ReserveState left={r.left} uses={r.use_n} /></td>
               </tr>

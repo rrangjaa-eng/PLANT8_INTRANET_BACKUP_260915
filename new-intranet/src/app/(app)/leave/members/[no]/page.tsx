@@ -60,7 +60,7 @@ async function view(me: Member, no: number, on: boolean, q: Record<string, strin
         <span className="stat"><span>입사일</span><b>{b.hire_date ? dotDate(b.hire_date) : "-"}</b></span>
         {b.hire_date && (
           <>
-            <span className="stat"><span>남은 연차</span><b>{blank ? "입력 전" : daysText(s.left)}</b></span>
+            <span className="stat"><span>남은 연차</span><b className="key">{blank ? "입력 전" : daysText(s.left)}</b></span>
             <span className="stat"><span>부여</span><b>{days(s.granted)}</b></span>
             <span className="stat"><span>사용</span><b>{days(s.used)}</b></span>
             <span className="stat"><span>신청 중</span><b>{days(s.waiting)}</b></span>

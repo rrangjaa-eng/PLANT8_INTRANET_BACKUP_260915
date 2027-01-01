@@ -98,7 +98,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
       <div className="tbl-wrap">
         <table className="cols-audit">
           <ListCols of="audit" />
-          <SortHead ctx={sc}><tr><SortTh k="at" ctx={sc}>일시</SortTh><SortTh k="actor" ctx={sc}>작업자</SortTh><SortTh k="kind" ctx={sc}>종류</SortTh><SortTh k="action" ctx={sc}>작업</SortTh><th>대상</th><th className="l">내용</th></tr></SortHead>
+          <SortHead ctx={sc}><tr><SortTh k="at" ctx={sc}>일시</SortTh><SortTh k="actor" ctx={sc} className="l">작업자</SortTh><SortTh k="kind" ctx={sc}>종류</SortTh><SortTh k="action" ctx={sc}>작업</SortTh><th>대상</th><th className="l">내용</th></tr></SortHead>
           <tbody>
             {list.map((r) => {
               const d = parseDetail(r.detail);
@@ -109,7 +109,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
               return (
                 <tr key={r.id} className="vtop">
                   <td className="nowrap">{showStamp(r.created_at)}</td>
-                  <td className="nowrap name-cell">{r.actor_name || r.actor_id}{r.actor_name ? <small className="muted"> ({r.actor_id})</small> : null}</td>
+                  <td className="nowrap name-cell l k">{r.actor_name || r.actor_id}{r.actor_name ? <small className="muted"> ({r.actor_id})</small> : null}</td>
                   <td className="nowrap">{KIND_LABEL[r.kind as keyof typeof KIND_LABEL] ?? r.kind}</td>
                   <td className="nowrap"><span className={`chip ${CHIP[r.action] ?? ""}`}>{actionLabel(r.action)}</span></td>
                   <td>

@@ -1,5 +1,6 @@
 import { logoOf } from "@/lib/siteLogo";
 import Link from "next/link";
+import { JumpDown } from "@/components/JumpDown";
 import { QuoteCols } from "@/components/QuoteCols";
 import { PopLink } from "@/components/Pop";
 import { requireUser } from "@/lib/session";
@@ -66,6 +67,7 @@ async function quotationView(me: Member, id: number, q: Record<string, string>, 
       />
       <div className="head">
         <h1>견적서 <small className="muted">{p.project_name}</small></h1>
+        {!locked && lines.length > 0 && <JumpDown to="quote-list" text="견적 내역" />}
         <div className="row-actions">
           <PrintButton off={printed.length ? undefined : "인쇄할 견적 항목이 없습니다"} />
           <Link className="btn" href={`/projects/${p.pro_num}/lines`}>실행가·페이먼트 등록</Link>
@@ -86,7 +88,7 @@ async function quotationView(me: Member, id: number, q: Record<string, string>, 
           <QuoteRows cate1={c1} cate2={c2} />
         </ActionForm>
       )}
-      <div className="tbl-wrap tbl-cyan m-cards">
+      <div className="tbl-wrap tbl-cyan m-cards" id="quote-list">
         <table className="quote-tbl">
           <QuoteCols />
           <SortHead ctx={sc}>
@@ -102,7 +104,7 @@ async function quotationView(me: Member, id: number, q: Record<string, string>, 
                 <td className="n" data-l="견적가">{won(l.quo_expect)}</td><td className="wrap" data-l="비고">{l.remark_text}</td><td className="m-full" data-l="상태">
                   {lineStateOf(l, pay)}
                   {/* 고치는 화면은 실행가·페이먼트 등록 하나다. 고칠 수 있는 항목만 그 화면의 그 항목으로 바로 간다 */}
-                  {lineEditable(l, p, pay) && <> <a className="btn mini" href={lineHref(p.pro_num, l.num)} aria-label={`${l.cate2_name ?? "항목"} 수정하러 가기`}>수정</a></>}
+                  {lineEditable(l, p, pay) && <> <a className="btn mini keep" href={lineHref(p.pro_num, l.num)} aria-label={`${l.cate2_name ?? "항목"} 수정하러 가기`}>수정</a></>}
                 </td>
               </tr>
               );

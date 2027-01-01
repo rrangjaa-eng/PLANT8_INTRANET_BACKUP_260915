@@ -50,6 +50,6 @@ export function AmountFields(props: {
         ]
       : []),
   ];
-  if (props.row !== undefined) return <>{cells.map((c) => <td key={c.label} className={FEW[c.label]} data-l={c.label}>{c.el}</td>)}</>;
+  if (props.row !== undefined) return <>{cells.map((c) => <td key={c.label} className={FEW[c.label]} data-l={c.label === "일수" ? "일" : c.label}>{c.el}</td>)}</>;
   return <>{cells.map((c) => <label key={c.label}>{c.label}{c.el}</label>)}</>;
 }

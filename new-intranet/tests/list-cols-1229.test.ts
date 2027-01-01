@@ -172,7 +172,7 @@ describe("목록 칸 폭", () => {
     for (const [t, w, what] of money)
       each(t, (v, at) => {
         if (!fixed(t, v)) return;
-        const tight = t === "projects" && v.box <= 1029 ? 0.34 * what.length : 0; // 기본 자간 -.06px(-.005em × 12px)을 -.4px 로 바꾼 만큼
+        const tight = t === "projects" && v.box <= 1029 ? 0.34 * what.length : 0; // 글자 폭은 자간 -.06px 로 잰 값이라, -.4px 로 좁힌 만큼. 지금 기본 자간(-.18px)은 그보다 좁아 다른 칸에는 여유로 남는다
         const have = px(value(t, "amt", "width", v)!, v.box) - 1 - right(t, v.box);
         if (have < w - tight) bad.push(`${t} ${what} ${at}: ${have} < ${w - tight}`);
       });
