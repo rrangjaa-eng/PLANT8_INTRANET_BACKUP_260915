@@ -9,8 +9,8 @@ const log = (...a) => console.log(...a);
 // 화면으로는 만들 수 없는 모습(업체 계좌가 뒤에 바뀜, 팀장이 빠짐)만 자료를 바로 고친다.
 const sql = q => execFileSync('mysql', ['--default-character-set=utf8mb4', '-h', process.env.DB_HOST, '-P', process.env.DB_PORT || '3306', '-u', process.env.DB_USER, process.env.DB_NAME, '-e', q], { env: { ...process.env, MYSQL_PWD: process.env.DB_PASSWORD } });
 async function shot(p, name, o = {}) {
-  await p.evaluate(() => document.activeElement && document.activeElement.blur()); await p.waitForTimeout(250);
-  if (o.view || o.full) return p.screenshot({ path: OUT + name + '.png', fullPage: !!o.full });
+  if (o.view || o.full) { await p.evaluate(() => document.activeElement && document.activeElement.blur()); await p.waitForTimeout(250); return p.screenshot({ path: OUT + name + '.png', fullPage: !!o.full }); }
+  await L.calm(p);
   const loc = typeof o.sel === 'object' ? o.sel : p.locator(o.sel || '.box').first();
   await loc.screenshot({ path: OUT + name + '.png' });
 }
@@ -192,8 +192,13 @@ const STEP = {
       log(await L.projAct(p, 26006));
     });
     sql("UPDATE fone_member SET neo_manager='' WHERE neo_id='lead2'");
+  },
+  stuckShots: async () => {
     await L.as('manage', async p => {
-      await L.go(p, '/inbox'); await shot(p, 'inbox-manage2'); await shot(p, 'inbox-stuck-pay', { sel: 'section[aria-labelledby=inbox-stuck-pay]' });
+      await L.go(p, '/inbox'); await shot(p, 'inbox-manage2');
+      // 한 건을 두 표에 두지 않으므로, 관리팀이 먼저 승인한 뒤에야 보류 표로 옮겨진다
+      await L.payApprove(p, 13, '2027-01-15'); log(await L.flash(p));
+      await L.go(p, '/inbox'); await shot(p, 'inbox-stuck-pay', { sel: 'section[aria-labelledby=inbox-stuck-pay]' });
       await L.go(p, '/payments/request?num=7'); await shot(p, 'request-accdiff');
       await L.go(p, '/projects?gyear=2026'); await shot(p, 'projects-stuck');
       await L.go(p, '/projects/2/lines'); await p.locator('button:has-text("조정 항목 추가")').first().click(); await p.waitForTimeout(300); await shot(p, 'lines-adjust-locked');
