@@ -89,7 +89,7 @@ describe("결재 대기 휴대폰 카드", () => {
   it("이름표 없는 칸의 단추 묶음은 옆 칸 단추와 윗줄이 맞고, 여러 단추는 좁으면 아래로 내려간다", () => {
     expect(decl(".m-cards td.m-step:not([data-l]) > .row-actions.tight:first-child", PHONE)["margin-top"]).toBe("0");
     expect(decl(".m-page div.row-actions:not(.tight) > *", PHONE).flex).toBe("1 1 110px");
-    expect(decl(".m-page div.row-actions:not(.tight) > .btn", PHONE)).toMatchObject({ flex: "1 1 auto", "min-width": "110px" }); // flex: 1 이면 한 줄에 눌러 담긴다
+    expect(decl(".m-page :not(.pay-head) > div.row-actions:not(.tight) > .btn", PHONE)).toMatchObject({ flex: "1 1 auto", "min-width": "110px" }); // flex: 1 이면 한 줄에 눌러 담긴다
   });
   it("페이먼트 목록의 지급예정일 칸에는 고르는 체크박스가 없고 날짜와 「저장」만 있다(2026-12-29 일괄 저장 없앰)", () => {
     const p = { num: 7, round: 3, due_date: null, pay_date: null } as never;

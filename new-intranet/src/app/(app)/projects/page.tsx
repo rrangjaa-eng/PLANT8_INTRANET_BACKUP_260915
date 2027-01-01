@@ -221,7 +221,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                     <PoNone p={p} />
                     {p.po_number ? <span className="sub">{poLabel(p.po_number)}</span> : null}
                   </td>
-                  <td className="nowrap name-cell" data-l="팀" title={p.writeid ?? undefined}>{teamName(p.subteam)}<span className="sub">{people.get(nameKey(p.writeid))?.name}</span></td>
+                  <td className="nowrap name-cell" data-l="팀" title={p.writeid ?? undefined}>{teamName(p.subteam) || "-"}<span className="sub"><span className="sr">등록자 </span>{people.get(nameKey(p.writeid))?.name}</span></td>
                   <ProjectFigureCells f={{ invoice: billedTotalOf(p), reserve: Number(p.reserve_used), quotation: Number(p.project_quotation ?? 0), expect: Number(p.expect_total), execute: Number(p.execute_total) }} />
                   <td className="c m-step m-first step-all" data-l="담당자">{step.manager ?? <Flag v={p.confirm_manager} />}</td>
                   <td className="c m-step step-all" data-l="팀장">{step.leader ?? <Flag v={p.confirm_kuckjang} />}</td>

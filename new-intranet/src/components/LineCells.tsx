@@ -14,7 +14,7 @@ import { rowLabel } from "@/lib/form";
 import { previewAmounts, typed as n } from "./AmountFields";
 import { AmountInput } from "./AmountInput";
 import { CATE1_ETC as ETC1, isFreeCate2 } from "@/lib/cateRules";
-import { gainCls } from "@/lib/rules";
+import { gainCls, moneyCls } from "@/lib/rules";
 import { adjClash, cate1Of, isAdjust, KEYS, mergeRow, openClash, sameVals, takeOther, tellRow, type Clash, type Key, type Vals } from "@/lib/lineMerge";
 
 
@@ -358,7 +358,7 @@ export function LineCells(props: Props) {
       <td data-l="단가"><AmountInput className="cell n in" form={f} name="l_price" value={v.price} onValue={set("price")} neg aria-label={rowLabel(L, "단가")} {...mark("price")} /><Printed n>{v.price}</Printed>{clashNote("price")}</td>
       <td className="few" data-l="수량"><AmountInput className="cell n in" form={f} name="l_qty" value={v.qty} onValue={set("qty")} aria-label={rowLabel(L, "수량")} {...mark("qty")} /><Printed n>{v.qty}</Printed>{clashNote("qty")}</td>
       <td className="few day" data-l="일"><AmountInput className="cell n in" form={f} name="l_days" value={v.days} onValue={set("days")} aria-label={rowLabel(L, "일수")} {...mark("days")} /><Printed n>{v.days}</Printed>{clashNote("days")}</td>
-      <td data-l="견적가"><span className="cell n calc">{fmtAmount(expect)}</span></td>
+      <td className={moneyCls(expect, expect - benefit)} data-l="견적가"><span className="cell n calc">{fmtAmount(expect)}</span></td>
       <td className="exe" data-l="실행가"><AmountInput className="cell n in" form={f} name="l_execute" value={v.exe} onValue={set("exe")} neg aria-label={rowLabel(L, "실행가")} {...mark("exe")} /><Printed n>{v.exe}</Printed>{clashNote("exe")}</td>
       <td className={gainCls(expect, expect - benefit)} data-l="매출이익"><span className="cell n calc">{fmtAmount(benefit)}</span></td>
       <td className="co" title={v.company || undefined} data-l="업체명"><input className="cell in" form={f} name="l_company" value={v.company} onChange={text("company")} data-list={PARTNER_LIST} maxLength={500} aria-label={rowLabel(L, "업체명")} {...mark("company")} /><Printed>{v.company}</Printed>{clashNote("company")}</td>

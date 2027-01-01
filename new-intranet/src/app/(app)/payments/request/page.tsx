@@ -6,7 +6,7 @@ import { PAYMENT_HIDDEN, projectFor, projectOfPayment } from "@/lib/guards";
 import { idOf, withMsg } from "@/lib/form";
 import { won } from "@/lib/money";
 import { verOf } from "@/lib/action";
-import { showDate, showDates, showStamp, toIso } from "@/lib/dates";
+import { projectDateText, showDate, showStamp, toIso } from "@/lib/dates";
 import { canSeeProject, isAdminTeam, isCeo, nameKey, type Member } from "@/lib/roles";
 import { AUTO_PASS_LABEL, CEO_OWN_LABEL, CEO_OWN_REQUEST, duePrefill, groupPickProblem, isRejectAction, noLeaderText, paymentStuckNoLeader, lastRejectOf, linkedExecSum, OLD_INTRANET_ACTION, OLD_INTRANET_LABEL, PAYMENT_ACTION_LABEL, paymentStage, lineTotals, paymentActions, paymentDueEditable, paymentEditable, paymentRequestable, payoutPassed, payoutPassedText, toInt } from "@/lib/rules";
 import { dueSeenOf } from "@/lib/round";
@@ -214,7 +214,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
     <div key={existing ? `${existing.num}|${verOf(existing, PAYMENT_VER)}|${sumExec}|${payeeOf}` : `new|${proNum}|${lineNums.join(",")}`} className={existing ? "report has-print m-page" : "report m-page"}>
       {existing && showAcc && (
         <PaymentPrint
-          no={existing.num} registered={showDate(existing.app_date)} client={p.client_kor ?? ""} project={p.project_name ?? ""} eventDate={showDates(p.project_date)} place={p.project_place ?? ""}
+          no={existing.num} registered={showDate(existing.app_date)} client={p.client_kor ?? ""} project={p.project_name ?? ""} eventDate={projectDateText(p.project_date)} place={p.project_place ?? ""}
           company={company} writer={writerName}
           supply={known.supply ? won(supply) : UNKNOWN} tax={taxNameOf(existing.tax)} taxAmount={known.tax ? printTax : UNKNOWN} pay={won(printPay)} payDate={showDate(existing.pay_date)} payDateReason={dateReason} dueDate={showDate(due)}
           bank={showAcc.bank} account={showAcc.account} accountNote={regDiff && ACCOUNT_DIFF[regDiff].label} holder={showAcc.holder} contact={existing.pay_name ?? ""} phone={existing.pay_phone ?? ""}
@@ -265,7 +265,7 @@ async function requestView(me: Member, raw: Query, st: Settings) {
       <dl className="meta">
         <dt>클라이언트</dt><dd>{p.client_kor}</dd>
         <dt>행사명</dt><dd className="k">{p.project_name}</dd>
-        <dt>행사일</dt><dd>{showDates(p.project_date)}</dd>
+        <dt>행사일</dt><dd>{projectDateText(p.project_date)}</dd>
         <dt>장소</dt><dd>{p.project_place}</dd>
         <dt>업체</dt><dd>{company}</dd>
         <dt>등록자</dt><dd>{writerName}</dd>

@@ -126,7 +126,7 @@ describe("칸 폭 규칙", () => {
 
 describe("지금 할 일이 눈에 띈다(사용자 결정 12-31 09:17)", () => {
   const show = (left: number, uses: number) => renderToStaticMarkup(createElement(ReserveState, { left, uses }));
-  it("리저브 상태는 한 부품이 그린다: 지정할 잔액이 남으면 파랑, 끝난 「소진」은 회색", () => {
+  it("리저브 상태는 한 부품이 그린다: 지정할 잔액이 남으면 강조색, 끝난 「소진」은 회색", () => {
     expect([show(1000, 0), show(600, 1), show(0, 1)]).toEqual(['<b class="chip info">지정 대기</b>', '<b class="chip info">잔액 지정 대기</b>', '<span class="chip no">소진</span>']);
     const users = walk(SRC).filter((f) => /\bstatusOf\(/.test(fs.readFileSync(f, "utf8"))).map((f) => path.relative(SRC, f)).sort();
     expect(users).toEqual(["components/ReserveState.tsx"]);

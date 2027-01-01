@@ -249,11 +249,11 @@ describe("남은 연차를 입력하기 전인 직원(29번)", () => {
     const put = (d: string | null) => exec("UPDATE app_leave_member SET start_date = ? WHERE neo_id = ?", [d, staff.neo_id]);
     expect(await line(adm)).toMatch(/남은 연차 입력<\/a>.*<b>입력 전<\/b>/);
     expect(await line(ceo)).not.toContain("남은 연차 입력");
-    expect([await show("mine", staff), await show("member", adm, {}, { no: String(no) })].map((s) => /남은 연차<\/span><b>([^<]*)</.exec(s)![1])).toEqual(["입력 전", "입력 전"]);
+    expect([await show("mine", staff), await show("member", adm, {}, { no: String(no) })].map((s) => /남은 연차<\/span><b class="key">([^<]*)</.exec(s)![1])).toEqual(["입력 전", "입력 전"]);
     await put(today);
     try {
       expect(await line(adm)).not.toMatch(/남은 연차 입력|입력 전/);
-      expect(await show("mine", staff)).toMatch(/남은 연차<\/span><b>[\d.]+일</);
+      expect(await show("mine", staff)).toMatch(/남은 연차<\/span><b class="key">[\d.]+일</);
     } finally { await put(null); }
   });
 });

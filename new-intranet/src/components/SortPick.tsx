@@ -21,7 +21,7 @@ export function SortPick({ items, now, dir, none }: { items: SortItem[]; now: st
   const at = items.find((x) => x.k === now);
   const to = (href: string) => go(() => router.replace(href, { scroll: false }));
   const pick = (
-    <span className="m-sort" aria-busy={busy || undefined}>
+    <span className="m-sort" data-sorting={busy || undefined} aria-busy={busy || undefined}>
       <label>정렬
         <select key={now} defaultValue={now} onChange={(e) => to(items.find((x) => x.k === e.target.value)?.asc ?? none)}>
           <option value="">기본 순서</option>
