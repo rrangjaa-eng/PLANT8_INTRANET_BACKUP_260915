@@ -57,13 +57,14 @@ describe("값을 바깥에서 쥔 칸은 onChange 보다 먼저 다시 그리지
     expect(direct).toEqual([
       "app/(app)/leave/LeaveForm.tsx", // 날짜 칸은 값을 쥐지 않고 읽기만 한다
       "app/(app)/leave/PlanRows.tsx", // 날짜 칸은 처음 값만 준다
-      "app/(app)/leave/promo/SendBar.tsx", // 단추만 그린다
+      "app/(app)/leave/members/FirstLeft.tsx", // 날짜 칸은 값을 쥐지 않고 읽기만 한다
       "app/(app)/members/LeaveGap.tsx", // 안내 글만 그린다
       "components/DateInput.tsx",
       "components/FormKeeper.tsx", // 부품이 아닌 안내 글만 다룬다
       "components/LeaderSave.tsx", // 안내 글만 그린다
       "components/PartnerNames.tsx", // 추천 목록만 그린다
       "components/PickSum.tsx", // 합계 줄만 그린다
+      "components/Picks.tsx", // 단추와 모두 선택만 그린다
       "components/RailToggle.tsx", // 창 폭(matchMedia)
       "components/SimilarNameInput.tsx", // 칸은 defaultValue 다
       "components/TabBar.tsx", // 창 폭(matchMedia)

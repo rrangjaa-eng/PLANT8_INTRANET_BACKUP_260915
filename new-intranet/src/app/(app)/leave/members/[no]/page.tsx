@@ -3,9 +3,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireMgmt } from "@/lib/session";
 import { snapshot } from "@/lib/db";
-import { addDaysIso, kstTodayIso, yearOfDate } from "@/lib/dates";
+import { kstTodayIso, yearOfDate } from "@/lib/dates";
 import { idOf, qs, sp } from "@/lib/form";
-import { daysText, monthsAfter } from "@/lib/leaveRules";
+import { daysText, firstYear } from "@/lib/leaveRules";
 import { dotDate } from "@/lib/leaveText";
 import { isAdminTeam, isCeo, roleOf, type Member } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
@@ -120,8 +120,8 @@ function HireForm({ m, b, shut }: { m: Member; b: LeaveBook; shut: boolean }) {
 
 /** 사용 기한은 규칙대로 미리 채운다: 입사 1년이 안 됐으면 첫해 매월분(입사 1년이 되는 날 전까지)과 올해분 두 줄 */
 function StartForm({ m, b, shut, hire, today }: { m: Member; b: LeaveBook; shut: boolean; hire: string; today: string }) {
-  const first = addDaysIso(monthsAfter(hire, 12), -1), year = `${yearOfDate(today)}-12-31`;
-  const rows = [...(first >= today && first !== year ? [{ name: "첫해 매월분", to: first }] : []), { name: "올해분", to: year }];
+  const first = firstYear(hire, today), year = `${yearOfDate(today)}-12-31`;
+  const rows = [...(first ? [{ name: "첫해 매월분", to: first }] : []), { name: "올해분", to: year }];
   return (
     <div className="panel">
       <ActionForm data-keep={`leave-start:${m.neo_no}`} action={saveStart} className="form-grid" ver={bookVer(b)}>

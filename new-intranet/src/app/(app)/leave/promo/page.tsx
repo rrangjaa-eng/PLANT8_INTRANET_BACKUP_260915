@@ -6,6 +6,7 @@ import { ConfirmButton } from "@/components/Confirm";
 import { DateInput } from "@/components/DateInput";
 import { Flash } from "@/components/Flash";
 import { ListCols } from "@/components/ListCols";
+import { PickAll } from "@/components/Picks";
 import { PaperPrint, PaperSheet, type PaperData } from "@/components/LeavePaper";
 import { LinkWait } from "@/components/LinkWait";
 import { PrintButton, PrintUnsaved } from "@/components/PrintButton";
@@ -26,7 +27,7 @@ import { LeaveClosed, LeaveTabs } from "../parts";
 import { PlanRows } from "../PlanRows";
 import { paperData } from "../papers/paperData";
 import { checkPlanAction, givePaperAction, remailPaper, saveCompanyDaysAction, sendPaperAction } from "./actions";
-import { PickAll, SendButton } from "./SendBar";
+import { SendButton } from "./SendBar";
 
 const AT = "/leave/promo";
 const md = (iso: string) => dotDate(iso).slice(5), to = (q: Record<string, string>) => `${AT}?${new URLSearchParams(q)}`;

@@ -4,7 +4,8 @@ vi.mock("react", async (real) => ({ ...(await real<typeof import("react")>()), .
 const kept = vi.hoisted(() => ({ g: null as any }));
 vi.mock("@/components/keepGroup", async (real) => ({ ...(await real<typeof import("@/components/keepGroup")>()), useKeepGroup: (g: unknown) => { kept.g = g; } }));
 
-import { PickAll, SendButton } from "@/app/(app)/leave/promo/SendBar";
+import { SendButton } from "@/app/(app)/leave/promo/SendBar";
+import { PickAll } from "@/components/Picks";
 import { PlanRows } from "@/app/(app)/leave/PlanRows";
 import { REFILLED } from "@/components/ActionForm";
 import { ConfirmButton } from "@/components/Confirm";

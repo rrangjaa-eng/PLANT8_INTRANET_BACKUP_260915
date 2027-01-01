@@ -54,7 +54,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     // 리저브는 관리팀이 시스템 설정에서 메뉴를 열었을 때만(12-24 사용자 결정). 관리팀이 적고 나머지는 보기만
     ...(reserveOn ? [{ href: "/reserve", label: "리저브", icon: "wallet" as const }] : []),
     // 연차는 관리팀이 시스템 설정에서 메뉴를 열었을 때만(12-30 사용자 결정). 리저브 바로 아래(12-31 사용자 결정)
-    ...(leaveOn ? [{ href: "/leave", label: "연차", icon: "leave" as const }] : []),
+    // 닫혀 있어도 관리팀에게는 둔다(1-1 점검 31번): 여는 날 전에 직원별 연차에서 남은 연차를 입력해야 한다
+    ...(leaveOn ? [{ href: "/leave", label: "연차", icon: "leave" as const }] : isAdminTeam(me) ? [{ href: "/leave/members", label: "연차", icon: "leave" as const }] : []),
     { href: "/clients", label: "클라이언트 등록", icon: "user" as const },
     { href: "/partners", label: "업체 등록", icon: "building" as const },
     // 「직원 현황」은 관리팀 계정만

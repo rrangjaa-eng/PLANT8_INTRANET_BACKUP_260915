@@ -196,10 +196,10 @@ const write = <T>(fn: (c: PoolConnection) => Promise<T>) => inMenuLock("leave", 
   return fn(c);
 });
 /** 관리팀 입력은 메뉴가 닫혀 있어도 된다: 여는 날 전에 입사일과 남은 일수를 채워 둔다. of: 직원 줄도 잡아야 하면 그 직원(저장하는 사람과 번호 차례로 함께 잡는다: eventExtra.holdPicked) */
-const prepare = <T>(me: Member, fn: (c: PoolConnection) => Promise<T>, of?: string) => inMenuLock("leave", async (c) => {
+const prepare = <T>(me: Member, fn: (c: PoolConnection) => Promise<T>, of?: readonly string[]) => inMenuLock("leave", async (c) => {
   if (!isAdminTeam(me)) throw new FormError("관리팀만 입력할 수 있습니다.");
   return fn(c);
-}, of === undefined ? undefined : (c) => holdPicked([of], c));
+}, of === undefined ? undefined : (c) => holdPicked([...of], c));
 
 /** 만들 신청을 센다. 할 수 없으면 까닭을 안내한다 */
 export async function planLeave(me: Pick<Member, "neo_id">, v: LeaveInput, c: Db = pool(), today = kstTodayIso()): Promise<LeavePlan> {
@@ -334,26 +334,42 @@ export async function hireEffect(neoId: string, b: LeaveBook, hired: string, c: 
   return { lots, text, key: verJoin([hired, text]) };
 }
 /** 입사일과, 처음 한 번만 입력하는 남은 일수(기한마다 한 줄). 남은 일수를 입력한 뒤에는 추가·공제로 바로잡는다. effect: 확인 창에서 본 것의 지문(HireEffect.key) */
-export async function startLeave(me: Member, neoId: string, v: { hire_date: string; start_date: string | null; lefts: { to: string; q: number }[] }, seen: string, alsoDo: Also<{ before: LeaveBook; after: LeaveBook }>, effect = ""): Promise<void> {
+export async function startLeave(me: Member, neoId: string, v: StartInput, seen: string, alsoDo: Also<{ before: LeaveBook; after: LeaveBook }>, effect = ""): Promise<void> {
+  await startMany(me, [{ neo_id: neoId, v, seen, effect }], (c, _, x) => alsoDo(c, x));
+}
+type StartInput = { hire_date: string; start_date: string | null; lefts: { to: string; q: number }[] };
+export type StartPick = { neo_id: string; v: StartInput; seen: string; effect?: string; /** 여러 명을 한 번에 저장할 때 안내에 붙일 이름 */ name?: string };
+/** 여러 직원의 입사일과 남은 일수를 한 번에 저장한다(1-1 점검 31번). 한 명이라도 저장할 수 없으면 아무도 저장하지 않고 누구인지 알려 준다 */
+export async function startMany(me: Member, picks: readonly StartPick[], alsoDo: (c: PoolConnection, neoId: string, x: { before: LeaveBook; after: LeaveBook }) => Promise<unknown>): Promise<void> {
   await prepare(me, async (c) => {
-    // 직원 줄을 잡고 본다(차례는 아래 prepare 의 neoId 가 맞춘다): 저장하는 사이 직원이 삭제되면 주인 없는 연차 기록이 남는다
-    if (!(await holdMemberById(neoId, c))) throw new FormError("직원이 없습니다. 이미 삭제되었을 수 있습니다.");
-    await notOwn(me, neoId, c);
-    const before = await leaveBook(neoId, c);
-    checkSeen(seen, bookKeys(before), BOOK_VER);
-    if (before.start_date && (v.start_date || v.lefts.length)) throw new FormError("시작할 때 남은 일수는 이미 입력했습니다. 추가나 공제로 조정해 주세요.");
-    if (v.start_date && before.lots.some((l) => l.kind === "부여")) throw new FormError("이미 부여한 연차가 있습니다. 추가나 공제로 조정해 주세요.");
-    const e = await hireEffect(neoId, before, v.hire_date, c);
-    if (e.key && e.key !== effect) throw new FormError(HIRE_STALE);
-    if (v.lefts.some((l) => !v.start_date || l.to < v.start_date || l.q <= 0)) throw new FormError("남은 일수의 기준일과 사용 기한을 확인해 주세요.");
-    for (const { l, to } of e.lots) await (to ? exec("UPDATE app_leave_lot SET from_date = ?, to_date = ?, q = ?, reason = ? WHERE id = ?", [to.from_date, to.to_date, to.q, to.reason, l.id], c) : exec("DELETE FROM app_leave_lot WHERE id = ?", [l.id], c));
-    await exec(`INSERT INTO app_leave_member (neo_id, hire_date, start_date, first_on, by_id, by_name, updated_at) VALUES (?,?,?,?,?,?,?) AS n
-      ON DUPLICATE KEY UPDATE hire_date = n.hire_date, start_date = COALESCE(app_leave_member.start_date, n.start_date), by_id = n.by_id, by_name = n.by_name, updated_at = n.updated_at`,
-      [neoId, v.hire_date, v.start_date, kstTodayIso(), me.neo_id, me.neo_name ?? "", nowKst()], c);
-    for (const l of v.lefts) await addLotIn(c, me, neoId, "시작", { key: `S${l.to}`, from: v.start_date!, to: l.to, q: l.q, reason: "" });
-    const after = await leaveBook(neoId, c);
-    await alsoDo(c, { before, after });
-  }, neoId);
+    for (const p of picks) {
+      try {
+        await startIn(c, me, p, (x, b) => alsoDo(x, p.neo_id, b));
+      } catch (e) {
+        if (p.name && e instanceof FormError) e.message = `${p.name}: ${e.message}`;
+        throw e;
+      }
+    }
+  }, picks.map((p) => p.neo_id));
+}
+async function startIn(c: PoolConnection, me: Member, { neo_id: neoId, v, seen, effect = "" }: StartPick, alsoDo: Also<{ before: LeaveBook; after: LeaveBook }>): Promise<void> {
+  // 직원 줄을 잡고 본다(차례는 startMany 의 prepare 가 맞춘다): 저장하는 사이 직원이 삭제되면 주인 없는 연차 기록이 남는다
+  if (!(await holdMemberById(neoId, c))) throw new FormError("직원이 없습니다. 이미 삭제되었을 수 있습니다.");
+  await notOwn(me, neoId, c);
+  const before = await leaveBook(neoId, c);
+  checkSeen(seen, bookKeys(before), BOOK_VER);
+  if (before.start_date && (v.start_date || v.lefts.length)) throw new FormError("시작할 때 남은 일수는 이미 입력했습니다. 추가나 공제로 조정해 주세요.");
+  if (v.start_date && before.lots.some((l) => l.kind === "부여")) throw new FormError("이미 부여한 연차가 있습니다. 추가나 공제로 조정해 주세요.");
+  const e = await hireEffect(neoId, before, v.hire_date, c);
+  if (e.key && e.key !== effect) throw new FormError(HIRE_STALE);
+  if (v.lefts.some((l) => !v.start_date || l.to < v.start_date || l.q <= 0)) throw new FormError("남은 일수의 기준일과 사용 기한을 확인해 주세요.");
+  for (const { l, to } of e.lots) await (to ? exec("UPDATE app_leave_lot SET from_date = ?, to_date = ?, q = ?, reason = ? WHERE id = ?", [to.from_date, to.to_date, to.q, to.reason, l.id], c) : exec("DELETE FROM app_leave_lot WHERE id = ?", [l.id], c));
+  await exec(`INSERT INTO app_leave_member (neo_id, hire_date, start_date, first_on, by_id, by_name, updated_at) VALUES (?,?,?,?,?,?,?) AS n
+    ON DUPLICATE KEY UPDATE hire_date = n.hire_date, start_date = COALESCE(app_leave_member.start_date, n.start_date), by_id = n.by_id, by_name = n.by_name, updated_at = n.updated_at`,
+    [neoId, v.hire_date, v.start_date, kstTodayIso(), me.neo_id, me.neo_name ?? "", nowKst()], c);
+  for (const l of v.lefts) await addLotIn(c, me, neoId, "시작", { key: `S${l.to}`, from: v.start_date!, to: l.to, q: l.q, reason: "" });
+  const after = await leaveBook(neoId, c);
+  await alsoDo(c, { before, after });
 }
 /** 신청·공제가 쓸 수 있는 연차보다 많은 칸 수 */
 export const shortOf = (b: LeaveBook, today: string) => settle(lotsOf(b, today), [...cutsOf(b), ...usesOf(b.taken)]).short.reduce((n, x) => n + x.q, 0);
@@ -368,12 +384,22 @@ export const GRANT_STALE = "이 화면을 연 뒤에 부여할 연차가 바뀌�
  * 이미 부여한 것은 건너뛴다(두 번 누름). 그사이 입사일이나 기준일이 바뀌어 부여할 것이 아니게 됐으면 저장하지 않는다. seen: 화면의 지문(bookVer). 일수까지 견준다
  */
 export async function grantLeave(me: Member, neoId: string, keys: readonly string[], alsoDo: Also<(Grant & { key: string })[]>, seen = ""): Promise<number> {
+  return prepare(me, (c) => grantIn(c, me, { neo_id: neoId, keys, seen }, alsoDo));
+}
+async function grantIn(c: PoolConnection, me: Member, { neo_id, keys, seen }: GrantPick, alsoDo: Also<(Grant & { key: string })[]>): Promise<number> {
+  const b = await leaveBook(neo_id, c), have = keysOf(b), due = dueOf(b).filter((g) => keys.includes(g.key));
+  if (!keys.length || keys.some((k) => !have.has(k) && !due.some((g) => g.key === k)) || (due.length && seen && seen !== bookVer(b))) throw new FormError(GRANT_STALE);
+  for (const g of due) await addLotIn(c, me, neo_id, "부여", { ...g, reason: g.name });
+  if (due.length) await alsoDo(c, due);
+  return due.length;
+}
+export type GrantPick = { neo_id: string; keys: readonly string[]; seen: string };
+/** 여러 직원에게 한 번에 부여한다(1-1 점검 30번). 직원마다 grantLeave 와 같은 확인을 하고, 한 명이라도 어긋나면 아무도 저장하지 않는다. 돌려주는 값: 이번에 부여한 직원 수 */
+export async function grantMany(me: Member, picks: readonly GrantPick[], alsoDo: (c: PoolConnection, neoId: string, list: (Grant & { key: string })[]) => Promise<unknown>): Promise<number> {
   return prepare(me, async (c) => {
-    const b = await leaveBook(neoId, c), have = keysOf(b), due = dueOf(b).filter((g) => keys.includes(g.key));
-    if (!keys.length || keys.some((k) => !have.has(k) && !due.some((g) => g.key === k)) || (due.length && seen && seen !== bookVer(b))) throw new FormError(GRANT_STALE);
-    for (const g of due) await addLotIn(c, me, neoId, "부여", { ...g, reason: g.name });
-    if (due.length) await alsoDo(c, due);
-    return due.length;
+    let n = 0;
+    for (const p of picks) if (await grantIn(c, me, p, (x, list) => alsoDo(x, p.neo_id, list))) n++;
+    return n;
   });
 }
 /** 회사 추가(부여일·사용 기한)와 공제. 사유는 반드시 입력한다 */

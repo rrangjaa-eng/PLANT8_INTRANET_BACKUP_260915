@@ -196,6 +196,8 @@ export function regrant(keys: readonly string[], hired: string, startDate: strin
 }
 /** 첫해 매월분을 쓸 수 있는 마지막 날 */
 export const firstEnd = (hired: string) => addDaysIso(monthsAfter(hired, 12), -1);
+/** 시작할 때 첫해 매월분을 따로 입력하는 직원(입사 1년이 안 됨)이면 그 사용 기한. 기한이 올해분과 같으면(1월 1일 입사) 한 칸이면 되므로 null */
+export const firstYear = (hired: string, today: string): string | null => { const to = firstEnd(hired); return to >= today && to !== `${yearOfDate(today)}-12-31` ? to : null; };
 /**
  * 부여할 연차를 부여하기 전에 셀 때의 한 줄. 실제로 부여하면 장부의 줄이 이 줄을 대신한다(grantsDue 가 이미 부여한 것을 빼므로 겹쳐 세지 않는다).
  * 장부에 없는 줄이라 번호는 음수다: 정기분 Y2027 은 -2027, 첫해 매월분 M1~M11 은 -1~-11 이라 서로 겹치지 않는다
