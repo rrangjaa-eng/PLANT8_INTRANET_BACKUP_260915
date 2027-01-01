@@ -22,8 +22,8 @@ def quiet(im, at, wide=False):
     span = H // 25 if wide else H // 8
     edges = (np.abs(np.diff(g, axis=1)) > 6).sum(axis=1)
     lo, hi = max(0, y - span), min(H, y + span)
-    # 가로는 상자 테두리만 지나는 줄, 세로는 그 둘레에서 가장 빈 칸(표의 가로줄은 어느 칸에나 있다)
-    ok = edges <= (edges[lo:hi].min() + 4 if wide else 12)
+    # 가로는 상자 테두리와 일주일 칸의 세로줄(16)만 지나는 줄, 세로는 그 둘레에서 가장 빈 칸(표의 가로줄은 어느 칸에나 있다)
+    ok = edges <= (edges[lo:hi].min() + 4 if wide else 20)
     runs, start = [], None
     for i in range(lo, hi):
         if ok[i] and start is None:

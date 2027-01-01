@@ -109,7 +109,8 @@ async function projAct(page, code, year = 2026) {
   // PO 번호가 없는 프로젝트의 「요청」은 사유 창이 열린다
   const ask = row.locator('details.reject', { has: page.locator('summary:text-is("요청"):visible') }).first(); // 상태 칸과 결재 칸에 같은 단추가 있다
   if (await ask.count()) { await ask.locator('summary').click(); await ask.locator('[name=po_reason_pick]').selectOption('클라이언트가 발행하지 않음'); await sub(page, ask.locator('button:has-text("승인요청")')); return flash(page); }
-  await sub(page, row.locator('button:is(.approve,.primary,.ok)').first());
+  // 승인요청 단추는 다음에 할 일이면 .go 로 강조되고(ProjectApprove), PC 에서 숨는 단계 칸에도 같은 단추가 있어 보이는 것만 누른다
+  await sub(page, row.locator('button:is(.go,.approve,.primary,.ok):visible').first());
   return flash(page);
 }
 async function invoice(page, pro, rows) {
@@ -133,5 +134,12 @@ async function fillCard(p, v) {
   }
   await p.evaluate(() => document.activeElement && document.activeElement.blur()); await p.waitForTimeout(200);
 }
-async function card(p, v) { await fillCard(p, v); await sub(p, 'form:has([name=used_money]) button[type=submit]:has-text("등록")'); return flash(p); }
+async function card(p, v) { await fillCard(p, v); await sub(p, 'form:has([name=used_money]) .btn.primary'); return flash(p); }
 Object.assign(module.exports, { fillCard, card });
+
+// 찍기 전 준비: 입력칸에서 빠져나오고, 창 뒤의 어두운 바탕을 흰색으로 바꾼다(창만 찍으면 둥근 모서리에 바탕색이 남는다)
+async function calm(p) {
+  await p.evaluate(() => { if (document.activeElement) document.activeElement.blur(); const s = new CSSStyleSheet(); s.replaceSync('dialog::backdrop{background:#fff!important}'); document.adoptedStyleSheets = [s]; });
+  await p.waitForTimeout(250);
+}
+Object.assign(module.exports, { calm });

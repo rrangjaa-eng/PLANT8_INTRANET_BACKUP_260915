@@ -10,7 +10,7 @@ const day = d => { fs.writeFileSync(process.env.MANUAL_CLOCK, d); return new Pro
 const sql = q => execFileSync('mysql', ['--default-character-set=utf8mb4', '-h', process.env.DB_HOST, '-P', process.env.DB_PORT || '3306', '-u', process.env.DB_USER, process.env.DB_NAME, '-e', q], { env: { ...process.env, MYSQL_PWD: process.env.DB_PASSWORD } });
 const save = (from, to) => fs.copyFileSync(from, to);
 async function ok(p) { const bad = await p.locator('.error:visible, .flash.error').allInnerTexts(); if (bad.length) throw new Error(bad.join(' / ')); }
-async function shot(p, file, sel = '.box') { await p.evaluate(() => document.activeElement && document.activeElement.blur()); await p.waitForTimeout(250); await p.locator(sel).first().screenshot({ path: file }); }
+async function shot(p, file, sel = '.box') { await L.calm(p); await p.locator(sel).first().screenshot({ path: file }); }
 const DLG = 'dialog[open]';
 async function fill(p, kind, from, to, time) {
   await L.go(p, '/leave?new=1'); await p.waitForSelector(DLG + ' [name=start_date]');
@@ -29,15 +29,18 @@ async function calendar(p, ym, file, rows) {
 (async () => {
   if (!process.env.MANUAL_CLOCK) throw new Error('MANUAL_CLOCK 이 없습니다(../cap/clock.js)');
   sql("UPDATE fone_member SET neo_name='이예시' WHERE neo_id='staff1'; UPDATE fone_member SET neo_name='박샘플' WHERE neo_id='staff2'");
-  await day('2027-02-10');
+  // 부여 단추가 보이는 직원(한팀장)을 한 명 남긴다. 기준일은 그해 1월 1일부터만 받으므로 지난해 마지막 날에 입력해 둔다
+  await day('2026-12-31');
   await L.as('manage', async p => {
     await L.go(p, '/settings#leave'); await L.sub(p, '#leave button:has-text("메뉴 열기")');
-    for (const [name, hire] of [['이예시', '2025-01-02'], ['박샘플', '2025-01-02'], ['이팀장', '2022-01-03'], ['한팀장', '2021-01-04'], ['오사원', '2025-01-02'], ['박관리', '2020-01-02']]) {
+    await person(p, '한팀장'); await p.fill('[name=hire_date]', '2021-01-04'); await L.sub(p, 'form:has([name=hire_date]) button[type=submit]'); await ok(p);
+    for (const [k, v] of Object.entries({ start_date: '2026-12-31', left_days: '0', left_to: '2026-12-31' })) await p.fill(`[name=${k}]`, v);
+    await L.sub(p, 'form:has([name=left_days]) button[type=submit]'); await ok(p);
+  }, PC);
+  await day('2027-02-10');
+  await L.as('manage', async p => {
+    for (const [name, hire] of [['이예시', '2025-01-02'], ['박샘플', '2025-01-02'], ['이팀장', '2022-01-03'], ['오사원', '2025-01-02'], ['박관리', '2020-01-02']]) {
       await person(p, name); await p.fill('[name=hire_date]', hire); await L.sub(p, 'form:has([name=hire_date]) button[type=submit]'); await ok(p);
-      if (name === '한팀장') { // 부여 단추가 보이는 직원을 한 명 남긴다
-        for (const [k, v] of Object.entries({ start_date: '2026-12-31', left_days: '0', left_to: '2026-12-31' })) await p.fill(`[name=${k}]`, v);
-        await L.sub(p, 'form:has([name=left_days]) button[type=submit]'); await ok(p); continue;
-      }
       await L.sub(p, p.locator('button:has-text("일 부여")').first()); await ok(p);
     }
     // 병가(무급) 예시: 남은 연차 1일
