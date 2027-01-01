@@ -442,6 +442,8 @@ export type PaymentRow = Payment & {
   exec_sum: number | null;
   /** 세금 식을 바꾸기 전에 적어 둔 실행가 기준 지급 금액. 없거나 그 뒤 줄의 실행가가 바뀌었으면 null (지금 식으로 계산) */
   frozen_pay: number | null;
+  /** 저장할 때 확정한 공급가. 없거나 그 뒤 금액·세금 구분이 바뀌었으면 null (세금 계산식이 바뀌었는지 견줄 때 쓴다, oddValues.nowFormulaPay) */
+  supply: number | null;
   /** 보는 사람이 이 건의 프로젝트도 열 수 있는가 (팀을 옮긴 등록자는 본인 페이먼트만 볼 수 있다: 행사명에 링크를 걸지 않는다) */
   project_open: boolean;
   /** 붙은 증빙 파일 수 */
@@ -573,6 +575,7 @@ async function readPayments(c: Db, f: PaymentFilter, m: Member, offset: number, 
          WHERE PL.pay_num = A.num AND QL.pro_num = A.pro_num ORDER BY PL.pos LIMIT 1) AS line_status,
        ${LAST_ACTION}, ${ROUND},
        (SELECT COUNT(*) FROM app_payment_file PF WHERE PF.pay_num = A.num) AS file_n,
+       (SELECT X.supply FROM app_payment_amount X WHERE X.pay_num = A.num AND ${amountMatchSql("X", "A")}) AS supply,
        ${REQUEST_LOG} AS requested_at,
        (SELECT MAX(LL.created_at) FROM app_approval_log LL WHERE LL.target = 'payment' AND LL.target_num = A.num) AS last_at,
        B.project_name, B.project_date, M.neo_name AS writer_name, M.neo_subteam AS writer_team, DATE_FORMAT(D.due_date, '%Y-%m-%d') AS due_date

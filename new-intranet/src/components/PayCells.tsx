@@ -6,7 +6,10 @@ import Link from "next/link";
 import { signedAmount, won } from "@/lib/money";
 import { projectDateLines, showDate, showDates, showTime } from "@/lib/dates";
 import type { AccountMatch } from "@/lib/bankAccount";
-import { duePrefill, rejectLabel, rejectedStepOf } from "@/lib/rules";
+import { duePrefill, rejectLabel, rejectedStepOf, toInt } from "@/lib/rules";
+import { yes } from "@/lib/flags";
+import { nowFormulaPay, nowFormulaText } from "@/lib/oddValues";
+import { taxNameOf, type TaxRule } from "@/lib/taxFormula";
 import { dueSeenOf } from "@/lib/round";
 import { personName } from "@/lib/personName";
 import { PAYMENT_BODY, requestedAt, type PaymentRow } from "@/lib/repo/payments";
@@ -30,14 +33,16 @@ import { savePayDue } from "@/app/(app)/payments/actions";
 /** 업체 칸 글자: 비었으면 비었다고 */
 export const payCompany = (p: Pick<PaymentRow, "com_name">) => (p.com_name ?? "").trim() || "(업체명 없음)";
 
-/** P.NO · 행사명 · 업체(페이먼트) · 등록일 · 행사일: 페이먼트 표의 앞 다섯 칸. waiting(결재 대기): 등록일 자리에 승인요청한 날과 「5일째」 (등록일은 처음 임시저장한 날이라 기다린 날이 아니다). signs: 승인 전에 요청서에서 볼 것(paymentSigns.listSigns), 누르면 요청서가 열린다 */
-export function PayLeadCells({ p, waiting = false, signs }: { p: PaymentRow; waiting?: boolean; signs?: string[] }) {
+/** P.NO · 행사명 · 업체(페이먼트) · 등록일 · 행사일: 페이먼트 표의 앞 다섯 칸. waiting(결재 대기): 등록일 자리에 승인요청한 날과 「5일째」 (등록일은 처음 임시저장한 날이라 기다린 날이 아니다). signs: 승인 전에 요청서에서 볼 것(paymentSigns.listSigns), 누르면 요청서가 열린다. detail(결재할 목록): 업체 아래에 세부사항 첫 줄. 무엇에 대한 돈인지 보려고 건마다 요청서를 열지 않게 */
+export function PayLeadCells({ p, waiting = false, signs, detail = waiting }: { p: PaymentRow; waiting?: boolean; signs?: string[]; detail?: boolean }) {
+  const memo = detail ? (p.remark ?? "").trim() : "";
   return (
     <>
       <td className="nowrap code m-no" data-l="P.NO">{p.num}</td>
       <td className="wrap ev m-sub">{p.project_open ? <Link href={`/projects/${p.pro_num}/lines`}><EventName name={p.project_name} /></Link> : <EventName name={p.project_name} />}</td>
       <td className="wrap co m-title" title={(p.com_name ?? "").trim() || undefined}><PopLink kind="pay" href={`/payments/request?num=${p.num}`}>{payCompany(p)}</PopLink><FilesButton num={p.num} n={Number(p.file_n)} ver={verOf(p, PAYMENT_BODY)} />
-        {signs?.length ? <span className="sub signs"><PopLink kind="pay" href={`/payments/request?num=${p.num}`} title="페이먼트를 열어 확인해 주세요">{signs.join(" · ")}</PopLink></span> : null}</td>
+        {signs?.length ? <span className="sub signs"><PopLink kind="pay" href={`/payments/request?num=${p.num}`} title="페이먼트를 열어 확인해 주세요">{signs.join(" · ")}</PopLink></span> : null}
+        {memo ? <span className="sub pay-memo" title={memo}>{memo.split("\n")[0].trim()}</span> : null}</td>
       {waiting
         ? <td className="nowrap" data-l="승인요청">{orDash(showDate(requestedAt(p)))}<span className="sub">{daysText(requestedAt(p))}</span></td>
         : <td className="nowrap" data-l="등록일">{showDate(p.app_date)}{showTime(p.app_date) ? <span className="sub">{showTime(p.app_date)}</span> : null}</td>}
@@ -53,13 +58,16 @@ export function PayOpen({ p, tone, children }: { p: Pick<PaymentRow, "num" | "li
   return <PopLink kind="pay" className={`btn mini${tone && !gone ? ` ${tone}` : ""}`} href={`/payments/request?num=${p.num}`}>{gone ? "보기" : children}<span className="sr"> P.NO {p.num}</span></PopLink>;
 }
 
-/** 금액 칸: 지급 금액(휴대폰 카드의 「원」은 늘 .amt 뒤에 붙는다: 표시가 붙든 말든 한 곳에서. 예전엔 표시가 붙으면 「원」이 빠졌다, 균형-07), 실행가와 다르면 그 차이, 입금 계좌가 등록 계좌와 다르면 그 표시. gap 은 payAmount.payGap 의 답 */
-export function PayMoneyCell({ p, gap = 0, acc }: { p: PaymentRow; gap?: number; acc?: AccountMatch | null }) {
+/** 금액 칸: 지급 금액(휴대폰 카드의 「원」은 늘 .amt 뒤에 붙는다: 표시가 붙든 말든 한 곳에서. 예전엔 표시가 붙으면 「원」이 빠졌다, 균형-07), 실행가와 다르면 그 차이, 입금 계좌가 등록 계좌와 다르면 그 표시. gap 은 payAmount.payGap 의 답. detail(결재할 목록): 세금 구분. rules(세금 계산식)를 주면 식이 바뀐 뒤 결재 중인 옛 금액에 지금 식의 금액을 붙인다 */
+export function PayMoneyCell({ p, gap = 0, acc, detail = false, rules }: { p: PaymentRow; gap?: number; acc?: AccountMatch | null; detail?: boolean; rules?: readonly TaxRule[] }) {
+  const now = rules ? nowFormulaPay({ rules, tax: p.tax, supply: p.supply, pay: toInt(p.pay_money), done: yes(p.REQ_CEO) }) : null;
   const money = won(p.pay_money) || p.pay_money;
   return (
     <td className="n m-money">
       <span className="amt">{money}</span>
+      {detail ? <span className="sub pay-tax">{taxNameOf(p.tax)}</span> : null}
       {gap ? <Why className="sub gap" text="지급 금액이 묶인 항목의 실행가(세금 포함)와 다릅니다">실행가와 다름 {signedAmount(gap)}</Why> : null}
+      {now !== null ? <span className="sub gap">{nowFormulaText(now)}</span> : null}
       <AccountDiff kind={acc} />
     </td>
   );

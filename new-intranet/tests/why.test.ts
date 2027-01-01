@@ -18,6 +18,7 @@ const ALLOW: [RegExp, string][] = [
   [/className="line-grip"[^>]*title="끌어서 순서를 바꿉니다"/, "끄는 손잡이 이름(마우스를 쓰는 PC 에만 나온다. 휴대폰·태블릿·키보드는 ▲▼ 를 쓴다)"],
   [/className="h" title=\{o\.name\}/, "말줄임된 공휴일 이름 전체"],
   [/className="one-line" title=\{c\.event_tit\}/, "말줄임된 행사명 전체(좁은 화면과 휴대폰은 줄이지 않는다)"],
+  [/className="sub pay-memo" title=\{memo\}/, "말줄임된 세부사항 전체(요청서를 열면 다 보인다)"],
   [/title="지급희망일 사유"/, "무슨 칸인지 이름(사유 글자가 보인다)"],
 ];
 const files = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(d, e.name)) : e.name.endsWith(".tsx") ? [path.join(d, e.name)] : []));

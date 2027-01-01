@@ -54,7 +54,7 @@ describe("적던 폼 찾기", () => {
   });
   it("차례는 ActionForm 의 round 로만 보낸다", () => {
     expect(renderToStaticMarkup(createElement(ActionForm, { round: 3 }))).toContain('name="_round" value="3"');
-    for (const [f, act, n] of [["PaymentButtons", "decidePayment", 3], ["ProjectApprove", "projectApprove", 3]] as const) {
+    for (const [f, act, n] of [["PaymentButtons", "decidePayment", 3], ["ProjectApprove", "projectApprove", 4]] as const) {
       const s = src(`components/${f}.tsx`);
       expect(s, f).not.toMatch(/ROUND_FIELD|"_round"/);
       expect(s.match(new RegExp(`<ActionForm [^>]*round=\\{p\\.round\\} action=\\{${act}\\}`, "g")), f).toHaveLength(n);

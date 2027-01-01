@@ -96,7 +96,7 @@
 | 페이먼트 증빙 파일은 승인이 하나라도 나면 추가만 되고 제외는 안 된다. | `src/lib/repo/paymentFiles.ts` `takeOffFile` |
 | 페이먼트 증빙 파일은 올린 날부터 7년 동안 보관한다. | `src/lib/fileKinds.ts` `FILE_KEEP_YEARS` |
 | 변경 기록에는 계좌번호를 끝 4자리만 남긴다. | `src/lib/bankAccount.ts` `maskAccountNo` |
-| 계산서 금액은 발행일이, 페이먼트는 세금 구분이 있어야 저장된다. 이미 발행일 없이 저장된 금액은 그대로 둘 수 있다. | `src/lib/oddValues.ts` `invoiceDateMissing` |
+| 계산서 금액은 발행일이, 페이먼트는 세금 구분이 있어야 저장된다(새 요청서는 비어 있고 직접 고른다). 이미 발행일 없이 저장된 금액은 그대로 둘 수 있다. | `src/lib/oddValues.ts` `invoiceDateMissing` |
 | 새 클라이언트 코드에는 영문, 숫자, _, - 만 쓴다. 예전 코드는 바꿀 때만 본다. | `src/lib/oddValues.ts` `clientCodeProblem` |
 
 ## 화면 글
