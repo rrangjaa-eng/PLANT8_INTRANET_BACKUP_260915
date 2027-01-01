@@ -15,8 +15,9 @@ import { useUnsavedCount } from "./unsavedRows";
  * 적던 줄이 화면에서 빠졌을 때 남기는 글은 모든 화면이 함께 쓰는 leftOver 가 맡는다.
  * 화면 아래 자리(dock)에 선택 합계(PickSum)와 세로로 쌓이고, 문서 안에 자리를 차지하므로 맨 아래 단추를 가리지 않는다.
  */
-type State = { toast: Toast; flying: number };
-const START: State = { toast: NO_TOAST, flying: 0 };
+/** home: 맨 아래 단추 줄의 「일괄 저장」 자리가 화면에 보이는가 */
+type State = { toast: Toast; flying: number; home: boolean };
+const START: State = { toast: NO_TOAST, flying: 0, home: false };
 let state = START;
 let must = "";
 const subs = new Set<() => void>();
@@ -87,15 +88,27 @@ export function useRowAct() {
 
 /**
  * 「일괄 저장」 단추. 줄 하나를 저장·등록하는 동안에는 막는다: 같은 새 항목이 두 길로 두 번 등록되던 것. 저장할 항목이 없어도 막고, 있으면 그 수를 함께 적는다.
- * 저장하지 않은 항목이 있는 동안은 화면 아래 자리(dock)에 붙어 다니고, 맨 아래 단추 줄에는 빈 자리만 남긴다: 항목이 많으면 저장하러 끝까지 내려가야 했다.
+ * 저장하지 않은 항목이 있는데 맨 아래 단추 줄이 화면 밖이면 화면 아래 자리(dock)에 붙어 다니고, 단추 줄에는 빈 자리만 남긴다: 항목이 많으면 저장하러 끝까지 내려가야 했다.
+ * 단추 줄이 보이면 옮기지 않는다: 바로 위로 조금 옮겨 가며 빈 구멍만 남겼다.
  * reopens: 저장하면 팀장 승인이 풀리는가(canDo.saveReopens)
  */
 export function BulkSave({ form, reopens, dock }: { form: string; reopens: boolean; dock?: boolean }) {
   const busy = use((s) => s.flying > 0);
+  const home = use((s) => s.home);
   const n = useUnsavedCount();
+  const [seat, setSeat] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (dock || !seat) return;
+    // 아래 자리의 단추가 사라지면 문서가 그만큼 짧아져 이 자리가 위로 온다: 보였다 안 보였다를 되풀이하지 않는다
+    const tabs = document.querySelector<HTMLElement>(".tabbar")?.offsetHeight ?? 0; // 휴대폰 아래쪽 메뉴에 가린 것은 보이는 것이 아니다
+    const seen = new IntersectionObserver((es) => set({ home: es[es.length - 1].intersectionRatio > 0.9 }), { threshold: [0, 0.9, 1], rootMargin: `0px 0px -${tabs}px 0px` });
+    seen.observe(seat);
+    return () => seen.disconnect();
+  }, [dock, seat]);
   const label = saveLabel(reopens, n ? `일괄 저장 ${n}건` : "일괄 저장");
-  if (dock ? !n : n) return dock ? null : <span className="btn primary bulk-save seat" aria-hidden="true">{label}</span>;
-  const btn = <button className="btn primary bulk-save" type="submit" form={form} disabled={busy || !n} title="표에서 수정한 항목과 새로 입력한 항목을 모두 저장합니다">{label}</button>;
+  const away = n > 0 && !home;
+  if (dock ? !away : away) return dock ? null : <span ref={setSeat} className="btn primary bulk-save seat" aria-hidden="true">{label}</span>;
+  const btn = <button ref={dock ? undefined : setSeat} className="btn primary bulk-save" type="submit" form={form} disabled={busy || !n} title="표에서 수정한 항목과 새로 입력한 항목을 모두 저장합니다">{label}</button>;
   return dock ? <div className="dock-save">{btn}</div> : btn;
 }
 
@@ -105,7 +118,7 @@ export function RowToasts({ reopen, children }: { reopen: string; children?: Rea
   const dock = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     must = reopen;
-    return () => set(START);
+    return () => set({ ...START, home: state.home });
   }, [reopen]);
 
   useEffect(() => {

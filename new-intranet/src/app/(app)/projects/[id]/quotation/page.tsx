@@ -3,6 +3,7 @@ import Link from "next/link";
 import { JumpDown } from "@/components/JumpDown";
 import { QuoteCols } from "@/components/QuoteCols";
 import { PopLink } from "@/components/Pop";
+import { newOnce } from "@/lib/action";
 import { requireUser } from "@/lib/session";
 import { snapshot } from "@/lib/db";
 import type { Member } from "@/lib/roles";
@@ -90,7 +91,8 @@ async function quotationView(me: Member, id: number, q: Record<string, string>, 
         <ActionForm action={addQuoteLines} className="panel quote-entry">
           <input type="hidden" name="pro_num" value={p.pro_num} />
           <Once />
-          <QuoteRows cate1={c1} cate2={c2} some={lines.length > 0} reopens={saveReopens(p)} />
+          {/* 아직 항목이 없으면 빈 줄 다섯, 있으면 하나로 시작한다: 방금 등록한 항목이 빈 다섯 줄 아래로 밀렸다 */}
+          <QuoteRows cate1={c1} cate2={c2} onces={Array.from({ length: lines.length ? 1 : 5 }, newOnce)} reopens={saveReopens(p)} />
         </ActionForm>
       )}
       <div className="tbl-wrap tbl-cyan m-cards" id="quote-list">

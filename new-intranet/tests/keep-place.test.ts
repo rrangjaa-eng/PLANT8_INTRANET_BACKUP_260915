@@ -15,17 +15,17 @@ const read = (url: string) => sp(Object.fromEntries(new URL(url, "http://in.app"
 describe("보던 자리", () => {
   const was = { path: "/partners", query: "q=가&page=2&edit=5" };
   it("같은 화면: 안내가 붙거나 열려 있던 양식만 닫혔다", () => {
-    for (const query of ["q=가&page=2&edit=5&error=x&bad=y&sig=z", "q=가&page=2&msg=x&next=account-5", ""]) expect(samePlace(was, { path: "/partners", query, hash: "" })).toBe(true);
+    for (const query of ["q=가&page=2&edit=5&error=x&bad=y&sig=z", "q=가&page=2&msg=x&next=account-5", ""]) expect(samePlace(was, { path: "/partners", query })).toBe(true);
   });
-  it("다른 화면: 경로나 조건이 다르거나 새 조건이 생겼거나 주소가 자리를 가리킨다", () => {
-    expect(samePlace(was, { path: "/clients", query: was.query, hash: "" })).toBe(false);
-    expect(samePlace(was, { path: "/partners", query: "q=나&page=2", hash: "" })).toBe(false);
-    expect(samePlace(was, { path: "/partners", query: "q=가&page=2&new=1", hash: "" })).toBe(false);
-    expect(samePlace(was, { path: "/partners", query: was.query, hash: "#line-3" })).toBe(false);
+  it("다른 화면: 경로나 조건이 다르거나 새 조건이 생겼다", () => {
+    expect(samePlace(was, { path: "/clients", query: was.query })).toBe(false);
+    expect(samePlace(was, { path: "/partners", query: "q=나&page=2" })).toBe(false);
+    expect(samePlace(was, { path: "/partners", query: "q=가&page=2&new=1" })).toBe(false);
+    expect(samePlace({ path: "/payments/request", query: "num=4" }, { path: "/payments/request", query: "num=5&msg=x" })).toBe(false); // 승인한 뒤 열리는 다음 건
   });
   it("등록 양식을 닫고 나오면 방금 등록한 것이 있는 맨 위를 본다", () => {
-    expect(samePlace({ path: "/partners", query: "q=가&new=1" }, { path: "/partners", query: "q=가&msg=x", hash: "" })).toBe(false);
-    expect(samePlace({ path: "/partners", query: "q=가&new=1" }, { path: "/partners", query: "q=가&new=1&error=x", hash: "" })).toBe(true);
+    expect(samePlace({ path: "/partners", query: "q=가&new=1" }, { path: "/partners", query: "q=가&msg=x" })).toBe(false);
+    expect(samePlace({ path: "/partners", query: "q=가&new=1" }, { path: "/partners", query: "q=가&new=1&error=x" })).toBe(true);
   });
   it("누른 줄을 누를 때의 높이로 되돌리고, 그 줄이 지워졌으면 옆 줄로, 다 없으면 적어 둔 만큼 내린다", () => {
     const p: Place = { path: "/p", query: "", y: 1500, spots: [{ key: "a", top: 300 }, { key: "b", top: 340 }] };

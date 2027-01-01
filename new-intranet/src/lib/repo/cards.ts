@@ -362,8 +362,11 @@ async function dropLines(lines: LineRow[], conn: Db) {
   if (lines.length) await exec(`DELETE FROM QUOTATION_LINE WHERE num IN (${lines.map(() => "?").join(", ")})`, lines.map((l) => l.num), conn);
 }
 
-/** alsoDo: 같은 트랜잭션에서 할 일(변경 기록, 동시-16). 받는 것은 새 내역 번호들과 함께 바뀐 것(CardResult) */
-export async function insertCardUses(v: CardUseInput, items: CardItem[], me: Member, alsoDo?: (c: PoolConnection, ids: number[], r: CardResult) => Promise<unknown>) {
+/**
+ * alsoDo: 같은 트랜잭션에서 할 일(변경 기록, 동시-16). 받는 것은 새 내역 번호들과 함께 바뀐 것(CardResult)
+ * skip: 적기 직전에 묻는다. 그사이 이미 등록된 줄이면 true(줄마다의 한 번용 표, action.rowsOnce)
+ */
+export async function insertCardUses<T extends CardItem>(v: CardUseInput, items: T[], me: Member, alsoDo?: (c: PoolConnection, ids: number[], r: CardResult) => Promise<unknown>, skip?: (it: T, c: PoolConnection) => Promise<boolean>) {
   // 등록자 이름은 직원 줄을 잡은 뒤의 me.neo_name 을 적는다(holdActing 이 지금 이름으로 고쳐 둔다): 변경 기록의 이름과 같게
   const writerId = me.neo_id;
   const general = v.gubun !== "";
@@ -378,7 +381,10 @@ export async function insertCardUses(v: CardUseInput, items: CardItem[], me: Mem
     const c = general ? NO_CATE : await resolveCategory(v.cate1, v.cate2, v.cate1_text, v.cate2_text, conn);
     await holdCard(v.card_gbn, conn);
     const ids: number[] = [];
+    let sum = 0;
     for (const it of items) {
+      if (await skip?.(it, conn)) continue;
+      sum += it.money;
       const r = await exec(
         `INSERT INTO CARD_USED (cate1_num, cate1_name, cate1_align, cate2_num, cate2_name, cate2_align, neo_team, neo_subteam,
            card_gbn, gubun, writer, writeID, event_num, event_tit, event_date, used_name, used_date, used_reason, used_remark,
@@ -394,7 +400,7 @@ export async function insertCardUses(v: CardUseInput, items: CardItem[], me: Mem
       if (general) continue; // 일반관리비·접대비는 프로젝트 견적 줄을 만들지 않는다
       await insertCardLine(r.insertId, writerId, v, c, it.money, conn);
     }
-    const reopened = !general && (await reopenForCard(v.event_num, me, "사용 추가", 0, items.reduce((a, it) => a + it.money, 0), conn));
+    const reopened = !general && ids.length > 0 && (await reopenForCard(v.event_num, me, "사용 추가", 0, sum, conn));
     if (alsoDo) {
       const now: LineRow[] = [];
       for (const id of ids) now.push(...(await holdCardLines(id, [v.event_num], conn)));

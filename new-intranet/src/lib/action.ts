@@ -415,8 +415,8 @@ async function againReply(token: string): Promise<Reply> {
  * 이 폼 전송을 처음 처리하는 것이면 true. 같은 표가 이미 저장에 쓰였으면 첫 저장의 결과(만든 화면·안내 글)로 답하고 끝낸다(run 은 그 화면으로 옮기고 reply 는 답의 href·msg).
  * 첫 저장이 이제 막 끝나 결과를 아직 모르면 false. 보낸 내용이 첫 전송과 다르면 저장된 것처럼 알리지 않고 고친 내용은 저장되지 않았다고 알린다(5차 검토 51).
  * 화면에는 <Once />를 넣고, 겹침·사용 중지 같은 검사보다 먼저 부른다: 거꾸로면 방금 내가 등록한 것과 겹친다고 잘못 알린다.
- * rows: 이미 있는 줄까지 함께 보내는 표(「일괄 저장」). 첫 저장으로 화면의 줄이 늘고 바뀌어, 사람이 고치지 않아도 다시 보낸 내용이 첫 전송과 다르다.
- *   그래서 다르면 거절하지 않고 새 저장으로 본다. 두 번 저장은 줄마다 막는다(고친 줄은 지문, 새 줄은 claimRow).
+ * rows: 줄마다 제 표나 지문이 있는 저장(「일괄 저장」, 견적 항목·법인카드 사용 등록). 첫 저장으로 화면의 줄이 늘고 바뀌거나, 답이 끊긴 뒤 줄을 더 적어 다시 보낸다.
+ *   그래서 다르면 거절하지 않고 새 저장으로 본다. 두 번 저장은 줄마다 막는다(고친 줄은 지문, 새 줄은 claimRow·rowsOnce).
  * single: 하나 더 만들 수 없는 저장(이미 페이먼트로 묶인 항목)이면 준다. 고쳐서 다시 와도 하나 더 할지 묻지 않고 처음 것의 화면으로 보낸다.
  * 표는 그 요청의 첫 db.tx 가 저장과 함께 적는다(once.ts): 저장이 실패하면 표도 되돌아가고, 동시에 두 번 오면 늦은 쪽이 멈춘다.
  */
@@ -481,6 +481,37 @@ export async function usedRow(token: string, sig: string): Promise<UsedRow | nul
 /** claimRow 로 받은 줄이 만든 자료와 그 저장의 안내 글을 표에 적는다(같은 트랜잭션에서) */
 export const noteRow = (token: string, ref: string | number, msg: string, c: Db) =>
   exec("UPDATE app_submit_token SET made_ref = ?, made_msg = ? WHERE token = ?", [String(ref), msg.slice(0, 500) || null, token], c);
+
+/**
+ * 여러 줄을 한 번에 등록하는 폼(견적 항목·법인카드 사용)의 줄 표. firstTime(rows) 바로 뒤에 부른다. 이미 등록된 줄이면 그 결과, 새로 등록할 줄이면 null.
+ * 첫 전송 뒤 내용을 고친 줄이면 하나 더 등록할지 묻게 하고(DuplicateSubmit → againTo), 「확인」해 새 폼 표로 온 것이면 새로 등록한다. 묻는 것은 고친 줄에만 해당하고, 그대로인 줄은 그때도 건너뛴다.
+ * 예전엔 폼에만 표가 있어, 답이 끊긴 뒤 줄을 더 적고 「확인」하면 앞 줄까지 또 등록됐다.
+ */
+export function rowsOnce(fd: FormData) {
+  const more = !!unusedToken();
+  const seen = (u: UsedRow | null) => {
+    if (!u || u.same) return u;
+    if (more) return null;
+    throw new DuplicateSubmit(String(fd.get("_once") ?? ""));
+  };
+  return {
+    /** 적은 값·잠김을 검사하기 전에 */
+    known: async (token: string, sig: string) => seen(await usedRow(token, sig)),
+    /** 저장 트랜잭션 안에서, 그 줄을 적기 전에. 하나 더 등록하는 줄은 지문을 새 내용으로 바꿔, 그 뒤 또 끊겨도 한 번만 등록한다 */
+    claim: async (token: string, sig: string, c: Db) => {
+      const u = await claimRow(token, c, sig);
+      if (u.first) return null;
+      const was = seen(u);
+      if (!was) await exec("UPDATE app_submit_token SET body_sig = ? WHERE token = ?", [sig, token], c);
+      return was;
+    },
+  };
+}
+/** 이미 등록된 줄을 건너뛰었다는 안내. made: 그 줄들의 첫 저장 안내. 답이 끊긴 사람은 풀린 팀장 승인을 아직 듣지 못했다 */
+export const skipNote = (made: (string | undefined)[], what = "") => {
+  const said = [...new Set(made)].filter(Boolean);
+  return made.length ? `${what}${made.length}건은 이미 등록되어 있어 중복 등록하지 않았습니다.${said.length ? ` 첫 저장 결과: ${said.join(" ")}` : ""}` : "";
+};
 
 /* ───── 두 사람이 같은 자료를 고칠 때 나중 저장이 앞사람 것을 말없이 덮는 것 막기 ───── */
 

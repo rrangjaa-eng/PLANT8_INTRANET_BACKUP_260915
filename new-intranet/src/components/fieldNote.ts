@@ -11,8 +11,22 @@ export const labelOf = (el: El) => {
   const tags = Array.from(el.labels ?? []).map((l) => (words(l).trim() ? words(l) : l.contains(el) ? "" : l.textContent)).join(" ");
   return [by, el.getAttribute("aria-label"), tags, el.title, el.getAttribute("placeholder")].map((t) => (t ?? "").replace(/\*/g, "").replace(/\s+/g, " ").trim()).find(Boolean) ?? "이름 없는 칸";
 };
+/**
+ * 칸이 가로로 늘어놓은 묶음(flex) 안에 있으면 그 묶음. 칸 바로 뒤에 말을 붙이면 아래가 아니라 옆 칸 사이에 낀다.
+ * 줄을 바꾸는 묶음 안에 또 묶음이 있으면(PO 번호마다의 칸과 「번호 추가」) 바깥 것이다
+ */
+function rowOf(el: Element): Element | null {
+  let hit: Element | null = null;
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const s = getComputedStyle(p);
+    if (s.display === "contents") continue;
+    if (!s.display.endsWith("flex") || !s.flexDirection.startsWith("row") || (hit && s.flexWrap === "nowrap")) break;
+    hit = p;
+  }
+  return hit;
+}
 let notes = 0;
-/** 칸 아래에 말을 붙인다. 날짜 칸은 겹쳐 보이는 글자까지 감싼 상자(.date-in) 뒤에 붙인다: 칸 바로 뒤에 끼우면 글자를 감추는 규칙이 끊겨 두 겹으로 보였다(5차 검토 86) */
+/** 칸 아래에 말을 붙인다. 가로 묶음 안이면 묶음의 마지막 줄에(.under). 날짜 칸은 겹쳐 보이는 글자까지 감싼 상자(.date-in) 뒤에 붙인다: 칸 바로 뒤에 끼우면 글자를 감추는 규칙이 끊겨 두 겹으로 보였다(5차 검토 86) */
 export function noteAt(el: El, at: HTMLElement, text: string) {
   const note = document.createElement("small");
   note.className = "clash-note";
@@ -24,7 +38,11 @@ export function noteAt(el: El, at: HTMLElement, text: string) {
   // 이름표가 칸을 감싸면 그 안에 붙은 말까지 칸 이름으로 읽힌다: 붙어 있는 동안만 이름을 못 박는다(5차 검토 88)
   if (had === null && el.closest("label")) el.setAttribute("aria-label", label);
   el.setAttribute("aria-describedby", [was, note.id].filter(Boolean).join(" "));
-  (at.closest(".date-in") ?? at).insertAdjacentElement("afterend", note);
+  const box = at.closest(".date-in") ?? at, row = rowOf(box);
+  if (row) {
+    note.className += " under";
+    row.append(note);
+  } else box.insertAdjacentElement("afterend", note);
   return {
     note, label,
     remove: () => {

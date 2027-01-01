@@ -11,17 +11,17 @@ import { LineTotal } from "@/components/LineTotal";
 import { gridKey } from "@/components/gridKeys";
 
 const src = (f: string) => readFileSync(`src/${f}`, "utf8");
-const quote = (o: object = {}) => renderToStaticMarkup(createElement(QuoteRows, { cate1: [{ cate_num: 3, cate_title: "무대" }], cate2: [{ NUM: 11, CATE_NUM: "3", SUBCATE_TIT: "트러스" }], ...o }));
+const quote = (o: object = {}) => renderToStaticMarkup(createElement(QuoteRows, { cate1: [{ cate_num: 3, cate_title: "무대" }], cate2: [{ NUM: 11, CATE_NUM: "3", SUBCATE_TIT: "트러스" }], onces: ["a", "b", "c", "d", "e"], ...o }));
 const count = (s: string, r: RegExp) => (s.match(r) ?? []).length;
 
 describe("견적서 입력 표", () => {
   it("견적 항목이 없으면 다섯 줄, 있으면 한 줄로 시작한다", () => {
     expect(count(quote(), / name="price"/g)).toBe(5);
-    expect(count(quote({ some: true }), / name="price"/g)).toBe(1);
+    expect(count(quote({ onces: ["a"] }), / name="price"/g)).toBe(1);
   });
   it("줄마다 보내는 칸이 하나씩이라 짝이 맞고, 소분류는 이름 한 칸이다", () => {
     const html = quote();
-    for (const n of ["cate1", "cate1_text", "cate2_text", "price", "qty", "days", "remark"]) expect(count(html, new RegExp(` name="${n}"`, "g")), n).toBe(5);
+    for (const n of ["cate1", "cate1_text", "cate2_text", "price", "qty", "days", "remark", "_row_once"]) expect(count(html, new RegExp(` name="${n}"`, "g")), n).toBe(5);
     expect(html).not.toContain('name="cate2"');
   });
   it("등록하면 팀장 승인이 해제되는 때만 단추에 적는다", () => {

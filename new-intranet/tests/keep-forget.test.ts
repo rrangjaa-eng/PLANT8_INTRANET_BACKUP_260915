@@ -124,7 +124,7 @@ describe("저장됐는지 모르는 채로 새로고침", () => {
   it("보낸 폼은 보낸 때의 내용과 표로, 함께 적던 것은 지금 내용으로 넘긴다. 폼을 보내지 않는 저장도 모두 asking 을 거친다", () => {
     const fk = src("components/FormKeeper.tsx");
     expect(fk).toMatch(/unsure = \(\) => waiting \|\| asked > 0 \|\| cuts\.size > 0/);
-    expect(fk).toMatch(/const p = pack\(waiting && sentRec\?\.path !== "\/login" \? sentRec : null\);\s*return !!p && store\(KEY, \{ \.\.\.p, retry: true \}\);/);
+    expect(fk).toMatch(/const p = pack\(waiting && sentRec\?\.path !== "\/login" \? sentRec : null\);\s*return !!p && store\(KEY, \{ \.\.\.p, retry: true \}\) && \(old \|\| !cuts\.size\);/);
     expect(fk).toMatch(/lastSent = sentRec = null;\s*waiting = false;/); // 답을 받아 화면이 바뀌면 푼다
     expect(fk).toMatch(/if \(moved\) cuts\.clear\(\);/); // 끊긴 줄은 그 화면을 떠날 때 잊는다
     expect(src("components/RowToasts.tsx")).toMatch(/r = await asking\(act, o\.job\);/);

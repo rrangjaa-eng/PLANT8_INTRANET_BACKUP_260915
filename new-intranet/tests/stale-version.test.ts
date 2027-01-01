@@ -75,6 +75,11 @@ describe("새 버전이 나와 저장이 안 됐을 때 적던 내용", () => {
     expect(box).toEqual({});
     vi.unstubAllGlobals();
   });
+  it("답이 끊겼으면 적어 두고도 「떠날까요?」를 묻는다: 창을 닫으면 적어 둔 것을 다시 열 수 없다. 새 버전 안내를 본 뒤에는 묻지 않는다", () => {
+    const back = /return !!p && store\(KEY, [^;]*\) && ([^;]+);/.exec(fk)![1];
+    const ask = (old: boolean, cuts: { size: number }) => !new Function("old", "cuts", `return ${back}`)(old, cuts);
+    expect([ask(false, { size: 1 }), ask(true, { size: 1 }), ask(false, { size: 0 })]).toEqual([true, false, false]);
+  });
   it("스스로 새로 열지 않고, 떠나는 순간의 것(안내 뒤에 더 적은 것까지)을 적는다. 적었을 때만 「떠날까요?」를 묻지 않는다", () => {
     expect(fk).not.toMatch(/location\.reload/);
     expect(fk).toMatch(/\[window, "pagehide", keptForReload\]/);

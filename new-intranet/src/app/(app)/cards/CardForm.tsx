@@ -10,7 +10,7 @@ import { activeSubteams } from "@/lib/repo/members";
 import { ProjectPick } from "@/components/ProjectPick";
 import { openProjectsFor, getProject } from "@/lib/repo/projects";
 import { eventDateOf, toIso } from "@/lib/dates";
-import { verOf } from "@/lib/action";
+import { newOnce, verOf } from "@/lib/action";
 import { CategoryPicker } from "@/components/CategoryPicker";
 import { CardKind } from "@/components/CardKind";
 import { cardUserNames, getCardReturn, kindOf, lastCardOf } from "@/lib/repo/cards";
@@ -75,7 +75,7 @@ export async function CardForm({ me, c, eventNum, like, back }: { me: Member; c?
         <input type="hidden" name="num" value={c?.num ?? ""} />
         <input type="hidden" name="back" value={back} />
         {!c && <Once />}
-        {like && <FirstFocus on="cate2" />}
+        {!c && <FirstFocus on={like && "cate2"} />}
         <CardKind defaultValue={kindOf((c ?? like)?.gubun)} fixed={!!c}>
           <label className="wide"><FieldName req>프로젝트</FieldName>
             <ProjectPick
@@ -104,7 +104,7 @@ export async function CardForm({ me, c, eventNum, like, back }: { me: Member; c?
         {/* 사용 카드부터 「항목 추가」까지 하늘색 칸 하나(사용자 결정 12-30 23:56) */}
         <div className="wide card-use">
           <CardPick cards={cardChoices} now={cardNow} add={!c} />
-          <CardItems first={first} names={names} add={!c} oldDate={first.date ? "" : (c?.used_date ?? "").trim()} />
+          <CardItems first={first} names={names} once={c ? undefined : newOnce()} oldDate={first.date ? "" : (c?.used_date ?? "").trim()} />
         </div>
         <small className="wide muted">취소·환불은 금액 앞에 - 를 붙여 입력합니다(예: -50,000).</small>
         <div className="wide actions">

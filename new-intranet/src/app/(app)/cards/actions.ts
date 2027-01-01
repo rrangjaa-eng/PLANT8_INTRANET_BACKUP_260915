@@ -4,8 +4,8 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { projectFor } from "@/lib/guards";
 import { all, backOf, checkLen, FormError, formErrors, idOf, intOf, num, qs, str, text, withMsg } from "@/lib/form";
-import { firstTime, run } from "@/lib/action";
-import { keepResult } from "@/lib/once";
+import { bodySig, firstTime, noteRow, rowsOnce, run, skipNote, type UsedRow } from "@/lib/action";
+import { dropToken, keepResult } from "@/lib/once";
 import { dotOf, parseYmd } from "@/lib/dates";
 import { CARD_ITEM_MAX, CARD_RETURN, CARD_USER_ETC, cardUserName } from "@/lib/cardKinds";
 import { MAX_CARD } from "@/lib/money";
@@ -50,7 +50,31 @@ export async function saveCardUse(fd: FormData) {
     // 저장한 뒤에는 보던 목록(검색 조건·쪽)으로 그대로 돌아간다
     const back = backOf(fd, "/cards");
     // 두 번째 전송인지 가장 먼저 본다: 첫 전송 뒤 프로젝트가 다른 팀으로 넘어갔거나 카드·분류가 사용 중지됐어도 등록된 것은 등록됐다고 알린다
-    if (!cardNum && !(await firstTime(fd))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
+    // 줄 표(_row_once)는 2027-01-02 앞의 화면이 보내지 않는다: 그때는 폼의 표 하나로만 막는다
+    const tokens = cardNum ? [] : all(fd, "_row_once"), byRow = tokens.length > 0;
+    if (!cardNum && !(await firstTime(fd, { rows: byRow }))) redirect(withMsg(back, "이미 등록되었습니다. 저장이 두 번 전송되어 한 번만 등록했습니다."));
+    const once = rowsOnce(fd);
+    // 영수증마다 한 줄: 칸 이름이 같은 값들을 차례로 묶는다 (CardItems)
+    const col = (k: string) => all(fd, k);
+    const reasons = col("used_reason"), moneys = col("used_money"), remarks = col("used_remark");
+    const dates = col("used_date"), picks = col("used_name"), typed = col("used_name_text");
+    // 칸 수가 어긋나면 다른 줄의 금액·사용자가 섞인다
+    if ([moneys, remarks, dates, picks, typed, ...(byRow ? [tokens] : [])].some((a) => a.length !== reasons.length) || (cardNum && reasons.length !== 1))
+      throw new FormError("사용 내역의 입력 칸 수가 일치하지 않습니다. 화면을 새로 불러온 뒤 다시 입력해 주세요.");
+    // 이미 등록된 줄은 적은 값을 검사하기 전에 가린다. 위의 공통 칸(프로젝트·분류·카드)을 바꿨으면 모든 줄이 고친 줄이다
+    const both = ["gubun", "event_num", "neo_subteam", "card_gbn", "cate1", "cate1_text", "cate2", "cate2_text"].map((k) => str(fd, k));
+    const sigOf = (i: number) => bodySig([both, dates[i], picks[i], typed[i], reasons[i], moneys[i].replace(/[,\s원]/g, ""), remarks[i]]);
+    const known: UsedRow[] = [], skips = new Set<number>();
+    for (const [i, token] of tokens.entries()) {
+      const used = reasons[i] || moneys[i] || remarks[i] ? await once.known(token, sigOf(i)) : null;
+      if (used) { known.push(used); skips.add(i); }
+    }
+    /** 저장한 뒤 갈 곳. 「등록하고 이어서」는 방금 등록한 것을 이어 받는 새 양식으로 */
+    const nextTo = (last: number | string | null | undefined) => (fd.get("more") === "1" && last ? `/cards/new${qs({ from: last, back })}` : back);
+    if (known.length && !reasons.some((r, i) => !skips.has(i) && (r || moneys[i] || remarks[i]))) {
+      dropToken(); // 저장할 것이 없어 표를 쓰지 않는다
+      redirect(withMsg(nextTo(known.at(-1)!.ref), skipNote(known.map((u) => u.made))));
+    }
     const c = cardNum ? await getCardUse(cardNum) : undefined;
     if (cardNum && !c) redirect(withMsg(back, GONE, "error"));
     // 고칠 수 있는지를 적은 값보다 먼저 본다: 그사이 승인된 내역에 「금액을 적어 주세요」라고 하면 고쳐도 저장되지 않는 칸을 고치게 된다(4차 검토 7)
@@ -109,18 +133,11 @@ export async function saveCardUse(fd: FormData) {
       event_num: p ? p.pro_num : null,
     };
 
-    // 영수증마다 한 줄: 칸 이름이 같은 값들을 차례로 묶는다 (CardItems)
-    const col = (k: string) => all(fd, k);
-    const reasons = col("used_reason"), moneys = col("used_money"), remarks = col("used_remark");
-    const dates = col("used_date"), picks = col("used_name"), typed = col("used_name_text");
-    // 칸 수가 어긋나면 다른 줄의 금액·사용자가 섞인다
-    if ([moneys, remarks, dates, picks, typed].some((a) => a.length !== reasons.length) || (c && reasons.length !== 1))
-      throw new FormError("사용 내역의 입력 칸 수가 일치하지 않습니다. 화면을 새로 불러온 뒤 다시 입력해 주세요.");
     const names = await cardUserNames();
-    const items: CardItem[] = [];
+    const items: (CardItem & { i: number })[] = [];
     reasons.forEach((r, i) => {
       const m = moneys[i] ?? "", k = remarks[i] ?? "";
-      if (!r && !m && !k) return;
+      if ((!r && !m && !k) || skips.has(i)) return;
       const where = reasons.length > 1 ? `${i + 1}번째 항목: ` : "";
       const used = parseYmd(dates[i] ?? "");
       if (!used) bad.add(`${where}사용일을 달력에서 선택해 주세요.`, { name: "used_date", i });
@@ -133,7 +150,7 @@ export async function saveCardUse(fd: FormData) {
       const money = m ? bad.take({ name: "used_money", i }, () => intOf(m, `${where}금액`, { min: -MAX_CARD, max: MAX_CARD }), 1) : 1;
       if (money === 0) bad.add(`${where}금액이 0입니다. 사용한 금액을 입력해 주세요. 취소·환불은 -50,000처럼 앞에 - 를 붙입니다.`, { name: "used_money", i });
       items.push({
-        used_date: used ? dotOf(used) : "", used_name: usedName, money,
+        i, used_date: used ? dotOf(used) : "", used_name: usedName, money,
         reason: bad.take({ name: "used_reason", i }, () => checkLen(r, 200, `${where}업체`), ""),
         remark: bad.take({ name: "used_remark", i }, () => checkLen(k, 1000, `${where}사용 내용`), ""),
       });
@@ -154,7 +171,7 @@ export async function saveCardUse(fd: FormData) {
     }
     if (p && projectLocked(p)) throw new FormError(`${lockedProject(p)}에는 법인카드 사용을 등록할 수 없습니다. 다른 프로젝트를 선택하거나 관리팀에 문의해 주세요.`, { name: "event_num" });
     if (items.length > CARD_ITEM_MAX) throw new FormError(`한 번에 ${CARD_ITEM_MAX}건까지 등록할 수 있습니다.`);
-    let said = "", next = "";
+    let said = "", next = "", mine: string[] = [], again: UsedRow[] = [];
     const made = await insertCardUses(v, items, me, async (conn, ids, r) => {
       if (p) event = (await getProject(p.pro_num, conn))?.project_name ?? ""; // 잠근 뒤의 이름
       await auditLines(me, r, conn);
@@ -162,12 +179,20 @@ export async function saveCardUse(fd: FormData) {
         const neo = await getCardUse(id, conn);
         await audit(me, { kind: "card", action: "추가", num: id, pro: p?.pro_num, title: `${v.card_gbn} · ${neo?.used_reason ?? ""}`, after: neo, note: general ? gubun : undefined }, conn);
       }
-      // 「등록하고 이어서」는 방금 등록한 것을 이어 받는 새 양식으로
-      next = fd.get("more") === "1" ? `/cards/new${qs({ from: ids[ids.length - 1], back })}` : back;
-      said = keepResult((p ? `「${event}」에 ${items.length}건 등록했습니다. 프로젝트 실행가에도 반영됐습니다.` : `${gubun} ${items.length}건 등록했습니다.`) + (r.reopened ? REOPEN_NOTE : ""), next);
+      next = nextTo(ids.at(-1) ?? again.at(-1)?.ref);
+      const did = !ids.length ? "" : (p ? `「${event}」에 ${ids.length}건 등록했습니다. 프로젝트 실행가에도 반영됐습니다.` : `${gubun} ${ids.length}건 등록했습니다.`) + (r.reopened ? REOPEN_NOTE : "");
+      for (const [k, token] of mine.entries()) await noteRow(token, ids[k], did, conn);
+      said = keepResult([did, skipNote(again.map((u) => u.made))].filter(Boolean).join(" "), next);
+    }, async (it, conn) => {
+      if (!byRow) return false;
+      if (it === items[0]) [mine, again] = [[], [...known]]; // 교착으로 트랜잭션을 다시 하면 처음부터 센다
+      const used = await once.claim(tokens[it.i], sigOf(it.i), conn);
+      if (used) again.push(used);
+      else mine.push(tokens[it.i]);
+      return !!used;
     });
     // 보던 목록의 조건에 들지 않아도 방금 등록한 것은 함께 보인다(목록 화면의 showline)
-    redirect(withMsg(next, said) + (next === back ? `&showline=${made.join(",")}` : ""));
+    redirect(withMsg(next, said) + (next === back && made.length ? `&showline=${made.join(",")}` : ""));
   }, "/cards");
 }
 

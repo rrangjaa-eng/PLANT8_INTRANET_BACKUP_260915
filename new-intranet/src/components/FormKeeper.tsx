@@ -57,7 +57,7 @@ type Field = [key: string, value: string, checked: boolean | null, orig?: string
  * 적어 두는 꼴의 판 번호. Rec·Field 나 부품이 맡기는 값(keepGroup 의 orig·mine·open)의 꼴을 바꾸면 하나 올린다.
  * 배포 전 화면이 적어 둔 것을 새 화면이 읽으면 꼴이 달라 되채우기 전체가 멈췄다(3차 검토 8). 판이 다르면 채우지 않고, 적던 글(Pack.texts)만 알린다(5차 검토 12).
  */
-const FMT = 9;
+const FMT = 10;
 /** 폼 하나에 적던 것 */
 type Rec = {
   path: string; fields: Field[];
@@ -532,7 +532,7 @@ let asked = 0;
 const cuts = new Set<string>();
 /** 폼으로 보낸 저장의 답이 끊겼다는 이름(ActionForm). 화면에서 한 번에 하나만 보내므로 이름도 하나다 */
 const FORM_CUT = "form";
-/** 저장됐는지 모르는 것이 있는가: 이때 새로고침하면 적던 것을 넘겨 다시 채운다(keptForReload) */
+/** 저장됐는지 모르는 것이 있는가: 이때 화면을 떠나면 적던 것을 적어 둔다(keptForReload) */
 export const unsure = () => waiting || asked > 0 || cuts.size > 0;
 /** 폼을 보내지 않는 저장은 이것을 거쳐 보낸다: 답이 오기 전이나 답이 끊긴 뒤 새로고침해도 적던 것이 남는다. job: 어느 일인가(줄 번호·한 번용 표 등). 다시 누르면 같은 이름이다 */
 export async function asking<T>(act: () => Promise<T>, job: string): Promise<T> {
@@ -795,7 +795,8 @@ export function staleNotice(e: unknown): string {
   return STALE_MSG;
 }
 /**
- * 새 버전 안내를 봤거나 저장됐는지 모르는 채로(unsure) 화면을 떠나는 순간(beforeunload·pagehide): 지금 적힌 것을 새로고침 뒤 채울 것으로 모두 적는다. 적었으면 true(「떠날까요?」를 묻지 않는다).
+ * 새 버전 안내를 봤거나 저장됐는지 모르는 채로(unsure) 화면을 떠나는 순간(beforeunload·pagehide): 지금 적힌 것을 새로고침 뒤 채울 것으로 모두 적는다. 「떠날까요?」를 묻지 않아도 되면 true.
+ * 답이 끊겼으면(cuts) 적어 두고도 묻는다: 적어 둔 것은 이 탭에서 다시 열 때만 채워져, 창을 닫으면 저장됐는지 모르는 채로 사라진다. 새 버전 안내(old)는 새로 고치라고 한 것이라 묻지 않는다.
  * 저장이 실은 됐어도 두 번 저장되지 않는다: 고친 칸은 지금 값과 견주어 같으면 고친 것이 아니고, 새 등록은 보낸 표로 다시 보내 서버가 알아본다.
  * 오류 화면이면 markRetry 가 적어 둔 것을 그대로 둔다: 보낸 폼은 거기에만 있다.
  * 보낸 폼이 로그인 폼이면 담지 않는다(주소가 아니라 폼으로 가린다, hold 와 같다): 로그인하자마자 주소만 바뀌고 화면이 서기 전에 다른 화면을 열면, 아이디가 다음 화면에 못 채운 글로 떴다.
@@ -803,7 +804,7 @@ export function staleNotice(e: unknown): string {
 export function keptForReload(): boolean {
   if (!(old || unsure()) || location.pathname === "/login" || document.querySelector("[data-oops]")) return false;
   const p = pack(waiting && sentRec?.path !== "/login" ? sentRec : null);
-  return !!p && store(KEY, { ...p, retry: true });
+  return !!p && store(KEY, { ...p, retry: true }) && (old || !cuts.size);
 }
 
 export function FormKeeper() {

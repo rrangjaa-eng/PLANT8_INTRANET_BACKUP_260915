@@ -22,7 +22,7 @@ async function as(id, size, fn) {
   const all = page.context(); // 작은 새 창(페이먼트)까지 함께 본다
   all.on('page', q => q.on('dialog', d => d.accept())); // 첫 창의 확인 창은 lib.js 의 open 이 받는다
   all.on('weberror', e => bad.push(`화면 오류: ${e.error().message}`));
-  all.on('console', m => { if (m.type() === 'error') bad.push(`콘솔 오류: ${m.text()}`); });
+  all.on('console', m => { if (m.type() === 'error' && !(page.cut && m.text().includes('ERR_CONNECTION_RESET'))) bad.push(`콘솔 오류: ${m.text()}`); });
   all.on('response', r => { if (r.status() >= 500) bad.push(`서버 오류 ${r.status()}: ${r.url()}`); });
   try {
     const out = await fn(page);
@@ -242,6 +242,82 @@ async function newYear(size) {
     check(year === '2026', `2027-01-01 의 회계 원장 대조표는 2026년을 열어야 하는데 ${year}년이 열렸습니다`);
   });
 }
+
+/* ⑦ 입력과 저장: 0 이 든 금액 칸, 저장 뒤 보는 자리와 초점, 답이 끊긴 등록 */
+async function keep(size) {
+  const name = `자리와 표 ${size}`;
+  const num = await as('staff1', size, async p => {
+    const { pro, nums } = await makeProject(p, name);
+    const made = [];
+    for (const n of nums) { await L.request(p, pro, n, { tax: TAX, remark: '1일' }); made.push(await payNum(p, name)); }
+    await L.go(p, `/projects/${pro}/quotation`);
+    const price = p.locator('[name=price]').first();
+    await price.fill('0');
+    await p.locator('h1:visible').first().click();
+    await price.click();
+    await p.keyboard.type('5000');
+    check(await price.inputValue() === '5,000', `「0」이 든 금액 칸을 눌러 5000 을 적었는데 ${await price.inputValue()} 이 되었습니다`);
+    return made[0];
+  });
+  await as('lead1', size, async p => {
+    await p.setViewportSize({ width: SIZES[size].w, height: 500 });
+    await L.go(p, `/payments/request?num=${num}`);
+    await p.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    check(await p.evaluate(() => scrollY) > 0, '페이먼트 화면이 내려가지 않아 자리를 볼 수 없습니다');
+    await p.locator('button:text-is("승인"):visible, button:has-text("팀장 승인"):visible').first().click();
+    await wait(p.waitForURL(u => u.searchParams.has('num') && u.searchParams.get('num') !== num), '승인한 뒤 다음 결재 건이 열리지 않습니다');
+    await p.waitForLoadState('networkidle');
+    await wait(p.waitForFunction(() => scrollY === 0, null, { timeout: 3000 }), '다음 건이 맨 위에서 열리지 않습니다');
+  });
+  await as('manage', size, async p => {
+    await L.go(p, `/settings/categories?c1=${size === 'PC' ? 28 : 31}`); // 둘이 함께 돌므로 다른 대분류
+    const downs = p.locator('button[name=down]:visible'), b = downs.nth(await downs.count() - 2);
+    const say = await b.getAttribute('aria-label'), up = say.replace('아래로', '위로');
+    await b.focus();
+    await Promise.all([p.waitForResponse(r => r.request().method() === 'POST'), p.keyboard.press('Enter')]);
+    const on = (label, why) => wait(p.waitForFunction(l => document.activeElement?.getAttribute('aria-label') === l, label, { timeout: 5000 }), why);
+    await on(up, `「${say}」를 눌러 끝에 닿았는데 초점이 「${up}」로 가지 않습니다`);
+    await Promise.all([p.waitForResponse(r => r.request().method() === 'POST'), p.keyboard.press('Enter')]);
+    await on(up, `「${up}」를 누른 뒤 초점이 그 단추로 돌아오지 않습니다`);
+  });
+  await as('staff1', size, async p => {
+    const asked = [], send = p.locator('button[type=submit]:text-is("등록"):visible');
+    p.on('dialog', d => asked.push(d.type()));
+    await L.go(p, '/cards/new');
+    if (size === 'PC') check(await p.evaluate(() => document.activeElement.name) === 'gubun', '법인카드 사용 등록을 열었을 때 커서가 첫 칸에 없습니다');
+    const user = await p.locator('select[name=used_name] option[value]:not([value=""])').first().getAttribute('value');
+    const row = (shop, money) => [`${shop} ${size}`, money, '회의', '2026-12-20', user];
+    await L.fillCard(p, { gubun: '일반관리비', card: 0, rows: [row('끊긴 가게', '1000')] });
+    // 서버는 저장했는데 답만 끊긴 것
+    p.cut = true;
+    let sent = false;
+    await p.route('**/*', async r => {
+      if (r.request().method() !== 'POST' || sent) return r.fallback();
+      sent = true;
+      await r.fetch({ maxRedirects: 0 });
+      await r.abort('connectionreset');
+    });
+    await send.click();
+    await see(p.getByText('응답을 받지 못했습니다').first(), '답이 끊겼는데 안내가 없습니다');
+    await p.unrouteAll({ behavior: 'wait' });
+    p.cut = false;
+    await p.reload();
+    await p.waitForLoadState('networkidle');
+    check(asked.includes('beforeunload'), '저장됐는지 모르는 채로 화면을 떠나는데 묻지 않습니다');
+    await wait(p.waitForFunction(() => document.querySelector('[name=used_reason]')?.value, null, { timeout: 5000 }), '답이 끊긴 등록의 내용이 새로고침 뒤 다시 채워지지 않습니다');
+    await p.click('button:has-text("항목 추가")');
+    const [shop, money, memo, date] = row('더한 가게', '2000');
+    for (const [k, v] of Object.entries({ used_date: date, used_reason: shop, used_money: money, used_remark: memo })) await p.locator(`[name=${k}]`).nth(1).fill(v);
+    await p.locator('select[name=used_name]').nth(1).selectOption(user);
+    await L.sub(p, send);
+    await wait(p.waitForURL(u => u.pathname === '/cards'), '줄을 더해 다시 보낸 법인카드 등록이 끝나지 않습니다');
+    for (const t of ['끊긴 가게', '더한 가게']) {
+      const n = await rowsOf(p, `${t} ${size}`).count();
+      check(n === 1, `답이 끊긴 뒤 줄을 더해 다시 보냈을 때 「${t}」가 1건이어야 하는데 ${n}건입니다`);
+    }
+  });
+}
+
 /** 앱의 오늘을 바꾸고, 앱이 그날로 보는 것을 캘린더의 달로 확인한다(시계 파일은 잠깐 뒤에 읽힌다) */
 async function setDay(day) {
   fs.writeFileSync(process.env.MANUAL_CLOCK, day);
@@ -274,6 +350,7 @@ async function pool(jobs) {
     ...both('③ 두 번 눌러도 한 건', once),
     ...Object.keys(HIDDEN).flatMap(id => both(`④ ${id} 첫 화면과 메뉴`, s => menus(s, id))),
     ...both('⑥ 일정 창의 종료일', eventWin),
+    ...both('⑦ 입력과 저장', keep),
     ['⑤ 준비: 지난해의 끝나지 않은 건', () => as('staff1', 'PC', p => makePayment(p, LAST))],
   ]);
   await pool([['⑤ 준비: 연차 메뉴 열고 2027-01-01 로', async () => {

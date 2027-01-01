@@ -663,6 +663,11 @@ input.bad, .date-in.bad > input, input[pattern]:user-invalid, [aria-invalid="tru
 .keep-own { display: contents; }
 .clash-note { display: block; color: var(--clash-line); font-size: var(--f-body); margin: 2px 0 0; }
 .clash-note .btn { margin-left: 4px; }
+.clash-note.under { flex: 1 0 100%; } /* 가로 묶음 안의 칸이면 묶음의 마지막 줄에(fieldNote) */
+.lines-tbl .inline:has(> .under) { flex-wrap: wrap; }
+/* 아래를 맞춘 칸 줄에서는 말이 붙은 동안 위를 맞추고, 말은 칸 폭 안에서 줄을 바꾼다: 옆 칸이 밀리지 않게 */
+.filters:has(label > .clash-note) { align-items: flex-start; }
+.filters label > .clash-note { width: 0; min-width: 100%; }
 .clash-note.bad-note { color: var(--bad-text); } /* 틀린 칸의 까닭(fieldNote.markBad) */
 /* 표 안에서는 긴 값이 표를 넓히지 않게: 폭은 0 으로 셈하고 칸 폭만큼만 쓰며(min-width), 안에서 줄을 바꾼다 */
 .lines-tbl .clash-note { box-sizing: border-box; width: 0; min-width: max(100%, 11em); text-align: left; white-space: normal; overflow-wrap: anywhere; }
@@ -1599,7 +1604,7 @@ html { scroll-padding-bottom: calc((var(--dock-h, 0px) + var(--toast-h, 0px)) * 
 @media screen { .lines-tbl tr:has(> .row-actions > [data-unsaved]) > td:first-child { box-shadow: inset 3px 0 var(--accent); } }
 /* 휴대폰은 카드 한 장의 왼쪽에 긋는다 */
 @media screen and (max-width: 760px) { .lines-tbl tbody tr:has(> .row-actions > [data-unsaved]) { box-shadow: inset 3px 0 var(--accent), var(--sh-box); } .lines-tbl tr:has(> .row-actions > [data-unsaved]) > td:first-child { box-shadow: none; } }
-.lines-bar > .seat { visibility: hidden; } /* 저장할 것이 있는 동안 단추는 화면 아래 자리(.dock-save)에 있다. 자리는 남긴다: 없애면 옆 단추가 움직인다 */
+.lines-bar > .seat { visibility: hidden; } /* 저장할 것이 있고 이 자리가 화면 밖이면 단추는 화면 아래 자리(.dock-save)에 있다. 자리는 남긴다: 없애면 옆 단추가 움직인다 */
 .dock-save > .btn { min-width: 9.5em; box-shadow: var(--sh-pop); }
 .request-bar { border: 0; margin: 0; padding: 0; gap: 8px; }
 .lines-bar > .btn.primary.bulk-save { min-width: 9.5em; } /* 「일괄 저장 100건」이 들어가는 폭: 건수가 붙어도 옆 단추가 움직이지 않는다 */

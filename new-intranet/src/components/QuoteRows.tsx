@@ -10,20 +10,22 @@ import { saveLabel } from "@/lib/canDo";
 import { rowName } from "@/lib/form";
 import { BLANK, newLineTouched, tellRow, type Vals } from "@/lib/lineMerge";
 import { fmtAmount } from "@/lib/money";
+import { newOnceToken } from "@/lib/onceToken";
 import type { C1, C2 } from "@/lib/pasteCells";
 import { lineTotals, NEW_LINE_MAX, previewAmounts } from "@/lib/rules";
 import { QuoteCols } from "./QuoteCols";
 
-/** 견적 항목이 아직 없을 때 처음 보이는 줄 수. 등록한 항목이 있으면 빈 줄 하나로 시작한다: 방금 등록한 항목이 빈 다섯 줄 아래로 밀렸다 */
-const FIRST = 5;
-type Row = { id: number; v: Vals };
+/** once: 그 줄의 한 번용 표(action.rowsOnce). 줄이 등록되거나 빠질 때까지 바꾸지 않는다 */
+type Row = { id: number; v: Vals; once: string };
 
-/** 견적 줄을 표로 여러 줄 한 번에 적는다 (옛 화면의 엑셀식 입력). 비워 둔 줄은 저장하지 않는다. */
-export function QuoteRows({ cate1, cate2, some = false, reopens = false }: { cate1: C1[]; cate2: C2[]; /** 이미 등록한 항목이 있다 */ some?: boolean; /** 등록하면 팀장 승인이 풀린다(canDo.saveReopens) */ reopens?: boolean }) {
+/**
+ * 견적 줄을 표로 여러 줄 한 번에 적는다 (옛 화면의 엑셀식 입력). 비워 둔 줄은 저장하지 않는다.
+ * onces: 처음 보이는 줄마다의 한 번용 표. 서버가 만든다(브라우저가 처음 그릴 때와 같아야 한다). 그 수만큼 빈 줄로 시작한다
+ */
+export function QuoteRows({ cate1, cate2, onces, reopens = false }: { cate1: C1[]; cate2: C2[]; onces: string[]; /** 등록하면 팀장 승인이 풀린다(canDo.saveReopens) */ reopens?: boolean }) {
   const next = useRef(0);
-  const blanks = (n: number): Row[] => Array.from({ length: n }, () => ({ id: next.current++, v: BLANK }));
-  const start = some ? 1 : FIRST;
-  const [rows, setRows] = useState<Row[]>(() => Array.from({ length: start }, (_, i) => ({ id: i - start, v: BLANK })));
+  const blanks = (n: number): Row[] => Array.from({ length: n }, () => ({ id: next.current++, v: BLANK, once: newOnceToken() }));
+  const [rows, setRows] = useState<Row[]>(() => onces.map((once, i) => ({ id: i - onces.length, v: BLANK, once })));
   const [note, setNote] = useState("");
   const box = useRef<HTMLDivElement>(null);
   const form = () => box.current?.closest("form") ?? null;
@@ -40,12 +42,12 @@ export function QuoteRows({ cate1, cate2, some = false, reopens = false }: { cat
   useKeepGroup({
     key: "quote-rows",
     form,
-    get: () => (touched.length ? { orig: [], mine: rows.map((r) => r.v) } : null),
+    get: () => (touched.length ? { orig: [], mine: rows.map(({ v, once }) => ({ v, once })) } : null),
     put: (_orig, mine) => {
-      // 맡긴 뒤에 더해 적은 줄도 버리지 않고 뒤에 둔다. 같은 내용의 줄은 맡긴 것이다
-      const back = mine as Vals[], more = touched.filter((r) => !back.some((v) => JSON.stringify(v) === JSON.stringify(r.v)));
-      setRows([...back.map((v) => ({ id: next.current++, v })), ...more]);
-      return back.some(newLineTouched);
+      // 맡긴 뒤에 더해 적은 줄도 버리지 않고 뒤에 둔다. 같은 표의 줄은 맡긴 것이다
+      const back = mine as Omit<Row, "id">[], more = touched.filter((r) => !back.some((x) => x.once === r.once));
+      setRows([...back.map((x) => ({ ...x, id: next.current++ })), ...more]);
+      return back.some((x) => newLineTouched(x.v));
     },
     tell: () => rows.flatMap((r, i) => (newLineTouched(r.v) ? [tellRow(rowName(i), BLANK, r.v, nameOf)] : [])).join(" / "),
   });
@@ -56,7 +58,7 @@ export function QuoteRows({ cate1, cate2, some = false, reopens = false }: { cat
     const said = gridPaste(e, cate1, cate2, BLANK, (list) => {
       const add = list.slice(0, NEW_LINE_MAX - rows.length);
       // 마지막 줄이 채워지며 저절로 생긴 빈 줄은 빼고 그 자리부터 잇는다
-      setRows((r) => roomy([...r.slice(0, rows.length), ...add.map((v) => ({ id: next.current++, v }))]));
+      setRows((r) => roomy([...r.slice(0, rows.length), ...add.map((v) => ({ id: next.current++, v, once: newOnceToken() }))]));
       return add.length;
     });
     if (said === null) return;
@@ -78,6 +80,7 @@ export function QuoteRows({ cate1, cate2, some = false, reopens = false }: { cat
           <tfoot><tr className="total"><td colSpan={5}>입력한 항목 합계</td><td className="n" data-l="견적가">{fmtAmount(sum)}</td><td /></tr></tfoot>
         </table>
       </div>
+      {rows.map(({ id, once }) => <input key={id} type="hidden" name="_row_once" value={once} />)}
       {note && <p className="flash warn" role="status">{note}</p>}
       <div className="inline">
         <button className="btn primary" type="submit">{saveLabel(reopens, "입력한 항목 모두 등록")}</button>

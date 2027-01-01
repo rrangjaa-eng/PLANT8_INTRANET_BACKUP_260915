@@ -3,8 +3,13 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("react", async (real) => ({ ...(await real<typeof import("react")>()), ...(await import("./runHooks")).hooks }));
+
+import { AmountInput } from "@/components/AmountInput";
 import { editAmount } from "@/lib/money";
+import { mount } from "./runHooks";
 
 /** 「|」 자리가 커서. 한 글자 적거나 지운 화면 상태를 그대로 적는다 */
 const at = (s: string) => ({ raw: s.replace("|", ""), pos: s.indexOf("|") });
@@ -45,6 +50,19 @@ describe("editAmount: 쉼표를 다시 넣어도 커서는 적던 자리에", ()
     expect(edit("1,000", "1,000.|")).toBe("1,000.|");
     expect(edit("500", "500만|")).toBe("500만|");
   });
+});
+
+describe("「0」이 든 칸을 누르면 0 을 통째로 고른다(0 앞에 적으면 금액이 10배가 됐다)", () => {
+  const click = (value: string, from = 0, to = 0) => {
+    const select = vi.fn();
+    mount(AmountInput, { value, onValue: () => {}, name: "price" }).field("price").props.onClick({ currentTarget: { selectionStart: from, selectionEnd: to, select } });
+    return select.mock.calls.length;
+  };
+  it("0 만 고른다", () => {
+    expect(click("0")).toBe(1);
+    for (const v of ["", "10", "1,000"]) expect(click(v), v).toBe(0);
+  });
+  it("끌어서 고른 것은 그대로 둔다", () => expect(click("0", 0, 1)).toBe(0));
 });
 
 const ROOT = path.resolve(__dirname, "..");
