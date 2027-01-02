@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { AskDialog } from "@/components/AskDialog";
+import { sureSubmit } from "@/components/Confirm";
 import { DateInput } from "@/components/DateInput";
 import { sayAgain } from "@/components/formDom";
 import { submitForm } from "@/lib/browser";
@@ -45,7 +46,9 @@ export function ApproveButton({ act, off, message, finishes, due, wish = "", cla
             e.preventDefault();
             return setPick(wish);
           }
-          if (!window.confirm(message + (finishes ? paidOnApproveText(day) : ""))) e.preventDefault();
+          e.preventDefault();
+          const b = e.currentTarget;
+          void sureSubmit(b, { title, text: message + (finishes ? paidOnApproveText(day) : "") }, () => { sure.current = true; submitForm(b.form!, b); sure.current = false; });
         }}
       >
         {children}
@@ -53,8 +56,8 @@ export function ApproveButton({ act, off, message, finishes, due, wish = "", cla
       {pick !== null && (
         <AskDialog title={title} busy={false} onClose={() => setPick(null)}
           actions={<>
-            <button type="button" className="btn primary" disabled={!pick} onClick={() => send(pick)}>{NO_DUE_BUTTONS.save}</button>
             <button type="button" className="btn" onClick={() => send("")}>{NO_DUE_BUTTONS.later}</button>
+            <button type="button" className="btn primary" disabled={!pick} onClick={() => send(pick)}>{NO_DUE_BUTTONS.save}</button>
           </>}>
           <p>{message}</p>
           <p>{asks.join("\n")}</p>

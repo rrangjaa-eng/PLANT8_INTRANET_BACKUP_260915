@@ -13,6 +13,7 @@ import { askAdd, callFiles, CANCELLED, failedJob, fullMsg, roomMsg, sendFile, ty
 import { FILE_ACCEPT, FILE_KEEP_YEARS, FILE_KINDS, filesSeen, LATE_LABEL, MAX_FILE_MB, maxFiles, showBytes, UNLINKED_KEEP_DAYS, type FileView } from "@/lib/fileKinds";
 import { filesHold, holdLabel } from "@/lib/filesHold";
 import { josa } from "@/lib/josa";
+import { sure } from "@/lib/sure";
 import { holdLeave } from "@/lib/unsaved";
 import { newOnceToken } from "@/lib/onceToken";
 import { DROPPED } from "./dirtyForms";
@@ -281,11 +282,11 @@ function Box({ target, pay, party, files, canAdd, canEdit: could, approving }: P
     setErr(FULL);
     void read();
   };
-  const retry = (j: Job) => {
+  const retry = async (j: Job) => {
     if (j.checking || sending()) return;
     // 이미 올라간 파일일 수 있으면 자리가 없어도 보낸다(서버가 같은 번호를 알아본다)
     if (full && !j.unknown) return noRoom();
-    if (j.late && !window.confirm(askAdd([j.name]))) return;
+    if (j.late && !(await sure({ title: "증빙 추가", text: askAdd([j.name]) }))) return;
     setErr("");
     setQuit(false);
     setJobs((x) => x.map((y) => (y.key === j.key ? { ...y, token: retryToken(j.token), error: undefined, again: undefined, late: undefined, lateOk: y.lateOk || j.late } : y)));
@@ -298,12 +299,12 @@ function Box({ target, pay, party, files, canAdd, canEdit: could, approving }: P
   };
 
   /** how: 고르기는 바로, 끌어다 놓기·붙여넣기는 제외할 수 없는 화면이면 물어보고 넣는다 */
-  const add = (all: File[], how: "pick" | "drop" | "paste") => {
+  const add = async (all: File[], how: "pick" | "drop" | "paste") => {
     if (!all.length || sending()) return;
     setErr(roomMsg(!!pay, canEdit, room, all.length));
     const put = all.slice(0, Math.max(0, room)).map((file, i) => ({ file, name: how === "paste" && /^image\.\w+$/.test(file.name) ? pasted(i) : file.name }));
     if (!put.length) return void read(); // 다른 창에서 제외했으면 자리가 난다
-    if (how !== "pick" && !canEdit && !window.confirm(askAdd(put.map((f) => f.name)))) return setErr(""); // 올리지 않으니 몇 개만 올린다는 말도 거둔다
+    if (how !== "pick" && !canEdit && !(await sure({ title: "증빙 추가", text: askAdd(put.map((f) => f.name)) }))) return setErr(""); // 올리지 않으니 몇 개만 올린다는 말도 거둔다
     setQuit(false);
     setJobs((x) => [...x, ...put.map((f) => ({ ...f, key: ++seq.current, token: newOnceToken(), party, lateOk: !canEdit }))]);
   };
@@ -382,7 +383,8 @@ function Box({ target, pay, party, files, canAdd, canEdit: could, approving }: P
   /** kind 가 있으면 종류 바꾸기, 없으면 제외 */
   const edit = async (f: FileView, kind?: string, from?: Element) => {
     if (saving || kind === f.kind || (!kind && slipped()) || sending()) return;
-    if (!kind && !window.confirm(`「${f.name}」${josa(f.name, "을를")} 증빙에서 제외하시겠습니까?`)) return;
+    if (!kind && !(await sure({ title: "증빙 제외", text: `「${f.name}」${josa(f.name, "을를")} 증빙에서 제외하시겠습니까?`, danger: true }))) return;
+    if (!alive.current || saving || sending()) return; // 답하는 사이 화면을 떠났거나 다른 것을 보내기 시작했다
     setErr("");
     setSaving({ id: f.id, kind });
     if (from) left.current = { from, next: `[data-off="${list[list.findIndex((x) => x.id === f.id) + 1]?.id}"]` };

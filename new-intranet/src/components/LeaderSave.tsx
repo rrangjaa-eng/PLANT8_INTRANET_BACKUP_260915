@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { keepsSeat, leaderKeyForSubteam, nameKey, noLeadText, roleTeam, sameName } from "@/lib/roles";
 import { FieldName } from "@/components/FieldName";
+import { ConfirmButton } from "@/components/Confirm";
 
 /**
  * 직원 현황의 「저장」 단추. 팀장으로 지정하려는 팀에 이미 다른 팀장이 있으면 바꿀지 먼저 묻는다.
@@ -14,23 +15,22 @@ export function LeaderSave({ leaders, selfNo, edit }: { edit: boolean; leaders: 
   return (
     <>
     <input type="hidden" name="_leaders" value={JSON.stringify(Object.fromEntries(Object.entries(leaders).map(([k, v]) => [k, v.map((l) => l.no)])))} />
-    <button
+    <ConfirmButton
       className="btn primary"
-      type="submit"
-      onClick={(e) => {
-        const f = e.currentTarget.form;
-        if (!f) return;
+      yes="팀장 바꾸기"
+      message={(f) => {
+        if (!f) return "";
         const fd = new FormData(f);
         const team = String(fd.get("neo_subteam") ?? "").trim();
         const blocked = String(fd.get("neo_auth") ?? "") === "0";
         const others = (leaders[nameKey(leaderKeyForSubteam(team))] ?? []).filter((l) => l.no !== selfNo);
-        if (fd.get("neo_leader") !== "Y" || blocked || !others.length) return;
+        if (fd.get("neo_leader") !== "Y" || blocked || !others.length) return "";
         const names = others.map((l) => l.name).join(", ");
-        if (!window.confirm(`${team} 팀장은 지금 ${names} 님입니다.\n이 직원으로 바꾸시겠습니까?\n\n저장하면 ${names} 님은 「팀장 아님」이 됩니다.`)) e.preventDefault();
+        return `${team} 팀장은 지금 ${names} 님입니다.\n이 직원으로 바꾸시겠습니까?\n저장하면 ${names} 님은 「팀장 아님」이 됩니다.`;
       }}
     >
       {edit ? "저장" : "등록"}
-    </button>
+    </ConfirmButton>
     </>
   );
 }

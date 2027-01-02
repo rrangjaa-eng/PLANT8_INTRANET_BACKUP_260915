@@ -14,7 +14,7 @@ import { ReportPrint } from "@/components/ReportPrint";
 import { reportInfo, reportRate } from "@/lib/reportInfo";
 import { QuotePrint } from "@/components/QuotePrint";
 import { PAGE, payFit, ROOM, roomy } from "@/lib/payPrint";
-import { quotePrintLines } from "@/lib/quotePrint";
+import { quotePrintLines, quoteTotals } from "@/lib/quotePrint";
 import type { Line } from "@/lib/repo/lines";
 import { PrintButton } from "@/components/PrintButton";
 import { personName } from "@/lib/personName";
@@ -241,12 +241,17 @@ describe("완료보고서 인쇄 문서", () => {
 describe("견적서 인쇄 문서", () => {
   const q = src("src/app/(app)/projects/[id]/quotation/page.tsx");
   const line = (v: object) => ({ num: 1, cate1_name: "무대", cate2_name: "조명", quo_price: 1000, quo_soo: 2, quo_day: 1, quo_expect: 2000, quo_execute: 7777, card_num: null, pay_status: "페이먼트등록", company_text: "비밀업체", remark_text: "2일차 포함", ...v }) as unknown as Line;
-  const print = (lines: Line[]) => renderToStaticMarkup(createElement(QuotePrint, { site: "PLANT8", logo, printed: report.printed, code: "[26048]", info: report.info, lines: quotePrintLines(lines), sumExpect: "2,000" }));
+  const print = (lines: Line[], sum = 2000) => renderToStaticMarkup(createElement(QuotePrint, { site: "PLANT8", logo, printed: report.printed, code: "[26048]", info: report.info, lines: quotePrintLines(lines), sum }));
   it("완료보고서와 같은 머리·행사 정보·항목 표·꼬리로 찍는다", () => {
     const html = print([line({})]);
     for (const c of ["pr-head", "pd-info", "rp-lines", "pr-foot"]) expect(html).toContain(`class="${c}"`);
     for (const s of ["견적서", "[26048] · 견적 1건", "행사명 행사", "클라이언트 가", "무대 조명 1,000 2 1 2,000 2일차 포함", "총합계 (부가세 별도) 2,000"]) expect(text(html)).toContain(s);
     expect(q).toMatch(/className="report has-print"[\s\S]*<QuotePrint/);
+  });
+  it("합계는 부가세 별도·부가세·부가세 포함 세 줄이고, 부가세는 합계에서 한 번 세어 원 미만을 반올림한다. 세 줄은 쪽이 갈라지지 않는다", () => {
+    expect(text(print([line({})], 53_000_000))).toContain("총합계 (부가세 별도) 53,000,000 부가세 (10%) 5,300,000 총합계 (부가세 포함) 58,300,000");
+    expect([quoteTotals(1234), quoteTotals(1235), quoteTotals(0)]).toEqual([{ net: "1,234", vat: "123", gross: "1,357" }, { net: "1,235", vat: "124", gross: "1,359" }, { net: "0", vat: "0", gross: "0" }]);
+    expect(printCss).toMatch(/\.rp-lines tfoot \{ break-before: avoid; break-inside: avoid; \}/);
   });
   it("클라이언트에게 나가는 문서라 실행가·매출이익·업체·상태가 없다", () => {
     const t = text(print([line({})]));

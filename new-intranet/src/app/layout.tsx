@@ -8,6 +8,7 @@ import { DropList } from "@/components/DropList";
 import { InputGuard } from "@/components/InputGuard";
 import { PopBridge } from "@/components/Pop";
 import { ScrollCue } from "@/components/ScrollCue";
+import { SureHost } from "@/components/Sure";
 import "./fonts/pretendard.css";
 import "./globals.css";
 
@@ -33,6 +34,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Suspense fallback={null}><PopBridge /></Suspense>
         <ScrollCue />
         <DropList />
+        <SureHost />
       </body>
     </html>
   );

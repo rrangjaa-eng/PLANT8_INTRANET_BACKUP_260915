@@ -745,9 +745,9 @@ function bringBack(who: string): boolean {
 }
 
 /** 처음 것은 이미 등록됐고 고친 내용이 다시 채워졌다: 물어보고 「확인」이면 새 표로 바꿔 누른 단추로 다시 보낸다. 「취소」면 옛 표 그대로라, 다시 눌러도 또 묻는다 */
-function oneMore(rec: Rec) {
+async function oneMore(rec: Rec) {
   const form = formOf(rec);
-  if (!form || !onceInput(form) || !askOneMore()) return;
+  if (!form || !onceInput(form) || !(await askOneMore()) || !form.isConnected) return;
   giveOnce(form, newOnceToken());
   const same = (x: Element): x is HTMLButtonElement =>
     x instanceof HTMLButtonElement && x.type === "submit" && !!rec.by && [x.name, x.value, x.textContent].every((v, i) => v === rec.by![i]);
@@ -1006,7 +1006,7 @@ export function FormKeeper() {
           else {
             restoring = true;
             markBase();
-            restore(r, undefined, r === p.main && q.has("again") ? () => oneMore(r) : undefined, hasErr ? "form" : "away");
+            restore(r, undefined, r === p.main && q.has("again") ? () => void oneMore(r) : undefined, hasErr ? "form" : "away");
           }
         }
       }

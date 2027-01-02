@@ -18,3 +18,9 @@ export function quotePrintLines(lines: readonly Line[]): QuotePrintLine[] {
     expect: won(l.quo_expect), remark: isAdjustLine(l) || isCardLine(l) ? "" : l.remark_text,
   }));
 }
+
+/** 견적서 맨 아래 세 줄의 금액(사용자 결정 2027-01-02): 부가세 별도, 부가세, 부가세 포함. 부가세는 합계에서 한 번만 세고 원 미만은 반올림한다(세금 구분의 기본 식 taxFormula.FORMULA_VAT 와 같다) */
+export function quoteTotals(sum: number): { net: string; vat: string; gross: string } {
+  const vat = Math.round(sum / 10);
+  return { net: won(sum), vat: won(vat), gross: won(sum + vat) };
+}

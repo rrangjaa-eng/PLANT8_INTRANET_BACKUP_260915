@@ -7,10 +7,24 @@ async function open(id, opts = {}) {
   if (opts.rail !== false) await ctx.addCookies([{ name: 'rail', value: 'wide', url: B }]);
   const page = await ctx.newPage();
   page.on('dialog', d => d.accept());
+  await yes(ctx);
   await page.goto(B + '/login');
   await page.fill('#id', id); await page.fill('#pass', 'plant8test');
   await Promise.all([page.waitForURL(u => !u.pathname.startsWith('/login')), page.click('button[type=submit]')]);
   return { browser, page, B };
+}
+// 인트라넷의 확인 창(src/components/Sure.tsx)도 브라우저 창처럼 저절로 「예」로 답한다. 창의 그림을 찍거나 글을 볼 때는 window.noYes = true 로 멈춘다.
+// 물은 글은 window.asked 에 남는다
+async function yes(ctx) {
+  await ctx.addInitScript(() => {
+    window.asked = [];
+    const done = new WeakSet();
+    new MutationObserver(() => {
+      const b = document.querySelector('dialog[open] [data-yes]');
+      if (!b || window.noYes || done.has(b)) return;
+      done.add(b); window.asked.push(b.closest('dialog').innerText); setTimeout(() => b.click(), 0);
+    }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
+  });
 }
 async function dump(page) {
   return page.evaluate(() => {

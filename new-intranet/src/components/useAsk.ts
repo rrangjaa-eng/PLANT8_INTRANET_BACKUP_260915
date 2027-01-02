@@ -39,7 +39,7 @@ export function useAsk<R extends Reply>(kind: string, action: (fd: FormData) => 
         try {
           let sent = await post();
           // 처음 것은 등록됐고 이것은 고친 내용이다. 하나 더 등록하겠다고 할 때만 표를 버려 새 표로 보낸다. 아니면 표를 쥐고 있어 다시 눌러도 또 묻는다
-          if (sent.r?.changed && askOneMore()) {
+          if (sent.r?.changed && (await askOneMore())) {
             sendDone(sent.once, sent.r);
             sent = await post();
           }

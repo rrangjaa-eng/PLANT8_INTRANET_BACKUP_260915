@@ -14,6 +14,7 @@ import { ProjectPick } from "@/components/ProjectPick";
 import { ConfirmButton } from "@/components/Confirm";
 import { OriginSubmit, ProjectSubmit, UseSubmit } from "@/components/ReserveSubmit";
 import { clientAsk, clientFirst } from "@/lib/reserveRules";
+import { CHANGED_BEHIND, setSureHost } from "@/lib/sure";
 import { mount } from "./runHooks";
 
 const page = readFileSync("src/app/(app)/reserve/[id]/page.tsx", "utf8");
@@ -118,78 +119,87 @@ describe("44번: 다른 클라이언트의 프로젝트", () => {
     pick("client_num", "10");
     expect(order()).toEqual(["2", "3", "1"]);
   });
-  /** 저장 단추를 누른다. 확인 창이 뜬 글(안 떴으면 null)과 저장이 나갔는지 */
-  const press = (part: { props: Record<string, any> }, form: unknown, yes = true) => {
-    let stopped = false;
-    const at: { said: string | null } = { said: null };
-    vi.stubGlobal("window", { confirm: (m: string) => { at.said = m; return yes; } });
-    mount(ConfirmButton, part.props as never).part("button")!.props.onClick({ currentTarget: { form }, preventDefault: () => { stopped = true; } });
-    return { said: at.said, sent: !stopped };
+  /** 저장 단추를 누른다. 확인 창(lib/sure)에 뜬 글(안 떴으면 null)과 저장이 나갔는지 */
+  const press = async (part: { props: Record<string, any> }, form: any, yes = true, behind?: () => void) => {
+    let stopped = false, sent = false;
+    const said: string[] = [];
+    setSureHost((ask, done) => { said.push(ask.text ?? ""); if (said.length === 1) behind?.(); done(yes); });
+    const b = { form: { ...form, requestSubmit: () => { sent = true; } }, isConnected: true };
+    mount(ConfirmButton, part.props as never).part("button")!.props.onClick({ currentTarget: b, preventDefault: () => { stopped = true; } });
+    await new Promise((r) => setTimeout(r));
+    setSureHost(null);
+    return { said: said[0] ?? null, sent: sent || !stopped, then: said[1] };
   };
   class Box { type = "select-one"; off = false; constructor(public value: string, public defaultValue = "") {} matches() { return this.off; } }
-  const formOf = (o: Record<string, Box>) => ({ reportValidity: () => true, elements: { namedItem: (n: string) => o[n] ?? null } });
+  const formOf = (o: Record<string, Box>) => ({ boxes: o, reportValidity: () => true, elements: { namedItem: (n: string) => o[n] ?? null } });
   const parties = { "1": A, "2": B };
-  beforeEach(() => { vi.stubGlobal("HTMLInputElement", Box); vi.stubGlobal("HTMLSelectElement", class {}); });
-
-  it("사용 등록: 리저브의 클라이언트와 다른 프로젝트면 한 번 묻고, 취소하면 저장하지 않는다. 환불·조정이나 같은 클라이언트면 묻지 않는다", () => {
-    const b = UseSubmit({ client: A, parties, children: "등록" }) as never;
-    expect(press(b, formOf({ pro_num: new Box("2") }))).toEqual({ said: "클라이언트가 다릅니다: 예시전자 → 샘플제약\n등록하시겠습니까?", sent: true });
-    expect(press(b, formOf({ pro_num: new Box("2") }), false).sent).toBe(false);
-    expect(press(b, formOf({ pro_num: new Box("1") }))).toEqual({ said: null, sent: true });
-    const off = new Box("2"); off.off = true;
-    expect(press(b, formOf({ pro_num: off }))).toEqual({ said: null, sent: true });
+  beforeEach(() => { vi.stubGlobal("HTMLInputElement", Box); vi.stubGlobal("HTMLSelectElement", class {});
+    vi.stubGlobal("FormData", class { constructor(private f: { boxes: Record<string, Box> }) {} *[Symbol.iterator]() { for (const [k, v] of Object.entries(this.f.boxes)) yield [k, v.value]; } });
   });
-  it("43번: 전환 뒤 대표가 완료 승인한 프로젝트면 매출 연도·합계 전→후·삭제할 수 없음을 보이고, 승낙한 프로젝트 번호를 함께 보낸다", () => {
+
+  it("사용 등록: 리저브의 클라이언트와 다른 프로젝트면 한 번 묻고, 취소하면 저장하지 않는다. 환불·조정이나 같은 클라이언트면 묻지 않는다", async () => {
+    const b = UseSubmit({ client: A, parties, children: "등록" }) as never;
+    expect(await press(b, formOf({ pro_num: new Box("2") }))).toMatchObject({ said: "클라이언트가 다릅니다: 예시전자 → 샘플제약\n등록하시겠습니까?", sent: true });
+    expect((await press(b, formOf({ pro_num: new Box("2") }), false)).sent).toBe(false);
+    expect(await press(b, formOf({ pro_num: new Box("1") }))).toMatchObject({ said: null, sent: true });
+    const off = new Box("2"); off.off = true;
+    expect(await press(b, formOf({ pro_num: off }))).toMatchObject({ said: null, sent: true });
+  });
+  it("119번: 확인 창이 떠 있는 사이 뒤 화면의 값이 바뀌었으면 「예」라고 해도 보내지 않고 알린다", async () => {
+    const b = UseSubmit({ client: A, parties, children: "등록" }) as never, pro = new Box("2");
+    expect(await press(b, formOf({ pro_num: pro }), true, () => { pro.value = "1"; })).toMatchObject({ sent: false, then: CHANGED_BEHIND });
+  });
+  it("43번: 전환 뒤 대표가 완료 승인한 프로젝트면 매출 연도·합계 전→후·삭제할 수 없음을 보이고, 승낙한 프로젝트 번호를 함께 보낸다", async () => {
     const done = { "1": { head: "[26002] 행사 · 매출 연도 2026년", billed: 59_000_000 } };
     const b = UseSubmit({ client: A, parties, done, children: "등록" }) as never;
     const f = (pro: string) => ({ pro_num: new Box(pro), use_amount: new Box("2,000,000"), done_ok: new Box("9") });
     const yes = f("1");
-    expect(press(b, formOf(yes)).said).toBe("[26002] 행사 · 매출 연도 2026년\n계산서 합계 59,000,000원 → 61,000,000원 (+2,000,000원)\n대표가 완료 승인한 프로젝트라 바로 확정되고, 등록하면 삭제할 수 없습니다.\n등록하시겠습니까?");
+    expect((await press(b, formOf(yes))).said).toBe("[26002] 행사 · 매출 연도 2026년\n계산서 합계 59,000,000원 → 61,000,000원 (+2,000,000원)\n대표가 완료 승인한 프로젝트라 바로 확정되고, 등록하면 삭제할 수 없습니다.\n등록하시겠습니까?");
     expect(yes.done_ok.value).toBe("1");
     const no = f("1");
-    expect([press(b, formOf(no), false).sent, no.done_ok.value]).toEqual([false, "1"]);
+    expect([(await press(b, formOf(no), false)).sent, no.done_ok.value]).toEqual([false, "1"]);
     // 승인 전 프로젝트는 묻지 않고, 앞서 승낙한 번호도 남지 않는다
     const plain = f("");
-    expect([press(b, formOf(plain)).said, plain.done_ok.value]).toEqual([null, ""]);
+    expect([(await press(b, formOf(plain))).said, plain.done_ok.value]).toEqual([null, ""]);
     // 클라이언트까지 다르면 한 창에서 묻는다
     const both = UseSubmit({ client: B, parties, done, children: "등록" }) as never;
-    expect(press(both, formOf(f("1"))).said).toMatch(/^클라이언트가 다릅니다: 샘플제약 → 예시전자\n\[26002\]/);
+    expect((await press(both, formOf(f("1")))).said).toMatch(/^클라이언트가 다릅니다: 샘플제약 → 예시전자\n\[26002\]/);
   });
-  it("발생 프로젝트·이관 원본: 프로젝트 → 고른 클라이언트로 묻는다. 이미 저장된 그대로면 묻지 않는다", () => {
+  it("발생 프로젝트·이관 원본: 프로젝트 → 고른 클라이언트로 묻는다. 이미 저장된 그대로면 묻지 않는다", async () => {
     const b = OriginSubmit({ pros: ["moved_from", "from_pro_num"], clients: { "10": A, "20": B }, parties, ask: "저장하시겠습니까?", children: "저장" }) as never;
-    const said = (client: Box, moved: Box, from = new Box("")) => press(b, formOf({ client_num: client, moved_from: moved, from_pro_num: from })).said;
-    expect(said(new Box("20", "10"), new Box("1", "1"))).toBe("클라이언트가 다릅니다: 예시전자 → 샘플제약\n저장하시겠습니까?");
-    expect(said(new Box("20", "20"), new Box("1", "1"))).toBeNull();
-    expect(said(new Box("20", "20"), new Box("1", ""))).toContain("예시전자 → 샘플제약");
+    const said = async (client: Box, moved: Box, from = new Box("")) => (await press(b, formOf({ client_num: client, moved_from: moved, from_pro_num: from }))).said;
+    expect(await said(new Box("20", "10"), new Box("1", "1"))).toBe("클라이언트가 다릅니다: 예시전자 → 샘플제약\n저장하시겠습니까?");
+    expect(await said(new Box("20", "20"), new Box("1", "1"))).toBeNull();
+    expect(await said(new Box("20", "20"), new Box("1", ""))).toContain("예시전자 → 샘플제약");
     // 두 칸이 같은 까닭이면 한 번만 적는다
-    expect(said(new Box("20"), new Box("1"), new Box("1"))!.split("\n")).toHaveLength(2);
+    expect((await said(new Box("20"), new Box("1"), new Box("1")))!.split("\n")).toHaveLength(2);
     const fixed = OriginSubmit({ pros: ["from_pro_num"], client: B, parties, ask: "등록하시겠습니까?", children: "등록" }) as never;
-    expect(press(fixed, formOf({ from_pro_num: new Box("1") })).said).toContain("예시전자 → 샘플제약");
+    expect((await press(fixed, formOf({ from_pro_num: new Box("1") }))).said).toContain("예시전자 → 샘플제약");
   });
-  it("계산서의 클라이언트를 바꾸면 이미 이어진 프로젝트와도 견준다. 안 바꿨으면 묻지 않는다", () => {
+  it("계산서의 클라이언트를 바꾸면 이미 이어진 프로젝트와도 견준다. 안 바꿨으면 묻지 않는다", async () => {
     const b = OriginSubmit({ pros: ["moved_from"], linked: ["1", "2"], clients: { "10": A, "20": B }, parties, ask: "저장하시겠습니까?", children: "저장" }) as never;
-    const said = (client: Box) => press(b, formOf({ client_num: client, moved_from: new Box("") })).said;
-    expect(said(new Box("20", "10"))).toBe("클라이언트가 다릅니다: 예시전자 → 샘플제약\n저장하시겠습니까?");
-    expect(said(new Box("20", "20"))).toBeNull();
+    const said = async (client: Box) => (await press(b, formOf({ client_num: client, moved_from: new Box("") }))).said;
+    expect(await said(new Box("20", "10"))).toBe("클라이언트가 다릅니다: 예시전자 → 샘플제약\n저장하시겠습니까?");
+    expect(await said(new Box("20", "20"))).toBeNull();
   });
-  it("프로젝트의 클라이언트를 바꾸면 이어진 리저브 계산서와 견준다. 그대로이거나 같은 클라이언트면 묻지 않는다", () => {
+  it("프로젝트의 클라이언트를 바꾸면 이어진 리저브 계산서와 견준다. 그대로이거나 같은 클라이언트면 묻지 않는다", async () => {
     const b = (bills: typeof A[]) => ProjectSubmit({ now: A.code, bills, children: "저장" }) as never;
-    const said = (bills: typeof A[], to: string) => press(b(bills), formOf({ client: Object.assign(new Box(to), { selectedOptions: [{ textContent: { [A.code]: A.name, [B.code]: B.name, NEW: "새로 등록한 곳" }[to] }] }) })).said;
-    expect(said([A], B.code)).toBe("리저브 계산서와 클라이언트가 다릅니다: 예시전자 → 샘플제약\n저장하시겠습니까?");
-    expect(said([A], "NEW")).toContain("예시전자 → 새로 등록한 곳");
-    expect([said([A], A.code), said([B], A.code), said([B], B.code)]).toEqual([null, null, null]);
+    const said = async (bills: typeof A[], to: string) => (await press(b(bills), formOf({ client: Object.assign(new Box(to), { selectedOptions: [{ textContent: { [A.code]: A.name, [B.code]: B.name, NEW: "새로 등록한 곳" }[to] }] }) }))).said;
+    expect(await said([A], B.code)).toBe("리저브 계산서와 클라이언트가 다릅니다: 예시전자 → 샘플제약\n저장하시겠습니까?");
+    expect(await said([A], "NEW")).toContain("예시전자 → 새로 등록한 곳");
+    expect([await said([A], A.code), await said([B], A.code), await said([B], B.code)]).toEqual([null, null, null]);
   });
-  it("발행일을 바꿔 확정된 매출이 다른 해로 옮겨지면 무엇이 옮겨지는지 묻고, 본 글을 함께 보낸다", () => {
+  it("발행일을 바꿔 확정된 매출이 다른 해로 옮겨지면 무엇이 옮겨지는지 묻고, 본 글을 함께 보낸다", async () => {
     const uses = [{ name: "[26002] 행사", event: 2026, amount: 3_000_000 }, { name: "[27001] 행사", event: 2027, amount: 1_000 }];
     const b = OriginSubmit({ pros: [], clients: {}, parties, year: { from: "2026-12-20", uses }, ask: "저장하시겠습니까?", children: "저장" }) as never;
-    const go = (date: string) => { const f = { issue_date: new Box(date), year_ok: new Box("옛것") }; return [press(b, formOf(f)).said, f.year_ok.value]; };
+    const go = async (date: string) => { const f = { issue_date: new Box(date), year_ok: new Box("옛것") }; return [(await press(b, formOf(f))).said, f.year_ok.value]; };
     const line = "[26002] 행사 3,000,000원 · 매출 연도 2026년 → 발행일 기준 2027년, 행사일 기준 2026년";
-    expect(go("2027-01-05")).toEqual([`${line}\n저장하시겠습니까?`, line]);
-    expect(go("2026-12-21")).toEqual([null, ""]);
+    expect(await go("2027-01-05")).toEqual([`${line}\n저장하시겠습니까?`, line]);
+    expect(await go("2026-12-21")).toEqual([null, ""]);
     const two = OriginSubmit({ pros: [], clients: {}, parties, year: { from: "2026-12-20", uses: [uses[0], uses[0]] }, ask: "저장하시겠습니까?", children: "저장" }) as never;
-    expect(press(two, formOf({ issue_date: new Box("2027-01-05"), year_ok: new Box("") })).said, "같은 금액의 두 건은 두 줄이다").toBe(`${line}\n${line}\n저장하시겠습니까?`);
+    expect((await press(two, formOf({ issue_date: new Box("2027-01-05"), year_ok: new Box("") }))).said, "같은 금액의 두 건은 두 줄이다").toBe(`${line}\n${line}\n저장하시겠습니까?`);
   });
-  it("세 화면의 저장 단추가 모두 이 확인을 거친다", () => {
+  it("세 화면의 저장 단추가 모두 이 확인을 거친다", async () => {
     const src = (f: string) => readFileSync(`src/app/(app)/reserve/${f}`, "utf8");
     expect([src("[id]/page.tsx").match(/<(Use|Origin)Submit /g)?.length, src("bill/[id]/page.tsx").match(/<OriginSubmit /g)?.length, src("new/page.tsx").match(/<OriginSubmit /g)?.length]).toEqual([2, 2, 1]);
   });

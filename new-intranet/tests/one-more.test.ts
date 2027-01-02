@@ -92,7 +92,7 @@ describe("폼(FormKeeper)", () => {
   it("적던 것이 빠짐없이 다시 채워진 뒤에 묻고, 「확인」일 때만 새 표로 바꿔 누른 단추로 다시 보낸다", () => {
     const fk = readFileSync("src/components/FormKeeper.tsx", "utf8");
     expect(fk).toMatch(/if \(left\.length \|\| !full\) return;/);
-    expect(fk).toMatch(/r === p\.main && q\.has\("again"\) \? \(\) => oneMore\(r\) : undefined/);
-    expect(fk).toMatch(/\|\| !askOneMore\(\)\) return;\s*giveOnce\(form, newOnceToken\(\)\);[\s\S]{0,300}submitForm\(form, /);
+    expect(fk).toMatch(/r === p\.main && q\.has\("again"\) \? \(\) => void oneMore\(r\) : undefined/);
+    expect(fk).toMatch(/\|\| !\(await askOneMore\(\)\) \|\| !form\.isConnected\) return;\s*giveOnce\(form, newOnceToken\(\)\);[\s\S]{0,300}submitForm\(form, /);
   });
 });

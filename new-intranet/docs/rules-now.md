@@ -31,6 +31,7 @@
 | 지급 금액이 실행가로 계산한 금액과 1원 넘게 다르면 표시만 하고 승인은 막지 않는다. | `src/lib/payAmount.ts` `payGap` |
 | 법인카드 사용은 결제 금액 그대로 실행가가 되고 견적가는 0원이다. | `src/lib/repo/cards.ts` `insertCardLine` |
 | 견적서를 인쇄하면 견적가 0원 항목은 나오고, 견적가 0원인 법인카드 항목은 나오지 않는다. | `src/lib/quotePrint.ts` `quotePrintLines` |
+| 견적서 인쇄본의 합계는 부가세 별도, 부가세 (10%), 부가세 포함 세 줄이다. 회사 정보는 찍지 않는다. | `src/lib/quotePrint.ts` `quoteTotals` |
 | 조정 항목은 비고에 사유를 입력해야 저장된다. | `src/lib/rules.ts` `adjustReasonProblem` |
 | 그룹페이먼트는 업체명이 같은 항목끼리만 묶을 수 있다. | `src/lib/rules.ts` `groupPickProblem` |
 | 입금 계좌는 업체 등록에서 은행·계좌번호·예금주가 모두 확인된 계좌만 쓰고, 업체명을 바꿔도 페이먼트에 이어 둔 업체 번호로 견준다. | `src/lib/repo/accounts.ts` `usableAccount` |

@@ -68,7 +68,7 @@ async function quotationView(me: Member, id: number, q: Record<string, string>, 
       <PrintUnsaved />
       <QuotePrint
         site={st.siteName} logo={logoOf(st)} printed={{ at: Date.now(), by: personName(me.neo_name, me.neo_id) }} code={listCode(p.project_name).code} info={reportInfo(p)}
-        lines={printed} sumExpect={won(sum)}
+        lines={printed} sum={sum}
       />
       <div className="head">
         <h1>견적서 <small className="muted">{p.project_name}</small></h1>

@@ -351,6 +351,7 @@ td .btn.primary:not(:where(.row-save)) { background: var(--act-soft); box-shadow
 .reject > summary.btn.danger:is(:hover, :focus-visible), .reject[open] > summary.btn.danger { background: var(--no-over); color: var(--on-fill); } /* 열린 것은 어느 줄의 창인지도 알린다 */
 .btn.danger { background: var(--surface); color: var(--bad-text); }
 .btn.danger:hover { background: var(--bad-soft); }
+.btn.danger-fill { background: var(--no-over); border-color: var(--no-over); color: var(--on-fill); font-weight: 700; } /* 확인 창의 「삭제」 */
 /* 마우스를 올리면 뜨고 누르면 눌려 보이는 것은 그림자로만 한다. 자리나 크기를 바꾸면 가장자리를 눌렀을 때 단추가 마우스 밖으로 빠져 눌리지 않는다.
    펼치는 단추(summary)는 뺀다: filter·transform 이 걸리면 휴대폰 반려 창의 어두운 막(position: fixed)이 단추 안에 갇힌다 */
 .btn.btn:active:not(summary, :disabled, [aria-disabled="true"]) { box-shadow: var(--sh-press); filter: brightness(.96); transition-duration: .06s; }
@@ -1003,7 +1004,7 @@ html[data-pop] .main { padding: 10px; }
   .print-doc .rp-lines td.any { min-width: 20mm; overflow-wrap: anywhere; }
   /* 꼬리(출력일)만 새 쪽에 찍히지 않게 합계 줄과 붙여 둔다 */
   .print-doc .rp-lines + .pr-foot { break-before: avoid; }
-  .print-doc .rp-lines tfoot { break-before: avoid; }
+  .print-doc .rp-lines tfoot { break-before: avoid; break-inside: avoid; }
   .rp-lines thead { display: table-header-group; }
   .rp-lines tfoot { display: table-row-group; }
   .rp-lines tfoot td:first-child, .rp-lines td.c { text-align: center; }

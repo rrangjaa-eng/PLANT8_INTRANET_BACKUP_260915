@@ -10,8 +10,8 @@ import { closeDialog, openDialog } from "@/lib/browser";
  * 초점은 브라우저가 dialog.close() 때 돌려주므로, 어떤 길로 닫히든(취소·바깥·성공) 창이 지워지기 앞에 여기서 close 한다.
  * 처리하는 동안(busy)은 닫히지 않고 칸도 잠긴다: 보낸 뒤 고친 값은 저장되지 않는데 화면에만 남아 저장된 것으로 보였다.
  */
-export function AskDialog({ title, busy, error, onClose, children, actions }: {
-  title: string; busy: boolean; error?: string | null; onClose: () => void; children: ReactNode; actions: ReactNode;
+export function AskDialog({ title, busy, error, onClose, children, actions, no = "취소" }: {
+  title: string; busy: boolean; error?: string | null; onClose: () => void; children: ReactNode; /** 주 단추를 맨 뒤에: 취소는 늘 그 왼쪽이다 */ actions: ReactNode; /** 물러나는 단추의 이름. 「요청 취소」를 묻는 창에서는 「닫기」 */ no?: string;
 }) {
   const dlg = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -39,7 +39,7 @@ export function AskDialog({ title, busy, error, onClose, children, actions }: {
         <h2>{title}</h2>
         <fieldset className="ask-lock" disabled={busy}>{children}</fieldset>
         {error && <p className="flash error" role="alert">{error}</p>}
-        <div className="actions">{actions}<button type="button" className="btn" disabled={busy} onClick={onClose}>취소</button></div>
+        <div className="actions"><button type="button" className="btn" disabled={busy} onClick={onClose}>{no}</button>{actions}</div>
       </div>
     </dialog>,
     document.body,
