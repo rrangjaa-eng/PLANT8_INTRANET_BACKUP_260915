@@ -62,9 +62,7 @@ async function unknownCompanies(): Promise<number> {
 /** 끝낼 날이 빠른 것부터, 같은 날이면 돈에 닿는 것부터 */
 export const CUTOVER_TODO: Todo[] = [
   { what: "전환일 정하기", who: "대표", by: "전환 30일 전" },
-  { what: "GitHub·GCP 계정을 함께 맡을 두 번째 사람 추가", who: "대표", by: "전환 30일 전" },
-  { what: "프로젝트 밖에 백업 한 벌 두기", who: "시스템 담당", by: "전환 30일 전" },
-  { what: "회사 계정으로 옮길지 정하기", who: "대표", by: "전환 30일 전" },
+  { what: "회사 드라이브에 백업 자동 저장 연결", who: "시스템 담당", by: "전환 30일 전" },
   { what: "GCP 요금 경보 켜기", who: "시스템 담당", by: "전환 30일 전" },
   { what: "자동 가져오기가 실패 없이 도는지 확인", who: "시스템 담당", by: "전환 7일 전", count: async () => {
     const [cut, st, h] = await Promise.all([getCutover(), getSyncState(), syncHealth()]), { state } = syncPaceOf(cut, st, h);

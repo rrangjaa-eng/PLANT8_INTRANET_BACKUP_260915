@@ -22,9 +22,9 @@ describe("할 일 목록", () => {
   it("정할 것을 다른 문서에 따로 적지 않는다", () => {
     expect(fs.readFileSync("docs/operations.md", "utf8")).not.toMatch(/정할 것:/);
   });
-  it("계정과 백업은 전환 전에, 직원 메일은 전환한 뒤에 끝낸다", () => {
+  it("백업은 전환 전에, 직원 메일은 전환한 뒤에 끝낸다", () => {
     const by = (s: string) => CUTOVER_TODO.find((t) => t.what.includes(s))?.by;
-    for (const s of ["두 번째 사람", "백업"]) expect(by(s)).toBe("전환 30일 전");
+    expect(by("백업")).toBe("전환 30일 전");
     expect(by("직원 메일")).toBe("전환한 날");
   });
 });
