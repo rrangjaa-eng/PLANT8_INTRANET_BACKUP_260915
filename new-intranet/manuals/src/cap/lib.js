@@ -3,6 +3,8 @@ const B = process.env.MANUAL_URL || 'http://localhost:3000';
 async function open(id, opts = {}) {
   const browser = await chromium.launch({ args: ['--lang=ko-KR'], env: { ...process.env, LANG: 'ko_KR.UTF-8', LC_ALL: 'ko_KR.UTF-8', LANGUAGE: 'ko' } });
   const ctx = await browser.newContext({ viewport: { width: opts.w || 1440, height: opts.h || 900 }, deviceScaleFactor: opts.dsf || 1, isMobile: !!opts.mobile, hasTouch: !!opts.mobile, locale: 'ko-KR', timezoneId: 'Asia/Seoul', userAgent: opts.mobile ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' : undefined });
+  // 설명서 그림은 메뉴를 펼친 모습으로 찍는다(고른 적이 없으면 1500px 미만에서 접힌다)
+  if (opts.rail !== false) await ctx.addCookies([{ name: 'rail', value: 'wide', url: B }]);
   const page = await ctx.newPage();
   page.on('dialog', d => d.accept());
   await page.goto(B + '/login');
@@ -53,7 +55,8 @@ async function newProject(page, v) {
   await page.fill('[name=place]', v.place); await page.fill('[name=targetsize]', v.target); await page.fill('[name=quotation]', String(v.pre));
   // PO 번호는 입력하거나 「없음」에 체크해야 저장된다
   if (v.po) await page.locator('[name=po_number]').first().fill(v.po); else await page.check('[name=po_gbn]');
-  if (!v.hold) await sub(page, 'form.form-grid .actions button[type=submit]');
+  // 등록하면 그 프로젝트의 견적 화면으로 넘어간다. 부르는 쪽이 주소에서 번호를 읽으므로 넘어갈 때까지 기다린다
+  if (!v.hold) { await sub(page, 'form.form-grid .actions button[type=submit]'); await page.waitForURL(u => u.pathname !== '/projects/new'); await page.waitForLoadState('networkidle'); }
 }
 // 참여 직원은 캘린더의 행사 창에서만 넣는다(PR 146)
 async function members(page, pro, ids) {

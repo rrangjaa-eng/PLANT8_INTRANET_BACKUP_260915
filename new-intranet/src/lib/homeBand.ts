@@ -30,24 +30,24 @@ export function mainOf(x: { pays: Pile; returned: Pile; drafts: Pile; inFlight: 
   return { label: "결재 대기 페이먼트", n: 0, sum: 0, sub: "", go: null };
 }
 
-export type Due = { due_date: string; n: number; s: number; name: string | null };
-export type Plan = { key: string; day: string; wd: string; kind: "지급" | "행사" | "일정"; text: string; at: string };
+export type Plan = { key: string; day: string; wd: string; kind: "행사" | "일정"; text: string; at: string };
 /** 카드에 보일 일정 수 */
 export const PLAN_MAX = 4;
 /** 며칠 앞까지 보는가 */
 export const PLAN_DAYS = 30;
 
-/** 다가오는 일정: 날짜마다 묶은 지급과, 또렷하게 볼 수 있는 행사·일정(다른 팀 것과 연차·공지·휴일은 뺀다). 이미 시작한 것은 오늘로 */
-export function plansOf(today: string, dues: readonly Due[], cal: readonly CalItem[], money: (v: number) => string): Plan[] {
-  const wd = (d: string) => "일월화수목금토"[weekday(d)];
-  const pay = dues.map((x) => ({ key: `due-${x.due_date}`, iso: x.due_date, kind: "지급" as const, text: nameAnd(x.name, x.n), at: `${money(x.s)}원` }));
-  const ev = cal.flatMap((i) => (i.dim || i.paper || (i.kind !== "행사" && i.kind !== "일정") || i.end < today ? [] : [{
-    key: i.key, iso: i.start < today ? today : i.start, kind: i.kind, at: i.start < today ? "" : i.time.split(/[~–-]/)[0].trim(),
-    text: `${i.title}${i.end > i.start && i.end > today ? ` (${md(i.end)}까지)` : ""}`,
-  }]));
-  const early = <T extends { iso: string }>(l: readonly T[]) => [...l].sort((a, b) => (a.iso < b.iso ? -1 : a.iso > b.iso ? 1 : 0));
-  // 행사가 몰린 때에도 지급이, 지급이 몰린 때에도 행사가 밀려나지 않게 절반씩 먼저 고르고 남는 자리를 이른 것으로 채운다
-  const half = PLAN_MAX / 2, a = early(pay), b = early(ev);
-  return early([...a.slice(0, half), ...b.slice(0, half), ...early([...a.slice(half), ...b.slice(half)]).slice(0, PLAN_MAX - Math.min(half, a.length) - Math.min(half, b.length))])
-    .map(({ iso, ...x }) => ({ ...x, day: eventDateOf(iso).slice(5), wd: wd(iso) }));
+const by = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * 다가오는 일정: 또렷하게 볼 수 있는 행사·일정(다른 팀 것과 연차·공지·휴일은 뺀다). 지급은 넣지 않는다.
+ * 오늘부터 시작하는 것을 시작일 순으로 먼저, 남는 자리에 이미 진행 중인 것을 끝나는 날 순으로 보인다(사용자 결정 01-02):
+ * 날짜순으로만 두면 여러 달 이어지는 행사가 자리를 다 차지해 내일 시작하는 행사가 보이지 않는다.
+ */
+export function plansOf(today: string, cal: readonly CalItem[]): Plan[] {
+  const mine = cal.filter((i) => !i.dim && !i.paper && (i.kind === "행사" || i.kind === "일정") && i.end >= today);
+  const soon = mine.filter((i) => i.start >= today).sort((a, b) => by(a.start, b.start)), on = mine.filter((i) => i.start < today).sort((a, b) => by(a.end, b.end));
+  return [...soon, ...on].slice(0, PLAN_MAX).map((i) => ({
+    key: i.key, day: eventDateOf(i.start).slice(5), wd: "일월화수목금토"[weekday(i.start)], kind: i.kind as Plan["kind"],
+    text: `${i.title}${i.end > i.start ? ` (${md(i.end)}까지)` : ""}`, at: i.start < today ? "진행 중" : i.time.split(/[~–-]/)[0].trim(),
+  }));
 }

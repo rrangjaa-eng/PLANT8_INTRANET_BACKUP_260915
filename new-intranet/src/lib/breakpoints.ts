@@ -21,11 +21,15 @@ export const BREAKPOINTS = {
   pcZoomWide: 1.17,
   /** 이 폭 이하 창에는 기본 배율을 걸지 않는다: 메뉴를 직접 펼쳐 둔 채로 실행가 표(가장 좁을 때 940px)가 밀리지 않는 창에 여유를 둔 값 */
   pcZoomOffMax: 1280,
-  /** 이 폭 미만 PC에서는 직접 고르지 않은 사람의 왼쪽 메뉴를 접는다: 펼친 메뉴 옆에 가장 넓은 표(940px)가 들어가지 않는 폭. 노트북(1280·1366px)에서는 메뉴 글이 보인다. 직접 펼쳐 두면 접지 않는다 */
-  railFoldBelow: 1200,
+  /** 이 폭 미만 PC에서는 직접 고르지 않은 사람의 왼쪽 메뉴를 접는다. 표가 들어가는 가장 좁은 폭이 아니라, 노트북에서 행사명에 자리를 주려고 사용자가 고른 값이다(2027-01-02, docs/decisions.md). 직접 펼쳐 두면 접지 않는다 */
+  railFoldBelow: 1500,
 } as const;
 
 /** 휴대폰 폭인가(matchMedia 용) */
 export const PHONE_QUERY = `(max-width: ${BREAKPOINTS.phoneMax}px)`;
 /** PC 폭 시작(matchMedia 용 조건 조각) */
 export const PC_MIN_QUERY = `(min-width: ${BREAKPOINTS.phoneMax + 1}px)`;
+/** 직접 고르지 않은 사람의 왼쪽 메뉴를 접는 창(matchMedia 용). RailToggle 과 아래 스크립트가 함께 쓴다 */
+export const RAIL_FOLD_QUERY = `${PC_MIN_QUERY} and (max-width: ${BREAKPOINTS.railFoldBelow - 1}px)`;
+/** .shell 바로 안에 두는 스크립트: 첫 화면을 그리기 전에 접는다. 서버는 창 폭을 모르므로, 켜진 뒤에 접으면 열 때마다 펼쳐졌다 접히며 화면이 밀린다 */
+export const RAIL_FOLD_SCRIPT = `if(matchMedia("${RAIL_FOLD_QUERY}").matches)document.currentScript.parentElement.dataset.rail="mini"`;

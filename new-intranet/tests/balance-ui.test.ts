@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { projectStepNow } from "@/lib/rules";
-import { BREAKPOINTS } from "@/lib/breakpoints";
+import { BREAKPOINTS, RAIL_FOLD_QUERY, RAIL_FOLD_SCRIPT } from "@/lib/breakpoints";
 
 const ROOT = path.resolve(__dirname, "..");
 const read = (p: string) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -65,13 +65,23 @@ describe("결재 끝난 줄", () => {
 });
 
 describe("좁은 PC 왼쪽 메뉴", () => {
-  it("직접 고르지 않았으면 1200px 미만에서 접히고, 창 크기를 바꿔도 따라간다", () => {
+  it("직접 고르지 않았으면 1500px 미만에서 접히고, 창 크기를 바꿔도 따라간다", () => {
     const src = read("src/components/RailToggle.tsx");
     expect(src).toMatch(/export const RAIL_FOLD_BELOW = BREAKPOINTS\.railFoldBelow;/);
-    expect(BREAKPOINTS.railFoldBelow).toBe(1200);
-    expect(src).toMatch(/matchMedia\(FOLD_QUERY\)/);
+    expect(BREAKPOINTS.railFoldBelow).toBe(1500); // 사용자가 고른 값(2027-01-02). 표가 들어간다는 까닭으로 낮추지 않는다
+    expect(src).toMatch(/matchMedia\(RAIL_FOLD_QUERY\)/);
     expect(src).toMatch(/addEventListener\("change"/);
     expect(src).not.toMatch(/innerWidth/);
+    expect(RAIL_FOLD_QUERY).toBe("(min-width: 761px) and (max-width: 1499px)");
+  });
+  it("처음 여는 화면은 그리기 전에 접는다: 스크립트가 메뉴 틀 바로 안 맨 앞에, 직접 고르지 않은 사람에게만 있다", () => {
+    expect(read("src/app/(app)/layout.tsx")).toMatch(/<div className="shell"[^>]*suppressHydrationWarning>\s*\{!railChosen && <script dangerouslySetInnerHTML=\{\{ __html: RAIL_FOLD_SCRIPT \}\} \/>\}/);
+    const run = (fits: boolean) => {
+      const rail = { rail: "wide" };
+      new Function("matchMedia", "document", RAIL_FOLD_SCRIPT)((q: string) => ({ matches: fits && q === RAIL_FOLD_QUERY }), { currentScript: { parentElement: { dataset: rail } } });
+      return rail.rail;
+    };
+    expect([run(true), run(false)]).toEqual(["mini", "wide"]);
   });
 });
 

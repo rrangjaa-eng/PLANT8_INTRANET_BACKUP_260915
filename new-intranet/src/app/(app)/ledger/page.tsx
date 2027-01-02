@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Once } from "@/components/Once";
 import { requireMgmt } from "@/lib/session";
 import { qs, sp } from "@/lib/form";
-import { signedAmount, won, cases } from "@/lib/money";
+import { signedAmount, won, cases, hugeTotal } from "@/lib/money";
 import { eventDateOf, kstYear, projectDateLines, yearInRange } from "@/lib/dates";
 import { isAdminTeam } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
@@ -83,7 +83,7 @@ function TotalRow({ t, print }: { t: LedgerTotals; print: boolean }) {
   const blank = [t.salesBlank ? `매출 빈 칸 ${t.salesBlank}건(${won(t.salesBlankSys)}원)` : "", t.costBlank ? `비용 빈 칸 ${t.costBlank}건(${won(t.costBlankSys)}원)` : ""].filter(Boolean).join(" · ");
   return (
     <tfoot>
-      <tr className="total">
+      <tr className={`total ${hugeTotal(t.sysSales, t.sales, t.sysCost, t.cost)}`}>
         <td colSpan={3} className="m-title">합계 ({cases(t.count)})</td>
         <td className="n" data-l="인트라넷 매출">{won(t.sysSales)}</td><td className="n" data-l="회계 원장 매출">{won(t.sales)}</td><td className={`${diff(t.salesDiff)} m-full`} data-l="매출 차이">{signedAmount(t.salesDiff)}</td>
         <td className="n" data-l="인트라넷 비용">{won(t.sysCost)}</td><td className="n" data-l="회계 원장 비용">{won(t.cost)}</td><td className={`${diff(t.costDiff)} m-full`} data-l="비용 차이">{signedAmount(t.costDiff)}</td>

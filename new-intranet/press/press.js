@@ -3,7 +3,7 @@
 const fs = require('fs'), path = require('path');
 const L = require('../manuals/src/cap/lib.js');
 const OUT = path.join(__dirname, 'out');
-const SIZES = { PC: { w: 1440, h: 900 }, 휴대폰: { w: 390, h: 844, mobile: true } };
+const SIZES = { PC: { w: 1440, h: 900, rail: false }, 휴대폰: { w: 390, h: 844, mobile: true, rail: false } };
 const TAX = '세금계산서, 현금영수증';
 const LINES = [[28, 'Rental Charge', 12000000, 1, 1, '', 9000000, '예시호텔'], [31, '무대 설치', 15000000, 1, 1, '', 11500000, '예시무대']];
 const project = (name, more) => ({ client: 'EXE', contact: '박과장', name, from: '2026-12-10', to: '2026-12-11', place: '예시호텔 세미나실', target: '고객 50명', pre: 20000000, po: 'PO-PRESS', ...more });
@@ -170,6 +170,8 @@ const MENU = {
   '결재·일정': '/inbox', 프로젝트: '/projects', 페이먼트: '/payments', 법인카드: '/cards', '이월 후보': '/projects/carry', '회계 원장 대조표': '/ledger', '보유 법인카드': '/cards/master', 연차: '/leave/members',
   '클라이언트 등록': '/clients', '업체 등록': '/partners', '직원 현황': '/members', '시스템 설정': '/settings', '변경 기록': '/settings/audit', '내 정보': '/profile', '통합 검색': '/search',
 };
+// 목록의 제목이 메뉴 이름과 다른 화면
+const TITLE = { '클라이언트 등록': /^클라이언트$/, '업체 등록': /^업체$/ };
 const ADMIN = ['이월 후보', '연차', '직원 현황', '시스템 설정', '변경 기록'], MGMT = ['회계 원장 대조표', '보유 법인카드'];
 const HIDDEN = { staff1: [...ADMIN, ...MGMT], lead1: [...ADMIN, ...MGMT], manage: [], ceo: ADMIN };
 async function menus(size, id) {
@@ -189,7 +191,7 @@ async function menus(size, id) {
       if (phone && !(await link.isVisible())) await all.click();
       await link.click();
       await wait(p.waitForURL(u => u.pathname === MENU[m]), `${id} 가 「${m}」을 눌렀는데 ${MENU[m]} 화면이 열리지 않습니다`);
-      await see(p.locator('h1:visible', { hasText: m }).first(), `${id} 의 「${m}」 화면에 그 제목이 없습니다`);
+      await see(p.locator('h1:visible', { hasText: TITLE[m] ?? m }).first(), `${id} 의 「${m}」 화면에 그 제목이 없습니다`);
       // 눌러서 넘어간 화면과 새로 읽은 화면은 그리는 길이 다르다. 콘솔 오류는 새로 읽을 때 잘 드러난다
       await L.go(p, MENU[m]);
       await opened(p, size, `${id} 「${m}」`);

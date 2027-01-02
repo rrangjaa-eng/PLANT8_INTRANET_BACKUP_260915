@@ -184,3 +184,6 @@ export const MAX_INVOICE = 2_147_483_647;
 export const MAX_CARD = 2_147_483_647;
 /** 그 밖의 금액(지급 금액·공급가·세액·계산식 결과): bigint 이고, 화면 숫자 계산이 정확한 범위(약 9천조) 안 */
 export const MAX_BIG = 999_999_999_999_999;
+
+/** 합계 줄의 이름: 10억을 넘는 금액이 있으면 글자를 줄여 칸 안 한 줄에 들게 한다(globals.css tr.total.huge). 합계 줄은 모두 이것을 쓴다 */
+export const hugeTotal = (...n: number[]) => (n.some((x) => Math.abs(x) >= 1e9) ? "huge" : "");

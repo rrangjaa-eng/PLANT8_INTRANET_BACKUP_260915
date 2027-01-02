@@ -9,6 +9,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { LIST_COLS, ListCols, type ListName } from "@/components/ListCols";
 import { keepNum } from "@/lib/keepNum";
+import { hugeTotal } from "@/lib/money";
 import { BREAKPOINTS } from "@/lib/breakpoints";
 import { rulesOf } from "./css-dup.test";
 
@@ -104,13 +105,13 @@ describe("목록 칸 폭", () => {
     });
     expect(bad.slice(0, 5)).toEqual([]);
   });
-  it("메뉴를 접은 1024px 창부터, 그리고 메뉴가 저절로 펼쳐지는 창(노트북 1280·1366px 포함)에서 표가 상자를 넘지 않는다", () => {
-    expect(BREAKPOINTS.railFoldBelow).toBeLessThanOrEqual(1280);
+  it("메뉴를 접은 1024px 창부터, 그리고 메뉴를 직접 펼쳐 둔 1200px 창(노트북 1280·1366px 포함)부터 표가 상자를 넘지 않는다", () => {
     for (const t of NAMES)
-      for (let w = 1024; w <= 1920; w++) {
-        const box = room(w, w < BREAKPOINTS.railFoldBelow ? "mini" : "wide");
-        expect(minOf(t, { box }), `${t} ${w}px`).toBeLessThanOrEqual(box);
-      }
+      for (const [rail, from] of [["mini", 1024], ["wide", 1200]] as const)
+        for (let w = from; w <= 1920; w++) {
+          const box = room(w, rail);
+          expect(minOf(t, { box }), `${t} ${rail} ${w}px`).toBeLessThanOrEqual(box);
+        }
   });
   it("메뉴를 직접 펼쳐 둔 사람도 기본 배율 때문에 표가 새로 밀리지 않는다: 배율 없이 들어가던 창에서는 배율이 걸려도 들어간다", () => {
     for (let w = BREAKPOINTS.pcZoomOffMax + 1; w <= 1920; w++) {
@@ -185,7 +186,20 @@ describe("목록 칸 폭", () => {
         if (have < w) bad.push(`${t} ${what} ${at}: ${have} < ${w}`);
       });
     expect(bad.slice(0, 5)).toEqual([]);
-    expect(rules.filter((r) => r.decls.some((d) => d.p === "letter-spacing") && r.sel.some((x) => x.includes(".cols-"))).map((r) => [r.ctx, r.sel.join(), r.decls])).toEqual([["@container list (max-width: 1029px)", ".cols-projects td.n", [{ p: "letter-spacing", v: "-.4px" }]]]);
+    expect(rules.filter((r) => r.decls.some((d) => d.p === "letter-spacing") && r.sel.some((x) => x.includes(".cols-"))).map((r) => [r.ctx, r.sel.join(), r.decls])).toEqual([
+      ["@container list (width > 0px)", ":is(.cols-projects, .cols-ledger) tr.total.huge > td.n", [{ p: "font-size", v: "var(--f-sub)" }, { p: "letter-spacing", v: "-.5px" }]],
+      ["@container list (max-width: 1029px)", ".cols-projects td.n", [{ p: "letter-spacing", v: "-.4px" }]],
+      ["@container list (max-width: 1029px)", ".cols-projects tr.total.huge > td.n", [{ p: "letter-spacing", v: "-.07em" }]],
+    ]);
+    // 합계 줄은 굵다. 12px 굵은 글자에서 「99,999,999,999」는 자간을 빼고 96.6px(브라우저에서 잼, 2027-01-02)
+    for (const t of ["projects", "ledger"] as const)
+      each(t, (v, at) => {
+        if (!fixed(t, v)) return;
+        const w = 96.6 - 14 * (t === "projects" && v.box <= 1029 ? 0.84 : 0.5);
+        for (const k of t === "projects" ? ["amt", "bill"] : ["amt"]) expect(px(value(t, k, "width", v)!, v.box) - 1 - right(t, v.box), `${t} ${k} 합계 ${at}`).toBeGreaterThanOrEqual(w);
+      });
+    for (const f of ["src/app/(app)/projects/page.tsx", "src/app/(app)/ledger/page.tsx", "src/components/LineTotal.tsx"]) expect(read(f), f).toContain("hugeTotal(");
+    expect([hugeTotal(1e9 - 1), hugeTotal(5, 1e9), hugeTotal(-1e9)]).toEqual(["", "huge", "huge"]);
     const fold = rules.filter((r) => r.sel.some((x) => /^:is\([^)]*\.cols-[^)]*\) td\.n$/.test(x)));
     expect(fold.length).toBe(3);
     // 뒤에 오는 규칙이 금액 칸을 다시 한 줄로 묶지 않는다

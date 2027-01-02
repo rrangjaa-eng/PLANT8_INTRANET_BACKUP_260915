@@ -34,6 +34,7 @@ const HEADINGS: Record<string, string> = {
   "전환 뒤 되돌리기(30일 안)": "README.md",
   "자동 가져오기가 1시간 넘게 돌지 않을 때": "docs/operations.md",
   "계정·결제 메모": "docs/operations.md",
+  "프로젝트 밖 백업": "docs/operations.md",
 };
 /** 화면 글자가 아닌 인용: README 의 시각 보기, 경보 이름(deploy/alerts) */
 const README_ONLY = ["14:15", "13:45", "자동 가져오기 멈춤"];

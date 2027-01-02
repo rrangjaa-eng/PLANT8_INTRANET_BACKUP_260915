@@ -11,6 +11,7 @@ import { Icon } from "@/components/Icon";
 import { NavLinks } from "@/components/NavLinks";
 import { getSettings } from "@/lib/settings";
 import { RailToggle } from "@/components/RailToggle";
+import { RAIL_FOLD_SCRIPT } from "@/lib/breakpoints";
 import { TabBar } from "@/components/TabBar";
 import { AwaitingCount } from "@/components/Awaiting";
 import { logoutAction } from "../login/actions";
@@ -40,6 +41,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const jar = await cookies();
   const railCookie = jar.get("rail")?.value;
   const big = jar.get("big")?.value === "1";
+  const railChosen = railCookie === "mini" || railCookie === "wide";
   const rail = railCookie === "mini" ? "mini" : "wide";
   const items = [
     // 결재 대기와 캘린더는 한 메뉴에 둔다(12-30 사용자 결정). PC 메뉴에도 둔다: 목록은 처음에 올해만 보여 주므로, 해가 바뀌면 지난 해에 올라온 결재 건을 여기서 찾는다
@@ -78,14 +80,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <AwaitingCount>
     {/* data-who: 지금 로그인한 사람. 입력 보관(FormKeeper)이 다른 사람이 적던 내용을 이 사람 화면에 채우지 않게 견준다(동시-19) */}
-    <div className="shell" data-rail={rail} data-big={big ? "1" : undefined} data-who={me.neo_no}>
+    <div className="shell" data-rail={rail} data-big={big ? "1" : undefined} data-who={me.neo_no} suppressHydrationWarning>
+      {!railChosen && <script dangerouslySetInnerHTML={{ __html: RAIL_FOLD_SCRIPT }} />}
       <DataEpoch value={epoch} who={String(me.neo_no)} />
       {/* 키보드로 쓸 때 메뉴를 건너뛰고 본문으로 바로 간다 */}
       <a className="skip" href="#main">본문 바로가기</a>
       <header className="topbar">
         <Link className="logo" href={HOME}><SiteLogo logo={logoOf(st)} light /></Link>
         <div className="bar">
-          <RailToggle chosen={railCookie === "mini" || railCookie === "wide"} />
+          <RailToggle chosen={railChosen} />
           <SearchBox />
           <BigToggle on={big} />
           {/* 휴대폰은 이름만, 자격은 「전체」 메뉴 맨 위에 */}

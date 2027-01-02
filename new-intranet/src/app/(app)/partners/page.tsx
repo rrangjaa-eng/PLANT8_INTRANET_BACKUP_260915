@@ -33,7 +33,7 @@ import { canName, EmptyActs } from "@/components/EmptyList";
 import { auditView } from "@/lib/audit";
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
-export const metadata = { title: "업체 등록" };
+export const metadata = { title: "업체" };
 
 /** 업체명을 바꾸면 함께 바뀌는 것 안내 (저장 전, masters.partnerRenamePreview) */
 const renameNote = (r: { twins: number; accounts: number[]; moved: number; locked: number }) => [
@@ -78,7 +78,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
   return (
     <div className="m-page">
       <div className="head">
-        <h1>업체 등록</h1>
+        <h1>업체</h1>
         {!showForm && <a className="btn primary" href={"/partners" + qs({ ...keep, new: 1 })}>업체 등록</a>}
       </div>
       <Flash q={q} />

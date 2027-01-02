@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
-import { CUTOVER_TODO } from "@/lib/cutoverTodo";
+import { afterCut, CUTOVER_TODO } from "@/lib/cutoverTodo";
 import { addDaysIso, kstTodayIso } from "@/lib/dates";
 import { exec, pool } from "@/lib/db";
 import { NATIVE_ID_START } from "@/lib/paymentTables";
@@ -22,10 +22,11 @@ describe("할 일 목록", () => {
   it("정할 것을 다른 문서에 따로 적지 않는다", () => {
     expect(fs.readFileSync("docs/operations.md", "utf8")).not.toMatch(/정할 것:/);
   });
-  it("계정과 백업은 전환 전에, 직원 메일은 전환한 뒤에 끝낸다", () => {
+  it("직원 메일과 백업 연결은 전환한 뒤에 하고, 전환 화면의 두 목록은 겹치지 않는다", () => {
     const by = (s: string) => CUTOVER_TODO.find((t) => t.what.includes(s))?.by;
-    for (const s of ["두 번째 사람", "백업"]) expect(by(s)).toBe("전환 30일 전");
+    expect(by("백업")).toBe("전환 직후");
     expect(by("직원 메일")).toBe("전환한 날");
+    expect(CUTOVER_TODO.filter(afterCut).map((t) => t.by)).toEqual(["전환한 날", "전환한 날", "전환 직후"]);
   });
 });
 

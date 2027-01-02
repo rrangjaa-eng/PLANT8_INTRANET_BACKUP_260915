@@ -1,7 +1,6 @@
 import { snapshot } from "@/lib/db";
 import { addDaysIso, kstTodayIso, kstYear, yearOfDate } from "@/lib/dates";
-import { mainOf, PLAN_DAYS, PLAN_MAX, plansOf } from "@/lib/homeBand";
-import { won } from "@/lib/money";
+import { mainOf, PLAN_DAYS, plansOf } from "@/lib/homeBand";
 import { isAdminTeam, nameKey, roleOf, sameId, sameName, type Member } from "@/lib/roles";
 import { isRejectAction, paymentActions, projectActions, projectReturned, stuckNoLeader, type PaymentAction, type ProjectAction } from "@/lib/rules";
 import type { Sort } from "@/lib/sort";
@@ -9,7 +8,7 @@ import { leaderMap, leaderOf, personNames } from "@/lib/repo/members";
 import { dateReasons } from "@/lib/repo/paymentNotes";
 import { accountMismatch } from "@/lib/repo/accounts";
 import { dueChanges, listSigns } from "@/lib/repo/paymentSigns";
-import { listPayments, PAYMENT_SORT, QUEUE_ORDER, upcomingDues, type PaymentRow } from "@/lib/repo/payments";
+import { listPayments, PAYMENT_SORT, QUEUE_ORDER, type PaymentRow } from "@/lib/repo/payments";
 import { leaveQueue, loadTodo, payReasons } from "@/lib/repo/todo";
 import { listCalendar, type CalItem } from "@/lib/repo/calendar";
 import { CAL_MEMBER, joinedBy, PROJECT_MEMBER } from "@/lib/repo/eventExtra";
@@ -73,7 +72,7 @@ async function gather(me: Member, sort: Sort | undefined, all: boolean) {
   const proSort = sort?.key.startsWith(PRO_KEY) ? { ...sort, key: sort.key.slice(PRO_KEY.length) } : undefined;
 
   const today = kstTodayIso(), until = addDaysIso(today, PLAN_DAYS);
-  const [payList, proList, returned, returnedPros, drafts, inFlight, proByTeam, proByCeo, leaders, stuckList, leaves, dues, soon, todo] = await Promise.all([
+  const [payList, proList, returned, returnedPros, drafts, inFlight, proByTeam, proByCeo, leaders, stuckList, leaves, soon, todo] = await Promise.all([
     // 어느 단계든 지금 내가 승인할 수 있는 페이먼트 (한 건은 한 번만, 건수도 SQL 한 번)
     // 순서는 팀장 승인이 끝난 것, 그 안에서 오래 기다린 것부터: 100건이 넘어도 오래된 건이 빠지지 않는다
     listPayments({ awaitsMe: true, gyear: "all" }, me, 0, MAX, proSort ? undefined : sort, QUEUE_ORDER),
@@ -94,7 +93,6 @@ async function gather(me: Member, sort: Sort | undefined, all: boolean) {
     adminTeam ? listProjects({ noLeader: true, gyear: "all" }, me, 0, MAX) : Promise.resolve(none),
     gatherLeaves(me),
     // 메인 카드의 「다가오는 일정」
-    upcomingDues(me, today, until, PLAN_MAX),
     listCalendar(me, today, until),
     loadTodo(me, today),
   ]);
@@ -124,7 +122,7 @@ async function gather(me: Member, sort: Sort | undefined, all: boolean) {
   return {
     adminTeam,
     main: mainOf({ pays: payList, returned, drafts, inFlight }),
-    plans: plansOf(today, dues, soon, won),
+    plans: plansOf(today, soon),
     leaves,
     pays,
     pros,
