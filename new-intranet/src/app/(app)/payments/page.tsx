@@ -115,7 +115,7 @@ async function listView(me: Member, q: ReturnType<typeof sp>, st: Settings) {
         {mgmt && (
           <div className="row-actions">
             {toPay.map(([name, from, to]) => <Link key={name} className="btn" href={"/payments" + qs({ confirm: "D", due_from: from, due_to: to })} aria-current={f.confirm === "D" && f.due_from === from && f.due_to === to ? "page" : undefined}>{name}</Link>)}
-            {total > 0 && <Download className="btn" href={"/payments/csv" + qs(params)}>엑셀로 받기</Download>}
+            {total > 0 && <Download className="btn" href={"/payments/xlsx" + qs(params)}>엑셀로 받기</Download>}
           </div>
         )}
       </div>
