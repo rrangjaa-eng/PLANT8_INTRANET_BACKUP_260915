@@ -11,7 +11,6 @@ import type { Member } from "@/lib/roles";
 import { requestTransition, type PaymentAction } from "@/lib/rules";
 import { savePartnerAccount } from "@/lib/repo/accounts";
 import { copyLines, getLine, insertLine, updateLineCells } from "@/lib/repo/lines";
-import { adjustedPay } from "@/lib/repo/paymentAdjust";
 import { applyPaymentAction, deletePayment, getPayment, PAYMENT_BODY, PAYMENT_DELETE_VER, PAYMENT_VER, savePayment, savePaymentAmount } from "@/lib/repo/payments";
 import { verOf } from "@/lib/ver";
 
@@ -119,7 +118,7 @@ describe("잠긴 프로젝트의 실행가를 지급하는 금액에 맞춘다",
     expect(await amounts(pro)).toEqual([-34567, 50000]);
     expect(await total(pro)).toBe(1250000);
   });
-  it("관리팀이 그 P.NO를 적어 먼저 넣은 조정이 있으면 겹쳐 넣지 않는다", async (ctx) => {
+  it("관리팀이 직접 넣은 환불·정정은 비고에 P.NO가 있어도 세지 않고, 차이를 그대로 넣는다", async (ctx) => {
     if (!up) return ctx.skip();
     const pro = await project(), l = await line(pro, 1000000), n = await pay(pro, [l], none(900000));
     const by = (remark: string, e: number) => exec("INSERT INTO QUOTATION_LINE (pro_num, quo_execute, quo_remark, pay_status) VALUES (?, ?, ?, '조정')", [pro, e, remark]);
@@ -127,7 +126,20 @@ describe("잠긴 프로젝트의 실행가를 지급하는 금액에 맞춘다",
     await by(`P.NO ${n}1 금액 정정`, -5);
     await by("다른 환불", -7);
     await finish(n);
-    expect(await amounts(pro)).toEqual([-80000, -5, -7, -20000]);
+    expect(await amounts(pro)).toEqual([-80000, -5, -7, -100000]);
+  });
+  it("잠긴 프로젝트에 넣은 환불은 같은 금액으로 다시 승인해도 상쇄되지 않고, 시스템이 넣은 조정만 겹치지 않게 센다", async (ctx) => {
+    if (!up) return ctx.skip();
+    for (const [supply, auto] of [[1000000, []], [950000, [-50000]]] as const) {
+      const pro = await project(), l = await line(pro, 1000000), n = await pay(pro, [l], none(supply));
+      await finish(n);
+      await by(pro, `P.NO ${n} 일부 환불`, -100000);
+      await undo(n);
+      await pay(pro, [l], none(supply), staff, n);
+      await finish(n);
+      expect(await amounts(pro), String(supply)).toEqual([...auto, -100000]);
+      expect(await total(pro)).toBe(supply - 100000);
+    }
   });
   it("그룹페이먼트는 묶은 항목의 합계와 견주어 하나만 넣는다", async (ctx) => {
     if (!up) return ctx.skip();
@@ -189,10 +201,10 @@ describe("잠긴 프로젝트의 실행가를 지급하는 금액에 맞춘다",
     const pro = await project(), n = await pay(pro, [await line(pro, 1000000)], none(900000));
     await by(pro, `P.NO ${n} 일부 조정`, -80000);
     await finish(n);
-    expect(await amounts(pro)).toEqual([-80000, -20000]);
+    expect(await amounts(pro)).toEqual([-80000, -100000]);
     await undo(n);
     await drop(n);
-    expect(await amounts(pro)).toEqual([-80000, -20000, 20000]);
+    expect(await amounts(pro)).toEqual([-80000, -100000, 100000]);
     const last = (await adjusts(pro)).at(-1)!;
     expect(last.r).toBe(`P.NO ${n} 금액 정정`);
     expect((await one<{ detail: string }>("SELECT detail FROM app_audit_log WHERE kind = 'line' AND target_num = ?", [last.num]))?.detail).toContain(`P.NO ${n} 삭제로 되돌린 조정 항목`);
@@ -288,8 +300,5 @@ describe("잠긴 프로젝트의 실행가를 지급하는 금액에 맞춘다",
     expect(await amounts(pro)).toEqual([-30000, -100000]);
     await copyLines({ pro }, to, staff.neo_id, "2027-01-01 00:00:00", pool());
     expect(await amounts(to)).toEqual([-30000]);
-  });
-  it("비고에서 P.NO를 읽는다", () => {
-    expect(["P.NO 15 금액 정정", "p.no15", "PNO 15, P.NO 16", "P.NO 150", "15번", null].map(adjustedPay)).toEqual([15, 15, 15, 150, null, null]);
   });
 });
