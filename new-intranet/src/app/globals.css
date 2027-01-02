@@ -1562,9 +1562,9 @@ html { scroll-padding-bottom: calc((var(--dock-h, 0px) + var(--toast-h, 0px)) * 
   .lines-filter label.inline input:not([type=checkbox]) { min-width: 0; flex: 1 1 auto; }
 }
 /* 표에서 고르는 분류 칸: 대분류는 고르기, 소분류는 고르거나 직접 적기. '기타' 대분류는 이름 칸이 아래에 붙는다 */
-.lines-tbl td.pick select.cell.in { display: block; width: 100%; min-width: 0; height: 33px; padding: 2px 18px 2px 5px; font-size: inherit; }
+.lines-tbl td.pick select.cell.in { width: 100%; min-width: 0; height: 33px; padding: 2px 18px 2px 5px; font-size: inherit; }
 .lines-tbl td.pick select + input.cell.in { margin-top: 2px; }
-@media screen { .lines-tbl td.gain .cell { color: var(--ok-text); font-weight: 600; } .lines-tbl td.gain.loss .cell { color: var(--bad-text); } .lines-tbl td.exe .cell.in.in:not(:disabled, :focus) { border-color: var(--cell-on); } }
+@media screen { .lines-tbl td.pick select.cell.in { display: block; } .lines-tbl td.gain .cell { color: var(--ok-text); font-weight: 600; } .lines-tbl td.gain.loss .cell { color: var(--bad-text); } .lines-tbl td.exe .cell.in.in:not(:disabled, :focus) { border-color: var(--cell-on); } }
 /* 긴 분류 이름은 어느 줄에서나 한 줄로 보이고 뒤를 줄인다(사용자 결정 01-02). 전체 이름은 마우스를 올리면 나온다. 휴대폰은 칸이 카드 폭이다 */
 @media screen and (min-width: 761px) { .lines-tbl td.pick .cell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } }
 .lines-tbl select.cell.in:focus { background-color: var(--pick); }
