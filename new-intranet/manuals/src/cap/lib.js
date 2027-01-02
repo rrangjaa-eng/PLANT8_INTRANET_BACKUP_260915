@@ -3,7 +3,7 @@ const B = process.env.MANUAL_URL || 'http://localhost:3000';
 async function open(id, opts = {}) {
   const browser = await chromium.launch({ args: ['--lang=ko-KR'], env: { ...process.env, LANG: 'ko_KR.UTF-8', LC_ALL: 'ko_KR.UTF-8', LANGUAGE: 'ko' } });
   const ctx = await browser.newContext({ viewport: { width: opts.w || 1440, height: opts.h || 900 }, deviceScaleFactor: opts.dsf || 1, isMobile: !!opts.mobile, hasTouch: !!opts.mobile, locale: 'ko-KR', timezoneId: 'Asia/Seoul', userAgent: opts.mobile ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' : undefined });
-  // 설명서 그림은 메뉴를 펼친 모습으로 찍는다(고른 적이 없으면 1500px 미만에서 접힌다)
+  // 설명서 그림은 메뉴를 펼친 모습으로 찍는다(고른 적이 없으면 1280px 이하에서 접힌다)
   if (opts.rail !== false) await ctx.addCookies([{ name: 'rail', value: 'wide', url: B }]);
   const page = await ctx.newPage();
   page.on('dialog', d => d.accept());
