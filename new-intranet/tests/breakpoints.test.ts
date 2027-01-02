@@ -67,8 +67,8 @@ describe("화면 폭 기준 한 곳", () => {
     for (const f of ["Why", "LineOrder", "DropList", "RiseRows"]) expect(read(`src/components/${f}.tsx`), f).toMatch(/pageZoom\(\)/);
   });
   it("선 굵기는 --ln- 이름으로만 적고, 그 값은 쓰는 배율과 화면 밀도 모두에서 적은 굵기 밑으로 내려가지 않는다", () => {
-    const line = /^(border|outline)(-(top|right|bottom|left|block|inline))?(-width)?$/;
-    expect(rulesOf(css).flatMap((r) => r.decls.filter((d) => line.test(d.p) && /(?<![\w.-])[\d.]*[1-9]px/.test(d.v)).map((d) => `${r.sel.join()} ${d.p}: ${d.v}`))).toEqual([]);
+    const line = /^(border|outline)(-(top|right|bottom|left|block|inline))?(-(start|end))?(-width)?$/;
+    expect(rulesOf(css).flatMap((r) => r.decls.filter((d) => line.test(d.p) && [...d.v.matchAll(/(?<![\w.-])([\d.]+)px/g)].some((m) => Number(m[1]) > 0)).map((d) => `${r.sel.join()} ${d.p}: ${d.v}`))).toEqual([]);
     for (const [k, n] of [["1", 1], ["h", 1.5], ["2", 2], ["3", 3], ["4", 4]] as const) {
       const v = Number(new RegExp(`--ln-${k}: ([\\d.]+)px`).exec(css)![1]);
       // 브라우저는 선을 화면 점 단위로 내려 그린다
