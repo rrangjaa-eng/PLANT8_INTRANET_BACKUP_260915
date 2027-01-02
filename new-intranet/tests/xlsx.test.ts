@@ -55,6 +55,18 @@ describe("엑셀 파일", () => {
     const ht = [...x.sheet.matchAll(/<row [^>]* ht="([\d.]+)"/g)].map((m) => Number(m[1]));
     expect(ht[2]).toBeGreaterThan(50); // 넘치는 글은 줄을 바꾸고 그만큼 높다
   });
+  it("영문 대문자가 많은 글도 가려지지 않게 칸이 넓고, 여러 조각으로 나눠 만든 큰 목록도 줄이 빠지지 않는다", async () => {
+    const wide = async (s: string) => Number(/<col min="2"[^>]*width="([\d.]+)"/.exec((await make([["1", s, 1, 1, 0]])).sheet)![1]);
+    expect(await wide("HYUNDAI MOTOR GROUP")).toBeGreaterThan(await wide("hyundai motor group"));
+    const x = await make(Array.from({ length: 1201 }, (_, i) => [String(i), "가", i, 1, 0]));
+    expect(x.rows.slice(2).map((r) => r[2])).toEqual(Array.from({ length: 1201 }, (_, i) => i));
+    expect(x.formula.C2).toBe("SUM(C3:C1203)");
+    expect([...x.sheet.matchAll(/<row r="(\d+)"/g)].map((m) => Number(m[1]))).toEqual(Array.from({ length: 1203 }, (_, i) => i + 1));
+  });
+  it("만들다 멈추면 깨진 파일을 주지 않고 실패로 알린다", async () => {
+    const bad = { get 1(): string { throw new Error("읽지 못함"); } } as unknown as XlsxCell[];
+    await expect(xlsxFile({ name: "목록", cols: COLS, rows: [bad] })).rejects.toThrow("읽지 못함");
+  });
   it("색은 화면(globals.css)과 같다", () => {
     const css = readFileSync("src/app/globals.css", "utf8");
     for (const [name, hex] of Object.entries(XLSX_COLORS)) {

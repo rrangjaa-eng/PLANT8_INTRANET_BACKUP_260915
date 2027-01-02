@@ -3,7 +3,8 @@
  * 화면의 목록과 같은 차례(머리 → 합계 → 내용)이고, 칸을 맞추는 쪽도 화면과 같다(글 왼쪽, 금액 오른쪽, 번호·날짜·사람·상태 가운데).
  * 글자 칸은 늘 글자(형식 「텍스트」)로 적는다: 계좌번호의 앞 0이 남고, 「=」로 시작하는 글이 수식이 되지 않는다(엑셀에서 그 칸을 고쳐 적어도).
  */
-import { crc32, deflateRawSync } from "node:zlib";
+import { pipeline } from "node:stream/promises";
+import { crc32, createDeflateRaw } from "node:zlib";
 import { zipStream, type ZipEntry } from "./zip";
 
 /** l: 글(왼쪽), c: 번호·날짜·사람·상태(가운데), money: 금액, rate: 수익률(0.3 = 30%) */
@@ -29,8 +30,8 @@ const esc = (s: string) =>
 /** 0 → A, 26 → AA */
 export const colName = (i: number): string => (i < 26 ? "" : colName(Math.floor(i / 26) - 1)) + String.fromCharCode(65 + (i % 26));
 
-/** 글자의 폭(숫자 한 글자 = 1, 한글 = 2) */
-const widthOf = (s: string) => [...s].reduce((n, ch) => n + (ch.codePointAt(0)! >= 0x1100 ? 2 : 1), 0);
+/** 글자의 폭(숫자 한 글자 = 1, 한글 = 2, 영문 대문자는 숫자보다 넓다) */
+const widthOf = (s: string) => { let n = 0; for (const ch of s) n += ch >= "\u1100" ? 2 : (ch >= "A" && ch <= "Z") || ch === "@" || ch === "&" || ch === "%" ? 1.3 : 1; return n; };
 const shown = (v: XlsxCell, kind: XlsxCol["kind"]) => (typeof v !== "number" ? (v ?? "") : kind === "money" ? v.toLocaleString("ko-KR") : kind === "rate" ? `${(v * 100).toFixed(2)}%` : String(v));
 /** 칸 안에서 차지할 줄 수. 줄은 낱말에서 바뀌어 끝이 비므로, 줄이 바뀌는 글은 조금 좁게 셈한다(마지막 줄이 가려지지 않게) */
 const linesOf = (s: string) => s.split("\n").reduce((n, x) => n + (widthOf(x) <= WIDE ? 1 : Math.ceil(widthOf(x) / (WIDE - 10))), 0);
@@ -58,7 +59,9 @@ function styles(): string {
 
 const MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main", REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships", PKG = "http://schemas.openxmlformats.org/package/2006";
 
-function sheetXml({ cols, rows, rate }: XlsxSheet): string {
+/** 한 번에 글자로 만드는 줄 수: 큰 목록도 전체를 글자 하나로 들고 있지 않는다 */
+const STEP = 500;
+function* sheetXml({ cols, rows, rate }: XlsxSheet): Generator<string> {
   const end = rows.length + 2, last = colName(cols.length - 1);
   // 합계는 엑셀이 다시 셈하는 식으로 적고 지금 값도 함께 적는다: 줄을 고치거나 지우면 합계도 따라 바뀐다
   const totals = cols.map((c, i): { v: XlsxCell; f?: string } => {
@@ -80,24 +83,34 @@ function sheetXml({ cols, rows, rate }: XlsxSheet): string {
     return v ? `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>` : `<c r="${ref}" s="${s}"/>`;
   };
   const row = (n: number, ht: number, cells: string[]) => `<row r="${n}" ht="${ht}" customHeight="1">${cells.join("")}</row>`;
-  const out = [
-    row(1, 24, cols.map((c, i) => cell(colName(i) + 1, styleOf("head", c.kind), c.name))),
-    row(2, 22, cols.map((c, i) => cell(colName(i) + 2, styleOf("total", c.kind), totals[i].v, totals[i].f))),
-  ];
-  rows.forEach((r, k) => {
-    const lines = cols.reduce((n, c, i) => (typeof r[i] === "string" ? Math.max(n, linesOf(r[i])) : n), 1);
+  const body = (r: XlsxCell[], n: number) => {
+    const lines = cols.reduce((m, c, i) => (typeof r[i] === "string" ? Math.max(m, linesOf(r[i])) : m), 1);
     // 줄 높이는 409포인트까지만 받는다
-    out.push(row(k + 3, Math.min(409, ROW_PT + (lines - 1) * LINE_PT), cols.map((c, i) => cell(colName(i) + (k + 3), styleOf("body", c.kind, r[i]), r[i] ?? null))));
-  });
-  return `<worksheet xmlns="${MAIN}"><dimension ref="A1:${last}${end}"/>`
+    return row(n, Math.min(409, ROW_PT + (lines - 1) * LINE_PT), cols.map((c, i) => cell(colName(i) + n, styleOf("body", c.kind, r[i]), r[i] ?? null)));
+  };
+  yield `<worksheet xmlns="${MAIN}"><dimension ref="A1:${last}${end}"/>`
     + `<sheetViews><sheetView workbookViewId="0"><pane ySplit="2" topLeftCell="A3" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A3" sqref="A3"/></sheetView></sheetViews>`
-    + `<sheetFormatPr defaultRowHeight="${ROW_PT}"/><cols>${width.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>`
-    // 글자로 적은 번호마다 초록 세모(「텍스트로 저장된 숫자」)가 붙지 않게
-    + `<sheetData>${out.join("")}</sheetData><ignoredErrors><ignoredError sqref="A1:${last}${end}" numberStoredAsText="1"/></ignoredErrors></worksheet>`;
+    + `<sheetFormatPr defaultRowHeight="${ROW_PT}"/><cols>${width.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w.toFixed(2)}" customWidth="1"/>`).join("")}</cols><sheetData>`
+    + row(1, 24, cols.map((c, i) => cell(colName(i) + 1, styleOf("head", c.kind), c.name)))
+    + row(2, 22, cols.map((c, i) => cell(colName(i) + 2, styleOf("total", c.kind), totals[i].v, totals[i].f)));
+  for (let k = 0; k < rows.length; k += STEP) yield rows.slice(k, k + STEP).map((r, i) => body(r, k + i + 3)).join("");
+  // 글자로 적은 번호마다 초록 세모(「텍스트로 저장된 숫자」)가 붙지 않게
+  yield `</sheetData><ignoredErrors><ignoredError sqref="A1:${last}${end}" numberStoredAsText="1"/></ignoredErrors></worksheet>`;
+}
+
+/** 조각으로 오는 글을 줄여서 담는다. 줄이는 일은 다른 스레드가 하므로 그동안 서버가 다른 요청에 답한다 */
+async function pack(name: string, xml: Iterable<string>): Promise<ZipEntry> {
+  let crc = 0, full = 0;
+  const raw = function* () {
+    for (const s of xml) { const b = Buffer.from(s, "utf8"); crc = crc32(b, crc); full += b.length; yield b; }
+  };
+  const out: Buffer[] = [];
+  await pipeline(raw, createDeflateRaw(), async (src) => { for await (const c of src) out.push(c as Buffer); });
+  return { name, bytes: out.reduce((n, b) => n + b.length, 0), full, crc32: crc, open: async () => (async function* () { yield* out; })() };
 }
 
 export async function xlsxFile(sheet: XlsxSheet): Promise<Uint8Array<ArrayBuffer>> {
-  const parts: [string, string][] = [
+  const parts: [string, string | Iterable<string>][] = [
     ["[Content_Types].xml", `<Types xmlns="${PKG}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>`
       + [["workbook", "sheet.main"], ["worksheets/sheet1", "worksheet"], ["styles", "styles"]].map(([p, t]) => `<Override PartName="/xl/${p}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.${t}+xml"/>`).join("") + "</Types>"],
     ["_rels/.rels", `<Relationships xmlns="${PKG}/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
@@ -106,10 +119,8 @@ export async function xlsxFile(sheet: XlsxSheet): Promise<Uint8Array<ArrayBuffer
     ["xl/styles.xml", styles()],
     ["xl/worksheets/sheet1.xml", sheetXml(sheet)],
   ];
-  const entries = parts.map(([name, xml]): ZipEntry => {
-    const full = Buffer.from(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n${xml}`, "utf8"), b = deflateRawSync(full);
-    return { name, bytes: b.length, full: full.length, crc32: crc32(full), open: async () => (async function* () { yield b; })() };
-  });
+  const entries: ZipEntry[] = [];
+  for (const [name, xml] of parts) entries.push(await pack(name, (function* () { yield '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'; if (typeof xml === "string") yield xml; else yield* xml; })()));
   const out: Uint8Array[] = [];
   for await (const c of zipStream(entries, () => null)) out.push(c);
   return new Uint8Array(Buffer.concat(out));
