@@ -191,6 +191,17 @@ describe("사용설명서 원본과 화면", () => {
     // 이름을 거치지 않고 색을 직접 적지 않는다
     expect(css.slice(css.indexOf("*{box-sizing")).match(/#[0-9a-f]{3,8}\b/gi) ?? []).toEqual([]);
   });
+  it("언제 작성했는지 날짜를 표기하지 않는다: 글·꼬리말·PDF 문서 속성·파일 이름(사용자 지시 2027-01-02)", () => {
+    const dir = path.join(ROOT, "manuals"), src = path.join(dir, "src");
+    const guides = fs.readdirSync(src).map((d) => `manuals/src/${d}/index.html`).filter((f) => fs.existsSync(path.join(ROOT, f)));
+    const stamp = /(작성|수정|개정|발행|배포|업데이트)(일자|일|한 날)? ?[:：] ?\d|\d일? ?(기준|판|작성|개정)(?![가-힣])|class="date"/;
+    const text = [["세 권", SRC], ...["pdf.js", "guide-pdf.js"].map((f) => [f, read(`manuals/src/${f}`)]), ...guides.map((f) => [f, read(f)])];
+    expect(text.flatMap(([f, t]) => t.split("\n").filter((l) => stamp.test(l)).map((l) => `${f}: ${l.trim().slice(0, 80)}`))).toEqual([]);
+    const pdfs = fs.readdirSync(dir).filter((f) => f.endsWith(".pdf"));
+    expect(pdfs.length).toBeGreaterThan(4);
+    expect(pdfs.filter((f) => /\d{4}/.test(f) || /\/(CreationDate|ModDate)\b/.test(fs.readFileSync(path.join(dir, f), "latin1")))).toEqual([]);
+    expect([...read("src/lib/manuals.ts").matchAll(/saveAs: ["`]([^"`]+)/g)].map((m) => m[1]).filter((n) => /\d{4}/.test(n))).toEqual([]);
+  });
   it("그림과 만든 것은 저장소에, 원본은 배포 이미지에 들어가지 않는다", () => {
     expect(read(".gitignore")).toMatch(/^\/manuals\/src\/cap\/shots\/?$/m);
     for (const f of [".dockerignore", ".gcloudignore"]) expect(read(f), f).toMatch(/^\/manuals\/src$/m);
