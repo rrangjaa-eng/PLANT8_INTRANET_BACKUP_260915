@@ -104,13 +104,13 @@ describe("목록 칸 폭", () => {
     });
     expect(bad.slice(0, 5)).toEqual([]);
   });
-  it("메뉴를 접은 1024px 창부터, 그리고 메뉴가 저절로 펼쳐지는 창(노트북 1280·1366px 포함)에서 표가 상자를 넘지 않는다", () => {
-    expect(BREAKPOINTS.railFoldBelow).toBeLessThanOrEqual(1280);
+  it("메뉴를 접은 1024px 창부터, 그리고 메뉴를 직접 펼쳐 둔 1200px 창(노트북 1280·1366px 포함)부터 표가 상자를 넘지 않는다", () => {
     for (const t of NAMES)
-      for (let w = 1024; w <= 1920; w++) {
-        const box = room(w, w < BREAKPOINTS.railFoldBelow ? "mini" : "wide");
-        expect(minOf(t, { box }), `${t} ${w}px`).toBeLessThanOrEqual(box);
-      }
+      for (const [rail, from] of [["mini", 1024], ["wide", 1200]] as const)
+        for (let w = from; w <= 1920; w++) {
+          const box = room(w, rail);
+          expect(minOf(t, { box }), `${t} ${rail} ${w}px`).toBeLessThanOrEqual(box);
+        }
   });
   it("메뉴를 직접 펼쳐 둔 사람도 기본 배율 때문에 표가 새로 밀리지 않는다: 배율 없이 들어가던 창에서는 배율이 걸려도 들어간다", () => {
     for (let w = BREAKPOINTS.pcZoomOffMax + 1; w <= 1920; w++) {
