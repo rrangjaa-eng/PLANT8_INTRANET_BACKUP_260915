@@ -90,7 +90,7 @@ describe("휴대폰 날짜별 목록", () => {
     expect(line(s, "2031-07-01", "시험가").replace(/<span class="sr">[^<]*<\/span>/g, "")).not.toContain("승인 전");
     const css = readFileSync("src/app/globals.css", "utf8");
     expect(css).toMatch(/\.cal-dot \{[^}]*background: var\(--mark\); \}/);
-    expect(css).toMatch(/^:is\(\.cal-ev, \.cal-ev\.at, \.cal-dot\)\.cal-wait \{ background: var\(--surface\); border: 1px dashed currentColor;/m);
+    expect(css).toMatch(/^:is\(\.cal-ev, \.cal-ev\.at, \.cal-dot\)\.cal-wait \{ background: var\(--surface\); border: var\(--ln-1\) dashed currentColor;/m);
   });
 });
 

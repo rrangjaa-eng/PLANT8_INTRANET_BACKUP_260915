@@ -66,6 +66,15 @@ describe("화면 폭 기준 한 곳", () => {
     // 몸(body) 바로 아래에 띄워 스크립트가 자리를 적는 것은 배율로 나눠 적는다
     for (const f of ["Why", "LineOrder", "DropList", "RiseRows"]) expect(read(`src/components/${f}.tsx`), f).toMatch(/pageZoom\(\)/);
   });
+  it("선 굵기는 --ln- 이름으로만 적고, 그 값은 쓰는 배율과 화면 밀도 모두에서 적은 굵기 밑으로 내려가지 않는다", () => {
+    const line = /^(border|outline)(-(top|right|bottom|left|block|inline))?(-width)?$/;
+    expect(rulesOf(css).flatMap((r) => r.decls.filter((d) => line.test(d.p) && /(?<![\w.-])[\d.]*[1-9]px/.test(d.v)).map((d) => `${r.sel.join()} ${d.p}: ${d.v}`))).toEqual([]);
+    for (const [k, n] of [["1", 1], ["h", 1.5], ["2", 2], ["3", 3], ["4", 4]] as const) {
+      const v = Number(new RegExp(`--ln-${k}: ([\\d.]+)px`).exec(css)![1]);
+      // 브라우저는 선을 화면 점 단위로 내려 그린다
+      for (const dense of [1, 1.25, 1.5, 1.75, 2, 3]) for (const z of [B.pcZoom, 1, B.pcZoomBig, 1.28]) expect(Math.floor(v * z * dense + 1e-6), `${n}px ${z}배 ${dense}`).toBeGreaterThanOrEqual(Math.floor(n * Math.max(z, 1) * dense + 1e-6));
+    }
+  });
   it("검사기가 어긋난 숫자를 잡는다", () => {
     expect(mediaWidths("@media (max-width: 768px) { a { b: c } }")).toEqual([{ kind: "max", px: 768, head: "@media (max-width: 768px)" }]);
   });

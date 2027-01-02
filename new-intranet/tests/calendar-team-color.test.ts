@@ -46,7 +46,7 @@ describe("화면", () => {
     for (const rule of [".cal-pro { background: var(--team); color: var(--team-on); }", "--mark: color-mix(in srgb, var(--team-on) 55%, var(--team));"]) expect(css).toContain(rule);
   });
   it("추가한 일정은 어디서나 흰 바탕에 선과 글자만 색이다: 관리팀·대표에게는 팀 색, 기획팀에게는 행사 색(첫 팀 색)", () => {
-    expect(css).toContain(".cal-ev.cal-add, .cal-ev.at.cal-add, .cal-key .cal-add, .cal-dot.cal-add { background: var(--surface); border: 1px solid currentColor; }");
+    expect(css).toContain(".cal-ev.cal-add, .cal-ev.at.cal-add, .cal-key .cal-add, .cal-dot.cal-add { background: var(--surface); border: var(--ln-1) solid currentColor; }");
     for (const rule of [".cal-add { color: var(--team-line); }", ".cal-ev:is(.cal-pro, .cal-add, .cal-wait, .cal-plan) .t { color: inherit; }"]) expect(css).toContain(rule);
     expect(css.match(/^[^\n/]*\.cal-add[^\n]*\{[^}]*(background|border)[a-z-]*: /gm)).toHaveLength(1); // 바탕과 선을 정하는 곳은 한 줄뿐: 휴대폰만 다르게 채우거나 선을 없애지 않는다
   });

@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { projectStepNow } from "@/lib/rules";
-import { BREAKPOINTS, RAIL_FOLD_QUERY, RAIL_FOLD_QUERY_BIG, RAIL_FOLD_SCRIPT } from "@/lib/breakpoints";
+import { BREAKPOINTS, RAIL_FOLD_QUERY, RAIL_FOLD_QUERY_BIG, RAIL_FOLD_SCRIPT, railFor } from "@/lib/breakpoints";
 
 const ROOT = path.resolve(__dirname, "..");
 const read = (p: string) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -76,6 +76,8 @@ describe("좁은 PC 왼쪽 메뉴", () => {
     expect(src).toMatch(/normal\.addEventListener\("change", apply\)/);
     expect(src).toMatch(/big\.addEventListener\("change", apply\)/);
     expect(src).toMatch(/attributeFilter: \["data-big"\]/);
+    expect(src).toMatch(/railFor\(!!shell\.dataset\.big, \(q\) => window\.matchMedia\(q\)\.matches\)/);
+    expect(src).toMatch(/\n {4}apply\(\);\n/); // 로그인 뒤처럼 화면만 갈아 끼운 때
     expect(src).not.toMatch(/innerWidth/);
   });
   it("처음 여는 화면은 그리기 전에 접는다: 스크립트가 메뉴 틀 바로 안 맨 앞에, 직접 고르지 않은 사람에게만 있다", () => {
@@ -84,6 +86,8 @@ describe("좁은 PC 왼쪽 메뉴", () => {
       const shell: Record<string, string | undefined> = { rail: "wide", big };
       const fits = (q: string) => ({ matches: width >= Number(/min-width: (\d+)/.exec(q)![1]) && width <= Number(/max-width: (\d+)/.exec(q)![1]) });
       new Function("matchMedia", "document", RAIL_FOLD_SCRIPT)(fits, { currentScript: { parentElement: { dataset: shell } } });
+      // 켜진 뒤에 정하는 것(RailToggle)과 첫 그림 전 스크립트가 늘 같다
+      expect(railFor(!!big, (q) => fits(q).matches)).toBe(shell.rail);
       return shell.rail;
     };
     expect([760, 761, 1280, 1281, 1366, 1536].map((w) => run(w))).toEqual(["wide", "mini", "mini", "wide", "wide", "wide"]);
@@ -150,7 +154,7 @@ describe("날짜 칸", () => {
     expect(css).toMatch(/\.fields\[disabled\] > :not\(\.keep-own\), [^{]*\.keep-own > \* \{[^}]*box-shadow: var\(--sh-grid\)/);
     expect(css).toMatch(/\.fields\[disabled\] select:has\(> option\[value=""\]:checked\) \{ color: transparent/);
     expect(css).toMatch(/\.fields\[disabled\] \.date-show\.empty \{ display: none/);
-    expect(css).toMatch(/\.meta > :is\(dt, dd\) \{[^}]*border-bottom: 1px solid var\(--line\)/);
+    expect(css).toMatch(/\.meta > :is\(dt, dd\) \{[^}]*border-bottom: var\(--ln-1\) solid var\(--line\)/);
     // 휴대폰에서 칸 사이 틈이 다시 생기면 선이 끊긴다
     expect(css).toMatch(/\.m-page \.meta \{[^}]*gap: 0;/);
   });

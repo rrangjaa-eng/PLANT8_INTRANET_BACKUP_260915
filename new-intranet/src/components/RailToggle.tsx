@@ -1,7 +1,7 @@
 "use client";
 import { useLayoutEffect, useRef } from "react";
 import { Icon } from "./Icon";
-import { RAIL_FOLD_QUERY, RAIL_FOLD_QUERY_BIG } from "@/lib/breakpoints";
+import { RAIL_FOLD_QUERY, RAIL_FOLD_QUERY_BIG, railFor } from "@/lib/breakpoints";
 
 /**
  * 옛 인트라넷의 ☰ 단추: 왼쪽 메뉴를 아이콘만 남기고 접거나 다시 편다. 고른 상태는 쿠키에 남아 다음 화면에서도 그대로다.
@@ -18,7 +18,7 @@ export function RailToggle({ chosen }: { chosen: boolean }) {
     if (!shell) return;
     const normal = window.matchMedia(RAIL_FOLD_QUERY), big = window.matchMedia(RAIL_FOLD_QUERY_BIG);
     const apply = () => {
-      if (!picked.current) shell.dataset.rail = (shell.dataset.big ? big : normal).matches ? "mini" : "wide";
+      if (!picked.current) shell.dataset.rail = railFor(!!shell.dataset.big, (q) => window.matchMedia(q).matches);
     };
     apply();
     // 창 크기·확대 비율을 바꾸거나 「크게 보기」를 켜고 꺼도 따라간다(처음 연 순간만 보면 그 뒤에 표가 좁아진다).

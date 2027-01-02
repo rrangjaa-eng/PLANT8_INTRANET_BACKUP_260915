@@ -93,7 +93,7 @@ describe("움직임이 기능을 막지 않는다", () => {
 
 describe("목록 인쇄", () => {
   it("바탕색으로만 가른 묶음(.panel)은 종이에서 선으로 가른다: 종이에는 바탕색이 찍히지 않는다", () => {
-    expect(css).toMatch(/@media print \{ \.panel \{[^}]*border: 1px solid var\(--line\)/);
+    expect(css).toMatch(/@media print \{ \.panel \{[^}]*border: var\(--ln-1\) solid var\(--line\)/);
   });
   it("화면에서 굵게·흐리게 한 이름·번호·제목은 종이에 옮기지 않는다: 굵으면 줄이 더 접혀 쪽이 늘어난다", () => {
     for (const r of [/\ntd:is\(\.name, \.ev, \.co\) a:not\(\.btn\) \{[^}]*font-weight: 500/, /\ntd\.code \{ font-variant-numeric: tabular-nums; \}/, /\nh1 \{ font-size: var\(--f-title\); margin: 0; \}/, /\nth, h1, h2, td\.code, td b\.cl, \.chip\.yes \{ font-weight: 600; \}/, /\n:is\(tr\.total, tfoot\) td \{[^}]*font-weight: 600/, /\n\.inbox h2 \{(?![^}]*font-weight)/]) expect(css).toMatch(r);
@@ -130,7 +130,7 @@ describe("캘린더의 모양", () => {
     expect(look).toContain(`@media screen and (min-width: 761px) { .cal-view { margin-block: -${pad}px; } .cal-dow { border-top-width: 0; } }`);
   });
   it("시간표의 추가 일정은 선이 한 겹이고, 다른 팀 막대는 끝이 보인다", () => {
-    expect(css).toMatch(/\.cal-ev\.at\.cal-add[^{]*\{ background: var\(--surface\); border: 1px solid currentColor; \}/);
+    expect(css).toMatch(/\.cal-ev\.at\.cal-add[^{]*\{ background: var\(--surface\); border: var\(--ln-1\) solid currentColor; \}/);
     expect(look).not.toContain(".cal-add"); // 색과 선은 위 한 곳에서만 정한다
     expect(look).toContain(".cal-dim { border-color: var(--line); }");
   });
