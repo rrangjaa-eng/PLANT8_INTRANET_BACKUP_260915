@@ -23,7 +23,7 @@ import { FirstFocus } from "@/components/FirstFocus";
 const CLIENT_NAME_MAX = 45;
 
 /** 브라우저 탭 이름 (탭을 여러 개 열어도 구분되게) */
-export const metadata = { title: "클라이언트 등록" };
+export const metadata = { title: "클라이언트" };
 
 export default async function ClientsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   // 화면 틀(layout)의 로그인 확인만 믿으면 안 된다: 틀과 화면이 따로 그려져, 로그인하지 않은 요청에도 목록(계좌번호 포함)이 응답에 실려 나간다
@@ -42,7 +42,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
   return (
     <div className="m-page">
       <div className="head">
-        <h1>클라이언트 등록</h1>
+        <h1>클라이언트</h1>
         {!showForm && <a className="btn primary" href={"/clients" + qs({ ...keep, new: 1 })}>클라이언트 등록</a>}
       </div>
       <Flash q={q} />
