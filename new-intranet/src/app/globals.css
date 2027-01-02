@@ -649,7 +649,7 @@ input:where(:not([type=checkbox], [type=radio])):is([disabled], [readonly]) { ba
 .entry-tbl td, table.entry td { padding: 3px; }
 .entry-tbl td input, table.entry td input { width: 100%; }
 .entry-tbl td.pick select, .entry-tbl td.pick input { width: 100%; display: block; }
-.entry-tbl td.pick .pick-box + input { margin-top: 2px; } /* 「기타」 대분류의 이름 칸 */
+.entry-tbl td.pick select + input { margin-top: 2px; } /* 「기타」 대분류의 이름 칸 */
 /* 견적서 두 표(균형-15): 칸 폭은 QuoteCols 한 곳이 정하고 두 표가 같은 폭·같은 시작점으로 그린다.
    입력 표를 테두리 상자(.panel) 안에 두면 상자 안쪽 여백만큼 시작점이 어긋나 상자 없이 둔다 */
 @media screen and (min-width: 761px) { table.quote-tbl { table-layout: fixed; } .quote-tbl td :is(input, select) { min-width: 0; } }
@@ -1562,20 +1562,11 @@ html { scroll-padding-bottom: calc((var(--dock-h, 0px) + var(--toast-h, 0px)) * 
   .lines-filter label.inline input:not([type=checkbox]) { min-width: 0; flex: 1 1 auto; }
 }
 /* 표에서 고르는 분류 칸: 대분류는 고르기, 소분류는 고르거나 직접 적기. '기타' 대분류는 이름 칸이 아래에 붙는다 */
-.lines-tbl td.pick select.cell.in { width: 100%; min-width: 0; height: 33px; padding: 2px 18px 2px 5px; font-size: inherit; }
-.lines-tbl td.pick .pick-box + input.cell.in { margin-top: 2px; }
+.lines-tbl td.pick select.cell.in { display: block; width: 100%; min-width: 0; height: 33px; padding: 2px 18px 2px 5px; font-size: inherit; }
+.lines-tbl td.pick select + input.cell.in { margin-top: 2px; }
 @media screen { .lines-tbl td.gain .cell { color: var(--ok-text); font-weight: 600; } .lines-tbl td.gain.loss .cell { color: var(--bad-text); } .lines-tbl td.exe .cell.in.in:not(:disabled, :focus) { border-color: var(--cell-on); } }
-/* 분류 이름은 칸 위에 두 줄까지 그린다(LineCells PickBox). 칸을 누르면 그린 이름을 치우고 칸의 글을 보인다. 휴대폰은 칸이 카드 폭이라 한 줄에 든다 */
-.pick-box { position: relative; display: block; }
-.pick-name { display: none; }
-@media screen and (min-width: 761px) {
-  .pick-box > .pick-name { position: absolute; inset: 1px 18px 1px 6px; display: flex; align-items: center; pointer-events: none; color: var(--ink); line-height: var(--l14); }
-  .pick-box > input ~ .pick-name { right: 5px; }
-  .pick-name > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; text-align: left; font-weight: 500; }
-  .pick-box:focus-within > .pick-name { display: none; }
-  .pick-box:not(:focus-within):has(> .pick-name) > .cell.in { color: transparent; }
-  .pick-box option { color: var(--ink); }
-}
+/* 긴 분류 이름은 어느 줄에서나 한 줄로 보이고 뒤를 줄인다(사용자 결정 01-02). 전체 이름은 마우스를 올리면 나온다. 휴대폰은 칸이 카드 폭이다 */
+@media screen and (min-width: 761px) { .lines-tbl td.pick .cell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } }
 .lines-tbl select.cell.in:focus { background-color: var(--pick); }
 
 /* ───────── 프로젝트·페이먼트·법인카드 목록: 검색 조건과 건수를 한 줄에 ─────────
