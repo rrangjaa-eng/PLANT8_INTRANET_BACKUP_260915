@@ -11,11 +11,11 @@ PAGES = json.load(open(OUT + '/pages.json')) if os.path.exists(OUT + '/pages.jso
 # 그림 이름: (화면 그림, 보여 줄 부분 왼쪽·위·오른쪽·아래 0~1). 자리는 common.quiet 이 가까운 빈 줄로 맞춘다
 CROP = {
     'home': ('staff-home', (0, 0, 1, .8)), 'home-ceo': ('ceo-home', (0, 0, 1, .55)), 'partners': ('partners', None), 'quotation': ('quotation', None),
-    'lines': ('lines', (.417, .225, 1, .845)), 'unsaved': ('lines-unsaved', (0, .225, 1, 1)), 'adjust': ('lines-adjust', (.42, .29, 1, .885)),
+    'lines': ('lines', (.417, .237, 1, .845)), 'unsaved': ('lines-unsaved', (0, .237, 1, 1)), 'adjust': ('lines-adjust', (.42, .29, 1, .885)),
     'request': ('request', (0, .335, 1, .84)), 'files': ('request-files', None), 'rejected': ('request-rejected', (0, 0, 1, .25)), 'request-ceo': ('request-ceo', (0, .77, 1, 1)), 'tax': ('request-tax-vat', None),
     'payments': ('payments-staff', (.3, .205, 1, 1)), 'card': ('card-new', None), 'projects': ('staff-projects', (0, .225, 1, 1)), 'projects-ceo': ('projects-ceo', (0, .25, 1, 1)), 'report': ('report', None), 'copy': ('project-copy', None),
     'inbox-lead': ('inbox-lead2', None), 'viewer': ('file-viewer', (.177, 0, 1, .65)), 'reject': ('payments-lead-reject', (0, .175, 1, .885)), 'narrow': ('projects-narrow', (0, 0, 1, .9)), 'reopen': ('reopen-flash', None),
-    'calendar': ('calendar-plan', None), 'week': ('calendar-week-plan', (0, 0, 1, .7)), 'week-ceo': ('calendar-week-ceo', (0, 0, 1, .7)), 'search': ('search', (0, 0, 1, .655)), 'search-ceo': ('search-ceo', (0, 0, 1, .33)), 'add': ('calendar-add-plan', None), 'event': ('calendar-event-plan', None), 'event-ceo': ('calendar-event-ceo', None), 'add-ceo': ('calendar-add-ceo', None),
+    'calendar': ('calendar-plan', None), 'week': ('calendar-week-plan', (0, 0, 1, .7)), 'week-ceo': ('calendar-week-ceo', (0, 0, 1, .7)), 'search': ('search', (0, 0, 1, .655)), 'search-ceo': ('search-ceo', (0, 0, 1, .301)), 'add': ('calendar-add-plan', None), 'event': ('calendar-event-plan', None), 'event-ceo': ('calendar-event-ceo', None), 'add-ceo': ('calendar-add-ceo', None),
     'ledger': ('ledger-ceo', None), 'basis': ('ledger-basis-ceo', None),
     'm2': ('m-lead1-home', None), 'm3': ('m-staff1-home', None), 'm4': ('m-staff1-menu', None), 'c1': ('m-ceo-projects', None), 'c2': ('m-ceo-home', None), 'c4': ('m-ceo-menu', None),
 }
@@ -390,7 +390,7 @@ def EXTRA(ceo):
         ('nodate', '행사가 끝났는데 「요청」 단추가 없음', '행사일이 입력되어 있어야 요청할 수 있습니다. 프로젝트 목록에서 행사명을 눌러 행사일을 입력해 주세요.'),
         ('instead', '등록자가 승인을 요청할 수 없음', '등록자가 로그인할 수 없거나 그 프로젝트를 볼 수 없으면 담당 팀 팀장이나 관리팀이 대신 ' + B('요청') + '을 누를 수 있습니다. 담당 팀 팀장에게는 「결재 대기」에도 표시됩니다.'),
         ('diff', mark('실행가와 다름'), '지급 금액이 항목의 실행가(세금 포함)와 다르게 저장됐습니다. 다르게 입력한 것이 맞으면 그대로 진행합니다. 결재는 막히지 않습니다.'),
-        ('autoadj', '비고가 「P.NO 15 금액 정정」인 조정 항목이 있음', '최종 금액이 확정된 프로젝트의 페이먼트를 반려한 뒤 다른 금액으로 다시 승인하면, 그 차이가 조정 항목으로 자동 추가됩니다. 프로젝트의 실행금액을 승인된 금액에 맞추기 위한 항목입니다.'),
+        ('autoadj', '비고가 「P.NO 15 금액 정정」인 조정 항목이 있음', '최종 금액이 확정된 프로젝트의 페이먼트를 반려한 뒤 다른 금액으로 다시 승인하면, 그 차이가 조정 항목으로 자동 추가됩니다. 프로젝트의 실행금액을 승인된 금액에 맞추기 위한 항목입니다.' + M('', ' 승인할 때 「조정 항목 ○원이 자동으로 추가되었습니다.」라고 표시됩니다. 직접 입력한 조정 항목이 이미 있으면 겹치는지 관리팀과 함께 확인해 주세요.')),
         ('hundred', '결재할 건이 매우 많음', '「결재 대기」에는 종류마다 100건까지 표시됩니다. 나머지는 페이먼트와 프로젝트 목록에서 확인합니다.'),
         ('old', '「예전 인트라넷 승인」', '예전 인트라넷에서 승인해, 승인한 사람의 기록이 없는 건입니다.'),
         ('mail', '반려했는데 등록자에게 메일이 가지 않음', '페이먼트 반려만 메일이 갑니다. 등록자의 메일 주소가 없거나 발송하지 못하면 화면에 "등록자에게 반려 사실을 직접 전달해 주세요"라고 표시됩니다. 프로젝트 반려' + M('는', '와 취소는') + ' 메일이 가지 않습니다.')]),
