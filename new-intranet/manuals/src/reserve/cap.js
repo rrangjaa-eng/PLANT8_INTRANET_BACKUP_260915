@@ -2,7 +2,7 @@
 // 금액·이름·PO 번호는 index.html 의 예시와 같아야 한다. 바꾸면 두 곳을 함께 고친다.
 const path = require('path');
 const L = require('../cap/lib.js');
-const W = { w: 1000, h: 900, dsf: 2 };
+const W = { w: 1120, h: 900, dsf: 2 };
 const PROJECTS = [
   ['staff1', { client: 'GND', contact: '김담당', name: '가나다모터스 가을 전시', from: '2026-10-15', to: '2026-10-16', place: '예시호텔', target: '고객 200명', pre: 30000000, po: 'GND-2026-019' }],
   ['staff1', { client: 'GND', contact: '김담당', name: '가나다모터스 신차 시승 행사', from: '2026-12-18', place: '예시호텔', target: '고객 200명', pre: 18000000, po: 'GND-2026-031' }],
