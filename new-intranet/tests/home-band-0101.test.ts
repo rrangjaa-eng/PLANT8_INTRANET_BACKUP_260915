@@ -40,10 +40,11 @@ describe("다가오는 일정", () => {
     const got = plansOf(T, [], [cal({ title: "다른 팀", dim: true }), cal({ title: "연차", kind: "연차" }), cal({ title: "끝남", start: "2027-01-01", end: "2027-01-03" }), cal({ title: "진행", start: "2027-01-02", end: "2027-01-06", time: "09:00~18:00" })], won);
     expect(got).toMatchObject([{ day: "01.04", wd: "월", text: "진행 (1.6까지)", at: "" }]);
   });
-  it("행사가 몰려도 지급이, 지급이 몰려도 행사가 밀려나지 않고, 모두 날짜 차례다", () => {
+  it("지급과 행사를 가리지 않고 날짜가 빠른 네 개만 보이고, 같은 날은 지급이 먼저다(사용자 결정 01-02)", () => {
     const many = Array.from({ length: 6 }, (_, i) => cal({ key: `e${i}`, title: `행사${i}`, start: `2027-01-0${i + 4}`, end: `2027-01-0${i + 4}` }));
-    expect(plansOf(T, [due("2027-01-20"), due("2027-01-25"), due("2027-01-28")], many, won).map((x) => `${x.kind}${x.day}`)).toEqual(["행사01.04", "행사01.05", "지급01.20", "지급01.25"]);
-    expect(plansOf(T, [due("2027-01-20")], many, won).map((x) => x.kind)).toEqual(["행사", "행사", "행사", "지급"]);
+    const days = (...d: string[]) => plansOf(T, d.map(due), many, won).map((x) => `${x.kind}${x.day}`);
+    expect(days("2027-01-20", "2027-01-25")).toEqual(["행사01.04", "행사01.05", "행사01.06", "행사01.07"]);
+    expect(days("2027-01-05", "2027-01-20")).toEqual(["행사01.04", "지급01.05", "행사01.05", "행사01.06"]);
     expect(plansOf(T, [], many, won)).toHaveLength(PLAN_MAX);
   });
 });

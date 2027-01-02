@@ -46,8 +46,7 @@ export function plansOf(today: string, dues: readonly Due[], cal: readonly CalIt
     text: `${i.title}${i.end > i.start && i.end > today ? ` (${md(i.end)}까지)` : ""}`,
   }]));
   const early = <T extends { iso: string }>(l: readonly T[]) => [...l].sort((a, b) => (a.iso < b.iso ? -1 : a.iso > b.iso ? 1 : 0));
-  // 행사가 몰린 때에도 지급이, 지급이 몰린 때에도 행사가 밀려나지 않게 절반씩 먼저 고르고 남는 자리를 이른 것으로 채운다
-  const half = PLAN_MAX / 2, a = early(pay), b = early(ev);
-  return early([...a.slice(0, half), ...b.slice(0, half), ...early([...a.slice(half), ...b.slice(half)]).slice(0, PLAN_MAX - Math.min(half, a.length) - Math.min(half, b.length))])
+  // 지급과 행사를 가리지 않고 날짜가 빠른 순서(사용자 결정 01-02). 같은 날은 지급, 행사 차례
+  return early([...pay, ...ev]).slice(0, PLAN_MAX)
     .map(({ iso, ...x }) => ({ ...x, day: eventDateOf(iso).slice(5), wd: wd(iso) }));
 }
