@@ -2,7 +2,7 @@ import { EventName } from "@/components/EventName";
 import { PartnerNames } from "@/components/PartnerNames";
 import { namesList } from "@/lib/namesFrom";
 import { ListCols } from "@/components/ListCols";
-import { cases } from "@/lib/money";
+import { cases, hugeTotal } from "@/lib/money";
 import { Why } from "@/components/Why";
 import { DateInput } from "@/components/DateInput";
 import { PoNone } from "@/components/PoNone";
@@ -53,7 +53,7 @@ function Flag({ v }: { v: string | null }) {
 
 function TotalRow({ label, more, t, quiet }: { label: string; more: string; t: Totals; /** 값이 모두 0이면 휴대폰에서는 감춘다 */ quiet?: boolean }) {
   return (
-    <FoldRow label={label} more={more} span={5} className={quiet && !Object.values(t).some(Number) ? "zero" : ""}>
+    <FoldRow label={label} more={more} span={5} className={quiet && !Object.values(t).some(Number) ? "zero" : hugeTotal(...Object.values(t).map(Number))}>
       <ProjectFigureCells f={t} />
       <td colSpan={4} className="step-all" />
       <td className="step-now" />

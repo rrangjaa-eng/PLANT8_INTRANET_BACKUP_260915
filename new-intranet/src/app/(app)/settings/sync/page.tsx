@@ -67,8 +67,8 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
   // 예전 서버가 평일 하루 넘게 자료를 보내지 않음. 전환 뒤에는 오지 않는 것이 정상이라 보지 않는다
   const silent = done ? null : sourceSilent(state?.pending_ref ?? state?.imported_ref);
   const days = daysSinceCutover(cut);
-  // 전환한 뒤에는 그날 할 것(직원 메일·인트라넷 주소)만 정리하는 날까지 둔다
-  const todo = !done ? await cutoverTodo() : (days ?? 0) <= AFTER_CUTOVER_DAYS ? (await cutoverTodo()).filter((t) => t.by === "전환한 날") : [];
+  // 전환한 뒤에 할 것(직원 메일·인트라넷 주소·백업 연결)은 정리하는 날까지 둔다
+  const todo = !done || (days ?? 0) <= AFTER_CUTOVER_DAYS ? await cutoverTodo(!!done) : [];
   // 전환을 기다리는 동안만 화면이 스스로 다시 묻는다
   const wait = watchOf(pace, cutoverSeen(cut));
   const report = done ? readReport(cut?.report ?? null) : null;
@@ -195,7 +195,7 @@ export default async function SyncPage({ searchParams }: { searchParams: Promise
 
       {todo.length > 0 && (
         <section className="panel">
-          <h2>{done ? "전환한 날 할 일" : "전환 전에 할 일"}</h2>
+          <h2>{done ? "전환 뒤 할 일" : "전환 전에 할 일"}</h2>
           <div className="tbl-wrap"><table>
             <thead><tr><th className="l">할 일</th><th>맡은 사람</th><th>끝낼 날</th><th>남은 건수</th></tr></thead>
             <tbody>

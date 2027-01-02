@@ -19,7 +19,9 @@ import { yesSql } from "./flags";
 import { getSettings } from "./settings";
 
 export type TodoWho = "대표" | "관리팀" | "시스템 담당";
-export type TodoBy = "전환 30일 전" | "전환 7일 전" | "전환한 날";
+export type TodoBy = "전환 30일 전" | "전환 7일 전" | "전환한 날" | "전환 직후";
+/** 전환한 뒤에 하는 일인가. 전환 화면은 전환 전에는 전환 전에 할 일만, 전환 뒤에는 이것만 보인다 */
+export const afterCut = (t: { by: TodoBy }) => t.by === "전환한 날" || t.by === "전환 직후";
 export type Todo = { what: string; who: TodoWho; by: TodoBy; /** 남은 건수. 없으면 사람이 확인한다 */ count?: () => Promise<number> };
 
 /** 등록한 지 이만큼 지났는데 결재가 끝나지 않은 페이먼트를 묵은 것으로 본다 */
@@ -61,8 +63,6 @@ async function unknownCompanies(): Promise<number> {
 
 /** 끝낼 날이 빠른 것부터, 같은 날이면 돈에 닿는 것부터 */
 export const CUTOVER_TODO: Todo[] = [
-  { what: "전환일 정하기", who: "대표", by: "전환 30일 전" },
-  { what: "회사 드라이브에 백업 자동 저장 연결", who: "시스템 담당", by: "전환 30일 전" },
   { what: "GCP 요금 경보 켜기", who: "시스템 담당", by: "전환 30일 전" },
   { what: "자동 가져오기가 실패 없이 도는지 확인", who: "시스템 담당", by: "전환 7일 전", count: async () => {
     const [cut, st, h] = await Promise.all([getCutover(), getSyncState(), syncHealth()]), { state } = syncPaceOf(cut, st, h);
@@ -80,12 +80,14 @@ export const CUTOVER_TODO: Todo[] = [
   // 예전 인트라넷에는 메일이 없어, 전환 전에 새 인트라넷에만 입력한 것은 전환 때 예전 것으로 바뀐다
   { what: "직원 메일 입력", who: "관리팀", by: "전환한 날", count: () => n(`SELECT COUNT(*) n FROM fone_member M WHERE ${activeSql("M.")} AND ${teamNameSql("M.neo_mail")} = ''`) },
   { what: "인트라넷 주소 입력", who: "관리팀", by: "전환한 날", count: async () => ((await getSettings()).siteUrl ? 0 : 1) },
+  // 전환 전에는 예전 인트라넷에 원본이 있다(사용자 결정 2027-01-02)
+  { what: "관리팀 구글 드라이브에 백업 연결", who: "시스템 담당", by: "전환 직후" },
 ];
 
 export type TodoState = Omit<Todo, "count"> & { /** 남은 건수. null = 사람이 확인 */ left: number | null };
-/** 지금 남은 것을 센다. 차례로 센다(한꺼번에 세면 연결을 여럿 잡는다) */
-export async function cutoverTodo(): Promise<TodoState[]> {
+/** 전환 전(after 없음)이나 뒤에 할 것 가운데 지금 남은 것을 센다. 차례로 센다(한꺼번에 세면 연결을 여럿 잡는다) */
+export async function cutoverTodo(after: boolean): Promise<TodoState[]> {
   const out: TodoState[] = [];
-  for (const { count, ...t } of CUTOVER_TODO) out.push({ ...t, left: count ? await count() : null });
+  for (const { count, ...t } of CUTOVER_TODO.filter((t) => afterCut(t) === after)) out.push({ ...t, left: count ? await count() : null });
   return out;
 }

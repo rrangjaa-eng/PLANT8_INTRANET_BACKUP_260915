@@ -158,7 +158,7 @@ export function EntryCells({ v, set, pre, row, form, full, id, lead, kept, mark,
           {c1.map((c) => <option key={c.cate_num} value={c.cate_num}>{c.cate_title}</option>)}
         </select>
         {etc1 ? (
-          <input key="t" id={id && `${id}-1t`} className={cell || undefined} form={form} name={`${pre}cate1_text`} value={v.t1} onChange={text("t1")} maxLength={45} placeholder="대분류 이름" aria-label={rowLabel(row, "대분류 이름")} />
+          <input key="t" id={id && `${id}-1t`} className={cell || undefined} form={form} name={`${pre}cate1_text`} value={v.t1} title={v.t1 || undefined} onChange={text("t1")} maxLength={45} placeholder="대분류 이름" aria-label={rowLabel(row, "대분류 이름")} />
         ) : (
           <input key="h" type="hidden" form={form} name={`${pre}cate1_text`} value="" />
         )}

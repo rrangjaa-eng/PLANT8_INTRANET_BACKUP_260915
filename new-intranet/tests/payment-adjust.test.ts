@@ -278,6 +278,37 @@ describe("잠긴 프로젝트의 실행가를 지급하는 금액에 맞춘다",
       expect((await copyLines({ pro }, to, staff.neo_id, "2027-01-01 00:00:00", pool())).count, JSON.stringify(over)).toBe(Number(base!.n) - 1 + took);
     }
   });
+  it("자동 조정의 「조정」을 풀었다가 다시 켜도 시스템 것으로 세어, 다시 승인할 때 겹치지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const a = await edited({ execute: 50000, adjust: false });
+    const off = (await one<{ num: number }>("SELECT MAX(num) num FROM QUOTATION_LINE WHERE pro_num = ?", [a.pro]))!;
+    await updateLineCells((await getLine(off.num)) as never, { price: 0, qty: 1, days: 1, execute: -50000, company: "", remark: "도로", adjust: true }, staff.neo_id, pool());
+    await pay(a.pro, [a.l], none(950000), staff, a.n);
+    await finish(a.n);
+    expect(await amounts(a.pro)).toEqual([-50000]);
+    expect(await total(a.pro)).toBe(950000);
+  });
+  it("한 프로젝트에 자동 조정 페이먼트가 둘이면 서로의 조정을 세지 않는다", async (ctx) => {
+    if (!up) return ctx.skip();
+    const pro = await project(), l1 = await line(pro, 1000000), l2 = await line(pro, 500000), a = await pay(pro, [l1], none(900000)), b = await pay(pro, [l2], none(450000));
+    await finish(a); await finish(b);
+    expect(await amounts(pro)).toEqual([-100000, -50000]);
+    await undo(b); await pay(pro, [l2], none(450000), staff, b); await finish(b);
+    expect(await amounts(pro)).toEqual([-100000, -50000]);
+    await undo(a);
+    expect((await drop(a)).undone).toBe(100000);
+    expect(await amounts(pro)).toEqual([-100000, -50000, 100000]);
+  });
+  it("승인하면 넣은 금액과, 사람이 넣은 조정이 따로 있는지를 돌려준다(승인한 사람에게 알린다)", async (ctx) => {
+    if (!up) return ctx.skip();
+    for (const own of [false, true]) {
+      const pro = await project(), n = await pay(pro, [await line(pro, 1000000)], none(900000));
+      if (own) await by(pro, `P.NO ${n} 금액 정정`, -100000);
+      expect((await finish(n))!.auto).toEqual({ amount: -100000, own });
+    }
+    const pro = await project();
+    expect((await finish(await pay(pro, [await line(pro, 1000000)], none(1000000))))!.auto).toBeUndefined();
+  });
   it("한 항목을 나눠 지급한 건은 어느 쪽을 삭제해도 함께 넣은 조정이 되돌아간다", async (ctx) => {
     if (!up) return ctx.skip();
     for (const which of [0, 1]) {

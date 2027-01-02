@@ -1,4 +1,3 @@
-import type { Due } from "@/lib/homeBand";
 import { readYear } from "../settingsRules";
 import { NAMES_SHOWN } from "../namesFrom";
 import { addDaysIso, cmpYmd, isoOf, kstTodayIso, parseYmd, showDate } from "../dates";
@@ -19,7 +18,7 @@ import { getMemberById, holdMembersInOrder, personNames } from "./members";
 import { lockProject, lockSeenProject, logApproval, NOT_SEEN, toFilterOptions, type FilterOptions, type Project } from "./projects";
 import { yearSql } from "./extraTables";
 import { saveDue } from "./paymentDue";
-import { undoExecGap } from "./paymentAdjust";
+import { undoExecGap, type AutoAdjust } from "./paymentAdjust";
 import { PAY_COMPANY, PAY_PARTNER_JOIN, payPartnerIs, payPartnerLike } from "./paymentPartner";
 import { decideDue, type DueAsk } from "../payDue";
 import { taxCalcBy, taxCalcChanged, type TaxRule } from "../taxFormula";
@@ -617,17 +616,6 @@ async function readPayments(c: Db, f: PaymentFilter, m: Member, offset: number, 
   );
   return { list, total: Number(all_?.n ?? 0), sum: Number(all_?.s ?? 0) };
 }
-/** 다가오는 지급: 내가 볼 수 있는 페이먼트를 지급예정일마다 묶은 건수와 금액(결재·일정의 메인 카드). 「오늘 지급」과 같은 기준으로 대표 승인까지 끝난 건만 센다: 승인 전 금액은 아직 나갈 돈이 아니다 */
-export async function upcomingDues(m: Member, from: string, to: string, days: number): Promise<Due[]> {
-  const w = where({ gyear: "all", due_from: from, due_to: to, confirm: "D" }, m);
-  const list = await rows<Due>(
-    `SELECT DATE_FORMAT(D.due_date, '%Y-%m-%d') due_date, COUNT(*) n, COALESCE(SUM(${sqlMoney("A.pay_money")}), 0) s, MIN(A.com_name) name
-     FROM QUOTATION_PAYMENT A LEFT JOIN fone_project B ON A.pro_num = B.pro_num JOIN app_payment_due D ON D.pay_num = A.num
-     WHERE ${w.sql} GROUP BY D.due_date ORDER BY D.due_date LIMIT ?`,
-    [...w.params, days],
-  );
-  return list.map((x) => ({ ...x, n: Number(x.n), s: Number(x.s) }));
-}
 /** 조건에 맞는 페이먼트 수만 (메뉴의 결재 대기 건수) */
 export async function countPayments(f: PaymentFilter, m: Member): Promise<number> {
   const w = where(f, m);
@@ -877,7 +865,7 @@ export async function applyPaymentAction(
   due?: DueAsk,
   /** 화면이 본 승인요청 차례 (round.checkRound). 반려·요청 취소·승인 모두 견준다 */
   round?: string,
-): Promise<(Payment & { dueBefore?: string; dueAfter?: string; ceoPassed?: boolean }) | null> {
+): Promise<(Payment & { dueBefore?: string; dueAfter?: string; ceoPassed?: boolean; /** 이 승인으로 시스템이 넣은 조정 항목 */ auto?: AutoAdjust }) | null> {
   return withLockedPayment(num, actor, async (p, c) => {
     if (!paymentActions(actor, p).includes(action)) return null;
     checkRound(round, p.round);
@@ -910,16 +898,16 @@ export async function applyPaymentAction(
     }
     // 증빙도 처음부터 다시 보므로 「승인 뒤 추가」 표시를 푼다
     if (undo) await exec("UPDATE app_payment_file SET late = 0 WHERE pay_num = ?", [p.num], c);
-    await logApproval("payment", p.num, p.pro_num, action, actor, reason, c);
+    let auto = await logApproval("payment", p.num, p.pro_num, action, actor, reason, c);
     // 반려할 때의 내용을 남겨 다시 올라왔을 때 바뀐 것을 보인다(방금 적은 반려 기록에 맞춘다). 결재가 끝나면 지운다
     if (t.needsReason) await keepRejected(p, c);
     else if (action === "ceoApprove" || ceoPassed) await dropRejected(p.num, c);
-    if (ceoPassed) await logApproval("payment", p.num, p.pro_num, AUTO_PASS_ACTION.ceo, ceoPassed, "", c);
+    if (ceoPassed) auto = await logApproval("payment", p.num, p.pro_num, AUTO_PASS_ACTION.ceo, ceoPassed, "", c);
     if (action === "adminApprove" && due !== undefined) {
       const r = await putDue(p, due, actor, c, DUE_WITH_APPROVAL);
-      return { ...p, dueBefore: r.before, dueAfter: r.after, ceoPassed: !!ceoPassed };
+      return { ...p, dueBefore: r.before, dueAfter: r.after, ceoPassed: !!ceoPassed, auto };
     }
-    return { ...p, ceoPassed: !!ceoPassed };
+    return { ...p, ceoPassed: !!ceoPassed, auto };
   });
 }
 

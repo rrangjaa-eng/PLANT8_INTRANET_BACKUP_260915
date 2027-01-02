@@ -29,3 +29,7 @@ export const BREAKPOINTS = {
 export const PHONE_QUERY = `(max-width: ${BREAKPOINTS.phoneMax}px)`;
 /** PC 폭 시작(matchMedia 용 조건 조각) */
 export const PC_MIN_QUERY = `(min-width: ${BREAKPOINTS.phoneMax + 1}px)`;
+/** 직접 고르지 않은 사람의 왼쪽 메뉴를 접는 창(matchMedia 용). RailToggle 과 아래 스크립트가 함께 쓴다 */
+export const RAIL_FOLD_QUERY = `${PC_MIN_QUERY} and (max-width: ${BREAKPOINTS.railFoldBelow - 1}px)`;
+/** .shell 바로 안에 두는 스크립트: 첫 화면을 그리기 전에 접는다. 서버는 창 폭을 모르므로, 켜진 뒤에 접으면 열 때마다 펼쳐졌다 접히며 화면이 밀린다 */
+export const RAIL_FOLD_SCRIPT = `if(matchMedia("${RAIL_FOLD_QUERY}").matches)document.currentScript.parentElement.dataset.rail="mini"`;

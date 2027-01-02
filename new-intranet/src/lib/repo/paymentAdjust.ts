@@ -16,6 +16,8 @@ import { getLine, lineTitle } from "./lines";
  *  - 사람이 넣은 환불·정정은 비고에 P.NO가 있어도 세지 않는다(2027-01-02 사용자 결정 「따로 계산」): 환불이 자동 조정으로 상쇄되지 않는다
  *  - 잠기지 않은(승인 취소된) 프로젝트: 시스템이 넣은 조정의 합이 남아 있을 때만 맞춘다. 상쇄돼 0이면 아무것도 넣지 않는다
  *  - 시스템이 넣은 금액을 표에 적어 둔다: 그 뒤 사람이 항목을 고치면 적어 둔 금액까지만 시스템 것이고, 더 적은 것은 사람이 넣은 것이다(systemPart)
+ *  - 사람이 같은 차이를 이미 직접 넣었으면 한 번 더 들어간다. 시스템은 알 수 없으므로, 넣은 금액을 승인한 대표에게 알린다(payments/actions.ts autoAdjustText)
+ *  - 「조정」을 풀어 보통 항목이 된 동안에는 세지 않고, 다시 켜면 도로 센다(표시는 항목이 지워질 때만 없앤다)
  *  - 반려된 동안에는 그대로 두고, 다시 승인될 때 맞춘다. 페이먼트를 삭제하면 시스템이 넣은 만큼만 되돌린다(undoExecGap)
  *  - 모르면 넣지 않는다: 확정한 공급가가 없는 예전 페이먼트, 묶인 항목이 삭제된 페이먼트
  */
@@ -73,10 +75,16 @@ async function addAuto(x: { payNum: number; proNum: number; execute: number; lik
   await audit(actor, { kind: "line", action: "추가", num: r.insertId, pro: x.proNum, title: lineTitle(made), after: made, note: x.note }, c);
 }
 
+/** 방금 넣은 조정. own: 프로젝트에 사람이 직접 넣은 조정이 있다(같은 차이를 두 번 넣었을 수 있다) */
+export type AutoAdjust = { amount: number; own: boolean };
+
 /** 대표 최종 승인 뒤: 지급하는 금액과 실행가의 차이를 조정 항목으로 넣는다 */
-export async function settleExecGap(payNum: number, proNum: number, actor: Member, c: Db) {
+export async function settleExecGap(payNum: number, proNum: number, actor: Member, c: Db): Promise<AutoAdjust | undefined> {
   const x = await gapOf(payNum, proNum, c);
-  if (x) await addAuto({ payNum, proNum, execute: x.gap, like: x.like, note: `P.NO ${payNum}의 금액이 실행가와 달라 자동으로 추가한 조정 항목` }, actor, c);
+  if (!x) return;
+  const own = await one(`SELECT 1 y FROM QUOTATION_LINE Q WHERE Q.pro_num = ? AND ${adjustPickedSql("Q.")} AND COALESCE(Q.quo_execute, 0) <> 0 AND NOT EXISTS (SELECT 1 FROM app_line_auto A WHERE A.num = Q.num) LIMIT 1`, [proNum], c);
+  await addAuto({ payNum, proNum, execute: x.gap, like: x.like, note: `P.NO ${payNum}의 금액이 실행가와 달라 자동으로 추가한 조정 항목` }, actor, c);
+  return { amount: x.gap, own: !!own };
 }
 
 /**

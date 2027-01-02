@@ -26,7 +26,7 @@ import { checkRound, isRequestSql, roundSql } from "../round";
 import { lockFresh } from "../fresh";
 import { copyLines, type CopiedLines, LINE_BODY, LINE_DELETE_VER, linesOf, type Line } from "./lines";
 import { lockProjectLines } from "./lineOrder";
-import { settleExecGap } from "./paymentAdjust";
+import { settleExecGap, type AutoAdjust } from "./paymentAdjust";
 import { unlinkProject, type CalRow } from "./calendar";
 import type { Carry } from "./carry";
 import { holdClient, holdRefs } from "./masters";
@@ -976,15 +976,16 @@ export async function logApproval(
   actor: Member,
   reason: string,
   db: Db = pool(),
-) {
+): Promise<AutoAdjust | undefined> {
   await exec(
     `INSERT INTO app_approval_log (target, target_num, pro_num, action, actor_id, actor_name, reason, created_at)
      VALUES (?,?,?,?,?,?,?,?)`,
     [target, targetNum, proNum, action, actor.neo_id, actor.neo_name, reason || null, nowKst()],
     db,
   );
+  let auto: AutoAdjust | undefined; // 넣은 조정은 승인한 사람에게 알린다
   // 잠긴 프로젝트의 실행가를 지급하는 금액에 맞추는 일은 페이먼트가 최종 승인되는 길이 모두 지나는 여기서, 그 저장과 같은 트랜잭션으로 한다
-  if (target === "payment" && proNum && FINAL_PAY.includes(action)) await settleExecGap(targetNum, proNum, actor, db);
+  if (target === "payment" && proNum && FINAL_PAY.includes(action)) auto = await settleExecGap(targetNum, proNum, actor, db);
   // 변경 기록 화면에도 남긴다. 삭제는 지운 내용과 함께 저장 동작 쪽에서 남긴다.
   // 삭제는 삭제 기록이 따로 있고, 대표 본인 건 표시는 바로 앞 승인요청 기록과 같은 일이라 변경 기록에 두 번 적지 않는다
   if (action === "delete" || action === CEO_OWN_REQUEST) return;
@@ -1002,6 +1003,7 @@ export async function logApproval(
     },
     db,
   );
+  return auto;
 }
 
 /** 결재 동작 → 변경 기록의 구분과 설명 */

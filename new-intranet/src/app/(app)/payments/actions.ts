@@ -299,6 +299,8 @@ export async function decidePayment(fd: FormData) {
       if (after !== due.iso) dueMsg = ` ${dueKeptText(after)}`;
       else if (after) dueMsg = ` 지급예정일 ${showDate(after)}.`;
     }
+    // 시키지 않은 조정 항목이 생겼으니 승인한 사람에게 알린다. 사람이 이미 넣은 조정이 있으면 같은 차이가 두 번 들어갔을 수 있다
+    const auto = done.auto ? ` 승인한 금액이 실행가와 달라 조정 항목 ${won(done.auto.amount)}원이 자동으로 추가되었습니다.${done.auto.own ? " 이 프로젝트에 직접 입력한 조정 항목과 겹치는지 확인해 주세요." : ""}` : "";
     let mail = "";
     if (needsReason) {
       try {
@@ -311,7 +313,7 @@ export async function decidePayment(fd: FormData) {
     // 요청서에서 내 차례의 결재를 마쳤으면 다음 결재 건을 바로 연다(결재 대기와 같은 차례). 목록에서 눌렀거나 다음 건이 없으면 있던 화면 그대로
     const next = back.startsWith("/payments/request") && mine.some((a) => a.endsWith("Approve")) ? await nextAwaiting(done.num, me) : null;
     const to = next ? `/payments/request?num=${next.num}` : await landing(me, back, done.num);
-    redirect(withMsg(to, DONE[action] + (done.ceoPassed ? " 대표가 올린 페이먼트라 결재가 모두 끝났습니다." : "") + dueMsg + mail + nameOf(done) + (next ? " 다음 결재 건을 열었습니다." : "")));
+    redirect(withMsg(to, DONE[action] + (done.ceoPassed ? " 대표가 올린 페이먼트라 결재가 모두 끝났습니다." : "") + auto + dueMsg + mail + nameOf(done) + (next ? " 다음 결재 건을 열었습니다." : "")));
   }, "/payments");
 }
 
