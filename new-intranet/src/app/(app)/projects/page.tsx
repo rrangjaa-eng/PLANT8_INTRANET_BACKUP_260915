@@ -109,7 +109,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         <h1>프로젝트</h1>
         <ListTabs base="/projects" view={turn ? "turn" : sameId(f.writer, me.neo_id) ? "mine" : "all"} year={{ gyear: f.gyear !== first ? f.gyear : undefined }} mine={{ writer: me.neo_id }} turn={approver} />
         <div className="row-actions">
-          {total > 0 && <Download className="btn" href={"/projects/csv" + qs(params)}>엑셀로 받기</Download>}
+          {total > 0 && <Download className="btn" href={"/projects/xlsx" + qs(params)}>엑셀로 받기</Download>}
           <Link className="btn primary" href="/projects/new">프로젝트 등록</Link>
         </div>
       </div>

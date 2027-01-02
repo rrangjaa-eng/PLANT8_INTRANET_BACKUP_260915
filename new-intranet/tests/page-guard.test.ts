@@ -70,8 +70,8 @@ const ROUTES: Record<string, Level> = {
   "files/[id] DELETE": "User",
   "projects/[id]/files GET": "User",
   "browser-error POST": "User(401)", // 오류 이름·번호·주소만 적는다(lib/browserError)
-  "projects/csv GET": "User", // 프로젝트 목록을 엑셀로: 볼 수 있는 자료만(목록 함수의 열람 범위)
-  "payments/csv GET": "Mgmt", // 이체할 계좌번호가 모두 들어 있다
+  "projects/xlsx GET": "User", // 프로젝트 목록을 엑셀로: 볼 수 있는 자료만(목록 함수의 열람 범위)
+  "payments/xlsx GET": "Mgmt", // 이체할 계좌번호가 모두 들어 있다
   "partners/names GET": "User", // 업체명 칸의 고르기 목록(이름만)
   "partners/names POST": "User", // 보낸 이름 가운데 업체 등록에 없는 것
   "site-notes GET": "User(401)",

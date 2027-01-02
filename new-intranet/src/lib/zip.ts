@@ -1,10 +1,10 @@
 /**
- * 압축하지 않고 묶기만 하는 zip 을 흘려보낸다(증빙은 이미 줄어든 PDF·사진이라 압축해도 작아지지 않는다).
+ * 압축하지 않고 묶기만 하는 zip 을 흘려보낸다(증빙은 이미 줄어든 PDF·사진이라 압축해도 작아지지 않는다). 글로 된 내용은 미리 줄여(deflateRaw) full 과 함께 넘긴다.
  * 크기와 crc32 를 미리 알고 있으므로(app_file) 파일을 메모리에 다 올리지 않는다. 이름은 UTF-8(한글 이름이 깨지지 않게 표시를 켠다).
  * 내용이 적어 둔 크기와 다르면 도중에 멈춘다: 깨진 zip 을 온전한 것처럼 주지 않는다.
  */
-export type ZipEntry = { name: string; bytes: number; crc32: number; /** null 이면 내용이 없는 것 → 건너뛴다 */ open: () => Promise<AsyncIterable<Uint8Array> | null> };
-const UTF8 = 0x0800;
+export type ZipEntry = { name: string; bytes: number; crc32: number; /** 줄여서 담은 것이면 줄이기 전 크기(crc32 도 줄이기 전 내용의 것) */ full?: number; /** null 이면 내용이 없는 것 → 건너뛴다 */ open: () => Promise<AsyncIterable<Uint8Array> | null> };
+const UTF8 = 0x0800, DEFLATE = 8;
 /** 1980-01-01: 파일 시각은 쓰지 않는다 */
 const DOS_DATE = 0x0021;
 export const ZIP_MAX = 0xffffffff;
@@ -14,10 +14,11 @@ const head = (e: ZipEntry, name: Buffer) => {
   b.writeUInt32LE(0x04034b50, 0);
   b.writeUInt16LE(20, 4);
   b.writeUInt16LE(UTF8, 6);
+  b.writeUInt16LE(e.full === undefined ? 0 : DEFLATE, 8);
   b.writeUInt16LE(DOS_DATE, 12);
   b.writeUInt32LE(e.crc32 >>> 0, 14);
   b.writeUInt32LE(e.bytes, 18);
-  b.writeUInt32LE(e.bytes, 22);
+  b.writeUInt32LE(e.full ?? e.bytes, 22);
   b.writeUInt16LE(name.length, 26);
   return Buffer.concat([b, name]);
 };
@@ -27,10 +28,11 @@ const central = (e: ZipEntry, name: Buffer, at: number) => {
   b.writeUInt16LE(20, 4);
   b.writeUInt16LE(20, 6);
   b.writeUInt16LE(UTF8, 8);
+  b.writeUInt16LE(e.full === undefined ? 0 : DEFLATE, 10);
   b.writeUInt16LE(DOS_DATE, 14);
   b.writeUInt32LE(e.crc32 >>> 0, 16);
   b.writeUInt32LE(e.bytes, 20);
-  b.writeUInt32LE(e.bytes, 24);
+  b.writeUInt32LE(e.full ?? e.bytes, 24);
   b.writeUInt16LE(name.length, 28);
   b.writeUInt32LE(at, 42);
   return Buffer.concat([b, name]);
