@@ -1000,6 +1000,9 @@ html[data-pop] .main { padding: 10px; }
   .print-doc.roomy .pd-info :is(th, td) { padding-block: 5pt; }
   .print-doc.quote-print.roomy .rp-lines :is(th, td) { padding-block: 9pt; font-size: 10pt; }
   .print-doc.report-print.roomy .rp-lines :is(th, td) { padding-block: 7pt; }
+  /* 견적서 합계 세 줄은 항목 줄보다 낮게(사용자 27-01-02) */
+  .print-doc.quote-print .rp-lines tfoot td { padding-block: 3pt; }
+  .print-doc.quote-print.roomy .rp-lines tfoot td { padding-block: 4.5pt; }
   /* 띄어쓰기 없는 긴 글(인터넷 주소 등)이 든 칸만 글자에서도 줄을 바꾼다: 그대로 두면 표가 종이 밖으로 나가고 문서 전체가 작아진다. 모든 칸에 주면 짧은 비고까지 좁게 꺾인다 */
   .print-doc .rp-lines td.any { min-width: 20mm; overflow-wrap: anywhere; }
   /* 꼬리(출력일)만 새 쪽에 찍히지 않게 합계 줄과 붙여 둔다 */
