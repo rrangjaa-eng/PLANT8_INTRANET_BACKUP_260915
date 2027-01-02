@@ -3,7 +3,7 @@
 const fs = require('fs'), path = require('path');
 const L = require('../manuals/src/cap/lib.js');
 const OUT = path.join(__dirname, 'out');
-const SIZES = { PC: { w: 1440, h: 900, rail: false }, 휴대폰: { w: 390, h: 844, mobile: true } };
+const SIZES = { PC: { w: 1440, h: 900, rail: false }, 휴대폰: { w: 390, h: 844, mobile: true, rail: false } };
 const TAX = '세금계산서, 현금영수증';
 const LINES = [[28, 'Rental Charge', 12000000, 1, 1, '', 9000000, '예시호텔'], [31, '무대 설치', 15000000, 1, 1, '', 11500000, '예시무대']];
 const project = (name, more) => ({ client: 'EXE', contact: '박과장', name, from: '2026-12-10', to: '2026-12-11', place: '예시호텔 세미나실', target: '고객 50명', pre: 20000000, po: 'PO-PRESS', ...more });

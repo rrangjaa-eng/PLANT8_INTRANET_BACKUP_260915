@@ -300,7 +300,7 @@ export async function decidePayment(fd: FormData) {
       else if (after) dueMsg = ` 지급예정일 ${showDate(after)}.`;
     }
     // 시키지 않은 조정 항목이 생겼으니 승인한 사람에게 알린다. 사람이 이미 넣은 조정이 있으면 같은 차이가 두 번 들어갔을 수 있다
-    const auto = done.auto ? ` 승인한 금액이 실행가와 달라 조정 항목 ${won(done.auto.amount)}원이 자동으로 추가되었습니다.${done.auto.own ? " 이 프로젝트에 직접 입력한 조정 항목과 겹치는지 확인해 주세요." : ""}` : "";
+    const auto = done.auto ? ` 승인한 금액이 실행가와 달라 조정 항목 ${won(done.auto.amount)}원이 자동으로 추가되었습니다.${done.auto.own ? " 이 프로젝트에 직접 입력한 조정 항목과 겹치는지 확인해 주세요. 겹치면 관리팀이 「조정 항목 추가」로 반대 금액을 입력해야 합니다." : ""}` : "";
     let mail = "";
     if (needsReason) {
       try {

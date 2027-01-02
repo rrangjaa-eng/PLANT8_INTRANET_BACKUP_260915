@@ -308,6 +308,12 @@ describe("잠긴 프로젝트의 실행가를 지급하는 금액에 맞춘다",
     }
     const pro = await project();
     expect((await finish(await pay(pro, [await line(pro, 1000000)], none(1000000))))!.auto).toBeUndefined();
+    // 시스템이 넣은 −50,000을 사람이 −100,000으로 고쳤으면 더한 몫은 사람 것이다. 비고만 고친 것은 아니다
+    for (const [over, own] of [[{ execute: -100000 }, true], [{ remark: "환율 차이" }, false]] as const) {
+      const x = await edited(over);
+      await pay(x.pro, [x.l], none(900000), staff, x.n);
+      expect((await finish(x.n))!.auto, JSON.stringify(over)).toEqual({ amount: -50000, own });
+    }
   });
   it("한 항목을 나눠 지급한 건은 어느 쪽을 삭제해도 함께 넣은 조정이 되돌아간다", async (ctx) => {
     if (!up) return ctx.skip();
