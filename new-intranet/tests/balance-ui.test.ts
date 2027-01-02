@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { projectStepNow } from "@/lib/rules";
-import { BREAKPOINTS, RAIL_FOLD_QUERY, RAIL_FOLD_SCRIPT } from "@/lib/breakpoints";
+import { BREAKPOINTS, RAIL_FOLD_QUERY, RAIL_FOLD_QUERY_BIG, RAIL_FOLD_SCRIPT } from "@/lib/breakpoints";
 
 const ROOT = path.resolve(__dirname, "..");
 const read = (p: string) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -65,23 +65,29 @@ describe("결재 끝난 줄", () => {
 });
 
 describe("좁은 PC 왼쪽 메뉴", () => {
-  it("직접 고르지 않았으면 1500px 미만에서 접히고, 창 크기를 바꿔도 따라간다", () => {
+  it("기본 글자 12.8px 에서는 1281px 창부터, 「크게 보기」는 1500px 창부터 펼쳐 둔다", () => {
+    // 사용자가 글자 크기와 함께 고른 값(2027-01-02). 글자를 키우면 펼친 메뉴 옆의 행사명이 좁아지므로 하나만 바꾸지 않는다
+    expect([Math.round(13 * BREAKPOINTS.pcZoom * 10) / 10, BREAKPOINTS.railFoldBelow, BREAKPOINTS.railFoldBelowBig]).toEqual([12.8, 1281, 1500]);
+    expect(BREAKPOINTS.railFoldBelow).toBe(BREAKPOINTS.pcZoomOffMax + 1);
+    expect([RAIL_FOLD_QUERY, RAIL_FOLD_QUERY_BIG]).toEqual(["(min-width: 761px) and (max-width: 1280px)", "(min-width: 761px) and (max-width: 1499px)"]);
+  });
+  it("창 크기를 바꾸거나 「크게 보기」를 켜고 꺼도 따라간다", () => {
     const src = read("src/components/RailToggle.tsx");
-    expect(src).toMatch(/export const RAIL_FOLD_BELOW = BREAKPOINTS\.railFoldBelow;/);
-    expect(BREAKPOINTS.railFoldBelow).toBe(1500); // 사용자가 고른 값(2027-01-02). 표가 들어간다는 까닭으로 낮추지 않는다
-    expect(src).toMatch(/matchMedia\(RAIL_FOLD_QUERY\)/);
-    expect(src).toMatch(/addEventListener\("change"/);
+    expect(src).toMatch(/normal\.addEventListener\("change", apply\)/);
+    expect(src).toMatch(/big\.addEventListener\("change", apply\)/);
+    expect(src).toMatch(/attributeFilter: \["data-big"\]/);
     expect(src).not.toMatch(/innerWidth/);
-    expect(RAIL_FOLD_QUERY).toBe("(min-width: 761px) and (max-width: 1499px)");
   });
   it("처음 여는 화면은 그리기 전에 접는다: 스크립트가 메뉴 틀 바로 안 맨 앞에, 직접 고르지 않은 사람에게만 있다", () => {
     expect(read("src/app/(app)/layout.tsx")).toMatch(/<div className="shell"[^>]*suppressHydrationWarning>\s*\{!railChosen && <script dangerouslySetInnerHTML=\{\{ __html: RAIL_FOLD_SCRIPT \}\} \/>\}/);
-    const run = (fits: boolean) => {
-      const rail = { rail: "wide" };
-      new Function("matchMedia", "document", RAIL_FOLD_SCRIPT)((q: string) => ({ matches: fits && q === RAIL_FOLD_QUERY }), { currentScript: { parentElement: { dataset: rail } } });
-      return rail.rail;
+    const run = (width: number, big?: string) => {
+      const shell: Record<string, string | undefined> = { rail: "wide", big };
+      const fits = (q: string) => ({ matches: width >= Number(/min-width: (\d+)/.exec(q)![1]) && width <= Number(/max-width: (\d+)/.exec(q)![1]) });
+      new Function("matchMedia", "document", RAIL_FOLD_SCRIPT)(fits, { currentScript: { parentElement: { dataset: shell } } });
+      return shell.rail;
     };
-    expect([run(true), run(false)]).toEqual(["mini", "wide"]);
+    expect([760, 761, 1280, 1281, 1366, 1536].map((w) => run(w))).toEqual(["wide", "mini", "mini", "wide", "wide", "wide"]);
+    expect([760, 1280, 1366, 1499, 1500].map((w) => run(w, "1"))).toEqual(["wide", "mini", "mini", "mini", "wide"]);
   });
 });
 

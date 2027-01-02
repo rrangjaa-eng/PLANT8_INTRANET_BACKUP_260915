@@ -2312,12 +2312,12 @@ html[data-pop] :is(.site-note, .source-note) { display: none; }
 
 /* PC 화면의 크기(사용자 결정 01-01 15:49 「넓은 창은 전체, 좁은 창은 작은 글자만」).
    글자: PC 는 본문 13px. 1600px 미만 창에서는 둘째 줄 글자도 12px 로.
-   배율: 기본 1.07배, 1600px 이상 창은 1.17배. 「크게 보기」(불편-56)는 거기서 한 단계 더(1.17배, 넓은 창은 1.28배). 단추·칸도 같은 비율로 커진다.
-   배율은 여기 한 곳(breakpoints.ts 의 pcZoom·pcZoomWide 와 같아야 한다). 휴대폰은 이미 크고 종이는 용지에 맞춘 크기라 걸지 않는다.
+   배율: 1600px 미만 창은 0.985배(본문 12.8px, 사용자 결정 01-02), 1600px 이상 창은 1.17배. 「크게 보기」(불편-56)는 1.17배, 넓은 창은 1.28배. 단추·칸도 같은 비율로 커진다.
+   배율은 여기 한 곳(breakpoints.ts 의 pcZoom·pcZoomBig·pcZoomWide 와 같아야 한다). 휴대폰은 이미 크고 종이는 용지에 맞춘 크기라 걸지 않는다.
    화면 틀(.shell) 밖(body 바로 아래)에 뜨는 것도 여기 적는다. 틀 안에 놓인 작은 창(CalDialog)은 이미 커져 있어 body > 로 가른다. 자리를 스크립트로 적는 것은 lib/pageZoom.ts 로 나눈다 */
 @media screen and (min-width: 761px) {
   :root { --f-body: 13px; --f-lead: 14px; --f-sub: 12px; --f-sum: 27px; }
-  @supports (zoom: 1) { :root { --big: 1.07; } :root:has(.shell[data-big]) { --big: 1.17; } } /* zoom 을 모르는 옛 브라우저는 커지지 않으므로 자리 계산도 배율 없이 */
+  @supports (zoom: 1) { :root { --big: .985; } :root:has(.shell[data-big]) { --big: 1.17; } } /* zoom 을 모르는 옛 브라우저는 커지지 않으므로 자리 계산도 배율 없이 */
   :is(.shell, body > :is(.toasts, .ask-dialog, .why-box, .line-drag), body > .fv :is(.fv-head, .fv-side, .fv-stage > :is(p, .fv-fail))) { zoom: var(--big); }
   .shell { min-height: calc(100vh / var(--big, 1)); }
 }
@@ -2325,7 +2325,7 @@ html[data-pop] :is(.site-note, .source-note) { display: none; }
   :root { --f-sub: 11px; }
   @supports (zoom: 1) { :root { --big: 1.17; } :root:has(.shell[data-big]) { --big: 1.28; } }
 }
-/* 창이 이보다 좁으면(1366 화면의 125% 확대 = 1093px 등) 키운 만큼, 메뉴를 펼쳐 둔 사람의 표가 옆으로 밀린다. 기본 배율을 걸지 않는다. 직접 고른 「크게 보기」는 그대로 */
+/* 작은 창(1366 화면의 125% 확대 = 1093px 등)은 메뉴를 접어 자리를 내므로 기본 배율을 걸지 않는다. 직접 고른 「크게 보기」는 그대로 */
 @media screen and (max-width: 1280px) { :root { --big: 1; } }
 
 /* 표 머리글 붙이기(불편-85). 어느 쪽인지는 ScrollCue 가 표 폭을 재서 적는다.

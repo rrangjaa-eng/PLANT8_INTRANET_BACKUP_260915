@@ -49,8 +49,8 @@ describe("화면 폭 기준 한 곳", () => {
     const set = rulesOf(css).filter((r) => r.decls.some((d) => d.p === "--big"));
     const pc = `@media screen and (min-width: ${B.phoneMax + 1}px)`;
     expect(set.map((r) => [r.ctx, r.sel.join(), r.decls.find((d) => d.p === "--big")!.v])).toEqual([
-      [`${pc} / @supports (zoom: 1)`, ":root", String(B.pcZoom)],
-      [`${pc} / @supports (zoom: 1)`, ":root:has(.shell[data-big])", String(B.pcZoomWide)],
+      [`${pc} / @supports (zoom: 1)`, ":root", String(B.pcZoom).replace(/^0/, "")],
+      [`${pc} / @supports (zoom: 1)`, ":root:has(.shell[data-big])", String(B.pcZoomBig)],
       [`@media screen and (min-width: ${B.pcWideMin}px) / @supports (zoom: 1)`, ":root", String(B.pcZoomWide)],
       [`@media screen and (min-width: ${B.pcWideMin}px) / @supports (zoom: 1)`, ":root:has(.shell[data-big])", "1.28"],
       [`@media screen and (max-width: ${B.pcZoomOffMax}px)`, ":root", "1"],
