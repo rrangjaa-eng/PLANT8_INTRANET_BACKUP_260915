@@ -257,8 +257,8 @@ async function linesView(me: Member, id: number, q: Record<string, string>, st: 
                       </LineCells>
                     ) : (
                       <>
-                        <td className="pick" data-l="대분류"><span className="cell">{l.cate1_name}</span></td>
-                        <td className="pick" data-l="소분류"><span className="cell">{l.cate2_name}</span></td>
+                        <td className="pick" data-l="대분류"><span className="cell" title={l.cate1_name || undefined}>{l.cate1_name}</span></td>
+                        <td className="pick" data-l="소분류"><span className="cell" title={l.cate2_name || undefined}>{l.cate2_name}</span></td>
                         <td data-l="단가"><span className="cell n ro">{won(l.quo_price ?? 0)}</span></td>
                         <td className="few" data-l="수량"><span className="cell n ro">{won(l.quo_soo ?? 0)}</span></td>
                         <td className="few day" data-l="일"><span className="cell n ro">{won(l.quo_day ?? 0)}</span></td>

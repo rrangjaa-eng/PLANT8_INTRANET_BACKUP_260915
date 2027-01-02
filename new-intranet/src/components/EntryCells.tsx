@@ -85,14 +85,6 @@ function AdjustRemark(props: {
   );
 }
 
-/**
- * 분류를 고르거나 적는 칸. PC에서는 쓰지 않는 동안 이름을 칸 위에 두 줄까지 그린다: 입력 칸과 고르는 칸의 글은 한 줄뿐이라
- * 「AGENCY PLANNING / MARKETING」 같은 이름이 늘 잘렸다. 칸을 누르면 원래 글이 나온다(globals.css .pick-box).
- */
-function PickBox({ name, children }: { name: string; children: React.ReactNode }) {
-  return <span className="pick-box">{children}{name.trim() !== "" && <span className="pick-name" aria-hidden="true"><span>{name.replaceAll("(", "\u200b(")}</span></span>}</span>;
-}
-
 type Mark = { "data-clash"?: string };
 /** 칸을 눈에 띄게: 못 맞춘 대분류, 소분류만 적은 줄의 대분류, 사유 없는 조정 항목의 비고 */
 const need = (cls: string, on: boolean) => [cls, on ? "need" : ""].filter(Boolean).join(" ") || undefined;
@@ -144,7 +136,7 @@ export function EntryCells({ v, set, pre, row, form, full, id, lead, kept, mark,
     <>
       <td className={wide} data-l="대분류" ref={first}>
         {lead}
-        <PickBox name={full ? name1 : ""}><select
+        <select
           id={id && `${id}-1`}
           className={need(cell, unread || (!v.c1 && v.t2.trim() !== "" && !(kept && !old1)))}
           form={form}
@@ -164,7 +156,7 @@ export function EntryCells({ v, set, pre, row, form, full, id, lead, kept, mark,
           {kept && old1 > 0 && <GoneOption value={old1} list={ids} name={kept.name} saved />}
           {v.c1 > 0 && v.c1 !== old1 && <GoneOption value={v.c1} list={ids} name={name1} />}
           {c1.map((c) => <option key={c.cate_num} value={c.cate_num}>{c.cate_title}</option>)}
-        </select></PickBox>
+        </select>
         {etc1 ? (
           <input key="t" id={id && `${id}-1t`} className={cell || undefined} form={form} name={`${pre}cate1_text`} value={v.t1} onChange={text("t1")} maxLength={45} placeholder="대분류 이름" aria-label={rowLabel(row, "대분류 이름")} />
         ) : (
@@ -173,7 +165,7 @@ export function EntryCells({ v, set, pre, row, form, full, id, lead, kept, mark,
         {paper(name1)}
       </td>
       <td className={wide} data-l="소분류">
-        <PickBox name={full ? v.t2 : ""}><input
+        <input
           id={id && `${id}-2t`}
           className={cell || undefined}
           form={form}
@@ -186,7 +178,7 @@ export function EntryCells({ v, set, pre, row, form, full, id, lead, kept, mark,
           placeholder="소분류"
           aria-label={rowLabel(row, "소분류")}
           {...m("cate")}
-        /></PickBox>
+        />
         {paper(v.t2)}
         {note?.("cate")}
         {under}

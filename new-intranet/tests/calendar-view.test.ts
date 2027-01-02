@@ -76,6 +76,13 @@ describe("들어가는 만큼 보이고 나머지는 줄임표", () => {
     expect(css).not.toContain(`.more-${CAL_LANES + 1} `);
     expect(Number(css.match(/\.cal-mon \{[^}]*grid-auto-rows: minmax\((\d+)px, 1fr\)/)![1])).toBeGreaterThanOrEqual(at(2)); // 가장 좁아도 두 줄(일정 하나와 줄임표)
   });
+  it("막대의 글자 줄이 막대 줄 안에 들어간다: PC 화면과 인쇄가 같은 규칙을 쓴다(인쇄에서 글자 아래가 잘렸다)", () => {
+    const bar = css.match(/@media print, screen and \(min-width: 761px\) \{ \.cal-week \.cal-ev, \.cal-all \.cal-ev \{ margin-block: 0 (\d+)px; padding-block: 0; line-height: var\(--l(\d+)\); \} \}/)!.slice(1).map(Number);
+    const need = bar[0] + bar[1] + 2; // 아래 여백 + 글자 줄 + 위아래 테두리
+    const screen = Number(css.match(/--ev-h: (\d+)px; container: cal-week/)![1]);
+    const print = Number(css.match(/@media print \{ \.cal-week \{ --day-h: \d+px; --ev-h: (\d+)px;/)![1]);
+    expect(Math.min(screen, print)).toBeGreaterThanOrEqual(need);
+  });
 });
 
 describe("시간표", () => {
